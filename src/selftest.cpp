@@ -3,7 +3,9 @@
 #include <unistd.h>
 
 #include <cmath>
+#include <chrono>
 #include <cstdio>
+#include <map>
 #include <cstdlib>
 #include <cstring>
 
@@ -15,6 +17,8 @@
 #include "brain/brain.h"
 #include "data/spells.h"
 #include "game/caster.h"
+#include "game/errands.h"
+#include "game/items.h"
 #include "game/loot.h"
 #include "game/names.h"
 #include "game/mover.h"
@@ -984,6 +988,344 @@ static void test_names_and_loot() {
         o.loot.age_s == 7 && o.bar[0].spell == 78 && !o.bar[0].has_data);
 }
 
+// Emits a value-update mask and the values for the given fields.
+static void put_values(Writer& w, const std::map<uint16_t, uint32_t>& fields) {
+  auto blocks = static_cast<uint8_t>(fields.rbegin()->first / 32 + 1);
+  std::vector<uint32_t> mask(blocks);
+  for (const auto& [index, value] : fields) mask[index / 32] |= 1u << (index % 32);
+  w.u8(blocks);
+  for (uint32_t m : mask) w.u32(m);
+  for (const auto& [index, value] : fields) w.u32(value);
+}
+static bool put_object(World& world, uint64_t guid, uint8_t type, std::map<uint16_t, uint32_t> fields) {
+  Writer w;
+  w.u32(1).u8(2);
+  packed(w, guid);
+  w.u8(type).u16(0x40).f32(0).f32(0).f32(0).f32(0);
+  fields[0] = static_cast<uint32_t>(guid), fields[1] = static_cast<uint32_t>(guid >> 32);
+  put_values(w, fields);
+  std::string error;
+  return world.apply_update(w, false, 1000, &error);
+}
+static bool change_object(World& world, uint64_t guid, const std::map<uint16_t, uint32_t>& fields) {
+  Writer w;
+  w.u32(1).u8(0);
+  packed(w, guid);
+  put_values(w, fields);
+  std::string error;
+  return world.apply_update(w, false, 2000, &error);
+}
+
+static void test_items_and_quests() {
+  using namespace brain;
+  // What the server says about an item: enough to sell, wear and use it.
+  Names& names = Names::get();
+  auto item_packet = [](uint32_t entry, const char* name, uint32_t sell, uint32_t inventory_type,
+                        float low, float high, uint32_t delay, uint32_t spell) {
+    Writer w;
+    w.u32(entry).u32(2).u32(8).u32(0xffffffff).cstr(name).u8(0).u8(0).u8(0).u32(1).u32(1);
+    w.u32(0).u32(0).u32(sell * 5).u32(sell).u32(inventory_type).u32(0xffffffff).u32(0xffffffff);
+    w.u32(2).u32(1);                    // Item level, required level.
+    for (int i = 0; i < 7; ++i) w.u32(0);
+    w.u32(0).u32(1).u32(0);             // Carry limit, stack size, bag slots.
+    w.u32(1).u32(4).u32(1);             // One stat.
+    w.u32(0).u32(0);
+    w.f32(low).f32(high).u32(0).f32(0).f32(0).u32(0);
+    w.u32(7);                           // Armor.
+    for (int i = 0; i < 6; ++i) w.u32(0);
+    w.u32(delay).u32(0).f32(0);
+    for (int i = 0; i < 5; ++i) w.u32(i == 1 ? spell : 0).u32(0).u32(0).u32(0).u32(0).u32(0);
+    w.u32(0).cstr("");
+    return w;
+  };
+  CHECK(names.apply_item(item_packet(49778, "Worn Greatsword", 9, 17, 3, 5, 2000, 0)));
+  const ItemName* sword = names.item(49778);
+  CHECK(sword && sword->complete && sword->sell_price == 9 && sword->inventory_type == 17 &&
+        sword->dps() == 2 && sword->armor == 7 && sword->required_level == 1 && !sword->use_spell);
+  CHECK(names.apply_item(item_packet(118, "Minor Healing Potion", 5, 0, 0, 0, 0, 439)) &&
+        names.item(118)->use_spell == 439);
+  Writer short_item;
+  short_item.u32(4865).u32(15).u32(0).u32(0xffffffff).cstr("Ruined Pelt").u8(0).u8(0).u8(0).u32(1).u32(0).u32(0);
+  CHECK(names.apply_item(short_item) && names.item(4865)->name == "Ruined Pelt" && !names.item(4865)->complete &&
+        names.item(4865)->sell_price == 0);
+
+  // What the server says about a quest.
+  Writer quest;
+  quest.u32(33).u32(2).u32(2);
+  for (int i = 0; i < 23; ++i) quest.u32(0);
+  for (int i = 0; i < 4 * 2 + 6 * 2 + 15; ++i) quest.u32(0);
+  quest.u32(0).f32(0).f32(0).u32(0);
+  quest.cstr("Wolves Across the Border").cstr("Bring 8 pieces of meat.").cstr("d").cstr("").cstr("");
+  quest.u32(299).u32(6).u32(0).u32(0);
+  for (int i = 0; i < 3; ++i) quest.u32(0).u32(0).u32(0).u32(0);
+  quest.u32(4865).u32(8);
+  for (int i = 0; i < 5; ++i) quest.u32(0).u32(0);
+  quest.cstr("Wolves slain").cstr("").cstr("").cstr("");
+  names.quest(33);
+  CHECK(names.take_wanted_quests(4) == std::vector<uint32_t>{33} && names.apply_quest(quest));
+  const QuestInfo* info = names.quest(33);
+  CHECK(info && info->title == "Wolves Across the Border" && info->needs.size() == 2 &&
+        info->needs[0].kind == QuestObjective::creature && info->needs[0].target == 299 &&
+        info->needs[0].count == 6 && info->needs[0].text == "Wolves slain" &&
+        info->needs[1].kind == QuestObjective::item && info->needs[1].count == 8);
+
+  // A character with a worn sword, a pelt in the pack, a bag with a potion
+  // in it, and one quest.
+  const uint64_t me = 7, sword_guid = 0x4000000000000a01ull, pelt = 0x4000000000000a02ull,
+                 bag = 0x4000000000000a03ull, potion = 0x4000000000000a04ull,
+                 npc = 0xF130000001000009ull;
+  auto slot = [](int n) { return static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * n); };
+  auto low = [](uint64_t g) { return static_cast<uint32_t>(g); };
+  auto high = [](uint64_t g) { return static_cast<uint32_t>(g >> 32); };
+  World world;
+  CHECK(put_object(world, me, 4, {{field::UNIT_HEALTH, 60}, {field::UNIT_LEVEL, 3},
+      {slot(15), low(sword_guid)}, {static_cast<uint16_t>(slot(15) + 1), high(sword_guid)},
+      {slot(19), low(bag)}, {static_cast<uint16_t>(slot(19) + 1), high(bag)},
+      {slot(23), low(pelt)}, {static_cast<uint16_t>(slot(23) + 1), high(pelt)},
+      {field::PLAYER_QUEST_LOG, 33}, {static_cast<uint16_t>(field::PLAYER_QUEST_LOG + 2), 3},
+      {field::PLAYER_COINAGE, 120}}));
+  CHECK(put_object(world, sword_guid, 1, {{3, 49778}, {field::ITEM_DURABILITY, 20}, {field::ITEM_MAX_DURABILITY, 25}}));
+  CHECK(put_object(world, pelt, 1, {{3, 4865}, {field::ITEM_STACK_COUNT, 2}}));
+  CHECK(put_object(world, bag, 2, {{3, 4496}, {field::CONTAINER_NUM_SLOTS, 4},
+      {static_cast<uint16_t>(field::CONTAINER_SLOTS + 2), low(potion)},
+      {static_cast<uint16_t>(field::CONTAINER_SLOTS + 3), high(potion)}}));
+  CHECK(put_object(world, potion, 1, {{3, 118}, {field::ITEM_STACK_COUNT, 3}}));
+
+  Holdings held = holdings(world, me);
+  CHECK(held.items.size() == 4 && held.free_slots == 15 + 3 && held.damaged() == 1 && held.count_of(4865) == 2);
+  const HeldItem* in_bag = held.find(potion);
+  CHECK(in_bag && in_bag->bag == 19 && in_bag->slot == 1 && in_bag->count == 3 && !in_bag->worn());
+  CHECK(held.find(sword_guid)->worn() && held.find(bag)->is_bag() && held.first_of(4865)->slot == 23);
+  std::vector<LoggedQuest> log = quest_log(world, me);
+  CHECK(log.size() == 1 && log[0].id == 33 && log[0].counts[0] == 3 && !log[0].complete);
+
+  struct Sent { uint32_t opcode; Bytes body; };
+  std::vector<Sent> sent;
+  uint64_t self = me;
+  Errands errands(world, &self, [&](uint32_t opcode, ByteView body) {
+    return sent.push_back({opcode, Bytes(body.begin(), body.end())}), true;
+  });
+  auto last = [&]() -> const Errand& { return errands.errands().back(); };
+  using Stage = Errand::Stage;
+
+  // Wearing: found by position, refused by the server, or seen to be worn.
+  errands.equip(pelt, 100);
+  CHECK(sent.back().opcode == op::CMSG_AUTOEQUIP_ITEM && sent.back().body == Bytes({255, 23}) && last().pending());
+  Writer refuse;
+  refuse.u8(3).u64(pelt).u64(0).u8(0);
+  CHECK(errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, refuse, 150) && last().stage == Stage::failed && last().code == 3);
+  CHECK(!errands.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, refuse, 160));  // Nobody's now: loot may want it.
+  size_t before = sent.size();
+  errands.equip(0x4000000000000fffull, 200);
+  CHECK(sent.size() == before && last().stage == Stage::not_sent && !last().note.empty());
+  errands.equip(potion, 300);
+  CHECK(sent.back().body == Bytes({19, 1}));
+  CHECK(change_object(world, me, {{slot(4), low(potion)}, {static_cast<uint16_t>(slot(4) + 1), high(potion)}}));
+  CHECK(change_object(world, bag, {{static_cast<uint16_t>(field::CONTAINER_SLOTS + 2), 0},
+                                   {static_cast<uint16_t>(field::CONTAINER_SLOTS + 3), 0}}));
+  errands.poll(350);
+  CHECK(last().stage == Stage::done);
+
+  // Vendors: nothing can be sold or bought before a list has arrived.
+  errands.sell(pelt, 0, 400);
+  CHECK(last().stage == Stage::not_sent);
+  errands.vendor_list(npc, 500);
+  Writer list;
+  list.u64(npc).u8(2);
+  list.u32(1).u32(159).u32(0).u32(0xffffffff).u32(25).u32(0).u32(5).u32(0);
+  list.u32(2).u32(2512).u32(0).u32(3).u32(10).u32(0).u32(200).u32(0);
+  CHECK(errands.handle(op::SMSG_LIST_INVENTORY, list, 550) && last().stage == Stage::done && last().count == 2);
+  CHECK(errands.vendor().npc == npc && errands.vendor().items.size() == 2 &&
+        errands.vendor().items[1].available == 3 && errands.vendor().items[0].price == 25);
+  errands.buy(2512, 1, 600);
+  CHECK(sent.back().opcode == op::CMSG_BUY_ITEM && sent.back().body.size() == 21 && sent.back().body[12] == 2);
+  Writer bought;
+  bought.u64(npc).u32(2).u32(2).u32(1);
+  errands.handle(op::SMSG_BUY_ITEM, bought, 650);
+  CHECK(last().stage == Stage::done);
+  before = sent.size();
+  errands.buy(99999, 1, 700);
+  CHECK(sent.size() == before && last().stage == Stage::not_sent);
+  errands.buy(159, 2, 800);
+  Writer poor;
+  poor.u64(npc).u32(159).u8(2);
+  errands.handle(op::SMSG_BUY_FAILED, poor, 850);
+  CHECK(last().stage == Stage::failed && last().code == 2);
+  errands.sell(sword_guid, 0, 900);
+  Writer no_sale;
+  no_sale.u64(npc).u64(sword_guid).u8(1);
+  errands.handle(op::SMSG_SELL_ITEM, no_sale, 950);
+  CHECK(last().stage == Stage::failed && last().code == 1);
+  errands.sell(pelt, 0, 1000);
+  CHECK(sent.back().opcode == op::CMSG_SELL_ITEM && last().pending() && last().arg == 4865);
+  errands.poll(1100);
+  CHECK(last().pending());
+  CHECK(change_object(world, me, {{slot(23), 0}, {static_cast<uint16_t>(slot(23) + 1), 0}}));
+  errands.poll(1200);
+  CHECK(last().stage == Stage::done);
+
+  // Part of a stack: done when the stack shrinks. An item never held proves
+  // nothing by its absence.
+  errands.sell(potion, 1, 1300);
+  errands.poll(1350);
+  CHECK(last().pending());
+  CHECK(change_object(world, potion, {{field::ITEM_STACK_COUNT, 2}}));
+  errands.poll(1400);
+  CHECK(last().stage == Stage::done);
+  errands.sell(0x4000000000000fffull, 0, 1500);
+  errands.poll(1600);
+  CHECK(last().pending());
+  errands.poll(1500 + 6000);
+  CHECK(last().stage == Stage::unknown);
+
+  // Repairs: judged by what the items then show.
+  errands.repair(npc, 2000);
+  errands.poll(2100);
+  CHECK(last().pending());
+  CHECK(change_object(world, sword_guid, {{field::ITEM_DURABILITY, 25}}));
+  errands.poll(2200);
+  CHECK(last().stage == Stage::done);
+  CHECK(change_object(world, sword_guid, {{field::ITEM_DURABILITY, 10}}));
+  errands.repair(npc, 3000);
+  errands.poll(3000 + 6000);
+  CHECK(last().stage == Stage::failed && !last().note.empty());
+
+  // Quests: the menu, an accept seen in the log, a refusal, and a turn-in
+  // walked through both of the server's windows.
+  errands.quest_hello(npc, 10000);
+  Writer menu;
+  menu.u64(npc).u32(0).u32(1).u32(1);
+  menu.u32(0).u8(0).u8(0).u32(0).cstr("Let me browse.").cstr("");
+  menu.u32(2);
+  menu.u32(783).u32(2).u32(1).u32(0).u8(0).cstr("A Threat Within");
+  menu.u32(33).u32(4).u32(2).u32(0).u8(0).cstr("Wolves Across the Border");
+  CHECK(errands.handle(op::SMSG_GOSSIP_MESSAGE, menu, 10050) && last().stage == Stage::done && last().count == 2);
+  CHECK(errands.dialog().npc == npc && errands.dialog().quests.size() == 2 &&
+        errands.dialog().quests[0].id == 783 && errands.dialog().quests[0].icon == 2);
+  errands.quest_accept(npc, 783, 10100);
+  CHECK(sent.back().opcode == op::CMSG_QUESTGIVER_ACCEPT_QUEST && sent.back().body.size() == 16 && last().pending());
+  CHECK(change_object(world, me, {{static_cast<uint16_t>(field::PLAYER_QUEST_LOG + 5), 783}}));
+  errands.poll(10200);
+  CHECK(last().stage == Stage::done);
+  errands.quest_accept(npc, 5, 10300);
+  Writer invalid;
+  invalid.u32(1);
+  errands.handle(op::SMSG_QUESTGIVER_QUEST_INVALID, invalid, 10350);
+  CHECK(last().stage == Stage::failed && last().code == 1);
+
+  auto request_items = [&](uint32_t id, uint32_t completion) {
+    Writer w;
+    w.u64(npc).u32(id).cstr("Title").cstr("Have you got them?");
+    for (int i = 0; i < 6; ++i) w.u32(0);
+    w.u32(1).u32(4865).u32(8).u32(0);
+    w.u32(completion).u32(4).u32(8).u32(16);
+    return w;
+  };
+  errands.quest_turn_in(npc, 33, 1, 11000);
+  CHECK(sent.back().opcode == op::CMSG_QUESTGIVER_COMPLETE_QUEST);
+  errands.handle(op::SMSG_QUESTGIVER_REQUEST_ITEMS, request_items(33, 3), 11050);
+  CHECK(sent.back().opcode == op::CMSG_QUESTGIVER_REQUEST_REWARD && last().pending());
+  Writer offer;
+  offer.u64(npc).u32(33).cstr("Title").cstr("Well done.").u8(1).u32(0).u32(0).u32(1).u32(0).u32(1);
+  offer.u32(2).u32(80).u32(1).u32(0).u32(2690).u32(1).u32(0);
+  offer.u32(0).u32(50).u32(170);
+  errands.handle(op::SMSG_QUESTGIVER_OFFER_REWARD, offer, 11100);
+  CHECK(sent.back().opcode == op::CMSG_QUESTGIVER_CHOOSE_REWARD && sent.back().body.size() == 16 &&
+        sent.back().body[12] == 1 && last().pending() && errands.dialog().reward_choices.size() == 2);
+  Writer complete;
+  complete.u32(33).u32(170).u32(50).u32(0).u32(0).u32(0);
+  errands.handle(op::SMSG_QUESTGIVER_QUEST_COMPLETE, complete, 11150);
+  CHECK(last().stage == Stage::done && last().xp == 170 && last().money == 50);
+  errands.quest_turn_in(npc, 783, 0, 12000);
+  errands.handle(op::SMSG_QUESTGIVER_REQUEST_ITEMS, request_items(783, 0), 12050);
+  CHECK(last().stage == Stage::failed && !last().note.empty());
+  errands.quest_turn_in(npc, 783, 0, 13000);
+  errands.poll(13000 + 6000);
+  CHECK(last().stage == Stage::unknown);
+
+  Writer status;
+  status.u32(2).u64(npc).u8(10).u64(npc + 1).u8(8);
+  errands.handle(op::SMSG_QUESTGIVER_STATUS_MULTIPLE, status, 14000);
+  CHECK(errands.giver_status(npc) == 10 && errands.giver_status(npc + 1) == 8 && errands.giver_status(5) == 0);
+
+  // Using an item is a press: the server names the spell when we did not.
+  std::vector<Sent> cast_sent;
+  Caster caster(world, [&](uint32_t opcode, ByteView body) {
+    return cast_sent.push_back({opcode, Bytes(body.begin(), body.end())}), true;
+  });
+  caster.set_self(me);
+  uint64_t press = caster.press_item(255, 4, potion, 0, 20000);
+  CHECK(cast_sent.back().opcode == op::CMSG_USE_ITEM && cast_sent.back().body[0] == 255 && cast_sent.back().body[1] == 4);
+  uint8_t wire = cast_sent.back().body[2];
+  Writer go;
+  packed(go, potion);
+  packed(go, me);
+  go.u8(wire).u32(439).u32(0x100).u32(20100).u8(1).u64(me).u8(0);
+  caster.handle(op::SMSG_SPELL_GO, go, 20100);
+  CHECK(caster.presses().back().id == press && caster.presses().back().stage == Press::Stage::launched &&
+        caster.presses().back().spell == 439 && caster.presses().back().item == potion);
+  caster.press_item(19, 1, potion, 439, 21000);
+  CHECK(caster.fail_item(potion, 38, 21050) && caster.presses().back().stage == Press::Stage::failed &&
+        caster.presses().back().item_error == 38 && !caster.fail_item(potion, 38, 21060));
+
+  // All of it reaches the brain.
+  Loop loop;
+  Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
+  mover.place(me, {0, 0, 0}, 0);
+  Party party;
+  static Observation o;
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 22000, &o, nullptr,
+                    nullptr, &errands);
+  CHECK(o.money == 120 && o.item_count == 3 && o.quest_count == 2 && o.free_slots == 16 + 4);
+  CHECK(o.items[0].worn && o.items[2].guid == bag && o.items[0].known);
+  CHECK(o.quests[0].id == 33 && o.quests[0].known && o.quests[0].objectives[0].kind == 1 &&
+        o.quests[0].objectives[0].have == 3 && o.quests[0].objectives[0].need == 6 &&
+        o.quests[0].objectives[1].kind == 3 && o.quests[0].objectives[1].have == 0 &&
+        o.quests[0].objectives[1].need == 8 && o.quests[1].id == 783 && !o.quests[1].known);
+  CHECK(o.errands[0].kind == 8 && o.errands[0].stage == 4 && o.errands[0].arg == 783 && o.errands[1].stage == 3);
+
+  // And a Lua policy can read it and act on it.
+  std::string dir = strf("/tmp/wb-selftest-items-%d", getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua", R"(
+    function decide(obs)
+      local quest = obs.quests[1]
+      assert(quest.title == "Wolves Across the Border" and quest.objectives[1].kind == "creature")
+      assert(quest.objectives[1].have == 3 and not quest.objectives[1].done and obs.free_slots == 20)
+      assert(obs.errands[1].kind == "quest_turn_in" and obs.errands[1].stage == "unknown")
+      assert(wb.item(49778).dps == 2 and wb.quest(33).level == 2 and wb.vendor_items().items[2].price == 10)
+      assert(wb.dialog().quests[1].on_offer and wb.dialog().quests[1].id == 783)
+      for _, item in ipairs(obs.items) do
+        if item.worn and item.name == "Worn Greatsword" then wb.sell(item.guid) end
+        if item.entry == 118 then wb.use_item(item.guid) end
+      end
+      wb.buy(159, 5)
+      wb.quest_turn_in(wb.dialog().npc, 33, 1)
+    end
+  )");
+  struct Sink : ActionSink {
+    std::vector<Action> got;
+    uint64_t act(const Action& a, std::string*) override { return got.push_back(a), 1; }
+  } sink;
+  Bus bus(loop);
+  std::string error;
+  BrainContext context{&bus, dir, "Tester", me, nullptr, &errands};
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  if (lua) {
+    lua->decide(o, sink);
+    if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
+    CHECK(lua->status().find("lua_errors=0") != std::string::npos && sink.got.size() == 4);
+    if (sink.got.size() == 4)
+      CHECK(sink.got[0].kind == kUseItem && sink.got[0].guid == potion && sink.got[1].kind == kSell &&
+            sink.got[1].guid == sword_guid && sink.got[2].kind == kBuy && sink.got[2].spell == 159 &&
+            sink.got[2].param == 5 && sink.got[3].kind == kQuestTurnIn && sink.got[3].guid == npc &&
+            sink.got[3].spell == 33 && sink.got[3].param == 1);
+  }
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // Needs the client's DBC files; set WB_DBC_DIR to exercise it.
 static void test_spell_data() {
   const char* dir = getenv("WB_DBC_DIR");
@@ -1159,7 +1501,94 @@ static void test_nav() {
   CHECK(!map->ground(&nowhere, 4));
 }
 
+// WB_BENCH=1 build/wb_selftest: what one brain tick costs with a busy view.
+static void bench_brain() {
+  using namespace brain;
+  const uint64_t me = 7;
+  World world;
+  std::map<uint16_t, uint32_t> mine = {{field::UNIT_HEALTH, 60}, {field::UNIT_MAX_HEALTH, 60}, {field::PLAYER_QUEST_LOG, 33}};
+  for (int i = 0; i < 16; ++i) {
+    uint64_t item = 0x4000000000001000ull + static_cast<uint64_t>(i);
+    mine[static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * (23 + i))] = static_cast<uint32_t>(item);
+    mine[static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * (23 + i) + 1)] = static_cast<uint32_t>(item >> 32);
+    put_object(world, item, 1, {{3, 4865}, {field::ITEM_STACK_COUNT, 2}});
+  }
+  put_object(world, me, 4, mine);
+  for (int i = 0; i < 120; ++i) {
+    Writer w;
+    w.u32(1).u8(2);
+    uint64_t guid = 0xF130000123000000ull + static_cast<uint64_t>(i + 1);
+    packed(w, guid);
+    w.u8(3).u16(0x40).f32(static_cast<float>(i % 12) * 4).f32(static_cast<float>(i / 12) * 4).f32(0).f32(0);
+    put_values(w, {{0, static_cast<uint32_t>(guid)}, {1, static_cast<uint32_t>(guid >> 32)}, {3, 299},
+                   {field::UNIT_HEALTH, 42}, {field::UNIT_MAX_HEALTH, 42}, {field::UNIT_LEVEL, 2}});
+    std::string error;
+    world.apply_update(w, false, 1000, &error);
+  }
+  Loop loop;
+  Caster caster(world, [](uint32_t, ByteView) { return true; });
+  caster.set_self(me);
+  Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
+  mover.place(me, {0, 0, 0}, 0);
+  Party party;
+  uint64_t self = me;
+  Errands errands(world, &self, [](uint32_t, ByteView) { return true; });
+  Looter looter([](uint32_t, ByteView) { return true; });
+  static Observation o;
+  auto now = [] { return std::chrono::steady_clock::now(); };
+  auto micros = [](auto from, auto to) {
+    return static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count()) / 1000.0;
+  };
+  const int rounds = 2000;
+  auto begin = now();
+  for (int i = 0; i < rounds; ++i)
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {78}, static_cast<uint64_t>(i + 1),
+                      2000, &o, &looter, nullptr, &errands);
+  fprintf(stderr, "bench: build_observation %.1f us (%u units in view)\n", micros(begin, now()) / rounds, o.unit_count);
+
+  std::string dir = strf("/tmp/wb-selftest-bench-%d", getpid());
+  mkdir(dir.c_str(), 0700);
+  struct Sink : ActionSink {
+    uint64_t act(const Action&, std::string*) override { return 1; }
+  } sink;
+  Bus bus(loop);
+  std::string error;
+  BrainContext context{&bus, dir, "Bench", me, nullptr, &errands};
+  const char* policies[][2] = {
+      {"reads nothing", "function decide(obs) end"},
+      {"reads units", "function decide(obs) local n = 0 for _, u in ipairs(obs.units) do if not u.dead then n = n + u.distance end end end"},
+      {"reads everything", "function decide(obs) local n = 0 for _, u in ipairs(obs.units) do n = n + #u.auras end "
+                           "for _, i in ipairs(obs.items) do n = n + i.count end n = n + #obs.quests + #obs.errands + #obs.party + #obs.bar + #obs.presses + #obs.auras end"}};
+  for (auto& policy : policies) {
+    write_file(dir + "/policy.lua", policy[1]);
+    std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+    if (!lua) continue;
+    begin = now();
+    for (int i = 0; i < rounds; ++i) lua->decide(o, sink);
+    fprintf(stderr, "bench: lua tick, policy %s: %.1f us\n", policy[0], micros(begin, now()) / rounds);
+    // The same tick as a character really runs it: after a sleep, with the
+    // caches full of other programs' data.
+    static std::vector<uint8_t> other(48u << 20);
+    double cold = 0, cold_build = 0;
+    for (int i = 0; i < 40; ++i) {
+      for (size_t at = 0; at < other.size(); at += 64) other[at] = static_cast<uint8_t>(other[at] + 1);
+      auto t0 = now();
+      build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {78},
+                        static_cast<uint64_t>(i + 1), 2000, &o, &looter, nullptr, &errands);
+      auto t1 = now();
+      lua->decide(o, sink);
+      cold_build += micros(t0, t1);
+      cold += micros(t0, now());
+    }
+    fprintf(stderr, "bench:   with cold caches: %.0f us a tick, of which build_observation %.0f us\n", cold / 40, cold_build / 40);
+    if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
+  }
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 int main() {
+  if (getenv("WB_BENCH")) return bench_brain(), 0;
   test_primitives();
   test_srp6_roundtrip();
   test_realm_list();
@@ -1174,6 +1603,7 @@ int main() {
   test_lua_brain();
   test_party();
   test_names_and_loot();
+  test_items_and_quests();
   test_spell_data();
   test_spectator();
   test_nav();

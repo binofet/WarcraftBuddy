@@ -122,6 +122,7 @@ Character::Character(Loop& loop, Config config)
                  }}),
       caster_(world_, [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
       looter_([this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
+      errands_(world_, &self_.guid, [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
       spectator_(loop, bus_, world_),
       bus_(loop) {
   world_.set_listener(&spectator_);
@@ -182,6 +183,7 @@ void Character::begin_login() {
   world_.clear(Loop::clock_ms());
   caster_.reset(Loop::clock_ms());
   looter_.reset(Loop::clock_ms());
+  errands_.reset(Loop::clock_ms());
   party_.clear();
   party_.invite_from.clear();
   attacking_ = false;
@@ -316,6 +318,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
                                Loop::clock_ms(), &error))
         WB_WARN(name(), "update object: %s", error.c_str());
       if (!mover_placed_) place_self_from_world();
+      errands_.poll(Loop::clock_ms());
       return;
     }
     case op::SMSG_DESTROY_OBJECT: return world_.apply_destroy(body, Loop::clock_ms());
@@ -387,7 +390,14 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (caster_.handle(opcode, body, Loop::clock_ms())) return;
       if (on_melee_packet(opcode, body)) return;
       if (on_party_packet(opcode, body)) return;
+      if (errands_.handle(opcode, body, Loop::clock_ms())) return;
+      if (opcode == op::SMSG_INVENTORY_CHANGE_FAILURE && body.size() >= 9 && body[0]) {
+        uint64_t item;
+        memcpy(&item, body.data() + 1, 8);
+        if (item && caster_.fail_item(item, body[0], Loop::clock_ms())) return;
+      }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
+      if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
       if (is_relayed_move(opcode)) {
@@ -804,7 +814,7 @@ bool parse_guid(std::string_view text, uint64_t* guid) {
 // Brain
 
 bool Character::set_brain(const std::string& spec, std::string* error) {
-  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid, spells_};
+  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid, spells_, &errands_};
   std::unique_ptr<Brain> next = make_brain(spec, context, error);
   if (!next && !error->empty()) return false;
   brain_ = std::move(next);
@@ -821,9 +831,16 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
 void Character::brain_tick() {
   if (!brain_ || brain_paused_ || stopping_ || state_ != State::in_world || !mover_.placed()) return;
   SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
+  auto begin = std::chrono::steady_clock::now();
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
-                    &observation_, &looter_, spells_);
+                    &observation_, &looter_, spells_, &errands_);
+  auto built = std::chrono::steady_clock::now();
   brain_->decide(observation_, *this);
+  auto micros = [](auto from, auto to) {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(to - from).count());
+  };
+  observe_total_us_ += micros(begin, built);
+  tick_total_us_ += micros(begin, std::chrono::steady_clock::now());
 }
 
 bool Character::find_path_timed(NavMap* nav, const Vec3& from, const Vec3& to, NavMap::Path* path,
@@ -907,6 +924,19 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       party_.invite_from.clear();
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
     case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
+    case brain::kUseItem: {
+      uint64_t press = use_item(a.guid, &reason);
+      return press ? press : refused(reason);
+    }
+    case brain::kEquip: return errands_.equip(a.guid, Loop::clock_ms());
+    case brain::kVendorList: return errands_.vendor_list(a.guid, Loop::clock_ms());
+    case brain::kSell: return errands_.sell(a.guid, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
+    case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
+    case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms());
+    case brain::kQuestHello: return errands_.quest_hello(a.guid, Loop::clock_ms());
+    case brain::kQuestAccept: return errands_.quest_accept(a.guid, a.spell, Loop::clock_ms());
+    case brain::kQuestTurnIn:
+      return errands_.quest_turn_in(a.guid, a.spell, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
     case brain::kLeaveParty:
       if (!party_.in_group) return refused("not in a group");
       return conn_->send(op::CMSG_GROUP_DISBAND) ? 1 : refused("no connection");
@@ -918,6 +948,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
 // shared by every character in the process, so each name is asked for once.
 void Character::names_tick() {
   if (state_ != State::in_world || !conn_) return;
+  auto upkeep_begin = std::chrono::steady_clock::now();
   for (const Entity& e : world_.entities()) {
     if (e.type == ObjectType::unit) Names::get().creature(e.entry());
     else if (e.type == ObjectType::item || e.type == ObjectType::container) Names::get().item(e.entry());
@@ -934,6 +965,33 @@ void Character::names_tick() {
     w.u32(entry);
     conn_->send(op::CMSG_ITEM_QUERY_SINGLE, w);
   }
+  std::vector<LoggedQuest> log = quest_log(world_, self_.guid);
+  uint32_t log_mark = 0;
+  for (const LoggedQuest& q : log) {
+    Names::get().quest(q.id);
+    log_mark = log_mark * 31 + q.id * 7 + q.complete + q.counts[0] + q.counts[1] + q.counts[2] + q.counts[3];
+  }
+  for (uint32_t quest : Names::get().take_wanted_quests(4)) {
+    Writer w(4);
+    w.u32(quest);
+    conn_->send(op::CMSG_QUEST_QUERY, w);
+  }
+  for (const VendorItem& item : errands_.vendor().items) Names::get().item(item.entry);
+  for (uint32_t entry : errands_.dialog().reward_choices) Names::get().item(entry);
+  errands_.poll(Loop::clock_ms());
+  // Which creatures have quest business with us changes when new ones come
+  // into view or the quest log moves; ask again then, and no more often.
+  uint64_t now = Loop::clock_ms(), creates = world_.stats().creates;
+  if ((creates != giver_seen_creates_ || log_mark != giver_seen_log_ || !giver_asked_ms_) &&
+      now - giver_asked_ms_ >= 2000) {
+    giver_seen_creates_ = creates;
+    giver_seen_log_ = log_mark;
+    giver_asked_ms_ = now;
+    errands_.ask_giver_status();
+  }
+  ++upkeep_runs_;
+  upkeep_total_us_ += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+      std::chrono::steady_clock::now() - upkeep_begin).count());
 }
 
 std::string Character::spell_label(uint32_t id) const {
@@ -973,12 +1031,154 @@ std::string Character::inventory_text() {
     uint32_t copper = me->u32(field::PLAYER_COINAGE);
     out += strf("money: %ug %us %uc\n", copper / 10000, copper / 100 % 100, copper % 100);
   }
-  for (const Entity& e : world_.entities()) {
-    if ((e.type != ObjectType::item && e.type != ObjectType::container) || e.u64(field::ITEM_OWNER) != self_.guid)
-      continue;
-    const ItemName* name = Names::get().item(e.entry());
-    out += strf("%ux %s (item %u)\n", e.u32(field::ITEM_STACK_COUNT) ? e.u32(field::ITEM_STACK_COUNT) : 1,
-                name ? name->name.c_str() : "?", e.entry());
+  Holdings held = holdings(world_, self_.guid);
+  out += strf("%zu items, %u free slots\n", held.items.size(), held.free_slots);
+  for (const HeldItem& h : held.items) {
+    const ItemName* info = Names::get().item(h.entry);
+    std::string where = h.worn() ? strf("worn %u", h.slot) : h.is_bag() ? strf("bag %u", h.slot)
+                        : h.bag == 255 ? strf("pack %u", h.slot - 23) : strf("bag %u/%u", h.bag, h.slot);
+    out += strf("%-10s %016llx  %ux %s (item %u)", where.c_str(), static_cast<unsigned long long>(h.guid),
+                h.count, info ? info->name.c_str() : "?", h.entry);
+    if (info && info->complete) {
+      if (info->sell_price) out += strf(", sells %uc", info->sell_price);
+      if (info->inventory_type) out += strf(", wearable (type %u, level %u)", info->inventory_type, info->required_level);
+      if (info->delay_ms) out += strf(", %.1f dps", static_cast<double>(info->dps()));
+      if (info->armor) out += strf(", %u armor", info->armor);
+      if (info->use_spell) out += ", use: " + spell_label(info->use_spell);
+    }
+    if (h.max_durability) out += strf(", durability %u/%u", h.durability, h.max_durability);
+    out += "\n";
+  }
+  return out;
+}
+
+uint64_t Character::use_item(uint64_t item, std::string* why) {
+  // The packet names a bag position, so the item has to be found first.
+  Holdings held = holdings(world_, self_.guid);
+  const HeldItem* at = held.find(item);
+  if (!at) {
+    *why = "not holding that item";
+    return 0;
+  }
+  const ItemName* info = Names::get().item(at->entry);
+  return caster_.press_item(at->bag, at->slot, item, info ? info->use_spell : 0, Loop::clock_ms());
+}
+
+// An item named by guid, or by entry number for whichever one is held.
+bool Character::item_arg(std::string_view text, uint64_t* guid) {
+  while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
+  size_t end = text.find(' ');
+  std::string word(text.substr(0, end));
+  if (word.empty()) return false;
+  if (word.size() > 8) return parse_guid(word, guid);
+  Holdings held = holdings(world_, self_.guid);
+  const HeldItem* at = held.first_of(static_cast<uint32_t>(strtoul(word.c_str(), nullptr, 10)));
+  if (!at) return false;
+  *guid = at->guid;
+  return true;
+}
+
+std::string Character::errands_text() {
+  uint64_t now = Loop::clock_ms();
+  errands_.poll(now);
+  std::string out;
+  for (const Errand& e : errands_.errands()) {
+    out += strf("errand %llu %s", static_cast<unsigned long long>(e.id), errand_kind_name(e.kind));
+    switch (e.kind) {
+      case Errand::Kind::equip:
+      case Errand::Kind::sell: {
+        const ItemName* info = Names::get().item(e.arg);
+        out += strf(" %s", info ? info->name.c_str() : strf("item %llx", static_cast<unsigned long long>(e.guid)).c_str());
+        if (e.kind == Errand::Kind::sell && e.count) out += strf(" x%u", e.count);
+        break;
+      }
+      case Errand::Kind::buy: {
+        const ItemName* info = Names::get().item(e.arg);
+        out += strf(" %ux %s", e.count, info ? info->name.c_str() : strf("item %u", e.arg).c_str());
+        break;
+      }
+      case Errand::Kind::quest_accept:
+      case Errand::Kind::quest_turn_in: {
+        const QuestInfo* info = Names::get().quest(e.arg);
+        out += strf(" %u %s", e.arg, info ? info->title.c_str() : "");
+        break;
+      }
+      case Errand::Kind::vendor_list:
+        if (e.stage == Errand::Stage::done) out += strf(" (%u items)", e.count);
+        break;
+      case Errand::Kind::quest_hello:
+        if (e.stage == Errand::Stage::done && e.note.empty()) out += strf(" (%u quests)", e.count);
+        break;
+      default:
+        break;
+    }
+    out += strf(": %s", errand_stage_name(e.stage));
+    if (e.stage == Errand::Stage::failed && e.code) out += strf(" (server code %u)", e.code);
+    if (e.kind == Errand::Kind::quest_turn_in && e.stage == Errand::Stage::done)
+      out += strf(", paid %u xp and %u copper", e.xp, e.money);
+    if (!e.note.empty()) out += " (" + e.note + ")";
+    if (e.resolved_ms) out += strf(" after %llu ms", static_cast<unsigned long long>(e.resolved_ms - e.started_ms));
+    out += "\n";
+  }
+  return out.empty() ? "no errands yet\n" : out;
+}
+
+std::string Character::quests_text() {
+  std::vector<LoggedQuest> log = quest_log(world_, self_.guid);
+  if (log.empty()) return "no quests\n";
+  Holdings held = holdings(world_, self_.guid);
+  std::string out;
+  for (const LoggedQuest& q : log) {
+    const QuestInfo* info = Names::get().quest(q.id);
+    out += strf("quest %u %s%s%s\n", q.id, info ? info->title.c_str() : "(not described yet)",
+                q.complete ? "  [complete]" : "", q.failed ? "  [failed]" : "");
+    if (!info) continue;
+    for (const QuestObjective& need : info->needs) {
+      if (need.kind == QuestObjective::item) {
+        const ItemName* item = Names::get().item(need.target);
+        out += strf("  item %s: %u/%u\n", item ? item->name.c_str() : strf("%u", need.target).c_str(),
+                    held.count_of(need.target), need.count);
+      } else {
+        const CreatureName* c = need.kind == QuestObjective::creature ? Names::get().creature(need.target) : nullptr;
+        out += strf("  %s %s: %u/%u\n", need.kind == QuestObjective::creature ? "kill" : "object",
+                    !need.text.empty() ? need.text.c_str() : c ? c->name.c_str() : strf("%u", need.target).c_str(),
+                    q.counts[need.log_index], need.count);
+      }
+    }
+    if (info->needs.empty()) out += "  " + info->objectives + "\n";
+  }
+  return out;
+}
+
+std::string Character::vendor_text() {
+  const Vendor& v = errands_.vendor();
+  if (!v.npc) return "no vendor list received yet (vendor <guid>)\n";
+  std::string out = strf("vendor %llx, %zu items\n", static_cast<unsigned long long>(v.npc), v.items.size());
+  for (const VendorItem& item : v.items) {
+    const ItemName* info = Names::get().item(item.entry);
+    out += strf("  %-28s item %-6u %uc", info ? info->name.c_str() : "?", item.entry, item.price);
+    if (item.buy_count > 1) out += strf(" per %u", item.buy_count);
+    if (item.available >= 0) out += strf(", %d left", item.available);
+    if (item.extended_cost) out += ", special cost";
+    out += "\n";
+  }
+  return out;
+}
+
+std::string Character::dialog_text() {
+  const Dialog& d = errands_.dialog();
+  if (!d.npc) return "no quest giver has answered yet (quest hello <guid>)\n";
+  std::string out = strf("quest giver %llx\n", static_cast<unsigned long long>(d.npc));
+  for (const DialogQuest& q : d.quests)
+    out += strf("  quest %u %s (level %d)%s\n", q.id, q.title.c_str(), q.level, q.icon == 2 ? " on offer" : "");
+  if (d.detail_quest) out += strf("  offers quest %u %s: %s\n", d.detail_quest, d.detail_title.c_str(), d.detail_objectives.c_str());
+  if (d.reward_quest) {
+    out += strf("  ready to pay out quest %u", d.reward_quest);
+    for (size_t i = 0; i < d.reward_choices.size(); ++i) {
+      const ItemName* info = Names::get().item(d.reward_choices[i]);
+      out += strf("%s choice %zu: %s", i ? "," : "; ", i, info ? info->name.c_str() : strf("item %u", d.reward_choices[i]).c_str());
+    }
+    out += "\n";
   }
   return out;
 }
@@ -1067,6 +1267,10 @@ std::string Character::brain_text() {
                          static_cast<unsigned long long>(brain_actions_),
                          static_cast<unsigned long long>(brain_refused_));
   if (!brain_last_refusal_.empty()) out += "last_not_carried_out=" + brain_last_refusal_ + "\n";
+  out += strf("tick_mean_us=%llu\nobserve_mean_us=%llu\nupkeep_mean_us=%llu\n",
+              static_cast<unsigned long long>(brain_ticks_ ? tick_total_us_ / brain_ticks_ : 0),
+              static_cast<unsigned long long>(brain_ticks_ ? observe_total_us_ / brain_ticks_ : 0),
+              static_cast<unsigned long long>(upkeep_runs_ ? upkeep_total_us_ / upkeep_runs_ : 0));
   out += strf("path_queries=%llu\npath_last_us=%llu\npath_max_us=%llu\npath_mean_us=%llu\n",
               static_cast<unsigned long long>(path_queries_), static_cast<unsigned long long>(path_last_us_),
               static_cast<unsigned long long>(path_max_us_),
@@ -1244,6 +1448,15 @@ std::string Character::near_text(float radius) {
                 e->health(), e->max_health(), e->spline.active(now) ? " moving" : "",
                 e->in_combat() ? " combat" : "", e->dead() ? " dead" : "",
                 (e->u32(field::UNIT_DYNAMIC_FLAGS) & field::kDynLootable) ? " lootable" : "");
+    if (e->type == ObjectType::unit) {
+      uint32_t npc = e->u32(field::UNIT_NPC_FLAGS);
+      uint8_t quest = errands_.giver_status(e->guid);
+      std::string marks = std::string(npc & 0x80 ? " vendor" : "") + (npc & 0x1000 ? " repairs" : "") +
+                          (npc & 0x10 ? " trainer" : "") +
+                          (quest == 8 ? " quest-offer" : quest == 10 || quest == 9 ? " quest-reward"
+                           : quest == 5 ? " quest-unfinished" : quest > 1 ? strf(" quest-status-%u", quest) : "");
+      if (!marks.empty()) out.insert(out.size() - 1, marks);
+    }
   }
   return out.empty() ? "nothing nearby\n" : out;
 }
@@ -1301,6 +1514,58 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "loots") return loots_text();
   if (verb == "inventory") return inventory_text();
+  if (verb == "errands") return errands_text();
+  if (verb == "quests") return quests_text();
+  if (verb == "dialog") return dialog_text();
+  if (verb == "use" || verb == "equip" || verb == "sell") {
+    uint64_t guid = 0;
+    if (!item_arg(rest, &guid)) return "usage: " + std::string(verb) + " <item guid | item id held>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t now = Loop::clock_ms();
+    if (verb == "use") {
+      std::string why;
+      uint64_t press = use_item(guid, &why);
+      return press ? strf("press %llu: sent\n", static_cast<unsigned long long>(press)) : why + "\n";
+    }
+    size_t space = rest.find_first_not_of(' ');
+    space = space == std::string_view::npos ? space : rest.find(' ', space);
+    uint32_t count = space == std::string_view::npos ? 0 : static_cast<uint32_t>(strtoul(std::string(rest.substr(space)).c_str(), nullptr, 10));
+    uint64_t id = verb == "equip" ? errands_.equip(guid, now) : errands_.sell(guid, count, now);
+    return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "vendor" || verb == "repair") {
+    uint64_t guid = 0;
+    if (verb == "vendor" && rest.empty()) return vendor_text();
+    if (!parse_guid(rest, &guid)) return "usage: " + std::string(verb) + " <guid>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t id = verb == "vendor" ? errands_.vendor_list(guid, Loop::clock_ms()) : errands_.repair(guid, Loop::clock_ms());
+    return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "buy") {
+    unsigned entry = 0, count = 1;
+    if (sscanf(std::string(rest).c_str(), "%u %u", &entry, &count) < 1) return "usage: buy <item id> [count]\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t id = errands_.buy(entry, count, Loop::clock_ms());
+    const Errand& e = errands_.errands().back();
+    return strf("errand %llu: %s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage),
+                e.note.empty() ? "" : (" (" + e.note + ")").c_str());
+  }
+  if (verb == "quest") {
+    char what[16] = {}, guid_text[32] = {};
+    unsigned quest = 0, choice = 0;
+    int n = sscanf(std::string(rest).c_str(), "%15s %31s %u %u", what, guid_text, &quest, &choice);
+    uint64_t guid = 0;
+    std::string_view w(what);
+    bool ok = n >= 2 && parse_guid(guid_text, &guid) &&
+              (w == "hello" || ((w == "accept" || w == "turnin") && n >= 3));
+    if (!ok) return "usage: quest hello <guid> | quest accept <guid> <quest id> | quest turnin <guid> <quest id> [reward]\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t now = Loop::clock_ms();
+    uint64_t id = w == "hello" ? errands_.quest_hello(guid, now)
+                  : w == "accept" ? errands_.quest_accept(guid, quest, now)
+                                  : errands_.quest_turn_in(guid, quest, choice, now);
+    return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
   if (verb == "spell") {
     SpellInfo info;
     auto id = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
@@ -1384,7 +1649,7 @@ std::string Character::ctl(std::string_view command) {
     SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
     brain::Observation o;
     build_observation(self, world_, caster_, mover_, party_, config_.bar, brain_ticks_, Loop::clock_ms(), &o,
-                      &looter_, spells_);
+                      &looter_, spells_, &errands_);
     return observation_text(o);
   }
   if (verb == "cast") {
@@ -1447,7 +1712,9 @@ std::string Character::ctl(std::string_view command) {
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
-         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
+         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | use <item> | equip <item> | vendor [guid] | "
+         "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | "
+         "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

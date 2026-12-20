@@ -14,6 +14,7 @@
 #include "bus/bus.h"
 #include "data/spells.h"
 #include "game/caster.h"
+#include "game/errands.h"
 #include "game/loot.h"
 #include "game/mover.h"
 #include "game/party.h"
@@ -56,6 +57,7 @@ struct BrainContext {
   std::string name;   // The character's name.
   uint64_t guid = 0;
   const SpellData* spells = nullptr;
+  const Errands* errands = nullptr;  // For the vendor list and quest dialogue, which are not in the observation.
 };
 
 // "none", "lua:<script path>" or "external:<socket path>". Returns null with
@@ -77,7 +79,7 @@ struct SelfView {
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
                        const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
                        brain::Observation* out, Looter* looter = nullptr,
-                       const SpellData* spells = nullptr);
+                       const SpellData* spells = nullptr, Errands* errands = nullptr);
 
 // A short human-readable rendering, for `wb ctl <name> obs`.
 std::string observation_text(const brain::Observation& observation);

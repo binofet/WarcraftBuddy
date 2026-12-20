@@ -1,0 +1,38 @@
+// What the character holds and what it has been asked to do, read straight
+// from its own update fields. Nothing here is kept: each call looks again.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+#include "game/world.h"
+
+namespace wb {
+
+struct HeldItem {
+  uint64_t guid = 0;
+  uint32_t entry = 0, count = 1, durability = 0, max_durability = 0;
+  uint8_t bag = 255;   // 255: the character itself (equipment and backpack); 19-22: a bag.
+  uint8_t slot = 0;    // On the character: 0-18 worn, 19-22 bags, 23-38 backpack.
+  bool worn() const { return bag == 255 && slot < 19; }
+  bool is_bag() const { return bag == 255 && slot >= 19 && slot < 23; }
+};
+
+struct Holdings {
+  std::vector<HeldItem> items;
+  uint32_t free_slots = 0;   // Empty backpack and bag slots.
+  const HeldItem* find(uint64_t guid) const;
+  const HeldItem* first_of(uint32_t entry) const;  // Unworn first.
+  uint32_t count_of(uint32_t entry) const;
+  uint32_t damaged() const;
+};
+Holdings holdings(const World& world, uint64_t self);
+
+struct LoggedQuest {
+  uint8_t slot = 0;
+  uint32_t id = 0;
+  bool complete = false, failed = false;
+  uint16_t counts[4] = {};
+};
+std::vector<LoggedQuest> quest_log(const World& world, uint64_t self);
+
+}  // namespace wb

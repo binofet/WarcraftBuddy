@@ -41,6 +41,12 @@ enum : uint16_t {
   UNIT_BASE_MANA = 0x78,
   ITEM_OWNER = 0x06,           // 2
   ITEM_STACK_COUNT = 0x0e,
+  ITEM_DURABILITY = 0x3c,
+  ITEM_MAX_DURABILITY = 0x3d,
+  CONTAINER_NUM_SLOTS = 0x40,
+  CONTAINER_SLOTS = 0x42,      // 36 x 2: item guids
+  PLAYER_QUEST_LOG = 0x9e,     // 25 x 5: id, state, four 16-bit counts, time
+  PLAYER_INV_SLOTS = 0x144,    // 39 x 2: equipment 0-18, bags 19-22, backpack 23-38
   UNIT_END = 0x94,
 
   PLAYER_FLAGS = 0x96,

@@ -19,13 +19,17 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 3;
+constexpr uint16_t kVersion = 4;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
 constexpr int kUnitAuraSlots = 4;
 constexpr int kBarSlots = 12;       // The spells this character watches cooldowns for.
 constexpr int kPartySlots = 4;      // Party members other than this character.
+constexpr int kErrandSlots = 4;     // Most recent errands, newest first.
+constexpr int kQuestSlots = 12;     // Quest log entries, in log order.
+constexpr int kObjectiveSlots = 6;
+constexpr int kItemSlots = 64;      // Worn items first, then bag contents.
 constexpr int kPressSlots = 4;      // Most recent presses, newest first.
 constexpr float kViewYards = 60.0f; // Units beyond this are not observed, party members excepted.
 
@@ -75,7 +79,51 @@ struct ObsPress {           // 24 bytes
   uint8_t pad;
 };
 
-struct ObsUnit {            // 144 bytes
+struct ObsErrand {          // 32 bytes
+  uint64_t guid;            // The item, or the creature spoken to.
+  uint32_t id;              // 0 when the slot is empty.
+  uint32_t arg;             // Quest id, or item entry.
+  uint32_t count;
+  uint32_t code;            // The server's error code when failed.
+  float age_s;
+  uint8_t kind;             // 1 equip 2 vendor_list 3 sell 4 buy 5 repair 6 quest_hello 7 quest_accept 8 quest_turn_in
+  uint8_t stage;            // 0 not_sent 1 sent 2 done 3 failed 4 unknown
+  uint8_t pad[2];
+};
+
+struct ObsObjective {       // 12 bytes
+  uint32_t target;          // Creature or object entry, or item id.
+  uint16_t have, need;
+  uint8_t kind;             // 0 none 1 creature 2 gameobject 3 item
+  uint8_t pad[3];
+};
+
+struct ObsQuest {           // 80 bytes
+  uint32_t id;
+  uint8_t complete;         // Every objective met: ready to turn in.
+  uint8_t failed;
+  uint8_t known;            // The objectives below are filled in (the server has described the quest).
+  uint8_t pad;
+  ObsObjective objectives[kObjectiveSlots];
+};
+
+struct ObsItem {            // 32 bytes
+  uint64_t guid;
+  uint32_t entry;
+  uint32_t sell_price;      // Copper each; 0 until the server has described the item.
+  uint32_t use_spell;       // What using it casts; 0 for none or not yet known.
+  uint16_t count;
+  uint8_t bag, slot;        // Bag 255: on the character (slot 0-18 worn, 19-22 bags, 23-38 backpack).
+  uint8_t worn;
+  uint8_t inventory_type;   // 0: cannot be worn.
+  uint8_t quality;
+  uint8_t damaged;          // Durability below its maximum.
+  uint8_t required_level;
+  uint8_t known;            // The server has described the item.
+  uint8_t pad[2];
+};
+
+struct ObsUnit {            // 152 bytes
   uint64_t guid;
   uint64_t target;          // Who it is targeting.
   uint32_t entry;           // Creature template; 0 for players.
@@ -97,6 +145,8 @@ struct ObsUnit {            // 144 bytes
   uint8_t race;
   uint8_t targeting_me;
   uint8_t in_party;
+  uint8_t quest_status;     // 0 none 5 unfinished quest of ours 8 quest on offer 10 will pay out
+  uint8_t pad[7];
   ObsAura auras[kUnitAuraSlots];
 };
 
@@ -143,10 +193,16 @@ struct Observation {
   uint8_t pending_invite;   // Someone has invited this character to a group.
   uint32_t money;           // Copper.
   uint32_t base_mana;
-  uint32_t pad;
+  uint8_t quest_count;      // Quests in the log, which may exceed the slots below.
+  uint8_t item_count;       // Items held, likewise.
+  uint8_t free_slots;       // Empty bag slots.
+  uint8_t pad;
   ObsBar bar[kBarSlots];
   ObsPress presses[kPressSlots];
   ObsLoot loot;
+  ObsErrand errands[kErrandSlots];
+  ObsQuest quests[kQuestSlots];
+  ObsItem items[kItemSlots];
   ObsAura auras[kSelfAuraSlots];
   ObsMember party[kPartySlots];
   ObsUnit units[kUnitSlots];
@@ -167,6 +223,15 @@ enum ActionKind : uint8_t {
   kDeclineInvite = 11,
   kLeaveParty = 12,
   kLoot = 13,        // guid: open it, take everything, close it
+  kUseItem = 14,     // guid: an item held
+  kEquip = 15,       // guid: an item held
+  kVendorList = 16,  // guid: the vendor; its list arrives as an errand
+  kSell = 17,        // guid: an item held; param: how many (0 all); to the vendor last listed
+  kBuy = 18,         // spell: item entry; param: how many; from the vendor last listed
+  kRepair = 19,      // guid: the vendor
+  kQuestHello = 20,  // guid: the quest giver
+  kQuestAccept = 21, // guid: the quest giver; spell: quest id
+  kQuestTurnIn = 22, // guid: the quest giver; spell: quest id; param: which reward (from 0)
   kActionKinds
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
@@ -197,10 +262,14 @@ static_assert(sizeof(ObsAura) == 12);
 static_assert(sizeof(ObsBar) == 28);
 static_assert(sizeof(ObsLoot) == 24);
 static_assert(sizeof(ObsPress) == 24);
-static_assert(sizeof(ObsUnit) == 144);
+static_assert(sizeof(ObsUnit) == 152);
+static_assert(sizeof(ObsErrand) == 32);
+static_assert(sizeof(ObsQuest) == 80);
+static_assert(sizeof(ObsItem) == 32);
 static_assert(sizeof(ObsMember) == 64);
-static_assert(sizeof(Observation) == 128 + 28 * kBarSlots + 24 * kPressSlots + 24 + 12 * kSelfAuraSlots +
-                                          64 * kPartySlots + 144 * kUnitSlots);
+static_assert(sizeof(Observation) == 128 + 28 * kBarSlots + 24 * kPressSlots + 24 + 32 * kErrandSlots +
+                                         80 * kQuestSlots + 32 * kItemSlots + 12 * kSelfAuraSlots +
+                                          64 * kPartySlots + 152 * kUnitSlots);
 static_assert(sizeof(Action) == 40);
 static_assert(sizeof(ActionsHeader) == 16);
 

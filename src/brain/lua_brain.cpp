@@ -157,6 +157,76 @@ void push_observation(lua_State* L, const Observation& o) {
     if (o.loot.stage == 4) set(L, "error", static_cast<double>(o.loot.error));
     lua_setfield(L, -2, "loot");
   }
+  set(L, "free_slots", static_cast<double>(o.free_slots));
+
+  lua_createtable(L, kItemSlots, 0);
+  int items = 0;
+  for (const ObsItem& it : o.items) {
+    if (!it.guid) continue;
+    lua_createtable(L, 0, 12);
+    set_guid(L, "guid", it.guid);
+    set(L, "entry", static_cast<double>(it.entry));
+    set(L, "count", static_cast<double>(it.count));
+    set(L, "bag", static_cast<double>(it.bag));
+    set(L, "slot", static_cast<double>(it.slot));
+    set(L, "worn", it.worn != 0);
+    set(L, "damaged", it.damaged != 0);
+    set(L, "quality", static_cast<double>(it.quality));
+    if (const ItemName* info = Names::get().item(it.entry)) set(L, "name", info->name.c_str());
+    if (it.known) {
+      set(L, "sell_price", static_cast<double>(it.sell_price));
+      set(L, "inventory_type", static_cast<double>(it.inventory_type));
+      set(L, "required_level", static_cast<double>(it.required_level));
+      if (it.use_spell) set(L, "use_spell", static_cast<double>(it.use_spell));
+    }
+    lua_rawseti(L, -2, ++items);
+  }
+  lua_setfield(L, -2, "items");
+
+  static const char* const objective_kinds[] = {"none", "creature", "gameobject", "item"};
+  lua_createtable(L, kQuestSlots, 0);
+  int quests = 0;
+  for (const ObsQuest& q : o.quests) {
+    if (!q.id) continue;
+    lua_createtable(L, 0, 6);
+    set(L, "id", static_cast<double>(q.id));
+    set(L, "complete", q.complete != 0);
+    set(L, "failed", q.failed != 0);
+    const QuestInfo* info = Names::get().quest(q.id);
+    if (info) set(L, "title", info->title.c_str());
+    lua_createtable(L, kObjectiveSlots, 0);
+    int shown = 0;
+    for (const ObsObjective& obj : q.objectives) {
+      if (!obj.kind) continue;
+      lua_createtable(L, 0, 5);
+      set(L, "kind", objective_kinds[obj.kind < 4 ? obj.kind : 0]);
+      set(L, "id", static_cast<double>(obj.target));
+      set(L, "have", static_cast<double>(obj.have));
+      set(L, "need", static_cast<double>(obj.need));
+      set(L, "done", obj.have >= obj.need);
+      lua_rawseti(L, -2, ++shown);
+    }
+    lua_setfield(L, -2, "objectives");
+    lua_rawseti(L, -2, ++quests);
+  }
+  lua_setfield(L, -2, "quests");
+
+  lua_createtable(L, kErrandSlots, 0);
+  int errands = 0;
+  for (const ObsErrand& e : o.errands) {
+    if (!e.id) continue;
+    lua_createtable(L, 0, 8);
+    set(L, "id", static_cast<double>(e.id));
+    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 9 ? e.kind : 0)));
+    set(L, "stage", errand_stage_name(static_cast<Errand::Stage>(e.stage < 5 ? e.stage : 4)));
+    set_guid(L, "guid", e.guid);
+    set(L, "arg", static_cast<double>(e.arg));
+    set(L, "count", static_cast<double>(e.count));
+    set(L, "code", static_cast<double>(e.code));
+    set(L, "age", static_cast<double>(e.age_s));
+    lua_rawseti(L, -2, ++errands);
+  }
+  lua_setfield(L, -2, "errands");
 
   set_guid(L, "party_leader", o.party_leader);
   set(L, "is_leader", o.is_leader != 0);
@@ -216,6 +286,13 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "in_party", u.in_party != 0);
     set(L, "dead", u.health == 0);
     set(L, "lootable", (u.dynamic_flags & field::kDynLootable) != 0);
+    set(L, "vendor", (u.npc_flags & 0x80) != 0);
+    set(L, "repairs", (u.npc_flags & 0x1000) != 0);
+    set(L, "quest_giver", (u.npc_flags & 0x2) != 0);
+    if (u.quest_status == 8) set(L, "quest", "offer");
+    else if (u.quest_status == 10 || u.quest_status == 9) set(L, "quest", "reward");
+    else if (u.quest_status == 5) set(L, "quest", "unfinished");
+    set(L, "quest_status", static_cast<double>(u.quest_status));
     if (u.entry)
       if (const CreatureName* name = Names::get().creature(u.entry)) set(L, "name", name->name.c_str());
     push_auras(L, u.auras, kUnitAuraSlots);
@@ -551,6 +628,111 @@ class LuaBrain final : public Brain {
     a.guid = check_guid(L, 1);
     return finish(L, a);
   }
+  // Errands. Each returns what happened to the request; its outcome shows up
+  // in obs.errands on a later tick.
+  static int errand(lua_State* L, uint8_t kind, bool with_guid, uint32_t number, float param) {
+    Action a{};
+    a.kind = kind;
+    if (with_guid) a.guid = check_guid(L, 1);
+    a.spell = number;
+    a.param = param;
+    return finish(L, a);
+  }
+  static int l_use_item(lua_State* L) { return errand(L, kUseItem, true, 0, 0); }
+  static int l_equip(lua_State* L) { return errand(L, kEquip, true, 0, 0); }
+  static int l_vendor(lua_State* L) { return errand(L, kVendorList, true, 0, 0); }
+  static int l_sell(lua_State* L) {
+    return errand(L, kSell, true, 0, static_cast<float>(luaL_optnumber(L, 2, 0)));
+  }
+  static int l_buy(lua_State* L) {
+    return errand(L, kBuy, false, static_cast<uint32_t>(luaL_checknumber(L, 1)),
+                  static_cast<float>(luaL_optnumber(L, 2, 1)));
+  }
+  static int l_repair(lua_State* L) { return errand(L, kRepair, true, 0, 0); }
+  static int l_quest_hello(lua_State* L) { return errand(L, kQuestHello, true, 0, 0); }
+  static int l_quest_accept(lua_State* L) {
+    return errand(L, kQuestAccept, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
+  }
+  static int l_quest_turn_in(lua_State* L) {
+    return errand(L, kQuestTurnIn, true, static_cast<uint32_t>(luaL_checknumber(L, 2)),
+                  static_cast<float>(luaL_optnumber(L, 3, 0)));
+  }
+  static int l_vendor_items(lua_State* L) {  // The last vendor list received, or nil.
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands || !errands->vendor().npc) return 0;
+    const Vendor& v = errands->vendor();
+    lua_createtable(L, 0, 2);
+    set_guid(L, "npc", v.npc);
+    lua_createtable(L, static_cast<int>(v.items.size()), 0);
+    int n = 0;
+    for (const VendorItem& item : v.items) {
+      lua_createtable(L, 0, 5);
+      set(L, "entry", static_cast<double>(item.entry));
+      set(L, "price", static_cast<double>(item.price));
+      set(L, "stack", static_cast<double>(item.buy_count));
+      set(L, "available", static_cast<double>(item.available));
+      if (const ItemName* info = Names::get().item(item.entry)) set(L, "name", info->name.c_str());
+      lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "items");
+    return 1;
+  }
+  static int l_dialog(lua_State* L) {  // What the last quest giver showed, or nil.
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands || !errands->dialog().npc) return 0;
+    const Dialog& d = errands->dialog();
+    lua_createtable(L, 0, 5);
+    set_guid(L, "npc", d.npc);
+    if (d.detail_quest) set(L, "offered", static_cast<double>(d.detail_quest));
+    if (d.reward_quest) set(L, "reward", static_cast<double>(d.reward_quest));
+    lua_createtable(L, static_cast<int>(d.reward_choices.size()), 0);
+    for (size_t i = 0; i < d.reward_choices.size(); ++i) {
+      lua_pushnumber(L, d.reward_choices[i]);
+      lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    lua_setfield(L, -2, "choices");
+    lua_createtable(L, static_cast<int>(d.quests.size()), 0);
+    int n = 0;
+    for (const DialogQuest& q : d.quests) {
+      lua_createtable(L, 0, 4);
+      set(L, "id", static_cast<double>(q.id));
+      set(L, "title", q.title.c_str());
+      set(L, "level", static_cast<double>(q.level));
+      set(L, "on_offer", q.icon == 2);
+      lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "quests");
+    return 1;
+  }
+  static int l_item(lua_State* L) {  // wb.item(entry) -> facts once the server has described it.
+    const ItemName* info = Names::get().item(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!info) return 0;
+    lua_createtable(L, 0, 12);
+    set(L, "name", info->name.c_str());
+    set(L, "quality", static_cast<double>(info->quality));
+    set(L, "class", static_cast<double>(info->item_class));
+    set(L, "subclass", static_cast<double>(info->subclass));
+    if (info->complete) {
+      set(L, "sell_price", static_cast<double>(info->sell_price));
+      set(L, "buy_price", static_cast<double>(info->buy_price));
+      set(L, "inventory_type", static_cast<double>(info->inventory_type));
+      set(L, "item_level", static_cast<double>(info->item_level));
+      set(L, "required_level", static_cast<double>(info->required_level));
+      set(L, "armor", static_cast<double>(info->armor));
+      set(L, "dps", static_cast<double>(info->dps()));
+      if (info->use_spell) set(L, "use_spell", static_cast<double>(info->use_spell));
+    }
+    return 1;
+  }
+  static int l_quest(lua_State* L) {  // wb.quest(id) -> title and objective text, once known.
+    const QuestInfo* info = Names::get().quest(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!info) return 0;
+    lua_createtable(L, 0, 3);
+    set(L, "title", info->title.c_str());
+    set(L, "objectives", info->objectives.c_str());
+    set(L, "level", static_cast<double>(info->level));
+    return 1;
+  }
   static int l_spell(lua_State* L) {  // wb.spell(id) -> facts from the client data, or nil.
     LuaBrain* brain = self(L);
     SpellInfo info;
@@ -646,7 +828,11 @@ class LuaBrain final : public Brain {
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
-        {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name}};
+        {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
+        {"use_item", l_use_item}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello},
+        {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
+        {"vendor_items", l_vendor_items}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);

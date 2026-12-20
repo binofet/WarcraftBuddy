@@ -18,6 +18,29 @@ struct CreatureName {
 struct ItemName {
   std::string name;
   uint32_t item_class = 0, subclass = 0, quality = 0;
+  uint32_t buy_price = 0, sell_price = 0;  // Copper.
+  uint32_t inventory_type = 0;             // 0: cannot be worn. 13 one-hand, 17 two-hand, 20 chest...
+  uint32_t item_level = 0, required_level = 0, stackable = 1, bag_slots = 0;
+  float damage_min = 0, damage_max = 0;
+  uint32_t delay_ms = 0, armor = 0;
+  uint32_t use_spell = 0;                  // Cast when the item is used; 0 if it has no use.
+  // The rest of the packet was read as expected. When false only the name,
+  // class and quality above are certain.
+  bool complete = false;
+  float dps() const { return delay_ms ? (damage_min + damage_max) * 500.0f / static_cast<float>(delay_ms) : 0; }
+};
+
+struct QuestObjective {
+  enum Kind : uint8_t { none, creature, gameobject, item };
+  Kind kind = none;
+  uint32_t target = 0, count = 0;
+  uint8_t log_index = 0;   // For creatures and objects: which of the log's four counters.
+  std::string text;
+};
+struct QuestInfo {
+  std::string title, objectives;
+  int32_t level = 0;
+  std::vector<QuestObjective> needs;
 };
 
 class Names {
@@ -27,14 +50,17 @@ class Names {
   // Null when not known yet; the entry is then marked wanted.
   const CreatureName* creature(uint32_t entry);
   const ItemName* item(uint32_t entry);
+  const QuestInfo* quest(uint32_t id);
   // Entries wanted and not yet requested by anyone, up to `max`; they are
   // marked requested.
   std::vector<uint32_t> take_wanted_creatures(size_t max);
   std::vector<uint32_t> take_wanted_items(size_t max);
+  std::vector<uint32_t> take_wanted_quests(size_t max);
 
   // SMSG_CREATURE_QUERY_RESPONSE and SMSG_ITEM_QUERY_SINGLE_RESPONSE.
   bool apply_creature(ByteView body);
   bool apply_item(ByteView body);
+  bool apply_quest(ByteView body);  // SMSG_QUEST_QUERY_RESPONSE.
   size_t creatures_known() const { return creatures_.size(); }
   size_t items_known() const { return items_.size(); }
 
@@ -42,7 +68,8 @@ class Names {
   // An entry with no value yet: 1 wanted, 2 requested, 3 the server has none.
   std::unordered_map<uint32_t, CreatureName> creatures_;
   std::unordered_map<uint32_t, ItemName> items_;
-  std::unordered_map<uint32_t, uint8_t> creature_state_, item_state_;
+  std::unordered_map<uint32_t, QuestInfo> quests_;
+  std::unordered_map<uint32_t, uint8_t> creature_state_, item_state_, quest_state_;
 };
 
 }  // namespace wb

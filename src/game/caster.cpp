@@ -96,8 +96,30 @@ void Caster::expire(uint64_t now_ms) {
 }
 
 uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_ms, uint32_t tag) {
+  return press_any(spell, target, now_ms, tag, 0, 0, 0);
+}
+
+uint64_t Caster::press_item(uint8_t bag, uint8_t slot, uint64_t item, uint32_t spell, uint64_t now_ms,
+                            uint32_t tag) {
+  return press_any(spell, SpellTarget{}, now_ms, tag, item, bag, slot);
+}
+
+bool Caster::fail_item(uint64_t item, uint8_t code, uint64_t now_ms) {
+  for (Press& p : presses_)
+    if (p.pending() && p.item == item) {
+      p.item_error = code;
+      p.note = "the server refused the item";
+      settle(p, Press::Stage::failed, now_ms);
+      return true;
+    }
+  return false;
+}
+
+uint64_t Caster::press_any(uint32_t spell, const SpellTarget& target, uint64_t now_ms, uint32_t tag,
+                           uint64_t item, uint8_t bag, uint8_t slot) {
   expire(now_ms);
   Press p;
+  p.item = item;
   p.id = next_id_++;
   p.spell = spell;
   p.tag = tag;
@@ -115,8 +137,9 @@ uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_m
       if (old.spell == spell) p.ambiguous_wire = true;
     }
 
-  Writer w(32);
-  w.u8(p.wire_id).u32(spell).u8(0);
+  Writer w(40);
+  if (item) w.u8(bag).u8(slot).u8(p.wire_id).u32(spell).u64(item).u32(0).u8(0);
+  else w.u8(p.wire_id).u32(spell).u8(0);
   uint32_t mask = (target.unit ? kTargetUnit : 0) | (target.has_destination ? kTargetDestination : 0);
   w.u32(mask);
   if (target.unit) write_packed(w, target.unit);
@@ -124,7 +147,7 @@ uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_m
     w.u8(0);  // Not on a transport.
     w.f32(target.destination.x).f32(target.destination.y).f32(target.destination.z);
   }
-  p.stage = send_(op::CMSG_CAST_SPELL, w) ? Press::Stage::sent : Press::Stage::not_sent;
+  p.stage = send_(item ? op::CMSG_USE_ITEM : op::CMSG_CAST_SPELL, w) ? Press::Stage::sent : Press::Stage::not_sent;
   if (p.stage == Press::Stage::not_sent) {
     p.note = "no connection";
     p.resolved_ms = now_ms;
@@ -151,7 +174,14 @@ const Press* Caster::find(uint64_t id) const {
 // or to a press already settled.
 Press* Caster::by_wire(uint8_t wire_id, uint32_t spell) {
   for (auto it = presses_.rbegin(); it != presses_.rend(); ++it)
-    if (it->pending() && it->wire_id == wire_id && it->spell == spell) return &*it;
+    if (it->pending() && it->wire_id == wire_id) {
+      if (it->spell == spell) return &*it;
+      // An item pressed before its spell was known: the server names it now.
+      if (it->item && !it->spell) {
+        it->spell = spell;
+        return &*it;
+      }
+    }
   return nullptr;
 }
 

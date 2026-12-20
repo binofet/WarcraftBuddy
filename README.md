@@ -62,11 +62,24 @@ Verified against a live AzerothCore realm (20 Dec 2026):
   charged). A hunting policy looted nine corpses between fights and the
   items appeared in the bags.
 
+- Items, vendors and quests: a character wore a looted belt, sold loot,
+  bought bread and ate it, was refused a purchase it could not afford, and
+  took and handed in quests. Left alone with `examples/brains/quester.lua`
+  it finished a kill quest, handed in three quests and took five more from
+  four different quest givers, with nothing in the policy naming a quest.
+
 An in-world character is one thread with about 1.5 MB of private memory and
 no measurable CPU time while standing or walking. Its resident size reads
 higher (15 MB, or about 60 MB with spell data) because that figure counts
 shared libraries, navigation tiles and the spell file, which are file-backed
 pages every `wb` process shares.
+
+A brain tick is the main running cost. In a tight loop a Lua tick takes about
+0.06 ms, but a character sleeps between ticks and wakes to cold caches, and
+then the same tick takes about 2.5 ms (`WB_BENCH=1 build/wb_selftest`). At
+the default four ticks a second on this machine under heavy load that
+measured about 28 ms of CPU a second per character, against 8 ms with no
+brain. Shrinking what a tick touches is the next efficiency work.
 
 Covered only by offline self-tests so far: speed-change, root and knockback
 acknowledgements, the Warden exchange beyond what the realm asked during those
@@ -115,7 +128,18 @@ build/wb ctl thrall brain input rest     # structured input to the policy's on_i
 build/wb ctl thrall spell 635            # what the client data says about a spell
 build/wb ctl thrall loot <guid>          # open a corpse, take everything, close it
 build/wb ctl thrall loots                # each loot attempt and what came of it
-build/wb ctl thrall inventory            # money and items
+build/wb ctl thrall inventory            # money and items, with what each is worth and does
+build/wb ctl thrall use 4540             # use an item (by item id held, or by guid)
+build/wb ctl thrall equip <item>
+build/wb ctl thrall vendor <guid>        # ask a vendor for its list; `vendor` alone shows it
+build/wb ctl thrall sell <item> [count]  # to the vendor last listed
+build/wb ctl thrall buy 4540 2
+build/wb ctl thrall repair <guid>
+build/wb ctl thrall quests               # the quest log with progress
+build/wb ctl thrall quest hello <guid>   # then `dialog` shows what the giver said
+build/wb ctl thrall quest accept <guid> <quest id>
+build/wb ctl thrall quest turnin <guid> <quest id> [reward]
+build/wb ctl thrall errands              # each of the above and what came of it
 build/wb ctl thrall invite Jaina         # group up; jaina: `accept`, `decline`, `leave`
 build/wb ctl thrall group                # who is in the group and how they are
 build/wb watch thrall 30                 # print thrall's spectator stream for 30 s
@@ -183,9 +207,12 @@ population can be packed many to a process.
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
 - **Brains are pluggable.** `src/brain/contract.h` is the whole contract: a
-  fixed 4488-byte `Observation` (self, 12 watched spells, the last 4 presses,
-  the last loot attempt, 16 auras, 4 party members, the 24 nearest units) and a 40-byte `Action` (move, approach,
-  stop, face, cast, cancel, attack, loot, accept, decline, leave). Both are packed, little-endian and free
+  fixed 7816-byte `Observation` (self, 12 watched spells, the last 4 presses,
+  the last loot attempt, the last 4 errands, 12 quests with their objectives,
+  64 items, 16 auras, 4 party members, the 24 nearest units) and a 40-byte
+  `Action` (move, approach, stop, face, cast, cancel, attack, loot, use, equip,
+  vendor list, sell, buy, repair, quest hello, accept and turn-in, and the
+  group actions). Both are packed, little-endian and free
   of pointers, so the same bytes are a C++ struct, a datagram, a training-log
   row and a tensor. Observations state what the server said (raw flags,
   faction and entry ids) and leave judgement to the brain.
@@ -209,6 +236,17 @@ population can be packed many to a process.
   money and every free item, and closes it. Each attempt records what the
   server offered, what actually left the window, what the bags refused, and
   the server's error if it said no; silence becomes unknown.
+- **Errands have outcomes too.** Wearing an item, a vendor's list, a sale, a
+  purchase, a repair and each step of the quest dialogue is an errand with
+  its own identity. It is done when the server says so or when the
+  character's own fields show it (the item is worn, the stack is gone, the
+  quest is in the log), failed with the server's code when refused, and
+  unknown after silence. Inventory and the quest log are not stored
+  anywhere: they are read from the character's update fields when asked.
+- **Quest givers are marked by the server.** The character asks which
+  creatures in view have quest business with it, when the view or its quest
+  log changes, so a brain sees `offer`, `reward` or `unfinished` on a unit
+  and needs no quest database.
 - **Parties are observed, coordination is the brains' own.** The observation
   carries the group: leader, up to four other members with health, power,
   position and name, and a pending invitation. A member the character can
@@ -266,7 +304,9 @@ in your group; `/wb list` shows them.
 
 ## Next
 
-1. Item use, equipping, vendors and quests.
+1. Cheaper brain ticks: a smaller working set per tick, tables built only
+   when a policy reads them, ticks driven by events instead of a clock.
+   Then trainers, quest objects in the world, and items used on a target.
 2. Following moving targets; swimming, falling, transports; route planning
    off the loop.
 3. A renderer for the spectator stream; chat and emotes in the stream; one

@@ -1,0 +1,96 @@
+#include "game/items.h"
+
+#include "game/update_fields.h"
+
+namespace wb {
+
+const HeldItem* Holdings::find(uint64_t guid) const {
+  for (const HeldItem& item : items)
+    if (item.guid == guid) return &item;
+  return nullptr;
+}
+
+const HeldItem* Holdings::first_of(uint32_t entry) const {
+  const HeldItem* worn = nullptr;
+  for (const HeldItem& item : items) {
+    if (item.entry != entry) continue;
+    if (!item.worn()) return &item;
+    if (!worn) worn = &item;
+  }
+  return worn;
+}
+
+uint32_t Holdings::count_of(uint32_t entry) const {
+  uint32_t n = 0;
+  for (const HeldItem& item : items)
+    if (item.entry == entry) n += item.count;
+  return n;
+}
+
+uint32_t Holdings::damaged() const {
+  uint32_t n = 0;
+  for (const HeldItem& item : items) n += item.durability < item.max_durability;
+  return n;
+}
+
+Holdings holdings(const World& world, uint64_t self) {
+  Holdings out;
+  const Entity* me = world.find(self);
+  if (!me) return out;
+  auto add = [&](uint64_t guid, uint8_t bag, uint8_t slot) -> const Entity* {
+    const Entity* e = world.find(guid);
+    HeldItem item;
+    item.guid = guid;
+    item.bag = bag;
+    item.slot = slot;
+    if (e) {
+      item.entry = e->entry();
+      item.count = e->u32(field::ITEM_STACK_COUNT) ? e->u32(field::ITEM_STACK_COUNT) : 1;
+      item.durability = e->u32(field::ITEM_DURABILITY);
+      item.max_durability = e->u32(field::ITEM_MAX_DURABILITY);
+    }
+    out.items.push_back(item);
+    return e;
+  };
+  for (uint8_t slot = 0; slot < 39; ++slot) {
+    uint64_t guid = me->u64(static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * slot));
+    if (!guid) {
+      out.free_slots += slot >= 23;
+      continue;
+    }
+    const Entity* e = add(guid, 255, slot);
+    if (slot < 19 || slot >= 23 || !e) continue;
+    uint32_t slots = e->u32(field::CONTAINER_NUM_SLOTS);
+    for (uint8_t i = 0; i < slots && i < 36; ++i) {
+      uint64_t inside = e->u64(static_cast<uint16_t>(field::CONTAINER_SLOTS + 2 * i));
+      if (inside) add(inside, slot, i);
+      else ++out.free_slots;
+    }
+  }
+  return out;
+}
+
+std::vector<LoggedQuest> quest_log(const World& world, uint64_t self) {
+  std::vector<LoggedQuest> out;
+  const Entity* me = world.find(self);
+  if (!me) return out;
+  for (uint8_t slot = 0; slot < 25; ++slot) {
+    auto base = static_cast<uint16_t>(field::PLAYER_QUEST_LOG + 5 * slot);
+    LoggedQuest q;
+    q.id = me->u32(base);
+    if (!q.id) continue;
+    q.slot = slot;
+    uint32_t state = me->u32(static_cast<uint16_t>(base + 1));
+    q.complete = state & 1;
+    q.failed = state & 2;
+    uint32_t low = me->u32(static_cast<uint16_t>(base + 2)), high = me->u32(static_cast<uint16_t>(base + 3));
+    q.counts[0] = static_cast<uint16_t>(low);
+    q.counts[1] = static_cast<uint16_t>(low >> 16);
+    q.counts[2] = static_cast<uint16_t>(high);
+    q.counts[3] = static_cast<uint16_t>(high >> 16);
+    out.push_back(q);
+  }
+  return out;
+}
+
+}  // namespace wb

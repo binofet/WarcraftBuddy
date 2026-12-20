@@ -16,6 +16,8 @@
 #include "brain/brain.h"
 #include "game/caster.h"
 #include "game/config.h"
+#include "game/errands.h"
+#include "game/items.h"
 #include "game/loot.h"
 #include "game/mover.h"
 #include "game/names.h"
@@ -174,6 +176,16 @@ class Character : public ActionSink {
   Caster caster_;
   Party party_;
   Looter looter_;
+  Errands errands_;
+  uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
+  uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
+  uint32_t giver_seen_log_ = 0;
+  uint64_t use_item(uint64_t item, std::string* why);
+  bool item_arg(std::string_view text, uint64_t* guid);
+  std::string errands_text();
+  std::string quests_text();
+  std::string vendor_text();
+  std::string dialog_text();
   const SpellData* spells_ = nullptr;
   Loop::TimerId names_timer_ = 0;
   void names_tick();

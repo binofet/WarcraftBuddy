@@ -1,4 +1,6 @@
 #include "brain/brain.h"
+#include "game/items.h"
+#include "game/names.h"
 
 #include <algorithm>
 #include <cmath>
@@ -119,7 +121,7 @@ std::unique_ptr<Brain> make_brain(const std::string& spec, const BrainContext& c
 
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
                        const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
-                       Observation* out, Looter* looter, const SpellData* spells) {
+                       Observation* out, Looter* looter, const SpellData* spells, Errands* errands) {
   memset(out, 0, sizeof(*out));
   Observation& o = *out;
   o.magic = kObservationMagic;
@@ -143,10 +145,10 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     o.health = me->health(), o.max_health = me->max_health();
     o.power_type = me->power_type();
     o.power = me->power(o.power_type), o.max_power = me->max_power(o.power_type);
-    o.level = static_cast<uint8_t>(me->level());
     o.in_combat = me->in_combat();
     o.money = me->u32(field::PLAYER_COINAGE);
     o.base_mana = me->u32(field::UNIT_BASE_MANA);
+    o.level = static_cast<uint8_t>(me->level());
     o.dead = me->dead();
     if (me->casting_spell && me->casting_until_ms > now_ms) {
       o.casting_spell = me->casting_spell;
@@ -181,6 +183,72 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
       o.loot.items_taken = static_cast<uint8_t>(a->taken());
       o.loot.items_left = static_cast<uint8_t>(a->items.size() - a->taken());
       o.loot.error = a->error;
+    }
+  }
+
+  // What is held, worn items first.
+  Holdings held = holdings(world, self.guid);
+  o.item_count = static_cast<uint8_t>(held.items.size() > 255 ? 255 : held.items.size());
+  o.free_slots = static_cast<uint8_t>(held.free_slots > 255 ? 255 : held.free_slots);
+  int item_slot = 0;
+  for (int pass = 0; pass < 2; ++pass)
+    for (const HeldItem& h : held.items) {
+      if (h.worn() != (pass == 0) || item_slot == kItemSlots) continue;
+      ObsItem& it = o.items[item_slot++];
+      it.guid = h.guid;
+      it.entry = h.entry;
+      it.count = static_cast<uint16_t>(h.count > 0xffff ? 0xffff : h.count);
+      it.bag = h.bag;
+      it.slot = h.slot;
+      it.worn = h.worn();
+      it.damaged = h.durability < h.max_durability;
+      if (const ItemName* info = Names::get().item(h.entry)) {
+        it.quality = static_cast<uint8_t>(info->quality);
+        if (info->complete) {
+          it.known = 1;
+          it.sell_price = info->sell_price;
+          it.use_spell = info->use_spell;
+          it.inventory_type = static_cast<uint8_t>(info->inventory_type);
+          it.required_level = static_cast<uint8_t>(info->required_level);
+        }
+      }
+    }
+
+  // The quest log, with each objective's progress.
+  std::vector<LoggedQuest> log = quest_log(world, self.guid);
+  o.quest_count = static_cast<uint8_t>(log.size());
+  for (size_t i = 0; i < log.size() && i < kQuestSlots; ++i) {
+    ObsQuest& q = o.quests[i];
+    q.id = log[i].id;
+    q.complete = log[i].complete;
+    q.failed = log[i].failed;
+    const QuestInfo* info = Names::get().quest(log[i].id);
+    if (!info) continue;
+    q.known = 1;
+    for (size_t n = 0; n < info->needs.size() && n < kObjectiveSlots; ++n) {
+      const QuestObjective& need = info->needs[n];
+      ObsObjective& obj = q.objectives[n];
+      obj.kind = need.kind;
+      obj.target = need.target;
+      obj.need = static_cast<uint16_t>(need.count);
+      uint32_t have = need.kind == QuestObjective::item ? held.count_of(need.target) : log[i].counts[need.log_index];
+      obj.have = static_cast<uint16_t>(have > 0xffff ? 0xffff : have);
+    }
+  }
+
+  if (errands) {
+    errands->poll(now_ms);
+    int slot = 0;
+    for (auto it = errands->errands().rbegin(); it != errands->errands().rend() && slot < kErrandSlots; ++it) {
+      ObsErrand& e = o.errands[slot++];
+      e.id = static_cast<uint32_t>(it->id);
+      e.guid = it->guid;
+      e.arg = it->arg;
+      e.count = it->count;
+      e.code = it->code;
+      e.age_s = static_cast<float>(now_ms - it->started_ms) / 1000.0f;
+      e.kind = static_cast<uint8_t>(it->kind);
+      e.stage = static_cast<uint8_t>(it->stage);
     }
   }
 
@@ -249,6 +317,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     u.race = e->race();
     u.targeting_me = u.target == self.guid;
     u.in_party = party.find(e->guid) != nullptr;
+    if (errands) u.quest_status = errands->giver_status(e->guid);
     fill_auras(*e, self.guid, now_ms, u.auras, kUnitAuraSlots);
   }
   o.unit_count = static_cast<uint16_t>(n);
@@ -292,11 +361,24 @@ std::string observation_text(const Observation& o) {
   std::string out = strf(
       "tick=%llu map=%u at=%.1f %.1f %.1f facing=%.2f\nhealth=%u/%u power=%u/%u (type %u)\n"
       "moving=%u (%.1f yd left) attacking=%u target=%llx in_combat=%u rooted=%u dead=%u casting=%u\n"
-      "money=%u base_mana=%u\n",
+      "money=%u base_mana=%u level=%u items=%u free_slots=%u quests=%u\n",
       static_cast<unsigned long long>(o.tick), o.map, o.x, o.y, o.z, o.orientation, o.health,
       o.max_health, o.power, o.max_power, o.power_type, o.moving, o.move_remaining_yd, o.attacking,
       static_cast<unsigned long long>(o.attack_target), o.in_combat, o.rooted, o.dead,
-      o.casting_spell, o.money, o.base_mana);
+      o.casting_spell, o.money, o.base_mana, o.level, o.item_count, o.free_slots, o.quest_count);
+  for (const ObsErrand& e : o.errands)
+    if (e.id)
+      out += strf("errand %u %s %s guid %llx arg %u code %u %.1fs ago\n", e.id,
+                  errand_kind_name(static_cast<Errand::Kind>(e.kind)),
+                  errand_stage_name(static_cast<Errand::Stage>(e.stage)),
+                  static_cast<unsigned long long>(e.guid), e.arg, e.code, e.age_s);
+  for (const ObsQuest& q : o.quests) {
+    if (!q.id) continue;
+    out += strf("quest %u%s%s", q.id, q.complete ? " complete" : "", q.failed ? " failed" : "");
+    for (const ObsObjective& obj : q.objectives)
+      if (obj.kind) out += strf("  [%u] %u %u/%u", obj.kind, obj.target, obj.have, obj.need);
+    out += "\n";
+  }
   if (o.loot.id)
     out += strf("loot %u of %llx stage %u gold %u taken %u left %u %.1fs ago\n", o.loot.id,
                 static_cast<unsigned long long>(o.loot.guid), o.loot.stage, o.loot.gold,

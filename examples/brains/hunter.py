@@ -13,7 +13,7 @@ or live with `wb ctl <name> brain use external:<socket path>`.
 
 The policy here is deliberately small: walk to the nearest living creature of
 the given kinds, attack it, and press the first bar spell when there is power
-for it. Layouts mirror src/brain/contract.h, version 3.
+for it. Layouts mirror src/brain/contract.h, version 4.
 """
 import os
 import socket
@@ -22,23 +22,31 @@ import sys
 
 BUS = struct.Struct("<IHHIQ")            # magic, kind, flags, seq, sender guid
 BUS_MAGIC, K_OBSERVATION, K_ACTIONS = 0x31424257, 40, 41
-HEAD = struct.Struct("<IHHIIQQQQQ4f4IIfff8B4B3I")  # 128 bytes
+HEAD = struct.Struct("<IHHIIQQQQQ4f4IIfff8B4B2I4B")  # 128 bytes; ends money, base mana, quests, items, free slots
 BAR = struct.Struct("<IfIfffBBBx")       # spell, cooldown, cost, cast time, range, friend range, known, power type, has data
 LOOT = struct.Struct("<QIIfBBBB")
+ERRAND = struct.Struct("<QIIIIfBB2x")     # guid, id, arg, count, code, age, kind, stage
+OBJECTIVE = struct.Struct("<IHHB3x")      # target, have, need, kind
+QUEST = struct.Struct("<IBBBx")           # id, complete, failed, known; then 6 objectives
+ITEM = struct.Struct("<QIIIHBBBBBBBB2x")  # guid, entry, sell price, use spell, count, bag, slot, worn, ...
 PRESS = struct.Struct("<QIIfBBBx")
 AURA = struct.Struct("<IfBBBx")
-UNIT = struct.Struct("<QQ9IIf3f4f8B")    # 96 bytes, then 4 auras
+UNIT = struct.Struct("<QQ9IIf3f4f8BB7x")  # 104 bytes (ends in_party, quest status), then 4 auras
 MEMBER = struct.Struct("<Q4I4f8B16s")  # 64 bytes
 BAR_SLOTS, PRESS_SLOTS, SELF_AURAS, UNIT_AURAS, UNIT_SLOTS, PARTY_SLOTS = 12, 4, 16, 4, 24, 4
+ERRAND_SLOTS, QUEST_SLOTS, OBJECTIVE_SLOTS, ITEM_SLOTS = 4, 12, 6, 64
+QUEST_SIZE = QUEST.size + OBJECTIVE_SLOTS * OBJECTIVE.size
+ERRANDS_TO_ITEMS = ERRAND_SLOTS * ERRAND.size + QUEST_SLOTS * QUEST_SIZE + ITEM_SLOTS * ITEM.size
 UNIT_SIZE = UNIT.size + UNIT_AURAS * AURA.size
-OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + LOOT.size + SELF_AURAS * AURA.size
+OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + LOOT.size + ERRANDS_TO_ITEMS
+            + SELF_AURAS * AURA.size
             + PARTY_SLOTS * MEMBER.size + UNIT_SLOTS * UNIT_SIZE)
 ACTIONS = struct.Struct("<IHHQ")
 ACTION = struct.Struct("<BBHIIfQ3fI")
-OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 3
+OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 4
 MOVE_TO, APPROACH, STOP, FACE, FACE_UNIT, CAST, CANCEL, ATTACK, STOP_ATTACK = range(1, 10)
 TAPPED_BY_OTHER = 0x4
-assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 144, 40, 4488)
+assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 152, 40, 7816)
 
 
 def parse(body):
@@ -51,7 +59,7 @@ def parse(body):
     me["bar"] = [BAR.unpack_from(body, at + i * BAR.size) for i in range(BAR_SLOTS)]
     at += BAR_SLOTS * BAR.size
     me["presses"] = [PRESS.unpack_from(body, at + i * PRESS.size) for i in range(PRESS_SLOTS)]
-    at += PRESS_SLOTS * PRESS.size + LOOT.size + SELF_AURAS * AURA.size + PARTY_SLOTS * MEMBER.size
+    at += PRESS_SLOTS * PRESS.size + LOOT.size + ERRANDS_TO_ITEMS + SELF_AURAS * AURA.size + PARTY_SLOTS * MEMBER.size
     units = []
     for i in range(me["unit_count"]):
         u = UNIT.unpack_from(body, at + i * UNIT_SIZE)

@@ -38,6 +38,8 @@ struct Press {
   uint64_t id = 0;
   uint32_t spell = 0;
   uint32_t tag = 0;         // The brain's own label for this press.
+  uint64_t item = 0;        // The item used, when the press was an item use.
+  uint8_t item_error = 0;   // The server's inventory error when it refused the item.
   SpellTarget target;
   uint8_t wire_id = 0;      // The one-byte cast counter the server echoes.
   Stage stage = Stage::not_sent;
@@ -67,6 +69,12 @@ class Caster {
 
   // Sends the press and returns its id. Always records it, sent or not.
   uint64_t press(uint32_t spell, const SpellTarget& target, uint64_t now_ms, uint32_t tag = 0);
+  // Uses an item from a bag position. `spell` is what the item casts when it
+  // is known (0 otherwise); the server decides either way.
+  uint64_t press_item(uint8_t bag, uint8_t slot, uint64_t item, uint32_t spell, uint64_t now_ms,
+                      uint32_t tag = 0);
+  // SMSG_INVENTORY_CHANGE_FAILURE naming an item whose use is unanswered.
+  bool fail_item(uint64_t item, uint8_t code, uint64_t now_ms);
   // Asks the server to cancel the cast in progress.
   bool cancel(uint32_t spell);
 
@@ -85,6 +93,8 @@ class Caster {
 
  private:
   Press* by_wire(uint8_t wire_id, uint32_t spell);
+  uint64_t press_any(uint32_t spell, const SpellTarget& target, uint64_t now_ms, uint32_t tag,
+                     uint64_t item, uint8_t bag, uint8_t slot);
   void resolve(Press& press, Press::Stage stage, uint64_t now_ms);
   // Settles a pending press from a server reply, or marks it unknown when
   // the reply cannot be told apart from an earlier press's.

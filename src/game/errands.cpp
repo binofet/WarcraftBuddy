@@ -1,0 +1,491 @@
+#include "game/errands.h"
+
+#include "base/log.h"
+#include "game/items.h"
+#include "net/opcodes.h"
+
+namespace wb {
+namespace {
+constexpr size_t kKeep = 32;
+constexpr uint64_t kTimeoutMs = 5000;
+
+Writer npc_quest(uint64_t npc, uint32_t quest) {
+  Writer w(16);
+  w.u64(npc).u32(quest);
+  return w;
+}
+
+// The quest rows shared by the gossip menu and the plain quest list.
+bool read_quests(Reader& r, uint32_t count, std::vector<DialogQuest>* out) {
+  if (count > 64) return false;
+  for (uint32_t i = 0; i < count; ++i) {
+    DialogQuest q;
+    q.id = r.u32();
+    q.icon = r.u32();
+    q.level = static_cast<int32_t>(r.u32());
+    r.u32();  // Flags.
+    r.u8();   // Repeatable.
+    q.title = std::string(r.cstr());
+    out->push_back(std::move(q));
+  }
+  return r.ok();
+}
+
+// Count-prefixed (item, count, display) triples.
+bool read_items(Reader& r, uint32_t limit, std::vector<uint32_t>* out) {
+  uint32_t count = r.u32();
+  if (count > limit) return false;
+  for (uint32_t i = 0; i < count; ++i) {
+    uint32_t item = r.u32();
+    r.u32(), r.u32();
+    if (out) out->push_back(item);
+  }
+  return r.ok();
+}
+}  // namespace
+
+const char* errand_kind_name(Errand::Kind kind) {
+  static const char* const names[] = {"none", "equip", "vendor_list", "sell", "buy",
+                                      "repair", "quest_hello", "quest_accept", "quest_turn_in"};
+  return names[static_cast<int>(kind)];
+}
+const char* errand_stage_name(Errand::Stage stage) {
+  static const char* const names[] = {"not_sent", "sent", "done", "failed", "unknown"};
+  return names[static_cast<int>(stage)];
+}
+
+Errand& Errands::begin(Errand::Kind kind, uint64_t guid, uint32_t arg, uint32_t count, uint64_t now_ms) {
+  poll(now_ms);
+  Errand e;
+  e.id = next_id_++;
+  e.kind = kind;
+  e.guid = guid;
+  e.arg = arg;
+  e.count = count;
+  e.started_ms = now_ms;
+  errands_.push_back(std::move(e));
+  // Old answered errands go; an unanswered one is never dropped.
+  for (auto it = errands_.begin(); errands_.size() > kKeep && it != errands_.end() - 1;)
+    it = it->pending() ? it + 1 : errands_.erase(it);
+  return errands_.back();
+}
+
+uint64_t Errands::post(Errand& e, uint32_t opcode, ByteView body) {
+  if (send_(opcode, body)) {
+    e.stage = Errand::Stage::sent;
+  } else {
+    e.note = "no connection";
+    e.resolved_ms = e.started_ms;
+  }
+  return e.id;
+}
+
+Errand* Errands::pending(Errand::Kind kind, uint64_t guid, uint32_t arg) {
+  for (Errand& e : errands_)  // Oldest first: replies come in the order asked.
+    if (e.pending() && e.kind == kind && (!guid || e.guid == guid) && (!arg || e.arg == arg)) return &e;
+  return nullptr;
+}
+
+void Errands::settle(Errand& e, Errand::Stage stage, uint64_t now_ms) {
+  e.stage = stage;
+  e.resolved_ms = now_ms;
+}
+
+bool Errands::any_pending() const {
+  for (const Errand& e : errands_)
+    if (e.pending()) return true;
+  return false;
+}
+
+void Errands::reset(uint64_t now_ms) {
+  for (Errand& e : errands_)
+    if (e.pending()) {
+      e.note = "connection ended";
+      settle(e, Errand::Stage::unknown, now_ms);
+    }
+  vendor_ = {};
+  dialog_ = {};
+  giver_status_.clear();
+}
+
+uint8_t Errands::giver_status(uint64_t guid) const {
+  auto it = giver_status_.find(guid);
+  return it == giver_status_.end() ? 0 : it->second;
+}
+
+void Errands::ask_giver_status() { send_(op::CMSG_QUESTGIVER_STATUS_MULTIPLE_QUERY, {}); }
+
+uint64_t Errands::equip(uint64_t item, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::equip, item, 0, 0, now_ms);
+  // The packet names a bag position, so the item has to be found first.
+  Holdings held = holdings(world_, *self_);
+  const HeldItem* at = held.find(item);
+  if (!at) {
+    e.note = "not holding that item";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  e.arg = at->entry;
+  Writer w(2);
+  w.u8(at->bag).u8(at->slot);
+  return post(e, op::CMSG_AUTOEQUIP_ITEM, w);
+}
+
+uint64_t Errands::vendor_list(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::vendor_list, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_LIST_INVENTORY, w);
+}
+
+uint64_t Errands::sell(uint64_t item, uint32_t count, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::sell, item, 0, count, now_ms);
+  if (!vendor_.npc) {
+    e.note = "no vendor list received yet";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  Holdings held = holdings(world_, *self_);
+  if (const HeldItem* at = held.find(item)) {
+    e.arg = at->entry;
+    e.held_before = at->count;
+    if (!e.count) e.count = at->count;
+  }
+  Writer w(20);
+  w.u64(vendor_.npc).u64(item).u32(count);  // 0 sells the whole stack.
+  return post(e, op::CMSG_SELL_ITEM, w);
+}
+
+uint64_t Errands::buy(uint32_t entry, uint32_t count, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::buy, vendor_.npc, entry, count ? count : 1, now_ms);
+  const VendorItem* row = nullptr;
+  for (const VendorItem& item : vendor_.items)
+    if (item.entry == entry) row = &item;
+  if (!row) {
+    e.note = vendor_.npc ? "the vendor's list does not have that item" : "no vendor list received yet";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  Writer w(21);
+  w.u64(vendor_.npc).u32(entry).u32(row->slot).u32(e.count).u8(0);
+  return post(e, op::CMSG_BUY_ITEM, w);
+}
+
+uint64_t Errands::repair(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::repair, npc, 0, 0, now_ms);
+  e.count = holdings(world_, *self_).damaged();
+  Writer w(17);
+  w.u64(npc).u64(0).u8(0);  // Every item, from the character's own purse.
+  return post(e, op::CMSG_REPAIR_ITEM, w);
+}
+
+uint64_t Errands::quest_hello(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::quest_hello, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_QUESTGIVER_HELLO, w);
+}
+
+uint64_t Errands::quest_accept(uint64_t npc, uint32_t quest, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::quest_accept, npc, quest, 0, now_ms);
+  Writer w = npc_quest(npc, quest);
+  w.u32(0);
+  return post(e, op::CMSG_QUESTGIVER_ACCEPT_QUEST, w);
+}
+
+uint64_t Errands::quest_turn_in(uint64_t npc, uint32_t quest, uint32_t choice, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::quest_turn_in, npc, quest, choice, now_ms);
+  return post(e, op::CMSG_QUESTGIVER_COMPLETE_QUEST, npc_quest(npc, quest));
+}
+
+void Errands::poll(uint64_t now_ms) {
+  if (!any_pending()) return;
+  Holdings held;
+  bool have_held = false;
+  auto look = [&]() -> const Holdings& {
+    if (!have_held) held = holdings(world_, *self_), have_held = true;
+    return held;
+  };
+  for (Errand& e : errands_) {
+    if (!e.pending()) continue;
+    bool late = now_ms - e.started_ms > kTimeoutMs;
+    switch (e.kind) {
+      case Errand::Kind::equip:
+        if (const HeldItem* at = look().find(e.guid); at && at->worn()) settle(e, Errand::Stage::done, now_ms);
+        break;
+      case Errand::Kind::sell: {
+        // Sold when the stack we saw has shrunk or gone. An item never seen
+        // proves nothing by being absent.
+        const HeldItem* at = look().find(e.guid);
+        if (e.held_before && (!at || at->count < e.held_before)) settle(e, Errand::Stage::done, now_ms);
+        break;
+      }
+      case Errand::Kind::repair: {
+        uint32_t damaged = look().damaged();
+        if (!damaged) {
+          settle(e, Errand::Stage::done, now_ms);
+        } else if (late) {
+          e.note = strf("%u item(s) still damaged", damaged);
+          settle(e, Errand::Stage::failed, now_ms);
+        }
+        break;
+      }
+      case Errand::Kind::quest_accept:
+        for (const LoggedQuest& q : quest_log(world_, *self_))
+          if (q.id == e.arg) settle(e, Errand::Stage::done, now_ms);
+        break;
+      default:
+        break;
+    }
+    if (e.pending() && late) {
+      e.note = "no answer from the server";
+      settle(e, Errand::Stage::unknown, now_ms);
+    }
+  }
+}
+
+bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  switch (opcode) {
+    case op::SMSG_LIST_INVENTORY: {
+      uint64_t npc = r.u64();
+      uint8_t count = r.u8();
+      Vendor v;
+      v.npc = npc;
+      v.at_ms = now_ms;
+      uint8_t error = count ? 0 : r.u8();
+      for (uint8_t i = 0; i < count; ++i) {
+        VendorItem item;
+        item.slot = r.u32();
+        item.entry = r.u32();
+        r.u32();  // Display.
+        item.available = static_cast<int32_t>(r.u32());
+        item.price = r.u32();
+        r.u32();  // Durability.
+        item.buy_count = r.u32();
+        item.extended_cost = r.u32();
+        v.items.push_back(item);
+      }
+      Errand* e = pending(Errand::Kind::vendor_list, npc);
+      if (!r.ok()) {
+        if (e) e->note = "malformed list", settle(*e, Errand::Stage::unknown, now_ms);
+        return true;
+      }
+      vendor_ = std::move(v);
+      if (e) {
+        e->count = count;
+        e->code = error;
+        // An empty list with an error means the creature will not trade.
+        settle(*e, count || !error ? Errand::Stage::done : Errand::Stage::failed, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_SELL_ITEM: {
+      r.u64();
+      uint64_t item = r.u64();
+      uint8_t code = r.u8();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::sell, item) : nullptr) {
+        e->code = code;
+        settle(*e, Errand::Stage::failed, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_BUY_ITEM: {
+      uint64_t npc = r.u64();
+      r.u32(), r.u32();
+      uint32_t count = r.u32();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::buy, npc) : nullptr) {
+        e->count = count;
+        settle(*e, Errand::Stage::done, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_BUY_FAILED: {
+      r.u64();
+      uint32_t item = r.u32();
+      if (r.remaining() > 1) r.u32();
+      uint8_t code = r.u8();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::buy, 0, item) : nullptr) {
+        e->code = code;
+        settle(*e, Errand::Stage::failed, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_INVENTORY_CHANGE_FAILURE: {
+      uint8_t code = r.u8();
+      if (!code || !r.ok()) return false;
+      uint64_t item = r.u64();
+      if (Errand* e = r.ok() && item ? pending(Errand::Kind::equip, item) : nullptr) {
+        e->code = code;
+        settle(*e, Errand::Stage::failed, now_ms);
+        return true;
+      }
+      // No item named: the bags refused something on its way in.
+      if (Errand* e = pending(Errand::Kind::buy)) {
+        e->code = code;
+        e->note = "the bags refused it";
+        settle(*e, Errand::Stage::failed, now_ms);
+        return true;
+      }
+      return false;  // Loot and item use look at it next.
+    }
+    case op::SMSG_GOSSIP_MESSAGE: {
+      Dialog d;
+      d.npc = r.u64();
+      d.at_ms = now_ms;
+      r.u32(), r.u32();  // Menu and text ids.
+      uint32_t options = r.u32();
+      if (options > 64) return true;
+      for (uint32_t i = 0; i < options; ++i) {
+        r.u32(), r.u8(), r.u8(), r.u32();
+        r.cstr(), r.cstr();
+      }
+      if (!read_quests(r, r.u32(), &d.quests)) return true;
+      Errand* e = pending(Errand::Kind::quest_hello, d.npc);
+      dialog_ = std::move(d);
+      if (e) e->count = static_cast<uint32_t>(dialog_.quests.size()), settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_QUEST_LIST: {
+      Dialog d;
+      d.npc = r.u64();
+      d.at_ms = now_ms;
+      r.cstr();          // Greeting.
+      r.u32(), r.u32();  // Emote.
+      if (!read_quests(r, r.u8(), &d.quests)) return true;
+      Errand* e = pending(Errand::Kind::quest_hello, d.npc);
+      dialog_ = std::move(d);
+      if (e) e->count = static_cast<uint32_t>(dialog_.quests.size()), settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_QUEST_DETAILS: {
+      uint64_t npc = r.u64();
+      r.u64();
+      uint32_t quest = r.u32();
+      std::string title(r.cstr());
+      r.cstr();
+      std::string objectives(r.cstr());
+      if (!r.ok()) return true;
+      if (dialog_.npc != npc) dialog_ = {}, dialog_.npc = npc;
+      dialog_.at_ms = now_ms;
+      dialog_.detail_quest = quest;
+      dialog_.detail_title = std::move(title);
+      dialog_.detail_objectives = std::move(objectives);
+      if (Errand* e = pending(Errand::Kind::quest_hello, npc)) {
+        e->arg = quest;
+        e->note = "offered one quest";
+        settle(*e, Errand::Stage::done, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_REQUEST_ITEMS: {
+      uint64_t npc = r.u64();
+      uint32_t quest = r.u32();
+      r.cstr(), r.cstr();
+      r.skip(6 * 4);  // Unknown, emote, close on cancel, flags, suggested players, money.
+      if (!read_items(r, 6, nullptr)) return true;
+      uint32_t completion = r.u32();
+      if (!r.ok()) return true;
+      bool ready = completion == 3;
+      if (Errand* e = pending(Errand::Kind::quest_turn_in, npc, quest)) {
+        if (ready) {
+          send_(op::CMSG_QUESTGIVER_REQUEST_REWARD, npc_quest(npc, quest));
+        } else {
+          e->note = "the quest giver says it is not finished";
+          settle(*e, Errand::Stage::failed, now_ms);
+        }
+      } else if (Errand* hello = pending(Errand::Kind::quest_hello, npc)) {
+        hello->arg = quest;
+        hello->note = ready ? "ready to pay out" : "waiting on one unfinished quest";
+        if (dialog_.npc != npc) dialog_ = {}, dialog_.npc = npc;
+        dialog_.at_ms = now_ms;
+        dialog_.reward_quest = ready ? quest : 0;
+        settle(*hello, Errand::Stage::done, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_OFFER_REWARD: {
+      uint64_t npc = r.u64();
+      uint32_t quest = r.u32();
+      r.cstr(), r.cstr();
+      r.u8(), r.u32(), r.u32();
+      uint32_t emotes = r.u32();
+      if (emotes > 4) return true;
+      r.skip(size_t{emotes} * 8);
+      std::vector<uint32_t> choices;
+      if (!read_items(r, 6, &choices)) return true;
+      if (dialog_.npc != npc) dialog_ = {}, dialog_.npc = npc;
+      dialog_.at_ms = now_ms;
+      dialog_.reward_quest = quest;
+      dialog_.reward_choices = choices;
+      if (Errand* e = pending(Errand::Kind::quest_turn_in, npc, quest)) {
+        Writer w = npc_quest(npc, quest);
+        w.u32(e->count);
+        send_(op::CMSG_QUESTGIVER_CHOOSE_REWARD, w);
+        if (!choices.empty()) e->note = strf("chose reward %u of %zu", e->count + 1, choices.size());
+      } else if (Errand* hello = pending(Errand::Kind::quest_hello, npc)) {
+        hello->arg = quest;
+        hello->note = "ready to pay out";
+        settle(*hello, Errand::Stage::done, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_QUEST_COMPLETE: {
+      uint32_t quest = r.u32(), xp = r.u32(), money = r.u32();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::quest_turn_in, 0, quest) : nullptr) {
+        e->xp = xp;
+        e->money = money;
+        settle(*e, Errand::Stage::done, now_ms);
+      }
+      if (dialog_.reward_quest == quest) dialog_.reward_quest = 0, dialog_.reward_choices.clear();
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_QUEST_INVALID: {
+      uint32_t reason = r.u32();
+      Errand* e = pending(Errand::Kind::quest_accept);
+      if (!e) e = pending(Errand::Kind::quest_turn_in);
+      if (e && r.ok()) {
+        e->code = reason;
+        settle(*e, Errand::Stage::failed, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_QUEST_FAILED: {
+      uint32_t quest = r.u32(), reason = r.u32();
+      Errand* e = pending(Errand::Kind::quest_accept, 0, quest);
+      if (!e) e = pending(Errand::Kind::quest_turn_in, 0, quest);
+      if (e && r.ok()) {
+        e->code = reason;
+        settle(*e, Errand::Stage::failed, now_ms);
+      }
+      return true;
+    }
+    case op::SMSG_QUESTLOG_FULL:
+      if (Errand* e = pending(Errand::Kind::quest_accept)) {
+        e->note = "quest log full";
+        settle(*e, Errand::Stage::failed, now_ms);
+      }
+      return true;
+    case op::SMSG_QUESTGIVER_STATUS: {
+      uint64_t guid = r.u64();
+      uint8_t status = r.u8();
+      if (r.ok()) giver_status_[guid] = status;
+      return true;
+    }
+    case op::SMSG_QUESTGIVER_STATUS_MULTIPLE: {
+      uint32_t count = r.u32();
+      if (count > 1024) return true;
+      std::unordered_map<uint64_t, uint8_t> fresh;
+      for (uint32_t i = 0; i < count; ++i) {
+        uint64_t guid = r.u64();
+        fresh[guid] = r.u8();
+      }
+      if (r.ok()) giver_status_ = std::move(fresh);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+}  // namespace wb
