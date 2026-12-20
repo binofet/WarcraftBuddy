@@ -36,6 +36,7 @@ enum Kind : uint16_t {
   kCtlReply = 2,    // body: UTF-8 text
   kPolicy = 32,     // body: opaque policy-to-policy payload
   kObservation = 40,  // body: brain::Observation, character to its brain service
+  kSpectate = 48,     // body: one spectator batch, character to a subscriber
   kActions = 41,      // body: brain::ActionsHeader + Actions, brain service to character
 };
 

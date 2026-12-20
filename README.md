@@ -45,6 +45,11 @@ Verified against a live AzerothCore realm (20 Dec 2026):
   and an edited file was reloaded into the running character with its memory
   (the kill count) intact.
 
+- The spectator stream: `wb watch` followed a hunting character for 30
+  seconds from a separate process: a 103-entity snapshot, then 375 live
+  records (220 of them movement) with no lost batches. A recording of the
+  same 30 seconds was 65 KB and replayed with no gaps.
+
 An in-world character is one thread and about 10 MB resident, about 15 MB once
 it has planned routes, with no measurable CPU time while standing or walking.
 
@@ -55,7 +60,8 @@ server-side drop. The addon is untested in a client.
 
 Not built yet: swimming, jumping and falling, transports, following a moving
 target, ground-targeted and channelled spells beyond the wire encoding, item
-use, loot, creature, item and spell names, and the spectator stream (the event hooks for it exist; nothing consumes them yet).
+use, loot, creature, item and spell names, chat in the spectator stream, and
+a renderer to consume it.
 
 ## Build and run
 
@@ -91,6 +97,9 @@ build/wb ctl thrall brain use external:/run/user/1000/wb/brains/hunter.sock
 build/wb ctl thrall brain use lua:/path/to/hunter.lua
 build/wb ctl thrall brain reload         # re-run the edited Lua file; globals survive
 build/wb ctl thrall brain input rest     # structured input to the policy's on_input
+build/wb watch thrall 30                 # print thrall's spectator stream for 30 s
+build/wb ctl thrall spectate record /path/run.wbspec   # record it; `spectate stop` ends
+build/wb dump /path/run.wbspec           # print a recording
 build/wb ctl thrall brain off            # human pause: halts and ignores the brain; `on` resumes
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout
@@ -172,6 +181,18 @@ population can be packed many to a process.
   never waits on it: with the service slow or gone it keeps its connection,
   its body and its counters. Only the configured service may drive a body.
   `examples/brains/hunter.py` is a complete service in about 100 lines.
+- **Spectators watch without touching.** `src/spectator` turns everything a
+  character's world model learns into timestamped records: a snapshot of
+  every entity in view, then each creation, movement and path, raw field
+  change, aura set, cast start and end, combat line and removal. A consumer
+  subscribes with a socket path, or the character records to a file. The
+  stream is lossless with respect to the world model: the reference consumer
+  (`SpectatorMirror`) rebuilds identical entities, and the self-tests hold
+  the two equal for both the live stream and a replayed recording. Batches
+  are numbered, so a consumer that falls behind sees the gap and asks for a
+  fresh snapshot; the character never waits for it. With nobody watching,
+  nothing is encoded. The format is documented at the top of
+  `src/spectator/spectator.h`.
 - **Route planning is still on the loop.** Measured live: about 0.15 ms once
   a map's tiles are loaded, but 116 ms for the first query on a busy machine.
   That is fine for one character per process and will stall housemates in a
@@ -194,14 +215,16 @@ in your group; `/wb list` shows them.
 | `src/bus` | The peer bus and `wb ctl` client |
 | `src/game` | Config, the character state machine, the world model, the mover, the spell-press ledger |
 | `src/brain` | The observation and action contract, the brain seam, the Lua and external brains |
+| `src/spectator` | The spectator stream, its recorder and the reference consumer |
 | `src/nav` | Detour navigation over AzerothCore mmaps |
 | `third_party` | Vendored Detour and Lua 5.1.5 |
 | `addon/WarcraftBuddy` | The in-game addon |
 
 ## Next
 
-1. The spectator stream: a consumer for the world model's timestamped events.
-2. Party play: grouping, shared targets between brains, healing a teammate.
-3. Creature, item and spell names; loot, item use, vendors and quests.
-4. Following moving targets; swimming, falling, transports; route planning
+1. Party play: grouping, shared targets between brains, healing a teammate.
+2. Creature, item and spell names; loot, item use, vendors and quests.
+3. Following moving targets; swimming, falling, transports; route planning
    off the loop.
+4. A renderer for the spectator stream; chat and emotes in the stream; one
+   merged stream from many characters' overlapping views.

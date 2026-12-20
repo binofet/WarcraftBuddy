@@ -1,0 +1,471 @@
+#include "spectator/spectator.h"
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <chrono>
+#include <cstring>
+
+#include "base/log.h"
+#include "game/update_fields.h"
+
+namespace wb {
+namespace {
+
+using namespace spectate;
+
+constexpr size_t kBatchLimit = 48000;  // Stay well inside one datagram.
+constexpr uint64_t kFlushMs = 50;
+
+uint64_t wall_ms() {
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+void put_path(Writer& w, const Spline& s, uint64_t now_ms) {
+  uint64_t elapsed = now_ms > s.start_ms ? now_ms - s.start_ms : 0;
+  w.u32(s.flags).u32(s.duration_ms).u32(static_cast<uint32_t>(elapsed > s.duration_ms ? s.duration_ms : elapsed));
+  w.u32(static_cast<uint32_t>(s.path.size()));
+  for (const Vec3& p : s.path) w.f32(p.x).f32(p.y).f32(p.z);
+}
+
+void put_auras(Writer& w, const Entity& e, uint64_t now_ms) {
+  for (const Aura& a : e.auras) {
+    w.u8(a.slot).u8(a.flags).u8(a.stacks).u8(a.caster_level).u32(a.spell).u64(a.caster).u32(a.max_ms);
+    w.u32(!a.expires_ms ? 0xffffffffu
+                        : a.expires_ms > now_ms ? static_cast<uint32_t>(a.expires_ms - now_ms) : 0);
+  }
+}
+
+void put_entity(Writer& w, const Entity& e, uint64_t now_ms) {
+  bool path = !e.spline.path.empty();
+  uint16_t fields = 0;
+  for (uint32_t v : e.fields) fields = static_cast<uint16_t>(fields + (v != 0));
+  w.u8(static_cast<uint8_t>(e.type)).u8(static_cast<uint8_t>((e.has_position ? 1 : 0) | (path ? 2 : 0)));
+  w.u16(static_cast<uint16_t>(e.auras.size())).u16(fields).u16(0);
+  w.u32(e.move_flags).f32(e.position.x).f32(e.position.y).f32(e.position.z).f32(e.orientation);
+  w.f32(e.speeds[kRun]).f32(e.speeds[kWalk]);
+  bool casting = e.casting_spell && e.casting_until_ms > now_ms;
+  w.u32(casting ? e.casting_spell : 0);
+  w.u32(casting ? static_cast<uint32_t>(e.casting_until_ms - now_ms) : 0);
+  w.u8(casting ? e.casting_wire_id : 0).zeros(3);
+  if (path) put_path(w, e.spline, now_ms);
+  put_auras(w, e, now_ms);
+  for (size_t i = 0; i < e.fields.size(); ++i)
+    if (e.fields[i]) w.u16(static_cast<uint16_t>(i)).u32(e.fields[i]);
+}
+
+void put_record(Writer& out, uint16_t type, uint64_t time_ms, uint64_t guid, ByteView payload) {
+  out.u16(type).u16(0).u32(static_cast<uint32_t>(kRecordHeader + payload.size())).u64(time_ms).u64(guid);
+  out.bytes(payload);
+}
+
+bool get_path(Reader& r, Spline* s, uint64_t time_ms) {
+  s->flags = r.u32();
+  s->duration_ms = r.u32();
+  uint32_t elapsed = r.u32(), points = r.u32();
+  if (!r.ok() || points > r.remaining() / 12) return false;
+  s->start_ms = time_ms - elapsed;
+  s->path.resize(points);
+  for (Vec3& p : s->path) p.x = r.f32(), p.y = r.f32(), p.z = r.f32();
+  return r.ok();
+}
+
+bool get_auras(Reader& r, uint16_t count, std::vector<Aura>* out, uint64_t time_ms) {
+  out->clear();
+  for (uint16_t i = 0; i < count; ++i) {
+    Aura a;
+    a.slot = r.u8(), a.flags = r.u8(), a.stacks = r.u8(), a.caster_level = r.u8();
+    a.spell = r.u32(), a.caster = r.u64(), a.max_ms = r.u32();
+    uint32_t remaining = r.u32();
+    a.expires_ms = remaining == 0xffffffffu ? 0 : time_ms + remaining;
+    if (!r.ok()) return false;
+    out->push_back(a);
+  }
+  return true;
+}
+
+bool get_fields(Reader& r, uint16_t count, Entity* e) {
+  for (uint16_t i = 0; i < count; ++i) {
+    uint16_t index = r.u16();
+    uint32_t value = r.u32();
+    if (!r.ok()) return false;
+    if (index >= e->fields.size()) e->fields.resize(size_t{index} + 1);
+    e->fields[index] = value;
+  }
+  return true;
+}
+
+}  // namespace
+
+Spectator::~Spectator() {
+  loop_.cancel(flush_timer_);
+  if (file_ >= 0) close(file_);
+}
+
+void Spectator::begin_batch(Writer& out, uint16_t flags, uint32_t seq) const {
+  out.u32(kMagic).u16(kVersion).u16(flags).u32(seq).u32(map_).u64(guid_);
+  out.u64(Loop::clock_ms()).u64(wall_ms());
+}
+
+void Spectator::add(uint16_t type, uint64_t time_ms, uint64_t guid, const Writer& payload) {
+  if (!active()) return;
+  ByteView body = payload;
+  if (!batch_.data().empty() && batch_.data().size() + kRecordHeader + body.size() > kBatchLimit) flush();
+  if (batch_.data().empty()) {
+    begin_batch(batch_, 0, next_seq_);
+    if (!flush_timer_)
+      flush_timer_ = loop_.after(kFlushMs, [this] {
+        flush_timer_ = 0;
+        flush();
+      });
+  }
+  put_record(batch_, type, time_ms, guid, body);
+  ++records_;
+}
+
+bool Spectator::deliver(Subscriber& subscriber, ByteView batch) {
+  if (bus_.send_to_path(subscriber.path, bus::kSpectate, 0, 0, guid_, batch)) {
+    ++subscriber.batches;
+    return true;
+  }
+  // A full queue loses this batch and the consumer will see the gap. Any
+  // other failure means the consumer is gone.
+  if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) {
+    ++subscriber.lost;
+    return true;
+  }
+  return false;
+}
+
+void Spectator::write_file(ByteView batch) {
+  if (file_ < 0) return;
+  auto length = static_cast<uint32_t>(batch.size());
+  if (write(file_, &length, 4) != 4 ||
+      write(file_, batch.data(), batch.size()) != static_cast<ssize_t>(batch.size())) {
+    WB_WARN("spectator", "recording %s failed: %s", file_path_.c_str(), strerror(errno));
+    stop_recording();
+    return;
+  }
+  file_bytes_ += 4 + batch.size();
+}
+
+void Spectator::flush() {
+  if (batch_.data().empty()) return;
+  ByteView batch = batch_;
+  for (size_t i = 0; i < subscribers_.size();) {
+    if (deliver(subscribers_[i], batch)) {
+      ++i;
+    } else {
+      WB_INFO("spectator", "subscriber %s is gone", subscribers_[i].path.c_str());
+      subscribers_.erase(subscribers_.begin() + static_cast<long>(i));
+    }
+  }
+  write_file(batch);
+  batch_.data().clear();
+  ++next_seq_;
+  ++batches_;
+}
+
+std::vector<Bytes> Spectator::snapshot() const {
+  uint64_t now = Loop::clock_ms();
+  std::vector<Bytes> out;
+  Writer batch, payload;
+  auto start = [&] { begin_batch(batch, kFlagSnapshot, next_seq_); };
+  auto emit = [&](uint16_t type, uint64_t guid) {
+    if (batch.data().size() + kRecordHeader + payload.data().size() > kBatchLimit) {
+      out.push_back(std::move(batch.data()));
+      batch.data().clear();
+      start();
+    }
+    put_record(batch, type, now, guid, payload);
+    payload.data().clear();
+  };
+  start();
+  auto count = static_cast<uint32_t>(world_.entities().size());
+  payload.u32(count);
+  emit(kSnapshotBegin, guid_);
+  for (const Entity& entity : world_.entities()) {
+    put_entity(payload, entity, now);
+    emit(kEntity, entity.guid);
+  }
+  payload.u32(count);
+  emit(kSnapshotEnd, guid_);
+  out.push_back(std::move(batch.data()));
+  return out;
+}
+
+void Spectator::subscribe(const std::string& socket_path) {
+  flush();  // What is buffered describes changes the snapshot will already contain.
+  unsubscribe(socket_path);
+  Subscriber subscriber{socket_path};
+  for (const Bytes& batch : snapshot())
+    if (!deliver(subscriber, batch)) return;
+  subscribers_.push_back(std::move(subscriber));
+}
+
+bool Spectator::unsubscribe(const std::string& socket_path) {
+  for (size_t i = 0; i < subscribers_.size(); ++i)
+    if (subscribers_[i].path == socket_path) {
+      subscribers_.erase(subscribers_.begin() + static_cast<long>(i));
+      return true;
+    }
+  return false;
+}
+
+bool Spectator::record(const std::string& file, std::string* error) {
+  flush();
+  stop_recording();
+  file_ = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);  // Never overwrites.
+  if (file_ < 0) return *error = strf("%s: %s", file.c_str(), strerror(errno)), false;
+  file_path_ = file;
+  file_bytes_ = 8;
+  if (write(file_, kFileMagic, 8) != 8) return *error = strerror(errno), stop_recording(), false;
+  for (const Bytes& batch : snapshot()) write_file(batch);
+  return file_ >= 0;
+}
+
+void Spectator::stop_recording() {
+  if (file_ >= 0) {
+    flush();
+    close(file_);
+  }
+  file_ = -1;
+}
+
+std::string Spectator::status() const {
+  std::string out = strf("records=%llu\nbatches=%llu\nnext_seq=%u\n",
+                         static_cast<unsigned long long>(records_),
+                         static_cast<unsigned long long>(batches_), next_seq_);
+  if (file_ >= 0)
+    out += strf("recording=%s\nrecorded_bytes=%llu\n", file_path_.c_str(),
+                static_cast<unsigned long long>(file_bytes_));
+  for (const Subscriber& s : subscribers_)
+    out += strf("subscriber=%s batches=%llu lost=%llu\n", s.path.c_str(),
+                static_cast<unsigned long long>(s.batches), static_cast<unsigned long long>(s.lost));
+  if (!active()) out += "nobody is watching\n";
+  return out;
+}
+
+void Spectator::on_create(const Entity& e, uint64_t now_ms) {
+  if (!active()) return;
+  Writer w(256);
+  put_entity(w, e, now_ms);
+  add(kEntity, now_ms, e.guid, w);
+}
+
+void Spectator::on_values(const Entity& e, const std::vector<uint16_t>& changed, uint64_t now_ms) {
+  if (!active() || changed.empty()) return;
+  Writer w(4 + changed.size() * 6);
+  w.u16(static_cast<uint16_t>(changed.size())).u16(0);
+  for (uint16_t index : changed) w.u16(index).u32(e.u32(index));
+  add(kValues, now_ms, e.guid, w);
+}
+
+void Spectator::on_move(const Entity& e, uint64_t now_ms) {
+  if (!active()) return;
+  Writer w(64);
+  bool path = !e.spline.path.empty();
+  w.u32(e.move_flags).f32(e.position.x).f32(e.position.y).f32(e.position.z).f32(e.orientation);
+  w.u8(path).zeros(3);
+  if (path) put_path(w, e.spline, now_ms);
+  add(kMove, now_ms, e.guid, w);
+}
+
+void Spectator::on_destroy(uint64_t guid, uint64_t now_ms) {
+  if (active()) add(kDestroy, now_ms, guid, Writer());
+}
+
+void Spectator::on_auras(const Entity& e, uint64_t now_ms) {
+  if (!active()) return;
+  Writer w(4 + e.auras.size() * 24);
+  w.u16(static_cast<uint16_t>(e.auras.size())).u16(0);
+  put_auras(w, e, now_ms);
+  add(kAuras, now_ms, e.guid, w);
+}
+
+void Spectator::on_combat(const CombatEvent& c) {
+  if (!active()) return;
+  Writer w(24);
+  w.u8(c.kind).zeros(3).u64(c.target).u32(c.spell).u32(c.amount).u32(c.over);
+  add(kCombat, c.at_ms, c.source, w);
+}
+
+void Spectator::on_cast(const CastEvent& c) {
+  if (!active()) return;
+  Writer w(12);
+  w.u8(c.kind).u8(c.wire_id).u16(0).u32(c.spell).u32(c.cast_time_ms);
+  add(kCast, c.at_ms, c.caster, w);
+}
+
+void Spectator::on_clear(uint64_t now_ms) {
+  if (active()) add(kClear, now_ms, guid_, Writer());
+}
+
+// ---------------------------------------------------------------------------
+
+bool SpectatorMirror::apply(ByteView bytes, std::string* text) {
+  Reader r(bytes);
+  if (r.u32() != kMagic || r.u16() != kVersion) return false;
+  uint16_t flags = r.u16();
+  uint32_t seq = r.u32();
+  uint32_t map = r.u32();
+  uint64_t observer = r.u64(), mono = r.u64();
+  r.u64();  // Wall clock.
+  if (!r.ok()) return false;
+  bool snapshot = flags & kFlagSnapshot;
+  if (snapshot) {
+    expect_seq_ = seq;  // Live batches resume here.
+  } else {
+    if (!synced_) return true;        // Nothing to build on yet.
+    if (seq < expect_seq_) return true;  // Already contained in the snapshot.
+    if (seq != expect_seq_) ++gaps_;
+    expect_seq_ = seq + 1;
+  }
+  observer_ = observer, map_ = map, now_ms_ = mono;
+  auto line = [&](const std::string& s) {
+    if (text) *text += s;
+  };
+
+  while (r.remaining() > 0) {
+    uint16_t type = r.u16();
+    r.u16();
+    uint32_t size = r.u32();
+    uint64_t time_ms = r.u64(), guid = r.u64();
+    if (!r.ok() || size < kRecordHeader || size - kRecordHeader > r.remaining()) return false;
+    Reader p(r.take(size - kRecordHeader));
+    ++records_;
+    auto g = static_cast<unsigned long long>(guid);
+    switch (type) {
+      case kSnapshotBegin:
+        entities_.clear();
+        in_snapshot_ = true;
+        synced_ = false;
+        line(strf("snapshot: %u entities, map %u\n", p.u32(), map));
+        break;
+      case kSnapshotEnd:
+        if (!in_snapshot_ || p.u32() != entities_.size()) return false;
+        in_snapshot_ = false;
+        synced_ = true;
+        break;
+      case kEntity: {
+        Entity e;
+        e.guid = guid;
+        e.type = static_cast<ObjectType>(p.u8());
+        uint8_t bits = p.u8();
+        uint16_t auras = p.u16(), fields = p.u16();
+        p.u16();
+        e.has_position = bits & 1;
+        e.move_flags = p.u32();
+        e.position.x = p.f32(), e.position.y = p.f32(), e.position.z = p.f32();
+        e.orientation = p.f32();
+        e.speeds[kRun] = p.f32(), e.speeds[kWalk] = p.f32();
+        e.casting_spell = p.u32();
+        uint32_t cast_left = p.u32();
+        e.casting_wire_id = p.u8();
+        p.skip(3);
+        e.casting_until_ms = e.casting_spell ? time_ms + cast_left : 0;
+        e.position_ms = e.created_ms = e.updated_ms = time_ms;
+        if (!p.ok() || ((bits & 2) && !get_path(p, &e.spline, time_ms)) ||
+            !get_auras(p, auras, &e.auras, time_ms) || !get_fields(p, fields, &e) || !p.done())
+          return false;
+        if (!in_snapshot_)
+          line(strf("%llu  + %016llx type %u entry %u at %.1f %.1f %.1f\n",
+                    static_cast<unsigned long long>(time_ms), g, static_cast<unsigned>(e.type),
+                    e.entry(), e.position.x, e.position.y, e.position.z));
+        entities_[guid] = std::move(e);
+        break;
+      }
+      case kMove: {
+        auto it = entities_.find(guid);
+        Entity scratch;
+        Entity& e = it == entities_.end() ? scratch : it->second;
+        e.move_flags = p.u32();
+        e.position.x = p.f32(), e.position.y = p.f32(), e.position.z = p.f32();
+        e.orientation = p.f32();
+        bool path = p.u8();
+        p.skip(3);
+        e.spline = {};
+        if (!p.ok() || (path && !get_path(p, &e.spline, time_ms)) || !p.done()) return false;
+        e.has_position = true;
+        e.position_ms = time_ms;
+        line(strf("%llu  > %016llx at %.1f %.1f %.1f%s\n", static_cast<unsigned long long>(time_ms),
+                  g, e.position.x, e.position.y, e.position.z,
+                  path ? strf(" path %zu points %u ms", e.spline.path.size(), e.spline.duration_ms).c_str() : ""));
+        break;
+      }
+      case kValues: {
+        uint16_t count = p.u16();
+        p.u16();
+        auto it = entities_.find(guid);
+        Entity scratch;
+        Entity& e = it == entities_.end() ? scratch : it->second;
+        uint32_t health_before = e.health();
+        if (!p.ok() || !get_fields(p, count, &e) || !p.done()) return false;
+        e.updated_ms = time_ms;
+        if (e.is_unit() && e.health() != health_before)
+          line(strf("%llu  = %016llx health %u/%u\n", static_cast<unsigned long long>(time_ms), g,
+                    e.health(), e.max_health()));
+        break;
+      }
+      case kAuras: {
+        uint16_t count = p.u16();
+        p.u16();
+        auto it = entities_.find(guid);
+        Entity scratch;
+        Entity& e = it == entities_.end() ? scratch : it->second;
+        if (!p.ok() || !get_auras(p, count, &e.auras, time_ms) || !p.done()) return false;
+        line(strf("%llu  * %016llx %u auras\n", static_cast<unsigned long long>(time_ms), g, count));
+        break;
+      }
+      case kCast: {
+        uint8_t kind = p.u8(), wire_id = p.u8();
+        p.u16();
+        uint32_t spell = p.u32(), cast_time = p.u32();
+        if (!p.done()) return false;
+        if (auto it = entities_.find(guid); it != entities_.end()) {
+          Entity& e = it->second;
+          if (kind == CastEvent::started) {
+            e.casting_spell = spell, e.casting_wire_id = wire_id, e.casting_until_ms = time_ms + cast_time;
+          } else if (e.casting_spell == spell && e.casting_wire_id == wire_id) {
+            e.casting_spell = 0, e.casting_wire_id = 0, e.casting_until_ms = 0;
+          }
+        }
+        static const char* const kinds[] = {"starts", "launches", "fails"};
+        line(strf("%llu  ~ %016llx %s spell %u%s\n", static_cast<unsigned long long>(time_ms), g,
+                  kinds[kind < 3 ? kind : 2], spell,
+                  kind == 0 ? strf(" (%u ms)", cast_time).c_str() : ""));
+        break;
+      }
+      case kCombat: {
+        CombatEvent c;
+        c.kind = static_cast<CombatEvent::Kind>(p.u8());
+        p.skip(3);
+        c.at_ms = time_ms, c.source = guid, c.target = p.u64();
+        c.spell = p.u32(), c.amount = p.u32(), c.over = p.u32();
+        if (!p.done()) return false;
+        if (combat_.size() >= 256) combat_.erase(combat_.begin(), combat_.begin() + 64);
+        combat_.push_back(c);
+        static const char* const kinds[] = {"hits", "spell-hits", "heals"};
+        line(strf("%llu  ! %016llx %s %016llx for %u%s\n", static_cast<unsigned long long>(time_ms), g,
+                  kinds[c.kind < 3 ? c.kind : 0], static_cast<unsigned long long>(c.target), c.amount,
+                  c.spell ? strf(" (spell %u)", c.spell).c_str() : ""));
+        break;
+      }
+      case kDestroy:
+        entities_.erase(guid);
+        line(strf("%llu  - %016llx\n", static_cast<unsigned long long>(time_ms), g));
+        break;
+      case kClear:
+        entities_.clear();
+        line(strf("%llu  world cleared\n", static_cast<unsigned long long>(time_ms)));
+        break;
+      default:
+        break;  // A newer record type: skipped by its size.
+    }
+  }
+  return r.ok();
+}
+
+}  // namespace wb

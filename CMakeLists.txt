@@ -42,6 +42,7 @@ add_library(wbcore STATIC
   src/game/caster.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
+  src/spectator/spectator.cpp
   src/nav/nav.cpp
 )
 target_include_directories(wbcore PUBLIC src)

@@ -17,6 +17,7 @@
 #include "game/mover.h"
 #include "game/world.h"
 #include "net/opcodes.h"
+#include "spectator/spectator.h"
 #include "nav/nav.h"
 #include "net/tcp.h"
 #include "net/auth.h"
@@ -759,6 +760,130 @@ static void test_lua_brain() {
   rmdir(dir.c_str());
 }
 
+// A consumer that takes a snapshot and then follows the stream ends up with
+// the same entities as the world model it is watching.
+static void test_spectator() {
+  const uint64_t me = 7, wolf = 0xF130000123000001ull, bear = 0xF130000123000002ull;
+  std::string dir = strf("/tmp/wb-selftest-spec-%d", getpid());
+  Loop loop;
+  World world;
+  Bus character(loop), viewer(loop);
+  Spectator spectator(loop, character, world);
+  world.set_listener(&spectator);
+  spectator.set_identity(me, 0);
+  SpectatorMirror live, replay;
+  std::string error, text;
+  CHECK(character.open(dir, "body", [](const bus::Message&, const sockaddr_un&, socklen_t) {}, &error));
+  CHECK(viewer.open(dir + "/spectators", "viewer", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    CHECK(m.kind == bus::kSpectate && m.sender_guid == me);
+    CHECK(live.apply(m.body, &text));
+  }, &error));
+
+  auto create = [&](uint64_t guid, uint8_t type, float x, uint32_t health, uint64_t now) {
+    Writer w;
+    w.u32(1).u8(2);
+    packed(w, guid);
+    w.u8(type).u16(0x40).f32(x).f32(0).f32(0).f32(0);
+    w.u8(1).u32(1u << 24).u32(health);
+    CHECK(world.apply_update(w, false, now, &error));
+  };
+  auto set_health = [&](uint64_t guid, uint32_t health, uint64_t now) {
+    Writer w;
+    w.u32(1).u8(0);
+    packed(w, guid);
+    w.u8(1).u32(1u << 24).u32(health);
+    CHECK(world.apply_update(w, false, now, &error));
+  };
+  auto auras = [&](uint64_t guid, uint32_t spell, uint64_t now) {
+    Writer w;
+    packed(w, guid);
+    w.u8(0).u32(spell).u8(0x80 | 0x20).u8(1).u8(1).u8(1).u8(7).u32(12000).u32(9000);
+    CHECK(world.apply_auras(w, true, now));
+  };
+
+  // Nobody watching: nothing is encoded.
+  create(me, 4, 0, 60, 1000);
+  create(wolf, 3, 10, 42, 1000);
+  auras(wolf, 2222, 1000);
+  world.begin_cast(wolf, 5555, 9, 3000, 1500);
+  CHECK(spectator.status().find("records=0") != std::string::npos);
+
+  // Subscribe mid-cast, with an aura already up; record to a file as well.
+  std::string file = dir + "/run.wbspec";
+  CHECK(spectator.record(file, &error));
+  CHECK(!spectator.record(file, &error));  // Never overwrites a recording.
+  CHECK(spectator.record(file + "2", &error));
+  spectator.subscribe(viewer.path());
+  create(bear, 3, 30, 300, 2000);
+  set_health(wolf, 20, 2100);
+  world.apply_self_move(me, {5, 1, 0}, 0.5f, 1, 2200);
+  auras(bear, 3333, 2300);
+  Writer swing;
+  swing.u32(2);
+  packed(swing, me);
+  packed(swing, wolf);
+  swing.u32(13).u32(0).u8(1);
+  CHECK(world.apply_combat(op::SMSG_ATTACKERSTATEUPDATE, swing, 2400));
+  world.end_cast(wolf, 5555, 9, true, 4500);
+  world.begin_cast(bear, 6666, 3, 2000, 4600);
+  Writer gone;
+  gone.u64(wolf).u8(0);
+  world.apply_destroy(gone, 4700);
+  spectator.flush();
+  loop.after(100, [&] { loop.stop(); });
+  loop.run();
+
+  auto same = [&](const SpectatorMirror& mirror) {
+    CHECK(mirror.synced() && mirror.gaps() == 0 && mirror.observer() == me);
+    CHECK(mirror.entities().size() == world.entities().size());
+    for (const Entity& e : world.entities()) {
+      const Entity* m = mirror.find(e.guid);
+      CHECK(m != nullptr);
+      if (!m) continue;
+      CHECK(m->type == e.type && m->health() == e.health() && m->move_flags == e.move_flags);
+      CHECK(m->position.x == e.position.x && m->position.y == e.position.y && m->orientation == e.orientation);
+      CHECK(m->casting_spell == e.casting_spell && m->casting_wire_id == e.casting_wire_id &&
+            m->casting_until_ms == e.casting_until_ms);
+      CHECK(m->auras.size() == e.auras.size());
+      for (size_t i = 0; i < e.auras.size() && i < m->auras.size(); ++i)
+        CHECK(m->auras[i].spell == e.auras[i].spell && m->auras[i].expires_ms == e.auras[i].expires_ms &&
+              m->auras[i].caster == e.auras[i].caster);
+      for (size_t i = 0; i < e.fields.size(); ++i) CHECK(m->u32(static_cast<uint16_t>(i)) == e.fields[i]);
+    }
+    CHECK(mirror.combat().size() == 1 && mirror.combat()[0].source == me && mirror.combat()[0].amount == 13);
+  };
+  CHECK(world.entities().size() == 2 && !world.find(wolf) && world.find(bear)->casting_spell == 6666);
+  same(live);
+  CHECK(text.find("starts spell 6666") != std::string::npos && text.find("hits") != std::string::npos);
+
+  // The recording replays to the same state.
+  spectator.stop_recording();
+  FILE* f = fopen((file + "2").c_str(), "rb");
+  char magic[8];
+  CHECK(f && fread(magic, 1, 8, f) == 8 && memcmp(magic, spectate::kFileMagic, 8) == 0);
+  uint32_t length = 0;
+  Bytes batch;
+  while (f && fread(&length, 4, 1, f) == 1) {
+    batch.resize(length);
+    CHECK(fread(batch.data(), 1, length, f) == length && replay.apply(batch));
+  }
+  if (f) fclose(f);
+  same(replay);
+
+  // A dead subscriber is dropped.
+  CHECK(spectator.status().find("subscriber=") != std::string::npos);
+  viewer.close();
+  set_health(bear, 250, 5000);
+  spectator.flush();
+  CHECK(spectator.status().find("subscriber=") == std::string::npos);
+
+  character.close();
+  unlink(file.c_str());
+  unlink((file + "2").c_str());
+  rmdir((dir + "/spectators").c_str());
+  rmdir(dir.c_str());
+}
+
 // Needs the realm's mmaps; skipped unless WB_NAV_DIR points at them.
 static void test_nav() {
   const char* dir = getenv("WB_NAV_DIR");
@@ -803,6 +928,7 @@ int main() {
   test_auras_and_combat();
   test_brain();
   test_lua_brain();
+  test_spectator();
   test_nav();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;

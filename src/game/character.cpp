@@ -121,7 +121,9 @@ Character::Character(Loop& loop, Config config)
                    WB_DEBUG(name(), "move ended: %s", last_move_.c_str());
                  }}),
       caster_(world_, [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
+      spectator_(loop, bus_, world_),
       bus_(loop) {
+  world_.set_listener(&spectator_);
   if (config_.runtime_dir.empty()) config_.runtime_dir = bus::default_runtime_dir();
   brain_spec_ = config_.brain;
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
@@ -281,6 +283,8 @@ void Character::finish_stop() {
     loop_.cancel(*id);
     *id = 0;
   }
+  spectator_.stop_recording();
+  spectator_.flush();
   if (conn_) conn_->close();
   bus_.close();
   set_state(State::stopped);
@@ -474,6 +478,7 @@ void Character::on_char_enum(ByteView body) {
     if (!same_name(c.name, config_.character)) continue;
     self_ = c;
     caster_.set_self(c.guid);
+    spectator_.set_identity(c.guid, c.map);
     config_.character = c.name;  // Adopt the server's spelling.
     names_[c.guid] = c.name;
     Writer w(8);
@@ -557,6 +562,7 @@ void Character::on_new_world(ByteView body) {
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
   if (!r.done()) return;
   self_.map = map;
+  spectator_.set_identity(self_.guid, map);
   self_.x = x;
   self_.y = y;
   self_.z = z;
@@ -1105,6 +1111,25 @@ std::string Character::ctl(std::string_view command) {
     }
     return "facing\n";
   }
+  if (verb == "spectate") {
+    auto [what, where] = split(rest);
+    if (what.empty()) return spectator_.status();
+    if (what == "on" && !where.empty()) {
+      spectator_.subscribe(std::string(where));
+      return "subscribed\n";
+    }
+    if (what == "off" && !where.empty())
+      return spectator_.unsubscribe(std::string(where)) ? "unsubscribed\n" : "not subscribed\n";
+    if (what == "record" && !where.empty()) {
+      std::string error;
+      return spectator_.record(std::string(where), &error) ? "recording\n" : "failed: " + error + "\n";
+    }
+    if (what == "stop") {
+      spectator_.stop_recording();
+      return "recording stopped\n";
+    }
+    return "usage: spectate [on <socket path> | off <socket path> | record <file> | stop]\n";
+  }
   if (verb == "brain") {
     auto [what, spec] = split(rest);
     if (what == "off" || what == "on") {
@@ -1210,7 +1235,7 @@ std::string Character::ctl(std::string_view command) {
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
-         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | peers | say <text> | party <text> | whisper <name> <text> | "
+         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

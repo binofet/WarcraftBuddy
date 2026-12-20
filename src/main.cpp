@@ -16,6 +16,7 @@
 #include "bus/bus.h"
 #include "game/character.h"
 #include "game/config.h"
+#include "spectator/spectator.h"
 
 using namespace wb;
 
@@ -28,6 +29,9 @@ int usage() {
         "  wb create <config> <name> <race> <class> [male|female]\n"
         "                            create a character (one request, with readback)\n"
         "  wb ps                     list running characters\n"
+        "  wb watch <character> [seconds]\n"
+        "                            print the character's spectator stream as text\n"
+        "  wb dump <recording> [-q]  print a spectator recording, or just its summary\n"
         "  wb ctl <character> <command...>\n"
         "                            status | world | near | goto | path | approach | stop | face |\n"
         "                            cast | presses | spells | auras | combat | attack | peers |\n"
@@ -155,6 +159,80 @@ int ps() {
 
 }  // namespace
 
+// Prints a character's spectator stream as text until interrupted or for
+// `seconds`. Also the smallest example of a consumer.
+static int watch(const std::string& character, int seconds) {
+  std::string dir = bus::default_runtime_dir();
+  std::string target = bus::socket_path(dir, character);
+  Loop loop;
+  Bus socket(loop);
+  SpectatorMirror mirror;
+  std::string error;
+  bool ok = socket.open(dir + "/spectators", strf("watch-%d", getpid()),
+                        [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+                          if (m.kind != bus::kSpectate) return;
+                          std::string text;
+                          if (!mirror.apply(m.body, &text)) text = "malformed batch\n";
+                          fputs(text.c_str(), stdout);
+                          fflush(stdout);
+                        },
+                        &error);
+  if (!ok) return fprintf(stderr, "wb: %s\n", error.c_str()), 1;
+  std::string reply;
+  if (!bus_ctl(target, "spectate on " + socket.path(), 2000, &reply, &error))
+    return fprintf(stderr, "wb: %s: %s\n", character.c_str(), error.c_str()), 1;
+  // SIGINT and SIGTERM end the watch cleanly.
+  sigset_t mask;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGINT);
+  sigaddset(&mask, SIGTERM);
+  sigprocmask(SIG_BLOCK, &mask, nullptr);
+  int sfd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
+  loop.add(sfd, EPOLLIN, [&](uint32_t) { loop.stop(); });
+  if (seconds > 0) loop.after(static_cast<uint64_t>(seconds) * 1000, [&] { loop.stop(); });
+  loop.run();
+  bus_ctl(target, "spectate off " + socket.path(), 2000, &reply, &error);
+  std::string path = socket.path();
+  socket.close();
+  unlink(path.c_str());
+  close(sfd);
+  fprintf(stderr, "watched %zu entities, %llu records, %llu lost batches%s\n", mirror.entities().size(),
+          static_cast<unsigned long long>(mirror.records()),
+          static_cast<unsigned long long>(mirror.gaps()), mirror.synced() ? "" : " (never synced)");
+  return 0;
+}
+
+// Prints a recording made with `wb ctl <name> spectate record <file>`.
+static int dump(const std::string& file, bool quiet) {
+  FILE* f = fopen(file.c_str(), "rb");
+  if (!f) return perror(file.c_str()), 1;
+  char magic[8];
+  if (fread(magic, 1, 8, f) != 8 || memcmp(magic, spectate::kFileMagic, 8) != 0)
+    return fprintf(stderr, "wb: %s is not a wb recording\n", file.c_str()), fclose(f), 1;
+  SpectatorMirror mirror;
+  Bytes batch;
+  uint32_t length = 0;
+  uint64_t batches = 0, first_ms = 0;
+  while (fread(&length, 4, 1, f) == 1 && length <= bus::kMaxDatagram) {
+    batch.resize(length);
+    if (fread(batch.data(), 1, length, f) != length) break;
+    std::string text;
+    if (!mirror.apply(batch, quiet ? nullptr : &text)) {
+      fprintf(stderr, "wb: malformed batch %llu\n", static_cast<unsigned long long>(batches));
+      break;
+    }
+    if (!first_ms) first_ms = mirror.now_ms();
+    fputs(text.c_str(), stdout);
+    ++batches;
+  }
+  fclose(f);
+  printf("%llu batches, %llu records, %.1f s, %zu entities at the end, %llu gaps\n",
+         static_cast<unsigned long long>(batches), static_cast<unsigned long long>(mirror.records()),
+         static_cast<double>(mirror.now_ms() - first_ms) / 1000.0, mirror.entities().size(),
+         static_cast<unsigned long long>(mirror.gaps()));
+  return 0;
+}
+
 int main(int argc, char** argv) {
   std::vector<std::string> args;
   for (int i = 1; i < argc; ++i) {
@@ -179,6 +257,10 @@ int main(int argc, char** argv) {
     return run({args[0]}, false, &create);
   }
   if (verb == "ps" && args.empty()) return ps();
+  if (verb == "watch" && (args.size() == 1 || args.size() == 2))
+    return watch(args[0], args.size() == 2 ? atoi(args[1].c_str()) : 0);
+  if (verb == "dump" && (args.size() == 1 || (args.size() == 2 && args[1] == "-q")))
+    return dump(args[0], args.size() == 2);
   if (verb == "ctl" && args.size() >= 2) {
     std::string command;
     for (size_t i = 1; i < args.size(); ++i) command += (i > 1 ? " " : "") + args[i];

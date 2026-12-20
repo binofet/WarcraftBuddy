@@ -18,6 +18,7 @@
 #include "game/config.h"
 #include "game/mover.h"
 #include "nav/nav.h"
+#include "spectator/spectator.h"
 #include "game/world.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -174,6 +175,7 @@ class Character : public ActionSink {
   // Route planning runs on the loop; these say what that costs.
   uint64_t path_queries_ = 0, path_last_us_ = 0, path_max_us_ = 0, path_total_us_ = 0;
   bool find_path_timed(NavMap* nav, const Vec3& from, const Vec3& to, NavMap::Path* path, std::string* error);
+  Spectator spectator_;
   std::unique_ptr<Brain> brain_;
   std::string brain_spec_ = "none";
   bool brain_paused_ = false;
