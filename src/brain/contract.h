@@ -19,14 +19,15 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 1;
+constexpr uint16_t kVersion = 2;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
 constexpr int kUnitAuraSlots = 4;
 constexpr int kBarSlots = 12;       // The spells this character watches cooldowns for.
+constexpr int kPartySlots = 4;      // Party members other than this character.
 constexpr int kPressSlots = 4;      // Most recent presses, newest first.
-constexpr float kViewYards = 60.0f; // Units beyond this are not observed.
+constexpr float kViewYards = 60.0f; // Units beyond this are not observed, party members excepted.
 
 #pragma pack(push, 1)
 
@@ -78,8 +79,25 @@ struct ObsUnit {            // 144 bytes
   uint8_t unit_class;
   uint8_t race;
   uint8_t targeting_me;
-  uint8_t pad;
+  uint8_t in_party;
   ObsAura auras[kUnitAuraSlots];
+};
+
+struct ObsMember {          // 64 bytes
+  uint64_t guid;
+  uint32_t health, max_health;  // From the unit when in view, else from party stats (may be 0).
+  uint32_t power, max_power;
+  float x, y, z;            // z is 0 when the member is out of view.
+  float distance;           // Flat distance when out of view.
+  uint8_t online;
+  uint8_t in_view;
+  uint8_t dead;
+  uint8_t power_type;
+  uint8_t level;
+  uint8_t unit_slot;        // Index into units[] when in view, else 255.
+  uint8_t is_leader;
+  uint8_t has_position;
+  char name[16];            // NUL-padded.
 };
 
 struct Observation {
@@ -92,6 +110,7 @@ struct Observation {
   uint64_t time_ms;         // Monotonic, this machine.
   uint64_t guid;
   uint64_t attack_target;   // Auto-attack target the server last confirmed, or 0.
+  uint64_t party_leader;    // 0 when not in a group.
   float x, y, z, orientation;
   uint32_t health, max_health;
   uint32_t power, max_power;
@@ -102,10 +121,14 @@ struct Observation {
   uint8_t level, unit_class, race, power_type;
   uint8_t moving, attacking, rooted, in_combat;
   uint8_t dead;
-  uint8_t pad[7];
+  uint8_t party_count;      // Members in party[], this character not counted.
+  uint8_t is_leader;
+  uint8_t pending_invite;   // Someone has invited this character to a group.
+  uint8_t pad[4];
   ObsBar bar[kBarSlots];
   ObsPress presses[kPressSlots];
   ObsAura auras[kSelfAuraSlots];
+  ObsMember party[kPartySlots];
   ObsUnit units[kUnitSlots];
 };
 
@@ -120,6 +143,9 @@ enum ActionKind : uint8_t {
   kCancelCast = 7,   // spell
   kAttack = 8,       // guid
   kStopAttack = 9,
+  kAcceptInvite = 10,
+  kDeclineInvite = 11,
+  kLeaveParty = 12,
   kActionKinds
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
@@ -150,7 +176,9 @@ static_assert(sizeof(ObsAura) == 12);
 static_assert(sizeof(ObsBar) == 12);
 static_assert(sizeof(ObsPress) == 24);
 static_assert(sizeof(ObsUnit) == 144);
-static_assert(sizeof(Observation) == 112 + 12 * kBarSlots + 24 * kPressSlots + 12 * kSelfAuraSlots + 144 * kUnitSlots);
+static_assert(sizeof(ObsMember) == 64);
+static_assert(sizeof(Observation) == 120 + 12 * kBarSlots + 24 * kPressSlots + 12 * kSelfAuraSlots +
+                                          64 * kPartySlots + 144 * kUnitSlots);
 static_assert(sizeof(Action) == 40);
 static_assert(sizeof(ActionsHeader) == 16);
 

@@ -171,6 +171,8 @@ void Character::begin_login() {
   roster_.clear();
   world_.clear(Loop::clock_ms());
   caster_.reset(Loop::clock_ms());
+  party_.clear();
+  party_.invite_from.clear();
   attacking_ = false;
   attack_target_ = 0;
   mover_placed_ = false;
@@ -373,6 +375,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (mover_.handle(opcode, body)) return;
       if (caster_.handle(opcode, body, Loop::clock_ms())) return;
       if (on_melee_packet(opcode, body)) return;
+      if (on_party_packet(opcode, body)) return;
       if (is_relayed_move(opcode)) {
         world_.apply_player_move(body, Loop::clock_ms());
         return;
@@ -802,7 +805,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
 void Character::brain_tick() {
   if (!brain_ || brain_paused_ || stopping_ || state_ != State::in_world || !mover_.placed()) return;
   SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
-  build_observation(self, world_, caster_, mover_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
+  build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
                     &observation_);
   brain_->decide(observation_, *this);
 }
@@ -876,8 +879,99 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kCancelCast: return caster_.cancel(a.spell) ? 1 : refused("no connection");
     case brain::kAttack: return attack(a.guid) ? 1 : refused("no connection");
     case brain::kStopAttack: return conn_->send(op::CMSG_ATTACKSTOP) ? 1 : refused("no connection");
+    case brain::kAcceptInvite: {
+      if (party_.invite_from.empty()) return refused("no pending invitation");
+      Writer w(4);
+      w.u32(0);
+      party_.invite_from.clear();
+      return conn_->send(op::CMSG_GROUP_ACCEPT, w) ? 1 : refused("no connection");
+    }
+    case brain::kDeclineInvite:
+      if (party_.invite_from.empty()) return refused("no pending invitation");
+      party_.invite_from.clear();
+      return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
+    case brain::kLeaveParty:
+      if (!party_.in_group) return refused("not in a group");
+      return conn_->send(op::CMSG_GROUP_DISBAND) ? 1 : refused("no connection");
     default: return refused(strf("unknown action kind %u", a.kind));
   }
+}
+
+bool Character::invite(std::string_view name) {
+  if (state_ != State::in_world || !conn_ || name.empty() || name.size() > 48) return false;
+  Writer w(name.size() + 5);
+  w.cstr(name).u32(0);
+  return conn_->send(op::CMSG_GROUP_INVITE, w);
+}
+
+bool Character::on_party_packet(uint16_t opcode, ByteView body) {
+  switch (opcode) {
+    case op::SMSG_GROUP_INVITE:
+      if (party_.apply_invite(body)) {
+        WB_INFO(name(), "invited to a group by %s", party_.invite_from.c_str());
+        if (brain_ && !brain_paused_ && !stopping_) brain_->on_invite(party_.invite_from, *this);
+      }
+      return true;
+    case op::SMSG_GROUP_LIST: {
+      bool was = party_.in_group;
+      size_t before = party_.members.size();
+      if (!party_.apply_group_list(body)) {
+        WB_WARN(name(), "malformed group list");
+      } else if (was != party_.in_group || before != party_.members.size()) {
+        WB_INFO(name(), "group: %zu other member(s)", party_.members.size());
+      }
+      return true;
+    }
+    case op::SMSG_GROUP_DESTROYED:
+    case op::SMSG_GROUP_UNINVITE:
+      party_.clear();
+      WB_INFO(name(), "no longer in a group");
+      return true;
+    case op::SMSG_GROUP_SET_LEADER: {
+      Reader r(body);
+      std::string leader(r.cstr());
+      for (const PartyMember& m : party_.members)
+        if (m.name == leader) party_.leader = m.guid;
+      if (leader == name()) party_.leader = self_.guid;
+      return true;
+    }
+    case op::SMSG_PARTY_MEMBER_STATS:
+    case op::SMSG_PARTY_MEMBER_STATS_FULL:
+      party_.apply_member_stats(body, opcode == op::SMSG_PARTY_MEMBER_STATS_FULL);
+      return true;
+    case op::SMSG_PARTY_COMMAND_RESULT: {
+      Reader r(body);
+      uint32_t operation = r.u32();
+      std::string member(r.cstr());
+      uint32_t result = r.u32();
+      if (r.ok() && result != 0)
+        WB_INFO(name(), "group command %u on '%s' refused by the server: result %u", operation,
+                member.c_str(), result);
+      return true;
+    }
+    case op::SMSG_GROUP_DECLINE: return true;
+    default: return false;
+  }
+}
+
+std::string Character::group_text() {
+  std::string out;
+  if (!party_.invite_from.empty()) out += "invited_by=" + party_.invite_from + "\n";
+  if (!party_.in_group) return out + "not in a group\n";
+  out += strf("leader=%llx%s\n", static_cast<unsigned long long>(party_.leader),
+              party_.leader == self_.guid ? " (me)" : "");
+  for (const PartyMember& m : party_.members) {
+    out += strf("member %s %llx %s", m.name.c_str(), static_cast<unsigned long long>(m.guid),
+                m.online ? "online" : "offline");
+    if (const Entity* e = world_.find(m.guid)) {
+      out += strf(" hp %u/%u %.1f yd", e->health(), e->max_health(),
+                  distance(mover_.position(), e->position_at(Loop::clock_ms())));
+    } else if (m.has_stats) {
+      out += strf(" hp %u/%u out of view", m.health, m.max_health);
+    }
+    out += "\n";
+  }
+  return out;
 }
 
 std::string Character::brain_text() {
@@ -1111,6 +1205,14 @@ std::string Character::ctl(std::string_view command) {
     }
     return "facing\n";
   }
+  if (verb == "group") return group_text();
+  if (verb == "invite") return rest.empty() ? "usage: invite <name>\n" : sent(invite(rest));
+  if (verb == "accept" || verb == "decline" || verb == "leave") {
+    brain::Action action{};
+    action.kind = verb == "accept" ? brain::kAcceptInvite : verb == "decline" ? brain::kDeclineInvite : brain::kLeaveParty;
+    std::string why;
+    return act(action, &why) ? "sent\n" : "not sent: " + why + "\n";
+  }
   if (verb == "spectate") {
     auto [what, where] = split(rest);
     if (what.empty()) return spectator_.status();
@@ -1172,7 +1274,7 @@ std::string Character::ctl(std::string_view command) {
     if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
     SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
     brain::Observation o;
-    build_observation(self, world_, caster_, mover_, config_.bar, brain_ticks_, Loop::clock_ms(), &o);
+    build_observation(self, world_, caster_, mover_, party_, config_.bar, brain_ticks_, Loop::clock_ms(), &o);
     return observation_text(o);
   }
   if (verb == "cast") {
@@ -1235,7 +1337,7 @@ std::string Character::ctl(std::string_view command) {
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
-         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
+         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

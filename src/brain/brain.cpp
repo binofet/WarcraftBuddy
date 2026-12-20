@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include "base/log.h"
@@ -117,7 +118,7 @@ std::unique_ptr<Brain> make_brain(const std::string& spec, const BrainContext& c
 }
 
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
-                       const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
+                       const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
                        Observation* out) {
   memset(out, 0, sizeof(*out));
   Observation& o = *out;
@@ -171,9 +172,29 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     op.interrupted = it->interrupted;
   }
 
+  // Nearest first. Party members always get a slot, at the expense of the
+  // farthest strangers.
+  std::vector<const Entity*> near = world.units_near(at, kViewYards, now_ms);
+  near.erase(std::remove_if(near.begin(), near.end(), [&](const Entity* e) { return e->guid == self.guid; }),
+             near.end());
+  // A party member the world model knows about is observed at any distance.
+  for (const PartyMember& member : party.members) {
+    const Entity* e = world.find(member.guid);
+    if (e && e->has_position && std::find(near.begin(), near.end(), e) == near.end()) near.push_back(e);
+  }
+  if (near.size() > static_cast<size_t>(kUnitSlots) ||
+      (!near.empty() && distance(at, near.back()->position_at(now_ms)) > kViewYards)) {
+    std::vector<const Entity*> kept, strangers;
+    for (const Entity* e : near) (party.find(e->guid) ? kept : strangers).push_back(e);
+    for (const Entity* e : strangers)
+      if (kept.size() < static_cast<size_t>(kUnitSlots)) kept.push_back(e);
+    std::sort(kept.begin(), kept.end(), [&](const Entity* a, const Entity* b) {
+      return distance(at, a->position_at(now_ms)) < distance(at, b->position_at(now_ms));
+    });
+    near = std::move(kept);
+  }
   int n = 0;
-  for (const Entity* e : world.units_near(at, kViewYards, now_ms)) {  // Nearest first.
-    if (e->guid == self.guid) continue;
+  for (const Entity* e : near) {
     if (n == kUnitSlots) break;
     ObsUnit& u = o.units[n++];
     Vec3 pos = e->position_at(now_ms);
@@ -202,9 +223,44 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     u.unit_class = e->unit_class();
     u.race = e->race();
     u.targeting_me = u.target == self.guid;
+    u.in_party = party.find(e->guid) != nullptr;
     fill_auras(*e, self.guid, now_ms, u.auras, kUnitAuraSlots);
   }
   o.unit_count = static_cast<uint16_t>(n);
+
+  o.party_leader = party.in_group ? party.leader : 0;
+  o.is_leader = party.in_group && party.leader == self.guid;
+  o.pending_invite = !party.invite_from.empty();
+  int members = 0;
+  for (const PartyMember& member : party.members) {
+    if (members == kPartySlots) break;
+    ObsMember& m = o.party[members++];
+    m.guid = member.guid;
+    m.online = member.online;
+    m.is_leader = member.guid == party.leader;
+    m.unit_slot = 255;
+    snprintf(m.name, sizeof(m.name), "%s", member.name.c_str());
+    for (int i = 0; i < n; ++i) {
+      if (o.units[i].guid != member.guid) continue;
+      const ObsUnit& u = o.units[i];
+      m.in_view = 1, m.has_position = 1, m.unit_slot = static_cast<uint8_t>(i);
+      m.health = u.health, m.max_health = u.max_health, m.power = u.power, m.max_power = u.max_power;
+      m.power_type = u.power_type, m.level = u.level;
+      m.x = u.x, m.y = u.y, m.z = u.z, m.distance = u.distance;
+      m.dead = u.health == 0;
+    }
+    if (!m.in_view && member.has_stats) {
+      m.health = member.health, m.max_health = member.max_health;
+      m.power = member.power, m.max_power = member.max_power;
+      m.power_type = member.power_type, m.level = static_cast<uint8_t>(member.level);
+      m.dead = member.online && member.max_health && member.health == 0;
+      if (member.has_position) {
+        m.has_position = 1, m.x = member.x, m.y = member.y;
+        m.distance = std::hypot(member.x - at.x, member.y - at.y);
+      }
+    }
+  }
+  o.party_count = static_cast<uint8_t>(members);
 }
 
 std::string observation_text(const Observation& o) {
@@ -215,6 +271,15 @@ std::string observation_text(const Observation& o) {
       o.max_health, o.power, o.max_power, o.power_type, o.moving, o.move_remaining_yd, o.attacking,
       static_cast<unsigned long long>(o.attack_target), o.in_combat, o.rooted, o.dead,
       o.casting_spell);
+  if (o.party_leader || o.pending_invite)
+    out += strf("party leader=%llx is_leader=%u pending_invite=%u\n",
+                static_cast<unsigned long long>(o.party_leader), o.is_leader, o.pending_invite);
+  for (int i = 0; i < o.party_count; ++i) {
+    const ObsMember& m = o.party[i];
+    out += strf("member %s %llx hp %u/%u %.1f yd%s%s%s\n", m.name, static_cast<unsigned long long>(m.guid),
+                m.health, m.max_health, m.distance, m.online ? "" : " offline",
+                m.in_view ? "" : " out-of-view", m.is_leader ? " leader" : "");
+  }
   for (const ObsBar& b : o.bar)
     if (b.spell) out += strf("bar %u known=%u cooldown=%.1fs\n", b.spell, b.known, b.cooldown_s);
   for (const ObsPress& p : o.presses)

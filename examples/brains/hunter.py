@@ -13,7 +13,7 @@ or live with `wb ctl <name> brain use external:<socket path>`.
 
 The policy here is deliberately small: walk to the nearest living creature of
 the given kinds, attack it, and press the first bar spell when there is power
-for it. Layouts mirror src/brain/contract.h, version 1.
+for it. Layouts mirror src/brain/contract.h, version 2.
 """
 import os
 import socket
@@ -22,33 +22,35 @@ import sys
 
 BUS = struct.Struct("<IHHIQ")            # magic, kind, flags, seq, sender guid
 BUS_MAGIC, K_OBSERVATION, K_ACTIONS = 0x31424257, 40, 41
-HEAD = struct.Struct("<IHHIIQQQQ4f4IIfff8BB7x")   # 112 bytes
+HEAD = struct.Struct("<IHHIIQQQQQ4f4IIfff8B4B4x")  # 120 bytes
 BAR = struct.Struct("<IfB3x")
 PRESS = struct.Struct("<QIIfBBBx")
 AURA = struct.Struct("<IfBBBx")
 UNIT = struct.Struct("<QQ9IIf3f4f8B")    # 96 bytes, then 4 auras
-BAR_SLOTS, PRESS_SLOTS, SELF_AURAS, UNIT_AURAS, UNIT_SLOTS = 12, 4, 16, 4, 24
+MEMBER = struct.Struct("<Q4I4f8B16s")  # 64 bytes
+BAR_SLOTS, PRESS_SLOTS, SELF_AURAS, UNIT_AURAS, UNIT_SLOTS, PARTY_SLOTS = 12, 4, 16, 4, 24, 4
 UNIT_SIZE = UNIT.size + UNIT_AURAS * AURA.size
-OBS_SIZE = HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + SELF_AURAS * AURA.size + UNIT_SLOTS * UNIT_SIZE
+OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + SELF_AURAS * AURA.size
+            + PARTY_SLOTS * MEMBER.size + UNIT_SLOTS * UNIT_SIZE)
 ACTIONS = struct.Struct("<IHHQ")
 ACTION = struct.Struct("<BBHIIfQ3fI")
-OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 1
+OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 2
 MOVE_TO, APPROACH, STOP, FACE, FACE_UNIT, CAST, CANCEL, ATTACK, STOP_ATTACK = range(1, 10)
 TAPPED_BY_OTHER = 0x4
-assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (112, 144, 40, 4000)
+assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (120, 144, 40, 4264)
 
 
 def parse(body):
     h = HEAD.unpack_from(body, 0)
     if h[0] != OBS_MAGIC or h[1] != VERSION or h[3] != len(body):
         return None
-    me = dict(unit_count=h[2], tick=h[5], guid=h[7], attack_target=h[8], health=h[13],
-              power=h[15], moving=h[25], attacking=h[26], dead=h[29])
+    me = dict(unit_count=h[2], tick=h[5], guid=h[7], attack_target=h[8], party_leader=h[9],
+              health=h[14], power=h[16], moving=h[26], attacking=h[27], dead=h[30])
     at = HEAD.size
     me["bar"] = [BAR.unpack_from(body, at + i * BAR.size) for i in range(BAR_SLOTS)]
     at += BAR_SLOTS * BAR.size
     me["presses"] = [PRESS.unpack_from(body, at + i * PRESS.size) for i in range(PRESS_SLOTS)]
-    at += PRESS_SLOTS * PRESS.size + SELF_AURAS * AURA.size
+    at += PRESS_SLOTS * PRESS.size + SELF_AURAS * AURA.size + PARTY_SLOTS * MEMBER.size
     units = []
     for i in range(me["unit_count"]):
         u = UNIT.unpack_from(body, at + i * UNIT_SIZE)

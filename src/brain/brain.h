@@ -14,6 +14,7 @@
 #include "bus/bus.h"
 #include "game/caster.h"
 #include "game/mover.h"
+#include "game/party.h"
 #include "game/world.h"
 
 namespace wb {
@@ -24,6 +25,8 @@ class ActionSink {
  public:
   virtual ~ActionSink() = default;
   virtual uint64_t act(const brain::Action& action, std::string* why = nullptr) = 0;
+  // Invites a player to the group by name. Names do not fit the fixed Action.
+  virtual bool invite(std::string_view /*name*/) { return false; }
 };
 
 class Brain {
@@ -33,6 +36,8 @@ class Brain {
   virtual void decide(const brain::Observation& observation, ActionSink& sink) = 0;
   // A bus datagram that is not a control command. Returns true if consumed.
   virtual bool on_message(const bus::Message& /*message*/, ActionSink& /*sink*/) { return false; }
+  // Someone invited this character to a group.
+  virtual void on_invite(const std::string& /*from*/, ActionSink& /*sink*/) {}
   // Reloads the policy source, for brains that have one.
   virtual bool reload(std::string* error) { return *error = "this brain has nothing to reload", false; }
   // Structured input from the owner (`wb ctl <name> brain input <text>`).
@@ -67,7 +72,7 @@ struct SelfView {
 // Fills *out from the current state. Cheap: no allocation beyond a scratch
 // sort of the units in view.
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
-                       const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
+                       const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
                        brain::Observation* out);
 
 // A short human-readable rendering, for `wb ctl <name> obs`.

@@ -589,7 +589,8 @@ static void test_brain() {
 
   Observation o;
   SelfView self{me, 0, 1, 1, 1, true, near_wolf};
-  build_observation(self, world, caster, mover, {78, 6603}, 5, 2000, &o);
+  Party party;
+  build_observation(self, world, caster, mover, party, {78, 6603}, 5, 2000, &o);
   CHECK(o.magic == kObservationMagic && o.version == kVersion && o.size == sizeof(Observation));
   CHECK(o.tick == 5 && o.guid == me && o.health == 60 && o.attacking && o.attack_target == near_wolf);
   CHECK(o.unit_count == 2 && o.units[0].guid == near_wolf && o.units[1].guid == far_wolf);
@@ -757,6 +758,120 @@ static void test_lua_brain() {
 
   unlink((dir + "/helper.lua").c_str());
   unlink(script.c_str());
+  rmdir(dir.c_str());
+}
+
+static void test_party() {
+  using namespace brain;
+  const uint64_t me = 0x84, healer = 0x85, far_friend = 0x86, wolf = 0xF130000123000001ull;
+  auto group_list = [&](bool with_far) {
+    Writer w;
+    w.u8(0).u8(0).u8(0).u8(0).u64(0x1F50000000000001ull).u32(3).u32(with_far ? 2 : 1);
+    w.cstr("Brenwyn").u64(healer).u8(1).u8(0).u8(0).u8(0);
+    if (with_far) w.cstr("Farfriend").u64(far_friend).u8(1).u8(0).u8(0).u8(0);
+    w.u64(me).u8(0).u64(0).u8(2).u8(0).u8(0).u8(0);
+    return w;
+  };
+  Party party;
+  Writer invite;
+  invite.u8(1).cstr("Dalrend").u32(0).u8(0).u32(0);
+  CHECK(party.apply_invite(invite) && party.invite_from == "Dalrend");
+  CHECK(party.apply_group_list(group_list(true)));
+  CHECK(party.in_group && party.leader == me && party.members.size() == 2 && party.invite_from.empty());
+  CHECK(party.members[0].name == "Brenwyn" && party.members[0].online && party.find(far_friend));
+
+  // Stats for the member out of view; a truncated list changes nothing.
+  Writer stats;
+  packed(stats, far_friend);
+  stats.u32(0x001 | 0x002 | 0x004 | 0x100).u16(1).u32(30).u32(80).u16(static_cast<uint16_t>(-8900)).u16(100);
+  CHECK(party.apply_member_stats(stats, false));
+  CHECK(party.find(far_friend)->health == 30 && party.find(far_friend)->x == -8900 && party.find(far_friend)->y == 100);
+  Writer cut = group_list(true);
+  cut.data().resize(cut.data().size() - 20);
+  CHECK(!party.apply_group_list(cut) && party.members.size() == 2);
+  CHECK(party.apply_group_list(group_list(true)) && party.find(far_friend)->health == 30);  // Stats kept.
+
+  // In the observation: the member in view is read from the world, the far
+  // one from stats, and a member in view keeps a unit slot.
+  Loop loop;
+  World world;
+  auto create = [&](uint64_t guid, uint8_t type, float x, float y, uint32_t health) {
+    Writer w;
+    w.u32(1).u8(2);
+    packed(w, guid);
+    w.u8(type).u16(0x40).f32(x).f32(y).f32(0).f32(0);
+    w.u8(1).u32(1u << 24).u32(health);
+    std::string error;
+    CHECK(world.apply_update(w, false, 1000, &error));
+  };
+  create(me, 4, -8850, 100, 60);
+  create(healer, 4, -8850, 150, 68);  // 50 yd away, farther than every wolf.
+  for (uint32_t i = 0; i < 30; ++i) create(wolf + i, 3, -8850 + static_cast<float>(i + 1), 100, 42);
+  Caster caster(world, [](uint32_t, ByteView) { return true; });
+  Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
+  mover.place(me, {-8850, 100, 0}, 0);
+  Observation o;
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+  CHECK(o.party_leader == me && o.is_leader && o.party_count == 2 && o.unit_count == kUnitSlots);
+  CHECK(o.party[0].guid == healer && o.party[0].in_view && o.party[0].health == 68 &&
+        o.party[0].distance == 50 && std::string(o.party[0].name) == "Brenwyn");
+  CHECK(o.party[0].unit_slot == kUnitSlots - 1 && o.units[kUnitSlots - 1].guid == healer &&
+        o.units[kUnitSlots - 1].in_party && !o.units[0].in_party && o.units[0].distance == 1);
+  CHECK(o.party[1].guid == far_friend && !o.party[1].in_view && o.party[1].unit_slot == 255 &&
+        o.party[1].health == 30 && o.party[1].has_position && o.party[1].distance == 50);
+
+  // A member beyond the brain's view radius but still known to the world
+  // model is observed all the same.
+  create(far_friend, 4, -8850, 190, 55);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 2, 2000, &o);
+  CHECK(o.party[1].in_view && o.party[1].health == 55 && o.party[1].distance == 90 &&
+        o.units[o.party[1].unit_slot].guid == far_friend && o.unit_count == kUnitSlots);
+  Writer far_gone;
+  far_gone.u64(far_friend).u8(0);
+  world.apply_destroy(far_gone, 2000);
+  build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 2000, &o);
+
+  // Lua sees the party, answers an invitation, and tells its members.
+  std::string dir = strf("/tmp/wb-selftest-party-%d", getpid()), error;
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/p.lua", R"(
+    function on_invite(name) if name == "Dalrend" then wb.accept_invite() else wb.decline_invite() end end
+    function decide(obs)
+      local m = obs.party[1]
+      assert(obs.is_leader and obs.party_leader == obs.guid and #obs.party == 2)
+      assert(m.name == "Brenwyn" and m.in_view and obs.units[m.unit].guid == m.guid and obs.units[m.unit].in_party)
+      assert(obs.party[2].in_view == false and obs.party[2].z == nil and obs.party[2].distance == 50)
+      assert(wb.tell_party("target none") == 1)   -- One member is listening.
+      assert(wb.invite("Someone") == true)
+      wb.leave_party()
+    end
+  )");
+  struct Sink : ActionSink {
+    std::vector<uint8_t> kinds;
+    std::string invited;
+    uint64_t act(const Action& a, std::string*) override { return kinds.push_back(a.kind), 1; }
+    bool invite(std::string_view name) override { return invited = std::string(name), true; }
+  } sink;
+  Bus bus(loop), brenwyn(loop);
+  std::string heard;
+  CHECK(bus.open(dir, "Dalrend", [](const bus::Message&, const sockaddr_un&, socklen_t) {}, &error));
+  CHECK(brenwyn.open(dir, "Brenwyn", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    if (m.kind == bus::kPolicy) heard.assign(reinterpret_cast<const char*>(m.body.data()), m.body.size());
+  }, &error));
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/p.lua", BrainContext{&bus, dir, "Dalrend", me}, &error);
+  CHECK(lua != nullptr);
+  lua->on_invite("Dalrend", sink);
+  lua->on_invite("Stranger", sink);
+  CHECK(sink.kinds.size() == 2 && sink.kinds[0] == kAcceptInvite && sink.kinds[1] == kDeclineInvite);
+  lua->decide(o, sink);
+  CHECK(lua->status().find("lua_errors=0") != std::string::npos);
+  CHECK(sink.invited == "Someone" && sink.kinds.back() == kLeaveParty);
+  loop.after(50, [&] { loop.stop(); });
+  loop.run();
+  CHECK(heard == "target none");
+  bus.close();
+  brenwyn.close();
+  unlink((dir + "/p.lua").c_str());
   rmdir(dir.c_str());
 }
 
@@ -928,6 +1043,7 @@ int main() {
   test_auras_and_combat();
   test_brain();
   test_lua_brain();
+  test_party();
   test_spectator();
   test_nav();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);

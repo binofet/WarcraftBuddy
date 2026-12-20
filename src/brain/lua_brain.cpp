@@ -5,6 +5,7 @@
 //   function decide(obs) ... end          -- required; called every tick
 //   function on_message(peer, text) end   -- optional; another character's `wb.tell`
 //   function on_input(text) end           -- optional; `wb ctl <name> brain input <text>`
+//   function on_invite(name) end          -- optional; someone invited this character to a group
 //
 // and acts by calling wb.* functions, which carry out the action at once and
 // return its result (a press id for a cast, true otherwise; nil plus a
@@ -27,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "base/log.h"
 #include "crypto/crypto.h"
@@ -131,6 +133,33 @@ void push_observation(lua_State* L, const Observation& o) {
   push_auras(L, o.auras, kSelfAuraSlots);
   lua_setfield(L, -2, "auras");
 
+  set_guid(L, "party_leader", o.party_leader);
+  set(L, "is_leader", o.is_leader != 0);
+  set(L, "pending_invite", o.pending_invite != 0);
+  lua_createtable(L, o.party_count, 0);
+  for (int i = 0; i < o.party_count; ++i) {
+    const ObsMember& m = o.party[i];
+    lua_createtable(L, 0, 16);
+    set_guid(L, "guid", m.guid);
+    char name[17] = {};
+    memcpy(name, m.name, 16);
+    set(L, "name", name);
+    set(L, "health", static_cast<double>(m.health)), set(L, "max_health", static_cast<double>(m.max_health));
+    set(L, "power", static_cast<double>(m.power)), set(L, "max_power", static_cast<double>(m.max_power));
+    set(L, "power_type", static_cast<double>(m.power_type));
+    set(L, "level", static_cast<double>(m.level));
+    set(L, "online", m.online != 0), set(L, "in_view", m.in_view != 0), set(L, "dead", m.dead != 0);
+    set(L, "is_leader", m.is_leader != 0);
+    if (m.has_position) {
+      set(L, "x", static_cast<double>(m.x)), set(L, "y", static_cast<double>(m.y));
+      if (m.in_view) set(L, "z", static_cast<double>(m.z));
+      set(L, "distance", static_cast<double>(m.distance));
+    }
+    if (m.unit_slot != 255) set(L, "unit", static_cast<double>(m.unit_slot + 1));  // Index into obs.units.
+    lua_rawseti(L, -2, i + 1);
+  }
+  lua_setfield(L, -2, "party");
+
   lua_createtable(L, o.unit_count, 0);
   for (int i = 0; i < o.unit_count; ++i) {
     const ObsUnit& u = o.units[i];
@@ -159,6 +188,7 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "race", static_cast<double>(u.race));
     set(L, "is_player", u.is_player != 0), set(L, "moving", u.moving != 0);
     set(L, "targeting_me", u.targeting_me != 0);
+    set(L, "in_party", u.in_party != 0);
     set(L, "dead", u.health == 0);
     push_auras(L, u.auras, kUnitAuraSlots);
     lua_setfield(L, -2, "auras");
@@ -191,6 +221,12 @@ class LuaBrain final : public Brain {
       if (last_error_.empty()) last_error_ = "the policy defines no decide(obs) function";
       return;
     }
+    party_names_.clear();
+    for (int i = 0; i < observation.party_count; ++i) {
+      char name[17] = {};
+      memcpy(name, observation.party[i].name, 16);
+      party_names_.emplace_back(name);
+    }
     push_observation(L_, observation);
     auto begin = std::chrono::steady_clock::now();
     call(1, sink);
@@ -213,6 +249,14 @@ class LuaBrain final : public Brain {
     lua_pushlstring(L_, reinterpret_cast<const char*>(message.body.data()), message.body.size());
     call(2, sink);
     return true;
+  }
+
+  void on_invite(const std::string& from, ActionSink& sink) override {
+    if (!L_) return;
+    lua_getglobal(L_, "on_invite");
+    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
+    lua_pushlstring(L_, from.data(), from.size());
+    call(1, sink);
   }
 
   bool input(std::string_view text, ActionSink& sink, std::string* error) override {
@@ -438,6 +482,41 @@ class LuaBrain final : public Brain {
     lua_pushboolean(L, ok);
     return 1;
   }
+  static int l_tell_party(lua_State* L) {  // wb.tell_party(text): to every other member. Returns how many got it.
+    LuaBrain* brain = self(L);
+    size_t n = 0;
+    const char* text = luaL_checklstring(L, 1, &n);
+    int delivered = 0;
+    for (const std::string& peer : brain->party_names_)
+      delivered += brain->context_.bus->send_to_path(
+          bus::socket_path(brain->context_.runtime_dir, peer), bus::kPolicy, 0, ++brain->tell_seq_,
+          brain->context_.guid, {reinterpret_cast<const uint8_t*>(text), n});
+    lua_pushnumber(L, delivered);
+    return 1;
+  }
+  static int l_invite(lua_State* L) {
+    LuaBrain* brain = self(L);
+    size_t n = 0;
+    const char* name = luaL_checklstring(L, 1, &n);
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    lua_pushboolean(L, brain->sink_->invite({name, n}));
+    return 1;
+  }
+  static int l_accept_invite(lua_State* L) {
+    Action a{};
+    a.kind = kAcceptInvite;
+    return finish(L, a);
+  }
+  static int l_decline_invite(lua_State* L) {
+    Action a{};
+    a.kind = kDeclineInvite;
+    return finish(L, a);
+  }
+  static int l_leave_party(lua_State* L) {
+    Action a{};
+    a.kind = kLeaveParty;
+    return finish(L, a);
+  }
   static int l_include(lua_State* L) {
     LuaBrain* brain = self(L);
     size_t n = 0;
@@ -500,7 +579,9 @@ class LuaBrain final : public Brain {
     const luaL_Reg functions[] = {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
-        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}};
+        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell},
+        {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
+        {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);
@@ -526,6 +607,7 @@ class LuaBrain final : public Brain {
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
   std::string source_sha1_ = "none", last_error_;
+  std::vector<std::string> party_names_;  // As of the latest observation.
   uint64_t ticks_ = 0, errors_ = 0, last_us_ = 0, max_us_ = 0, total_us_ = 0;
 };
 

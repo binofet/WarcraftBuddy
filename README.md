@@ -50,6 +50,12 @@ Verified against a live AzerothCore realm (20 Dec 2026):
   records (220 of them movement) with no lost batches. A recording of the
   same 30 seconds was 65 KB and replayed with no gaps.
 
+- Party play: a warrior and a paladin ran the same Lua policy. The warrior
+  invited, the paladin's policy accepted, and the group survived both of
+  them logging out and back in. The paladin healed the warrior and herself
+  with Holy Light, hit the warrior's target after being told which it was
+  over the peer bus, and kept up with him between fights.
+
 An in-world character is one thread and about 10 MB resident, about 15 MB once
 it has planned routes, with no measurable CPU time while standing or walking.
 
@@ -97,6 +103,8 @@ build/wb ctl thrall brain use external:/run/user/1000/wb/brains/hunter.sock
 build/wb ctl thrall brain use lua:/path/to/hunter.lua
 build/wb ctl thrall brain reload         # re-run the edited Lua file; globals survive
 build/wb ctl thrall brain input rest     # structured input to the policy's on_input
+build/wb ctl thrall invite Jaina         # group up; jaina: `accept`, `decline`, `leave`
+build/wb ctl thrall group                # who is in the group and how they are
 build/wb watch thrall 30                 # print thrall's spectator stream for 30 s
 build/wb ctl thrall spectate record /path/run.wbspec   # record it; `spectate stop` ends
 build/wb dump /path/run.wbspec           # print a recording
@@ -158,9 +166,9 @@ population can be packed many to a process.
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
 - **Brains are pluggable.** `src/brain/contract.h` is the whole contract: a
-  fixed 4000-byte `Observation` (self, 12 watched spells, the last 4 presses,
-  16 auras, the 24 nearest units) and a 40-byte `Action` (move, approach,
-  stop, face, cast, cancel, attack). Both are packed, little-endian and free
+  fixed 4264-byte `Observation` (self, 12 watched spells, the last 4 presses,
+  16 auras, 4 party members, the 24 nearest units) and a 40-byte `Action` (move, approach,
+  stop, face, cast, cancel, attack, accept, decline, leave). Both are packed, little-endian and free
   of pointers, so the same bytes are a C++ struct, a datagram, a training-log
   row and a tensor. Observations state what the server said (raw flags,
   faction and entry ids) and leave judgement to the brain.
@@ -174,6 +182,14 @@ population can be packed many to a process.
   state, and a file that does not compile leaves the running policy alone.
   Lua 5.1.5 is vendored unmodified; LuaJIT has the same API and can replace
   it for speed. `examples/brains/hunter.lua` is a complete policy.
+- **Parties are observed, coordination is the brains' own.** The observation
+  carries the group: leader, up to four other members with health, power,
+  position and name, and a pending invitation. A member the character can
+  see always has a unit slot, however far away. Members out of sight are
+  filled from the server's party stats. Brains coordinate by talking:
+  `wb.tell_party("target <guid>")` reaches each member's `on_message` over
+  the peer bus, off the game server. The harness has no idea what a tank or
+  a healer is; `examples/brains/party.lua` is where that lives.
 - **Neural nets are a service, not a library.** The `external:` brain sends
   each observation as one datagram to an inference process and applies the
   actions it sends back whenever they arrive. One service can serve every
@@ -222,9 +238,9 @@ in your group; `/wb list` shows them.
 
 ## Next
 
-1. Party play: grouping, shared targets between brains, healing a teammate.
-2. Creature, item and spell names; loot, item use, vendors and quests.
-3. Following moving targets; swimming, falling, transports; route planning
+1. Creature, item and spell names; loot, item use, vendors and quests.
+2. Following moving targets; swimming, falling, transports; route planning
    off the loop.
-4. A renderer for the spectator stream; chat and emotes in the stream; one
+3. A renderer for the spectator stream; chat and emotes in the stream; one
    merged stream from many characters' overlapping views.
+4. Larger groups: raids, battleground queues, resurrection, loot rules.

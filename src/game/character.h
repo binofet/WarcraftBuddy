@@ -17,6 +17,7 @@
 #include "game/caster.h"
 #include "game/config.h"
 #include "game/mover.h"
+#include "game/party.h"
 #include "nav/nav.h"
 #include "spectator/spectator.h"
 #include "game/world.h"
@@ -118,6 +119,7 @@ class Character : public ActionSink {
  public:
   // ActionSink: carries out one action exactly as asked.
   uint64_t act(const brain::Action& action, std::string* why = nullptr) override;
+  bool invite(std::string_view name) override;
 
  private:
   void send_ping();
@@ -168,6 +170,9 @@ class Character : public ActionSink {
   bool mover_placed_ = false;
   std::string last_move_;
   Caster caster_;
+  Party party_;
+  bool on_party_packet(uint16_t opcode, ByteView body);
+  std::string group_text();
   // Auto-attack, as the server last confirmed it.
   uint64_t attack_target_ = 0;
   bool attacking_ = false;
