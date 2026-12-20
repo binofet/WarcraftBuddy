@@ -39,6 +39,12 @@ Verified against a live AzerothCore realm (20 Dec 2026):
   result for each, with a 3 to 8 ms observation-to-action round trip. Pausing
   the brain stopped the character within one tick; resuming carried on.
 
+- The Lua brain: the same hunt as a 70-line Lua policy, running inside the
+  character. Seven wolves in about 80 seconds; a typical tick cost 0.1 to
+  0.2 ms and the Lua state held 71 KB. `brain input rest` stood it down,
+  and an edited file was reloaded into the running character with its memory
+  (the kill count) intact.
+
 An in-world character is one thread and about 10 MB resident, about 15 MB once
 it has planned routes, with no measurable CPU time while standing or walking.
 
@@ -49,8 +55,7 @@ server-side drop. The addon is untested in a client.
 
 Not built yet: swimming, jumping and falling, transports, following a moving
 target, ground-targeted and channelled spells beyond the wire encoding, item
-use, loot, creature, item and spell names, an in-process Lua brain, and the
-spectator stream (the event hooks for it exist; nothing consumes them yet).
+use, loot, creature, item and spell names, and the spectator stream (the event hooks for it exist; nothing consumes them yet).
 
 ## Build and run
 
@@ -83,6 +88,9 @@ build/wb ctl thrall combat               # recent damage and healing in view
 build/wb ctl thrall obs                  # what the brain is shown this tick
 build/wb ctl thrall brain                # which brain, its counters, route-planning cost
 build/wb ctl thrall brain use external:/run/user/1000/wb/brains/hunter.sock
+build/wb ctl thrall brain use lua:/path/to/hunter.lua
+build/wb ctl thrall brain reload         # re-run the edited Lua file; globals survive
+build/wb ctl thrall brain input rest     # structured input to the policy's on_input
 build/wb ctl thrall brain off            # human pause: halts and ignores the brain; `on` resumes
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout
@@ -147,6 +155,16 @@ population can be packed many to a process.
   of pointers, so the same bytes are a C++ struct, a datagram, a training-log
   row and a tensor. Observations state what the server said (raw flags,
   faction and entry ids) and leave judgement to the brain.
+- **Lua runs in-process.** A policy is one Lua 5.1 file defining
+  `decide(obs)`, where `obs` mirrors the observation field for field, and it
+  acts through `wb.cast`, `wb.attack`, `wb.approach`, `wb.move_to` and the
+  rest, each returning what happened. The sandbox has base, math, string and
+  table and nothing that touches files or bytecode; `include("name")` loads
+  a sibling file. A tick is bounded in instructions and the state in memory,
+  and an error costs that tick only. Reloading re-runs the file in the same
+  state, and a file that does not compile leaves the running policy alone.
+  Lua 5.1.5 is vendored unmodified; LuaJIT has the same API and can replace
+  it for speed. `examples/brains/hunter.lua` is a complete policy.
 - **Neural nets are a service, not a library.** The `external:` brain sends
   each observation as one datagram to an inference process and applies the
   actions it sends back whenever they arrive. One service can serve every
@@ -175,15 +193,15 @@ in your group; `/wb list` shows them.
 | `src/net` | TCP stream, authserver client, world framing, Warden, opcodes |
 | `src/bus` | The peer bus and `wb ctl` client |
 | `src/game` | Config, the character state machine, the world model, the mover, the spell-press ledger |
-| `src/brain` | The observation and action contract, the brain seam, the external brain |
+| `src/brain` | The observation and action contract, the brain seam, the Lua and external brains |
 | `src/nav` | Detour navigation over AzerothCore mmaps |
-| `third_party` | Vendored Detour |
+| `third_party` | Vendored Detour and Lua 5.1.5 |
 | `addon/WarcraftBuddy` | The in-game addon |
 
 ## Next
 
-1. An in-process Lua brain on the same contract, with hot reload.
-2. The spectator stream: a consumer for the world model's timestamped events.
+1. The spectator stream: a consumer for the world model's timestamped events.
+2. Party play: grouping, shared targets between brains, healing a teammate.
 3. Creature, item and spell names; loot, item use, vendors and quests.
 4. Following moving targets; swimming, falling, transports; route planning
    off the loop.

@@ -7,6 +7,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "brain/contract.h"
@@ -32,12 +33,27 @@ class Brain {
   virtual void decide(const brain::Observation& observation, ActionSink& sink) = 0;
   // A bus datagram that is not a control command. Returns true if consumed.
   virtual bool on_message(const bus::Message& /*message*/, ActionSink& /*sink*/) { return false; }
+  // Reloads the policy source, for brains that have one.
+  virtual bool reload(std::string* error) { return *error = "this brain has nothing to reload", false; }
+  // Structured input from the owner (`wb ctl <name> brain input <text>`).
+  virtual bool input(std::string_view /*text*/, ActionSink& /*sink*/, std::string* error) {
+    return *error = "this brain takes no input", false;
+  }
   virtual std::string status() const { return ""; }
 };
 
-// "none", or "external:<socket path>". Returns null with *error set for an
-// unusable spec; "none" returns null with *error empty.
-std::unique_ptr<Brain> make_brain(const std::string& spec, Bus& bus, std::string* error);
+// What a brain may reach besides the body it drives.
+struct BrainContext {
+  Bus* bus = nullptr;
+  std::string runtime_dir;
+  std::string name;   // The character's name.
+  uint64_t guid = 0;
+};
+
+// "none", "lua:<script path>" or "external:<socket path>". Returns null with
+// *error set for an unusable spec; "none" returns null with *error empty.
+std::unique_ptr<Brain> make_brain(const std::string& spec, const BrainContext& context,
+                                  std::string* error);
 
 // What the character knows about itself that is not in the world model.
 struct SelfView {

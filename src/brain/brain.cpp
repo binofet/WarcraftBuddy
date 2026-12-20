@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "base/log.h"
+#include "brain/lua_brain.h"
 #include "game/update_fields.h"
 
 namespace wb {
@@ -102,13 +103,16 @@ class ExternalBrain final : public Brain {
 
 }  // namespace
 
-std::unique_ptr<Brain> make_brain(const std::string& spec, Bus& bus, std::string* error) {
+std::unique_ptr<Brain> make_brain(const std::string& spec, const BrainContext& context,
+                                  std::string* error) {
   error->clear();
   if (spec.empty() || spec == "none") return nullptr;
   const std::string external = "external:";
   if (spec.compare(0, external.size(), external) == 0 && spec.size() > external.size())
-    return std::make_unique<ExternalBrain>(bus, spec.substr(external.size()));
-  *error = "unknown brain '" + spec + "' (use none or external:<socket path>)";
+    return std::make_unique<ExternalBrain>(*context.bus, spec.substr(external.size()));
+  if (spec.compare(0, 4, "lua:") == 0 && spec.size() > 4)
+    return make_lua_brain(spec.substr(4), context, error);
+  *error = "unknown brain '" + spec + "' (use none, lua:<script path> or external:<socket path>)";
   return nullptr;
 }
 

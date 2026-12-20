@@ -1,4 +1,5 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cmath>
@@ -634,9 +635,9 @@ static void test_brain() {
     service.reply(from, len, bus::kActions, 0, m.seq, 0, reply);
   }, &error));
   CHECK(stranger.open(dir, "stranger", [](const bus::Message&, const sockaddr_un&, socklen_t) {}, &error));
-  CHECK(!make_brain("bogus", character, &error) && !error.empty());
-  CHECK(!make_brain("none", character, &error) && error.empty());
-  brain_ptr = make_brain("external:" + service.path(), character, &error);
+  CHECK(!make_brain("bogus", BrainContext{&character, dir, "body", me}, &error) && !error.empty());
+  CHECK(!make_brain("none", BrainContext{&character, dir, "body", me}, &error) && error.empty());
+  brain_ptr = make_brain("external:" + service.path(), BrainContext{&character, dir, "body", me}, &error);
   CHECK(brain_ptr != nullptr);
   brain_ptr->decide(o, sink);
   loop.after(1000, [&] { loop.stop(); });
@@ -652,6 +653,109 @@ static void test_brain() {
   CHECK(brain_ptr->status().find("undelivered=1") != std::string::npos);
   character.close();
   stranger.close();
+  rmdir(dir.c_str());
+}
+
+static void write_file(const std::string& path, const char* text) {
+  FILE* f = fopen(path.c_str(), "w");
+  fputs(text, f);
+  fclose(f);
+}
+
+static void test_lua_brain() {
+  using namespace brain;
+  std::string dir = strf("/tmp/wb-selftest-lua-%d", getpid());
+  mkdir(dir.c_str(), 0700);
+  std::string script = dir + "/policy.lua", error;
+  write_file(dir + "/helper.lua", "local m = {} function m.double(x) return x * 2 end return m");
+  write_file(script, R"(
+    local helper = include("helper")
+    count = (count or 0) + 1            -- Survives a reload.
+    seen = {}
+    function decide(obs)
+      seen.sandbox = io == nil and os == nil and loadstring == nil and dofile == nil and string.dump == nil
+      seen.units = #obs.units
+      seen.doubled = helper.double(obs.health)
+      local wolf = obs.units[1]
+      if obs.tick == 1 then
+        assert(wolf.guid == "f130000123000001" and obs.attack_target == nil and wolf.distance == 10)
+        assert(obs.bar[1].spell == 78 and obs.presses[1] == nil and wb.name == "Tester")
+        assert(wb.attack(wolf.guid) == true)
+        press = wb.cast(78, wolf.guid, 42)
+        local ok, why = wb.approach("00000000deadbeef", 3)
+        assert(ok == nil and why == "no such unit")
+      elseif obs.tick == 2 then
+        error("deliberate")
+      elseif obs.tick == 3 then
+        while true do end
+      else
+        wb.stop()
+      end
+    end
+    function on_input(text) wb.face(tonumber(text)) end
+    function on_message(peer, text) heard = peer .. ":" .. text end
+  )");
+
+  struct Sink : ActionSink {
+    std::vector<Action> got;
+    uint64_t act(const Action& a, std::string* why) override {
+      if (a.kind == kApproach) return *why = "no such unit", 0;
+      got.push_back(a);
+      return a.kind == kCast ? 17 : 1;
+    }
+  } sink;
+  Loop loop;
+  Bus bus(loop);
+  BrainContext context{&bus, dir, "Tester", 7};
+  CHECK(!make_brain("lua:" + dir + "/missing.lua", context, &error) && !error.empty());
+  std::unique_ptr<Brain> lua = make_brain("lua:" + script, context, &error);
+  CHECK(lua != nullptr);
+  auto has = [&](const char* text) { return lua->status().find(text) != std::string::npos; };
+  CHECK(has("revision=1") && has("lua_errors=0"));
+
+  Observation o{};
+  o.magic = kObservationMagic, o.version = kVersion, o.size = sizeof(o);
+  o.guid = 7, o.health = 60, o.unit_count = 1;
+  o.bar[0].spell = 78, o.bar[0].known = 1;
+  o.units[0].guid = 0xF130000123000001ull, o.units[0].distance = 10, o.units[0].health = 42;
+
+  o.tick = 1;
+  lua->decide(o, sink);
+  CHECK(has("lua_errors=0"));
+  CHECK(sink.got.size() == 2 && sink.got[0].kind == kAttack && sink.got[0].guid == o.units[0].guid);
+  if (sink.got.size() == 2)
+    CHECK(sink.got[1].kind == kCast && sink.got[1].spell == 78 && sink.got[1].tag == 42 &&
+          sink.got[1].guid == o.units[0].guid);
+
+  // An error or a runaway loop costs that tick only.
+  o.tick = 2;
+  lua->decide(o, sink);
+  CHECK(has("lua_errors=1") && has("deliberate"));
+  o.tick = 3;
+  lua->decide(o, sink);
+  CHECK(has("lua_errors=2") && has("instruction budget exceeded"));
+  o.tick = 4;
+  lua->decide(o, sink);
+  CHECK(has("lua_errors=2") && sink.got.size() == 3 && sink.got[2].kind == kStop);
+
+  CHECK(lua->input("1.5", sink, &error) && sink.got.back().kind == kFace && sink.got.back().param == 1.5f);
+  CHECK(!lua->input("not a number", sink, &error) && !error.empty());
+
+  // A file that does not compile changes nothing; a good one takes over and
+  // keeps the globals.
+  write_file(script, "function decide(obs) this is not lua");
+  CHECK(!lua->reload(&error) && has("revision=1"));
+  size_t before = sink.got.size();
+  o.tick = 5;
+  lua->decide(o, sink);
+  CHECK(sink.got.size() == before + 1 && sink.got.back().kind == kStop);  // Old policy still running.
+  write_file(script, "count = count + 1  function decide(obs) if count == 2 and press == 17 then wb.stop_attack() end end");
+  CHECK(lua->reload(&error) && has("revision=2"));
+  lua->decide(o, sink);
+  CHECK(sink.got.back().kind == kStopAttack);
+
+  unlink((dir + "/helper.lua").c_str());
+  unlink(script.c_str());
   rmdir(dir.c_str());
 }
 
@@ -698,6 +802,7 @@ int main() {
   test_caster();
   test_auras_and_combat();
   test_brain();
+  test_lua_brain();
   test_nav();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;

@@ -1,0 +1,545 @@
+// The Lua brain.
+//
+// A policy is one Lua 5.1 file. It defines
+//
+//   function decide(obs) ... end          -- required; called every tick
+//   function on_message(peer, text) end   -- optional; another character's `wb.tell`
+//   function on_input(text) end           -- optional; `wb ctl <name> brain input <text>`
+//
+// and acts by calling wb.* functions, which carry out the action at once and
+// return its result (a press id for a cast, true otherwise; nil plus a
+// reason when it could not be carried out).
+//
+// `obs` mirrors brain::Observation field for field. GUIDs are 16-digit hex
+// strings, since a Lua 5.1 number cannot hold 64 bits.
+//
+// The sandbox has the base, math, string and table libraries and nothing
+// that touches files, processes or bytecode. `include("name")` loads
+// name.lua from beside the policy, once, like require.
+//
+// Reloading re-runs the file in the same Lua state, so globals survive: a
+// policy that writes `memory = memory or {}` keeps its memory across edits.
+// A tick is bounded in instructions and the state in memory; exceeding
+// either is an error for that tick, and the next tick runs normally.
+#include "brain/lua_brain.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "base/log.h"
+#include "crypto/crypto.h"
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+#include "lualib.h"
+}
+
+namespace wb {
+namespace {
+
+using namespace brain;
+
+constexpr size_t kMemoryLimit = 64u << 20;
+constexpr int kHookEvery = 10000;
+constexpr int kInstructionBudget = 5'000'000;  // Per call into the policy.
+const char* const kStageNames[] = {"not_sent", "sent", "started", "launched", "failed", "unknown"};
+
+void set(lua_State* L, const char* key, double v) { lua_pushnumber(L, v), lua_setfield(L, -2, key); }
+void set(lua_State* L, const char* key, bool v) { lua_pushboolean(L, v), lua_setfield(L, -2, key); }
+void set(lua_State* L, const char* key, const char* v) { lua_pushstring(L, v), lua_setfield(L, -2, key); }
+void set_guid(lua_State* L, const char* key, uint64_t guid) {
+  if (!guid) return;  // Absent means none.
+  char text[17];
+  snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(guid));
+  set(L, key, text);
+}
+
+void push_auras(lua_State* L, const ObsAura* auras, int slots) {
+  lua_newtable(L);
+  int n = 0;
+  for (int i = 0; i < slots; ++i) {
+    const ObsAura& a = auras[i];
+    if (!a.spell) continue;
+    lua_createtable(L, 0, 5);
+    set(L, "spell", double{static_cast<double>(a.spell)});
+    if (a.remaining_s >= 0) set(L, "remaining", static_cast<double>(a.remaining_s));
+    set(L, "stacks", static_cast<double>(a.stacks));
+    set(L, "harmful", a.harmful != 0);
+    set(L, "mine", a.mine != 0);
+    lua_rawseti(L, -2, ++n);
+  }
+}
+
+void push_observation(lua_State* L, const Observation& o) {
+  lua_createtable(L, 0, 32);
+  set(L, "tick", static_cast<double>(o.tick));
+  set(L, "time", static_cast<double>(o.time_ms) / 1000.0);
+  set(L, "map", static_cast<double>(o.map));
+  set_guid(L, "guid", o.guid);
+  set_guid(L, "attack_target", o.attack_target);
+  set(L, "x", static_cast<double>(o.x)), set(L, "y", static_cast<double>(o.y)), set(L, "z", static_cast<double>(o.z));
+  set(L, "facing", static_cast<double>(o.orientation));
+  set(L, "health", static_cast<double>(o.health)), set(L, "max_health", static_cast<double>(o.max_health));
+  set(L, "power", static_cast<double>(o.power)), set(L, "max_power", static_cast<double>(o.max_power));
+  set(L, "power_type", static_cast<double>(o.power_type));
+  if (o.casting_spell) {
+    set(L, "casting_spell", static_cast<double>(o.casting_spell));
+    set(L, "cast_remaining", static_cast<double>(o.cast_remaining_s));
+  }
+  set(L, "move_remaining", static_cast<double>(o.move_remaining_yd));
+  set(L, "run_speed", static_cast<double>(o.run_speed));
+  set(L, "level", static_cast<double>(o.level));
+  set(L, "class", static_cast<double>(o.unit_class));
+  set(L, "race", static_cast<double>(o.race));
+  set(L, "moving", o.moving != 0), set(L, "attacking", o.attacking != 0);
+  set(L, "rooted", o.rooted != 0), set(L, "in_combat", o.in_combat != 0), set(L, "dead", o.dead != 0);
+
+  lua_newtable(L);
+  int n = 0;
+  for (const ObsBar& b : o.bar) {
+    if (!b.spell) continue;
+    lua_createtable(L, 0, 3);
+    set(L, "spell", static_cast<double>(b.spell));
+    set(L, "known", b.known != 0);
+    set(L, "cooldown", static_cast<double>(b.cooldown_s));
+    lua_rawseti(L, -2, ++n);
+  }
+  lua_setfield(L, -2, "bar");
+
+  lua_newtable(L);
+  n = 0;
+  for (const ObsPress& p : o.presses) {
+    if (!p.id) continue;
+    lua_createtable(L, 0, 8);
+    set(L, "id", static_cast<double>(p.id));
+    set(L, "spell", static_cast<double>(p.spell));
+    set(L, "tag", static_cast<double>(p.tag));
+    set(L, "age", static_cast<double>(p.age_s));
+    set(L, "stage", kStageNames[p.stage < 6 ? p.stage : 5]);
+    if (p.stage == 4) {
+      set(L, "reason", static_cast<double>(p.fail_reason));
+      set(L, "reason_name", fail_reason_name(p.fail_reason));
+      set(L, "interrupted", p.interrupted != 0);
+    }
+    lua_rawseti(L, -2, ++n);
+  }
+  lua_setfield(L, -2, "presses");
+
+  push_auras(L, o.auras, kSelfAuraSlots);
+  lua_setfield(L, -2, "auras");
+
+  lua_createtable(L, o.unit_count, 0);
+  for (int i = 0; i < o.unit_count; ++i) {
+    const ObsUnit& u = o.units[i];
+    lua_createtable(L, 0, 28);
+    set_guid(L, "guid", u.guid);
+    set_guid(L, "target", u.target);
+    set(L, "entry", static_cast<double>(u.entry));
+    set(L, "health", static_cast<double>(u.health)), set(L, "max_health", static_cast<double>(u.max_health));
+    set(L, "power", static_cast<double>(u.power)), set(L, "max_power", static_cast<double>(u.max_power));
+    set(L, "power_type", static_cast<double>(u.power_type));
+    set(L, "unit_flags", static_cast<double>(u.unit_flags));
+    set(L, "npc_flags", static_cast<double>(u.npc_flags));
+    set(L, "dynamic_flags", static_cast<double>(u.dynamic_flags));
+    set(L, "faction", static_cast<double>(u.faction));
+    if (u.casting_spell) {
+      set(L, "casting_spell", static_cast<double>(u.casting_spell));
+      set(L, "cast_remaining", static_cast<double>(u.cast_remaining_s));
+    }
+    set(L, "x", static_cast<double>(u.x)), set(L, "y", static_cast<double>(u.y)), set(L, "z", static_cast<double>(u.z));
+    set(L, "distance", static_cast<double>(u.distance));
+    set(L, "bearing", static_cast<double>(u.bearing));
+    set(L, "facing", static_cast<double>(u.orientation));
+    set(L, "reach", static_cast<double>(u.combat_reach));
+    set(L, "level", static_cast<double>(u.level));
+    set(L, "class", static_cast<double>(u.unit_class));
+    set(L, "race", static_cast<double>(u.race));
+    set(L, "is_player", u.is_player != 0), set(L, "moving", u.moving != 0);
+    set(L, "targeting_me", u.targeting_me != 0);
+    set(L, "dead", u.health == 0);
+    push_auras(L, u.auras, kUnitAuraSlots);
+    lua_setfield(L, -2, "auras");
+    lua_rawseti(L, -2, i + 1);
+  }
+  lua_setfield(L, -2, "units");
+}
+
+class LuaBrain final : public Brain {
+ public:
+  LuaBrain(std::string path, BrainContext context) : path_(std::move(path)), context_(std::move(context)) {
+    size_t slash = path_.rfind('/');
+    dir_ = slash == std::string::npos ? "." : path_.substr(0, slash);
+    open();
+    std::string error;
+    reload(&error);
+  }
+  ~LuaBrain() override {
+    if (L_) lua_close(L_);
+  }
+
+  const char* kind() const override { return "lua"; }
+
+  void decide(const Observation& observation, ActionSink& sink) override {
+    if (!L_) return;
+    ++ticks_;
+    lua_getglobal(L_, "decide");
+    if (!lua_isfunction(L_, -1)) {
+      lua_pop(L_, 1);
+      if (last_error_.empty()) last_error_ = "the policy defines no decide(obs) function";
+      return;
+    }
+    push_observation(L_, observation);
+    auto begin = std::chrono::steady_clock::now();
+    call(1, sink);
+    auto us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                        std::chrono::steady_clock::now() - begin).count());
+    last_us_ = us;
+    total_us_ += us;
+    if (us > max_us_) max_us_ = us;
+  }
+
+  bool on_message(const bus::Message& message, ActionSink& sink) override {
+    if (message.kind != bus::kPolicy || !L_) return false;
+    lua_getglobal(L_, "on_message");
+    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1), true;
+    // A peer is named by its socket: <runtime_dir>/<name>.sock.
+    std::string peer = message.from;
+    if (size_t slash = peer.rfind('/'); slash != std::string::npos) peer.erase(0, slash + 1);
+    if (peer.size() > 5 && peer.compare(peer.size() - 5, 5, ".sock") == 0) peer.resize(peer.size() - 5);
+    lua_pushlstring(L_, peer.data(), peer.size());
+    lua_pushlstring(L_, reinterpret_cast<const char*>(message.body.data()), message.body.size());
+    call(2, sink);
+    return true;
+  }
+
+  bool input(std::string_view text, ActionSink& sink, std::string* error) override {
+    if (!L_) return *error = "no Lua state", false;
+    lua_getglobal(L_, "on_input");
+    if (!lua_isfunction(L_, -1)) {
+      lua_pop(L_, 1);
+      *error = "the policy defines no on_input(text) function";
+      return false;
+    }
+    lua_pushlstring(L_, text.data(), text.size());
+    uint64_t before = errors_;
+    call(1, sink);
+    if (errors_ != before) return *error = last_error_, false;
+    return true;
+  }
+
+  // Re-runs the file in the same state. A file that does not compile changes
+  // nothing: the policy that was running keeps running.
+  bool reload(std::string* error) override {
+    if (!L_) return *error = "no Lua state", false;
+    std::string source;
+    if (!read_file(path_, &source)) return fail(error, "cannot read " + path_);
+    if (!source.empty() && source[0] == '\x1b') return fail(error, "precompiled Lua is not accepted");
+    if (luaL_loadbuffer(L_, source.data(), source.size(), ("=" + path_).c_str()) != 0) {
+      std::string message = lua_tostring(L_, -1);
+      lua_pop(L_, 1);
+      return fail(error, message);
+    }
+    lua_newtable(L_);  // Forget earlier includes, so edited ones load again.
+    lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
+    budget_ = kInstructionBudget;
+    if (lua_pcall(L_, 0, 0, 0) != 0) {
+      std::string message = lua_tostring(L_, -1) ? lua_tostring(L_, -1) : "error";
+      lua_pop(L_, 1);
+      return fail(error, message);
+    }
+    ++revision_;
+    Sha1Digest digest = sha1({ByteView{reinterpret_cast<const uint8_t*>(source.data()), source.size()}});
+    source_sha1_ = to_hex({digest.data(), 6});
+    last_error_.clear();
+    WB_INFO(context_.name, "lua policy %s loaded: revision %u, sha1 %s", path_.c_str(), revision_,
+            source_sha1_.c_str());
+    return true;
+  }
+
+  std::string status() const override {
+    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
+                "last_error=%s\nlua_memory_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
+                "decide_mean_us=%llu\n",
+                path_.c_str(), revision_, source_sha1_.c_str(), static_cast<unsigned long long>(ticks_),
+                static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024,
+                static_cast<unsigned long long>(last_us_), static_cast<unsigned long long>(max_us_),
+                static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0));
+  }
+
+ private:
+  static bool read_file(const std::string& path, std::string* out) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    char buffer[8192];
+    size_t n;
+    out->clear();
+    while ((n = fread(buffer, 1, sizeof(buffer), f)) > 0 && out->size() < (4u << 20)) out->append(buffer, n);
+    fclose(f);
+    return true;
+  }
+
+  bool fail(std::string* error, const std::string& message) {
+    ++errors_;
+    last_error_ = message;
+    *error = message;
+    WB_WARN(context_.name, "lua: %s", message.c_str());
+    return false;
+  }
+
+  static void* allocate(void* ud, void* ptr, size_t old_size, size_t new_size) {
+    auto* self = static_cast<LuaBrain*>(ud);
+    if (new_size == 0) {
+      self->used_ -= ptr ? old_size : 0;
+      free(ptr);
+      return nullptr;
+    }
+    size_t before = ptr ? old_size : 0;
+    if (new_size > before && self->used_ + (new_size - before) > kMemoryLimit) return nullptr;
+    void* out = realloc(ptr, new_size);
+    if (out) self->used_ = self->used_ - before + new_size;
+    return out;
+  }
+
+  static LuaBrain* self(lua_State* L) { return static_cast<LuaBrain*>(lua_touserdata(L, lua_upvalueindex(1))); }
+
+  static void count_hook(lua_State* L, lua_Debug*) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "wb.brain");
+    auto* brain = static_cast<LuaBrain*>(lua_touserdata(L, -1));
+    lua_pop(L, 1);
+    if ((brain->budget_ -= kHookEvery) < 0) luaL_error(L, "instruction budget exceeded");
+  }
+
+  // Calls the function below `args` arguments. Errors are counted and kept;
+  // they never propagate, and the next call starts clean.
+  void call(int args, ActionSink& sink) {
+    sink_ = &sink;
+    budget_ = kInstructionBudget;
+    if (lua_pcall(L_, args, 0, 0) != 0) {
+      ++errors_;
+      const char* message = lua_tostring(L_, -1);
+      std::string text = message ? message : "error";
+      if (text != last_error_) WB_WARN(context_.name, "lua: %s", text.c_str());
+      last_error_ = std::move(text);
+      lua_pop(L_, 1);
+    }
+    sink_ = nullptr;
+    lua_settop(L_, 0);
+  }
+
+  static uint64_t check_guid(lua_State* L, int index) {
+    const char* text = luaL_checkstring(L, index);
+    char* end = nullptr;
+    uint64_t guid = strtoull(text, &end, 16);
+    if (!*text || *end || !guid) luaL_argerror(L, index, "expected a guid string");
+    return guid;
+  }
+
+  // Carries out one action and returns its result to Lua.
+  static int finish(lua_State* L, const Action& action) {
+    LuaBrain* brain = self(L);
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside decide, on_message or on_input");
+    std::string why;
+    uint64_t result = brain->sink_->act(action, &why);
+    if (!result) {
+      lua_pushnil(L);
+      lua_pushlstring(L, why.data(), why.size());
+      return 2;
+    }
+    if (action.kind == kCast) lua_pushnumber(L, static_cast<double>(result));
+    else lua_pushboolean(L, 1);
+    return 1;
+  }
+
+  static int l_move_to(lua_State* L) {
+    Action a{};
+    a.kind = kMoveTo;
+    a.x = static_cast<float>(luaL_checknumber(L, 1));
+    a.y = static_cast<float>(luaL_checknumber(L, 2));
+    a.z = static_cast<float>(luaL_checknumber(L, 3));
+    return finish(L, a);
+  }
+  static int l_approach(lua_State* L) {
+    Action a{};
+    a.kind = kApproach;
+    a.guid = check_guid(L, 1);
+    a.param = static_cast<float>(luaL_optnumber(L, 2, 3.0));
+    return finish(L, a);
+  }
+  static int l_stop(lua_State* L) {
+    Action a{};
+    a.kind = kStop;
+    return finish(L, a);
+  }
+  static int l_face(lua_State* L) {
+    Action a{};
+    a.kind = kFace;
+    a.param = static_cast<float>(luaL_checknumber(L, 1));
+    return finish(L, a);
+  }
+  static int l_face_unit(lua_State* L) {
+    Action a{};
+    a.kind = kFaceUnit;
+    a.guid = check_guid(L, 1);
+    return finish(L, a);
+  }
+  static int l_cast(lua_State* L) {  // wb.cast(spell [, guid [, tag]])
+    Action a{};
+    a.kind = kCast;
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    if (!lua_isnoneornil(L, 2)) a.guid = check_guid(L, 2);
+    a.tag = static_cast<uint32_t>(luaL_optnumber(L, 3, 0));
+    return finish(L, a);
+  }
+  static int l_cast_at(lua_State* L) {  // wb.cast_at(spell, x, y, z [, tag])
+    Action a{};
+    a.kind = kCast;
+    a.flags = kActionGroundTarget;
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    a.x = static_cast<float>(luaL_checknumber(L, 2));
+    a.y = static_cast<float>(luaL_checknumber(L, 3));
+    a.z = static_cast<float>(luaL_checknumber(L, 4));
+    a.tag = static_cast<uint32_t>(luaL_optnumber(L, 5, 0));
+    return finish(L, a);
+  }
+  static int l_cancel(lua_State* L) {
+    Action a{};
+    a.kind = kCancelCast;
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    return finish(L, a);
+  }
+  static int l_attack(lua_State* L) {
+    Action a{};
+    a.kind = kAttack;
+    a.guid = check_guid(L, 1);
+    return finish(L, a);
+  }
+  static int l_stop_attack(lua_State* L) {
+    Action a{};
+    a.kind = kStopAttack;
+    return finish(L, a);
+  }
+  static int l_log(lua_State* L) {
+    size_t n = 0;
+    const char* text = luaL_checklstring(L, 1, &n);
+    WB_INFO(self(L)->context_.name, "lua: %.*s", static_cast<int>(n > 500 ? 500 : n), text);
+    return 0;
+  }
+  static int l_tell(lua_State* L) {  // wb.tell(peer, text): to another character's on_message.
+    LuaBrain* brain = self(L);
+    const char* peer = luaL_checkstring(L, 1);
+    size_t n = 0;
+    const char* text = luaL_checklstring(L, 2, &n);
+    bool ok = brain->context_.bus->send_to_path(
+        bus::socket_path(brain->context_.runtime_dir, peer), bus::kPolicy, 0, ++brain->tell_seq_,
+        brain->context_.guid, {reinterpret_cast<const uint8_t*>(text), n});
+    lua_pushboolean(L, ok);
+    return 1;
+  }
+  static int l_include(lua_State* L) {
+    LuaBrain* brain = self(L);
+    size_t n = 0;
+    const char* name = luaL_checklstring(L, 1, &n);
+    for (size_t i = 0; i < n; ++i) {
+      char c = name[i];
+      bool fine = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                  c == '_' || c == '-' || (c == '/' && i > 0 && name[i - 1] != '/');
+      if (!fine) return luaL_error(L, "include: '%s' is not a plain module name", name);
+    }
+    lua_getfield(L, LUA_REGISTRYINDEX, "wb.included");
+    lua_getfield(L, -1, name);
+    if (!lua_isnil(L, -1)) return 1;
+    lua_pop(L, 1);
+    {
+      std::string source;
+      std::string file = brain->dir_ + "/" + name + ".lua";
+      bool ok = read_file(file, &source) && (source.empty() || source[0] != '\x1b') &&
+                luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;
+      if (!ok && lua_gettop(L) < 3) lua_pushfstring(L, "include: cannot read %s", file.c_str());
+      if (!ok) goto failed;
+    }
+    lua_call(L, 0, 1);
+    if (lua_isnil(L, -1)) {
+      lua_pop(L, 1);
+      lua_pushboolean(L, 1);
+    }
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -3, name);
+    return 1;
+  failed:
+    return lua_error(L);
+  }
+
+  void open() {
+    L_ = lua_newstate(allocate, this);
+    if (!L_) return;
+    const luaL_Reg libraries[] = {{"", luaopen_base}, {LUA_MATHLIBNAME, luaopen_math},
+                                  {LUA_STRLIBNAME, luaopen_string}, {LUA_TABLIBNAME, luaopen_table}};
+    for (const luaL_Reg& lib : libraries) {
+      lua_pushcfunction(L_, lib.func);
+      lua_pushstring(L_, lib.name);
+      lua_call(L_, 1, 0);
+    }
+    // Nothing that reads files or accepts bytecode.
+    for (const char* name : {"dofile", "loadfile", "load", "loadstring", "newproxy", "print"}) {
+      lua_pushnil(L_);
+      lua_setglobal(L_, name);
+    }
+    lua_getglobal(L_, LUA_STRLIBNAME);
+    lua_pushnil(L_);
+    lua_setfield(L_, -2, "dump");
+    lua_pop(L_, 1);
+
+    lua_pushlightuserdata(L_, this);
+    lua_setfield(L_, LUA_REGISTRYINDEX, "wb.brain");
+    lua_newtable(L_);
+    lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
+
+    const luaL_Reg functions[] = {
+        {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
+        {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
+        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}};
+    lua_newtable(L_);
+    for (const luaL_Reg& f : functions) {
+      lua_pushlightuserdata(L_, this);
+      lua_pushcclosure(L_, f.func, 1);
+      lua_setfield(L_, -2, f.name);
+    }
+    lua_pushstring(L_, context_.name.c_str());
+    lua_setfield(L_, -2, "name");
+    lua_setglobal(L_, "wb");
+    for (const luaL_Reg& f : {luaL_Reg{"include", l_include}, luaL_Reg{"print", l_log}}) {
+      lua_pushlightuserdata(L_, this);
+      lua_pushcclosure(L_, f.func, 1);
+      lua_setglobal(L_, f.name);
+    }
+    lua_sethook(L_, count_hook, LUA_MASKCOUNT, kHookEvery);
+  }
+
+  lua_State* L_ = nullptr;
+  std::string path_, dir_;
+  BrainContext context_;
+  ActionSink* sink_ = nullptr;
+  int budget_ = 0;
+  size_t used_ = 0;
+  uint32_t revision_ = 0, tell_seq_ = 0;
+  std::string source_sha1_ = "none", last_error_;
+  uint64_t ticks_ = 0, errors_ = 0, last_us_ = 0, max_us_ = 0, total_us_ = 0;
+};
+
+}  // namespace
+
+std::unique_ptr<Brain> make_lua_brain(const std::string& path, const BrainContext& context,
+                                      std::string* error) {
+  if (FILE* f = fopen(path.c_str(), "rb")) {
+    fclose(f);
+  } else {
+    *error = "cannot read " + path;
+    return nullptr;
+  }
+  return std::make_unique<LuaBrain>(path, context);
+}
+
+}  // namespace wb

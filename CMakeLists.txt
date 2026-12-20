@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WarcraftBuddy LANGUAGES CXX)
+project(WarcraftBuddy LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,12 @@ target_include_directories(detour SYSTEM PUBLIC third_party/recastnavigation/Det
 target_compile_definitions(detour PUBLIC DT_POLYREF64=1)
 target_compile_options(detour PRIVATE -w -fno-exceptions -fno-rtti)
 
+file(GLOB LUA_SOURCES third_party/lua/src/*.c)
+list(FILTER LUA_SOURCES EXCLUDE REGEX "(linit|liolib|loslib|loadlib|ldblib)\\.c$")
+add_library(lua51 STATIC ${LUA_SOURCES})
+target_include_directories(lua51 SYSTEM PUBLIC third_party/lua/src)
+target_compile_options(lua51 PRIVATE -w)
+
 add_library(wbcore STATIC
   src/base/log.cpp
   src/base/loop.cpp
@@ -35,10 +41,11 @@ add_library(wbcore STATIC
   src/game/mover.cpp
   src/game/caster.cpp
   src/brain/brain.cpp
+  src/brain/lua_brain.cpp
   src/nav/nav.cpp
 )
 target_include_directories(wbcore PUBLIC src)
-target_link_libraries(wbcore PUBLIC OpenSSL::Crypto ZLIB::ZLIB Threads::Threads detour)
+target_link_libraries(wbcore PUBLIC OpenSSL::Crypto ZLIB::ZLIB Threads::Threads detour lua51)
 target_compile_options(wbcore PUBLIC -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion
   -fno-exceptions -fno-rtti)
 

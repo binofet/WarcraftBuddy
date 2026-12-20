@@ -676,8 +676,9 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
       if (brain_) brain_->on_message(message, *this);
       return;
     case bus::kPolicy:
-      // The Lua policy runtime will consume these; until it lands they are
-      // only visible in the debug log.
+      if (brain_ && !brain_paused_ && !stopping_ && state_ == State::in_world &&
+          brain_->on_message(message, *this))
+        return;
       WB_DEBUG(name(), "peer message from %s: %.*s", message.from.c_str(),
                static_cast<int>(message.body.size()), message.body.data());
       return;
@@ -778,7 +779,8 @@ bool parse_guid(std::string_view text, uint64_t* guid) {
 // Brain
 
 bool Character::set_brain(const std::string& spec, std::string* error) {
-  std::unique_ptr<Brain> next = make_brain(spec, bus_, error);
+  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid};
+  std::unique_ptr<Brain> next = make_brain(spec, context, error);
   if (!next && !error->empty()) return false;
   brain_ = std::move(next);
   brain_spec_ = brain_ ? spec : "none";
@@ -1117,7 +1119,15 @@ std::string Character::ctl(std::string_view command) {
       if (!set_brain(std::string(spec), &error)) return error + "\n";
       return "brain: " + brain_spec_ + "\n";
     }
-    if (!what.empty()) return "usage: brain [off | on | use <none | external:<socket path>>]\n";
+    if (what == "reload" || what == "input") {
+      if (!brain_) return "no brain\n";
+      std::string error;
+      bool ok = what == "reload" ? brain_->reload(&error) : brain_->input(spec, *this, &error);
+      if (!ok) return "failed: " + error + "\n";
+      return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
+    }
+    if (!what.empty())
+      return "usage: brain [off | on | reload | input <text> | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
   }
   if (verb == "bar") {
@@ -1200,7 +1210,7 @@ std::string Character::ctl(std::string_view command) {
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
-         "stopattack | brain [off | on | use <spec>] | bar [spell ids] | obs | peers | say <text> | party <text> | whisper <name> <text> | "
+         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 
