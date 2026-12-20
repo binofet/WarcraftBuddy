@@ -184,6 +184,7 @@ void Character::begin_login() {
   caster_.reset(Loop::clock_ms());
   looter_.reset(Loop::clock_ms());
   errands_.reset(Loop::clock_ms());
+  end_chase();
   party_.clear();
   party_.invite_from.clear();
   attacking_ = false;
@@ -881,6 +882,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
   switch (a.kind) {
     case brain::kNone: return 1;
     case brain::kMoveTo: {
+      end_chase();
       std::string out = go_to({a.x, a.y, a.z}, false);
       return out.compare(0, 6, "moving") == 0 ? 1 : refused(out);
     }
@@ -889,6 +891,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       return out[0] == 'a' ? 1 : refused(out);  // "approaching" or "already within range".
     }
     case brain::kStop:
+      end_chase();
       if (mover_.moving()) mover_.stop();
       return 1;
     case brain::kFace: mover_.face(a.param); return 1;
@@ -933,6 +936,11 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kSell: return errands_.sell(a.guid, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
     case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
     case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms());
+    case brain::kRelease: return errands_.release(Loop::clock_ms());
+    case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
+    case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
+    case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
+    case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kQuestHello: return errands_.quest_hello(a.guid, Loop::clock_ms());
     case brain::kQuestAccept: return errands_.quest_accept(a.guid, a.spell, Loop::clock_ms());
     case brain::kQuestTurnIn:
@@ -975,6 +983,11 @@ void Character::names_tick() {
     Writer w(4);
     w.u32(quest);
     conn_->send(op::CMSG_QUEST_QUERY, w);
+  }
+  // A ghost needs to know where its body lies.
+  if (errands_.ghost() && !errands_.corpse().known && Loop::clock_ms() - corpse_asked_ms_ >= 5000) {
+    corpse_asked_ms_ = Loop::clock_ms();
+    errands_.ask_corpse();
   }
   for (const VendorItem& item : errands_.vendor().items) Names::get().item(item.entry);
   for (uint32_t entry : errands_.dialog().reward_choices) Names::get().item(entry);
@@ -1106,6 +1119,12 @@ std::string Character::errands_text() {
       case Errand::Kind::vendor_list:
         if (e.stage == Errand::Stage::done) out += strf(" (%u items)", e.count);
         break;
+      case Errand::Kind::trainer_list:
+        if (e.stage == Errand::Stage::done) out += strf(" (%u spells)", e.count);
+        break;
+      case Errand::Kind::learn:
+        out += " " + spell_label(e.arg);
+        break;
       case Errand::Kind::quest_hello:
         if (e.stage == Errand::Stage::done && e.note.empty()) out += strf(" (%u quests)", e.count);
         break;
@@ -1162,6 +1181,17 @@ std::string Character::vendor_text() {
     if (item.extended_cost) out += ", special cost";
     out += "\n";
   }
+  return out;
+}
+
+std::string Character::trainer_text() {
+  const Trainer& t = errands_.trainer();
+  if (!t.npc) return "no trainer list received yet (trainer <guid>)\n";
+  std::string out = strf("trainer %llx, %zu spells\n", static_cast<unsigned long long>(t.npc), t.spells.size());
+  static const char* const states[] = {"available", "not yet", "known"};
+  for (const TrainerSpell& s : t.spells)
+    out += strf("  %-9s level %-2u %6uc  %s\n", states[s.state < 3 ? s.state : 1], s.required_level, s.cost,
+                spell_label(s.spell).c_str());
   return out;
 }
 
@@ -1311,10 +1341,39 @@ bool Character::on_melee_packet(uint16_t opcode, ByteView body) {
 // Walks to within `stop_yards` of a unit's current position. A one-shot
 // convenience: it does not chase a target that keeps moving.
 std::string Character::approach(uint64_t guid, float stop_yards) {
+  std::string out = approach_once(guid, stop_yards);
+  if (out.compare(0, 11, "approaching") != 0) {
+    end_chase();
+    return out;
+  }
+  chase_guid_ = guid;
+  chase_range_ = stop_yards;
+  if (!chase_timer_) chase_timer_ = loop_.after(400, [this] { chase_tick(); }, 400);
+  return out;
+}
+
+void Character::end_chase() {
+  chase_guid_ = 0;
+  if (chase_timer_) loop_.cancel(chase_timer_);
+  chase_timer_ = 0;
+}
+
+// While an approach is under way, plan again when the unit has moved away
+// from where the route was heading. The timer exists only during a chase.
+void Character::chase_tick() {
+  const Entity* e = chase_guid_ ? world_.find(chase_guid_) : nullptr;
+  if (!e || !mover_.moving() || state_ != State::in_world) return end_chase();
+  if (distance(e->position_at(Loop::clock_ms()), chase_goal_) < 2.0f) return;
+  ++chase_replans_;
+  if (approach_once(chase_guid_, chase_range_).compare(0, 11, "approaching") != 0) end_chase();
+}
+
+std::string Character::approach_once(uint64_t guid, float stop_yards) {
   const Entity* e = world_.find(guid);
   if (!e || !e->has_position) return "no such unit in view\n";
   if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
   Vec3 from = mover_.position(), goal = e->position_at(Loop::clock_ms());
+  chase_goal_ = goal;
   // Range is judged on the real distance to the unit, never on the route.
   if (distance(from, goal) <= stop_yards + 0.5f) {
     mover_.face(std::atan2(goal.y - from.y, goal.x - from.x));
@@ -1452,7 +1511,7 @@ std::string Character::near_text(float radius) {
       uint32_t npc = e->u32(field::UNIT_NPC_FLAGS);
       uint8_t quest = errands_.giver_status(e->guid);
       std::string marks = std::string(npc & 0x80 ? " vendor" : "") + (npc & 0x1000 ? " repairs" : "") +
-                          (npc & 0x10 ? " trainer" : "") +
+                          (npc & 0x10 ? " trainer" : "") + (npc & 0x4000 ? " spirit-healer" : "") +
                           (quest == 8 ? " quest-offer" : quest == 10 || quest == 9 ? " quest-reward"
                            : quest == 5 ? " quest-unfinished" : quest > 1 ? strf(" quest-status-%u", quest) : "");
       if (!marks.empty()) out.insert(out.size() - 1, marks);
@@ -1486,9 +1545,11 @@ std::string Character::ctl(std::string_view command) {
     Vec3 goal;
     if (sscanf(std::string(rest).c_str(), "%f %f %f", &goal.x, &goal.y, &goal.z) != 3)
       return "usage: " + std::string(verb) + " <x> <y> <z>\n";
+    if (verb != "path") end_chase();
     return go_to(goal, verb == "path");
   }
   if (verb == "stop") {
+    end_chase();
     if (!mover_.moving()) return "not moving\n";
     mover_.stop();
     return "stopped\n";
@@ -1540,6 +1601,30 @@ std::string Character::ctl(std::string_view command) {
     if (state_ != State::in_world) return "not in world\n";
     uint64_t id = verb == "vendor" ? errands_.vendor_list(guid, Loop::clock_ms()) : errands_.repair(guid, Loop::clock_ms());
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "trainer" && rest.empty()) return trainer_text();
+  if (verb == "trainer" || verb == "spirit" || verb == "learn" || verb == "release" || verb == "reclaim") {
+    uint64_t guid = 0, now = Loop::clock_ms();
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t id = 0;
+    if (verb == "release") id = errands_.release(now);
+    else if (verb == "reclaim") id = errands_.reclaim(now);
+    else if (verb == "learn") id = errands_.learn(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), now);
+    else if (!parse_guid(rest, &guid)) return "usage: " + std::string(verb) + " <guid>\n";
+    else id = verb == "trainer" ? errands_.trainer_list(guid, now) : errands_.spirit_healer(guid, now);
+    const Errand& e = errands_.errands().back();
+    return strf("errand %llu: %s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage),
+                e.note.empty() ? "" : (" (" + e.note + ")").c_str());
+  }
+  if (verb == "corpse") {
+    const Corpse& c = errands_.corpse();
+    const Entity* me = world_.find(self_.guid);
+    std::string out = strf("dead=%u ghost=%u\n", me && me->dead() ? 1 : 0, errands_.ghost() ? 1 : 0);
+    if (!c.known) return out + "corpse: none known\n";
+    uint64_t now = Loop::clock_ms();
+    return out + strf("corpse: map %u at %.1f %.1f %.1f, %.1f yd away, wait %.0f s\n", c.map, c.position.x,
+                      c.position.y, c.position.z, distance(mover_.position(), c.position),
+                      c.reclaim_after_ms > now ? static_cast<double>(c.reclaim_after_ms - now) / 1000.0 : 0.0);
   }
   if (verb == "buy") {
     unsigned entry = 0, count = 1;
@@ -1713,7 +1798,8 @@ std::string Character::ctl(std::string_view command) {
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
          "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | use <item> | equip <item> | vendor [guid] | "
-         "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | "
+         "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | trainer [guid] | learn <spell id> | "
+         "release | reclaim | spirit <guid> | corpse | "
          "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }

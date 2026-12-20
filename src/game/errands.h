@@ -17,7 +17,8 @@
 namespace wb {
 
 struct Errand {
-  enum class Kind : uint8_t { none, equip, vendor_list, sell, buy, repair, quest_hello, quest_accept, quest_turn_in };
+  enum class Kind : uint8_t { none, equip, vendor_list, sell, buy, repair, quest_hello, quest_accept, quest_turn_in,
+                             trainer_list, learn, release, reclaim, spirit_healer };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -43,6 +44,24 @@ struct VendorItem {
 struct Vendor {
   uint64_t npc = 0, at_ms = 0;
   std::vector<VendorItem> items;
+};
+
+struct TrainerSpell {
+  uint32_t spell = 0, cost = 0;
+  uint8_t state = 0;        // 0 can be learned now, 1 not yet, 2 already known.
+  uint8_t required_level = 0;
+};
+struct Trainer {
+  uint64_t npc = 0, at_ms = 0;
+  std::vector<TrainerSpell> spells;
+};
+
+// Where the body lies, once the character has released its spirit.
+struct Corpse {
+  bool known = false;
+  uint32_t map = 0;
+  Vec3 position;
+  uint64_t reclaim_after_ms = 0;  // The server's stated wait; 0 when it stated none.
 };
 
 struct DialogQuest {
@@ -76,6 +95,16 @@ class Errands {
   uint64_t quest_hello(uint64_t npc, uint64_t now_ms);
   uint64_t quest_accept(uint64_t npc, uint32_t quest, uint64_t now_ms);
   uint64_t quest_turn_in(uint64_t npc, uint32_t quest, uint32_t choice, uint64_t now_ms);
+  uint64_t trainer_list(uint64_t npc, uint64_t now_ms);
+  // From the trainer whose list was last received.
+  uint64_t learn(uint32_t spell, uint64_t now_ms);
+  // Death: leave the body for the graveyard, take the body back when near
+  // it, or have a spirit healer raise the character where it stands.
+  uint64_t release(uint64_t now_ms);
+  uint64_t reclaim(uint64_t now_ms);
+  uint64_t spirit_healer(uint64_t npc, uint64_t now_ms);
+  bool ghost() const;
+  void ask_corpse();
   // Asks which creatures in view have quest business with this character.
   void ask_giver_status();
 
@@ -90,6 +119,8 @@ class Errands {
   const std::deque<Errand>& errands() const { return errands_; }  // Oldest first.
   const Vendor& vendor() const { return vendor_; }
   const Dialog& dialog() const { return dialog_; }
+  const Trainer& trainer() const { return trainer_; }
+  const Corpse& corpse() const { return corpse_; }
   // 0 none, 5 has an unfinished quest of ours, 8 has a quest on offer,
   // 10 will pay out a finished quest; other values are greyed variants.
   uint8_t giver_status(uint64_t guid) const;
@@ -107,6 +138,8 @@ class Errands {
   std::deque<Errand> errands_;
   Vendor vendor_;
   Dialog dialog_;
+  Trainer trainer_;
+  Corpse corpse_;
   std::unordered_map<uint64_t, uint8_t> giver_status_;
 };
 

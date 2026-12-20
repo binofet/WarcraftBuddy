@@ -13,7 +13,7 @@ or live with `wb ctl <name> brain use external:<socket path>`.
 
 The policy here is deliberately small: walk to the nearest living creature of
 the given kinds, attack it, and press the first bar spell when there is power
-for it. Layouts mirror src/brain/contract.h, version 4.
+for it. Layouts mirror src/brain/contract.h, version 5.
 """
 import os
 import socket
@@ -25,6 +25,7 @@ BUS_MAGIC, K_OBSERVATION, K_ACTIONS = 0x31424257, 40, 41
 HEAD = struct.Struct("<IHHIIQQQQQ4f4IIfff8B4B2I4B")  # 128 bytes; ends money, base mana, quests, items, free slots
 BAR = struct.Struct("<IfIfffBBBx")       # spell, cooldown, cost, cast time, range, friend range, known, power type, has data
 LOOT = struct.Struct("<QIIfBBBB")
+CORPSE = struct.Struct("<5fBB2x")         # x, y, z, distance, wait, known, same map
 ERRAND = struct.Struct("<QIIIIfBB2x")     # guid, id, arg, count, code, age, kind, stage
 OBJECTIVE = struct.Struct("<IHHB3x")      # target, have, need, kind
 QUEST = struct.Struct("<IBBBx")           # id, complete, failed, known; then 6 objectives
@@ -36,17 +37,17 @@ MEMBER = struct.Struct("<Q4I4f8B16s")  # 64 bytes
 BAR_SLOTS, PRESS_SLOTS, SELF_AURAS, UNIT_AURAS, UNIT_SLOTS, PARTY_SLOTS = 12, 4, 16, 4, 24, 4
 ERRAND_SLOTS, QUEST_SLOTS, OBJECTIVE_SLOTS, ITEM_SLOTS = 4, 12, 6, 64
 QUEST_SIZE = QUEST.size + OBJECTIVE_SLOTS * OBJECTIVE.size
-ERRANDS_TO_ITEMS = ERRAND_SLOTS * ERRAND.size + QUEST_SLOTS * QUEST_SIZE + ITEM_SLOTS * ITEM.size
+ERRANDS_TO_ITEMS = CORPSE.size + ERRAND_SLOTS * ERRAND.size + QUEST_SLOTS * QUEST_SIZE + ITEM_SLOTS * ITEM.size
 UNIT_SIZE = UNIT.size + UNIT_AURAS * AURA.size
 OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + LOOT.size + ERRANDS_TO_ITEMS
             + SELF_AURAS * AURA.size
             + PARTY_SLOTS * MEMBER.size + UNIT_SLOTS * UNIT_SIZE)
 ACTIONS = struct.Struct("<IHHQ")
 ACTION = struct.Struct("<BBHIIfQ3fI")
-OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 4
+OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 5
 MOVE_TO, APPROACH, STOP, FACE, FACE_UNIT, CAST, CANCEL, ATTACK, STOP_ATTACK = range(1, 10)
 TAPPED_BY_OTHER = 0x4
-assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 152, 40, 7816)
+assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 152, 40, 7840)
 
 
 def parse(body):

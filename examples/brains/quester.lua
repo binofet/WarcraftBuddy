@@ -1,6 +1,7 @@
 -- A small wb policy that does quests on its own: it takes what quest givers
 -- in view offer, hunts the creatures its quests ask for, loots, and goes back
--- to hand finished quests in.
+-- to hand finished quests in. It learns from its class trainer when one is in
+-- view after a level, and when it dies it walks back to its body.
 --
 --   brain = lua:examples/brains/quester.lua
 --   bar = 78                     # Heroic Strike, for a warrior
@@ -144,6 +145,53 @@ local function fight(obs, target)
   end
 end
 
+-- Dead: leave the body, walk back to it as a ghost, and take it back.
+local function recover(obs)
+  if waiting_on_errand(obs) then return end
+  if not obs.ghost then
+    wb.log("died; releasing")
+    wb.release()
+    return
+  end
+  local corpse = obs.corpse
+  if not corpse or not corpse.same_map then return end
+  if corpse.distance > 30 then
+    if not obs.moving then wb.move_to(corpse.x, corpse.y, corpse.z) end
+  elseif corpse.wait <= 0 then
+    wb.stop()
+    wb.reclaim()
+  end
+end
+
+-- A trainer in view, after gaining a level: learn what can be afforded.
+local function train(obs)
+  if obs.in_combat or (memory.trained_at or 0) >= obs.level then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.trainer then
+      if not go_near(obs, unit, 4) then return true end
+      if waiting_on_errand(obs) then return true end
+      local list = wb.trainer_spells()
+      if memory.asked_trainer ~= unit.guid or not list or list.npc ~= unit.guid then
+        wb.trainer(unit.guid)
+        memory.asked_trainer = unit.guid
+        return true
+      end
+      local money = obs.money
+      for _, spell in ipairs(list.spells) do
+        if spell.state == "available" and spell.cost <= money then
+          wb.log("learning " .. (spell.name or spell.spell))
+          wb.learn(spell.spell)
+          money = money - spell.cost
+        end
+      end
+      memory.trained_at = obs.level
+      memory.asked_trainer = nil
+      return true
+    end
+  end
+  return false
+end
+
 -- Walk somewhere and say whether we are there yet.
 local function travel(obs, place, close)
   local dx, dy = place.x - obs.x, place.y - obs.y
@@ -153,12 +201,14 @@ local function travel(obs, place, close)
 end
 
 function decide(obs)
-  if obs.dead or memory.resting then return end
+  if memory.resting then return end
+  if obs.dead or obs.ghost then return recover(obs) end
   local kinds, hunting = wanted(obs)
   local target = choose(obs, kinds)
   if target and (obs.in_combat or target.targeting_me) then return fight(obs, target) end
   if loot_nearby(obs) then return end
   if talk(obs) then return end
+  if train(obs) then return end
   if target then return fight(obs, target) end
 
   -- Nothing to do in view. A finished quest goes back to where it was taken.

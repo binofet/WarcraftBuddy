@@ -177,6 +177,15 @@ class Character : public ActionSink {
   Party party_;
   Looter looter_;
   Errands errands_;
+  // An approach keeps following its unit while that unit moves.
+  uint64_t chase_guid_ = 0, chase_replans_ = 0, corpse_asked_ms_ = 0;
+  float chase_range_ = 0;
+  Vec3 chase_goal_;
+  Loop::TimerId chase_timer_ = 0;
+  std::string approach_once(uint64_t guid, float stop_yards);
+  void chase_tick();
+  void end_chase();
+  std::string trainer_text();
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;

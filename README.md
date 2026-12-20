@@ -74,6 +74,11 @@ higher (15 MB, or about 60 MB with spell data) because that figure counts
 shared libraries, navigation tiles and the spell file, which are file-backed
 pages every `wb` process shares.
 
+- Death, trainers and chasing: a character that died released its spirit,
+  ran back from the graveyard as a ghost and took its body back; it learned
+  a spell from its class trainer and was refused one it could not afford;
+  and `approach` caught a wandering creature by planning again as it moved.
+
 A brain tick is the main running cost. In a tight loop a Lua tick takes about
 0.06 ms, but a character sleeps between ticks and wakes to cold caches, and
 then the same tick takes about 2.5 ms (`WB_BENCH=1 build/wb_selftest`). At
@@ -139,6 +144,12 @@ build/wb ctl thrall quests               # the quest log with progress
 build/wb ctl thrall quest hello <guid>   # then `dialog` shows what the giver said
 build/wb ctl thrall quest accept <guid> <quest id>
 build/wb ctl thrall quest turnin <guid> <quest id> [reward]
+build/wb ctl thrall trainer <guid>       # ask a trainer for its list; `trainer` alone shows it
+build/wb ctl thrall learn 6673
+build/wb ctl thrall release              # dead: leave the body for the graveyard
+build/wb ctl thrall corpse               # where the body lies and how long until it can be taken back
+build/wb ctl thrall reclaim              # take the body back when near it
+build/wb ctl thrall spirit <guid>        # or have a spirit healer do it
 build/wb ctl thrall errands              # each of the above and what came of it
 build/wb ctl thrall invite Jaina         # group up; jaina: `accept`, `decline`, `leave`
 build/wb ctl thrall group                # who is in the group and how they are
@@ -207,12 +218,12 @@ population can be packed many to a process.
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
 - **Brains are pluggable.** `src/brain/contract.h` is the whole contract: a
-  fixed 7816-byte `Observation` (self, 12 watched spells, the last 4 presses,
+  fixed 7840-byte `Observation` (self, 12 watched spells, the last 4 presses,
   the last loot attempt, the last 4 errands, 12 quests with their objectives,
   64 items, 16 auras, 4 party members, the 24 nearest units) and a 40-byte
   `Action` (move, approach, stop, face, cast, cancel, attack, loot, use, equip,
-  vendor list, sell, buy, repair, quest hello, accept and turn-in, and the
-  group actions). Both are packed, little-endian and free
+  vendor list, sell, buy, repair, quest hello, accept and turn-in, trainer
+  list, learn, release, reclaim, spirit healer, and the group actions). Both are packed, little-endian and free
   of pointers, so the same bytes are a C++ struct, a datagram, a training-log
   row and a tensor. Observations state what the server said (raw flags,
   faction and entry ids) and leave judgement to the brain.
@@ -306,7 +317,7 @@ in your group; `/wb list` shows them.
 
 1. Cheaper brain ticks: a smaller working set per tick, tables built only
    when a policy reads them, ticks driven by events instead of a clock.
-   Then trainers, quest objects in the world, and items used on a target.
+   Then quest objects in the world and items used on a target.
 2. Following moving targets; swimming, falling, transports; route planning
    off the loop.
 3. A renderer for the spectator stream; chat and emotes in the stream; one

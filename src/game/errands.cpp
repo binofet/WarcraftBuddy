@@ -2,6 +2,7 @@
 
 #include "base/log.h"
 #include "game/items.h"
+#include "game/update_fields.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -46,7 +47,8 @@ bool read_items(Reader& r, uint32_t limit, std::vector<uint32_t>* out) {
 
 const char* errand_kind_name(Errand::Kind kind) {
   static const char* const names[] = {"none", "equip", "vendor_list", "sell", "buy",
-                                      "repair", "quest_hello", "quest_accept", "quest_turn_in"};
+                                      "repair", "quest_hello", "quest_accept", "quest_turn_in",
+                                      "trainer_list", "learn", "release", "reclaim", "spirit_healer"};
   return names[static_cast<int>(kind)];
 }
 const char* errand_stage_name(Errand::Stage stage) {
@@ -105,12 +107,66 @@ void Errands::reset(uint64_t now_ms) {
     }
   vendor_ = {};
   dialog_ = {};
+  trainer_ = {};
+  corpse_ = {};
   giver_status_.clear();
 }
 
 uint8_t Errands::giver_status(uint64_t guid) const {
   auto it = giver_status_.find(guid);
   return it == giver_status_.end() ? 0 : it->second;
+}
+
+bool Errands::ghost() const {
+  const Entity* me = world_.find(*self_);
+  return me && (me->u32(field::PLAYER_FLAGS) & 0x10);
+}
+
+void Errands::ask_corpse() { send_(op::MSG_CORPSE_QUERY, {}); }
+
+uint64_t Errands::trainer_list(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::trainer_list, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_TRAINER_LIST, w);
+}
+
+uint64_t Errands::learn(uint32_t spell, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::learn, trainer_.npc, spell, 0, now_ms);
+  if (!trainer_.npc) {
+    e.note = "no trainer list received yet";
+    e.resolved_ms = now_ms;
+    return e.id;
+  }
+  Writer w(12);
+  w.u64(trainer_.npc).u32(spell);
+  return post(e, op::CMSG_TRAINER_BUY_SPELL, w);
+}
+
+uint64_t Errands::release(uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::release, 0, 0, 0, now_ms);
+  Writer w(1);
+  w.u8(0);
+  return post(e, op::CMSG_REPOP_REQUEST, w);
+}
+
+uint64_t Errands::reclaim(uint64_t now_ms) {
+  // The packet names the corpse object when it is in view; the server finds
+  // the character's corpse either way.
+  uint64_t corpse = 0;
+  for (const Entity& e : world_.entities())
+    if (e.type == ObjectType::corpse && e.u64(field::CORPSE_OWNER) == *self_) corpse = e.guid;
+  Errand& e = begin(Errand::Kind::reclaim, corpse, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(corpse);
+  return post(e, op::CMSG_RECLAIM_CORPSE, w);
+}
+
+uint64_t Errands::spirit_healer(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::spirit_healer, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_SPIRIT_HEALER_ACTIVATE, w);
 }
 
 void Errands::ask_giver_status() { send_(op::CMSG_QUESTGIVER_STATUS_MULTIPLE_QUERY, {}); }
@@ -230,6 +286,19 @@ void Errands::poll(uint64_t now_ms) {
         }
         break;
       }
+      case Errand::Kind::release:
+        if (ghost()) {
+          settle(e, Errand::Stage::done, now_ms);
+          ask_corpse();
+        }
+        break;
+      case Errand::Kind::reclaim:
+      case Errand::Kind::spirit_healer:
+        if (const Entity* me = world_.find(*self_); me && me->health() > 0 && !ghost()) {
+          settle(e, Errand::Stage::done, now_ms);
+          corpse_ = {};
+        }
+        break;
       case Errand::Kind::quest_accept:
         for (const LoggedQuest& q : quest_log(world_, *self_))
           if (q.id == e.arg) settle(e, Errand::Stage::done, now_ms);
@@ -278,6 +347,66 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
         // An empty list with an error means the creature will not trade.
         settle(*e, count || !error ? Errand::Stage::done : Errand::Stage::failed, now_ms);
       }
+      return true;
+    }
+    case op::SMSG_TRAINER_LIST: {
+      Trainer t;
+      t.npc = r.u64();
+      t.at_ms = now_ms;
+      r.u32();  // Trainer type.
+      uint32_t count = r.u32();
+      if (count > 2048) return true;
+      for (uint32_t i = 0; i < count; ++i) {
+        TrainerSpell s;
+        s.spell = r.u32();
+        s.state = r.u8();
+        s.cost = r.u32();
+        r.u32(), r.u32();  // Profession slots.
+        s.required_level = r.u8();
+        r.skip(5 * 4);     // Skill, skill value, two earlier ranks, unused.
+        t.spells.push_back(s);
+      }
+      Errand* e = pending(Errand::Kind::trainer_list, t.npc);
+      if (!r.ok()) {
+        if (e) e->note = "malformed list", settle(*e, Errand::Stage::unknown, now_ms);
+        return true;
+      }
+      trainer_ = std::move(t);
+      if (e) e->count = count, settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_TRAINER_BUY_SUCCEEDED: {
+      r.u64();
+      uint32_t spell = r.u32();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::learn, 0, spell) : nullptr) settle(*e, Errand::Stage::done, now_ms);
+      for (TrainerSpell& s : trainer_.spells)
+        if (s.spell == spell) s.state = 2;
+      return true;
+    }
+    case op::SMSG_TRAINER_BUY_FAILED: {
+      r.u64();
+      uint32_t spell = r.u32(), reason = r.u32();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::learn, 0, spell) : nullptr) {
+        e->code = reason;
+        settle(*e, Errand::Stage::failed, now_ms);
+      }
+      return true;
+    }
+    case op::MSG_CORPSE_QUERY: {
+      Corpse c;
+      c.known = r.u8() != 0;
+      if (c.known) {
+        c.map = r.u32();
+        c.position.x = r.f32(), c.position.y = r.f32(), c.position.z = r.f32();
+        if (!r.ok()) return true;
+        c.reclaim_after_ms = corpse_.reclaim_after_ms;
+      }
+      corpse_ = c;
+      return true;
+    }
+    case op::SMSG_CORPSE_RECLAIM_DELAY: {
+      uint32_t wait_ms = r.u32();
+      if (r.ok()) corpse_.reclaim_after_ms = now_ms + wait_ms;
       return true;
     }
     case op::SMSG_SELL_ITEM: {

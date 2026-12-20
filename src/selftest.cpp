@@ -1248,6 +1248,74 @@ static void test_items_and_quests() {
   errands.handle(op::SMSG_QUESTGIVER_STATUS_MULTIPLE, status, 14000);
   CHECK(errands.giver_status(npc) == 10 && errands.giver_status(npc + 1) == 8 && errands.giver_status(5) == 0);
 
+  // Trainers: a list, a spell learned, a spell refused.
+  errands.learn(100, 15000);
+  CHECK(last().stage == Stage::not_sent);
+  errands.trainer_list(npc, 15100);
+  Writer trainer;
+  trainer.u64(npc).u32(0).u32(2);
+  trainer.u32(100).u8(0).u32(10).u32(0).u32(0).u8(4);
+  for (int i = 0; i < 5; ++i) trainer.u32(0);
+  trainer.u32(772).u8(1).u32(100).u32(0).u32(0).u8(6);
+  for (int i = 0; i < 5; ++i) trainer.u32(0);
+  trainer.cstr("Hello, warrior.");
+  CHECK(errands.handle(op::SMSG_TRAINER_LIST, trainer, 15150) && last().stage == Stage::done && last().count == 2);
+  CHECK(errands.trainer().spells.size() == 2 && errands.trainer().spells[0].cost == 10 &&
+        errands.trainer().spells[1].state == 1 && errands.trainer().spells[1].required_level == 6);
+  errands.learn(100, 15200);
+  CHECK(sent.back().opcode == op::CMSG_TRAINER_BUY_SPELL && sent.back().body.size() == 12);
+  Writer learned;
+  learned.u64(npc).u32(100);
+  errands.handle(op::SMSG_TRAINER_BUY_SUCCEEDED, learned, 15250);
+  CHECK(last().stage == Stage::done && errands.trainer().spells[0].state == 2);
+  errands.learn(772, 15300);
+  Writer not_learned;
+  not_learned.u64(npc).u32(772).u32(1);
+  errands.handle(op::SMSG_TRAINER_BUY_FAILED, not_learned, 15350);
+  CHECK(last().stage == Stage::failed && last().code == 1);
+
+  // Death: release is done when the character is seen to be a ghost, and the
+  // body is back when it is seen alive and no longer one.
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 0}}));
+  CHECK(!errands.ghost());
+  errands.release(16000);
+  CHECK(sent.back().opcode == op::CMSG_REPOP_REQUEST && last().pending());
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 1}, {field::PLAYER_FLAGS, 0x10}}));
+  errands.poll(16100);
+  CHECK(last().stage == Stage::done && errands.ghost() && sent.back().opcode == op::MSG_CORPSE_QUERY);
+  Writer where;
+  where.u8(1).u32(0).f32(30).f32(40).f32(5).u32(0).u32(0);
+  Writer wait;
+  wait.u32(30000);
+  CHECK(errands.handle(op::MSG_CORPSE_QUERY, where, 16200) && errands.handle(op::SMSG_CORPSE_RECLAIM_DELAY, wait, 16200));
+  CHECK(errands.corpse().known && errands.corpse().position.y == 40 && errands.corpse().reclaim_after_ms == 46200);
+  const uint64_t my_corpse = 0xF101000000000007ull;
+  CHECK(put_object(world, my_corpse, 7, {{field::CORPSE_OWNER, 7}}));
+  errands.reclaim(17000);
+  CHECK(sent.back().opcode == op::CMSG_RECLAIM_CORPSE && last().guid == my_corpse);
+  errands.poll(17000 + 6000);
+  CHECK(last().stage == Stage::unknown);  // The server said nothing and nothing changed.
+  {
+    static Observation ghost_view;
+    Loop ghost_loop;
+    Mover ghost_mover(ghost_loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
+    ghost_mover.place(me, {0, 0, 0}, 0);
+    Caster ghost_caster(world, [](uint32_t, ByteView) { return true; });
+    Party nobody;
+    build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, ghost_caster, ghost_mover, nobody, {}, 1, 26200,
+                      &ghost_view, nullptr, nullptr, &errands);
+    CHECK(ghost_view.ghost && ghost_view.corpse.known && ghost_view.corpse.same_map &&
+          ghost_view.corpse.distance == 50 && ghost_view.corpse.wait_s == 20 && ghost_view.errands[0].kind == 12);
+  }
+  errands.reclaim(30000);
+  CHECK(change_object(world, me, {{field::UNIT_HEALTH, 30}, {field::PLAYER_FLAGS, 0}}));
+  errands.poll(30100);
+  CHECK(last().stage == Stage::done && !errands.corpse().known);
+  errands.spirit_healer(npc, 31000);
+  CHECK(sent.back().opcode == op::CMSG_SPIRIT_HEALER_ACTIVATE);
+  errands.poll(31050);
+  CHECK(last().stage == Stage::done);  // Already alive: the fields say so.
+
   // Using an item is a press: the server names the spell when we did not.
   std::vector<Sent> cast_sent;
   Caster caster(world, [&](uint32_t opcode, ByteView body) {
@@ -1282,7 +1350,7 @@ static void test_items_and_quests() {
         o.quests[0].objectives[0].have == 3 && o.quests[0].objectives[0].need == 6 &&
         o.quests[0].objectives[1].kind == 3 && o.quests[0].objectives[1].have == 0 &&
         o.quests[0].objectives[1].need == 8 && o.quests[1].id == 783 && !o.quests[1].known);
-  CHECK(o.errands[0].kind == 8 && o.errands[0].stage == 4 && o.errands[0].arg == 783 && o.errands[1].stage == 3);
+  CHECK(o.errands[0].kind == 13 && o.errands[0].stage == 2 && o.errands[1].kind == 12 && !o.ghost && !o.corpse.known);
 
   // And a Lua policy can read it and act on it.
   std::string dir = strf("/tmp/wb-selftest-items-%d", getpid());
@@ -1292,7 +1360,8 @@ static void test_items_and_quests() {
       local quest = obs.quests[1]
       assert(quest.title == "Wolves Across the Border" and quest.objectives[1].kind == "creature")
       assert(quest.objectives[1].have == 3 and not quest.objectives[1].done and obs.free_slots == 20)
-      assert(obs.errands[1].kind == "quest_turn_in" and obs.errands[1].stage == "unknown")
+      assert(obs.errands[1].kind == "spirit_healer" and obs.errands[1].stage == "done" and not obs.ghost)
+      assert(obs.corpse == nil and wb.trainer_spells().spells[1].state == "known")
       assert(wb.item(49778).dps == 2 and wb.quest(33).level == 2 and wb.vendor_items().items[2].price == 10)
       assert(wb.dialog().quests[1].on_offer and wb.dialog().quests[1].id == 783)
       for _, item in ipairs(obs.items) do

@@ -237,6 +237,14 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
   }
 
   if (errands) {
+    o.ghost = errands->ghost();
+    if (const Corpse& c = errands->corpse(); c.known) {
+      o.corpse.known = 1;
+      o.corpse.same_map = c.map == self.map;
+      o.corpse.x = c.position.x, o.corpse.y = c.position.y, o.corpse.z = c.position.z;
+      o.corpse.distance = std::hypot(c.position.x - o.x, c.position.y - o.y);
+      o.corpse.wait_s = c.reclaim_after_ms > now_ms ? static_cast<float>(c.reclaim_after_ms - now_ms) / 1000.0f : 0;
+    }
     errands->poll(now_ms);
     int slot = 0;
     for (auto it = errands->errands().rbegin(); it != errands->errands().rend() && slot < kErrandSlots; ++it) {

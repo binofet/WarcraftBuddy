@@ -19,7 +19,7 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 4;
+constexpr uint16_t kVersion = 5;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
@@ -79,6 +79,15 @@ struct ObsPress {           // 24 bytes
   uint8_t pad;
 };
 
+struct ObsCorpse {          // 24 bytes: where the body lies, once released.
+  float x, y, z;
+  float distance;           // Flat yards; the body can be taken back within about 39.
+  float wait_s;             // The server's stated wait before it can be taken back.
+  uint8_t known;
+  uint8_t same_map;
+  uint8_t pad[2];
+};
+
 struct ObsErrand {          // 32 bytes
   uint64_t guid;            // The item, or the creature spoken to.
   uint32_t id;              // 0 when the slot is empty.
@@ -87,6 +96,7 @@ struct ObsErrand {          // 32 bytes
   uint32_t code;            // The server's error code when failed.
   float age_s;
   uint8_t kind;             // 1 equip 2 vendor_list 3 sell 4 buy 5 repair 6 quest_hello 7 quest_accept 8 quest_turn_in
+                            // 9 trainer_list 10 learn 11 release 12 reclaim 13 spirit_healer
   uint8_t stage;            // 0 not_sent 1 sent 2 done 3 failed 4 unknown
   uint8_t pad[2];
 };
@@ -196,10 +206,11 @@ struct Observation {
   uint8_t quest_count;      // Quests in the log, which may exceed the slots below.
   uint8_t item_count;       // Items held, likewise.
   uint8_t free_slots;       // Empty bag slots.
-  uint8_t pad;
+  uint8_t ghost;            // Released from the body; `dead` is the body lying where it fell.
   ObsBar bar[kBarSlots];
   ObsPress presses[kPressSlots];
   ObsLoot loot;
+  ObsCorpse corpse;
   ObsErrand errands[kErrandSlots];
   ObsQuest quests[kQuestSlots];
   ObsItem items[kItemSlots];
@@ -232,6 +243,11 @@ enum ActionKind : uint8_t {
   kQuestHello = 20,  // guid: the quest giver
   kQuestAccept = 21, // guid: the quest giver; spell: quest id
   kQuestTurnIn = 22, // guid: the quest giver; spell: quest id; param: which reward (from 0)
+  kRelease = 23,     // leave the body for the graveyard
+  kReclaim = 24,     // take the body back
+  kSpiritHealer = 25,// guid: the spirit healer
+  kTrainerList = 26, // guid: the trainer
+  kLearn = 27,       // spell: from the trainer last listed
   kActionKinds
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
@@ -267,7 +283,8 @@ static_assert(sizeof(ObsErrand) == 32);
 static_assert(sizeof(ObsQuest) == 80);
 static_assert(sizeof(ObsItem) == 32);
 static_assert(sizeof(ObsMember) == 64);
-static_assert(sizeof(Observation) == 128 + 28 * kBarSlots + 24 * kPressSlots + 24 + 32 * kErrandSlots +
+static_assert(sizeof(ObsCorpse) == 24);
+static_assert(sizeof(Observation) == 128 + 28 * kBarSlots + 24 * kPressSlots + 24 + 24 + 32 * kErrandSlots +
                                          80 * kQuestSlots + 32 * kItemSlots + 12 * kSelfAuraSlots +
                                           64 * kPartySlots + 152 * kUnitSlots);
 static_assert(sizeof(Action) == 40);

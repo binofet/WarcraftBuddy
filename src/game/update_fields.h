@@ -45,6 +45,7 @@ enum : uint16_t {
   ITEM_MAX_DURABILITY = 0x3d,
   CONTAINER_NUM_SLOTS = 0x40,
   CONTAINER_SLOTS = 0x42,      // 36 x 2: item guids
+  CORPSE_OWNER = 0x06,
   PLAYER_QUEST_LOG = 0x9e,     // 25 x 5: id, state, four 16-bit counts, time
   PLAYER_INV_SLOTS = 0x144,    // 39 x 2: equipment 0-18, bags 19-22, backpack 23-38
   UNIT_END = 0x94,

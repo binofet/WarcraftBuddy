@@ -158,6 +158,16 @@ void push_observation(lua_State* L, const Observation& o) {
     lua_setfield(L, -2, "loot");
   }
   set(L, "free_slots", static_cast<double>(o.free_slots));
+  set(L, "ghost", o.ghost != 0);
+  if (o.corpse.known) {
+    lua_createtable(L, 0, 6);
+    set(L, "x", static_cast<double>(o.corpse.x)), set(L, "y", static_cast<double>(o.corpse.y));
+    set(L, "z", static_cast<double>(o.corpse.z));
+    set(L, "distance", static_cast<double>(o.corpse.distance));
+    set(L, "wait", static_cast<double>(o.corpse.wait_s));
+    set(L, "same_map", o.corpse.same_map != 0);
+    lua_setfield(L, -2, "corpse");
+  }
 
   lua_createtable(L, kItemSlots, 0);
   int items = 0;
@@ -217,7 +227,7 @@ void push_observation(lua_State* L, const Observation& o) {
     if (!e.id) continue;
     lua_createtable(L, 0, 8);
     set(L, "id", static_cast<double>(e.id));
-    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 9 ? e.kind : 0)));
+    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 14 ? e.kind : 0)));
     set(L, "stage", errand_stage_name(static_cast<Errand::Stage>(e.stage < 5 ? e.stage : 4)));
     set_guid(L, "guid", e.guid);
     set(L, "arg", static_cast<double>(e.arg));
@@ -287,6 +297,8 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "dead", u.health == 0);
     set(L, "lootable", (u.dynamic_flags & field::kDynLootable) != 0);
     set(L, "vendor", (u.npc_flags & 0x80) != 0);
+    set(L, "trainer", (u.npc_flags & 0x10) != 0);
+    set(L, "spirit_healer", (u.npc_flags & 0x4000) != 0);
     set(L, "repairs", (u.npc_flags & 0x1000) != 0);
     set(L, "quest_giver", (u.npc_flags & 0x2) != 0);
     if (u.quest_status == 8) set(L, "quest", "offer");
@@ -657,6 +669,39 @@ class LuaBrain final : public Brain {
     return errand(L, kQuestTurnIn, true, static_cast<uint32_t>(luaL_checknumber(L, 2)),
                   static_cast<float>(luaL_optnumber(L, 3, 0)));
   }
+  static int l_release(lua_State* L) { return errand(L, kRelease, false, 0, 0); }
+  static int l_reclaim(lua_State* L) { return errand(L, kReclaim, false, 0, 0); }
+  static int l_spirit_healer(lua_State* L) { return errand(L, kSpiritHealer, true, 0, 0); }
+  static int l_trainer(lua_State* L) { return errand(L, kTrainerList, true, 0, 0); }
+  static int l_learn(lua_State* L) {
+    return errand(L, kLearn, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  static int l_trainer_spells(lua_State* L) {  // The last trainer list received, or nil.
+    LuaBrain* brain = self(L);
+    const Errands* errands = brain->context_.errands;
+    if (!errands || !errands->trainer().npc) return 0;
+    const Trainer& t = errands->trainer();
+    lua_createtable(L, 0, 2);
+    set_guid(L, "npc", t.npc);
+    lua_createtable(L, static_cast<int>(t.spells.size()), 0);
+    int n = 0;
+    static const char* const states[] = {"available", "unavailable", "known"};
+    for (const TrainerSpell& s : t.spells) {
+      lua_createtable(L, 0, 5);
+      set(L, "spell", static_cast<double>(s.spell));
+      set(L, "cost", static_cast<double>(s.cost));
+      set(L, "level", static_cast<double>(s.required_level));
+      set(L, "state", states[s.state < 3 ? s.state : 1]);
+      SpellInfo info;
+      if (brain->context_.spells && brain->context_.spells->find(s.spell, &info)) {
+        lua_pushlstring(L, info.name.data(), info.name.size());
+        lua_setfield(L, -2, "name");
+      }
+      lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "spells");
+    return 1;
+  }
   static int l_vendor_items(lua_State* L) {  // The last vendor list received, or nil.
     const Errands* errands = self(L)->context_.errands;
     if (!errands || !errands->vendor().npc) return 0;
@@ -832,7 +877,9 @@ class LuaBrain final : public Brain {
         {"use_item", l_use_item}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
-        {"vendor_items", l_vendor_items}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
+        {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
+        {"spirit_healer", l_spirit_healer}, {"trainer", l_trainer}, {"learn", l_learn},
+        {"trainer_spells", l_trainer_spells}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);
