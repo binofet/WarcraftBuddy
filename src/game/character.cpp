@@ -1,0 +1,592 @@
+#include "game/character.h"
+
+#include <strings.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "base/log.h"
+#include "net/opcodes.h"
+
+namespace wb {
+namespace {
+
+constexpr uint32_t kBuild = 12340;
+constexpr uint8_t kAuthOk = 0x0c, kAuthWaitQueue = 0x1b;
+constexpr uint64_t kPingIntervalMs = 30000;
+constexpr uint64_t kPongTimeoutMs = 90000;
+constexpr uint64_t kLoginTimeoutMs = 60000;
+constexpr uint64_t kLogoutTimeoutMs = 22000;  // The server's own logout timer is 20 s.
+
+constexpr uint32_t kChatSay = 1, kChatParty = 2, kChatWhisper = 7;
+constexpr uint32_t kLangOrcish = 1, kLangCommon = 7, kLangAddon = 0xffffffff;
+constexpr std::string_view kAddonPrefix = "WB";
+
+size_t rss_kb() {
+  FILE* f = fopen("/proc/self/statm", "r");
+  if (!f) return 0;
+  unsigned long size = 0, resident = 0;
+  int n = fscanf(f, "%lu %lu", &size, &resident);
+  fclose(f);
+  return n == 2 ? resident * 4 : 0;
+}
+
+bool same_name(std::string_view a, std::string_view b) {
+  return a.size() == b.size() && strncasecmp(a.data(), b.data(), a.size()) == 0;
+}
+
+void write_packed_guid(Writer& w, uint64_t guid) {
+  uint8_t mask = 0, bytes[8];
+  size_t n = 0;
+  for (int i = 0; i < 8; ++i) {
+    auto b = static_cast<uint8_t>(guid >> (8 * i));
+    if (b) {
+      mask = static_cast<uint8_t>(mask | (1u << i));
+      bytes[n++] = b;
+    }
+  }
+  w.u8(mask).bytes({bytes, n});
+}
+
+}  // namespace
+
+const char* state_name(Character::State state) {
+  static const char* const names[] = {"idle",      "authenticating", "connecting", "world_auth",
+                                      "selecting", "entering",       "in_world",   "logging_out",
+                                      "waiting_retry", "stopped"};
+  return names[static_cast<int>(state)];
+}
+
+const char* class_name(uint8_t cls) {
+  static const char* const names[] = {"?",      "Warrior",      "Paladin", "Hunter", "Rogue",   "Priest",
+                                      "Death Knight", "Shaman", "Mage",    "Warlock", "?", "Druid"};
+  return cls < 12 ? names[cls] : "?";
+}
+
+const char* race_name(uint8_t race) {
+  static const char* const names[] = {"?",     "Human",  "Orc",   "Dwarf", "Night Elf", "Undead",
+                                      "Tauren", "Gnome", "Troll", "?",     "Blood Elf", "Draenei"};
+  return race < 12 ? names[race] : "?";
+}
+
+Character::Character(Loop& loop, Config config)
+    : loop_(loop),
+      config_(std::move(config)),
+      started_ms_(Loop::clock_ms()),
+      state_since_ms_(started_ms_),
+      bus_(loop) {
+  if (config_.runtime_dir.empty()) config_.runtime_dir = bus::default_runtime_dir();
+}
+
+Character::~Character() {
+  for (Loop::TimerId id : {retry_timer_, ping_timer_, stop_timer_, watchdog_timer_})
+    loop_.cancel(id);
+}
+
+uint32_t Character::ticks() const { return static_cast<uint32_t>(Loop::clock_ms() - started_ms_); }
+
+void Character::set_state(State state) {
+  if (state == state_) return;
+  WB_DEBUG(name(), "%s -> %s", state_name(state_), state_name(state));
+  state_ = state;
+  state_since_ms_ = Loop::clock_ms();
+}
+
+bool Character::start(std::string* error) {
+  if (!list_only_) {
+    if (config_.character.empty()) {
+      *error = "config names no character";
+      return false;
+    }
+    if (!bus_.open(
+            config_.runtime_dir, config_.character,
+            [this](const bus::Message& m, const sockaddr_un& from, socklen_t len) {
+              on_bus(m, from, len);
+            },
+            error))
+      return false;
+  }
+  begin_login();
+  return true;
+}
+
+void Character::begin_login() {
+  retry_timer_ = 0;
+  if (stopping_) return;
+  if (world_) world_->close();
+  warden_.reset();
+  roster_.clear();
+  set_state(State::authenticating);
+  auth_ = std::make_unique<AuthClient>(loop_);
+  auth_->start(config_.auth_host, config_.auth_port, config_.account, config_.password,
+               [this](const AuthResult& result, const std::string& error) {
+                 on_auth(result, error);
+               });
+  // One deadline covers the whole climb from here to the world.
+  loop_.cancel(watchdog_timer_);
+  watchdog_timer_ = loop_.after(kLoginTimeoutMs, [this] {
+    watchdog_timer_ = 0;
+    if (state_ != State::in_world) drop("login timed out");
+  });
+}
+
+void Character::on_auth(const AuthResult& result, const std::string& error) {
+  if (stopping_) return;
+  if (!error.empty()) {
+    // A wrong password will not fix itself; everything else may.
+    bool fatal = error.find("incorrect") != std::string::npos ||
+                 error.find("banned") != std::string::npos;
+    return drop(error, fatal);
+  }
+  session_ = result;
+  const Realm* chosen = nullptr;
+  for (const Realm& realm : session_.realms) {
+    if (!realm.online()) continue;
+    if (config_.realm.empty() || same_name(realm.name, config_.realm)) {
+      chosen = &realm;
+      break;
+    }
+  }
+  if (!chosen)
+    return drop(config_.realm.empty() ? "no realm is online"
+                                      : "realm '" + config_.realm + "' is not online");
+  realm_ = *chosen;
+  WB_DEBUG(name(), "realm %s at %s:%u", realm_.name.c_str(), realm_.host.c_str(), realm_.port);
+
+  set_state(State::connecting);
+  world_ = std::make_unique<WorldSocket>(loop_);
+  WorldSocket::Events events;
+  events.packet = [this](uint16_t opcode, ByteView body) { on_packet(opcode, body); };
+  events.closed = [this](const std::string& reason) { drop("world: " + reason); };
+  std::string connect_error;
+  if (!world_->connect(realm_.host, realm_.port, std::move(events), &connect_error))
+    drop(connect_error);
+}
+
+// Every failure funnels through here. The character keeps trying with a
+// capped backoff unless the cause is permanent or a stop was requested.
+void Character::drop(const std::string& reason, bool fatal) {
+  if (state_ == State::stopped) return;
+  last_error_ = reason;
+  if (world_) world_->close();
+  loop_.cancel(ping_timer_);
+  loop_.cancel(watchdog_timer_);
+  ping_timer_ = watchdog_timer_ = 0;
+  if (stopping_) return finish_stop();
+  if (fatal || list_only_) {
+    WB_ERROR(name(), "%s", reason.c_str());
+    failed_ = true;
+    stopping_ = true;
+    return finish_stop();
+  }
+  ++retries_;
+  uint64_t delay = 2000ull << (retries_ < 5 ? retries_ : 5);  // 4 s .. 64 s
+  WB_WARN(name(), "%s; retrying in %llu s", reason.c_str(),
+          static_cast<unsigned long long>(delay / 1000));
+  set_state(State::waiting_retry);
+  loop_.cancel(retry_timer_);
+  retry_timer_ = loop_.after(delay, [this] { begin_login(); });
+}
+
+void Character::stop() {
+  if (stopping_ || state_ == State::stopped) return;
+  stopping_ = true;
+  loop_.cancel(retry_timer_);
+  retry_timer_ = 0;
+  if (state_ == State::in_world && world_ && world_->send(op::CMSG_LOGOUT_REQUEST)) {
+    WB_INFO(name(), "logging out");
+    set_state(State::logging_out);
+    stop_timer_ = loop_.after(kLogoutTimeoutMs, [this] {
+      stop_timer_ = 0;
+      finish_stop();
+    });
+    return;
+  }
+  finish_stop();
+}
+
+void Character::finish_stop() {
+  if (state_ == State::stopped) return;
+  for (Loop::TimerId* id : {&retry_timer_, &ping_timer_, &stop_timer_, &watchdog_timer_}) {
+    loop_.cancel(*id);
+    *id = 0;
+  }
+  if (world_) world_->close();
+  bus_.close();
+  set_state(State::stopped);
+  if (stopped_) loop_.after(0, [fn = std::move(stopped_)] { fn(); });
+}
+
+// ---------------------------------------------------------------------------
+// Inbound packets
+
+void Character::on_packet(uint16_t opcode, ByteView body) {
+  switch (opcode) {
+    case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
+    case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
+    case op::SMSG_CHAR_ENUM: return on_char_enum(body);
+    case op::SMSG_LOGIN_VERIFY_WORLD: return on_login_verify(body);
+    case op::SMSG_WARDEN_DATA: return on_warden(body);
+    case op::SMSG_MESSAGECHAT: return on_chat(body);
+    case op::SMSG_NAME_QUERY_RESPONSE: return on_name_query(body);
+    case op::MSG_MOVE_TELEPORT_ACK: return on_teleport_ack(body);
+    case op::SMSG_NEW_WORLD: return on_new_world(body);
+    case op::SMSG_CHARACTER_LOGIN_FAILED:
+      return drop(strf("character login refused (0x%02x)", body.empty() ? 0 : body[0]));
+    case op::SMSG_TIME_SYNC_REQ: {
+      if (body.size() != 4) return;
+      Writer w(8);
+      w.bytes(body).u32(ticks());
+      world_->send(op::CMSG_TIME_SYNC_RESP, w);
+      return;
+    }
+    case op::SMSG_PONG: {
+      Reader r(body);
+      if (r.u32() == ping_seq_ && r.ok()) {
+        last_pong_ms_ = Loop::clock_ms();
+        latency_ms_ = static_cast<uint32_t>(last_pong_ms_ - ping_sent_ms_);
+      }
+      return;
+    }
+    case op::SMSG_LOGOUT_RESPONSE: {
+      Reader r(body);
+      uint32_t refusal = r.u32();
+      if (state_ == State::logging_out && refusal != 0) {
+        WB_WARN(name(), "server refused a clean logout (%u); disconnecting", refusal);
+        finish_stop();
+      }
+      return;
+    }
+    case op::SMSG_LOGOUT_COMPLETE:
+      if (state_ == State::logging_out) finish_stop();
+      return;
+    default:
+      ++unhandled_packets_;
+      return;
+  }
+}
+
+void Character::on_auth_challenge(ByteView body) {
+  if (state_ != State::connecting || body.size() != 40)
+    return drop("invalid world authentication challenge");
+  ByteView server_seed = body.subspan(4, 4);
+  uint8_t client_seed[4];
+  random_bytes(client_seed, sizeof client_seed);
+  const uint8_t zero[4] = {0, 0, 0, 0};
+  Sha1Digest digest = sha1({view(session_.username), zero, client_seed, server_seed, session_.key});
+
+  Writer w(64 + session_.username.size());
+  w.u32(kBuild).u32(0);  // Build, login server id.
+  w.cstr(session_.username);
+  w.u32(0);  // Login server type.
+  w.bytes(client_seed);
+  w.u32(0).u32(0).u32(realm_.id);  // Region, battlegroup, realm.
+  w.u64(0);                        // DoS response.
+  w.bytes(digest);
+  w.u32(0);  // Empty addon block.
+  world_->send(op::CMSG_AUTH_SESSION, w);
+  world_->enable_encryption(session_.key);
+  warden_ = std::make_unique<Warden>(session_.key, Loop::clock_ms());
+  set_state(State::world_auth);
+}
+
+void Character::on_auth_response(ByteView body) {
+  if (body.empty()) return drop("empty world authentication response");
+  if (body[0] == kAuthWaitQueue) {
+    WB_INFO(name(), "waiting in the realm queue");
+    return;
+  }
+  if (body[0] != kAuthOk) return drop(strf("world authentication rejected (0x%02x)", body[0]));
+  if (state_ != State::world_auth) return;
+  last_pong_ms_ = Loop::clock_ms();
+  loop_.cancel(ping_timer_);
+  ping_timer_ = loop_.after(kPingIntervalMs, [this] { send_ping(); }, kPingIntervalMs);
+  world_->send(op::CMSG_CHAR_ENUM);
+  set_state(State::selecting);
+}
+
+void Character::on_char_enum(ByteView body) {
+  if (state_ != State::selecting) return;
+  Reader r(body);
+  uint8_t count = r.u8();
+  roster_.clear();
+  for (uint8_t i = 0; i < count && r.ok(); ++i) {
+    CharacterSummary c;
+    c.guid = r.u64();
+    c.name = r.cstr();
+    c.race = r.u8();
+    c.cls = r.u8();
+    c.gender = r.u8();
+    r.skip(5);  // Skin, face, hair style, hair colour, facial hair.
+    c.level = r.u8();
+    c.zone = r.u32();
+    c.map = r.u32();
+    c.x = r.f32();
+    c.y = r.f32();
+    c.z = r.f32();
+    r.skip(4 + 4 + 4 + 1 + 12);  // Guild, flags, customisation, first login, pet.
+    r.skip(23 * 9);              // Equipment and bag display records.
+    if (r.ok()) roster_.push_back(std::move(c));
+  }
+  if (!r.done()) return drop("malformed character list");
+
+  if (list_only_) {
+    stopping_ = true;
+    return finish_stop();
+  }
+  for (const CharacterSummary& c : roster_) {
+    if (!same_name(c.name, config_.character)) continue;
+    self_ = c;
+    config_.character = c.name;  // Adopt the server's spelling.
+    names_[c.guid] = c.name;
+    Writer w(8);
+    w.u64(c.guid);
+    world_->send(op::CMSG_PLAYER_LOGIN, w);
+    set_state(State::entering);
+    return;
+  }
+  std::string have;
+  for (const CharacterSummary& c : roster_) have += (have.empty() ? "" : ", ") + c.name;
+  drop("account has no character named " + config_.character + " (it has: " +
+           (have.empty() ? "none" : have) + ")",
+       true);
+}
+
+void Character::on_login_verify(ByteView body) {
+  Reader r(body);
+  self_.map = r.u32();
+  self_.x = r.f32();
+  self_.y = r.f32();
+  self_.z = r.f32();
+  orientation_ = r.f32();
+  if (!r.done()) return drop("malformed login verification");
+  if (state_ != State::entering) return;
+  loop_.cancel(watchdog_timer_);
+  watchdog_timer_ = 0;
+  retries_ = 0;
+  last_error_.clear();
+  set_state(State::in_world);
+  WB_INFO(name(), "in world: level %u %s %s, map %u (%.1f, %.1f, %.1f)", self_.level,
+          race_name(self_.race), class_name(self_.cls), self_.map, self_.x, self_.y, self_.z);
+}
+
+void Character::on_warden(ByteView body) {
+  if (!warden_) return;
+  std::string error;
+  auto reply = warden_->handle(body, Loop::clock_ms(), &error);
+  if (!reply) return drop("Warden: " + error);
+  if (!reply->empty()) world_->send(op::CMSG_WARDEN_DATA, *reply);
+}
+
+void Character::send_ping() {
+  if (!world_ || !world_->is_open()) return;
+  uint64_t now = Loop::clock_ms();
+  if (now - last_pong_ms_ > kPongTimeoutMs) return drop("world server stopped answering pings");
+  Writer w(8);
+  w.u32(++ping_seq_).u32(latency_ms_);
+  ping_sent_ms_ = now;
+  world_->send(op::CMSG_PING, w);
+}
+
+// A near teleport: the server moved us and waits for the acknowledgement
+// before it accepts anything else about our position.
+void Character::on_teleport_ack(ByteView body) {
+  Reader r(body);
+  uint64_t guid = r.packed_guid();
+  uint32_t counter = r.u32();
+  r.skip(4 + 2 + 4);  // Movement flags, extra flags, time.
+  float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
+  if (!r.ok() || guid != self_.guid) return;
+  self_.x = x;
+  self_.y = y;
+  self_.z = z;
+  orientation_ = o;
+  Writer w(16);
+  write_packed_guid(w, guid);
+  w.u32(counter).u32(ticks());
+  world_->send(op::MSG_MOVE_TELEPORT_ACK, w);
+}
+
+// A far teleport to another map.
+void Character::on_new_world(ByteView body) {
+  Reader r(body);
+  uint32_t map = r.u32();
+  float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
+  if (!r.done()) return;
+  self_.map = map;
+  self_.x = x;
+  self_.y = y;
+  self_.z = z;
+  orientation_ = o;
+  world_->send(op::MSG_MOVE_WORLDPORT_ACK);
+  WB_INFO(name(), "moved to map %u (%.1f, %.1f, %.1f)", map, x, y, z);
+}
+
+// ---------------------------------------------------------------------------
+// Chat
+
+uint32_t Character::native_language() const {
+  switch (self_.race) {
+    case 2: case 5: case 6: case 8: case 10: return kLangOrcish;
+    default: return kLangCommon;
+  }
+}
+
+bool Character::send_chat(uint32_t type, uint32_t language, std::string_view target,
+                          std::string_view text) {
+  if (state_ != State::in_world || text.empty() || text.size() > 255) return false;
+  Writer w(16 + target.size() + text.size());
+  w.u32(type).u32(language);
+  if (type == kChatWhisper) w.cstr(target);
+  w.cstr(text);
+  return world_->send(op::CMSG_MESSAGECHAT, w);
+}
+
+void Character::with_name(uint64_t guid, std::function<void(const std::string&)> fn) {
+  if (auto it = names_.find(guid); it != names_.end()) return fn(it->second);
+  auto& waiters = name_waiters_[guid];
+  waiters.push_back(std::move(fn));
+  if (waiters.size() > 1) return;  // A query is already in flight.
+  Writer w(8);
+  w.u64(guid);
+  world_->send(op::CMSG_NAME_QUERY, w);
+}
+
+void Character::on_name_query(ByteView body) {
+  Reader r(body);
+  uint64_t guid = r.packed_guid();
+  bool unknown = r.u8() != 0;
+  std::string player_name = unknown ? std::string() : std::string(r.cstr());
+  if (!r.ok()) return;
+  auto node = name_waiters_.extract(guid);
+  if (unknown || player_name.empty()) return;
+  names_[guid] = player_name;
+  if (!node.empty())
+    for (auto& fn : node.mapped()) fn(player_name);
+}
+
+void Character::on_chat(ByteView body) {
+  // type u8, language u32, sender u64, u32, receiver u64, length u32, text, tag u8.
+  // Only the player-to-player layouts share this shape; the rest are skipped.
+  Reader r(body);
+  uint8_t type = r.u8();
+  uint32_t language = r.u32();
+  uint64_t sender = r.u64();
+  r.skip(4);
+  r.skip(8);
+  uint32_t length = r.u32();
+  if (!r.ok() || length == 0 || r.remaining() != static_cast<size_t>(length) + 1) return;
+  ByteView raw = r.take(length - 1);
+  std::string_view text(reinterpret_cast<const char*>(raw.data()), raw.size());
+  if (language == kLangAddon) {
+    if (sender != self_.guid) on_addon_message(sender, text);
+    return;
+  }
+  WB_DEBUG(name(), "chat type %u from %llx: %.*s", type, static_cast<unsigned long long>(sender),
+           static_cast<int>(text.size()), text.data());
+}
+
+// The in-game addon speaks to characters over the hidden addon channel:
+// "WB\t<command>". Replies go back the same way, as an addon whisper.
+void Character::on_addon_message(uint64_t sender, std::string_view text) {
+  if (text.size() <= kAddonPrefix.size() || !text.starts_with(kAddonPrefix) ||
+      text[kAddonPrefix.size()] != '\t')
+    return;
+  std::string_view command = text.substr(kAddonPrefix.size() + 1);
+  std::string reply;
+  if (command == "ping") {
+    reply = strf("pong\t%s\t%u\t%s\t%u", self_.name.c_str(), self_.level, class_name(self_.cls),
+                 latency_ms_);
+  } else {
+    return;
+  }
+  with_name(sender, [this, reply](const std::string& to) {
+    send_chat(kChatWhisper, kLangAddon, to, std::string(kAddonPrefix) + "\t" + reply);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Peer bus
+
+void Character::on_bus(const bus::Message& message, const sockaddr_un& from, socklen_t from_len) {
+  ++bus_messages_;
+  switch (message.kind) {
+    case bus::kCtlRequest: {
+      std::string_view command(reinterpret_cast<const char*>(message.body.data()),
+                               message.body.size());
+      std::string reply = ctl(command);
+      bus_.reply(from, from_len, bus::kCtlReply, 0, message.seq, self_.guid, view(reply));
+      if (command == "quit") stop();
+      return;
+    }
+    case bus::kPolicy:
+      // The Lua policy runtime will consume these; until it lands they are
+      // only visible in the debug log.
+      WB_DEBUG(name(), "peer message from %s: %.*s", message.from.c_str(),
+               static_cast<int>(message.body.size()), message.body.data());
+      return;
+    default:
+      return;
+  }
+}
+
+std::string Character::status_text() const {
+  uint64_t now = Loop::clock_ms();
+  std::string out = strf("character=%s\nstate=%s\nstate_seconds=%llu\nuptime_seconds=%llu\n",
+                         config_.character.c_str(), state_name(state_),
+                         static_cast<unsigned long long>((now - state_since_ms_) / 1000),
+                         static_cast<unsigned long long>((now - started_ms_) / 1000));
+  if (state_ == State::in_world || state_ == State::logging_out) {
+    out += strf("guid=%llu\nlevel=%u\nrace=%s\nclass=%s\nmap=%u\nposition=%.2f %.2f %.2f\n"
+                "latency_ms=%u\n",
+                static_cast<unsigned long long>(self_.guid), self_.level, race_name(self_.race),
+                class_name(self_.cls), self_.map, self_.x, self_.y, self_.z, latency_ms_);
+  }
+  if (world_)
+    out += strf("packets_in=%llu\npackets_out=%llu\nbytes_in=%llu\nunhandled_packets=%llu\n",
+                static_cast<unsigned long long>(world_->packets_in()),
+                static_cast<unsigned long long>(world_->packets_out()),
+                static_cast<unsigned long long>(world_->bytes_in()),
+                static_cast<unsigned long long>(unhandled_packets_));
+  out += strf("bus_messages=%llu\nretries=%u\nrss_kb=%zu\n",
+              static_cast<unsigned long long>(bus_messages_), retries_, rss_kb());
+  if (!last_error_.empty()) out += "last_error=" + last_error_ + "\n";
+  return out;
+}
+
+std::string Character::ctl(std::string_view command) {
+  auto split = [](std::string_view s) -> std::pair<std::string_view, std::string_view> {
+    size_t space = s.find(' ');
+    if (space == std::string_view::npos) return {s, {}};
+    return {s.substr(0, space), s.substr(space + 1)};
+  };
+  auto [verb, rest] = split(command);
+  auto sent = [](bool ok) { return std::string(ok ? "sent\n" : "not sent: not in world or bad text\n"); };
+
+  if (verb == "status") return status_text();
+  if (verb == "quit") return "stopping\n";
+  if (verb == "peers") {
+    std::string out;
+    for (const std::string& path : bus_.list_peer_paths()) {
+      size_t slash = path.rfind('/');
+      out += path.substr(slash + 1, path.size() - slash - 6) + "\n";
+    }
+    return out.empty() ? "no peers\n" : out;
+  }
+  if (verb == "say") return sent(send_chat(kChatSay, native_language(), {}, rest));
+  if (verb == "party") return sent(send_chat(kChatParty, native_language(), {}, rest));
+  if (verb == "whisper") {
+    auto [to, text] = split(rest);
+    return sent(send_chat(kChatWhisper, native_language(), to, text));
+  }
+  if (verb == "tell") {  // Peer-to-peer over the bus, never through the game server.
+    auto [to, text] = split(rest);
+    bool ok = bus_.send_to_path(bus::socket_path(config_.runtime_dir, std::string(to)),
+                                bus::kPolicy, 0, ++bus_seq_, self_.guid, view(text));
+    return ok ? "delivered\n" : "not delivered: no such peer\n";
+  }
+  return "commands: status | peers | say <text> | party <text> | whisper <name> <text> | "
+         "tell <peer> <text> | quit\n";
+}
+
+}  // namespace wb

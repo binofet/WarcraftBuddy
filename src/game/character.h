@@ -1,0 +1,139 @@
+// One character: its login, its world connection, its place on the peer bus.
+//
+// A Character owns no thread and no global state; it is driven entirely by
+// the Loop it is given. `wb run` normally hosts one per process, but any
+// number can share a loop, which is how a whole population of background
+// characters fits in a handful of processes.
+#pragma once
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "base/loop.h"
+#include "bus/bus.h"
+#include "game/config.h"
+#include "net/auth.h"
+#include "net/warden.h"
+#include "net/world_socket.h"
+
+namespace wb {
+
+struct CharacterSummary {
+  uint64_t guid = 0;
+  std::string name;
+  uint8_t race = 0, cls = 0, gender = 0, level = 0;
+  uint32_t zone = 0, map = 0;
+  float x = 0, y = 0, z = 0;
+};
+
+class Character {
+ public:
+  enum class State {
+    idle,
+    authenticating,   // authserver SRP6 + realm list
+    connecting,       // TCP to the world server, awaiting its challenge
+    world_auth,       // CMSG_AUTH_SESSION sent
+    selecting,        // CMSG_CHAR_ENUM sent
+    entering,         // CMSG_PLAYER_LOGIN sent
+    in_world,
+    logging_out,
+    waiting_retry,
+    stopped,
+  };
+
+  Character(Loop& loop, Config config);
+  ~Character();
+
+  // List-only mode stops after printing the account's characters.
+  void set_list_only(bool on) { list_only_ = on; }
+
+  bool start(std::string* error);
+  // Logs out cleanly when in the world. Idempotent.
+  void stop();
+  // Runs once, from the loop, when the character has fully stopped, whether
+  // by stop(), a `quit` command or a permanent failure.
+  void on_stopped(std::function<void()> fn) { stopped_ = std::move(fn); }
+
+  State state() const { return state_; }
+  const std::string& name() const { return config_.character; }
+  const std::vector<CharacterSummary>& roster() const { return roster_; }
+  bool failed() const { return failed_; }
+
+ private:
+  // Session lifecycle.
+  void begin_login();
+  void on_auth(const AuthResult& result, const std::string& error);
+  void drop(const std::string& reason, bool fatal = false);
+  void finish_stop();
+  void set_state(State state);
+  uint32_t ticks() const;
+
+  // Inbound packets.
+  void on_packet(uint16_t opcode, ByteView body);
+  void on_auth_challenge(ByteView body);
+  void on_auth_response(ByteView body);
+  void on_char_enum(ByteView body);
+  void on_login_verify(ByteView body);
+  void on_warden(ByteView body);
+  void on_chat(ByteView body);
+  void on_name_query(ByteView body);
+  void on_teleport_ack(ByteView body);
+  void on_new_world(ByteView body);
+  void send_ping();
+
+  // Chat.
+  bool send_chat(uint32_t type, uint32_t language, std::string_view target, std::string_view text);
+  uint32_t native_language() const;
+  void with_name(uint64_t guid, std::function<void(const std::string&)> fn);
+  void on_addon_message(uint64_t sender, std::string_view text);
+
+  // Peer bus.
+  void on_bus(const bus::Message& message, const sockaddr_un& from, socklen_t from_len);
+  std::string ctl(std::string_view command);
+  std::string status_text() const;
+
+  Loop& loop_;
+  Config config_;
+  bool list_only_ = false;
+  bool failed_ = false;
+
+  State state_ = State::idle;
+  bool stopping_ = false;
+  std::function<void()> stopped_;
+  uint64_t started_ms_;
+  uint64_t state_since_ms_;
+  uint32_t retries_ = 0;
+  std::string last_error_;
+  Loop::TimerId retry_timer_ = 0, ping_timer_ = 0, stop_timer_ = 0, watchdog_timer_ = 0;
+
+  std::unique_ptr<AuthClient> auth_;
+  std::unique_ptr<WorldSocket> world_;
+  std::unique_ptr<Warden> warden_;
+  AuthResult session_;
+  Realm realm_;
+
+  std::vector<CharacterSummary> roster_;
+  CharacterSummary self_;
+  float orientation_ = 0;
+
+  uint32_t ping_seq_ = 0;
+  uint64_t ping_sent_ms_ = 0;
+  uint64_t last_pong_ms_ = 0;
+  uint32_t latency_ms_ = 0;
+  uint64_t unhandled_packets_ = 0;
+
+  std::unordered_map<uint64_t, std::string> names_;
+  std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
+
+  Bus bus_;
+  uint64_t bus_messages_ = 0;
+  uint32_t bus_seq_ = 0;
+};
+
+const char* state_name(Character::State state);
+const char* class_name(uint8_t cls);
+const char* race_name(uint8_t race);
+
+}  // namespace wb
