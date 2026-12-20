@@ -33,6 +33,12 @@ Verified against a live AzerothCore realm (20 Dec 2026):
   wolf landed Heroic Strike on the next swing. Presses made too early came
   back with the server's own reasons (not enough power, bad target).
 
+- The brain interface: an out-of-process brain service was attached to a
+  running character with one command. Over about two minutes it found, walked
+  to and killed five wolves, pressed Heroic Strike 84 times and got a separate
+  result for each, with a 3 to 8 ms observation-to-action round trip. Pausing
+  the brain stopped the character within one tick; resuming carried on.
+
 An in-world character is one thread and about 10 MB resident, about 15 MB once
 it has planned routes, with no measurable CPU time while standing or walking.
 
@@ -43,7 +49,8 @@ server-side drop. The addon is untested in a client.
 
 Not built yet: swimming, jumping and falling, transports, following a moving
 target, ground-targeted and channelled spells beyond the wire encoding, item
-use, loot, creature, item and spell names, and the brain interface.
+use, loot, creature, item and spell names, an in-process Lua brain, and the
+spectator stream (the event hooks for it exist; nothing consumes them yet).
 
 ## Build and run
 
@@ -73,6 +80,10 @@ build/wb ctl thrall cast 635 <guid>      # press a spell (id) on a unit, or `sel
 build/wb ctl thrall presses              # each press and what the server said
 build/wb ctl thrall auras [guid]         # auras on self or a unit
 build/wb ctl thrall combat               # recent damage and healing in view
+build/wb ctl thrall obs                  # what the brain is shown this tick
+build/wb ctl thrall brain                # which brain, its counters, route-planning cost
+build/wb ctl thrall brain use external:/run/user/1000/wb/brains/hunter.sock
+build/wb ctl thrall brain off            # human pause: halts and ignores the brain; `on` resumes
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout
 ```
@@ -129,14 +140,24 @@ population can be packed many to a process.
 - **The harness presses buttons, the brain decides.** The harness transmits
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
-- **Brains are pluggable.** The harness will hand a brain a fixed, flat
-  observation and take back actions, without knowing what produced them. Lua
-  policies are the first brain. Neural nets are the intended successor, so
-  observations and actions are laid out as tensors from the start, and one
-  inference process can batch many characters over the bus instead of loading
-  a model per character.
-- **Characters do not stop.** Any failure short of a wrong password leads to a
-  retry with capped backoff.
+- **Brains are pluggable.** `src/brain/contract.h` is the whole contract: a
+  fixed 4000-byte `Observation` (self, 12 watched spells, the last 4 presses,
+  16 auras, the 24 nearest units) and a 40-byte `Action` (move, approach,
+  stop, face, cast, cancel, attack). Both are packed, little-endian and free
+  of pointers, so the same bytes are a C++ struct, a datagram, a training-log
+  row and a tensor. Observations state what the server said (raw flags,
+  faction and entry ids) and leave judgement to the brain.
+- **Neural nets are a service, not a library.** The `external:` brain sends
+  each observation as one datagram to an inference process and applies the
+  actions it sends back whenever they arrive. One service can serve every
+  character on the machine and batch them into one forward pass. A character
+  never waits on it: with the service slow or gone it keeps its connection,
+  its body and its counters. Only the configured service may drive a body.
+  `examples/brains/hunter.py` is a complete service in about 100 lines.
+- **Route planning is still on the loop.** Measured live: about 0.15 ms once
+  a map's tiles are loaded, but 116 ms for the first query on a busy machine.
+  That is fine for one character per process and will stall housemates in a
+  many-character process, so it moves off the loop before large populations.
 
 ## The addon
 
@@ -154,13 +175,15 @@ in your group; `/wb list` shows them.
 | `src/net` | TCP stream, authserver client, world framing, Warden, opcodes |
 | `src/bus` | The peer bus and `wb ctl` client |
 | `src/game` | Config, the character state machine, the world model, the mover, the spell-press ledger |
+| `src/brain` | The observation and action contract, the brain seam, the external brain |
 | `src/nav` | Detour navigation over AzerothCore mmaps |
 | `third_party` | Vendored Detour |
 | `addon/WarcraftBuddy` | The in-game addon |
 
 ## Next
 
-1. Creature, item and spell names; loot, item use, vendors and quests.
-2. Following and approaching moving targets; swimming, falling, transports.
-3. The observation, action and spectator interfaces as stable contracts.
-4. The brain interface, with Lua as the first implementation.
+1. An in-process Lua brain on the same contract, with hot reload.
+2. The spectator stream: a consumer for the world model's timestamped events.
+3. Creature, item and spell names; loot, item use, vendors and quests.
+4. Following moving targets; swimming, falling, transports; route planning
+   off the loop.

@@ -185,7 +185,8 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   if (path->partial)
     query_->closestPointOnPoly(corridor[corridor_len - 1], end_on, target, nullptr);
 
-  static float points[kMaxPathPoints * 3];
+  std::vector<float> buffer(kMaxPathPoints * 3);
+  float* points = buffer.data();
   int count = 0;
   status = query_->findStraightPath(start_on, target, corridor, corridor_len, points, nullptr,
                                     nullptr, &count, kMaxPathPoints);
@@ -193,6 +194,9 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
     *error = "no route";
     return false;
   }
+  // A route cut short by a full buffer does not reach the goal either.
+  if (dtStatusDetail(status, DT_BUFFER_TOO_SMALL) || dtStatusDetail(status, DT_PARTIAL_RESULT))
+    path->partial = true;
   path->points.reserve(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) {
     Vec3 p = from_detour(points + i * 3);

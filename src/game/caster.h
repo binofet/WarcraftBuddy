@@ -37,6 +37,7 @@ struct Press {
   enum class Stage { not_sent, sent, started, launched, failed, unknown };
   uint64_t id = 0;
   uint32_t spell = 0;
+  uint32_t tag = 0;         // The brain's own label for this press.
   SpellTarget target;
   uint8_t wire_id = 0;      // The one-byte cast counter the server echoes.
   Stage stage = Stage::not_sent;
@@ -44,6 +45,9 @@ struct Press {
   uint32_t cast_time_ms = 0;
   uint8_t fail_reason = 0;  // Server SpellCastResult.
   bool interrupted = false; // Failed after it had started.
+  // Its wire identity was reused from an unanswered press of the same spell,
+  // so a reply carrying it cannot be pinned on either.
+  bool ambiguous_wire = false;
   uint8_t hits = 0, misses = 0;
   std::string note;
   bool pending() const { return stage == Stage::sent || stage == Stage::started; }
@@ -62,7 +66,7 @@ class Caster {
   void reset(uint64_t now_ms);
 
   // Sends the press and returns its id. Always records it, sent or not.
-  uint64_t press(uint32_t spell, const SpellTarget& target, uint64_t now_ms);
+  uint64_t press(uint32_t spell, const SpellTarget& target, uint64_t now_ms, uint32_t tag = 0);
   // Asks the server to cancel the cast in progress.
   bool cancel(uint32_t spell);
 
@@ -70,7 +74,8 @@ class Caster {
   bool handle(uint16_t opcode, ByteView body, uint64_t now_ms);
 
   const Press* find(uint64_t id) const;
-  const std::deque<Press>& presses() const { return presses_; }  // Oldest first.
+  // Oldest first. Holds every unanswered press plus the most recent answered ones.
+  const std::deque<Press>& presses() const { return presses_; }
   bool knows(uint32_t spell) const { return known_.count(spell) != 0; }
   const std::unordered_set<uint32_t>& known() const { return known_; }
   // Milliseconds until the server-stated cooldown ends; 0 when none is known.
@@ -81,6 +86,10 @@ class Caster {
  private:
   Press* by_wire(uint8_t wire_id, uint32_t spell);
   void resolve(Press& press, Press::Stage stage, uint64_t now_ms);
+  // Settles a pending press from a server reply, or marks it unknown when
+  // the reply cannot be told apart from an earlier press's.
+  void settle(Press& press, Press::Stage stage, uint64_t now_ms);
+  void trim();
 
   World& world_;
   Send send_;

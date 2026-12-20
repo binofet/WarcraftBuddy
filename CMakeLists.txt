@@ -34,6 +34,7 @@ add_library(wbcore STATIC
   src/game/world.cpp
   src/game/mover.cpp
   src/game/caster.cpp
+  src/brain/brain.cpp
   src/nav/nav.cpp
 )
 target_include_directories(wbcore PUBLIC src)

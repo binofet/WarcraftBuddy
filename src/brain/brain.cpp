@@ -1,0 +1,233 @@
+#include "brain/brain.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include "base/log.h"
+#include "game/update_fields.h"
+
+namespace wb {
+namespace {
+
+using namespace brain;
+
+float seconds_left(uint64_t until_ms, uint64_t now_ms) {
+  return until_ms > now_ms ? static_cast<float>(until_ms - now_ms) / 1000.0f : 0.0f;
+}
+
+void fill_auras(const Entity& e, uint64_t self, uint64_t now_ms, ObsAura* out, int slots) {
+  int n = 0;
+  for (const Aura& a : e.auras) {
+    if (n == slots) break;
+    ObsAura& o = out[n++];
+    o.spell = a.spell;
+    o.remaining_s = a.expires_ms ? seconds_left(a.expires_ms, now_ms) : -1.0f;
+    o.stacks = a.stacks;
+    o.harmful = a.harmful();
+    o.mine = a.caster == self;
+  }
+}
+
+float wrap_angle(float a) {
+  const float pi = 3.14159265f;
+  while (a > pi) a -= 2 * pi;
+  while (a <= -pi) a += 2 * pi;
+  return a;
+}
+
+// Sends each observation to an inference service and applies whatever
+// actions it sends back, whenever they arrive. One service can serve any
+// number of characters from one socket and batch them as it likes. The
+// character never waits: a slow or absent service costs it nothing but
+// decisions.
+class ExternalBrain final : public Brain {
+ public:
+  ExternalBrain(Bus& bus, std::string path) : bus_(bus), path_(std::move(path)) {}
+  const char* kind() const override { return "external"; }
+
+  void decide(const Observation& observation, ActionSink&) override {
+    ByteView body{reinterpret_cast<const uint8_t*>(&observation), sizeof(observation)};
+    if (bus_.send_to_path(path_, bus::kObservation, 0, static_cast<uint32_t>(observation.tick),
+                          observation.guid, body)) {
+      ++sent_;
+      sent_tick_ = observation.tick;
+      sent_ms_ = observation.time_ms;
+    } else {
+      ++undelivered_;
+    }
+  }
+
+  bool on_message(const bus::Message& message, ActionSink& sink) override {
+    if (message.kind != bus::kActions) return false;
+    // Only the configured service may drive this body.
+    if (message.from != path_) {
+      ++rejected_;
+      return true;
+    }
+    ActionsHeader header;
+    if (message.body.size() < sizeof(header)) return ++malformed_, true;
+    memcpy(&header, message.body.data(), sizeof(header));
+    if (header.magic != kActionsMagic || header.version != kVersion ||
+        message.body.size() != sizeof(header) + size_t{header.count} * sizeof(Action))
+      return ++malformed_, true;
+    ++replies_;
+    if (header.tick == sent_tick_) last_round_trip_ms_ = Loop::clock_ms() - sent_ms_;
+    for (uint16_t i = 0; i < header.count; ++i) {
+      Action action;
+      memcpy(&action, message.body.data() + sizeof(header) + i * sizeof(Action), sizeof(action));
+      sink.act(action);
+      ++actions_;
+    }
+    return true;
+  }
+
+  std::string status() const override {
+    return strf("service=%s\nobservations_sent=%llu\nundelivered=%llu\nreplies=%llu\nactions=%llu\n"
+                "malformed=%llu\nrejected_senders=%llu\nlast_round_trip_ms=%llu\n",
+                path_.c_str(), static_cast<unsigned long long>(sent_),
+                static_cast<unsigned long long>(undelivered_),
+                static_cast<unsigned long long>(replies_), static_cast<unsigned long long>(actions_),
+                static_cast<unsigned long long>(malformed_),
+                static_cast<unsigned long long>(rejected_),
+                static_cast<unsigned long long>(last_round_trip_ms_));
+  }
+
+ private:
+  Bus& bus_;
+  std::string path_;
+  uint64_t sent_ = 0, undelivered_ = 0, replies_ = 0, actions_ = 0, malformed_ = 0, rejected_ = 0;
+  uint64_t sent_tick_ = 0, sent_ms_ = 0, last_round_trip_ms_ = 0;
+};
+
+}  // namespace
+
+std::unique_ptr<Brain> make_brain(const std::string& spec, Bus& bus, std::string* error) {
+  error->clear();
+  if (spec.empty() || spec == "none") return nullptr;
+  const std::string external = "external:";
+  if (spec.compare(0, external.size(), external) == 0 && spec.size() > external.size())
+    return std::make_unique<ExternalBrain>(bus, spec.substr(external.size()));
+  *error = "unknown brain '" + spec + "' (use none or external:<socket path>)";
+  return nullptr;
+}
+
+void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
+                       const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
+                       Observation* out) {
+  memset(out, 0, sizeof(*out));
+  Observation& o = *out;
+  o.magic = kObservationMagic;
+  o.version = kVersion;
+  o.size = sizeof(Observation);
+  o.map = self.map;
+  o.tick = tick;
+  o.time_ms = now_ms;
+  o.guid = self.guid;
+  o.attack_target = self.attack_target;
+  Vec3 at = mover.position();
+  o.x = at.x, o.y = at.y, o.z = at.z;
+  o.orientation = mover.orientation();
+  o.level = self.level, o.unit_class = self.unit_class, o.race = self.race;
+  o.moving = mover.moving();
+  o.attacking = self.attacking;
+  o.rooted = mover.rooted();
+  o.move_remaining_yd = mover.moving() ? mover.remaining_yards() : 0;
+  o.run_speed = mover.speed(kRun);
+  if (const Entity* me = world.find(self.guid)) {
+    o.health = me->health(), o.max_health = me->max_health();
+    o.power_type = me->power_type();
+    o.power = me->power(o.power_type), o.max_power = me->max_power(o.power_type);
+    o.level = static_cast<uint8_t>(me->level());
+    o.in_combat = me->in_combat();
+    o.dead = me->dead();
+    if (me->casting_spell && me->casting_until_ms > now_ms) {
+      o.casting_spell = me->casting_spell;
+      o.cast_remaining_s = seconds_left(me->casting_until_ms, now_ms);
+    }
+    fill_auras(*me, self.guid, now_ms, o.auras, kSelfAuraSlots);
+  }
+
+  for (size_t i = 0; i < bar.size() && i < static_cast<size_t>(kBarSlots); ++i) {
+    o.bar[i].spell = bar[i];
+    o.bar[i].known = caster.knows(bar[i]);
+    o.bar[i].cooldown_s = static_cast<float>(caster.cooldown_left(bar[i], now_ms)) / 1000.0f;
+  }
+
+  caster.expire(now_ms);
+  int p = 0;
+  for (auto it = caster.presses().rbegin(); it != caster.presses().rend() && p < kPressSlots; ++it) {
+    ObsPress& op = o.presses[p++];
+    op.id = it->id;
+    op.spell = it->spell;
+    op.tag = it->tag;
+    op.age_s = static_cast<float>(now_ms - it->pressed_ms) / 1000.0f;
+    op.stage = static_cast<uint8_t>(it->stage);
+    op.fail_reason = it->fail_reason;
+    op.interrupted = it->interrupted;
+  }
+
+  int n = 0;
+  for (const Entity* e : world.units_near(at, kViewYards, now_ms)) {  // Nearest first.
+    if (e->guid == self.guid) continue;
+    if (n == kUnitSlots) break;
+    ObsUnit& u = o.units[n++];
+    Vec3 pos = e->position_at(now_ms);
+    u.guid = e->guid;
+    u.target = e->target();
+    u.entry = e->type == ObjectType::player ? 0 : e->entry();
+    u.health = e->health(), u.max_health = e->max_health();
+    u.power_type = e->power_type();
+    u.power = e->power(u.power_type), u.max_power = e->max_power(u.power_type);
+    u.unit_flags = e->u32(field::UNIT_FLAGS);
+    u.npc_flags = e->u32(field::UNIT_NPC_FLAGS);
+    u.dynamic_flags = e->u32(field::UNIT_DYNAMIC_FLAGS);
+    u.faction = e->u32(field::UNIT_FACTION_TEMPLATE);
+    if (e->casting_spell && e->casting_until_ms > now_ms) {
+      u.casting_spell = e->casting_spell;
+      u.cast_remaining_s = seconds_left(e->casting_until_ms, now_ms);
+    }
+    u.x = pos.x, u.y = pos.y, u.z = pos.z;
+    u.distance = distance(at, pos);
+    u.bearing = wrap_angle(std::atan2(pos.y - at.y, pos.x - at.x) - o.orientation);
+    u.orientation = e->orientation;
+    u.combat_reach = e->f32(field::UNIT_COMBAT_REACH);
+    u.level = static_cast<uint8_t>(e->level());
+    u.is_player = e->type == ObjectType::player;
+    u.moving = e->spline.active(now_ms) || (e->move_flags & 0xff) != 0;
+    u.unit_class = e->unit_class();
+    u.race = e->race();
+    u.targeting_me = u.target == self.guid;
+    fill_auras(*e, self.guid, now_ms, u.auras, kUnitAuraSlots);
+  }
+  o.unit_count = static_cast<uint16_t>(n);
+}
+
+std::string observation_text(const Observation& o) {
+  std::string out = strf(
+      "tick=%llu map=%u at=%.1f %.1f %.1f facing=%.2f\nhealth=%u/%u power=%u/%u (type %u)\n"
+      "moving=%u (%.1f yd left) attacking=%u target=%llx in_combat=%u rooted=%u dead=%u casting=%u\n",
+      static_cast<unsigned long long>(o.tick), o.map, o.x, o.y, o.z, o.orientation, o.health,
+      o.max_health, o.power, o.max_power, o.power_type, o.moving, o.move_remaining_yd, o.attacking,
+      static_cast<unsigned long long>(o.attack_target), o.in_combat, o.rooted, o.dead,
+      o.casting_spell);
+  for (const ObsBar& b : o.bar)
+    if (b.spell) out += strf("bar %u known=%u cooldown=%.1fs\n", b.spell, b.known, b.cooldown_s);
+  for (const ObsPress& p : o.presses)
+    if (p.id)
+      out += strf("press %llu spell %u tag %u stage %u reason %u %.1fs ago\n",
+                  static_cast<unsigned long long>(p.id), p.spell, p.tag, p.stage, p.fail_reason,
+                  p.age_s);
+  for (const ObsAura& a : o.auras)
+    if (a.spell) out += strf("aura %u %s %.1fs\n", a.spell, a.harmful ? "harmful" : "helpful", a.remaining_s);
+  for (int i = 0; i < o.unit_count; ++i) {
+    const ObsUnit& u = o.units[i];
+    out += strf("unit %016llx entry %-6u lvl %-2u hp %u/%u %.1f yd bearing %+.2f faction %u%s%s%s\n",
+                static_cast<unsigned long long>(u.guid), u.entry, u.level, u.health, u.max_health,
+                u.distance, u.bearing, u.faction, u.is_player ? " player" : "",
+                u.moving ? " moving" : "", u.targeting_me ? " targeting-me" : "");
+  }
+  return out;
+}
+
+}  // namespace wb

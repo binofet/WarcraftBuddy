@@ -3,6 +3,7 @@
 #include <strings.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -122,6 +123,8 @@ Character::Character(Loop& loop, Config config)
       caster_(world_, [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
       bus_(loop) {
   if (config_.runtime_dir.empty()) config_.runtime_dir = bus::default_runtime_dir();
+  brain_spec_ = config_.brain;
+  if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
   if (config_.nav_dir.empty())
     if (const char* dir = getenv("WB_NAV_DIR")) config_.nav_dir = dir;
 }
@@ -274,7 +277,7 @@ void Character::stop() {
 
 void Character::finish_stop() {
   if (state_ == State::stopped) return;
-  for (Loop::TimerId* id : {&retry_timer_, &ping_timer_, &stop_timer_, &watchdog_timer_}) {
+  for (Loop::TimerId* id : {&retry_timer_, &ping_timer_, &stop_timer_, &watchdog_timer_, &brain_timer_}) {
     loop_.cancel(*id);
     *id = 0;
   }
@@ -500,6 +503,10 @@ void Character::on_login_verify(ByteView body) {
   retries_ = 0;
   last_error_.clear();
   set_state(State::in_world);
+  if (!brain_ && brain_spec_ != "none") {
+    std::string error;
+    if (!set_brain(brain_spec_, &error)) WB_ERROR(name(), "brain: %s", error.c_str());
+  }
   WB_INFO(name(), "in world: level %u %s %s, map %u (%.1f, %.1f, %.1f)", self_.level,
           race_name(self_.race), class_name(self_.cls), self_.map, self_.x, self_.y, self_.z);
 }
@@ -658,6 +665,16 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
       if (command == "quit") stop();
       return;
     }
+    case bus::kActions:
+    case bus::kObservation:
+      // A human stop or pause outranks the brain: its actions are dropped, and counted.
+      if (brain_ && (brain_paused_ || stopping_ || state_ != State::in_world)) {
+        ++brain_refused_;
+        brain_last_refusal_ = brain_paused_ ? "paused" : "not in world";
+        return;
+      }
+      if (brain_) brain_->on_message(message, *this);
+      return;
     case bus::kPolicy:
       // The Lua policy runtime will consume these; until it lands they are
       // only visible in the debug log.
@@ -728,7 +745,7 @@ std::string Character::go_to(const Vec3& goal, bool dry_run) {
   if (NavMap* nav = nav_map(config_.nav_dir, self_.map)) {
     NavMap::Path path;
     std::string error;
-    if (!nav->find_path(from, goal, &path, &error)) return "no path: " + error + "\n";
+    if (!find_path_timed(nav, from, goal, &path, &error)) return "no path: " + error + "\n";
     points = std::move(path.points);
     length = path.length;
     if (path.partial) note = " (partial: ends at the closest reachable point)";
@@ -756,6 +773,122 @@ bool parse_guid(std::string_view text, uint64_t* guid) {
   return end && *end == '\0' && *guid != 0;
 }
 }  // namespace
+
+// ---------------------------------------------------------------------------
+// Brain
+
+bool Character::set_brain(const std::string& spec, std::string* error) {
+  std::unique_ptr<Brain> next = make_brain(spec, bus_, error);
+  if (!next && !error->empty()) return false;
+  brain_ = std::move(next);
+  brain_spec_ = brain_ ? spec : "none";
+  loop_.cancel(brain_timer_);
+  brain_timer_ = 0;
+  if (brain_)
+    brain_timer_ = loop_.after(config_.brain_interval_ms, [this] { brain_tick(); },
+                               config_.brain_interval_ms);
+  WB_INFO(name(), "brain: %s", brain_spec_.c_str());
+  return true;
+}
+
+void Character::brain_tick() {
+  if (!brain_ || brain_paused_ || stopping_ || state_ != State::in_world || !mover_.placed()) return;
+  SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
+  build_observation(self, world_, caster_, mover_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
+                    &observation_);
+  brain_->decide(observation_, *this);
+}
+
+bool Character::find_path_timed(NavMap* nav, const Vec3& from, const Vec3& to, NavMap::Path* path,
+                                std::string* error) {
+  auto begin = std::chrono::steady_clock::now();
+  bool ok = nav->find_path(from, to, path, error);
+  auto us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                      std::chrono::steady_clock::now() - begin).count());
+  ++path_queries_;
+  path_last_us_ = us;
+  path_total_us_ += us;
+  if (us > path_max_us_) path_max_us_ = us;
+  return ok;
+}
+
+bool Character::attack(uint64_t guid) {
+  if (state_ != State::in_world || !conn_) return false;
+  Writer w(8);
+  w.u64(guid);
+  attack_target_ = guid;
+  last_swing_error_.clear();
+  bool selected = conn_->send(op::CMSG_SET_SELECTION, w);
+  return conn_->send(op::CMSG_ATTACKSWING, w) && selected;
+}
+
+uint64_t Character::act(const brain::Action& a, std::string* why) {
+  std::string scratch;
+  std::string& reason = why ? *why : scratch;
+  ++brain_actions_;
+  auto refused = [&](const std::string& text) -> uint64_t {
+    reason = text;
+    while (!reason.empty() && reason.back() == '\n') reason.pop_back();
+    ++brain_refused_;
+    brain_last_refusal_ = reason;
+    return 0;
+  };
+  if (state_ != State::in_world || !mover_.placed()) return refused("not in world");
+  switch (a.kind) {
+    case brain::kNone: return 1;
+    case brain::kMoveTo: {
+      std::string out = go_to({a.x, a.y, a.z}, false);
+      return out.compare(0, 6, "moving") == 0 ? 1 : refused(out);
+    }
+    case brain::kApproach: {
+      std::string out = approach(a.guid, a.param);
+      return out[0] == 'a' ? 1 : refused(out);  // "approaching" or "already within range".
+    }
+    case brain::kStop:
+      if (mover_.moving()) mover_.stop();
+      return 1;
+    case brain::kFace: mover_.face(a.param); return 1;
+    case brain::kFaceUnit: {
+      const Entity* e = world_.find(a.guid);
+      if (!e || !e->has_position) return refused("no such unit in view");
+      Vec3 me = mover_.position(), it = e->position_at(Loop::clock_ms());
+      mover_.face(std::atan2(it.y - me.y, it.x - me.x));
+      return 1;
+    }
+    case brain::kCast: {
+      // A press is a command: it is sent whatever the cooldown, range or power.
+      SpellTarget target;
+      target.unit = a.guid;
+      if (a.flags & brain::kActionGroundTarget) {
+        target.has_destination = true;
+        target.destination = {a.x, a.y, a.z};
+      }
+      return caster_.press(a.spell, target, Loop::clock_ms(), a.tag);
+    }
+    case brain::kCancelCast: return caster_.cancel(a.spell) ? 1 : refused("no connection");
+    case brain::kAttack: return attack(a.guid) ? 1 : refused("no connection");
+    case brain::kStopAttack: return conn_->send(op::CMSG_ATTACKSTOP) ? 1 : refused("no connection");
+    default: return refused(strf("unknown action kind %u", a.kind));
+  }
+}
+
+std::string Character::brain_text() {
+  std::string out = strf("brain=%s\npaused=%s\ninterval_ms=%u\nticks=%llu\nactions=%llu\nnot_carried_out=%llu\n",
+                         brain_spec_.c_str(), brain_paused_ ? "yes" : "no", config_.brain_interval_ms,
+                         static_cast<unsigned long long>(brain_ticks_),
+                         static_cast<unsigned long long>(brain_actions_),
+                         static_cast<unsigned long long>(brain_refused_));
+  if (!brain_last_refusal_.empty()) out += "last_not_carried_out=" + brain_last_refusal_ + "\n";
+  out += strf("path_queries=%llu\npath_last_us=%llu\npath_max_us=%llu\npath_mean_us=%llu\n",
+              static_cast<unsigned long long>(path_queries_), static_cast<unsigned long long>(path_last_us_),
+              static_cast<unsigned long long>(path_max_us_),
+              static_cast<unsigned long long>(path_queries_ ? path_total_us_ / path_queries_ : 0));
+  out += "bar=";
+  for (uint32_t id : config_.bar) out += strf("%u ", id);
+  out += "\n";
+  if (brain_) out += brain_->status();
+  return out;
+}
 
 // Auto-attack is a toggle the server confirms; these packets are its truth.
 bool Character::on_melee_packet(uint16_t opcode, ByteView body) {
@@ -790,15 +923,24 @@ std::string Character::approach(uint64_t guid, float stop_yards) {
   if (!e || !e->has_position) return "no such unit in view\n";
   if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
   Vec3 from = mover_.position(), goal = e->position_at(Loop::clock_ms());
+  // Range is judged on the real distance to the unit, never on the route.
+  if (distance(from, goal) <= stop_yards + 0.5f) {
+    mover_.face(std::atan2(goal.y - from.y, goal.x - from.x));
+    return "already within range; facing it\n";
+  }
   std::vector<Vec3> points{from, goal};
+  bool partial = false;
   if (NavMap* nav = nav_map(config_.nav_dir, self_.map)) {
     NavMap::Path path;
     std::string error;
-    if (!nav->find_path(from, goal, &path, &error)) return "no path: " + error + "\n";
+    if (!find_path_timed(nav, from, goal, &path, &error)) return "no path: " + error + "\n";
     points = std::move(path.points);
+    partial = path.partial;
   }
-  // Trim the tail so we stop short of the target instead of inside it.
-  float trim = stop_yards;
+  // Stop short of the unit instead of inside it. A partial route already
+  // ends away from the unit, so only the remaining difference is trimmed.
+  float gap = distance(points.back(), goal);
+  float trim = stop_yards > gap ? stop_yards - gap : 0;
   while (points.size() >= 2 && trim > 0) {
     Vec3& last = points.back();
     const Vec3& before = points[points.size() - 2];
@@ -813,12 +955,15 @@ std::string Character::approach(uint64_t guid, float stop_yards) {
       points.pop_back();
     }
   }
-  if (points.size() < 2) {
-    mover_.face(std::atan2(goal.y - from.y, goal.x - from.x));
-    return "already within range; facing it\n";
-  }
+  float end_gap = distance(points.back(), goal);
+  bool reaches = end_gap <= stop_yards + 0.5f;
+  if (points.size() < 2 || distance(points.front(), points.back()) < 0.2f)
+    return strf("cannot get closer: the closest reachable point is %.1f yd from it\n", end_gap);
   last_move_ = "moving";
   if (!mover_.follow(std::move(points))) return "not moving: unusable path\n";
+  if (!reaches || partial)
+    return strf("approaching the closest reachable point: %.1f yd to go, ending %.1f yd from it\n",
+                mover_.remaining_yards(), end_gap);
   return strf("approaching: %.1f yd to go\n", mover_.remaining_yards());
 }
 
@@ -958,6 +1103,43 @@ std::string Character::ctl(std::string_view command) {
     }
     return "facing\n";
   }
+  if (verb == "brain") {
+    auto [what, spec] = split(rest);
+    if (what == "off" || what == "on") {
+      brain_paused_ = what == "off";
+      // Pausing also halts what the brain set in motion.
+      if (brain_paused_ && mover_.moving()) mover_.stop("brain paused");
+      if (brain_paused_ && attacking_ && conn_) conn_->send(op::CMSG_ATTACKSTOP);
+      return brain_paused_ ? "brain paused\n" : "brain resumed\n";
+    }
+    if (what == "use") {
+      std::string error;
+      if (!set_brain(std::string(spec), &error)) return error + "\n";
+      return "brain: " + brain_spec_ + "\n";
+    }
+    if (!what.empty()) return "usage: brain [off | on | use <none | external:<socket path>>]\n";
+    return brain_text();
+  }
+  if (verb == "bar") {
+    if (!rest.empty()) {
+      config_.bar.clear();
+      std::string copy(rest);
+      const char* p = copy.c_str();
+      char* end = nullptr;
+      for (unsigned long id = strtoul(p, &end, 10); end != p; p = end, id = strtoul(p, &end, 10))
+        config_.bar.push_back(static_cast<uint32_t>(id));
+    }
+    std::string out = "bar:";
+    for (uint32_t id : config_.bar) out += strf(" %u", id);
+    return out + "\n";
+  }
+  if (verb == "obs") {
+    if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
+    SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
+    brain::Observation o;
+    build_observation(self, world_, caster_, mover_, config_.bar, brain_ticks_, Loop::clock_ms(), &o);
+    return observation_text(o);
+  }
   if (verb == "cast") {
     auto [spell_text, target_text] = split(rest);
     auto spell = static_cast<uint32_t>(strtoul(std::string(spell_text).c_str(), nullptr, 10));
@@ -991,15 +1173,10 @@ std::string Character::ctl(std::string_view command) {
     uint64_t guid = 0;
     if (!parse_guid(rest, &guid)) return "usage: " + std::string(verb) + " <guid>\n";
     if (state_ != State::in_world) return "not in world\n";
+    if (verb == "attack") return sent(attack(guid));
     Writer w(8);
     w.u64(guid);
-    bool ok = conn_->send(op::CMSG_SET_SELECTION, w);
-    if (verb == "attack") {
-      attack_target_ = guid;
-      last_swing_error_.clear();
-      ok = conn_->send(op::CMSG_ATTACKSWING, w) && ok;
-    }
-    return sent(ok);
+    return sent(conn_->send(op::CMSG_SET_SELECTION, w));
   }
   if (verb == "stopattack") return sent(state_ == State::in_world && conn_->send(op::CMSG_ATTACKSTOP));
   if (verb == "approach") {
@@ -1023,7 +1200,7 @@ std::string Character::ctl(std::string_view command) {
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
-         "stopattack | peers | say <text> | party <text> | whisper <name> <text> | "
+         "stopattack | brain [off | on | use <spec>] | bar [spell ids] | obs | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

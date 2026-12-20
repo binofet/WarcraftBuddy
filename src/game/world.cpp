@@ -457,13 +457,11 @@ bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
 }
 
 bool World::apply_auras(ByteView body, bool all, uint64_t now_ms) {
+  // Decode the whole packet first; a malformed one changes nothing.
   Reader r(body);
   uint64_t guid = r.packed_guid();
   if (!r.ok()) return false;
-  Entity scratch;
-  Entity* e = find_mutable(guid);
-  if (!e) e = &scratch;
-  if (all) e->auras.clear();
+  std::vector<Aura> updates;
   while (r.remaining() > 0) {
     Aura aura;
     aura.slot = r.u8();
@@ -478,7 +476,16 @@ bool World::apply_auras(ByteView body, bool all, uint64_t now_ms) {
         aura.expires_ms = now_ms + r.u32();
       }
     }
-    if (!r.ok()) return false;
+    if (!r.ok()) {
+      ++stats_.decode_errors;
+      return false;
+    }
+    updates.push_back(aura);
+  }
+  Entity* e = find_mutable(guid);
+  if (!e) return true;
+  if (all) e->auras.clear();
+  for (const Aura& aura : updates) {
     auto it = std::find_if(e->auras.begin(), e->auras.end(),
                            [&](const Aura& a) { return a.slot == aura.slot; });
     if (!aura.spell) {
@@ -489,7 +496,6 @@ bool World::apply_auras(ByteView body, bool all, uint64_t now_ms) {
       e->auras.push_back(aura);
     }
   }
-  if (e == &scratch) return true;
   ++stats_.aura_updates;
   if (listener_) listener_->on_auras(*e, now_ms);
   return true;
@@ -532,11 +538,28 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   return true;
 }
 
-void World::set_casting(uint64_t guid, uint32_t spell, uint64_t until_ms) {
+void World::begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t cast_time_ms,
+                       uint64_t now_ms) {
   if (Entity* e = find_mutable(guid)) {
     e->casting_spell = spell;
-    e->casting_until_ms = spell ? until_ms : 0;
+    e->casting_wire_id = wire_id;
+    e->casting_until_ms = now_ms + cast_time_ms;
   }
+  if (listener_)
+    listener_->on_cast({CastEvent::started, now_ms, guid, spell, wire_id, cast_time_ms});
+}
+
+void World::end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launched,
+                     uint64_t now_ms) {
+  Entity* e = find_mutable(guid);
+  if (e && e->casting_spell == spell && e->casting_wire_id == wire_id) {
+    e->casting_spell = 0;
+    e->casting_wire_id = 0;
+    e->casting_until_ms = 0;
+  }
+  if (listener_)
+    listener_->on_cast({launched ? CastEvent::launched : CastEvent::failed, now_ms, guid, spell,
+                        wire_id, 0});
 }
 
 std::vector<const Entity*> World::units_near(const Vec3& origin, float radius,

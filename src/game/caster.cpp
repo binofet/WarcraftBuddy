@@ -58,6 +58,32 @@ void Caster::resolve(Press& press, Press::Stage stage, uint64_t now_ms) {
   press.resolved_ms = now_ms;
 }
 
+void Caster::settle(Press& press, Press::Stage stage, uint64_t now_ms) {
+  if (press.ambiguous_wire) {
+    press.note = "the server's reply could belong to an earlier unanswered press with the same wire identity";
+    press.fail_reason = 0;
+    press.interrupted = false;
+    resolve(press, Press::Stage::unknown, now_ms);
+    return;
+  }
+  resolve(press, stage, now_ms);
+}
+
+// History is bounded; an unanswered press is never dropped to make room.
+// Unanswered presses are themselves bounded by the 255 wire identities.
+void Caster::trim() {
+  size_t answered = 0;
+  for (const Press& p : presses_) answered += !p.pending();
+  for (auto it = presses_.begin(); answered > kKeep && it != presses_.end();) {
+    if (it->pending()) {
+      ++it;
+    } else {
+      it = presses_.erase(it);
+      --answered;
+    }
+  }
+}
+
 void Caster::expire(uint64_t now_ms) {
   for (Press& p : presses_) {
     if (!p.pending()) continue;
@@ -69,11 +95,12 @@ void Caster::expire(uint64_t now_ms) {
   }
 }
 
-uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_ms) {
+uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_ms, uint32_t tag) {
   expire(now_ms);
   Press p;
   p.id = next_id_++;
   p.spell = spell;
+  p.tag = tag;
   p.target = target;
   p.pressed_ms = now_ms;
   // The wire identity is one byte. When it wraps onto a press that is still
@@ -85,6 +112,7 @@ uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_m
     if (old.pending() && old.wire_id == p.wire_id) {
       old.note = "wire identity reused before the server answered";
       resolve(old, Press::Stage::unknown, now_ms);
+      if (old.spell == spell) p.ambiguous_wire = true;
     }
 
   Writer w(32);
@@ -102,7 +130,7 @@ uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_m
     p.resolved_ms = now_ms;
   }
   presses_.push_back(p);
-  while (presses_.size() > kKeep) presses_.pop_front();
+  trim();
   return p.id;
 }
 
@@ -118,11 +146,12 @@ const Press* Caster::find(uint64_t id) const {
   return nullptr;
 }
 
-// The newest press carrying this wire identity and spell. A mismatch means
-// the result belongs to something we did not press (an item, a proc, a pet).
+// The unanswered press carrying this wire identity and spell. No match means
+// the result belongs to something we did not press (an item, a proc, a pet)
+// or to a press already settled.
 Press* Caster::by_wire(uint8_t wire_id, uint32_t spell) {
   for (auto it = presses_.rbegin(); it != presses_.rend(); ++it)
-    if (it->wire_id == wire_id && it->spell == spell) return &*it;
+    if (it->pending() && it->wire_id == wire_id && it->spell == spell) return &*it;
   return nullptr;
 }
 
@@ -181,12 +210,12 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       uint32_t spell = r.u32();
       uint8_t reason = r.u8();
       if (!r.ok()) return true;
-      if (Press* p = by_wire(wire_id, spell); p && p->pending()) {
+      if (Press* p = by_wire(wire_id, spell)) {
         p->fail_reason = reason;
         p->interrupted = p->stage == Press::Stage::started;
-        resolve(*p, Press::Stage::failed, now_ms);
+        settle(*p, Press::Stage::failed, now_ms);
       }
-      world_.set_casting(self_, 0, 0);
+      world_.end_cast(self_, spell, wire_id, false, now_ms);
       return true;
     }
     case op::SMSG_SPELL_START:
@@ -199,7 +228,7 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       uint32_t time = r.u32();
       if (!r.ok()) return true;
       if (opcode == op::SMSG_SPELL_START) {
-        world_.set_casting(caster, spell, now_ms + time);
+        world_.begin_cast(caster, spell, wire_id, time, now_ms);
         if (caster == self_)
           if (Press* p = by_wire(wire_id, spell); p && p->stage == Press::Stage::sent) {
             p->stage = Press::Stage::started;
@@ -210,12 +239,13 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       uint8_t hits = r.u8();
       r.skip(static_cast<size_t>(hits) * 8);
       uint8_t misses = r.u8();
-      world_.set_casting(caster, 0, 0);
-      if (caster == self_ && r.ok())
-        if (Press* p = by_wire(wire_id, spell); p && p->pending()) {
+      if (!r.ok()) return true;  // Truncated: nothing is concluded from it.
+      world_.end_cast(caster, spell, wire_id, true, now_ms);
+      if (caster == self_)
+        if (Press* p = by_wire(wire_id, spell)) {
           p->hits = hits;
           p->misses = misses;
-          resolve(*p, Press::Stage::launched, now_ms);
+          settle(*p, Press::Stage::launched, now_ms);
         }
       return true;
     }
@@ -226,12 +256,12 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       uint32_t spell = r.u32();
       uint8_t reason = r.u8();
       if (!r.ok()) return true;
-      world_.set_casting(caster, 0, 0);
+      world_.end_cast(caster, spell, wire_id, false, now_ms);
       if (caster == self_ && opcode == op::SMSG_SPELL_FAILURE)
-        if (Press* p = by_wire(wire_id, spell); p && p->pending()) {
+        if (Press* p = by_wire(wire_id, spell)) {
           p->fail_reason = reason;
           p->interrupted = p->stage == Press::Stage::started;
-          resolve(*p, Press::Stage::failed, now_ms);
+          settle(*p, Press::Stage::failed, now_ms);
         }
       return true;
     }

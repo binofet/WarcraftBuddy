@@ -13,9 +13,11 @@
 
 #include "base/loop.h"
 #include "bus/bus.h"
+#include "brain/brain.h"
 #include "game/caster.h"
 #include "game/config.h"
 #include "game/mover.h"
+#include "nav/nav.h"
 #include "game/world.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -31,7 +33,7 @@ struct CharacterSummary {
   float x = 0, y = 0, z = 0;
 };
 
-class Character {
+class Character : public ActionSink {
  public:
   enum class State {
     idle,
@@ -107,6 +109,16 @@ class Character {
   std::string auras_text(uint64_t guid);
   std::string combat_text(size_t count);
   bool on_melee_packet(uint16_t opcode, ByteView body);
+  bool attack(uint64_t guid);
+  bool set_brain(const std::string& spec, std::string* error);
+  void brain_tick();
+  std::string brain_text();
+
+ public:
+  // ActionSink: carries out one action exactly as asked.
+  uint64_t act(const brain::Action& action, std::string* why = nullptr) override;
+
+ private:
   void send_ping();
 
   // Chat.
@@ -159,6 +171,16 @@ class Character {
   uint64_t attack_target_ = 0;
   bool attacking_ = false;
   std::string last_swing_error_;
+  // Route planning runs on the loop; these say what that costs.
+  uint64_t path_queries_ = 0, path_last_us_ = 0, path_max_us_ = 0, path_total_us_ = 0;
+  bool find_path_timed(NavMap* nav, const Vec3& from, const Vec3& to, NavMap::Path* path, std::string* error);
+  std::unique_ptr<Brain> brain_;
+  std::string brain_spec_ = "none";
+  bool brain_paused_ = false;
+  Loop::TimerId brain_timer_ = 0;
+  uint64_t brain_ticks_ = 0, brain_actions_ = 0, brain_refused_ = 0;
+  std::string brain_last_refusal_;
+  brain::Observation observation_{};
   float orientation_ = 0;
 
   uint32_t ping_seq_ = 0;

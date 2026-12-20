@@ -64,6 +64,16 @@ struct CombatEvent {
   uint32_t over = 0;  // Overkill or overheal.
 };
 
+// A cast beginning or ending, as the server announced it.
+struct CastEvent {
+  enum Kind : uint8_t { started, launched, failed } kind = started;
+  uint64_t at_ms = 0;
+  uint64_t caster = 0;
+  uint32_t spell = 0;
+  uint8_t wire_id = 0;
+  uint32_t cast_time_ms = 0;  // started only.
+};
+
 struct Entity {
   uint64_t guid = 0;
   ObjectType type = ObjectType::object;
@@ -82,6 +92,7 @@ struct Entity {
   std::vector<Aura> auras;
   // A cast the server announced and has not yet resolved.
   uint32_t casting_spell = 0;
+  uint8_t casting_wire_id = 0;
   uint64_t casting_until_ms = 0;
 
   const Aura* aura(uint32_t spell) const {
@@ -130,6 +141,7 @@ class WorldListener {
   virtual void on_destroy(uint64_t /*guid*/, uint64_t /*now_ms*/) {}
   virtual void on_auras(const Entity&, uint64_t /*now_ms*/) {}
   virtual void on_combat(const CombatEvent&) {}
+  virtual void on_cast(const CastEvent&) {}
   virtual void on_clear(uint64_t /*now_ms*/) {}
 };
 
@@ -155,8 +167,12 @@ class World {
   bool apply_auras(ByteView body, bool all, uint64_t now_ms);
   // SMSG_ATTACKERSTATEUPDATE, SMSG_SPELLNONMELEEDAMAGELOG, SMSG_SPELLHEALLOG.
   bool apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms);
-  // A unit began or ended a cast (spell 0 ends it).
-  void set_casting(uint64_t guid, uint32_t spell, uint64_t until_ms);
+  // A unit began a timed cast.
+  void begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t cast_time_ms, uint64_t now_ms);
+  // A cast launched or failed. The unit's active cast is cleared only when
+  // it is this very cast; an instant spell or a rejected second press leaves
+  // the cast already underway alone.
+  void end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launched, uint64_t now_ms);
   // The most recent combat lines, oldest first.
   const std::vector<CombatEvent>& combat_log() const { return combat_; }
 

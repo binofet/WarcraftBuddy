@@ -10,6 +10,8 @@
 #include <zlib.h>
 
 #include "crypto/crypto.h"
+#include "base/log.h"
+#include "brain/brain.h"
 #include "game/caster.h"
 #include "game/mover.h"
 #include "game/world.h"
@@ -408,17 +410,83 @@ static void test_caster() {
   CHECK(caster.find(f)->stage == Press::Stage::not_sent);
   connected = true;
 
-  // A press left unanswered while 255 more go out loses its wire identity
-  // and is marked unknown; it must not inherit a newer press's result.
-  uint64_t old = caster.press(635, at_foe, 40000);
+  // 129 unanswered presses: the first is still there and takes its own reply.
+  uint64_t first = caster.press(635, at_foe, 40000);
+  uint8_t first_wire = caster.find(first)->wire_id;
+  for (int i = 0; i < 128; ++i) caster.press(635, at_foe, 40000);
+  CHECK(caster.find(first) && caster.find(first)->pending());
+  caster.handle(op::SMSG_CAST_FAILED, failed(first_wire, 0x61), 40050);
+  CHECK(caster.find(first)->stage == Press::Stage::failed && caster.find(first)->fail_reason == 0x61);
+
+  // A press left unanswered until its wire identity comes round again is
+  // marked unknown, and a reply carrying that identity is then pinned on
+  // neither press: the newer one must not inherit a result that may be the
+  // older one's.
+  uint64_t old = caster.press(635, at_foe, 41000);
   uint8_t old_wire = caster.find(old)->wire_id;
   uint64_t newest = 0;
-  for (int i = 0; i < 255; ++i) newest = caster.press(635, at_foe, 40001);
-  CHECK(caster.find(newest)->wire_id == old_wire);
-  // (The oldest presses have aged out of the ledger; the reused one was resolved first.)
-  caster.handle(op::SMSG_SPELL_GO, start_or_go(old_wire, 0, true), 40100);
-  CHECK(caster.find(newest)->stage == Press::Stage::launched);
-  CHECK(caster.presses().size() == 128);
+  for (int i = 0; i < 255; ++i) newest = caster.press(635, at_foe, 41001);
+  CHECK(caster.find(newest)->wire_id == old_wire && caster.find(newest)->ambiguous_wire);
+  CHECK(caster.find(old) && caster.find(old)->stage == Press::Stage::unknown);
+  caster.handle(op::SMSG_SPELL_GO, start_or_go(old_wire, 0, true), 41100);
+  CHECK(caster.find(newest)->stage == Press::Stage::unknown && !caster.find(newest)->note.empty());
+  // A different spell on a reused identity is distinguishable, so not ambiguous.
+  caster.expire(100000);  // Everything above is now answered or unknown.
+
+  // The cast underway survives a rejected second press, an unrelated
+  // instant launch and a truncated packet, and ends on its own result.
+  struct Casts : WorldListener {
+    std::vector<CastEvent> events;
+    void on_cast(const CastEvent& e) override { events.push_back(e); }
+  } casts;
+  World seen;
+  seen.set_listener(&casts);
+  Writer self_create;
+  self_create.u32(1).u8(2);
+  packed(self_create, me);
+  self_create.u8(4).u16(0x40).f32(0).f32(0).f32(0).f32(0);
+  self_create.u8(1).u32(0x8).u32(0);
+  std::string create_error;
+  CHECK(seen.apply_update(self_create, false, 0, &create_error));
+  Caster healer(seen, [](uint32_t, ByteView) { return true; });
+  healer.set_self(me);
+  auto packet = [&](uint32_t spell, uint8_t wire_id, uint32_t time, bool go) {
+    Writer w;
+    w.u8(1).u8(7).u8(1).u8(7).u8(wire_id).u32(spell).u32(0).u32(time);
+    if (go) w.u8(1).u64(foe).u8(0);
+    return w;
+  };
+  uint64_t heal_a = healer.press(635, at_foe, 200000);
+  uint8_t wire_a = healer.find(heal_a)->wire_id;
+  healer.handle(op::SMSG_SPELL_START, packet(635, wire_a, 2500, false), 200100);
+  CHECK(seen.find(me)->casting_spell == 635 && seen.find(me)->casting_until_ms == 202600);
+  uint64_t heal_b = healer.press(635, at_foe, 200500);  // Same spell, mid-cast.
+  Writer reject;
+  reject.u8(healer.find(heal_b)->wire_id).u32(635).u8(0x8f);
+  healer.handle(op::SMSG_CAST_FAILED, reject, 200600);
+  CHECK(healer.find(heal_b)->stage == Press::Stage::failed);
+  CHECK(seen.find(me)->casting_spell == 635);  // A is still being cast.
+  healer.handle(op::SMSG_SPELL_GO, packet(20154, 0, 0, true), 200700);  // An unrelated proc.
+  CHECK(seen.find(me)->casting_spell == 635 && healer.find(heal_a)->stage == Press::Stage::started);
+  Writer truncated;
+  truncated.u8(1).u8(7).u8(1).u8(7).u8(wire_a).u32(635).u32(0).u32(0).u8(3).u64(foe);
+  healer.handle(op::SMSG_SPELL_GO, truncated, 200800);
+  CHECK(seen.find(me)->casting_spell == 635 && healer.find(heal_a)->stage == Press::Stage::started);
+  healer.handle(op::SMSG_SPELL_GO, packet(635, wire_a, 0, true), 202600);
+  CHECK(seen.find(me)->casting_spell == 0 && healer.find(heal_a)->stage == Press::Stage::launched);
+  // A spectator replaying the events reconstructs the same active cast.
+  uint32_t replay_spell = 0;
+  uint8_t replay_wire = 0;
+  for (const CastEvent& ev : casts.events) {
+    CHECK(ev.at_ms >= 200100 && ev.caster == me);
+    if (ev.kind == CastEvent::started) {
+      replay_spell = ev.spell, replay_wire = ev.wire_id;
+    } else if (ev.spell == replay_spell && ev.wire_id == replay_wire) {
+      replay_spell = 0;
+    }
+  }
+  CHECK(casts.events.size() == 4 && casts.events[0].kind == CastEvent::started &&
+        casts.events[0].cast_time_ms == 2500 && replay_spell == 0);
 
   // Cooldowns are recorded as observations only.
   Writer cooldown;
@@ -462,6 +530,16 @@ static void test_auras_and_combat() {
   CHECK(world.apply_auras(gone, false, 3000) && !world.find(wolf)->aura(2222) &&
         world.find(wolf)->auras.size() == 1);
 
+  // A malformed replacement leaves the previous set exactly as it was.
+  Writer bad;
+  packed(bad, wolf);
+  bad.u8(5).u32(3333).u8(0x08 | 0x10).u8(1).u8(1);
+  bad.u8(6).u32(4444).u8(0x80);  // Cut off mid-entry.
+  size_t errors_before = world.stats().decode_errors;
+  CHECK(!world.apply_auras(bad, true, 3500));
+  CHECK(world.find(wolf)->auras.size() == 1 && world.find(wolf)->aura(1111) &&
+        !world.find(wolf)->aura(3333) && world.stats().decode_errors == errors_before + 1);
+
   Writer swing;
   swing.u32(2);
   packed(swing, 7);
@@ -478,6 +556,103 @@ static void test_auras_and_combat() {
         log[0].target == wolf && log[0].amount == 13 && log[0].over == 0);
   CHECK(log[1].kind == CombatEvent::heal && log[1].source == 9 && log[1].target == 7 &&
         log[1].spell == 635 && log[1].amount == 50 && log[1].over == 20);
+}
+
+static void test_brain() {
+  using namespace brain;
+  const uint64_t me = 7, near_wolf = 0xF130000123000001ull, far_wolf = 0xF130000123000002ull;
+  Loop loop;
+  World world;
+  auto create = [&](uint64_t guid, uint8_t type, float x, float y, uint32_t health) {
+    Writer w;
+    w.u32(1).u8(2);
+    packed(w, guid);
+    w.u8(type).u16(0x40).f32(x).f32(y).f32(0).f32(0);
+    w.u8(1).u32(1u << 24).u32(health);  // One mask word: field 0x18, health.
+    std::string error;
+    CHECK(world.apply_update(w, false, 1000, &error));
+  };
+  create(me, 4, 0, 0, 60);
+  create(far_wolf, 3, 0, 30, 42);
+  create(near_wolf, 3, 10, 0, 40);
+  create(0xF130000123000003ull, 3, 500, 0, 42);  // Out of view.
+  Caster caster(world, [](uint32_t, ByteView) { return true; });
+  caster.set_self(me);
+  Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; },
+                                 nullptr, nullptr, nullptr});
+  mover.place(me, {0, 0, 0}, 0);
+  SpellTarget target;
+  target.unit = near_wolf;
+  caster.press(78, target, 1500, 99);
+
+  Observation o;
+  SelfView self{me, 0, 1, 1, 1, true, near_wolf};
+  build_observation(self, world, caster, mover, {78, 6603}, 5, 2000, &o);
+  CHECK(o.magic == kObservationMagic && o.version == kVersion && o.size == sizeof(Observation));
+  CHECK(o.tick == 5 && o.guid == me && o.health == 60 && o.attacking && o.attack_target == near_wolf);
+  CHECK(o.unit_count == 2 && o.units[0].guid == near_wolf && o.units[1].guid == far_wolf);
+  CHECK(o.units[0].distance == 10 && std::fabs(o.units[0].bearing) < 0.001f && o.units[0].health == 40);
+  CHECK(std::fabs(o.units[1].bearing - 1.5708f) < 0.001f && o.units[2].guid == 0);  // To the left.
+  CHECK(o.bar[0].spell == 78 && !o.bar[0].known && o.bar[1].spell == 6603 && o.bar[2].spell == 0);
+  CHECK(o.presses[0].spell == 78 && o.presses[0].tag == 99 && o.presses[0].stage == 1 &&
+        o.presses[0].age_s == 0.5f && o.presses[1].id == 0);
+
+  // An external brain: the observation goes out as one datagram, and the
+  // service's actions come back and are applied. Other senders are ignored.
+  std::string dir = strf("/tmp/wb-selftest-brain-%d", getpid());
+  std::string error;
+  struct Sink : ActionSink {
+    std::vector<Action> got;
+    uint64_t act(const Action& a, std::string*) override {
+      got.push_back(a);
+      return 1;
+    }
+  } sink;
+  Bus character(loop), service(loop), stranger(loop);
+  std::unique_ptr<Brain> brain_ptr;
+  size_t observations = 0;
+  CHECK(character.open(dir, "body", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    brain_ptr->on_message(m, sink);
+    if (sink.got.size() == 2) loop.stop();
+  }, &error));
+  CHECK(service.open(dir, "service", [&](const bus::Message& m, const sockaddr_un& from, socklen_t len) {
+    CHECK(m.kind == bus::kObservation && m.body.size() == sizeof(Observation) && m.sender_guid == me);
+    Observation got;
+    memcpy(&got, m.body.data(), sizeof(got));
+    CHECK(got.tick == 5 && got.units[0].guid == near_wolf);
+    ++observations;
+    Writer reply;
+    ActionsHeader header{kActionsMagic, kVersion, 2, got.tick};
+    Action attack{}, cast{};
+    attack.kind = kAttack, attack.guid = got.units[0].guid;
+    cast.kind = kCast, cast.spell = 78, cast.tag = 7, cast.guid = got.units[0].guid;
+    reply.bytes({reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
+    reply.bytes({reinterpret_cast<const uint8_t*>(&attack), sizeof(attack)});
+    reply.bytes({reinterpret_cast<const uint8_t*>(&cast), sizeof(cast)});
+    // The stranger tries first and must be ignored.
+    stranger.send_to_path(character.path(), bus::kActions, 0, 0, 0, reply);
+    service.reply(from, len, bus::kActions, 0, m.seq, 0, reply);
+  }, &error));
+  CHECK(stranger.open(dir, "stranger", [](const bus::Message&, const sockaddr_un&, socklen_t) {}, &error));
+  CHECK(!make_brain("bogus", character, &error) && !error.empty());
+  CHECK(!make_brain("none", character, &error) && error.empty());
+  brain_ptr = make_brain("external:" + service.path(), character, &error);
+  CHECK(brain_ptr != nullptr);
+  brain_ptr->decide(o, sink);
+  loop.after(1000, [&] { loop.stop(); });
+  loop.run();
+  CHECK(observations == 1 && sink.got.size() == 2);
+  if (sink.got.size() == 2)
+    CHECK(sink.got[0].kind == kAttack && sink.got[0].guid == near_wolf && sink.got[1].kind == kCast &&
+          sink.got[1].spell == 78 && sink.got[1].tag == 7);
+  CHECK(brain_ptr->status().find("rejected_senders=1") != std::string::npos);
+  // With no service listening the character just carries on.
+  service.close();
+  brain_ptr->decide(o, sink);
+  CHECK(brain_ptr->status().find("undelivered=1") != std::string::npos);
+  character.close();
+  stranger.close();
+  rmdir(dir.c_str());
 }
 
 // Needs the realm's mmaps; skipped unless WB_NAV_DIR points at them.
@@ -522,6 +697,7 @@ int main() {
   test_mover();
   test_caster();
   test_auras_and_combat();
+  test_brain();
   test_nav();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;
