@@ -10,6 +10,7 @@
 #include <zlib.h>
 
 #include "crypto/crypto.h"
+#include "game/caster.h"
 #include "game/mover.h"
 #include "game/world.h"
 #include "net/opcodes.h"
@@ -331,6 +332,154 @@ static void test_mover() {
   CHECK(finished == "arrived" && mover.position().x == at.x + 3);
 }
 
+static void test_caster() {
+  const uint64_t me = 7, foe = 0xF130000123000456ull;
+  World world;
+  std::vector<Bytes> sent;
+  bool connected = true;
+  Caster caster(world, [&](uint32_t opcode, ByteView body) {
+    if (!connected) return false;
+    CHECK(opcode == op::CMSG_CAST_SPELL);
+    sent.emplace_back(body.begin(), body.end());
+    return true;
+  });
+  caster.set_self(me);
+
+  Writer book;
+  book.u8(0).u16(2).u32(635).u16(0).u32(21084).u16(0).u16(0);
+  CHECK(caster.handle(op::SMSG_INITIAL_SPELLS, book, 0));
+  CHECK(caster.knows(635) && caster.knows(21084) && !caster.knows(78));
+
+  // Three presses of the same spell in a row: three packets, three identities.
+  SpellTarget at_foe;
+  at_foe.unit = foe;
+  uint64_t a = caster.press(635, at_foe, 1000);
+  uint64_t b = caster.press(635, at_foe, 1050);
+  uint64_t c = caster.press(635, at_foe, 1100);
+  CHECK(sent.size() == 3 && a != b && b != c);
+  CHECK(caster.find(a)->wire_id != caster.find(b)->wire_id);
+  // Wire form: id, spell, flags, unit mask, packed guid.
+  Reader wire(sent[0]);
+  CHECK(wire.u8() == caster.find(a)->wire_id && wire.u32() == 635 && wire.u8() == 0 &&
+        wire.u32() == 0x2 && wire.packed_guid() == foe && wire.done());
+
+  // The server starts the first, rejects the other two, then fires the first.
+  auto start_or_go = [&](uint8_t wire_id, uint32_t time, bool go) {
+    Writer w;
+    w.u8(1).u8(7).u8(1).u8(7).u8(wire_id).u32(635).u32(0).u32(time);
+    if (go) w.u8(1).u64(foe).u8(0);
+    return w;
+  };
+  auto failed = [&](uint8_t wire_id, uint8_t reason) {
+    Writer w;
+    w.u8(wire_id).u32(635).u8(reason);
+    return w;
+  };
+  CHECK(caster.handle(op::SMSG_SPELL_START, start_or_go(caster.find(a)->wire_id, 2500, false), 1200));
+  CHECK(caster.handle(op::SMSG_CAST_FAILED, failed(caster.find(b)->wire_id, 0x77), 1210));
+  CHECK(caster.handle(op::SMSG_CAST_FAILED, failed(caster.find(c)->wire_id, 0x77), 1220));
+  CHECK(caster.find(a)->stage == Press::Stage::started && caster.find(a)->cast_time_ms == 2500);
+  CHECK(caster.find(b)->stage == Press::Stage::failed && caster.find(b)->fail_reason == 0x77 &&
+        !caster.find(b)->interrupted);
+  CHECK(caster.handle(op::SMSG_SPELL_GO, start_or_go(caster.find(a)->wire_id, 0, true), 3700));
+  CHECK(caster.find(a)->stage == Press::Stage::launched && caster.find(a)->hits == 1 &&
+        caster.find(a)->resolved_ms == 3700);
+  // The earlier failures are untouched by the later success.
+  CHECK(caster.find(c)->stage == Press::Stage::failed);
+
+  // A started cast that is then interrupted says so.
+  uint64_t d = caster.press(635, at_foe, 5000);
+  caster.handle(op::SMSG_SPELL_START, start_or_go(caster.find(d)->wire_id, 2500, false), 5100);
+  Writer interrupt;
+  interrupt.u8(1).u8(7).u8(caster.find(d)->wire_id).u32(635).u8(0x28);
+  caster.handle(op::SMSG_SPELL_FAILURE, interrupt, 6000);
+  CHECK(caster.find(d)->stage == Press::Stage::failed && caster.find(d)->interrupted);
+
+  // Silence becomes unknown, never an assumed success or failure.
+  uint64_t e = caster.press(21084, {}, 10000);
+  caster.expire(20000);
+  CHECK(caster.find(e)->stage == Press::Stage::sent);
+  caster.expire(30000);
+  CHECK(caster.find(e)->stage == Press::Stage::unknown);
+
+  // With no connection the press is still recorded, as not sent.
+  connected = false;
+  uint64_t f = caster.press(635, at_foe, 31000);
+  CHECK(caster.find(f)->stage == Press::Stage::not_sent);
+  connected = true;
+
+  // A press left unanswered while 255 more go out loses its wire identity
+  // and is marked unknown; it must not inherit a newer press's result.
+  uint64_t old = caster.press(635, at_foe, 40000);
+  uint8_t old_wire = caster.find(old)->wire_id;
+  uint64_t newest = 0;
+  for (int i = 0; i < 255; ++i) newest = caster.press(635, at_foe, 40001);
+  CHECK(caster.find(newest)->wire_id == old_wire);
+  // (The oldest presses have aged out of the ledger; the reused one was resolved first.)
+  caster.handle(op::SMSG_SPELL_GO, start_or_go(old_wire, 0, true), 40100);
+  CHECK(caster.find(newest)->stage == Press::Stage::launched);
+  CHECK(caster.presses().size() == 128);
+
+  // Cooldowns are recorded as observations only.
+  Writer cooldown;
+  cooldown.u64(me).u8(0).u32(635).u32(8000);
+  caster.handle(op::SMSG_SPELL_COOLDOWN, cooldown, 50000);
+  CHECK(caster.cooldown_left(635, 51000) == 7000 && caster.cooldown_left(635, 60000) == 0);
+  size_t before = sent.size();
+  caster.press(635, at_foe, 51000);  // Pressed on cooldown: still sent.
+  CHECK(sent.size() == before + 1);
+}
+
+static void test_auras_and_combat() {
+  const uint64_t wolf = 0xF130000123000456ull;
+  World world;
+  Writer create;
+  create.u32(1).u8(2);
+  packed(create, wolf);
+  create.u8(3).u16(0x40).f32(1).f32(2).f32(3).f32(0);
+  create.u8(1).u32(0x8).u32(299);
+  std::string error;
+  CHECK(world.apply_update(create, false, 1000, &error));
+
+  // Full aura list: a self-cast untimed buff and a timed debuff from player 7.
+  Writer all;
+  packed(all, wolf);
+  all.u8(0).u32(1111).u8(0x08 | 0x10).u8(5).u8(1);
+  all.u8(3).u32(2222).u8(0x80 | 0x20).u8(1).u8(2).u8(1).u8(7).u32(12000).u32(9000);
+  CHECK(world.apply_auras(all, true, 1000));
+  const Entity* e = world.find(wolf);
+  CHECK(e->auras.size() == 2 && e->aura(1111)->caster == wolf && !e->aura(1111)->expires_ms);
+  CHECK(e->aura(2222)->harmful() && e->aura(2222)->stacks == 2 && e->aura(2222)->caster == 7 &&
+        e->aura(2222)->expires_ms == 10000);
+  // One slot refreshed, then removed.
+  Writer one;
+  packed(one, wolf);
+  one.u8(3).u32(2222).u8(0x80 | 0x20).u8(1).u8(3).u8(1).u8(7).u32(12000).u32(12000);
+  CHECK(world.apply_auras(one, false, 2000) && world.find(wolf)->aura(2222)->stacks == 3);
+  Writer gone;
+  packed(gone, wolf);
+  gone.u8(3).u32(0);
+  CHECK(world.apply_auras(gone, false, 3000) && !world.find(wolf)->aura(2222) &&
+        world.find(wolf)->auras.size() == 1);
+
+  Writer swing;
+  swing.u32(2);
+  packed(swing, 7);
+  packed(swing, wolf);
+  swing.u32(13).u32(0xffffffff).u8(1);
+  CHECK(world.apply_combat(op::SMSG_ATTACKERSTATEUPDATE, swing, 4000));
+  Writer heal;
+  packed(heal, 7);
+  packed(heal, 9);
+  heal.u32(635).u32(50).u32(20).u32(0).u8(0).u8(0);
+  CHECK(world.apply_combat(op::SMSG_SPELLHEALLOG, heal, 4100));
+  const auto& log = world.combat_log();
+  CHECK(log.size() == 2 && log[0].kind == CombatEvent::melee && log[0].source == 7 &&
+        log[0].target == wolf && log[0].amount == 13 && log[0].over == 0);
+  CHECK(log[1].kind == CombatEvent::heal && log[1].source == 9 && log[1].target == 7 &&
+        log[1].spell == 635 && log[1].amount == 50 && log[1].over == 20);
+}
+
 // Needs the realm's mmaps; skipped unless WB_NAV_DIR points at them.
 static void test_nav() {
   const char* dir = getenv("WB_NAV_DIR");
@@ -371,6 +520,8 @@ int main() {
   test_world();
   test_loop_and_resolver();
   test_mover();
+  test_caster();
+  test_auras_and_combat();
   test_nav();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;

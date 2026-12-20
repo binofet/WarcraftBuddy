@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "net/opcodes.h"
+
 namespace wb {
 namespace {
 
@@ -452,6 +454,89 @@ bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
   ++stats_.moves;
   if (listener_) listener_->on_move(*e, now_ms);
   return true;
+}
+
+bool World::apply_auras(ByteView body, bool all, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t guid = r.packed_guid();
+  if (!r.ok()) return false;
+  Entity scratch;
+  Entity* e = find_mutable(guid);
+  if (!e) e = &scratch;
+  if (all) e->auras.clear();
+  while (r.remaining() > 0) {
+    Aura aura;
+    aura.slot = r.u8();
+    aura.spell = r.u32();
+    if (aura.spell) {
+      aura.flags = r.u8();
+      aura.caster_level = r.u8();
+      aura.stacks = r.u8();
+      aura.caster = (aura.flags & 0x08) ? guid : r.packed_guid();
+      if (aura.flags & 0x20) {
+        aura.max_ms = r.u32();
+        aura.expires_ms = now_ms + r.u32();
+      }
+    }
+    if (!r.ok()) return false;
+    auto it = std::find_if(e->auras.begin(), e->auras.end(),
+                           [&](const Aura& a) { return a.slot == aura.slot; });
+    if (!aura.spell) {
+      if (it != e->auras.end()) e->auras.erase(it);
+    } else if (it != e->auras.end()) {
+      *it = aura;
+    } else {
+      e->auras.push_back(aura);
+    }
+  }
+  if (e == &scratch) return true;
+  ++stats_.aura_updates;
+  if (listener_) listener_->on_auras(*e, now_ms);
+  return true;
+}
+
+bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  CombatEvent event;
+  event.at_ms = now_ms;
+  if (opcode == op::SMSG_ATTACKERSTATEUPDATE) {
+    r.u32();  // Hit info.
+    event.kind = CombatEvent::melee;
+    event.source = r.packed_guid();
+    event.target = r.packed_guid();
+    event.amount = r.u32();
+    event.over = r.u32();
+  } else if (opcode == op::SMSG_SPELLNONMELEEDAMAGELOG) {
+    event.kind = CombatEvent::spell_damage;
+    event.target = r.packed_guid();
+    event.source = r.packed_guid();
+    event.spell = r.u32();
+    event.amount = r.u32();
+    event.over = r.u32();
+  } else if (opcode == op::SMSG_SPELLHEALLOG) {
+    event.kind = CombatEvent::heal;
+    event.target = r.packed_guid();
+    event.source = r.packed_guid();
+    event.spell = r.u32();
+    event.amount = r.u32();
+    event.over = r.u32();
+  } else {
+    return false;
+  }
+  if (!r.ok() || !event.source || !event.target) return false;
+  if (event.over > event.amount) event.over = 0;  // Overkill is sent as -1 when there is none.
+  if (combat_.size() >= 256) combat_.erase(combat_.begin(), combat_.begin() + 64);
+  combat_.push_back(event);
+  ++stats_.combat_events;
+  if (listener_) listener_->on_combat(event);
+  return true;
+}
+
+void World::set_casting(uint64_t guid, uint32_t spell, uint64_t until_ms) {
+  if (Entity* e = find_mutable(guid)) {
+    e->casting_spell = spell;
+    e->casting_until_ms = spell ? until_ms : 0;
+  }
 }
 
 std::vector<const Entity*> World::units_near(const Vec3& origin, float radius,

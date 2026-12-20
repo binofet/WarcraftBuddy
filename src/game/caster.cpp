@@ -1,0 +1,243 @@
+#include "game/caster.h"
+
+#include "net/opcodes.h"
+
+namespace wb {
+namespace {
+
+constexpr size_t kKeep = 128;
+constexpr uint64_t kAnswerTimeoutMs = 15000;
+constexpr uint32_t kTargetUnit = 0x2, kTargetDestination = 0x40;
+
+void write_packed(Writer& w, uint64_t guid) {
+  uint8_t mask = 0, bytes[8];
+  size_t n = 0;
+  for (int i = 0; i < 8; ++i)
+    if (auto b = static_cast<uint8_t>(guid >> (8 * i))) {
+      mask = static_cast<uint8_t>(mask | (1u << i));
+      bytes[n++] = b;
+    }
+  w.u8(mask).bytes({bytes, n});
+}
+
+}  // namespace
+
+const char* stage_name(Press::Stage stage) {
+  static const char* const names[] = {"not_sent", "sent", "started", "launched", "failed", "unknown"};
+  return names[static_cast<int>(stage)];
+}
+
+const char* fail_reason_name(uint8_t reason) {
+  switch (reason) {
+    case 12: return "bad target";
+    case 23: return "caster dead";
+    case 40: return "interrupted";
+    case 47: return "line of sight";
+    case 51: return "moving";
+    case 61: return "not in front";
+    case 63: return "not known";
+    case 67: return "not ready";
+    case 85: return "not enough power";
+    case 97: return "out of range";
+    default: return "";
+  }
+}
+
+void Caster::reset(uint64_t now_ms) {
+  for (Press& p : presses_)
+    if (p.pending()) {
+      p.note = "connection ended before the server answered";
+      resolve(p, Press::Stage::unknown, now_ms);
+    }
+  known_.clear();
+  cooldown_until_.clear();
+}
+
+void Caster::resolve(Press& press, Press::Stage stage, uint64_t now_ms) {
+  press.stage = stage;
+  press.resolved_ms = now_ms;
+}
+
+void Caster::expire(uint64_t now_ms) {
+  for (Press& p : presses_) {
+    if (!p.pending()) continue;
+    uint64_t allowed = kAnswerTimeoutMs + (p.stage == Press::Stage::started ? p.cast_time_ms : 0);
+    if (now_ms - p.pressed_ms > allowed) {
+      p.note = "no answer from the server";
+      resolve(p, Press::Stage::unknown, now_ms);
+    }
+  }
+}
+
+uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_ms) {
+  expire(now_ms);
+  Press p;
+  p.id = next_id_++;
+  p.spell = spell;
+  p.target = target;
+  p.pressed_ms = now_ms;
+  // The wire identity is one byte. When it wraps onto a press that is still
+  // unanswered, that older press can no longer be told apart: say so rather
+  // than let it inherit the newer one's result.
+  next_wire_ = static_cast<uint8_t>(next_wire_ == 255 ? 1 : next_wire_ + 1);
+  p.wire_id = next_wire_;
+  for (Press& old : presses_)
+    if (old.pending() && old.wire_id == p.wire_id) {
+      old.note = "wire identity reused before the server answered";
+      resolve(old, Press::Stage::unknown, now_ms);
+    }
+
+  Writer w(32);
+  w.u8(p.wire_id).u32(spell).u8(0);
+  uint32_t mask = (target.unit ? kTargetUnit : 0) | (target.has_destination ? kTargetDestination : 0);
+  w.u32(mask);
+  if (target.unit) write_packed(w, target.unit);
+  if (target.has_destination) {
+    w.u8(0);  // Not on a transport.
+    w.f32(target.destination.x).f32(target.destination.y).f32(target.destination.z);
+  }
+  p.stage = send_(op::CMSG_CAST_SPELL, w) ? Press::Stage::sent : Press::Stage::not_sent;
+  if (p.stage == Press::Stage::not_sent) {
+    p.note = "no connection";
+    p.resolved_ms = now_ms;
+  }
+  presses_.push_back(p);
+  while (presses_.size() > kKeep) presses_.pop_front();
+  return p.id;
+}
+
+bool Caster::cancel(uint32_t spell) {
+  Writer w(5);
+  w.u8(0).u32(spell);
+  return send_(op::CMSG_CANCEL_CAST, w);
+}
+
+const Press* Caster::find(uint64_t id) const {
+  for (const Press& p : presses_)
+    if (p.id == id) return &p;
+  return nullptr;
+}
+
+// The newest press carrying this wire identity and spell. A mismatch means
+// the result belongs to something we did not press (an item, a proc, a pet).
+Press* Caster::by_wire(uint8_t wire_id, uint32_t spell) {
+  for (auto it = presses_.rbegin(); it != presses_.rend(); ++it)
+    if (it->wire_id == wire_id && it->spell == spell) return &*it;
+  return nullptr;
+}
+
+uint64_t Caster::cooldown_left(uint32_t spell, uint64_t now_ms) const {
+  auto it = cooldown_until_.find(spell);
+  return it == cooldown_until_.end() || it->second <= now_ms ? 0 : it->second - now_ms;
+}
+
+bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  switch (opcode) {
+    case op::SMSG_INITIAL_SPELLS: {
+      r.u8();
+      uint16_t count = r.u16();
+      known_.clear();
+      for (uint16_t i = 0; i < count && r.ok(); ++i) {
+        uint32_t spell = r.u32();
+        r.u16();
+        if (r.ok()) known_.insert(spell);
+      }
+      uint16_t cooldowns = r.u16();
+      for (uint16_t i = 0; i < cooldowns && r.ok(); ++i) {
+        uint32_t spell = r.u32();
+        r.u16();  // Item.
+        r.u16();  // Category.
+        uint32_t own = r.u32(), category = r.u32();
+        if (r.ok()) cooldown_until_[spell] = now_ms + (own > category ? own : category);
+      }
+      return true;
+    }
+    case op::SMSG_LEARNED_SPELL:
+      if (uint32_t spell = r.u32(); r.ok()) known_.insert(spell);
+      return true;
+    case op::SMSG_REMOVED_SPELL:
+      if (uint32_t spell = r.u32(); r.ok()) known_.erase(spell);
+      return true;
+    case op::SMSG_SUPERCEDED_SPELL: {
+      uint32_t old_spell = r.u32(), new_spell = r.u32();
+      if (r.ok()) {
+        known_.erase(old_spell);
+        known_.insert(new_spell);
+      }
+      return true;
+    }
+    case op::SMSG_SPELL_COOLDOWN: {
+      uint64_t guid = r.u64();
+      r.u8();
+      while (r.remaining() >= 8) {
+        uint32_t spell = r.u32(), ms = r.u32();
+        if (guid == self_) cooldown_until_[spell] = now_ms + ms;
+      }
+      return true;
+    }
+    case op::SMSG_CAST_FAILED: {
+      uint8_t wire_id = r.u8();
+      uint32_t spell = r.u32();
+      uint8_t reason = r.u8();
+      if (!r.ok()) return true;
+      if (Press* p = by_wire(wire_id, spell); p && p->pending()) {
+        p->fail_reason = reason;
+        p->interrupted = p->stage == Press::Stage::started;
+        resolve(*p, Press::Stage::failed, now_ms);
+      }
+      world_.set_casting(self_, 0, 0);
+      return true;
+    }
+    case op::SMSG_SPELL_START:
+    case op::SMSG_SPELL_GO: {
+      r.packed_guid();  // Item or unit the spell came from.
+      uint64_t caster = r.packed_guid();
+      uint8_t wire_id = r.u8();
+      uint32_t spell = r.u32();
+      r.u32();  // Cast flags.
+      uint32_t time = r.u32();
+      if (!r.ok()) return true;
+      if (opcode == op::SMSG_SPELL_START) {
+        world_.set_casting(caster, spell, now_ms + time);
+        if (caster == self_)
+          if (Press* p = by_wire(wire_id, spell); p && p->stage == Press::Stage::sent) {
+            p->stage = Press::Stage::started;
+            p->cast_time_ms = time;
+          }
+        return true;
+      }
+      uint8_t hits = r.u8();
+      r.skip(static_cast<size_t>(hits) * 8);
+      uint8_t misses = r.u8();
+      world_.set_casting(caster, 0, 0);
+      if (caster == self_ && r.ok())
+        if (Press* p = by_wire(wire_id, spell); p && p->pending()) {
+          p->hits = hits;
+          p->misses = misses;
+          resolve(*p, Press::Stage::launched, now_ms);
+        }
+      return true;
+    }
+    case op::SMSG_SPELL_FAILURE:
+    case op::SMSG_SPELL_FAILED_OTHER: {
+      uint64_t caster = r.packed_guid();
+      uint8_t wire_id = r.u8();
+      uint32_t spell = r.u32();
+      uint8_t reason = r.u8();
+      if (!r.ok()) return true;
+      world_.set_casting(caster, 0, 0);
+      if (caster == self_ && opcode == op::SMSG_SPELL_FAILURE)
+        if (Press* p = by_wire(wire_id, spell); p && p->pending()) {
+          p->fail_reason = reason;
+          p->interrupted = p->stage == Press::Stage::started;
+          resolve(*p, Press::Stage::failed, now_ms);
+        }
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+}  // namespace wb

@@ -1,0 +1,95 @@
+// Spell presses and what became of them.
+//
+// A press is a command. Caster encodes and sends every one, exactly as asked,
+// and never refuses, delays or merges a press for cooldown, range, resources,
+// movement or a cast already in flight: those are the server's to judge and
+// the brain's to react to. Each press keeps its own identity and its own
+// outcome, built only from what was actually observed:
+//
+//   not_sent   the bytes never left (no connection)
+//   sent       on the wire, nothing heard back yet
+//   started    the server began a timed cast
+//   launched   the server fired it (hit and miss counts are the server's)
+//   failed     the server rejected or interrupted it (reason is its code)
+//   unknown    no answer arrived in time, or its wire identity was reused
+//
+// "launched" is not proof of effect; effects show up in the combat log and
+// in auras.
+#pragma once
+#include <deque>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "base/bytes.h"
+#include "game/world.h"
+
+namespace wb {
+
+struct SpellTarget {
+  uint64_t unit = 0;        // 0: no explicit unit (self or untargeted).
+  bool has_destination = false;
+  Vec3 destination;         // Ground-targeted spells.
+};
+
+struct Press {
+  enum class Stage { not_sent, sent, started, launched, failed, unknown };
+  uint64_t id = 0;
+  uint32_t spell = 0;
+  SpellTarget target;
+  uint8_t wire_id = 0;      // The one-byte cast counter the server echoes.
+  Stage stage = Stage::not_sent;
+  uint64_t pressed_ms = 0, resolved_ms = 0;
+  uint32_t cast_time_ms = 0;
+  uint8_t fail_reason = 0;  // Server SpellCastResult.
+  bool interrupted = false; // Failed after it had started.
+  uint8_t hits = 0, misses = 0;
+  std::string note;
+  bool pending() const { return stage == Stage::sent || stage == Stage::started; }
+};
+const char* stage_name(Press::Stage stage);
+// A name for the common server cast-failure codes; "" for the rest.
+const char* fail_reason_name(uint8_t reason);
+
+class Caster {
+ public:
+  using Send = std::function<bool(uint32_t opcode, ByteView body)>;
+  Caster(World& world, Send send) : world_(world), send_(std::move(send)) {}
+
+  void set_self(uint64_t guid) { self_ = guid; }
+  // The session ended: answers for anything still pending will never come.
+  void reset(uint64_t now_ms);
+
+  // Sends the press and returns its id. Always records it, sent or not.
+  uint64_t press(uint32_t spell, const SpellTarget& target, uint64_t now_ms);
+  // Asks the server to cancel the cast in progress.
+  bool cancel(uint32_t spell);
+
+  // Spell-related server packets. Returns true when the opcode was one.
+  bool handle(uint16_t opcode, ByteView body, uint64_t now_ms);
+
+  const Press* find(uint64_t id) const;
+  const std::deque<Press>& presses() const { return presses_; }  // Oldest first.
+  bool knows(uint32_t spell) const { return known_.count(spell) != 0; }
+  const std::unordered_set<uint32_t>& known() const { return known_; }
+  // Milliseconds until the server-stated cooldown ends; 0 when none is known.
+  uint64_t cooldown_left(uint32_t spell, uint64_t now_ms) const;
+  // Marks presses the server never answered. Called before reads.
+  void expire(uint64_t now_ms);
+
+ private:
+  Press* by_wire(uint8_t wire_id, uint32_t spell);
+  void resolve(Press& press, Press::Stage stage, uint64_t now_ms);
+
+  World& world_;
+  Send send_;
+  uint64_t self_ = 0;
+  uint64_t next_id_ = 1;
+  uint8_t next_wire_ = 0;
+  std::deque<Press> presses_;
+  std::unordered_set<uint32_t> known_;
+  std::unordered_map<uint32_t, uint64_t> cooldown_until_;
+};
+
+}  // namespace wb

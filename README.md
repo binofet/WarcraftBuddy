@@ -25,6 +25,14 @@ Verified against a live AzerothCore realm (20 Dec 2026):
   the server saved the new position across a relog, and the second character
   then walked to it and measured the expected 20.7 yards.
 
+- Spells, auras and melee: a paladin cast Seal of Righteousness and saw the
+  aura appear with its 30-minute timer; three rapid Holy Light presses from
+  behind a wall came back as three separate line-of-sight rejections; from
+  4 yards the cast started (2.5 s), launched, and both characters logged the
+  heal. A warrior walked to a wolf, auto-attacked it to death, and on a second
+  wolf landed Heroic Strike on the next swing. Presses made too early came
+  back with the server's own reasons (not enough power, bad target).
+
 An in-world character is one thread and about 10 MB resident, about 15 MB once
 it has planned routes, with no measurable CPU time while standing or walking.
 
@@ -34,7 +42,8 @@ sessions, teleport acknowledgements, name queries and reconnect after a
 server-side drop. The addon is untested in a client.
 
 Not built yet: swimming, jumping and falling, transports, following a moving
-target, spells, auras, creature and item names, and the brain interface.
+target, ground-targeted and channelled spells beyond the wire encoding, item
+use, loot, creature, item and spell names, and the brain interface.
 
 ## Build and run
 
@@ -58,6 +67,12 @@ build/wb ctl thrall world                # what the character knows about
 build/wb ctl thrall near 30              # units within 30 yards, nearest first
 build/wb ctl thrall path -8854 -193 82   # plan a route without moving
 build/wb ctl thrall goto -8854 -193 82   # run it; `stop` halts
+build/wb ctl thrall approach <guid> 3    # walk to 3 yards from a unit
+build/wb ctl thrall attack <guid>        # auto-attack; `stopattack` ends it
+build/wb ctl thrall cast 635 <guid>      # press a spell (id) on a unit, or `self`
+build/wb ctl thrall presses              # each press and what the server said
+build/wb ctl thrall auras [guid]         # auras on self or a unit
+build/wb ctl thrall combat               # recent damage and healing in view
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout
 ```
@@ -100,6 +115,13 @@ population can be packed many to a process.
   the server's own files and loaded on demand. Detour rewrites only the link
   tables, so the geometry stays in the page cache, shared by every `wb`
   process. Spell and map tables will follow the same pattern.
+- **A press is a command.** `src/game/caster` sends every spell press exactly
+  as asked and never refuses, delays or merges one for cooldown, range,
+  resources, movement or a cast already in flight. Each press keeps its own
+  identity and an outcome built only from what the server said: sent,
+  started, launched, failed with the server's reason, or unknown when no
+  answer came. A launch is not proof of effect; effects are read from the
+  combat log and auras. Cooldowns are recorded as observations for the brain.
 - **The body is event-driven too.** `src/game/mover` walks a path at the
   current speed and wakes only when there is something to tell the server: a
   heartbeat every 500 ms, a turn at a waypoint, the stop on arrival. It
@@ -131,14 +153,14 @@ in your group; `/wb list` shows them.
 | `src/crypto` | SHA-1, HMAC, RC4, SRP6 |
 | `src/net` | TCP stream, authserver client, world framing, Warden, opcodes |
 | `src/bus` | The peer bus and `wb ctl` client |
-| `src/game` | Config, the character state machine, the world model, the mover |
+| `src/game` | Config, the character state machine, the world model, the mover, the spell-press ledger |
 | `src/nav` | Detour navigation over AzerothCore mmaps |
 | `third_party` | Vendored Detour |
 | `addon/WarcraftBuddy` | The in-game addon |
 
 ## Next
 
-1. Spell casting with per-press custody and outcomes; auras and combat log.
+1. Creature, item and spell names; loot, item use, vendors and quests.
 2. Following and approaching moving targets; swimming, falling, transports.
 3. The observation, action and spectator interfaces as stable contracts.
 4. The brain interface, with Lua as the first implementation.

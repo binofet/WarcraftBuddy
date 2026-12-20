@@ -13,6 +13,7 @@
 
 #include "base/loop.h"
 #include "bus/bus.h"
+#include "game/caster.h"
 #include "game/config.h"
 #include "game/mover.h"
 #include "game/world.h"
@@ -101,6 +102,11 @@ class Character {
   std::string near_text(float radius);
   std::string go_to(const Vec3& goal, bool dry_run);
   void place_self_from_world();
+  std::string approach(uint64_t guid, float stop_yards);
+  std::string presses_text(size_t count);
+  std::string auras_text(uint64_t guid);
+  std::string combat_text(size_t count);
+  bool on_melee_packet(uint16_t opcode, ByteView body);
   void send_ping();
 
   // Chat.
@@ -148,6 +154,11 @@ class Character {
   Mover mover_;
   bool mover_placed_ = false;
   std::string last_move_;
+  Caster caster_;
+  // Auto-attack, as the server last confirmed it.
+  uint64_t attack_target_ = 0;
+  bool attacking_ = false;
+  std::string last_swing_error_;
   float orientation_ = 0;
 
   uint32_t ping_seq_ = 0;

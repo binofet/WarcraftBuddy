@@ -41,6 +41,29 @@ struct Spline {
   bool active(uint64_t now_ms) const { return !path.empty() && now_ms < start_ms + duration_ms; }
 };
 
+struct Aura {
+  uint8_t slot = 0;
+  uint32_t spell = 0;
+  uint8_t flags = 0;  // 0x10 beneficial, 0x80 harmful, 0x20 timed.
+  uint8_t caster_level = 0;
+  uint8_t stacks = 0;
+  uint64_t caster = 0;
+  uint32_t max_ms = 0;
+  uint64_t expires_ms = 0;  // Local monotonic time; 0 when untimed.
+  bool harmful() const { return flags & 0x80; }
+};
+
+// What the server said happened, as it said it. A cast "go" is a launch,
+// not proof of effect; the damage and heal lines are the effects.
+struct CombatEvent {
+  enum Kind : uint8_t { melee, spell_damage, heal } kind = melee;
+  uint64_t at_ms = 0;
+  uint64_t source = 0, target = 0;
+  uint32_t spell = 0;
+  uint32_t amount = 0;
+  uint32_t over = 0;  // Overkill or overheal.
+};
+
 struct Entity {
   uint64_t guid = 0;
   ObjectType type = ObjectType::object;
@@ -55,6 +78,17 @@ struct Entity {
   uint64_t transport = 0;
   std::array<float, kSpeedCount> speeds{};
   Spline spline;
+
+  std::vector<Aura> auras;
+  // A cast the server announced and has not yet resolved.
+  uint32_t casting_spell = 0;
+  uint64_t casting_until_ms = 0;
+
+  const Aura* aura(uint32_t spell) const {
+    for (const Aura& a : auras)
+      if (a.spell == spell) return &a;
+    return nullptr;
+  }
 
   // Raw update fields, indexed as on the wire. Unsent fields read as zero.
   std::vector<uint32_t> fields;
@@ -94,6 +128,8 @@ class WorldListener {
   virtual void on_values(const Entity&, const std::vector<uint16_t>& /*changed*/, uint64_t /*now_ms*/) {}
   virtual void on_move(const Entity&, uint64_t /*now_ms*/) {}
   virtual void on_destroy(uint64_t /*guid*/, uint64_t /*now_ms*/) {}
+  virtual void on_auras(const Entity&, uint64_t /*now_ms*/) {}
+  virtual void on_combat(const CombatEvent&) {}
   virtual void on_clear(uint64_t /*now_ms*/) {}
 };
 
@@ -101,7 +137,7 @@ class World {
  public:
   struct Stats {
     uint64_t update_packets = 0, blocks = 0, creates = 0, value_updates = 0, moves = 0,
-             destroys = 0, decode_errors = 0;
+             destroys = 0, decode_errors = 0, aura_updates = 0, combat_events = 0;
   };
 
   void set_listener(WorldListener* listener) { listener_ = listener; }
@@ -115,6 +151,15 @@ class World {
   bool apply_player_move(ByteView body, uint64_t now_ms);
   // SMSG_MONSTER_MOVE.
   bool apply_monster_move(ByteView body, uint64_t now_ms);
+  // SMSG_AURA_UPDATE (one slot) and SMSG_AURA_UPDATE_ALL (every slot).
+  bool apply_auras(ByteView body, bool all, uint64_t now_ms);
+  // SMSG_ATTACKERSTATEUPDATE, SMSG_SPELLNONMELEEDAMAGELOG, SMSG_SPELLHEALLOG.
+  bool apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms);
+  // A unit began or ended a cast (spell 0 ends it).
+  void set_casting(uint64_t guid, uint32_t spell, uint64_t until_ms);
+  // The most recent combat lines, oldest first.
+  const std::vector<CombatEvent>& combat_log() const { return combat_; }
+
   // Our own body moved: the server does not echo that back to us.
   void apply_self_move(uint64_t guid, const Vec3& position, float orientation, uint32_t flags,
                        uint64_t now_ms);
@@ -140,6 +185,7 @@ class World {
   std::unordered_map<uint64_t, uint32_t> index_;
   std::array<size_t, kObjectTypeCount> counts_{};
   std::vector<uint16_t> changed_;  // Scratch, reused across updates.
+  std::vector<CombatEvent> combat_;
   Bytes inflated_;                 // Scratch, reused across packets.
   WorldListener* listener_ = nullptr;
   Stats stats_;

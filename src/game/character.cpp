@@ -2,6 +2,8 @@
 
 #include <strings.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -117,6 +119,7 @@ Character::Character(Loop& loop, Config config)
                    last_move_ = arrived ? "arrived" : why;
                    WB_DEBUG(name(), "move ended: %s", last_move_.c_str());
                  }}),
+      caster_(world_, [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
       bus_(loop) {
   if (config_.runtime_dir.empty()) config_.runtime_dir = bus::default_runtime_dir();
   if (config_.nav_dir.empty())
@@ -162,6 +165,9 @@ void Character::begin_login() {
   warden_.reset();
   roster_.clear();
   world_.clear(Loop::clock_ms());
+  caster_.reset(Loop::clock_ms());
+  attacking_ = false;
+  attack_target_ = 0;
   mover_placed_ = false;
   // Queries sent on the old connection will never be answered.
   name_waiters_.clear();
@@ -293,6 +299,18 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     }
     case op::SMSG_DESTROY_OBJECT: return world_.apply_destroy(body, Loop::clock_ms());
+    case op::SMSG_AURA_UPDATE:
+    case op::SMSG_AURA_UPDATE_ALL:
+      world_.apply_auras(body, opcode == op::SMSG_AURA_UPDATE_ALL, Loop::clock_ms());
+      return;
+    case op::SMSG_ATTACKERSTATEUPDATE:
+    case op::SMSG_SPELLNONMELEEDAMAGELOG:
+    case op::SMSG_SPELLHEALLOG:
+      if (world_.apply_combat(opcode, body, Loop::clock_ms()) &&
+          world_.combat_log().back().source == self_.guid &&
+          world_.combat_log().back().kind == CombatEvent::melee)
+        last_swing_error_.clear();  // A swing landed, so the earlier complaint is over.
+      return;
     case op::SMSG_MONSTER_MOVE:
       if (!world_.apply_monster_move(body, Loop::clock_ms()))
         WB_DEBUG(name(), "undecodable monster move (%zu bytes)", body.size());
@@ -346,6 +364,8 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     default:
       if (mover_.handle(opcode, body)) return;
+      if (caster_.handle(opcode, body, Loop::clock_ms())) return;
+      if (on_melee_packet(opcode, body)) return;
       if (is_relayed_move(opcode)) {
         world_.apply_player_move(body, Loop::clock_ms());
         return;
@@ -450,6 +470,7 @@ void Character::on_char_enum(ByteView body) {
   for (const CharacterSummary& c : roster_) {
     if (!same_name(c.name, config_.character)) continue;
     self_ = c;
+    caster_.set_self(c.guid);
     config_.character = c.name;  // Adopt the server's spelling.
     names_[c.guid] = c.name;
     Writer w(8);
@@ -663,6 +684,12 @@ std::string Character::status_text() {
                 world_.entities().size(), mover_.moving() ? "yes" : "no");
     if (mover_.moving()) out += strf("remaining_yards=%.1f\n", mover_.remaining_yards());
     if (!last_move_.empty()) out += "last_move=" + last_move_ + "\n";
+    out += strf("attacking=%s\n", attacking_ ? "yes" : "no");
+    if (attack_target_) out += strf("attack_target=%llx\n", static_cast<unsigned long long>(attack_target_));
+    if (!last_swing_error_.empty()) out += "last_swing_error=" + last_swing_error_ + "\n";
+    if (const Entity* me = world_.find(self_.guid))
+      out += strf("health=%u/%u\npower=%u/%u\n", me->health(), me->max_health(),
+                  me->power(me->power_type()), me->max_power(me->power_type()));
   }
   if (conn_)
     out += strf("packets_in=%llu\npackets_out=%llu\nbytes_in=%llu\nunhandled_packets=%llu\n",
@@ -718,6 +745,131 @@ std::string Character::go_to(const Vec3& goal, bool dry_run) {
   last_move_ = "moving";
   if (!mover_.follow(std::move(points))) return "not moving: unusable path\n";
   return "moving: " + summary;
+}
+
+namespace {
+bool parse_guid(std::string_view text, uint64_t* guid) {
+  if (text.empty()) return false;
+  char* end = nullptr;
+  std::string copy(text);
+  *guid = strtoull(copy.c_str(), &end, 16);
+  return end && *end == '\0' && *guid != 0;
+}
+}  // namespace
+
+// Auto-attack is a toggle the server confirms; these packets are its truth.
+bool Character::on_melee_packet(uint16_t opcode, ByteView body) {
+  Reader r(body);
+  switch (opcode) {
+    case op::SMSG_ATTACKSTART: {
+      uint64_t attacker = r.u64(), victim = r.u64();
+      if (r.ok() && attacker == self_.guid) {
+        attacking_ = true;
+        attack_target_ = victim;
+        last_swing_error_.clear();
+      }
+      return true;
+    }
+    case op::SMSG_ATTACKSTOP: {
+      uint64_t attacker = r.packed_guid();
+      if (r.ok() && attacker == self_.guid) attacking_ = false;
+      return true;
+    }
+    case op::SMSG_ATTACKSWING_NOTINRANGE: last_swing_error_ = "not in range"; return true;
+    case op::SMSG_ATTACKSWING_BADFACING: last_swing_error_ = "not facing the target"; return true;
+    case op::SMSG_ATTACKSWING_DEADTARGET: last_swing_error_ = "target is dead"; return true;
+    case op::SMSG_ATTACKSWING_CANT_ATTACK: last_swing_error_ = "cannot attack that"; return true;
+    default: return false;
+  }
+}
+
+// Walks to within `stop_yards` of a unit's current position. A one-shot
+// convenience: it does not chase a target that keeps moving.
+std::string Character::approach(uint64_t guid, float stop_yards) {
+  const Entity* e = world_.find(guid);
+  if (!e || !e->has_position) return "no such unit in view\n";
+  if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
+  Vec3 from = mover_.position(), goal = e->position_at(Loop::clock_ms());
+  std::vector<Vec3> points{from, goal};
+  if (NavMap* nav = nav_map(config_.nav_dir, self_.map)) {
+    NavMap::Path path;
+    std::string error;
+    if (!nav->find_path(from, goal, &path, &error)) return "no path: " + error + "\n";
+    points = std::move(path.points);
+  }
+  // Trim the tail so we stop short of the target instead of inside it.
+  float trim = stop_yards;
+  while (points.size() >= 2 && trim > 0) {
+    Vec3& last = points.back();
+    const Vec3& before = points[points.size() - 2];
+    float leg = distance(before, last);
+    if (leg > trim) {
+      float t = (leg - trim) / leg;
+      last = {before.x + (last.x - before.x) * t, before.y + (last.y - before.y) * t,
+              before.z + (last.z - before.z) * t};
+      trim = 0;
+    } else {
+      trim -= leg;
+      points.pop_back();
+    }
+  }
+  if (points.size() < 2) {
+    mover_.face(std::atan2(goal.y - from.y, goal.x - from.x));
+    return "already within range; facing it\n";
+  }
+  last_move_ = "moving";
+  if (!mover_.follow(std::move(points))) return "not moving: unusable path\n";
+  return strf("approaching: %.1f yd to go\n", mover_.remaining_yards());
+}
+
+std::string Character::presses_text(size_t count) {
+  uint64_t now = Loop::clock_ms();
+  caster_.expire(now);
+  const auto& all = caster_.presses();
+  std::string out;
+  for (size_t i = all.size() > count ? all.size() - count : 0; i < all.size(); ++i) {
+    const Press& p = all[i];
+    out += strf("press %llu spell %u target %llx: %s", static_cast<unsigned long long>(p.id),
+                p.spell, static_cast<unsigned long long>(p.target.unit), stage_name(p.stage));
+    if (p.stage == Press::Stage::started) out += strf(" (%u ms cast)", p.cast_time_ms);
+    if (p.stage == Press::Stage::launched) out += strf(" (hit %u, missed %u)", p.hits, p.misses);
+    if (p.stage == Press::Stage::failed)
+      out += strf(" (server reason %u %s%s)", p.fail_reason, fail_reason_name(p.fail_reason),
+                  p.interrupted ? ", after it started" : "");
+    if (!p.note.empty()) out += " (" + p.note + ")";
+    if (p.resolved_ms) out += strf(" after %llu ms", static_cast<unsigned long long>(p.resolved_ms - p.pressed_ms));
+    out += "\n";
+  }
+  return out.empty() ? "no presses yet\n" : out;
+}
+
+std::string Character::auras_text(uint64_t guid) {
+  const Entity* e = world_.find(guid);
+  if (!e) return "no such unit in view\n";
+  uint64_t now = Loop::clock_ms();
+  std::string out;
+  for (const Aura& a : e->auras) {
+    out += strf("slot %-3u spell %-6u %s stacks %u caster %llx", a.slot, a.spell,
+                a.harmful() ? "harmful" : "helpful", a.stacks, static_cast<unsigned long long>(a.caster));
+    if (a.expires_ms) out += strf(" %.1f s left", a.expires_ms > now ? static_cast<double>(a.expires_ms - now) / 1000.0 : 0.0);
+    out += "\n";
+  }
+  return out.empty() ? "no auras\n" : out;
+}
+
+std::string Character::combat_text(size_t count) {
+  static const char* const kinds[] = {"melee", "spell", "heal"};
+  const auto& log = world_.combat_log();
+  uint64_t now = Loop::clock_ms();
+  std::string out;
+  for (size_t i = log.size() > count ? log.size() - count : 0; i < log.size(); ++i) {
+    const CombatEvent& e = log[i];
+    out += strf("%5.1f s ago  %-5s %llx -> %llx  spell %-6u amount %u%s\n",
+                static_cast<double>(now - e.at_ms) / 1000.0, kinds[e.kind],
+                static_cast<unsigned long long>(e.source), static_cast<unsigned long long>(e.target),
+                e.spell, e.amount, e.over ? strf(" (over %u)", e.over).c_str() : "");
+  }
+  return out.empty() ? "no combat yet\n" : out;
 }
 
 std::string Character::world_text() {
@@ -794,9 +946,67 @@ std::string Character::ctl(std::string_view command) {
     return "stopped\n";
   }
   if (verb == "face") {
-    if (!mover_.placed() || rest.empty()) return "usage: face <radians>\n";
-    mover_.face(static_cast<float>(atof(std::string(rest).c_str())));
+    if (!mover_.placed() || rest.empty()) return "usage: face <radians | guid>\n";
+    uint64_t guid = 0;
+    if (rest.size() > 8 && parse_guid(rest, &guid)) {
+      const Entity* e = world_.find(guid);
+      if (!e || !e->has_position) return "no such unit in view\n";
+      Vec3 me = mover_.position(), it = e->position_at(Loop::clock_ms());
+      mover_.face(std::atan2(it.y - me.y, it.x - me.x));
+    } else {
+      mover_.face(static_cast<float>(atof(std::string(rest).c_str())));
+    }
     return "facing\n";
+  }
+  if (verb == "cast") {
+    auto [spell_text, target_text] = split(rest);
+    auto spell = static_cast<uint32_t>(strtoul(std::string(spell_text).c_str(), nullptr, 10));
+    SpellTarget target;
+    if (!spell || (!target_text.empty() && target_text != "self" && !parse_guid(target_text, &target.unit)))
+      return "usage: cast <spell id> [self | guid]\n";
+    uint64_t id = caster_.press(spell, target, Loop::clock_ms());
+    const Press* p = caster_.find(id);
+    return strf("press %llu: %s%s\n", static_cast<unsigned long long>(id), stage_name(p->stage),
+                caster_.knows(spell) ? "" : " (not in the spellbook; sent anyway)");
+  }
+  if (verb == "cancel") {
+    const auto& all = caster_.presses();
+    return sent(!all.empty() && caster_.cancel(all.back().spell));
+  }
+  if (verb == "presses") return presses_text(rest.empty() ? 10 : static_cast<size_t>(atoi(std::string(rest).c_str())));
+  if (verb == "spells") {
+    std::string out = strf("%zu known:", caster_.known().size());
+    std::vector<uint32_t> ids(caster_.known().begin(), caster_.known().end());
+    std::sort(ids.begin(), ids.end());
+    for (uint32_t id : ids) out += strf(" %u", id);
+    return out + "\n";
+  }
+  if (verb == "auras") {
+    uint64_t guid = self_.guid;
+    if (!rest.empty() && !parse_guid(rest, &guid)) return "usage: auras [guid]\n";
+    return auras_text(guid);
+  }
+  if (verb == "combat") return combat_text(rest.empty() ? 15 : static_cast<size_t>(atoi(std::string(rest).c_str())));
+  if (verb == "target" || verb == "attack") {
+    uint64_t guid = 0;
+    if (!parse_guid(rest, &guid)) return "usage: " + std::string(verb) + " <guid>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    Writer w(8);
+    w.u64(guid);
+    bool ok = conn_->send(op::CMSG_SET_SELECTION, w);
+    if (verb == "attack") {
+      attack_target_ = guid;
+      last_swing_error_.clear();
+      ok = conn_->send(op::CMSG_ATTACKSWING, w) && ok;
+    }
+    return sent(ok);
+  }
+  if (verb == "stopattack") return sent(state_ == State::in_world && conn_->send(op::CMSG_ATTACKSTOP));
+  if (verb == "approach") {
+    auto [guid_text, yards_text] = split(rest);
+    uint64_t guid = 0;
+    if (!parse_guid(guid_text, &guid)) return "usage: approach <guid> [yards]\n";
+    return approach(guid, yards_text.empty() ? 3.0f : static_cast<float>(atof(std::string(yards_text).c_str())));
   }
   if (verb == "say") return sent(send_chat(kChatSay, native_language(), {}, rest));
   if (verb == "party") return sent(send_chat(kChatParty, native_language(), {}, rest));
@@ -811,7 +1021,9 @@ std::string Character::ctl(std::string_view command) {
     return ok ? "delivered\n" : "not delivered: no such peer\n";
   }
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
-         "face <radians> | peers | say <text> | party <text> | whisper <name> <text> | "
+         "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
+         "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
+         "stopattack | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 
