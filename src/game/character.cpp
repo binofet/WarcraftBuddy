@@ -12,7 +12,7 @@ namespace wb {
 namespace {
 
 constexpr uint32_t kBuild = 12340;
-constexpr uint8_t kAuthOk = 0x0c, kAuthWaitQueue = 0x1b;
+constexpr uint8_t kAuthOk = 0x0c, kAuthWaitQueue = 0x1b, kCharCreateSuccess = 0x2f;
 constexpr uint64_t kPingIntervalMs = 30000;
 constexpr uint64_t kPongTimeoutMs = 90000;
 constexpr uint64_t kLoginTimeoutMs = 60000;
@@ -93,11 +93,11 @@ void Character::set_state(State state) {
 }
 
 bool Character::start(std::string* error) {
-  if (!list_only_) {
-    if (config_.character.empty()) {
-      *error = "config names no character";
-      return false;
-    }
+  if (!list_only_ && config_.character.empty()) {
+    *error = "config names no character";
+    return false;
+  }
+  if (!one_shot()) {
     if (!bus_.open(
             config_.runtime_dir, config_.character,
             [this](const bus::Message& m, const sockaddr_un& from, socklen_t len) {
@@ -173,7 +173,10 @@ void Character::drop(const std::string& reason, bool fatal) {
   loop_.cancel(watchdog_timer_);
   ping_timer_ = watchdog_timer_ = 0;
   if (stopping_) return finish_stop();
-  if (fatal || list_only_) {
+  if (creating_ && create_phase_ == CreatePhase::sent && create_result_.empty())
+    return finish_create(false, "UNKNOWN: the connection ended after the create request was sent (" +
+                                    reason + "). Check `wb chars` before any retry.");
+  if (fatal || one_shot()) {
     WB_ERROR(name(), "%s", reason.c_str());
     failed_ = true;
     stopping_ = true;
@@ -186,6 +189,13 @@ void Character::drop(const std::string& reason, bool fatal) {
   set_state(State::waiting_retry);
   loop_.cancel(retry_timer_);
   retry_timer_ = loop_.after(delay, [this] { begin_login(); });
+}
+
+void Character::finish_create(bool ok, std::string result) {
+  create_result_ = std::move(result);
+  failed_ = !ok;
+  stopping_ = true;
+  finish_stop();
 }
 
 void Character::stop() {
@@ -231,6 +241,15 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_NAME_QUERY_RESPONSE: return on_name_query(body);
     case op::MSG_MOVE_TELEPORT_ACK: return on_teleport_ack(body);
     case op::SMSG_NEW_WORLD: return on_new_world(body);
+    case op::SMSG_CHAR_CREATE: {
+      if (!creating_ || create_phase_ != CreatePhase::sent || body.size() != 1) return;
+      if (body[0] != kCharCreateSuccess)
+        return finish_create(false, strf("rejected by the server (0x%02x%s)", body[0],
+                                         body[0] == 0x32 ? ", name in use" : ""));
+      create_phase_ = CreatePhase::readback;
+      world_->send(op::CMSG_CHAR_ENUM);
+      return;
+    }
     case op::SMSG_CHARACTER_LOGIN_FAILED:
       return drop(strf("character login refused (0x%02x)", body.empty() ? 0 : body[0]));
     case op::SMSG_TIME_SYNC_REQ: {
@@ -333,6 +352,30 @@ void Character::on_char_enum(ByteView body) {
   if (list_only_) {
     stopping_ = true;
     return finish_stop();
+  }
+  if (creating_) {
+    const CharacterSummary* mine = nullptr;
+    for (const CharacterSummary& c : roster_)
+      if (same_name(c.name, config_.character)) mine = &c;
+    if (create_phase_ == CreatePhase::readback) {
+      if (!mine)
+        return finish_create(false, "UNKNOWN: the server reported success but the roster does "
+                                    "not show the character");
+      return finish_create(true, strf("created %s, guid %llu", mine->name.c_str(),
+                                      static_cast<unsigned long long>(mine->guid)));
+    }
+    if (mine)
+      return finish_create(false, strf("%s already exists on this account (guid %llu); nothing "
+                                       "was sent", mine->name.c_str(),
+                                       static_cast<unsigned long long>(mine->guid)));
+    Writer w(config_.character.size() + 10);
+    w.cstr(config_.character).u8(create_race_).u8(create_class_).u8(create_gender_);
+    w.zeros(5);  // Skin, face, hair style, hair colour, facial hair: the first of each.
+    w.u8(0);     // Outfit.
+    create_phase_ = CreatePhase::sent;
+    if (!world_->send(op::CMSG_CHAR_CREATE, w))
+      return finish_create(false, "the create request could not be sent");
+    return;
   }
   for (const CharacterSummary& c : roster_) {
     if (!same_name(c.name, config_.character)) continue;

@@ -25,6 +25,8 @@ int usage() {
   fputs("usage:\n"
         "  wb run <config>...        play each configured character (one loop, one thread)\n"
         "  wb chars <config>         list the characters on the configured account\n"
+        "  wb create <config> <name> <race> <class> [male|female]\n"
+        "                            create a character (one request, with readback)\n"
         "  wb ps                     list running characters\n"
         "  wb ctl <character> <command...>\n"
         "                            status | peers | say | party | whisper | tell | quit\n"
@@ -33,7 +35,25 @@ int usage() {
   return 2;
 }
 
-int run(const std::vector<std::string>& paths, bool list_only) {
+struct CreateArgs {
+  std::string name;
+  uint8_t race = 0, cls = 0, gender = 0;
+};
+
+// Matches "nightelf", "Night Elf", "death-knight" and the like.
+uint8_t lookup(const char* (*name_of)(uint8_t), const std::string& wanted) {
+  auto fold = [](std::string_view s) {
+    std::string out;
+    for (char c : s)
+      if (c != ' ' && c != '-' && c != '_') out.push_back(static_cast<char>(tolower(c)));
+    return out;
+  };
+  for (uint8_t id = 1; id < 12; ++id)
+    if (fold(name_of(id)) == fold(wanted) && fold(wanted) != "?") return id;
+  return 0;
+}
+
+int run(const std::vector<std::string>& paths, bool list_only, const CreateArgs* create = nullptr) {
   Loop loop;
   std::vector<std::unique_ptr<Character>> characters;
   size_t running = 0;
@@ -44,8 +64,10 @@ int run(const std::vector<std::string>& paths, bool list_only) {
       fprintf(stderr, "wb: %s\n", error.c_str());
       return 1;
     }
+    if (create) config.character = create->name;
     auto character = std::make_unique<Character>(loop, std::move(config));
     character->set_list_only(list_only);
+    if (create) character->set_create(create->race, create->cls, create->gender);
     character->on_stopped([&] {
       if (--running == 0) loop.stop();
     });
@@ -82,6 +104,7 @@ int run(const std::vector<std::string>& paths, bool list_only) {
   int rc = 0;
   for (auto& character : characters) {
     if (character->failed()) rc = 1;
+    if (create) printf("%s\n", character->create_result().c_str());
     if (!list_only || character->failed()) continue;
     for (const CharacterSummary& c : character->roster())
       printf("%-12s level %-2u %-9s %-12s map %-4u guid %llu\n", c.name.c_str(), c.level,
@@ -141,6 +164,18 @@ int main(int argc, char** argv) {
   args.erase(args.begin());
   if (verb == "run" && !args.empty()) return run(args, false);
   if (verb == "chars" && args.size() == 1) return run(args, true);
+  if (verb == "create" && (args.size() == 4 || args.size() == 5)) {
+    CreateArgs create;
+    create.name = args[1];
+    create.race = lookup(race_name, args[2]);
+    create.cls = lookup(class_name, args[3]);
+    create.gender = args.size() == 5 && args[4] == "female" ? 1 : 0;
+    if (!create.race || !create.cls || (args.size() == 5 && args[4] != "male" && args[4] != "female")) {
+      fputs("wb: unknown race, class or gender\n", stderr);
+      return 2;
+    }
+    return run({args[0]}, false, &create);
+  }
   if (verb == "ps" && args.empty()) return ps();
   if (verb == "ctl" && args.size() >= 2) {
     std::string command;

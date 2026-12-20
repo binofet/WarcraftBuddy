@@ -6,20 +6,24 @@ It replaces agent-wow.
 
 One character is one single-threaded C++ process that sleeps in `epoll_wait`
 until a packet or a timer is due. There are no containers, no per-packet RPC
-and no garbage collector. Today a logged-out `wb` is about 6 MB resident and
-one thread; an idle character uses no CPU.
+and no garbage collector. An in-world character is one thread and about 9 MB
+resident; an idle one uses no CPU.
 
 ## Status
 
-Working and covered by offline self-tests: SRP6 authserver login, realm list,
-world authentication and header encryption, the stock Warden exchange,
-character list and world entry, ping/time-sync keepalive, teleport
-acknowledgements, chat send/receive, name queries, reconnect with backoff,
-clean logout, the peer bus and the control commands.
+Verified against a live AzerothCore realm (20 Dec 2026): SRP6 authserver
+login, realm list, world authentication and header encryption, character
+list, character creation with readback, world entry, ping and time-sync
+keepalive, chat send and receive, clean logout, the peer bus and the control
+commands. A level 1 character sat in Northshire for 70 seconds on one thread,
+9 MB resident, with no measurable CPU time.
 
-Not yet verified against a live realm: everything after the authserver
-connect. Not built yet: the world model, movement and navigation, spells, and
-the brain interface described below.
+Covered only by offline self-tests so far: the Warden exchange beyond what the
+realm asked during that session, teleport acknowledgements, name queries and
+reconnect after a server-side drop. The addon is untested in a client.
+
+Not built yet: the world model, movement and navigation, spells, and the
+brain interface described below.
 
 ## Build and run
 
@@ -34,6 +38,7 @@ build/wb_selftest
 ```sh
 cp examples/character.conf thrall.conf   # edit it; *.conf is git-ignored
 build/wb chars thrall.conf               # list the account's characters
+build/wb create thrall.conf Thrall orc shaman male
 build/wb run thrall.conf                 # play one
 build/wb ps                              # every running character
 build/wb ctl thrall status
@@ -100,8 +105,7 @@ in your group; `/wb list` shows them.
 
 ## Next
 
-1. Live verification against the realm with a dedicated test account.
-2. World model: update-object decoding into a flat entity store.
-3. Movement and Detour navigation over shared meshes.
-4. Spell casting with per-press custody and outcomes.
-5. The brain interface, with Lua as the first implementation.
+1. World model: update-object decoding into a flat entity store.
+2. Movement and Detour navigation over shared meshes.
+3. Spell casting with per-press custody and outcomes.
+4. The brain interface, with Lua as the first implementation.

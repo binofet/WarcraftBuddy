@@ -49,6 +49,17 @@ class Character {
   // List-only mode stops after printing the account's characters.
   void set_list_only(bool on) { list_only_ = on; }
 
+  // Create mode makes the configured character instead of playing it: read
+  // the roster, send exactly one create request, then read the roster back.
+  // The request is never replayed; an unanswered one is reported as UNKNOWN.
+  void set_create(uint8_t race, uint8_t cls, uint8_t gender) {
+    creating_ = true;
+    create_race_ = race;
+    create_class_ = cls;
+    create_gender_ = gender;
+  }
+  const std::string& create_result() const { return create_result_; }
+
   bool start(std::string* error);
   // Logs out cleanly when in the world. Idempotent.
   void stop();
@@ -98,6 +109,14 @@ class Character {
   Config config_;
   bool list_only_ = false;
   bool failed_ = false;
+  bool one_shot() const { return list_only_ || creating_; }
+  void finish_create(bool ok, std::string result);
+
+  enum class CreatePhase { before, sent, readback };
+  bool creating_ = false;
+  CreatePhase create_phase_ = CreatePhase::before;
+  uint8_t create_race_ = 0, create_class_ = 0, create_gender_ = 0;
+  std::string create_result_;
 
   State state_ = State::idle;
   bool stopping_ = false;
