@@ -6,8 +6,8 @@ It replaces agent-wow.
 
 One character is one single-threaded C++ process that sleeps in `epoll_wait`
 until a packet or a timer is due. There are no containers, no per-packet RPC
-and no garbage collector. An in-world character is one thread and 10 to 15 MB
-resident; an idle one uses no CPU.
+and no garbage collector. An in-world character is one thread and about 1.5 MB of
+private memory; an idle one uses no CPU.
 
 ## Status
 
@@ -56,8 +56,17 @@ Verified against a live AzerothCore realm (20 Dec 2026):
   with Holy Light, hit the warrior's target after being told which it was
   over the peer bus, and kept up with him between fights.
 
-An in-world character is one thread and about 10 MB resident, about 15 MB once
-it has planned routes, with no measurable CPU time while standing or walking.
+- Names, spell data and loot: creatures and items show by name, spells by
+  name and rank with cost, cast time and range read from the client's own
+  data files (Holy Light's computed 17 mana matches what the server
+  charged). A hunting policy looted nine corpses between fights and the
+  items appeared in the bags.
+
+An in-world character is one thread with about 1.5 MB of private memory and
+no measurable CPU time while standing or walking. Its resident size reads
+higher (15 MB, or about 60 MB with spell data) because that figure counts
+shared libraries, navigation tiles and the spell file, which are file-backed
+pages every `wb` process shares.
 
 Covered only by offline self-tests so far: speed-change, root and knockback
 acknowledgements, the Warden exchange beyond what the realm asked during those
@@ -66,8 +75,8 @@ server-side drop. The addon is untested in a client.
 
 Not built yet: swimming, jumping and falling, transports, following a moving
 target, ground-targeted and channelled spells beyond the wire encoding, item
-use, loot, creature, item and spell names, chat in the spectator stream, and
-a renderer to consume it.
+use, vendors, quests, chat in the spectator stream, and a renderer to consume
+it.
 
 ## Build and run
 
@@ -103,6 +112,10 @@ build/wb ctl thrall brain use external:/run/user/1000/wb/brains/hunter.sock
 build/wb ctl thrall brain use lua:/path/to/hunter.lua
 build/wb ctl thrall brain reload         # re-run the edited Lua file; globals survive
 build/wb ctl thrall brain input rest     # structured input to the policy's on_input
+build/wb ctl thrall spell 635            # what the client data says about a spell
+build/wb ctl thrall loot <guid>          # open a corpse, take everything, close it
+build/wb ctl thrall loots                # each loot attempt and what came of it
+build/wb ctl thrall inventory            # money and items
 build/wb ctl thrall invite Jaina         # group up; jaina: `accept`, `decline`, `leave`
 build/wb ctl thrall group                # who is in the group and how they are
 build/wb watch thrall 30                 # print thrall's spectator stream for 30 s
@@ -116,6 +129,10 @@ build/wb ctl thrall quit                 # clean logout
 Navigation needs the realm's `mmaps` directory (the files AzerothCore itself
 uses): set `nav_dir` in the config or `WB_NAV_DIR`. Without it `goto` walks a
 straight line. `WB_NAV_DIR=... build/wb_selftest` also checks the meshes.
+
+Spell names, costs, cast times and ranges come from the client's DBC files:
+set `dbc_dir` or `WB_DBC_DIR`; the default is the `dbc` directory beside
+`nav_dir`. Without them spells are numbers and the brain is told no costs.
 
 `wb run a.conf b.conf ...` hosts several characters on one loop in one
 process. Companions you care about get a process each; a background
@@ -166,9 +183,9 @@ population can be packed many to a process.
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
 - **Brains are pluggable.** `src/brain/contract.h` is the whole contract: a
-  fixed 4264-byte `Observation` (self, 12 watched spells, the last 4 presses,
-  16 auras, 4 party members, the 24 nearest units) and a 40-byte `Action` (move, approach,
-  stop, face, cast, cancel, attack, accept, decline, leave). Both are packed, little-endian and free
+  fixed 4488-byte `Observation` (self, 12 watched spells, the last 4 presses,
+  the last loot attempt, 16 auras, 4 party members, the 24 nearest units) and a 40-byte `Action` (move, approach,
+  stop, face, cast, cancel, attack, loot, accept, decline, leave). Both are packed, little-endian and free
   of pointers, so the same bytes are a C++ struct, a datagram, a training-log
   row and a tensor. Observations state what the server said (raw flags,
   faction and entry ids) and leave judgement to the brain.
@@ -182,6 +199,16 @@ population can be packed many to a process.
   state, and a file that does not compile leaves the running policy alone.
   Lua 5.1.5 is vendored unmodified; LuaJIT has the same API and can replace
   it for speed. `examples/brains/hunter.lua` is a complete policy.
+- **Facts come from where the game keeps them.** Spell facts are read in
+  place from the client's `Spell.dbc`, mapped read-only and binary-searched,
+  so every process shares one copy and none builds an index. Creature and
+  item names are asked of the server once per process and cached. The
+  observation's watched spells carry cost (for this character), cast time
+  and range, so a brain can know the price before pressing.
+- **Loot is an attempt with an outcome.** `loot` opens a corpse, takes the
+  money and every free item, and closes it. Each attempt records what the
+  server offered, what actually left the window, what the bags refused, and
+  the server's error if it said no; silence becomes unknown.
 - **Parties are observed, coordination is the brains' own.** The observation
   carries the group: leader, up to four other members with health, power,
   position and name, and a pending invitation. A member the character can
@@ -232,13 +259,14 @@ in your group; `/wb list` shows them.
 | `src/game` | Config, the character state machine, the world model, the mover, the spell-press ledger |
 | `src/brain` | The observation and action contract, the brain seam, the Lua and external brains |
 | `src/spectator` | The spectator stream, its recorder and the reference consumer |
+| `src/data` | Spell facts from the client's DBC files |
 | `src/nav` | Detour navigation over AzerothCore mmaps |
 | `third_party` | Vendored Detour and Lua 5.1.5 |
 | `addon/WarcraftBuddy` | The in-game addon |
 
 ## Next
 
-1. Creature, item and spell names; loot, item use, vendors and quests.
+1. Item use, equipping, vendors and quests.
 2. Following moving targets; swimming, falling, transports; route planning
    off the loop.
 3. A renderer for the spectator stream; chat and emotes in the stream; one

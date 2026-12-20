@@ -16,6 +16,7 @@ struct Config {
   std::string brain = "none";   // none | external:<socket path>
   uint32_t brain_interval_ms = 250;
   std::vector<uint32_t> bar;    // Spells whose cooldowns the brain observes.
+  std::string dbc_dir;      // The client's DBC files (Spell.dbc...). Empty: $WB_DBC_DIR, else beside nav_dir.
   std::string nav_dir;      // The realm's mmaps directory. Empty: $WB_NAV_DIR, else no navigation.
 };
 

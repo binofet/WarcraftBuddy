@@ -43,12 +43,34 @@ local function fight(obs, target)
   if math.abs(target.bearing) > 0.3 then wb.face_unit(target.guid) end
   if not obs.attacking or obs.attack_target ~= target.guid then wb.attack(target.guid) end
   local strike = obs.bar[1]
-  if strike and strike.known and obs.power >= 150 and not waiting(obs) then
+  if strike and strike.known and obs.power >= (strike.cost or 150) and not waiting(obs) then
     wb.cast(strike.spell, target.guid, obs.tick)
   end
 end
 
+-- Between fights, pick up what the dead are carrying. Returns true while
+-- there is looting to do, so the next fight waits for it.
+local function loot_nearby(obs)
+  if obs.in_combat then return false end
+  if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
+  for _, unit in ipairs(obs.units) do
+    -- The corpse just tried is left alone for a while: its lootable mark
+    -- lingers a moment after it is emptied, and a refusal will not change.
+    local tried = obs.loot and obs.loot.guid == unit.guid and obs.loot.age < 30
+    if unit.lootable and unit.distance < 25 and not tried then
+      if unit.distance > 4 then
+        if not obs.moving then wb.approach(unit.guid, 2) end
+      elseif not obs.moving then
+        wb.loot(unit.guid)
+      end
+      return true
+    end
+  end
+  return false
+end
+
 local function fighter(obs)
+  if loot_nearby(obs) then return end
   local target
   for _, unit in ipairs(obs.units) do
     if not unit.dead and not unit.in_party then
@@ -89,6 +111,11 @@ local function healer(obs)
   local hurt = most_hurt(obs)
   if hurt then
     if obs.casting_spell or waiting(obs) then return end      -- A heal is already on its way.
+    -- Know the price before pressing: the spell data says what it costs.
+    local heal = wb.spell(memory.heal_spell)
+    if heal and obs.power < heal.cost + heal.cost_percent * obs.base_mana / 100 then hurt = nil end
+  end
+  if hurt then
     -- The server said there was no mana for the last one: give it time to
     -- come back instead of pressing into the same answer.
     local last = obs.presses[1]

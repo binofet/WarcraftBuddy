@@ -19,7 +19,7 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 2;
+constexpr uint16_t kVersion = 3;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
@@ -40,11 +40,28 @@ struct ObsAura {            // 12 bytes
   uint8_t pad;
 };
 
-struct ObsBar {             // 12 bytes
+struct ObsBar {             // 28 bytes
   uint32_t spell;
   float cooldown_s;         // Server-stated cooldown left; 0 when none is known.
+  uint32_t cost;            // In power units, for this character; 0 without spell data.
+  float cast_time_s;        // Base cast time from the spell data.
+  float range;              // Maximum range against an enemy; 0 for self or melee-reach spells.
+  float range_friend;
   uint8_t known;            // In the spellbook.
-  uint8_t pad[3];
+  uint8_t power_type;
+  uint8_t has_data;         // The four fields above come from the client data files.
+  uint8_t pad;
+};
+
+struct ObsLoot {            // 24 bytes: the most recent loot attempt.
+  uint64_t guid;
+  uint32_t id;              // 0 when there has been none.
+  uint32_t gold;            // Copper offered.
+  float age_s;
+  uint8_t stage;            // 0 not_sent 1 opening 2 taking 3 done 4 failed 5 unknown
+  uint8_t items_taken;
+  uint8_t items_left;
+  uint8_t error;            // Server loot error when failed.
 };
 
 struct ObsPress {           // 24 bytes
@@ -124,9 +141,12 @@ struct Observation {
   uint8_t party_count;      // Members in party[], this character not counted.
   uint8_t is_leader;
   uint8_t pending_invite;   // Someone has invited this character to a group.
-  uint8_t pad[4];
+  uint32_t money;           // Copper.
+  uint32_t base_mana;
+  uint32_t pad;
   ObsBar bar[kBarSlots];
   ObsPress presses[kPressSlots];
+  ObsLoot loot;
   ObsAura auras[kSelfAuraSlots];
   ObsMember party[kPartySlots];
   ObsUnit units[kUnitSlots];
@@ -146,6 +166,7 @@ enum ActionKind : uint8_t {
   kAcceptInvite = 10,
   kDeclineInvite = 11,
   kLeaveParty = 12,
+  kLoot = 13,        // guid: open it, take everything, close it
   kActionKinds
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
@@ -173,11 +194,12 @@ struct ActionsHeader {      // 16 bytes
 #pragma pack(pop)
 
 static_assert(sizeof(ObsAura) == 12);
-static_assert(sizeof(ObsBar) == 12);
+static_assert(sizeof(ObsBar) == 28);
+static_assert(sizeof(ObsLoot) == 24);
 static_assert(sizeof(ObsPress) == 24);
 static_assert(sizeof(ObsUnit) == 144);
 static_assert(sizeof(ObsMember) == 64);
-static_assert(sizeof(Observation) == 120 + 12 * kBarSlots + 24 * kPressSlots + 12 * kSelfAuraSlots +
+static_assert(sizeof(Observation) == 128 + 28 * kBarSlots + 24 * kPressSlots + 24 + 12 * kSelfAuraSlots +
                                           64 * kPartySlots + 144 * kUnitSlots);
 static_assert(sizeof(Action) == 40);
 static_assert(sizeof(ActionsHeader) == 16);

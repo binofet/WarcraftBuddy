@@ -119,7 +119,7 @@ std::unique_ptr<Brain> make_brain(const std::string& spec, const BrainContext& c
 
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
                        const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
-                       Observation* out) {
+                       Observation* out, Looter* looter, const SpellData* spells) {
   memset(out, 0, sizeof(*out));
   Observation& o = *out;
   o.magic = kObservationMagic;
@@ -145,6 +145,8 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     o.power = me->power(o.power_type), o.max_power = me->max_power(o.power_type);
     o.level = static_cast<uint8_t>(me->level());
     o.in_combat = me->in_combat();
+    o.money = me->u32(field::PLAYER_COINAGE);
+    o.base_mana = me->u32(field::UNIT_BASE_MANA);
     o.dead = me->dead();
     if (me->casting_spell && me->casting_until_ms > now_ms) {
       o.casting_spell = me->casting_spell;
@@ -157,6 +159,29 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     o.bar[i].spell = bar[i];
     o.bar[i].known = caster.knows(bar[i]);
     o.bar[i].cooldown_s = static_cast<float>(caster.cooldown_left(bar[i], now_ms)) / 1000.0f;
+    SpellInfo info;
+    if (spells && spells->find(bar[i], &info)) {
+      o.bar[i].has_data = 1;
+      o.bar[i].power_type = info.power_type;
+      o.bar[i].cost = info.cost_for(o.base_mana);
+      o.bar[i].cast_time_s = static_cast<float>(info.cast_time_ms) / 1000.0f;
+      o.bar[i].range = info.range_max;
+      o.bar[i].range_friend = info.range_max_friend;
+    }
+  }
+
+  if (looter) {
+    looter->expire(now_ms);
+    if (const LootAttempt* a = looter->last()) {
+      o.loot.guid = a->guid;
+      o.loot.id = static_cast<uint32_t>(a->id);
+      o.loot.gold = a->gold;
+      o.loot.age_s = static_cast<float>(now_ms - a->started_ms) / 1000.0f;
+      o.loot.stage = static_cast<uint8_t>(a->stage);
+      o.loot.items_taken = static_cast<uint8_t>(a->taken());
+      o.loot.items_left = static_cast<uint8_t>(a->items.size() - a->taken());
+      o.loot.error = a->error;
+    }
   }
 
   caster.expire(now_ms);
@@ -266,11 +291,16 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
 std::string observation_text(const Observation& o) {
   std::string out = strf(
       "tick=%llu map=%u at=%.1f %.1f %.1f facing=%.2f\nhealth=%u/%u power=%u/%u (type %u)\n"
-      "moving=%u (%.1f yd left) attacking=%u target=%llx in_combat=%u rooted=%u dead=%u casting=%u\n",
+      "moving=%u (%.1f yd left) attacking=%u target=%llx in_combat=%u rooted=%u dead=%u casting=%u\n"
+      "money=%u base_mana=%u\n",
       static_cast<unsigned long long>(o.tick), o.map, o.x, o.y, o.z, o.orientation, o.health,
       o.max_health, o.power, o.max_power, o.power_type, o.moving, o.move_remaining_yd, o.attacking,
       static_cast<unsigned long long>(o.attack_target), o.in_combat, o.rooted, o.dead,
-      o.casting_spell);
+      o.casting_spell, o.money, o.base_mana);
+  if (o.loot.id)
+    out += strf("loot %u of %llx stage %u gold %u taken %u left %u %.1fs ago\n", o.loot.id,
+                static_cast<unsigned long long>(o.loot.guid), o.loot.stage, o.loot.gold,
+                o.loot.items_taken, o.loot.items_left, o.loot.age_s);
   if (o.party_leader || o.pending_invite)
     out += strf("party leader=%llx is_leader=%u pending_invite=%u\n",
                 static_cast<unsigned long long>(o.party_leader), o.is_leader, o.pending_invite);
@@ -281,7 +311,9 @@ std::string observation_text(const Observation& o) {
                 m.in_view ? "" : " out-of-view", m.is_leader ? " leader" : "");
   }
   for (const ObsBar& b : o.bar)
-    if (b.spell) out += strf("bar %u known=%u cooldown=%.1fs\n", b.spell, b.known, b.cooldown_s);
+    if (b.spell)
+      out += strf("bar %u known=%u cooldown=%.1fs cost=%u cast=%.1fs range=%.0f\n", b.spell, b.known,
+                  b.cooldown_s, b.cost, b.cast_time_s, b.range);
   for (const ObsPress& p : o.presses)
     if (p.id)
       out += strf("press %llu spell %u tag %u stage %u reason %u %.1fs ago\n",

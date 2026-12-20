@@ -1,0 +1,57 @@
+// Spell facts from the client's own data files (Spell.dbc and friends).
+//
+// The files are mapped read-only and searched in place, so every wb process
+// on the machine shares one copy in the page cache and none of them builds
+// an index.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace wb {
+
+struct SpellInfo {
+  uint32_t id = 0;
+  std::string_view name, rank;   // Point into the mapped file.
+  uint8_t power_type = 0;        // 0 mana, 1 rage, 3 energy, ...
+  uint32_t cost = 0;             // Flat cost in power units (rage in tenths).
+  uint32_t cost_percent = 0;     // Plus this share of base mana.
+  uint32_t cast_time_ms = 0;
+  uint32_t cooldown_ms = 0;      // The larger of the spell's own and its category's.
+  float range_min = 0, range_max = 0, range_max_friend = 0;
+  // What a caster with this much base mana pays.
+  uint32_t cost_for(uint32_t base_mana) const { return cost + cost_percent * base_mana / 100; }
+};
+
+class SpellData {
+ public:
+  explicit SpellData(const std::string& dbc_dir);
+  ~SpellData();
+  SpellData(const SpellData&) = delete;
+  SpellData& operator=(const SpellData&) = delete;
+
+  bool ok() const { return spell_.records != 0; }
+  size_t count() const { return spell_.records; }
+  bool find(uint32_t id, SpellInfo* out) const;
+  // "Holy Light (Rank 1)", or "" when unknown.
+  std::string label(uint32_t id) const;
+
+ private:
+  struct Table {
+    const uint8_t* base = nullptr;
+    size_t size = 0;
+    uint32_t records = 0, fields = 0, record_size = 0, string_size = 0;
+    bool sorted = false;
+    const uint8_t* record(uint32_t i) const { return base + 20 + size_t{i} * record_size; }
+    const uint8_t* find(uint32_t id) const;
+    std::string_view string(uint32_t offset) const;
+  };
+  static bool map(const std::string& path, uint32_t min_fields, Table* out);
+  Table spell_, cast_times_, ranges_;
+};
+
+// The process-wide instance for a directory; null when the directory has no
+// usable Spell.dbc. An empty directory name yields null.
+const SpellData* spell_data(const std::string& dbc_dir);
+
+}  // namespace wb

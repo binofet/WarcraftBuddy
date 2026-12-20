@@ -16,7 +16,9 @@
 #include "brain/brain.h"
 #include "game/caster.h"
 #include "game/config.h"
+#include "game/loot.h"
 #include "game/mover.h"
+#include "game/names.h"
 #include "game/party.h"
 #include "nav/nav.h"
 #include "spectator/spectator.h"
@@ -171,6 +173,14 @@ class Character : public ActionSink {
   std::string last_move_;
   Caster caster_;
   Party party_;
+  Looter looter_;
+  const SpellData* spells_ = nullptr;
+  Loop::TimerId names_timer_ = 0;
+  void names_tick();
+  std::string spell_label(uint32_t id) const;
+  std::string unit_label(const Entity& e);
+  std::string loots_text();
+  std::string inventory_text();
   bool on_party_packet(uint16_t opcode, ByteView body);
   std::string group_text();
   // Auto-attack, as the server last confirmed it.

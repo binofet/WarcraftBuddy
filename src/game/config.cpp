@@ -80,6 +80,7 @@ bool load_config(const std::string& path, Config* config, std::string* error) {
       for (unsigned long id = strtoul(p, &end, 10); end != p; p = end, id = strtoul(p, &end, 10))
         config->bar.push_back(static_cast<uint32_t>(id));
     }
+    else if (key == "dbc_dir") config->dbc_dir = resolve(path, value);
     else if (key == "nav_dir") config->nav_dir = resolve(path, value);
     else if (key == "credentials") credentials = resolve(path, value);
     else {

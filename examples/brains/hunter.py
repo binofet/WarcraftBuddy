@@ -13,7 +13,7 @@ or live with `wb ctl <name> brain use external:<socket path>`.
 
 The policy here is deliberately small: walk to the nearest living creature of
 the given kinds, attack it, and press the first bar spell when there is power
-for it. Layouts mirror src/brain/contract.h, version 2.
+for it. Layouts mirror src/brain/contract.h, version 3.
 """
 import os
 import socket
@@ -22,22 +22,23 @@ import sys
 
 BUS = struct.Struct("<IHHIQ")            # magic, kind, flags, seq, sender guid
 BUS_MAGIC, K_OBSERVATION, K_ACTIONS = 0x31424257, 40, 41
-HEAD = struct.Struct("<IHHIIQQQQQ4f4IIfff8B4B4x")  # 120 bytes
-BAR = struct.Struct("<IfB3x")
+HEAD = struct.Struct("<IHHIIQQQQQ4f4IIfff8B4B3I")  # 128 bytes
+BAR = struct.Struct("<IfIfffBBBx")       # spell, cooldown, cost, cast time, range, friend range, known, power type, has data
+LOOT = struct.Struct("<QIIfBBBB")
 PRESS = struct.Struct("<QIIfBBBx")
 AURA = struct.Struct("<IfBBBx")
 UNIT = struct.Struct("<QQ9IIf3f4f8B")    # 96 bytes, then 4 auras
 MEMBER = struct.Struct("<Q4I4f8B16s")  # 64 bytes
 BAR_SLOTS, PRESS_SLOTS, SELF_AURAS, UNIT_AURAS, UNIT_SLOTS, PARTY_SLOTS = 12, 4, 16, 4, 24, 4
 UNIT_SIZE = UNIT.size + UNIT_AURAS * AURA.size
-OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + SELF_AURAS * AURA.size
+OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + LOOT.size + SELF_AURAS * AURA.size
             + PARTY_SLOTS * MEMBER.size + UNIT_SLOTS * UNIT_SIZE)
 ACTIONS = struct.Struct("<IHHQ")
 ACTION = struct.Struct("<BBHIIfQ3fI")
-OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 2
+OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 3
 MOVE_TO, APPROACH, STOP, FACE, FACE_UNIT, CAST, CANCEL, ATTACK, STOP_ATTACK = range(1, 10)
 TAPPED_BY_OTHER = 0x4
-assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (120, 144, 40, 4264)
+assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 144, 40, 4488)
 
 
 def parse(body):
@@ -50,7 +51,7 @@ def parse(body):
     me["bar"] = [BAR.unpack_from(body, at + i * BAR.size) for i in range(BAR_SLOTS)]
     at += BAR_SLOTS * BAR.size
     me["presses"] = [PRESS.unpack_from(body, at + i * PRESS.size) for i in range(PRESS_SLOTS)]
-    at += PRESS_SLOTS * PRESS.size + SELF_AURAS * AURA.size + PARTY_SLOTS * MEMBER.size
+    at += PRESS_SLOTS * PRESS.size + LOOT.size + SELF_AURAS * AURA.size + PARTY_SLOTS * MEMBER.size
     units = []
     for i in range(me["unit_count"]):
         u = UNIT.unpack_from(body, at + i * UNIT_SIZE)
@@ -81,9 +82,9 @@ def decide(me, prey):
         out.append(action(FACE_UNIT, target["guid"]))
     if not me["attacking"] or me["attack_target"] != target["guid"]:
         out.append(action(ATTACK, target["guid"]))
-    spell, _, known = me["bar"][0]
+    spell, _, cost, _, _, _, known, _, has_data = me["bar"][0]
     waiting = me["presses"][0][0] and me["presses"][0][4] in (1, 2)  # sent or started
-    if spell and known and me["power"] >= 150 and not waiting:
+    if spell and known and me["power"] >= (cost if has_data else 150) and not waiting:
         out.append(action(CAST, target["guid"], spell=spell, tag=me["tick"] & 0xFFFFFFFF))
     return out
 

@@ -27,14 +27,36 @@ local function choose(obs)
   return fallback
 end
 
+-- Between fights, pick up what the dead are carrying. Returns true while
+-- there is looting to do, so the next fight waits for it.
+local function loot_nearby(obs)
+  if obs.in_combat then return false end
+  if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
+  for _, unit in ipairs(obs.units) do
+    -- The corpse just tried is left alone for a while: its lootable mark
+    -- lingers a moment after it is emptied, and a refusal will not change.
+    local tried = obs.loot and obs.loot.guid == unit.guid and obs.loot.age < 30
+    if unit.lootable and unit.distance < 25 and not tried then
+      if unit.distance > 4 then
+        if not obs.moving then wb.approach(unit.guid, 2) end
+      elseif not obs.moving then
+        wb.loot(unit.guid)
+      end
+      return true
+    end
+  end
+  return false
+end
+
 function decide(obs)
   if obs.dead or memory.resting then return end
+  if loot_nearby(obs) then return end
   local target = choose(obs)
   if memory.target and (not target or target.guid ~= memory.target) then
     for _, unit in ipairs(obs.units) do
       if unit.guid == memory.target and unit.dead then
         memory.kills = memory.kills + 1
-        wb.log("kill " .. memory.kills)
+        wb.log("kill " .. memory.kills .. ": " .. (unit.name or "entry " .. unit.entry))
       end
     end
   end
@@ -51,7 +73,7 @@ function decide(obs)
   local strike = obs.bar[1]
   local last = obs.presses[1]
   local waiting = last and (last.stage == "sent" or last.stage == "started")
-  if strike and strike.known and obs.power >= STRIKE_POWER and not waiting then
+  if strike and strike.known and obs.power >= (strike.cost or STRIKE_POWER) and not waiting then
     wb.cast(strike.spell, target.guid, obs.tick)
   end
 end

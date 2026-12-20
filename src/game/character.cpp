@@ -121,11 +121,21 @@ Character::Character(Loop& loop, Config config)
                    WB_DEBUG(name(), "move ended: %s", last_move_.c_str());
                  }}),
       caster_(world_, [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
+      looter_([this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
       spectator_(loop, bus_, world_),
       bus_(loop) {
   world_.set_listener(&spectator_);
   if (config_.runtime_dir.empty()) config_.runtime_dir = bus::default_runtime_dir();
   brain_spec_ = config_.brain;
+  if (config_.dbc_dir.empty()) {
+    if (const char* dir = getenv("WB_DBC_DIR")) config_.dbc_dir = dir;
+  }
+  if (config_.dbc_dir.empty() && !config_.nav_dir.empty()) {
+    // AzerothCore keeps dbc/ beside mmaps/.
+    size_t slash = config_.nav_dir.find_last_not_of('/');
+    slash = config_.nav_dir.rfind('/', slash);
+    if (slash != std::string::npos) config_.dbc_dir = config_.nav_dir.substr(0, slash) + "/dbc";
+  }
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
   if (config_.nav_dir.empty())
     if (const char* dir = getenv("WB_NAV_DIR")) config_.nav_dir = dir;
@@ -171,6 +181,7 @@ void Character::begin_login() {
   roster_.clear();
   world_.clear(Loop::clock_ms());
   caster_.reset(Loop::clock_ms());
+  looter_.reset(Loop::clock_ms());
   party_.clear();
   party_.invite_from.clear();
   attacking_ = false;
@@ -281,7 +292,7 @@ void Character::stop() {
 
 void Character::finish_stop() {
   if (state_ == State::stopped) return;
-  for (Loop::TimerId* id : {&retry_timer_, &ping_timer_, &stop_timer_, &watchdog_timer_, &brain_timer_}) {
+  for (Loop::TimerId* id : {&retry_timer_, &ping_timer_, &stop_timer_, &watchdog_timer_, &brain_timer_, &names_timer_}) {
     loop_.cancel(*id);
     *id = 0;
   }
@@ -376,6 +387,9 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (caster_.handle(opcode, body, Loop::clock_ms())) return;
       if (on_melee_packet(opcode, body)) return;
       if (on_party_packet(opcode, body)) return;
+      if (looter_.handle(opcode, body, Loop::clock_ms())) return;
+      if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
+      if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
       if (is_relayed_move(opcode)) {
         world_.apply_player_move(body, Loop::clock_ms());
         return;
@@ -511,6 +525,8 @@ void Character::on_login_verify(ByteView body) {
   retries_ = 0;
   last_error_.clear();
   set_state(State::in_world);
+  if (!spells_) spells_ = spell_data(config_.dbc_dir);
+  if (!names_timer_) names_timer_ = loop_.after(1000, [this] { names_tick(); }, 1000);
   if (!brain_ && brain_spec_ != "none") {
     std::string error;
     if (!set_brain(brain_spec_, &error)) WB_ERROR(name(), "brain: %s", error.c_str());
@@ -788,7 +804,7 @@ bool parse_guid(std::string_view text, uint64_t* guid) {
 // Brain
 
 bool Character::set_brain(const std::string& spec, std::string* error) {
-  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid};
+  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid, spells_};
   std::unique_ptr<Brain> next = make_brain(spec, context, error);
   if (!next && !error->empty()) return false;
   brain_ = std::move(next);
@@ -806,7 +822,7 @@ void Character::brain_tick() {
   if (!brain_ || brain_paused_ || stopping_ || state_ != State::in_world || !mover_.placed()) return;
   SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
-                    &observation_);
+                    &observation_, &looter_, spells_);
   brain_->decide(observation_, *this);
 }
 
@@ -890,11 +906,81 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       if (party_.invite_from.empty()) return refused("no pending invitation");
       party_.invite_from.clear();
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
+    case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
     case brain::kLeaveParty:
       if (!party_.in_group) return refused("not in a group");
       return conn_->send(op::CMSG_GROUP_DISBAND) ? 1 : refused("no connection");
     default: return refused(strf("unknown action kind %u", a.kind));
   }
+}
+
+// Asks the server for names somebody wanted, a few at a time. The cache is
+// shared by every character in the process, so each name is asked for once.
+void Character::names_tick() {
+  if (state_ != State::in_world || !conn_) return;
+  for (const Entity& e : world_.entities()) {
+    if (e.type == ObjectType::unit) Names::get().creature(e.entry());
+    else if (e.type == ObjectType::item || e.type == ObjectType::container) Names::get().item(e.entry());
+  }
+  for (const LootAttempt& a : looter_.attempts())
+    for (const LootItem& item : a.items) Names::get().item(item.item);
+  for (uint32_t entry : Names::get().take_wanted_creatures(8)) {
+    Writer w(12);
+    w.u32(entry).u64(0);
+    conn_->send(op::CMSG_CREATURE_QUERY, w);
+  }
+  for (uint32_t entry : Names::get().take_wanted_items(8)) {
+    Writer w(4);
+    w.u32(entry);
+    conn_->send(op::CMSG_ITEM_QUERY_SINGLE, w);
+  }
+}
+
+std::string Character::spell_label(uint32_t id) const {
+  std::string label = spells_ ? spells_->label(id) : "";
+  return label.empty() ? strf("%u", id) : strf("%u %s", id, label.c_str());
+}
+
+std::string Character::unit_label(const Entity& e) {
+  if (e.type == ObjectType::player) return "player";
+  if (const CreatureName* name = Names::get().creature(e.entry())) return name->name;
+  return strf("entry %u", e.entry());
+}
+
+std::string Character::loots_text() {
+  looter_.expire(Loop::clock_ms());
+  std::string out;
+  for (const LootAttempt& a : looter_.attempts()) {
+    out += strf("loot %llu of %llx: %s", static_cast<unsigned long long>(a.id),
+                static_cast<unsigned long long>(a.guid), loot_stage_name(a.stage));
+    if (a.stage == LootAttempt::Stage::failed) out += strf(" (server error %u)", a.error);
+    if (a.gold) out += strf(", %u copper%s", a.gold, a.gold_taken ? "" : " not taken");
+    for (const LootItem& item : a.items) {
+      const ItemName* name = Names::get().item(item.item);
+      out += strf(", %ux %s%s", item.count, name ? name->name.c_str() : strf("item %u", item.item).c_str(),
+                  item.taken ? "" : " (not taken)");
+    }
+    if (a.inventory_errors) out += strf(", %u refused by the bags", a.inventory_errors);
+    if (!a.note.empty()) out += " (" + a.note + ")";
+    out += "\n";
+  }
+  return out.empty() ? "no loot attempts yet\n" : out;
+}
+
+std::string Character::inventory_text() {
+  std::string out;
+  if (const Entity* me = world_.find(self_.guid)) {
+    uint32_t copper = me->u32(field::PLAYER_COINAGE);
+    out += strf("money: %ug %us %uc\n", copper / 10000, copper / 100 % 100, copper % 100);
+  }
+  for (const Entity& e : world_.entities()) {
+    if ((e.type != ObjectType::item && e.type != ObjectType::container) || e.u64(field::ITEM_OWNER) != self_.guid)
+      continue;
+    const ItemName* name = Names::get().item(e.entry());
+    out += strf("%ux %s (item %u)\n", e.u32(field::ITEM_STACK_COUNT) ? e.u32(field::ITEM_STACK_COUNT) : 1,
+                name ? name->name.c_str() : "?", e.entry());
+  }
+  return out;
 }
 
 bool Character::invite(std::string_view name) {
@@ -1076,8 +1162,9 @@ std::string Character::presses_text(size_t count) {
   std::string out;
   for (size_t i = all.size() > count ? all.size() - count : 0; i < all.size(); ++i) {
     const Press& p = all[i];
-    out += strf("press %llu spell %u target %llx: %s", static_cast<unsigned long long>(p.id),
-                p.spell, static_cast<unsigned long long>(p.target.unit), stage_name(p.stage));
+    out += strf("press %llu %s on %llx: %s", static_cast<unsigned long long>(p.id),
+                spell_label(p.spell).c_str(), static_cast<unsigned long long>(p.target.unit),
+                stage_name(p.stage));
     if (p.stage == Press::Stage::started) out += strf(" (%u ms cast)", p.cast_time_ms);
     if (p.stage == Press::Stage::launched) out += strf(" (hit %u, missed %u)", p.hits, p.misses);
     if (p.stage == Press::Stage::failed)
@@ -1096,7 +1183,7 @@ std::string Character::auras_text(uint64_t guid) {
   uint64_t now = Loop::clock_ms();
   std::string out;
   for (const Aura& a : e->auras) {
-    out += strf("slot %-3u spell %-6u %s stacks %u caster %llx", a.slot, a.spell,
+    out += strf("slot %-3u %s, %s, stacks %u, caster %llx", a.slot, spell_label(a.spell).c_str(),
                 a.harmful() ? "harmful" : "helpful", a.stacks, static_cast<unsigned long long>(a.caster));
     if (a.expires_ms) out += strf(" %.1f s left", a.expires_ms > now ? static_cast<double>(a.expires_ms - now) / 1000.0 : 0.0);
     out += "\n";
@@ -1111,10 +1198,11 @@ std::string Character::combat_text(size_t count) {
   std::string out;
   for (size_t i = log.size() > count ? log.size() - count : 0; i < log.size(); ++i) {
     const CombatEvent& e = log[i];
-    out += strf("%5.1f s ago  %-5s %llx -> %llx  spell %-6u amount %u%s\n",
+    out += strf("%5.1f s ago  %-5s %llx -> %llx  %s%samount %u%s\n",
                 static_cast<double>(now - e.at_ms) / 1000.0, kinds[e.kind],
                 static_cast<unsigned long long>(e.source), static_cast<unsigned long long>(e.target),
-                e.spell, e.amount, e.over ? strf(" (over %u)", e.over).c_str() : "");
+                e.spell ? spell_label(e.spell).c_str() : "", e.spell ? "  " : "", e.amount,
+                e.over ? strf(" (over %u)", e.over).c_str() : "");
   }
   return out.empty() ? "no combat yet\n" : out;
 }
@@ -1151,11 +1239,11 @@ std::string Character::near_text(float radius) {
       break;
     }
     Vec3 p = e->position_at(now);
-    out += strf("%5.1f yd  %-6s guid %016llx entry %-6u level %-2u hp %u/%u%s%s%s\n",
-                distance(origin, p), object_type_name(e->type),
-                static_cast<unsigned long long>(e->guid), e->entry(), e->level(), e->health(),
-                e->max_health(), e->spline.active(now) ? " moving" : "",
-                e->in_combat() ? " combat" : "", e->dead() ? " dead" : "");
+    out += strf("%5.1f yd  %016llx  %-24s level %-2u hp %u/%u%s%s%s%s\n", distance(origin, p),
+                static_cast<unsigned long long>(e->guid), unit_label(*e).c_str(), e->level(),
+                e->health(), e->max_health(), e->spline.active(now) ? " moving" : "",
+                e->in_combat() ? " combat" : "", e->dead() ? " dead" : "",
+                (e->u32(field::UNIT_DYNAMIC_FLAGS) & field::kDynLootable) ? " lootable" : "");
   }
   return out.empty() ? "nothing nearby\n" : out;
 }
@@ -1204,6 +1292,27 @@ std::string Character::ctl(std::string_view command) {
       mover_.face(static_cast<float>(atof(std::string(rest).c_str())));
     }
     return "facing\n";
+  }
+  if (verb == "loot") {
+    uint64_t guid = 0;
+    if (!parse_guid(rest, &guid)) return "usage: loot <guid>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    return strf("loot %llu: opening\n", static_cast<unsigned long long>(looter_.open(guid, Loop::clock_ms())));
+  }
+  if (verb == "loots") return loots_text();
+  if (verb == "inventory") return inventory_text();
+  if (verb == "spell") {
+    SpellInfo info;
+    auto id = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
+    if (!spells_) return "no spell data (set dbc_dir)\n";
+    if (!spells_->find(id, &info)) return "no such spell\n";
+    const Entity* me = world_.find(self_.guid);
+    return strf("%s\npower_type=%u cost=%u (+%u%% of base mana = %u for me)\ncast_time_ms=%u cooldown_ms=%u\n"
+                "range=%.0f-%.0f (friend %.0f)\nknown=%s\n",
+                spells_->label(id).c_str(), info.power_type, info.cost, info.cost_percent,
+                info.cost_for(me ? me->u32(field::UNIT_BASE_MANA) : 0), info.cast_time_ms,
+                info.cooldown_ms, info.range_min, info.range_max, info.range_max_friend,
+                caster_.knows(id) ? "yes" : "no");
   }
   if (verb == "group") return group_text();
   if (verb == "invite") return rest.empty() ? "usage: invite <name>\n" : sent(invite(rest));
@@ -1274,7 +1383,8 @@ std::string Character::ctl(std::string_view command) {
     if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
     SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
     brain::Observation o;
-    build_observation(self, world_, caster_, mover_, party_, config_.bar, brain_ticks_, Loop::clock_ms(), &o);
+    build_observation(self, world_, caster_, mover_, party_, config_.bar, brain_ticks_, Loop::clock_ms(), &o,
+                      &looter_, spells_);
     return observation_text(o);
   }
   if (verb == "cast") {
@@ -1297,7 +1407,7 @@ std::string Character::ctl(std::string_view command) {
     std::string out = strf("%zu known:", caster_.known().size());
     std::vector<uint32_t> ids(caster_.known().begin(), caster_.known().end());
     std::sort(ids.begin(), ids.end());
-    for (uint32_t id : ids) out += strf(" %u", id);
+    for (uint32_t id : ids) out += spells_ ? "\n  " + spell_label(id) : strf(" %u", id);
     return out + "\n";
   }
   if (verb == "auras") {
@@ -1337,7 +1447,7 @@ std::string Character::ctl(std::string_view command) {
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
-         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
+         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

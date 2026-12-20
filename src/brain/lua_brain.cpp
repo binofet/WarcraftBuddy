@@ -32,6 +32,8 @@
 
 #include "base/log.h"
 #include "crypto/crypto.h"
+#include "game/names.h"
+#include "game/update_fields.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -107,6 +109,13 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "spell", static_cast<double>(b.spell));
     set(L, "known", b.known != 0);
     set(L, "cooldown", static_cast<double>(b.cooldown_s));
+    if (b.has_data) {
+      set(L, "cost", static_cast<double>(b.cost));
+      set(L, "power_type", static_cast<double>(b.power_type));
+      set(L, "cast_time", static_cast<double>(b.cast_time_s));
+      set(L, "range", static_cast<double>(b.range));
+      set(L, "range_friend", static_cast<double>(b.range_friend));
+    }
     lua_rawseti(L, -2, ++n);
   }
   lua_setfield(L, -2, "bar");
@@ -132,6 +141,22 @@ void push_observation(lua_State* L, const Observation& o) {
 
   push_auras(L, o.auras, kSelfAuraSlots);
   lua_setfield(L, -2, "auras");
+
+  set(L, "money", static_cast<double>(o.money));
+  set(L, "base_mana", static_cast<double>(o.base_mana));
+  if (o.loot.id) {
+    static const char* const stages[] = {"not_sent", "opening", "taking", "done", "failed", "unknown"};
+    lua_createtable(L, 0, 8);
+    set(L, "id", static_cast<double>(o.loot.id));
+    set_guid(L, "guid", o.loot.guid);
+    set(L, "stage", stages[o.loot.stage < 6 ? o.loot.stage : 5]);
+    set(L, "gold", static_cast<double>(o.loot.gold));
+    set(L, "taken", static_cast<double>(o.loot.items_taken));
+    set(L, "left", static_cast<double>(o.loot.items_left));
+    set(L, "age", static_cast<double>(o.loot.age_s));
+    if (o.loot.stage == 4) set(L, "error", static_cast<double>(o.loot.error));
+    lua_setfield(L, -2, "loot");
+  }
 
   set_guid(L, "party_leader", o.party_leader);
   set(L, "is_leader", o.is_leader != 0);
@@ -190,6 +215,9 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "targeting_me", u.targeting_me != 0);
     set(L, "in_party", u.in_party != 0);
     set(L, "dead", u.health == 0);
+    set(L, "lootable", (u.dynamic_flags & field::kDynLootable) != 0);
+    if (u.entry)
+      if (const CreatureName* name = Names::get().creature(u.entry)) set(L, "name", name->name.c_str());
     push_auras(L, u.auras, kUnitAuraSlots);
     lua_setfield(L, -2, "auras");
     lua_rawseti(L, -2, i + 1);
@@ -517,6 +545,42 @@ class LuaBrain final : public Brain {
     a.kind = kLeaveParty;
     return finish(L, a);
   }
+  static int l_loot(lua_State* L) {  // wb.loot(guid): open, take everything, close.
+    Action a{};
+    a.kind = kLoot;
+    a.guid = check_guid(L, 1);
+    return finish(L, a);
+  }
+  static int l_spell(lua_State* L) {  // wb.spell(id) -> facts from the client data, or nil.
+    LuaBrain* brain = self(L);
+    SpellInfo info;
+    auto id = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    if (!brain->context_.spells || !brain->context_.spells->find(id, &info)) return 0;
+    lua_createtable(L, 0, 10);
+    lua_pushlstring(L, info.name.data(), info.name.size()), lua_setfield(L, -2, "name");
+    lua_pushlstring(L, info.rank.data(), info.rank.size()), lua_setfield(L, -2, "rank");
+    set(L, "power_type", static_cast<double>(info.power_type));
+    set(L, "cost", static_cast<double>(info.cost));
+    set(L, "cost_percent", static_cast<double>(info.cost_percent));
+    set(L, "cast_time", static_cast<double>(info.cast_time_ms) / 1000.0);
+    set(L, "cooldown", static_cast<double>(info.cooldown_ms) / 1000.0);
+    set(L, "range_min", static_cast<double>(info.range_min));
+    set(L, "range", static_cast<double>(info.range_max));
+    set(L, "range_friend", static_cast<double>(info.range_max_friend));
+    return 1;
+  }
+  static int l_creature_name(lua_State* L) {  // nil until the server has answered.
+    const CreatureName* name = Names::get().creature(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!name) return 0;
+    lua_pushstring(L, name->name.c_str());
+    return 1;
+  }
+  static int l_item_name(lua_State* L) {
+    const ItemName* name = Names::get().item(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!name) return 0;
+    lua_pushstring(L, name->name.c_str());
+    return 1;
+  }
   static int l_include(lua_State* L) {
     LuaBrain* brain = self(L);
     size_t n = 0;
@@ -581,7 +645,8 @@ class LuaBrain final : public Brain {
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
-        {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}};
+        {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
+        {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);

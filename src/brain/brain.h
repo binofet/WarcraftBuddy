@@ -12,7 +12,9 @@
 
 #include "brain/contract.h"
 #include "bus/bus.h"
+#include "data/spells.h"
 #include "game/caster.h"
+#include "game/loot.h"
 #include "game/mover.h"
 #include "game/party.h"
 #include "game/world.h"
@@ -53,6 +55,7 @@ struct BrainContext {
   std::string runtime_dir;
   std::string name;   // The character's name.
   uint64_t guid = 0;
+  const SpellData* spells = nullptr;
 };
 
 // "none", "lua:<script path>" or "external:<socket path>". Returns null with
@@ -73,7 +76,8 @@ struct SelfView {
 // sort of the units in view.
 void build_observation(const SelfView& self, const World& world, Caster& caster, Mover& mover,
                        const Party& party, const std::vector<uint32_t>& bar, uint64_t tick, uint64_t now_ms,
-                       brain::Observation* out);
+                       brain::Observation* out, Looter* looter = nullptr,
+                       const SpellData* spells = nullptr);
 
 // A short human-readable rendering, for `wb ctl <name> obs`.
 std::string observation_text(const brain::Observation& observation);

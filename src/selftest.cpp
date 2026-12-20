@@ -13,7 +13,10 @@
 #include "crypto/crypto.h"
 #include "base/log.h"
 #include "brain/brain.h"
+#include "data/spells.h"
 #include "game/caster.h"
+#include "game/loot.h"
+#include "game/names.h"
 #include "game/mover.h"
 #include "game/world.h"
 #include "net/opcodes.h"
@@ -875,6 +878,132 @@ static void test_party() {
   rmdir(dir.c_str());
 }
 
+static void test_names_and_loot() {
+  using namespace brain;
+  // Names: asked for once, then served from the cache.
+  Names& names = Names::get();
+  CHECK(!names.creature(299) && names.take_wanted_creatures(8) == std::vector<uint32_t>{299});
+  CHECK(!names.creature(299) && names.take_wanted_creatures(8).empty());
+  Writer wolf;
+  wolf.u32(299).cstr("Young Wolf").u8(0).u8(0).u8(0).cstr("").cstr("").u32(0).u32(1).u32(1).u32(0);
+  CHECK(names.apply_creature(wolf) && names.creature(299) && names.creature(299)->name == "Young Wolf" &&
+        names.creature(299)->type == 1);
+  Writer missing;
+  missing.u32(77777 | 0x80000000u);
+  names.creature(77777);
+  names.take_wanted_creatures(8);
+  CHECK(names.apply_creature(missing) && !names.creature(77777) && names.take_wanted_creatures(8).empty());
+  Writer fang;
+  fang.u32(7073).u32(15).u32(0).u32(0xffffffff).cstr("Broken Fang").u8(0).u8(0).u8(0).u32(6002).u32(0);
+  names.item(7073);
+  CHECK(names.apply_item(fang) && names.item(7073)->name == "Broken Fang" && names.item(7073)->quality == 0);
+  Writer cut;
+  cut.u32(300).cstr("Half");
+  CHECK(!names.apply_creature(cut) && !names.creature(300));
+
+  // Loot: open, take the money and both items, close.
+  const uint64_t corpse = 0xF130000123000001ull;
+  std::vector<uint32_t> sent;
+  Looter looter([&](uint32_t opcode, ByteView) { return sent.push_back(opcode), true; });
+  auto response = [&](uint64_t guid, uint32_t gold, bool second_needs_roll) {
+    Writer w;
+    w.u64(guid).u8(1).u32(gold).u8(2);
+    w.u8(0).u32(7073).u32(1).u32(0).u32(0).u32(0).u8(0);
+    w.u8(1).u32(2672).u32(2).u32(0).u32(0).u32(0).u8(second_needs_roll ? 1 : 0);
+    return w;
+  };
+  auto removed = [](uint8_t slot) {
+    Writer w;
+    w.u8(slot);
+    return w;
+  };
+  uint64_t first = looter.open(corpse, 1000);
+  CHECK(sent == std::vector<uint32_t>{op::CMSG_LOOT} && looter.last()->stage == LootAttempt::Stage::opening);
+  CHECK(looter.handle(op::SMSG_LOOT_RESPONSE, response(corpse, 12, false), 1100));
+  CHECK(looter.last()->stage == LootAttempt::Stage::taking && looter.last()->gold == 12 &&
+        looter.last()->items.size() == 2 && sent.size() == 4 && sent[1] == op::CMSG_LOOT_MONEY &&
+        sent[2] == op::CMSG_AUTOSTORE_LOOT_ITEM);
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(0), 1150);
+  looter.handle(op::SMSG_LOOT_CLEAR_MONEY, {}, 1160);
+  CHECK(looter.last()->stage == LootAttempt::Stage::taking);  // One item still to come.
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(1), 1200);
+  CHECK(looter.last()->id == first && looter.last()->stage == LootAttempt::Stage::done &&
+        looter.last()->taken() == 2 && looter.last()->gold_taken && sent.back() == op::CMSG_LOOT_RELEASE);
+
+  // The server refuses (too far, not ours): failed, with its code.
+  looter.open(corpse + 1, 2000);
+  Writer refused;
+  refused.u64(corpse + 1).u8(0).u8(4);
+  looter.handle(op::SMSG_LOOT_RESPONSE, refused, 2050);
+  CHECK(looter.last()->stage == LootAttempt::Stage::failed && looter.last()->error == 4);
+
+  // No answer at all: unknown, never assumed either way.
+  looter.open(corpse + 2, 3000);
+  looter.expire(7000);
+  CHECK(looter.last()->stage == LootAttempt::Stage::opening);
+  looter.expire(9000);
+  CHECK(looter.last()->stage == LootAttempt::Stage::unknown);
+
+  // An item that needs a roll is left; the window is closed with it inside
+  // and the attempt says so.
+  looter.open(corpse + 3, 10000);
+  looter.handle(op::SMSG_LOOT_RESPONSE, response(corpse + 3, 0, true), 10050);
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(0), 10100);
+  CHECK(looter.last()->stage == LootAttempt::Stage::done && looter.last()->taken() == 1 &&
+        looter.last()->items.size() == 2);
+  // A full bag: the item never leaves, and the window is closed on timeout.
+  looter.open(corpse + 4, 20000);
+  looter.handle(op::SMSG_LOOT_RESPONSE, response(corpse + 4, 0, false), 20050);
+  Writer bag_full;
+  bag_full.u8(50).u64(0).u64(0).u8(0);
+  looter.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, bag_full, 20100);
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(1), 20150);
+  CHECK(looter.last()->stage == LootAttempt::Stage::taking && looter.last()->inventory_errors == 1);
+  size_t before = sent.size();
+  looter.expire(26000);
+  CHECK(looter.last()->stage == LootAttempt::Stage::done && looter.last()->taken() == 1 &&
+        !looter.last()->note.empty() && sent.size() == before + 1 && sent.back() == op::CMSG_LOOT_RELEASE);
+
+  // In the observation.
+  Loop loop;
+  World world;
+  Writer create;
+  create.u32(1).u8(2);
+  packed(create, 7);
+  create.u8(4).u16(0x40).f32(0).f32(0).f32(0).f32(0);
+  create.u8(1).u32(1u << 24).u32(60);
+  std::string error;
+  CHECK(world.apply_update(create, false, 1000, &error));
+  Caster caster(world, [](uint32_t, ByteView) { return true; });
+  Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
+  mover.place(7, {0, 0, 0}, 0);
+  Party party;
+  Observation o;
+  build_observation(SelfView{7, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {78}, 1, 27000, &o, &looter);
+  CHECK(o.loot.guid == corpse + 4 && o.loot.stage == 3 && o.loot.items_taken == 1 && o.loot.items_left == 1 &&
+        o.loot.age_s == 7 && o.bar[0].spell == 78 && !o.bar[0].has_data);
+}
+
+// Needs the client's DBC files; set WB_DBC_DIR to exercise it.
+static void test_spell_data() {
+  const char* dir = getenv("WB_DBC_DIR");
+  if (!dir || !*dir) {
+    fprintf(stderr, "spell data: skipped (set WB_DBC_DIR to the dbc directory)\n");
+    return;
+  }
+  const SpellData* spells = spell_data(dir);
+  CHECK(spells != nullptr && spell_data("/nonexistent") == nullptr && spell_data("") == nullptr);
+  if (!spells) return;
+  SpellInfo holy, strike, none;
+  CHECK(spells->find(635, &holy) && holy.name == "Holy Light" && holy.rank == "Rank 1");
+  CHECK(holy.power_type == 0 && holy.cost == 0 && holy.cost_percent == 29 && holy.cast_time_ms == 2500 &&
+        holy.range_max == 40 && holy.cost_for(60) == 17);
+  CHECK(spells->find(78, &strike) && strike.name == "Heroic Strike" && strike.power_type == 1 &&
+        strike.cost == 150 && strike.cast_time_ms == 0);
+  CHECK(!spells->find(2000000, &none) && spells->label(635) == "Holy Light (Rank 1)" && spells->label(2000000).empty());
+  fprintf(stderr, "spell data: %zu spells\n", spells->count());
+}
+
 // A consumer that takes a snapshot and then follows the stream ends up with
 // the same entities as the world model it is watching.
 static void test_spectator() {
@@ -1044,6 +1173,8 @@ int main() {
   test_brain();
   test_lua_brain();
   test_party();
+  test_names_and_loot();
+  test_spell_data();
   test_spectator();
   test_nav();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);

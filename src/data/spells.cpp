@@ -1,0 +1,146 @@
+#include "data/spells.h"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cstring>
+#include <map>
+#include <memory>
+
+#include "base/log.h"
+
+namespace wb {
+namespace {
+
+uint32_t u32_at(const uint8_t* record, uint32_t field) {
+  uint32_t v;
+  memcpy(&v, record + size_t{field} * 4, 4);
+  return v;
+}
+float f32_at(const uint8_t* record, uint32_t field) {
+  float v;
+  memcpy(&v, record + size_t{field} * 4, 4);
+  return v;
+}
+
+// Spell.dbc, 3.3.5a (build 12340).
+constexpr uint32_t kCastTimeIndex = 28, kRecovery = 29, kCategoryRecovery = 30, kPowerType = 41,
+                   kCost = 42, kRangeIndex = 46, kName = 136, kRank = 153, kCostPercent = 204,
+                   kSpellFields = 234;
+
+}  // namespace
+
+bool SpellData::map(const std::string& path, uint32_t min_fields, Table* out) {
+  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  struct stat st {};
+  bool ok = fstat(fd, &st) == 0 && st.st_size >= 20;
+  void* base = ok ? mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
+  close(fd);
+  if (base == MAP_FAILED) return false;
+  // Lookups are scattered single records: do not read around them.
+  madvise(base, static_cast<size_t>(st.st_size), MADV_RANDOM);
+  Table t;
+  t.base = static_cast<const uint8_t*>(base);
+  t.size = static_cast<size_t>(st.st_size);
+  memcpy(&t.records, t.base + 4, 4);
+  memcpy(&t.fields, t.base + 8, 4);
+  memcpy(&t.record_size, t.base + 12, 4);
+  memcpy(&t.string_size, t.base + 16, 4);
+  if (memcmp(t.base, "WDBC", 4) != 0 || t.fields < min_fields || t.record_size != t.fields * 4 ||
+      20 + uint64_t{t.records} * t.record_size + t.string_size != t.size) {
+    munmap(base, t.size);
+    return false;
+  }
+  // Records are sorted by id in every client file seen. Check a sample
+  // rather than all of them, so opening the file does not fault in all of it.
+  t.sorted = true;
+  uint32_t step = t.records > 4096 ? t.records / 512 : 1;
+  for (uint32_t i = step; i < t.records && t.sorted; i += step)
+    t.sorted = u32_at(t.record(i - step), 0) < u32_at(t.record(i), 0);
+  *out = t;
+  return true;
+}
+
+const uint8_t* SpellData::Table::find(uint32_t id) const {
+  if (!sorted) {
+    for (uint32_t i = 0; i < records; ++i)
+      if (u32_at(record(i), 0) == id) return record(i);
+    return nullptr;
+  }
+  uint32_t lo = 0, hi = records;
+  while (lo < hi) {
+    uint32_t mid = lo + (hi - lo) / 2;
+    uint32_t at = u32_at(record(mid), 0);
+    if (at == id) return record(mid);
+    if (at < id) lo = mid + 1;
+    else hi = mid;
+  }
+  return nullptr;
+}
+
+std::string_view SpellData::Table::string(uint32_t offset) const {
+  if (offset >= string_size) return {};
+  const char* start = reinterpret_cast<const char*>(base + 20 + size_t{records} * record_size + offset);
+  return {start, strnlen(start, string_size - offset)};
+}
+
+SpellData::SpellData(const std::string& dir) {
+  if (!map(dir + "/Spell.dbc", kSpellFields, &spell_)) return;
+  map(dir + "/SpellCastTimes.dbc", 2, &cast_times_);
+  map(dir + "/SpellRange.dbc", 5, &ranges_);
+}
+
+SpellData::~SpellData() {
+  for (Table* t : {&spell_, &cast_times_, &ranges_})
+    if (t->base) munmap(const_cast<uint8_t*>(t->base), t->size);
+}
+
+bool SpellData::find(uint32_t id, SpellInfo* out) const {
+  const uint8_t* r = spell_.records ? spell_.find(id) : nullptr;
+  if (!r) return false;
+  SpellInfo s;
+  s.id = id;
+  s.name = spell_.string(u32_at(r, kName));
+  s.rank = spell_.string(u32_at(r, kRank));
+  s.power_type = static_cast<uint8_t>(u32_at(r, kPowerType));
+  s.cost = u32_at(r, kCost);
+  s.cost_percent = u32_at(r, kCostPercent);
+  uint32_t own = u32_at(r, kRecovery), category = u32_at(r, kCategoryRecovery);
+  s.cooldown_ms = own > category ? own : category;
+  if (const uint8_t* t = cast_times_.records ? cast_times_.find(u32_at(r, kCastTimeIndex)) : nullptr) {
+    auto base = static_cast<int32_t>(u32_at(t, 1));
+    s.cast_time_ms = base > 0 ? static_cast<uint32_t>(base) : 0;
+  }
+  if (const uint8_t* t = ranges_.records ? ranges_.find(u32_at(r, kRangeIndex)) : nullptr) {
+    s.range_min = f32_at(t, 1);
+    s.range_max = f32_at(t, 3);
+    s.range_max_friend = f32_at(t, 4);
+  }
+  *out = s;
+  return true;
+}
+
+std::string SpellData::label(uint32_t id) const {
+  SpellInfo s;
+  if (!find(id, &s)) return "";
+  std::string out(s.name);
+  if (!s.rank.empty()) out += " (" + std::string(s.rank) + ")";
+  return out;
+}
+
+const SpellData* spell_data(const std::string& dir) {
+  if (dir.empty()) return nullptr;
+  static std::map<std::string, std::unique_ptr<SpellData>> loaded;
+  auto it = loaded.find(dir);
+  if (it == loaded.end()) {
+    it = loaded.emplace(dir, std::make_unique<SpellData>(dir)).first;
+    if (it->second->ok()) WB_INFO("data", "%zu spells from %s", it->second->count(), dir.c_str());
+    else WB_WARN("data", "no usable Spell.dbc in %s", dir.c_str());
+  }
+  return it->second->ok() ? it->second.get() : nullptr;
+}
+
+}  // namespace wb

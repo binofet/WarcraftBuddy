@@ -41,6 +41,9 @@ add_library(wbcore STATIC
   src/game/mover.cpp
   src/game/caster.cpp
   src/game/party.cpp
+  src/game/names.cpp
+  src/game/loot.cpp
+  src/data/spells.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
   src/spectator/spectator.cpp

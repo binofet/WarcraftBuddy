@@ -38,6 +38,9 @@ enum : uint16_t {
   UNIT_DYNAMIC_FLAGS = 0x4f,
   UNIT_CREATED_BY_SPELL = 0x51,
   UNIT_NPC_FLAGS = 0x52,
+  UNIT_BASE_MANA = 0x78,
+  ITEM_OWNER = 0x06,           // 2
+  ITEM_STACK_COUNT = 0x0e,
   UNIT_END = 0x94,
 
   PLAYER_FLAGS = 0x96,
