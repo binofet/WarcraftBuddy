@@ -71,6 +71,7 @@ bool load_config(const std::string& path, Config* config, std::string* error) {
     else if (key == "auth_host") config->auth_host = value;
     else if (key == "auth_port") config->auth_port = static_cast<uint16_t>(atoi(value.c_str()));
     else if (key == "runtime_dir") config->runtime_dir = value;
+    else if (key == "nav_dir") config->nav_dir = resolve(path, value);
     else if (key == "credentials") credentials = resolve(path, value);
     else {
       *error = path + ":" + std::to_string(number) + ": unknown key '" + key + "'";

@@ -29,7 +29,8 @@ int usage() {
         "                            create a character (one request, with readback)\n"
         "  wb ps                     list running characters\n"
         "  wb ctl <character> <command...>\n"
-        "                            status | world | near [yards] | peers | say | party | whisper | tell | quit\n"
+        "                            status | world | near | goto | path | stop | face | peers |\n"
+        "                            say | party | whisper | tell | quit\n"
         "options: -v (debug log)   environment: WB_RUNTIME_DIR\n",
         stderr);
   return 2;

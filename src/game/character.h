@@ -14,6 +14,7 @@
 #include "base/loop.h"
 #include "bus/bus.h"
 #include "game/config.h"
+#include "game/mover.h"
 #include "game/world.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -95,9 +96,11 @@ class Character {
   void on_name_query(ByteView body);
   void on_teleport_ack(ByteView body);
   void on_new_world(ByteView body);
-  Vec3 self_position() const;
-  std::string world_text() const;
-  std::string near_text(float radius) const;
+  Vec3 self_position();
+  std::string world_text();
+  std::string near_text(float radius);
+  std::string go_to(const Vec3& goal, bool dry_run);
+  void place_self_from_world();
   void send_ping();
 
   // Chat.
@@ -109,7 +112,7 @@ class Character {
   // Peer bus.
   void on_bus(const bus::Message& message, const sockaddr_un& from, socklen_t from_len);
   std::string ctl(std::string_view command);
-  std::string status_text() const;
+  std::string status_text();
 
   Loop& loop_;
   Config config_;
@@ -142,6 +145,9 @@ class Character {
   std::vector<CharacterSummary> roster_;
   CharacterSummary self_;
   World world_;
+  Mover mover_;
+  bool mover_placed_ = false;
+  std::string last_move_;
   float orientation_ = 0;
 
   uint32_t ping_seq_ = 0;

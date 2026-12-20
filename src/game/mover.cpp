@@ -1,0 +1,305 @@
+#include "game/mover.h"
+
+#include <cmath>
+
+#include "net/opcodes.h"
+
+namespace wb {
+namespace {
+
+constexpr uint64_t kHeartbeatMs = 500;
+constexpr float kArriveEpsilon = 0.02f;
+constexpr float kGravity = 19.29110527038574f;
+
+struct SpeedOrder {
+  uint16_t order;
+  uint16_t ack;
+  Speed which;
+};
+constexpr SpeedOrder kSpeedOrders[] = {
+    {op::SMSG_FORCE_WALK_SPEED_CHANGE, op::CMSG_FORCE_WALK_SPEED_CHANGE_ACK, kWalk},
+    {op::SMSG_FORCE_RUN_SPEED_CHANGE, op::CMSG_FORCE_RUN_SPEED_CHANGE_ACK, kRun},
+    {op::SMSG_FORCE_RUN_BACK_SPEED_CHANGE, op::CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK, kRunBack},
+    {op::SMSG_FORCE_SWIM_SPEED_CHANGE, op::CMSG_FORCE_SWIM_SPEED_CHANGE_ACK, kSwim},
+    {op::SMSG_FORCE_SWIM_BACK_SPEED_CHANGE, op::CMSG_FORCE_SWIM_BACK_SPEED_CHANGE_ACK, kSwimBack},
+    {op::SMSG_FORCE_TURN_RATE_CHANGE, op::CMSG_FORCE_TURN_RATE_CHANGE_ACK, kTurn},
+    {op::SMSG_FORCE_FLIGHT_SPEED_CHANGE, op::CMSG_FORCE_FLIGHT_SPEED_CHANGE_ACK, kFlight},
+    {op::SMSG_FORCE_FLIGHT_BACK_SPEED_CHANGE, op::CMSG_FORCE_FLIGHT_BACK_SPEED_CHANGE_ACK, kFlightBack},
+    {op::SMSG_FORCE_PITCH_RATE_CHANGE, op::CMSG_FORCE_PITCH_RATE_CHANGE_ACK, kPitch},
+};
+
+void write_packed(Writer& w, uint64_t guid) {
+  uint8_t mask = 0, bytes[8];
+  size_t n = 0;
+  for (int i = 0; i < 8; ++i)
+    if (auto b = static_cast<uint8_t>(guid >> (8 * i))) {
+      mask = static_cast<uint8_t>(mask | (1u << i));
+      bytes[n++] = b;
+    }
+  w.u8(mask).bytes({bytes, n});
+}
+
+float heading(const Vec3& from, const Vec3& to) {
+  float o = std::atan2(to.y - from.y, to.x - from.x);
+  return o < 0 ? o + 6.2831853f : o;
+}
+
+float flat_distance(const Vec3& a, const Vec3& b) {
+  return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+}  // namespace
+
+void Mover::place(uint64_t guid, const Vec3& position, float orientation) {
+  if (moving()) end(false, "moved by the server");
+  loop_.cancel(land_timer_);
+  land_timer_ = 0;
+  guid_ = guid;
+  position_ = position;
+  orientation_ = orientation;
+  flags_ &= moveflag::kRoot;
+  last_ms_ = Loop::clock_ms();
+}
+
+void Mover::reset() {
+  loop_.cancel(timer_);
+  loop_.cancel(land_timer_);
+  timer_ = land_timer_ = 0;
+  bool was_moving = moving();
+  path_.clear();
+  next_ = 0;
+  guid_ = 0;
+  flags_ = 0;
+  if (was_moving && hooks_.finished) hooks_.finished(false, "disconnected");
+}
+
+void Mover::write_info(Writer& w) const {
+  w.u32(flags_).u16(0).u32(hooks_.ticks());
+  w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
+  w.u32(0);  // Fall time.
+}
+
+void Mover::send_move(uint16_t opcode) {
+  Writer w(48);
+  write_packed(w, guid_);
+  write_info(w);
+  if (hooks_.send(opcode, w)) ++packets_sent_;
+  if (hooks_.moved) hooks_.moved(position_, orientation_, flags_);
+}
+
+float Mover::remaining_yards() const {
+  if (path_.empty()) return 0;
+  float total = distance(position_, path_[next_]);
+  for (size_t i = next_ + 1; i < path_.size(); ++i) total += distance(path_[i - 1], path_[i]);
+  return total;
+}
+
+Vec3 Mover::position() {
+  advance();
+  return position_;
+}
+
+// Moves position_ along the path by the time elapsed since the last call.
+void Mover::advance() {
+  uint64_t now = Loop::clock_ms();
+  uint64_t elapsed = now - last_ms_;
+  last_ms_ = now;
+  if (path_.empty() || rooted() || elapsed == 0) return;
+  float budget = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun] *
+                 static_cast<float>(elapsed) / 1000.0f;
+  while (next_ < path_.size()) {
+    const Vec3& target = path_[next_];
+    // Speed is measured over the ground; height follows the terrain.
+    float leg = flat_distance(position_, target);
+    if (budget + kArriveEpsilon < leg) {
+      float t = budget / leg;
+      position_.x += (target.x - position_.x) * t;
+      position_.y += (target.y - position_.y) * t;
+      position_.z += (target.z - position_.z) * t;
+      if (hooks_.ground) hooks_.ground(&position_);
+      return;
+    }
+    budget -= leg;
+    position_ = target;
+    ++next_;
+    if (next_ < path_.size()) {
+      if (flat_distance(position_, path_[next_]) > kArriveEpsilon)
+        orientation_ = heading(position_, path_[next_]);
+      turned_ = true;
+    }
+  }
+}
+
+void Mover::schedule() {
+  loop_.cancel(timer_);
+  timer_ = 0;
+  if (path_.empty()) return;
+  uint64_t delay = kHeartbeatMs;
+  float speed = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun];
+  if (!rooted() && speed > 0) {
+    // Wake exactly at the next waypoint when it comes before the heartbeat.
+    auto to_waypoint = static_cast<uint64_t>(
+        flat_distance(position_, path_[next_]) / speed * 1000.0f) + 1;
+    if (to_waypoint < delay) delay = to_waypoint;
+  }
+  timer_ = loop_.after(delay, [this] { on_timer(); });
+}
+
+void Mover::on_timer() {
+  timer_ = 0;
+  advance();
+  if (next_ >= path_.size()) return end(true, "arrived");
+  if (rooted()) return schedule();
+  if (turned_) {
+    turned_ = false;
+    send_move(op::MSG_MOVE_SET_FACING);
+  } else {
+    send_move(op::MSG_MOVE_HEARTBEAT);
+  }
+  schedule();
+}
+
+bool Mover::follow(std::vector<Vec3> path) {
+  if (!placed() || path.size() < 2) return false;
+  for (const Vec3& p : path)
+    if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
+  if (moving()) {
+    advance();
+    loop_.cancel(timer_);
+    timer_ = 0;
+    path_.clear();
+    if (hooks_.finished) hooks_.finished(false, "replaced");
+  }
+  last_ms_ = Loop::clock_ms();
+  path_ = std::move(path);
+  // We start from where we actually are, whatever the planner assumed.
+  next_ = flat_distance(position_, path_[0]) < 0.5f ? 1 : 0;
+  turned_ = false;
+  if (flat_distance(position_, path_[next_]) > kArriveEpsilon) {
+    float wanted = heading(position_, path_[next_]);
+    if (std::fabs(wanted - orientation_) > 0.01f) {
+      orientation_ = wanted;
+      send_move(op::MSG_MOVE_SET_FACING);
+    }
+  }
+  flags_ |= moveflag::kForward;
+  send_move(op::MSG_MOVE_START_FORWARD);
+  schedule();
+  return true;
+}
+
+void Mover::end(bool arrived, const std::string& why) {
+  loop_.cancel(timer_);
+  timer_ = 0;
+  path_.clear();
+  next_ = 0;
+  flags_ &= ~moveflag::kForward;
+  send_move(op::MSG_MOVE_STOP);
+  if (hooks_.finished) hooks_.finished(arrived, why);
+}
+
+void Mover::stop(const std::string& why) {
+  if (!moving()) return;
+  advance();
+  end(false, why);
+}
+
+void Mover::face(float orientation) {
+  if (!placed()) return;
+  advance();
+  orientation_ = orientation;
+  send_move(op::MSG_MOVE_SET_FACING);
+}
+
+bool Mover::handle(uint16_t opcode, ByteView body) {
+  for (const SpeedOrder& order : kSpeedOrders) {
+    if (opcode != order.order) continue;
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    uint32_t counter = r.u32();
+    if (order.which == kRun) r.u8();
+    float value = r.f32();
+    if (!r.done() || guid != guid_ || !(value >= 0) || value > 1000) return true;
+    advance();  // Distance already covered was covered at the old speed.
+    speeds_[order.which] = value;
+    Writer w(64);
+    write_packed(w, guid_);
+    w.u32(counter);
+    write_info(w);
+    w.f32(value);
+    hooks_.send(order.ack, w);
+    if (moving()) schedule();
+    return true;
+  }
+  if (opcode == op::SMSG_FORCE_MOVE_ROOT || opcode == op::SMSG_FORCE_MOVE_UNROOT) {
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    uint32_t counter = r.u32();
+    if (!r.done() || guid != guid_) return true;
+    advance();
+    bool root = opcode == op::SMSG_FORCE_MOVE_ROOT;
+    // A rooted body states no moving flags. The path is kept and resumes
+    // when the root ends.
+    flags_ = root ? (flags_ | moveflag::kRoot) & ~0x1ffu : flags_ & ~moveflag::kRoot;
+    Writer w(64);
+    write_packed(w, guid_);
+    w.u32(counter);
+    write_info(w);
+    hooks_.send(root ? op::CMSG_FORCE_MOVE_ROOT_ACK : op::CMSG_FORCE_MOVE_UNROOT_ACK, w);
+    if (!root && moving()) {
+      flags_ |= moveflag::kForward;
+      send_move(op::MSG_MOVE_START_FORWARD);
+    }
+    if (moving()) schedule();
+    return true;
+  }
+  if (opcode == op::SMSG_MOVE_KNOCK_BACK) {
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    uint32_t counter = r.u32();
+    if (r.ok() && guid == guid_) on_knockback(r, counter);
+    return true;
+  }
+  return false;
+}
+
+// Thrown by the server: acknowledge the launch, then report the landing
+// where a ballistic arc over flat ground would put us. Terrain along the arc
+// is not simulated; the landing height comes from the ground hook.
+void Mover::on_knockback(Reader& r, uint32_t counter) {
+  float cos_angle = r.f32(), sin_angle = r.f32();
+  float horizontal = r.f32(), vertical = r.f32();  // Vertical is negative for "up".
+  if (!r.done()) return;
+  if (moving()) {
+    advance();
+    loop_.cancel(timer_);
+    timer_ = 0;
+    path_.clear();
+    if (hooks_.finished) hooks_.finished(false, "knocked back");
+  }
+  flags_ = (flags_ & moveflag::kRoot) | moveflag::kFalling;
+  Writer w(80);
+  write_packed(w, guid_);
+  w.u32(counter);
+  w.u32(flags_).u16(0).u32(hooks_.ticks());
+  w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
+  w.u32(0);
+  w.f32(vertical).f32(sin_angle).f32(cos_angle).f32(horizontal);
+  hooks_.send(op::CMSG_MOVE_KNOCK_BACK_ACK, w);
+
+  float air_seconds = 2.0f * std::fabs(vertical) / kGravity;
+  Vec3 landing = position_;
+  landing.x += cos_angle * horizontal * air_seconds;
+  landing.y += sin_angle * horizontal * air_seconds;
+  loop_.cancel(land_timer_);
+  land_timer_ = loop_.after(static_cast<uint64_t>(air_seconds * 1000.0f) + 1, [this, landing] {
+    land_timer_ = 0;
+    position_ = landing;
+    if (hooks_.ground) hooks_.ground(&position_);
+    flags_ &= ~moveflag::kFalling;
+    last_ms_ = Loop::clock_ms();
+    send_move(op::MSG_MOVE_FALL_LAND);
+  });
+}
+
+}  // namespace wb

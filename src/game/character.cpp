@@ -8,6 +8,7 @@
 #include <random>
 
 #include "base/log.h"
+#include "nav/nav.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -101,8 +102,25 @@ Character::Character(Loop& loop, Config config)
       config_(std::move(config)),
       started_ms_(Loop::clock_ms()),
       state_since_ms_(started_ms_),
+      mover_(loop,
+             Mover::Hooks{
+                 [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); },
+                 [this] { return ticks(); },
+                 [this](Vec3* p) {
+                   NavMap* nav = nav_map(config_.nav_dir, self_.map);
+                   return nav && nav->ground(p, 3.0f);
+                 },
+                 [this](const Vec3& p, float o, uint32_t flags) {
+                   world_.apply_self_move(self_.guid, p, o, flags, Loop::clock_ms());
+                 },
+                 [this](bool arrived, const std::string& why) {
+                   last_move_ = arrived ? "arrived" : why;
+                   WB_DEBUG(name(), "move ended: %s", last_move_.c_str());
+                 }}),
       bus_(loop) {
   if (config_.runtime_dir.empty()) config_.runtime_dir = bus::default_runtime_dir();
+  if (config_.nav_dir.empty())
+    if (const char* dir = getenv("WB_NAV_DIR")) config_.nav_dir = dir;
 }
 
 Character::~Character() {
@@ -144,6 +162,7 @@ void Character::begin_login() {
   warden_.reset();
   roster_.clear();
   world_.clear(Loop::clock_ms());
+  mover_placed_ = false;
   // Queries sent on the old connection will never be answered.
   name_waiters_.clear();
   set_state(State::authenticating);
@@ -198,6 +217,7 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
 void Character::drop(const std::string& reason, bool fatal) {
   if (state_ == State::stopped) return;
   last_error_ = reason;
+  mover_.reset();
   if (conn_) conn_->close();
   loop_.cancel(ping_timer_);
   loop_.cancel(watchdog_timer_);
@@ -233,6 +253,7 @@ void Character::stop() {
   stopping_ = true;
   loop_.cancel(retry_timer_);
   retry_timer_ = 0;
+  if (state_ == State::in_world) mover_.stop("logging out");  // The server refuses a moving logout.
   if (state_ == State::in_world && conn_ && conn_->send(op::CMSG_LOGOUT_REQUEST)) {
     WB_INFO(name(), "logging out");
     set_state(State::logging_out);
@@ -268,6 +289,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (!world_.apply_update(body, opcode == op::SMSG_COMPRESSED_UPDATE_OBJECT,
                                Loop::clock_ms(), &error))
         WB_WARN(name(), "update object: %s", error.c_str());
+      if (!mover_placed_) place_self_from_world();
       return;
     }
     case op::SMSG_DESTROY_OBJECT: return world_.apply_destroy(body, Loop::clock_ms());
@@ -323,6 +345,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (state_ == State::logging_out) finish_stop();
       return;
     default:
+      if (mover_.handle(opcode, body)) return;
       if (is_relayed_move(opcode)) {
         world_.apply_player_move(body, Loop::clock_ms());
         return;
@@ -495,6 +518,8 @@ void Character::on_teleport_ack(ByteView body) {
   write_packed_guid(w, guid);
   w.u32(counter).u32(ticks());
   conn_->send(op::MSG_MOVE_TELEPORT_ACK, w);
+  mover_.place(guid, {x, y, z}, o);
+  world_.apply_self_move(guid, {x, y, z}, o, 0, Loop::clock_ms());
 }
 
 // A far teleport to another map.
@@ -509,6 +534,8 @@ void Character::on_new_world(ByteView body) {
   self_.z = z;
   orientation_ = o;
   world_.clear(Loop::clock_ms());  // Nothing from the old map is still around us.
+  mover_.place(self_.guid, {x, y, z}, o);
+  mover_placed_ = true;
   conn_->send(op::MSG_MOVE_WORLDPORT_ACK);
   WB_INFO(name(), "moved to map %u (%.1f, %.1f, %.1f)", map, x, y, z);
 }
@@ -621,7 +648,7 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
   }
 }
 
-std::string Character::status_text() const {
+std::string Character::status_text() {
   uint64_t now = Loop::clock_ms();
   std::string out = strf("character=%s\nstate=%s\nstate_seconds=%llu\nuptime_seconds=%llu\n",
                          config_.character.c_str(), state_name(state_),
@@ -630,10 +657,12 @@ std::string Character::status_text() const {
   if (state_ == State::in_world || state_ == State::logging_out) {
     Vec3 at = self_position();
     out += strf("guid=%llu\nlevel=%u\nrace=%s\nclass=%s\nmap=%u\nposition=%.2f %.2f %.2f\n"
-                "latency_ms=%u\nentities=%zu\n",
+                "latency_ms=%u\nentities=%zu\nmoving=%s\n",
                 static_cast<unsigned long long>(self_.guid), self_.level, race_name(self_.race),
                 class_name(self_.cls), self_.map, at.x, at.y, at.z, latency_ms_,
-                world_.entities().size());
+                world_.entities().size(), mover_.moving() ? "yes" : "no");
+    if (mover_.moving()) out += strf("remaining_yards=%.1f\n", mover_.remaining_yards());
+    if (!last_move_.empty()) out += "last_move=" + last_move_ + "\n";
   }
   if (conn_)
     out += strf("packets_in=%llu\npackets_out=%llu\nbytes_in=%llu\nunhandled_packets=%llu\n",
@@ -647,13 +676,51 @@ std::string Character::status_text() const {
   return out;
 }
 
-Vec3 Character::self_position() const {
-  if (const Entity* me = world_.find(self_.guid); me && me->has_position)
-    return me->position_at(Loop::clock_ms());
+Vec3 Character::self_position() {
+  if (mover_.placed()) return mover_.position();
   return {self_.x, self_.y, self_.z};
 }
 
-std::string Character::world_text() const {
+// Our own create block carries the position and speeds the server holds for
+// us; the mover starts from exactly that.
+void Character::place_self_from_world() {
+  const Entity* me = world_.find(self_.guid);
+  if (!me || !me->has_position) return;
+  mover_.place(self_.guid, me->position, me->orientation);
+  for (size_t i = 0; i < kSpeedCount; ++i)
+    if (me->speeds[i] > 0) mover_.set_speed(static_cast<Speed>(i), me->speeds[i]);
+  mover_placed_ = true;
+}
+
+std::string Character::go_to(const Vec3& goal, bool dry_run) {
+  if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
+  Vec3 from = mover_.position();
+  std::vector<Vec3> points;
+  float length = 0;
+  std::string note;
+  if (NavMap* nav = nav_map(config_.nav_dir, self_.map)) {
+    NavMap::Path path;
+    std::string error;
+    if (!nav->find_path(from, goal, &path, &error)) return "no path: " + error + "\n";
+    points = std::move(path.points);
+    length = path.length;
+    if (path.partial) note = " (partial: ends at the closest reachable point)";
+  } else {
+    points = {from, goal};
+    length = distance(from, goal);
+    note = " (no navigation data: straight line)";
+  }
+  float seconds = length / mover_.speed(kRun);
+  std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s%s\n", points.size(), length,
+                             seconds, note.c_str());
+  if (dry_run) return "path: " + summary;
+  if (mover_.rooted()) note += " (rooted: will start when released)";
+  last_move_ = "moving";
+  if (!mover_.follow(std::move(points))) return "not moving: unusable path\n";
+  return "moving: " + summary;
+}
+
+std::string Character::world_text() {
   std::string out = strf("entities=%zu\n", world_.entities().size());
   for (size_t t = 0; t < kObjectTypeCount; ++t)
     if (size_t n = world_.count(static_cast<ObjectType>(t)))
@@ -673,7 +740,7 @@ std::string Character::world_text() const {
   return out;
 }
 
-std::string Character::near_text(float radius) const {
+std::string Character::near_text(float radius) {
   uint64_t now = Loop::clock_ms();
   Vec3 origin = self_position();
   std::string out;
@@ -715,6 +782,22 @@ std::string Character::ctl(std::string_view command) {
     }
     return out.empty() ? "no peers\n" : out;
   }
+  if (verb == "goto" || verb == "path") {
+    Vec3 goal;
+    if (sscanf(std::string(rest).c_str(), "%f %f %f", &goal.x, &goal.y, &goal.z) != 3)
+      return "usage: " + std::string(verb) + " <x> <y> <z>\n";
+    return go_to(goal, verb == "path");
+  }
+  if (verb == "stop") {
+    if (!mover_.moving()) return "not moving\n";
+    mover_.stop();
+    return "stopped\n";
+  }
+  if (verb == "face") {
+    if (!mover_.placed() || rest.empty()) return "usage: face <radians>\n";
+    mover_.face(static_cast<float>(atof(std::string(rest).c_str())));
+    return "facing\n";
+  }
   if (verb == "say") return sent(send_chat(kChatSay, native_language(), {}, rest));
   if (verb == "party") return sent(send_chat(kChatParty, native_language(), {}, rest));
   if (verb == "whisper") {
@@ -727,7 +810,8 @@ std::string Character::ctl(std::string_view command) {
                                 bus::kPolicy, 0, ++bus_seq_, self_.guid, view(text));
     return ok ? "delivered\n" : "not delivered: no such peer\n";
   }
-  return "commands: status | world | near [yards] | peers | say <text> | party <text> | whisper <name> <text> | "
+  return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
+         "face <radians> | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

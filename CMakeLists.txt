@@ -12,6 +12,14 @@ find_package(OpenSSL REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
+# Detour, vendored unmodified. AzerothCore's tiles are laid out for 64-bit
+# polygon references, so every user of its headers must agree on that.
+file(GLOB DETOUR_SOURCES third_party/recastnavigation/Detour/Source/*.cpp)
+add_library(detour STATIC ${DETOUR_SOURCES})
+target_include_directories(detour SYSTEM PUBLIC third_party/recastnavigation/Detour/Include)
+target_compile_definitions(detour PUBLIC DT_POLYREF64=1)
+target_compile_options(detour PRIVATE -w -fno-exceptions -fno-rtti)
+
 add_library(wbcore STATIC
   src/base/log.cpp
   src/base/loop.cpp
@@ -24,9 +32,11 @@ add_library(wbcore STATIC
   src/game/config.cpp
   src/game/character.cpp
   src/game/world.cpp
+  src/game/mover.cpp
+  src/nav/nav.cpp
 )
 target_include_directories(wbcore PUBLIC src)
-target_link_libraries(wbcore PUBLIC OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
+target_link_libraries(wbcore PUBLIC OpenSSL::Crypto ZLIB::ZLIB Threads::Threads detour)
 target_compile_options(wbcore PUBLIC -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion
   -fno-exceptions -fno-rtti)
 

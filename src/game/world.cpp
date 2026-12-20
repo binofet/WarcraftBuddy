@@ -366,6 +366,20 @@ bool World::apply_player_move(ByteView body, uint64_t now_ms) {
   return true;
 }
 
+void World::apply_self_move(uint64_t guid, const Vec3& position, float orientation,
+                            uint32_t flags, uint64_t now_ms) {
+  Entity* e = find_mutable(guid);
+  if (!e) return;
+  e->has_position = true;
+  e->position = position;
+  e->orientation = orientation;
+  e->position_ms = now_ms;
+  e->move_flags = flags;
+  e->spline = {};
+  ++stats_.moves;
+  if (listener_) listener_->on_move(*e, now_ms);
+}
+
 bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
   Reader r(body);
   uint64_t guid = r.packed_guid();

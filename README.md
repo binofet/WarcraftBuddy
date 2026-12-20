@@ -6,30 +6,40 @@ It replaces agent-wow.
 
 One character is one single-threaded C++ process that sleeps in `epoll_wait`
 until a packet or a timer is due. There are no containers, no per-packet RPC
-and no garbage collector. An in-world character is one thread and about 9 MB
+and no garbage collector. An in-world character is one thread and 10 to 15 MB
 resident; an idle one uses no CPU.
 
 ## Status
 
-Verified against a live AzerothCore realm (20 Dec 2026): SRP6 authserver
-login, realm list, world authentication and header encryption, character
-list, character creation with readback, world entry, ping and time-sync
-keepalive, chat send and receive, clean logout, the peer bus and the control
-commands, and the world model: in Northshire it tracked 90 objects (45 units,
-39 game objects, the player and its items) and 216 movement updates in a
-minute with no decode errors, on one thread, 9.6 MB resident, with no
-measurable CPU time.
+Verified against a live AzerothCore realm (20 Dec 2026):
 
-Covered only by offline self-tests so far: the Warden exchange beyond what the
-realm asked during those sessions, teleport acknowledgements, name queries and
-reconnect after a server-side drop. The addon is untested in a client.
+- SRP6 authserver login, realm list, world authentication and header
+  encryption, character list, character creation with readback, world entry,
+  ping and time-sync keepalive, chat, clean logout, the peer bus and the
+  control commands.
+- The world model: in Northshire it tracked 90 objects and 216 movement
+  updates in a minute with no decode errors.
+- Movement and navigation: a character planned a 123-yard, 12-waypoint route
+  over the realm's own navigation mesh and ran it. A second `wb` character
+  watched it recede through the server (28, 54, 82 yards, then out of view),
+  the server saved the new position across a relog, and the second character
+  then walked to it and measured the expected 20.7 yards.
 
-Not built yet: own movement and navigation, spells, auras, creature and item
-names, and the brain interface described below.
+An in-world character is one thread and about 10 MB resident, about 15 MB once
+it has planned routes, with no measurable CPU time while standing or walking.
+
+Covered only by offline self-tests so far: speed-change, root and knockback
+acknowledgements, the Warden exchange beyond what the realm asked during those
+sessions, teleport acknowledgements, name queries and reconnect after a
+server-side drop. The addon is untested in a client.
+
+Not built yet: swimming, jumping and falling, transports, following a moving
+target, spells, auras, creature and item names, and the brain interface.
 
 ## Build and run
 
-Needs a C++20 compiler, CMake, Ninja and OpenSSL headers. Nothing else.
+Needs a C++20 compiler, CMake, Ninja, and OpenSSL and zlib headers. Detour is
+vendored under `third_party`.
 
 ```sh
 cmake -S . -B build -G Ninja
@@ -46,9 +56,15 @@ build/wb ps                              # every running character
 build/wb ctl thrall status
 build/wb ctl thrall world                # what the character knows about
 build/wb ctl thrall near 30              # units within 30 yards, nearest first
+build/wb ctl thrall path -8854 -193 82   # plan a route without moving
+build/wb ctl thrall goto -8854 -193 82   # run it; `stop` halts
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout
 ```
+
+Navigation needs the realm's `mmaps` directory (the files AzerothCore itself
+uses): set `nav_dir` in the config or `WB_NAV_DIR`. Without it `goto` walks a
+straight line. `WB_NAV_DIR=... build/wb_selftest` also checks the meshes.
 
 `wb run a.conf b.conf ...` hosts several characters on one loop in one
 process. Companions you care about get a process each; a background
@@ -80,9 +96,14 @@ population can be packed many to a process.
   directory listing; a message is one `sendto`. There is no broker and no
   heartbeat, because all-to-all presence grows with the square of the
   population. Messages are a 20-byte header plus body (`src/bus/bus.h`).
-- **Shared read-only data.** Navigation meshes, spell and map tables will be
-  `mmap`ed, so a thousand characters share one copy in the page cache.
-  Recast/Detour link directly; they are already C++.
+- **Shared read-only data.** Navigation tiles are mapped copy-on-write from
+  the server's own files and loaded on demand. Detour rewrites only the link
+  tables, so the geometry stays in the page cache, shared by every `wb`
+  process. Spell and map tables will follow the same pattern.
+- **The body is event-driven too.** `src/game/mover` walks a path at the
+  current speed and wakes only when there is something to tell the server: a
+  heartbeat every 500 ms, a turn at a waypoint, the stop on arrival. It
+  answers forced speed changes, roots and knockbacks.
 - **The harness presses buttons, the brain decides.** The harness transmits
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
@@ -110,12 +131,14 @@ in your group; `/wb list` shows them.
 | `src/crypto` | SHA-1, HMAC, RC4, SRP6 |
 | `src/net` | TCP stream, authserver client, world framing, Warden, opcodes |
 | `src/bus` | The peer bus and `wb ctl` client |
-| `src/game` | Config, the character state machine, the world model |
+| `src/game` | Config, the character state machine, the world model, the mover |
+| `src/nav` | Detour navigation over AzerothCore mmaps |
+| `third_party` | Vendored Detour |
 | `addon/WarcraftBuddy` | The in-game addon |
 
 ## Next
 
-1. Own movement and Detour navigation over shared meshes.
-2. Spell casting with per-press custody and outcomes; auras and combat log.
+1. Spell casting with per-press custody and outcomes; auras and combat log.
+2. Following and approaching moving targets; swimming, falling, transports.
 3. The observation, action and spectator interfaces as stable contracts.
 4. The brain interface, with Lua as the first implementation.

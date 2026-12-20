@@ -115,6 +115,9 @@ class World {
   bool apply_player_move(ByteView body, uint64_t now_ms);
   // SMSG_MONSTER_MOVE.
   bool apply_monster_move(ByteView body, uint64_t now_ms);
+  // Our own body moved: the server does not echo that back to us.
+  void apply_self_move(uint64_t guid, const Vec3& position, float orientation, uint32_t flags,
+                       uint64_t now_ms);
   // Leaving the map or the session: everything known is stale.
   void clear(uint64_t now_ms);
 

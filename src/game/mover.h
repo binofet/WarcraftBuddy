@@ -1,0 +1,88 @@
+// The character's own body: where it is, how it is moving, and the movement
+// packets that tell the server so.
+//
+// The client is authoritative for its own position in this protocol. Mover
+// walks a path at the current speed, wakes only when there is something to
+// say (a heartbeat every 500 ms, a turn at a waypoint, the stop on arrival),
+// and answers the server's forced changes: speed, root, knockback.
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "base/bytes.h"
+#include "base/loop.h"
+#include "game/world.h"
+
+namespace wb {
+
+class Mover {
+ public:
+  struct Hooks {
+    std::function<bool(uint32_t opcode, ByteView body)> send;
+    std::function<uint32_t()> ticks;  // The session clock the server syncs to.
+    // Optional: put `p.z` on the ground near its current value.
+    std::function<bool(Vec3* p)> ground;
+    // Optional: called after every packet that states our position.
+    std::function<void(const Vec3& position, float orientation, uint32_t flags)> moved;
+    // Optional: a move ended. `arrived` is false when it was stopped,
+    // replaced or interrupted; `why` says which.
+    std::function<void(bool arrived, const std::string& why)> finished;
+  };
+
+  Mover(Loop& loop, Hooks hooks) : loop_(loop), hooks_(std::move(hooks)) {}
+  ~Mover() { loop_.cancel(timer_); }
+
+  // The server placed us: login, teleport, map change. Ends any move quietly.
+  void place(uint64_t guid, const Vec3& position, float orientation);
+  // The connection is gone: forget the body without sending anything.
+  void reset();
+  void set_speed(Speed which, float yards_per_second) { speeds_[which] = yards_per_second; }
+  float speed(Speed which) const { return speeds_[which]; }
+
+  // Walks `path` (first point is where we are told to start, normally our
+  // position). Replaces any move in progress. Returns false with nothing
+  // sent when the path is unusable or we have not been placed yet.
+  bool follow(std::vector<Vec3> path);
+  void stop(const std::string& why = "stopped");
+  void face(float orientation);
+
+  // Server-forced movement changes. Returns true when the opcode was one of
+  // them, whether or not it concerned us.
+  bool handle(uint16_t opcode, ByteView body);
+
+  bool placed() const { return guid_ != 0; }
+  bool moving() const { return !path_.empty(); }
+  bool rooted() const { return flags_ & moveflag::kRoot; }
+  Vec3 position();  // Advances to now first.
+  float orientation() const { return orientation_; }
+  float remaining_yards() const;
+  uint64_t packets_sent() const { return packets_sent_; }
+
+ private:
+  void advance();
+  void schedule();
+  void on_timer();
+  void send_move(uint16_t opcode);
+  void write_info(Writer& w) const;
+  void end(bool arrived, const std::string& why);
+  void on_knockback(Reader& r, uint32_t counter);
+
+  Loop& loop_;
+  Hooks hooks_;
+  uint64_t guid_ = 0;
+  Vec3 position_;
+  float orientation_ = 0;
+  uint32_t flags_ = 0;
+  std::array<float, kSpeedCount> speeds_{2.5f, 7.0f, 4.5f, 4.722222f, 2.5f, 7.0f, 4.5f, 3.141593f, 3.141593f};
+
+  std::vector<Vec3> path_;  // Empty when standing.
+  size_t next_ = 0;         // Index of the waypoint we are heading to.
+  uint64_t last_ms_ = 0;    // When position_ was last advanced.
+  bool turned_ = false;     // Passed a waypoint since the last packet.
+  Loop::TimerId timer_ = 0;
+  Loop::TimerId land_timer_ = 0;
+  uint64_t packets_sent_ = 0;
+};
+
+}  // namespace wb

@@ -1,14 +1,19 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "bus/bus.h"
 #include <zlib.h>
 
 #include "crypto/crypto.h"
+#include "game/mover.h"
 #include "game/world.h"
+#include "net/opcodes.h"
+#include "nav/nav.h"
 #include "net/tcp.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -250,6 +255,113 @@ static void test_loop_and_resolver() {
   CHECK(!closed_reason.empty() && !stream.is_open());
 }
 
+static void test_mover() {
+  Loop loop;
+  std::vector<uint32_t> sent;
+  std::vector<Bytes> bodies;
+  std::string finished;
+  Mover mover(loop, Mover::Hooks{
+                        [&](uint32_t opcode, ByteView body) {
+                          sent.push_back(opcode);
+                          bodies.emplace_back(body.begin(), body.end());
+                          return true;
+                        },
+                        [] { return 1234u; }, nullptr, nullptr,
+                        [&](bool arrived, const std::string& why) {
+                          finished = arrived ? "arrived" : why;
+                          if (arrived) {}
+                        }});
+  CHECK(!mover.follow({{0, 0, 0}, {10, 0, 0}}));  // Not placed yet.
+  mover.place(7, {0, 0, 0}, 0);
+  mover.set_speed(kRun, 100);  // Fast, to keep the test short.
+
+  // An L-shaped run: 20 yd east, then 10 yd north.
+  CHECK(mover.follow({{0, 0, 0}, {20, 0, 0}, {20, 10, 5}}));
+  CHECK(sent.size() == 1 && sent[0] == op::MSG_MOVE_START_FORWARD);  // Already facing east.
+  loop.after(120, [&] {
+    // The server slows us mid-run; we acknowledge with the new speed.
+    Writer order;
+    order.u8(1).u8(7).u32(9).u8(0).f32(50);
+    CHECK(mover.handle(op::SMSG_FORCE_RUN_SPEED_CHANGE, order));
+    CHECK(mover.speed(kRun) == 50);
+  });
+  loop.after(1500, [&] { loop.stop(); });
+  loop.run();
+  CHECK(finished == "arrived" && !mover.moving());
+  Vec3 at = mover.position();
+  CHECK(at.x == 20 && at.y == 10 && at.z == 5);
+  CHECK(sent.back() == op::MSG_MOVE_STOP);
+  int facings = 0, acks = 0;
+  for (uint32_t opcode : sent) {
+    facings += opcode == op::MSG_MOVE_SET_FACING;
+    acks += opcode == op::CMSG_FORCE_RUN_SPEED_CHANGE_ACK;
+  }
+  CHECK(facings == 1 && acks == 1);
+  // The stop states the final position with no movement flags.
+  Reader r(bodies.back());
+  CHECK(r.packed_guid() == 7);
+  MovementInfo info;
+  CHECK(read_movement_info(r, &info) && r.done());
+  CHECK(info.flags == 0 && info.time == 1234 && info.position.x == 20 && info.position.y == 10);
+
+  // A stop mid-run reports where we actually got to.
+  sent.clear();
+  mover.set_speed(kRun, 10);
+  CHECK(mover.follow({{20, 10, 5}, {120, 10, 5}}));
+  loop.after(300, [&] {
+    mover.stop();
+    loop.stop();
+  });
+  loop.run();
+  at = mover.position();
+  CHECK(finished == "stopped" && at.x > 22 && at.x < 25 && sent.back() == op::MSG_MOVE_STOP);
+
+  // Rooted: the path is kept, no ground is covered, and it resumes on release.
+  CHECK(mover.follow({at, {at.x + 3, at.y, at.z}}));
+  Writer root;
+  root.u8(1).u8(7).u32(11);
+  CHECK(mover.handle(op::SMSG_FORCE_MOVE_ROOT, root) && mover.rooted());
+  float held = mover.position().x;
+  loop.after(250, [&] {
+    CHECK(mover.position().x == held && mover.moving());
+    CHECK(mover.handle(op::SMSG_FORCE_MOVE_UNROOT, root) && !mover.rooted());
+  });
+  loop.after(900, [&] { loop.stop(); });
+  loop.run();
+  CHECK(finished == "arrived" && mover.position().x == at.x + 3);
+}
+
+// Needs the realm's mmaps; skipped unless WB_NAV_DIR points at them.
+static void test_nav() {
+  const char* dir = getenv("WB_NAV_DIR");
+  if (!dir || !*dir) {
+    printf("nav: skipped (set WB_NAV_DIR to the mmaps directory)\n");
+    return;
+  }
+  NavMap* map = nav_map(dir, 0);
+  CHECK(map && map->ok());
+  if (!map || !map->ok()) return;
+  // The human starting spot in Northshire Valley.
+  Vec3 spawn{-8949.95f, -132.49f, 90.0f};
+  CHECK(map->ground(&spawn, 10));
+  CHECK(std::fabs(spawn.z - 83.53f) < 1.5f);
+  NavMap::Path path;
+  std::string error;
+  Vec3 goal{-8900.0f, -120.0f, 82.0f};
+  bool found = map->find_path(spawn, goal, &path, &error);
+  CHECK(found);
+  if (found) {
+    CHECK(path.points.size() >= 2 && path.length > 40 && path.length < 200);
+    CHECK(distance(path.points.front(), spawn) < 3);
+    printf("nav: ground z %.2f, %zu waypoints, %.1f yd%s, %zu tiles mapped\n", spawn.z,
+           path.points.size(), path.length, path.partial ? " (partial)" : "", map->tiles_loaded());
+  } else {
+    printf("nav: %s\n", error.c_str());
+  }
+  Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
+  CHECK(!map->ground(&nowhere, 4));
+}
+
 int main() {
   test_primitives();
   test_srp6_roundtrip();
@@ -258,6 +370,8 @@ int main() {
   test_bus();
   test_world();
   test_loop_and_resolver();
+  test_mover();
+  test_nav();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;
 }
