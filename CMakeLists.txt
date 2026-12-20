@@ -9,6 +9,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(OpenSSL REQUIRED)
+find_package(ZLIB REQUIRED)
+find_package(Threads REQUIRED)
 
 add_library(wbcore STATIC
   src/base/log.cpp
@@ -21,9 +23,10 @@ add_library(wbcore STATIC
   src/bus/bus.cpp
   src/game/config.cpp
   src/game/character.cpp
+  src/game/world.cpp
 )
 target_include_directories(wbcore PUBLIC src)
-target_link_libraries(wbcore PUBLIC OpenSSL::Crypto)
+target_link_libraries(wbcore PUBLIC OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
 target_compile_options(wbcore PUBLIC -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion
   -fno-exceptions -fno-rtti)
 

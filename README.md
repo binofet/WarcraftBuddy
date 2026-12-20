@@ -15,15 +15,17 @@ Verified against a live AzerothCore realm (20 Dec 2026): SRP6 authserver
 login, realm list, world authentication and header encryption, character
 list, character creation with readback, world entry, ping and time-sync
 keepalive, chat send and receive, clean logout, the peer bus and the control
-commands. A level 1 character sat in Northshire for 70 seconds on one thread,
-9 MB resident, with no measurable CPU time.
+commands, and the world model: in Northshire it tracked 90 objects (45 units,
+39 game objects, the player and its items) and 216 movement updates in a
+minute with no decode errors, on one thread, 9.6 MB resident, with no
+measurable CPU time.
 
 Covered only by offline self-tests so far: the Warden exchange beyond what the
-realm asked during that session, teleport acknowledgements, name queries and
+realm asked during those sessions, teleport acknowledgements, name queries and
 reconnect after a server-side drop. The addon is untested in a client.
 
-Not built yet: the world model, movement and navigation, spells, and the
-brain interface described below.
+Not built yet: own movement and navigation, spells, auras, creature and item
+names, and the brain interface described below.
 
 ## Build and run
 
@@ -42,6 +44,8 @@ build/wb create thrall.conf Thrall orc shaman male
 build/wb run thrall.conf                 # play one
 build/wb ps                              # every running character
 build/wb ctl thrall status
+build/wb ctl thrall world                # what the character knows about
+build/wb ctl thrall near 30              # units within 30 yards, nearest first
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout
 ```
@@ -66,6 +70,12 @@ population can be packed many to a process.
   bus and (later) the brain tick all run on it. No locks anywhere.
 - **Decode once.** Packets are parsed in-process into the character's own
   state. Nothing is re-serialised and forwarded to another process.
+- **One world model, three readers.** `src/game/world` keeps every object the
+  server has described in a flat store with its raw update fields, position
+  and server-driven path. The brain's observations, the action layer and a
+  spectator stream all read that store; `WorldListener` reports each create,
+  field change, move and removal in order, so a renderer can replay a fight
+  without a game client per participant.
 - **Peer bus.** Each character binds one Unix datagram socket. Discovery is a
   directory listing; a message is one `sendto`. There is no broker and no
   heartbeat, because all-to-all presence grows with the square of the
@@ -100,12 +110,12 @@ in your group; `/wb list` shows them.
 | `src/crypto` | SHA-1, HMAC, RC4, SRP6 |
 | `src/net` | TCP stream, authserver client, world framing, Warden, opcodes |
 | `src/bus` | The peer bus and `wb ctl` client |
-| `src/game` | Config and the character state machine |
+| `src/game` | Config, the character state machine, the world model |
 | `addon/WarcraftBuddy` | The in-game addon |
 
 ## Next
 
-1. World model: update-object decoding into a flat entity store.
-2. Movement and Detour navigation over shared meshes.
-3. Spell casting with per-press custody and outcomes.
+1. Own movement and Detour navigation over shared meshes.
+2. Spell casting with per-press custody and outcomes; auras and combat log.
+3. The observation, action and spectator interfaces as stable contracts.
 4. The brain interface, with Lua as the first implementation.

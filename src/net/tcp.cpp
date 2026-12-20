@@ -1,5 +1,6 @@
 #include "net/tcp.h"
 
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -9,45 +10,89 @@
 
 #include <cerrno>
 #include <cstring>
+#include <thread>
 #include <utility>
 
 namespace wb {
 
 bool TcpStream::connect(const std::string& host, uint16_t port, Events events, std::string* error) {
   close();
-  addrinfo hints{};
-  hints.ai_family = AF_INET;  // The 3.3.5a protocol is IPv4-only.
-  hints.ai_socktype = SOCK_STREAM;
-  addrinfo* found = nullptr;
-  std::string service = std::to_string(port);
-  if (int rc = getaddrinfo(host.c_str(), service.c_str(), &hints, &found); rc != 0 || !found) {
-    if (error) *error = "resolve " + host + ": " + gai_strerror(rc);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;  // The 3.3.5a protocol is IPv4-only.
+  address.sin_port = htons(port);
+  if (inet_pton(AF_INET, host.c_str(), &address.sin_addr) == 1) {
+    if (!start_connect(&address, error)) return false;
+    events_ = std::move(events);
+    return true;
+  }
+
+  int pair[2];
+  if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, pair) != 0) {
+    if (error) *error = std::string("socketpair: ") + strerror(errno);
     return false;
   }
+  // The thread owns only its copy of the name and the write end, so it is
+  // safe for the stream to be closed or destroyed before it finishes.
+  std::thread([host, port, out = pair[1]] {
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    sockaddr_in resolved{};
+    size_t size = 1;  // A one-byte datagram means failure.
+    if (getaddrinfo(host.c_str(), nullptr, &hints, &found) == 0 && found) {
+      std::memcpy(&resolved, found->ai_addr, sizeof resolved);
+      resolved.sin_port = htons(port);
+      size = sizeof resolved;
+    }
+    if (found) freeaddrinfo(found);
+    send(out, &resolved, size, MSG_NOSIGNAL);
+    ::close(out);
+  }).detach();
+  resolve_fd_ = pair[0];
+  connecting_ = true;
+  events_ = std::move(events);
+  loop_.add(resolve_fd_, EPOLLIN, [this](uint32_t) { on_resolved(); });
+  return true;
+}
+
+void TcpStream::on_resolved() {
+  sockaddr_in address{};
+  ssize_t n = recv(resolve_fd_, &address, sizeof address, 0);
+  loop_.remove(resolve_fd_);
+  ::close(resolve_fd_);
+  resolve_fd_ = -1;
+  std::string error = "cannot resolve host";
+  if (n != static_cast<ssize_t>(sizeof address) || !start_connect(&address, &error)) fail(error);
+}
+
+bool TcpStream::start_connect(const void* address, std::string* error) {
   int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   if (fd < 0) {
     if (error) *error = std::string("socket: ") + strerror(errno);
-    freeaddrinfo(found);
     return false;
   }
   int one = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-  int rc = ::connect(fd, found->ai_addr, found->ai_addrlen);
-  int connect_errno = errno;
-  freeaddrinfo(found);
-  if (rc != 0 && connect_errno != EINPROGRESS) {
-    if (error) *error = "connect " + host + ":" + service + ": " + strerror(connect_errno);
+  if (::connect(fd, static_cast<const sockaddr*>(address), sizeof(sockaddr_in)) != 0 &&
+      errno != EINPROGRESS) {
+    if (error) *error = std::string("connect: ") + strerror(errno);
     ::close(fd);
     return false;
   }
   fd_ = fd;
   connecting_ = true;
-  events_ = std::move(events);
   loop_.add(fd_, EPOLLOUT, [this](uint32_t ev) { on_events(ev); });
   return true;
 }
 
 void TcpStream::close() {
+  if (resolve_fd_ >= 0) {
+    loop_.remove(resolve_fd_);
+    ::close(resolve_fd_);
+    resolve_fd_ = -1;
+  }
+  connecting_ = false;
   if (fd_ < 0) return;
   loop_.remove(fd_);
   ::close(fd_);
@@ -83,7 +128,7 @@ void TcpStream::update_interest() {
 }
 
 void TcpStream::write(ByteView data) {
-  if (fd_ < 0 || data.empty()) return;
+  if (!is_open() || data.empty()) return;
   if (!connecting_ && out_off_ == out_.size()) {
     // Fast path: nothing queued, hand the bytes straight to the kernel.
     ssize_t n = send(fd_, data.data(), data.size(), MSG_NOSIGNAL);

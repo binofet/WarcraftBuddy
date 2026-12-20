@@ -5,7 +5,11 @@
 #include <cstring>
 
 #include "bus/bus.h"
+#include <zlib.h>
+
 #include "crypto/crypto.h"
+#include "game/world.h"
+#include "net/tcp.h"
 #include "net/auth.h"
 #include "net/warden.h"
 
@@ -105,12 +109,155 @@ static void test_bus() {
   rmdir(dir.c_str());
 }
 
+
+static void packed(Writer& w, uint64_t guid) {
+  uint8_t mask = 0;
+  Bytes bytes;
+  for (int i = 0; i < 8; ++i)
+    if (auto b = static_cast<uint8_t>(guid >> (8 * i))) {
+      mask = static_cast<uint8_t>(mask | (1u << i));
+      bytes.push_back(b);
+    }
+  w.u8(mask).bytes(bytes);
+}
+
+struct Recorder : WorldListener {
+  int creates = 0, values = 0, moves = 0, destroys = 0;
+  std::vector<uint16_t> last_changed;
+  void on_create(const Entity&, uint64_t) override { ++creates; }
+  void on_values(const Entity&, const std::vector<uint16_t>& changed, uint64_t) override {
+    ++values;
+    last_changed = changed;
+  }
+  void on_move(const Entity&, uint64_t) override { ++moves; }
+  void on_destroy(uint64_t, uint64_t) override { ++destroys; }
+};
+
+static void test_world() {
+  const uint64_t wolf = 0xF130000123000456ull, chest = 0xF110000777000001ull;
+  World world;
+  Recorder recorder;
+  world.set_listener(&recorder);
+
+  // One packet: a living unit and a stationary game object.
+  Writer w;
+  w.u32(2);
+  w.u8(2);  // Create.
+  packed(w, wolf);
+  w.u8(3);                             // Unit.
+  w.u16(0x20);                         // Living.
+  w.u32(0).u16(0).u32(1000);           // Movement flags, extra, time.
+  w.f32(10).f32(20).f32(30).f32(1.5f); // Position, orientation.
+  w.u32(0);                            // Fall time.
+  for (int i = 0; i < 9; ++i) w.f32(static_cast<float>(i + 1));
+  // Fields 0,1 (guid), 3 (entry), 0x18 (health), 0x20 (max health), 0x36 (level).
+  w.u8(2).u32(0x0100000b).u32(0x00400001);
+  w.u32(static_cast<uint32_t>(wolf)).u32(static_cast<uint32_t>(wolf >> 32)).u32(299);
+  w.u32(42).u32(55).u32(2);
+  w.u8(2);
+  packed(w, chest);
+  w.u8(5);            // Game object.
+  w.u16(0x40 | 0x200); // Stationary, rotation.
+  w.f32(1).f32(2).f32(3).f32(0);
+  w.u64(0);
+  w.u8(1).u32(0x8).u32(2843);  // Entry only.
+  std::string error;
+  CHECK(world.apply_update(w, false, 1000, &error));
+  CHECK(world.entities().size() == 2 && recorder.creates == 2);
+  const Entity* e = world.find(wolf);
+  CHECK(e && e->type == ObjectType::unit && e->entry() == 299 && e->health() == 42 &&
+        e->max_health() == 55 && e->level() == 2 && e->position.y == 20 && e->speeds[kRun] == 2);
+  CHECK(world.find(chest) && world.find(chest)->entry() == 2843 && world.find(chest)->position.z == 3);
+  CHECK(world.count(ObjectType::unit) == 1 && world.count(ObjectType::gameobject) == 1);
+
+  // A compressed values update: the wolf drops to 7 health.
+  Writer v;
+  v.u32(1).u8(0);
+  packed(v, wolf);
+  v.u8(1).u32(0x01000000).u32(7);
+  Bytes deflated(compressBound(v.data().size()));
+  uLongf deflated_len = deflated.size();
+  compress(deflated.data(), &deflated_len, v.data().data(), v.data().size());
+  Writer c;
+  c.u32(static_cast<uint32_t>(v.data().size())).bytes({deflated.data(), deflated_len});
+  CHECK(world.apply_update(c, true, 1100, &error));
+  CHECK(world.find(wolf)->health() == 7 && world.find(wolf)->max_health() == 55);
+  CHECK(recorder.values == 1 && recorder.last_changed == std::vector<uint16_t>{0x18});
+
+  // It runs 20 yards along +x over 4 s through one packed waypoint that sits
+  // 2 yards to the side of the midpoint.
+  Writer m;
+  packed(m, wolf);
+  m.u8(0).f32(10).f32(20).f32(30).u32(77).u8(0);
+  m.u32(0x1000).u32(4000).u32(2);
+  m.f32(30).f32(20).f32(30);
+  m.u32(static_cast<uint32_t>((-8 & 0x7ff) << 11));  // y offset -2 yd => waypoint y = 22.
+  CHECK(world.apply_monster_move(m, 2000));
+  e = world.find(wolf);
+  CHECK(e->spline.path.size() == 3 && e->spline.path[1].x == 20 && e->spline.path[1].y == 22);
+  CHECK(e->spline.active(3000) && !e->spline.active(6000));
+  Vec3 mid = e->position_at(4000), end = e->position_at(9000);
+  CHECK(mid.x > 19.9f && mid.x < 20.1f && mid.y > 21.9f && end.x == 30 && end.y == 20);
+  CHECK(world.units_near({10, 20, 30}, 5, 2000).size() == 1);
+  CHECK(world.units_near({10, 20, 30}, 5, 6000).empty());
+
+  // A stop pins it where the server says.
+  Writer stop;
+  packed(stop, wolf);
+  stop.u8(0).f32(15).f32(21).f32(30).u32(78).u8(1);
+  CHECK(world.apply_monster_move(stop, 3000));
+  CHECK(world.find(wolf)->position_at(9000).x == 15);
+
+  // Truncated input is refused without disturbing what is known.
+  Bytes cut(w.data().begin(), w.data().begin() + 40);
+  CHECK(!world.apply_update(cut, false, 3100, &error));
+  CHECK(world.entities().size() == 2 && world.stats().decode_errors == 1);
+
+  // Out of range removes it; the swap-remove keeps the other findable.
+  Writer gone;
+  gone.u32(1).u8(4).u32(1);
+  packed(gone, wolf);
+  CHECK(world.apply_update(gone, false, 3200, &error));
+  CHECK(!world.find(wolf) && world.find(chest) && recorder.destroys == 1);
+  Writer destroy;
+  destroy.u64(chest).u8(0);
+  world.apply_destroy(destroy, 3300);
+  CHECK(world.entities().empty() && world.count(ObjectType::gameobject) == 0);
+}
+
+static void test_loop_and_resolver() {
+  Loop loop;
+  int fired = 0;
+  std::vector<Loop::TimerId> ids;
+  for (int i = 0; i < 1000; ++i) ids.push_back(loop.after(5, [&] { ++fired; }));
+  for (size_t i = 0; i < ids.size(); i += 2) loop.cancel(ids[i]);
+  int repeats = 0;
+  Loop::TimerId repeating = 0;
+  repeating = loop.after(1, [&] {
+    if (++repeats == 3) loop.cancel(repeating);
+  }, 1);
+  // A host name goes through the resolver thread and still reports failure
+  // through `closed` when nothing listens.
+  TcpStream stream(loop);
+  std::string closed_reason, error;
+  TcpStream::Events events;
+  events.closed = [&](const std::string& reason) { closed_reason = reason; };
+  CHECK(stream.connect("localhost", 1, std::move(events), &error));
+  loop.after(400, [&] { loop.stop(); });
+  loop.run();
+  CHECK(fired == 500);
+  CHECK(repeats == 3);
+  CHECK(!closed_reason.empty() && !stream.is_open());
+}
+
 int main() {
   test_primitives();
   test_srp6_roundtrip();
   test_realm_list();
   test_warden_handshake();
   test_bus();
+  test_world();
+  test_loop_and_resolver();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;
 }

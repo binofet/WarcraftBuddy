@@ -14,6 +14,7 @@
 #include "base/loop.h"
 #include "bus/bus.h"
 #include "game/config.h"
+#include "game/world.h"
 #include "net/auth.h"
 #include "net/warden.h"
 #include "net/world_socket.h"
@@ -70,6 +71,8 @@ class Character {
   State state() const { return state_; }
   const std::string& name() const { return config_.character; }
   const std::vector<CharacterSummary>& roster() const { return roster_; }
+  const World& world() const { return world_; }
+  World& world() { return world_; }
   bool failed() const { return failed_; }
 
  private:
@@ -92,6 +95,9 @@ class Character {
   void on_name_query(ByteView body);
   void on_teleport_ack(ByteView body);
   void on_new_world(ByteView body);
+  Vec3 self_position() const;
+  std::string world_text() const;
+  std::string near_text(float radius) const;
   void send_ping();
 
   // Chat.
@@ -128,13 +134,14 @@ class Character {
   Loop::TimerId retry_timer_ = 0, ping_timer_ = 0, stop_timer_ = 0, watchdog_timer_ = 0;
 
   std::unique_ptr<AuthClient> auth_;
-  std::unique_ptr<WorldSocket> world_;
+  std::unique_ptr<WorldSocket> conn_;
   std::unique_ptr<Warden> warden_;
   AuthResult session_;
   Realm realm_;
 
   std::vector<CharacterSummary> roster_;
   CharacterSummary self_;
+  World world_;
   float orientation_ = 0;
 
   uint32_t ping_seq_ = 0;

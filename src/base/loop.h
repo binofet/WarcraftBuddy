@@ -55,7 +55,9 @@ class Loop {
   uint32_t next_generation_ = 1;
   TimerId next_timer_ = 1;
   std::unordered_map<int, Watch> watches_;
-  std::multimap<uint64_t, Timer> timers_;  // keyed by deadline
+  using Timers = std::multimap<uint64_t, Timer>;  // keyed by deadline
+  Timers timers_;
+  std::unordered_map<TimerId, Timers::iterator> timer_index_;
 };
 
 }  // namespace wb

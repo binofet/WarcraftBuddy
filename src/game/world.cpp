@@ -1,0 +1,459 @@
+#include "game/world.h"
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace wb {
+namespace {
+
+constexpr size_t kMaxInflated = 4u << 20;
+constexpr uint32_t kMaxBlocks = 4096;
+constexpr uint32_t kMaxSplinePoints = 4096;
+constexpr size_t kMaxMaskWords = 64;  // Players need 42.
+
+// Object update kinds.
+constexpr uint8_t kValues = 0, kMovement = 1, kCreate = 2, kCreateSelf = 3, kOutOfRange = 4,
+                  kNearObjects = 5;
+// Movement block flags of a create or movement update.
+constexpr uint16_t kHasTransportTime = 0x02, kHasTarget = 0x04, kHasUnknown = 0x08,
+                   kHasLowGuid = 0x10, kLiving = 0x20, kStationary = 0x40, kVehicle = 0x80,
+                   kPositioned = 0x100, kRotation = 0x200;
+// Spline flags.
+constexpr uint32_t kSplineParabolic = 0x800, kSplineFlying = 0x2000, kSplineFinalPoint = 0x8000,
+                   kSplineFinalTarget = 0x10000, kSplineFinalAngle = 0x20000,
+                   kSplineCatmullRom = 0x40000, kSplineAnimation = 0x200000;
+// SMSG_MONSTER_MOVE kinds.
+constexpr uint8_t kMoveStop = 1, kMoveFacingSpot = 2, kMoveFacingTarget = 3, kMoveFacingAngle = 4;
+
+bool sane(float v) { return std::fabs(v) < 1e6f; }  // Also false for NaN.
+
+Vec3 read_vec3(Reader& r) {
+  Vec3 v;
+  v.x = r.f32();
+  v.y = r.f32();
+  v.z = r.f32();
+  return v;
+}
+
+bool sane(const Vec3& v) { return sane(v.x) && sane(v.y) && sane(v.z); }
+
+}  // namespace
+
+const char* object_type_name(ObjectType type) {
+  static const char* const names[] = {"object", "item", "container", "unit", "player",
+                                      "gameobject", "dynamic_object", "corpse"};
+  return names[static_cast<size_t>(type)];
+}
+
+float distance(const Vec3& a, const Vec3& b) {
+  float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+float Entity::f32(uint16_t index) const {
+  uint32_t raw = u32(index);
+  float v;
+  std::memcpy(&v, &raw, 4);
+  return v;
+}
+
+Vec3 Entity::position_at(uint64_t now_ms) const {
+  if (spline.path.empty()) return position;
+  if (now_ms >= spline.start_ms + spline.duration_ms) return spline.path.back();
+  float total = 0;
+  for (size_t i = 1; i < spline.path.size(); ++i) total += distance(spline.path[i - 1], spline.path[i]);
+  if (total <= 0) return spline.path.back();
+  float want = total * static_cast<float>(now_ms - spline.start_ms) /
+               static_cast<float>(spline.duration_ms);
+  for (size_t i = 1; i < spline.path.size(); ++i) {
+    const Vec3 &a = spline.path[i - 1], &b = spline.path[i];
+    float length = distance(a, b);
+    if (want <= length && length > 0) {
+      float t = want / length;
+      return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+    }
+    want -= length;
+  }
+  return spline.path.back();
+}
+
+bool read_movement_info(Reader& r, MovementInfo* info) {
+  info->flags = r.u32();
+  info->extra_flags = r.u16();
+  info->time = r.u32();
+  info->position = read_vec3(r);
+  info->orientation = r.f32();
+  if (info->flags & moveflag::kOnTransport) {
+    info->transport = r.packed_guid();
+    info->transport_offset = read_vec3(r);
+    info->transport_orientation = r.f32();
+    info->transport_time = r.u32();
+    info->transport_seat = r.u8();
+    if (info->extra_flags & moveflag::kExtraInterpolatedMovement) r.u32();
+  }
+  if ((info->flags & moveflag::kPitchMask) || (info->extra_flags & moveflag::kExtraAlwaysAllowPitching))
+    info->pitch = r.f32();
+  info->fall_time = r.u32();
+  if (info->flags & moveflag::kFalling) {
+    info->jump_velocity = r.f32();
+    info->jump_sin = r.f32();
+    info->jump_cos = r.f32();
+    info->jump_xy_speed = r.f32();
+  }
+  if (info->flags & moveflag::kSplineElevation) info->spline_elevation = r.f32();
+  return r.ok() && sane(info->position) && sane(info->orientation);
+}
+
+const Entity* World::find(uint64_t guid) const {
+  auto it = index_.find(guid);
+  return it == index_.end() ? nullptr : &entities_[it->second];
+}
+
+Entity* World::find_mutable(uint64_t guid) {
+  auto it = index_.find(guid);
+  return it == index_.end() ? nullptr : &entities_[it->second];
+}
+
+Entity& World::create(uint64_t guid, ObjectType type, uint64_t now_ms) {
+  if (Entity* existing = find_mutable(guid)) {
+    // The server re-announces objects it believes we lost; start clean.
+    --counts_[static_cast<size_t>(existing->type)];
+    *existing = Entity{};
+    existing->guid = guid;
+    existing->type = type;
+    existing->created_ms = existing->updated_ms = now_ms;
+    ++counts_[static_cast<size_t>(type)];
+    return *existing;
+  }
+  index_.emplace(guid, static_cast<uint32_t>(entities_.size()));
+  Entity& entity = entities_.emplace_back();
+  entity.guid = guid;
+  entity.type = type;
+  entity.created_ms = entity.updated_ms = now_ms;
+  ++counts_[static_cast<size_t>(type)];
+  return entity;
+}
+
+void World::remove(uint64_t guid, uint64_t now_ms) {
+  auto it = index_.find(guid);
+  if (it == index_.end()) return;
+  uint32_t at = it->second;
+  --counts_[static_cast<size_t>(entities_[at].type)];
+  index_.erase(it);
+  if (at != entities_.size() - 1) {
+    entities_[at] = std::move(entities_.back());
+    index_[entities_[at].guid] = at;
+  }
+  entities_.pop_back();
+  ++stats_.destroys;
+  if (listener_) listener_->on_destroy(guid, now_ms);
+}
+
+void World::clear(uint64_t now_ms) {
+  entities_.clear();
+  index_.clear();
+  counts_.fill(0);
+  if (listener_) listener_->on_clear(now_ms);
+}
+
+bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
+  uint16_t flags = r.u16();
+  if (flags & ~0x3ffu) return false;
+  e->position_ms = now_ms;
+  if (flags & kLiving) {
+    MovementInfo info;
+    if (!read_movement_info(r, &info)) return false;
+    e->has_position = true;
+    e->position = info.position;
+    e->orientation = info.orientation;
+    e->move_flags = info.flags;
+    e->transport = info.transport;
+    for (float& speed : e->speeds) {
+      speed = r.f32();
+      if (!(speed >= 0) || !sane(speed)) return false;
+    }
+    e->spline = {};
+    if (info.flags & moveflag::kSplineEnabled) {
+      uint32_t spline_flags = r.u32();
+      if (spline_flags & kSplineFinalAngle) r.f32();
+      else if (spline_flags & kSplineFinalTarget) r.u64();
+      else if (spline_flags & kSplineFinalPoint) r.skip(12);
+      uint32_t elapsed = r.u32(), duration = r.u32();
+      uint32_t id = r.u32();
+      r.skip(12);  // Duration modifiers, vertical acceleration.
+      r.u32();     // Effect start time.
+      uint32_t nodes = r.u32();
+      if (nodes > kMaxSplinePoints || static_cast<size_t>(nodes) * 12 > r.remaining()) return false;
+      r.skip(static_cast<size_t>(nodes) * 12);
+      r.u8();  // Evaluation mode.
+      Vec3 destination = read_vec3(r);
+      if (!r.ok() || !sane(destination)) return false;
+      // The raw control points are skipped: what is kept is a straight run
+      // from where the unit is now to where it is going. The next
+      // SMSG_MONSTER_MOVE replaces it with the exact path.
+      if (duration > elapsed) {
+        e->spline.id = id;
+        e->spline.flags = spline_flags;
+        e->spline.start_ms = now_ms;
+        e->spline.duration_ms = duration - elapsed;
+        e->spline.path = {info.position, destination};
+      } else {
+        e->position = destination;
+      }
+    }
+  } else if (flags & kPositioned) {
+    e->transport = r.packed_guid();
+    e->position = read_vec3(r);
+    r.skip(12);  // Offset on the transport.
+    e->orientation = r.f32();
+    r.f32();     // Corpse orientation.
+    e->has_position = true;
+    if (!sane(e->position)) return false;
+  } else if (flags & kStationary) {
+    e->position = read_vec3(r);
+    e->orientation = r.f32();
+    e->has_position = true;
+    if (!sane(e->position)) return false;
+  }
+  if (flags & kHasUnknown) r.u32();
+  if (flags & kHasLowGuid) r.u32();
+  if (flags & kHasTarget) r.packed_guid();
+  if (flags & kHasTransportTime) r.u32();
+  if (flags & kVehicle) r.skip(8);
+  if (flags & kRotation) r.u64();
+  return r.ok();
+}
+
+bool World::read_values(Reader& r, Entity* e) {
+  changed_.clear();
+  size_t words = r.u8();
+  if (words > kMaxMaskWords) return false;
+  ByteView masks = r.take(words * 4);
+  if (!r.ok()) return false;
+  for (size_t word = 0; word < words; ++word) {
+    uint32_t mask;
+    std::memcpy(&mask, masks.data() + word * 4, 4);
+    while (mask) {
+      auto bit = static_cast<unsigned>(__builtin_ctz(mask));
+      mask &= mask - 1;
+      auto index = static_cast<uint16_t>(word * 32 + bit);
+      uint32_t value = r.u32();
+      if (!r.ok()) return false;
+      if (index >= e->fields.size()) e->fields.resize(static_cast<size_t>(index) + 1);
+      e->fields[index] = value;
+      changed_.push_back(index);
+    }
+  }
+  return true;
+}
+
+bool World::apply_update(ByteView body, bool compressed, uint64_t now_ms, std::string* error) {
+  ++stats_.update_packets;
+  auto fail = [&](const char* message) {
+    ++stats_.decode_errors;
+    if (error) *error = message;
+    return false;
+  };
+  ByteView data = body;
+  if (compressed) {
+    Reader head(body);
+    uint32_t size = head.u32();
+    if (!head.ok() || size < 4 || size > kMaxInflated) return fail("bad compressed update size");
+    inflated_.resize(size);
+    uLongf out_len = size;
+    if (uncompress(inflated_.data(), &out_len, body.data() + 4, body.size() - 4) != Z_OK ||
+        out_len != size)
+      return fail("update object failed to inflate");
+    data = inflated_;
+  }
+  Reader r(data);
+  uint32_t count = r.u32();
+  if (!r.ok() || count > kMaxBlocks) return fail("bad update block count");
+
+  for (uint32_t i = 0; i < count; ++i) {
+    uint8_t kind = r.u8();
+    ++stats_.blocks;
+    switch (kind) {
+      case kValues:
+      case kMovement: {
+        uint64_t guid = r.packed_guid();
+        if (!r.ok() || guid == 0) return fail("bad update guid");
+        // An update for an object we never saw created must still be parsed
+        // to stay aligned; it lands in a scratch entity and is dropped.
+        Entity scratch;
+        Entity* e = find_mutable(guid);
+        bool known = e != nullptr;
+        if (!known) e = &scratch;
+        if (kind == kValues) {
+          if (!read_values(r, e)) return fail("bad values block");
+          if (known) {
+            e->updated_ms = now_ms;
+            ++stats_.value_updates;
+            if (listener_) listener_->on_values(*e, changed_, now_ms);
+          }
+        } else {
+          if (!read_movement(r, e, now_ms)) return fail("bad movement block");
+          if (known) {
+            ++stats_.moves;
+            if (listener_) listener_->on_move(*e, now_ms);
+          }
+        }
+        break;
+      }
+      case kCreate:
+      case kCreateSelf: {
+        uint64_t guid = r.packed_guid();
+        uint8_t type = r.u8();
+        if (!r.ok() || guid == 0 || type >= kObjectTypeCount) return fail("bad create header");
+        // Decode into a local first so a malformed block never leaves a
+        // half-built entity in the store.
+        Entity fresh;
+        if (!read_movement(r, &fresh, now_ms)) return fail("bad create movement block");
+        if (!read_values(r, &fresh)) return fail("bad create values block");
+        Entity& e = create(guid, static_cast<ObjectType>(type), now_ms);
+        fresh.guid = guid;
+        fresh.type = e.type;
+        fresh.created_ms = fresh.updated_ms = now_ms;
+        e = std::move(fresh);
+        ++stats_.creates;
+        if (listener_) listener_->on_create(e, now_ms);
+        break;
+      }
+      case kOutOfRange:
+      case kNearObjects: {
+        uint32_t n = r.u32();
+        if (!r.ok() || n > kMaxBlocks) return fail("bad guid list");
+        for (uint32_t k = 0; k < n; ++k) {
+          uint64_t guid = r.packed_guid();
+          if (!r.ok()) return fail("bad guid list");
+          if (kind == kOutOfRange) remove(guid, now_ms);
+        }
+        break;
+      }
+      default:
+        return fail("unknown update kind");
+    }
+  }
+  if (!r.done()) return fail("trailing bytes after update blocks");
+  return true;
+}
+
+void World::apply_destroy(ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t guid = r.u64();
+  if (r.ok()) remove(guid, now_ms);
+}
+
+bool World::apply_player_move(ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t guid = r.packed_guid();
+  MovementInfo info;
+  if (!r.ok() || !read_movement_info(r, &info)) return false;
+  Entity* e = find_mutable(guid);
+  if (!e) return true;
+  e->has_position = true;
+  e->position = info.position;
+  e->orientation = info.orientation;
+  e->position_ms = now_ms;
+  e->move_flags = info.flags;
+  e->transport = info.transport;
+  e->spline = {};
+  ++stats_.moves;
+  if (listener_) listener_->on_move(*e, now_ms);
+  return true;
+}
+
+bool World::apply_monster_move(ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t guid = r.packed_guid();
+  r.u8();
+  Vec3 current = read_vec3(r);
+  uint32_t id = r.u32();
+  uint8_t kind = r.u8();
+  if (!r.ok() || !sane(current)) return false;
+
+  Spline spline;
+  spline.id = id;
+  spline.start_ms = now_ms;
+  float final_angle = 0;
+  bool has_final_angle = false;
+  if (kind != kMoveStop) {
+    if (kind == kMoveFacingSpot) r.skip(12);
+    else if (kind == kMoveFacingTarget) r.u64();
+    else if (kind == kMoveFacingAngle) {
+      final_angle = r.f32();
+      has_final_angle = true;
+    }
+    spline.flags = r.u32();
+    if (spline.flags & kSplineAnimation) r.skip(5);
+    spline.duration_ms = r.u32();
+    if (spline.flags & kSplineParabolic) r.skip(8);
+    uint32_t points = r.u32();
+    if (!r.ok() || points == 0 || points > kMaxSplinePoints) return false;
+    spline.path.reserve(static_cast<size_t>(points) + 1);
+    spline.path.push_back(current);
+    if (spline.flags & (kSplineFlying | kSplineCatmullRom)) {
+      for (uint32_t i = 0; i < points; ++i) spline.path.push_back(read_vec3(r));
+    } else {
+      // The destination comes first; waypoints follow as 11/11/10-bit
+      // quarter-yard offsets from the midpoint of the whole run.
+      Vec3 destination = read_vec3(r);
+      Vec3 middle{(current.x + destination.x) * 0.5f, (current.y + destination.y) * 0.5f,
+                  (current.z + destination.z) * 0.5f};
+      for (uint32_t i = 1; i < points; ++i) {
+        auto packed = static_cast<int32_t>(r.u32());
+        Vec3 p;
+        p.x = middle.x - static_cast<float>((packed << 21) >> 21) * 0.25f;
+        p.y = middle.y - static_cast<float>((packed << 10) >> 21) * 0.25f;
+        p.z = middle.z - static_cast<float>(packed >> 22) * 0.25f;
+        spline.path.push_back(p);
+      }
+      spline.path.push_back(destination);
+    }
+    if (!r.ok()) return false;
+    for (const Vec3& p : spline.path)
+      if (!sane(p)) return false;
+  }
+
+  Entity* e = find_mutable(guid);
+  if (!e) return true;
+  e->has_position = true;
+  e->position = current;
+  e->position_ms = now_ms;
+  if (kind == kMoveStop || spline.duration_ms == 0) {
+    if (!spline.path.empty()) e->position = spline.path.back();
+    e->spline = {};
+  } else {
+    // Face along the first leg; a stated final angle applies on arrival.
+    const Vec3& next = spline.path[1];
+    if (next.x != current.x || next.y != current.y)
+      e->orientation = std::atan2(next.y - current.y, next.x - current.x);
+    if (has_final_angle && spline.path.size() == 2 && distance(current, next) < 0.01f)
+      e->orientation = final_angle;
+    e->spline = std::move(spline);
+  }
+  ++stats_.moves;
+  if (listener_) listener_->on_move(*e, now_ms);
+  return true;
+}
+
+std::vector<const Entity*> World::units_near(const Vec3& origin, float radius,
+                                             uint64_t now_ms) const {
+  std::vector<std::pair<float, const Entity*>> found;
+  for (const Entity& e : entities_) {
+    if (!e.is_unit() || !e.has_position) continue;
+    float d = distance(origin, e.position_at(now_ms));
+    if (d <= radius) found.emplace_back(d, &e);
+  }
+  std::sort(found.begin(), found.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+  std::vector<const Entity*> out;
+  out.reserve(found.size());
+  for (const auto& entry : found) out.push_back(entry.second);
+  return out;
+}
+
+}  // namespace wb

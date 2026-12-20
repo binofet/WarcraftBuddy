@@ -3,7 +3,9 @@
 #include <strings.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <random>
 
 #include "base/log.h"
 #include "net/opcodes.h"
@@ -29,6 +31,31 @@ size_t rss_kb() {
   int n = fscanf(f, "%lu %lu", &size, &resident);
   fclose(f);
   return n == 2 ? resident * 4 : 0;
+}
+
+// Other units' movement arrives as the same opcodes a client sends.
+bool is_relayed_move(uint16_t opcode) {
+  switch (opcode) {
+    case op::MSG_MOVE_START_FORWARD: case op::MSG_MOVE_START_BACKWARD: case op::MSG_MOVE_STOP:
+    case op::MSG_MOVE_START_STRAFE_LEFT: case op::MSG_MOVE_START_STRAFE_RIGHT:
+    case op::MSG_MOVE_STOP_STRAFE: case op::MSG_MOVE_JUMP: case op::MSG_MOVE_START_TURN_LEFT:
+    case op::MSG_MOVE_START_TURN_RIGHT: case op::MSG_MOVE_STOP_TURN:
+    case op::MSG_MOVE_START_PITCH_UP: case op::MSG_MOVE_START_PITCH_DOWN:
+    case op::MSG_MOVE_STOP_PITCH: case op::MSG_MOVE_SET_RUN_MODE: case op::MSG_MOVE_SET_WALK_MODE:
+    case op::MSG_MOVE_FALL_LAND: case op::MSG_MOVE_START_SWIM: case op::MSG_MOVE_STOP_SWIM:
+    case op::MSG_MOVE_SET_FACING: case op::MSG_MOVE_SET_PITCH: case op::MSG_MOVE_HEARTBEAT:
+    case op::MSG_MOVE_START_ASCEND: case op::MSG_MOVE_START_DESCEND: case op::MSG_MOVE_STOP_ASCEND:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Spreads reconnects so a realm restart does not bring every character back
+// in the same instant.
+uint64_t jitter(uint64_t base_ms) {
+  static std::minstd_rand rng{std::random_device{}()};
+  return base_ms + rng() % (base_ms / 2 + 1);
 }
 
 bool same_name(std::string_view a, std::string_view b) {
@@ -113,9 +140,12 @@ bool Character::start(std::string* error) {
 void Character::begin_login() {
   retry_timer_ = 0;
   if (stopping_) return;
-  if (world_) world_->close();
+  if (conn_) conn_->close();
   warden_.reset();
   roster_.clear();
+  world_.clear(Loop::clock_ms());
+  // Queries sent on the old connection will never be answered.
+  name_waiters_.clear();
   set_state(State::authenticating);
   auth_ = std::make_unique<AuthClient>(loop_);
   auth_->start(config_.auth_host, config_.auth_port, config_.account, config_.password,
@@ -154,12 +184,12 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
   WB_DEBUG(name(), "realm %s at %s:%u", realm_.name.c_str(), realm_.host.c_str(), realm_.port);
 
   set_state(State::connecting);
-  world_ = std::make_unique<WorldSocket>(loop_);
+  conn_ = std::make_unique<WorldSocket>(loop_);
   WorldSocket::Events events;
   events.packet = [this](uint16_t opcode, ByteView body) { on_packet(opcode, body); };
   events.closed = [this](const std::string& reason) { drop("world: " + reason); };
   std::string connect_error;
-  if (!world_->connect(realm_.host, realm_.port, std::move(events), &connect_error))
+  if (!conn_->connect(realm_.host, realm_.port, std::move(events), &connect_error))
     drop(connect_error);
 }
 
@@ -168,7 +198,7 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
 void Character::drop(const std::string& reason, bool fatal) {
   if (state_ == State::stopped) return;
   last_error_ = reason;
-  if (world_) world_->close();
+  if (conn_) conn_->close();
   loop_.cancel(ping_timer_);
   loop_.cancel(watchdog_timer_);
   ping_timer_ = watchdog_timer_ = 0;
@@ -183,7 +213,7 @@ void Character::drop(const std::string& reason, bool fatal) {
     return finish_stop();
   }
   ++retries_;
-  uint64_t delay = 2000ull << (retries_ < 5 ? retries_ : 5);  // 4 s .. 64 s
+  uint64_t delay = jitter(2000ull << (retries_ < 5 ? retries_ : 5));  // 4 s .. 96 s
   WB_WARN(name(), "%s; retrying in %llu s", reason.c_str(),
           static_cast<unsigned long long>(delay / 1000));
   set_state(State::waiting_retry);
@@ -203,7 +233,7 @@ void Character::stop() {
   stopping_ = true;
   loop_.cancel(retry_timer_);
   retry_timer_ = 0;
-  if (state_ == State::in_world && world_ && world_->send(op::CMSG_LOGOUT_REQUEST)) {
+  if (state_ == State::in_world && conn_ && conn_->send(op::CMSG_LOGOUT_REQUEST)) {
     WB_INFO(name(), "logging out");
     set_state(State::logging_out);
     stop_timer_ = loop_.after(kLogoutTimeoutMs, [this] {
@@ -221,7 +251,7 @@ void Character::finish_stop() {
     loop_.cancel(*id);
     *id = 0;
   }
-  if (world_) world_->close();
+  if (conn_) conn_->close();
   bus_.close();
   set_state(State::stopped);
   if (stopped_) loop_.after(0, [fn = std::move(stopped_)] { fn(); });
@@ -232,6 +262,19 @@ void Character::finish_stop() {
 
 void Character::on_packet(uint16_t opcode, ByteView body) {
   switch (opcode) {
+    case op::SMSG_UPDATE_OBJECT:
+    case op::SMSG_COMPRESSED_UPDATE_OBJECT: {
+      std::string error;
+      if (!world_.apply_update(body, opcode == op::SMSG_COMPRESSED_UPDATE_OBJECT,
+                               Loop::clock_ms(), &error))
+        WB_WARN(name(), "update object: %s", error.c_str());
+      return;
+    }
+    case op::SMSG_DESTROY_OBJECT: return world_.apply_destroy(body, Loop::clock_ms());
+    case op::SMSG_MONSTER_MOVE:
+      if (!world_.apply_monster_move(body, Loop::clock_ms()))
+        WB_DEBUG(name(), "undecodable monster move (%zu bytes)", body.size());
+      return;
     case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
     case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
     case op::SMSG_CHAR_ENUM: return on_char_enum(body);
@@ -247,7 +290,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         return finish_create(false, strf("rejected by the server (0x%02x%s)", body[0],
                                          body[0] == 0x32 ? ", name in use" : ""));
       create_phase_ = CreatePhase::readback;
-      world_->send(op::CMSG_CHAR_ENUM);
+      conn_->send(op::CMSG_CHAR_ENUM);
       return;
     }
     case op::SMSG_CHARACTER_LOGIN_FAILED:
@@ -256,7 +299,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (body.size() != 4) return;
       Writer w(8);
       w.bytes(body).u32(ticks());
-      world_->send(op::CMSG_TIME_SYNC_RESP, w);
+      conn_->send(op::CMSG_TIME_SYNC_RESP, w);
       return;
     }
     case op::SMSG_PONG: {
@@ -280,6 +323,10 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (state_ == State::logging_out) finish_stop();
       return;
     default:
+      if (is_relayed_move(opcode)) {
+        world_.apply_player_move(body, Loop::clock_ms());
+        return;
+      }
       ++unhandled_packets_;
       return;
   }
@@ -303,8 +350,8 @@ void Character::on_auth_challenge(ByteView body) {
   w.u64(0);                        // DoS response.
   w.bytes(digest);
   w.u32(0);  // Empty addon block.
-  world_->send(op::CMSG_AUTH_SESSION, w);
-  world_->enable_encryption(session_.key);
+  conn_->send(op::CMSG_AUTH_SESSION, w);
+  conn_->enable_encryption(session_.key);
   warden_ = std::make_unique<Warden>(session_.key, Loop::clock_ms());
   set_state(State::world_auth);
 }
@@ -320,7 +367,7 @@ void Character::on_auth_response(ByteView body) {
   last_pong_ms_ = Loop::clock_ms();
   loop_.cancel(ping_timer_);
   ping_timer_ = loop_.after(kPingIntervalMs, [this] { send_ping(); }, kPingIntervalMs);
-  world_->send(op::CMSG_CHAR_ENUM);
+  conn_->send(op::CMSG_CHAR_ENUM);
   set_state(State::selecting);
 }
 
@@ -373,7 +420,7 @@ void Character::on_char_enum(ByteView body) {
     w.zeros(5);  // Skin, face, hair style, hair colour, facial hair: the first of each.
     w.u8(0);     // Outfit.
     create_phase_ = CreatePhase::sent;
-    if (!world_->send(op::CMSG_CHAR_CREATE, w))
+    if (!conn_->send(op::CMSG_CHAR_CREATE, w))
       return finish_create(false, "the create request could not be sent");
     return;
   }
@@ -384,7 +431,7 @@ void Character::on_char_enum(ByteView body) {
     names_[c.guid] = c.name;
     Writer w(8);
     w.u64(c.guid);
-    world_->send(op::CMSG_PLAYER_LOGIN, w);
+    conn_->send(op::CMSG_PLAYER_LOGIN, w);
     set_state(State::entering);
     return;
   }
@@ -418,17 +465,17 @@ void Character::on_warden(ByteView body) {
   std::string error;
   auto reply = warden_->handle(body, Loop::clock_ms(), &error);
   if (!reply) return drop("Warden: " + error);
-  if (!reply->empty()) world_->send(op::CMSG_WARDEN_DATA, *reply);
+  if (!reply->empty()) conn_->send(op::CMSG_WARDEN_DATA, *reply);
 }
 
 void Character::send_ping() {
-  if (!world_ || !world_->is_open()) return;
+  if (!conn_ || !conn_->is_open()) return;
   uint64_t now = Loop::clock_ms();
   if (now - last_pong_ms_ > kPongTimeoutMs) return drop("world server stopped answering pings");
   Writer w(8);
   w.u32(++ping_seq_).u32(latency_ms_);
   ping_sent_ms_ = now;
-  world_->send(op::CMSG_PING, w);
+  conn_->send(op::CMSG_PING, w);
 }
 
 // A near teleport: the server moved us and waits for the acknowledgement
@@ -447,7 +494,7 @@ void Character::on_teleport_ack(ByteView body) {
   Writer w(16);
   write_packed_guid(w, guid);
   w.u32(counter).u32(ticks());
-  world_->send(op::MSG_MOVE_TELEPORT_ACK, w);
+  conn_->send(op::MSG_MOVE_TELEPORT_ACK, w);
 }
 
 // A far teleport to another map.
@@ -461,7 +508,8 @@ void Character::on_new_world(ByteView body) {
   self_.y = y;
   self_.z = z;
   orientation_ = o;
-  world_->send(op::MSG_MOVE_WORLDPORT_ACK);
+  world_.clear(Loop::clock_ms());  // Nothing from the old map is still around us.
+  conn_->send(op::MSG_MOVE_WORLDPORT_ACK);
   WB_INFO(name(), "moved to map %u (%.1f, %.1f, %.1f)", map, x, y, z);
 }
 
@@ -482,7 +530,7 @@ bool Character::send_chat(uint32_t type, uint32_t language, std::string_view tar
   w.u32(type).u32(language);
   if (type == kChatWhisper) w.cstr(target);
   w.cstr(text);
-  return world_->send(op::CMSG_MESSAGECHAT, w);
+  return conn_->send(op::CMSG_MESSAGECHAT, w);
 }
 
 void Character::with_name(uint64_t guid, std::function<void(const std::string&)> fn) {
@@ -492,7 +540,7 @@ void Character::with_name(uint64_t guid, std::function<void(const std::string&)>
   if (waiters.size() > 1) return;  // A query is already in flight.
   Writer w(8);
   w.u64(guid);
-  world_->send(op::CMSG_NAME_QUERY, w);
+  conn_->send(op::CMSG_NAME_QUERY, w);
 }
 
 void Character::on_name_query(ByteView body) {
@@ -580,21 +628,70 @@ std::string Character::status_text() const {
                          static_cast<unsigned long long>((now - state_since_ms_) / 1000),
                          static_cast<unsigned long long>((now - started_ms_) / 1000));
   if (state_ == State::in_world || state_ == State::logging_out) {
+    Vec3 at = self_position();
     out += strf("guid=%llu\nlevel=%u\nrace=%s\nclass=%s\nmap=%u\nposition=%.2f %.2f %.2f\n"
-                "latency_ms=%u\n",
+                "latency_ms=%u\nentities=%zu\n",
                 static_cast<unsigned long long>(self_.guid), self_.level, race_name(self_.race),
-                class_name(self_.cls), self_.map, self_.x, self_.y, self_.z, latency_ms_);
+                class_name(self_.cls), self_.map, at.x, at.y, at.z, latency_ms_,
+                world_.entities().size());
   }
-  if (world_)
+  if (conn_)
     out += strf("packets_in=%llu\npackets_out=%llu\nbytes_in=%llu\nunhandled_packets=%llu\n",
-                static_cast<unsigned long long>(world_->packets_in()),
-                static_cast<unsigned long long>(world_->packets_out()),
-                static_cast<unsigned long long>(world_->bytes_in()),
+                static_cast<unsigned long long>(conn_->packets_in()),
+                static_cast<unsigned long long>(conn_->packets_out()),
+                static_cast<unsigned long long>(conn_->bytes_in()),
                 static_cast<unsigned long long>(unhandled_packets_));
   out += strf("bus_messages=%llu\nretries=%u\nrss_kb=%zu\n",
               static_cast<unsigned long long>(bus_messages_), retries_, rss_kb());
   if (!last_error_.empty()) out += "last_error=" + last_error_ + "\n";
   return out;
+}
+
+Vec3 Character::self_position() const {
+  if (const Entity* me = world_.find(self_.guid); me && me->has_position)
+    return me->position_at(Loop::clock_ms());
+  return {self_.x, self_.y, self_.z};
+}
+
+std::string Character::world_text() const {
+  std::string out = strf("entities=%zu\n", world_.entities().size());
+  for (size_t t = 0; t < kObjectTypeCount; ++t)
+    if (size_t n = world_.count(static_cast<ObjectType>(t)))
+      out += strf("%s=%zu\n", object_type_name(static_cast<ObjectType>(t)), n);
+  const World::Stats& s = world_.stats();
+  out += strf("update_packets=%llu\nblocks=%llu\ncreates=%llu\nvalue_updates=%llu\nmoves=%llu\n"
+              "destroys=%llu\ndecode_errors=%llu\n",
+              static_cast<unsigned long long>(s.update_packets),
+              static_cast<unsigned long long>(s.blocks), static_cast<unsigned long long>(s.creates),
+              static_cast<unsigned long long>(s.value_updates),
+              static_cast<unsigned long long>(s.moves), static_cast<unsigned long long>(s.destroys),
+              static_cast<unsigned long long>(s.decode_errors));
+  if (const Entity* me = world_.find(self_.guid))
+    out += strf("self: level %u, health %u/%u, power %u/%u, fields %zu\n", me->level(),
+                me->health(), me->max_health(), me->power(me->power_type()),
+                me->max_power(me->power_type()), me->fields.size());
+  return out;
+}
+
+std::string Character::near_text(float radius) const {
+  uint64_t now = Loop::clock_ms();
+  Vec3 origin = self_position();
+  std::string out;
+  size_t shown = 0;
+  for (const Entity* e : world_.units_near(origin, radius, now)) {
+    if (e->guid == self_.guid) continue;
+    if (++shown > 40) {
+      out += "...\n";
+      break;
+    }
+    Vec3 p = e->position_at(now);
+    out += strf("%5.1f yd  %-6s guid %016llx entry %-6u level %-2u hp %u/%u%s%s%s\n",
+                distance(origin, p), object_type_name(e->type),
+                static_cast<unsigned long long>(e->guid), e->entry(), e->level(), e->health(),
+                e->max_health(), e->spline.active(now) ? " moving" : "",
+                e->in_combat() ? " combat" : "", e->dead() ? " dead" : "");
+  }
+  return out.empty() ? "nothing nearby\n" : out;
 }
 
 std::string Character::ctl(std::string_view command) {
@@ -607,6 +704,8 @@ std::string Character::ctl(std::string_view command) {
   auto sent = [](bool ok) { return std::string(ok ? "sent\n" : "not sent: not in world or bad text\n"); };
 
   if (verb == "status") return status_text();
+  if (verb == "world") return world_text();
+  if (verb == "near") return near_text(rest.empty() ? 40.0f : static_cast<float>(atof(std::string(rest).c_str())));
   if (verb == "quit") return "stopping\n";
   if (verb == "peers") {
     std::string out;
@@ -628,7 +727,7 @@ std::string Character::ctl(std::string_view command) {
                                 bus::kPolicy, 0, ++bus_seq_, self_.guid, view(text));
     return ok ? "delivered\n" : "not delivered: no such peer\n";
   }
-  return "commands: status | peers | say <text> | party <text> | whisper <name> <text> | "
+  return "commands: status | world | near [yards] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

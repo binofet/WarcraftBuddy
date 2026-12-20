@@ -53,18 +53,15 @@ void Loop::remove(int fd) {
 
 Loop::TimerId Loop::after(uint64_t delay_ms, std::function<void()> fn, uint64_t repeat_ms) {
   TimerId id = next_timer_++;
-  timers_.emplace(clock_ms() + delay_ms, Timer{id, repeat_ms, std::move(fn)});
+  timer_index_[id] = timers_.emplace(clock_ms() + delay_ms, Timer{id, repeat_ms, std::move(fn)});
   return id;
 }
 
 void Loop::cancel(TimerId id) {
-  if (id == 0) return;
-  for (auto it = timers_.begin(); it != timers_.end(); ++it) {
-    if (it->second.id == id) {
-      timers_.erase(it);
-      return;
-    }
-  }
+  auto it = timer_index_.find(id);
+  if (it == timer_index_.end()) return;
+  timers_.erase(it->second);
+  timer_index_.erase(it);
 }
 
 void Loop::run_timers() {
@@ -77,7 +74,10 @@ void Loop::run_timers() {
     Timer timer = std::move(node.mapped());
     if (timer.repeat_ms) {
       // Re-arm before running so the callback can cancel its own timer.
-      timers_.emplace(cutoff + timer.repeat_ms, Timer{timer.id, timer.repeat_ms, timer.fn});
+      timer_index_[timer.id] =
+          timers_.emplace(cutoff + timer.repeat_ms, Timer{timer.id, timer.repeat_ms, timer.fn});
+    } else {
+      timer_index_.erase(timer.id);
     }
     timer.fn();
   }

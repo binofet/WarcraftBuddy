@@ -1,0 +1,165 @@
+// The world model: everything the server has told this character about the
+// objects around it, decoded once and kept in one flat store.
+//
+// Three consumers read it and none of them parse packets:
+//   - the brain's observation builder (Lua today, neural nets later),
+//   - the action layer, to resolve targets and judge outcomes,
+//   - a spectator stream, fed by WorldListener, that a renderer can replay.
+#pragma once
+#include <array>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "base/bytes.h"
+#include "game/update_fields.h"
+
+namespace wb {
+
+enum class ObjectType : uint8_t {
+  object = 0, item = 1, container = 2, unit = 3, player = 4,
+  gameobject = 5, dynamic_object = 6, corpse = 7,
+};
+constexpr size_t kObjectTypeCount = 8;
+const char* object_type_name(ObjectType type);
+
+struct Vec3 {
+  float x = 0, y = 0, z = 0;
+};
+float distance(const Vec3& a, const Vec3& b);
+
+enum Speed : size_t { kWalk, kRun, kRunBack, kSwim, kSwimBack, kFlight, kFlightBack, kTurn, kPitch, kSpeedCount };
+
+// Movement the server computes and the client replays: a path walked at
+// constant speed between two timestamps.
+struct Spline {
+  uint32_t id = 0;
+  uint32_t flags = 0;
+  uint64_t start_ms = 0;   // Local monotonic time the first point applied.
+  uint32_t duration_ms = 0;
+  std::vector<Vec3> path;  // Start, waypoints, destination. Empty: not moving.
+  bool active(uint64_t now_ms) const { return !path.empty() && now_ms < start_ms + duration_ms; }
+};
+
+struct Entity {
+  uint64_t guid = 0;
+  ObjectType type = ObjectType::object;
+
+  // Last position the server stated, and when. Units on a spline are
+  // somewhere along it; use position_at() for where they are now.
+  bool has_position = false;
+  Vec3 position;
+  float orientation = 0;
+  uint64_t position_ms = 0;
+  uint32_t move_flags = 0;
+  uint64_t transport = 0;
+  std::array<float, kSpeedCount> speeds{};
+  Spline spline;
+
+  // Raw update fields, indexed as on the wire. Unsent fields read as zero.
+  std::vector<uint32_t> fields;
+  uint64_t created_ms = 0, updated_ms = 0;
+
+  uint32_t u32(uint16_t index) const { return index < fields.size() ? fields[index] : 0; }
+  float f32(uint16_t index) const;
+  uint64_t u64(uint16_t index) const {
+    return static_cast<uint64_t>(u32(index)) | static_cast<uint64_t>(u32(static_cast<uint16_t>(index + 1))) << 32;
+  }
+
+  bool is_unit() const { return type == ObjectType::unit || type == ObjectType::player; }
+  uint32_t entry() const { return u32(field::OBJECT_ENTRY); }
+  uint32_t health() const { return u32(field::UNIT_HEALTH); }
+  uint32_t max_health() const { return u32(field::UNIT_MAX_HEALTH); }
+  uint32_t level() const { return u32(field::UNIT_LEVEL); }
+  uint32_t power(size_t type_index) const { return u32(static_cast<uint16_t>(field::UNIT_POWER1 + type_index)); }
+  uint32_t max_power(size_t type_index) const { return u32(static_cast<uint16_t>(field::UNIT_MAX_POWER1 + type_index)); }
+  uint8_t race() const { return static_cast<uint8_t>(u32(field::UNIT_BYTES_0)); }
+  uint8_t unit_class() const { return static_cast<uint8_t>(u32(field::UNIT_BYTES_0) >> 8); }
+  uint8_t power_type() const { return static_cast<uint8_t>(u32(field::UNIT_BYTES_0) >> 24); }
+  uint64_t target() const { return u64(field::UNIT_TARGET); }
+  bool in_combat() const { return u32(field::UNIT_FLAGS) & field::kUnitFlagInCombat; }
+  bool dead() const { return is_unit() && health() == 0; }
+
+  Vec3 position_at(uint64_t now_ms) const;
+};
+
+// Change notifications, in the order the server caused them. Each call
+// carries the entity after the change. This is the seam for the spectator
+// stream and for incremental observation building.
+class WorldListener {
+ public:
+  virtual ~WorldListener() = default;
+  virtual void on_create(const Entity&, uint64_t /*now_ms*/) {}
+  // `changed` lists the field indices written by this update.
+  virtual void on_values(const Entity&, const std::vector<uint16_t>& /*changed*/, uint64_t /*now_ms*/) {}
+  virtual void on_move(const Entity&, uint64_t /*now_ms*/) {}
+  virtual void on_destroy(uint64_t /*guid*/, uint64_t /*now_ms*/) {}
+  virtual void on_clear(uint64_t /*now_ms*/) {}
+};
+
+class World {
+ public:
+  struct Stats {
+    uint64_t update_packets = 0, blocks = 0, creates = 0, value_updates = 0, moves = 0,
+             destroys = 0, decode_errors = 0;
+  };
+
+  void set_listener(WorldListener* listener) { listener_ = listener; }
+
+  // SMSG_UPDATE_OBJECT / SMSG_COMPRESSED_UPDATE_OBJECT. Blocks decoded before
+  // a malformed one stay applied; the rest of that packet is dropped.
+  bool apply_update(ByteView body, bool compressed, uint64_t now_ms, std::string* error);
+  // SMSG_DESTROY_OBJECT.
+  void apply_destroy(ByteView body, uint64_t now_ms);
+  // Any MSG_MOVE_* relayed for another unit: packed guid + movement info.
+  bool apply_player_move(ByteView body, uint64_t now_ms);
+  // SMSG_MONSTER_MOVE.
+  bool apply_monster_move(ByteView body, uint64_t now_ms);
+  // Leaving the map or the session: everything known is stale.
+  void clear(uint64_t now_ms);
+
+  const Entity* find(uint64_t guid) const;
+  const std::vector<Entity>& entities() const { return entities_; }
+  size_t count(ObjectType type) const { return counts_[static_cast<size_t>(type)]; }
+  const Stats& stats() const { return stats_; }
+
+  // Units and players within `radius` of `origin`, nearest first.
+  std::vector<const Entity*> units_near(const Vec3& origin, float radius, uint64_t now_ms) const;
+
+ private:
+  Entity* find_mutable(uint64_t guid);
+  Entity& create(uint64_t guid, ObjectType type, uint64_t now_ms);
+  void remove(uint64_t guid, uint64_t now_ms);
+  bool read_movement(Reader& r, Entity* entity, uint64_t now_ms);
+  bool read_values(Reader& r, Entity* entity);
+
+  std::vector<Entity> entities_;
+  std::unordered_map<uint64_t, uint32_t> index_;
+  std::array<size_t, kObjectTypeCount> counts_{};
+  std::vector<uint16_t> changed_;  // Scratch, reused across updates.
+  Bytes inflated_;                 // Scratch, reused across packets.
+  WorldListener* listener_ = nullptr;
+  Stats stats_;
+};
+
+// Shared with the movement layer: reads one MovementInfo, the structure that
+// leads every movement packet. Returns false on truncation.
+struct MovementInfo {
+  uint32_t flags = 0;
+  uint16_t extra_flags = 0;
+  uint32_t time = 0;
+  Vec3 position;
+  float orientation = 0;
+  uint64_t transport = 0;
+  Vec3 transport_offset;
+  float transport_orientation = 0;
+  uint32_t transport_time = 0;
+  uint8_t transport_seat = 0;
+  float pitch = 0;
+  uint32_t fall_time = 0;
+  float jump_velocity = 0, jump_sin = 0, jump_cos = 0, jump_xy_speed = 0;
+  float spline_elevation = 0;
+};
+bool read_movement_info(Reader& r, MovementInfo* info);
+
+}  // namespace wb
