@@ -943,7 +943,8 @@ local function round(obs, go)
     q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
   local wait = state == "stuck" and 2400 or 720
-  if goal.complete and state == "there" then      -- Still ours when we come again: rarer each time, to an hour.
+  -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
+  if goal.complete and (state == "there" or state == "stuck") then
     q.vain = q.vain or {}
     q.vain[goal.quest] = (q.vain[goal.quest] or 0) + 1
     wait = math.min(720 * 3 ^ (q.vain[goal.quest] - 1), 14400)
