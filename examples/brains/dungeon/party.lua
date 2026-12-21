@@ -623,7 +623,8 @@ local function clear(obs, foes, goal)
     return
   end
 
-  if camp.shield(obs) or camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) then return set_phase(obs, "ready") end
+  if not memory.camp and (camp.shield(obs) or camp.dress(obs) or camp.room(obs) or camp.loot(obs) or
+     field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then return set_phase(obs, "ready") end
   form(obs)
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
@@ -632,10 +633,22 @@ local function clear(obs, foes, goal)
   local why = unready(obs, pack and 22 or 30)
   if why then
     set_phase(obs, "ready")
+    -- Not beside the next lot: once a fight we go back the way we came first.
+    if pack and memory.run.pulls ~= memory.withdrew and pack[1].distance < 28 then
+      memory.withdrew = memory.run.pulls
+      memory.camp = field.back(obs, 22)
+      memory.camp_till = obs.tick + 60
+    end
+    if memory.camp then
+      if obs.tick < memory.camp_till and obs.tick > memory.camp_till - 70 and not near(obs, memory.camp, 3) then return go(obs, memory.camp) end
+      memory.camp = nil
+    end
     if obs.moving then wb.stop() end
+    if camp.consume(obs, boss_near(obs)) then return end
     if obs.tick - memory.since > 240 and obs.tick % 120 == 0 then say(obs, "waiting: " .. why) end
     return combat.upkeep(obs)
   end
+  memory.camp = nil
   if pack then
     if obs.moving then wb.stop() return end
     local plan, anchor = field.plan(obs, pack, others)
@@ -812,7 +825,13 @@ local function follow(obs, foes, role)
     return
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
-    if camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
+    -- Rest where the leader rests, not beside the next lot of enemies.
+    if leader and leader.distance > 9 and field.crowd(obs, 26) > 0 then
+      if not obs.moving then wb.approach(leader.guid, 5) end
+      return
+    end
+    if camp.consume(obs, boss_near(obs)) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if obs.map == here.outside.map and #foes == 0 and camp.trade(obs) then return end
   if orders.phase == "shop" and together then

@@ -46,13 +46,22 @@ function M.aura(guid, name)
   end
 end
 
+-- Whether a body lies where fetching it would wake somebody.
+local function guarded(obs, body)
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and unit.health > 1 and
+       (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 then return true end
+  end
+  return false
+end
+
 function M.loot(obs)
   if obs.in_combat or obs.free_slots == 0 then return false end
   if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
   memory.looted = memory.looted or {}
   for _, unit in ipairs(obs.units) do
     local at = memory.looted[unit.guid]
-    if unit.lootable and unit.dead and unit.distance < 30 and not (at and obs.tick >= at and obs.tick - at < 240) then
+    if unit.lootable and unit.dead and unit.distance < 30 and not (at and obs.tick >= at and obs.tick - at < 240) and not guarded(obs, unit) then
       if unit.distance > 4 then
         if not obs.moving then
           if not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
