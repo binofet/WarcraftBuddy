@@ -1196,6 +1196,23 @@ class LuaBrain final : public Brain {
     return 1;
   }
   // wb.sellers(item[, max]) -> like wb.services, but only vendors that sell that item.
+  // wb.item_sources(item) -> { {kind="creature"|"object", entry=, chance=percent}, ... }, likeliest
+  // first: what drops or holds that item. chance 0 means "shares what its group leaves". Reference data.
+  static int l_item_sources(lua_State* L) {
+    const ListIndex* index = ListIndex::item_sources();
+    if (!index) return 0;
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(luaL_checknumber(L, 1)), &count);
+    lua_createtable(L, static_cast<int>(count / 2), 0);
+    for (size_t i = 0; i + 1 < count; i += 2) {
+      lua_createtable(L, 0, 3);
+      set(L, "kind", values[i] & 0x80000000u ? "object" : "creature");
+      set(L, "entry", static_cast<double>(values[i] & 0x7fffffffu));
+      set(L, "chance", values[i + 1] / 100.0);
+      lua_rawseti(L, -2, static_cast<int>(i / 2) + 1);
+    }
+    return 1;
+  }
   static int l_sellers(lua_State* L) {
     const ListIndex* index = ListIndex::item_vendors();
     if (!index) return 0;
@@ -1387,7 +1404,7 @@ class LuaBrain final : public Brain {
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
-        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
+        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);
