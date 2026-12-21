@@ -1160,6 +1160,11 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && me->u64(field::UNIT_SUMMON) == pet_guid_ && pet_guid_ ? pet_spells_ : std::vector<std::pair<uint32_t, uint8_t>>{};
   };
+  book_view_.player_name = [this](uint64_t guid) -> std::string {
+    if (auto it = names_.find(guid); it != names_.end()) return it->second;
+    if (conn_ && guid && !name_waiters_.count(guid)) with_name(guid, [](const std::string&) {});
+    return {};
+  };
   book_view_.pet = [this](int which) -> uint64_t {
     const Entity* me = world_.find(self_.guid);
     return me ? me->u64(which == 1 ? field::UNIT_CRITTER : field::UNIT_SUMMON) : 0;
