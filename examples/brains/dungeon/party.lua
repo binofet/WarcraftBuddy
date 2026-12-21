@@ -215,6 +215,9 @@ local function member_fight(obs, foes, role, orders)
   end
   if role == "healer" then
     if combat.support(obs) then return end
+    -- With mana to spare, the tank is mended early: that is less rest afterwards.
+    if lead and lead.distance < 36 and not on_me and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
+       (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
     if lead and (lead.distance > 28 or (on_me and lead.distance > 6)) then
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
