@@ -7,7 +7,7 @@ namespace {
 
 constexpr size_t kKeep = 128;
 constexpr uint64_t kAnswerTimeoutMs = 15000;
-constexpr uint32_t kTargetUnit = 0x2, kTargetDestination = 0x40, kTargetObject = 0x800;
+constexpr uint32_t kTargetItem = 0x10, kTargetUnit = 0x2, kTargetDestination = 0x40, kTargetObject = 0x800;
 
 void write_packed(Writer& w, uint64_t guid) {
   uint8_t mask = 0, bytes[8];
@@ -140,7 +140,9 @@ uint64_t Caster::press_any(uint32_t spell, const SpellTarget& target, uint64_t n
   Writer w(40);
   if (item) w.u8(bag).u8(slot).u8(p.wire_id).u32(spell).u64(item).u32(0).u8(0);
   else w.u8(p.wire_id).u32(spell).u8(0);
-  uint32_t mask = (target.unit ? kTargetUnit : target.object ? kTargetObject : 0) |
+  // A guid in the item range is an item we hold (a weapon to imbue or poison).
+  bool at_item = (target.unit >> 48) == 0x4000;
+  uint32_t mask = (at_item ? kTargetItem : target.unit ? kTargetUnit : target.object ? kTargetObject : 0) |
                   (target.has_destination ? kTargetDestination : 0);
   w.u32(mask);
   if (target.unit) write_packed(w, target.unit);

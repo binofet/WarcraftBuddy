@@ -34,8 +34,10 @@ local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue",
                 [7] = "shaman", [8] = "mage", [9] = "warlock", [11] = "druid" }
 -- Refusals that say "not this instant" and nothing about the spell: out of
 -- power, moving, line of sight, range, facing, another spell in progress.
-local PASSING = { [26] = true, [34] = true, [40] = true, [47] = true, [51] = true, [62] = true, [85] = true,
-                  [97] = true, [105] = true, [128] = true, [134] = true }
+-- Dead (23), pacified (98), silenced (104) and stunned (108) say nothing about the spell either.
+local PASSING = { [23] = true, [26] = true, [34] = true, [40] = true, [47] = true, [51] = true, [62] = true,
+                  [85] = true, [97] = true, [98] = true, [104] = true, [105] = true, [108] = true, [128] = true,
+                  [134] = true }
 
 local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
