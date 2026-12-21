@@ -40,6 +40,7 @@ end
 -- ---------------------------------------------------------------- ground that killed us
 
 local KEEP_OFF = 60           -- routes are bent round this many yards of where we died twice at this level
+local KEEP_OFF_ONCE = 40      -- and this many of where we died once
 local TOO_NEAR = 45           -- a route still this near leads through it: not taken
 
 local function closed(obs)
@@ -65,6 +66,12 @@ function M.beware(obs, foes)
   end
   for _, f in ipairs(closed(obs)) do add(f.x, f.y, KEEP_OFF) end
   for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
+  -- Where we died once at this level: worth a bend already, though never refused.
+  local falls = memory.quest and memory.quest.falls or {}
+  for i = #falls, 1, -1 do
+    local f = falls[i]
+    if (f.times or 0) == 1 and obs.level <= f.level and f.map == obs.map then add(f.x, f.y, KEEP_OFF_ONCE) end
+  end
   table.sort(sign, function(p, q) return tostring(p) < tostring(q) end)
   local now = table.concat(sign, " ")
   if now ~= s.told or not s.told_at or obs.tick < s.told_at or obs.tick - s.told_at > 240 then
