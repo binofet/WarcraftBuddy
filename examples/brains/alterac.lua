@@ -84,6 +84,8 @@ local PUSH_WITH = 22        -- gathered at the rally point before the general is
 local PUSH_ANYWAY = 30      -- or this many without the graveyard
 local PUSH_FORCE = 36       -- sent for the general once his towers are down
 local DEFEND_FROM = 700     -- nobody is called back from further than this to defend
+local GUARDS = 12           -- most that stand by our own general when he is attacked
+local GUARD_FROM = 400      -- and only those already this near him
 local STALE_S = 15          -- a report or an order older than this counts for nothing
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 
@@ -130,6 +132,10 @@ local function wanted(me, them, now, enemies, pushing)
   for _, key in ipairs(TOWERS[me]) do
     if state(NODE[key]) == me then burned = burned + 1 end
   end
+  -- Our own general under attack: whoever is at home, or has just come back to
+  -- life there, stands by him before anything else.
+  local raiders = math.max(enemies(GENERAL[them]), enemies(NODE[RALLY[them]]))
+  if raiders >= 5 then add("home", "guard", GENERAL[them], math.min(raiders, GUARDS), GUARD_FROM) end
   for _, key in ipairs(TOWERS[me]) do
     if state(NODE[key]) == me .. "_assault" then turning = turning + 1 end
   end
@@ -257,6 +263,7 @@ end
 local function place_of(key, me)
   if key == "captain" then return CAPTAIN[me] end
   if key == "general" then return GENERAL[me] end
+  if key == "home" then return GENERAL[me == "alliance" and "horde" or "alliance"] end
   if key == "rally" then return NODE[RALLY[me]] end
   return NODE[key]
 end
@@ -473,6 +480,26 @@ local function take(obs, flag, reach)
   return true
 end
 
+-- A general or captain whirls for most of a character's health, eight yards or
+-- so around him. Those who fight from afar stop short of him, and walk back
+-- out when he has come to them for somebody else. True when it used the tick.
+local FAR = { [3] = true, [5] = true, [8] = true, [9] = true }
+local function keep_clear(obs, boss)
+  if not FAR[obs.class] or boss.distance > 24 then return false end
+  if memory.goal and obs.moving then                -- still on the run that brought us here
+    memory.goal = nil
+    if boss.distance > 14 then wb.stop() return true end
+  end
+  if boss.distance > 11 or boss.targeting_me then return false end
+  local last = memory.cleared
+  if last and obs.tick >= last and obs.tick - last < 12 then return obs.tick - last < 8 and obs.moving end
+  local dx, dy = obs.x - boss.x, obs.y - boss.y
+  local d = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+  memory.cleared = obs.tick
+  wb.move_to(boss.x + dx / d * 19, boss.y + dy / d * 19, obs.z)
+  return true
+end
+
 local function named(obs, name, yards)
   for _, unit in ipairs(obs.units) do
     if not unit.dead and unit.name and unit.distance < yards and string.find(unit.name, name, 1, true) then
@@ -576,6 +603,8 @@ function decide(obs)
     -- Stood where the captain stands and he is not here.
     if me == "alliance" then memory.galvangar_dead = true else memory.balinda_dead = true end
   end
+  if enemy and (task == "kill" or task == "general") and enemy.name and
+     string.find(enemy.name, place.name, 1, true) and keep_clear(obs, enemy) then return end
   if enemy then return fight(obs, enemy) end
   if combat.support(obs) then return end
 
@@ -583,7 +612,7 @@ function decide(obs)
     take(obs, flag, reach)
     return
   end
-  if task == "hold" or task == "rally" then place = combat.spot(obs, place, place.tower and 3 or 10) end
+  if task == "hold" or task == "rally" or task == "guard" then place = combat.spot(obs, place, place.tower and 3 or 10) end
   go(obs, place, task == "capture" and 2 or 4)
 end
 

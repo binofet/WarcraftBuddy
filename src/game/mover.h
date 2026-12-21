@@ -105,6 +105,7 @@ class Mover {
   uint64_t packets_sent_ = 0;
   std::array<float, 4> fall_{};  // While falling: vertical speed, sine, cosine, horizontal speed.
   Entity carry_;                 // Its spline is the path the server is moving us along; empty when it is not.
+  uint64_t carry_end_ms_ = 0;    // When the last server-driven leg ended.
   uint64_t control_lost_ms_ = 0;  // When the server took control away; 0 while it is ours.
 };
 
