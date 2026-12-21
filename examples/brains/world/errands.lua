@@ -289,7 +289,7 @@ end
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
 local function lessons_due(obs, m)
-  if not m.trained then return obs.money >= 10 end
+  if not m.trained then return obs.money >= (obs.level < 4 and 10 or 95) end
   if m.owed and obs.money >= m.owed then return true end
   if m.next_level then return obs.level >= m.next_level and obs.money >= (m.next_cost or 0) end
   return obs.level >= m.trained + 2 and obs.money >= obs.level * obs.level * 5
