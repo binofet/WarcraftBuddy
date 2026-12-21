@@ -147,6 +147,7 @@ Character::Character(Loop& loop, Config config)
     if (slash != std::string::npos) config_.dbc_dir = config_.nav_dir.substr(0, slash) + "/dbc";
   }
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
+  mover_.set_heartbeat_ms(config_.heartbeat_ms);
   if (config_.nav_dir.empty())
     if (const char* dir = getenv("WB_NAV_DIR")) config_.nav_dir = dir;
 }
@@ -331,6 +332,19 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
                                Loop::clock_ms(), &error))
         WB_WARN(name(), "update object: %s", error.c_str());
       if (!mover_placed_) place_self_from_world();
+      // Our speeds as the server describes us to everyone, whenever it does so
+      // afresh. A bonus held from login (a talent, an enchant) arrives only
+      // here, never as a forced change; moving at any other speed than the
+      // one observers are told makes their clients correct us at every report.
+      if (const Entity* me = world_.find(self_.guid); me && me->speeds != seen_speeds_) {
+        seen_speeds_ = me->speeds;
+        for (size_t k = 0; k < kSpeedCount; ++k) {
+          if (!(me->speeds[k] > 0)) continue;
+          if (k == kRun && me->speeds[k] != mover_.speed(kRun))
+            WB_INFO(name(), "run speed %.2f from the server (was moving at %.2f)", me->speeds[k], mover_.speed(kRun));
+          mover_.set_speed(static_cast<Speed>(k), me->speeds[k]);
+        }
+      }
       errands_.poll(Loop::clock_ms());
       return;
     }
@@ -2100,6 +2114,14 @@ std::string Character::ctl(std::string_view command) {
     if (!what.empty())
       return "usage: brain [off | on | reload | input <text> | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
+  }
+  if (verb == "heartbeat" || verb == "stamp") {   // heartbeat [ms] | stamp [ms]: movement report timing
+    if (!rest.empty()) {
+      int value = atoi(std::string(rest).c_str());
+      if (verb == "heartbeat") mover_.set_heartbeat_ms(static_cast<uint32_t>(value < 0 ? 0 : value));
+      else mover_.set_stamp_offset_ms(value);
+    }
+    return strf("heartbeat_ms=%u\nstamp_offset_ms=%d\n", mover_.heartbeat_ms(), mover_.stamp_offset_ms());
   }
   if (verb == "bar") {
     if (!rest.empty()) {

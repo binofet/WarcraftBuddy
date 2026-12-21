@@ -222,6 +222,7 @@ class Character : public ActionSink {
   std::string group_text();
   // Auto-attack, as the server last confirmed it.
   uint64_t attack_target_ = 0;
+  std::array<float, kSpeedCount> seen_speeds_{};   // The self entity's speeds when last copied to the mover.
   uint64_t combo_target_ = 0;   // Combo points and whom they are on, as the server last said.
   uint8_t combo_points_ = 0;
   uint64_t selected_ = 0;   // Whom the server shows us as targeting.
