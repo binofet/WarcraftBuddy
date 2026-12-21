@@ -508,7 +508,8 @@ end
 
 local function hunt(obs, field, mine, thief_unit, foes, team)
   if thief_unit then
-    if thief_unit.distance > 8 and hurry(obs, { chasing = true }, thief_unit) then return end
+    -- Nearer than this we are fighting it, and a druid would drop the form to cast.
+    if thief_unit.distance > 25 and hurry(obs, { chasing = true }, thief_unit) then return end
     fight(obs, thief_unit)
     return
   end
