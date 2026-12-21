@@ -323,10 +323,15 @@ population can be packed many to a process.
   fresh snapshot; the character never waits for it. With nobody watching,
   nothing is encoded. The format is documented at the top of
   `src/spectator/spectator.h`.
-- **Route planning is still on the loop.** Measured live: about 0.15 ms once
-  a map's tiles are loaded, but 116 ms for the first query on a busy machine.
-  That is fine for one character per process and will stall housemates in a
-  many-character process, so it moves off the loop before large populations.
+- **Route planning runs off the loop**, on one worker thread per process
+  (`Router` in `src/nav/nav.h`). A route over tiles already mapped takes
+  about 0.15 ms and is answered inside the call, exactly as before. Anything
+  slower (the first query in an area maps tiles and has measured 30 to 116
+  ms) comes back later on the loop, and nothing else in the process waits
+  for it. Until it arrives `goto` and `approach` answer `planning: ...`
+  instead of `moving: ...`, and the character counts as moving. `path`
+  (a dry run) still plans in the call. Ground heights never map a tile and
+  never wait for the mesh.
 
 ## The addon
 
@@ -356,8 +361,7 @@ in your group; `/wb list` shows them.
 1. Cheaper brain ticks: a smaller working set per tick, tables built only
    when a policy reads them, ticks driven by events instead of a clock.
    Then a merged view of where quest creatures and objects are.
-2. Following moving targets; swimming, falling, transports; route planning
-   off the loop.
+2. Swimming, falling, transports.
 3. A renderer for the spectator stream; chat and emotes in the stream; one
    merged stream from many characters' overlapping views.
 4. Larger groups: raids, a battleground played end to end, resurrection, loot rules.

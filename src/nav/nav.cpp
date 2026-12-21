@@ -8,12 +8,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
 #include <map>
+#include <thread>
 
 #include "DetourCommon.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 #include "base/log.h"
+#include "base/loop.h"
 
 namespace wb {
 namespace {
@@ -64,6 +67,11 @@ NavMap::NavMap(std::string mmaps_dir, uint32_t map_id) : dir_(std::move(mmaps_di
   }
   mesh_ = mesh;
   query_ = query;
+  ground_query_ = dtAllocNavMeshQuery();
+  if (!ground_query_ || dtStatusFailed(ground_query_->init(mesh, 64))) {
+    dtFreeNavMeshQuery(ground_query_);
+    ground_query_ = nullptr;
+  }
   filter_ = new dtQueryFilter();
   filter_->setIncludeFlags(kNavGround);
   filter_->setExcludeFlags(static_cast<unsigned short>(~kNavGround));
@@ -71,6 +79,7 @@ NavMap::NavMap(std::string mmaps_dir, uint32_t map_id) : dir_(std::move(mmaps_di
 
 NavMap::~NavMap() {
   dtFreeNavMeshQuery(query_);
+  dtFreeNavMeshQuery(ground_query_);
   dtFreeNavMesh(mesh_);  // Tiles were added without DT_TILE_FREE_DATA.
   delete filter_;
   for (auto& entry : tiles_)
@@ -104,12 +113,18 @@ bool NavMap::load_tile(int gx, int gy) {
     return false;
   }
   auto* data = static_cast<unsigned char*>(base) + kTileHeaderSize;
-  if (dtStatusFailed(mesh_->addTile(data, static_cast<int>(header[3]), 0, 0, nullptr))) {
+  dtStatus added;
+  {
+    std::unique_lock<std::shared_mutex> stitch(mesh_lock_);  // The only writer of the mesh.
+    added = mesh_->addTile(data, static_cast<int>(header[3]), 0, 0, nullptr);
+  }
+  if (dtStatusFailed(added)) {
     WB_WARN("", "%s: Detour rejected the tile", path.c_str());
     munmap(base, size);
     return false;
   }
   mapping = Mapping{base, size, true};
+  ++tiles_loaded_;
   return true;
 }
 
@@ -119,17 +134,24 @@ void NavMap::load_around(const Vec3& p, int radius) {
     for (int y = gy - radius; y <= gy + radius; ++y) load_tile(x, y);
 }
 
+void NavMap::load(const Vec3& p) {
+  if (!ok()) return;
+  std::lock_guard<std::mutex> turn(plan_lock_);
+  load_tile(grid(p.x), grid(p.y));
+}
+
 bool NavMap::ground(Vec3* p, float reach) {
-  if (!ok()) return false;
-  load_tile(grid(p->x), grid(p->y));
+  if (!ok() || !ground_query_) return false;
+  std::shared_lock<std::shared_mutex> reading(mesh_lock_, std::try_to_lock);
+  if (!reading) return false;
   float center[3], nearest[3];
   to_detour(*p, center);
   const float extents[3] = {0.5f, reach, 0.5f};
   dtPolyRef poly = 0;
-  if (dtStatusFailed(query_->findNearestPoly(center, extents, filter_, &poly, nearest)) || !poly)
+  if (dtStatusFailed(ground_query_->findNearestPoly(center, extents, filter_, &poly, nearest)) || !poly)
     return false;
   float height = 0;
-  if (dtStatusSucceed(query_->getPolyHeight(poly, center, &height))) {
+  if (dtStatusSucceed(ground_query_->getPolyHeight(poly, center, &height))) {
     p->z = height;
     return true;
   }
@@ -146,6 +168,7 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
     *error = error_;
     return false;
   }
+  std::lock_guard<std::mutex> turn(plan_lock_);
   int x0 = std::min(grid(from.x), grid(to.x)), x1 = std::max(grid(from.x), grid(to.x));
   int y0 = std::min(grid(from.y), grid(to.y)), y1 = std::max(grid(from.y), grid(to.y));
   if (x1 - x0 > kMaxSpanTiles || y1 - y0 > kMaxSpanTiles) {
@@ -154,6 +177,7 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   }
   for (int x = x0 - 1; x <= x1 + 1; ++x)
     for (int y = y0 - 1; y <= y1 + 1; ++y) load_tile(x, y);
+  std::shared_lock<std::shared_mutex> reading(mesh_lock_);
 
   float start[3], end[3], start_on[3], end_on[3];
   to_detour(from, start);
@@ -171,7 +195,8 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
     return false;
   }
 
-  static dtPolyRef corridor[kMaxPathPolys];
+  std::vector<dtPolyRef> corridor_store(kMaxPathPolys);
+  dtPolyRef* corridor = corridor_store.data();
   int corridor_len = 0;
   dtStatus status = query_->findPath(start_poly, end_poly, start_on, end_on, filter_, corridor,
                                      &corridor_len, kMaxPathPolys);
@@ -209,10 +234,99 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
 
 NavMap* nav_map(const std::string& mmaps_dir, uint32_t map_id) {
   if (mmaps_dir.empty()) return nullptr;
-  static std::map<std::pair<std::string, uint32_t>, std::unique_ptr<NavMap>> maps;
-  auto& slot = maps[{mmaps_dir, map_id}];
+  // Never destroyed: the worker thread may still be planning at exit.
+  static std::mutex lock;
+  static auto* maps = new std::map<std::pair<std::string, uint32_t>, std::unique_ptr<NavMap>>();
+  std::lock_guard<std::mutex> hold(lock);
+  auto& slot = (*maps)[{mmaps_dir, map_id}];
   if (!slot) slot = std::make_unique<NavMap>(mmaps_dir, map_id);
   return slot.get();
+}
+
+Router& Router::get() {
+  static Router* router = new Router();  // Never destroyed, like the maps it plans on.
+  return *router;
+}
+
+Router::Router() { std::thread([this] { work(); }).detach(); }
+
+uint64_t Router::plan(Loop& loop, const std::string& mmaps_dir, uint32_t map_id, const Vec3& from,
+                      const Vec3& to, Done done, uint32_t wait_us) {
+  std::unique_lock<std::mutex> hold(lock_);
+  uint64_t ticket = next_ticket_++;
+  bool idle = !busy_ && jobs_.empty();
+  jobs_.push_back(Job{ticket, &loop, mmaps_dir, map_id, from, to});
+  ++planned_;
+  wake_.notify_one();
+  if (idle && wait_us) {
+    // The worker starts on this at once. Until this returns, its answer is
+    // kept here instead of being posted to the loop.
+    inline_ticket_ = ticket;
+    bool in_time = finished_.wait_for(hold, std::chrono::microseconds(wait_us),
+                                      [&] { return ready_.count(ticket) != 0; });
+    inline_ticket_ = 0;
+    if (in_time) {
+      Result result = std::move(ready_[ticket]);
+      ready_.erase(ticket);
+      hold.unlock();
+      done(result.ok, result.path, result.error, result.micros);
+      return 0;
+    }
+  }
+  ++late_;
+  waiting_[ticket] = std::move(done);
+  return ticket;
+}
+
+void Router::cancel(uint64_t ticket) {
+  if (!ticket) return;
+  std::lock_guard<std::mutex> hold(lock_);
+  waiting_.erase(ticket);
+}
+
+void Router::deliver(uint64_t ticket, Result& result) {
+  Done done;
+  {
+    std::lock_guard<std::mutex> hold(lock_);
+    auto it = waiting_.find(ticket);
+    if (it == waiting_.end()) return;  // Cancelled meanwhile.
+    done = std::move(it->second);
+    waiting_.erase(it);
+  }
+  done(result.ok, result.path, result.error, result.micros);
+}
+
+void Router::work() {
+  for (;;) {
+    Job job;
+    {
+      std::unique_lock<std::mutex> hold(lock_);
+      busy_ = false;
+      wake_.wait(hold, [&] { return !jobs_.empty(); });
+      job = std::move(jobs_.front());
+      jobs_.pop_front();
+      // Dropped by its asker before its turn came: nothing to plan.
+      if (job.ticket != inline_ticket_ && !waiting_.count(job.ticket)) continue;
+      busy_ = true;
+    }
+    auto result = std::make_shared<Result>();
+    auto begin = std::chrono::steady_clock::now();
+    NavMap* nav = nav_map(job.dir, job.map);
+    if (!nav) result->error = "no navigation data";
+    else result->ok = nav->find_path(job.from, job.to, &result->path, &result->error);
+    result->micros = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                               std::chrono::steady_clock::now() - begin).count());
+    std::unique_lock<std::mutex> hold(lock_);
+    if (inline_ticket_ == job.ticket) {
+      ready_[job.ticket] = std::move(*result);
+      finished_.notify_all();
+      continue;
+    }
+    if (!waiting_.count(job.ticket)) continue;
+    hold.unlock();
+    uint64_t ticket = job.ticket;
+    job.loop->post([this, ticket, result] { deliver(ticket, *result); });
+  }
 }
 
 }  // namespace wb
