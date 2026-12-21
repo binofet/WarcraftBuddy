@@ -12,6 +12,9 @@ colliding with each other or with the live stream.
 | Vanndar (Alterac tactics) | `alterac.lua` | `av` (40v40, level 60) |
 | Varian (melee classes) | `classes/{warrior,rogue,paladin,hunter}.lua` | `lab2` (10v10, level 40) |
 | Jaina (caster classes) | `classes/{priest,shaman,mage,warlock,druid}.lua` | `lab3` (10v10, level 50) |
+| Rexxar (Horde world) | `world/quest.lua`, `world/pvp.lua`, `world/horde.lua` | `hw` (10 Horde, level 1, one per class) |
+| Muradin (Alliance world) | `world/errands.lua`, `world/travel.lua`, `world/alliance.lua` | `aw` (10 Alliance, level 1, one per class) |
+| Bolvar (dungeons) | `dungeon/*.lua` | `dgh`, `dga` (a five-player party per faction, level 15) |
 | Thrall | `class.lua`, `combat.lua`, `talents.lua`, everything in `src/` | |
 
 Change only your own files on your own branch. A change to a file you do not
@@ -63,3 +66,36 @@ Say what you measured in the pull request. "No Lua errors" is not a result.
   the server console. Ask Thrall.
 - Merge your own pull request once it touches only your files and you have
   measured it live. Thrall reloads the stream group from main.
+
+## World and dungeon work
+
+The goal is one character policy that can take any race and class from level
+1 to the cap: quests, bags and vendors, trainers, travel, world PvP,
+battlegrounds, dungeons and eventually raids. The battleground and class
+files are parts of that same policy, not a separate product.
+
+- The two world leads share one library under `examples/brains/world/`.
+  Rexxar owns choosing, doing and handing in quests (`quest.lua`) and fighting
+  enemy players in the world (`pvp.lua`); Muradin owns bags, vendors, repair,
+  trainers and the auction house (`errands.lua`) and getting from place to
+  place (`travel.lua`). Each owns the entry policy and data for their own
+  faction. Use the other's module; change it through a pull request to them.
+- The world characters are not gifted levels, gear, spells or money. What
+  they have, they earned by playing; that is the proof. A character that
+  cannot progress is a bug in the policy or a gap in the harness to report.
+- The dungeon parties are levelled, taught and geared through the console by
+  Thrall so that each instance is met at its proper level. Ask Thrall for the
+  next level when an instance runs smoothly. Dungeon order: Ragefire Chasm,
+  Wailing Caverns, The Deadmines, Shadowfang Keep, and on through every
+  instance.
+- Dungeon tactics are generic: pull types, a patrol check every tick, the
+  tank takes every hit, threat, line-of-sight and terrain pulls, a cleared
+  anchor to pull back to. No instance-specific code for the entrance and
+  trash; a boss may have its own script. Track per run: time between pulls,
+  damage and healing per second, deaths, clear time.
+- Other teams have open pull requests in the same areas (world questing,
+  instance healing, Warsong targeting). Read them before designing, and build
+  on what is merged rather than beside it.
+- The old agent-wow policies in `/home/jmax/dev/warcraft_buddy/behaviors/`
+  are reference for ideas (read only). They were written for a different
+  host; port the idea, not the code.
