@@ -258,6 +258,8 @@ class Character : public ActionSink {
   };
   std::deque<ChatLine> chat_;
   uint64_t chat_seq_ = 0;
+  uint64_t crowd_at_ms_ = 0;   // Players in view, for spacing position reports in a crowd.
+  uint32_t crowd_ = 0;
   // Our pet's own spells as the server last listed them: id and state (0x01 passive, 0x81 autocast off, 0xc1 on).
   uint64_t pet_guid_ = 0;
   std::vector<std::pair<uint32_t, uint8_t>> pet_spells_;

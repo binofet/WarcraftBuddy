@@ -165,6 +165,16 @@ Character::Character(Loop& loop, Config config)
   }
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
   mover_.set_heartbeat_ms(config_.heartbeat_ms);
+  mover_.set_crowd([this]() -> uint32_t {   // Players in view, counted once a second.
+    uint64_t now = Loop::clock_ms();
+    if (now - crowd_at_ms_ >= 1000) {
+      crowd_at_ms_ = now;
+      crowd_ = 0;
+      for (const Entity& e : world_.entities())
+        if (e.type == ObjectType::player && e.guid != self_.guid) ++crowd_;
+    }
+    return crowd_;
+  });
   if (config_.nav_dir.empty())
     if (const char* dir = getenv("WB_NAV_DIR")) config_.nav_dir = dir;
 }
@@ -2729,7 +2739,7 @@ std::string Character::ctl(std::string_view command) {
       if (verb == "heartbeat") mover_.set_heartbeat_ms(static_cast<uint32_t>(value < 0 ? 0 : value));
       else mover_.set_stamp_offset_ms(value);
     }
-    return strf("heartbeat_ms=%u\nstamp_offset_ms=%d\n", mover_.heartbeat_ms(), mover_.stamp_offset_ms());
+    return strf("heartbeat_ms=%u\nstamp_offset_ms=%d\nplayers_in_view=%u\n", mover_.heartbeat_ms(), mover_.stamp_offset_ms(), crowd_);
   }
   if (verb == "bar") {
     if (!rest.empty()) {
