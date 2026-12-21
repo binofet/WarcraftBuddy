@@ -442,8 +442,13 @@ function M.rest(o)
   begin(o, nil)
   local cls = class_of()
   if not cls then return false end
-  -- Casting the mount: hold still until it is done.
-  if c.waiting then return mount ~= nil and obs.casting_spell == c.known(mount) end
+  -- A cast under way (a mount, a heal, a ten-second summoning): hold still
+  -- until it is done.
+  if c.waiting then
+    local last = obs.presses[1]
+    local f = fact(obs.casting_spell or last and last.spell or 0)
+    return f ~= nil and f.cast_time > 0
+  end
   if not c.free then return false end
   c.closing, c.ranged = false, false
   if is_mounted() then return false end   -- nothing can be cast from the saddle
