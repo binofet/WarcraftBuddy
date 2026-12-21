@@ -98,7 +98,7 @@ uint64_t Looter::expect(uint64_t guid, uint64_t now_ms, uint64_t within_ms) {
 void Looter::release_if_empty(LootAttempt& a, uint64_t now_ms) {
   if (a.gold && !a.gold_taken) return;
   for (const LootItem& item : a.items)
-    if (!item.taken && item.slot_type == 0) return;
+    if (!item.taken && item.takeable()) return;
   Writer w(8);
   w.u64(a.guid);
   send_(op::CMSG_LOOT_RELEASE, w);
@@ -143,7 +143,7 @@ bool Looter::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       a->give_up_ms = now_ms + kTimeoutMs;
       if (gold) send_(op::CMSG_LOOT_MONEY, {});
       for (const LootItem& item : a->items)
-        if (item.slot_type == 0) {
+        if (item.takeable()) {
           Writer w(1);
           w.u8(item.slot);
           send_(op::CMSG_AUTOSTORE_LOOT_ITEM, w);

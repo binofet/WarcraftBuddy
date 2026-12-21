@@ -40,7 +40,7 @@ function M.fight(c)
     -- In its face: clip it, leap or step away, and swing meanwhile.
     if o.attack_target ~= e.guid then wb.attack(e.guid) end
     return c.dot("Wing Clip", e)
-        or (o.in_combat and c.cast("Disengage"))
+        -- No Disengage: the leap can land a character inside a wall (issue 8).
         or c.back_off(14)
         or c.cast("Raptor Strike", e)
   end

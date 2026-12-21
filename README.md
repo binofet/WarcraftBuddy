@@ -114,6 +114,31 @@ pages every `wb` process shares.
   server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
   wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
   yards off, which a game client shows as a hitch in the run.
+- **Equip into a slot.** `wb.equip(item, slot)` and `wb ctl <name> equip <item> <slot>` put an
+  item in a named worn slot (16 off hand, 11/12 rings, 13/14 trinkets); without a slot the server chooses.
+- **For questing.** `wb.quest_poi(id)` gives the areas the server marks for a quest (per objective, and
+  -1 for the hand-in), `wb.quest(id)` adds `needs`, `rewards`, `choices` and the quest's map point,
+  `wb.creature(entry)` and `wb.object(entry)` give type, rank and the quest items that kind can yield.
+  `wb ctl <name> poi <quest>` and `creature <entry>` show the same. `include("name")` also looks one
+  folder up, so a policy in `world/` or `dungeon/` loads `class.lua` and `classes/`.
+- **Spawn index.** `wb.spawns(entry[, max])` and `wb ctl <name> spawns <entry>` give where a kind of
+  creature stands on the current map, nearest first. It is reference data built once by
+  `tools/spawns.py` from AzerothCore's public `creature.sql` into `~/.local/share/wb/spawns.bin`
+  (or `WB_SPAWNS`), mapped read-only and shared by every process; nil when not installed.
+- **Quest givers and objects.** `wb.quest_givers(quest)` lists who starts and ends a quest,
+  `wb.quests_of(entry[, "object"])` what a giver starts and ends, and `wb.object_spawns(entry)` where a
+  kind of game object stands. Built by `tools/quests.py` and `tools/spawns.py --objects` from
+  AzerothCore's public data; `wb ctl <name> givers <quest>` and `ospawns <entry>` show the same.
+- **Service NPCs.** `wb.services(flags[, class[, max]])` gives the nearest vendors, repairers,
+  innkeepers, trainers, flight masters and so on on the current map that are not our enemies, from
+  `tools/services.py`'s index of the same public data.
+- **Vendor stock.** `wb.vendor_stock(entry)` lists what a vendor sells for money and
+  `wb.sellers(item[, max])` the nearest friendly vendors selling an item (`tools/vendors.py`).
+- **Abandoning a quest.** `wb.quest_drop(id)` removes a quest from the log.
+- **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
+  `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
+  channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
+  all of them; `wb.spell(id)` adds `dispel` (1 magic, 2 curse, 3 disease, 4 poison) and `mechanic`.
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.
