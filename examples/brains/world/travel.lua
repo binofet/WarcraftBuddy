@@ -37,9 +37,90 @@ local function sidestep(obs, s)
   s.aside = obs.tick + 10
 end
 
+-- ---------------------------------------------------------------- ground that killed us
+
+local KEEP_OFF = 60           -- routes are bent round this many yards of where we died twice at this level
+local TOO_NEAR = 45           -- a route still this near leads through it: not taken
+
+local function closed(obs)
+  local list = {}
+  for _, f in ipairs(memory.quest and memory.quest.falls or {}) do
+    if (f.times or 0) >= 2 and obs.level <= f.level and f.map == obs.map then list[#list + 1] = f end
+  end
+  return list
+end
+
+-- The harness plans every route, ours and the class engine's, round these:
+-- the closed places, and `foes`, circles { x, y, radius } round enemies in
+-- sight (quest.shun), which the entry policy hands in every couple of seconds.
+-- Told again now and then: the harness forgets them in a restart.
+function M.beware(obs, foes)
+  local s = state()
+  if not wb.avoid then return end
+  local list, sign = {}, { obs.map }
+  local function add(x, y, r)
+    if #list >= 32 then return end
+    list[#list + 1] = { x, y, r }
+    sign[#sign + 1] = string.format("%.0f,%.0f,%.0f", x / 12, y / 12, r / 8)    -- A few steps of theirs are no news.
+  end
+  for _, f in ipairs(closed(obs)) do add(f.x, f.y, KEEP_OFF) end
+  for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
+  table.sort(sign, function(p, q) return tostring(p) < tostring(q) end)
+  local now = table.concat(sign, " ")
+  if now ~= s.told or not s.told_at or obs.tick < s.told_at or obs.tick - s.told_at > 240 then
+    if now ~= s.told and #list > 0 then s.sent = nil end      -- A route under way keeps its old line: ask again.
+    s.told, s.told_at = now, obs.tick
+    wb.avoid(list)
+  end
+end
+
+-- The closed place a route leads through, having found no way round. Not one
+-- we stand in already, nor one we are going to: that is the caller's to judge.
+local function through(obs, points, place)
+  for _, f in ipairs(closed(obs)) do
+    if not (f.pass and obs.tick < f.pass) and flat(obs.x, obs.y, f.x, f.y) > TOO_NEAR and
+       flat(place.x, place.y, f.x, f.y) > TOO_NEAR then
+      local ax, ay = obs.x, obs.y
+      for _, p in ipairs(points) do
+        local lx, ly = p[1] - ax, p[2] - ay
+        local t = ((f.x - ax) * lx + (f.y - ay) * ly) / math.max(lx * lx + ly * ly, 0.01)
+        t = math.max(0, math.min(1, t))
+        if flat(ax + t * lx, ay + t * ly, f.x, f.y) < TOO_NEAR then return f end
+        ax, ay = p[1], p[2]
+      end
+    end
+  end
+end
+
+-- Ground with no way off it: stuck three times within a few steps. The
+-- hearthstone is the way out. True while it is being cast.
+local HEARTHSTONE, HOME_SPELL = 6948, 8690
+local function trapped(obs, s)
+  local t = s.trap
+  if t and flat(t.x, t.y, obs.x, obs.y) < 25 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
+  else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
+  t.at = obs.tick
+  if t.n < 3 or wb.cooldown(HOME_SPELL) > 0 then return false end
+  for _, item in ipairs(obs.items) do
+    if item.entry == HEARTHSTONE then
+      wb.log(string.format("no way off %.0f %.0f %.0f: the hearthstone", obs.x, obs.y, obs.z))
+      wb.stop()
+      wb.use_item(item.guid)
+      s.homing, s.trap = obs.tick, nil
+      return true
+    end
+  end
+  return false
+end
+
 function M.to(obs, place, within)
   local s = state()
   within = within or 5
+  if s.homing then                                -- Ten seconds' cast: hold still.
+    if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
+       (obs.casting_spell or obs.tick - s.homing < 6) then return "going" end
+    s.homing = nil
+  end
   if place.map and place.map ~= obs.map then return "stuck" end   -- no transports in the harness yet
   local left = M.distance(obs, place)
   if left <= within and (not place.z or math.abs(place.z - obs.z) < 12) then
@@ -64,6 +145,7 @@ function M.to(obs, place, within)
       wb.log(string.format("stuck at %d %.0f %.0f %.0f on the way to %.0f %.0f %.0f",
                            obs.map, obs.x, obs.y, obs.z, place.x, place.y, place.z or 0))
       s.x = nil
+      if trapped(obs, s) then return "going" end
       return "stuck"
     end
     sidestep(obs, s)
@@ -74,7 +156,23 @@ function M.to(obs, place, within)
   if not s.sent or obs.tick - s.sent > REPLAN_TICKS or (not obs.moving and obs.tick - s.sent > 3) then
     s.sent = obs.tick
     for _ = 1, 3 do
-      local ok, why = wb.move_to(place.x, place.y, (place.z or obs.z) + HEIGHTS[s.height])
+      local z = (place.z or obs.z) + HEIGHTS[s.height]
+      if wb.path and not obs.ghost and #closed(obs) > 0 then
+        local route, no = wb.path(place.x, place.y, z)
+        if not route and no and string.find(no, "planning", 1, true) then s.sent = nil return "going" end
+        local f = route and through(obs, route.points, place)
+        if f then
+          -- After many refusals we go through all the same: better a fight than
+          -- standing before it until the next level.
+          f.refused = (f.refused or 0) + 1
+          if f.refused >= 20 then f.refused, f.pass = 0, obs.tick + 1200 end
+          wb.log(string.format("no way round %.0f %.0f to %.0f %.0f", f.x, f.y, place.x, place.y))
+          if obs.moving then wb.stop() end
+          s.x = nil
+          return "stuck"
+        end
+      end
+      local ok, why = wb.move_to(place.x, place.y, z)
       if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then

@@ -96,8 +96,24 @@ local function aspect(c)
   return c.buff("Aspect of the Hawk")
 end
 
+-- Our pet, when it is out, alive and in view.
+local function companion(c)
+  local guid = wb.pet and wb.pet()
+  if not guid then return nil end
+  for _, unit in ipairs(c.obs.units) do
+    if unit.guid == guid and not unit.dead and unit.health > 0 then return unit end
+  end
+  return nil
+end
+
+-- Mend Pet heals over several seconds: once it is on, let it run.
+local function mend(c, below)
+  local pet = companion(c)
+  return pet ~= nil and pet.health < pet.max_health * below and not c.aura(pet, "Mend Pet") and c.cast("Mend Pet", pet) or false
+end
+
 function M.rest(c)
-  return ammo(c) or aspect(c)
+  return mend(c, 0.8) or ammo(c) or aspect(c)
 end
 
 -- An enemy player other than our target worth putting to sleep: one casting
@@ -122,6 +138,56 @@ function M.travel(c)
   return c.buff("Aspect of the Cheetah")
 end
 
+-- Freezing Trap and Frost Trap share one cooldown of half a minute.
+local function ice(c, name)
+  local tick = c.obs.tick
+  if memory.iced and tick >= memory.iced and tick - memory.iced < 122 then return false end
+  if not c.cast(name) then return false end
+  if memory.pressed_at == tick then memory.iced = tick end
+  return true
+end
+
+function M.can_control(c, unit)
+  if not c.known("Freezing Trap") then return false end
+  local job = memory.trapping
+  if job and job.guid == unit.guid and c.obs.tick >= job.tick and c.obs.tick - job.tick < 72 then return true end
+  if not c.ready("Freezing Trap") or memory.iced and c.obs.tick >= memory.iced and c.obs.tick - memory.iced < 122 then return false end
+  if unit.is_player then return true end
+  local kind = wb.creature and wb.creature(unit.entry)
+  return kind ~= nil and (kind.rank or 0) < 3
+end
+
+-- One chosen enemy into the ice: lay the trap at our feet, step back so that
+-- it lies between us, and once it is armed make that one come for us. Nothing
+-- is shot at it after that, because a hit breaks the ice.
+function M.control(c, unit)
+  local o = c.obs
+  local job = memory.trapping
+  if not job or job.guid ~= unit.guid or o.tick < job.tick or o.tick - job.tick >= 72 then
+    if unit.distance > 30 then
+      if not o.moving then wb.approach(unit.guid, 26) end
+      return true
+    end
+    if not ice(c, "Freezing Trap") then return false end
+    memory.trapping = { guid = unit.guid, tick = o.tick, x = o.x, y = o.y, z = o.z }
+    return true
+  end
+  wb.stop_attack()
+  memory.shot = nil
+  if wb.pet_follow and wb.pet and wb.pet() then wb.pet_follow() memory.pet_on = nil end
+  if not job.stepped then
+    local dx, dy = job.x - unit.x, job.y - unit.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+    wb.move_to(job.x + dx / d * 6, job.y + dy / d * 6, job.z)
+    job.stepped = true
+    return true
+  end
+  if o.tick - job.tick < 10 or o.moving or unit.targeting_me or job.called then return true end
+  if math.abs(unit.bearing or 0) > 0.8 then wb.face_unit(unit.guid) return true end
+  if c.cast("Distracting Shot", unit) or c.cast("Concussive Shot", unit) or c.cast("Arcane Shot", unit) then job.called = true end
+  return true
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
@@ -141,7 +207,8 @@ function M.fight(c)
     return (c.hp < 0.3 and c.cast("Deterrence", nil, NOW))
         or (not held and e.targeting_me and c.cast("Scatter Shot", e))
         or (not slowed and c.dot("Wing Clip", e))
-        or (e.targeting_me and not held and (c.cast("Frost Trap") or c.cast("Freezing Trap") or c.cast("Immolation Trap")))
+        or (e.targeting_me and not held and ((c.enemies(10) >= 2 and ice(c, "Freezing Trap")) or
+             ice(c, "Frost Trap") or ice(c, "Freezing Trap") or c.cast("Immolation Trap")))
         or (slowed and not me.root and c.back_off(16))
         or c.cast("Mongoose Bite", e)
         or raptor(c, e)
@@ -158,6 +225,8 @@ function M.fight(c)
       or (second and c.cast("Wyvern Sting", second))
       or (e.is_player and not slowed and (e.targeting_me or e.moving) and c.cast("Concussive Shot", e))
       or aspect(c)
+      or (c.hp > 0.4 and mend(c, 0.5))
+      or (companion(c) and c.cast("Kill Command"))
       or (left > 0.5 and (c.cast("Rapid Fire", nil, NOW) or c.cast("Blood Fury", nil, NOW)))
       or (e.is_player and left > 0.4 and c.dot("Hunter's Mark", e))
       or (left < 0.2 and c.cast("Kill Shot", e))

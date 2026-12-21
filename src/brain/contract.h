@@ -361,8 +361,22 @@ struct ActionsHeader {      // 16 bytes
   uint64_t tick;            // The observation tick being answered.
 };
 
+// Body of a bus::kAdvice datagram: what an inference service would press.
+constexpr uint32_t kAdviceMagic = 0x31564441;       // "ADV1"
+constexpr uint16_t kAdviceVersion = 1;
+struct Advice {             // 32 bytes
+  uint32_t magic;
+  uint16_t version;
+  uint16_t pad;
+  uint32_t spell;           // 0: press nothing.
+  float confidence;         // 0 to 1, the service's own estimate.
+  uint64_t target;          // 0: at nobody (a spell that needs no target).
+  uint64_t tick;            // The observation tick it was computed for.
+};
+
 #pragma pack(pop)
 
+static_assert(sizeof(Advice) == 32);
 static_assert(sizeof(ObsAura) == 12);
 static_assert(sizeof(ObsBar) == 28);
 static_assert(sizeof(ObsLoot) == 24);

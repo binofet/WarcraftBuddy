@@ -1,0 +1,73 @@
+-- Enemy players met in the world: fight the ones we can beat, run from the
+-- ones we cannot. pvp.step(obs, go) is true when it used the tick. The
+-- fighting itself is the class engine's. State is in memory.pvp.
+
+local M = {}
+local class = include("class")
+
+local REACH = 35
+local SAFE = 45          -- Ticks of no harm done after which an enemy is taken to be out of bounds.
+
+local function store()
+  memory.pvp = memory.pvp or { avoid = {} }
+  return memory.pvp
+end
+
+local function strength(level, health, max)
+  return (level + 2) ^ 2 * (0.3 + 0.7 * health / math.max(max, 1))
+end
+
+function M.step(obs, go)
+  local s = store()
+  local enemy, near = nil, 0
+  local ours, theirs = strength(obs.level, obs.health, obs.max_health), 0
+  local attacked = false
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and not unit.dead and unit.health > 1 and unit.distance <= REACH then
+      if unit.hostile then
+        local skip = s.avoid[unit.guid]
+        if unit.targeting_me and obs.in_combat then attacked = true end
+        if not (skip and obs.tick < skip and not unit.targeting_me) and not class.avoided(obs, unit.guid) then
+          theirs = theirs + strength(unit.level, unit.health, unit.max_health)
+          near = near + 1
+          if not enemy or (unit.targeting_me and not enemy.targeting_me) or
+             (unit.targeting_me == enemy.targeting_me and unit.distance < enemy.distance) then enemy = unit end
+        end
+      elseif unit.distance < 25 then
+        ours = ours + strength(unit.level, unit.health, unit.max_health) * 0.7
+      end
+    end
+  end
+  if not enemy then
+    s.foe = nil
+    return false
+  end
+  if ours * 1.4 >= theirs then
+    -- Protected ground: an enemy we cannot hurt is left alone for a while.
+    if s.foe ~= enemy.guid then
+      s.foe, s.since, s.health = enemy.guid, obs.tick, enemy.health
+    elseif enemy.health < s.health then
+      s.since, s.health = obs.tick, enemy.health
+    elseif enemy.distance < 8 and obs.tick - s.since > SAFE then
+      s.avoid[enemy.guid], s.foe = obs.tick + 1200, nil
+      wb.stop_attack()
+      return false
+    elseif enemy.distance >= 8 and obs.tick - s.since > 160 then
+      s.avoid[enemy.guid], s.foe = obs.tick + 480, nil
+      return false
+    end
+    return class.fight(obs, enemy)
+  end
+  if not attacked then return false end         -- Too strong, but not after us: carry on.
+  -- Away from it, and keep going; cornered or caught, fight.
+  if enemy.distance < 8 or (s.ran and obs.tick - s.ran > 60 and obs.tick - s.ran < 400) then return class.fight(obs, enemy) end
+  if not s.ran or obs.tick - s.ran >= 400 then s.ran = obs.tick end
+  if not obs.moving then
+    local dx, dy = obs.x - enemy.x, obs.y - enemy.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+    if not wb.move_to(obs.x + dx / d * 40, obs.y + dy / d * 40, obs.z) then return class.fight(obs, enemy) end
+  end
+  return true
+end
+
+return M

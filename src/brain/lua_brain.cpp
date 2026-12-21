@@ -892,6 +892,27 @@ class LuaBrain final : public Brain {
     lua_pushnumber(L, book && book->combo ? book->combo(check_guid(L, 1)) : 0);
     return 1;
   }
+  // wb.advice(): what an inference service would press, { spell, target (nil: nobody), age_ticks,
+  // confidence }, or nil. Nobody advises unless told to: `wb ctl <name> brain input advice <socket>`.
+  static int l_advice(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Advice a;
+    uint64_t age = 0;
+    if (!book || !book->advice || !book->advice(&a, &age)) return 0;
+    lua_createtable(L, 0, 4);
+    set(L, "spell", static_cast<double>(a.spell));
+    if (a.target) set_guid(L, "target", a.target);
+    set(L, "age_ticks", static_cast<double>(age));
+    set(L, "confidence", static_cast<double>(a.confidence));
+    return 1;
+  }
+  // wb.advised(what): counts "pressed", "refused", "fell_back", "rotation" or "rotation_refused"
+  // for `wb ctl <name> brain`. False when nobody advises.
+  static int l_advised(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    lua_pushboolean(L, book && book->advised && book->advised(luaL_checkstring(L, 1)));
+    return 1;
+  }
   static int l_channeling(lua_State* L) {   // wb.channeling([guid]) -> spell id being channelled, or nil.
     const BookView* book = self(L)->context_.book;
     uint32_t spell = book && book->channel ? book->channel(lua_isnoneornil(L, 1) ? 0 : check_guid(L, 1)) : 0;
@@ -1068,6 +1089,15 @@ class LuaBrain final : public Brain {
       if (state != 0x01) lua_pushboolean(L, state == 0xc1), lua_setfield(L, -2, "autocast");
       lua_rawseti(L, -2, ++k);
     }
+    return 1;
+  }
+  // wb.player_name(guid) -> that player's name, or nil until the server has told us (it is asked on
+  // the first call; try again a tick or two later).
+  static int l_player_name(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    std::string name = book && book->player_name ? book->player_name(check_guid(L, 1)) : std::string();
+    if (name.empty()) return 0;
+    lua_pushlstring(L, name.data(), name.size());
     return 1;
   }
   static int l_pet_attack(lua_State* L) { return pet_command(L, 2, check_guid(L, 1)); }
@@ -1579,7 +1609,7 @@ class LuaBrain final : public Brain {
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
