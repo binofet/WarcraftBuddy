@@ -144,15 +144,16 @@ end
 local SCARES = { "Psychic Scream", "Fear", "Howl of Terror", "Intimidating Shout" }
 
 local function calm(obs)
+  -- A hunter without a pet does not go and tame one, be it in the next room or
+  -- hundreds of yards away: the class engine does that after sixty ticks
+  -- without one, so it never gets there.
+  if memory.petless and obs.tick - memory.petless > 50 then memory.petless = obs.tick - 50 end
   if obs.map ~= here.map then return end
   memory.shy = memory.shy or {}
   for _, name in ipairs(SCARES) do
     local id = camp.known(name)
     if id then memory.shy[id] = { at = obs.tick, wait = 8 } end
   end
-  -- Nor does a hunter without a pet go and tame what stands in the next room:
-  -- the class engine does that after sixty ticks without one, so it never gets there.
-  if memory.petless and obs.tick - memory.petless > 50 then memory.petless = obs.tick - 50 end
 end
 
 -- Whom to kill: what is casting or can, what is nearly dead, what is near;
@@ -328,6 +329,9 @@ end
 -- ours could reach without passing others. True while the leader waits for it;
 -- half a minute at most, once a pull. Nothing happens where the class file
 -- cannot do it.
+-- Off until it has been tried live away from an audience.
+local SAP = false
+
 -- Why a Sap came to nothing, for the log: seen on the way in (and by whom),
 -- target already fighting, or the rogue not hidden.
 local function sap_spoiled(obs, foes)
@@ -347,7 +351,7 @@ local function sap_spoiled(obs, foes)
 end
 
 local function sap(obs, pack, others)
-  if not class.can_control then return false end
+  if not SAP or not class.can_control then return false end
   local s = memory.sap
   if s and s.pulls ~= (memory.run.pulls or 0) then s = nil memory.sap = nil end
   if s and s.done then return false end
