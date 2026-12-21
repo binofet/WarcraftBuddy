@@ -17,6 +17,15 @@ local class = include("class")
 local ALLIANCE_RACES = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local FIELD = { map = 0, x = -436, y = -690, z = 55, radius = 22 }
 
+-- The winners do not stand on the losers' bodies: with no enemy in sight they
+-- push on toward the enemy's town, a step at a time, where its guards and its
+-- risen dead meet them. Whoever dies starts again from the field.
+local PUSH = {
+  [true]  = { { x = -332, y = -746, z = 52 }, { x = -227, y = -802, z = 53 }, { x = -123, y = -859, z = 54 }, { x = -18, y = -915, z = 55 } },
+  [false] = { { x = -531, y = -654, z = 42 }, { x = -626, y = -618, z = 33 }, { x = -720, y = -581, z = 24 }, { x = -815, y = -545, z = 15 } },
+}
+local QUIET = 80             -- ticks without an enemy before the next step
+
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 local function apart(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
 
@@ -35,6 +44,7 @@ local function dead(obs)
   if obs.dead and not obs.ghost then
     if not memory.fell then
       memory.fell = true
+      memory.push, memory.quiet = 0, 0
       memory.deaths = memory.deaths + 1
     end
     if obs.tick % 12 == 0 then wb.release() end
@@ -48,7 +58,9 @@ local function dead(obs)
   if corpse and corpse.same_map then
     if corpse.distance > 25 then
       if not obs.moving or obs.tick % 40 == 0 then wb.move_to(corpse.x, corpse.y, corpse.z) end
-    elseif corpse.wait <= 0 and obs.tick % 8 == 0 then
+    -- The dead of a side rise together, in the same few seconds of each minute:
+    -- one at a time they are cut down as they stand up.
+    elseif corpse.wait <= 0 and obs.time % 60 < 6 and obs.tick % 4 == 0 then
       wb.reclaim()
     end
   end
@@ -70,7 +82,7 @@ function decide(obs)
     return unit.is_player and alliance(unit.race) ~= mine
   end, 45)
   if enemy then
-    memory.goal = nil
+    memory.goal, memory.quiet = nil, 0
     return combat.fight(obs, enemy)
   end
   -- A creature or guard that has picked on us.
@@ -83,7 +95,14 @@ function decide(obs)
   if combat.support(obs) then return end
   if not obs.in_combat and combat.upkeep(obs) then return end
   if obs.map ~= field.map then return end
-  go(obs, combat.spot(obs, field, field.radius), 4)
+  local step = not memory.field and PUSH[mine][memory.push or 0]
+  local place = step and { x = step.x, y = step.y, z = step.z } or field
+  if go(obs, combat.spot(obs, place, field.radius), 4) or apart(obs.x, obs.y, place.x, place.y) < field.radius + 8 then
+    memory.quiet = (memory.quiet or 0) + 1
+    if memory.quiet > QUIET and (memory.push or 0) < #PUSH[mine] then
+      memory.push, memory.quiet, memory.goal = (memory.push or 0) + 1, 0, nil
+    end
+  end
 end
 
 function on_input(text)
