@@ -23,9 +23,38 @@ M.instances = {
   },
 }
 
+M.instances.wc = {
+  name = "Wailing Caverns", map = 43,
+  outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
+  exit = { x = -172.2, y = 139.0, z = -72 },
+  stops = {
+    { boss = 3671, name = "Lady Anacondra", x = 15.3, y = 297.2, z = -87.7 },
+    { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7 },
+    { boss = 3669, name = "Lord Cobrahn", x = -151.1, y = 414.4, z = -72.6 },
+    { boss = 3670, name = "Lord Pythas", x = 36.8, y = -241.1, z = -79.5 },
+    { boss = 3674, name = "Skum", x = -285.6, y = -313.0, z = -69.2 },
+    { boss = 3673, name = "Lord Serpentis", x = -120.2, y = -24.6, z = -28.6 },
+    { boss = 5775, name = "Verdan the Everliving", x = -81.9, y = 32.3, z = -31.0 },
+  },
+}
+
+M.instances.dm = {
+  name = "The Deadmines", map = 36,
+  outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
+  exit = { x = -14.4, y = -393.4, z = 62.5 },
+  stops = {
+    { boss = 644, name = "Rhahk'Zor", x = -192.9, y = -448.2, z = 54.4 },
+    { boss = 642, name = "Sneed's Shredder", x = -289.5, y = -513.0, z = 49.7 },
+    { boss = 1763, name = "Gilnid", x = -177.4, y = -574.5, z = 19.3 },
+    { boss = 646, name = "Mr. Smite", x = -22.8, y = -797.3, z = 20.4 },
+    { boss = 647, name = "Captain Greenskin", x = -59.6, y = -820.1, z = 41.6 },
+    { boss = 639, name = "Edwin VanCleef", x = -87.4, y = -819.9, z = 39.3 },
+  },
+}
+
 -- The first member leads and tanks.
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbel", instance = "rfc" },
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "rfc" },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage

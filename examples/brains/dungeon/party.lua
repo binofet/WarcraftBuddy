@@ -125,6 +125,50 @@ local function find(list, guid)
   for _, unit in ipairs(list) do if unit.guid == guid then return unit end end
 end
 
+-- Crowd control: with three or more on us, one is put to sleep by whoever can.
+local CONTROL = { [8] = "Polymorph" }
+
+-- The enemies to fight: all but the sleeper, unless it is the last.
+local function awake(foes, sleeper)
+  if not sleeper or #foes < 2 then return foes end
+  local list = {}
+  for _, unit in ipairs(foes) do if unit.guid ~= sleeper then list[#list + 1] = unit end end
+  return list
+end
+
+-- The leader's choice of sleeper: a caster if there is one, never a boss,
+-- never the kill target, never a kind that has refused before.
+local function choose_sleeper(obs, foes)
+  local someone = false
+  for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
+  if not someone or #foes < 2 then return nil end
+  if find(foes, memory.sleeper) and memory.sleeper ~= memory.target then return memory.sleeper end
+  if #foes < 3 then return nil end
+  local best
+  for _, unit in ipairs(foes) do
+    local fine = unit.guid ~= memory.target and unit.health > unit.max_health * 0.8 and
+                 unit.max_health < obs.max_health * 4 and not (memory.sleepless and memory.sleepless[unit.entry])
+    if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
+  end
+  return best and best.guid
+end
+
+-- The controller's part. Returns true when it used the tick.
+local function put_to_sleep(obs, foes, guid)
+  local spell = CONTROL[obs.class]
+  local unit = spell and find(foes, guid)
+  if not unit or not camp.known(spell) then return false end
+  local last = obs.presses[1]
+  if last and last.spell == camp.known(spell) and last.stage == "failed" and last.reason_name and
+     string.find(last.reason_name, "target") and memory.told_sleepless ~= last.id then
+    memory.told_sleepless = last.id
+    wb.tell_party("sleepless " .. unit.entry)
+    return false
+  end
+  if camp.aura(unit.guid, spell) or unit.distance > 28 then return false end
+  return camp.press(obs, spell, unit.guid)
+end
+
 -- Something is on one of the others: the tank goes and takes it.
 local function loose(obs, foes)
   local best
@@ -139,6 +183,9 @@ local function tank_fight(obs, foes)
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
   if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
+  -- Rage is threat: it is never saved while something is hitting us.
+  if target.distance < 5 and obs.power >= 250 and
+     (camp.press(obs, "Sunder Armor", target.guid) or camp.press(obs, "Heroic Strike", target.guid)) then return end
   combat.fight(obs, target)
 end
 
@@ -148,6 +195,8 @@ local function running_away(unit)
 end
 
 local function member_fight(obs, foes, role, orders)
+  if put_to_sleep(obs, foes, orders.sleeper) then return end
+  foes = awake(foes, orders.sleeper)
   local on_me
   for _, unit in ipairs(foes) do if unit.targeting_me then on_me = on_me or unit end end
   local lead = orders.unit
@@ -191,16 +240,19 @@ local function broadcast(obs)
   if not memory.changed and obs.tick % 3 ~= 0 then return end
   memory.changed = nil
   local a = memory.anchor or obs
-  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f", memory.phase or "travel", obs.map,
-                         obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z))
+  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s", memory.phase or "travel", obs.map,
+                         obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none"))
 end
 
--- Members who can be here: heard from lately, on one of our two maps.
-local function expected(obs)
+-- Members who can be here: heard from lately, on one of our two maps. Once
+-- we are inside, one who is still far from the door is not waited for; they
+-- come in when they get there, and are waited for from then on.
+local function expected(obs, all)
   local list = {}
   for _, name in ipairs(party) do
     local h = memory.heard[name]
-    if name ~= me and h and obs.time - h.time < 15 and (h.map == here.map or h.map == here.outside.map) then
+    if name ~= me and h and obs.time - h.time < 15 and (h.map == here.map or h.map == here.outside.map) and
+       (all or h.close or obs.map ~= here.map) then
       list[#list + 1] = name
     end
   end
@@ -213,7 +265,7 @@ end
 
 -- nil when everyone expected is grouped, else who is missing.
 local function form(obs)
-  for _, name in ipairs(expected(obs)) do
+  for _, name in ipairs(expected(obs, true)) do
     if not member(obs, name) then
       if obs.tick % 20 == 0 then wb.invite((string.gsub(name, "^%l", string.upper))) end
       return name
@@ -295,7 +347,9 @@ local function lead_fight(obs, foes)
     return go(obs, memory.anchor)
   end
   set_phase(obs, "fight")
-  tank_fight(obs, foes)
+  local sleeper = choose_sleeper(obs, foes)
+  if sleeper ~= memory.sleeper then memory.sleeper, memory.changed = sleeper, true end
+  tank_fight(obs, awake(foes, sleeper))
 end
 
 local function lead_inside(obs, foes)
@@ -308,7 +362,7 @@ local function lead_inside(obs, foes)
       return
     end
     say(obs, string.format("fight %d over seconds=%.1f hp=%.2f", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health))
-    memory.fighting, memory.quiet, memory.target, memory.plan = nil, nil, nil, nil
+    memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper = nil, nil, nil, nil, nil
     memory.run.last_fight = obs.time
     set_phase(obs, "ready")
   end
@@ -335,6 +389,7 @@ local function lead_inside(obs, foes)
   end
 
   if camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
+  form(obs)
   local stop = here.stops[memory.stop]
   local pack, others = field.pack(obs, 34, skipped(obs))
   local why = unready(obs, pack and 22 or 30)
@@ -430,7 +485,7 @@ local function follow(obs, foes, role)
   for _, m in ipairs(obs.party) do
     if string.lower(m.name) == party[1] and m.in_view then leader = m end
   end
-  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader }
+  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper }
   if #foes > 0 then
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
@@ -475,8 +530,10 @@ function decide(obs)
   local role = role_of(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
-    tell_all(string.format("hi %d %s %d %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
-                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0))
+    tell_all(string.format("hi %d %s %d %d %d %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
+                           CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
+                           (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0))
   end
   if leading then
     if (obs.dead or obs.ghost) and memory.phase ~= "travel" then
@@ -497,11 +554,15 @@ function on_message(peer, text)
   local words = {}
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
   if words[1] == "hi" then
-    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1" }
+    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
+                           close = words[7] == "1" }
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],
-                      anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) } }
+                      anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11] }
+  elseif words[1] == "sleepless" and tonumber(words[2]) then
+    memory.sleepless = memory.sleepless or {}
+    memory.sleepless[tonumber(words[2])] = true
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end
