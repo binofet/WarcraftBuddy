@@ -33,6 +33,7 @@ def read(path):
     n = len(o)
     button, target = np.zeros(n, "i8"), np.full(n, -1, "i8")
     last_target, previous = np.zeros(n + 1, "u8"), np.zeros(n + 1, "u4")
+    at_self = {}     # Spell: how often it was pressed at ourselves by guid, and at nobody.
     lost = dict(casts=0, not_in_book=0, target_unseen=0, second_press=0)
     casts = rec.actions[(rec.actions["kind"] == wbrec.CAST) & (rec.actions["origin"] == wbrec.IN_TICK) & (rec.actions["tick"] >= 0)]
     for a in casts:
@@ -40,6 +41,8 @@ def read(path):
         lost["casts"] += 1
         previous[i + 1:] = a["spell"]
         guid = 0 if a["guid"] == o["guid"][i] else a["guid"]
+        if not guid:
+            at_self.setdefault(int(a["spell"]), [0, 0])[0 if a["guid"] else 1] += 1
         if guid:
             last_target[i + 1:] = guid
         slot = np.flatnonzero(s["spells"]["spell"][i] == a["spell"])
@@ -60,7 +63,7 @@ def read(path):
     side = "alliance" if rec.header["race"] in ALLIANCE else "horde"
     info = dict(name=rec.header["character"], cls=rec.header["class"], side=side, ticks=n, fight=len(keep), **lost)
     return dict(o=o[keep], s=s[keep], button=button[keep], target=target[keep], last_target=last_target[:-1][keep],
-                previous=previous[:-1][keep], time=rec.time_ms[keep], start=rec.time_ms[0], ends=ends, info=info)
+                previous=previous[:-1][keep], time=rec.time_ms[keep], start=rec.time_ms[0], ends=ends, info=info, at_self=at_self)
 
 
 def scores(buttons, targets, d, names, gate, train_modes):
@@ -107,6 +110,7 @@ def main():
     ap.add_argument("--classes", default="", help="class numbers, comma-separated; all when left out")
     ap.add_argument("--hold-out", type=int, default=-1, help="which match to hold out, in order; the last by default")
     ap.add_argument("--epochs", type=int, default=12)
+    ap.add_argument("--last-target", action="store_true", help="also show whom we last cast at; such a model cannot be served")
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
     torch.manual_seed(args.seed), np.random.seed(args.seed)
@@ -138,7 +142,7 @@ def main():
     names = features.SpellNames(args.dbc)
     seen = [d["s"]["spells"]["spell"][fit], d["o"]["auras"]["spell"][fit], d["s"]["unit_auras"]["spell"][fit]]
     names.learn(np.unique(np.concatenate([np.unique(x) for x in seen])))
-    x = features.build(d["o"], d["s"], d["last_target"], names)
+    x = features.build(d["o"], d["s"], names, d["last_target"] if args.last_target else None)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     x = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")).to(device) for k, v in x.items()}
     y, t = torch.as_tensor(d["button"]).to(device), torch.as_tensor(d["target"]).to(device)
@@ -210,7 +214,14 @@ def main():
     for c in np.unique(d["o"]["unit_class"][test_rows]):
         at = d["o"]["unit_class"][test_rows] == c
         report["by_class"][int(c)] = scores(b[at], g[at], part(test_rows[at]), names, gate, modes)
+    aimed_at_self = {}
+    for r in recs:
+        for spell, (own, nobody) in r["at_self"].items():
+            count = aimed_at_self.setdefault(names.of.get(spell, "?"), [0, 0])
+            count[0] += own
+            count[1] += nobody
     torch.save(dict(model=net.state_dict(), names=names.names, gate=gate, contract=wbrec.CONTRACT, senses=wbrec.SENSES,
+                    last_target=args.last_target, at_self=sorted(k for k, (own, nobody) in aimed_at_self.items() if own > nobody),
                     classes=sorted(wanted)), os.path.join(args.out, "policy.pt"))
     with open(os.path.join(args.out, "report.json"), "w") as f:
         json.dump(report, f, indent=1)

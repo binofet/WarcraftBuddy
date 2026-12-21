@@ -66,8 +66,14 @@ def _stack(columns):
     return np.nan_to_num(np.stack([np.asarray(c, "f4") for c in columns], -1), posinf=0, neginf=0)
 
 
-def build(o, s, last_target, names):
-    """o, s: rows of wbrec.OBSERVATION and wbrec.SENSE. last_target: guid of each row's last cast target, 0 if none."""
+def build(o, s, names, last_target=None):
+    """o, s: rows of wbrec.OBSERVATION and wbrec.SENSE.
+
+    last_target: guid of each row's last cast target. Only a recording knows
+    it: a service is not told whom a policy pressed at, so a model to be
+    served must be trained without."""
+    if last_target is None:
+        last_target = np.zeros(len(o), "u8")
     u, q = o["units"], s["spells"]
     n = len(o)
     presses = o["presses"][:, 0]
