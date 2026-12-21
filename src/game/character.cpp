@@ -143,6 +143,7 @@ Character::Character(Loop& loop, Config config)
 }
 
 Character::~Character() {
+  cancel_route();
   for (Loop::TimerId id : {retry_timer_, ping_timer_, stop_timer_, watchdog_timer_})
     loop_.cancel(id);
 }
@@ -244,6 +245,7 @@ void Character::on_auth(const AuthResult& result, const std::string& error) {
 void Character::drop(const std::string& reason, bool fatal) {
   if (state_ == State::stopped) return;
   last_error_ = reason;
+  cancel_route();
   mover_.reset();
   if (conn_) conn_->close();
   loop_.cancel(ping_timer_);
@@ -280,7 +282,7 @@ void Character::stop() {
   stopping_ = true;
   loop_.cancel(retry_timer_);
   retry_timer_ = 0;
-  if (state_ == State::in_world) mover_.stop("logging out");  // The server refuses a moving logout.
+  if (state_ == State::in_world) halt("logging out");  // The server refuses a moving logout.
   if (state_ == State::in_world && conn_ && conn_->send(op::CMSG_LOGOUT_REQUEST)) {
     WB_INFO(name(), "logging out");
     set_state(State::logging_out);
@@ -583,6 +585,7 @@ void Character::on_teleport_ack(ByteView body) {
   write_packed_guid(w, guid);
   w.u32(counter).u32(ticks());
   conn_->send(op::MSG_MOVE_TELEPORT_ACK, w);
+  cancel_route();
   mover_.place(guid, {x, y, z}, o);
   world_.apply_self_move(guid, {x, y, z}, o, 0, Loop::clock_ms());
   mover_.report();
@@ -601,6 +604,7 @@ void Character::on_new_world(ByteView body) {
   self_.z = z;
   orientation_ = o;
   world_.clear(Loop::clock_ms());  // Nothing from the old map is still around us.
+  cancel_route();
   mover_.place(self_.guid, {x, y, z}, o);
   mover_placed_ = true;
   conn_->send(op::MSG_MOVE_WORLDPORT_ACK);
@@ -738,7 +742,7 @@ std::string Character::status_text() {
                 "latency_ms=%u\nentities=%zu\nmoving=%s\n",
                 static_cast<unsigned long long>(self_.guid), self_.level, race_name(self_.race),
                 class_name(self_.cls), self_.map, at.x, at.y, at.z, latency_ms_,
-                world_.entities().size(), mover_.moving() ? "yes" : "no");
+                world_.entities().size(), mover_.moving() || route_ticket_ ? "yes" : "no");
     if (mover_.moving()) out += strf("remaining_yards=%.1f\n", mover_.remaining_yards());
     if (!last_move_.empty()) out += "last_move=" + last_move_ + "\n";
     out += strf("attacking=%s\n", attacking_ ? "yes" : "no");
@@ -779,29 +783,86 @@ void Character::place_self_from_world() {
 std::string Character::go_to(const Vec3& goal, bool dry_run) {
   if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
   Vec3 from = mover_.position();
-  std::vector<Vec3> points;
-  float length = 0;
-  std::string note;
-  if (NavMap* nav = nav_map(config_.nav_dir, self_.map)) {
+  NavMap* nav = nav_map(config_.nav_dir, self_.map);
+  if (dry_run || !nav) {
+    // A dry run is a person asking: it plans here and now, and may block.
     NavMap::Path path;
     std::string error;
-    if (!find_path_timed(nav, from, goal, &path, &error)) return "no path: " + error + "\n";
-    points = std::move(path.points);
-    length = path.length;
-    if (path.partial) note = " (partial: ends at the closest reachable point)";
-  } else {
-    points = {from, goal};
-    length = distance(from, goal);
-    note = " (no navigation data: straight line)";
+    bool ok = true;
+    if (nav) ok = find_path_timed(nav, from, goal, &path, &error);
+    else path.points = {from, goal}, path.length = distance(from, goal);
+    if (!ok) return "no path: " + error + "\n";
+    if (!dry_run) {
+      cancel_route();
+      float seconds = path.length / mover_.speed(kRun);
+      std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s (no navigation data: straight line)\n",
+                                 path.points.size(), path.length, seconds);
+      last_move_ = "moving";
+      if (!mover_.follow(std::move(path.points))) return "not moving: unusable path\n";
+      return "moving: " + summary;
+    }
+    return strf("path: %zu waypoints, %.1f yd, about %.0f s%s\n", path.points.size(), path.length,
+                path.length / mover_.speed(kRun),
+                !nav ? " (no navigation data: straight line)"
+                     : path.partial ? " (partial: ends at the closest reachable point)" : "");
   }
-  float seconds = length / mover_.speed(kRun);
-  std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s%s\n", points.size(), length,
-                             seconds, note.c_str());
-  if (dry_run) return "path: " + summary;
+  if (route_ticket_ && route_kind_ == kRouteGoto && distance(route_goal_, goal) < 0.5f)
+    return "planning: this route is already being worked out\n";
+  route_reply_.clear();
+  plan_route(from, goal, kRouteGoto, [this](bool ok, NavMap::Path& path, const std::string& error) {
+    route_reply_ = finish_goto(ok, path, error);
+  });
+  if (route_ticket_) return "planning: the route is being worked out off the loop; moving when it is ready\n";
+  return std::move(route_reply_);
+}
+
+std::string Character::finish_goto(bool ok, NavMap::Path& path, const std::string& error) {
+  if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
+  if (!ok) {
+    last_move_ = "no path: " + error;
+    return "no path: " + error + "\n";
+  }
+  std::string note = path.partial ? " (partial: ends at the closest reachable point)" : "";
   if (mover_.rooted()) note += " (rooted: will start when released)";
+  std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s%s\n", path.points.size(), path.length,
+                             path.length / mover_.speed(kRun), note.c_str());
   last_move_ = "moving";
-  if (!mover_.follow(std::move(points))) return "not moving: unusable path\n";
+  if (!mover_.follow(std::move(path.points))) return "not moving: unusable path\n";
   return "moving: " + summary;
+}
+
+void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, RouteThen then) {
+  cancel_route();
+  route_goal_ = goal;
+  route_kind_ = kind;
+  auto late = std::make_shared<bool>(false);
+  uint64_t ticket = Router::get().plan(
+      loop_, config_.nav_dir, self_.map, from, goal,
+      [this, late, then = std::move(then)](bool ok, NavMap::Path& path, const std::string& error, uint64_t us) {
+        route_ticket_ = 0;
+        ++path_queries_;
+        path_last_us_ = us;
+        path_total_us_ += us;
+        if (us > path_max_us_) path_max_us_ = us;
+        if (*late) {
+          ++routes_late_;
+          // We may have walked on along the old route meanwhile: start from here.
+          if (ok && !path.points.empty() && mover_.placed()) path.points[0] = mover_.position();
+        }
+        then(ok, path, error);
+      });
+  route_ticket_ = ticket;
+  if (ticket) *late = true;
+}
+
+void Character::cancel_route() {
+  if (route_ticket_) Router::get().cancel(route_ticket_);
+  route_ticket_ = 0;
+}
+
+void Character::halt(const std::string& why) {
+  cancel_route();
+  mover_.stop(why);
 }
 
 namespace {
@@ -865,6 +926,7 @@ void Character::brain_tick() {
   auto begin = std::chrono::steady_clock::now();
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
                     &observation_, &looter_, spells_, &errands_);
+  if (route_ticket_) observation_.moving = 1;  // A route is on its way.
   auto built = std::chrono::steady_clock::now();
   brain_->decide(observation_, *this);
   auto micros = [](auto from, auto to) {
@@ -922,7 +984,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     }
     case brain::kStop:
       end_chase();
-      if (mover_.moving()) mover_.stop();
+      if (mover_.moving() || route_ticket_) halt();
       return 1;
     case brain::kFace: mover_.face(a.param); return 1;
     case brain::kFaceUnit: {
@@ -1405,6 +1467,7 @@ std::string Character::brain_text() {
               static_cast<unsigned long long>(brain_ticks_ ? tick_total_us_ / brain_ticks_ : 0),
               static_cast<unsigned long long>(brain_ticks_ ? observe_total_us_ / brain_ticks_ : 0),
               static_cast<unsigned long long>(upkeep_runs_ ? upkeep_total_us_ / upkeep_runs_ : 0));
+  out += strf("path_answered_late=%llu\n", static_cast<unsigned long long>(routes_late_));
   out += strf("path_queries=%llu\npath_last_us=%llu\npath_max_us=%llu\npath_mean_us=%llu\n",
               static_cast<unsigned long long>(path_queries_), static_cast<unsigned long long>(path_last_us_),
               static_cast<unsigned long long>(path_max_us_),
@@ -1446,7 +1509,7 @@ bool Character::on_melee_packet(uint16_t opcode, ByteView body) {
 // convenience: it does not chase a target that keeps moving.
 std::string Character::approach(uint64_t guid, float stop_yards) {
   std::string out = approach_once(guid, stop_yards);
-  if (out.compare(0, 11, "approaching") != 0) {
+  if (out.compare(0, 11, "approaching") != 0 && out.compare(0, 8, "planning") != 0) {
     end_chase();
     return out;
   }
@@ -1466,10 +1529,12 @@ void Character::end_chase() {
 // from where the route was heading. The timer exists only during a chase.
 void Character::chase_tick() {
   const Entity* e = chase_guid_ ? world_.find(chase_guid_) : nullptr;
+  if (route_ticket_ && route_kind_ == kRouteApproach) return;  // Still planning the last one.
   if (!e || !mover_.moving() || state_ != State::in_world) return end_chase();
   if (distance(e->position_at(Loop::clock_ms()), chase_goal_) < 2.0f) return;
   ++chase_replans_;
-  if (approach_once(chase_guid_, chase_range_).compare(0, 11, "approaching") != 0) end_chase();
+  std::string out = approach_once(chase_guid_, chase_range_);
+  if (out.compare(0, 11, "approaching") != 0 && out.compare(0, 8, "planning") != 0) end_chase();
 }
 
 std::string Character::approach_once(uint64_t guid, float stop_yards) {
@@ -1477,21 +1542,45 @@ std::string Character::approach_once(uint64_t guid, float stop_yards) {
   if (!e || !e->has_position) return "no such unit in view\n";
   if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
   Vec3 from = mover_.position(), goal = e->position_at(Loop::clock_ms());
-  chase_goal_ = goal;
   // Range is judged on the real distance to the unit, never on the route.
   if (distance(from, goal) <= stop_yards + 0.5f) {
+    chase_goal_ = goal;
+    cancel_route();
     mover_.face(std::atan2(goal.y - from.y, goal.x - from.x));
     return "already within range; facing it\n";
   }
-  std::vector<Vec3> points{from, goal};
-  bool partial = false;
-  if (NavMap* nav = nav_map(config_.nav_dir, self_.map)) {
-    NavMap::Path path;
-    std::string error;
-    if (!find_path_timed(nav, from, goal, &path, &error)) return "no path: " + error + "\n";
-    points = std::move(path.points);
-    partial = path.partial;
+  if (!nav_map(config_.nav_dir, self_.map)) {
+    chase_goal_ = goal;
+    cancel_route();
+    NavMap::Path straight;
+    straight.points = {from, goal};
+    return finish_approach(guid, stop_yards, goal, true, straight, "");
   }
+  if (route_ticket_ && route_kind_ == kRouteApproach && route_guid_ == guid && distance(route_goal_, goal) < 2.0f)
+    return "planning: this approach is already being worked out\n";
+  chase_goal_ = goal;
+  route_reply_.clear();
+  plan_route(from, goal, kRouteApproach,
+             [this, guid, stop_yards, goal](bool ok, NavMap::Path& path, const std::string& error) {
+               route_reply_ = finish_approach(guid, stop_yards, goal, ok, path, error);
+               // An answer that came later has nobody to read it: a chase that cannot go on ends here.
+               if (route_reply_.compare(0, 11, "approaching") != 0 && chase_guid_ == guid) end_chase();
+             });
+  route_guid_ = guid;
+  if (route_ticket_) return "planning: the approach is being worked out off the loop; moving when it is ready\n";
+  return std::move(route_reply_);
+}
+
+std::string Character::finish_approach(uint64_t guid, float stop_yards, const Vec3& goal, bool ok,
+                                       NavMap::Path& path, const std::string& error) {
+  (void)guid;
+  if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
+  if (!ok) {
+    last_move_ = "no path: " + error;
+    return "no path: " + error + "\n";
+  }
+  std::vector<Vec3> points = std::move(path.points);
+  bool partial = path.partial;
   // Stop short of the unit instead of inside it. A partial route already
   // ends away from the unit, so only the remaining difference is trimmed.
   float gap = distance(points.back(), goal);
@@ -1654,8 +1743,8 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "stop") {
     end_chase();
-    if (!mover_.moving()) return "not moving\n";
-    mover_.stop();
+    if (!mover_.moving() && !route_ticket_) return "not moving\n";
+    halt();
     return "stopped\n";
   }
   if (verb == "face") {
@@ -1864,7 +1953,7 @@ std::string Character::ctl(std::string_view command) {
     if (what == "off" || what == "on") {
       brain_paused_ = what == "off";
       // Pausing also halts what the brain set in motion.
-      if (brain_paused_ && mover_.moving()) mover_.stop("brain paused");
+      if (brain_paused_ && (mover_.moving() || route_ticket_)) halt("brain paused");
       if (brain_paused_ && attacking_ && conn_) conn_->send(op::CMSG_ATTACKSTOP);
       return brain_paused_ ? "brain paused\n" : "brain resumed\n";
     }

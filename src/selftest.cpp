@@ -1,4 +1,5 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -1702,6 +1703,9 @@ static void test_nav() {
   if (!map || !map->ok()) return;
   // The human starting spot in Northshire Valley.
   Vec3 spawn{-8949.95f, -132.49f, 90.0f};
+  Vec3 unmapped = spawn;
+  CHECK(!map->ground(&unmapped, 10));  // Heights never map a tile themselves.
+  map->load(spawn);
   CHECK(map->ground(&spawn, 10));
   CHECK(std::fabs(spawn.z - 83.53f) < 1.5f);
   NavMap::Path path;
@@ -1719,6 +1723,48 @@ static void test_nav() {
   }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
   CHECK(!map->ground(&nowhere, 4));
+
+  // Off the loop. A route over tiles already mapped answers inside plan().
+  Loop loop;
+  int warm = 0;
+  uint64_t ticket = Router::get().plan(loop, dir, 0, spawn, goal,
+      [&](bool ok, NavMap::Path& p, const std::string&, uint64_t) { warm += ok && p.points.size() >= 2; });
+  CHECK(ticket == 0 && warm == 1);
+  // A cold one (Kalimdor, nothing mapped) comes back later, on the loop, and
+  // the loop keeps turning while it is planned.
+  Vec3 durotar{-618.5f, -4251.7f, 38.7f}, razor_hill{300.0f, -4700.0f, 16.0f};
+  int cold = 0, turns = 0;
+  uint64_t cold_us = 0;
+  uint64_t before = Loop::clock_ms();
+  ticket = Router::get().plan(loop, dir, 1, durotar, razor_hill,
+      [&](bool ok, NavMap::Path& p, const std::string&, uint64_t us) {
+        cold += ok && p.points.size() >= 2;
+        cold_us = us;
+        loop.stop();
+      }, 0);
+  uint64_t asked_ms = Loop::clock_ms() - before;
+  CHECK(ticket != 0 && cold == 0 && asked_ms < 5);
+  // A cancelled plan never answers.
+  int dropped = 0;
+  uint64_t gone = Router::get().plan(loop, dir, 1, razor_hill, durotar,
+      [&](bool, NavMap::Path&, const std::string&, uint64_t) { ++dropped; }, 0);
+  Router::get().cancel(gone);
+  Loop::TimerId spin = loop.after(1, [&] { ++turns; }, 1);
+  Loop::TimerId guard = loop.after(20000, [&] { loop.stop(); });
+  loop.run();
+  loop.cancel(spin);
+  loop.cancel(guard);
+  CHECK(cold == 1 && dropped == 0);
+  CHECK(cold_us < 3000 || turns >= static_cast<int>(cold_us / 3000));
+  printf("nav: cold route planned off the loop in %.1f ms; asking took %llu ms; the loop turned %d times meanwhile\n",
+         static_cast<double>(cold_us) / 1000.0, static_cast<unsigned long long>(asked_ms), turns);
+  // Posting from another thread.
+  int posted = 0;
+  std::thread([&] { loop.post([&] { ++posted; loop.stop(); }); }).detach();
+  guard = loop.after(5000, [&] { loop.stop(); });
+  loop.run();
+  loop.cancel(guard);
+  CHECK(posted == 1);
 }
 
 // WB_BENCH=1 build/wb_selftest: what one brain tick costs with a busy view.

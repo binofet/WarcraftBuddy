@@ -219,6 +219,23 @@ class Character : public ActionSink {
   // Route planning runs on the loop; these say what that costs.
   uint64_t path_queries_ = 0, path_last_us_ = 0, path_max_us_ = 0, path_total_us_ = 0;
   bool find_path_timed(NavMap* nav, const Vec3& from, const Vec3& to, NavMap::Path* path, std::string* error);
+  // Routes are planned off the loop. `then` runs at once when the answer
+  // comes within a millisecond (any route over tiles already mapped), and
+  // later otherwise; until then the character counts as moving. A new plan,
+  // a stop, a teleport or a disconnect drops the one in flight.
+  using RouteThen = std::function<void(bool ok, NavMap::Path& path, const std::string& error)>;
+  enum : uint8_t { kRouteGoto = 1, kRouteApproach = 2 };
+  void plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, RouteThen then);
+  void cancel_route();
+  void halt(const std::string& why = "stopped");
+  std::string finish_goto(bool ok, NavMap::Path& path, const std::string& error);
+  std::string finish_approach(uint64_t guid, float stop_yards, const Vec3& goal, bool ok,
+                              NavMap::Path& path, const std::string& error);
+  uint64_t route_ticket_ = 0, routes_late_ = 0;
+  uint8_t route_kind_ = 0;
+  Vec3 route_goal_{};
+  uint64_t route_guid_ = 0;
+  std::string route_reply_;
   Spectator spectator_;
   std::unique_ptr<Brain> brain_;
   std::string brain_spec_ = "none";
