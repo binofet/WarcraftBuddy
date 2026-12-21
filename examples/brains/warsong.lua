@@ -14,7 +14,10 @@
 -- A flag on the ground comes before any of these for whoever is near it.
 --
 --   wb ctl <name> brain use lua:/path/to/warsong.lua
---   wb ctl <name> brain input rest | go
+--   wb ctl <name> brain input rest | bench | go
+--
+-- `bench` leaves the match and the queue, and stays out until `go`: a slot
+-- for a human player. `rest` stands still where it is.
 
 memory = memory or { resting = false, goal = nil, queued_at = -100, deaths = 0, told_end = false }
 memory.peers = memory.peers or {}     -- Whom to tell things, by name: when last heard from.
@@ -176,6 +179,19 @@ local function dead(obs)
   return true
 end
 
+-- Gives up our place in the match or the queue, asking again until it is gone.
+local function leave(obs)
+  for _, field in ipairs(obs.battlefields) do
+    local open = field.status == "in_progress" or field.status == "invited" or field.status == "queued"
+    if open and obs.time - (memory.left_at or -100) > 3 then
+      memory.left_at = obs.time
+      wb.log("benched: leaving, was " .. field.status)
+      wb.bg_leave(field.type)
+      return
+    end
+  end
+end
+
 local function queue(obs, hold)
   for _, field in ipairs(obs.battlefields) do
     if field.status == "in_progress" then return field end
@@ -263,6 +279,12 @@ function on_message(peer, text)
                           hp = tonumber(hp), carry = carry == "1", at = now }
   end
   if guid then return end
+  local held_by, fx, fy, fz, fhp = string.match(text, "^friend (%x+) (%S+) (%S+) (%S+) (%S+)")
+  if held_by then
+    memory.friend = { guid = held_by, x = tonumber(fx), y = tonumber(fy), z = tonumber(fz), hp = tonumber(fhp),
+                      carry = true, at = now }
+    return
+  end
   local what
   what, x, y, z = string.match(text, "^(%a+) (%S+) (%S+) (%S+)")
   if what == "thief" or what == "ours" or what == "theirs" then
@@ -277,6 +299,16 @@ local function sighted(obs, what, thing)
     tell_team(string.format("%s %.1f %.1f %.1f", what, thing.x, thing.y, thing.z))
     memory[what] = { x = thing.x, y = thing.y, z = thing.z, at = obs.time }
   end
+end
+
+-- A teammate who holds the flag and does not say so is a human player: whoever
+-- sees them tells the rest, so that they get an escort like any other carrier.
+local function befriend(obs, unit)
+  local old = memory.friend
+  if old and old.guid == unit.guid and obs.time - old.at <= 0.9 then return end
+  local hp = unit.health / math.max(unit.max_health, 1)
+  tell_team(string.format("friend %s %.1f %.1f %.1f %.2f", unit.guid, unit.x, unit.y, unit.z, hp))
+  memory.friend = { guid = unit.guid, x = unit.x, y = unit.y, z = unit.z, hp = hp, carry = true, at = obs.time }
 end
 
 -- Everyone on the team heard from lately, ourselves included, in an order
@@ -562,6 +594,7 @@ end
 
 function decide(obs)
   memory.now, memory.guid = obs.time, obs.guid
+  if memory.benched then return leave(obs) end
   if memory.resting then return end
   -- A hunter with no pet tames one before the next match.
   local hold = obs.map ~= 489 and combat.pet_errand(obs)
@@ -608,14 +641,18 @@ function decide(obs)
   if theirs == 0 then theirs = HOME end
   if ours ~= GROUND then memory.ours = nil end
   if ours ~= CARRIED then memory.thief = nil end
+  if theirs ~= CARRIED or carrying then memory.friend = nil end
 
-  local units, thief_unit = {}, nil
+  local units, thief_unit, seen_friend = {}, nil, nil
   for _, unit in ipairs(obs.units) do
     units[unit.guid] = unit
     if ours == CARRIED and unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and
        (flag_aura(unit.auras) or flag_aura(wb.auras(unit.guid))) then
       thief_unit = unit
       sighted(obs, "thief", unit)
+    elseif theirs == CARRIED and not carrying and unit.is_player and not unit.dead and unit.health > 1 and
+           alliance(unit.race) == mine and (flag_aura(unit.auras) or flag_aura(wb.auras(unit.guid))) then
+      seen_friend = unit
     end
   end
 
@@ -635,6 +672,11 @@ function decide(obs)
   for _, mate in ipairs(team) do
     if mate.carry and theirs == CARRIED then carrier = mate end
   end
+  if not carrier and theirs == CARRIED then
+    if seen_friend then befriend(obs, seen_friend) end
+    local friend = memory.friend
+    if friend and obs.time >= friend.at and obs.time - friend.at < 6 then carrier = friend end
+  end
   -- The thief within reach is everybody's target.
   if thief_unit and thief_unit.distance < 45 then memory.duty = "hunt" return hunt(obs, field, mine, thief_unit, foes) end
 
@@ -648,7 +690,8 @@ end
 
 function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting = false
+  elseif text == "bench" then memory.benched, memory.left_at = true, nil wb.stop() wb.stop_attack()
+  elseif text == "go" then memory.resting, memory.benched = false, false
   elseif text == "duty" then
     wb.log(string.format("duty %s, %d known", tostring(memory.duty), (function() local n = 0 for _ in pairs(memory.team) do n = n + 1 end return n end)()))
   end
