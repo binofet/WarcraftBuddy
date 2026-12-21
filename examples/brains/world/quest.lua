@@ -593,6 +593,8 @@ function M.explore(obs, go, anchor, limit, once)
     end
     if state == "going" then return true end
     if state == "stuck" then q.cells[key] = obs.tick end
+    -- Refused at once, several in a row: the ground here is closed (see M.step).
+    if state ~= "there" and obs.tick - goal.asked < 3 then q.refusals = (q.refusals or 0) + 1 else q.refusals = 0 end
     q.look = nil
   end
   local best, least
@@ -1139,6 +1141,7 @@ function M.step(obs, go)
       end
       if not hunt.till and M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
         hunt.spent = hunt.spent + 1
+        if (q.refusals or 0) >= 4 then hunt.spent, q.refusals = hunt.spent + 400, 0 end
         q.searching, q.busy = obs.tick, "search"
         return true
       end
