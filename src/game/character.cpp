@@ -400,6 +400,13 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     default:
       if (mover_.handle(opcode, body)) return;
+      if (opcode == op::SMSG_UPDATE_COMBO_POINTS) {
+        Reader r(body);
+        uint64_t target = r.packed_guid();
+        uint8_t points = r.u8();
+        if (r.ok()) combo_target_ = target, combo_points_ = points;
+        return;
+      }
       if (caster_.handle(opcode, body, Loop::clock_ms())) return;
       if (on_melee_packet(opcode, body)) return;
       if (on_party_packet(opcode, body)) return;
@@ -896,7 +903,17 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   talent_view_.free_points = [this] { return free_talent_points(); };
   talent_view_.rank = [this](const TalentInfo& t) { return talent_rank(t); };
   talent_view_.all = [this] { return spells_ ? spells_->talents(self_.cls) : std::vector<TalentInfo>{}; };
-  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid, spells_, &errands_, &talent_view_};
+  book_view_.known = [this] {
+    return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
+  };
+  book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
+  book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
+  book_view_.auras = [this](uint64_t guid) {
+    const Entity* e = world_.find(guid);
+    return e ? e->auras : std::vector<Aura>{};
+  };
+  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid, spells_, &errands_, &talent_view_,
+                       &book_view_};
   std::unique_ptr<Brain> next = make_brain(spec, context, error);
   if (!next && !error->empty()) return false;
   brain_ = std::move(next);
@@ -1066,6 +1083,13 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kSetAmmo: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w;
+      w.u32(a.spell);
+      conn_->send(op::CMSG_SET_AMMO, w);
+      return 1;
+    }
     case brain::kWatchSpell: {
       auto at = std::find(config_.bar.begin(), config_.bar.end(), a.spell);
       if (a.flags & 1) {

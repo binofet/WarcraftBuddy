@@ -199,6 +199,7 @@ class Character : public ActionSink {
   // refuses; the rank and the free points are where the outcome shows.
   bool learn_talent(uint32_t id, std::string* why);
   TalentView talent_view_;
+  BookView book_view_;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;
@@ -221,6 +222,8 @@ class Character : public ActionSink {
   std::string group_text();
   // Auto-attack, as the server last confirmed it.
   uint64_t attack_target_ = 0;
+  uint64_t combo_target_ = 0;   // Combo points and whom they are on, as the server last said.
+  uint8_t combo_points_ = 0;
   uint64_t selected_ = 0;   // Whom the server shows us as targeting.
   bool attacking_ = false;
   std::string last_swing_error_;

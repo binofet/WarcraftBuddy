@@ -1,4 +1,10 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <filesystem>
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+}
 #include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1933,6 +1939,7 @@ static void bench_brain() {
   rmdir(dir.c_str());
 }
 
+static void test_example_policies_compile();
 int main() {
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   test_primitives();
@@ -1954,12 +1961,31 @@ int main() {
   test_spell_data();
   test_spectator();
   test_nav();
+  test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;
 }
 
 #include <openssl/bn.h>
 #include <unistd.h>
+
+// Every example policy and class file must at least compile: a reload of a
+// file that does not is refused, and a class file is only loaded in a fight.
+static void test_example_policies_compile() {
+  namespace fs = std::filesystem;
+  int files = 0;
+  for (const auto& entry : fs::recursive_directory_iterator(WB_SOURCE_DIR "/examples/brains")) {
+    if (entry.path().extension() != ".lua") continue;
+    lua_State* L = luaL_newstate();
+    int rc = luaL_loadfile(L, entry.path().c_str());
+    if (rc != 0) printf("  %s\n", lua_tostring(L, -1));
+    CHECK(rc == 0);
+    lua_close(L);
+    ++files;
+  }
+  CHECK(files >= 15);
+  printf("example policies: %d Lua files compile\n", files);
+}
 
 static void test_srp6_roundtrip() {
   const std::string user = "TESTER", pass = "SECRET";

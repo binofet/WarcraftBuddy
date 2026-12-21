@@ -114,6 +114,19 @@ pages every `wb` process shares.
   server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
   wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
   yards off, which a game client shows as a hitch in the run.
+- **The class library.** `examples/brains/class.lua` is the engine and
+  `examples/brains/classes/<class>.lua` holds one rotation per class (nine so
+  far, no death knight). A class file names spells, never ids: the engine
+  finds the highest rank known, so one file serves every level and an
+  unlearned spell is skipped. It reads top to bottom as a priority list:
+  `return c.interrupt("Kick") or (c.hp < 0.5 and c.cast("Evasion")) or c.cast("Sinister Strike", c.enemy)`.
+  The engine handles the global cooldown, cooldowns, refusals (a passing one
+  waits two seconds, any other doubles its wait), standing still to cast,
+  closing in when there is no line of sight and giving up on a unit it cannot
+  reach, interrupts, heals for teammates, and where melee and ranged stand.
+  `combat.lua` calls it for every class that has a file. Outside the
+  observation it uses `wb.spellbook()`, `wb.spell_count()`, `wb.cooldown(id)`,
+  `wb.auras(guid)`, `wb.combo_points(guid)` and `wb.set_ammo(item)`.
 - **Talent abilities on the bar.** `talents.arm` reads each learned talent's
   spell from the client data (`wb.spell(id)` now gives `passive`, `effects`,
   `auras` and `targets`), decides what it is for (attack, dot, a cooldown to

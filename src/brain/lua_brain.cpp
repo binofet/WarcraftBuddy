@@ -811,6 +811,68 @@ class LuaBrain final : public Brain {
     return 1;
   }
   // wb.talent_points(): points not yet spent.
+  // wb.spellbook() -> every spell known: { id, name, rank, level, passive }.
+  // Not cheap (hundreds of rows): call it when the count changes, not every tick.
+  static int l_spellbook(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    if (!book || !book->known || !brain->context_.spells) return 0;
+    std::vector<uint32_t> known = book->known();
+    lua_createtable(L, static_cast<int>(known.size()), 0);
+    int n = 0;
+    for (uint32_t id : known) {
+      SpellInfo info;
+      if (!brain->context_.spells->find(id, &info)) continue;
+      lua_createtable(L, 0, 5);
+      set(L, "id", static_cast<double>(id));
+      lua_pushlstring(L, info.name.data(), info.name.size()), lua_setfield(L, -2, "name");
+      lua_pushlstring(L, info.rank.data(), info.rank.size()), lua_setfield(L, -2, "rank");
+      set(L, "level", static_cast<double>(info.level));
+      set(L, "passive", info.passive);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  static int l_spell_count(lua_State* L) {   // How many spells are known; cheap.
+    const BookView* book = self(L)->context_.book;
+    lua_pushnumber(L, book && book->known ? static_cast<double>(book->known().size()) : 0);
+    return 1;
+  }
+  static int l_cooldown(lua_State* L) {   // wb.cooldown(spell) -> seconds the server says are left; 0 if none known.
+    const BookView* book = self(L)->context_.book;
+    auto id = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    lua_pushnumber(L, book && book->cooldown_ms ? static_cast<double>(book->cooldown_ms(id)) / 1000.0 : 0);
+    return 1;
+  }
+  // wb.auras(guid) -> every aura the world model holds for that unit:
+  // { spell, remaining (-1 untimed), stacks, harmful, mine }.
+  static int l_auras(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    if (!book || !book->auras) return 0;
+    std::vector<Aura> auras = book->auras(check_guid(L, 1));
+    uint64_t now = Loop::clock_ms();
+    lua_createtable(L, static_cast<int>(auras.size()), 0);
+    int n = 0;
+    for (const Aura& a : auras) {
+      lua_createtable(L, 0, 5);
+      set(L, "spell", static_cast<double>(a.spell));
+      set(L, "remaining", a.expires_ms ? (a.expires_ms > now ? static_cast<double>(a.expires_ms - now) / 1000.0 : 0.0) : -1.0);
+      set(L, "stacks", static_cast<double>(a.stacks));
+      set(L, "harmful", a.harmful());
+      set(L, "mine", a.caster == brain->context_.guid);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  static int l_combo_points(lua_State* L) {   // wb.combo_points(guid) -> points held on that unit.
+    const BookView* book = self(L)->context_.book;
+    lua_pushnumber(L, book && book->combo ? book->combo(check_guid(L, 1)) : 0);
+    return 1;
+  }
+  static int l_set_ammo(lua_State* L) {   // wb.set_ammo(item id): what a bow or gun shoots.
+    return errand(L, kSetAmmo, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
   static int l_talent_points(lua_State* L) {
     const TalentView* view = self(L)->context_.talents;
     lua_pushnumber(L, view && view->free_points ? view->free_points() : 0);
@@ -951,6 +1013,7 @@ class LuaBrain final : public Brain {
     set(L, "range", static_cast<double>(info.range_max));
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
     set(L, "passive", info.passive);
+    set(L, "level", static_cast<double>(info.level));
     for (const auto& [key, values] : {std::pair<const char*, const uint32_t*>{"effects", info.effect},
                                       {"auras", info.aura}, {"targets", info.target}}) {
       lua_createtable(L, 3, 0);
@@ -1044,6 +1107,8 @@ class LuaBrain final : public Brain {
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
+        {"auras", l_auras}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

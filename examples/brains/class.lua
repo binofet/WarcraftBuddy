@@ -1,0 +1,415 @@
+-- The class engine: what every class file is written against. One library
+-- for battlegrounds, questing and dungeons; a class file only says which
+-- button to press when.
+--
+--   local class = include("class")
+--   class.fight(obs, enemy)   -- position and press; false if this class has no file
+--   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
+--   class.support(obs)        -- heal or shield a teammate; true if it acted
+--
+-- A class file (classes/<name>.lua) returns a table:
+--
+--   ranged   true, or a function(c) -> boolean: fights from a distance
+--   nuke     the spell whose range sets where a ranged class stands
+--   fight    function(c) -> true when it pressed something
+--   rest     function(c), optional
+--   support  function(c), optional
+--
+-- and is handed `c`, the helpers below. Spells are named, never numbered:
+-- the engine finds the highest rank the character knows, so one file serves
+-- every level, and a spell not yet learned is simply skipped. Each helper
+-- returns true when it used the tick, so a rotation reads top to bottom:
+--
+--   return c.interrupt("Kick")
+--       or (c.hp < 0.4 and c.cast("Evasion"))
+--       or c.cast("Sinister Strike", c.enemy)
+--
+-- Nothing here vetoes a press for the server's sake; the checks only stop
+-- the policy from asking for what it already knows will be refused.
+
+local M = {}
+
+local GCD_TICKS = 6          -- 1.5 s at four ticks a second
+local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue", [5] = "priest",
+                [7] = "shaman", [8] = "mage", [9] = "warlock", [11] = "druid" }
+-- Refusals that say "not this instant" and nothing about the spell: out of
+-- power, moving, line of sight, range, facing, another spell in progress.
+local PASSING = { [26] = true, [34] = true, [40] = true, [47] = true, [51] = true, [62] = true, [85] = true,
+                  [97] = true, [105] = true, [128] = true, [134] = true }
+
+local c = {}                 -- The helpers; the same table every tick.
+local obs, enemy             -- This tick's observation and target.
+local facts, book, book_count = {}, {}, -1
+local classes, aura_cache = {}, {}
+
+local function fact(id)
+  local f = facts[id]
+  if f == nil then
+    f = wb.spell(id) or false
+    facts[id] = f
+  end
+  return f or nil
+end
+
+-- name -> the highest rank known. Rebuilt only when the spellbook grows.
+local function refresh()
+  local n = wb.spell_count()
+  if n == book_count then return end
+  book_count, book = n, {}
+  for _, s in ipairs(wb.spellbook() or {}) do
+    if not s.passive then
+      local have = book[s.name]
+      if not have or s.level > have.level or (s.level == have.level and s.id > have.id) then book[s.name] = s end
+    end
+  end
+end
+
+local function cost(f)
+  return f.cost + f.cost_percent * obs.base_mana / 100
+end
+
+local function busy()
+  -- A repeating shot (Auto Shot) stays "started" for as long as it runs: it
+  -- does not hold anything else back.
+  local last = obs.presses[1]
+  if last and last.spell == memory.repeating then last = nil end
+  local casting = obs.casting_spell
+  if casting == memory.repeating then casting = nil end
+  -- A press the server has not answered within two seconds no longer holds us up.
+  if last and last.stage == "sent" and memory.pressed_at and obs.tick - memory.pressed_at > 8 then last = nil end
+  return casting ~= nil or (last and (last.stage == "sent" or last.stage == "started")) or false
+end
+
+-- Reads what came of the last press: a refusal puts the spell aside for a
+-- while (twice as long each time in a row, unless the reason was passing), a
+-- launch starts its cooldown. Sets c.free: the global cooldown has run out.
+local function settle()
+  local last = obs.presses[1]
+  memory.shy, memory.cool, memory.fails = memory.shy or {}, memory.cool or {}, memory.fails or {}
+  if last and last.spell == memory.pressed_spell and memory.settled ~= memory.pressed_at then
+    if last.stage == "failed" then
+      memory.settled = memory.pressed_at
+      local f, wait = fact(last.spell), 8
+      if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
+        wait = f and f.cooldown > 4 and math.min(f.cooldown, 60) * 4 or 8
+      elseif last.reason == 22 then           -- its moment has not come (Overpower without a dodge): ask again soon
+        wait = 40
+      elseif not PASSING[last.reason] then
+        local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
+        memory.fails[last.spell] = n
+        wait = math.min(8 * 2 ^ n, 1200)
+      end
+      memory.shy[last.spell] = { at = obs.tick, wait = wait }
+      local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
+      if last.reason == 134 and on then wb.face_unit(on) end
+      -- No line of sight from here: close in on it for a few seconds.
+      if last.reason == 47 and on then
+        local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
+        memory.blind = { guid = on, tick = obs.tick, n = n + 1 }
+        -- Still no line of sight after closing in: it is somewhere we cannot
+        -- get to (another floor, a ledge). Leave it alone for a minute, and
+        -- for twice as long each time it happens again, up to ten.
+        if n >= 2 then
+          memory.avoid, memory.avoided = memory.avoid or {}, memory.avoided or {}
+          local times = math.min((memory.avoided[on] or 0) + 1, 4)
+          memory.avoided[on] = times
+          memory.avoid[on] = obs.tick + 120 * 2 ^ times
+          memory.blind = nil
+        end
+      end
+      if not PASSING[last.reason] or last.reason == 85 then memory.pressed = nil end   -- a refusal costs no global cooldown
+    elseif last.stage == "launched" then
+      memory.settled = memory.pressed_at
+      memory.fails[last.spell] = nil
+      local f = fact(last.spell)
+      if f and f.cooldown > 1.5 then memory.cool[last.spell] = memory.pressed_at + f.cooldown * 4 end
+    end
+  end
+  c.waiting = busy()
+  c.free = not memory.pressed or obs.tick - memory.pressed >= GCD_TICKS or obs.tick < memory.pressed
+end
+
+local function begin(o, e)
+  obs, enemy = o, e
+  for k in pairs(aura_cache) do aura_cache[k] = nil end
+  refresh()
+  c.obs, c.enemy = o, e
+  c.hp = o.health / math.max(o.max_health, 1)
+  c.power = o.power
+  c.mana = o.power_type == 0 and o.power / math.max(o.max_power, 1) or 1
+  c.dist = e and e.distance or 999
+  c.moving = o.moving
+  settle()
+end
+
+local function class_of()
+  local name = NAMES[obs.class]
+  if not name then return nil end
+  if classes[name] == nil then
+    local ok, cls = pcall(include, "classes/" .. name)
+    if not ok then wb.log("class file " .. name .. ": " .. tostring(cls)) end
+    classes[name] = ok and cls or false
+  end
+  return classes[name] or nil
+end
+
+local function guid_of(unit)
+  if unit == nil or unit == "self" then return obs.guid end
+  return type(unit) == "table" and unit.guid or unit
+end
+
+local function auras_of(guid)
+  local list = aura_cache[guid]
+  if not list then
+    list = wb.auras(guid) or {}
+    aura_cache[guid] = list
+  end
+  return list
+end
+
+-- Whether we have given up on a unit for now: no line of sight to it from
+-- anywhere we could reach. Policies choosing a target should pass it over.
+function M.avoided(o, guid)
+  local till = memory.avoid and memory.avoid[guid]
+  return till ~= nil and o.tick < till and till - o.tick < 5000
+end
+
+-- ---------------------------------------------------------------- helpers
+
+-- The spell id of the highest rank known, or nil.
+function c.known(name)
+  local s = book[name]
+  return s and s.id
+end
+
+-- The aura of that name on a unit (nil: ourselves), or nil. `mine`: only one we cast.
+function c.aura(unit, name, mine)
+  for _, a in ipairs(auras_of(guid_of(unit))) do
+    local f = fact(a.spell)
+    if f and f.name == name and (not mine or a.mine) then return a end
+  end
+  return nil
+end
+
+function c.has(name)
+  return c.aura(nil, name) ~= nil
+end
+
+-- Known, off cooldown, affordable and not just refused.
+function c.ready(name)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f then return false end
+  local price = cost(f)
+  if price > 0 and (f.power_type ~= obs.power_type or price > obs.power) then return false end
+  if wb.cooldown(s.id) > 0 then return false end
+  local cool = memory.cool[s.id]
+  if cool and obs.tick < cool and cool - obs.tick < 4000 then return false end
+  local r = memory.shy[s.id]
+  return not (r and obs.tick >= r.at and obs.tick - r.at < r.wait)
+end
+
+-- How far the named spell reaches (on a friend when `friend`), or nil if unknown.
+function c.range(name, friend)
+  local s = book[name]
+  local f = s and fact(s.id)
+  if not f then return nil end
+  return friend and f.range_friend > 0 and f.range_friend or f.range
+end
+
+-- Presses the named spell: on `target` (a unit from obs.units, "self", or
+-- nil for a spell that needs none). opts.off_gcd: not held back by the
+-- global cooldown (interrupts). opts.still: must stand still although it
+-- has no cast time (channels). opts.repeating: it keeps firing by itself
+-- (Auto Shot) and never reports a launch. Returns true when it used the tick.
+function c.cast(name, target, opts)
+  if c.waiting or not c.ready(name) then return false end
+  if not c.free and not (opts and opts.off_gcd) then return false end
+  local s = book[name]
+  local f = fact(s.id)
+  local unit = type(target) == "table" and target or nil
+  if unit then
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
+    if unit.distance > reach or (f.range_min > 0 and unit.distance < f.range_min) then return false end
+  end
+  if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
+    if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
+    wb.stop()
+    return true
+  end
+  if opts and opts.repeating then
+    memory.repeating = s.id
+    wb.cast(s.id, unit and unit.guid or obs.guid)
+    return true
+  end
+  memory.pressed_spell, memory.pressed_at = s.id, obs.tick
+  memory.pressed_on = unit and unit.guid or nil
+  if not (opts and opts.off_gcd) then memory.pressed = obs.tick end
+  if target == "self" then wb.cast(s.id, obs.guid)
+  elseif unit then wb.cast(s.id, unit.guid)
+  else wb.cast(s.id) end
+  c.waiting = true
+  return true
+end
+
+-- Keeps a buff on ourselves.
+function c.buff(name)
+  local s = book[name]
+  if not s or c.has(name) then return false end
+  -- Not asked twice within half a minute: an aura we cannot see (a stronger
+  -- one in its place, a gap in what the server showed us) must not drain us.
+  memory.buffed = memory.buffed or {}
+  local at = memory.buffed[s.id]
+  if at and obs.tick >= at and obs.tick - at < 120 then return false end
+  if not c.cast(name) then return false end
+  if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then memory.buffed[s.id] = obs.tick end
+  return true
+end
+
+-- Keeps our own damage-over-time or curse on a unit. Remembers the press for
+-- three seconds, to cover the time it takes to land and show.
+function c.dot(name, unit)
+  unit = unit or enemy
+  local s = book[name]
+  if not s or not unit or c.aura(unit, name, true) then return false end
+  memory.dots = memory.dots or {}
+  local mine = memory.dots[s.id]
+  if mine and mine.guid == unit.guid and obs.tick >= mine.tick and obs.tick - mine.tick < 12 then return false end
+  if not c.cast(name, unit) then return false end
+  if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then
+    memory.dots[s.id] = { guid = unit.guid, tick = obs.tick }
+  end
+  return true
+end
+
+-- Stops an enemy's cast with the first of the named spells that can.
+function c.interrupt(...)
+  local who
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.3 and
+       (not who or unit.distance < who.distance) then
+      who = unit
+    end
+  end
+  if not who then return false end
+  for _, name in ipairs({ ... }) do
+    if c.cast(name, who, { off_gcd = true }) then return true end
+  end
+  return false
+end
+
+-- How many living enemies stand within `yards` of us.
+function c.enemies(yards)
+  local n = 0
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and unit.health > 1 and unit.distance <= yards then n = n + 1 end
+  end
+  return n
+end
+
+-- Whether any enemy within `yards` is on us in melee.
+function c.pressed_by_melee(yards)
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) then return unit end
+  end
+  return nil
+end
+
+-- The worst-hurt friendly player within `yards` under `below` (a fraction of
+-- health), ourselves included ("self"), or nil.
+function c.hurt(below, yards)
+  local worst, least = nil, below
+  if c.hp < least then worst, least = "self", c.hp end
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
+       unit.distance <= (yards or 38) and not M.avoided(obs, unit.guid) then
+      local part = unit.health / unit.max_health
+      if part < least then worst, least = unit, part end
+    end
+  end
+  return worst
+end
+
+-- Combo points held on a unit.
+function c.combo(unit)
+  return wb.combo_points(guid_of(unit or enemy))
+end
+
+-- Steps `yards` straight away from the target, at most once every three
+-- seconds. For a ranged class with something rooted or slowed at its feet.
+function c.back_off(yards)
+  if not enemy or (memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 12) then return false end
+  local dx, dy = obs.x - enemy.x, obs.y - enemy.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d < 0.1 then return false end
+  memory.backed = obs.tick
+  wb.move_to(obs.x + dx / d * yards, obs.y + dy / d * yards, obs.z)
+  return true
+end
+
+-- ---------------------------------------------------------------- entry points
+
+local function own_angle()
+  return (tonumber(string.sub(obs.guid, -4), 16) or 0) * 2.39996
+end
+
+-- Positions for the class and runs its rotation. Returns false when the
+-- class has no file, so the caller can fall back.
+function M.fight(o, e)
+  begin(o, e)
+  local cls = class_of()
+  if not cls then return false end
+  local ranged = cls.ranged
+  if type(ranged) == "function" then ranged = ranged(c) end
+  c.ranged = ranged and true or false
+  local reach = 4
+  if ranged then reach = math.max((cls.nuke and c.range(cls.nuke) or 30) - 4, 8) end
+  local blind = memory.blind
+  if blind and blind.guid == e.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 24 then
+    reach = math.min(reach, 8)
+  end
+  c.closing = e.distance > reach
+  if not ranged and obs.attack_target ~= e.guid then wb.attack(e.guid) end
+  local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
+  if c.closing and not obs.moving then
+    wb.approach(e.guid, ranged and reach - 4 or 2.5)
+    memory.ring = nil
+  elseif not ranged and not c.closing and not obs.moving and not e.moving and memory.ring ~= e.guid then
+    -- In reach of something standing still: step once to our own side of it,
+    -- so the melee surround it instead of standing in one pile.
+    memory.ring = e.guid
+    local a = own_angle()
+    local x, y = e.x + 2.2 * math.cos(a), e.y + 2.2 * math.sin(a)
+    if (x - obs.x) ^ 2 + (y - obs.y) ^ 2 > 2.25 then wb.move_to(x, y, e.z) end
+  end
+  -- Turn only when it has got out of the arc in front of us.
+  if not c.closing and not obs.moving and not backing and math.abs(e.bearing or 1) > 0.3 then wb.face_unit(e.guid) end
+  if c.waiting then return true end
+  if cls.support and obs.tick % 2 == 0 and cls.support(c) then return true end
+  cls.fight(c)
+  return true
+end
+
+-- Whether this character's class has a file.
+function M.known(o)
+  obs = o
+  return class_of() ~= nil
+end
+
+function M.rest(o)
+  begin(o, nil)
+  local cls = class_of()
+  if not cls or c.waiting or not c.free then return false end
+  c.closing, c.ranged = false, false
+  return (cls.support and cls.support(c)) or (cls.rest and cls.rest(c)) or false
+end
+
+function M.support(o)
+  begin(o, nil)
+  local cls = class_of()
+  if not cls or not cls.support or c.waiting or not c.free then return false end
+  c.closing = false
+  return cls.support(c) or false
+end
+
+return M

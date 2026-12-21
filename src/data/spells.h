@@ -24,6 +24,7 @@ struct SpellInfo {
   uint32_t aura[3] = {};          // What an apply-aura effect applies (3 periodic damage, 36 shapeshift...).
   uint32_t target[3] = {};        // Whom each effect lands on (1 the caster, 6 the enemy targeted...).
   bool passive = false;           // Never pressed: always on once learned.
+  uint32_t level = 0;             // The level it is trained at; orders the ranks of one spell.
   // The lock type this spell opens (Opening, Herb Gathering...); 0 if it opens none.
   uint32_t opens() const {
     for (int i = 0; i < 3; ++i)

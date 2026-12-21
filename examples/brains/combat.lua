@@ -1,7 +1,7 @@
--- Fighting shared by the battleground policies. It plays whatever is on the
--- character's bar (`bar = <spell ids>` in the config, or `wb ctl <name> bar`),
--- so one file serves every class: the tables below only say what kind of
--- spell each id is. Anything not listed is treated as a plain attack.
+-- Fighting shared by the battleground policies. The pressing is done by the
+-- class library (class.lua and classes/<name>.lua); this file chooses the
+-- target, keeps gear and talents in order, and says where to stand. A class
+-- with no file falls back to playing whatever is on the character's bar.
 --
 --   local combat = include("combat")
 --   combat.upkeep(obs)        -- out of a fight: wear better gear, keep buffs up
@@ -19,6 +19,7 @@ local SULK_TICKS = 16    -- leave a spell the server just refused alone for 4 s
 
 local M = {}
 local talents = include("talents")
+local class = include("class")
 
 -- The equipment slots a piece can go in, by its inventory type.
 local SLOTS = {
@@ -183,6 +184,7 @@ end
 -- Healers: mends the worst-hurt teammate in reach who is under 60% health.
 -- Returns true when it did something this tick.
 function M.support(obs)
+  if class.known(obs) then return class.support(obs) end
   local heal
   for _, s in ipairs(obs.bar) do
     if HEAL[s.spell] and usable(obs, s) then heal = s break end
@@ -205,6 +207,7 @@ end
 function M.upkeep(obs)
   if obs.dead or obs.ghost then return false end
   if gear_up(obs) or talents.spend(obs) or talents.arm(obs) then return true end
+  if class.known(obs) then return class.rest(obs) end
   if not may_press(obs) then return false end
   return heal_self(obs) or buff_up(obs)
 end
@@ -237,7 +240,8 @@ function M.pick(obs, is_enemy, range)
   end
   local best, best_score
   for _, unit in ipairs(obs.units) do
-    if not unit.dead and unit.health > 1 and unit.distance < range and is_enemy(unit) then
+    if not unit.dead and unit.health > 1 and unit.distance < range and is_enemy(unit) and
+       not class.avoided(obs, unit.guid) then
       local hurt = 1 - unit.health / math.max(unit.max_health, 1)
       local score = math.min(on[unit.guid] or 0, 5) * 12 + hurt * 30 - unit.distance
       if unit.targeting_me then score = score + 8 end
@@ -251,6 +255,7 @@ end
 
 function M.fight(obs, enemy)
   memory.goal = nil
+  if class.fight(obs, enemy) then return end
   local caster = CASTER[obs.class]
   local reach = 4
   if caster then

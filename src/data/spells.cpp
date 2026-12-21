@@ -133,6 +133,7 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
     s.target[i] = u32_at(r, 86 + i);
   }
   s.passive = (u32_at(r, 4) & 0x40) != 0;
+  s.level = u32_at(r, 39);
   *out = s;
   return true;
 }

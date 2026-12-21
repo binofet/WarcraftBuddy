@@ -58,6 +58,13 @@ struct TalentView {   // What the character holds of its class's talents; not in
   std::function<std::vector<TalentInfo>()> all;
 };
 
+struct BookView {     // The spellbook, cooldowns and any unit's auras; more than the observation's slots hold.
+  std::function<std::vector<uint32_t>()> known;
+  std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
+  std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
+  std::function<std::vector<Aura>(uint64_t)> auras;      // Every aura the world model holds for a unit.
+};
+
 struct BrainContext {
   Bus* bus = nullptr;
   std::string runtime_dir;
@@ -66,6 +73,7 @@ struct BrainContext {
   const SpellData* spells = nullptr;
   const Errands* errands = nullptr;  // For the vendor list and quest dialogue, which are not in the observation.
   const TalentView* talents = nullptr;
+  const BookView* book = nullptr;
 };
 
 // "none", "lua:<script path>" or "external:<socket path>". Returns null with
