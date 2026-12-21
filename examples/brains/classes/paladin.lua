@@ -8,14 +8,7 @@ local MELEE = { [1] = true, [2] = true, [4] = true, [6] = true }
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 -- Being made immune puts a carried flag on the ground.
 local FLAGS = { "Warsong Flag", "Silverwing Flag", "Netherstorm Flag" }
--- Worth a global cooldown to take off somebody. The client data we are given
--- does not say what kind of magic an aura is, so they are named.
-local MAGIC = { ["Polymorph"] = true, ["Fear"] = true, ["Psychic Scream"] = true, ["Howl of Terror"] = true,
-                ["Hammer of Justice"] = true, ["Repentance"] = true, ["Frost Nova"] = true, ["Entangling Roots"] = true,
-                ["Freezing Trap Effect"] = true, ["Silence"] = true }
-local VENOM = { ["Wyvern Sting"] = true, ["Viper Sting"] = true, ["Crippling Poison"] = true, ["Wound Poison"] = true,
-                ["Mind-numbing Poison"] = true, ["Devouring Plague"] = true }
-
+local SILENCED, LEECH = 9, 53   -- a spell mechanic, and the aura of Devouring Plague
 local KIND = { [5] = "lost", [7] = "lost", [12] = "stun", [26] = "root", [33] = "slow" }
 local facts = {}
 -- What a unit is under: the kinds of control on it, and whether something
@@ -32,8 +25,10 @@ local function afflicted(guid)
           local kind = f and KIND[f.auras[i]]
           if kind then k[#k + 1] = kind end
         end
-        if f and MAGIC[f.name] then k[#k + 1] = "magic" end
-        if f and VENOM[f.name] then k[#k + 1] = "venom" end
+        -- Only what holds, slows, silences or eats health unchecked is worth a cleanse.
+        local bad = #k > 0 or f and (f.mechanic == SILENCED or f.auras[1] == LEECH)
+        if bad and f.dispel == 1 then k[#k + 1] = "magic" end
+        if bad and (f.dispel == 3 or f.dispel == 4) then k[#k + 1] = "venom" end
         facts[a.spell] = k
       end
       for _, kind in ipairs(k) do found[kind] = true end
