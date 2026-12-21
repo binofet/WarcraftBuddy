@@ -118,7 +118,10 @@ function M.prey(obs)
   for _, quest in ipairs(obs.quests) do
     if not quest.complete and not quest.failed and not M.tool(obs, quest) then
       for _, o in ipairs(quest.objectives) do
-        if o.kind == "creature" and not o.done then kinds[o.id] = true end
+        -- One to be healed or blessed for the quest is no prey.
+        local spell = o.kind == "creature" and not o.done and M.trick(quest, o)
+        local help = spell and wb.spell(spell.id)
+        if o.kind == "creature" and not o.done and not (help and (help.range_friend or 0) > 0) then kinds[o.id] = true end
       end
     end
   end
@@ -898,7 +901,7 @@ local function use_tools(obs)
   q.used = q.used or {}
   if obs.casting_spell then return q.using ~= nil and obs.tick - q.using < 60 end
   for _, quest in ipairs(obs.quests) do
-    local item = not quest.failed and tool(obs, quest)
+    local item = not quest.failed and not shelved(obs, quest) and tool(obs, quest)
     if item then
       for _, o in ipairs(quest.objectives) do
         if not o.done and o.kind ~= "item" then
@@ -913,6 +916,8 @@ local function use_tools(obs)
               elseif walked == "there" then
                 wb.use_item(item.guid, thing.guid)
                 q.used[thing.guid], q.using = obs.tick + 240, obs.tick
+                local e = q.effort and q.effort[quest.id]      -- A dozen uses that count for nothing are enough.
+                if e and e.spent then e.spent = e.spent + 200 end
               end
               return true
             end
@@ -951,6 +956,8 @@ local function trick(quest, objective)
   end
   return best, text
 end
+
+M.trick = trick
 
 local function use_tricks(obs)
   local q = store()
