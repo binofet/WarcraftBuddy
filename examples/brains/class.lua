@@ -53,6 +53,7 @@ local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache = {}, {}
+local casting_still, holding   -- Defined below M.fight and M.support's callers.
 local pet_fight          -- Defined further down, used by M.fight above it.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
@@ -322,6 +323,7 @@ function c.cast(name, target, opts)
   if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
+    memory.halted = obs.tick
     return true
   end
   if opts and opts.repeating then
@@ -444,7 +446,7 @@ end
 -- a way of their own (on the next swing, repeating, channelled): never taken
 -- from an adviser. Totems likewise.
 local OURS = { ["Auto Shot"] = true, ["Shoot"] = true, ["Raptor Strike"] = true, ["Heroic Strike"] = true,
-               ["Evocation"] = true, ["Drain Life"] = true, ["Fear"] = true, ["Summon Imp"] = true,
+               ["Evocation"] = true, ["Drain Life"] = true, ["Drain Soul"] = true, ["Health Funnel"] = true, ["Fear"] = true, ["Summon Imp"] = true,
                ["Entangling Roots"] = true, ["Earth Shock"] = true, ["Flame Shock"] = true, ["Frost Shock"] = true }
 local STILL = { ["Penance"] = { still = true }, ["Multi-Shot"] = { still = true } }
 local FRESH_TICKS = 4
@@ -483,6 +485,33 @@ local function advised()
   return true
 end
 
+-- Out of a fight: sits down to drink under `below` (a share of mana), and
+-- stays down until nearly full or disturbed. True while drinking.
+function c.drink(below)
+  if obs.power_type ~= 0 or obs.in_combat or not wb.use_item or c.enemies(45) > 0 then return false end
+  if c.has("Drink") then return c.mana < 0.95 end
+  if c.mana >= below or c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
+  if memory.drank and obs.tick >= memory.drank and obs.tick - memory.drank < 20 then return false end
+  local best
+  for _, item in ipairs(obs.items) do
+    local f = not item.worn and (item.use_spell or 0) ~= 0 and (item.required_level or 0) <= obs.level and fact(item.use_spell)
+    if f and f.name == "Drink" and (not best or (item.required_level or 0) > (best.required_level or 0)) then best = item end
+  end
+  if not best then return false end
+  if obs.moving then wb.stop() return true end
+  memory.drank = obs.tick
+  wb.use_item(best.guid)
+  return true
+end
+
+-- Something is being cast, or was stopped for a moment ago, that a step would
+-- cancel.
+function holding()
+  local at = memory.halted
+  if at and obs.tick >= at and obs.tick - at < 3 then return true end
+  return (wb.channeling and wb.channeling() and true) or (c.waiting and casting_still()) or false
+end
+
 -- Positions for the class and runs its rotation. Returns false when the
 -- class has no file, so the caller can fall back.
 function M.fight(o, e)
@@ -503,7 +532,17 @@ function M.fight(o, e)
   pet_fight(e)
   if not ranged and obs.attack_target ~= e.guid then wb.attack(e.guid) end
   local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
-  if c.closing and not obs.moving then
+  -- Advice, then friends, before the next step: a step ordered now would cancel
+  -- the cast.
+  if not c.waiting and not is_mounted() then
+    if advised() then return true end
+    if cls.support and (obs.tick % 2 == 0 or c.closing or holding()) and cls.support(c) then
+      if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
+      return true
+    end
+  end
+  if holding() then   -- stand still
+  elseif c.closing and not obs.moving then
     wb.approach(e.guid, ranged and reach - 4 or 2.5)
     memory.ring = nil
   elseif not ranged and not c.closing and not obs.moving and not e.moving and memory.ring ~= e.guid then
@@ -522,8 +561,7 @@ function M.fight(o, e)
     return true
   end
   if c.waiting then return true end
-  if advised() then return true end
-  if not (cls.support and obs.tick % 2 == 0 and cls.support(c)) then cls.fight(c) end
+  cls.fight(c)
   if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
   return true
 end
@@ -666,7 +704,7 @@ function pet_fight(e)
   end
 end
 
-local function casting_still()
+function casting_still()
   local last = obs.presses[1]
   local f = fact(obs.casting_spell or last and last.spell or 0)
   return f ~= nil and f.cast_time > 0
@@ -758,7 +796,10 @@ end
 function M.support(o)
   begin(o, nil)
   local cls = class_of()
-  if not cls or not cls.support or c.waiting or not c.free or is_mounted() then return false end
+  if not cls or not cls.support or is_mounted() then return false end
+  -- Our own heal is on its way: a step would cancel it, so hold still.
+  if c.waiting or (wb.channeling and wb.channeling()) then return holding() end
+  if not c.free then return false end
   c.closing = false
   return cls.support(c) or false
 end
