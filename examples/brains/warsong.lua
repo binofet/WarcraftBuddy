@@ -364,13 +364,18 @@ local function indoors(obs)
 end
 
 -- A rune worth stepping aside for: speed on a run, restoration when hurt.
+-- One that is used up can still be seen, so a detour ends on arrival or after
+-- a few seconds, and there is no other for a while.
 local function rune(obs, hurt)
+  if memory.runes_after and obs.time < memory.runes_after and memory.runes_after - obs.time < 120 then return false end
   for _, object in ipairs(obs.objects) do
     if (object.entry == SPEED and object.distance < 18) or (object.entry == RESTORE and hurt and object.distance < 45) then
-      go(obs, object, 0.5)
+      memory.detour = memory.detour or obs.time
+      if go(obs, object, 0.5) or obs.time - memory.detour > 8 then break end
       return true
     end
   end
+  if memory.detour then memory.runes_after, memory.detour = obs.time + 45, nil end
   return false
 end
 
