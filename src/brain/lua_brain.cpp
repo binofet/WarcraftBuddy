@@ -947,6 +947,15 @@ class LuaBrain final : public Brain {
     a.flags = kind[0] == 'i' ? 0x80 : 0;
     return finish(L, a);
   }
+  // wb.destroy(item guid[, count]): throws the item away for good (the whole stack without a count).
+  // The item leaving obs.items is the proof; the server says nothing on success.
+  static int l_destroy(lua_State* L) {
+    Action a{};
+    a.kind = kDestroyItem;
+    a.guid = check_guid(L, 1);
+    a.param = static_cast<float>(luaL_optnumber(L, 2, 0));
+    return finish(L, a);
+  }
   static int l_quest_drop(lua_State* L) {   // wb.quest_drop(quest id): abandon a quest in our log.
     return errand(L, kDropQuest, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
