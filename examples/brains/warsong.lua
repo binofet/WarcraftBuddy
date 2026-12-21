@@ -120,11 +120,12 @@ local combat = include("combat")
 local fight = combat.fight
 local class = include("class")
 
--- What the class has for a run that matters: speed, ways out of roots. The
--- run itself goes on whether or not anything was pressed.
+-- What the class has for a run that matters: speed, ways out of roots. True
+-- when something is being cast that a step would cancel (Ghost Wolf): order
+-- no move this tick. Asked on every tick of the run, standing still or not.
 local function hurry(obs, how, place)
   how.remaining = apart(obs.x, obs.y, place.x, place.y)
-  if class.travel then class.travel(obs, how) end
+  return class.travel ~= nil and class.travel(obs, how)
 end
 
 local function dead(obs)
@@ -442,7 +443,7 @@ local function flag_work(obs, mine, carrying, theirs)
     local reach = carrying and 20 or 45
     if whose ~= nil and object.distance < reach and not (carrying and whose ~= mine) then
       if object.distance > 4 then
-        if whose == mine and not carrying then hurry(obs, { chasing = true }, object) end
+        if whose == mine and not carrying and hurry(obs, { chasing = true }, object) then return true end
         go(obs, object, 1.5)
       else
         if wb.mounted and wb.mounted() then wb.dismount() end
@@ -467,7 +468,7 @@ local function carry(obs, field, mine, ours, foes)
   local base = BASE[mine]
   local home = apart(obs.x, obs.y, base.flag.x, base.flag.y)
   local hp = obs.health / math.max(obs.max_health, 1)
-  if home > 25 then hurry(obs, { carrying = true }, base.flag) end
+  if home > 25 and hurry(obs, { carrying = true }, base.flag) then return end
   if ours == HOME then
     memory.held = nil
     -- On the spot and nothing happened: the server scores on stepping in, so
@@ -507,7 +508,7 @@ end
 
 local function hunt(obs, field, mine, thief_unit, foes, team)
   if thief_unit then
-    if thief_unit.distance > 8 then hurry(obs, { chasing = true }, thief_unit) end
+    if thief_unit.distance > 8 and hurry(obs, { chasing = true }, thief_unit) then return end
     fight(obs, thief_unit)
     return
   end
@@ -520,7 +521,7 @@ local function hunt(obs, field, mine, thief_unit, foes, team)
   -- with it, and whoever goes in alone only dies: go in together.
   local room = BASE[not mine].flag
   if seen and apart(seen.x, seen.y, room.x, room.y) > 110 and apart(obs.x, obs.y, seen.x, seen.y) < 200 then
-    hurry(obs, { chasing = true }, seen)
+    if hurry(obs, { chasing = true }, seen) then return end
     go(obs, seen, 3)
     return
   end
