@@ -263,6 +263,14 @@ local function loot(obs)
   -- The corpse keeps its sparkle for a moment after it has been emptied (or
   -- another's claim refused): once answered, leave it be.
   local last = obs.loot
+  -- obs.free_slots counts a quiver's slots too: a loot that ends with nothing
+  -- taken and something left says the bags are full, until something is gone.
+  if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id then
+    s.full_id = last.id
+    if not memory.bags_full then wb.log("bags full, though free_slots says " .. obs.free_slots) end
+    memory.bags_full = #obs.items
+  end
+  if memory.bags_full and #obs.items < memory.bags_full then memory.bags_full = nil end
   if last and last.guid and (last.stage == "failed" or last.stage == "done" and (last.left == 0 or (s.looted[last.guid] or 0) >= 2)) then
     s.looted[last.guid] = 9
   end

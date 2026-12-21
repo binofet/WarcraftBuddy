@@ -407,7 +407,7 @@ local function gather(obs)
   if q.opening and obs.tick - q.opening < 40 and last and (last.stage == "sent" or last.stage == "started") then return true end
   for _, object in ipairs(obs.objects) do
     local tried = q.opened[object.guid]
-    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and obs.free_slots > 0 then
+    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and obs.free_slots > 0 and not memory.bags_full then
       local walked = up_to(obs, object, 4)
       if walked == "no" then
         q.opened[object.guid] = obs.tick + 2400
