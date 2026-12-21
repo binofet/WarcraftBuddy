@@ -2022,6 +2022,21 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
+  if (verb == "self") {   // self [field index]: what the server says about our own body.
+    const Entity* me = world_.find(self_.guid);
+    if (!me) return "no self entity\n";
+    if (!rest.empty()) {
+      uint32_t i = static_cast<uint32_t>(atoi(std::string(rest).c_str()));
+      return strf("field %u = 0x%08x\n", i, me->u32(i));
+    }
+    // 3.3.5a unit fields: 0x3b flags, 0x3c flags 2, 0x4a bytes 1 (stand state), 0x7a bytes 2; player 0x96 flags.
+    Vec3 at = me->position_at(Loop::clock_ms());
+    return strf("server position %.1f %.1f %.1f facing %.2f move_flags 0x%x\nunit_flags 0x%08x unit_flags2 0x%08x "
+                "bytes1 0x%08x bytes2 0x%08x player_flags 0x%08x mount %u\nmover: placed %d held %d rooted %d at %.1f %.1f %.1f\n",
+                at.x, at.y, at.z, me->orientation, me->move_flags, me->u32(0x3b), me->u32(0x3c), me->u32(0x4a),
+                me->u32(0x7a), me->u32(field::PLAYER_FLAGS), me->u32(0x45), mover_.placed(), mover_.held(), mover_.rooted(),
+                self_position().x, self_position().y, self_position().z);
+  }
   if (verb == "poi") {   // poi <quest id>: the areas the server marks for a quest.
     uint32_t quest = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
     const std::vector<QuestPoi>* pois = Names::get().quest_poi(quest);
