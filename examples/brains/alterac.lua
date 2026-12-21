@@ -560,6 +560,13 @@ end
 function decide(obs)
   memory.now, memory.level = obs.time, obs.level
   if memory.resting then return end
+  if memory.benched then
+    -- Out of the battle and out of the queue, to leave a place for somebody else.
+    for _, field in ipairs(obs.battlefields) do
+      if obs.tick % 20 == 0 then wb.bg_leave(field.type) end
+    end
+    return
+  end
   -- A hunter with no pet gets one before the next battle.
   local hold = obs.map ~= 30 and combat.pet_errand(obs)
   local field = queue(obs, hold)
@@ -643,7 +650,8 @@ end
 
 function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting = false
+  elseif text == "bench" then memory.benched = true wb.stop() wb.stop_attack()
+  elseif text == "go" then memory.resting, memory.benched = false, false
   elseif text == "plan" then
     local order = memory.order
     local line = "order " .. (order and order.key .. " " .. order.task or "none")
