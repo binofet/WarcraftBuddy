@@ -32,7 +32,13 @@ local function shift(c, name)
   if not c.free or not c.ready(name) then return false end
   local old = c.aura(nil, "Moonkin Form") or c.aura(nil, "Travel Form") or c.aura(nil, "Cat Form")
   if old then leave(old.spell) return false end
-  return c.cast(name)
+  if not c.cast(name) then return false end
+  if memory.pressed_at == c.obs.tick then memory.shifted = c.obs.tick end
+  return true
+end
+
+local function lately(at, now, ticks)
+  return at ~= nil and now >= at and now - at < ticks
 end
 
 local function flagged(c)
@@ -47,9 +53,18 @@ local function run(c)
   if not o.moving or not (c.known("Travel Form") or c.known("Cat Form")) then return false end
   local flag = flagged(c)
   local far = (c.run or 0) > 0 and c.run or (o.move_remaining or 0) > 0 and o.move_remaining or 30
-  if far < 20 and not c.chasing and not flag then return false end
+  -- A shift costs a global cooldown, and leaving to heal, fight or ride wastes
+  -- it. Without a flag or someone to chase, only for a run known to be worth
+  -- it, and not again within fifteen seconds.
+  if not flag and not c.chasing and not running(c) then
+    if far < 40 or ((c.run or 0) <= 0 and (o.move_remaining or 0) <= 0) or lately(memory.shifted, o.tick, 60) then
+      return false
+    end
+  end
+  -- A chase past an enemy in reach turns into a fight, and that ends the form.
+  if c.chasing and not flag and not running(c) and (far < 20 or c.enemies(25) > 0) then return false end
   -- Left a form a moment ago, to fight, heal or ride: get that done first.
-  if not flag and memory.unshaped and o.tick >= memory.unshaped and o.tick - memory.unshaped < 24 then return false end
+  if not flag and lately(memory.unshaped, o.tick, 24) then return false end
   local near = c.enemies(45)
   if not flag and not c.chasing and o.in_combat and c.enemies(35) > 0 then return false end
   local rides = c.mount or (c.mount == nil and o.level >= 40)
@@ -60,7 +75,7 @@ local function run(c)
      memory.roofed_on ~= memory.pressed_at then
     memory.roofed, memory.roofed_on = o.tick, memory.pressed_at
   end
-  local roof = memory.roofed and o.tick >= memory.roofed and o.tick - memory.roofed < 40
+  local roof = lately(memory.roofed, o.tick, 40)
   local form = running(c)
   -- On our own and not yet in a fight, creep up on whoever is there; with
   -- teammates beside us we would only arrive after them.
@@ -109,7 +124,9 @@ function M.rest(c)
   local o = c.obs
   local shape, spell = running(c)
   -- A long ride ahead: nobody gets on a mount in a form, Moonkin Form included.
-  if not o.in_combat and (o.move_remaining or 0) >= 70 and c.enemies(45) == 0 and
+  -- Not with a flag: riding drops it, and the policy calls M.travel and this in
+  -- turn, which would take the form and leave it over and over.
+  if not flagged(c) and not o.in_combat and (o.move_remaining or 0) >= 70 and c.enemies(45) == 0 and
      (c.mount or (c.mount == nil and o.level >= 40)) then
     local moonkin = c.aura(nil, "Moonkin Form")
     if leave(spell or (moonkin and moonkin.spell), c) then return true end
