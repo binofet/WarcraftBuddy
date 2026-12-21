@@ -6,6 +6,7 @@
 --   class.fight(obs, enemy)   -- position and press; false if this class has no file
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
+--   class.travel(obs, how)    -- running: speed, freedom; true if it acted
 --
 -- A class file (classes/<name>.lua) returns a table:
 --
@@ -14,6 +15,8 @@
 --   fight    function(c) -> true when it pressed something
 --   rest     function(c), optional
 --   support  function(c), optional
+--   travel   function(c), optional: speed on the way somewhere (see M.travel)
+--   ride_to  how close it rides to an enemy before getting off (14 yards)
 --
 -- and is handed `c`, the helpers below. Spells are named, never numbered:
 -- the engine finds the highest rank the character knows, so one file serves
@@ -416,7 +419,7 @@ function M.fight(o, e)
   if not c.closing and not obs.moving and not backing and math.abs(e.bearing or 1) > 0.3 then wb.face_unit(e.guid) end
   if is_mounted() then
     -- Ride up to it, then get off: nothing can be pressed from the saddle.
-    if not c.closing or e.distance < 14 then wb.dismount() end
+    if not c.closing or e.distance < (cls.ride_to or 14) then wb.dismount() end
     return true
   end
   if c.waiting then return true end
@@ -462,6 +465,21 @@ function M.rest(o)
   c.closing, c.ranged = false, false
   if is_mounted() then return false end   -- nothing can be cast from the saddle
   return (cls.support and cls.support(c)) or (cls.rest and cls.rest(c)) or mount_up() or false
+end
+
+-- On the way somewhere: speed and ways out of roots, in or out of a fight.
+-- The policy calls it on any tick it is running and has nothing better to
+-- press. `how`: carrying (a flag), chasing (somebody getting away), remaining
+-- (yards still to run; the current route's when left out). The class file
+-- reads them as c.carrying, c.chasing and c.run. True when it pressed something.
+function M.travel(o, how)
+  begin(o, nil)
+  local cls = class_of()
+  if not cls or not cls.travel or c.waiting or is_mounted() then return false end
+  c.closing, c.ranged = false, false
+  c.carrying, c.chasing = how and how.carrying or false, how and how.chasing or false
+  c.run = how and how.remaining or o.move_remaining or 0
+  return cls.travel(c) or false
 end
 
 function M.support(o)
