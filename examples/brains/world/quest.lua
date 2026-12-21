@@ -249,6 +249,7 @@ function M.see(obs)
           q.spots[unit.entry] = spots
         end
         spots.name = spots.name or unit.name
+        if unit.hostile then spots.level = unit.level end
         remember(spots, { map = obs.map, x = unit.x, y = unit.y, z = unit.z }, 12, 30)
       end
       if unit.quest_giver then
@@ -820,6 +821,8 @@ local function round(obs, go)
         local bias = quest.complete and -200 - (obs.tick - q.ready[quest.id]) / 4 or facts and math.max(facts.level - obs.level, 0) * 60 or 0
         places(obs, quest, function(map, x, y, z)
           if map ~= obs.map then return end
+          q.placed = q.placed or {}
+          q.placed[quest.id] = true
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
           -- On the bed of a sea we have found we only swim on top of.
@@ -1043,6 +1046,40 @@ function M.survey(obs, go, town, limit)
   return offered(obs, go) or M.explore(obs, go, town, limit, true)
 end
 
+-- No quest to work on just now: to where creatures of about our level live, of
+-- all those we have seen, the nearest place first.
+function M.graze(obs, go)
+  local q = store()
+  local goal = q.graze
+  if goal and goal.map ~= obs.map then goal = nil end
+  if not goal then
+    local least
+    for entry, spots in pairs(q.spots) do
+      if spots.level and spots.level <= obs.level + 1 and spots.level >= obs.level - 3 then
+        for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
+          local key = "g" .. math.floor(p.x / 40) .. ":" .. math.floor(p.y / 40)
+          local far = apart(p, obs) + (obs.level - spots.level) * 60      -- Those of our level give the most.
+          if (not least or far < least) and not (q.been and q.been[key] and obs.tick < q.been[key]) and
+             not deadly(obs, p) and not crowded(obs, p) then
+            goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick }, far
+          end
+        end
+      end
+    end
+    if not goal then return false end
+  end
+  q.graze, q.been = goal, q.been or {}
+  local them = obs.moving and crowd(obs)
+  local state = them and "crowd" or go(obs, goal, 25)
+  if state == "going" and obs.moving and obs.tick - goal.since >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
+    state = "far"
+  end
+  if state == "going" and obs.tick - goal.since < 1200 then return true end
+  if state == "crowd" or state == "far" then wb.stop() end
+  q.been[goal.key], q.graze = obs.tick + 960, nil
+  return true
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
@@ -1050,7 +1087,7 @@ function M.step(obs, go)
   if #obs.quests < 6 and offered(obs, go) then return true end
   if round(obs, go) then return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
-    if not quest.failed and not shelved(obs, quest) and
+    if not quest.failed and not (q.placed and q.placed[quest.id]) and not shelved(obs, quest) and
        M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
       q.searching = obs.tick
       return true

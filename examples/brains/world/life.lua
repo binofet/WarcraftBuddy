@@ -375,6 +375,7 @@ local function live(obs, side)
   end
   local game = quest.game(obs)
   if game and engage(obs, game) then return "fight" end
+  if quest.graze(obs, walk) then return "explore" end
   s.anchor = s.anchor or { x = obs.x, y = obs.y, z = obs.z }
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
