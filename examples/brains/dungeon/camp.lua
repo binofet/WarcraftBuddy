@@ -229,6 +229,75 @@ function M.room(obs)
   return false
 end
 
+-- What goes to the vendor: weapons and armor we could wear and do not (what
+-- is better was put on already), grey things, cloth and stones, recipes.
+-- Never food, water, bags, ammunition, quest things or what we cannot wear yet.
+local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
+local function goods(obs)
+  for _, item in ipairs(obs.items) do
+    if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+      local info = wb.item(item.entry)
+      if info and SELLS[info.class] then return item end
+    end
+  end
+end
+
+local function wear(obs)
+  local have, full = 0, 0
+  for _, item in ipairs(obs.items) do
+    if item.worn and (item.max_durability or 0) > 0 then
+      have, full = have + item.durability, full + item.max_durability
+    end
+  end
+  return full > 0 and have / full or 1
+end
+
+-- Whether a visit to a smith is due: worn gear, or bags nearly full.
+function M.needs(obs)
+  local at = memory.traded
+  if at and obs.tick >= at and obs.tick - at < 2400 then return false end
+  return wear(obs) < 0.7 or (obs.free_slots < 5 and goods(obs) ~= nil)
+end
+
+-- With a smith at hand who also buys: sell, then mend. True while at it.
+local SMITH = 4096
+function M.trade(obs)
+  if obs.in_combat or not M.needs(obs) and not memory.trading then return false end
+  if not memory.smiths or obs.tick % 40 == 0 or memory.smiths.map ~= obs.map then
+    memory.smiths = { map = obs.map }
+    for _, p in ipairs(wb.services and wb.services(SMITH, 0, 6) or {}) do memory.smiths[p.entry] = true end
+  end
+  local smith
+  for _, unit in ipairs(obs.units) do
+    if memory.smiths[unit.entry] and not unit.hostile and not unit.dead and unit.distance < 30 and
+       (not smith or unit.distance < smith.distance) then smith = unit end
+  end
+  if not smith then memory.trading = nil return false end
+  local t = memory.trading or { tick = obs.tick }
+  memory.trading = t
+  local function done() memory.trading, memory.traded = nil, obs.tick end
+  if obs.tick - t.tick > 480 or obs.tick < t.tick then done() return false end
+  if smith.distance > 4 then
+    if not obs.moving then wb.approach(smith.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  for _, e in ipairs(obs.errands) do if e.stage == "sent" and e.age < 5 then return true end end
+  if t.mended then done() return false end
+  local list = wb.vendor_items()
+  if not t.closed and (not list or list.npc ~= smith.guid) then
+    t.asked = (t.asked or 0) + 1
+    if t.asked > 3 then t.closed = true else wb.vendor(smith.guid) end   -- some only mend
+    return true
+  end
+  local item = not t.closed and goods(obs)
+  t.sold = (t.sold or 0) + 1
+  if item and t.sold < 60 then wb.sell(item.guid) return true end
+  t.mended = true
+  wb.repair(smith.guid)
+  return true
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M
