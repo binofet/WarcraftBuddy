@@ -137,22 +137,30 @@ function M.to(obs, place, within)
   end
   local fresh = not s.x or flat(s.x, s.y, place.x, place.y) > 3 or obs.tick < s.called or obs.tick - s.called > 40
   if fresh then
+    -- The same goal asked for again (a vendor a few yards on, after a fight)
+    -- keeps the count of fruitless minutes: Elnmir's errand restarted every
+    -- three minutes and so never reached the second.
+    local again = s.last_x and flat(s.last_x, s.last_y, place.x, place.y) < 40 and
+                  obs.tick - (s.circled or -1e9) < 1200
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
-    s.best, s.best_at, s.circles = left, obs.tick, 0
+    s.best, s.best_at = left, obs.tick
+    if not again or not s.circles then s.circles = 0 end
+    s.last_x, s.last_y = place.x, place.y
   elseif obs.tick - s.called > 2 then
     -- Something else had the body in between: that was no failure to move.
     s.at_x, s.at_y, s.at, s.sent = obs.x, obs.y, obs.tick, nil
     s.best, s.best_at = left, obs.tick
   end
   s.called = obs.tick
+  if not s.best then s.best, s.best_at, s.circles = left, obs.tick, 0 end   -- a journey begun before a reload
   if left < s.nearest - 15 then s.nearest, s.blocked = left, 0 end
   -- Walking to and fro moves us, so the two-yard check never fires: count
   -- what matters, coming nearer. Once, step aside and ask the way again;
   -- the second time, give up.
   if left < s.best - 10 then s.best, s.best_at = left, obs.tick end
   if obs.tick - s.best_at > NEARER_TICKS then
-    s.circles = s.circles + 1
+    s.circles, s.circled = s.circles + 1, obs.tick
     wb.log(string.format("no nearer to %.0f %.0f for a minute at %d %.0f %.0f (%.0f yd left)",
                          place.x, place.y, obs.map, obs.x, obs.y, left))
     if s.circles >= 2 then
