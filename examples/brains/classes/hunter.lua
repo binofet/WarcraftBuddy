@@ -76,7 +76,12 @@ local function ammo(c)
       best, most = item.entry, facts.dps or 0
     end
   end
-  if not best then return false end
+  if not best then
+    -- Auto Shot stops with the last arrow. Somebody has to bring more.
+    memory.ammo_at = o.tick
+    wb.log("hunter: no ammunition left for the ranged weapon")
+    return false
+  end
   memory.ammo_at = o.tick
   wb.set_ammo(best)
   return true
