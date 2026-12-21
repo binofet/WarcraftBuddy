@@ -281,7 +281,9 @@ enum ActionKind : uint8_t {
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.
   kPetCommand = 41,  // spell: 0 stay, 1 follow, 2 attack (guid: the target), 3 abandon; 16 passive, 17 defensive,
-                     // 18 aggressive. To the pet or demon we have out; refused when there is none.
+                     // 18 aggressive; 100 and up: the pet casts that spell of its own (guid: its target, 0 for
+                     // none); param 1 or -1 with it: switch that spell's autocast on or off instead.
+                     // To the pet or demon we have out; refused when there is none.
   kDropQuest = 38,   // spell: a quest id in our log; abandons it
   kSetButton = 39,   // param: action-bar slot 0-143; spell: what to put there (0 clears); flags: 0 spell, 0x80 item
   kDismount = 36,    // get off the mount
