@@ -1066,6 +1066,17 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kWatchSpell: {
+      auto at = std::find(config_.bar.begin(), config_.bar.end(), a.spell);
+      if (a.flags & 1) {
+        if (at != config_.bar.end()) config_.bar.erase(at);
+        return 1;
+      }
+      if (at != config_.bar.end()) return 1;
+      if (config_.bar.size() >= static_cast<size_t>(brain::kBarSlots)) return refused("the bar is full");
+      config_.bar.push_back(a.spell);
+      return 1;
+    }
     case brain::kQuestHello: return errands_.quest_hello(a.guid, Loop::clock_ms());
     case brain::kQuestAccept: return errands_.quest_accept(a.guid, a.spell, Loop::clock_ms());
     case brain::kQuestTurnIn:

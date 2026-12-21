@@ -114,6 +114,13 @@ pages every `wb` process shares.
   server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
   wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
   yards off, which a game client shows as a hitch in the run.
+- **Talent abilities on the bar.** `talents.arm` reads each learned talent's
+  spell from the client data (`wb.spell(id)` now gives `passive`, `effects`,
+  `auras` and `targets`), decides what it is for (attack, dot, a cooldown to
+  press on ourselves, damage around us) and puts it on the bar with
+  `wb.watch(spell)`. `combat.fight` presses those before the trained kit and
+  counts their cooldowns from the launch. Shapeshifts, summons, crowd
+  control and spells for a friend are left off.
 - **Route lanes.** Each character's routes keep its own distance (0.4 to 2.5
   yards) from the corners they turn around, where the mesh has the room, so
   a crowd does not run one line, and long straight legs get a waypoint off to

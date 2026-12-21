@@ -798,6 +798,7 @@ class LuaBrain final : public Brain {
       set(L, "requires", static_cast<double>(t.needs));
       set(L, "requires_ranks", static_cast<double>(t.requires_ranks));
       set(L, "spell", static_cast<double>(t.rank_spell[0]));
+      if (uint8_t have = view->rank(t)) set(L, "current", static_cast<double>(t.rank_spell[have - 1]));
       SpellInfo info;
       if (brain->context_.spells && brain->context_.spells->find(t.rank_spell[0], &info)) {
         lua_pushlstring(L, info.name.data(), info.name.size());
@@ -819,6 +820,17 @@ class LuaBrain final : public Brain {
   // either way; wb.talents() and wb.talent_points() show what came of it.
   static int l_learn_talent(lua_State* L) {
     return errand(L, kLearnTalent, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  // wb.watch(spell) puts a spell on the bar (obs.bar) if there is room; wb.unwatch(spell) takes it off.
+  static int l_watch(lua_State* L) {
+    return errand(L, kWatchSpell, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  static int l_unwatch(lua_State* L) {
+    Action a{};
+    a.kind = kWatchSpell;
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    a.flags = 1;
+    return finish(L, a);
   }
   static int l_trainer_spells(lua_State* L) {  // The last trainer list received, or nil.
     LuaBrain* brain = self(L);
@@ -938,6 +950,13 @@ class LuaBrain final : public Brain {
     set(L, "range_min", static_cast<double>(info.range_min));
     set(L, "range", static_cast<double>(info.range_max));
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
+    set(L, "passive", info.passive);
+    for (const auto& [key, values] : {std::pair<const char*, const uint32_t*>{"effects", info.effect},
+                                      {"auras", info.aura}, {"targets", info.target}}) {
+      lua_createtable(L, 3, 0);
+      for (int i = 0; i < 3; ++i) lua_pushnumber(L, values[i]), lua_rawseti(L, -2, i + 1);
+      lua_setfield(L, -2, key);
+    }
     return 1;
   }
   static int l_creature_name(lua_State* L) {  // nil until the server has answered.
@@ -1025,7 +1044,7 @@ class LuaBrain final : public Brain {
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
-        {"learn_talent", l_learn_talent}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
+        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);

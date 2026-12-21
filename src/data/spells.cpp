@@ -129,7 +129,10 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   for (uint32_t i = 0; i < 3; ++i) {
     s.effect[i] = u32_at(r, kEffect + i);
     s.effect_misc[i] = u32_at(r, kEffectMisc + i);
+    s.aura[i] = u32_at(r, 95 + i);
+    s.target[i] = u32_at(r, 86 + i);
   }
+  s.passive = (u32_at(r, 4) & 0x40) != 0;
   *out = s;
   return true;
 }

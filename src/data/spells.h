@@ -21,6 +21,9 @@ struct SpellInfo {
   uint32_t cooldown_ms = 0;      // The larger of the spell's own and its category's.
   float range_min = 0, range_max = 0, range_max_friend = 0;
   uint32_t effect[3] = {}, effect_misc[3] = {};
+  uint32_t aura[3] = {};          // What an apply-aura effect applies (3 periodic damage, 36 shapeshift...).
+  uint32_t target[3] = {};        // Whom each effect lands on (1 the caster, 6 the enemy targeted...).
+  bool passive = false;           // Never pressed: always on once learned.
   // The lock type this spell opens (Opening, Herb Gathering...); 0 if it opens none.
   uint32_t opens() const {
     for (int i = 0; i < 3; ++i)

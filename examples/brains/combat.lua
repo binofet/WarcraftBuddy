@@ -33,6 +33,13 @@ function M.busy(obs)
   return obs.casting_spell ~= nil or (last and (last.stage == "sent" or last.stage == "started")) or false
 end
 
+-- What a spell the talents file put on the bar is for: "attack", "dot",
+-- "burst" (a cooldown pressed on ourselves in a fight) or "nova" (damage
+-- around us, pressed with an enemy in arm's reach). nil for the trained kit.
+local function kind(spell)
+  return memory.kinds and memory.kinds[spell]
+end
+
 local function has(auras, spell)
   for _, a in ipairs(auras or {}) do
     if a.spell == spell then return true end
@@ -42,8 +49,11 @@ end
 
 local function usable(obs, s)
   if not s.known or s.cooldown > 0 or s.cost > obs.power then return false end
+  local cool = memory.cool and memory.cool[s.spell]
+  if cool and obs.tick < cool and cool - obs.tick < 2400 then return false end
   local refused = memory.refused and memory.refused[s.spell]
-  return not (refused and obs.tick >= refused and obs.tick - refused < SULK_TICKS)
+  local wait = memory.sulk and memory.sulk[s.spell] or SULK_TICKS
+  return not (refused and obs.tick >= refused and obs.tick - refused < wait)
 end
 
 -- Sends one press and remembers when, so the next waits out the global cooldown.
@@ -60,8 +70,27 @@ local function may_press(obs)
   if last and last.stage == "failed" and last.spell == memory.pressed_spell then
     memory.refused = memory.refused or {}
     memory.refused[last.spell] = memory.pressed
+    -- "Not ready" from a spell with a long cooldown the server never told us
+    -- about (some only start counting when their effect is used up): leave it
+    -- for that long, a minute at most, instead of asking every few seconds.
+    memory.sulk = memory.sulk or {}
+    memory.sulk[last.spell] = nil
+    if last.reason == 67 then   -- SPELL_FAILED_NOT_READY
+      local facts = wb.spell and wb.spell(last.spell)
+      if facts and facts.cooldown > 4 then memory.sulk[last.spell] = math.min(facts.cooldown, 60) * 4 end
+    end
     memory.pressed_spell = nil
     return true                      -- a refused press costs no global cooldown
+  end
+  -- A launch starts the spell's own cooldown. The server does not always say
+  -- so, so count it from the client data as well.
+  if last and last.stage == "launched" and last.spell == memory.pressed_spell and memory.cooled ~= memory.pressed then
+    memory.cooled = memory.pressed
+    local facts = wb.spell and wb.spell(last.spell)
+    if facts and facts.cooldown > 1.5 then
+      memory.cool = memory.cool or {}
+      memory.cool[last.spell] = memory.pressed + facts.cooldown * 4
+    end
   end
   return not memory.pressed or obs.tick - memory.pressed >= GCD_TICKS or obs.tick < memory.pressed
 end
@@ -164,7 +193,7 @@ end
 -- Out of a fight. Returns true when it did something this tick.
 function M.upkeep(obs)
   if obs.dead or obs.ghost then return false end
-  if gear_up(obs) or talents.spend(obs) then return true end
+  if gear_up(obs) or talents.spend(obs) or talents.arm(obs) then return true end
   if not may_press(obs) then return false end
   return heal_self(obs) or buff_up(obs)
 end
@@ -240,14 +269,31 @@ function M.fight(obs, enemy)
   if not may_press(obs) then return end
   if heal_self(obs) or (not obs.in_combat and buff_up(obs)) then return end
   if obs.tick % 3 == 0 and M.support(obs) then return end
-  for _, s in ipairs(obs.bar) do
-    local attack = not HEAL[s.spell] and not BUFF[s.spell]
+  -- Cooldowns first, once the fight is joined.
+  if caster and not closing or enemy.distance <= 8 then
+    for _, s in ipairs(obs.bar) do
+      local k = kind(s.spell)
+      if usable(obs, s) and (k == "burst" and not has(obs.auras, s.spell) or k == "nova" and enemy.distance <= 6) then
+        if stand_still(obs, s) then press(obs, s) end
+        return
+      end
+    end
+  end
+  -- Talent abilities before the trained kit: they are the stronger buttons
+  -- and have cooldowns, so the kit fills the gaps between them.
+  local order = {}
+  for _, s in ipairs(obs.bar) do if kind(s.spell) then order[#order + 1] = s end end
+  for _, s in ipairs(obs.bar) do if not kind(s.spell) then order[#order + 1] = s end end
+  for _, s in ipairs(order) do
+    local k = kind(s.spell)
+    local attack = not HEAL[s.spell] and not BUFF[s.spell] and k ~= "burst" and k ~= "nova"
+    local dot = DOT[s.spell] or k == "dot"
     local in_range = enemy.distance <= math.max(s.range, 5) - 0.5
-    if attack and in_range and usable(obs, s) and not (DOT[s.spell] and dotted(obs, enemy, s.spell)) then
+    if attack and in_range and usable(obs, s) and not (dot and dotted(obs, enemy, s.spell)) then
       if s.cast_time > 0 and closing then return end   -- keep running; cast on arrival
       if stand_still(obs, s) then
         press(obs, s, enemy.guid)
-        if DOT[s.spell] then
+        if dot then
           memory.dots = memory.dots or {}
           memory.dots[s.spell] = { guid = enemy.guid, tick = obs.tick }
         end
