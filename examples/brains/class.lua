@@ -122,6 +122,7 @@ local function settle()
   if last and last.spell == memory.pressed_spell and memory.settled ~= memory.pressed_at then
     if last.stage == "failed" then
       memory.settled = memory.pressed_at
+      if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
       local f, wait = fact(last.spell), 8
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
         wait = f and f.cooldown > 4 and math.min(f.cooldown, 60) * 4 or 8
@@ -263,6 +264,7 @@ end
 -- global cooldown (interrupts). opts.still: must stand still although it
 -- has no cast time (channels). opts.repeating: it keeps firing by itself
 -- (Auto Shot) and never reports a launch. Returns true when it used the tick.
+local press_tag   -- On the presses an adviser asked for, so the press ledger and recordings tell them apart.
 function c.cast(name, target, opts)
   if c.waiting or not c.ready(name) then return false end
   if not c.free and not (opts and opts.off_gcd) then return false end
@@ -293,9 +295,9 @@ function c.cast(name, target, opts)
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
   if not (opts and opts.off_gcd) then memory.pressed = obs.tick end
-  if target == "self" then wb.cast(s.id, obs.guid)
-  elseif unit then wb.cast(s.id, unit.guid)
-  else wb.cast(s.id) end
+  if target == "self" then wb.cast(s.id, obs.guid, press_tag)
+  elseif unit then wb.cast(s.id, unit.guid, press_tag)
+  else wb.cast(s.id, nil, press_tag) end
   c.waiting = true
   return true
 end
@@ -401,6 +403,49 @@ local function own_angle()
   return (tonumber(string.sub(obs.guid, -4), 16) or 0) * 2.39996
 end
 
+-- Spells whose class file keeps notes when it presses them, or that press in
+-- a way of their own (on the next swing, repeating, channelled): never taken
+-- from an adviser. Totems likewise.
+local OURS = { ["Auto Shot"] = true, ["Shoot"] = true, ["Raptor Strike"] = true, ["Heroic Strike"] = true,
+               ["Evocation"] = true, ["Drain Life"] = true, ["Fear"] = true, ["Summon Imp"] = true,
+               ["Entangling Roots"] = true, ["Earth Shock"] = true, ["Flame Shock"] = true, ["Frost Shock"] = true }
+local STILL = { ["Penance"] = { still = true }, ["Multi-Shot"] = { still = true } }
+local FRESH_TICKS = 4
+
+-- What an inference service would press now, pressed like any other: true
+-- when it used the tick. There is no advice unless someone switched it on
+-- (`wb ctl <name> brain input advice <socket>`), and advice that is old, not
+-- in our book, at somebody we cannot see or not ready leaves the tick to the rotation.
+local function advised()
+  local a = c.free and wb.advice and wb.advice()
+  if not a or a.age_ticks >= FRESH_TICKS then return false end
+  local f = fact(a.spell)
+  local s = f and book[f.name]
+  local target
+  if a.target == obs.guid then target = "self"
+  elseif a.target then
+    for _, unit in ipairs(obs.units) do
+      if unit.guid == a.target and not unit.dead then target = unit end
+    end
+  end
+  local used = false
+  if s and s.id == a.spell and (target or not a.target) and not OURS[f.name] and not string.find(f.name, "Totem", 1, true) then
+    press_tag = 1
+    used = c.cast(f.name, target, STILL[f.name])
+    press_tag = nil
+  end
+  if not used then wb.advised("fell_back") return false end
+  if memory.pressed_at == obs.tick then
+    memory.advised_at = obs.tick
+    wb.advised("pressed")
+    -- The notes c.dot and c.buff would have kept.
+    memory.dots, memory.buffed = memory.dots or {}, memory.buffed or {}
+    if type(target) == "table" then memory.dots[a.spell] = { guid = target.guid, tick = obs.tick }
+    else memory.buffed[a.spell] = obs.tick end
+  end
+  return true
+end
+
 -- Positions for the class and runs its rotation. Returns false when the
 -- class has no file, so the caller can fall back.
 function M.fight(o, e)
@@ -439,8 +484,9 @@ function M.fight(o, e)
     return true
   end
   if c.waiting then return true end
-  if cls.support and obs.tick % 2 == 0 and cls.support(c) then return true end
-  cls.fight(c)
+  if advised() then return true end
+  if not (cls.support and obs.tick % 2 == 0 and cls.support(c)) then cls.fight(c) end
+  if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
   return true
 end
 
