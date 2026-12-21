@@ -292,7 +292,12 @@ local function loot(obs)
   local last = obs.loot
   -- obs.free_slots counts a quiver's slots too: a loot that ends with nothing
   -- taken and something left says the bags are full, until something is gone.
-  if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id then
+  local packed = 0                       -- The backpack itself, slots 23 to 38.
+  for _, item in ipairs(obs.items) do
+    if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
+  end
+  if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id and
+     packed >= 16 then
     s.full_id = last.id
     if not memory.bags_full then wb.log("bags full, though free_slots says " .. obs.free_slots) end
     memory.bags_full = #obs.items
