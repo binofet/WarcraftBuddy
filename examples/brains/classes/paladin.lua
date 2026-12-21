@@ -51,7 +51,8 @@ end
 
 function M.rest(c)
   return seal(c)
-      or (c.known("Retribution Aura") and c.buff("Retribution Aura") or c.buff("Devotion Aura"))
+      -- One aura at a time: asking for the second when the first is up swaps them for ever.
+      or c.buff(c.known("Retribution Aura") and "Retribution Aura" or "Devotion Aura")
       or c.buff("Blessing of Might")
 end
 
