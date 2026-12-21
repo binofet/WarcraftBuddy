@@ -1,0 +1,44 @@
+-- A Horde character living in the world on its own: quests, trainers, bags,
+-- enemy players. The behavior is life.lua's; this file is the Horde's map.
+--
+--   brain = lua:examples/brains/world/horde.lua
+--   wb ctl <name> brain input rest | go | forget
+
+memory = memory or {}
+local life = include("life")
+
+-- Towns with quests, and the levels they are for. Every one was checked to be
+-- walkable from the starting zone on its map.
+local side = {
+  home = {
+    [2] = { map = 1, x = -618, y = -4251, z = 38 }, [8] = { map = 1, x = -618, y = -4251, z = 38 },
+    [6] = { map = 1, x = -2917, y = -257, z = 52 }, [5] = { map = 0, x = 1676, y = 1678, z = 121 },
+    [10] = { map = 530, x = 10349, y = -6357, z = 33 },
+  },
+  hubs = {
+    { name = "Razor Hill", map = 1, x = 340, y = -4686, z = 16, from = 5, to = 12 },
+    { name = "Sen'jin Village", map = 1, x = -825, y = -4920, z = 19, from = 5, to = 10 },
+    { name = "Bloodhoof Village", map = 1, x = -2321, y = -378, z = -9, from = 5, to = 12 },
+    { name = "Brill", map = 0, x = 2267, y = 245, z = 34, from = 5, to = 12 },
+    { name = "Falconwing Square", map = 530, x = 9490, y = -6830, z = 16, from = 5, to = 12 },
+  },
+}
+
+function decide(obs)
+  if memory.resting then return end
+  life.decide(obs, side)
+end
+
+function on_input(text)
+  if text == "rest" then
+    memory.resting = true
+    wb.stop()
+    wb.stop_attack()
+  elseif text == "go" then
+    memory.resting = nil
+  elseif text == "forget" then            -- Start again with nothing remembered of the world.
+    memory.quest, memory.life = nil, nil
+  else
+    error("unknown input: " .. text)
+  end
+end
