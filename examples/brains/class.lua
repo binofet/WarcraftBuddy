@@ -604,6 +604,10 @@ function pet_fight(e)
     wb.pet_mode("defensive")
     memory.pet_mode = pet
   end
+  if M.held(e.guid) then       -- asleep or frozen: a bite would wake it
+    if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
+    return
+  end
   if memory.pet_on ~= e.guid or obs.tick % 40 == 0 then
     wb.pet_attack(e.guid)
     memory.pet_on = e.guid

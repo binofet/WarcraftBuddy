@@ -79,4 +79,20 @@ w.mob.mad = true
 local engine, far = include("class"), 0
 for t = 1, 50 do local o, u = w.step() engine.fight(o, u) far = math.max(far, w.gap()) end
 expect(w.has(ME, "Vanish") and not w.opened and far > 20, "nearly dead: vanishes and leaves instead of opening again", w)
+-- The pet: sent at an enemy, called back once that one is frozen, and not sent again.
+w = world(3, 30, { "Freezing Trap" }, { at = 20 })
+local sent, back = 0, 0
+wb.pet = function() return "00000000000000aa" end
+wb.pet_attack = function() sent = sent + 1 end
+wb.pet_follow = function() back = back + 1 end
+engine = include("class")
+local o, u
+for t = 1, 10 do o, u = w.step() engine.fight(o, u) end
+local before = sent
+local real = wb.auras
+wb.auras = function(g) return g == MOB and { { spell = 99, harmful = true } } or real(g) end
+local spell = wb.spell
+wb.spell = function(i) return i == 99 and { name = "Freezing Trap Effect", auras = { 12, 0, 0 } } or spell(i) end
+for t = 1, 100 do o, u = w.step() engine.fight(o, u) end
+expect(before >= 1 and sent == before and back == 1, "the pet leaves a frozen enemy alone", w)
 if bad > 0 then error("failed: " .. bad) end
