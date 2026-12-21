@@ -442,12 +442,7 @@ local function queue(obs)
       return nil
     end
   end
-  -- For issue 15: one character in eight queues at once, as before; the rest
-  -- stand outside for twelve seconds first.
-  local out = memory.outside
-  if not out or obs.time < out then out = obs.time memory.outside = out end
-  local hasty = (tonumber(string.sub(obs.guid, -2), 16) or 0) % 8 == 0
-  if (hasty or obs.time - out > 12) and obs.time - memory.queued_at > 15 then
+  if obs.time - memory.queued_at > 15 then
     wb.bg_join(ALTERAC)
     memory.queued_at = obs.time
   end
@@ -561,7 +556,6 @@ function decide(obs)
     return
   end
   memory.told_end = false
-  memory.outside = nil
 
   local me = field.alliance and "alliance" or "horde"
   local them = field.alliance and "horde" or "alliance"
