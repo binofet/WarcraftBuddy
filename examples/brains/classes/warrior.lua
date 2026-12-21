@@ -113,12 +113,14 @@ function M.fight(c)
      from(c, "Berserker Stance", "Pummel", casting, NOW) then return true end
 
   -- Getting to it.
+  -- Both leaps want it in front of us; on a bent route it often is not yet.
+  local ahead = math.abs(e.bearing or 0) < 1
   if c.dist >= 8 then
-    if not o.in_combat then
+    if not o.in_combat and ahead then
       if from(c, "Battle Stance", "Charge", e) then return true end
-    elseif c.dist <= 24 and c.ready("Intercept") and trained("Stance Mastery") and c.ready("Bloodrage") and c.power < 100 and c.hp > 0.4 then
+    elseif o.in_combat and c.dist <= 24 and c.ready("Intercept") and trained("Stance Mastery") and c.ready("Bloodrage") and c.power < 100 and c.hp > 0.4 then
       return c.cast("Bloodrage", nil, NOW)
-    elseif c.dist <= 23 and c.dist >= 12 and c.power >= 100 and from(c, "Berserker Stance", "Intercept", e) then
+    elseif o.in_combat and ahead and c.dist <= 23 and c.dist >= 12 and c.power >= 100 and from(c, "Berserker Stance", "Intercept", e) then
       return true
     end
   end
