@@ -1018,6 +1018,34 @@ class LuaBrain final : public Brain {
     a.param = static_cast<float>(luaL_optnumber(L, 2, 0));
     return finish(L, a);
   }
+  // wb.pet() -> guid of our pet or demon, or nil.  wb.companion() -> guid of our vanity pet, or nil.
+  static int push_pet(lua_State* L, int which) {
+    const BookView* book = self(L)->context_.book;
+    uint64_t guid = book && book->pet ? book->pet(which) : 0;
+    if (!guid) return 0;
+    lua_createtable(L, 0, 1);
+    set_guid(L, "guid", guid);
+    lua_getfield(L, -1, "guid");
+    lua_remove(L, -2);
+    return 1;
+  }
+  static int l_pet(lua_State* L) { return push_pet(L, 0); }
+  static int l_companion(lua_State* L) { return push_pet(L, 1); }
+  // wb.pet_attack(guid) | wb.pet_follow() | wb.pet_stay() | wb.pet_mode("passive" | "defensive" | "aggressive")
+  static int pet_command(lua_State* L, uint32_t id, uint64_t guid) {
+    Action a{};
+    a.kind = kPetCommand;
+    a.spell = id;
+    a.guid = guid;
+    return finish(L, a);
+  }
+  static int l_pet_attack(lua_State* L) { return pet_command(L, 2, check_guid(L, 1)); }
+  static int l_pet_follow(lua_State* L) { return pet_command(L, 1, 0); }
+  static int l_pet_stay(lua_State* L) { return pet_command(L, 0, 0); }
+  static int l_pet_mode(lua_State* L) {
+    const char* mode = luaL_checkstring(L, 1);
+    return pet_command(L, mode[0] == 'a' ? 18 : mode[0] == 'd' ? 17 : 16, 0);
+  }
   static int l_quest_drop(lua_State* L) {   // wb.quest_drop(quest id): abandon a quest in our log.
     return errand(L, kDropQuest, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
@@ -1379,6 +1407,7 @@ class LuaBrain final : public Brain {
     set(L, "subname", c->subname.c_str());
     set(L, "type", static_cast<double>(c->type));      // 1 beast, 7 humanoid, 8 critter...
     set(L, "family", static_cast<double>(c->family));
+    lua_pushboolean(L, (c->type_flags & 1) != 0), lua_setfield(L, -2, "tameable");
     set(L, "rank", static_cast<double>(c->rank));      // 0 normal, 1 elite, 2 rare elite, 3 boss, 4 rare
     push_ids(L, c->quest_items, 6, "quest_items");
     return 1;
@@ -1411,6 +1440,7 @@ class LuaBrain final : public Brain {
     set(L, "dispel", static_cast<double>(info.dispel));
     set(L, "mechanic", static_cast<double>(info.mechanic));
     set(L, "passive", info.passive);
+    set(L, "companion", info.companion);
     set(L, "level", static_cast<double>(info.level));
     lua_createtable(L, 3, 0);
     for (int i = 0; i < 3; ++i) lua_pushnumber(L, info.points[i]), lua_rawseti(L, -2, i + 1);
@@ -1517,7 +1547,8 @@ class LuaBrain final : public Brain {
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
+        {"pet_follow", l_pet_follow}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

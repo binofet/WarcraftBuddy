@@ -167,11 +167,11 @@ local function dead(obs)
   return true
 end
 
-local function queue(obs)
+local function queue(obs, hold)
   for _, field in ipairs(obs.battlefields) do
     if field.status == "in_progress" then return field end
     if field.status == "invited" then
-      if obs.tick % 8 == 0 then wb.bg_enter(field.type) end
+      if not hold and obs.tick % 8 == 0 then wb.bg_enter(field.type) end
       return nil
     end
     if field.status == "queued" then
@@ -184,7 +184,7 @@ local function queue(obs)
       return nil
     end
   end
-  if obs.time - memory.queued_at > 15 then
+  if not hold and obs.time - memory.queued_at > 15 then
     wb.bg_join(WARSONG)
     memory.queued_at = obs.time
   end
@@ -546,7 +546,9 @@ end
 function decide(obs)
   memory.now, memory.guid = obs.time, obs.guid
   if memory.resting then return end
-  local field = queue(obs)
+  -- A hunter with no pet tames one before the next match.
+  local hold = obs.map ~= 489 and combat.pet_errand(obs)
+  local field = queue(obs, hold)
   if not field or obs.map ~= field.map then return end
 
   local winner = wb.match_ended()

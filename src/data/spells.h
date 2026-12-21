@@ -27,6 +27,7 @@ struct SpellInfo {
   uint32_t mechanic = 0;          // 5 fear, 7 root, 11 snare, 12 stun, 17 polymorph... (SpellMechanic.dbc)
   int32_t points[3] = {};         // Each effect's amount (a mount's speed bonus in percent, a heal's base...).
   bool passive = false;           // Never pressed: always on once learned.
+  bool companion = false;         // Brings out a vanity pet (a summon into the companion slot).
   uint32_t level = 0;             // The level it is trained at; orders the ranks of one spell.
   // The lock type this spell opens (Opening, Herb Gathering...); 0 if it opens none.
   uint32_t opens() const {

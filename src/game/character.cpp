@@ -1128,6 +1128,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
   };
+  book_view_.pet = [this](int which) -> uint64_t {
+    const Entity* me = world_.find(self_.guid);
+    return me ? me->u64(which == 1 ? field::UNIT_CRITTER : field::UNIT_SUMMON) : 0;
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -1411,6 +1415,18 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       w.u8(static_cast<uint8_t>(slot)).u32(packed);
       conn_->send(op::CMSG_SET_ACTION_BUTTON, w);
       buttons_[static_cast<size_t>(slot)] = packed;
+      return 1;
+    }
+    case brain::kPetCommand: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
+      if (!pet) return refused("no pet is out");
+      // The pet bar's own button: an action id with its kind in the top byte (7 a command, 6 a reaction).
+      uint32_t button = a.spell >= 16 ? ((a.spell - 16) & 3u) | 6u << 24 : (a.spell & 3u) | 7u << 24;
+      Writer w(20);
+      w.u64(pet).u32(button).u64(a.spell == 2 ? a.guid : 0);
+      conn_->send(op::CMSG_PET_ACTION, w);
       return 1;
     }
     case brain::kDestroyItem: {
