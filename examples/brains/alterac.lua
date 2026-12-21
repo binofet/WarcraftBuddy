@@ -442,7 +442,12 @@ local function queue(obs)
       return nil
     end
   end
-  if obs.time - memory.queued_at > 15 then
+  -- For issue 15: one character in eight queues at once, as before; the rest
+  -- stand outside for twelve seconds first.
+  local out = memory.outside
+  if not out or obs.time < out then out = obs.time memory.outside = out end
+  local hasty = (tonumber(string.sub(obs.guid, -2), 16) or 0) % 8 == 0
+  if (hasty or obs.time - out > 12) and obs.time - memory.queued_at > 15 then
     wb.bg_join(ALTERAC)
     memory.queued_at = obs.time
   end
@@ -477,6 +482,26 @@ local function take(obs, flag, reach)
   if obs.moving then wb.stop() end
   wb.use_object(flag.guid)
   memory.tried[flag.guid] = obs.time
+  return true
+end
+
+-- A general or captain whirls for most of a character's health, eight yards or
+-- so around him. Those who fight from afar stop short of him, and walk back
+-- out when he has come to them for somebody else. True when it used the tick.
+local FAR = { [3] = true, [5] = true, [8] = true, [9] = true }
+local function keep_clear(obs, boss)
+  if not FAR[obs.class] or boss.distance > 24 then return false end
+  if memory.goal and obs.moving then                -- still on the run that brought us here
+    memory.goal = nil
+    if boss.distance > 14 then wb.stop() return true end
+  end
+  if boss.distance > 11 or boss.targeting_me then return false end
+  local last = memory.cleared
+  if last and obs.tick >= last and obs.tick - last < 12 then return obs.tick - last < 8 and obs.moving end
+  local dx, dy = obs.x - boss.x, obs.y - boss.y
+  local d = math.max(math.sqrt(dx * dx + dy * dy), 0.1)
+  memory.cleared = obs.tick
+  wb.move_to(boss.x + dx / d * 19, boss.y + dy / d * 19, obs.z)
   return true
 end
 
@@ -536,6 +561,7 @@ function decide(obs)
     return
   end
   memory.told_end = false
+  memory.outside = nil
 
   local me = field.alliance and "alliance" or "horde"
   local them = field.alliance and "horde" or "alliance"
@@ -583,6 +609,8 @@ function decide(obs)
     -- Stood where the captain stands and he is not here.
     if me == "alliance" then memory.galvangar_dead = true else memory.balinda_dead = true end
   end
+  if enemy and (task == "kill" or task == "general") and enemy.name and
+     string.find(enemy.name, place.name, 1, true) and keep_clear(obs, enemy) then return end
   if enemy then return fight(obs, enemy) end
   if combat.support(obs) then return end
 
