@@ -158,6 +158,14 @@ pages every `wb` process shares.
   what the next level takes. Each press records our facing, the direction to
   its target and the distance, when pressed and again when refused
   (`wb ctl <name> presses`).
+- **Agents in chat.** `wb ctl <name> chat [since]` is what others said in a
+  character's earshot (say, party, raid, yell, whisper, battleground).
+  `tools/wb_agent.py agents.json` serves any number of characters from any
+  OpenAI-compatible endpoint: when one is whispered to or named, the model can
+  look at the game, answer in chat, keep notes that survive restarts, message
+  its policy, and edit its own copy of the policy (`_agent/<name>.lua` beside
+  it), undone automatically when the edit does not load. Only people listed as
+  owners can make it change policy or notes.
 - **Owner in view.** List the owner's own characters (played from a real game
   client) as `guid name` lines in `~/.config/wb/owners` (or `$WB_OWNERS`). A
   character that can see one adds `owner`, `owner_guid`, `owner_yards`,

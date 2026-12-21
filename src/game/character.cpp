@@ -1,4 +1,6 @@
 #include "game/character.h"
+
+#include <sys/time.h>
 #include "data/spawns.h"
 
 #include <strings.h>
@@ -27,7 +29,20 @@ constexpr uint64_t kPongTimeoutMs = 90000;
 constexpr uint64_t kLoginTimeoutMs = 60000;
 constexpr uint64_t kLogoutTimeoutMs = 22000;  // The server's own logout timer is 20 s.
 
-constexpr uint32_t kChatSay = 1, kChatParty = 2, kChatWhisper = 7;
+constexpr uint32_t kChatSay = 1, kChatParty = 2, kChatRaid = 3, kChatYell = 6, kChatWhisper = 7, kChatBattleground = 44;
+
+const char* chat_kind(uint8_t type) {
+  switch (type) {
+    case 1: return "say";
+    case 2: case 51: return "party";
+    case 3: case 39: case 40: return "raid";
+    case 4: return "guild";
+    case 6: return "yell";
+    case 7: return "whisper";
+    case 44: case 45: return "battleground";
+    default: return nullptr;
+  }
+}
 constexpr uint32_t kLangOrcish = 1, kLangCommon = 7, kLangAddon = 0xffffffff;
 constexpr std::string_view kAddonPrefix = "WB";
 
@@ -729,6 +744,18 @@ void Character::on_chat(ByteView body) {
   }
   WB_DEBUG(name(), "chat type %u from %llx: %.*s", type, static_cast<unsigned long long>(sender),
            static_cast<int>(text.size()), text.data());
+  if (sender == self_.guid || !chat_kind(type) || text.empty()) return;
+  // Kept once the speaker's name is known, in the order the names arrive.
+  std::string said(text.substr(0, 400));
+  for (char& c : said)
+    if (c == '\n' || c == '\t' || c == '\r') c = ' ';
+  with_name(sender, [this, type, sender, said](const std::string& who) {
+    timeval tv{};
+    gettimeofday(&tv, nullptr);
+    chat_.push_back({++chat_seq_, static_cast<uint64_t>(tv.tv_sec) * 1000 + static_cast<uint64_t>(tv.tv_usec) / 1000,
+                     sender, type, who, said});
+    if (chat_.size() > 100) chat_.pop_front();
+  });
 }
 
 // The in-game addon speaks to characters over the hidden addon channel:
@@ -2560,6 +2587,18 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "say") return sent(send_chat(kChatSay, native_language(), {}, rest));
   if (verb == "party") return sent(send_chat(kChatParty, native_language(), {}, rest));
+  if (verb == "raid") return sent(send_chat(kChatRaid, native_language(), {}, rest));
+  if (verb == "yell") return sent(send_chat(kChatYell, native_language(), {}, rest));
+  if (verb == "bgsay") return sent(send_chat(kChatBattleground, native_language(), {}, rest));
+  if (verb == "chat") {   // chat [since seq]: what others said in earshot, one line each: seq, unix ms, kind, speaker, text.
+    uint64_t since = rest.empty() ? 0 : strtoull(std::string(rest).c_str(), nullptr, 10);
+    std::string out = strf("seq=%llu\n", static_cast<unsigned long long>(chat_seq_));
+    for (const ChatLine& line : chat_)
+      if (line.seq > since)
+        out += strf("%llu\t%llu\t%s\t%s\t%s\n", static_cast<unsigned long long>(line.seq),
+                    static_cast<unsigned long long>(line.unix_ms), chat_kind(line.type), line.name.c_str(), line.text.c_str());
+    return out;
+  }
   if (verb == "whisper") {
     auto [to, text] = split(rest);
     return sent(send_chat(kChatWhisper, native_language(), to, text));

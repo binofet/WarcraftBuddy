@@ -1455,8 +1455,10 @@ class LuaBrain final : public Brain {
       // dungeon/ shares class.lua and classes/ with the rest.
       std::string file = brain->dir_ + "/" + name + ".lua";
       if (access(file.c_str(), R_OK) != 0) {
-        std::string above = brain->dir_ + "/../" + name + ".lua";
+        // ... then two up: a character's own edited copy lives in _agent/ under its policy's folder.
+        std::string above = brain->dir_ + "/../" + name + ".lua", higher = brain->dir_ + "/../../" + name + ".lua";
         if (access(above.c_str(), R_OK) == 0) file = above;
+        else if (access(higher.c_str(), R_OK) == 0) file = higher;
       }
       bool ok = read_file(file, &source) && (source.empty() || source[0] != '\x1b') &&
                 luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;

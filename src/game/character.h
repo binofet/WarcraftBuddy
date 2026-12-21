@@ -5,6 +5,7 @@
 // number can share a loop, which is how a whole population of background
 // characters fits in a handful of processes.
 #pragma once
+#include <deque>
 #include <array>
 #include <functional>
 #include <memory>
@@ -246,6 +247,14 @@ class Character : public ActionSink {
   std::string finish_goto(bool ok, NavMap::Path& path, const std::string& error);
   std::string finish_approach(uint64_t guid, float stop_yards, const Vec3& goal, bool ok,
                               NavMap::Path& path, const std::string& error);
+  // What others said where this character could hear it, newest last: the feed an agent reads.
+  struct ChatLine {
+    uint64_t seq, unix_ms, sender;
+    uint8_t type;
+    std::string name, text;
+  };
+  std::deque<ChatLine> chat_;
+  uint64_t chat_seq_ = 0;
   uint64_t route_ticket_ = 0, routes_late_ = 0;
   std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
   // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.

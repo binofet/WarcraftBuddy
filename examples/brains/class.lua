@@ -47,7 +47,7 @@ local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache = {}, {}
-local mount             -- The name of the fastest mount known, or nil.
+local mount             -- This character's own pick among the fastest mounts it knows, or nil.
 -- A build from before mounts has neither call; such a character never rides.
 local is_mounted = wb.mounted or function() return false end
 
@@ -65,13 +65,14 @@ local function refresh()
   local n = wb.spell_count()
   if n == book_count then return end
   book_count, book, mount = n, {}, nil
-  local fastest = -1
+  local fastest, mounts = -1, {}
   for _, s in ipairs(wb.spellbook() or {}) do
     if not s.passive then
       -- A mount: its first effect seats us (aura 78), its second is the speed.
       local f = fact(s.id)
-      if f and f.auras[1] == 78 and f.auras[2] == 32 and f.points[2] > fastest then
-        mount, fastest = s.name, f.points[2]
+      if f and f.auras[1] == 78 and f.auras[2] == 32 then
+        if f.points[2] > fastest then fastest, mounts = f.points[2], {} end
+        if f.points[2] == fastest then mounts[#mounts + 1] = s.name end
       end
       local have = book[s.name]
       -- Two of one rank: the one that costs something is the button. The free
@@ -88,6 +89,8 @@ local function refresh()
       if better then book[s.name] = s end
     end
   end
+  -- Among equals each character keeps one favourite, so a team does not ride twenty of the same horse.
+  if #mounts > 0 then mount = mounts[(tonumber(string.sub(obs.guid, -4), 16) or 0) % #mounts + 1] end
 end
 
 local function cost(f)
