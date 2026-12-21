@@ -74,10 +74,13 @@ function M.fight(c)
   if me.stun or me.lost then
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
+  -- Stealth's ten seconds start when it ends, not when it was pressed.
+  if c.has("Stealth") then memory.hid = o.tick end
+  local shown = not memory.hid or o.tick < memory.hid or o.tick - memory.hid > 42
   if c.has("Stealth") or c.has("Vanish") then return open(c, e) end
   local left = e.health / math.max(e.max_health, 1)
   -- Creeping up is slow: only on somebody fresh and far enough off to be worth it.
-  if not o.in_combat and c.dist > 12 and left > 0.6 and not carrying(c) and c.cast("Stealth", nil, NOW) then return true end
+  if shown and not o.in_combat and c.dist > 12 and left > 0.6 and not carrying(c) and c.cast("Stealth", nil, NOW) then return true end
 
   local close = c.dist <= 5
   local points = c.combo(e)
