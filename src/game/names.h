@@ -36,7 +36,12 @@ struct ObjectName {
   uint32_t data[24] = {};     // The template's type-specific numbers.
   uint32_t quest_items[6] = {};
   // The lock on things that are opened; 0 for none.
-  uint32_t lock() const { return type == 3 || type == 10 ? data[0] : type == 0 ? data[1] : 0; }
+  // Chests, goobers and flag stands keep it in the first data field; doors
+  // and buttons (battleground banners are buttons) in the second.
+  uint32_t lock() const {
+    if (type == 3 || type == 10 || type == 24 || type == 26) return data[0];
+    return type == 0 || type == 1 ? data[1] : 0;
+  }
 };
 
 struct QuestObjective {

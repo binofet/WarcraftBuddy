@@ -53,6 +53,7 @@ enum : uint16_t {
   PLAYER_FLAGS = 0x96,
   PLAYER_XP = 0x27a,
   PLAYER_NEXT_LEVEL_XP = 0x27b,
+  PLAYER_CHARACTER_POINTS1 = 0x3fc,  // Talent points not yet spent.
   PLAYER_COINAGE = 0x492,
   PLAYER_END = 0x52e,
 
