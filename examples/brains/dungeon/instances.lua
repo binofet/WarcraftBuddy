@@ -55,6 +55,7 @@ M.instances.dm = {
 -- The first member leads and tanks.
 M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "rfc" },
+  { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage
