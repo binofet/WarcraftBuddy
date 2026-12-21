@@ -2,6 +2,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "base/loop.h"
 #include "crypto/crypto.h"
@@ -32,6 +33,21 @@ class WorldSocket {
   // CMSG_AUTH_SESSION onward.
   void enable_encryption(const SessionKey& key);
 
+  // A short record of the wire around an event (a map change), for
+  // diagnosis: capture(n) notes the next n packets either way.
+  struct Wire {
+    uint64_t ms;
+    uint16_t opcode;
+    bool out;
+    uint8_t size;
+    uint8_t head[12];   // The body's first bytes.
+  };
+  void capture(size_t packets) {
+    if (wire_.size() > 600) wire_.erase(wire_.begin(), wire_.begin() + 300);
+    capture_left_ = packets;
+  }
+  const std::vector<Wire>& wire() const { return wire_; }
+
   uint64_t packets_in() const { return packets_in_; }
   uint64_t packets_out() const { return packets_out_; }
   uint64_t bytes_in() const { return bytes_in_; }
@@ -41,6 +57,9 @@ class WorldSocket {
 
   TcpStream stream_;
   Events events_;
+  void note(uint32_t opcode, ByteView body, bool out);
+  std::vector<Wire> wire_;
+  size_t capture_left_ = 0;
   bool encrypted_ = false;
   Rc4 send_, recv_;
   uint8_t header_[5]{};

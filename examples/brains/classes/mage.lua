@@ -2,8 +2,11 @@
 -- shatter what is frozen, Frostbolt otherwise.
 local M = {}
 
-M.ranged = true
-M.nuke = "Frostbolt"
+-- Frostbolt comes at level 4: until then, Fireball.
+function M.ranged(c)
+  M.nuke = c.known("Frostbolt") and "Frostbolt" or "Fireball"
+  return true
+end
 
 local function armor(c)
   if c.known("Ice Armor") then return c.buff("Ice Armor") end
@@ -28,7 +31,7 @@ function M.fight(c)
       or (frozen and (c.cast("Deep Freeze", e) or c.cast("Ice Lance", e)))
       or (c.dist <= 8 and c.cast("Cone of Cold"))
       or (c.mana < 0.1 and not melee and c.cast("Evocation", nil, { still = true }))
-      or c.cast("Frostbolt", e)
+      or c.cast(M.nuke, e)
       or c.cast("Fire Blast", e)
       or c.cast("Ice Lance", e)
 end

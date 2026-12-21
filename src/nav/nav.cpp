@@ -31,6 +31,8 @@ constexpr int kMaxNodes = 32768;
 constexpr int kMaxSpanTiles = 6;             // Longest route planned in one call, in tiles.
 // Polygon flags written by the mesh generator.
 constexpr unsigned short kNavGround = 0x01;
+constexpr unsigned short kNavWater = 0x08;   // Liquid polygons in these mmaps (read off a ford: flag 8, area 8).
+constexpr int kNavAreaWater = 8;
 
 // Detour is y-up: (x, y, z) there is (y, z, x) here.
 void to_detour(const Vec3& p, float* out) {
@@ -73,8 +75,12 @@ NavMap::NavMap(std::string mmaps_dir, uint32_t map_id) : dir_(std::move(mmaps_di
     ground_query_ = nullptr;
   }
   filter_ = new dtQueryFilter();
-  filter_->setIncludeFlags(kNavGround);
-  filter_->setExcludeFlags(static_cast<unsigned short>(~kNavGround));
+  // Ground, and water at four times the price: a ford or a river is crossed
+  // when there is no dry way, and dry routes stay as they were. Steep ground,
+  // magma and slime stay out.
+  filter_->setIncludeFlags(kNavGround | kNavWater);
+  filter_->setExcludeFlags(static_cast<unsigned short>(~(kNavGround | kNavWater)));
+  filter_->setAreaCost(kNavAreaWater, 4.0f);
 }
 
 NavMap::~NavMap() {
@@ -186,6 +192,17 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   dtPolyRef start_poly = 0, end_poly = 0;
   query_->findNearestPoly(start, extents, filter_, &start_poly, start_on);
   query_->findNearestPoly(end, extents, filter_, &end_poly, end_on);
+  // Thrown or dropped somewhere the mesh does not cover (a ledge, behind a
+  // wall): the way back begins at the nearest walkable ground, looked for
+  // much further out. A goal just off the mesh gets a smaller second look.
+  if (!start_poly) {
+    const float wide[3] = {25.0f, 15.0f, 25.0f};
+    query_->findNearestPoly(start, wide, filter_, &start_poly, start_on);
+  }
+  if (!end_poly) {
+    const float wider[3] = {8.0f, 10.0f, 8.0f};
+    query_->findNearestPoly(end, wider, filter_, &end_poly, end_on);
+  }
   if (!start_poly) {
     *error = "the start is not on walkable ground";
     return false;

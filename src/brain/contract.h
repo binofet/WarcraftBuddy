@@ -132,7 +132,7 @@ struct ObsItem {            // 32 bytes
   uint8_t damaged;          // Durability below its maximum.
   uint8_t required_level;
   uint8_t known;            // The server has described the item.
-  uint8_t pad[2];
+  uint8_t durability, max_durability;   // Points left and when whole (capped at 255); both 0 for what cannot wear out.
 };
 
 struct ObsBattlefield {     // 16 bytes: one battleground queue slot
@@ -219,7 +219,7 @@ struct Observation {
   float move_remaining_yd;  // Left on the current path; 0 when standing.
   float run_speed;
   uint8_t level, unit_class, race, power_type;
-  uint8_t moving, attacking, rooted, in_combat;
+  uint8_t moving, attacking, rooted, in_combat;   // rooted: cannot walk now (rooted, feared, charmed, moved by the server).
   uint8_t dead;
   uint8_t party_count;      // Members in party[], this character not counted.
   uint8_t is_leader;
@@ -264,7 +264,7 @@ enum ActionKind : uint8_t {
   kVendorList = 16,  // guid: the vendor; its list arrives as an errand
   kSell = 17,        // guid: an item held; param: how many (0 all); to the vendor last listed
   kBuy = 18,         // spell: item entry; param: how many; from the vendor last listed
-  kRepair = 19,      // guid: the vendor
+  kRepair = 19,      // guid: the vendor; target: one item to mend, or 0 for everything
   kQuestHello = 20,  // guid: the quest giver
   kQuestAccept = 21, // guid: the quest giver; spell: quest id
   kQuestTurnIn = 22, // guid: the quest giver; spell: quest id; param: which reward (from 0)
@@ -279,6 +279,9 @@ enum ActionKind : uint8_t {
   kSpiritQueue = 32, // guid: a battleground spirit guide
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
+  kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.
+  kDropQuest = 38,   // spell: a quest id in our log; abandons it
+  kSetButton = 39,   // param: action-bar slot 0-143; spell: what to put there (0 clears); flags: 0 spell, 0x80 item
   kDismount = 36,    // get off the mount
   kSetAmmo = 35,     // spell: the item id of the ammunition to shoot
   kLearnTalent = 33, // spell: talent id (Talent.dbc); takes its next rank

@@ -140,7 +140,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
   o.level = self.level, o.unit_class = self.unit_class, o.race = self.race;
   o.moving = mover.moving();
   o.attacking = self.attacking;
-  o.rooted = mover.rooted();
+  o.rooted = mover.rooted() || mover.held();   // Held (feared, charmed, being moved) counts: we cannot walk.
   o.move_remaining_yd = mover.moving() ? mover.remaining_yards() : 0;
   o.run_speed = mover.speed(kRun);
   if (const Entity* me = world.find(self.guid)) {
@@ -204,6 +204,8 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
       it.slot = h.slot;
       it.worn = h.worn();
       it.damaged = h.durability < h.max_durability;
+      it.durability = static_cast<uint8_t>(h.durability > 255 ? 255 : h.durability);
+      it.max_durability = static_cast<uint8_t>(h.max_durability > 255 ? 255 : h.max_durability);
       if (const ItemName* info = Names::get().item(h.entry)) {
         it.quality = static_cast<uint8_t>(info->quality);
         if (info->complete) {

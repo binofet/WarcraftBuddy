@@ -72,6 +72,43 @@ bool Names::apply_object(ByteView body) {
   return true;
 }
 
+std::vector<uint32_t> Names::take_wanted_pois(size_t max) { return take(poi_state_, max); }
+
+const std::vector<QuestPoi>* Names::quest_poi(uint32_t quest) {
+  if (!quest) return nullptr;
+  if (auto it = pois_.find(quest); it != pois_.end()) return &it->second;
+  poi_state_.emplace(quest, kWanted);
+  return nullptr;
+}
+
+bool Names::apply_quest_poi(ByteView body) {
+  Reader r(body);
+  uint32_t quests = r.u32();
+  for (uint32_t q = 0; q < quests && r.ok(); ++q) {
+    uint32_t id = r.u32(), count = r.u32();
+    std::vector<QuestPoi> out;
+    for (uint32_t i = 0; i < count && r.ok(); ++i) {
+      QuestPoi poi;
+      r.u32();  // The server's own id for the area.
+      poi.objective = static_cast<int32_t>(r.u32());
+      poi.map = r.u32();
+      poi.area = r.u32();
+      r.u32(), r.u32(), r.u32();  // Floor and two unknowns.
+      uint32_t points = r.u32();
+      if (points > 64) return false;
+      for (uint32_t p = 0; p < points && r.ok(); ++p) {
+        int32_t x = static_cast<int32_t>(r.u32()), y = static_cast<int32_t>(r.u32());
+        poi.points.emplace_back(x, y);
+      }
+      out.push_back(std::move(poi));
+    }
+    if (!r.ok()) return false;
+    pois_[id] = std::move(out);
+    poi_state_.erase(id);
+  }
+  return r.ok();
+}
+
 const QuestInfo* Names::quest(uint32_t id) {
   if (!id) return nullptr;
   if (auto it = quests_.find(id); it != quests_.end()) return &it->second;
@@ -91,16 +128,22 @@ bool Names::apply_quest(ByteView body) {
   r.u32();  // Method.
   q.level = static_cast<int32_t>(r.u32());
   r.skip(23 * 4);                    // The rest of the 26-word header.
-  r.skip(4 * 8 + 6 * 8 + 5 * 4 * 3); // Rewards, reward choices, reputation.
-  r.skip(16);                        // Map point.
+  for (auto& reward : q.reward_items) reward[0] = r.u32(), reward[1] = r.u32();
+  for (auto& choice : q.reward_choices) choice[0] = r.u32(), choice[1] = r.u32();
+  r.skip(5 * 4 * 3);                 // Reputation.
+  q.point_map = r.u32();
+  q.point_x = r.f32(), q.point_y = r.f32();
+  r.u32();                           // Map point option.
   q.title = std::string(r.cstr());
   q.objectives = std::string(r.cstr());
   r.cstr(), r.cstr(), r.cstr();      // Details, end text, completed text.
   for (uint8_t i = 0; i < 4; ++i) {
     uint32_t target = r.u32(), count = r.u32();
-    r.u32(), r.u32();                // Item the target drops, and how many.
+    uint32_t drop = r.u32();
+    r.u32();                         // How many of it.
     if (!target) continue;
     QuestObjective o;
+    o.drop_item = drop;
     o.kind = target & 0x80000000u ? QuestObjective::gameobject : QuestObjective::creature;
     o.target = target & 0x7fffffffu;
     o.count = count;
@@ -145,6 +188,9 @@ bool Names::apply_creature(ByteView body) {
   c.family = r.u32();
   c.rank = r.u32();
   if (!r.ok()) return false;
+  r.skip(2 * 4 + 4 * 4 + 2 * 4 + 1);  // Kill credits, models, health and mana modifiers, racial leader.
+  if (r.remaining() >= 24)
+    for (uint32_t& item : c.quest_items) item = r.u32();
   creatures_[entry] = std::move(c);
   creature_state_.erase(entry);
   return true;

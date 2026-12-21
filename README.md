@@ -116,6 +116,34 @@ pages every `wb` process shares.
   yards off, which a game client shows as a hitch in the run.
 - **Equip into a slot.** `wb.equip(item, slot)` and `wb ctl <name> equip <item> <slot>` put an
   item in a named worn slot (16 off hand, 11/12 rings, 13/14 trinkets); without a slot the server chooses.
+- **For questing.** `wb.quest_poi(id)` gives the areas the server marks for a quest (per objective, and
+  -1 for the hand-in), `wb.quest(id)` adds `needs`, `rewards`, `choices` and the quest's map point,
+  `wb.creature(entry)` and `wb.object(entry)` give type, rank and the quest items that kind can yield.
+  `wb ctl <name> poi <quest>` and `creature <entry>` show the same. `include("name")` also looks one
+  folder up, so a policy in `world/` or `dungeon/` loads `class.lua` and `classes/`.
+- **Spawn index.** `wb.spawns(entry[, max])` and `wb ctl <name> spawns <entry>` give where a kind of
+  creature stands on the current map, nearest first. It is reference data built once by
+  `tools/spawns.py` from AzerothCore's public `creature.sql` into `~/.local/share/wb/spawns.bin`
+  (or `WB_SPAWNS`), mapped read-only and shared by every process; nil when not installed.
+- **Quest givers and objects.** `wb.quest_givers(quest)` lists who starts and ends a quest,
+  `wb.quests_of(entry[, "object"])` what a giver starts and ends, and `wb.object_spawns(entry)` where a
+  kind of game object stands. Built by `tools/quests.py` and `tools/spawns.py --objects` from
+  AzerothCore's public data; `wb ctl <name> givers <quest>` and `ospawns <entry>` show the same.
+- **Service NPCs.** `wb.services(flags[, class[, max]])` gives the nearest vendors, repairers,
+  innkeepers, trainers, flight masters and so on on the current map that are not our enemies, from
+  `tools/services.py`'s index of the same public data.
+- **Vendor stock.** `wb.vendor_stock(entry)` lists what a vendor sells for money and
+  `wb.sellers(item[, max])` the nearest friendly vendors selling an item (`tools/vendors.py`).
+- **Abandoning a quest.** `wb.quest_drop(id)` removes a quest from the log.
+- **Item sources.** `wb.item_sources(item)` lists the creatures and objects that yield an item, likeliest
+  first (`tools/loot.py`, from AzerothCore's public loot tables); `wb ctl <name> sources <item>` shows it.
+- **Action bars.** `wb.button(slot)`, `wb.set_button(slot, id[, "item"])` and `wb.uses()` read and set the
+  server-side action bars and say how often each spell has gone off. `examples/brains/bars.lua` (called by
+  `class.lua` out of combat) keeps the most-used spells first on the main bar, for whoever watches the
+  character in a game client; the policy itself never reads the bars. `wb ctl <name> bars` shows them.
+- **Full bags.** `wb.destroy(item guid[, count])` throws an item away.
+- **Repairs.** `wb.repair(npc[, item guid])` mends everything or one item; `obs.items[i].durability` and
+  `max_durability` say how worn each piece is.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches

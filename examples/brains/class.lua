@@ -28,6 +28,7 @@
 -- the policy from asking for what it already knows will be refused.
 
 local M = {}
+local bars = include("bars")
 
 local GCD_TICKS = 6          -- 1.5 s at four ticks a second
 local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue", [5] = "priest",
@@ -36,7 +37,7 @@ local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue",
 -- power, moving, line of sight, range, facing, another spell in progress.
 -- Dead (23), pacified (98), silenced (104) and stunned (108) say nothing about the spell either.
 local PASSING = { [23] = true, [26] = true, [34] = true, [40] = true, [47] = true, [51] = true, [62] = true,
-                  [85] = true, [97] = true, [98] = true, [104] = true, [105] = true, [108] = true, [128] = true,
+                  [85] = true, [93] = true, [97] = true, [98] = true, [104] = true, [105] = true, [108] = true, [128] = true,
                   [134] = true }
 
 local c = {}                 -- The helpers; the same table every tick.
@@ -70,7 +71,18 @@ local function refresh()
         mount, fastest = s.name, f.points[2]
       end
       local have = book[s.name]
-      if not have or s.level > have.level or (s.level == have.level and s.id > have.id) then book[s.name] = s end
+      -- Two of one rank: the one that costs something is the button. The free
+      -- one is what a talent or the server fires (45284, a Lightning Bolt that
+      -- draws no threat, sits beside 403 in a shaman's book from level 1).
+      -- Both free: the lower id is the button (Lightning Shield 10431, beside
+      -- 26370, the bolt it throws).
+      local better = not have or s.level > have.level
+      if have and s.level == have.level then
+        local g = fact(have.id)
+        local pays, paid = f and f.cost + f.cost_percent > 0, g and g.cost + g.cost_percent > 0
+        if pays ~= paid then better = pays else better = s.id < have.id end
+      end
+      if better then book[s.name] = s end
     end
   end
 end
@@ -119,8 +131,15 @@ local function settle()
         memory.blind = { guid = on, tick = obs.tick, n = n + 1 }
         -- Still no line of sight after closing in: it is somewhere we cannot
         -- get to (another floor, a ledge). Leave it alone for a minute, and
-        -- for twice as long each time it happens again, up to ten.
-        if n >= 2 then
+        -- for twice as long each time it happens again, up to ten. Enemies
+        -- only: a teammate behind a corner is still ours to heal, and we keep
+        -- closing in on them (a healer that gave up on her tank let him die).
+        local enemy = false
+        for _, unit in ipairs(obs.units) do
+          if unit.guid == on then enemy = unit.hostile ~= false end
+        end
+        if n >= 2 and not enemy then memory.blind.n = 2 end
+        if n >= 2 and enemy then
           memory.avoid, memory.avoided = memory.avoid or {}, memory.avoided or {}
           local times = math.min((memory.avoided[on] or 0) + 1, 4)
           memory.avoided[on] = times
@@ -333,7 +352,7 @@ function c.hurt(below, yards)
   if c.hp < least then worst, least = "self", c.hp end
   for _, unit in ipairs(obs.units) do
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
-       unit.distance <= (yards or 38) and not M.avoided(obs, unit.guid) then
+       unit.distance <= (yards or 38) then
       local part = unit.health / unit.max_health
       if part < least then worst, least = unit, part end
     end
@@ -429,10 +448,16 @@ end
 
 function M.rest(o)
   begin(o, nil)
+  if bars then bars.arrange(o, book, mount) end   -- for whoever watches this character in a game client
   local cls = class_of()
   if not cls then return false end
-  -- Casting the mount: hold still until it is done.
-  if c.waiting then return mount ~= nil and obs.casting_spell == c.known(mount) end
+  -- A cast under way (a mount, a heal, a ten-second summoning): hold still
+  -- until it is done.
+  if c.waiting then
+    local last = obs.presses[1]
+    local f = fact(obs.casting_spell or last and last.spell or 0)
+    return f ~= nil and f.cast_time > 0
+  end
   if not c.free then return false end
   c.closing, c.ranged = false, false
   if is_mounted() then return false end   -- nothing can be cast from the saddle

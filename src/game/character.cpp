@@ -1,4 +1,5 @@
 #include "game/character.h"
+#include "data/spawns.h"
 
 #include <strings.h>
 #include <unistd.h>
@@ -337,6 +338,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       // afresh. A bonus held from login (a talent, an enchant) arrives only
       // here, never as a forced change; moving at any other speed than the
       // one observers are told makes their clients correct us at every report.
+      // Our level is whatever the server now says it is: a level gained in
+      // play arrives only as a field change, never as a packet of its own.
+      if (const Entity* me = world_.find(self_.guid); me && me->level() != 0 && me->level() != self_.level) {
+        WB_INFO(name(), "level %u -> %u", self_.level, me->level());
+        self_.level = static_cast<uint8_t>(me->level());
+      }
       if (const Entity* me = world_.find(self_.guid); me && me->speeds != seen_speeds_) {
         seen_speeds_ = me->speeds;
         for (size_t k = 0; k < kSpeedCount; ++k) {
@@ -363,12 +370,25 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         last_swing_error_.clear();  // A swing landed, so the earlier complaint is over.
       return;
     case op::SMSG_MONSTER_MOVE:
-      if (!world_.apply_monster_move(body, Loop::clock_ms()))
+      if (!world_.apply_monster_move(body, Loop::clock_ms())) {
         WB_DEBUG(name(), "undecodable monster move (%zu bytes)", body.size());
+      } else if (Reader(body).packed_guid() == self_.guid) {
+        // The server is moving us (a fear, a charge): go where it puts us.
+        if (const Entity* me = world_.find(self_.guid)) mover_.carry(*me);
+      }
       return;
     case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
     case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
     case op::SMSG_CHAR_ENUM: return on_char_enum(body);
+    case op::SMSG_ACTION_BUTTONS: {   // u8 state, then (unless 2 = cleared) 144 buttons.
+      Reader r(body);
+      uint8_t state = r.u8();
+      buttons_.fill(0);
+      if (state != 2)
+        for (uint32_t& b : buttons_) b = r.u32();
+      if (!r.ok()) buttons_.fill(0);
+      return;
+    }
     case op::SMSG_LOGIN_VERIFY_WORLD: return on_login_verify(body);
     case op::SMSG_WARDEN_DATA: return on_warden(body);
     case op::SMSG_MESSAGECHAT: return on_chat(body);
@@ -433,6 +453,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
       if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
+      if (opcode == op::SMSG_QUEST_POI_QUERY_RESPONSE) return void(Names::get().apply_quest_poi(body));
       if (opcode == op::SMSG_GAMEOBJECT_QUERY_RESPONSE) return void(Names::get().apply_object(body));
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
@@ -631,6 +652,7 @@ void Character::on_new_world(ByteView body) {
   uint32_t map = r.u32();
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
   if (!r.done()) return;
+  conn_->capture(150);   // The wire around a map change, for `wire`.
   self_.map = map;
   spectator_.set_identity(self_.guid, map);
   self_.x = x;
@@ -893,7 +915,7 @@ std::string Character::go_to(const Vec3& goal, bool dry_run) {
       std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s (no navigation data: straight line)\n",
                                  path.points.size(), path.length, seconds);
       last_move_ = "moving";
-      if (!mover_.follow(std::move(path.points))) return "not moving: unusable path\n";
+      if (!mover_.follow(std::move(path.points))) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable path\n";
       return "moving: " + summary;
     }
     return strf("path: %zu waypoints, %.1f yd, about %.0f s%s\n", path.points.size(), path.length,
@@ -922,7 +944,7 @@ std::string Character::finish_goto(bool ok, NavMap::Path& path, const std::strin
   std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s%s\n", path.points.size(), path.length,
                              path.length / mover_.speed(kRun), note.c_str());
   last_move_ = "moving";
-  if (!mover_.follow(std::move(path.points))) return "not moving: unusable path\n";
+  if (!mover_.follow(std::move(path.points))) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable path\n";
   return "moving: " + summary;
 }
 
@@ -985,6 +1007,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
+  book_view_.uses = [this] {
+    return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());
+  };
+  book_view_.button = [this](uint32_t slot) { return slot < buttons_.size() ? buttons_[slot] : 0u; };
+  book_view_.unfriendly = [this](uint32_t theirs) {
+    const Entity* me = world_.find(self_.guid);
+    return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -1164,7 +1194,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kVendorList: return errands_.vendor_list(a.guid, Loop::clock_ms());
     case brain::kSell: return errands_.sell(a.guid, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
     case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
-    case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms());
+    case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms(), a.target);
     case brain::kRelease: return errands_.release(Loop::clock_ms());
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
@@ -1175,6 +1205,43 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kSetButton: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      int slot = static_cast<int>(a.param);
+      if (slot < 0 || slot >= 144) return refused("no such action-bar slot");
+      uint32_t packed = a.spell ? (a.spell & 0x00ffffffu) | static_cast<uint32_t>(a.flags) << 24 : 0;
+      if (buttons_[static_cast<size_t>(slot)] == packed) return 1;
+      Writer w(5);
+      w.u8(static_cast<uint8_t>(slot)).u32(packed);
+      conn_->send(op::CMSG_SET_ACTION_BUTTON, w);
+      buttons_[static_cast<size_t>(slot)] = packed;
+      return 1;
+    }
+    case brain::kDestroyItem: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Holdings held = holdings(world_, self_.guid);
+      for (const HeldItem& h : held.items) {
+        if (h.guid != a.guid) continue;
+        uint32_t count = a.param >= 1 && a.param < static_cast<float>(h.count) ? static_cast<uint32_t>(a.param) : h.count;
+        Writer w(6);
+        w.u8(h.bag).u8(h.slot).u8(static_cast<uint8_t>(count > 255 ? 255 : count)).u8(0).u8(0).u8(0);
+        conn_->send(op::CMSG_DESTROYITEM, w);
+        return 1;
+      }
+      return refused("no such item held");
+    }
+    case brain::kDropQuest: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      for (uint8_t slot = 0; me && slot < 25; ++slot) {
+        if (me->u32(field::PLAYER_QUEST_LOG + slot * 5u) != a.spell || a.spell == 0) continue;
+        Writer w(1);
+        w.u8(slot);
+        conn_->send(op::CMSG_QUESTLOG_REMOVE_QUEST, w);
+        return 1;
+      }
+      return refused("that quest is not in the log");
+    }
     case brain::kCancelAura: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
@@ -1252,6 +1319,12 @@ void Character::names_tick() {
     w.u32(entry).u64(0);
     conn_->send(op::CMSG_GAMEOBJECT_QUERY, w);
   }
+  if (std::vector<uint32_t> pois = Names::get().take_wanted_pois(8); !pois.empty()) {
+    Writer w(4 + 4 * pois.size());
+    w.u32(static_cast<uint32_t>(pois.size()));
+    for (uint32_t quest : pois) w.u32(quest);
+    conn_->send(op::CMSG_QUEST_POI_QUERY, w);
+  }
   for (uint32_t quest : Names::get().take_wanted_quests(4)) {
     Writer w(4);
     w.u32(quest);
@@ -1302,7 +1375,7 @@ std::string Character::loots_text() {
     for (const LootItem& item : a.items) {
       const ItemName* name = Names::get().item(item.item);
       out += strf(", %ux %s%s", item.count, name ? name->name.c_str() : strf("item %u", item.item).c_str(),
-                  item.taken ? "" : " (not taken)");
+                  item.taken ? "" : strf(" (not taken, slot type %u)", item.slot_type).c_str());
     }
     if (a.inventory_errors) out += strf(", %u refused by the bags", a.inventory_errors);
     if (!a.note.empty()) out += " (" + a.note + ")";
@@ -1829,7 +1902,7 @@ std::string Character::finish_approach(uint64_t guid, float stop_yards, const Ve
   if (points.size() < 2 || distance(points.front(), points.back()) < 0.2f)
     return strf("cannot get closer: the closest reachable point is %.1f yd from it\n", end_gap);
   last_move_ = "moving";
-  if (!mover_.follow(std::move(points))) return "not moving: unusable path\n";
+  if (!mover_.follow(std::move(points))) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable path\n";
   if (!reaches || partial)
     return strf("approaching the closest reachable point: %.1f yd to go, ending %.1f yd from it\n",
                 mover_.remaining_yards(), end_gap);
@@ -1949,6 +2022,104 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
+  if (verb == "self") {   // self [field index]: what the server says about our own body.
+    const Entity* me = world_.find(self_.guid);
+    if (!me) return "no self entity\n";
+    if (!rest.empty()) {
+      uint32_t i = static_cast<uint32_t>(atoi(std::string(rest).c_str()));
+      return strf("field %u = 0x%08x\n", i, me->u32(i));
+    }
+    // 3.3.5a unit fields: 0x3b flags, 0x3c flags 2, 0x4a bytes 1 (stand state), 0x7a bytes 2; player 0x96 flags.
+    Vec3 at = me->position_at(Loop::clock_ms());
+    return strf("server position %.1f %.1f %.1f facing %.2f move_flags 0x%x\nunit_flags 0x%08x unit_flags2 0x%08x "
+                "bytes1 0x%08x bytes2 0x%08x player_flags 0x%08x mount %u\nmover: placed %d held %d rooted %d at %.1f %.1f %.1f\n",
+                at.x, at.y, at.z, me->orientation, me->move_flags, me->u32(0x3b), me->u32(0x3c), me->u32(0x4a),
+                me->u32(0x7a), me->u32(field::PLAYER_FLAGS), me->u32(0x45), mover_.placed(), mover_.held(), mover_.rooted(),
+                self_position().x, self_position().y, self_position().z);
+  }
+  if (verb == "poi") {   // poi <quest id>: the areas the server marks for a quest.
+    uint32_t quest = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
+    const std::vector<QuestPoi>* pois = Names::get().quest_poi(quest);
+    if (!pois) return "asked the server; try again\n";
+    std::string out = strf("%zu areas\n", pois->size());
+    for (const QuestPoi& poi : *pois) {
+      out += strf("objective %d map %u area %u:", poi.objective, poi.map, poi.area);
+      for (const auto& [x, y] : poi.points) out += strf(" (%d %d)", x, y);
+      out += "\n";
+    }
+    return out;
+  }
+  if (verb == "sources") {   // sources <item>: what drops or holds it, from the reference index.
+    const ListIndex* index = ListIndex::item_sources();
+    if (!index) return "no item-source index installed (tools/loot.py)\n";
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    std::string out = strf("%zu\n", count / 2);
+    for (size_t i = 0; i + 1 < count; i += 2)
+      out += strf("%s %u  %.2f%%\n", values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x7fffffffu,
+                  values[i + 1] / 100.0);
+    return out;
+  }
+  if (verb == "bars") {   // bars: the server-side action bars, twelve slots a row.
+    std::string out;
+    for (size_t slot = 0; slot < buttons_.size(); ++slot) {
+      uint32_t b = buttons_[slot];
+      if (!b) continue;
+      SpellInfo info;
+      std::string what = (b >> 24) == 0 && spells_ && spells_->find(b & 0xffffff, &info) ? std::string(info.name)
+                         : strf("type %#x id %u", b >> 24, b & 0xffffff);
+      auto used = caster_.launches().find(b & 0xffffff);
+      out += strf("bar %zu slot %2zu  %s%s\n", slot / 12 + 1, slot % 12 + 1, what.c_str(),
+                  (b >> 24) == 0 && used != caster_.launches().end() ? strf("  (%u uses)", used->second).c_str() : "");
+    }
+    return out.empty() ? "the bars are empty\n" : out;
+  }
+  if (verb == "wire") {   // wire: the packets recorded around the latest map changes.
+    if (!conn_) return "not connected\n";
+    std::string out;
+    uint64_t t0 = conn_->wire().empty() ? 0 : conn_->wire().front().ms;
+    for (const WorldSocket::Wire& w : conn_->wire()) {
+      out += strf("%8.3f %s %#05x %3u ", (w.ms - t0) / 1000.0, w.out ? "->" : "<-", w.opcode, w.size);
+      for (size_t i = 0; i < std::min<size_t>(w.size, sizeof w.head); ++i) out += strf("%02x", w.head[i]);
+      out += "\n";
+    }
+    return out.empty() ? "nothing recorded yet\n" : out;
+  }
+  if (verb == "givers") {   // givers <quest>: who starts and ends it, from the reference index.
+    const ListIndex* index = ListIndex::quest_people();
+    if (!index) return "no quest index installed (tools/quests.py)\n";
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    std::string out = strf("%zu\n", count);
+    for (size_t i = 0; i < count; ++i)
+      out += strf("%s %s %u\n", values[i] & 0x40000000u ? "ends at" : "starts at",
+                  values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x3fffffffu);
+    return out;
+  }
+  if (verb == "spawns" || verb == "ospawns") {   // spawns <entry> (creatures), ospawns <entry> (objects): nearest first.
+    const Spawns* spawns = verb == "spawns" ? Spawns::get() : Spawns::objects();
+    if (!spawns) return "no spawn index installed (tools/spawns.py)\n";
+    size_t count = 0;
+    const SpawnPoint* points = spawns->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    Vec3 at = self_position();
+    std::vector<std::pair<float, const SpawnPoint*>> near;
+    for (size_t i = 0; i < count; ++i)
+      if (points[i].map == self_.map)
+        near.emplace_back(std::hypot(points[i].x - at.x, points[i].y - at.y), &points[i]);
+    std::sort(near.begin(), near.end());
+    std::string out = strf("%zu known, %zu on this map\n", count, near.size());
+    for (size_t i = 0; i < near.size() && i < 8; ++i)
+      out += strf("%7.1f yd  %.1f %.1f %.1f\n", near[i].first, near[i].second->x, near[i].second->y, near[i].second->z);
+    return out;
+  }
+  if (verb == "creature") {   // creature <entry>: name, type, rank and quest drops.
+    const CreatureName* c = Names::get().creature(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)));
+    if (!c) return "asked the server; try again\n";
+    std::string out = strf("%s type %u family %u rank %u quest items:", c->name.c_str(), c->type, c->family, c->rank);
+    for (uint32_t item : c->quest_items)
+      if (item) out += strf(" %u", item);
+    return out + "\n";
+  }
   if (verb == "world") return world_text();
   if (verb == "near") return near_text(rest.empty() ? 40.0f : static_cast<float>(atof(std::string(rest).c_str())));
   if (verb == "quit") return "stopping\n";
