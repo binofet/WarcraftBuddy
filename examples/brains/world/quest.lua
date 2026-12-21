@@ -424,6 +424,14 @@ local function gather(obs)
 end
 
 -- Whether a creature can be fought at all, and is not a fight we would lose.
+-- The highest level worth pulling. Who loses to a single creature takes one level
+-- less each time (at most to two below its own), and three wins give one back.
+function M.reach(obs)
+  local beaten = math.ceil(store().beaten or 0)
+  if beaten <= 0 then return obs.level + 3 end
+  return obs.level + 1 - math.min(beaten, 3)
+end
+
 function M.fair(obs, unit)
   if unit.dead or unit.is_player or unit.npc_flags ~= 0 then return false end
   if math.floor(unit.unit_flags / 2) % 2 == 1 or math.floor(unit.unit_flags / 256) % 2 == 1 then return false end
@@ -431,7 +439,7 @@ function M.fair(obs, unit)
   -- with the flag still on pays nothing either, but its replacement will: see choose().
   local flags = unit.dynamic_flags
   if flags % 8 >= TAPPED_BY_OTHER and flags % 16 < 8 and (unit.health < unit.max_health or unit.target) then return false end
-  if unit.level > obs.level + 3 then return false end
+  if unit.level > M.reach(obs) then return false end
   local kind = wb.creature and wb.creature(unit.entry)
   if kind and (kind.type == 8 or (kind.rank > 0 and kind.rank < 4 and unit.level > obs.level - 5)) then return false end
   local wrong = store().wrong[unit.guid]
@@ -462,6 +470,13 @@ end
 
 function M.fought(obs, won, foes)
   local now = nerve(obs)
+  local q = store()
+  if won then
+    q.beaten = math.max((q.beaten or 0) - 0.34, 0)
+  elseif foes == 1 then
+    q.beaten = math.min(math.ceil(q.beaten or 0) + 1, 3)
+    wb.log("beaten by a single one: pulling up to level " .. M.reach(obs))
+  end
   if won then store().nerve = math.min(now + 0.02, 1.15)
   elseif foes <= 2 then store().nerve = math.max(now * 0.88, 0.65) end
 end
@@ -1062,7 +1077,7 @@ function M.graze(obs, go)
   if not goal then
     local least
     for entry, spots in pairs(q.spots) do
-      if spots.level and spots.level <= obs.level + 1 and spots.level >= obs.level - 3 then
+      if spots.level and spots.level <= math.min(obs.level + 1, M.reach(obs)) and spots.level >= obs.level - 3 then
         for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
           local key = "g" .. math.floor(p.x / 40) .. ":" .. math.floor(p.y / 40)
           local far = apart(p, obs) + (obs.level - spots.level) * 60      -- Those of our level give the most.
