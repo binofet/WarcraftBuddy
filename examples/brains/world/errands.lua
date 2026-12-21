@@ -306,7 +306,7 @@ local function needs(obs, keep)
   local _, spoils = junk_item(obs, keep)
   if spoils > 0 and obs.free_slots <= 3 then n.sell = "strong" elseif spoils >= 4 then n.sell = "weak" end
   for _, item in ipairs(obs.items) do
-    if item.worn and item.damaged then n.repair = "weak" end
+    if item.worn and item.damaged and obs.money >= obs.level * 10 then n.repair = "weak" end
   end
   if n.repair and (m.deaths or 0) >= 2 then n.repair = "strong" end
   if lessons_due(obs, m) then n.train = "strong" end
