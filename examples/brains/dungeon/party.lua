@@ -422,6 +422,21 @@ local function lead_inside(obs, foes)
   go(obs, stop)
 end
 
+-- On the road: someone we could wait for has dropped back, or is hurt, or we
+-- are. A minute at a time, so one who is truly lost does not hold us up.
+local function straggling(obs)
+  local why = obs.health < obs.max_health * 0.6
+  for _, m in ipairs(obs.party) do
+    if m.online and m.distance and m.distance < 250 and
+       (m.distance > 30 or m.dead or m.health < m.max_health * 0.5) then why = true end
+  end
+  local lag = memory.lag or 0
+  if why and lag < 240 then memory.lag = lag + 1 return true end
+  memory.lag = why and lag + 1 or 0
+  if memory.lag > 480 then memory.lag = 0 end
+  return false
+end
+
 local function lead(obs, foes)
   if obs.map == here.map then
     if not memory.inside then
@@ -467,7 +482,11 @@ local function lead(obs, foes)
   if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
   set_phase(obs, "travel")
   form(obs)
-  if combat.upkeep(obs) then return end
+  if camp.loot(obs) or camp.consume(obs) or combat.upkeep(obs) then return end
+  if straggling(obs) then
+    if obs.moving then wb.stop() end
+    return
+  end
   go(obs, here.outside.meet)
 end
 
@@ -506,8 +525,9 @@ local function follow(obs, foes, role)
   end
   if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
   if orders.phase == "leave" then return through(obs, here.exit, here.stops[1]) end
-  -- Outside we each make our own way to the door; inside we keep behind the leader.
-  if obs.map == here.outside.map then
+  -- Outside, whoever is far from the leader makes their own way to the door;
+  -- the rest keep behind the leader, as we do inside.
+  if obs.map == here.outside.map and (field.gap(st, obs) > 200 or near(obs, here.outside.meet, 25)) then
     if not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
   end
