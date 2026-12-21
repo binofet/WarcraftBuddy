@@ -413,7 +413,9 @@ local function clear(obs, foes, goal)
   if camp.shield(obs) or camp.dress(obs) or camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
   form(obs)
   local stop = goal or here.stops[memory.stop]
-  local pack, others = field.pack(obs, 34, skipped(obs))
+  -- Only what would notice us walking by. Outside, where the dead come back
+  -- and we outlevel most of it, that is a little less.
+  local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
   local why = unready(obs, pack and 22 or 30)
   if why then
     set_phase(obs, "ready")
