@@ -251,6 +251,19 @@ local function engage(obs, unit)
     end
     return true
   end
+  -- Melee within reach that is not swinging, though the client counts the target
+  -- as attacked (Dunsyn, 15:31: attacking=0 for whole fights): order it again.
+  local melee = obs.class == 1 or obs.class == 2 or obs.class == 4 or obs.class == 7
+  if melee and unit.distance < 5 and not obs.attacking and not obs.casting_spell then
+    s.unswung = (s.unswung or 0) + 1
+    if s.unswung >= 8 then
+      if not s.told_swing then wb.log("not swinging at what we fight: attack again") s.told_swing = true end
+      s.unswung = 0
+      wb.attack(unit.guid)
+    end
+  else
+    s.unswung = 0
+  end
   if class.fight(obs, unit) then return true end
   combat.fight(obs, unit)
   return true
