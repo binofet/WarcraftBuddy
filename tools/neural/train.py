@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Behaviour cloning of the Lua policies' ability choice in a fight.
+
+    train.py <folder of recordings> <dbc folder> <output folder> [--classes 8,9] [--hold-out N] [--epochs 12]
+
+One row is one brain tick in a fight (features.in_fight). The label is what
+the policy pressed on that tick: a spell slot and a target, or nothing. Whole
+matches are held out, all characters of both sides together; the matches are
+told apart by the scoreboards that ended them.
+"""
+import argparse
+import glob
+import json
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+import features
+import wbrec
+from model import Policy
+
+ALLIANCE = (1, 3, 4, 7, 11)
+
+
+def read(path):
+    """One recording: the fight rows, their labels, and what it was not possible to label."""
+    rec = wbrec.load(path)
+    o, s = rec.obs, rec.senses
+    n = len(o)
+    button, target = np.zeros(n, "i8"), np.full(n, -1, "i8")
+    last_target, previous = np.zeros(n + 1, "u8"), np.zeros(n + 1, "u4")
+    lost = dict(casts=0, not_in_book=0, target_unseen=0, second_press=0)
+    casts = rec.actions[(rec.actions["kind"] == wbrec.CAST) & (rec.actions["origin"] == wbrec.IN_TICK) & (rec.actions["tick"] >= 0)]
+    for a in casts:
+        i = a["tick"]
+        lost["casts"] += 1
+        previous[i + 1:] = a["spell"]
+        guid = 0 if a["guid"] == o["guid"][i] else a["guid"]
+        if guid:
+            last_target[i + 1:] = guid
+        slot = np.flatnonzero(s["spells"]["spell"][i] == a["spell"])
+        if button[i]:
+            lost["second_press"] += 1
+        elif not len(slot):
+            lost["not_in_book"] += 1
+            button[i] = -1
+        else:
+            at = np.flatnonzero(o["units"]["guid"][i, :o["unit_count"][i]] == guid) if guid else []
+            if guid and not len(at):
+                lost["target_unseen"] += 1
+                button[i] = -1
+            else:
+                button[i], target[i] = slot[0] + 1, at[0] + 1 if guid else 0
+    keep = np.flatnonzero(features.in_fight(o, s) & (button >= 0))
+    ends = [x["time_ms"] for x in rec.scores if x["ended"]]
+    side = "alliance" if rec.header["race"] in ALLIANCE else "horde"
+    info = dict(name=rec.header["character"], cls=rec.header["class"], side=side, ticks=n, fight=len(keep), **lost)
+    return dict(o=o[keep], s=s[keep], button=button[keep], target=target[keep], last_target=last_target[:-1][keep],
+                previous=previous[:-1][keep], time=rec.time_ms[keep], start=rec.time_ms[0], ends=ends, info=info)
+
+
+def scores(buttons, targets, d, names, gate, train_modes):
+    """Against Lua's choice, each number beside the baselines that see no fight at all."""
+    y, t = d["button"], d["target"]
+    pressed = y > 0
+    ids = d["s"]["spells"]["spell"]
+    rows = np.arange(len(y))
+    p_none = buttons[:, 0]
+    press = 1 - p_none > gate
+    best = buttons[:, 1:].argmax(1) + 1
+    choice = np.where(press, best, 0)
+    chosen_target = targets.argmax(1)
+    truth = ids[rows, np.maximum(y - 1, 0)]
+    true_name = names.index(truth)
+    out = dict(rows=len(y), presses=int(pressed.sum()))
+    out["tick_accuracy"] = float((choice == y).mean())
+    out["tick_accuracy_never_press"] = float((y == 0).mean())
+    tp = (press & pressed).sum()
+    out["press_precision"], out["press_recall"] = float(tp / max(press.sum(), 1)), float(tp / max(pressed.sum(), 1))
+    if pressed.any():
+        at = np.flatnonzero(pressed)
+        out["spell_given_press"] = float((best[at] == y[at]).mean())
+        mode = np.array([train_modes.get(int(c), -1) for c in d["o"]["unit_class"][at]])
+        out["spell_most_frequent"] = float((mode == true_name[at]).mean())
+        out["spell_previous"] = float((names.index(d["previous"][at]) == true_name[at]).mean())
+        order = np.argsort(-buttons[at, 1:], 1)[:, :3]
+        out["spell_top3"] = float((order == y[at, None] - 1).any(1).mean())
+        aimed = at[t[at] > 0]
+        u = d["o"]["units"]
+        if len(aimed):
+            out["aimed_presses"] = len(aimed)
+            out["target_given_spell"] = float((chosen_target[aimed] == t[aimed]).mean())
+            far = np.where((u["hostile"][aimed] != 0) & (u["health"][aimed] > 1), u["distance"][aimed], 1e9)
+            out["target_nearest_enemy"] = float((far.argmin(1) + 1 == t[aimed]).mean())
+            same = u["guid"][aimed, t[aimed] - 1] == d["last_target"][aimed]
+            out["target_previous"] = float(same.mean())
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("recordings"), ap.add_argument("dbc"), ap.add_argument("out")
+    ap.add_argument("--classes", default="", help="class numbers, comma-separated; all when left out")
+    ap.add_argument("--hold-out", type=int, default=-1, help="which match to hold out, in order; the last by default")
+    ap.add_argument("--epochs", type=int, default=12)
+    ap.add_argument("--seed", type=int, default=1)
+    args = ap.parse_args()
+    torch.manual_seed(args.seed), np.random.seed(args.seed)
+    os.makedirs(args.out, exist_ok=True)
+    wanted = {int(c) for c in args.classes.split(",") if c}
+    with ProcessPoolExecutor(6) as pool:
+        recs = [r for r in pool.map(read, sorted(glob.glob(args.recordings + "/**/*.wbrec", recursive=True)))
+                if not wanted or r["info"]["cls"] in wanted]
+    # A match ends when the first of its scoreboards says so; the others follow within seconds.
+    ends = []
+    for t in sorted(t for r in recs for t in r["ends"]):
+        if not ends or t - ends[-1] > 120000:
+            ends.append(t)
+    match = [np.searchsorted(np.array(ends, "u8"), r["time"]) for r in recs]
+    whole = len(ends)
+    held = args.hold_out if args.hold_out >= 0 else max(int(m.max()) for m in match if len(m))
+    d = {k: np.concatenate([r[k] for r in recs]) for k in ("o", "s", "button", "target", "last_target", "previous")}
+    m = np.concatenate(match)
+    test = m == held
+    if test.all() or not test.any():
+        raise SystemExit(f"cannot hold out match {held}: rows per match {np.bincount(m).tolist()}")
+    # Every tenth 30 s block of the training matches chooses the epoch and the press gate.
+    clock = np.concatenate([r["time"] for r in recs]) // 30000
+    tune = ~test & (clock % 10 == 0)
+    fit = ~test & ~tune
+    if not (d["button"][tune] > 0).any() or not (d["button"][fit] > 0).any():
+        raise SystemExit("too little recorded to train and to choose the epoch on")
+
+    names = features.SpellNames(args.dbc)
+    seen = [d["s"]["spells"]["spell"][fit], d["o"]["auras"]["spell"][fit], d["s"]["unit_auras"]["spell"][fit]]
+    names.learn(np.unique(np.concatenate([np.unique(x) for x in seen])))
+    x = features.build(d["o"], d["s"], d["last_target"], names)
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    x = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")).to(device) for k, v in x.items()}
+    y, t = torch.as_tensor(d["button"]).to(device), torch.as_tensor(d["target"]).to(device)
+    net = Policy(len(names.names)).to(device)
+    opt = torch.optim.AdamW(net.parameters(), 3e-4, weight_decay=0.05)
+    rows = np.flatnonzero(fit)
+    steps = args.epochs * (len(rows) // 512 + 1)
+    plan = torch.optim.lr_scheduler.OneCycleLR(opt, 1e-3, total_steps=steps)
+
+    def batch(i):
+        return {k: v[i] for k, v in x.items()}
+
+    def loss_of(i):
+        buttons, targets = net(batch(i))
+        loss = F.cross_entropy(buttons, y[i])
+        hit = torch.nonzero(y[i] > 0).squeeze(1)
+        if len(hit):
+            loss = loss + 0.2 * F.cross_entropy(targets[hit, y[i][hit] - 1], t[i][hit])
+        return loss
+
+    @torch.no_grad()
+    def predict(rows):
+        net.eval()
+        buttons, targets = [], []
+        for i in torch.as_tensor(rows, device=device).split(2048):
+            b, g = net(batch(i))
+            spell = torch.where(y[i] > 0, y[i] - 1, b[:, 1:].argmax(1))   # The target is judged for the spell Lua chose.
+            buttons.append(b.softmax(1).cpu()), targets.append(g[torch.arange(len(i)), spell].cpu())
+        net.train()
+        return torch.cat(buttons).numpy(), torch.cat(targets).numpy()
+
+    def part(rows):
+        return {k: d[k][rows] for k in d}
+
+    tune_rows, test_rows = np.flatnonzero(tune), np.flatnonzero(test)
+    best, began = (1e9, None, 0), time.time()
+    for epoch in range(args.epochs):
+        net.train()
+        for i in torch.as_tensor(np.random.permutation(rows), device=device).split(512):
+            opt.zero_grad()
+            loss_of(i).backward()
+            torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+            opt.step(), plan.step()
+        net.eval()
+        with torch.no_grad():
+            got = float(np.average([loss_of(i).item() for i in torch.as_tensor(tune_rows, device=device).split(2048)]))
+        if got < best[0]:
+            best = (got, {k: v.detach().clone() for k, v in net.state_dict().items()}, epoch)
+    seconds = time.time() - began
+    net.load_state_dict(best[1])
+    # The gate under which the net presses about as often as Lua does.
+    b, _ = predict(tune_rows)
+    share = (d["button"][tune_rows] > 0).mean()
+    gate = float(np.quantile(1 - b[:, 0], 1 - share))
+    modes = {}
+    for c in np.unique(d["o"]["unit_class"]):
+        at = np.flatnonzero(fit & (d["button"] > 0) & (d["o"]["unit_class"] == c))
+        if len(at):
+            pressed = names.index(d["s"]["spells"]["spell"][at, d["button"][at] - 1])
+            modes[int(c)] = int(np.bincount(pressed).argmax())
+    report = dict(recordings=args.recordings, classes=sorted(wanted), matches_ended=whole, held_out=held,
+                  rows_per_match=np.bincount(m).tolist(), fit_rows=len(rows), best_epoch=best[2], train_seconds=round(seconds),
+                  parameters=sum(p.numel() for p in net.parameters()), gate=gate, seed=args.seed,
+                  fit_presses=int((d["button"][rows] > 0).sum()), most_frequent={c: names.names[v] for c, v in modes.items()},
+                  characters=[r["info"] for r in recs])
+    b, g = predict(test_rows)
+    report["held_out_scores"] = scores(b, g, part(test_rows), names, gate, modes)
+    report["by_class"] = {}
+    for c in np.unique(d["o"]["unit_class"][test_rows]):
+        at = d["o"]["unit_class"][test_rows] == c
+        report["by_class"][int(c)] = scores(b[at], g[at], part(test_rows[at]), names, gate, modes)
+    torch.save(dict(model=net.state_dict(), names=names.names, gate=gate, contract=wbrec.CONTRACT, senses=wbrec.SENSES,
+                    classes=sorted(wanted)), os.path.join(args.out, "policy.pt"))
+    with open(os.path.join(args.out, "report.json"), "w") as f:
+        json.dump(report, f, indent=1)
+    print(json.dumps({k: v for k, v in report.items() if k != "characters"}, indent=1))
+
+
+if __name__ == "__main__":
+    main()
