@@ -214,6 +214,13 @@ local function member_fight(obs, foes, role, orders)
     if obs.moving then wb.stop() end
   end
   if role == "healer" then
+    -- The engine gives up on a unit it cannot see, for a minute or more. Never
+    -- on our own: step up to them instead.
+    local last = obs.presses[1]
+    if last and last.stage == "failed" and last.reason == 47 and last.age < 1.5 and lead and lead.distance > 8 then
+      if not obs.moving then wb.approach(lead.guid, 6) end
+      return
+    end
     if combat.support(obs) then return end
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
     if lead and lead.distance < 36 and not on_me and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
@@ -658,6 +665,10 @@ function decide(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
   memory.died = nil
+  for _, m in ipairs(obs.party) do
+    if memory.avoid then memory.avoid[m.guid] = nil end
+    if memory.avoided then memory.avoided[m.guid] = nil end
+  end
   local foes = field.engaged(obs, field.ours(obs))
   if leading then lead(obs, foes) else follow(obs, foes, role) end
 end
