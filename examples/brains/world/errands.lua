@@ -239,7 +239,7 @@ end
 
 -- Of what a vendor has, the best this character can use of each kind.
 local function take_stock(obs, npc, list)
-  local sub, s, unknown, arms = ammunition(obs), {}, false, {}
+  local sub, s, unknown, arms, cheap = ammunition(obs), {}, false, {}, {}
   for _, item in ipairs(list.items) do
     local f = wb.item(item.entry)
     if not f or not f.sell_price then unknown = true end
@@ -253,11 +253,13 @@ local function take_stock(obs, npc, list)
         local have = s[kind]
         local better = not have or (kind == "bag" and (item.price or f.buy_price or 0) < have.price)
                        or (kind ~= "bag" and (f.item_level or 0) > have.level)
-        if better then s[kind] = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name } end
+        local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name }
+        if better then s[kind] = this end
+        if not cheap[kind] or this.price < cheap[kind].price then cheap[kind] = this end
       end
     end
   end
-  npc.stock, npc.arms = s, arms
+  npc.stock, npc.arms, npc.cheap = s, arms, cheap
   return not unknown
 end
 
@@ -419,6 +421,19 @@ local function needs(obs, keep)
   return n
 end
 
+-- What to buy of a kind from this vendor: the best we can use, or else the
+-- cheapest, if the purse allows. Food and drink may take a third of the purse,
+-- ammunition most of it.
+local SHARE = { ammo = 0.9, bag = 0.7, food = 0.34, drink = 0.34 }
+local function offer(obs, npc, kind)
+  local m = state()
+  local money = (kind == "ammo" and obs.money or purse(obs, m)) * SHARE[kind]
+  for _, item in ipairs({ npc.stock and npc.stock[kind] or false, npc.cheap and npc.cheap[kind] or false }) do
+    if item and item.price <= money then return item end
+  end
+  return nil
+end
+
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
   if need == "repair" then return npc.mends end
@@ -427,7 +442,7 @@ local function serves(obs, npc, need)
   if need == "arms" then return better_arm(obs, state(), npc) ~= nil end
   -- Not looked at yet: smiths sell no food; anyone else might have anything.
   if not npc.stock then return not (npc.mends and (need == "food" or need == "drink")) end
-  return npc.stock[need] ~= nil
+  return offer(obs, npc, need) ~= nil
 end
 
 -- How far a need is worth walking for. A weak one only when it is on the way;
@@ -556,13 +571,10 @@ local function buy(obs, job, npc)
                  drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < 15 end,
                  bag = function() return bag_room(obs) > 0 end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
-    local item = npc.stock[kind]
+    local item = offer(obs, npc, kind)
     job.bought = job.bought or {}
     local times = job.bought[kind] or 0
-    -- Food and drink may take a third of the purse, ammunition most of it.
-    local money = kind == "ammo" and obs.money or purse(obs, m)
-    local share = kind == "ammo" and 0.9 or kind == "bag" and 0.7 or 0.34
-    if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() and item.price <= money * share then
+    if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() then
       job.bought[kind] = times + 1
       wb.log("buying " .. item.name .. " for " .. item.price)
       wb.buy(item.entry, 1)
