@@ -95,17 +95,33 @@ local function road_index(place)
 end
 
 -- Walks to a place, by way of the road when it is far. True on arrival.
+-- The stepping stone is chosen once and kept until it is reached: choosing
+-- afresh every tick can flip between the stone behind and the one ahead.
 local function go(obs, place, near)
   if distance2(obs, place) <= near * near then return true end
   local target = place
   if distance2(obs, place) > 350 * 350 then
-    local here, there = road_index(obs), road_index(place)
-    if here ~= there then
-      local step = here + (there > here and 1 or -1)
-      if distance2(obs, ROAD[here]) > 60 * 60 and
-         (distance2(ROAD[here], place) < distance2(obs, place)) then step = here end
-      target = ROAD[step]
+    local there = road_index(place)
+    local via = memory.via
+    if not via or via.x ~= place.x or via.y ~= place.y then
+      local here = road_index(obs)
+      local index = here
+      if here ~= there then
+        local ahead = here + (there > here and 1 or -1)
+        -- Already past the nearest stone on the way to the next: skip it.
+        if distance2(obs, ROAD[ahead]) < distance2(ROAD[here], ROAD[ahead]) then index = ahead end
+      end
+      via = { x = place.x, y = place.y, index = index }
+      memory.via = via
     end
+    if distance2(obs, ROAD[via.index]) < 30 * 30 and via.index ~= there then
+      via.index = via.index + (there > via.index and 1 or -1)
+    end
+    if via.index ~= there or distance2(ROAD[there], place) < distance2(obs, place) then
+      target = ROAD[via.index]
+    end
+  else
+    memory.via = nil
   end
   local goal = memory.goal
   if not obs.moving or not goal or goal.x ~= target.x or goal.y ~= target.y then
@@ -125,6 +141,7 @@ local function dead(obs)
     return false
   end
   memory.pushing = false
+  memory.via = nil
   if not memory.at_guide then
     for _, unit in ipairs(obs.units) do
       if unit.name and string.find(unit.name, "Spirit Guide", 1, true) and unit.distance < 40 then
