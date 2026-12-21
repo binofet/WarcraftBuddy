@@ -105,7 +105,7 @@ end
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
 local function trapped(obs, s)
   local t = s.trap
-  if t and flat(t.x, t.y, obs.x, obs.y) < 25 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
+  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
   else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
   t.at = obs.tick
   if t.n < 3 or wb.cooldown(HOME_SPELL) > 0 then return false end
@@ -168,6 +168,9 @@ function M.to(obs, place, within)
     if s.circles >= 2 then
       if obs.moving then wb.stop() end
       s.x = nil
+      -- Three walks in a row out of one place that never got nearer: home by
+      -- hearthstone (Elnmir in Ban'ethil Barrow, full bags, Dolanaar 540 yd off).
+      if trapped(obs, s) then return "going" end
       return "stuck"
     end
     s.best, s.best_at, s.sent = gap, obs.tick, nil
