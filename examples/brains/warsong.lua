@@ -130,13 +130,16 @@ function decide(obs)
   end
   memory.told_end = false
   if dead(obs) then return end
-  if not obs.in_combat and combat.upkeep(obs) then return end
 
   local mine = alliance(obs.race)
   local carrying = false
   for _, aura in ipairs(obs.auras) do
     if CARRYING[aura.spell] then carrying = true end
   end
+  -- Mounting drops the flag, and the class engine mounts when a long run lies
+  -- ahead: a carrier tells it there is none.
+  if carrying then obs.move_remaining = 0 memory.mounting = nil end
+  if not obs.in_combat and combat.upkeep(obs) then return end
 
   -- The gates are shut until the battle starts.
   local home = BASE[mine]
