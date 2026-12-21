@@ -7,6 +7,7 @@
 memory = memory or {}
 local life = include("life")
 local travel = include("travel")
+local quest = include("quest")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -27,7 +28,7 @@ local side = {
 function decide(obs)
   if memory.resting then return end
   memory.shown = obs
-  travel.beware(obs)
+  if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   life.decide(obs, side)
   if obs.tick % 240 == 0 and wb.xp then
     local have, need = wb.xp()
@@ -45,7 +46,6 @@ function on_input(text)
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
   elseif text == "why" then               -- What it makes of each creature in view.
-    local quest = include("quest")
     local kinds = quest.prey(memory.shown)
     for _, u in ipairs(memory.shown.units) do
       wb.log(string.format("why %s %d lvl %d %.0fyd wanted=%s fair=%s npc=%d flags=%d dyn=%d", u.name or "?", u.entry, u.level,

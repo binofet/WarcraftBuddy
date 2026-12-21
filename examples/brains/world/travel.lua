@@ -50,17 +50,26 @@ local function closed(obs)
   return list
 end
 
--- The harness plans every route, ours and the class engine's, round these.
--- Told again now and then: it forgets them in a restart.
-function M.beware(obs)
+-- The harness plans every route, ours and the class engine's, round these:
+-- the closed places, and `foes`, circles { x, y, radius } round enemies in
+-- sight (quest.shun), which the entry policy hands in every couple of seconds.
+-- Told again now and then: the harness forgets them in a restart.
+function M.beware(obs, foes)
   local s = state()
   if not wb.avoid then return end
-  local list, sign = {}, obs.map
-  for i, f in ipairs(closed(obs)) do
-    if i <= 32 then list[i], sign = { f.x, f.y, KEEP_OFF }, sign .. string.format(":%.0f,%.0f", f.x, f.y) end
+  local list, sign = {}, { obs.map }
+  local function add(x, y, r)
+    if #list >= 32 then return end
+    list[#list + 1] = { x, y, r }
+    sign[#sign + 1] = string.format("%.0f,%.0f,%.0f", x / 12, y / 12, r / 8)    -- A few steps of theirs are no news.
   end
-  if sign ~= s.told or obs.tick < s.told_at or obs.tick - s.told_at > 240 then
-    s.told, s.told_at = sign, obs.tick
+  for _, f in ipairs(closed(obs)) do add(f.x, f.y, KEEP_OFF) end
+  for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
+  table.sort(sign, function(p, q) return tostring(p) < tostring(q) end)
+  local now = table.concat(sign, " ")
+  if now ~= s.told or not s.told_at or obs.tick < s.told_at or obs.tick - s.told_at > 240 then
+    if now ~= s.told and #list > 0 then s.sent = nil end      -- A route under way keeps its old line: ask again.
+    s.told, s.told_at = now, obs.tick
     wb.avoid(list)
   end
 end
