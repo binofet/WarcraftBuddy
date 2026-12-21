@@ -46,6 +46,8 @@ M.instances.dm = {
     { boss = 644, name = "Rhahk'Zor", x = -192.9, y = -448.2, z = 54.4 },
     { boss = 642, name = "Sneed's Shredder", x = -289.5, y = -513.0, z = 49.7 },
     { boss = 1763, name = "Gilnid", x = -177.4, y = -574.5, z = 19.3 },
+    { name = "the gunpowder", take = 5397, from = 17155, x = -106.4, y = -617.3, z = 13.8 },
+    { name = "the cannon", use = 5397, on = 16398, opens = 16397, x = -107.6, y = -659.7, z = 7.2 },
     { boss = 646, name = "Mr. Smite", x = -22.8, y = -797.3, z = 20.4 },
     { boss = 647, name = "Captain Greenskin", x = -59.6, y = -820.1, z = 41.6 },
     { boss = 639, name = "Edwin VanCleef", x = -87.4, y = -819.9, z = 39.3 },

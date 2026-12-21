@@ -473,6 +473,35 @@ local function doors(obs)
   return true
 end
 
+-- A stop that is a thing to do: `take` an item `from` an object, or `use` one
+-- `on` an object until what it `opens` is open. Returns false when it is done,
+-- or has failed five times.
+local function chore(obs, stop)
+  local held, object, opened
+  for _, item in ipairs(obs.items) do if item.entry == (stop.take or stop.use) then held = item end end
+  for _, o in ipairs(obs.objects) do
+    if o.entry == (stop.from or stop.on) then object = o end
+    if o.entry == stop.opens and not o.ready then opened = true end
+  end
+  local t = memory.chore
+  if not t or t.name ~= stop.name then t = { name = stop.name, tries = 0, walk = 0 } memory.chore = t end
+  if (stop.take and held) or opened then say(obs, "done: " .. stop.name) return false end
+  if t.at and obs.tick >= t.at and obs.tick - t.at < 32 then return true end
+  if not object or (stop.use and not held) or t.tries >= 5 or t.walk > 120 then
+    say(obs, string.format("cannot do %s: %s", stop.name, not object and "not there" or stop.use and not held and "nothing to use" or "no effect"))
+    return false
+  end
+  if object.distance > 4 then
+    t.walk = t.walk + 1
+    if not obs.moving then wb.approach(object.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  t.tries, t.at = t.tries + 1, obs.tick
+  if stop.take then wb.loot(object.guid) else wb.use_item(held.guid, object.guid) end
+  return true
+end
+
 -- Clearing the way, inside or on the last stretch outside. `goal`: where to,
 -- when not to the next stop.
 local function clear(obs, foes, goal)
@@ -544,6 +573,11 @@ local function clear(obs, foes, goal)
   if not stop then
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1])
+  end
+  if not goal and (stop.take or stop.use) and near(obs, stop, 20) then
+    if chore(obs, stop) then return end
+    memory.stop, memory.chore = memory.stop + 1, nil
+    return
   end
   if not goal and near(obs, stop, 9) then
     say(obs, string.format("stop %d reached: %s", memory.stop, stop.name))
