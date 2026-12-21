@@ -36,6 +36,13 @@ local function skin(obs)
   for _, unit in ipairs(obs.units) do
     if unit.dead and not unit.lootable and unit.distance < 25 and math.floor(unit.unit_flags / SKINNABLE) % 2 == 1 and
        (g.tried[unit.guid] or 0) < 3 then
+      g.from = g.from or {}
+      g.from[unit.guid] = g.from[unit.guid] or obs.tick
+      if obs.tick - g.from[unit.guid] > 80 then      -- Twenty seconds at most for one.
+        g.tried[unit.guid] = 9
+        if obs.moving then wb.stop() end
+        return false
+      end
       if unit.distance > 4 then
         if not obs.moving then
           g.tried[unit.guid] = (g.tried[unit.guid] or 0) + 0.5
