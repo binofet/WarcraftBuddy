@@ -86,7 +86,8 @@ local function stock(obs, aura)
 end
 
 -- Sits down to food or water when low; stays down until full or disturbed.
-function M.consume(obs)
+-- `full`: a hard fight is next, so top up what is only a little down.
+function M.consume(obs, full)
   if obs.in_combat then return false end
   local mana = obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local hp = obs.health / math.max(obs.max_health, 1)
@@ -94,8 +95,8 @@ function M.consume(obs)
   if M.aura(obs.guid, "Food") and hp < 0.98 then return true end
   if memory.ate and obs.tick >= memory.ate and obs.tick - memory.ate < 16 then return false end
   local _, item
-  if mana < 0.6 then _, item = stock(obs, 85) end
-  if not item and hp < 0.6 then _, item = stock(obs, 84) end
+  if mana < (full and 0.92 or 0.72) then _, item = stock(obs, 85) end
+  if not item and hp < (full and 0.9 or 0.6) then _, item = stock(obs, 84) end
   if not item then return false end
   if obs.moving then wb.stop() return true end
   memory.ate = obs.tick

@@ -318,8 +318,21 @@ local function form(obs)
 end
 
 -- Why the party cannot move on, or nil. `yards`: how close all must be.
+-- Whether a boss is near enough to walk into the next fight.
+local function boss_near(obs)
+  for _, unit in ipairs(obs.units) do
+    if not unit.dead and unit.hostile and unit.distance < 70 then
+      for _, stop in ipairs(here.stops) do
+        if stop.boss == unit.entry then return true end
+      end
+    end
+  end
+  return false
+end
+
 local function unready(obs, yards, all)
-  if obs.health < obs.max_health * 0.75 then return "tank hurt" end
+  local full = boss_near(obs)   -- then rest until there is nothing left to gain
+  if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
   for _, name in ipairs(expected(obs)) do
     local m, h = member(obs, name), memory.heard[name]
     -- On the last stretch to the door one who is still far behind is not waited for.
@@ -329,8 +342,8 @@ local function unready(obs, yards, all)
     if h.map ~= obs.map then return name .. " elsewhere" end
     if m.dead or h.dead then return name .. " dead" end
     if not m.in_view or m.distance > yards then return name .. " far" end
-    if m.health < m.max_health * 0.7 then return name .. " hurt" end
-    if m.power_type == 0 and m.max_power > 0 and m.power < m.max_power * (h.role == "healer" and 0.6 or 0.35) then
+    if m.health < m.max_health * (full and 0.85 or 0.7) then return name .. " hurt" end
+    if m.power_type == 0 and m.max_power > 0 and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35) then
       return name .. " out of mana"
     end
     if h.busy then return name .. " busy" end
@@ -493,7 +506,7 @@ local function clear(obs, foes, goal)
     return
   end
 
-  if camp.shield(obs) or camp.dress(obs) or camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
+  if camp.shield(obs) or camp.dress(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) then return set_phase(obs, "ready") end
   form(obs)
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
@@ -601,7 +614,7 @@ local function lead(obs, foes)
   if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
   set_phase(obs, "travel")
   form(obs)
-  if camp.dress(obs) or camp.loot(obs) or camp.consume(obs) or combat.upkeep(obs) then return end
+  if camp.dress(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then return end
   if straggling(obs) then
     if obs.moving then wb.stop() end
     return
@@ -627,7 +640,7 @@ local function follow(obs, foes, role)
   local together = st and st.map == obs.map
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
     if obs.moving and memory.going then memory.going = nil wb.stop() end
-    if not camp.loot(obs) and not camp.consume(obs) and not camp.care(obs, role) then combat.upkeep(obs) end
+    if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
     return
   end
   if orders.phase == "pull" and together then
@@ -635,7 +648,7 @@ local function follow(obs, foes, role)
     return
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
-    if camp.dress(obs) or camp.loot(obs) or camp.consume(obs) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    if camp.dress(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if camp.busy(obs) then return end
   if not st then   -- no word from the leader: make for the meeting place
