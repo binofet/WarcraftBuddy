@@ -17,6 +17,10 @@ end
 function M.ours(obs)
   local set = { [obs.guid] = true }
   for _, m in ipairs(obs.party) do set[m.guid] = true end
+  -- And our beasts and demons: what bites them fights us.
+  for _, unit in ipairs(obs.units) do
+    if not unit.hostile and string.sub(unit.guid, 1, 3) == "f14" then set[unit.guid] = true end
+  end
   return set
 end
 

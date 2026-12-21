@@ -4,6 +4,8 @@
 --
 --   wb ctl <name> brain use lua:/path/to/dungeon/party.lua
 --   wb ctl <name> brain input rest | go
+--   wb ctl <member> brain input bench         leave the party and stand by (go: come back)
+--   wb ctl <leader> brain input guest <name>  invite one who plays by hand (guest none: no more)
 --
 -- What the party is doing (`phase`):
 --   travel  everyone to the meeting place at the entrance
@@ -389,6 +391,16 @@ local function unready(obs, yards, all)
     if h.busy then return name .. " busy" end
     end
   end
+  -- A guest plays by hand and tells us nothing: wait for them within reason,
+  -- five minutes at the door and half a minute before each fight.
+  if memory.guest then
+    local m = member(obs, memory.guest)
+    local limit = all and 1200 or 120
+    if (all and not m) or (m and m.online and (not m.in_view or m.dead or m.distance > 40)) then
+      memory.guest_wait = (memory.guest_wait or 0) + 1
+      if memory.guest_wait < limit then return memory.guest .. " (guest)" end
+    end
+  end
 end
 
 -- Whether a shut door lies between us and a place, straight as the crow flies.
@@ -458,7 +470,7 @@ local function lead_fight(obs, foes)
   local r = memory.run
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
-    memory.fighting, memory.thirst = obs.time, 0
+    memory.fighting, memory.thirst, memory.guest_wait = obs.time, 0, 0
     memory.leash = { ticks = 0 }
     if not memory.plan or not memory.anchor then memory.anchor = { x = obs.x, y = obs.y, z = obs.z } end
     count("pulls")
@@ -727,6 +739,10 @@ local function shopping(obs)
 end
 
 local function lead(obs, foes)
+  -- Asked twice a minute, once there is a place in the party.
+  if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
+    wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
+  end
   if obs.map == here.map then
     if not memory.inside then
       memory.inside = true
@@ -893,6 +909,7 @@ function decide(obs)
     if memory.died.alive > 12 then memory.died = nil end
   end
   calm(obs)
+  if obs.map == here.map then camp.heel(obs) end
   local foes = field.engaged(obs, field.ours(obs))
   if leading then lead(obs, foes) else follow(obs, foes, role) end
 end
@@ -923,12 +940,17 @@ function decide(obs)
 end
 
 function on_invite(name)
-  if party and string.lower(name) == party[1] then wb.accept_invite() else wb.decline_invite() end
+  if party and string.lower(name) == party[1] and not memory.resting_order then wb.accept_invite() else wb.decline_invite() end
 end
 
 function on_input(text)
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order = nil
+  elseif text == "bench" then   -- make room for a guest
+    memory.resting_order = true wb.stop() wb.stop_attack() wb.leave_party()
+  elseif string.match(text, "^guest %a+$") then   -- to the leader: who plays along by hand, or "none"
+    local name = string.lower(string.match(text, "^guest (%a+)$"))
+    memory.guest, memory.guest_wait = name ~= "none" and name or nil, 0
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end

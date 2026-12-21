@@ -307,6 +307,15 @@ function M.trade(obs)
   return true
 end
 
+-- A pet that taunts takes the enemies off the tank: it is told not to.
+local TAUNTS = { Growl = true, Torment = true, Suffering = true }
+function M.heel(obs)
+  if obs.tick % 40 ~= 7 or not wb.pet_spells or not wb.pet or not wb.pet() then return end
+  for _, s in ipairs(wb.pet_spells() or {}) do
+    if s.autocast and TAUNTS[s.name] then return wb.pet_autocast(s.id, false) end
+  end
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M
