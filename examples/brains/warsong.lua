@@ -29,11 +29,13 @@ local BASE = {
     flag = { x = 1539.9, y = 1481.4, z = 352.7 }, hold = { x = 1530.0, y = 1478.1, z = 352.0 },
     graveyard = { x = 1415.3, y = 1554.8, z = 343.2 },
     tunnel = { x = 1377.1, y = 1459.6, z = 325.3 }, ramp = { x = 1337.7, y = 1535.1, z = 313.4 },
+    rally = { x = 1300.0, y = 1478.0, z = 316.0 },
   },
   [false] = {   -- Horde
     flag = { x = 918.5, y = 1434.0, z = 346.1 }, hold = { x = 906.5, y = 1421.5, z = 345.7 },
     graveyard = { x = 1029.1, y = 1387.5, z = 340.8 },
     tunnel = { x = 1064.3, y = 1461.2, z = 320.0 }, ramp = { x = 1085.1, y = 1366.2, z = 319.8 },
+    rally = { x = 1134.0, y = 1462.5, z = 314.0 },
   },
 }
 -- World states: 1 at home, 2 carried, 3 on the ground.
@@ -49,6 +51,8 @@ local GUARD_ORDER = { [3] = 1, [9] = 2, [5] = 3, [8] = 4, [7] = 5, [1] = 6, [2] 
 local GUARDS = 0.3           -- of the team
 local ESCORT_HEALERS = 2     -- stay with a carrier who has to wait at home
 local ESCORT_FIGHTERS = 1
+local PARTY = 4              -- how many cross the middle together
+local PATIENCE = 20          -- seconds to wait for them
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 
@@ -202,11 +206,13 @@ end
 -- What we should be doing. `ours` and `theirs` are the states of the flags.
 local function duty_of(obs, team, carrier, ours, theirs, mine)
   local guards, healers, me_guard = 0, 0, false
+  for _, mate in ipairs(team) do mate.guard = nil end
   local wanted = math.floor(#team * GUARDS)
   for _, mate in ipairs(team) do
     if guards < wanted and not (HEALER[mate.class] and healers > 0) then
       guards = guards + 1
       if HEALER[mate.class] then healers = healers + 1 end
+      mate.guard = true
       if mate.me then me_guard = true end
     end
   end
@@ -265,6 +271,46 @@ local function run_to(obs, side, out, into, place, near)
   if (first.x - obs.x) * way > 8 then go(obs, first, 6) return false end
   if (second.x - obs.x) * way > 8 then go(obs, second, 6) return false end
   return go(obs, place or to.flag, near or 3)
+end
+
+-- Crossing one at a time only feeds the other side. Those bound for the enemy
+-- base meet on our side of the middle and go on once enough of them are
+-- there, everyone who can come has, or the wait has been long enough. True
+-- while waiting.
+local function rally(obs, team, mine)
+  local place, way = BASE[mine].rally, mine and -1 or 1
+  local past = (obs.x - place.x) * way
+  if past < -60 then memory.rallied, memory.waiting = nil, nil return false end      -- not there yet
+  if past > 25 or memory.rallied then memory.rallied = memory.rallied or obs.time return false end
+  local here, coming = 1, 0
+  for _, mate in ipairs(team) do
+    if not mate.me and mate.hp > 0 and not mate.carry and not mate.guard then
+      local gap = apart(mate.x, mate.y, obs.x, obs.y)
+      if gap < 40 then here = here + 1
+      elseif (mate.x - place.x) * way < 0 then coming = coming + 1 end
+    end
+  end
+  memory.waiting = memory.waiting or obs.time
+  if here >= PARTY or coming == 0 or obs.time - memory.waiting > PATIENCE then
+    memory.rallied, memory.waiting = obs.time, nil
+    return false
+  end
+  go(obs, combat.spot(obs, place, 8), 3)
+  return true
+end
+
+-- Whether a fight met on the way is worth having: they are on us or on a
+-- teammate beside us, or there are at least as many of us here as of them.
+local function worth(obs, mine)
+  local near, us, them = {}, 1, 0
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and not unit.dead and unit.health > 1 and unit.distance < 30 then
+      if alliance(unit.race) == mine then us = us + 1 near[unit.guid] = true else them = them + 1 end
+    end
+  end
+  return function(foe)
+    return foe.targeting_me or foe.distance < 10 or near[foe.target] or (us >= them and foe.distance < 25)
+  end
 end
 
 local function indoors(obs)
@@ -361,14 +407,15 @@ local function escort(obs, field, mine, carrier, foes, units)
   go(obs, combat.spot(obs, carrier, 7), 3)
 end
 
-local function hunt(obs, field, mine, thief_unit, foes)
+local function hunt(obs, field, mine, thief_unit, foes, team)
   if thief_unit then fight(obs, thief_unit) return end
   local seen = memory.ours and obs.time - memory.ours.at < 4 and memory.ours or
                memory.thief and obs.time - memory.thief.at < 6 and memory.thief
-  local enemy = foes(20, function(foe) return foe.targeting_me or foe.distance < 8 end)
+  local enemy = foes(30, worth(obs, mine))
   if enemy then fight(obs, enemy) return end
   if not obs.in_combat and combat.upkeep(obs) then return end
   if seen and apart(obs.x, obs.y, seen.x, seen.y) < 200 then go(obs, seen, 3) return end
+  if team and rally(obs, team, mine) then return end
   if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 8) then
     enemy = foes(40)
     if enemy then fight(obs, enemy) else go(obs, combat.spot(obs, BASE[not mine].flag, 12), 3) end
@@ -386,14 +433,16 @@ local function guard(obs, field, mine, foes)
   go(obs, combat.spot(obs, { x = flag.x + (turn - 1) * 6, y = flag.y + (turn % 2) * 6, z = flag.z }, 6), 3)
 end
 
-local function attack(obs, field, mine, foes)
+local function attack(obs, field, mine, foes, team)
   local flag = BASE[not mine].flag
   local there = apart(obs.x, obs.y, flag.x, flag.y)
-  -- On the way, only fight who is on us or in the way; in their room, anyone.
-  local enemy = foes(30, function(foe) return there < 45 or foe.targeting_me or foe.distance < 10 end)
+  -- On the way, only fights worth having; in their room, anyone.
+  local fair = worth(obs, mine)
+  local enemy = foes(30, function(foe) return there < 45 or fair(foe) end)
   if enemy then fight(obs, enemy) return end
   if not obs.in_combat and combat.upkeep(obs) then return end
   if there > 60 and not obs.in_combat and rune(obs, obs.health < obs.max_health * 0.5) then return end
+  if rally(obs, team, mine) then return end
   if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 6) then
     go(obs, combat.spot(obs, flag, 10), 3)
   end
@@ -477,9 +526,9 @@ function decide(obs)
   local duty = duty_of(obs, team, carrier, ours, theirs, mine)
   memory.duty = duty
   if duty == "escort" then escort(obs, field, mine, carrier, foes, units)
-  elseif duty == "hunt" then hunt(obs, field, mine, thief_unit, foes)
+  elseif duty == "hunt" then hunt(obs, field, mine, thief_unit, foes, team)
   elseif duty == "guard" then guard(obs, field, mine, foes)
-  else attack(obs, field, mine, foes) end
+  else attack(obs, field, mine, foes, team) end
 end
 
 function on_input(text)
