@@ -233,6 +233,29 @@ end
 
 -- ---------------------------------------------------------------- who is where
 
+-- Of what a vendor has, the best this character can use of each kind.
+local function take_stock(obs, npc, list)
+  local sub, s, unknown = ammunition(obs), {}, false
+  for _, item in ipairs(list.items) do
+    local f = wb.item(item.entry)
+    if not f or not f.sell_price then unknown = true end
+    if f and (f.required_level or 0) <= obs.level then
+      local kind = provision(item.entry)
+      if f.class == 6 and f.subclass == sub then kind = "ammo" end
+      if f.class == 1 and f.subclass == 0 then kind = "bag" end
+      -- The best we can use; of bags, the cheapest.
+      if kind then
+        local have = s[kind]
+        local better = not have or (kind == "bag" and (item.price or f.buy_price or 0) < have.price)
+                       or (kind ~= "bag" and (f.item_level or 0) > have.level)
+        if better then s[kind] = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name } end
+      end
+    end
+  end
+  npc.stock = s
+  return not unknown
+end
+
 -- Everyone within reach who offers a service, met or not, from the harness's
 -- reference table: asked again each minute as we move. It is a hint, not a
 -- promise: whoever is not there when we come is struck off.
@@ -246,6 +269,16 @@ local function look_up(obs, m)
                             sells = bit(r.npc_flags, VENDOR), mends = bit(r.npc_flags, REPAIRS),
                             grocer = bit(r.npc_flags, 0x100) or bit(r.npc_flags, 0x200) }
       end
+    end
+  end
+  -- What the vendors carry, from the same reference; the open window corrects it.
+  for entry, n in pairs(m.npcs) do
+    if n.sells and n.map == obs.map and not n.shelf and wb.vendor_stock and travel.distance(obs, n) < 900 then
+      local goods = {}
+      for _, id in ipairs(wb.vendor_stock(entry) or {}) do goods[#goods + 1] = { entry = id } end
+      -- Item facts arrive a moment after they are first asked for: look again next minute.
+      if #goods == 0 or take_stock(obs, n, { items = goods }) then n.shelf = true end
+      if #goods == 0 then n.stock = nil end
     end
   end
   add(wb.services(CLASS_TRAINER, obs.class, 4), true)
@@ -400,26 +433,6 @@ local function take_lesson(obs, job, unit)
   m.trained, m.owed, m.next_level, m.next_cost = obs.level, owed, next_level, next_cost
   job.wanted.train = nil
   return true
-end
-
-local function take_stock(obs, npc, list)
-  local sub, s = ammunition(obs), {}
-  for _, item in ipairs(list.items) do
-    local f = wb.item(item.entry)
-    if f and (f.required_level or 0) <= obs.level then
-      local kind = provision(item.entry)
-      if f.class == 6 and f.subclass == sub then kind = "ammo" end
-      if f.class == 1 and f.subclass == 0 then kind = "bag" end
-      -- The best we can use; of bags, the cheapest.
-      if kind then
-        local have = s[kind]
-        local better = not have or (kind == "bag" and item.price < have.price)
-                       or (kind ~= "bag" and (f.item_level or 0) > have.level)
-        if better then s[kind] = { entry = item.entry, price = item.price, level = f.item_level or 0, name = f.name } end
-      end
-    end
-  end
-  npc.stock = s
 end
 
 local function buy(obs, job, npc)
