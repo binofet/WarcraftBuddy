@@ -51,6 +51,14 @@ function on_input(text)
       wb.log(string.format("why %s %d lvl %d %.0fyd wanted=%s fair=%s npc=%d flags=%d dyn=%d", u.name or "?", u.entry, u.level,
         u.distance, tostring(kinds[u.entry]), tostring(quest.fair(memory.shown, u)), u.npc_flags, u.unit_flags, u.dynamic_flags))
     end
+  elseif string.find(text, "^route ") then  -- "route x y z cx cy": how near the way there passes to cx cy.
+    local n = {}
+    for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
+    local r, why = wb.path(n[1], n[2], n[3])
+    local near = math.huge
+    for _, p in ipairs(r and r.points or {}) do near = math.min(near, math.sqrt((p[1] - n[4]) ^ 2 + (p[2] - n[5]) ^ 2)) end
+    wb.log(r and string.format("route %.0f yd, %d points, partial=%s, nearest point %.0f yd", r.length, #r.points, tostring(r.partial), near)
+           or "route: " .. tostring(why))
   else
     error("unknown input: " .. text)
   end
