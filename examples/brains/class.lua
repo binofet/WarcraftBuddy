@@ -587,8 +587,18 @@ function M.fight(o, e)
     end
   end
   if holding() then   -- stand still
-  elseif c.closing and not obs.moving then
-    wb.approach(e.guid, ranged and reach - 4 or 2.5)
+  elseif c.closing then
+    -- From a standstill, or when a walk begun before the fight is carrying us away
+    -- from it (the enemy follows, and its neighbours join): at most once a second.
+    local was = memory.closing_on
+    local away = obs.moving and was and was.guid == e.guid and e.distance > was.d + 0.5 and
+                 obs.tick >= was.asked and obs.tick - was.asked >= 4
+    local asked = was and was.guid == e.guid and was.asked or -100
+    if not obs.moving or away then
+      wb.approach(e.guid, ranged and reach - 4 or 2.5)
+      asked = obs.tick
+    end
+    memory.closing_on = { guid = e.guid, d = e.distance, asked = asked }
     memory.ring = nil
   elseif not ranged and not c.closing and not obs.moving and not e.moving and memory.ring ~= e.guid then
     -- In reach of something standing still: step once to our own side of it,
