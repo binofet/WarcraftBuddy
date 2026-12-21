@@ -230,8 +230,26 @@ local function wander(obs, set)
   end
 end
 
+-- What each tick was spent on, for `brain input report`. A tick is idle when
+-- the body stood still for over two seconds with nothing under way.
+local function measure(obs)
+  local n = w.count
+  n.ticks = (n.ticks or 0) + 1
+  local e = memory.errands
+  local busy = obs.moving or obs.in_combat or obs.casting_spell or obs.dead or obs.ghost or (e and (e.resting or e.job))
+  w.still = not busy and (w.still or 0) + 1 or 0
+  if w.still > 8 then n.idle = (n.idle or 0) + 1 end
+  if obs.dead or obs.ghost then n.dead = (n.dead or 0) + 1 end
+  if e and e.resting then n.rest = (n.rest or 0) + 1 end
+  if e and e.job then n.errand = (n.errand or 0) + 1 end
+  if obs.in_combat then n.combat = (n.combat or 0) + 1 end
+  if obs.free_slots == 0 then n.full = (n.full or 0) + 1 end
+end
+
 function decide(obs)
   if memory.resting then return end
+  measure(obs)
+  w.last = { level = obs.level, money = obs.money }
   if obs.dead or obs.ghost then return recover(obs) end
   if w.level ~= obs.level then
     wb.log(string.format("level %d after %d quests, %d deaths, %d copper", obs.level, w.count.quests or 0, w.count.deaths or 0, obs.money))
@@ -265,5 +283,11 @@ function on_input(text)
     memory.resting = true
     wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
+  elseif text == "report" then
+    local n, out = w.count, {}
+    for _, k in ipairs({ "ticks", "combat", "rest", "errand", "idle", "dead", "full", "deaths", "quests" }) do
+      out[#out + 1] = k .. "=" .. (n[k] or 0)
+    end
+    wb.log(string.format("report level=%d money=%d %s", w.last.level, w.last.money, table.concat(out, " ")))
   else error("unknown input: " .. text) end
 end
