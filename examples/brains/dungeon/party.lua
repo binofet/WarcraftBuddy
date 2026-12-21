@@ -124,6 +124,19 @@ end
 
 -- -------------------------------------------------------------- fighting
 
+-- What sends enemies running. In a dungeon they come back with the next room,
+-- so the class engine is told these are not to be had just now.
+local SCARES = { "Psychic Scream", "Fear", "Howl of Terror", "Intimidating Shout" }
+
+local function calm(obs)
+  if obs.map ~= here.map then return end
+  memory.shy = memory.shy or {}
+  for _, name in ipairs(SCARES) do
+    local id = camp.known(name)
+    if id then memory.shy[id] = { at = obs.tick, wait = 8 } end
+  end
+end
+
 -- Whom to kill: what is casting or can, what is nearly dead, what is near;
 -- the one we are on unless another is clearly better; a boss after its adds.
 local function kill_order(obs, foes)
@@ -677,6 +690,7 @@ function decide(obs)
     memory.died.alive = (memory.died.alive or 0) + 1
     if memory.died.alive > 12 then memory.died = nil end
   end
+  calm(obs)
   local foes = field.engaged(obs, field.ours(obs))
   if leading then lead(obs, foes) else follow(obs, foes, role) end
 end
