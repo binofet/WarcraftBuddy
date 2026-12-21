@@ -70,8 +70,9 @@ local function recover(obs)
   s.ghost_at = s.ghost_at or obs.tick
   local corpse = obs.corpse
   -- Seven minutes a ghost: take the spirit healer. Up to level ten that leaves
-  -- no sickness, so a long walk back is not worth it either.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or corpse and corpse.distance > 150))
+  -- no sickness, but it wears the gear by a quarter: only when the body is far
+  -- or lies where we were just killed twice.
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or corpse and corpse.distance > 400))
   if long or not corpse or not corpse.same_map then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer and (s.healer_tries or 0) < 8 then

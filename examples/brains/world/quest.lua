@@ -430,6 +430,7 @@ local function strength(obs)
   end
   local fit = obs.health / math.max(obs.max_health, 1)
   if obs.power_type == 0 then fit = math.min(fit, 0.4 + obs.power / math.max(obs.max_power, 1)) end
+  if memory.errands and memory.errands.broken then can = can * 0.6 end      -- A broken weapon hits like a fist.
   return can * (0.4 + 0.6 * fit)
 end
 
