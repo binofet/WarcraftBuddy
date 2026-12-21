@@ -186,16 +186,38 @@ local function choose_sleeper(obs, foes)
   local someone = false
   for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
   if not someone or #foes < 2 then return nil end
-  if find(foes, memory.sleeper) and memory.sleeper ~= memory.target then return memory.sleeper end
+  local now = find(foes, memory.sleeper)
+  if now then
+    -- Not asleep after eight seconds: it cannot be done to this one.
+    local spelled = false
+    for _, spell in pairs(CONTROL) do if camp.aura(now.guid, spell) then spelled = true end end
+    memory.sleepless = memory.sleepless or {}
+    if spelled then memory.slept_at = obs.tick
+    elseif obs.tick - (memory.slept_at or obs.tick) > 32 then memory.sleepless[now.guid] = true now = nil end
+  end
+  if now and memory.sleeper ~= memory.target then return memory.sleeper end
   if #foes < 3 then return nil end
   local best
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
     local fine = unit.guid ~= memory.target and unit.health > unit.max_health * 0.8 and
-                 unit.max_health < obs.max_health * 4 and kind ~= nil and SLEEPS[kind.type] == true
+                 unit.max_health < obs.max_health * 4 and kind ~= nil and SLEEPS[kind.type] == true and
+                 (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid])
+    for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
+  if best then memory.slept_at = obs.tick end
   return best and best.guid
+end
+
+-- A blow at everything around wakes the one we put to sleep.
+local function gently(obs, foes, guid)
+  local id = camp.known("Thunder Clap")
+  local unit = id and find(foes, guid)
+  if unit and unit.distance < 12 then
+    memory.shy = memory.shy or {}
+    memory.shy[id] = { at = obs.tick, wait = 8 }
+  end
 end
 
 -- The controller's part. Returns true when it used the tick.
@@ -463,6 +485,7 @@ local function lead_fight(obs, foes)
   set_phase(obs, "fight")
   local sleeper = choose_sleeper(obs, foes)
   if sleeper ~= memory.sleeper then memory.sleeper, memory.changed = sleeper, true end
+  gently(obs, foes, sleeper)
   tank_fight(obs, awake(foes, sleeper))
 end
 
