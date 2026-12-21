@@ -5,6 +5,7 @@
 // number can share a loop, which is how a whole population of background
 // characters fits in a handful of processes.
 #pragma once
+#include <array>
 #include <functional>
 #include <memory>
 #include <string>
@@ -213,6 +214,7 @@ class Character : public ActionSink {
   std::string vendor_text();
   std::string dialog_text();
   const SpellData* spells_ = nullptr;
+  std::array<uint32_t, 144> buttons_{};   // The server's action bars for this character.
   Loop::TimerId names_timer_ = 0;
   void names_tick();
   std::string spell_label(uint32_t id) const;

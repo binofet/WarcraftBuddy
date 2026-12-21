@@ -28,6 +28,7 @@
 -- the policy from asking for what it already knows will be refused.
 
 local M = {}
+local bars = include("bars")
 
 local GCD_TICKS = 6          -- 1.5 s at four ticks a second
 local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue", [5] = "priest",
@@ -130,8 +131,15 @@ local function settle()
         memory.blind = { guid = on, tick = obs.tick, n = n + 1 }
         -- Still no line of sight after closing in: it is somewhere we cannot
         -- get to (another floor, a ledge). Leave it alone for a minute, and
-        -- for twice as long each time it happens again, up to ten.
-        if n >= 2 then
+        -- for twice as long each time it happens again, up to ten. Enemies
+        -- only: a teammate behind a corner is still ours to heal, and we keep
+        -- closing in on them (a healer that gave up on her tank let him die).
+        local enemy = false
+        for _, unit in ipairs(obs.units) do
+          if unit.guid == on then enemy = unit.hostile ~= false end
+        end
+        if n >= 2 and not enemy then memory.blind.n = 2 end
+        if n >= 2 and enemy then
           memory.avoid, memory.avoided = memory.avoid or {}, memory.avoided or {}
           local times = math.min((memory.avoided[on] or 0) + 1, 4)
           memory.avoided[on] = times
@@ -344,7 +352,7 @@ function c.hurt(below, yards)
   if c.hp < least then worst, least = "self", c.hp end
   for _, unit in ipairs(obs.units) do
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
-       unit.distance <= (yards or 38) and not M.avoided(obs, unit.guid) then
+       unit.distance <= (yards or 38) then
       local part = unit.health / unit.max_health
       if part < least then worst, least = unit, part end
     end
@@ -440,6 +448,7 @@ end
 
 function M.rest(o)
   begin(o, nil)
+  if bars then bars.arrange(o, book, mount) end   -- for whoever watches this character in a game client
   local cls = class_of()
   if not cls then return false end
   -- Casting the mount: hold still until it is done.

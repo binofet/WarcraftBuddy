@@ -280,6 +280,7 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
           p->hits = hits;
           p->misses = misses;
           settle(*p, Press::Stage::launched, now_ms);
+          ++launches_[p->spell];
         }
       return true;
     }

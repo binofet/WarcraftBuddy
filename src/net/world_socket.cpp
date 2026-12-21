@@ -41,8 +41,16 @@ void WorldSocket::enable_encryption(const SessionKey& key) {
   encrypted_ = true;
 }
 
+void WorldSocket::note(uint32_t opcode, ByteView body, bool out) {
+  --capture_left_;
+  Wire w{Loop::clock_ms(), static_cast<uint16_t>(opcode), out, static_cast<uint8_t>(std::min<size_t>(body.size(), 255)), {}};
+  std::memcpy(w.head, body.data(), std::min<size_t>(body.size(), sizeof w.head));
+  wire_.push_back(w);
+}
+
 bool WorldSocket::send(uint32_t opcode, ByteView body) {
   if (!stream_.is_open() || body.size() + 4 >= kMaxOutbound) return false;
+  if (capture_left_) note(opcode, body, true);
   uint8_t packet[kMaxOutbound + 6];
   auto size = static_cast<uint16_t>(body.size() + 4);
   packet[0] = static_cast<uint8_t>(size >> 8);  // Size is big-endian,
@@ -92,6 +100,7 @@ void WorldSocket::on_data() {
     header_have_ = 0;
     ++packets_in_;
     bytes_in_ += header_len_ + body_len;
+    if (capture_left_) note(opcode, in.first(body_len), false);
     if (events_.packet) events_.packet(opcode, in.first(body_len));
     if (!stream_.is_open()) return;  // The handler closed us; the buffer is gone.
     stream_.consume(body_len);

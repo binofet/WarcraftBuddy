@@ -236,11 +236,12 @@ uint64_t Errands::buy(uint32_t entry, uint32_t count, uint64_t now_ms) {
   return post(e, op::CMSG_BUY_ITEM, w);
 }
 
-uint64_t Errands::repair(uint64_t npc, uint64_t now_ms) {
+uint64_t Errands::repair(uint64_t npc, uint64_t now_ms, uint64_t item) {
   Errand& e = begin(Errand::Kind::repair, npc, 0, 0, now_ms);
   e.count = holdings(world_, *self_).damaged();
+  e.arg = item ? 1 : 0;   // One item asked for: done when one fewer is damaged.
   Writer w(17);
-  w.u64(npc).u64(0).u8(0);  // Every item, from the character's own purse.
+  w.u64(npc).u64(item).u8(0);  // One item or (0) every item, from the character's own purse.
   return post(e, op::CMSG_REPAIR_ITEM, w);
 }
 
@@ -287,7 +288,7 @@ void Errands::poll(uint64_t now_ms) {
       }
       case Errand::Kind::repair: {
         uint32_t damaged = look().damaged();
-        if (!damaged) {
+        if (!damaged || (e.arg && damaged < e.count)) {
           settle(e, Errand::Stage::done, now_ms);
         } else if (late) {
           e.note = strf("%u item(s) still damaged", damaged);
