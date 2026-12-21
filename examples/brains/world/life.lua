@@ -411,15 +411,15 @@ local function witness(obs)
   if not f then
     f = { at = obs.tick, doing = s.doing or "?", hp = 100 * obs.health / math.max(obs.max_health, 1), n = 0,
           mp = 100 * obs.power / math.max(obs.max_power, 1), x = obs.x, y = obs.y, pulled = s.foe and s.fought and obs.tick - s.fought < 8 }
-    -- How far the others stood from the first one when it began.
+    -- How far the others stood when it began: from the one we pulled, else from us.
+    local first = obs
     for _, a in ipairs(obs.units) do
-      if a.guid == s.foe then
-        for _, b in ipairs(obs.units) do
-          if b.hostile and not b.dead and not b.is_player and b.guid ~= a.guid then
-            local d = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
-            if d < 60 then f.others = (f.others or "") .. string.format(" %.0f", d) end
-          end
-        end
+      if f.pulled and a.guid == s.foe then first = a end
+    end
+    for _, b in ipairs(obs.units) do
+      if b.hostile and not b.dead and not b.is_player and b.guid ~= first.guid then
+        local d = math.sqrt((first.x - b.x) ^ 2 + (first.y - b.y) ^ 2)
+        if d < 60 then f.others = (f.others or "") .. string.format(" %.0f", d) end
       end
     end
     local g = memory.quest.goal

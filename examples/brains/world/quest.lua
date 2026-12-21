@@ -841,7 +841,7 @@ local function round(obs, go)
   local goal = q.goal
   if goal then
     local quest = in_log(obs, goal.quest)
-    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete then
+    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) then
       goal, q.goal = nil, nil
     end
   end
