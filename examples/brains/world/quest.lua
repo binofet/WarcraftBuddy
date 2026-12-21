@@ -56,12 +56,17 @@ end
 
 -- "Plainstrider Meat" and "Kill 8 Mottled Boars" both name their creature.
 -- Until a drop has been seen, that is the best guess at who carries what.
+-- Whole words only (a plural "s" allowed), or every "locate" has a cat in it.
+local function word_in(name, text)
+  name = string.gsub(string.lower(name), "%W", "%%%0")
+  return string.find(string.lower(text), "%f[%a]" .. name .. "s?%f[%A]") ~= nil
+end
+
 local function named_in(name, text)
   if not name or not text or #name < 4 then return false end
-  name, text = string.lower(name), string.lower(text)
-  if string.find(text, name, 1, true) then return true end
+  if word_in(name, text) then return true end
   local last = string.match(name, "(%a+)$")            -- "Adult Plainstrider" -> "plainstrider"
-  return last ~= nil and #last > 4 and string.find(text, last, 1, true) ~= nil
+  return last ~= nil and #last > 4 and word_in(last, text)
 end
 
 local function unfinished_items(obs)
@@ -174,6 +179,8 @@ function M.see(obs)
     end
   end
   learn_drops(obs, q)
+  q.things = q.things or {}
+  for _, object in ipairs(obs.objects) do q.things[object.entry] = true end
   q.corpses = {}
   for _, unit in ipairs(obs.units) do
     if not unit.is_player and unit.entry ~= 0 then
@@ -294,9 +301,36 @@ local function talk_to(obs, unit)
   return false
 end
 
+-- Boards, posters and graves that give or take quests carry no mark we are
+-- shown; what they are for is looked up.
+local boards = {}
+local function board_has(obs, entry)
+  local q = store()
+  local list = boards[entry]
+  if not list then
+    list = wb.quests_of and wb.quests_of(entry, "object") or {}
+    boards[entry] = list
+  end
+  for _, row in ipairs(list) do
+    local mine = in_log(obs, row.quest)
+    if row.ender and mine and mine.complete then return "reward" end
+    if not row.ender and not mine and not (q.finished and q.finished[row.quest]) and #obs.quests < LOG_FULL then
+      local facts = wb.quest(row.quest)
+      if facts and facts.level <= obs.level + 3 then return "offer" end
+    end
+  end
+end
+
 local function talk(obs)
   local q = store()
   local best
+  for _, object in ipairs(obs.objects) do
+    local skip = q.skip[object.guid]
+    if object.type == 2 and object.distance < 60 and not (skip and obs.tick < skip) then
+      local what = board_has(obs, object.entry)
+      if what then best = { guid = object.guid, distance = object.distance, quest = what } break end
+    end
+  end
   for _, unit in ipairs(obs.units) do
     local skip = q.skip[unit.guid]
     local marked = unit.quest == "reward" or (unit.quest == "offer" and #obs.quests < LOG_FULL)
@@ -442,11 +476,16 @@ local function places(obs, quest, add)
   if quest.complete then
     marked(quest, true, add)
     -- Who takes it: known outright, or named in the text ("Speak with Gornek").
-    local ends = wb.quest_enders and wb.quest_enders(quest.id)
-    for _, entry in ipairs(ends or {}) do
-      for _, p in ipairs(wb.spawns(entry, 4) or {}) do add(obs.map, p.x, p.y, p.z) end
+    local sure = false
+    for _, who in ipairs(wb.quest_givers and wb.quest_givers(quest.id) or {}) do
+      if who.ender then
+        for _, p in ipairs((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 4) or {}) do
+          add(obs.map, p.x, p.y, p.z)
+          sure = true
+        end
+      end
     end
-    if ends and #ends > 0 then return end
+    if sure then return end
     local facts = wb.quest(quest.id)
     for _, g in pairs(q.givers) do
       if g.mark == "reward" or named_in(g.name, facts and facts.objectives) then add(g.map, g.x, g.y, g.z) end
@@ -465,8 +504,24 @@ local function places(obs, quest, add)
       else
         for _, p in ipairs(q.spots[o.id] or {}) do add(p.map, p.x, p.y, p.z) end
       end
+    elseif not o.done and o.kind == "gameobject" then
+      for _, p in ipairs(wb.object_spawns and wb.object_spawns(o.id, 24) or {}) do
+        add(obs.map, p.x, p.y, p.z)
+        known = true
+      end
     elseif not o.done and o.kind == "item" then
       items[#items + 1] = { item = o.id, quest = quest.id }
+    end
+  end
+  -- Items that lie about in things we have come across: go to more of those.
+  for entry in pairs(#items > 0 and q.things or {}) do
+    local facts = wb.object and wb.object(entry)
+    for _, id in ipairs(facts and facts.quest_items or {}) do
+      for _, need in ipairs(items) do
+        if need.item == id then
+          for _, p in ipairs(wb.object_spawns(entry, 24) or {}) do add(obs.map, p.x, p.y, p.z) end
+        end
+      end
     end
   end
   if #items > 0 then
@@ -607,7 +662,7 @@ local function trick(quest, objective)
   end
   local best
   for _, s in ipairs(tricks) do
-    if string.find(text, string.lower(s.name), 1, true) and (not best or s.level > best.level) then best = s end
+    if word_in(s.name, text) and (not best or s.level > best.level) then best = s end
   end
   return best, text
 end
@@ -620,11 +675,11 @@ local function use_tricks(obs)
       for _, o in ipairs(quest.objectives) do
         local spell, text
         if o.kind == "creature" and not o.done then spell, text = trick(quest, o) end
-        if spell and wb.cooldown(spell.id) == 0 then
+        if spell and wb.cooldown(spell.id) == 0 and obs.tick >= (q.trick_ready and q.trick_ready[spell.id] or 0) then
           local facts = wb.spell(spell.id)
           local reach = facts.range > 5 and math.min(facts.range, facts.range_friend > 0 and facts.range_friend or 99, 25) or 5
           for _, unit in ipairs(obs.units) do
-            if not unit.is_player and not unit.dead and unit.name and string.find(text, string.lower(unit.name), 1, true) and
+            if not unit.is_player and not unit.dead and unit.name and word_in(unit.name, text) and
                not (q.wrong[unit.guid] and obs.tick < q.wrong[unit.guid]) then
               if unit.distance > reach then
                 if not obs.moving then wb.approach(unit.guid, reach - 1) end
@@ -632,6 +687,8 @@ local function use_tricks(obs)
                 wb.stop()
               else
                 q.tricked = obs.tick
+                q.trick_ready = q.trick_ready or {}      -- The server does not always say what a cooldown is.
+                q.trick_ready[spell.id] = obs.tick + (facts.cooldown or 0) * 4 + 8
                 q.tries = q.tries or {}
                 q.tries[unit.guid] = (q.tries[unit.guid] or 0) + 1
                 if q.tries[unit.guid] >= 4 then q.wrong[unit.guid], q.tries[unit.guid] = obs.tick + 2400, nil end
@@ -651,6 +708,8 @@ end
 local function settle(obs, q)
   if q.handing and not in_log(obs, q.handing.id) then
     q.done = q.done + 1
+    q.finished = q.finished or {}
+    q.finished[q.handing.id] = true
     q.handing = nil
     q.rounds = 0
     q.skip = {}                  -- The next in the chain may be on offer where nothing was before.
