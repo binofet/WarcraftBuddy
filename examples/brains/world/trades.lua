@@ -18,7 +18,7 @@ local CRAFTS = {
   { line = 393, spell = "Skinning", lesson = "Apprentice Skinner", tool = 7005, level = 5,
     teachers = { ["Helene Peltskinner"] = true, ["Maris Granger"] = true, ["Balthus Stoneflayer"] = true, ["Radnaal Maneweaver"] = true,
                  ["Eladriel"] = true, ["Gurf"] = true, ["Thuwd"] = true, ["Rand Rhobart"] = true, ["Yonn Deepcut"] = true,
-                 ["Dranh"] = true, ["Mooranta"] = true, ["Killian Hagey"] = true } },
+                 ["Dranh"] = true, ["Mooranta"] = true, ["Killian Hagey"] = true, ["Mathreyn"] = true } },
 }
 local PROFESSION_TRAINER = 0x40
 local SPARE = 60              -- coppers left over once lesson and tool are paid
