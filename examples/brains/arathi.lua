@@ -1,41 +1,64 @@
 -- Arathi Basin, played by every character on both sides from this one file.
 --
--- Each character is given one of the five bases by its guid, runs there, and
--- takes the banner if it is not already its side's. Half of them then stay to
--- hold it and the other half move on to the next base. Everyone fights the
--- enemy players they meet, and the dead wait at a graveyard's spirit guide.
+-- The raid leader is the captain. Everyone tells it once a second where they
+-- are and how many enemies they see at the base they are near; it reads who
+-- holds what from the world states, decides how many each base needs, and
+-- tells everyone where to go. A character with no word from a captain picks
+-- a base by itself.
+--
+--   three bases are the goal: hold what we have, then take the easiest others
+--   an assault on a base of ours is answered with one more than attack it
+--   a taker (Opening, eight seconds) is hit by everyone who can reach them
+--   on the road we ride past fights that are not at a base
 --
 --   wb ctl <name> brain use lua:/path/to/arathi.lua
---   wb ctl <name> brain input rest | go
+--   wb ctl <name> brain input rest | go | 1..5 (hold that base)
 
-memory = memory or { resting = false, goal = nil, queued_at = -100, deaths = 0, told_end = false,
-                     node = nil, held_since = nil, taken = 0 }
+memory = memory or {}
+memory.queued_at = memory.queued_at or -100
+memory.deaths = memory.deaths or 0
+memory.team = memory.team or {}     -- captain: peer name -> its last report
+memory.seen = memory.seen or {}     -- captain: base -> enemies last seen there
+
+local combat = include("combat")
+local busy = combat.busy
+local mounted = wb.mounted or function() return false end
 
 local ALLIANCE_RACES = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 local ARATHI = 3
+local OPENING = 21651               -- What taking a banner looks like from outside.
 local HOME = {
   [true]  = { x = 1285.8, y = 1281.5 },   -- Alliance
   [false] = { x = 686.0,  y = 683.2 },    -- Horde
 }
+-- `state`: the world state that is 1 while the Alliance holds the base; the
+-- next three are Horde holds, Alliance is taking, Horde is taking.
 local NODES = {
-  { name = "stables",     x = 1166.8, y = 1200.1, z = -56.7 },
-  { name = "blacksmith",  x = 977.0,  y = 1046.6, z = -44.8 },
-  { name = "farm",        x = 806.2,  y = 874.3,  z = -56.0 },
-  { name = "lumber mill", x = 856.1,  y = 1148.9, z = 11.2 },
-  { name = "gold mine",   x = 1146.9, y = 848.2,  z = -110.9 },
+  { name = "stables",     x = 1166.8, y = 1200.1, z = -56.7,  state = 1767 },
+  { name = "blacksmith",  x = 977.0,  y = 1046.6, z = -44.8,  state = 1782 },
+  { name = "farm",        x = 806.2,  y = 874.3,  z = -56.0,  state = 1772 },
+  { name = "lumber mill", x = 856.1,  y = 1148.9, z = 11.2,   state = 1792 },
+  { name = "gold mine",   x = 1146.9, y = 848.2,  z = -110.9, state = 1787 },
+}
+-- How many go where when the gates open; the first is the side's own base.
+local START = {
+  [true]  = { { 1, 2 }, { 2, 5 }, { 4, 5 }, { 5, 3 } },
+  [false] = { { 3, 2 }, { 2, 5 }, { 4, 5 }, { 5, 3 } },
 }
 -- A base's banner changes kind with its owner.
 local BANNER_OF = { [180058] = true, [180059] = true, [180060] = false, [180061] = false }
 local NEUTRAL = { [180087] = true, [180088] = true, [180089] = true, [180090] = true, [180091] = true }
--- The one attack each class starts with.
-local OPENER = { [1] = 78, [3] = 2973, [4] = 1752, [5] = 585, [7] = 403, [8] = 133, [9] = 686, [11] = 5176 }
-local CASTER = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 
+local function apart(a, b)
+  local dx, dy = a.x - b.x, a.y - b.y
+  return math.sqrt(dx * dx + dy * dy)
+end
+
 local function go(obs, place, near)
-  local dx, dy = place.x - obs.x, place.y - obs.y
-  if dx * dx + dy * dy <= near * near then return true end
+  if apart(obs, place) <= near then return true end
   local goal = memory.goal
   if not obs.moving or not goal or goal.x ~= place.x or goal.y ~= place.y then
     wb.move_to(place.x, place.y, place.z)
@@ -44,10 +67,32 @@ local function go(obs, place, near)
   return false
 end
 
-local combat = include("combat")
-local busy, fight = combat.busy, combat.fight
+-- Who has a base, from our side: "ours", "taking" (ours in a minute),
+-- "losing" (theirs in a minute), "theirs" or "free".
+local function holder(node, mine)
+  local own, foe = mine and 0 or 1, mine and 1 or 0
+  if wb.world_state(node.state + own) == 1 then return "ours" end
+  if wb.world_state(node.state + foe) == 1 then return "theirs" end
+  if wb.world_state(node.state + 2 + own) == 1 then return "taking" end
+  if wb.world_state(node.state + 2 + foe) == 1 then return "losing" end
+  return "free"
+end
 
-local function dead(obs)
+-- ------------------------------------------------------------------- death
+
+local function find_guide(obs, mine)
+  local want = mine and "Alliance Spirit Guide" or "Horde Spirit Guide"
+  for _, unit in ipairs(obs.units) do
+    if unit.name == want and unit.distance < 40 then return unit end
+  end
+end
+
+-- The Waiting to Resurrect aura is no evidence: it stays on for the rest of
+-- the match after the first death. What drops us from the queue is the base
+-- changing hands, which moves its ghosts to another graveyard with another
+-- guide. So ask again whenever the guide is a new one, and after any wait
+-- longer than the guide's thirty-second round.
+local function dead(obs, mine)
   if obs.dead and not obs.ghost then
     if obs.tick % 12 == 0 then wb.release() end
     return true
@@ -56,36 +101,15 @@ local function dead(obs)
     memory.at_guide = nil
     return false
   end
-  if not memory.at_guide then
-    for _, unit in ipairs(obs.units) do
-      if unit.name and string.find(unit.name, "Spirit Guide", 1, true) and unit.distance < 40 then
-        wb.spirit_queue(unit.guid)
-        memory.at_guide = unit.guid
-        memory.deaths = memory.deaths + 1
-        break
-      end
+  local guide = find_guide(obs, mine)
+  if guide then
+    if memory.at_guide ~= guide.guid or obs.time - (memory.asked or 0) > 33 or obs.time < (memory.asked or 0) then
+      if not memory.at_guide then memory.deaths = memory.deaths + 1 end
+      memory.at_guide, memory.asked = guide.guid, obs.time
+      wb.spirit_queue(guide.guid)
     end
-  end
-  -- The server marks a queued ghost with Waiting to Resurrect (2584). Without
-  -- it the request did not take: ask again, and look for the guide afresh.
-  if memory.at_guide and obs.tick % 40 == 0 then
-    local waiting = false
-    for _, aura in ipairs(obs.auras) do
-      if aura.spell == 2584 then waiting = true end
-    end
-    if not waiting then
-      memory.at_guide = nil
-      for _, unit in ipairs(obs.units) do
-        if unit.name and string.find(unit.name, "Spirit Guide", 1, true) and unit.distance < 40 then
-          wb.spirit_queue(unit.guid)
-          memory.at_guide = unit.guid
-          break
-        end
-      end
-    end
-  end
-  -- A ghost with no guide in sight (it logged in dead, say) takes its body back.
-  if not memory.at_guide and obs.corpse and obs.corpse.same_map and obs.tick % 12 == 0 then
+  elseif obs.corpse and obs.corpse.same_map and obs.tick % 12 == 0 then
+    -- A ghost with no guide in sight (it logged in dead, say) takes its body back.
     if obs.corpse.distance > 30 then
       if not obs.moving then wb.move_to(obs.corpse.x, obs.corpse.y, obs.corpse.z) end
     elseif obs.corpse.wait <= 0 then
@@ -119,6 +143,264 @@ local function queue(obs)
   return nil
 end
 
+-- ------------------------------------------------------------- the captain
+
+-- Seconds to get from a to b: roads wind, and long runs are ridden.
+local function travel(a, b)
+  local d = apart(a, b) * 1.3
+  return d > 90 and d / 10 or d / 7
+end
+
+-- What this character sees at the base it is near: base number and how many
+-- living enemies stand within 50 yards of its banner. nil away from bases.
+local function sighting(obs, mine)
+  for i, node in ipairs(NODES) do
+    if apart(obs, node) < 55 then
+      local n = 0
+      for _, unit in ipairs(obs.units) do
+        if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and
+           apart(unit, node) < 50 then n = n + 1 end
+      end
+      return i, n
+    end
+  end
+end
+
+local function hear(peer, x, y, class, up, at, count)
+  memory.team[peer] = { x = x, y = y, class = class, up = up, heard = memory.now or 0,
+                        node = memory.team[peer] and memory.team[peer].node }
+  if NODES[at] then
+    -- Everyone at a base reports; the most anybody sees within two seconds counts.
+    local s = memory.seen[at]
+    if not s or count >= s.n or memory.now - s.at > 2 then memory.seen[at] = { n = count, at = memory.now } end
+  end
+end
+
+-- How many enemies to expect at a base. An old sighting fades to a guess.
+local function expected(i, state)
+  local s = memory.seen[i]
+  local age = s and memory.now - s.at or 999
+  if age >= 0 and age < 12 then return s.n end
+  if state == "theirs" or state == "losing" then return s and age < 40 and math.max(s.n, 1) or 2 end
+  return 0
+end
+
+-- Hands out the bases. Wants are filled in order of urgency, each from the
+-- nearest character still free, with a pull towards the job it already has.
+local function plan(obs, mine)
+  local free, count = {}, 0
+  for peer, m in pairs(memory.team) do
+    local age = memory.now - m.heard
+    if age > 6 or age < 0 then memory.team[peer] = nil
+    elseif m.up then free[peer] = m count = count + 1 end
+  end
+  local states, enemies, held = {}, {}, 0
+  for i, node in ipairs(NODES) do
+    states[i] = holder(node, mine)
+    enemies[i] = expected(i, states[i])
+    if states[i] == "ours" or states[i] == "taking" then held = held + 1 end
+  end
+
+  local got, healers = {}, {}
+  for i in ipairs(NODES) do got[i], healers[i] = 0, 0 end
+  -- Raises the number at base i to `wanted`, as far as there are people.
+  local function fill(i, wanted)
+    while got[i] < wanted do
+      local best, cost
+      for peer, m in pairs(free) do
+        local c = travel(m, NODES[i])
+        if m.node and m.node ~= i then
+          c = c + 8
+          -- Leaving a fight at a base loses it.
+          if enemies[m.node] > 0 and apart(m, NODES[m.node]) < 50 then c = c + 12 end
+        end
+        -- A healer to every group, but not alone and not in pairs.
+        if HEALER[m.class] then c = c + ((got[i] == 0 or healers[i] > 0) and 8 or -8) end
+        if not cost or c < cost or (c == cost and peer < best) then best, cost = peer, c end
+      end
+      if not best then return end
+      if HEALER[free[best].class] then healers[i] = healers[i] + 1 end
+      memory.team[best].node = i
+      free[best] = nil
+      got[i], count = got[i] + 1, count - 1
+    end
+  end
+
+  -- One pair of eyes on everything we hold.
+  for i, s in ipairs(states) do if s == "ours" or s == "taking" then fill(i, 1) end end
+  -- The opening: every base nobody has touched yet gets its party.
+  for _, want in ipairs(START[mine]) do
+    if states[want[1]] == "free" then fill(want[1], want[2]) end
+  end
+  -- A base being taken from us has a minute left: the most urgent job there is.
+  for i, s in ipairs(states) do if s == "losing" then fill(i, math.min(enemies[i] + 2, 7)) end end
+  -- One more than attack it, at every base we hold.
+  for i, s in ipairs(states) do
+    if (s == "ours" or s == "taking") and enemies[i] > 0 then fill(i, math.min(enemies[i] + 1, 7)) end
+  end
+  -- Short of three: the easiest other bases, one at a time, in strength.
+  local tried = {}
+  local function easiest()
+    local best, cost
+    for i, s in ipairs(states) do
+      if (s == "theirs" or s == "free") and not tried[i] then
+        local c, n = enemies[i] * 12, 0
+        for _, m in pairs(free) do c, n = c + travel(m, NODES[i]) / math.max(count, 1), n + 1 end
+        if memory.target == i then c = c - 10 end
+        if n > 0 and (not cost or c < cost) then best, cost = i, c end
+      end
+    end
+    if best then tried[best] = true end
+    return best
+  end
+  for n = held + 1, 3 do
+    local i = easiest()
+    if not i then break end
+    if n == held + 1 then memory.target = i end
+    fill(i, math.min(math.max(enemies[i], 1) + 3, 8))
+  end
+  -- Holding three: two at each, and whoever is left over goes for a weak
+  -- fourth if they outnumber it, which keeps the enemy at home.
+  if held >= 3 then
+    for i, s in ipairs(states) do if s == "ours" or s == "taking" then fill(i, 2) end end
+    local i = easiest()
+    if i and count >= enemies[i] + 2 then fill(i, enemies[i] + 3) end
+  end
+  -- Nobody is left without a job: the rest thicken the attack, or the bases.
+  while count > 0 do
+    local i = held < 3 and memory.target or nil
+    if not i or got[i] >= 9 then
+      for k, s in ipairs(states) do
+        if (s ~= "theirs" or held < 3) and (not i or got[i] >= 9 or got[k] - enemies[k] < got[i] - enemies[i]) then i = k end
+      end
+    end
+    fill(i, got[i] + 1)
+  end
+end
+
+local function lead(obs, mine)
+  plan(obs, mine)
+  for peer, m in pairs(memory.team) do
+    if m.node and (m.told ~= m.node or memory.now - (m.told_at or 0) > 3) then
+      if peer == wb.name then memory.order = { node = m.node, at = memory.now }
+      else wb.tell(peer, "go " .. m.node) end
+      m.told, m.told_at = m.node, memory.now
+    end
+  end
+end
+
+-- Once a second: tell the captain how things are, or be the captain.
+local function report(obs, mine)
+  memory.now = obs.time
+  local number = tonumber(string.sub(obs.guid, -2), 16) or 0
+  if (obs.tick + number) % 4 ~= 0 then return end
+  local up = not obs.dead and not obs.ghost
+  local at, count = sighting(obs, mine)
+  if not up then at = nil end
+  if obs.is_leader then
+    hear(wb.name, obs.x, obs.y, obs.class, up, at or 0, count or 0)
+    lead(obs, mine)
+    return
+  end
+  for _, member in ipairs(obs.party) do
+    if member.is_leader then
+      wb.tell(string.lower(member.name), string.format("at %d %d %d %d %d %d", obs.x, obs.y, obs.class,
+                                                       up and 1 or 0, at or 0, count or 0))
+      return
+    end
+  end
+end
+
+function on_message(peer, text)
+  local node = string.match(text, "^go (%d+)$")
+  if node then
+    if NODES[tonumber(node)] then memory.order = { node = tonumber(node), at = memory.now or 0 } end
+    return
+  end
+  local x, y, class, up, at, count = string.match(text, "^at (%-?%d+) (%-?%d+) (%d+) (%d) (%d) (%d+)$")
+  if x and memory.now then
+    hear(peer, tonumber(x), tonumber(y), tonumber(class), up == "1", tonumber(at), tonumber(count))
+  end
+end
+
+-- Where to be. Without a captain: the nearest base that is not safely ours,
+-- spread by guid so that a leaderless side does not run in one pack.
+local function my_node(obs, mine)
+  if memory.fixed then return memory.fixed end
+  local order = memory.order
+  if order and obs.time - order.at < 12 and obs.time >= order.at then return order.node end
+  local number = tonumber(string.sub(obs.guid, -2), 16) or 0
+  if not memory.own_choice or obs.tick % 40 == 0 then
+    memory.own_choice = number % #NODES + 1
+    for k = 0, #NODES - 1 do
+      local i = (number + k) % #NODES + 1
+      if holder(NODES[i], mine) ~= "ours" then memory.own_choice = i break end
+    end
+  end
+  return memory.own_choice
+end
+
+-- ------------------------------------------------------------- at a base
+
+local function banner(obs, node)
+  for _, object in ipairs(obs.objects) do
+    if (BANNER_OF[object.entry] ~= nil or NEUTRAL[object.entry]) and apart(object, node) < 25 then return object end
+  end
+end
+
+-- An enemy with a hand on a banner, near enough to be stopped.
+local function taker(obs, mine)
+  local best
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.casting_spell == OPENING and not unit.dead and alliance(unit.race) ~= mine and
+       unit.distance < 50 and (not best or unit.distance < best.distance) then best = unit end
+  end
+  return best
+end
+
+-- Whether it is for us to take this banner now: nobody of ours is at it
+-- already, no enemy is on us, and we are the nearest who can.
+local function should_take(obs, flag, mine)
+  local friends, foes = 1, 0
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and not unit.dead and unit.health > 1 then
+      local d = apart(unit, flag)
+      if alliance(unit.race) == mine then
+        if unit.casting_spell == OPENING and d < 10 then return false end
+        if d < 35 then friends = friends + 1 end
+        if d + 2 < flag.distance and d < 35 and not unit.casting_spell then return false, true end
+      else
+        if unit.targeting_me and unit.distance < 30 then return false end
+        if d < 35 then foes = foes + 1 end
+      end
+    end
+  end
+  return foes == 0 or friends > foes
+end
+
+-- Nothing to fight and nothing to take: walk a beat around the banner, over
+-- the healing buff when hurt.
+local function patrol(obs, node)
+  if obs.health < obs.max_health * 0.6 then
+    for _, object in ipairs(obs.objects) do
+      if object.name == "Food Buff" and object.ready and object.distance < 45 and object.distance > 1 then
+        if not obs.moving or not memory.goal or memory.goal.x ~= object.x then go(obs, object, 1) end
+        return
+      end
+    end
+  end
+  local beat = memory.beat
+  if not beat or beat.node ~= node.name or (not obs.moving and obs.time >= beat.till) or obs.time < beat.at then
+    local n = (beat and beat.n or tonumber(string.sub(obs.guid, -2), 16) or 0) + 1
+    local r = 5 + n * 7 % 9
+    beat = { node = node.name, n = n, at = obs.time, till = obs.time + 2 + n % 3,
+             x = node.x + r * math.cos(n * 2.39996), y = node.y + r * math.sin(n * 2.39996), z = node.z }
+    memory.beat = beat
+    wb.move_to(beat.x, beat.y, beat.z)
+    memory.goal = { x = beat.x, y = beat.y }
+  end
+end
+
 function decide(obs)
   if memory.resting then return end
   local field = queue(obs)
@@ -133,59 +415,71 @@ function decide(obs)
       wb.bg_leave(field.type)
       memory.told_end = obs.time
     end
-    memory.node = nil
+    memory.order, memory.target, memory.team, memory.seen, memory.beat = nil, nil, {}, {}, nil
     return
   end
   memory.told_end = false
-  if dead(obs) then return end
-  if not obs.in_combat and combat.upkeep(obs) then return end
-  if obs.casting_spell then return end   -- Taking a banner: stand still.
-
   local mine = alliance(obs.race)
-  local home = HOME[mine]
-  if (obs.x - home.x) ^ 2 + (obs.y - home.y) ^ 2 < 70 * 70 then
+  report(obs, mine)
+  if dead(obs, mine) then return end
+  if obs.casting_spell == OPENING then return end   -- Taking a banner: stand still.
+
+  local function foe(unit) return unit.is_player and alliance(unit.race) ~= mine end
+  local stop = taker(obs, mine)
+  if stop then
+    memory.focus = stop.guid
+    return combat.fight(obs, stop)
+  end
+
+  if not obs.in_combat and combat.upkeep(obs) then return end
+  if obs.casting_spell then return end
+
+  -- The gates are shut until the battle starts.
+  if apart(obs, HOME[mine]) < 70 then
     for _, object in ipairs(obs.objects) do
       if object.type == 0 and object.ready and object.distance < 45 then return end
     end
   end
 
-  local number = tonumber(string.sub(obs.guid, -2), 16)
-  if not memory.node then memory.node = number % #NODES + 1 end
-
-  local enemy = combat.pick(obs, function(unit) return unit.is_player and alliance(unit.race) ~= mine end, 30)
-  if enemy then return fight(obs, enemy) end
-
-  local node = NODES[memory.node]
-  if not go(obs, combat.spot(obs, node, 8), 4) then return end
-
-  -- At the base: take the banner unless it is already ours.
-  for _, object in ipairs(obs.objects) do
-    local owner = BANNER_OF[object.entry]
-    if (owner ~= nil or NEUTRAL[object.entry]) and object.distance < 30 then
-      if owner == mine then
-        memory.held_since = memory.held_since or obs.time
-        -- Every other character moves on once the base has been ours a while.
-        if number % 2 == 1 and obs.time - memory.held_since > 20 then
-          memory.node = memory.node % #NODES + 1
-          memory.held_since = nil
-        end
-        return
-      end
-      memory.held_since = nil
-      if object.distance > 4 then
-        if not obs.moving then wb.approach(object.guid, 2) memory.goal = nil end
-      elseif not busy(obs) then
-        if obs.moving then wb.stop() end
-        wb.use_object(object.guid)
-        memory.taken = memory.taken + 1
-      end
-      return
-    end
+  local node = NODES[my_node(obs, mine)]
+  local away = apart(obs, node)
+  if away > 50 then
+    -- On the road: only somebody who is on us, or in our face, is worth it.
+    local riding = mounted()
+    local enemy = combat.pick(obs, function(unit)
+      return foe(unit) and not riding and (unit.targeting_me or unit.distance < 12)
+    end, 25)
+    if enemy then return combat.fight(obs, enemy) end
+    go(obs, node, 4)
+    return
   end
+
+  local flag = banner(obs, node)
+  if flag and BANNER_OF[flag.entry] ~= mine and should_take(obs, flag, mine) then
+    if flag.distance > 4 then
+      if not obs.moving or memory.goal then wb.approach(flag.guid, 2) memory.goal = nil end
+    elseif mounted() then wb.dismount()
+    elseif obs.moving then wb.stop()
+    elseif not busy(obs) then wb.use_object(flag.guid) end
+    return
+  end
+
+  local enemy = combat.pick(obs, function(unit) return foe(unit) and apart(unit, node) < 45 end, 45)
+  if enemy then return combat.fight(obs, enemy) end
+  if obs.in_combat and combat.support(obs) then return end
+  if away > 18 then go(obs, combat.spot(obs, node, 8), 4) return end
+  patrol(obs, node)
 end
 
 function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting = false
-  elseif tonumber(text) and NODES[tonumber(text)] then memory.node = tonumber(text) end
+  elseif text == "go" then memory.resting, memory.fixed = false, nil
+  elseif tonumber(text) and NODES[tonumber(text)] then memory.fixed = tonumber(text)
+  elseif text == "plan" and next(memory.team) then
+    for i, node in ipairs(NODES) do
+      local who, s = "", memory.seen[i]
+      for peer, m in pairs(memory.team) do if m.node == i and m.up then who = who .. " " .. peer end end
+      wb.log(node.name .. ": enemies " .. (s and s.n .. " (" .. math.floor(memory.now - s.at) .. "s ago)" or "?") .. who)
+    end
+  end
 end
