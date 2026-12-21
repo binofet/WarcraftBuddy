@@ -374,6 +374,16 @@ local function needs(obs, keep)
   if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
   elseif spoils > 0 and arm < 0.2 or m.unpaid and spoils >= 3 then n.sell = "strong"
   elseif spoils >= 4 then n.sell = "weak" end
+  -- Three pieces of armour gone: one creature of our own level is too much now,
+  -- until every piece is whole again. Set beside `broken`, which is the weapon.
+  local gone = 0
+  for _, item in ipairs(obs.items) do
+    if item.worn and item.slot < 15 and (item.max_durability or 0) > 0 and item.durability <= 0 then gone = gone + 1 end
+  end
+  if gone >= 3 then
+    if not m.ragged then wb.log("in rags: " .. gone .. " pieces broken, money " .. obs.money) end
+    m.ragged = true
+  elseif gone == 0 then m.ragged = nil end
   m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
   -- Refused for money: armour waits until there is a good deal more, but the
   -- weapon, cheap at these levels, is asked for again after a few coppers.
