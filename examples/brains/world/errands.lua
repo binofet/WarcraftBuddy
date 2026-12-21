@@ -365,7 +365,9 @@ end
 local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
-  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent" elseif spoils >= 4 then n.sell = "weak" end
+  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
+  elseif m.unpaid and spoils >= 3 then n.sell = "strong"
+  elseif spoils >= 4 then n.sell = "weak" end
   local arm, least = condition(obs)
   m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
   if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
