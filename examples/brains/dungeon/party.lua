@@ -458,7 +458,9 @@ local function unready(obs, yards, all)
     if m.health < m.max_health * (full and 0.85 or 0.7) then return name .. " hurt" end
     -- The healer's mana is waited for; anyone else's for half a minute per
     -- fight, since one without water left would hold us up for good.
-    if m.power_type == 0 and m.max_power > 0 and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35) and
+    -- With a guest along who heals (one far above us), our healer's mana is not waited for.
+    local covered = memory.guest and h.role == "healer" and member(obs, memory.guest)
+    if m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35) and
        (h.role == "healer" or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       return name .. " out of mana"
