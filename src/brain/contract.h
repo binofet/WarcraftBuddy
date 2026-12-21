@@ -260,7 +260,7 @@ enum ActionKind : uint8_t {
   kLeaveParty = 12,
   kLoot = 13,        // guid: open it, take everything, close it
   kUseItem = 14,     // guid: an item held; target: a unit or object to use it on, or 0
-  kEquip = 15,       // guid: an item held
+  kEquip = 15,       // guid: an item held; spell: worn slot + 1, or 0 for the server's choice
   kVendorList = 16,  // guid: the vendor; its list arrives as an errand
   kSell = 17,        // guid: an item held; param: how many (0 all); to the vendor last listed
   kBuy = 18,         // spell: item entry; param: how many; from the vendor last listed

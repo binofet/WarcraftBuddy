@@ -115,7 +115,9 @@ class Errands {
   Errands(const World& world, const uint64_t* self, Send send)
       : world_(world), self_(self), send_(std::move(send)) {}
 
-  uint64_t equip(uint64_t item, uint64_t now_ms);
+  // `slot` is a worn slot (0 head ... 15 main hand, 16 off hand, 17 ranged), or
+  // -1 to let the server choose.
+  uint64_t equip(uint64_t item, uint64_t now_ms, int slot = -1);
   uint64_t vendor_list(uint64_t npc, uint64_t now_ms);
   // Selling and buying go to the vendor whose list was last received.
   uint64_t sell(uint64_t item, uint32_t count, uint64_t now_ms);
