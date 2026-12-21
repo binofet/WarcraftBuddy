@@ -316,6 +316,8 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
 
   // Nearest first. Party members always get a slot, at the expense of the
   // farthest strangers.
+  const Entity* me_entity = world.find(self.guid);
+  uint32_t my_faction = me_entity ? me_entity->u32(field::UNIT_FACTION_TEMPLATE) : 0;
   std::vector<const Entity*> near = world.units_near(at, kViewYards, now_ms);
   near.erase(std::remove_if(near.begin(), near.end(), [&](const Entity* e) { return e->guid == self.guid; }),
              near.end());
@@ -328,6 +330,17 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
       (!near.empty() && distance(at, near.back()->position_at(now_ms)) > kViewYards)) {
     std::vector<const Entity*> kept, strangers;
     for (const Entity* e : near) (party.find(e->guid) ? kept : strangers).push_back(e);
+    // In a crowd the slots go first to whoever is on us and to enemies, then
+    // to creatures that can be dealt with (vendors, spirit guides, quest
+    // givers), then to bystanders; each group nearest first.
+    auto rank = [&](const Entity* e) {
+      if (e->u64(field::UNIT_TARGET) == self.guid ||
+          (spells && spells->hostile(my_faction, e->u32(field::UNIT_FACTION_TEMPLATE))))
+        return 0;
+      return e->type == ObjectType::unit && e->u32(field::UNIT_NPC_FLAGS) != 0 ? 1 : 2;
+    };
+    std::stable_sort(strangers.begin(), strangers.end(),
+                     [&](const Entity* a, const Entity* b) { return rank(a) < rank(b); });
     for (const Entity* e : strangers)
       if (kept.size() < static_cast<size_t>(kUnitSlots)) kept.push_back(e);
     std::sort(kept.begin(), kept.end(), [&](const Entity* a, const Entity* b) {
@@ -366,6 +379,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     u.race = e->race();
     u.targeting_me = u.target == self.guid;
     u.in_party = party.find(e->guid) != nullptr;
+    u.hostile = spells && spells->hostile(my_faction, u.faction);
     if (errands) u.quest_status = errands->giver_status(e->guid);
     fill_auras(*e, self.guid, now_ms, u.auras, kUnitAuraSlots);
   }

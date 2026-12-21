@@ -1,4 +1,4 @@
-// Synthetic v7 episodes. No sockets, character state or game traffic.
+// Synthetic v8 episodes. No sockets, character state or game traffic.
 #include "brain/brain.h"
 #include <cassert>
 #include <cstdio>
@@ -42,8 +42,39 @@ static Observation gathered() {
   return o;
 }
 
+// Model the ordered slots after crowd selection. Party members stay visible.
+// A negative giver slot means all non-party slots went to hostiles.
+static Observation crowd(uint64_t tick, int giver_slot) {
+  auto o = gathered();
+  o.tick = tick;
+  const auto giver = o.units[0];
+  assert(giver_slot >= -1 && giver_slot <= 1);
+  // Move party slots 1..4 to 2..5 before replacing the nearest two.
+  for (int i = 3; i >= 0; --i) {
+    o.units[i + 2] = o.units[i + 1];
+    o.party[i].unit_slot = i + 2;
+  }
+  for (int i = 0; i < kUnitSlots; ++i) {
+    if (i >= 2 && i < 6) continue;
+    auto& u = o.units[i];
+    u = {};
+    u.guid = 100 + i;
+    u.hostile = 1;
+    u.health = u.max_health = 100;
+    u.x = u.distance = i < 2 ? 2 + 2 * i : i + 3;
+  }
+  if (giver_slot >= 0) o.units[giver_slot] = giver;
+  o.unit_count = kUnitSlots;
+  return o;
+}
+
+static bool compatible(const Observation& o, const ActionsHeader& h) {
+  return o.magic == kObservationMagic && o.version == kVersion && o.size == sizeof o &&
+         h.magic == kActionsMagic && h.version == kVersion && h.tick == o.tick;
+}
+
 int main() {
-  static_assert(kVersion == 7);
+  static_assert(kVersion == 8);
   std::string error;
   auto fresh = [&] {
     BrainContext ctx{};
@@ -80,30 +111,51 @@ int main() {
   assert(brain->input("scout", sink, &error));
   quiet(o);
 
+  // Eviction or silence without even a sent receipt must not re-arm.
+  brain = fresh();
+  assert(brain && brain->input("scout", sink, &error));
+  brain->decide(gathered(), sink);
+  assert(sink.actions.size() == 1 && sink.actions.front().guid == 90);
+  sink.actions.clear();
+  assert(brain->reload(&error) && brain->input("scout", sink, &error));
+  quiet(crowd(11, 1));
+
   for (int stage : {2, 4}) {
     brain = fresh();
-    o = gathered();
     assert(brain && brain->input("scout", sink, &error));
+    quiet(crowd(9, -1));
+    o = crowd(10, 1);
     brain->decide(o, sink);
     ActionsHeader header{kActionsMagic, kVersion, static_cast<uint16_t>(sink.actions.size()), o.tick};
-    assert(header.count == 1 && header.tick == 10);
+    assert(compatible(o, header) && header.count == 1 && header.tick == 10);
+    auto old_obs = o;
+    old_obs.version = 7;
+    auto old_header = header;
+    old_header.version = 7;
+    assert(!compatible(old_obs, header) && !compatible(o, old_header));
+    assert(!compatible(old_obs, old_header));
     auto a = sink.actions.front();
     assert(a.kind == kQuestHello && a.guid == 90 && !a.tag && !a.spell);
     sink.actions.clear();
-    ++o.tick;
-    quiet(o); // No receipt yet.
-    ++o.tick;
+    assert(a.guid == o.units[1].guid && !o.units[1].hostile);
+    o = crowd(11, -1);
+    assert(o.units[1].guid != a.guid && o.units[1].hostile);
+    quiet(o); // Slot reused before any receipt.
+    o = crowd(12, 0);
+    assert(o.units[0].guid == a.guid);
     o.errands[0] = {.guid = 90, .id = 7, .kind = 6, .stage = 1};
     quiet(o);
-    ++o.tick;
+    auto sent = o.errands[0];
+    o = crowd(13, -1);
+    o.errands[0] = sent;
+    assert(o.errands[0].guid == a.guid && o.units[1].guid != a.guid);
     o.errands[0].stage = stage;
     quiet(o);
     assert(brain->reload(&error) && brain->input("scout", sink, &error));
-    ++o.tick;
-    o.errands[0] = {};
+    o = crowd(14, 1);
     quiet(o);
-    printf("World v7 tick 10 hello 90 -> tick 12 sent -> tick 13 %s, no replay\n",
-           stage == 2 ? "done" : "unknown");
+    printf("World v%u tick 10 slot 1 hello 90 -> tick 12 sent -> tick 13 %s, no replay\n",
+           unsigned(header.version), stage == 2 ? "done" : "unknown");
   }
   for (int kind : {6, 7, 8}) {
     brain = fresh();

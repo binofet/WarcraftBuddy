@@ -85,14 +85,28 @@ pages every `wb` process shares.
   its quest launched and showed an empty crate; a crate with its quest has
   not been tried.
 
-- Battlegrounds: a 10v10 Warsong Gulch and a 15v15 Arathi Basin ran at the
-  same time, every one of the 50 players a `wb` character on a Lua policy
-  (`examples/brains/warsong.lua`, `arathi.lua`). Queueing, invitations,
-  entering, the scoreboard, world states, spirit guides, flag pickups, flag
-  captures (through area triggers) and banner assaults all worked. The four
-  processes (10, 10, 15 and 15 characters; one thread each) together used
-  about 31 ms of CPU per second, and about 0.7 MB of private memory per
-  character. Neither match had finished when this was written.
+- Battlegrounds: a 10v10 Warsong Gulch, a 15v15 Arathi Basin and a 40v40
+  Alterac Valley ran at the same time, every one of the 130 players a `wb`
+  character on a Lua policy (`examples/brains/warsong.lua`, `arathi.lua`,
+  `alterac.lua`). Queueing, invitations, entering, the scoreboard, world
+  states, spirit guides, flag pickups and captures (through area triggers)
+  and banner assaults all worked; Warsong Gulch and Arathi Basin matches
+  played to a result and the characters queued again unprompted. The six
+  processes (one thread each) together used about 116 ms of CPU per second,
+  about 0.9 ms per character,
+  and 0.7 MB of private memory per character. The Alterac Valley match had
+  not finished when this was written. Its policy reads who holds each
+  graveyard and tower from the world states and works down the valley one
+  objective at a time, with a fifth of each side holding assaulted banners
+  and a fifth defending; nobody goes for the general until the enemy's four
+  towers have burned.
+- The three battleground policies share `examples/brains/combat.lua`, which
+  plays whatever is on the character's bar: it keeps buffs up, applies each
+  damage-over-time spell once per target, heals itself under half health,
+  waits out the global cooldown, leaves a refused spell alone for a few
+  seconds, and puts on any green-or-better gear found in the bags. With
+  trained spells and level-appropriate gear on all 130 characters the three
+  battles together cost about 147 ms of CPU per second.
 
 A brain tick is the main running cost. In a tight loop a Lua tick takes about
 0.06 ms, but a character sleeps between ticks and wakes to cold caches, and

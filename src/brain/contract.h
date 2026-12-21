@@ -19,7 +19,7 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 7;
+constexpr uint16_t kVersion = 8;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
@@ -178,7 +178,8 @@ struct ObsUnit {            // 152 bytes
   uint8_t targeting_me;
   uint8_t in_party;
   uint8_t quest_status;     // 0 none 5 unfinished quest of ours 8 quest on offer 10 will pay out
-  uint8_t pad[7];
+  uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
+  uint8_t pad[6];
   ObsAura auras[kUnitAuraSlots];
 };
 
