@@ -916,6 +916,16 @@ local function round(obs, go)
   local effort = q.effort and q.effort[goal.quest]
   if effort and effort.spent then effort.spent = effort.spent + 1 end
   if state == "going" then
+    -- Walking, but no nearer for half a minute: pacing on a route that leads nowhere.
+    local d = apart(goal, obs)
+    if not goal.best or d < goal.best - 10 then goal.best, goal.best_at = d, obs.tick end
+    if obs.tick - goal.best_at > 120 then
+      wb.log(string.format("no nearer to %s for half a minute, %.0f yd off", goal.key, d))
+      wb.stop()
+      state = "stuck"
+    end
+  end
+  if state == "going" then
     -- The straight line lied: a mountain is in between. Try elsewhere first.
     local straight = math.sqrt((goal.x - obs.x) ^ 2 + (goal.y - obs.y) ^ 2)
     if obs.moving and not goal.checked then
