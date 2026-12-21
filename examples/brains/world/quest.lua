@@ -335,6 +335,7 @@ local function acceptable(obs, id, level)
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
   if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
+  if level and level > 0 and level <= obs.level - 6 then return false end     -- Grey: next to nothing.
   return not level or level <= obs.level + 3
 end
 
@@ -899,9 +900,11 @@ local function round(obs, go)
   if not goal then
     local least
     for _, quest in ipairs(obs.quests) do
-      if not quest.failed and not shelved(obs, quest) then
+      local facts = not quest.complete and wb.quest(quest.id)
+      -- Grey work pays next to nothing: not worth a walk across a spent zone.
+      local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6
+      if not quest.failed and not grey and not shelved(obs, quest) then
         -- Work above our level waits while there is easier work: 60 yards a level.
-        local facts = not quest.complete and wb.quest(quest.id)
         -- A finished one draws us back, more with every minute it is carried about.
         q.ready = q.ready or {}
         if quest.complete then q.ready[quest.id] = math.min(q.ready[quest.id] or obs.tick, obs.tick) else q.ready[quest.id] = nil end
