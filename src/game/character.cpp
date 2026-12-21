@@ -1571,6 +1571,13 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       conn_->send(op::CMSG_CANCEL_AURA, w);
       return 1;
     }
+    case brain::kSetPvp: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w;
+      w.u8(a.param != 0 ? 1 : 0);
+      conn_->send(op::CMSG_TOGGLE_PVP, w);
+      return 1;
+    }
     case brain::kDismount: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       conn_->send(op::CMSG_CANCEL_MOUNT_AURA, Writer());
