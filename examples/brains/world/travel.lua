@@ -12,6 +12,10 @@ local PROGRESS_TICKS = 24     -- six seconds without moving two yards: blocked
 local REPLAN_TICKS = 60       -- ask for the route again this often on the way
 local GIVE_UP = 5             -- blocked this many times in a row on one journey
 
+-- A place off a map has no height of its own: tried in turn above and below.
+local HEIGHTS = { 0 }
+for i = 1, 14 do HEIGHTS[2 * i], HEIGHTS[2 * i + 1] = 11 * i, -11 * i end
+
 local function state()
   memory.travel = memory.travel or {}
   return memory.travel
@@ -38,14 +42,14 @@ function M.to(obs, place, within)
   within = within or 5
   if place.map and place.map ~= obs.map then return "stuck" end   -- no transports in the harness yet
   local left = M.distance(obs, place)
-  if left <= within and math.abs((place.z or obs.z) - obs.z) < 12 then
+  if left <= within and (not place.z or math.abs(place.z - obs.z) < 12) then
     s.x = nil
     return "there"
   end
   local fresh = not s.x or flat(s.x, s.y, place.x, place.y) > 3 or obs.tick < s.called or obs.tick - s.called > 40
   if fresh then
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
-    s.at_x, s.at_y, s.at = obs.x, obs.y, obs.tick
+    s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
   elseif obs.tick - s.called > 2 then
     -- Something else had the body in between: that was no failure to move.
     s.at_x, s.at_y, s.at, s.sent = obs.x, obs.y, obs.tick, nil
@@ -69,7 +73,16 @@ function M.to(obs, place, within)
   s.aside = nil
   if not s.sent or obs.tick - s.sent > REPLAN_TICKS or (not obs.moving and obs.tick - s.sent > 3) then
     s.sent = obs.tick
-    wb.move_to(place.x, place.y, place.z or obs.z)
+    for _ = 1, 3 do
+      local ok, why = wb.move_to(place.x, place.y, (place.z or obs.z) + HEIGHTS[s.height])
+      if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
+      s.height = s.height + 1
+      if not HEIGHTS[s.height] then
+        s.x = nil
+        return "stuck"
+      end
+    end
+    s.sent = nil            -- no ground there yet: try the next heights at once
   end
   return "going"
 end
