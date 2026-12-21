@@ -95,8 +95,80 @@ pages every `wb` process shares.
   processes (one thread each) together used about 116 ms of CPU per second,
   about 0.9 ms per character,
   and 0.7 MB of private memory per character. The Alterac Valley match had
-  not finished when this was written, and its policy is crude: both armies
-  run at the enemy general and die to him.
+  not finished when this was written. Its policy reads who holds each
+  graveyard and tower from the world states and works down the valley one
+  objective at a time, with a fifth of each side holding assaulted banners
+  and a fifth defending; nobody goes for the general until the enemy's four
+  towers have burned.
+- **Focus fire, talents and spacing** live in the shared policy files.
+  `combat.pick` scores the enemies in reach the same way for everyone (most
+  teammates already on it, then most hurt, then nearest), so a side lands on
+  one target without talking. `examples/brains/talents.lua` spends talent
+  points down one tree per class, five a row, through `wb.talents()`,
+  `wb.talent_points()` and `wb.learn_talent(id)` (`wb ctl <name> talents`,
+  `talent <id>`); the server is silent about talents, so the ranks are the
+  outcome. `combat.spot` gives each character its own place to wait, melee
+  step to their own side of a standing target, and gear from the bags only
+  goes into an empty slot.
+- **Exact ground height.** Reported positions take their height from the
+  server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
+  wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
+  yards off, which a game client shows as a hitch in the run.
+- **Equip into a slot.** `wb.equip(item, slot)` and `wb ctl <name> equip <item> <slot>` put an
+  item in a named worn slot (16 off hand, 11/12 rings, 13/14 trinkets); without a slot the server chooses.
+- **For questing.** `wb.quest_poi(id)` gives the areas the server marks for a quest (per objective, and
+  -1 for the hand-in), `wb.quest(id)` adds `needs`, `rewards`, `choices` and the quest's map point,
+  `wb.creature(entry)` and `wb.object(entry)` give type, rank and the quest items that kind can yield.
+  `wb ctl <name> poi <quest>` and `creature <entry>` show the same. `include("name")` also looks one
+  folder up, so a policy in `world/` or `dungeon/` loads `class.lua` and `classes/`.
+- **Spawn index.** `wb.spawns(entry[, max])` and `wb ctl <name> spawns <entry>` give where a kind of
+  creature stands on the current map, nearest first. It is reference data built once by
+  `tools/spawns.py` from AzerothCore's public `creature.sql` into `~/.local/share/wb/spawns.bin`
+  (or `WB_SPAWNS`), mapped read-only and shared by every process; nil when not installed.
+- **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
+  `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
+  channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
+  all of them; `wb.spell(id)` adds `dispel` (1 magic, 2 curse, 3 disease, 4 poison) and `mechanic`.
+- **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
+  each effect's amount. The class engine rides the fastest mount a character
+  knows on runs over 70 yards with no enemy near, and gets off to fight.
+- **Spectator discovery.** `wb discover` prints one JSON line per running
+  character (`wb ctl <name> discover` for one, as key=value): a `scene` id
+  shared by everyone in the same battleground instance or group, guid, group
+  members, the socket to subscribe to for its spectator stream, a `session`
+  that changes when the character reconnects, and counters that only grow
+  (combat events, damage and healing done, taken and seen, deaths, objective
+  events) with how long ago each last happened. A director polls it, takes
+  differences, and subscribes only to the cameras it picks. It needs no brain.
+- **Position reports every 100 ms.** A moving character reports its position
+  ten times a second (`heartbeat_ms` in the config, `wb ctl <name> heartbeat
+  <ms>` live). At 500 ms a real game client watching it showed a hitch on
+  every report; at 100 ms the run looks smooth.
+- **The class library.** `examples/brains/class.lua` is the engine and
+  `examples/brains/classes/<class>.lua` holds one rotation per class (nine so
+  far, no death knight). A class file names spells, never ids: the engine
+  finds the highest rank known, so one file serves every level and an
+  unlearned spell is skipped. It reads top to bottom as a priority list:
+  `return c.interrupt("Kick") or (c.hp < 0.5 and c.cast("Evasion")) or c.cast("Sinister Strike", c.enemy)`.
+  The engine handles the global cooldown, cooldowns, refusals (a passing one
+  waits two seconds, any other doubles its wait), standing still to cast,
+  closing in when there is no line of sight and giving up on a unit it cannot
+  reach, interrupts, heals for teammates, and where melee and ranged stand.
+  `combat.lua` calls it for every class that has a file. Outside the
+  observation it uses `wb.spellbook()`, `wb.spell_count()`, `wb.cooldown(id)`,
+  `wb.auras(guid)`, `wb.combo_points(guid)` and `wb.set_ammo(item)`.
+- **Talent abilities on the bar.** `talents.arm` reads each learned talent's
+  spell from the client data (`wb.spell(id)` now gives `passive`, `effects`,
+  `auras` and `targets`), decides what it is for (attack, dot, a cooldown to
+  press on ourselves, damage around us) and puts it on the bar with
+  `wb.watch(spell)`. `combat.fight` presses those before the trained kit and
+  counts their cooldowns from the launch. Shapeshifts, summons, crowd
+  control and spells for a friend are left off.
+- **Route lanes.** Each character's routes keep its own distance (0.4 to 2.5
+  yards) from the corners they turn around, where the mesh has the room, so
+  a crowd does not run one line, and long straight legs get a waypoint off to
+  the character's own side. A cast at a unit also selects it, as the
+  game client does, which is how teammates see whom a caster is on.
 - The three battleground policies share `examples/brains/combat.lua`, which
   plays whatever is on the character's bar: it keeps buffs up, applies each
   damage-over-time spell once per target, heals itself under half health,
@@ -320,10 +392,15 @@ population can be packed many to a process.
   fresh snapshot; the character never waits for it. With nobody watching,
   nothing is encoded. The format is documented at the top of
   `src/spectator/spectator.h`.
-- **Route planning is still on the loop.** Measured live: about 0.15 ms once
-  a map's tiles are loaded, but 116 ms for the first query on a busy machine.
-  That is fine for one character per process and will stall housemates in a
-  many-character process, so it moves off the loop before large populations.
+- **Route planning runs off the loop**, on one worker thread per process
+  (`Router` in `src/nav/nav.h`). A route over tiles already mapped takes
+  about 0.15 ms and is answered inside the call, exactly as before. Anything
+  slower (the first query in an area maps tiles and has measured 30 to 116
+  ms) comes back later on the loop, and nothing else in the process waits
+  for it. Until it arrives `goto` and `approach` answer `planning: ...`
+  instead of `moving: ...`, and the character counts as moving. `path`
+  (a dry run) still plans in the call. Ground heights never map a tile and
+  never wait for the mesh.
 
 ## The addon
 
@@ -353,8 +430,7 @@ in your group; `/wb list` shows them.
 1. Cheaper brain ticks: a smaller working set per tick, tables built only
    when a policy reads them, ticks driven by events instead of a clock.
    Then a merged view of where quest creatures and objects are.
-2. Following moving targets; swimming, falling, transports; route planning
-   off the loop.
+2. Swimming, falling, transports.
 3. A renderer for the spectator stream; chat and emotes in the stream; one
    merged stream from many characters' overlapping views.
 4. Larger groups: raids, a battleground played end to end, resurrection, loot rules.

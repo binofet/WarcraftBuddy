@@ -7,9 +7,17 @@
 // about.
 //
 // One NavMap per game map per process, shared by every character hosted in
-// it. Everything runs on the loop thread.
+// it. Routes are planned on the Router's worker thread, because the first
+// query in an area maps tiles and can take a tenth of a second; the loop
+// thread only ever asks for ground heights, and never waits for the mesh.
 #pragma once
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -31,7 +39,7 @@ class NavMap {
 
   bool ok() const { return mesh_ != nullptr; }
   const std::string& error() const { return error_; }
-  size_t tiles_loaded() const { return tiles_.size(); }
+  size_t tiles_loaded() const { return tiles_loaded_.load(); }
 
   struct Path {
     std::vector<Vec3> points;  // Game coordinates, start to end.
@@ -39,12 +47,20 @@ class NavMap {
     bool partial = false;      // Ends at the closest reachable point.
   };
   // Walkable route over ground. False with *error when either end is off
-  // the mesh or the tiles are missing.
-  bool find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error);
+  // the mesh or the tiles are missing. Any thread; planners take turns.
+  // Blocks while tiles load: on the loop thread use Router::plan instead.
+  // `lane` (yards) moves the route's corners that far out from the walls they
+  // turn around, where the mesh has the room, so characters given different
+  // lanes do not all run the same line. 0 is the tight route.
+  bool find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane = 0);
 
   // Sets p->z to the mesh height at (x, y), searching `reach` yards up and
-  // down from the given z. False when no ground is there.
+  // down from the given z. False when no ground is there, when the tile
+  // has not been mapped yet (routes map the tiles they cross), or in the
+  // moment a tile is being stitched in. Loop thread only; never blocks.
   bool ground(Vec3* p, float reach = 4.0f);
+  // Maps the tile under a point. Blocks; for tools and tests.
+  void load(const Vec3& p);
 
  private:
   bool load_tile(int gx, int gy);
@@ -54,7 +70,11 @@ class NavMap {
   uint32_t map_id_;
   std::string error_;
   dtNavMesh* mesh_ = nullptr;
-  dtNavMeshQuery* query_ = nullptr;
+  dtNavMeshQuery* query_ = nullptr;         // Planners', under plan_lock_.
+  dtNavMeshQuery* ground_query_ = nullptr;  // The loop thread's.
+  std::mutex plan_lock_;                    // One planner at a time; guards tiles_.
+  std::shared_mutex mesh_lock_;             // Exclusive while a tile is added.
+  std::atomic<size_t> tiles_loaded_{0};
   dtQueryFilter* filter_ = nullptr;
   struct Mapping {
     void* base;
@@ -64,7 +84,57 @@ class NavMap {
   std::unordered_map<uint32_t, Mapping> tiles_;  // Keyed by gx << 8 | gy.
 };
 
-// Process-wide registry. Returns nullptr when `mmaps_dir` is empty.
+// Process-wide registry. Returns nullptr when `mmaps_dir` is empty. Any thread.
 NavMap* nav_map(const std::string& mmaps_dir, uint32_t map_id);
+
+class Loop;
+
+// Plans routes on one worker thread per process and hands each result back
+// on the asking loop's thread.
+class Router {
+ public:
+  // ok, the route, the error when not ok, and how long planning took.
+  using Done = std::function<void(bool ok, NavMap::Path& path, const std::string& error, uint64_t micros)>;
+  static Router& get();
+
+  // Returns a ticket, or 0 when `done` has already run: with the worker idle
+  // the caller waits up to `wait_us` for the answer, which is long enough for
+  // any route over tiles already mapped, so only slow plans come back later.
+  // Call on `loop`'s thread; `done` runs there too.
+  uint64_t plan(Loop& loop, const std::string& mmaps_dir, uint32_t map_id, const Vec3& from,
+                const Vec3& to, Done done, uint32_t wait_us = 1000, float lane = 0);
+  // Forgets a ticket: its `done` will not run. Unknown tickets are ignored.
+  void cancel(uint64_t ticket);
+  uint64_t planned() const { return planned_.load(); }
+  uint64_t answered_late() const { return late_.load(); }
+
+ private:
+  struct Job {
+    uint64_t ticket;
+    Loop* loop;
+    std::string dir;
+    uint32_t map;
+    Vec3 from, to;
+    float lane;
+  };
+  struct Result {
+    bool ok = false;
+    NavMap::Path path;
+    std::string error;
+    uint64_t micros = 0;
+  };
+  Router();
+  void work();
+  void deliver(uint64_t ticket, Result& result);
+
+  std::mutex lock_;
+  std::condition_variable wake_, finished_;
+  std::deque<Job> jobs_;
+  std::unordered_map<uint64_t, Done> waiting_;            // Tickets whose callers still want an answer.
+  std::unordered_map<uint64_t, Result> ready_;            // Finished while the caller was still inside plan().
+  uint64_t next_ticket_ = 1, inline_ticket_ = 0;
+  bool busy_ = false;
+  std::atomic<uint64_t> planned_{0}, late_{0};
+};
 
 }  // namespace wb

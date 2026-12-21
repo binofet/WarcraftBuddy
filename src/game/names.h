@@ -14,6 +14,7 @@ namespace wb {
 struct CreatureName {
   std::string name, subname;
   uint32_t type = 0, family = 0, rank = 0;  // Beast, humanoid...; pet family; elite, boss...
+  uint32_t quest_items[6] = {};             // Quest items this kind of creature can drop.
 };
 struct ItemName {
   std::string name;
@@ -36,7 +37,12 @@ struct ObjectName {
   uint32_t data[24] = {};     // The template's type-specific numbers.
   uint32_t quest_items[6] = {};
   // The lock on things that are opened; 0 for none.
-  uint32_t lock() const { return type == 3 || type == 10 ? data[0] : type == 0 ? data[1] : 0; }
+  // Chests, goobers and flag stands keep it in the first data field; doors
+  // and buttons (battleground banners are buttons) in the second.
+  uint32_t lock() const {
+    if (type == 3 || type == 10 || type == 24 || type == 26) return data[0];
+    return type == 0 || type == 1 ? data[1] : 0;
+  }
 };
 
 struct QuestObjective {
@@ -44,12 +50,25 @@ struct QuestObjective {
   Kind kind = none;
   uint32_t target = 0, count = 0;
   uint8_t log_index = 0;   // For creatures and objects: which of the log's four counters.
+  uint32_t drop_item = 0;  // For creatures and objects: the item the target yields, if any.
   std::string text;
 };
 struct QuestInfo {
   std::string title, objectives;
   int32_t level = 0;
   std::vector<QuestObjective> needs;
+  uint32_t reward_items[4][2] = {};    // Item and count, always given.
+  uint32_t reward_choices[6][2] = {};  // Item and count, pick one.
+  uint32_t point_map = 0;              // The quest's own map point, when it has one.
+  float point_x = 0, point_y = 0;
+};
+
+// One area the server marks for a quest: where an objective is done, or
+// (objective -1) where the quest is handed in. Points are world x, y.
+struct QuestPoi {
+  int32_t objective = 0;
+  uint32_t map = 0, area = 0;
+  std::vector<std::pair<int32_t, int32_t>> points;
 };
 
 class Names {
@@ -61,6 +80,9 @@ class Names {
   const ItemName* item(uint32_t entry);
   const QuestInfo* quest(uint32_t id);
   const ObjectName* object(uint32_t entry);
+  const std::vector<QuestPoi>* quest_poi(uint32_t quest);   // Empty when the server marks nothing.
+  std::vector<uint32_t> take_wanted_pois(size_t max);
+  bool apply_quest_poi(ByteView body);                      // SMSG_QUEST_POI_QUERY_RESPONSE.
   // Entries wanted and not yet requested by anyone, up to `max`; they are
   // marked requested.
   std::vector<uint32_t> take_wanted_creatures(size_t max);
@@ -83,6 +105,8 @@ class Names {
   std::unordered_map<uint32_t, QuestInfo> quests_;
   std::unordered_map<uint32_t, ObjectName> objects_;
   std::unordered_map<uint32_t, uint8_t> object_state_;
+  std::unordered_map<uint32_t, std::vector<QuestPoi>> pois_;
+  std::unordered_map<uint32_t, uint8_t> poi_state_;
   std::unordered_map<uint32_t, uint8_t> creature_state_, item_state_, quest_state_;
 };
 

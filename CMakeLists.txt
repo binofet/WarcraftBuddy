@@ -47,10 +47,12 @@ add_library(wbcore STATIC
   src/game/errands.cpp
   src/game/battlefield.cpp
   src/data/spells.cpp
+  src/data/spawns.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
   src/spectator/spectator.cpp
   src/nav/nav.cpp
+  src/nav/terrain.cpp
 )
 target_include_directories(wbcore PUBLIC src)
 target_link_libraries(wbcore PUBLIC OpenSSL::Crypto ZLIB::ZLIB Threads::Threads detour lua51)
@@ -62,6 +64,7 @@ target_link_libraries(wb PRIVATE wbcore)
 
 add_executable(wb_selftest src/selftest.cpp)
 target_link_libraries(wb_selftest PRIVATE wbcore)
+target_compile_definitions(wb_selftest PRIVATE WB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 enable_testing()
 add_test(NAME selftest COMMAND wb_selftest)
 add_test(NAME stock_quester COMMAND wb_selftest --quester "${CMAKE_CURRENT_SOURCE_DIR}/examples/brains/quester.lua")

@@ -1,11 +1,13 @@
--- Fighting shared by the battleground policies. It plays whatever is on the
--- character's bar (`bar = <spell ids>` in the config, or `wb ctl <name> bar`),
--- so one file serves every class: the tables below only say what kind of
--- spell each id is. Anything not listed is treated as a plain attack.
+-- Fighting shared by the battleground policies. The pressing is done by the
+-- class library (class.lua and classes/<name>.lua); this file chooses the
+-- target, keeps gear and talents in order, and says where to stand. A class
+-- with no file falls back to playing whatever is on the character's bar.
 --
 --   local combat = include("combat")
 --   combat.upkeep(obs)        -- out of a fight: wear better gear, keep buffs up
+--   combat.pick(obs, is_enemy, range)  -- whom to fight: the team's target
 --   combat.fight(obs, enemy)  -- close in and press buttons
+--   combat.spot(obs, place, r)  -- this character's own place to stand near `place`
 
 local DOT = { [970] = true, [980] = true, [1094] = true, [1715] = true, [2944] = true, [2974] = true, [6222] = true, [6547] = true, [8052] = true, [8925] = true, [9835] = true, [10894] = true, [11574] = true, [11713] = true, [19280] = true, [25309] = true, [25311] = true, [29228] = true }
 local HEAL = { [647] = true, [2061] = true, [5188] = true, [8004] = true, [10468] = true, [10917] = true, [25292] = true, [25297] = true }
@@ -16,10 +18,27 @@ local GCD_TICKS = 6      -- 1.5 s at four ticks a second
 local SULK_TICKS = 16    -- leave a spell the server just refused alone for 4 s
 
 local M = {}
+local talents = include("talents")
+local class = include("class")
+
+-- The equipment slots a piece can go in, by its inventory type.
+local SLOTS = {
+  [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [4] = { 3 }, [5] = { 4 }, [20] = { 4 }, [6] = { 5 }, [7] = { 6 },
+  [8] = { 7 }, [9] = { 8 }, [10] = { 9 }, [16] = { 14 }, [19] = { 18 }, [11] = { 10, 11 }, [12] = { 12, 13 },
+  [13] = { 15 }, [17] = { 15 }, [21] = { 15 }, [14] = { 16 }, [22] = { 16 }, [23] = { 16 },
+  [15] = { 17 }, [25] = { 17 }, [26] = { 17 }, [28] = { 17 },
+}
 
 function M.busy(obs)
   local last = obs.presses[1]
   return obs.casting_spell ~= nil or (last and (last.stage == "sent" or last.stage == "started")) or false
+end
+
+-- What a spell the talents file put on the bar is for: "attack", "dot",
+-- "burst" (a cooldown pressed on ourselves in a fight) or "nova" (damage
+-- around us, pressed with an enemy in arm's reach). nil for the trained kit.
+local function kind(spell)
+  return memory.kinds and memory.kinds[spell]
 end
 
 local function has(auras, spell)
@@ -31,8 +50,11 @@ end
 
 local function usable(obs, s)
   if not s.known or s.cooldown > 0 or s.cost > obs.power then return false end
+  local cool = memory.cool and memory.cool[s.spell]
+  if cool and obs.tick < cool and cool - obs.tick < 2400 then return false end
   local refused = memory.refused and memory.refused[s.spell]
-  return not (refused and obs.tick >= refused and obs.tick - refused < SULK_TICKS)
+  local wait = memory.sulk and memory.sulk[s.spell] or SULK_TICKS
+  return not (refused and obs.tick >= refused and obs.tick - refused < wait)
 end
 
 -- Sends one press and remembers when, so the next waits out the global cooldown.
@@ -49,8 +71,38 @@ local function may_press(obs)
   if last and last.stage == "failed" and last.spell == memory.pressed_spell then
     memory.refused = memory.refused or {}
     memory.refused[last.spell] = memory.pressed
+    -- "Not ready" from a spell with a long cooldown the server never told us
+    -- about (some only start counting when their effect is used up): leave it
+    -- for that long, a minute at most, instead of asking every few seconds.
+    memory.sulk = memory.sulk or {}
+    memory.sulk[last.spell] = nil
+    memory.fails = memory.fails or {}
+    if last.reason == 67 then   -- SPELL_FAILED_NOT_READY
+      local facts = wb.spell and wb.spell(last.spell)
+      if facts and facts.cooldown > 4 then memory.sulk[last.spell] = math.min(facts.cooldown, 60) * 4 end
+    elseif last.reason == 22 then
+      -- Its condition is not met (Riposte without a parry, Counterattack
+      -- likewise): each refusal in a row doubles the wait, up to five minutes.
+      local n = math.min((memory.fails[last.spell] or 0) + 1, 6)
+      memory.fails[last.spell] = n
+      memory.sulk[last.spell] = math.min(SULK_TICKS * 2 ^ n, 1200)
+    end
     memory.pressed_spell = nil
-    return true                      -- a refused press costs no global cooldown
+    -- 105: something of ours is still going (Bladestorm): wait a beat like any
+    -- press. Any other refusal costs no global cooldown.
+    if last.reason == 105 then return obs.tick - memory.pressed >= GCD_TICKS or obs.tick < memory.pressed end
+    return true
+  end
+  -- A launch starts the spell's own cooldown. The server does not always say
+  -- so, so count it from the client data as well.
+  if last and last.stage == "launched" and last.spell == memory.pressed_spell and memory.cooled ~= memory.pressed then
+    memory.cooled = memory.pressed
+    if memory.fails then memory.fails[last.spell] = nil end
+    local facts = wb.spell and wb.spell(last.spell)
+    if facts and facts.cooldown > 1.5 then
+      memory.cool = memory.cool or {}
+      memory.cool[last.spell] = memory.pressed + facts.cooldown * 4
+    end
   end
   return not memory.pressed or obs.tick - memory.pressed >= GCD_TICKS or obs.tick < memory.pressed
 end
@@ -63,13 +115,35 @@ local function stand_still(obs, s)
   return true
 end
 
--- Puts on anything in the bags that is green or better and can be worn. One
+-- Whether a piece in the bags has an empty place to go. Nothing green or
+-- better that is worn is ever replaced here: item level is no guide (heirlooms report level 1), so
+-- choosing between two pieces is left to whoever handed them out.
+function M.upgrade(obs, item)
+  local slots = SLOTS[item.inventory_type or 0]
+  -- Not wearable, or a bag already in its slot. The backpack (slots 23 up)
+  -- also reports bag 255, so the slot has to be looked at as well.
+  if not slots or (item.bag == 255 and item.slot < 23) then return false end
+  local taken, two_hander = {}, false
+  for _, other in ipairs(obs.items) do
+    if other.worn then
+      -- White and grey starting gear does not hold a slot against a green.
+      if other.quality >= 2 then taken[other.slot] = true end
+      if other.slot == 15 and other.inventory_type == 17 then two_hander = true end
+    end
+  end
+  for _, slot in ipairs(slots) do
+    if not taken[slot] and not (slot == 16 and two_hander) then return true end
+  end
+  return false
+end
+
+-- Puts on anything in the bags that is green or better and has a free slot. One
 -- piece a call; each piece is tried again only after a minute.
 local function gear_up(obs)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried = memory.tried or {}
   for _, item in ipairs(obs.items) do
-    if not item.worn and item.inventory_type ~= 0 and item.quality >= 2 then
+    if not item.worn and item.quality >= 2 and M.upgrade(obs, item) then
       local at = memory.tried[item.guid]
       if not at or obs.tick - at > 240 or obs.tick < at then
         memory.tried[item.guid] = obs.tick
@@ -110,16 +184,81 @@ local function dotted(obs, enemy, spell)
   return mine ~= nil and mine.guid == enemy.guid and obs.tick >= mine.tick and obs.tick - mine.tick < 48
 end
 
+-- Healers: mends the worst-hurt teammate in reach who is under 60% health.
+-- Returns true when it did something this tick.
+function M.support(obs)
+  if class.known(obs) then return class.support(obs) end
+  local heal
+  for _, s in ipairs(obs.bar) do
+    if HEAL[s.spell] and usable(obs, s) then heal = s break end
+  end
+  if not heal or not may_press(obs) then return false end
+  local worst, least
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
+       unit.distance < math.min(heal.range_friend > 0 and heal.range_friend or heal.range, 38) then
+      local part = unit.health / unit.max_health
+      if part < 0.6 and (not least or part < least) then worst, least = unit, part end
+    end
+  end
+  if not worst then return false end
+  if stand_still(obs, heal) then press(obs, heal, worst.guid) end
+  return true
+end
+
 -- Out of a fight. Returns true when it did something this tick.
 function M.upkeep(obs)
   if obs.dead or obs.ghost then return false end
-  if gear_up(obs) then return true end
+  if gear_up(obs) or talents.spend(obs) or talents.arm(obs) then return true end
+  if class.known(obs) then return class.rest(obs) end
   if not may_press(obs) then return false end
   return heal_self(obs) or buff_up(obs)
 end
 
+-- A number of this character's own, and an angle from it: the golden angle
+-- spreads any group of characters evenly around a point.
+local function own_angle(obs)
+  return (tonumber(string.sub(obs.guid, -4), 16) or 0) * 2.39996
+end
+
+-- Where this character stands when told to wait near `place`: its own spot
+-- within `radius` yards, so a group does not stand on one point.
+function M.spot(obs, place, radius)
+  local n = tonumber(string.sub(obs.guid, -4), 16) or 0
+  local r = radius * math.sqrt((n * 7 % 10 + 1) / 10)
+  local a = own_angle(obs)
+  return { x = place.x + r * math.cos(a), y = place.y + r * math.sin(a), z = place.z }
+end
+
+-- Focus fire. Everyone on a side scores the enemies in reach the same way,
+-- so they land on the same one without talking: most teammates already on
+-- it, then most hurt, then nearest. The one we are already on gets a bonus,
+-- so a target is not dropped for a marginally better one.
+function M.pick(obs, is_enemy, range)
+  local on = {}
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.target and not unit.dead and not is_enemy(unit) then
+      on[unit.target] = (on[unit.target] or 0) + 1
+    end
+  end
+  local best, best_score
+  for _, unit in ipairs(obs.units) do
+    if not unit.dead and unit.health > 1 and unit.distance < range and is_enemy(unit) and
+       not class.avoided(obs, unit.guid) then
+      local hurt = 1 - unit.health / math.max(unit.max_health, 1)
+      local score = math.min(on[unit.guid] or 0, 5) * 12 + hurt * 30 - unit.distance
+      if unit.targeting_me then score = score + 8 end
+      if unit.guid == memory.focus then score = score + 12 end
+      if not best or score > best_score then best, best_score = unit, score end
+    end
+  end
+  memory.focus = best and best.guid or nil
+  return best
+end
+
 function M.fight(obs, enemy)
   memory.goal = nil
+  if class.fight(obs, enemy) then return end
   local caster = CASTER[obs.class]
   local reach = 4
   if caster then
@@ -133,18 +272,59 @@ function M.fight(obs, enemy)
     wb.attack(enemy.guid)
   end
   local closing = enemy.distance > reach
-  if closing and not obs.moving then wb.approach(enemy.guid, caster and reach - 4 or 2.5) end
-  if not closing then wb.face_unit(enemy.guid) end
+  if closing and not obs.moving then
+    wb.approach(enemy.guid, caster and reach - 4 or 2.5)
+    memory.ring = nil
+  elseif not caster and not closing and not obs.moving and not enemy.moving and memory.ring ~= enemy.guid then
+    -- In reach of something standing still: step once to our own side of it,
+    -- so the melee surround it instead of standing in one pile.
+    memory.ring = enemy.guid
+    local a = own_angle(obs)
+    local x, y = enemy.x + 2.2 * math.cos(a), enemy.y + 2.2 * math.sin(a)
+    if (x - obs.x) ^ 2 + (y - obs.y) ^ 2 > 2.25 then wb.move_to(x, y, enemy.z) end
+  end
+  -- Turn only when it has got out of the arc in front of us.
+  if not closing and not obs.moving and math.abs(enemy.bearing or 1) > 0.3 then wb.face_unit(enemy.guid) end
   if not may_press(obs) then return end
   if heal_self(obs) or (not obs.in_combat and buff_up(obs)) then return end
-  for _, s in ipairs(obs.bar) do
-    local attack = not HEAL[s.spell] and not BUFF[s.spell]
+  if obs.tick % 3 == 0 and M.support(obs) then return end
+  -- Cooldowns first, once the fight is joined.
+  if caster and not closing or enemy.distance <= 8 then
+    for _, s in ipairs(obs.bar) do
+      local k = kind(s.spell)
+      if usable(obs, s) and (k == "burst" and not has(obs.auras, s.spell) or k == "nova" and enemy.distance <= 6) then
+        if stand_still(obs, s) then press(obs, s) end
+        return
+      end
+    end
+  end
+  -- Talent abilities before the trained kit: they are the stronger buttons
+  -- and have cooldowns, so the kit fills the gaps between them.
+  local order = {}
+  for _, s in ipairs(obs.bar) do if kind(s.spell) then order[#order + 1] = s end end
+  for _, s in ipairs(obs.bar) do if not kind(s.spell) then order[#order + 1] = s end end
+  -- Rage and energy are saved for a talent strike that is ready but not yet
+  -- affordable: the cheap kit would otherwise spend them first, every time.
+  local saving = false
+  if obs.power_type == 1 or obs.power_type == 3 then
+    for _, s in ipairs(order) do
+      local cool = memory.cool and memory.cool[s.spell]
+      if kind(s.spell) == "attack" and s.known and s.cooldown == 0 and s.cost > obs.power and
+         not (cool and obs.tick < cool) then
+        saving = true
+      end
+    end
+  end
+  for _, s in ipairs(order) do
+    local k = kind(s.spell)
+    local attack = not HEAL[s.spell] and not BUFF[s.spell] and k ~= "burst" and k ~= "nova" and (k or not saving)
+    local dot = DOT[s.spell] or k == "dot"
     local in_range = enemy.distance <= math.max(s.range, 5) - 0.5
-    if attack and in_range and usable(obs, s) and not (DOT[s.spell] and dotted(obs, enemy, s.spell)) then
+    if attack and in_range and usable(obs, s) and not (dot and dotted(obs, enemy, s.spell)) then
       if s.cast_time > 0 and closing then return end   -- keep running; cast on arrival
       if stand_still(obs, s) then
         press(obs, s, enemy.guid)
-        if DOT[s.spell] then
+        if dot then
           memory.dots = memory.dots or {}
           memory.dots[s.spell] = { guid = enemy.guid, tick = obs.tick }
         end
