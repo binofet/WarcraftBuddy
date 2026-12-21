@@ -43,19 +43,33 @@ end
 M.ranged = has_ranged
 M.nuke = "Arcane Shot"
 
--- Chooses what the bow shoots: any ammunition in the bags, asked again every five minutes.
+-- Chooses what we shoot: the hardest-hitting ammunition in the bags that fits
+-- the weapon (arrows for bows and crossbows, bullets for guns), looked for
+-- again every five minutes.
+local GUN, BULLET = 3, 3
 local function ammo(c)
   local o = c.obs
   if memory.ammo_at and o.tick >= memory.ammo_at and o.tick - memory.ammo_at < 1200 then return false end
+  local gun
   for _, item in ipairs(o.items) do
-    local facts = not item.worn and wb.item(item.entry)
-    if facts and facts.class == 6 and facts.required_level <= o.level then
-      memory.ammo_at = o.tick
-      wb.set_ammo(item.entry)
-      return true
+    if item.worn and item.slot == 17 then
+      local facts = wb.item(item.entry)
+      if facts then gun = facts.subclass == GUN end
     end
   end
-  return false
+  if gun == nil then return false end
+  local best, most
+  for _, item in ipairs(o.items) do
+    local facts = not item.worn and wb.item(item.entry)
+    if facts and facts.class == 6 and (facts.subclass == BULLET) == gun and (facts.required_level or 0) <= o.level and
+       (not best or (facts.dps or 0) > most) then
+      best, most = item.entry, facts.dps or 0
+    end
+  end
+  if not best then return false end
+  memory.ammo_at = o.tick
+  wb.set_ammo(best)
+  return true
 end
 
 -- Hawk to shoot with; Viper from a nearly empty mana bar until it is half full.
