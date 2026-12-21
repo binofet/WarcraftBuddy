@@ -267,6 +267,14 @@ local function loot(obs)
     s.looted[last.guid] = 9
   end
   for _, unit in ipairs(obs.units) do
+    -- Twenty seconds for one corpse at most: one in deep water may never be reached.
+    s.loot_from = s.loot_from or {}
+    if unit.lootable and unit.distance < 30 and not s.loot_from[unit.guid] then s.loot_from[unit.guid] = obs.tick end
+    if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 and obs.tick - s.loot_from[unit.guid] > 80 then
+      s.looted[unit.guid] = 9
+      wb.log("leaving a corpse we cannot reach")
+      if obs.moving then wb.stop() end
+    end
     if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 then
       if unit.distance > 4 then
         if not obs.moving then
