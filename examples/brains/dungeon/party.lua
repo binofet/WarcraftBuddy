@@ -450,6 +450,8 @@ local function unready(obs, yards, all)
     local m, h = member(obs, name), memory.heard[name]
     -- On the last stretch to the door one who is still far behind is not waited for.
     local behind = not all and obs.map ~= here.map and (not m or h.map ~= obs.map or (m.distance or 999) > 250)
+    -- A full party (a guest who left is still in it) cannot take them: not waited for.
+    if not m and #obs.party >= 4 then behind = true end
     if not behind then
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
