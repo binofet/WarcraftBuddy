@@ -76,6 +76,14 @@ end
 
 local combat = include("combat")
 local fight = combat.fight
+local class = include("class")
+
+-- What the class has for a run that matters: speed, ways out of roots. The
+-- run itself goes on whether or not anything was pressed.
+local function hurry(obs, how, place)
+  how.remaining = apart(obs.x, obs.y, place.x, place.y)
+  if class.travel then class.travel(obs, how) end
+end
 
 local function dead(obs)
   if obs.dead and not obs.ghost then
@@ -408,6 +416,7 @@ local function flag_work(obs, mine, carrying, theirs, team)
     local reach = carrying and 20 or 45
     if whose ~= nil and object.distance < reach and not (carrying and whose ~= mine) then
       if object.distance > 4 then
+        if whose == mine and not carrying then hurry(obs, { chasing = true }, object) end
         go(obs, object, 1.5)
       else
         if wb.mounted and wb.mounted() then wb.dismount() end
@@ -432,6 +441,7 @@ local function carry(obs, field, mine, ours, foes)
   local base = BASE[mine]
   local home = apart(obs.x, obs.y, base.flag.x, base.flag.y)
   local hp = obs.health / math.max(obs.max_health, 1)
+  if home > 25 then hurry(obs, { carrying = true }, base.flag) end
   if ours == HOME then
     memory.held = nil
     -- On the spot and nothing happened: the server scores on stepping in, so
@@ -470,7 +480,11 @@ local function escort(obs, field, mine, carrier, foes, units)
 end
 
 local function hunt(obs, field, mine, thief_unit, foes, team)
-  if thief_unit then fight(obs, thief_unit) return end
+  if thief_unit then
+    if thief_unit.distance > 8 then hurry(obs, { chasing = true }, thief_unit) end
+    fight(obs, thief_unit)
+    return
+  end
   local seen = memory.ours and obs.time - memory.ours.at < 4 and memory.ours or
                memory.thief and obs.time - memory.thief.at < 6 and memory.thief
   local enemy = foes(30, worth(obs, mine))
@@ -480,6 +494,7 @@ local function hunt(obs, field, mine, thief_unit, foes, team)
   -- with it, and whoever goes in alone only dies: go in together.
   local room = BASE[not mine].flag
   if seen and apart(seen.x, seen.y, room.x, room.y) > 110 and apart(obs.x, obs.y, seen.x, seen.y) < 200 then
+    hurry(obs, { chasing = true }, seen)
     go(obs, seen, 3)
     return
   end
