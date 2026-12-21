@@ -33,7 +33,7 @@ local BASE = {
     rally = { x = 1300.0, y = 1478.0, z = 316.0 },
   },
   [false] = {   -- Horde
-    flag = { x = 918.5, y = 1434.0, z = 346.1 }, hold = { x = 906.5, y = 1421.5, z = 345.7 },
+    flag = { x = 918.5, y = 1434.0, z = 346.1 }, hold = { x = 928.5, y = 1437.0, z = 345.8 },
     graveyard = { x = 1029.1, y = 1387.5, z = 340.8 },
     tunnel = { x = 1064.3, y = 1461.2, z = 320.0 }, ramp = { x = 1085.1, y = 1366.2, z = 319.8 },
     rally = { x = 1134.0, y = 1462.5, z = 314.0 },
@@ -62,13 +62,56 @@ local function alliance(race) return ALLIANCE_RACES[race] == true end
 
 local function apart(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
 
+-- The flag spots and the holds beside them, which can always be walked to: the
+-- one nearest to `place` that is not itself the one refused.
+local function plain(place)
+  local best, least
+  for _, side in pairs(BASE) do
+    for _, spot in pairs({ side.flag, side.hold }) do
+      local gap = apart(spot.x, spot.y, place.x, place.y)
+      if gap > 1.5 and (not least or gap < least) then best, least = spot, gap end
+    end
+  end
+  return best
+end
+
+-- A point in a side's flag room, `part` of the way from the flag to the hold.
+-- The room lies on that side of the flag; behind the flag the floor soon ends.
+local function inside(side, part)
+  local a, b = BASE[side].flag, BASE[side].hold
+  return { x = a.x + (b.x - a.x) * part, y = a.y + (b.y - a.y) * part, z = b.z }
+end
+
+-- Orders the move. A goal refused twice for want of a path is logged and left
+-- alone for half a minute.
+local function order(obs, place)
+  local ok, why = wb.move_to(place.x, place.y, place.z)
+  local bad = memory.bad
+  if ok or not why or not string.find(why, "no path", 1, true) then
+    if ok and bad and not bad.till and apart(bad.x, bad.y, place.x, place.y) < 1.5 then memory.bad = nil end
+    return
+  end
+  if not bad or bad.till or apart(bad.x, bad.y, place.x, place.y) > 1.5 then
+    memory.bad = { x = place.x, y = place.y, z = place.z }
+    return
+  end
+  bad.till = obs.time + 30
+  wb.log(string.format("no way to %.1f %.1f %.1f from %.1f %.1f %.1f, duty %s: %s", place.x, place.y, place.z or 0,
+                       obs.x, obs.y, obs.z, tostring(memory.duty), why))
+end
+
 -- Runs to a place; true when within `near` yards of it. A place that drifts
 -- (a teammate) is planned for again only once it has moved a few yards.
 local function go(obs, place, near)
+  local bad = memory.bad
+  if bad and bad.till and obs.time < bad.till and bad.till - obs.time < 60 and
+     apart(bad.x, bad.y, place.x, place.y) < 1.5 then
+    place, near = plain(place), math.max(near, 3)
+  end
   if apart(place.x, place.y, obs.x, obs.y) <= near then return true end
   local goal = memory.goal
   if not obs.moving or not goal or apart(goal.x, goal.y, place.x, place.y) > 4 then
-    wb.move_to(place.x, place.y, place.z)
+    order(obs, place)
     memory.goal = { x = place.x, y = place.y }
   end
   return false
@@ -503,7 +546,7 @@ local function hunt(obs, field, mine, thief_unit, foes, team)
   if seen and apart(obs.x, obs.y, seen.x, seen.y) < 100 then go(obs, seen, 3) return end
   if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 8) then
     enemy = foes(40)
-    if enemy then fight(obs, enemy) else go(obs, combat.spot(obs, BASE[not mine].flag, 12), 3) end
+    if enemy then fight(obs, enemy) else go(obs, combat.spot(obs, inside(not mine, 0.8), 7), 3) end
   end
 end
 
@@ -515,7 +558,7 @@ local function guard(obs, field, mine, foes)
   if apart(obs.x, obs.y, flag.x, flag.y) > 25 then run_to(obs, mine, "tunnel", "tunnel", nil, 8) return end
   -- Walk from one of our own spots in the room to another now and then.
   local turn = math.floor(obs.time / 12) % 3
-  go(obs, combat.spot(obs, { x = flag.x + (turn - 1) * 6, y = flag.y + (turn % 2) * 6, z = flag.z }, 6), 3)
+  go(obs, combat.spot(obs, inside(mine, 0.4 + turn * 0.3), 4), 3)
 end
 
 local function attack(obs, field, mine, foes, team)
@@ -529,7 +572,7 @@ local function attack(obs, field, mine, foes, team)
   if there > 60 and not obs.in_combat and rune(obs, obs.health < obs.max_health * 0.5) then return end
   if rally(obs, team, mine) then return end
   if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 6) then
-    go(obs, combat.spot(obs, flag, 10), 3)
+    go(obs, combat.spot(obs, inside(not mine, 0.8), 7), 3)
   end
 end
 
