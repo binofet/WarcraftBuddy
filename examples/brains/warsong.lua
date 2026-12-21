@@ -54,6 +54,8 @@ local ESCORT_HEALERS = 2     -- stay with a carrier who has to wait at home
 local ESCORT_FIGHTERS = 1
 local PARTY = 4              -- how many cross the middle together
 local PATIENCE = 20          -- seconds to wait for them
+local STORM = 5              -- how many go together into a room the enemy holds,
+local STORM_PATIENCE = 50    -- and how long to wait: long enough for the dead to rise and ride up
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 
@@ -315,21 +317,21 @@ end
 -- base meet on our side of the middle and go on once enough of them are
 -- there, everyone who can come has, or the wait has been long enough. True
 -- while waiting.
-local function rally(obs, team, mine)
+local function rally(obs, team, mine, storm)
   local place, way = BASE[mine].rally, mine and -1 or 1
   local past = (obs.x - place.x) * way
   if past < -60 then memory.rallied, memory.waiting = nil, nil return false end      -- not there yet
   if past > 25 or memory.rallied then memory.rallied = memory.rallied or obs.time return false end
   local here, coming = 1, 0
   for _, mate in ipairs(team) do
-    if not mate.me and mate.hp > 0 and not mate.carry and not mate.guard then
+    if not mate.me and not mate.carry and (storm or mate.hp > 0 and not mate.guard) then
       local gap = apart(mate.x, mate.y, obs.x, obs.y)
-      if gap < 40 then here = here + 1
+      if gap < 40 and mate.hp > 0 then here = here + 1
       elseif (mate.x - place.x) * way < 0 then coming = coming + 1 end
     end
   end
   memory.waiting = memory.waiting or obs.time
-  if here >= PARTY or coming == 0 or obs.time - memory.waiting > PATIENCE then
+  if here >= (storm and STORM or PARTY) or coming == 0 or obs.time - memory.waiting > (storm and STORM_PATIENCE or PATIENCE) then
     memory.rallied, memory.waiting = obs.time, nil
     return false
   end
@@ -452,8 +454,15 @@ local function hunt(obs, field, mine, thief_unit, foes, team)
   local enemy = foes(30, worth(obs, mine))
   if enemy then fight(obs, enemy) return end
   if not obs.in_combat and combat.upkeep(obs) then return end
-  if seen and apart(obs.x, obs.y, seen.x, seen.y) < 200 then go(obs, seen, 3) return end
-  if team and rally(obs, team, mine) then return end
+  -- Out in the open, run it down. Behind its own doors its whole team is
+  -- with it, and whoever goes in alone only dies: go in together.
+  local room = BASE[not mine].flag
+  if seen and apart(seen.x, seen.y, room.x, room.y) > 110 and apart(obs.x, obs.y, seen.x, seen.y) < 200 then
+    go(obs, seen, 3)
+    return
+  end
+  if team and rally(obs, team, mine, true) then return end
+  if seen and apart(obs.x, obs.y, seen.x, seen.y) < 100 then go(obs, seen, 3) return end
   if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 8) then
     enemy = foes(40)
     if enemy then fight(obs, enemy) else go(obs, combat.spot(obs, BASE[not mine].flag, 12), 3) end
