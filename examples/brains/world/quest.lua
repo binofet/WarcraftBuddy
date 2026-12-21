@@ -1162,6 +1162,9 @@ function M.graze(obs, go, easy)
   if state == "going" and obs.moving and obs.tick - goal.since >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
     state = "far"
   end
+  -- "Going" without a step for two seconds: there is no getting there from here.
+  goal.still = state == "going" and not obs.moving and (goal.still or 0) + 1 or 0
+  if goal.still > 8 then state = "far" end
   if state == "going" and obs.tick - goal.since < 1200 then return true end
   if state == "crowd" or state == "far" then wb.stop() end
   q.been[goal.key], q.graze = obs.tick + 960, nil
