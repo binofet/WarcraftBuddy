@@ -287,6 +287,7 @@ enum ActionKind : uint8_t {
   kDropQuest = 38,   // spell: a quest id in our log; abandons it
   kSetButton = 39,   // param: action-bar slot 0-143; spell: what to put there (0 clears); flags: 0 spell, 0x80 item
   kDismount = 36,    // get off the mount
+  kRoll = 43,        // guid: the loot source of a roll offer; spell: its slot; param: 0 pass, 1 need, 2 greed, 3 disenchant
   kSetPvp = 42,      // param: 1 flags us for player-versus-player combat, 0 asks to drop the flag
   kSetAmmo = 35,     // spell: the item id of the ammunition to shoot
   kLearnTalent = 33, // spell: talent id (Talent.dbc); takes its next rank

@@ -495,6 +495,23 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         memcpy(&item, body.data() + 1, 8);
         if (item && caster_.fail_item(item, body[0], Loop::clock_ms())) return;
       }
+      if (opcode == op::SMSG_LOOT_START_ROLL) {
+        Reader r(body);
+        uint64_t source = r.u64();
+        r.u32();   // map
+        uint32_t slot = r.u32(), item = r.u32();
+        r.u32(); r.u32(); r.u32();   // suffix, property, count
+        r.u32();   // countdown
+        uint8_t mask = r.u8();
+        if (!r.ok()) return;
+        Names::get().item(item);
+        WB_INFO(name(), "roll offered: item %u, slot %u, mask %u", item, slot, mask);
+        if (brain_ && !brain_paused_ && !stopping_) {
+          FromBrain mark(&action_origin_, rec::kBetweenTicks);
+          brain_->on_roll(source, slot, item, mask, *this);
+        }
+        return;
+      }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
       if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
       if (opcode == op::SMSG_QUEST_POI_QUERY_RESPONSE) return void(Names::get().apply_quest_poi(body));
@@ -1569,6 +1586,13 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       Writer w(4);
       w.u32(a.spell);
       conn_->send(op::CMSG_CANCEL_AURA, w);
+      return 1;
+    }
+    case brain::kRoll: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w;
+      w.u64(a.guid).u32(a.spell).u8(static_cast<uint8_t>(a.param));
+      conn_->send(op::CMSG_LOOT_ROLL, w);
       return 1;
     }
     case brain::kSetPvp: {
