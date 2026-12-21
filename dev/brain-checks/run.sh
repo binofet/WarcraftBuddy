@@ -31,4 +31,5 @@ check "druid forms and Ghost Wolf" "$here/forms.lua"
 check "warlock demons, shards, healthstone" "$here/lock.lua"
 check "healers: hold still, shield, drink" "$here/heal.lua"
 check "Sap, Freezing Trap, getting away" "$here/control.lua"
+check "healing potions" "$here/potion.lua"
 exit $bad

@@ -559,10 +559,60 @@ end
 
 -- Positions for the class and runs its rotation. Returns false when the
 -- class has no file, so the caller can fall back.
+-- The healing potion that heals most among those we carry and may drink: told
+-- by its use spell (effect 10 heals), not by its name.
+local function best_potion()
+  local best, most
+  for _, item in ipairs(obs.items) do
+    local kind = not item.worn and item.entry and wb.item(item.entry)
+    if kind and kind.class == 0 and kind.subclass == 1 and kind.use_spell and (kind.required_level or 0) <= obs.level then
+      local f = wb.spell(kind.use_spell)
+      local heals = 0
+      for i = 1, 3 do if f and f.effects[i] == 10 then heals = heals + math.max(f.points[i], 1) end end
+      if heals > 0 and (not best or heals > most) then best, most = { guid = item.guid, spell = kind.use_spell }, heals end
+    end
+  end
+  return best
+end
+
+-- Badly hurt in a fight: a healing potion. All potions share one cooldown, and
+-- the server holds it until we are out of combat: what it refuses as not ready
+-- is asked for again half a minute later. Never from stealth.
+local HIDDEN = { "Stealth", "Vanish", "Prowl", "Shadowmeld" }
+local function drink()
+  local p = memory.potion
+  if p and p.sent then
+    for _, press in ipairs(obs.presses) do
+      if press.spell == p.sent and press.id ~= p.before and (press.stage == "launched" or press.stage == "failed") then
+        local took = press.stage == "launched"
+        p.used, p.refused = p.used + (took and 1 or 0), p.refused + (took and 0 or 1)
+        p.next = obs.tick + (took and 240 or press.reason == 67 and 120 or 8)
+        p.sent = nil
+        wb.log(string.format("potion %s, pressed at %d%% health (reason %s): %d drunk, %d refused", took and "drunk" or "refused", p.hp * 100,
+                             tostring(press.reason or 0), p.used, p.refused))
+        break
+      end
+    end
+    if p.sent and obs.tick - p.tick > 12 then p.sent = nil end
+  end
+  if c.hp > 0.35 or not obs.in_combat or c.waiting or not wb.use_item or is_mounted() then return false end
+  if p and (p.sent or p.next and obs.tick < p.next and p.next - obs.tick < 1000) then return false end
+  for _, name in ipairs(HIDDEN) do if c.has(name) then return false end end
+  local best = best_potion()
+  if not best or wb.cooldown(best.spell) > 0 then return false end
+  p = p or { used = 0, refused = 0 }
+  memory.potion = p
+  p.sent, p.tick, p.before, p.hp = best.spell, obs.tick, nil, c.hp
+  for _, press in ipairs(obs.presses) do if press.spell == best.spell then p.before = press.id break end end
+  wb.use_item(best.guid)
+  return true
+end
+
 function M.fight(o, e)
   begin(o, e)
   local cls = class_of()
   if not cls then return false end
+  if drink() then return true end
   local ranged = cls.ranged
   if type(ranged) == "function" then ranged = ranged(c) end
   c.ranged = ranged and true or false
@@ -817,6 +867,7 @@ function M.travel(o, how)
   local cls = class_of()
   if not cls or not cls.travel or is_mounted() then return false end
   if c.waiting then return casting_still() end
+  if drink() then return false end     -- instant: run on
   c.closing, c.ranged = false, false
   c.carrying, c.chasing = how and how.carrying or false, how and how.chasing or false
   c.run = how and how.remaining or o.move_remaining or 0
