@@ -129,6 +129,18 @@ const ListIndex* ListIndex::quest_people() {
   return ok ? &index : nullptr;
 }
 
+const ListIndex* ListIndex::vendor_items() {
+  static ListIndex index;
+  static bool ok = index.load("vendor_items.bin");
+  return ok ? &index : nullptr;
+}
+
+const ListIndex* ListIndex::item_vendors() {
+  static ListIndex index;
+  static bool ok = index.load("item_vendors.bin");
+  return ok ? &index : nullptr;
+}
+
 const ListIndex* ListIndex::giver_quests() {
   static ListIndex index;
   static bool ok = index.load("giver_quests.bin");
