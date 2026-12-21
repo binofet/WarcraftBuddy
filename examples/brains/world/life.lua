@@ -72,8 +72,13 @@ local function recover(obs)
   -- Seven minutes a ghost: take the spirit healer. Up to level ten that leaves
   -- no sickness, but it wears the gear by a quarter: only when the body is far
   -- or lies where we were just killed twice.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or corpse and corpse.distance > 400))
-  if long or not corpse or not corpse.same_map then
+  -- Settled once: on the way to one of the two the distances change.
+  if s.far == nil and corpse then s.far = corpse.distance > 400 end
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or s.far or (memory.errands and memory.errands.broken)))
+  s.seeking = long and (s.seeking or obs.tick) or nil
+  -- A minute after the healer without reaching it: walk to the body, then try once more.
+  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map
+  if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer and (s.healer_tries or 0) < 8 then
         if unit.distance > 4 then
@@ -95,15 +100,41 @@ local function recover(obs)
     end
   end
   if not corpse or not corpse.same_map then return end
-  if corpse.distance > 30 then
+  if corpse.distance > 30 and not (s.spot and corpse.distance < 38) then
     if walk(obs, { map = obs.map, x = corpse.x, y = corpse.y, z = corpse.z }, 28) == "stuck" then s.ghost_at = obs.tick - 1601 end
     return
   end
-  -- Take the body back away from whatever killed us, as far as the reach allows.
-  if corpse.wait <= 0 then
-    if obs.moving then wb.stop() end
-    wb.reclaim()
+  if corpse.wait > 0 then return end
+  -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
+  local function clear(x, y)
+    local least = 99
+    for _, unit in ipairs(obs.units) do
+      if unit.hostile and not unit.dead and not unit.is_player then
+        least = math.min(least, math.sqrt((unit.x - x) ^ 2 + (unit.y - y) ^ 2))
+      end
+    end
+    return least
   end
+  if not s.spot and clear(obs.x, obs.y) < 25 then
+    local around = {}
+    for i = 0, 11 do
+      local x, y = corpse.x + 32 * math.cos(i * math.pi / 6), corpse.y + 32 * math.sin(i * math.pi / 6)
+      around[#around + 1] = { x = x, y = y, room = clear(x, y) }
+    end
+    table.sort(around, function(a, b) return a.room > b.room end)
+    s.spot = { at = obs.tick }
+    for i = 1, 3 do
+      if wb.move_to(around[i].x, around[i].y, corpse.z) then break end
+    end
+    return
+  end
+  if s.spot and obs.moving and obs.tick - s.spot.at < 80 then return end
+  if s.spot and obs.level <= 10 and clear(obs.x, obs.y) < 12 then      -- No room anywhere: the healer after all.
+    s.again = true
+    return
+  end
+  if obs.moving then wb.stop() end
+  wb.reclaim()
 end
 
 -- Three deaths in ten minutes: this is no place for us. The hearthstone, once an hour.
@@ -113,6 +144,8 @@ local function escape(obs)
   if s.leaving then
     if obs.tick - s.leaving < 56 and not obs.in_combat then return true end    -- Ten seconds' cast, and the trip.
     s.leaving = nil
+    -- Interrupted: we are still here, so it is not spent.
+    if math.abs(obs.x - s.left_x) + math.abs(obs.y - s.left_y) < 100 then s.hearth_at, s.falls = nil, s.fallen end
     return false
   end
   if not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400 or obs.in_combat then return false end
@@ -124,7 +157,8 @@ local function escape(obs)
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
       wb.log("taking the hearthstone home")
-      s.leaving, s.hearth_at, s.falls = obs.tick, obs.tick, nil
+      s.leaving, s.hearth_at, s.fallen, s.falls = obs.tick, obs.tick, s.falls, nil
+      s.left_x, s.left_y = obs.x, obs.y
       memory.quest.goal = nil
       wb.use_item(item.guid)
       return true
@@ -277,7 +311,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer = nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
@@ -358,9 +392,9 @@ function M.decide(obs, side)
   end
   if doing ~= s.doing then s.doing = doing end
   if obs.tick % 240 == 0 then                    -- A line a minute, for whoever is measuring.
-    wb.log(string.format("stat level=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
+    wb.log(string.format("stat level=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d dead=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
       obs.level, memory.quest.done, n.deaths, obs.money, n.ticks, n.idle, n.rest or 0, n.fight or 0, n.quest or 0,
-      n.errand or 0, n.loot or 0, n.explore or 0, n.travel or 0, n.stuck, #obs.quests, doing,
+      n.errand or 0, n.loot or 0, n.explore or 0, n.travel or 0, n.dead or 0, n.stuck, #obs.quests, doing,
       obs.map, obs.x, obs.y, obs.z))
   end
 end

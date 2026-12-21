@@ -158,6 +158,32 @@ function M.keep(obs)
   return keep
 end
 
+-- ---------------------------------------------------------------- walking up to something
+
+-- Walks up to a unit or an object: "there", "going", or "no" when there is no
+-- way to it or it takes over forty seconds. One target at a time.
+local function up_to(obs, thing, reach)
+  local q = store()
+  if thing.distance <= reach then
+    q.toward = nil
+    if not obs.moving then return "there" end
+    wb.stop()
+    return "going"
+  end
+  if q.toward ~= thing.guid or obs.tick - q.toward_seen > 40 then
+    q.toward, q.toward_at, q.refused = thing.guid, obs.tick, 0
+  end
+  q.toward_seen = obs.tick
+  local ok, why = true, nil
+  if not obs.moving then ok, why = wb.approach(thing.guid, reach - 1) end
+  if not ok and not (why and string.find(why, "planning", 1, true)) then q.refused = q.refused + 1 end
+  if q.refused >= 8 or obs.tick - q.toward_at > 160 then
+    q.toward = nil
+    return "no"
+  end
+  return "going"
+end
+
 -- ---------------------------------------------------------------- what is where
 
 local function remember(list, place, limit, gap)
@@ -277,20 +303,12 @@ end
 -- One quest giver, one step a tick: walk up, greet, do one thing, greet again.
 local function talk_to(obs, unit)
   local q = store()
-  if unit.distance > 4 then
+  local walked = up_to(obs, unit, 4)
+  if walked ~= "there" then
     q.greeted = nil
-    if not obs.moving then
-      if q.nearing == unit.guid and obs.tick - (q.nearing_at or 0) > 160 then
-        q.skip[unit.guid], q.nearing = obs.tick + 1200, nil      -- Cannot get to it: come back later.
-        return false
-      end
-      if q.nearing ~= unit.guid then q.nearing, q.nearing_at = unit.guid, obs.tick end
-      wb.approach(unit.guid, 3)
-    end
-    return true
+    if walked == "no" then q.skip[unit.guid] = obs.tick + 1200 end   -- Come back later.
+    return walked == "going"
   end
-  q.nearing = nil
-  if obs.moving then wb.stop() return true end
   if pending(obs) then return true end
   local dialog = wb.dialog()
   if q.greeted ~= unit.guid or not dialog or dialog.npc ~= unit.guid then
@@ -379,18 +397,11 @@ local function gather(obs)
   for _, object in ipairs(obs.objects) do
     local tried = q.opened[object.guid]
     if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and obs.free_slots > 0 then
-      if object.distance > 4 then
-        if not obs.moving then
-          if q.fetching == object.guid and obs.tick - q.fetching_at > 160 then
-            q.opened[object.guid] = obs.tick + 2400
-          else
-            if q.fetching ~= object.guid then q.fetching, q.fetching_at = object.guid, obs.tick end
-            wb.approach(object.guid, 3)
-          end
-        end
-      elseif obs.moving then
-        wb.stop()
-      else
+      local walked = up_to(obs, object, 4)
+      if walked == "no" then
+        q.opened[object.guid] = obs.tick + 2400
+        return false
+      elseif walked == "there" then
         wb.use_object(object.guid)
         q.opening = obs.tick
         q.opened[object.guid] = obs.tick + 60
@@ -767,11 +778,11 @@ local function use_tools(obs)
           for _, thing in ipairs(o.kind == "creature" and obs.units or obs.objects) do
             local used = q.used[thing.guid]
             if thing.entry == o.id and not (used and obs.tick < used) then
-              if thing.distance > 5 then
-                if not obs.moving then wb.approach(thing.guid, 3) end
-              elseif obs.moving then
-                wb.stop()
-              else
+              local walked = up_to(obs, thing, 5)
+              if walked == "no" then
+                q.used[thing.guid] = obs.tick + 2400
+                return false
+              elseif walked == "there" then
                 wb.use_item(item.guid, thing.guid)
                 q.used[thing.guid], q.using = obs.tick + 240, obs.tick
               end
@@ -827,11 +838,11 @@ local function use_tricks(obs)
           for _, unit in ipairs(obs.units) do
             if not unit.is_player and not unit.dead and unit.name and word_in(unit.name, text) and
                not (q.wrong[unit.guid] and obs.tick < q.wrong[unit.guid]) then
-              if unit.distance > reach then
-                if not obs.moving then wb.approach(unit.guid, reach - 1) end
-              elseif obs.moving then
-                wb.stop()
-              else
+              local walked = up_to(obs, unit, reach)
+              if walked == "no" then
+                q.wrong[unit.guid] = obs.tick + 2400
+                return false
+              elseif walked == "there" then
                 q.tricked = obs.tick
                 q.trick_ready = q.trick_ready or {}      -- The server does not always say what a cooldown is.
                 q.trick_ready[spell.id] = obs.tick + (facts.cooldown or 0) * 4 + 8

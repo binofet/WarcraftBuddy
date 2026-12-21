@@ -279,6 +279,7 @@ enum ActionKind : uint8_t {
   kSpiritQueue = 32, // guid: a battleground spirit guide
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
+  kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.
   kDropQuest = 38,   // spell: a quest id in our log; abandons it
   kSetButton = 39,   // param: action-bar slot 0-143; spell: what to put there (0 clears); flags: 0 spell, 0x80 item
   kDismount = 36,    // get off the mount

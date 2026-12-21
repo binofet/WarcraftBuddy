@@ -22,6 +22,10 @@ local side = {
     { name = "Bloodhoof Village", map = 1, x = -2321, y = -378, z = -9, from = 5, to = 12 },
     { name = "Brill", map = 0, x = 2267, y = 245, z = 34, from = 5, to = 12 },
     { name = "Falconwing Square", map = 530, x = 9490, y = -6830, z = 16, from = 5, to = 12 },
+    { name = "Fairbreeze Village", map = 530, x = 8730, y = -6650, z = 70, from = 7, to = 14 },
+    { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 },
+    { name = "The Sepulcher", map = 0, x = 500, y = 1610, z = 126, from = 10, to = 20 },
+    { name = "Tranquillien", map = 530, x = 7580, y = -6800, z = 87, from = 10, to = 20 },
   },
 }
 
