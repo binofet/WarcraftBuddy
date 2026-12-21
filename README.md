@@ -108,8 +108,12 @@ pages every `wb` process shares.
   `wb.talent_points()` and `wb.learn_talent(id)` (`wb ctl <name> talents`,
   `talent <id>`); the server is silent about talents, so the ranks are the
   outcome. `combat.spot` gives each character its own place to wait, melee
-  step to their own side of a standing target, and gear is only swapped for
-  a higher item level.
+  step to their own side of a standing target, and gear from the bags only
+  goes into an empty slot.
+- **Exact ground height.** Reported positions take their height from the
+  server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
+  wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
+  yards off, which a game client shows as a hitch in the run.
 - **Route lanes.** Each character's routes keep its own distance (0.4 to 2.5
   yards) from the corners they turn around, where the mesh has the room, so
   a crowd does not run one line, and long straight legs get a waypoint off to

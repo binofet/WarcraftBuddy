@@ -12,6 +12,7 @@
 
 #include "base/log.h"
 #include "nav/nav.h"
+#include "nav/terrain.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -111,7 +112,15 @@ Character::Character(Loop& loop, Config config)
                  [this] { return ticks(); },
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
-                   return nav && nav->ground(p, 3.0f);
+                   if (!nav || !nav->ground(p, 3.0f)) return false;
+                   // The mesh only approximates the ground. Where it agrees with the real
+                   // terrain to within a yard we are on that terrain: report its exact
+                   // height. Further apart means a floor, a bridge or a cave: keep the mesh.
+                   float exact;
+                   if (terrain_height(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &exact) &&
+                       std::fabs(exact - p->z) < 1.0f)
+                     p->z = exact;
+                   return true;
                  },
                  [this](const Vec3& p, float o, uint32_t flags) {
                    world_.apply_self_move(self_.guid, p, o, flags, Loop::clock_ms());

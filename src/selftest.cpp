@@ -27,6 +27,7 @@
 #include "net/opcodes.h"
 #include "spectator/spectator.h"
 #include "nav/nav.h"
+#include "nav/terrain.h"
 #include "net/tcp.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -1745,6 +1746,30 @@ static void test_nav() {
            path.points.size(), path.length, path.partial ? " (partial)" : "", map->tiles_loaded());
   } else {
     printf("nav: %s\n", error.c_str());
+  }
+  {  // Exact terrain beside the mesh: they agree to within the mesh's error out of doors.
+    std::string maps = std::string(dir) + "/../maps";
+    float exact = 0;
+    bool have = terrain_height(maps, 0, spawn.x, spawn.y, &exact);
+    if (have) {
+      CHECK(std::fabs(exact - spawn.z) < 1.0f);
+      float worst = 0;
+      int both = 0;
+      for (int i = 0; i < 40; ++i) {
+        Vec3 p{spawn.x - static_cast<float>(i) * 2.0f, spawn.y + static_cast<float>(i % 7) * 3.0f, spawn.z};
+        float t;
+        if (map->ground(&p, 10) && terrain_height(maps, 0, p.x, p.y, &t) && std::fabs(t - p.z) < 3.0f) {
+          ++both;
+          worst = std::max(worst, std::fabs(t - p.z));
+        }
+      }
+      CHECK(both > 10);
+      printf("terrain: %.2f at the spawn against the mesh's %.2f; the mesh is up to %.2f yd off over %d points\n",
+             exact, spawn.z, worst, both);
+      CHECK(!terrain_height(maps, 0, 1e7f, 0, &exact) && !terrain_height(maps, 9999, 0, 0, &exact));
+    } else {
+      printf("terrain: skipped (no maps directory beside the mmaps)\n");
+    }
   }
   {  // Lanes: same ends, corners moved by no more than the lane, and a route that still holds.
     Vec3 far{-9040.0f, -45.0f, 88.0f};

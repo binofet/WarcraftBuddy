@@ -20,9 +20,13 @@ local SULK_TICKS = 16    -- leave a spell the server just refused alone for 4 s
 local M = {}
 local talents = include("talents")
 
--- Worn slots that compete with each other, by the item's inventory type.
-local SLOT = { [20] = 5, [17] = 13, [21] = 13, [22] = 14, [23] = 14, [25] = 15, [26] = 15, [28] = 15 }
-local PAIRS = { [11] = 2, [12] = 2 }   -- two rings, two trinkets
+-- The equipment slots a piece can go in, by its inventory type.
+local SLOTS = {
+  [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [4] = { 3 }, [5] = { 4 }, [20] = { 4 }, [6] = { 5 }, [7] = { 6 },
+  [8] = { 7 }, [9] = { 8 }, [10] = { 9 }, [16] = { 14 }, [19] = { 18 }, [11] = { 10, 11 }, [12] = { 12, 13 },
+  [13] = { 15 }, [17] = { 15 }, [21] = { 15 }, [14] = { 16 }, [22] = { 16 }, [23] = { 16 },
+  [15] = { 17 }, [25] = { 17 }, [26] = { 17 }, [28] = { 17 },
+}
 
 function M.busy(obs)
   local last = obs.presses[1]
@@ -70,33 +74,32 @@ local function stand_still(obs, s)
   return true
 end
 
--- Whether a piece in the bags beats what is worn where it would go: a free
--- place for it, or a higher item level than the weakest piece there. Equal
--- pieces stay where they are, so nothing is swapped back and forth.
+-- Whether a piece in the bags has an empty place to go. Nothing worn is
+-- ever replaced here: item level is no guide (heirlooms report level 1), so
+-- choosing between two pieces is left to whoever handed them out.
 function M.upgrade(obs, item)
-  local mine = wb.item(item.entry)
-  if not mine or not mine.item_level then return false end
-  local slot = SLOT[item.inventory_type] or item.inventory_type
-  local worn, weakest = 0, nil
+  local slots = SLOTS[item.inventory_type or 0]
+  if not slots or item.bag == 255 then return false end   -- not wearable, or a bag already in its slot
+  local taken, two_hander = {}, false
   for _, other in ipairs(obs.items) do
-    if other.worn and (SLOT[other.inventory_type] or other.inventory_type) == slot then
-      local facts = wb.item(other.entry)
-      if not facts or not facts.item_level then return false end   -- not described yet; ask again later
-      worn = worn + 1
-      if not weakest or facts.item_level < weakest then weakest = facts.item_level end
+    if other.worn then
+      taken[other.slot] = true
+      if other.slot == 15 and other.inventory_type == 17 then two_hander = true end
     end
   end
-  if worn < (PAIRS[slot] or 1) then return true end
-  return mine.item_level > weakest
+  for _, slot in ipairs(slots) do
+    if not taken[slot] and not (slot == 16 and two_hander) then return true end
+  end
+  return false
 end
 
--- Puts on anything in the bags that is green or better and can be worn. One
+-- Puts on anything in the bags that is green or better and has a free slot. One
 -- piece a call; each piece is tried again only after a minute.
 local function gear_up(obs)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried = memory.tried or {}
   for _, item in ipairs(obs.items) do
-    if not item.worn and item.inventory_type ~= 0 and item.quality >= 2 and M.upgrade(obs, item) then
+    if not item.worn and item.quality >= 2 and M.upgrade(obs, item) then
       local at = memory.tried[item.guid]
       if not at or obs.tick - at > 240 or obs.tick < at then
         memory.tried[item.guid] = obs.tick
