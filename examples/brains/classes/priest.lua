@@ -21,7 +21,7 @@ end
 local function triage(c)
   local o, on = c.obs, {}
   for _, u in ipairs(o.units) do
-    if u.hostile and u.is_player and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
+    if u.hostile and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
   end
   local who, part, foes = "self", c.hp, on[o.guid] or 0
   local danger = part - 0.06 * math.min(foes, 3)
@@ -48,6 +48,7 @@ end
 
 function M.support(c)
   local who, part, foes, danger = triage(c)
+  if part > 0.5 and foes == 0 and not c.obs.in_combat and c.mana < 0.9 and c.has("Drink") then return false end   -- a scratch can wait
   if danger < 0.35 then
     if c.ready("Inner Focus") and c.cast("Inner Focus", nil, { off_gcd = true }) then return true end
     if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
@@ -64,7 +65,7 @@ function M.support(c)
 end
 
 function M.rest(c)
-  return c.buff("Power Word: Fortitude") or c.buff("Inner Fire")
+  return c.buff("Power Word: Fortitude") or c.buff("Inner Fire") or c.drink(0.5)
 end
 
 -- Our own `name` on any enemy player in reach that has not got it, the
