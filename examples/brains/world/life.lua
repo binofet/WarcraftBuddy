@@ -92,6 +92,13 @@ M.walk = walk
 
 local SPIRIT_HEALER = 6491
 
+-- errands mends urgently once two deaths have worn the gear; the spirit
+-- healer takes as much as two and a half.
+local function worn(times)
+  memory.errands = memory.errands or {}
+  memory.errands.deaths = (memory.errands.deaths or 0) + times
+end
+
 local function recover(obs)
   local s = store()
   for _, e in ipairs(obs.errands) do
@@ -104,6 +111,7 @@ local function recover(obs)
       s.again = s.died_at ~= nil and obs.tick - s.died_at < 1200
       s.died_at = obs.tick
       memory.stats.deaths = memory.stats.deaths + 1
+      worn(1)
       wb.log("died at level " .. obs.level)
     end
     wb.release()
@@ -122,6 +130,7 @@ local function recover(obs)
         elseif obs.tick - (s.healer_at or -99) > 20 then
           s.healer_at, s.healer_tries = obs.tick, (s.healer_tries or 0) + 1
           wb.spirit_healer(unit.guid)
+          if s.healer_tries == 1 then worn(2) end
         end
         return
       end
@@ -402,6 +411,10 @@ end
 function M.decide(obs, side)
   local s = store()
   quest.home = side.home
+  if not s.wear then                             -- Nothing known of the gear yet: have it seen to.
+    s.wear = true
+    worn(2)
+  end
   quest.see(obs)
   if errands and errands.see then errands.see(obs) end
   if s.why then
