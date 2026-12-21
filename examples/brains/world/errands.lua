@@ -264,7 +264,8 @@ local function look_up(obs, m)
   m.looked = obs.tick
   local function add(rows, teaches)
     for _, r in ipairs(rows or {}) do
-      if not m.npcs[r.entry] and not m.bad[r.entry] then
+      -- Faction 35 is mostly event stalls that are not out there.
+      if r.faction ~= 35 and not m.npcs[r.entry] and not m.bad[r.entry] then
         m.npcs[r.entry] = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z, teaches = teaches,
                             sells = bit(r.npc_flags, VENDOR), mends = bit(r.npc_flags, REPAIRS),
                             grocer = bit(r.npc_flags, 0x100) or bit(r.npc_flags, 0x200) }
