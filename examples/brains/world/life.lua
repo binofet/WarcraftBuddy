@@ -7,8 +7,6 @@
 -- side.hubs: list of { map=, x=, y=, z=, from=, to=, name= }, places with quests
 --            for levels from..to.
 --
--- side.mates: guid -> name of our other characters, to group up with when they meet.
---
 -- side.home: race -> where its characters begin.
 --
 -- State is in memory.life; memory.stats counts what the leads measure.
@@ -432,7 +430,7 @@ function M.decide(obs, side)
     s.why = nil
     quest.explain(obs)
   end
-  band.step(obs, side.mates)
+  band.step(obs)
   witness(obs)
   local doing = live(obs, side)
   local n = memory.stats
