@@ -1,5 +1,6 @@
--- Warlock, Affliction. Every damage-over-time spell on the target, fear
--- what reaches it, drain when hurt, Shadow Bolt otherwise.
+-- Warlock, Affliction. Damage-over-time on every enemy player in reach,
+-- fear for whoever is on us, drain when hurt, Shadow Bolt otherwise.
+local engine = include("class")
 local M = {}
 
 M.nuke = "Shadow Bolt"
@@ -33,29 +34,69 @@ local function armor(c)
   return c.buff("Demon Skin")
 end
 
+-- Each unit is feared once in twenty seconds: sooner, it hardly lasts.
+local function fear(c, unit)
+  local o = c.obs
+  memory.fears = memory.fears or {}
+  local at = memory.fears[unit.guid]
+  if at and o.tick >= at and o.tick - at < 80 then return false end
+  if c.aura(unit, "Fear") or c.aura(unit, "Howl of Terror") or not c.cast("Fear", unit) then return false end
+  if memory.pressed_at == o.tick then memory.fears[unit.guid] = o.tick end
+  return true
+end
+
+-- Drain Life runs five seconds and does not show as a cast: note the press
+-- and leave it running.
+local function drain(c, unit)
+  if not c.cast("Drain Life", unit, { still = true }) then return false end
+  if memory.pressed_at == c.obs.tick then memory.channel = c.obs.tick + 20 end
+  return true
+end
+
+local function channelling(c)
+  local till, last = memory.channel, c.obs.presses[1]
+  if not till or c.obs.tick >= till or till - c.obs.tick > 20 then return false end
+  local stopped = wb.channeling and till - c.obs.tick < 16 and not wb.channeling()
+  if c.obs.moving or (last and last.stage == "failed") or stopped then
+    memory.channel = nil
+    return false
+  end
+  return true
+end
+
+local function spread(c, name)
+  if c.dot(name, c.enemy) then return true end
+  for _, u in ipairs(c.obs.units) do
+    if u.hostile and u.is_player and not u.dead and u.health > 1 and u.distance < 28 and
+       math.abs(u.bearing or 0) < 1.4 and not engine.avoided(c.obs, u.guid) and c.dot(name, u) then
+      return true
+    end
+  end
+  return false
+end
+
 function M.rest(c)
-  return armor(c) or summon(c) or (c.mana < 0.6 and c.hp > 0.7 and c.cast("Life Tap"))
+  return armor(c) or summon(c) or (c.mana < 0.7 and c.hp > 0.6 and c.cast("Life Tap"))
 end
 
 function M.fight(c)
-  local e, o = c.enemy, c.obs
+  if channelling(c) then return true end
+  local e = c.enemy
   local melee = c.pressed_by_melee(8)
-  local fear = false
-  if melee and melee.guid == e.guid and not c.aura(e, "Fear") and
-     not (memory.feared and o.tick >= memory.feared and o.tick - memory.feared < 60) then
-    fear = c.cast("Fear", e)
-    if fear then memory.feared = o.tick end
-  end
-  return fear
-      or (c.hp < 0.4 and c.cast("Death Coil", e))
-      or (melee and c.enemies(8) >= 2 and c.cast("Howl of Terror"))
+  return (c.hp < 0.5 and c.cast("Death Coil", melee or e))
+      or (melee and c.enemies(9) >= 2 and c.cast("Howl of Terror"))
+      or (melee and fear(c, melee))
+      or (c.has("Shadow Trance") and c.cast("Shadow Bolt", e))
+      or (not c.closing and c.cast("Blood Fury"))
       or c.dot("Haunt", e)
-      or c.dot("Unstable Affliction", e)
       or c.dot("Corruption", e)
       or c.dot("Curse of Agony", e)
-      or (not c.known("Unstable Affliction") and c.dot("Immolate", e))
-      or (c.hp < 0.5 and c.cast("Drain Life", e, { still = true }))
+      or c.dot("Unstable Affliction", e)
+      or (c.hp < 0.6 and drain(c, e))
       or (c.mana < 0.2 and c.hp > 0.5 and c.cast("Life Tap"))
+      or spread(c, "Corruption")
+      or spread(c, "Curse of Agony")
+      or (not c.known("Unstable Affliction") and c.dot("Immolate", e))
       or c.cast("Shadow Bolt", e)
 end
 

@@ -115,9 +115,22 @@ local function stand_still(obs, s)
   return true
 end
 
--- Whether a piece in the bags has an empty place to go. Nothing green or
--- better that is worn is ever replaced here: item level is no guide (heirlooms report level 1), so
--- choosing between two pieces is left to whoever handed them out.
+-- What the client's item data says of a piece; nil until the server has
+-- described it. Kept, since it never changes.
+local function item_level(entry)
+  memory.item_levels = memory.item_levels or {}
+  if not memory.item_levels[entry] then
+    local facts = wb.item(entry)
+    memory.item_levels[entry] = facts and facts.item_level
+  end
+  return memory.item_levels[entry]
+end
+
+-- Whether a piece in the bags should be worn: its place is empty, or holds
+-- something of a lower item level. Heirlooms report level 1 whatever they are
+-- worth, so one is never taken off. Rings, trinkets and other pieces with two
+-- places only fill an empty one: the server picks the place, and it could
+-- take off the better of the two.
 function M.upgrade(obs, item)
   local slots = SLOTS[item.inventory_type or 0]
   -- Not wearable, or a bag already in its slot. The backpack (slots 23 up)
@@ -127,26 +140,33 @@ function M.upgrade(obs, item)
   for _, other in ipairs(obs.items) do
     if other.worn then
       -- White and grey starting gear does not hold a slot against a green.
-      if other.quality >= 2 then taken[other.slot] = true end
+      if other.quality >= 2 then taken[other.slot] = other end
       if other.slot == 15 and other.inventory_type == 17 then two_hander = true end
     end
   end
   for _, slot in ipairs(slots) do
     if not taken[slot] and not (slot == 16 and two_hander) then return true end
   end
-  return false
+  if #slots > 1 then return false end
+  local worn = taken[slots[1]]
+  if not worn or worn.quality == 7 then return false end
+  -- A two-hander would take off what the other hand holds as well.
+  if item.inventory_type == 17 and taken[16] then return false end
+  local new, old = item_level(item.entry), item_level(worn.entry)
+  return new ~= nil and old ~= nil and new > old
 end
 
--- Puts on anything in the bags that is green or better and has a free slot. One
--- piece a call; each piece is tried again only after a minute.
+-- Puts on what M.upgrade says, green or better, one piece a call. A piece that
+-- stays in the bags was refused: it is tried again after a minute, then four
+-- minutes, then sixteen, and so on.
 local function gear_up(obs)
   if obs.in_combat or obs.dead or obs.ghost then return false end
-  memory.tried = memory.tried or {}
+  memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
   for _, item in ipairs(obs.items) do
     if not item.worn and item.quality >= 2 and M.upgrade(obs, item) then
-      local at = memory.tried[item.guid]
-      if not at or obs.tick - at > 240 or obs.tick < at then
-        memory.tried[item.guid] = obs.tick
+      local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
+      if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then
+        memory.tried[item.guid], memory.tries[item.guid] = obs.tick, tries + 1
         wb.equip(item.guid)
         return true
       end

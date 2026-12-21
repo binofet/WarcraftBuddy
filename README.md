@@ -151,6 +151,11 @@ pages every `wb` process shares.
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.
+- **Owner in view.** List the owner's own characters (played from a real game
+  client) as `guid name` lines in `~/.config/wb/owners` (or `$WB_OWNERS`). A
+  character that can see one adds `owner`, `owner_guid`, `owner_yards`,
+  `owner_position`, `owner_health` and `owner_in_combat` to its discovery line,
+  so a director can give those cameras more time.
 - **Spectator discovery.** `wb discover` prints one JSON line per running
   character (`wb ctl <name> discover` for one, as key=value): a `scene` id
   shared by everyone in the same battleground instance or group, guid, group
