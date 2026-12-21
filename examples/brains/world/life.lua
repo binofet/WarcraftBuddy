@@ -21,6 +21,7 @@ local pvp = include("pvp")
 local band = include("band")
 local errands = include("errands")
 local travel = include("travel")
+local gather = include("gather")
 
 local function store()
   memory.life = memory.life or {}
@@ -345,6 +346,7 @@ local function live(obs, side)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if escape(obs) then return "rest" end
   if loot(obs) then return "loot" end
+  if gather.step(obs) then return "loot" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
