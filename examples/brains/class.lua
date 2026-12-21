@@ -48,6 +48,7 @@ local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache = {}, {}
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
+local pet_fight         -- Defined with the other pet helpers, below M.fight, which calls it.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
 -- A build from before mounts has neither call; such a character never rides.
 local is_mounted = wb.mounted or function() return false end
@@ -540,7 +541,7 @@ local function pet_up()
 end
 
 -- In a fight: the pet goes where its master's target is.
-local function pet_fight(e)
+function pet_fight(e)
   local pet = wb.pet and wb.pet()
   if not pet then return end
   if memory.pet_mode ~= pet then
