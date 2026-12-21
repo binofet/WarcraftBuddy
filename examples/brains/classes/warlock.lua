@@ -2,8 +2,30 @@
 -- what reaches it, drain when hurt, Shadow Bolt otherwise.
 local M = {}
 
-M.ranged = true
 M.nuke = "Shadow Bolt"
+
+-- Asked every tick of a fight, casting or not: a summoning takes ten seconds,
+-- far too long with an enemy here, so it is dropped.
+function M.ranged(c)
+  local cast = c.obs.casting_spell
+  if cast and cast == c.known("Summon Imp") then wb.cancel(cast) end
+  return true
+end
+
+-- The imp costs no soul shard. We cannot ask whether we have a demon, only
+-- look for one near us; not seeing one, call it, at most every two minutes.
+local DEMONS = { [416] = true, [417] = true, [1860] = true, [1863] = true, [17252] = true }
+local function summon(c)
+  local o = c.obs
+  if o.in_combat or c.enemies(30) > 0 then return false end
+  if memory.called and o.tick >= memory.called and o.tick - memory.called < 480 then return false end
+  for _, u in ipairs(o.units) do
+    if DEMONS[u.entry] and not u.hostile and not u.dead and u.distance < 40 then return false end
+  end
+  if not c.cast("Summon Imp") then return false end
+  if memory.pressed_at == o.tick then memory.called = o.tick end
+  return true
+end
 
 local function armor(c)
   if c.known("Fel Armor") then return c.buff("Fel Armor") end
@@ -12,7 +34,7 @@ local function armor(c)
 end
 
 function M.rest(c)
-  return armor(c) or (c.mana < 0.6 and c.hp > 0.7 and c.cast("Life Tap"))
+  return armor(c) or summon(c) or (c.mana < 0.6 and c.hp > 0.7 and c.cast("Life Tap"))
 end
 
 function M.fight(c)

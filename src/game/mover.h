@@ -103,6 +103,7 @@ class Mover {
   Loop::TimerId timer_ = 0;
   Loop::TimerId land_timer_ = 0;
   uint64_t packets_sent_ = 0;
+  std::array<float, 4> fall_{};  // While falling: vertical speed, sine, cosine, horizontal speed.
   Entity carry_;                 // Its spline is the path the server is moving us along; empty when it is not.
   uint64_t control_lost_ms_ = 0;  // When the server took control away; 0 while it is ours.
 };
