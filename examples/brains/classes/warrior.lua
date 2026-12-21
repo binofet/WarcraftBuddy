@@ -5,8 +5,6 @@
 local M = {}
 
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
-M.ride_to = 24     -- off the horse in time to Charge, which needs eight yards
-
 local NOW = { off_gcd = true }
 -- Attacks that wait for the next swing are never answered before it lands,
 -- so like Auto Shot they must not hold the other buttons back.
