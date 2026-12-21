@@ -19,6 +19,12 @@
 memory = memory or { resting = false, kills = 0, givers = {}, skip = {} }
 memory.opened = memory.opened or {}
 memory.prey = memory.prey or {}
+memory.greetings = memory.greetings or {}
+-- A reload from the old policy has no operation ID. Keep that giver held.
+if memory.greeted then
+  memory.greetings[memory.greeted] = {}
+  memory.greeted = nil
+end
 
 local TAPPED_BY_OTHER = 4
 
@@ -62,23 +68,49 @@ local function wanted(obs)
   return kinds, any
 end
 
+-- Lua gets a boolean from quest_hello. The synchronous errand sink assigns
+-- consecutive IDs and observations list newest first. Only a matching row
+-- can confirm the request. Never substitute a later hello for a missing one.
+local function observe_greetings(obs)
+  for _, e in ipairs(obs.errands) do
+    if e.kind == "quest_hello" then
+      local pending = memory.greetings[e.guid]
+      if not pending and (e.stage == "sent" or e.stage == "unknown") then
+        -- Also protect unresolved rows still visible to a new VM.
+        memory.greetings[e.guid] = { id = e.id }
+      elseif pending and pending.id == e.id then
+        if e.stage == "done" then
+          pending.done = true
+        elseif e.stage == "not_sent" or e.stage == "failed" then
+          memory.greetings[e.guid] = nil
+        end
+      end
+    end
+  end
+end
+
 -- Talk to quest givers in view: hand in what is finished, take what is on
 -- offer. Returns true while there is talking to do.
 local function talk(obs)
   if obs.in_combat then return false end
   for _, unit in ipairs(obs.units) do
+    local pending = memory.greetings[unit.guid]
+    local dialog = pending and pending.done and wb.dialog()
+    local answered = dialog and dialog.npc == unit.guid
     local skip = memory.skip[unit.guid]
-    if (unit.quest == "reward" or unit.quest == "offer") and not (skip and obs.tick < skip) then
+    local marked = unit.quest == "reward" or unit.quest == "offer"
+    if marked and (not pending or answered) and not (skip and obs.tick < skip) then
       if not go_near(obs, unit, 4) then return true end
       if waiting_on_errand(obs) then return true end
-      local dialog = wb.dialog()
-      if memory.greeted ~= unit.guid or not dialog or dialog.npc ~= unit.guid then
-        wb.quest_hello(unit.guid)
-        memory.greeted = unit.guid
+      if not pending then
+        local newest = obs.errands[1]
+        if wb.quest_hello(unit.guid) then
+          memory.greetings[unit.guid] = { id = newest and newest.id + 1 or 1 }
+        end
         return true
       end
-      -- The giver has answered. Do one thing, then greet again to see what is left.
-      memory.greeted = nil
+      -- Consume this reply once. A later greeting needs its own result.
+      memory.greetings[unit.guid] = nil
       if dialog.reward then
         wb.log("handing in quest " .. dialog.reward)
         wb.quest_turn_in(unit.guid, dialog.reward, 0)
@@ -271,6 +303,7 @@ local function travel(obs, place, close)
 end
 
 function decide(obs)
+  observe_greetings(obs)
   if memory.resting then return end
   if obs.dead or obs.ghost then return recover(obs) end
   local kinds, hunting = wanted(obs)

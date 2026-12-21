@@ -1807,7 +1807,95 @@ static void bench_brain() {
   rmdir(dir.c_str());
 }
 
-int main() {
+static void test_stock_quester(const char* path) {
+  using namespace brain;
+  struct Sink : ActionSink {
+    std::vector<Action> got;
+    uint64_t act(const Action& a, std::string*) override { return got.push_back(a), 1; }
+  } sink;
+  World world;
+  uint64_t me = 7;
+  Errands errands(world, &me, [](uint32_t, ByteView) { return false; });
+  Loop loop;
+  Bus bus(loop);
+  std::string error;
+  BrainContext context{&bus, "/tmp", "Tester", me, nullptr, &errands};
+  auto lua = make_brain(std::string("lua:") + path, context, &error);
+  CHECK(lua);
+  if (!lua) return;
+  Observation o{};
+  o.guid = me, o.health = 100, o.free_slots = 1, o.unit_count = 1;
+  const uint64_t a = 0xf130000001000001ull, b = a + 1;
+  o.units[0].guid = a, o.units[0].quest_status = 8, o.units[0].health = 1;
+  auto tick = [&] {
+    sink.got.clear();
+    ++o.tick;
+    lua->decide(o, sink);
+    CHECK(lua->status().find("lua_errors=0") != std::string::npos);
+  };
+  tick();
+  CHECK(sink.got.size() == 1 && sink.got[0].kind == kQuestHello && sink.got[0].guid == a);
+  o.errands[0] = {a, 1, 0, 0, 0, 0, 6, 1, {}};  // sent
+  tick();
+  CHECK(sink.got.empty());
+  o.unit_count = 2;
+  o.units[1] = o.units[0];
+  o.units[0].guid = b, o.units[0].quest_status = 0;
+  o.errands[1] = o.errands[0];
+  o.errands[1].stage = 4;  // unknown, both unit and receipt moved
+  o.errands[0] = {a, 2, 0, 0, 0, 0, 7, 2, {}};  // unrelated accept
+  tick();
+  CHECK(sink.got.empty());
+  CHECK(lua->reload(&error));
+  o.errands[0] = o.errands[1] = {};
+  tick();
+  CHECK(sink.got.empty());
+  CHECK(lua->input("rest", sink, &error));
+  o.units[0].targeting_me = 1;
+  tick();
+  CHECK(sink.got.empty());
+  CHECK(lua->input("go", sink, &error));
+  tick();
+  CHECK(sink.got.size() == 1 && sink.got[0].kind == kAttack);
+  o.units[0].targeting_me = 0;
+  o.errands[0] = {a, 3, 0, 0, 0, 0, 6, 2, {}};  // Different operation, same giver.
+  o.units[0].quest_status = 8;
+  std::swap(o.units[0], o.units[1]);
+  tick();
+  CHECK(sink.got.size() == 1 && sink.got[0].kind == kQuestHello && sink.got[0].guid == b);
+
+  Writer menu;
+  menu.u64(b).u32(0).u32(1).u32(0).u32(1);
+  menu.u32(783).u32(2).u32(1).u32(0).u8(0).cstr("A Threat Within");
+  CHECK(errands.handle(op::SMSG_GOSSIP_MESSAGE, menu, 10050));
+  o.errands[0] = {b, 4, 0, 0, 0, 0, 6, 2, {}};  // done
+  tick();
+  CHECK(sink.got.size() == 1 && sink.got[0].kind == kQuestAccept && sink.got[0].spell == 783);
+  tick();
+  CHECK(sink.got.size() == 1 && sink.got[0].kind == kQuestHello && sink.got[0].guid == b);
+  tick();  // Cached menu and old done cannot answer the new greeting.
+  CHECK(sink.got.empty());
+  o.errands[0] = {};
+  tick();  // No result for the second greeting.
+  CHECK(sink.got.empty());
+  o.errands[0] = {b, 6, 0, 0, 0, 0, 6, 2, {}};
+  tick();  // A different hello cannot settle missing operation 5.
+  CHECK(sink.got.empty());
+
+  lua = make_brain(std::string("lua:") + path, context, &error);
+  CHECK(lua);
+  if (!lua) return;
+  o.unit_count = 1;
+  o.errands[0] = {a, 1, 0, 0, 0, 0, 6, 4, {}};
+  tick();  // A new VM can still see an unresolved receipt.
+  CHECK(sink.got.empty());
+}
+
+int main(int argc, char** argv) {
+  if (argc == 3 && std::string(argv[1]) == "--quester") {
+    test_stock_quester(argv[2]);
+    return failures ? 1 : 0;
+  }
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   test_primitives();
   test_srp6_roundtrip();
