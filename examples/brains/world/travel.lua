@@ -144,21 +144,23 @@ function M.to(obs, place, within)
                   obs.tick - (s.circled or -1e9) < 1200
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
-    s.best, s.best_at = left, obs.tick
+    s.best, s.best_at = math.huge, obs.tick
     if not again or not s.circles then s.circles = 0 end
     s.last_x, s.last_y = place.x, place.y
   elseif obs.tick - s.called > 2 then
     -- Something else had the body in between: that was no failure to move.
     s.at_x, s.at_y, s.at, s.sent = obs.x, obs.y, obs.tick, nil
-    s.best, s.best_at = left, obs.tick
+    s.best, s.best_at = math.huge, obs.tick
   end
   s.called = obs.tick
-  if not s.best then s.best, s.best_at, s.circles = left, obs.tick, 0 end   -- a journey begun before a reload
+  -- Coming nearer counts height too: a lift ride goes straight up.
+  local gap = place.z and math.sqrt(left ^ 2 + (place.z - obs.z) ^ 2) or left
+  if not s.best then s.best, s.best_at, s.circles = gap, obs.tick, 0 end   -- a journey begun before a reload
   if left < s.nearest - 15 then s.nearest, s.blocked = left, 0 end
   -- Walking to and fro moves us, so the two-yard check never fires: count
   -- what matters, coming nearer. Once, step aside and ask the way again;
   -- the second time, give up.
-  if left < s.best - 10 then s.best, s.best_at = left, obs.tick end
+  if gap < s.best - 10 then s.best, s.best_at = gap, obs.tick end
   if obs.tick - s.best_at > NEARER_TICKS then
     s.circles, s.circled = s.circles + 1, obs.tick
     wb.log(string.format("no nearer to %.0f %.0f for a minute at %d %.0f %.0f (%.0f yd left)",
@@ -168,7 +170,7 @@ function M.to(obs, place, within)
       s.x = nil
       return "stuck"
     end
-    s.best, s.best_at, s.sent = left, obs.tick, nil
+    s.best, s.best_at, s.sent = gap, obs.tick, nil
     sidestep(obs, s)
     return "going"
   end
