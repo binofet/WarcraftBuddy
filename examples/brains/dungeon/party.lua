@@ -449,14 +449,15 @@ local function doors(obs)
   end
   if d.wait and obs.tick >= d.wait and obs.tick - d.wait < 16 then return true end
   if best then
-    if best.distance > 4.5 and best.guid ~= d.guid then
+    if best.distance > 4 then   -- the server refuses a click from further off
       d.walk = (d.walk or 0) + 1
       if d.walk > 60 then d.tried[best.guid], d.walk = true, 0 end
       if not obs.moving then wb.approach(best.guid, 3) end
       return true
     end
     if obs.moving then wb.stop() return true end
-    d.tried[best.guid], d.wait, d.walk = true, obs.tick, 0
+    d.clicks = (d.clicks or 0) + 1
+    d.tried[best.guid], d.wait, d.walk = best.guid ~= d.guid or d.clicks >= 3, obs.tick, 0
     say(obs, "trying " .. (best.name or best.entry))
     wb.use_object(best.guid)
     return true
@@ -525,6 +526,7 @@ local function clear(obs, foes, goal)
     local patrol = field.patrol_near(pack, others, anchor)
     if patrol and (memory.patrol_wait or 0) < 160 then
       memory.patrol_wait = (memory.patrol_wait or 0) + 1
+      if memory.patrol_wait == 40 then say(obs, "waiting: a patrol near " .. (pack[1].name or pack[1].entry)) end
       set_phase(obs, "ready")
       return
     end
@@ -738,5 +740,7 @@ end
 function on_input(text)
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order = nil
+  elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
+    memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end
 end
