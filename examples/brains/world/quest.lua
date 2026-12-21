@@ -423,6 +423,13 @@ end
 
 -- How much fight we can take on: cloth less than mail, with friends near more.
 local CLOTH = { [5] = true, [8] = true, [9] = true }
+local function company(obs)
+  for _, m in ipairs(obs.party) do
+    if m.in_view and not m.dead and (m.distance or 99) < 60 then return true end
+  end
+  return false
+end
+
 local function strength(obs)
   local can = CLOTH[obs.class] and 1.5 or 1.9
   for _, m in ipairs(obs.party) do
@@ -644,7 +651,7 @@ local function shelved(obs, quest)
     return true
   end
   local facts = wb.quest(quest.id)
-  return facts ~= nil and facts.level > obs.level + (CLOTH[obs.class] and 1 or 2)
+  return facts ~= nil and facts.level > obs.level + (company(obs) and 2 or 1)
 end
 
 -- The round: of all the places all our quests point at, the nearest not
