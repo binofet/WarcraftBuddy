@@ -46,7 +46,7 @@ OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + LOOT.s
             + PARTY_SLOTS * MEMBER.size + UNIT_SLOTS * UNIT_SIZE)
 ACTIONS = struct.Struct("<IHHQ")
 ACTION = struct.Struct("<BBHIIfQ3fIQ")    # kind, flags, -, tag, spell, param, guid, x, y, z, -, target
-OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 7
+OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 8
 MOVE_TO, APPROACH, STOP, FACE, FACE_UNIT, CAST, CANCEL, ATTACK, STOP_ATTACK = range(1, 10)
 TAPPED_BY_OTHER = 0x4
 assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 152, 48, 8400)

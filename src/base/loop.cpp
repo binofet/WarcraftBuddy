@@ -1,6 +1,7 @@
 #include "base/loop.h"
 
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -22,9 +23,32 @@ Loop::Loop() : epfd_(epoll_create1(EPOLL_CLOEXEC)), now_ms_(clock_ms()) {
     perror("epoll_create1");
     abort();
   }
+  wake_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+  if (wake_fd_ >= 0) add(wake_fd_, EPOLLIN, [this](uint32_t) { run_posted(); });
+}
+
+void Loop::post(std::function<void()> fn) {
+  {
+    std::lock_guard<std::mutex> hold(posted_lock_);
+    posted_.push_back(std::move(fn));
+  }
+  uint64_t one = 1;
+  if (write(wake_fd_, &one, sizeof one) < 0) {}  // Full counter: a wakeup is already due.
+}
+
+void Loop::run_posted() {
+  uint64_t count = 0;
+  if (read(wake_fd_, &count, sizeof count) < 0) {}
+  std::vector<std::function<void()>> batch;
+  {
+    std::lock_guard<std::mutex> hold(posted_lock_);
+    batch.swap(posted_);
+  }
+  for (auto& fn : batch) fn();
 }
 
 Loop::~Loop() {
+  if (wake_fd_ >= 0) close(wake_fd_);
   if (epfd_ >= 0) close(epfd_);
 }
 

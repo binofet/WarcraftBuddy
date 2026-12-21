@@ -29,6 +29,7 @@ int usage() {
         "  wb create <config> <name> <race> <class> [male|female]\n"
         "                            create a character (one request, with readback)\n"
         "  wb ps                     list running characters\n"
+        "  wb discover               one JSON line per character for a spectator director\n"
         "  wb watch <character> [seconds]\n"
         "                            print the character's spectator stream as text\n"
         "  wb dump <recording> [-q]  print a spectator recording, or just its summary\n"
@@ -157,6 +158,48 @@ int ps() {
   return 0;
 }
 
+// One JSON object per running character, a line each: what a spectator
+// director needs to pick cameras. Numbers stay numbers; the rest are strings.
+int discover() {
+  std::string dir_path = bus::default_runtime_dir();
+  DIR* dir = opendir(dir_path.c_str());
+  if (!dir) return 0;
+  while (dirent* entry = readdir(dir)) {
+    std::string name = entry->d_name;
+    if (name.size() <= 5 || name.compare(name.size() - 5, 5, ".sock") != 0) continue;
+    std::string reply, error;
+    if (!bus_ctl(dir_path + "/" + name, "discover", 1000, &reply, &error)) continue;
+    std::string out = "{";
+    size_t at = 0;
+    while (at < reply.size()) {
+      size_t end = reply.find('\n', at);
+      if (end == std::string::npos) end = reply.size();
+      std::string line = reply.substr(at, end - at);
+      at = end + 1;
+      size_t eq = line.find('=');
+      if (eq == std::string::npos) continue;
+      std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+      bool number = !value.empty() && key != "group_members" && key != "position" && key != "session" &&
+                    value.find_first_not_of("-0123456789") == std::string::npos;
+      std::string quoted;
+      for (char c : value) {
+        if (c == '"' || c == '\\') quoted += '\\';
+        quoted += c;
+      }
+      if (key == "group_members" || key == "position") {
+        for (char& c : quoted)
+          if (c == ' ') c = ',';
+        quoted = "[" + quoted + "]";
+        number = true;
+      }
+      out += (out.size() > 1 ? "," : "") + ("\"" + key + "\":") + (number ? quoted : "\"" + quoted + "\"");
+    }
+    printf("%s}\n", out.c_str());
+  }
+  closedir(dir);
+  return 0;
+}
+
 }  // namespace
 
 // Prints a character's spectator stream as text until interrupted or for
@@ -257,6 +300,7 @@ int main(int argc, char** argv) {
     return run({args[0]}, false, &create);
   }
   if (verb == "ps" && args.empty()) return ps();
+  if (verb == "discover" && args.empty()) return discover();
   if (verb == "watch" && (args.size() == 1 || args.size() == 2))
     return watch(args[0], args.size() == 2 ? atoi(args[1].c_str()) : 0);
   if (verb == "dump" && (args.size() == 1 || (args.size() == 2 && args[1] == "-q")))

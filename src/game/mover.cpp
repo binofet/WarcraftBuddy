@@ -7,7 +7,6 @@
 namespace wb {
 namespace {
 
-constexpr uint64_t kHeartbeatMs = 500;
 constexpr float kArriveEpsilon = 0.02f;
 constexpr float kGravity = 19.29110527038574f;
 
@@ -74,9 +73,13 @@ void Mover::reset() {
 }
 
 void Mover::write_info(Writer& w) const {
-  w.u32(flags_).u16(0).u32(hooks_.ticks());
+  w.u32(flags_).u16(0).u32(hooks_.ticks() + static_cast<uint32_t>(stamp_offset_ms_));
   w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
   w.u32(0);  // Fall time.
+}
+
+void Mover::report() {
+  if (guid_ && path_.empty()) send_move(op::MSG_MOVE_HEARTBEAT);
 }
 
 void Mover::send_move(uint16_t opcode) {
@@ -134,7 +137,7 @@ void Mover::schedule() {
   loop_.cancel(timer_);
   timer_ = 0;
   if (path_.empty()) return;
-  uint64_t delay = kHeartbeatMs;
+  uint64_t delay = heartbeat_ms_;
   float speed = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun];
   if (!rooted() && speed > 0) {
     // Wake exactly at the next waypoint when it comes before the heartbeat.
@@ -281,7 +284,7 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
   Writer w(80);
   write_packed(w, guid_);
   w.u32(counter);
-  w.u32(flags_).u16(0).u32(hooks_.ticks());
+  w.u32(flags_).u16(0).u32(hooks_.ticks() + static_cast<uint32_t>(stamp_offset_ms_));
   w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
   w.u32(0);
   w.f32(vertical).f32(sin_angle).f32(cos_angle).f32(horizontal);

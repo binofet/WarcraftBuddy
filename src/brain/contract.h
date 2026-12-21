@@ -19,7 +19,7 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 7;
+constexpr uint16_t kVersion = 8;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
@@ -178,7 +178,8 @@ struct ObsUnit {            // 152 bytes
   uint8_t targeting_me;
   uint8_t in_party;
   uint8_t quest_status;     // 0 none 5 unfinished quest of ours 8 quest on offer 10 will pay out
-  uint8_t pad[7];
+  uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
+  uint8_t pad[6];
   ObsAura auras[kUnitAuraSlots];
 };
 
@@ -259,7 +260,7 @@ enum ActionKind : uint8_t {
   kLeaveParty = 12,
   kLoot = 13,        // guid: open it, take everything, close it
   kUseItem = 14,     // guid: an item held; target: a unit or object to use it on, or 0
-  kEquip = 15,       // guid: an item held
+  kEquip = 15,       // guid: an item held; spell: worn slot + 1, or 0 for the server's choice
   kVendorList = 16,  // guid: the vendor; its list arrives as an errand
   kSell = 17,        // guid: an item held; param: how many (0 all); to the vendor last listed
   kBuy = 18,         // spell: item entry; param: how many; from the vendor last listed
@@ -276,6 +277,11 @@ enum ActionKind : uint8_t {
   kBgEnter = 30,     // spell: type, or 0 for whichever invitation stands
   kBgLeave = 31,     // spell: type or 0; declines, leaves the queue, or leaves the battle
   kSpiritQueue = 32, // guid: a battleground spirit guide
+  kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
+  kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
+  kDismount = 36,    // get off the mount
+  kSetAmmo = 35,     // spell: the item id of the ammunition to shoot
+  kLearnTalent = 33, // spell: talent id (Talent.dbc); takes its next rank
   kUseObject = 28,   // guid: a game object; opened the way the game client would
   kActionKinds
 };

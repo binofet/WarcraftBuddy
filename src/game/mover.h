@@ -3,7 +3,7 @@
 //
 // The client is authoritative for its own position in this protocol. Mover
 // walks a path at the current speed, wakes only when there is something to
-// say (a heartbeat every 500 ms, a turn at a waypoint, the stop on arrival),
+// say (a heartbeat every 100 ms, a turn at a waypoint, the stop on arrival),
 // and answers the server's forced changes: speed, root, knockback.
 #pragma once
 #include <functional>
@@ -38,6 +38,13 @@ class Mover {
   // The connection is gone: forget the body without sending anything.
   void reset();
   void set_speed(Speed which, float yards_per_second) { speeds_[which] = yards_per_second; }
+  // How often a position report goes out while moving. At 500 ms a game client
+  // watching us corrects our position visibly on each one; at 100 ms it is smooth.
+  void set_heartbeat_ms(uint32_t ms) { heartbeat_ms_ = ms < 50 ? 50 : ms > 2000 ? 2000 : ms; }
+  uint32_t heartbeat_ms() const { return heartbeat_ms_; }
+  // Added to the timestamp of every movement packet; for diagnosing how observers' clients time us.
+  void set_stamp_offset_ms(int32_t ms) { stamp_offset_ms_ = ms; }
+  int32_t stamp_offset_ms() const { return stamp_offset_ms_; }
   float speed(Speed which) const { return speeds_[which]; }
 
   // Walks `path` (first point is where we are told to start, normally our
@@ -46,6 +53,9 @@ class Mover {
   bool follow(std::vector<Vec3> path);
   void stop(const std::string& why = "stopped");
   void face(float orientation);
+  // Tells the server where we stand, unprompted. After a long teleport it
+  // sends what is around the new spot only once it has heard this.
+  void report();
 
   // Server-forced movement changes. Returns true when the opcode was one of
   // them, whether or not it concerned us.
@@ -74,6 +84,8 @@ class Mover {
   Vec3 position_;
   float orientation_ = 0;
   uint32_t flags_ = 0;
+  uint32_t heartbeat_ms_ = 100;
+  int32_t stamp_offset_ms_ = 0;
   std::array<float, kSpeedCount> speeds_{2.5f, 7.0f, 4.5f, 4.722222f, 2.5f, 7.0f, 4.5f, 3.141593f, 3.141593f};
 
   std::vector<Vec3> path_;  // Empty when standing.
