@@ -789,6 +789,30 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
 // One cheap, read-only answer for a spectator director: who this is, which
 // match or group it belongs to, whether it can be watched, and counters that
 // only grow. Nothing here depends on a brain.
+// The owner's own characters, played from a real game client: "guid name" per
+// line in $WB_OWNERS or ~/.config/wb/owners. Read again at most every 10 s.
+static const std::vector<std::pair<uint64_t, std::string>>& owners() {
+  static std::vector<std::pair<uint64_t, std::string>> list;
+  static uint64_t read_ms = 0;
+  uint64_t now = Loop::clock_ms();
+  if (read_ms && now - read_ms < 10000) return list;
+  read_ms = now ? now : 1;
+  list.clear();
+  const char* env = getenv("WB_OWNERS");
+  const char* home = getenv("HOME");
+  std::string path = env ? env : std::string(home ? home : "") + "/.config/wb/owners";
+  if (FILE* f = fopen(path.c_str(), "r")) {
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+      unsigned long long guid = 0;
+      char name[64] = {0};
+      if (sscanf(line, "%llu %63s", &guid, name) == 2 && guid) list.emplace_back(guid, name);
+    }
+    fclose(f);
+  }
+  return list;
+}
+
 std::string Character::discover_text() {
   uint64_t now = Loop::clock_ms();
   auto ago = [now](uint64_t at) { return at ? static_cast<long long>(now - at) : -1LL; };
@@ -829,6 +853,17 @@ std::string Character::discover_text() {
     out += strf("health=%u\nmax_health=%u\ndead=%s\nin_combat=%s\ntarget=%llu\n", me->health(),
                 me->max_health(), me->dead() ? "yes" : "no", me->in_combat() ? "yes" : "no",
                 static_cast<unsigned long long>(attack_target_));
+  // An owner's character in view: a director gives these cameras more time.
+  for (const auto& [guid, name] : owners()) {
+    const Entity* owner = world_.find(guid);
+    if (!owner) continue;
+    Vec3 where = owner->position_at(now);
+    out += strf("owner=%s\nowner_guid=%llu\nowner_yards=%.1f\nowner_position=%.1f %.1f %.1f\nowner_health=%u\n"
+                "owner_max_health=%u\nowner_in_combat=%s\n", name.c_str(), static_cast<unsigned long long>(guid),
+                distance(at, where), where.x, where.y, where.z, owner->health(), owner->max_health(),
+                owner->in_combat() ? "yes" : "no");
+    break;
+  }
   const Activity& a = activity_.activity();
   auto n = [](uint64_t v) { return static_cast<unsigned long long>(v); };
   out += strf("combat_events=%llu\ndamage_done=%llu\ndamage_taken=%llu\nhealing_done=%llu\n"
