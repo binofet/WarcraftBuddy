@@ -138,6 +138,12 @@ function M.rest(c)
       or (c.mana < 0.7 and c.hp > 0.6 and c.cast("Life Tap"))
 end
 
+-- In a fight only for a demon about to die, and only while nobody is on us.
+local function funnel(c, melee)
+  local pet = not melee and c.hp > 0.7 and demon(c)
+  return pet and pet.health < pet.max_health * 0.4 and channel(c, "Health Funnel", pet, 10)
+end
+
 function M.fight(c)
   if channelling(c) then return true end
   local e = c.enemy
@@ -147,6 +153,7 @@ function M.fight(c)
       or (melee and c.enemies(9) >= 2 and c.cast("Howl of Terror"))
       or (melee and fear(c, melee))
       or (c.has("Shadow Trance") and c.cast("Shadow Bolt", e))
+      or funnel(c, melee)
       or (not melee and reap(c, e))
       or (not c.closing and c.cast("Blood Fury"))
       or c.dot("Haunt", e)

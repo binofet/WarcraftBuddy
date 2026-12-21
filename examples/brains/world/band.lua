@@ -3,8 +3,12 @@
 -- half as bad. Everyone still follows their own quests; a member far away
 -- costs nothing (experience and credit are shared only among those near).
 --
---   band.step(obs, mates)   -- mates: guid -> name, those that are ours; never takes the tick
---   band.invited(name, mates)
+-- Who is one of ours: a player near by, of our level, whose client answers us.
+-- Nobody else is invited.
+--
+--   band.step(obs)            -- never takes the tick
+--   band.heard(peer, text)    -- from on_message
+--   band.invited(name)        -- from on_invite
 --
 -- State is in memory.band.
 
@@ -14,22 +18,42 @@ local NEAR, FAR = 45, 250
 
 local function store()
   memory.band = memory.band or { asked = {} }
+  memory.band.ours, memory.band.hailed = memory.band.ours or {}, memory.band.hailed or {}
   return memory.band
 end
 
-function M.invited(name, mates)
-  for _, ours in pairs(mates or {}) do
-    if ours == name then return wb.accept_invite() end
-  end
+local HAIL, ANSWER = "world:hail", "world:here"
+
+function M.heard(peer, text)
+  if text ~= HAIL and text ~= ANSWER then return end
+  peer = string.lower(peer)
+  store().ours[peer] = true
+  if text == HAIL then wb.tell(peer, ANSWER) end
+end
+
+function M.invited(name)
+  if store().ours[string.lower(name)] then return wb.accept_invite() end
   wb.decline_invite()
+end
+
+-- The name of a player who is one of ours, else nil: not known yet, or a stranger.
+local function mate(obs, unit)
+  local name = wb.player_name and wb.player_name(unit.guid)
+  if not name then return nil end
+  local b, key = store(), string.lower(name)
+  if b.ours[key] then return name end
+  if not b.hailed[key] or obs.tick < b.hailed[key] or obs.tick - b.hailed[key] > 2400 then   -- Again in ten minutes.
+    b.hailed[key] = obs.tick
+    wb.tell(key, HAIL)
+  end
 end
 
 local function useful(obs, level)
   return math.abs(level - obs.level) <= 3
 end
 
-function M.step(obs, mates)
-  if not mates or obs.tick % 8 ~= 0 or obs.dead or obs.ghost then return end
+function M.step(obs)
+  if obs.tick % 8 ~= 0 or obs.dead or obs.ghost then return end
   local b = store()
   if #obs.party > 0 then
     local with = false
@@ -46,8 +70,9 @@ function M.step(obs, mates)
     if not obs.is_leader or #obs.party + 1 >= MOST then return end
   end
   for _, unit in ipairs(obs.units) do
-    local name = unit.is_player and mates[unit.guid]
-    if name and not unit.in_party and not unit.dead and unit.distance < NEAR and useful(obs, unit.level) and
+    local name = unit.is_player and not unit.hostile and unit.guid ~= obs.guid and not unit.in_party and not unit.dead and
+                 unit.distance < NEAR and useful(obs, unit.level) and mate(obs, unit)
+    if name and
        (#obs.party > 0 or obs.guid < unit.guid) and obs.tick - (b.asked[name] or -9999) > 240 then
       b.asked[name] = obs.tick
       wb.log("inviting " .. name)

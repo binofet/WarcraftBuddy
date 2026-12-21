@@ -7,8 +7,6 @@
 -- side.hubs: list of { map=, x=, y=, z=, from=, to=, name= }, places with quests
 --            for levels from..to.
 --
--- side.mates: guid -> name of our other characters, to group up with when they meet.
---
 -- side.home: race -> where its characters begin.
 --
 -- State is in memory.life; memory.stats counts what the leads measure.
@@ -21,6 +19,7 @@ local pvp = include("pvp")
 local band = include("band")
 local errands = include("errands")
 local travel = include("travel")
+local gather = include("gather")
 
 local function store()
   memory.life = memory.life or {}
@@ -220,9 +219,20 @@ end
 
 local function engage(obs, unit)
   if not tag(obs, unit) then return false end
+  -- The class files close in only from a standstill, so a route walked before
+  -- the fight would carry us on through the creature's neighbours. Stop when it
+  -- begins, and whenever we are getting further from it.
+  local s = store()
+  if obs.moving then
+    local fresh = not s.engaged or obs.tick - s.engaged > 2 or s.engaged_on ~= unit.guid
+    if fresh or (s.engaged_at and unit.distance > s.engaged_at + 0.5) then
+      s.halts = (s.halts or 0) + 1
+      wb.stop()
+    end
+  end
+  s.engaged, s.engaged_on, s.engaged_at = obs.tick, unit.guid, unit.distance
   -- A caster out of mana, or too young for any spell its class file knows,
   -- presses nothing: after three seconds of that, close in and swing.
-  local s = store()
   local last = obs.presses[1]
   if unit.distance > 40 or not s.fought or obs.tick - s.fought > 8 or (last and last.id ~= s.press) then
     s.quiet, s.press = obs.tick, last and last.id
@@ -311,15 +321,20 @@ local function survey(obs, side)
   return false
 end
 
--- A broken weapon and no money to mend it: earn some where creatures are weak,
--- the ground we began on.
+-- Broken gear and no money to mend it: earn some where creatures are weaker than
+-- we are; the young on the ground they began on. Ten minutes, then the quests
+-- have their turn for as long: strength() already counts the broken gear.
 local function earn(obs, side)
   if not (memory.errands and (memory.errands.broken or memory.errands.ragged)) then return false end
-  local home = side.home and side.home[obs.race]
-  if not home or home.map ~= obs.map then return false end
+  local s = store()
+  if not s.earning or obs.tick - s.earning >= 4800 then s.earning = obs.tick end
+  if obs.tick - s.earning > 2400 then return false end
   local game = quest.game(obs)
   if game and engage(obs, game) then return true end
-  local s, off = store(), math.abs(home.x - obs.x) + math.abs(home.y - obs.y)
+  if quest.graze(obs, walk, true) then return true end
+  local home = side.home and side.home[obs.race]
+  if not home or home.map ~= obs.map or obs.level > 5 then return false end
+  local off = math.abs(home.x - obs.x) + math.abs(home.y - obs.y)
   if off > 500 then s.homing = true elseif off < 150 then s.homing = nil end     -- Once on the way, all the way.
   if s.homing then
     if walk(obs, home, 60) == "going" then return true end
@@ -345,10 +360,12 @@ local function live(obs, side)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if escape(obs) then return "rest" end
   if loot(obs) then return "loot" end
+  if gather.step(obs) then return "loot" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
+  if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
-  if earn(obs, side) then return "quest" end
+  if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
   if survey(obs, side) then return "quest" end
@@ -373,6 +390,7 @@ local function live(obs, side)
   end
   local game = quest.game(obs)
   if game and engage(obs, game) then return "fight" end
+  if quest.graze(obs, walk) then return "explore" end
   s.anchor = s.anchor or { x = obs.x, y = obs.y, z = obs.z }
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
@@ -389,8 +407,8 @@ local function witness(obs)
   if obs.dead or obs.ghost then
     local f = s.fight
     if f and f.most then
-      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f",
-        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y))
+      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
+        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
     s.fight = nil
@@ -405,9 +423,34 @@ local function witness(obs)
   if not f then
     f = { at = obs.tick, doing = s.doing or "?", hp = 100 * obs.health / math.max(obs.max_health, 1), n = 0,
           mp = 100 * obs.power / math.max(obs.max_power, 1), x = obs.x, y = obs.y, pulled = s.foe and s.fought and obs.tick - s.fought < 8 }
+    -- How far the others stood when it began: from the one we pulled, else from us.
+    local first = obs
+    for _, a in ipairs(obs.units) do
+      if f.pulled and a.guid == s.foe then first = a end
+    end
+    for _, b in ipairs(obs.units) do
+      if b.hostile and not b.dead and not b.is_player and b.guid ~= first.guid then
+        local d = math.sqrt((first.x - b.x) ^ 2 + (first.y - b.y) ^ 2)
+        if d < 60 then f.others = (f.others or "") .. string.format(" %.0f", d) end
+      end
+    end
     local g = memory.quest.goal
     if g then f.doing = string.format("%s to %s, %.0f yd", f.doing, g.key, math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)) end
     s.fight = f
+  end
+  -- When each one came: seconds in, yards we had moved, yards it was from us,
+  -- our health and that of the one we fought, in percent.
+  f.known, f.joins = f.known or {}, f.joins or {}
+  for _, u in ipairs(obs.units) do
+    if u.targeting_me and not u.dead and not u.is_player and not f.known[u.guid] and #f.joins < 9 then
+      f.known[u.guid] = true
+      local first = 0
+      for _, a in ipairs(obs.units) do
+        if a.guid == s.foe then first = 100 * a.health / math.max(a.max_health, 1) end
+      end
+      f.joins[#f.joins + 1] = string.format("%.0fs/%.0f/%.0f/%.0f/%.0f", (obs.tick - f.at) / 4,
+        math.sqrt((f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2), u.distance, 100 * obs.health / math.max(obs.max_health, 1), first)
+    end
   end
   local by = {}
   for _, u in ipairs(obs.units) do
@@ -429,7 +472,7 @@ function M.decide(obs, side)
     s.why = nil
     quest.explain(obs)
   end
-  band.step(obs, side.mates)
+  band.step(obs)
   witness(obs)
   local doing = live(obs, side)
   local n = memory.stats

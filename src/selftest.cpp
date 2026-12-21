@@ -767,6 +767,7 @@ static void test_lua_brain() {
   CHECK(lua != nullptr);
   auto has = [&](const char* text) { return lua->status().find(text) != std::string::npos; };
   CHECK(has("revision=1") && has("lua_errors=0"));
+  CHECK(has("\nincluded=helper:") && lua->sources() == 2);   // The script and its helper.
 
   Observation o{};
   o.magic = kObservationMagic, o.version = kVersion, o.size = sizeof(o);
@@ -804,8 +805,12 @@ static void test_lua_brain() {
   o.tick = 5;
   lua->decide(o, sink);
   CHECK(sink.got.size() == before + 1 && sink.got.back().kind == kStop);  // Old policy still running.
-  write_file(script, "count = count + 1  function decide(obs) if count == 2 and press == 17 then wb.stop_attack() end end");
+  write_file(script, "include('helper') count = count + 1  function decide(obs) if count == 2 and press == 17 then wb.stop_attack() end end");
+  auto helper_hash = [&] { std::string t = lua->status(); return t.substr(t.find("included=helper:"), 28); };
+  std::string first_helper = helper_hash();
+  write_file(dir + "/helper.lua", "local m = {} function m.double(x) return x + x end return m");
   CHECK(lua->reload(&error) && has("revision=2"));
+  CHECK(has("\nincluded=helper:") && helper_hash() != first_helper);  // An edited include shows, though the script is the same.
   lua->decide(o, sink);
   CHECK(sink.got.back().kind == kStopAttack);
 
