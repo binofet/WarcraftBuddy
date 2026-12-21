@@ -144,8 +144,11 @@ function M.shield(obs)
   if obs.in_combat then return false end
   local sword, shield
   for _, item in ipairs(obs.items) do
-    if item.inventory_type == 14 then shield = item
-    elseif item.inventory_type == 13 or item.inventory_type == 21 then sword = item end
+    if item.inventory_type == 14 and (not shield or item.worn) then shield = item
+    elseif (item.inventory_type == 13 or item.inventory_type == 21) and (item.required_level or 0) <= obs.level then
+      -- The one worn already will do; which of two is better is for M.dress.
+      if not sword or item.worn then sword = item end
+    end
   end
   if not sword or not shield or (sword.worn and shield.worn) then return false end
   if memory.armed and obs.tick >= memory.armed and obs.tick - memory.armed < 12 then return true end
