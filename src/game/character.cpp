@@ -1,4 +1,5 @@
 #include "game/character.h"
+#include "data/spawns.h"
 
 #include <strings.h>
 #include <unistd.h>
@@ -433,6 +434,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
       if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
+      if (opcode == op::SMSG_QUEST_POI_QUERY_RESPONSE) return void(Names::get().apply_quest_poi(body));
       if (opcode == op::SMSG_GAMEOBJECT_QUERY_RESPONSE) return void(Names::get().apply_object(body));
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
@@ -989,6 +991,15 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
+  book_view_.channel = [this](uint64_t guid) {
+    const Entity* e = world_.find(guid ? guid : self_.guid);
+    return e ? e->u32(field::UNIT_CHANNEL_SPELL) : 0u;
+  };
+  book_view_.group = [this] {
+    std::vector<std::pair<uint64_t, std::string>> out;
+    for (const PartyMember& m : party_.members) out.emplace_back(m.guid, m.name);
+    return out;
+  };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
   book_view_.auras = [this](uint64_t guid) {
     const Entity* e = world_.find(guid);
@@ -1116,7 +1127,8 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       SpellTarget target;
       target.unit = a.guid;
       // Like the game client, target what we cast at: teammates see whom we are on.
-      if (a.guid && a.guid != self_.guid && a.guid != selected_ && !(a.flags & brain::kActionGroundTarget)) {
+      if (a.guid && a.guid != self_.guid && a.guid != selected_ && (a.guid >> 48) != 0x4000 &&
+          !(a.flags & brain::kActionGroundTarget)) {
         Writer w(8);
         w.u64(a.guid);
         if (conn_->send(op::CMSG_SET_SELECTION, w)) selected_ = a.guid;
@@ -1165,6 +1177,13 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kCancelAura: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w(4);
+      w.u32(a.spell);
+      conn_->send(op::CMSG_CANCEL_AURA, w);
+      return 1;
+    }
     case brain::kDismount: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       conn_->send(op::CMSG_CANCEL_MOUNT_AURA, Writer());
@@ -1235,6 +1254,12 @@ void Character::names_tick() {
     w.u32(entry).u64(0);
     conn_->send(op::CMSG_GAMEOBJECT_QUERY, w);
   }
+  if (std::vector<uint32_t> pois = Names::get().take_wanted_pois(8); !pois.empty()) {
+    Writer w(4 + 4 * pois.size());
+    w.u32(static_cast<uint32_t>(pois.size()));
+    for (uint32_t quest : pois) w.u32(quest);
+    conn_->send(op::CMSG_QUEST_POI_QUERY, w);
+  }
   for (uint32_t quest : Names::get().take_wanted_quests(4)) {
     Writer w(4);
     w.u32(quest);
@@ -1285,7 +1310,7 @@ std::string Character::loots_text() {
     for (const LootItem& item : a.items) {
       const ItemName* name = Names::get().item(item.item);
       out += strf(", %ux %s%s", item.count, name ? name->name.c_str() : strf("item %u", item.item).c_str(),
-                  item.taken ? "" : " (not taken)");
+                  item.taken ? "" : strf(" (not taken, slot type %u)", item.slot_type).c_str());
     }
     if (a.inventory_errors) out += strf(", %u refused by the bags", a.inventory_errors);
     if (!a.note.empty()) out += " (" + a.note + ")";
@@ -1932,6 +1957,42 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
+  if (verb == "poi") {   // poi <quest id>: the areas the server marks for a quest.
+    uint32_t quest = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
+    const std::vector<QuestPoi>* pois = Names::get().quest_poi(quest);
+    if (!pois) return "asked the server; try again\n";
+    std::string out = strf("%zu areas\n", pois->size());
+    for (const QuestPoi& poi : *pois) {
+      out += strf("objective %d map %u area %u:", poi.objective, poi.map, poi.area);
+      for (const auto& [x, y] : poi.points) out += strf(" (%d %d)", x, y);
+      out += "\n";
+    }
+    return out;
+  }
+  if (verb == "spawns") {   // spawns <entry>: where that kind stands on this map, nearest first.
+    const Spawns* spawns = Spawns::get();
+    if (!spawns) return "no spawn index installed (tools/spawns.py)\n";
+    size_t count = 0;
+    const SpawnPoint* points = spawns->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    Vec3 at = self_position();
+    std::vector<std::pair<float, const SpawnPoint*>> near;
+    for (size_t i = 0; i < count; ++i)
+      if (points[i].map == self_.map)
+        near.emplace_back(std::hypot(points[i].x - at.x, points[i].y - at.y), &points[i]);
+    std::sort(near.begin(), near.end());
+    std::string out = strf("%zu known, %zu on this map\n", count, near.size());
+    for (size_t i = 0; i < near.size() && i < 8; ++i)
+      out += strf("%7.1f yd  %.1f %.1f %.1f\n", near[i].first, near[i].second->x, near[i].second->y, near[i].second->z);
+    return out;
+  }
+  if (verb == "creature") {   // creature <entry>: name, type, rank and quest drops.
+    const CreatureName* c = Names::get().creature(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)));
+    if (!c) return "asked the server; try again\n";
+    std::string out = strf("%s type %u family %u rank %u quest items:", c->name.c_str(), c->type, c->family, c->rank);
+    for (uint32_t item : c->quest_items)
+      if (item) out += strf(" %u", item);
+    return out + "\n";
+  }
   if (verb == "world") return world_text();
   if (verb == "near") return near_text(rest.empty() ? 40.0f : static_cast<float>(atof(std::string(rest).c_str())));
   if (verb == "quit") return "stopping\n";

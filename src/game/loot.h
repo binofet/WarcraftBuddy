@@ -16,7 +16,10 @@ namespace wb {
 struct LootItem {
   uint8_t slot = 0;
   uint32_t item = 0, count = 0;
-  uint8_t slot_type = 0;  // 0 free to take; otherwise rolls, master loot, locked.
+  // 0 free to take, 4 ours alone (the server's usual answer for a solo kill);
+  // 1 being rolled for, 2 master loot, 3 locked.
+  uint8_t slot_type = 0;
+  bool takeable() const { return slot_type == 0 || slot_type == 4; }
   bool taken = false;
 };
 
