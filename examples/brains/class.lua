@@ -6,7 +6,7 @@
 --   class.fight(obs, enemy)   -- position and press; false if this class has no file
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
---   class.travel(obs, how)    -- running: speed, freedom; true if it acted
+--   class.travel(obs, how)    -- running: speed, freedom; true: order no move this tick
 --
 -- A class file (classes/<name>.lua) returns a table:
 --
@@ -449,6 +449,12 @@ local function mount_up()
   return c.cast(mount)
 end
 
+local function casting_still()
+  local last = obs.presses[1]
+  local f = fact(obs.casting_spell or last and last.spell or 0)
+  return f ~= nil and f.cast_time > 0
+end
+
 function M.rest(o)
   begin(o, nil)
   if bars then bars.arrange(o, book, mount) end   -- for whoever watches this character in a game client
@@ -456,11 +462,7 @@ function M.rest(o)
   if not cls then return false end
   -- A cast under way (a mount, a heal, a ten-second summoning): hold still
   -- until it is done.
-  if c.waiting then
-    local last = obs.presses[1]
-    local f = fact(obs.casting_spell or last and last.spell or 0)
-    return f ~= nil and f.cast_time > 0
-  end
+  if c.waiting then return casting_still() end
   if not c.free then return false end
   c.closing, c.ranged = false, false
   if is_mounted() then return false end   -- nothing can be cast from the saddle
@@ -471,15 +473,21 @@ end
 -- The policy calls it on any tick it is running and has nothing better to
 -- press. `how`: carrying (a flag), chasing (somebody getting away), remaining
 -- (yards still to run; the current route's when left out). The class file
--- reads them as c.carrying, c.chasing and c.run. True when it pressed something.
+-- reads them as c.carrying, c.chasing and c.run. True when the character must
+-- stand still this tick (Ghost Wolf has a cast time, and a step cancels it):
+-- the policy then orders no move. False for anything instant: run on.
 function M.travel(o, how)
   begin(o, nil)
   local cls = class_of()
-  if not cls or not cls.travel or c.waiting or is_mounted() then return false end
+  if not cls or not cls.travel or is_mounted() then return false end
+  if c.waiting then return casting_still() end
   c.closing, c.ranged = false, false
   c.carrying, c.chasing = how and how.carrying or false, how and how.chasing or false
   c.run = how and how.remaining or o.move_remaining or 0
-  return cls.travel(c) or false
+  if not cls.travel(c) then return false end
+  if memory.pressed_at ~= o.tick then return true end   -- it stopped us, to cast next tick
+  local f = fact(memory.pressed_spell)
+  return f ~= nil and f.cast_time > 0
 end
 
 function M.support(o)
