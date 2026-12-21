@@ -180,6 +180,13 @@ function M.come(obs, foes, anchor, yards)
   return near, risky
 end
 
+-- One that casts at us from where it stands: waiting does not bring it.
+function M.shooter(obs, foes, ours)
+  for _, foe in ipairs(foes) do
+    if foe.power_type == 0 and foe.max_power > 0 and not foe.moving and ours[foe.target] and foe.distance < 45 then return foe end
+  end
+end
+
 -- A place about `yards` back along our trail, or nil.
 function M.back(obs, yards)
   local trail, from, walked = memory.trail or {}, obs, 0

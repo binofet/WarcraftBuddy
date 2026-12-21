@@ -14,6 +14,7 @@
 --   walk    on to the next stop
 --   sap     before a pull: a rogue takes one enemy (`sleeper`) out of it; the others wait
 --   pull    the leader fetches a pack; the others wait at `anchor`
+--   shoot   one casts at us out of a full room: the ranged answer, tank and rogue stay
 --   fight
 --   down    the leader is dead; the others hold where they are
 --   leave   out through the portal, then a new party for a new copy
@@ -289,6 +290,10 @@ local function member_fight(obs, foes, role, orders)
     if lead and (on_me or obs.power < obs.max_power * 0.7) then return end
   end
   local target = find(foes, orders.target)
+  if phase == "shoot" then
+    if target and not on_me and obs.class ~= 1 and obs.class ~= 4 then return engage(obs, target) end
+    phase = "pull"   -- the others hold, and defend themselves
+  end
   if not target then target = on_me or (phase ~= "pull" and foes[1]) or nil end
   if not target then return true end
   -- Let the tank have it first.
@@ -530,6 +535,16 @@ local function lead_fight(obs, foes)
     if #come > 0 then foes = come
     elseif risky > 0 then
       leash.ticks = leash.ticks + 1
+      local shooter = risky > 2 and field.shooter(obs, foes, field.ours(obs))
+      leash.shot = shooter and (leash.shot or 0) + 1 or 0
+      if leash.shot >= 8 then
+        if memory.target ~= shooter.guid then memory.target, memory.changed = shooter.guid, true end
+        if leash.shot == 8 then say(obs, "shooting back at " .. (shooter.name or shooter.entry)) end
+        set_phase(obs, "shoot")
+        if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
+        if obs.moving then wb.stop() end
+        return
+      end
       if leash.ticks % 50 == 0 and leash.ticks <= 100 then
         local place = field.back(obs, 18)
         if place then memory.anchor = place say(obs, "falling back") end
@@ -879,7 +894,7 @@ local function follow(obs, foes, role)
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
   end
-  if role == "healer" and orders.phase == "pull" and combat.support(obs) then return end
+  if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and combat.support(obs) then return end
   local together = st and st.map == obs.map
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
     if obs.moving and memory.going then memory.going = nil wb.stop() end
@@ -894,7 +909,7 @@ local function follow(obs, foes, role)
     elseif obs.moving then wb.stop() end
     return
   end
-  if orders.phase == "pull" and together then
+  if (orders.phase == "pull" or orders.phase == "shoot") and together then
     if not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
     return
   end
