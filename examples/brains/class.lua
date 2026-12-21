@@ -47,6 +47,8 @@ local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache = {}, {}
+local pet_fight          -- Defined further down, used by M.fight above it.
+local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
 -- A build from before mounts has neither call; such a character never rides.
 local is_mounted = wb.mounted or function() return false end
@@ -66,10 +68,12 @@ local function refresh()
   if n == book_count then return end
   book_count, book, mount = n, {}, nil
   local fastest, mounts = -1, {}
+  companions = {}
   for _, s in ipairs(wb.spellbook() or {}) do
     if not s.passive then
       -- A mount: its first effect seats us (aura 78), its second is the speed.
       local f = fact(s.id)
+      if f and f.companion then companions[#companions + 1] = s.name end
       if f and f.auras[1] == 78 and f.auras[2] == 32 then
         if f.points[2] > fastest then fastest, mounts = f.points[2], {} end
         if f.points[2] == fastest then mounts[#mounts + 1] = s.name end
@@ -406,6 +410,7 @@ function M.fight(o, e)
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
+  pet_fight(e)
   if not ranged and obs.attack_target ~= e.guid then wb.attack(e.guid) end
   local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
   if c.closing and not obs.moving then
@@ -453,6 +458,102 @@ local function mount_up()
   return c.cast(mount)
 end
 
+-- Pets. A companion for show; a demon or a beast to fight beside its master.
+-- The class files decide what the master presses; keeping a pet out and on
+-- the master's target is the same for everyone, so it lives here.
+local DEMONS = { "Summon Felguard", "Summon Felhunter", "Summon Succubus", "Summon Imp", "Summon Voidwalker" }
+
+local function lately(key, ticks)
+  local t = memory[key]
+  return t ~= nil and obs.tick >= t and obs.tick - t < ticks
+end
+
+-- Presses it and notes when under `key`; true when this tick is spent on it.
+local function press(name, target, key)
+  if not c.known(name) or not c.cast(name, target) then return false end
+  if memory.pressed_at == obs.tick and memory.pressed_spell == book[name].id then memory[key] = obs.tick end
+  return true
+end
+
+local function own_number()
+  return tonumber(string.sub(obs.guid, -4), 16) or 0
+end
+
+local function companion_up()
+  if not wb.companion or #companions == 0 or obs.in_combat or wb.companion() or lately("companion", 240) then return false end
+  return press(companions[own_number() % #companions + 1], nil, "companion")
+end
+
+-- A beast this hunter may tame: its kind allows it, and it is no higher than we are.
+local function wild_beast()
+  local best
+  local skip = memory.tame_skip or {}
+  for _, u in ipairs(obs.units) do
+    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.distance < 60
+       and not skip[u.guid] and (not best or u.distance < best.distance) then
+      local kind = wb.creature(u.entry)
+      if kind and kind.tameable and kind.type == 1 then best = u end
+    end
+  end
+  return best
+end
+
+-- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
+local function pet_up()
+  -- A hunter goes on in a fight: the beast it is taming is hitting it.
+  if not wb.pet or (obs.in_combat and obs.class ~= 3) then return false end
+  local pet = wb.pet()
+  if obs.class == 9 then
+    if pet then return false end
+    -- The better demons cost a Soul Shard; a refused one is left for two minutes and the next is tried.
+    for i = 1, #DEMONS do
+      if c.known(DEMONS[i]) and not lately("demon" .. i, 480) and press(DEMONS[i], nil, "demon" .. i) then return true end
+    end
+    return false
+  end
+  if obs.class ~= 3 or not c.known("Call Pet") then return false end
+  if pet then
+    memory.petless = nil
+    for _, u in ipairs(obs.units) do
+      if u.guid == pet and u.dead and not lately("revived", 120) then return press("Revive Pet", nil, "revived") end
+    end
+    return false
+  end
+  memory.petless = memory.petless or obs.tick
+  if not lately("called", 120) and press("Call Pet", nil, "called") then return true end
+  if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
+  -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
+  if obs.tick - memory.petless < 60 or not c.known("Tame Beast") then return false end
+  local taming = memory.taming
+  if taming and obs.tick - taming.tick > 120 then   -- that one did not take
+    memory.tame_skip = memory.tame_skip or {}
+    memory.tame_skip[taming.guid] = true
+    memory.taming = nil
+  end
+  local beast = wild_beast()
+  if not beast then return false end
+  if beast.distance > 24 then
+    if not obs.moving then wb.approach(beast.guid, 18) end
+    return true
+  end
+  if press("Tame Beast", beast, "tamed") and memory.tamed == obs.tick then memory.taming = { guid = beast.guid, tick = obs.tick } end
+  return true
+end
+
+-- In a fight: the pet goes where its master's target is.
+function pet_fight(e)
+  local pet = wb.pet and wb.pet()
+  if not pet then return end
+  if memory.pet_mode ~= pet then
+    wb.pet_mode("defensive")
+    memory.pet_mode = pet
+  end
+  if memory.pet_on ~= e.guid or obs.tick % 40 == 0 then
+    wb.pet_attack(e.guid)
+    memory.pet_on = e.guid
+  end
+end
+
 local function casting_still()
   local last = obs.presses[1]
   local f = fact(obs.casting_spell or last and last.spell or 0)
@@ -470,7 +571,29 @@ function M.rest(o)
   if not c.free then return false end
   c.closing, c.ranged = false, false
   if is_mounted() then return false end   -- nothing can be cast from the saddle
-  return (cls.support and cls.support(c)) or (cls.rest and cls.rest(c)) or mount_up() or false
+  return (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
+end
+
+-- A hunter with no pet, somewhere quiet (between battles, in town): true while
+-- it is busy getting one, so the policy can hold off joining the next battle.
+-- It gives up after three minutes and tries again twenty minutes later.
+function M.pet_errand(o)
+  begin(o, nil)
+  if o.class ~= 3 or not wb.pet or not c.known("Tame Beast") then return false end
+  if wb.pet() then
+    memory.pet_hold = nil
+    return false
+  end
+  memory.pet_hold = memory.pet_hold or o.tick
+  local held = o.tick - memory.pet_hold
+  if held > 4800 or held < 0 then memory.pet_hold = o.tick end
+  if held > 720 then return false end
+  if c.waiting then
+    casting_still()
+    return true
+  end
+  if c.free and not is_mounted() then pet_up() end
+  return true
 end
 
 -- On the way somewhere: speed and ways out of roots, in or out of a fight.

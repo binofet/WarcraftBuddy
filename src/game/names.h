@@ -13,6 +13,7 @@ namespace wb {
 
 struct CreatureName {
   std::string name, subname;
+  uint32_t type_flags = 0;                  // 1: a hunter can tame it.
   uint32_t type = 0, family = 0, rank = 0;  // Beast, humanoid...; pet family; elite, boss...
   uint32_t quest_items[6] = {};             // Quest items this kind of creature can drop.
 };

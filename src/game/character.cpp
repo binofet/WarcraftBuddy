@@ -393,6 +393,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         if (const Entity* me = world_.find(self_.guid)) mover_.carry(*me);
       }
       return;
+    case op::SMSG_PET_SPELLS: return on_pet_spells(body);
     case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
     case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
     case op::SMSG_CHAR_ENUM: return on_char_enum(body);
@@ -724,6 +725,33 @@ void Character::on_name_query(ByteView body) {
   names_[guid] = player_name;
   if (!node.empty())
     for (auto& fn : node.mapped()) fn(player_name);
+}
+
+// The pet bar, sent when a pet appears (and empty when it goes). A pet's attacks that can fire by themselves
+// are switched on here: a freshly summoned imp otherwise stands beside its master and casts nothing.
+void Character::on_pet_spells(ByteView body) {
+  pet_spells_.clear();
+  pet_guid_ = 0;
+  Reader r(body);
+  uint64_t pet = r.u64();
+  if (!r.ok() || !pet) return;
+  r.skip(2 + 4 + 1 + 1 + 2);   // Family, duration, reaction, command, flags.
+  r.skip(10 * 4);              // The bar.
+  uint8_t count = r.u8();
+  if (!r.ok()) return;
+  pet_guid_ = pet;
+  for (uint8_t i = 0; i < count && r.remaining() >= 4; ++i) {
+    uint32_t packed = r.u32();
+    uint32_t spell = packed & 0xffffff;
+    uint8_t state = static_cast<uint8_t>(packed >> 24);
+    if (state == 0x81 && conn_) {
+      Writer w(13);
+      w.u64(pet).u32(spell).u8(1);
+      conn_->send(op::CMSG_PET_SPELL_AUTOCAST, w);
+      state = 0xc1;
+    }
+    pet_spells_.push_back({spell, state});
+  }
 }
 
 void Character::on_chat(ByteView body) {
@@ -1128,6 +1156,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
   };
+  book_view_.pet_spells = [this] {
+    const Entity* me = world_.find(self_.guid);
+    return me && me->u64(field::UNIT_SUMMON) == pet_guid_ && pet_guid_ ? pet_spells_ : std::vector<std::pair<uint32_t, uint8_t>>{};
+  };
+  book_view_.pet = [this](int which) -> uint64_t {
+    const Entity* me = world_.find(self_.guid);
+    return me ? me->u64(which == 1 ? field::UNIT_CRITTER : field::UNIT_SUMMON) : 0;
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -1196,12 +1232,18 @@ void Character::brain_tick() {
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
                     &observation_, &looter_, spells_, &errands_);
   if (route_ticket_) observation_.moving = 1;  // A route is on its way.
+  if (recorder_ || brain_->wants_senses()) {
+    if (!senses_) senses_ = std::make_unique<brain::Senses>();
+    sense_builder_.build({self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_},
+                         observation_, observation_.time_ms, senses_.get());
+    brain_->sense(*senses_);
+  }
   auto built = std::chrono::steady_clock::now();
   if (recorder_) {
     // What came of earlier ticks, then what the brain is shown now; its actions follow.
     uint64_t now = observation_.time_ms;
     recorder_->outcomes(caster_, errands_.scores(), now);
-    recorder_->tick(observation_, {self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_}, now);
+    recorder_->tick(observation_, *senses_, now);
     check_recording();
   }
   {
@@ -1411,6 +1453,32 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       w.u8(static_cast<uint8_t>(slot)).u32(packed);
       conn_->send(op::CMSG_SET_ACTION_BUTTON, w);
       buttons_[static_cast<size_t>(slot)] = packed;
+      return 1;
+    }
+    case brain::kPetCommand: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
+      if (!pet) return refused("no pet is out");
+      // The pet bar's own button: an action id with its kind in the top byte (7 a command, 6 a reaction).
+      if (a.spell >= 100 && a.param != 0) {
+        Writer w(13);
+        w.u64(pet).u32(a.spell).u8(a.param > 0 ? 1 : 0);
+        conn_->send(op::CMSG_PET_SPELL_AUTOCAST, w);
+        for (auto& [id, state] : pet_spells_)
+          if (id == a.spell && state != 0x01) state = a.param > 0 ? 0xc1 : 0x81;
+        return 1;
+      }
+      if (a.spell >= 100) {
+        Writer w(20);
+        w.u64(pet).u32(a.spell | 0xc1u << 24).u64(a.guid);
+        conn_->send(op::CMSG_PET_ACTION, w);
+        return 1;
+      }
+      uint32_t button = a.spell >= 16 ? ((a.spell - 16) & 3u) | 6u << 24 : (a.spell & 3u) | 7u << 24;
+      Writer w(20);
+      w.u64(pet).u32(button).u64(a.spell == 2 ? a.guid : 0);
+      conn_->send(op::CMSG_PET_ACTION, w);
       return 1;
     }
     case brain::kDestroyItem: {
@@ -2230,7 +2298,26 @@ std::string Character::ctl(std::string_view command) {
     std::string why;
     return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
   }
-  if (verb == "avoid") {   // avoid [x y radius]...: circles routes go round; no arguments clears them.
+  if (verb == "pet") {   // pet: our pet and its own spells.
+    const Entity* me = world_.find(self_.guid);
+    uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
+    if (!pet) return "no pet\n";
+    std::string out = strf("pet %llx\n", static_cast<unsigned long long>(pet));
+    if (pet == pet_guid_)
+      for (const auto& [id, state] : pet_spells_) {
+        SpellInfo info;
+        bool found = spells_ && spells_->find(id, &info);
+        out += strf("  %u %s: %s\n", id, found ? std::string(info.name).c_str() : "?",
+                    state == 0xc1 ? "autocast on" : state == 0x81 ? "autocast off" : "passive");
+      }
+    return out;
+  }
+  if (verb == "avoid" && rest.empty()) {   // avoid: show the circles.
+    std::string out = strf("avoiding %zu area(s)\n", avoid_.size());
+    for (const auto& c : avoid_) out += strf("  %.1f %.1f radius %.1f\n", c.x, c.y, c.radius);
+    return out;
+  }
+  if (verb == "avoid") {   // avoid <x y radius>... | avoid clear: circles routes go round.
     std::vector<std::array<float, 3>> circles;
     std::string text(rest);
     const char* at = text.c_str();

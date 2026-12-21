@@ -23,6 +23,7 @@ extern "C" {
 #include "base/log.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
+#include "brain/senses.h"
 #include "data/spells.h"
 #include "game/caster.h"
 #include "game/errands.h"
@@ -663,10 +664,13 @@ static void test_brain() {
     if (sink.got.size() == 2) loop.stop();
   }, &error));
   CHECK(service.open(dir, "service", [&](const bus::Message& m, const sockaddr_un& from, socklen_t len) {
-    CHECK(m.kind == bus::kObservation && m.body.size() == sizeof(Observation) && m.sender_guid == me);
+    CHECK(m.kind == bus::kObservation && m.body.size() == sizeof(Observation) + sizeof(Senses) && m.sender_guid == me);
     Observation got;
     memcpy(&got, m.body.data(), sizeof(got));
     CHECK(got.tick == 5 && got.units[0].guid == near_wolf);
+    Senses felt;
+    memcpy(&felt, m.body.data() + got.size, sizeof(felt));
+    CHECK(felt.magic == kSensesMagic && felt.size == sizeof(Senses) && felt.combo_points == 3);
     ++observations;
     Writer reply;
     ActionsHeader header{kActionsMagic, kVersion, 2, got.tick};
@@ -684,7 +688,10 @@ static void test_brain() {
   CHECK(!make_brain("bogus", BrainContext{&character, dir, "body", me}, &error) && !error.empty());
   CHECK(!make_brain("none", BrainContext{&character, dir, "body", me}, &error) && error.empty());
   brain_ptr = make_brain("external:" + service.path(), BrainContext{&character, dir, "body", me}, &error);
-  CHECK(brain_ptr != nullptr);
+  CHECK(brain_ptr != nullptr && brain_ptr->wants_senses());
+  Senses senses{};
+  senses.magic = kSensesMagic, senses.size = sizeof(senses), senses.combo_points = 3;
+  brain_ptr->sense(senses);
   brain_ptr->decide(o, sink);
   loop.after(1000, [&] { loop.stop(); });
   loop.run();
@@ -1954,6 +1961,8 @@ static void test_recorder(const char* keep = nullptr) {
 
   std::unordered_map<uint32_t, int32_t> states = {{2338, 1}, {1581, 3}};
   SenseBuilder::Inputs in{me, &world, &caster, nullptr, &states, wolf, 4};
+  SenseBuilder builder;
+  Senses felt;
   Observation o{};
   o.magic = kObservationMagic, o.version = kVersion, o.size = sizeof(o), o.guid = me;
   o.unit_count = 1, o.units[0].guid = wolf, o.units[0].distance = 12.5f;
@@ -1970,7 +1979,8 @@ static void test_recorder(const char* keep = nullptr) {
     scores.players[0].guid = me, scores.players[0].damage = 100, scores.players[0].objectives = {1, 2};
     scores.players[1].guid = 8;
     rec->outcomes(caster, scores, now);
-    rec->tick(o, in, now);
+    builder.build(in, o, now, &felt);
+    rec->tick(o, felt, now);
     if (i == 0) {
       Action cast{};
       cast.kind = kCast, cast.spell = 78, cast.guid = wolf, cast.tag = 5;
@@ -2068,7 +2078,7 @@ static void test_recorder(const char* keep = nullptr) {
   int ticks = 0;
   for (; rec && ticks < 2000 && rec->check(1500); ++ticks) {
     for (ObsItem& item : o.items) item.entry = noise = noise * 1664525u + 1013904223u, item.guid = uint64_t{noise} << 20;
-    rec->tick(o, in, 1500);
+    rec->tick(o, felt, 1500);
   }
   CHECK(rec && rec->status(1500).find("ended=size limit") != std::string::npos && ticks < 2000);
   CHECK(std::filesystem::file_size(path) <= 1 << 20);
@@ -2143,10 +2153,13 @@ static void bench_brain() {
   WorldListener nobody;
   if (auto rec = TrainingRecorder::open(file, {3600000, 256 << 20}, me, world, "", &nobody, 1000, &why)) {
     SenseBuilder::Inputs in{me, &world, &caster, nullptr, &errands.world_states(), 0, 0};
+    SenseBuilder builder;
+    Senses felt;
     for (int i = 0; i < rounds; ++i) {
       o.tick = static_cast<uint64_t>(i), o.time_ms = 2000 + static_cast<uint64_t>(i) * 250;
       for (ObsUnit& u : o.units) u.x += 0.37f, u.distance += 0.21f, u.bearing += 0.01f, u.health -= 1;
-      rec->tick(o, in, o.time_ms);
+      builder.build(in, o, o.time_ms, &felt);
+      rec->tick(o, felt, o.time_ms);
     }
     rec->stop("bench over", 2000);
     fprintf(stderr, "bench: recording, %d ticks\n%s", rounds, rec->status(2000).c_str());

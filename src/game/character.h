@@ -17,6 +17,7 @@
 #include "bus/bus.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
+#include "brain/senses.h"
 #include "game/caster.h"
 #include "game/config.h"
 #include "game/errands.h"
@@ -256,6 +257,10 @@ class Character : public ActionSink {
   };
   std::deque<ChatLine> chat_;
   uint64_t chat_seq_ = 0;
+  // Our pet's own spells as the server last listed them: id and state (0x01 passive, 0x81 autocast off, 0xc1 on).
+  uint64_t pet_guid_ = 0;
+  std::vector<std::pair<uint32_t, uint8_t>> pet_spells_;
+  void on_pet_spells(ByteView body);
   uint64_t route_ticket_ = 0, routes_late_ = 0;
   std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
   // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.
@@ -276,6 +281,9 @@ class Character : public ActionSink {
   // spectator. What the last one said of itself is kept after it ends.
   std::unique_ptr<TrainingRecorder> recorder_;
   std::string last_recording_;
+  // Built for the recorder and for a brain that wants them, so both are given the same bytes.
+  SenseBuilder sense_builder_;
+  std::unique_ptr<brain::Senses> senses_;
   rec::Origin action_origin_ = rec::kByHand;
   std::string record(std::string_view args);
   void check_recording();

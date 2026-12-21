@@ -280,6 +280,10 @@ enum ActionKind : uint8_t {
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.
+  kPetCommand = 41,  // spell: 0 stay, 1 follow, 2 attack (guid: the target), 3 abandon; 16 passive, 17 defensive,
+                     // 18 aggressive; 100 and up: the pet casts that spell of its own (guid: its target, 0 for
+                     // none); param 1 or -1 with it: switch that spell's autocast on or off instead.
+                     // To the pet or demon we have out; refused when there is none.
   kDropQuest = 38,   // spell: a quest id in our log; abandons it
   kSetButton = 39,   // param: action-bar slot 0-143; spell: what to put there (0 clears); flags: 0 spell, 0x80 item
   kDismount = 36,    // get off the mount
@@ -305,7 +309,8 @@ struct Action {             // 48 bytes
 
 // What a policy can also ask for and the Observation has no room for. A
 // separate block, so nothing that reads an Observation changes: it is built
-// only for a reader that wants it (the recorder), never for a Lua tick.
+// only for a reader that wants it (the recorder, an inference service, which
+// gets it behind the Observation in the same datagram), never for a Lua tick.
 constexpr uint32_t kSensesMagic = 0x31534e53;       // "SNS1"
 constexpr uint16_t kSensesVersion = 1;
 constexpr int kSpellSlots = 64;     // The spellbook's buttons, by spell id.

@@ -60,6 +60,14 @@ local function open(c, e)
       or (c.dist > 15 and c.cast("Sprint", nil, NOW))
 end
 
+-- On the way somewhere that matters. Never Stealth or Vanish here: they drop a flag.
+function M.travel(c)
+  if c.run < 25 or not (c.carrying or c.chasing) then return false end
+  return c.cast("Sprint", nil, NOW)
+      or (c.carrying and c.hp < 0.7 and c.pressed_by_melee(8) and c.cast("Evasion", nil, NOW))
+      or false
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
@@ -76,7 +84,8 @@ function M.fight(c)
   local on_us = c.pressed_by_melee(8)
   local it = afflicted(e.guid)
   local second = c.hp < 0.7 and other(c, 9.5)
-  return c.interrupt("Kick", "Gouge")
+  return c.interrupt("Kick")
+      or (c.known("Kick") and not c.ready("Kick") and e.casting_spell and (e.cast_remaining or 0) > 0.4 and c.cast("Gouge", e))
       or (c.hp < 0.25 and on_us and not carrying(c) and c.cast("Vanish", nil, NOW))
       or (c.hp < 0.6 and on_us and c.cast("Evasion", nil, NOW))
       or (second and c.cast("Blind", second))

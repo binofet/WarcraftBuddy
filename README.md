@@ -158,6 +158,14 @@ pages every `wb` process shares.
   what the next level takes. Each press records our facing, the direction to
   its target and the distance, when pressed and again when refused
   (`wb ctl <name> presses`).
+- **Pets.** `wb.pet()` and `wb.companion()` give the guid of our pet or demon
+  and of our vanity pet; `wb.pet_attack(guid)`, `wb.pet_follow()`,
+  `wb.pet_stay()` and `wb.pet_mode("passive" | "defensive" | "aggressive")`
+  press the pet bar. `wb.creature(entry).tameable` and `wb.spell(id).companion`
+  say what can be tamed and what brings out a vanity pet. The class engine
+  keeps a warlock's demon and a hunter's beast out (calling, reviving, or
+  taming the nearest beast when a hunter has none) and sends it at the
+  master's target; everyone brings out a favourite companion when idle.
 - **Agents in chat.** `wb ctl <name> chat [since]` is what others said in a
   character's earshot (say, party, raid, yell, whisper, battleground).
   `tools/wb_agent.py agents.json` serves any number of characters from any
