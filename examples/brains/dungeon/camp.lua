@@ -1,0 +1,143 @@
+-- Between fights: loot, eat and drink, mend each other, and come back from
+-- the dead. Each function returns true when it used the tick.
+local class = include("class")
+local M = {}
+
+local function pending(obs)
+  local last = obs.presses[1]
+  return obs.casting_spell ~= nil or (last and last.age < 3 and (last.stage == "sent" or last.stage == "started")) or false
+end
+
+-- The highest rank known of a spell, by name.
+local names, count = {}, -1
+function M.known(name)
+  if wb.spell_count() ~= count then
+    count, names = wb.spell_count(), {}
+    for _, s in ipairs(wb.spellbook() or {}) do
+      local have = names[s.name]
+      if not s.passive and (not have or s.level > have.level or (s.level == have.level and s.id > have.id)) then
+        names[s.name] = s
+      end
+    end
+  end
+  return names[name] and names[name].id
+end
+
+-- Presses a spell by name, on a guid or on nobody. A refused one rests ten seconds.
+function M.press(obs, name, guid)
+  local id = M.known(name)
+  if not id or pending(obs) then return false end
+  memory.camp_at = memory.camp_at or {}
+  local at = memory.camp_at[id]
+  if at and obs.tick >= at and obs.tick - at < 8 then return false end
+  local f = wb.spell(id)
+  local price = f.cost + f.cost_percent * obs.base_mana / 100
+  if price > 0 and (f.power_type ~= obs.power_type or price > obs.power) then return false end
+  if f.cast_time > 0 and obs.moving then wb.stop() return true end
+  memory.camp_at[id] = obs.tick
+  if guid then wb.cast(id, guid) else wb.cast(id) end
+  return true
+end
+
+function M.aura(guid, name)
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    local f = wb.spell(a.spell)
+    if f and f.name == name then return a end
+  end
+end
+
+function M.loot(obs)
+  if obs.in_combat or obs.free_slots == 0 then return false end
+  if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then return true end
+  memory.looted = memory.looted or {}
+  for _, unit in ipairs(obs.units) do
+    local at = memory.looted[unit.guid]
+    if unit.lootable and unit.dead and unit.distance < 30 and not (at and obs.tick >= at and obs.tick - at < 240) then
+      if unit.distance > 4 then
+        if not obs.moving then
+          if not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
+        end
+      elseif obs.moving then
+        wb.stop()
+      else
+        memory.looted[unit.guid] = obs.tick
+        wb.loot(unit.guid)
+      end
+      return true
+    end
+  end
+  return false
+end
+
+-- What a consumable restores, by the auras of its use: 84 health, 85 mana.
+local function restores(item, aura)
+  local info = item.use_spell and wb.item(item.entry)
+  if not info or info.class ~= 0 or info.subclass ~= 5 then return false end
+  local f = wb.spell(item.use_spell)
+  return f ~= nil and (f.auras[1] == aura or f.auras[2] == aura)
+end
+
+local function stock(obs, aura)
+  local n, one = 0, nil
+  for _, item in ipairs(obs.items) do
+    if (item.required_level or 0) <= obs.level and restores(item, aura) then n, one = n + item.count, item end
+  end
+  return n, one
+end
+
+-- Sits down to food or water when low; stays down until full or disturbed.
+function M.consume(obs)
+  if obs.in_combat then return false end
+  local mana = obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
+  local hp = obs.health / math.max(obs.max_health, 1)
+  if M.aura(obs.guid, "Drink") and mana < 0.98 then return true end
+  if M.aura(obs.guid, "Food") and hp < 0.98 then return true end
+  if memory.ate and obs.tick >= memory.ate and obs.tick - memory.ate < 16 then return false end
+  local _, item
+  if mana < 0.6 then _, item = stock(obs, 85) end
+  if not item and hp < 0.6 then _, item = stock(obs, 84) end
+  if not item then return false end
+  if obs.moving then wb.stop() return true end
+  memory.ate = obs.tick
+  wb.use_item(item.guid)
+  return true
+end
+
+-- Buffs on the others, topping up the wounded, water for ourselves.
+local GIFTS = { [5] = "Power Word: Fortitude", [8] = "Arcane Intellect", [11] = "Mark of the Wild" }
+function M.care(obs, role)
+  if obs.in_combat then return false end
+  if role == "healer" and obs.power > obs.max_power * 0.25 then
+    local worst, least = nil, 0.85
+    if obs.health / obs.max_health < least then worst, least = obs, obs.health / obs.max_health end
+    for _, m in ipairs(obs.party) do
+      if m.in_view and not m.dead and m.max_health > 0 and m.distance < 35 and m.health / m.max_health < least then
+        worst, least = m, m.health / m.max_health
+      end
+    end
+    if worst then
+      for _, name in ipairs({ "Heal", "Lesser Heal", "Holy Light" }) do
+        if M.press(obs, name, worst.guid) then return true end
+      end
+    end
+  end
+  local gift = GIFTS[obs.class]
+  if gift and M.known(gift) then
+    memory.given = memory.given or {}
+    for _, m in ipairs(obs.party) do
+      local at = memory.given[m.guid]
+      if m.in_view and not m.dead and m.distance < 28 and not (at and obs.tick >= at and obs.tick - at < 240) and
+         not (gift == "Arcane Intellect" and m.power_type ~= 0) and not M.aura(m.guid, gift) and
+         M.press(obs, gift, m.guid) then
+        memory.given[m.guid] = obs.tick
+        return true
+      end
+    end
+  end
+  if M.known("Conjure Water") and obs.free_slots > 0 and stock(obs, 85) < 10 and M.press(obs, "Conjure Water") then return true end
+  return false
+end
+
+function M.busy(obs) return pending(obs) end
+
+return M

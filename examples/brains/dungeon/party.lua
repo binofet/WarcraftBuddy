@@ -1,0 +1,525 @@
+-- A dungeon party. The same file runs on every member; the first name in
+-- instances.lua leads and tanks, and tells the others over the peer bus what
+-- the party is doing, where, and which enemy to kill.
+--
+--   wb ctl <name> brain use lua:/path/to/dungeon/party.lua
+--   wb ctl <name> brain input rest | go
+--
+-- What the party is doing (`phase`):
+--   travel  everyone to the meeting place at the entrance
+--   enter   through the portal
+--   ready   gathering, mending and drinking before the next move
+--   walk    on to the next stop
+--   pull    the leader fetches a pack; the others wait at `anchor`
+--   fight
+--   leave   out through the portal, then a new party for a new copy
+memory = memory or {}
+memory.heard = memory.heard or {}
+memory.stop = memory.stop or 1
+memory.run = memory.run or { n = 0 }
+
+local data = include("instances")
+local field = include("field")
+local camp = include("camp")
+local combat = include("combat")
+local class = include("class")
+
+local me = string.lower(wb.name)
+local party = data.party_of(me)
+local leading = party ~= nil and party[1] == me
+local here = party and data.instances[party.instance]
+
+local function say(obs, text)
+  wb.log(string.format("DG %.1f %s", obs.time, text))
+end
+
+local function count(what, n)
+  memory.run[what] = (memory.run[what] or 0) + (n or 1)
+end
+
+local function role_of(obs)
+  if leading then return "tank" end
+  local role = data.roles[obs.class]
+  return role == "tank" and "damage" or role or "damage"
+end
+
+local function near(obs, place, yards)
+  local dx, dy = place.x - obs.x, place.y - obs.y
+  return dx * dx + dy * dy <= yards * yards and math.abs((place.z or obs.z) - obs.z) < 12
+end
+
+-- Walks to a place. A refusal is reported, at most every ten seconds.
+local function go(obs, place)
+  if obs.moving and memory.going == place.x then return end
+  if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
+  memory.gone, memory.going = obs.tick, place.x
+  local ok, why = wb.move_to(place.x, place.y, place.z)
+  if not ok and why and not string.find(why, "planning") and (not memory.moaned or obs.tick - memory.moaned > 40) then
+    memory.moaned = obs.tick
+    say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", place.x, place.y, place.z, why))
+  end
+end
+
+-- Through a portal. The trigger fires on stepping in, so if we stand in it
+-- and nothing happened, step out and try again.
+local function through(obs, door, back)
+  if near(obs, door, 3) then
+    memory.in_door = (memory.in_door or 0) + 1
+    if memory.in_door > 20 then memory.step_back = obs.tick + 24 end
+  else
+    memory.in_door = 0
+  end
+  go(obs, memory.step_back and obs.tick < memory.step_back and back or door)
+end
+
+-- ------------------------------------------------------------------ dead
+
+local function recover(obs)
+  if not memory.died then
+    memory.died = { tick = obs.tick, map = obs.map }
+    count("deaths")
+    say(obs, "died")
+  end
+  for _, errand in ipairs(obs.errands) do
+    if errand.stage == "sent" and errand.age < 5 then return end
+  end
+  if not obs.ghost then
+    -- Lie still while the others fight on; go when it is over either way.
+    local standing, fighting = false, false
+    for _, m in ipairs(obs.party) do
+      if m.in_view and not m.dead then standing = true end
+    end
+    if standing then fighting = #field.engaged(obs, field.ours(obs)) > 0 end
+    local waited = obs.tick - memory.died.tick
+    if (not fighting and waited > 12) or waited > 240 then wb.release() end
+    return
+  end
+  if memory.died.map == here.map and obs.map ~= here.map then
+    return through(obs, here.outside.door, here.outside.meet)   -- the portal gives the body back
+  end
+  local corpse = obs.corpse
+  if not corpse or not corpse.same_map then return end
+  if corpse.distance > 30 then go(obs, corpse)
+  elseif corpse.wait <= 0 then wb.stop() wb.reclaim() end
+end
+
+-- -------------------------------------------------------------- fighting
+
+-- Whom to kill: what is casting or can, what is nearly dead, what is near;
+-- the one we are on unless another is clearly better; a boss after its adds.
+local function kill_order(obs, foes)
+  local best, top
+  for _, unit in ipairs(foes) do
+    if not class.avoided(obs, unit.guid) then
+      local score = (1 - unit.health / math.max(unit.max_health, 1)) * 30 - unit.distance
+      if unit.power_type == 0 and unit.max_power > 0 then score = score + 12 end
+      if unit.guid == memory.target then score = score + 15 end
+      if unit.max_health > obs.max_health * 6 and #foes > 1 then score = score - 25 end
+      if not best or score > top then best, top = unit, score end
+    end
+  end
+  return best or foes[1]
+end
+
+local function find(list, guid)
+  for _, unit in ipairs(list) do if unit.guid == guid then return unit end end
+end
+
+-- Something is on one of the others: the tank goes and takes it.
+local function loose(obs, foes)
+  local best
+  for _, unit in ipairs(foes) do
+    if unit.target ~= obs.guid and (not best or unit.distance < best.distance) then best = unit end
+  end
+  return best
+end
+
+local function tank_fight(obs, foes)
+  local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
+  if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
+     camp.press(obs, "Defensive Stance") then return end
+  if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
+  combat.fight(obs, target)
+end
+
+-- A runner at the end of its life is left to the ranged: chasing it finds its friends.
+local function running_away(unit)
+  return unit.moving and unit.health < unit.max_health * 0.3 and unit.distance > 12
+end
+
+local function member_fight(obs, foes, role, orders)
+  local on_me
+  for _, unit in ipairs(foes) do if unit.targeting_me then on_me = on_me or unit end end
+  local lead = orders.unit
+  if role == "healer" then
+    if combat.support(obs) then return end
+    if lead and not lead.dead and (lead.distance > 28 or (on_me and lead.distance > 6)) then
+      if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
+      return
+    end
+    if on_me or obs.power < obs.max_power * 0.7 then return end
+  end
+  local target = find(foes, orders.target)
+  if not target then target = on_me or (not orders.phase and foes[1]) or (orders.phase == "fight" and foes[1]) or nil end
+  if not target then return true end
+  -- Let the tank have it first.
+  local fresh = target.target ~= obs.guid and lead and target.target ~= lead.guid and target.health > target.max_health * 0.95
+  if (orders.phase == "pull" and not on_me) or (fresh and orders.phase) then
+    if orders.anchor and not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
+    return
+  end
+  if running_away(target) and (obs.class == 1 or obs.class == 4) then return end
+  combat.fight(obs, target)
+end
+
+-- --------------------------------------------------------------- leading
+
+local function tell_all(text)
+  for _, name in ipairs(party) do
+    if name ~= me then wb.tell(name, text) end
+  end
+end
+
+local function set_phase(obs, phase)
+  if memory.phase ~= phase then
+    memory.phase, memory.since = phase, obs.tick
+    memory.changed = true
+  end
+end
+
+local function broadcast(obs)
+  if not memory.changed and obs.tick % 3 ~= 0 then return end
+  memory.changed = nil
+  local a = memory.anchor or obs
+  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f", memory.phase or "travel", obs.map,
+                         obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z))
+end
+
+-- Members who can be here: heard from lately, on one of our two maps.
+local function expected(obs)
+  local list = {}
+  for _, name in ipairs(party) do
+    local h = memory.heard[name]
+    if name ~= me and h and obs.time - h.time < 15 and (h.map == here.map or h.map == here.outside.map) then
+      list[#list + 1] = name
+    end
+  end
+  return list
+end
+
+local function member(obs, name)
+  for _, m in ipairs(obs.party) do if string.lower(m.name) == name then return m end end
+end
+
+-- nil when everyone expected is grouped, else who is missing.
+local function form(obs)
+  for _, name in ipairs(expected(obs)) do
+    if not member(obs, name) then
+      if obs.tick % 20 == 0 then wb.invite((string.gsub(name, "^%l", string.upper))) end
+      return name
+    end
+  end
+end
+
+-- Why the party cannot move on, or nil. `yards`: how close all must be.
+local function unready(obs, yards)
+  if obs.health < obs.max_health * 0.75 then return "tank hurt" end
+  for _, name in ipairs(expected(obs)) do
+    local m, h = member(obs, name), memory.heard[name]
+    if not m then return name .. " not grouped" end
+    if h.map ~= obs.map then return name .. " elsewhere" end
+    if m.dead or h.dead then return name .. " dead" end
+    if not m.in_view or m.distance > yards then return name .. " far" end
+    if m.health < m.max_health * 0.7 then return name .. " hurt" end
+    if m.power_type == 0 and m.max_power > 0 and m.power < m.max_power * (h.role == "healer" and 0.6 or 0.35) then
+      return name .. " out of mana"
+    end
+    if h.busy then return name .. " busy" end
+  end
+end
+
+-- Units we could not walk to in a sensible distance: another floor, a wall.
+local function skipped(obs)
+  return function(unit)
+    local s = memory.skip and memory.skip[unit.guid]
+    return s ~= nil and obs.tick >= s.tick and obs.tick - s.tick < 120 and unit.distance > s.distance * 0.6
+  end
+end
+
+local function skip(obs, unit)
+  memory.skip = memory.skip or {}
+  memory.skip[unit.guid] = { tick = obs.tick, distance = unit.distance }
+end
+
+local function start_run(obs)
+  memory.run = { n = (memory.run.n or 0) + 1, at = obs.time, last_fight = obs.time }
+  memory.stop, memory.skip, memory.seen, memory.trail = 1, {}, {}, nil
+  say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
+end
+
+local function finish_run(obs)
+  local r = memory.run
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d", r.n, party.instance,
+                         obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
+                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0))
+end
+
+local function tally(obs)
+  memory.fallen = memory.fallen or {}
+  for _, unit in ipairs(obs.units) do
+    if unit.dead and unit.hostile and not unit.is_player and memory.fought and memory.fought[unit.guid] then
+      memory.fought[unit.guid] = nil
+      count("kills")
+      for _, stop in ipairs(here.stops) do
+        if stop.boss == unit.entry then count("bosses") say(obs, "boss down " .. stop.name) end
+      end
+    end
+  end
+end
+
+local function lead_fight(obs, foes)
+  memory.fought = memory.fought or {}
+  for _, unit in ipairs(foes) do memory.fought[unit.guid] = true end
+  local r = memory.run
+  if not memory.fighting then
+    memory.fighting = obs.time
+    count("pulls")
+    if r.last_fight then count("gaps", obs.time - r.last_fight) end
+    say(obs, string.format("fight %d size=%d plan=%s first=%s", r.pulls, #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
+  end
+  local target = kill_order(obs, foes)
+  if target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
+  -- Coming back with them: walk until we stand where the party waits.
+  if memory.phase == "pull" and memory.plan ~= "hold" and memory.anchor and
+     not near(obs, memory.anchor, 4) and obs.tick - memory.since < 80 then
+    return go(obs, memory.anchor)
+  end
+  set_phase(obs, "fight")
+  tank_fight(obs, foes)
+end
+
+local function lead_inside(obs, foes)
+  field.track(obs)
+  tally(obs)
+  if #foes > 0 then return lead_fight(obs, foes) end
+  if memory.fighting then
+    if obs.in_combat and obs.time - (memory.quiet or obs.time) < 4 then
+      memory.quiet = memory.quiet or obs.time
+      return
+    end
+    say(obs, string.format("fight %d over seconds=%.1f hp=%.2f", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health))
+    memory.fighting, memory.quiet, memory.target, memory.plan = nil, nil, nil, nil
+    memory.run.last_fight = obs.time
+    set_phase(obs, "ready")
+  end
+  field.crumb(obs)
+
+  -- On the way to fetch a pack.
+  if memory.phase == "pull" then
+    local unit = find(obs.units, memory.pulling)
+    if not unit or unit.dead or obs.tick - memory.since > 100 then
+      if unit then skip(obs, unit) end
+      return set_phase(obs, "ready")
+    end
+    if obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
+      wb.stop()
+      skip(obs, unit)
+      return set_phase(obs, "ready")
+    end
+    if unit.distance < 6 then return combat.fight(obs, unit) end
+    if not obs.moving then
+      local ok, why = wb.approach(unit.guid, 3)
+      if not ok and why and not string.find(why, "planning") then skip(obs, unit) return set_phase(obs, "ready") end
+    end
+    return
+  end
+
+  if camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
+  local stop = here.stops[memory.stop]
+  local pack, others = field.pack(obs, 34, skipped(obs))
+  local why = unready(obs, pack and 22 or 30)
+  if why then
+    set_phase(obs, "ready")
+    if obs.moving then wb.stop() end
+    if obs.tick - memory.since > 240 and obs.tick % 120 == 0 then say(obs, "waiting: " .. why) end
+    return combat.upkeep(obs)
+  end
+  if pack then
+    if obs.moving then wb.stop() return end
+    local plan, anchor = field.plan(obs, pack, others)
+    local patrol = field.patrol_near(pack, others, anchor)
+    if patrol and (memory.patrol_wait or 0) < 160 then
+      memory.patrol_wait = (memory.patrol_wait or 0) + 1
+      set_phase(obs, "ready")
+      return
+    end
+    memory.patrol_wait = 0
+    memory.plan, memory.anchor, memory.pulling, memory.target = plan, anchor, pack[1].guid, pack[1].guid
+    memory.going = nil
+    set_phase(obs, "pull")
+    return
+  end
+  if not stop then
+    set_phase(obs, "leave")
+    return through(obs, here.exit, here.stops[1])
+  end
+  if near(obs, stop, 9) then
+    say(obs, string.format("stop %d reached: %s", memory.stop, stop.name))
+    memory.stop = memory.stop + 1
+    return
+  end
+  set_phase(obs, "walk")
+  go(obs, stop)
+end
+
+local function lead(obs, foes)
+  if obs.map == here.map then
+    if not memory.inside then
+      memory.inside = true
+      if not memory.run.at or memory.run.done then start_run(obs) else memory.trail = nil end
+    end
+    if memory.phase == "travel" or memory.phase == "enter" or not memory.phase then set_phase(obs, "ready") end
+    return lead_inside(obs, foes)
+  end
+  memory.inside = nil
+  if #foes > 0 then
+    memory.target = kill_order(obs, foes).guid
+    set_phase(obs, "fight")
+    return tank_fight(obs, foes)
+  end
+  memory.target = nil
+  if memory.phase == "leave" then
+    for _, name in ipairs(expected(obs)) do
+      if memory.heard[name].map ~= obs.map then return end   -- everyone out first
+    end
+    finish_run(obs)
+    memory.run.done, memory.run.at = true, nil
+    memory.phase = "travel"
+    memory.reset = obs.tick + 40
+    tell_all("disband")
+  end
+  if memory.reset then   -- a new party gets a new copy of the instance
+    if obs.tick < memory.reset then
+      if #obs.party > 0 then wb.leave_party() end
+      return
+    end
+    memory.reset = nil
+  end
+  if near(obs, here.outside.meet, 6) then
+    local why = form(obs) or unready(obs, 25)
+    if why or #obs.party == 0 then
+      if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
+      set_phase(obs, "travel")
+      return combat.upkeep(obs)
+    end
+    set_phase(obs, "enter")
+  end
+  if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
+  set_phase(obs, "travel")
+  form(obs)
+  if combat.upkeep(obs) then return end
+  go(obs, here.outside.meet)
+end
+
+-- ------------------------------------------------------------- following
+
+local function follow(obs, foes, role)
+  local st = memory.orders
+  if st and (obs.time - st.time > 6 or obs.time < st.time) then st = nil end
+  local leader
+  for _, m in ipairs(obs.party) do
+    if string.lower(m.name) == party[1] and m.in_view then leader = m end
+  end
+  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader }
+  if #foes > 0 then
+    memory.resting = nil
+    if not member_fight(obs, foes, role, orders) then return end
+  end
+  if role == "healer" and orders.phase == "pull" and combat.support(obs) then return end
+  local together = st and st.map == obs.map
+  if orders.phase == "pull" and together then
+    if not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
+    return
+  end
+  if orders.phase ~= "fight" and not (orders.phase == "leave") then
+    if camp.loot(obs) or camp.consume(obs) or camp.care(obs, role) or combat.upkeep(obs) then return end
+  end
+  if camp.busy(obs) then return end
+  if not st then   -- no word from the leader: make for the meeting place
+    if obs.map == here.outside.map and not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
+    return
+  end
+  if not together then
+    if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
+    if obs.map == here.map then return through(obs, here.exit, here.stops[1]) end
+    return
+  end
+  if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
+  if orders.phase == "leave" then return through(obs, here.exit, here.stops[1]) end
+  -- Outside we each make our own way to the door; inside we keep behind the leader.
+  if obs.map == here.outside.map then
+    if not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
+    return
+  end
+  if leader then
+    if leader.distance > 9 and not obs.moving then wb.approach(leader.guid, 5) end
+  else
+    go(obs, st)
+  end
+end
+
+-- ---------------------------------------------------------- entry points
+
+function decide(obs)
+  if not party or memory.resting_order then return end
+  local role = role_of(obs)
+  if obs.tick % 12 == 0 or memory.hello ~= obs.map then
+    memory.hello = obs.map
+    tell_all(string.format("hi %d %s %d %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0))
+  end
+  if leading then
+    if (obs.dead or obs.ghost) and memory.phase ~= "travel" then
+      if obs.map == here.map and not memory.died then count("wipes") end   -- without its tank the party falls back too
+      memory.fighting, memory.target = nil, nil
+      set_phase(obs, "ready")
+    end
+    broadcast(obs)
+  end
+  if obs.dead or obs.ghost then return recover(obs) end
+  memory.died = nil
+  local foes = field.engaged(obs, field.ours(obs))
+  if leading then lead(obs, foes) else follow(obs, foes, role) end
+end
+
+function on_message(peer, text)
+  peer = string.lower(peer)
+  local words = {}
+  for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
+  if words[1] == "hi" then
+    memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1" }
+  elseif words[1] == "st" and party and peer == party[1] then
+    memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
+                      z = tonumber(words[6]), target = words[7],
+                      anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) } }
+  elseif words[1] == "disband" and party and peer == party[1] then
+    wb.leave_party()
+  end
+end
+
+-- Messages carry no time of their own: stamp them with the last tick's.
+local think = decide
+function decide(obs)
+  memory.now = obs.time
+  return think(obs)
+end
+
+function on_invite(name)
+  if party and string.lower(name) == party[1] then wb.accept_invite() else wb.decline_invite() end
+end
+
+function on_input(text)
+  if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
+  elseif text == "go" then memory.resting_order = nil
+  else error("unknown input: " .. text) end
+end
