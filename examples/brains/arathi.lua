@@ -388,16 +388,19 @@ local function taker(obs, mine)
 end
 
 -- Whether it is for us to take this banner now: nobody of ours is at it
--- already, no enemy is on us, and we are the nearest who can.
+-- already, no enemy is on us, and we are the nearest whom no enemy is on.
 local function should_take(obs, flag, mine)
-  local friends, foes = 1, 0
+  local friends, foes, held_up = 1, 0, {}
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.target and not unit.dead and alliance(unit.race) ~= mine then held_up[unit.target] = true end
+  end
   for _, unit in ipairs(obs.units) do
     if unit.is_player and not unit.dead and unit.health > 1 then
       local d = apart(unit, flag)
       if alliance(unit.race) == mine then
         if unit.casting_spell == OPENING and d < 10 then return false end
         if d < 35 then friends = friends + 1 end
-        if d + 2 < flag.distance and d < 35 and not unit.casting_spell then return false, true end
+        if d + 2 < flag.distance and not unit.casting_spell and not held_up[unit.guid] then return false end
       else
         if unit.targeting_me and unit.distance < 30 then return false end
         if d < 35 then foes = foes + 1 end
