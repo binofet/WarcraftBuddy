@@ -172,6 +172,7 @@ local function begin(o, e)
   c.mana = o.power_type == 0 and o.power / math.max(o.max_power, 1) or 1
   c.dist = e and e.distance or 999
   c.moving = o.moving
+  c.mount = mount or false   -- the riding spell this character knows, if any
   settle()
 end
 
