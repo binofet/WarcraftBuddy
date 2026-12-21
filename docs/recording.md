@@ -52,8 +52,8 @@ number of the last tick before it.
 `Senses` holds what the class files read through `wb.*` calls: the
 spellbook with cooldowns (one button a spell, its highest rank), when each was
 last pressed, launched and refused, up to 12 auras a unit instead of 4, combo
-points, the channelled spell, mounts, the pet, and world states. It is sent to
-no brain yet. A policy trained on it needs it when it is served as well.
+points, the channelled spell, mounts, the pet, and world states. An inference
+service (`external:<socket>`) is sent the same block behind each Observation.
 
 Not recorded, so a net cannot learn what depends on it: the policy's own
 memory (`memory.*`), what teammates tell each other over the bus, routes

@@ -1200,12 +1200,18 @@ void Character::brain_tick() {
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
                     &observation_, &looter_, spells_, &errands_);
   if (route_ticket_) observation_.moving = 1;  // A route is on its way.
+  if (recorder_ || brain_->wants_senses()) {
+    if (!senses_) senses_ = std::make_unique<brain::Senses>();
+    sense_builder_.build({self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_},
+                         observation_, observation_.time_ms, senses_.get());
+    brain_->sense(*senses_);
+  }
   auto built = std::chrono::steady_clock::now();
   if (recorder_) {
     // What came of earlier ticks, then what the brain is shown now; its actions follow.
     uint64_t now = observation_.time_ms;
     recorder_->outcomes(caster_, errands_.scores(), now);
-    recorder_->tick(observation_, {self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_}, now);
+    recorder_->tick(observation_, *senses_, now);
     check_recording();
   }
   {

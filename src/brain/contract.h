@@ -307,7 +307,8 @@ struct Action {             // 48 bytes
 
 // What a policy can also ask for and the Observation has no room for. A
 // separate block, so nothing that reads an Observation changes: it is built
-// only for a reader that wants it (the recorder), never for a Lua tick.
+// only for a reader that wants it (the recorder, an inference service, which
+// gets it behind the Observation in the same datagram), never for a Lua tick.
 constexpr uint32_t kSensesMagic = 0x31534e53;       // "SNS1"
 constexpr uint16_t kSensesVersion = 1;
 constexpr int kSpellSlots = 64;     // The spellbook's buttons, by spell id.

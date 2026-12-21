@@ -36,7 +36,6 @@
 
 #include "base/bytes.h"
 #include "brain/contract.h"
-#include "brain/senses.h"
 #include "game/caster.h"
 #include "game/errands.h"
 #include "game/world.h"
@@ -85,7 +84,7 @@ class TrainingRecorder final : public WorldListener {
                                         std::string* error);
   ~TrainingRecorder() override;
 
-  void tick(const brain::Observation& observation, const SenseBuilder::Inputs& in, uint64_t now_ms);
+  void tick(const brain::Observation& observation, const brain::Senses& senses, uint64_t now_ms);
   void action(const brain::Action& action, uint64_t result, rec::Origin origin, const std::string& why, uint64_t now_ms);
   void outcomes(const Caster& caster, const BgScores& scores, uint64_t now_ms);
   void policy(const std::string& text, uint64_t now_ms);
@@ -118,7 +117,6 @@ class TrainingRecorder final : public WorldListener {
   uint64_t started_ms_ = 0, stopped_ms_ = 0, bytes_ = 0, raw_bytes_ = 0;
   uint64_t ticks_ = 0, actions_ = 0, tick_us_ = 0, flush_us_ = 0, flush_max_us_ = 0;
   Writer chunk_, scratch_;
-  SenseBuilder senses_;
   struct Frame {
     brain::Observation observation;
     brain::Senses senses;

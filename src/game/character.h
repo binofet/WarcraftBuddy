@@ -17,6 +17,7 @@
 #include "bus/bus.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
+#include "brain/senses.h"
 #include "game/caster.h"
 #include "game/config.h"
 #include "game/errands.h"
@@ -276,6 +277,9 @@ class Character : public ActionSink {
   // spectator. What the last one said of itself is kept after it ends.
   std::unique_ptr<TrainingRecorder> recorder_;
   std::string last_recording_;
+  // Built for the recorder and for a brain that wants them, so both are given the same bytes.
+  SenseBuilder sense_builder_;
+  std::unique_ptr<brain::Senses> senses_;
   rec::Origin action_origin_ = rec::kByHand;
   std::string record(std::string_view args);
   void check_recording();
