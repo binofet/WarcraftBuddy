@@ -15,6 +15,7 @@
 #include "base/loop.h"
 #include "bus/bus.h"
 #include "brain/brain.h"
+#include "brain/recorder.h"
 #include "game/caster.h"
 #include "game/config.h"
 #include "game/errands.h"
@@ -262,6 +263,25 @@ class Character : public ActionSink {
   std::string route_reply_;
   Spectator spectator_;
   ActivityTee activity_{&spectator_};
+  // The training recorder, only while one is running; it listens between the activity counters and the
+  // spectator. What the last one said of itself is kept after it ends.
+  std::unique_ptr<TrainingRecorder> recorder_;
+  std::string last_recording_;
+  rec::Origin action_origin_ = rec::kByHand;
+  std::string record(std::string_view args);
+  void check_recording();
+  void end_recording(const std::string& why);
+  std::string policy_text() const;
+  uint64_t carry_out(const brain::Action& action, std::string* why);
+  // Marks the actions made while it lives as the brain's.
+  struct FromBrain {
+    FromBrain(rec::Origin* at, rec::Origin origin) : at_(at), before_(*at) { *at = origin; }
+    ~FromBrain() { *at_ = before_; }
+    FromBrain(const FromBrain&) = delete;
+    FromBrain& operator=(const FromBrain&) = delete;
+    rec::Origin* at_;
+    rec::Origin before_;
+  };
   uint32_t logins_ = 0;          // Times this process has entered the world as this character.
   std::string discover_text();
   std::unique_ptr<Brain> brain_;

@@ -51,6 +51,8 @@ add_library(wbcore STATIC
   src/data/spawns.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
+  src/brain/senses.cpp
+  src/brain/recorder.cpp
   src/spectator/spectator.cpp
   src/nav/nav.cpp
   src/nav/terrain.cpp
