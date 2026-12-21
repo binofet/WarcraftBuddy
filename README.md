@@ -129,6 +129,18 @@ pages every `wb` process shares.
   `wb.quests_of(entry[, "object"])` what a giver starts and ends, and `wb.object_spawns(entry)` where a
   kind of game object stands. Built by `tools/quests.py` and `tools/spawns.py --objects` from
   AzerothCore's public data; `wb ctl <name> givers <quest>` and `ospawns <entry>` show the same.
+- **Service NPCs.** `wb.services(flags[, class[, max]])` gives the nearest vendors, repairers,
+  innkeepers, trainers, flight masters and so on on the current map that are not our enemies, from
+  `tools/services.py`'s index of the same public data.
+- **Vendor stock.** `wb.vendor_stock(entry)` lists what a vendor sells for money and
+  `wb.sellers(item[, max])` the nearest friendly vendors selling an item (`tools/vendors.py`).
+- **Abandoning a quest.** `wb.quest_drop(id)` removes a quest from the log.
+- **Item sources.** `wb.item_sources(item)` lists the creatures and objects that yield an item, likeliest
+  first (`tools/loot.py`, from AzerothCore's public loot tables); `wb ctl <name> sources <item>` shows it.
+- **Action bars.** `wb.button(slot)`, `wb.set_button(slot, id[, "item"])` and `wb.uses()` read and set the
+  server-side action bars and say how often each spell has gone off. `examples/brains/bars.lua` (called by
+  `class.lua` out of combat) keeps the most-used spells first on the main bar, for whoever watches the
+  character in a game client; the policy itself never reads the bars. `wb ctl <name> bars` shows them.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches

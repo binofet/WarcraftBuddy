@@ -376,6 +376,15 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
     case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
     case op::SMSG_CHAR_ENUM: return on_char_enum(body);
+    case op::SMSG_ACTION_BUTTONS: {   // u8 state, then (unless 2 = cleared) 144 buttons.
+      Reader r(body);
+      uint8_t state = r.u8();
+      buttons_.fill(0);
+      if (state != 2)
+        for (uint32_t& b : buttons_) b = r.u32();
+      if (!r.ok()) buttons_.fill(0);
+      return;
+    }
     case op::SMSG_LOGIN_VERIFY_WORLD: return on_login_verify(body);
     case op::SMSG_WARDEN_DATA: return on_warden(body);
     case op::SMSG_MESSAGECHAT: return on_chat(body);
@@ -639,6 +648,7 @@ void Character::on_new_world(ByteView body) {
   uint32_t map = r.u32();
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
   if (!r.done()) return;
+  conn_->capture(150);   // The wire around a map change, for `wire`.
   self_.map = map;
   spectator_.set_identity(self_.guid, map);
   self_.x = x;
@@ -993,6 +1003,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
+  book_view_.uses = [this] {
+    return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());
+  };
+  book_view_.button = [this](uint32_t slot) { return slot < buttons_.size() ? buttons_[slot] : 0u; };
+  book_view_.unfriendly = [this](uint32_t theirs) {
+    const Entity* me = world_.find(self_.guid);
+    return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -1183,6 +1201,30 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kSetButton: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      int slot = static_cast<int>(a.param);
+      if (slot < 0 || slot >= 144) return refused("no such action-bar slot");
+      uint32_t packed = a.spell ? (a.spell & 0x00ffffffu) | static_cast<uint32_t>(a.flags) << 24 : 0;
+      if (buttons_[static_cast<size_t>(slot)] == packed) return 1;
+      Writer w(5);
+      w.u8(static_cast<uint8_t>(slot)).u32(packed);
+      conn_->send(op::CMSG_SET_ACTION_BUTTON, w);
+      buttons_[static_cast<size_t>(slot)] = packed;
+      return 1;
+    }
+    case brain::kDropQuest: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      for (uint8_t slot = 0; me && slot < 25; ++slot) {
+        if (me->u32(field::PLAYER_QUEST_LOG + slot * 5u) != a.spell || a.spell == 0) continue;
+        Writer w(1);
+        w.u8(slot);
+        conn_->send(op::CMSG_QUESTLOG_REMOVE_QUEST, w);
+        return 1;
+      }
+      return refused("that quest is not in the log");
+    }
     case brain::kCancelAura: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
@@ -1974,6 +2016,42 @@ std::string Character::ctl(std::string_view command) {
       out += "\n";
     }
     return out;
+  }
+  if (verb == "sources") {   // sources <item>: what drops or holds it, from the reference index.
+    const ListIndex* index = ListIndex::item_sources();
+    if (!index) return "no item-source index installed (tools/loot.py)\n";
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    std::string out = strf("%zu\n", count / 2);
+    for (size_t i = 0; i + 1 < count; i += 2)
+      out += strf("%s %u  %.2f%%\n", values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x7fffffffu,
+                  values[i + 1] / 100.0);
+    return out;
+  }
+  if (verb == "bars") {   // bars: the server-side action bars, twelve slots a row.
+    std::string out;
+    for (size_t slot = 0; slot < buttons_.size(); ++slot) {
+      uint32_t b = buttons_[slot];
+      if (!b) continue;
+      SpellInfo info;
+      std::string what = (b >> 24) == 0 && spells_ && spells_->find(b & 0xffffff, &info) ? std::string(info.name)
+                         : strf("type %#x id %u", b >> 24, b & 0xffffff);
+      auto used = caster_.launches().find(b & 0xffffff);
+      out += strf("bar %zu slot %2zu  %s%s\n", slot / 12 + 1, slot % 12 + 1, what.c_str(),
+                  (b >> 24) == 0 && used != caster_.launches().end() ? strf("  (%u uses)", used->second).c_str() : "");
+    }
+    return out.empty() ? "the bars are empty\n" : out;
+  }
+  if (verb == "wire") {   // wire: the packets recorded around the latest map changes.
+    if (!conn_) return "not connected\n";
+    std::string out;
+    uint64_t t0 = conn_->wire().empty() ? 0 : conn_->wire().front().ms;
+    for (const WorldSocket::Wire& w : conn_->wire()) {
+      out += strf("%8.3f %s %#05x %3u ", (w.ms - t0) / 1000.0, w.out ? "->" : "<-", w.opcode, w.size);
+      for (size_t i = 0; i < std::min<size_t>(w.size, sizeof w.head); ++i) out += strf("%02x", w.head[i]);
+      out += "\n";
+    }
+    return out.empty() ? "nothing recorded yet\n" : out;
   }
   if (verb == "givers") {   // givers <quest>: who starts and ends it, from the reference index.
     const ListIndex* index = ListIndex::quest_people();

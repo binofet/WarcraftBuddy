@@ -81,6 +81,43 @@ const SpawnPoint* Spawns::find(uint32_t entry, size_t* count) const {
   return reinterpret_cast<const SpawnPoint*>(data_ + at);
 }
 
+const Services* Services::get() {
+  static Services services;
+  static bool tried = false;
+  if (!tried) {
+    tried = true;
+    std::string path = data_path("services.bin");
+    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    struct stat st {};
+    if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size >= 12) {
+      void* map = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_SHARED, fd, 0);
+      if (map != MAP_FAILED) {
+        const auto* bytes = static_cast<const uint8_t*>(map);
+        uint32_t n = 0;
+        memcpy(&n, bytes + 8, 4);
+        if (memcmp(bytes, "WBSERV01", 8) == 0 && 12 + size_t{n} * sizeof(ServiceNpc) <= static_cast<size_t>(st.st_size))
+          services.rows_ = reinterpret_cast<const ServiceNpc*>(bytes + 12), services.count_ = n;
+        else
+          munmap(map, static_cast<size_t>(st.st_size));
+      }
+    }
+    if (fd >= 0) close(fd);
+  }
+  return services.rows_ ? &services : nullptr;
+}
+
+const ServiceNpc* Services::on_map(uint32_t map, size_t* count) const {
+  size_t lo = 0, hi = count_;
+  while (lo < hi) {
+    size_t mid = (lo + hi) / 2;
+    if (rows_[mid].map < map) lo = mid + 1; else hi = mid;
+  }
+  size_t end = lo;
+  while (end < count_ && rows_[end].map == map) ++end;
+  *count = end - lo;
+  return rows_ + lo;
+}
+
 bool ListIndex::load(const std::string& name) {
   data_ = map_index(data_path(name.c_str()), "WBLIST01", &size_, &keys_);
   return data_ != nullptr;
@@ -89,6 +126,24 @@ bool ListIndex::load(const std::string& name) {
 const ListIndex* ListIndex::quest_people() {
   static ListIndex index;
   static bool ok = index.load("quest_people.bin");
+  return ok ? &index : nullptr;
+}
+
+const ListIndex* ListIndex::vendor_items() {
+  static ListIndex index;
+  static bool ok = index.load("vendor_items.bin");
+  return ok ? &index : nullptr;
+}
+
+const ListIndex* ListIndex::item_vendors() {
+  static ListIndex index;
+  static bool ok = index.load("item_vendors.bin");
+  return ok ? &index : nullptr;
+}
+
+const ListIndex* ListIndex::item_sources() {
+  static ListIndex index;
+  static bool ok = index.load("item_sources.bin");
   return ok ? &index : nullptr;
 }
 

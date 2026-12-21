@@ -31,11 +31,36 @@ class Spawns {
   bool load(const std::string& path);
 };
 
+// Spawned NPCs that offer a service, by map (tools/services.py).
+#pragma pack(push, 1)
+struct ServiceNpc {
+  uint32_t map;
+  float x, y, z;
+  uint32_t entry, npc_flags;
+  uint16_t faction;
+  uint8_t trainer_class, pad;
+};
+#pragma pack(pop)
+
+class Services {
+ public:
+  static const Services* get();   // ~/.local/share/wb/services.bin. Null if absent.
+  // Every row for a map, in one run.
+  const ServiceNpc* on_map(uint32_t map, size_t* count) const;
+
+ private:
+  const ServiceNpc* rows_ = nullptr;
+  size_t count_ = 0;
+};
+
 // A key to a list of numbers, from tools/quests.py: who starts and ends each
 // quest, and which quests each giver has. Mapped read-only like the above.
 class ListIndex {
  public:
   static const ListIndex* quest_people();   // quest -> entries (bit 31 object, bit 30 ender)
+  static const ListIndex* vendor_items();   // vendor entry -> items sold for money (tools/vendors.py)
+  static const ListIndex* item_vendors();   // item -> vendor entries, sorted
+  static const ListIndex* item_sources();   // item -> pairs: entry (bit 31 object), chance in 0.01% (tools/loot.py)
   static const ListIndex* giver_quests();   // entry (bit 31 object) -> quests (bit 30 ender)
   const uint32_t* find(uint32_t key, size_t* count) const;
 

@@ -31,6 +31,8 @@ constexpr int kMaxNodes = 32768;
 constexpr int kMaxSpanTiles = 6;             // Longest route planned in one call, in tiles.
 // Polygon flags written by the mesh generator.
 constexpr unsigned short kNavGround = 0x01;
+constexpr unsigned short kNavWater = 0x08;   // Liquid polygons in these mmaps (read off a ford: flag 8, area 8).
+constexpr int kNavAreaWater = 8;
 
 // Detour is y-up: (x, y, z) there is (y, z, x) here.
 void to_detour(const Vec3& p, float* out) {
@@ -73,8 +75,12 @@ NavMap::NavMap(std::string mmaps_dir, uint32_t map_id) : dir_(std::move(mmaps_di
     ground_query_ = nullptr;
   }
   filter_ = new dtQueryFilter();
-  filter_->setIncludeFlags(kNavGround);
-  filter_->setExcludeFlags(static_cast<unsigned short>(~kNavGround));
+  // Ground, and water at four times the price: a ford or a river is crossed
+  // when there is no dry way, and dry routes stay as they were. Steep ground,
+  // magma and slime stay out.
+  filter_->setIncludeFlags(kNavGround | kNavWater);
+  filter_->setExcludeFlags(static_cast<unsigned short>(~(kNavGround | kNavWater)));
+  filter_->setAreaCost(kNavAreaWater, 4.0f);
 }
 
 NavMap::~NavMap() {
