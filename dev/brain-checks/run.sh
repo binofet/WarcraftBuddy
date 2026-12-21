@@ -29,4 +29,5 @@ check "random fights, all classes" "$t/random.lua"
 check "random fights, low levels" "$here/random_low.lua"
 check "druid forms and Ghost Wolf" "$here/forms.lua"
 check "warlock demons, shards, healthstone" "$here/lock.lua"
+check "Sap, Freezing Trap, getting away" "$here/control.lua"
 exit $bad
