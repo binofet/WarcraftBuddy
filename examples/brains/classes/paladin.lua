@@ -1,6 +1,53 @@
--- Paladin, Retribution. Seal and judge, strike on cooldown, stun players,
--- and keep itself and nearby teammates alive in an emergency.
+-- Paladin, Retribution. Seal and judge, strike on cooldown, Hammer of
+-- Justice to stop a heal or hold a target, and the hands, bubbles and heals
+-- that keep itself and nearby teammates alive.
 local M = {}
+
+local NOW = { off_gcd = true }
+local MELEE = { [1] = true, [2] = true, [4] = true, [6] = true }
+local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
+-- Being made immune puts a carried flag on the ground.
+local FLAGS = { "Warsong Flag", "Silverwing Flag", "Netherstorm Flag" }
+-- Worth a global cooldown to take off somebody. The client data we are given
+-- does not say what kind of magic an aura is, so they are named.
+local MAGIC = { ["Polymorph"] = true, ["Fear"] = true, ["Psychic Scream"] = true, ["Howl of Terror"] = true,
+                ["Hammer of Justice"] = true, ["Repentance"] = true, ["Frost Nova"] = true, ["Entangling Roots"] = true,
+                ["Freezing Trap Effect"] = true, ["Silence"] = true }
+local VENOM = { ["Wyvern Sting"] = true, ["Viper Sting"] = true, ["Crippling Poison"] = true, ["Wound Poison"] = true,
+                ["Mind-numbing Poison"] = true, ["Devouring Plague"] = true }
+
+local KIND = { [5] = "lost", [7] = "lost", [12] = "stun", [26] = "root", [33] = "slow" }
+local facts = {}
+-- What a unit is under: the kinds of control on it, and whether something
+-- Cleanse ("magic") or Purify ("venom") takes off is among them.
+local function afflicted(guid)
+  local found = {}
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      local k = facts[a.spell]
+      if k == nil then
+        local f = wb.spell(a.spell)
+        k = {}
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind then k[#k + 1] = kind end
+        end
+        if f and MAGIC[f.name] then k[#k + 1] = "magic" end
+        if f and VENOM[f.name] then k[#k + 1] = "venom" end
+        facts[a.spell] = k
+      end
+      for _, kind in ipairs(k) do found[kind] = true end
+    end
+  end
+  return found
+end
+
+local function carrying(c, unit)
+  for _, name in ipairs(FLAGS) do
+    if c.aura(unit, name) then return true end
+  end
+  return false
+end
 
 local function seal(c)
   if c.known("Seal of Command") then return c.buff("Seal of Command") end
@@ -13,25 +60,81 @@ function M.rest(c)
       or c.buff("Blessing of Might")
 end
 
+-- Whether an enemy melee player is on that teammate.
+local function beaten(c, friend)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and unit.is_player and not unit.dead and MELEE[unit.class] and unit.target == friend.guid and
+       (unit.x - friend.x) ^ 2 + (unit.y - friend.y) ^ 2 < 64 then
+      return true
+    end
+  end
+  return false
+end
+
+-- One look around at who can be helped by a hand or a cleanse.
+local function hands(c)
+  local cleanse = c.known("Cleanse")
+  if c.mana < 0.15 then return false end
+  for _, unit in ipairs(c.obs.units) do
+    if unit.is_player and unit.hostile == false and not unit.dead and unit.distance <= 29 then
+      local it = afflicted(unit.guid)
+      if (it.root or it.slow) and carrying(c, unit) and c.cast("Hand of Freedom", unit) then return true end
+      if it.magic and cleanse and c.cast("Cleanse", unit) then return true end
+      if it.venom and (cleanse and c.cast("Cleanse", unit) or c.cast("Purify", unit)) then return true end
+      if unit.health > 1 and unit.health < unit.max_health * 0.3 and not MELEE[unit.class] and
+         c.ready("Hand of Protection") and beaten(c, unit) and not carrying(c, unit) and
+         not c.aura(unit, "Forbearance") and c.cast("Hand of Protection", unit) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function M.support(c)
+  local me = afflicted(c.obs.guid)
+  local spent = c.has("Forbearance")
+  -- Divine Shield works from inside a stun or a fear, and is the best answer to both.
+  if c.obs.in_combat and c.hp < 0.3 and not spent then
+    if not carrying(c) and c.cast("Divine Shield", nil, NOW) then return true end
+    if c.cast("Divine Protection", nil, NOW) then return true end
+  end
+  if me.stun or me.lost then return c.cast("Every Man for Himself", nil, NOW) end
   local dying = c.hurt(0.15, 38)
-  if dying and c.cast("Lay on Hands", dying) then return true end
+  if dying and not c.aura(dying, "Forbearance") and c.cast("Lay on Hands", dying) then return true end
+  if (me.venom or me.magic and c.known("Cleanse")) and c.mana > 0.15 and
+     (c.cast("Cleanse", "self") or me.venom and c.cast("Purify", "self")) then
+    return true
+  end
+  if hands(c) then return true end
+  -- Safe behind the shield is the time to mend ourselves properly.
+  if c.has("Divine Shield") and c.hp < 0.8 then return c.cast("Holy Light", "self") end
   local who = c.hurt(0.4, 38)
   if not who then return false end
   return c.cast("Flash of Light", who) or c.cast("Holy Light", who)
 end
 
 function M.fight(c)
-  local e = c.enemy
-  return (c.hp < 0.2 and c.cast("Divine Shield"))
-      or c.interrupt("Hammer of Justice")
+  local e, o = c.enemy, c.obs
+  local me = afflicted(o.guid)
+  if me.stun or me.lost then return false end   -- support has the ways out
+  local it = afflicted(e.guid)
+  local left = e.health / math.max(e.max_health, 1)
+  local close = c.dist <= 5
+  local free = not it.stun and not it.lost
+  return c.interrupt("Hammer of Justice", "Arcane Torrent", "Repentance")
+      or ((me.root or me.slow and c.dist > 6) and c.cast("Hand of Freedom", "self"))
       or seal(c)
-      or (e.health < e.max_health * 0.2 and c.cast("Hammer of Wrath", e))
-      or (e.is_player and c.cast("Hammer of Justice", e))
-      or c.cast("Judgement of Light", e)
+      or (e.is_player and free and (left < 0.5 or HEALER[e.class] or c.dist > 6 and e.moving or c.hp < 0.5) and
+          c.cast("Hammer of Justice", e))
+      or (left < 0.2 and c.cast("Hammer of Wrath", e))
+      or (close and left > 0.4 and c.cast("Avenging Wrath", nil, NOW))
+      or c.cast(c.mana < 0.35 and c.known("Judgement of Wisdom") and "Judgement of Wisdom" or "Judgement of Light", e)
       or c.cast("Crusader Strike", e)
       or c.cast("Divine Storm")
-      or (c.dist <= 8 and c.mana > 0.4 and c.cast("Consecration"))
+      or (c.has("The Art of War") and c.cast("Exorcism", e))
+      or (c.dist <= 8 and c.mana > (c.enemies(8) >= 2 and 0.4 or 0.6) and c.cast("Consecration"))
+      or (close and not e.moving and c.mana > 0.3 and c.cast("Exorcism", e))
       or (c.mana < 0.3 and c.cast("Divine Plea"))
 end
 
