@@ -223,8 +223,7 @@ local function member_fight(obs, foes, role, orders)
     if obs.moving then wb.stop() end
   end
   if role == "healer" then
-    -- The engine gives up on a unit it cannot see, for a minute or more. Never
-    -- on our own: step up to them instead.
+    -- The tank is out of sight: step up to him.
     local last = obs.presses[1]
     if last and last.stage == "failed" and last.reason == 47 and last.age < 1.5 and lead and lead.distance > 8 then
       if not obs.moving then wb.approach(lead.guid, 6) end
@@ -677,10 +676,6 @@ function decide(obs)
   if memory.died then
     memory.died.alive = (memory.died.alive or 0) + 1
     if memory.died.alive > 12 then memory.died = nil end
-  end
-  for _, m in ipairs(obs.party) do
-    if memory.avoid then memory.avoid[m.guid] = nil end
-    if memory.avoided then memory.avoided[m.guid] = nil end
   end
   local foes = field.engaged(obs, field.ours(obs))
   if leading then lead(obs, foes) else follow(obs, foes, role) end
