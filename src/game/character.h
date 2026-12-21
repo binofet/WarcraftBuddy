@@ -192,6 +192,13 @@ class Character : public ActionSink {
   void chase_tick();
   void end_chase();
   std::string trainer_text();
+  std::string talents_text();
+  uint32_t free_talent_points() const;
+  uint8_t talent_rank(const TalentInfo& t) const;
+  // Asks the server for the next rank of a talent. The server says nothing when it
+  // refuses; the rank and the free points are where the outcome shows.
+  bool learn_talent(uint32_t id, std::string* why);
+  TalentView talent_view_;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;
@@ -214,6 +221,7 @@ class Character : public ActionSink {
   std::string group_text();
   // Auto-attack, as the server last confirmed it.
   uint64_t attack_target_ = 0;
+  uint64_t selected_ = 0;   // Whom the server shows us as targeting.
   bool attacking_ = false;
   std::string last_swing_error_;
   // Route planning runs on the loop; these say what that costs.

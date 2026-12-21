@@ -778,6 +778,48 @@ class LuaBrain final : public Brain {
   static int l_learn(lua_State* L) {
     return errand(L, kLearn, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
+  // wb.talents(): every talent of this class with the rank held, or nil without game data.
+  static int l_talents(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const TalentView* view = brain->context_.talents;
+    if (!view || !view->all) return 0;
+    std::vector<TalentInfo> all = view->all();
+    if (all.empty()) return 0;
+    lua_createtable(L, static_cast<int>(all.size()), 0);
+    int n = 0;
+    for (const TalentInfo& t : all) {
+      lua_createtable(L, 0, 9);
+      set(L, "id", static_cast<double>(t.id));
+      set(L, "tab", static_cast<double>(t.tab));
+      set(L, "row", static_cast<double>(t.row));
+      set(L, "col", static_cast<double>(t.col));
+      set(L, "rank", static_cast<double>(view->rank(t)));
+      set(L, "max_rank", static_cast<double>(t.max_rank));
+      set(L, "requires", static_cast<double>(t.needs));
+      set(L, "requires_ranks", static_cast<double>(t.requires_ranks));
+      set(L, "spell", static_cast<double>(t.rank_spell[0]));
+      SpellInfo info;
+      if (brain->context_.spells && brain->context_.spells->find(t.rank_spell[0], &info)) {
+        lua_pushlstring(L, info.name.data(), info.name.size());
+        lua_setfield(L, -2, "name");
+      }
+      lua_pushlstring(L, t.tab_name.data(), t.tab_name.size());
+      lua_setfield(L, -2, "tab_name");
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  // wb.talent_points(): points not yet spent.
+  static int l_talent_points(lua_State* L) {
+    const TalentView* view = self(L)->context_.talents;
+    lua_pushnumber(L, view && view->free_points ? view->free_points() : 0);
+    return 1;
+  }
+  // wb.learn_talent(id): asks for the talent's next rank. The server is silent
+  // either way; wb.talents() and wb.talent_points() show what came of it.
+  static int l_learn_talent(lua_State* L) {
+    return errand(L, kLearnTalent, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
   static int l_trainer_spells(lua_State* L) {  // The last trainer list received, or nil.
     LuaBrain* brain = self(L);
     const Errands* errands = brain->context_.errands;
@@ -982,7 +1024,8 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
+        {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"learn_talent", l_learn_talent}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);

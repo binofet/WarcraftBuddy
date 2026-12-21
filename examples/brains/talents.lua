@@ -1,0 +1,80 @@
+-- Spends talent points. One tree per class is filled five points a row, so
+-- the deep talents are reached as early as the level allows; whatever is
+-- left over goes into the next tree. The harness only sends the request and
+-- reports ranks: which talent to take is decided here.
+--
+--   local talents = include("talents")
+--   talents.spend(obs)     -- out of a fight; true when it asked for a point
+--
+-- The server says nothing when it refuses a talent, so a request that
+-- changes nothing three times running is left alone from then on.
+
+-- Which tree first, by class id, in the order the game shows them.
+local TREE = {
+  [1] = { 1, 2, 3 },   -- warrior: Arms
+  [2] = { 3, 2, 1 },   -- paladin: Retribution
+  [3] = { 3, 2, 1 },   -- hunter: Survival
+  [4] = { 2, 1, 3 },   -- rogue: Combat
+  [5] = { 1, 2, 3 },   -- priest: Discipline
+  [6] = { 3, 2, 1 },   -- death knight: Unholy
+  [7] = { 1, 3, 2 },   -- shaman: Elemental
+  [8] = { 3, 1, 2 },   -- mage: Frost
+  [9] = { 1, 3, 2 },   -- warlock: Affliction
+  [11] = { 1, 3, 2 },  -- druid: Balance
+}
+local WAIT_TICKS = 8
+
+local M = {}
+
+local function choose(list, tab, banned)
+  local spent, by_id, wanted = 0, {}, {}
+  for _, t in ipairs(list) do
+    by_id[t.id] = t
+    if t.tab == tab then spent = spent + t.rank end
+    if t.requires ~= 0 then wanted[t.requires] = true end
+  end
+  local best, best_score
+  for _, t in ipairs(list) do
+    local need = by_id[t.requires]
+    if t.tab == tab and t.rank < t.max_rank and t.row * 5 <= spent and not banned[t.id] and
+       (t.requires == 0 or (need and need.rank >= t.requires_ranks)) then
+      -- Deepest open row first; in a row, what unlocks another talent, then
+      -- single-point talents (the tree's signature abilities), then by column.
+      local score = t.row * 100 + (wanted[t.id] and 40 or 0) + (t.max_rank == 1 and 20 or 0) - t.col
+      if t.rank > 0 then score = score + 10 end   -- finish what was started
+      if not best or score > best_score then best, best_score = t, score end
+    end
+  end
+  return best
+end
+
+function M.spend(obs)
+  if not wb.talent_points or obs.in_combat or obs.dead or obs.ghost then return false end
+  if memory.talent_at and obs.tick >= memory.talent_at and obs.tick - memory.talent_at < WAIT_TICKS then return false end
+  local points = wb.talent_points()
+  if points == 0 then return false end
+  local list = wb.talents()
+  if not list then return false end
+  memory.talent_banned = memory.talent_banned or {}
+  local last = memory.talent_last
+  if last then
+    if last.points == points then
+      last.tries = last.tries + 1
+      if last.tries >= 3 then memory.talent_banned[last.id] = true end
+    end
+  end
+  for _, tab in ipairs(TREE[obs.class] or { 1, 2, 3 }) do
+    local t = choose(list, tab, memory.talent_banned)
+    if t then
+      if not last or last.id ~= t.id or last.points ~= points then
+        memory.talent_last = { id = t.id, points = points, tries = 0 }
+      end
+      memory.talent_at = obs.tick
+      wb.learn_talent(t.id)
+      return true
+    end
+  end
+  return false
+end
+
+return M

@@ -96,6 +96,8 @@ SpellData::SpellData(const std::string& dir) {
   map(dir + "/Lock.dbc", 33, &locks_);
   map(dir + "/AreaTrigger.dbc", 10, &areas_);
   map(dir + "/FactionTemplate.dbc", 14, &factions_);
+  map(dir + "/Talent.dbc", 19, &talents_);
+  map(dir + "/TalentTab.dbc", 23, &talent_tabs_);
 }
 
 SpellData::~SpellData() {
@@ -197,6 +199,41 @@ const SpellData* spell_data(const std::string& dir) {
     else WB_WARN("data", "no usable Spell.dbc in %s", dir.c_str());
   }
   return it->second->ok() ? it->second.get() : nullptr;
+}
+
+std::vector<TalentInfo> SpellData::talents(uint32_t class_id) const {
+  std::vector<TalentInfo> out;
+  if (class_id == 0 || class_id > 31) return out;
+  for (uint32_t t = 0; t < talent_tabs_.records; ++t) {
+    const uint8_t* tab = talent_tabs_.record(t);
+    if (!(u32_at(tab, 20) & (1u << (class_id - 1))) || u32_at(tab, 21) != 0) continue;  // Other classes; pets.
+    for (uint32_t i = 0; i < talents_.records; ++i) {
+      const uint8_t* r = talents_.record(i);
+      if (u32_at(r, 1) != u32_at(tab, 0)) continue;
+      TalentInfo info;
+      info.id = u32_at(r, 0);
+      info.tab = static_cast<uint8_t>(u32_at(tab, 22) + 1);
+      info.tab_name = talent_tabs_.string(u32_at(tab, 1));
+      info.row = static_cast<uint8_t>(u32_at(r, 2));
+      info.col = static_cast<uint8_t>(u32_at(r, 3));
+      for (uint32_t k = 0; k < 9; ++k) {
+        info.rank_spell[k] = u32_at(r, 4 + k);
+        if (info.rank_spell[k]) info.max_rank = static_cast<uint8_t>(k + 1);
+      }
+      info.needs = u32_at(r, 13);
+      if (info.needs) info.requires_ranks = static_cast<uint8_t>(u32_at(r, 16) + 1);
+      if (info.max_rank) out.push_back(info);
+    }
+  }
+  // Two talents in the client data name a prerequisite that does not exist;
+  // the server ignores those, and so do we.
+  for (TalentInfo& t : out) {
+    if (!t.needs) continue;
+    bool found = false;
+    for (const TalentInfo& o : out) found = found || o.id == t.needs;
+    if (!found) t.needs = 0, t.requires_ranks = 0;
+  }
+  return out;
 }
 
 }  // namespace wb

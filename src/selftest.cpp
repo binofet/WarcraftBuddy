@@ -1562,6 +1562,31 @@ static void test_spell_data() {
   CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&
         spells->hostile(2, 12) && !spells->hostile(1, 0));
   CHECK(spells->lock_accepts(43, 13) && !spells->lock_accepts(43, 17) && spells->lock_accepts(1479, 17));
+  {  // Talents: three trees a class, rows that start at 0, prerequisites inside the class.
+    for (uint32_t cls : {1u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 11u}) {
+      std::vector<TalentInfo> all = spells->talents(cls);
+      CHECK(all.size() > 60 && all.size() < 110);
+      uint32_t tabs = 0, top_row[4] = {}, points = 0;
+      for (const TalentInfo& t : all) {
+        CHECK(t.tab >= 1 && t.tab <= 3 && t.max_rank >= 1 && t.max_rank <= 5 && t.row <= 10 && t.col <= 3);
+        tabs |= 1u << t.tab;
+        if (t.row == 0) ++top_row[t.tab];
+        points += t.max_rank;
+        SpellInfo info;
+        CHECK(spells->find(t.rank_spell[0], &info) && !info.name.empty());
+        if (t.needs) {
+          bool found = false;
+          for (const TalentInfo& o : all) found = found || (o.id == t.needs && o.tab == t.tab && o.max_rank >= t.requires_ranks);
+          CHECK(found);
+        }
+      }
+      CHECK(tabs == 0xe && top_row[1] && top_row[2] && top_row[3] && points > 200);
+    }
+    std::vector<TalentInfo> mage = spells->talents(8);
+    bool frost = false;
+    for (const TalentInfo& t : mage) frost = frost || (t.tab == 3 && t.tab_name == "Frost");
+    CHECK(frost && spells->talents(0).empty() && spells->talents(99).empty());
+  }
   CHECK(spells->area_triggers(489).size() == 12 && spells->area_triggers(489)[0].contains(1540, 1481, 353) &&
         !spells->area_triggers(489)[0].contains(1560, 1481, 353));
   fprintf(stderr, "spell data: %zu spells\n", spells->count());
@@ -1720,6 +1745,27 @@ static void test_nav() {
            path.points.size(), path.length, path.partial ? " (partial)" : "", map->tiles_loaded());
   } else {
     printf("nav: %s\n", error.c_str());
+  }
+  {  // Lanes: same ends, corners moved by no more than the lane, and a route that still holds.
+    Vec3 far{-9040.0f, -45.0f, 88.0f};
+    NavMap::Path tight, wide;
+    bool both = map->find_path(spawn, far, &tight, &error) && map->find_path(spawn, far, &wide, &error, 2.0f);
+    CHECK(both);
+    if (both) {
+      CHECK(tight.points.size() == wide.points.size() && tight.points.size() > 2);
+      CHECK(distance(tight.points.front(), wide.points.front()) < 0.01f &&
+            distance(tight.points.back(), wide.points.back()) < 0.01f);
+      size_t shifted = 0;
+      float most = 0;
+      for (size_t i = 0; i < tight.points.size() && i < wide.points.size(); ++i) {
+        float d = distance(tight.points[i], wide.points[i]);
+        if (d > 0.3f) ++shifted;
+        if (d > most) most = d;
+      }
+      CHECK(shifted > 0 && most < 3.5f && wide.length < tight.length * 1.25f);
+      printf("nav: lane of 2 yd moved %zu of %zu corners, at most %.1f yd; %.0f yd against %.0f\n", shifted,
+             tight.points.size(), most, wide.length, tight.length);
+    }
   }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
   CHECK(!map->ground(&nowhere, 4));

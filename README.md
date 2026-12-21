@@ -100,6 +100,20 @@ pages every `wb` process shares.
   objective at a time, with a fifth of each side holding assaulted banners
   and a fifth defending; nobody goes for the general until the enemy's four
   towers have burned.
+- **Focus fire, talents and spacing** live in the shared policy files.
+  `combat.pick` scores the enemies in reach the same way for everyone (most
+  teammates already on it, then most hurt, then nearest), so a side lands on
+  one target without talking. `examples/brains/talents.lua` spends talent
+  points down one tree per class, five a row, through `wb.talents()`,
+  `wb.talent_points()` and `wb.learn_talent(id)` (`wb ctl <name> talents`,
+  `talent <id>`); the server is silent about talents, so the ranks are the
+  outcome. `combat.spot` gives each character its own place to wait, melee
+  step to their own side of a standing target, and gear is only swapped for
+  a higher item level.
+- **Route lanes.** Each character's routes keep its own distance (0.3 to 2.4
+  yards) from the corners they turn around, where the mesh has the room, so
+  a crowd does not run one line. A cast at a unit also selects it, as the
+  game client does, which is how teammates see whom a caster is on.
 - The three battleground policies share `examples/brains/combat.lua`, which
   plays whatever is on the character's bar: it keeps buffs up, applies each
   damage-over-time spell once per target, heals itself under half health,

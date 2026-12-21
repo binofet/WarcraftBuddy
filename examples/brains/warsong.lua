@@ -147,15 +147,7 @@ function decide(obs)
   end
 
   -- The nearest living enemy; one that is on us comes first.
-  local enemy
-  for _, unit in ipairs(obs.units) do
-    if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and unit.distance < 35 then
-      if not enemy or (unit.targeting_me and not enemy.targeting_me) or
-         (unit.targeting_me == enemy.targeting_me and unit.distance < enemy.distance) then
-        enemy = unit
-      end
-    end
-  end
+  local enemy = combat.pick(obs, function(unit) return unit.is_player and alliance(unit.race) ~= mine end, 35)
 
   if carrying then
     -- Run it home; only fight what is in the way at the end.
@@ -182,7 +174,7 @@ function decide(obs)
   local guard = tonumber(string.sub(obs.guid, -2), 16) % 3 == 0
   local side = mine
   if not guard then side = not mine end
-  go(obs, BASE[side], guard and 8 or 3)
+  if guard then go(obs, combat.spot(obs, BASE[side], 7), 3) else go(obs, BASE[side], 3) end
 end
 
 function on_input(text)

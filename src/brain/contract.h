@@ -277,6 +277,7 @@ enum ActionKind : uint8_t {
   kBgEnter = 30,     // spell: type, or 0 for whichever invitation stands
   kBgLeave = 31,     // spell: type or 0; declines, leaves the queue, or leaves the battle
   kSpiritQueue = 32, // guid: a battleground spirit guide
+  kLearnTalent = 33, // spell: talent id (Talent.dbc); takes its next rank
   kUseObject = 28,   // guid: a game object; opened the way the game client would
   kActionKinds
 };

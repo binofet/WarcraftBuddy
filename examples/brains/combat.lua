@@ -5,7 +5,9 @@
 --
 --   local combat = include("combat")
 --   combat.upkeep(obs)        -- out of a fight: wear better gear, keep buffs up
+--   combat.pick(obs, is_enemy, range)  -- whom to fight: the team's target
 --   combat.fight(obs, enemy)  -- close in and press buttons
+--   combat.spot(obs, place, r)  -- this character's own place to stand near `place`
 
 local DOT = { [970] = true, [980] = true, [1094] = true, [1715] = true, [2944] = true, [2974] = true, [6222] = true, [6547] = true, [8052] = true, [8925] = true, [9835] = true, [10894] = true, [11574] = true, [11713] = true, [19280] = true, [25309] = true, [25311] = true, [29228] = true }
 local HEAL = { [647] = true, [2061] = true, [5188] = true, [8004] = true, [10468] = true, [10917] = true, [25292] = true, [25297] = true }
@@ -16,6 +18,11 @@ local GCD_TICKS = 6      -- 1.5 s at four ticks a second
 local SULK_TICKS = 16    -- leave a spell the server just refused alone for 4 s
 
 local M = {}
+local talents = include("talents")
+
+-- Worn slots that compete with each other, by the item's inventory type.
+local SLOT = { [20] = 5, [17] = 13, [21] = 13, [22] = 14, [23] = 14, [25] = 15, [26] = 15, [28] = 15 }
+local PAIRS = { [11] = 2, [12] = 2 }   -- two rings, two trinkets
 
 function M.busy(obs)
   local last = obs.presses[1]
@@ -63,13 +70,33 @@ local function stand_still(obs, s)
   return true
 end
 
+-- Whether a piece in the bags beats what is worn where it would go: a free
+-- place for it, or a higher item level than the weakest piece there. Equal
+-- pieces stay where they are, so nothing is swapped back and forth.
+function M.upgrade(obs, item)
+  local mine = wb.item(item.entry)
+  if not mine or not mine.item_level then return false end
+  local slot = SLOT[item.inventory_type] or item.inventory_type
+  local worn, weakest = 0, nil
+  for _, other in ipairs(obs.items) do
+    if other.worn and (SLOT[other.inventory_type] or other.inventory_type) == slot then
+      local facts = wb.item(other.entry)
+      if not facts or not facts.item_level then return false end   -- not described yet; ask again later
+      worn = worn + 1
+      if not weakest or facts.item_level < weakest then weakest = facts.item_level end
+    end
+  end
+  if worn < (PAIRS[slot] or 1) then return true end
+  return mine.item_level > weakest
+end
+
 -- Puts on anything in the bags that is green or better and can be worn. One
 -- piece a call; each piece is tried again only after a minute.
 local function gear_up(obs)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried = memory.tried or {}
   for _, item in ipairs(obs.items) do
-    if not item.worn and item.inventory_type ~= 0 and item.quality >= 2 then
+    if not item.worn and item.inventory_type ~= 0 and item.quality >= 2 and M.upgrade(obs, item) then
       local at = memory.tried[item.guid]
       if not at or obs.tick - at > 240 or obs.tick < at then
         memory.tried[item.guid] = obs.tick
@@ -134,9 +161,49 @@ end
 -- Out of a fight. Returns true when it did something this tick.
 function M.upkeep(obs)
   if obs.dead or obs.ghost then return false end
-  if gear_up(obs) then return true end
+  if gear_up(obs) or talents.spend(obs) then return true end
   if not may_press(obs) then return false end
   return heal_self(obs) or buff_up(obs)
+end
+
+-- A number of this character's own, and an angle from it: the golden angle
+-- spreads any group of characters evenly around a point.
+local function own_angle(obs)
+  return (tonumber(string.sub(obs.guid, -4), 16) or 0) * 2.39996
+end
+
+-- Where this character stands when told to wait near `place`: its own spot
+-- within `radius` yards, so a group does not stand on one point.
+function M.spot(obs, place, radius)
+  local n = tonumber(string.sub(obs.guid, -4), 16) or 0
+  local r = radius * math.sqrt((n * 7 % 10 + 1) / 10)
+  local a = own_angle(obs)
+  return { x = place.x + r * math.cos(a), y = place.y + r * math.sin(a), z = place.z }
+end
+
+-- Focus fire. Everyone on a side scores the enemies in reach the same way,
+-- so they land on the same one without talking: most teammates already on
+-- it, then most hurt, then nearest. The one we are already on gets a bonus,
+-- so a target is not dropped for a marginally better one.
+function M.pick(obs, is_enemy, range)
+  local on = {}
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.target and not unit.dead and not is_enemy(unit) then
+      on[unit.target] = (on[unit.target] or 0) + 1
+    end
+  end
+  local best, best_score
+  for _, unit in ipairs(obs.units) do
+    if not unit.dead and unit.health > 1 and unit.distance < range and is_enemy(unit) then
+      local hurt = 1 - unit.health / math.max(unit.max_health, 1)
+      local score = math.min(on[unit.guid] or 0, 5) * 12 + hurt * 30 - unit.distance
+      if unit.targeting_me then score = score + 8 end
+      if unit.guid == memory.focus then score = score + 12 end
+      if not best or score > best_score then best, best_score = unit, score end
+    end
+  end
+  memory.focus = best and best.guid or nil
+  return best
 end
 
 function M.fight(obs, enemy)
@@ -154,8 +221,19 @@ function M.fight(obs, enemy)
     wb.attack(enemy.guid)
   end
   local closing = enemy.distance > reach
-  if closing and not obs.moving then wb.approach(enemy.guid, caster and reach - 4 or 2.5) end
-  if not closing then wb.face_unit(enemy.guid) end
+  if closing and not obs.moving then
+    wb.approach(enemy.guid, caster and reach - 4 or 2.5)
+    memory.ring = nil
+  elseif not caster and not closing and not obs.moving and not enemy.moving and memory.ring ~= enemy.guid then
+    -- In reach of something standing still: step once to our own side of it,
+    -- so the melee surround it instead of standing in one pile.
+    memory.ring = enemy.guid
+    local a = own_angle(obs)
+    local x, y = enemy.x + 2.2 * math.cos(a), enemy.y + 2.2 * math.sin(a)
+    if (x - obs.x) ^ 2 + (y - obs.y) ^ 2 > 2.25 then wb.move_to(x, y, enemy.z) end
+  end
+  -- Turn only when it has got out of the arc in front of us.
+  if not closing and not obs.moving and math.abs(enemy.bearing or 1) > 0.3 then wb.face_unit(enemy.guid) end
   if not may_press(obs) then return end
   if heal_self(obs) or (not obs.in_combat and buff_up(obs)) then return end
   if obs.tick % 3 == 0 and M.support(obs) then return end

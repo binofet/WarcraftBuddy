@@ -160,7 +160,7 @@ bool NavMap::ground(Vec3* p, float reach) {
   return true;
 }
 
-bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error) {
+bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane) {
   path->points.clear();
   path->length = 0;
   path->partial = false;
@@ -213,8 +213,9 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   std::vector<float> buffer(kMaxPathPoints * 3);
   float* points = buffer.data();
   int count = 0;
+  std::vector<dtPolyRef> corner_poly(kMaxPathPoints);
   status = query_->findStraightPath(start_on, target, corridor, corridor_len, points, nullptr,
-                                    nullptr, &count, kMaxPathPoints);
+                                    corner_poly.data(), &count, kMaxPathPoints);
   if (dtStatusFailed(status) || count < 1) {
     *error = "no route";
     return false;
@@ -222,6 +223,49 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   // A route cut short by a full buffer does not reach the goal either.
   if (dtStatusDetail(status, DT_BUFFER_TOO_SMALL) || dtStatusDetail(status, DT_PARTIAL_RESULT))
     path->partial = true;
+  if (lane != 0 && count > 2) {
+    // Corners sit on the wall vertices the route turns around. Push each one
+    // sideways along the mesh (it slides along walls, never through them),
+    // towards whichever side has the room. A moved corner is kept only if the
+    // legs into and out of it are still clear; otherwise that corner stays tight.
+    auto clear = [&](dtPolyRef poly, const float* a, const float* b) {
+      float t = 0, normal[3];
+      dtPolyRef seen[32];
+      int n = 0;
+      return poly && dtStatusSucceed(query_->raycast(poly, a, b, filter_, &t, normal, seen, &n, 32)) && t >= 1.0f;
+    };
+    float last[3];
+    dtVcopy(last, points);
+    dtPolyRef last_poly = start_poly;
+    for (int i = 1; i + 1 < count; ++i) {
+      float* here = points + i * 3;
+      const float* next = points + (i + 1) * 3;
+      float dx = next[0] - last[0], dz = next[2] - last[2];
+      float len = std::sqrt(dx * dx + dz * dz);
+      bool kept = false;
+      if (len > 0.01f && corner_poly[i]) {
+        for (float side : {1.0f, -1.0f}) {
+          float want[3] = {here[0] - dz / len * lane * side, here[1], here[2] + dx / len * lane * side};
+          float got[3];
+          dtPolyRef visited[16];
+          int n = 0;
+          if (dtStatusFailed(query_->moveAlongSurface(corner_poly[i], here, want, filter_, got, visited, &n, 16)) || n == 0)
+            continue;
+          float mx = got[0] - here[0], mz = got[2] - here[2];
+          if (mx * mx + mz * mz < 0.25f * lane * lane) continue;   // A wall on this side.
+          float h = got[1];
+          if (dtStatusSucceed(query_->getPolyHeight(visited[n - 1], got, &h))) got[1] = h;
+          if (!clear(last_poly, last, got) || !clear(visited[n - 1], got, next)) continue;
+          dtVcopy(here, got);
+          last_poly = visited[n - 1];
+          kept = true;
+          break;
+        }
+      }
+      if (!kept) last_poly = corner_poly[i];
+      dtVcopy(last, here);
+    }
+  }
   path->points.reserve(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) {
     Vec3 p = from_detour(points + i * 3);
@@ -251,11 +295,11 @@ Router& Router::get() {
 Router::Router() { std::thread([this] { work(); }).detach(); }
 
 uint64_t Router::plan(Loop& loop, const std::string& mmaps_dir, uint32_t map_id, const Vec3& from,
-                      const Vec3& to, Done done, uint32_t wait_us) {
+                      const Vec3& to, Done done, uint32_t wait_us, float lane) {
   std::unique_lock<std::mutex> hold(lock_);
   uint64_t ticket = next_ticket_++;
   bool idle = !busy_ && jobs_.empty();
-  jobs_.push_back(Job{ticket, &loop, mmaps_dir, map_id, from, to});
+  jobs_.push_back(Job{ticket, &loop, mmaps_dir, map_id, from, to, lane});
   ++planned_;
   wake_.notify_one();
   if (idle && wait_us) {
@@ -313,7 +357,7 @@ void Router::work() {
     auto begin = std::chrono::steady_clock::now();
     NavMap* nav = nav_map(job.dir, job.map);
     if (!nav) result->error = "no navigation data";
-    else result->ok = nav->find_path(job.from, job.to, &result->path, &result->error);
+    else result->ok = nav->find_path(job.from, job.to, &result->path, &result->error, job.lane);
     result->micros = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                                                std::chrono::steady_clock::now() - begin).count());
     std::unique_lock<std::mutex> hold(lock_);

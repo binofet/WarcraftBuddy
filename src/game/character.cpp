@@ -190,6 +190,7 @@ void Character::begin_login() {
   party_.invite_from.clear();
   attacking_ = false;
   attack_target_ = 0;
+  selected_ = 0;
   mover_placed_ = false;
   // Queries sent on the old connection will never be answered.
   name_waiters_.clear();
@@ -850,7 +851,10 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
           if (ok && !path.points.empty() && mover_.placed()) path.points[0] = mover_.position();
         }
         then(ok, path, error);
-      });
+      },
+      1000,
+      // A lane of its own, 0.3 to 2.4 yards off the walls, so a crowd does not run one line.
+      0.3f + static_cast<float>((self_.guid * 2654435761ull >> 7) % 22) * 0.1f);
   route_ticket_ = ticket;
   if (ticket) *late = true;
 }
@@ -879,7 +883,10 @@ bool parse_guid(std::string_view text, uint64_t* guid) {
 // Brain
 
 bool Character::set_brain(const std::string& spec, std::string* error) {
-  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid, spells_, &errands_};
+  talent_view_.free_points = [this] { return free_talent_points(); };
+  talent_view_.rank = [this](const TalentInfo& t) { return talent_rank(t); };
+  talent_view_.all = [this] { return spells_ ? spells_->talents(self_.cls) : std::vector<TalentInfo>{}; };
+  BrainContext context{&bus_, config_.runtime_dir, name(), self_.guid, spells_, &errands_, &talent_view_};
   std::unique_ptr<Brain> next = make_brain(spec, context, error);
   if (!next && !error->empty()) return false;
   brain_ = std::move(next);
@@ -954,6 +961,7 @@ bool Character::attack(uint64_t guid) {
   Writer w(8);
   w.u64(guid);
   attack_target_ = guid;
+  selected_ = guid;
   last_swing_error_.clear();
   bool selected = conn_->send(op::CMSG_SET_SELECTION, w);
   return conn_->send(op::CMSG_ATTACKSWING, w) && selected;
@@ -998,6 +1006,12 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       // A press is a command: it is sent whatever the cooldown, range or power.
       SpellTarget target;
       target.unit = a.guid;
+      // Like the game client, target what we cast at: teammates see whom we are on.
+      if (a.guid && a.guid != self_.guid && a.guid != selected_ && !(a.flags & brain::kActionGroundTarget)) {
+        Writer w(8);
+        w.u64(a.guid);
+        if (conn_->send(op::CMSG_SET_SELECTION, w)) selected_ = a.guid;
+      }
       if (a.flags & brain::kActionGroundTarget) {
         target.has_destination = true;
         target.destination = {a.x, a.y, a.z};
@@ -1041,6 +1055,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kBgLeave: return errands_.bg_leave(a.spell, Loop::clock_ms());
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
+    case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
     case brain::kQuestHello: return errands_.quest_hello(a.guid, Loop::clock_ms());
     case brain::kQuestAccept: return errands_.quest_accept(a.guid, a.spell, Loop::clock_ms());
     case brain::kQuestTurnIn:
@@ -1346,6 +1361,67 @@ std::string Character::vendor_text() {
     if (item.available >= 0) out += strf(", %d left", item.available);
     if (item.extended_cost) out += ", special cost";
     out += "\n";
+  }
+  return out;
+}
+
+uint32_t Character::free_talent_points() const {
+  const Entity* me = world_.find(self_.guid);
+  return me ? me->u32(field::PLAYER_CHARACTER_POINTS1) : 0;
+}
+
+uint8_t Character::talent_rank(const TalentInfo& t) const {
+  for (int k = t.max_rank; k > 0; --k)
+    if (caster_.knows(t.rank_spell[k - 1])) return static_cast<uint8_t>(k);
+  return 0;
+}
+
+bool Character::learn_talent(uint32_t id, std::string* why) {
+  if (!conn_ || state_ != State::in_world) {
+    if (why) *why = "not in the world";
+    return false;
+  }
+  if (!spells_) {
+    if (why) *why = "no game data (dbc_dir) to know the talents from";
+    return false;
+  }
+  for (const TalentInfo& t : spells_->talents(self_.cls)) {
+    if (t.id != id) continue;
+    uint8_t have = talent_rank(t);
+    if (have >= t.max_rank) {
+      if (why) *why = "already at its top rank";
+      return false;
+    }
+    Writer w;
+    w.u32(id);
+    w.u32(have);  // The rank asked for, counted from 0.
+    conn_->send(op::CMSG_LEARN_TALENT, w);
+    return true;
+  }
+  if (why) *why = "not a talent of this class";
+  return false;
+}
+
+std::string Character::talents_text() {
+  if (!spells_) return "no game data (set dbc_dir)\n";
+  std::vector<TalentInfo> all = spells_->talents(self_.cls);
+  uint32_t spent[4] = {};
+  std::string_view names[4];
+  for (const TalentInfo& t : all) {
+    spent[t.tab & 3] += talent_rank(t);
+    names[t.tab & 3] = t.tab_name;
+  }
+  std::string out = strf("free points %u\n", free_talent_points());
+  for (int tab = 1; tab <= 3; ++tab) {
+    out += strf("%.*s: %u points\n", static_cast<int>(names[tab].size()), names[tab].data(), spent[tab]);
+    for (const TalentInfo& t : all) {
+      if (t.tab != tab) continue;
+      uint8_t have = talent_rank(t);
+      SpellInfo info;
+      std::string_view name = spells_->find(t.rank_spell[0], &info) ? info.name : std::string_view("?");
+      out += strf("  %c %5u  row %u col %u  %u/%u  %.*s\n", have ? '*' : ' ', t.id, t.row, t.col, have, t.max_rank,
+                  static_cast<int>(name.size()), name.data());
+    }
   }
   return out;
 }
@@ -1907,6 +1983,13 @@ std::string Character::ctl(std::string_view command) {
                   : w == "accept" ? errands_.quest_accept(guid, quest, now)
                                   : errands_.quest_turn_in(guid, quest, choice, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "talents") return talents_text();
+  if (verb == "talent") {
+    std::string why;
+    uint32_t id = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
+    if (!learn_talent(id, &why)) return "not sent: " + why + "\n";
+    return "sent: the server does not answer; see talents for the outcome\n";
   }
   if (verb == "spell") {
     SpellInfo info;

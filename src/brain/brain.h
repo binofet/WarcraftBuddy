@@ -5,6 +5,7 @@
 // every action as asked and reports what happened through the next
 // observations; it does not second-guess them.
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -51,6 +52,12 @@ class Brain {
 };
 
 // What a brain may reach besides the body it drives.
+struct TalentView {   // What the character holds of its class's talents; not in the observation.
+  std::function<uint32_t()> free_points;
+  std::function<uint8_t(const TalentInfo&)> rank;
+  std::function<std::vector<TalentInfo>()> all;
+};
+
 struct BrainContext {
   Bus* bus = nullptr;
   std::string runtime_dir;
@@ -58,6 +65,7 @@ struct BrainContext {
   uint64_t guid = 0;
   const SpellData* spells = nullptr;
   const Errands* errands = nullptr;  // For the vendor list and quest dialogue, which are not in the observation.
+  const TalentView* talents = nullptr;
 };
 
 // "none", "lua:<script path>" or "external:<socket path>". Returns null with
