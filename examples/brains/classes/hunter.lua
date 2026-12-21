@@ -8,6 +8,7 @@ local M = {}
 
 local NOW = { off_gcd = true }
 local NEXT_SWING = { off_gcd = true, repeating = true }
+local STILL = { still = true }     -- refused on the move although the client data gives it no cast time
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 
 -- What kinds of control a unit is under, from what its harmful auras do.
@@ -150,7 +151,7 @@ function M.fight(c)
       or c.cast("Explosive Shot", e)
       or c.dot("Black Arrow", e)
       or (left > 0.25 and c.dot("Serpent Sting", e))
-      or c.cast("Multi-Shot", e)
+      or c.cast("Multi-Shot", e, STILL)
       or c.cast("Arcane Shot", e)
       or c.cast("Steady Shot", e)
 end
