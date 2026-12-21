@@ -1089,6 +1089,36 @@ function M.survey(obs, go, town, limit)
   return offered(obs, go) or M.explore(obs, go, town, limit, true)
 end
 
+-- A finished quest whose taker is near goes before errands: what it pays often
+-- pays the repair. Once begun it is seen through; one refused there is no hurry.
+function M.deliver(obs, go)
+  local q = store()
+  local goal = q.goal
+  if not (goal and goal.near) then
+    if obs.tick % 8 ~= 0 then return false end
+    local least = 250
+    goal = nil
+    for _, quest in ipairs(obs.quests) do
+      if quest.complete and not quest.failed and not (q.vain and q.vain[quest.id]) then
+        places(obs, quest, function(map, x, y, z)
+          if map ~= obs.map then return end
+          local d = apart({ x = x, y = y }, obs)
+          local key = "e" .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
+          if d < least and not (q.been and q.been[key] and obs.tick < q.been[key]) and
+             not deadly(obs, { x = x, y = y }, DANGER / 2) and not crowded(obs, { x = x, y = y }) then
+            goal, least = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = true, near = true }, d
+          end
+        end)
+      end
+    end
+    if not goal then return false end
+    q.goal = goal
+  end
+  if talk(obs) then q.busy = "talk" return true end
+  if round(obs, go) then q.busy = "deliver" return true end
+  return false
+end
+
 -- No quest to work on just now: to where creatures of about our level live, of
 -- all those we have seen, the nearest place first. With `easy`, to weaker ones.
 function M.graze(obs, go, easy)
