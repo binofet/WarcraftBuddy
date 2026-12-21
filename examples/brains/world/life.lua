@@ -90,6 +90,8 @@ M.walk = walk
 
 -- ---------------------------------------------------------------- death
 
+local SPIRIT_HEALER = 6491
+
 local function recover(obs)
   local s = store()
   for _, e in ipairs(obs.errands) do
@@ -123,6 +125,13 @@ local function recover(obs)
         end
         return
       end
+    end
+    -- None in view: it takes a moment to appear; else go to where one stands.
+    if obs.tick - s.ghost_at < 20 then return end
+    local spot = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
+      if walk(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 4) == "going" then return end
+      s.no_healer = true
     end
   end
   if not corpse or not corpse.same_map then return end
@@ -346,7 +355,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.walk, s.healer_tries = nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.walk, s.healer_tries, s.no_healer = nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
