@@ -217,13 +217,16 @@ local function attacker(obs)
   return best
 end
 
+-- Set true to leave closing in to class.lua alone (a measurement, see 9c262cf).
+side_test_no_halt = false
+
 local function engage(obs, unit)
   if not tag(obs, unit) then return false end
   -- The class files close in only from a standstill, so a route walked before
   -- the fight would carry us on through the creature's neighbours. Stop when it
   -- begins, and whenever we are getting further from it.
   local s = store()
-  if obs.moving then
+  if obs.moving and not side_test_no_halt then
     local fresh = not s.engaged or obs.tick - s.engaged > 2 or s.engaged_on ~= unit.guid
     if fresh or (s.engaged_at and unit.distance > s.engaged_at + 0.5) then
       s.halts = (s.halts or 0) + 1
