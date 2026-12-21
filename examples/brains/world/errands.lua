@@ -30,6 +30,25 @@ local SLOTS = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 }
   [9] = { 8 }, [10] = { 9 }, [16] = { 14 }, [11] = { 10, 11 }, [12] = { 12, 13 }, [13] = { 15, 16 }, [17] = { 15 },
   [21] = { 15 }, [14] = { 16 }, [22] = { 16 }, [23] = { 16 }, [15] = { 17 }, [25] = { 17 }, [26] = { 17 } }
 
+-- Class trainers of the starting valleys and the first towns, by side and
+-- class. Only the names of kinds: the spawn index says where they stand, and
+-- those on this map within reach are considered. Others are found by sight.
+local TEACHERS = {
+  alliance = {
+    [1] = { 911, 913, 912, 1229, 3593, 3598, 16503, 17480 }, [2] = { 925, 927, 926, 1232, 16501, 17483 },
+    [3] = { 895, 1231, 3596, 3601, 16499, 17110 }, [4] = { 915, 917, 916, 1234, 3594, 3599 },
+    [5] = { 375, 377, 837, 1226, 3595, 3600, 16502, 17482 }, [7] = { 17089, 17212 },
+    [8] = { 198, 328, 944, 1228, 16500, 17481 }, [9] = { 459, 906, 460, 5612 }, [11] = { 3597, 3602 },
+  },
+  horde = {
+    [1] = { 3153, 3169, 2119, 2131, 3059, 3063 }, [2] = { 15280, 16275 }, [3] = { 3154, 3171, 3061, 3065, 15513, 16270 },
+    [4] = { 3155, 3170, 2122, 2130, 15285, 16279 }, [5] = { 3707, 3706, 2123, 2129, 15284, 16276 },
+    [7] = { 3157, 3173, 3062, 3066 }, [8] = { 5884, 5880, 2124, 2128, 15279, 16269 },
+    [9] = { 3156, 3172, 2126, 2127, 15283, 16266 }, [11] = { 3060, 3064 },
+  },
+}
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+
 local function state()
   local m = memory.errands or {}
   memory.errands = m
@@ -200,10 +219,13 @@ local function junk(obs, item, keep)
   return true
 end
 
+-- The first thing to sell, and how many there are.
 local function junk_item(obs, keep)
+  local first, n = nil, 0
   for _, item in ipairs(obs.items) do
-    if junk(obs, item, keep) then return item end
+    if junk(obs, item, keep) then first, n = first or item, n + 1 end
   end
+  return first, n
 end
 
 -- Puts on what is better and hangs up spare bags, one piece a call.
@@ -229,16 +251,28 @@ end
 
 -- ---------------------------------------------------------------- who is where
 
+-- Trainers we have not met, from the spawn index; once per map.
+local function look_up(obs, m)
+  if m.looked == obs.map or not wb.spawns then return end
+  m.looked = obs.map
+  local list = TEACHERS[ALLIANCE[obs.race] and "alliance" or "horde"][obs.class] or {}
+  for _, entry in ipairs(list) do
+    local p = not m.npcs[entry] and (wb.spawns(entry, 1) or {})[1]
+    if p then m.npcs[entry] = { entry = entry, map = obs.map, x = p.x, y = p.y, z = p.z, teaches = true } end
+  end
+end
+
 function M.see(obs)
   local m = state()
+  look_up(obs, m)
   for _, u in ipairs(obs.units) do
     if u.entry ~= 0 and not u.hostile and not u.dead and not u.is_player then
       local teaches, mends, sells = bit(u.npc_flags, CLASS_TRAINER) and bit(u.npc_flags, TRAINER), bit(u.npc_flags, REPAIRS), bit(u.npc_flags, VENDOR)
       if teaches or mends or sells then
         local n = m.npcs[u.entry]
-        if not n then
-          n = { entry = u.entry }
-          m.npcs[u.entry] = n
+        if not n or not n.met then
+          n = n or { entry = u.entry }
+          m.npcs[u.entry], n.met = n, true
           wb.log(string.format("seen %d %d %d %.1f %.1f %.1f %s", u.entry, u.npc_flags, obs.map, u.x, u.y, u.z, u.name or "?"))
         end
         n.map, n.x, n.y, n.z = obs.map, u.x, u.y, u.z
@@ -250,32 +284,41 @@ end
 
 -- ---------------------------------------------------------------- what is needed
 
--- The next even level brings spells. The purse has to cover at least the
--- cheapest one seen on the last visit, or a guess before the first.
+-- When to see the trainer: when the level of the next lesson on the last
+-- list is reached and it can be paid, or a lesson then too dear now can be.
+-- Before the first visit, as soon as there is money for a cheap one.
 local function lessons_due(obs, m)
-  local due = math.floor(obs.level / 2) * 2
-  if due < 2 and m.trained then return false end
-  if due <= (m.trained or -1) and not m.owed then return false end
-  return obs.money >= (due > (m.trained or -1) and obs.level * obs.level * 3 or m.owed)
+  if not m.trained then return obs.money >= 10 end
+  if m.owed and obs.money >= m.owed then return true end
+  if m.next_level then return obs.level >= m.next_level and obs.money >= (m.next_cost or 0) end
+  return obs.level >= m.trained + 2 and obs.money >= obs.level * obs.level * 5
+end
+
+-- Money put by for lessons that are due or nearly so; food comes after.
+local function purse(obs, m)
+  local put_by = m.owed or 0
+  if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
+  return math.max(obs.money - put_by, 0)
 end
 
 local function needs(obs, keep)
   local m, n = state(), {}
-  local first = junk_item(obs, keep)
-  if first then n.sell = obs.free_slots <= 3 and "strong" or "weak" end
+  local _, spoils = junk_item(obs, keep)
+  if spoils > 0 and obs.free_slots <= 3 then n.sell = "strong" elseif spoils >= 4 then n.sell = "weak" end
   for _, item in ipairs(obs.items) do
-    if item.worn and item.damaged then n.repair = "weak" end
+    if item.worn and item.damaged and obs.money >= obs.level * 10 then n.repair = "weak" end
   end
   if n.repair and (m.deaths or 0) >= 2 then n.repair = "strong" end
   if lessons_due(obs, m) then n.train = "strong" end
-  if obs.money >= 30 then
+  local spare = purse(obs, m)
+  if spare >= 30 then
     if stock(obs, "food") < 4 then n.food = "weak" end
     if USES_MANA[obs.class] and stock(obs, "drink") < 4 then n.drink = "weak" end
-    if obs.money >= 150 then n.food, n.drink = n.food and "strong", n.drink and "strong" end
+    if spare >= 150 then n.food, n.drink = n.food and "strong", n.drink and "strong" end
   end
   local left = shots(obs)
   if left and left < 300 and obs.money >= 10 then n.ammo = left < 100 and "strong" or "weak" end
-  if bag_room(obs) > 0 and obs.money >= 700 then n.bag = "weak" end
+  if bag_room(obs) > 0 and spare >= 700 then n.bag = "weak" end
   for key in pairs(n) do if cooling(obs, key) then n[key] = nil end end
   return n
 end
@@ -285,7 +328,9 @@ local function serves(npc, need)
   if need == "repair" then return npc.mends end
   if need == "sell" then return npc.sells or npc.mends end
   if not npc.sells then return false end
-  return not npc.stock or npc.stock[need] or false
+  -- Not looked at yet: smiths sell no food; anyone else might have anything.
+  if not npc.stock then return not (npc.mends and (need == "food" or need == "drink")) end
+  return npc.stock[need] ~= nil
 end
 
 local REACH = { strong = 900, weak = 45 }
@@ -337,10 +382,13 @@ local function take_lesson(obs, job, unit)
     job.wanted.train = nil
     return true
   end
-  local purse, owed = obs.money, nil
+  local owed, next_level, next_cost = nil, nil, nil
   for _, s in ipairs(list.spells) do
+    if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
+      next_level, next_cost = s.level, s.cost
+    end
     if s.state == "available" and not (job.learned and job.learned[s.spell]) then
-      if s.cost <= purse then
+      if s.cost <= obs.money then
         job.learned = job.learned or {}
         job.learned[s.spell] = true
         wb.log("learning " .. (s.name or s.spell))
@@ -350,7 +398,7 @@ local function take_lesson(obs, job, unit)
       elseif not owed or s.cost < owed then owed = s.cost end
     end
   end
-  m.trained, m.owed = math.floor(obs.level / 2) * 2, owed
+  m.trained, m.owed, m.next_level, m.next_cost = obs.level, owed, next_level, next_cost
   job.wanted.train = nil
   return true
 end
@@ -386,8 +434,9 @@ local function buy(obs, job, npc)
     job.bought = job.bought or {}
     local times = job.bought[kind] or 0
     -- Food and drink may take a third of the purse, ammunition most of it.
+    local money = kind == "ammo" and obs.money or purse(obs, m)
     local share = kind == "ammo" and 0.9 or kind == "bag" and 0.7 or 0.34
-    if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() and item.price <= obs.money * share then
+    if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() and item.price <= money * share then
       job.bought[kind] = times + 1
       wb.log("buying " .. item.name .. " for " .. item.price)
       wb.buy(item.entry, 1)
