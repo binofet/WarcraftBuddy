@@ -58,6 +58,27 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation) {
   orientation_ = orientation;
   flags_ &= moveflag::kRoot;
   last_ms_ = Loop::clock_ms();
+  carry_.spline = {};
+  control_lost_ms_ = 0;
+}
+
+void Mover::carry(const Entity& self) {
+  if (!placed()) return;
+  if (moving()) end(false, "moved by the server");
+  flags_ &= moveflag::kRoot;
+  position_ = self.position;
+  orientation_ = self.orientation;
+  carry_.position = self.position;
+  carry_.spline = self.spline;   // Empty: the server stopped us where we are.
+  last_ms_ = Loop::clock_ms();
+}
+
+// Control taken away and never given back would hold us for ever, so it is
+// believed for 45 s at most (the longest fear or charm is shorter).
+bool Mover::held() {
+  advance();
+  if (control_lost_ms_ && Loop::clock_ms() - control_lost_ms_ > 45000) control_lost_ms_ = 0;
+  return !carry_.spline.path.empty() || control_lost_ms_ != 0;
 }
 
 void Mover::reset() {
@@ -107,6 +128,11 @@ void Mover::advance() {
   uint64_t now = Loop::clock_ms();
   uint64_t elapsed = now - last_ms_;
   last_ms_ = now;
+  if (!carry_.spline.path.empty()) {
+    position_ = carry_.position_at(now);
+    if (!carry_.spline.active(now)) carry_.spline = {};
+    return;
+  }
   if (path_.empty() || rooted() || elapsed == 0) return;
   float budget = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun] *
                  static_cast<float>(elapsed) / 1000.0f;
@@ -163,7 +189,7 @@ void Mover::on_timer() {
 }
 
 bool Mover::follow(std::vector<Vec3> path) {
-  if (!placed() || path.size() < 2) return false;
+  if (!placed() || path.size() < 2 || held()) return false;
   for (const Vec3& p : path)
     if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
   if (moving()) {
@@ -232,6 +258,16 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     w.f32(value);
     hooks_.send(order.ack, w);
     if (moving()) schedule();
+    return true;
+  }
+  if (opcode == op::SMSG_CLIENT_CONTROL_UPDATE) {
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    bool ours = r.u8() != 0;
+    if (!r.ok() || guid != guid_) return true;
+    advance();
+    if (!ours && moving()) end(false, "the server took control");
+    control_lost_ms_ = ours ? 0 : Loop::clock_ms();
     return true;
   }
   if (opcode == op::SMSG_FORCE_MOVE_ROOT || opcode == op::SMSG_FORCE_MOVE_UNROOT) {

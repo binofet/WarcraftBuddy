@@ -370,8 +370,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         last_swing_error_.clear();  // A swing landed, so the earlier complaint is over.
       return;
     case op::SMSG_MONSTER_MOVE:
-      if (!world_.apply_monster_move(body, Loop::clock_ms()))
+      if (!world_.apply_monster_move(body, Loop::clock_ms())) {
         WB_DEBUG(name(), "undecodable monster move (%zu bytes)", body.size());
+      } else if (Reader(body).packed_guid() == self_.guid) {
+        // The server is moving us (a fear, a charge): go where it puts us.
+        if (const Entity* me = world_.find(self_.guid)) mover_.carry(*me);
+      }
       return;
     case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
     case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
@@ -911,7 +915,7 @@ std::string Character::go_to(const Vec3& goal, bool dry_run) {
       std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s (no navigation data: straight line)\n",
                                  path.points.size(), path.length, seconds);
       last_move_ = "moving";
-      if (!mover_.follow(std::move(path.points))) return "not moving: unusable path\n";
+      if (!mover_.follow(std::move(path.points))) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable path\n";
       return "moving: " + summary;
     }
     return strf("path: %zu waypoints, %.1f yd, about %.0f s%s\n", path.points.size(), path.length,
@@ -940,7 +944,7 @@ std::string Character::finish_goto(bool ok, NavMap::Path& path, const std::strin
   std::string summary = strf("%zu waypoints, %.1f yd, about %.0f s%s\n", path.points.size(), path.length,
                              path.length / mover_.speed(kRun), note.c_str());
   last_move_ = "moving";
-  if (!mover_.follow(std::move(path.points))) return "not moving: unusable path\n";
+  if (!mover_.follow(std::move(path.points))) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable path\n";
   return "moving: " + summary;
 }
 
@@ -1885,7 +1889,7 @@ std::string Character::finish_approach(uint64_t guid, float stop_yards, const Ve
   if (points.size() < 2 || distance(points.front(), points.back()) < 0.2f)
     return strf("cannot get closer: the closest reachable point is %.1f yd from it\n", end_gap);
   last_move_ = "moving";
-  if (!mover_.follow(std::move(points))) return "not moving: unusable path\n";
+  if (!mover_.follow(std::move(points))) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable path\n";
   if (!reaches || partial)
     return strf("approaching the closest reachable point: %.1f yd to go, ending %.1f yd from it\n",
                 mover_.remaining_yards(), end_gap);

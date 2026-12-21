@@ -219,7 +219,7 @@ struct Observation {
   float move_remaining_yd;  // Left on the current path; 0 when standing.
   float run_speed;
   uint8_t level, unit_class, race, power_type;
-  uint8_t moving, attacking, rooted, in_combat;
+  uint8_t moving, attacking, rooted, in_combat;   // rooted: cannot walk now (rooted, feared, charmed, moved by the server).
   uint8_t dead;
   uint8_t party_count;      // Members in party[], this character not counted.
   uint8_t is_leader;
