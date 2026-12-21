@@ -171,11 +171,13 @@ end
 
 local function tag(obs, unit)          -- Forget a fight in which nothing happens.
   local s = store()
+  -- Out of reach, and we neither walk nor cast: it stands where we cannot get at it.
+  s.dull = (obs.moving or obs.casting_spell or unit.distance < 8) and 0 or (s.dull or 0) + 1
   if s.foe ~= unit.guid then
-    s.foe, s.since, s.health = unit.guid, obs.tick, unit.health
+    s.foe, s.since, s.health, s.dull = unit.guid, obs.tick, unit.health, 0
   elseif unit.health < s.health then
-    s.since, s.health = obs.tick, unit.health
-  elseif obs.tick - s.since > (unit.distance < 8 and 60 or 120) then
+    s.since, s.health, s.dull = obs.tick, unit.health, 0
+  elseif s.dull > 24 or obs.tick - s.since > (unit.distance < 8 and 60 or 120) then
     memory.quest.wrong[unit.guid] = obs.tick + 1200
     s.foe = nil
     wb.stop_attack()
