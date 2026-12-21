@@ -129,6 +129,9 @@ pages every `wb` process shares.
   `wb.quests_of(entry[, "object"])` what a giver starts and ends, and `wb.object_spawns(entry)` where a
   kind of game object stands. Built by `tools/quests.py` and `tools/spawns.py --objects` from
   AzerothCore's public data; `wb ctl <name> givers <quest>` and `ospawns <entry>` show the same.
+- **Service NPCs.** `wb.services(flags[, class[, max]])` gives the nearest vendors, repairers,
+  innkeepers, trainers, flight masters and so on on the current map that are not our enemies, from
+  `tools/services.py`'s index of the same public data.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches

@@ -1173,6 +1173,48 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
+  // wb.services(flags[, class[, max]]) -> NPCs on our map that offer any of `flags` (npc flag bits:
+  // 0x20 class trainer, 0x40 profession trainer, 0x80 vendor, 0x1000 repair, 0x2000 flight master,
+  // 0x10000 innkeeper, 0x20000 banker, 0x200000 auctioneer, 0x400000 stable master) and are not
+  // our enemies, nearest first: { {entry=, x=, y=, z=, distance=, npc_flags=, faction=, class=}, ... }.
+  // `class` (a class id, 0 for any) keeps only class trainers of that class. Reference data; nil
+  // when the index is not installed.
+  static int l_services(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const Services* services = Services::get();
+    if (!services) return 0;
+    uint32_t flags = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    uint32_t cls = static_cast<uint32_t>(luaL_optnumber(L, 2, 0));
+    size_t want = static_cast<size_t>(luaL_optnumber(L, 3, 8));
+    if (want > 64) want = 64;
+    const BookView* book = brain->context_.book;
+    size_t count = 0;
+    const ServiceNpc* rows = services->on_map(brain->at_map_, &count);
+    std::vector<std::pair<float, const ServiceNpc*>> near;
+    for (size_t i = 0; i < count; ++i) {
+      if (!(rows[i].npc_flags & flags) || (cls && rows[i].trainer_class != cls)) continue;
+      float dx = rows[i].x - brain->at_x_, dy = rows[i].y - brain->at_y_;
+      near.emplace_back(dx * dx + dy * dy, &rows[i]);
+    }
+    std::sort(near.begin(), near.end());
+    lua_newtable(L);
+    int k = 0;
+    for (const auto& [d2, p] : near) {
+      if (static_cast<size_t>(k) >= want) break;
+      if (book && book->unfriendly && book->unfriendly(p->faction)) continue;
+      lua_createtable(L, 0, 8);
+      set(L, "entry", static_cast<double>(p->entry));
+      set(L, "x", static_cast<double>(p->x));
+      set(L, "y", static_cast<double>(p->y));
+      set(L, "z", static_cast<double>(p->z));
+      set(L, "distance", std::sqrt(static_cast<double>(d2)));
+      set(L, "npc_flags", static_cast<double>(p->npc_flags));
+      set(L, "faction", static_cast<double>(p->faction));
+      set(L, "class", static_cast<double>(p->trainer_class));
+      lua_rawseti(L, -2, ++k);
+    }
+    return 1;
+  }
   static int l_creature(lua_State* L) {
     const CreatureName* c = Names::get().creature(static_cast<uint32_t>(luaL_checknumber(L, 1)));
     if (!c) return 0;
@@ -1318,7 +1360,7 @@ class LuaBrain final : public Brain {
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
-        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
+        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);
