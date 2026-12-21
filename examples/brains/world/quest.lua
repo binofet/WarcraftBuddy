@@ -413,6 +413,14 @@ local function gather(obs)
         q.opened[object.guid] = obs.tick + 2400
         return false
       elseif walked == "there" then
+        -- Three tries that the server never answers or that leave it as it was: twenty minutes without.
+        q.opens = q.opens or {}
+        q.opens[object.guid] = (q.opens[object.guid] or 0) + 1
+        if q.opens[object.guid] > 3 then
+          q.opened[object.guid], q.opens[object.guid] = obs.tick + 4800, nil
+          wb.log("leaving an object that gives nothing: " .. (object.name or object.entry))
+          return false
+        end
         wb.use_object(object.guid)
         q.opening = obs.tick
         q.opened[object.guid] = obs.tick + 60
