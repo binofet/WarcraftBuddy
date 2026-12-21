@@ -129,7 +129,28 @@ local function recover(obs)
   end
   local corpse = obs.corpse
   if not corpse or not corpse.same_map then return end
-  if corpse.distance > 30 then go(obs, corpse)
+  -- We come back where we stand, up to thirty yards from the body: there,
+  -- the spot within reach that is furthest from any enemy.
+  if corpse.distance <= 34 and not memory.died.spot then
+    local best, score = nil, -1
+    for i = 0, 11 do
+      local a = i * math.pi / 6
+      local p = { x = corpse.x + 24 * math.cos(a), y = corpse.y + 24 * math.sin(a), z = corpse.z }
+      local nearest = 99
+      for _, u in ipairs(obs.units) do
+        if u.hostile and not u.dead and not u.is_player then nearest = math.min(nearest, field.gap(u, p)) end
+      end
+      local way, why = nil, nil
+      if wb.path then way, why = wb.path(p.x, p.y, p.z) end
+      local reachable = way ~= nil or (why ~= nil and string.find(why, "planning", 1, true) ~= nil)
+      if nearest > score and reachable then best, score = p, nearest end
+    end
+    memory.died.spot = best or { x = corpse.x, y = corpse.y, z = corpse.z }
+  end
+  local spot = memory.died.spot
+  if corpse.distance > 30 or (spot and not near(obs, spot, 3) and (memory.died.walk or 0) < 80) then
+    if spot and corpse.distance <= 34 then memory.died.walk = (memory.died.walk or 0) + 1 end
+    go(obs, spot and corpse.distance <= 34 and spot or corpse)
   elseif corpse.wait <= 0 then
     memory.died.tries = tries + 1
     wb.stop()
