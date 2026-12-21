@@ -14,6 +14,7 @@ local function world(class, level, kit, start)
   local function drop(who, name) for i, a in ipairs(w.auras[who]) do if names[a.spell] == name then table.remove(w.auras[who], i) end end end
   local function has(who, name) for _, a in ipairs(w.auras[who]) do if names[a.spell] == name then return true end end end
   local function gap() return math.sqrt((w.x - w.mob.x) ^ 2 + (w.y - w.mob.y) ^ 2) end
+  w.drop = drop
   local COOL = { ["Freezing Trap"] = 30, ["Frost Trap"] = 30, Stealth = 10, Vanish = 180 }
   local none = function() return true end
   wb = setmetatable({ spell_count = function() return #kit end,
@@ -72,6 +73,26 @@ local w, s = control(4, 20, { "Stealth", "Sap", "Cheap Shot", "Vanish" }, { at =
 expect(s == "held" and w.has(MOB, "Sap") and not w.opened, "rogue saps the chosen one", w)
 w, s = control(4, 20, { "Stealth", "Sap", "Cheap Shot" }, { at = 25, fighting = true })
 expect(s == nil and #w.log == 0, "no Sap once the fight is on", w)
+do   -- loses stealth on the way in: hides again, and never presses Sap in the open
+  local w = world(4, 20, { "Stealth", "Sap", "Cheap Shot" }, { at = 25 })
+  local engine, s, lost = include("class"), nil, false
+  for t = 1, 118 do
+    local o, u = w.step()
+    if not lost and w.gap() < 10 then w.drop(ME, "Stealth") lost = true end
+    s = engine.control(o, u)
+    if s == "held" then break end
+  end
+  local refused = table.concat(w.log, " "):find("REFUSED")
+  expect(lost and s == "held" and not refused, "seen on the way in: hides again before it saps", w)
+  w = world(4, 20, { "Stealth", "Sap" }, { at = 25 })
+  engine = include("class")
+  for t = 1, 60 do
+    local o, u = w.step()
+    if w.gap() < 8 then u.unit_flags = 0x80000 end    -- the target starts a fight with somebody else
+    s = engine.control(o, u)
+  end
+  expect(s == nil and not table.concat(w.log, " "):find("Sap"), "no Sap once the target is fighting", w)
+end
 w, s = control(3, 30, { "Freezing Trap", "Frost Trap", "Concussive Shot", "Arcane Shot" }, { at = 25 })
 expect(s == "held" and w.has(MOB, "Freezing Trap Effect") and not w.broke, "hunter freezes the chosen one and leaves it frozen", w)
 w = world(4, 40, { "Stealth", "Vanish", "Cheap Shot", "Sinister Strike" }, { at = 3, hp = 0.2, player = true, fighting = true })

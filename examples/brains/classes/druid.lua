@@ -132,7 +132,7 @@ function M.rest(c)
     if leave(spell or (moonkin and moonkin.spell), c) then return true end
   end
   if shape then return run(c) end
-  return c.buff("Mark of the Wild") or c.buff("Thorns") or run(c)
+  return c.buff("Mark of the Wild") or c.buff("Thorns") or c.drink(0.4) or run(c)
 end
 
 -- Each unit is rooted once in twenty seconds: sooner, it hardly lasts.

@@ -21,17 +21,19 @@ end
 local function triage(c)
   local o, on = c.obs, {}
   for _, u in ipairs(o.units) do
-    if u.hostile and u.is_player and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
+    if u.hostile and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
   end
   local who, part, foes = "self", c.hp, on[o.guid] or 0
   local danger = part - 0.06 * math.min(foes, 3)
+  local rank = danger      -- who goes first: danger, with near ties going to a human
   for _, u in ipairs(o.units) do
     if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and
        u.distance <= 38 then
       local p, n = u.health / u.max_health, on[u.guid] or 0
       local d = p - 0.06 * math.min(n, 3)
       if (p < 1 or n > 0) and carrier(c, u) then d = d - 0.15 end
-      if d < danger then who, part, foes, danger = u, p, n, d end
+      local r = p < 1 and d - c.favour(u) or d
+      if r < rank then who, part, foes, danger, rank = u, p, n, d, r end
     end
   end
   return who, part, foes, danger
@@ -48,23 +50,25 @@ end
 
 function M.support(c)
   local who, part, foes, danger = triage(c)
+  if part > 0.5 and foes == 0 and not c.obs.in_combat and c.mana < 0.9 and c.has("Drink") then return false end   -- a scratch can wait
   if danger < 0.35 then
     if c.ready("Inner Focus") and c.cast("Inner Focus", nil, { off_gcd = true }) then return true end
     if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
   end
   -- Shield what is being hit before it is hurt: it costs a heal and saves two.
   if foes > 0 and part < 0.95 and c.mana > 0.15 and shield(c, who) then return true end
-  if part < 0.65 then
+  local extra = c.favour(who)
+  if part < 0.65 + extra then
     return c.cast("Penance", who, { still = true })
         or c.cast("Flash Heal", who)
         or renew(c, who)
         or c.cast("Lesser Heal", who)
   end
-  return part < 0.9 and renew(c, who) or false
+  return part < 0.9 + extra / 2 and renew(c, who) or false
 end
 
 function M.rest(c)
-  return c.buff("Power Word: Fortitude") or c.buff("Inner Fire")
+  return c.buff("Power Word: Fortitude") or c.buff("Inner Fire") or c.drink(0.5)
 end
 
 -- Our own `name` on any enemy player in reach that has not got it, the
