@@ -1,0 +1,19 @@
+name: World quest
+on:
+  pull_request:
+    paths:
+      - examples/brains/world/**
+      - .github/workflows/world-quest.yml
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build
+      - run: cmake --build build --target wb_selftest --parallel 2
+      - run: ctest --test-dir build --output-on-failure
+      - run: bash examples/brains/world/check.sh build
