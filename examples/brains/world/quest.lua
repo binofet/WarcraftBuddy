@@ -295,8 +295,8 @@ local function talk_to(obs, unit)
   local dialog = wb.dialog()
   if q.greeted ~= unit.guid or not dialog or dialog.npc ~= unit.guid then
     q.hellos = q.greeted == unit.guid and (q.hellos or 0) + 1 or 0
-    if q.hellos > 4 then
-      q.skip[unit.guid], q.greeted = obs.tick + 1200, nil        -- It does not answer.
+    if q.hellos > 1 then
+      q.skip[unit.guid], q.greeted = obs.tick + 4800, nil        -- It does not answer.
       return false
     end
     wb.quest_hello(unit.guid)
@@ -618,6 +618,7 @@ end
 
 -- A quest that has gone nowhere for twenty minutes is put aside for an hour.
 local function shelved(obs, quest)
+  if quest.complete then return false end
   local q = store()
   q.effort = q.effort or {}
   local sum = quest.complete and 1000 or 0
@@ -842,6 +843,15 @@ local function offered(obs, go)
   return true
 end
 
+-- How many quests there is something to do for now.
+function M.at_hand(obs)
+  local n = 0
+  for _, quest in ipairs(obs.quests) do
+    if not quest.failed and not shelved(obs, quest) then n = n + 1 end
+  end
+  return n
+end
+
 -- A town's offers, for whoever has just come to it: the known ones first, then
 -- a look round for more. False when the log is full enough or all has been seen.
 function M.survey(obs, go, town, limit)
@@ -854,7 +864,7 @@ function M.step(obs, go)
   local q = store()
   settle(obs, q)
   if talk(obs) or gather(obs) or use_tools(obs) or use_tricks(obs) then return true end
-  if #obs.quests < 4 and offered(obs, go) then return true end
+  if #obs.quests < 6 and offered(obs, go) then return true end
   if round(obs, go) then return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
     if not quest.failed and not shelved(obs, quest) and
