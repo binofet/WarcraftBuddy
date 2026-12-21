@@ -358,13 +358,14 @@ end
 
 -- ---------------------------------------------------------------- one tick
 
-local function next_hub(obs, side)
+local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then
       local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
-      if not (tired and obs.tick < tired) and (not best or d < least) then best, least = hub, d end
+      local seen = new and (memory.life.surveyed or {})[hub.name]
+      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 1500) and (not best or d < least) then best, least = hub, d end
     end
   end
   return best
@@ -415,6 +416,14 @@ local function live(obs, side)
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
   if survey(obs, side) then return "quest" end
+  -- Little to do, and a town for us not yet looked round: go there first.
+  local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
+  if town then
+    local state = walk(obs, town, 25)
+    if state == "going" then return "travel" end
+    s.hubs = s.hubs or {}
+    s.hubs[town.name] = obs.tick + 2400
+  end
   if quest.searching(obs) then
     local game = quest.game(obs)
     if game and game.distance < 25 and engage(obs, game) then return "fight" end
