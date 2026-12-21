@@ -496,6 +496,13 @@ local function mend(obs, unit)
   return combat.support(setmetatable({ units = { unit } }, { __index = obs }))
 end
 
+-- Heals whoever needs it, `first` before the others. For a healer in a fight
+-- with no enemy in its own reach: upkeep is for quiet times, and `fight` needs
+-- somebody to fight.
+local function aid(obs, first)
+  return first and mend(obs, first) or combat.support(obs)
+end
+
 -- ------------------------------------------------------------------ duties
 
 local function carry(obs, field, mine, ours, foes)
@@ -688,6 +695,7 @@ function decide(obs)
 
   local duty = duty_of(obs, team, carrier, ours, theirs, mine)
   memory.duty = duty
+  if obs.in_combat and HEALER[obs.class] and aid(obs, duty == "escort" and units[carrier.guid]) then return end
   if duty == "escort" then escort(obs, field, mine, carrier, foes, units)
   elseif duty == "hunt" then hunt(obs, field, mine, thief_unit, foes, team)
   elseif duty == "guard" then guard(obs, field, mine, foes)
