@@ -32,7 +32,7 @@ local function skin(obs)
       end
     end
   end
-  if obs.free_slots < 1 then return false end
+  if obs.free_slots < 1 or memory.bags_full then return false end
   for _, unit in ipairs(obs.units) do
     if unit.dead and not unit.lootable and unit.distance < 25 and math.floor(unit.unit_flags / SKINNABLE) % 2 == 1 and
        (g.tried[unit.guid] or 0) < 3 then

@@ -217,6 +217,19 @@ local function attacker(obs)
   return best
 end
 
+-- An aura that a blow would end: our own stealth, or a Gouge, Sap, Blind or the
+-- like on the target. Swinging then would throw it away.
+local FRAIL = { Stealth = true, Vanish = true, Prowl = true, Shadowmeld = true, Gouge = true, Sap = true,
+                Blind = true, Polymorph = true, ["Freezing Trap Effect"] = true, Hibernate = true,
+                Repentance = true, ["Scatter Shot"] = true, Fear = true, Seduction = true }
+local function held(who)
+  for _, aura in ipairs(who.auras or {}) do
+    local f = aura.spell and wb.spell(aura.spell)
+    if f and f.name and FRAIL[f.name] then return true end
+  end
+  return false
+end
+
 local function engage(obs, unit)
   if not tag(obs, unit) then return false end
   -- The class files close in only from a standstill, so a route walked before
@@ -251,6 +264,20 @@ local function engage(obs, unit)
     end
     return true
   end
+  -- Melee within reach that is not swinging, though the client counts the target
+  -- as attacked (Dunsyn, 15:31: attacking=0 for whole fights): order it again.
+  local melee = obs.class == 1 or obs.class == 2 or obs.class == 4 or obs.class == 7
+  if melee and unit.distance < 5 and not obs.attacking and not obs.casting_spell and
+     not held(unit) and not held(obs) and not class.avoided(obs, unit.guid) then
+    s.unswung = (s.unswung or 0) + 1
+    if s.unswung >= 8 then
+      if not s.told_swing then wb.log("not swinging at what we fight: attack again") s.told_swing = true end
+      s.unswung = 0
+      wb.attack(unit.guid)
+    end
+  else
+    s.unswung = 0
+  end
   if class.fight(obs, unit) then return true end
   combat.fight(obs, unit)
   return true
@@ -263,6 +290,14 @@ local function loot(obs)
   -- The corpse keeps its sparkle for a moment after it has been emptied (or
   -- another's claim refused): once answered, leave it be.
   local last = obs.loot
+  -- obs.free_slots counts a quiver's slots too: a loot that ends with nothing
+  -- taken and something left says the bags are full, until something is gone.
+  if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id then
+    s.full_id = last.id
+    if not memory.bags_full then wb.log("bags full, though free_slots says " .. obs.free_slots) end
+    memory.bags_full = #obs.items
+  end
+  if memory.bags_full and #obs.items < memory.bags_full then memory.bags_full = nil end
   if last and last.guid and (last.stage == "failed" or last.stage == "done" and (last.left == 0 or (s.looted[last.guid] or 0) >= 2)) then
     s.looted[last.guid] = 9
   end
