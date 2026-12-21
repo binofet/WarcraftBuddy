@@ -67,8 +67,8 @@ local function open(c, e)
   -- away before the opener lands.
   wb.stop_attack()
   return c.cast("Cheap Shot", e)
-      or c.cast("Garrote", e)
-      or c.cast("Ambush", e)
+      -- These two only work from behind, so they are for whoever has nothing better.
+      or (not c.known("Cheap Shot") and (c.cast("Ambush", e) or c.cast("Garrote", e)))
       or (c.dist <= 4.5 and not c.ready("Cheap Shot") and c.power >= 60 and c.cast("Sinister Strike", e))
       or (c.dist > 15 and c.cast("Sprint", nil, NOW))
 end
@@ -80,28 +80,30 @@ function M.fight(c)
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
   if c.has("Stealth") or c.has("Vanish") then return open(c, e) end
-  if not o.in_combat and c.dist > 7 and not carrying(c) and c.cast("Stealth", nil, NOW) then return true end
+  local left = e.health / math.max(e.max_health, 1)
+  -- Creeping up is slow: only on somebody fresh and far enough off to be worth it.
+  if not o.in_combat and c.dist > 12 and left > 0.6 and not carrying(c) and c.cast("Stealth", nil, NOW) then return true end
 
   local close = c.dist <= 5
   local points = c.combo(e)
   local on_us = c.pressed_by_melee(8)
   local it = afflicted(e.guid)
-  local left = e.health / math.max(e.max_health, 1)
   local second = c.hp < 0.7 and other(c, 9.5)
   return c.interrupt("Kick", "Gouge")
       or (c.hp < 0.25 and on_us and not carrying(c) and c.cast("Vanish", nil, NOW))
       or (c.hp < 0.6 and on_us and c.cast("Evasion", nil, NOW))
       or (second and c.cast("Blind", second))
       or (c.dist > 10 and c.cast("Sprint", nil, NOW))
-      or (e.is_player and points >= 3 and left > 0.25 and not it.stun and not it.lost and c.cast("Kidney Shot", e))
+      or (e.is_player and points >= 4 and left > 0.5 and not it.stun and not it.lost and c.cast("Kidney Shot", e))
       or (e.is_player and MELEE[e.class] and e.targeting_me and not it.stun and c.cast("Dismantle", e))
       or (close and left > 0.4 and
           (c.cast("Blood Fury", nil, NOW) or c.cast("Berserking", nil, NOW) or
            (c.power < 40 and c.cast("Adrenaline Rush")) or c.cast("Blade Flurry") or c.cast("Killing Spree", e)))
       -- Riposte wants a parry, which only somebody swinging at us can hand us.
       or (trained("Parry") and on_us and on_us.guid == e.guid and MELEE[e.class or 1] and c.hp < 1 and not it.stun and c.cast("Riposte", e))
-      or ((points >= 5 or (points >= 3 and left < 0.35) or (points >= 1 and left < 0.1)) and c.cast("Eviscerate", e))
-      or (points >= 1 and points <= 2 and left > 0.5 and c.buff("Slice and Dice"))
+      or ((points >= 4 or (points >= 3 and left < 0.6) or (points >= 2 and left < 0.25)) and c.cast("Eviscerate", e))
+      -- A target the whole side is on is dead before Slice and Dice has paid for itself.
+      or (points >= 2 and left > 0.8 and c.buff("Slice and Dice"))
       or c.cast("Sinister Strike", e)
 end
 

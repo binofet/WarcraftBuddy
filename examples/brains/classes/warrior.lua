@@ -4,6 +4,7 @@
 -- on players, Execute under a fifth.
 local M = {}
 
+local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 local NOW = { off_gcd = true }
 -- Attacks that wait for the next swing are never answered before it lands,
 -- so like Auto Shot they must not hold the other buttons back.
@@ -56,6 +57,13 @@ local function since(c, key)
   return at and c.obs.tick >= at and c.obs.tick - at or 9999
 end
 
+-- Whether we know that spell to be cooling down, whatever our rage.
+local function on_cooldown(name, c)
+  local id = c.known(name)
+  local cool = id and memory.cool and memory.cool[id]
+  return id ~= nil and (wb.cooldown(id) > 0 or cool ~= nil and c.obs.tick < cool)
+end
+
 -- Presses a spell that only works in one stance, changing stance first when
 -- that is needed. Changing keeps ten rage, enough for Pummel or Intercept,
 -- with Stance Mastery and none at all without it: then it is not worth it.
@@ -100,7 +108,9 @@ function M.fight(c)
   local it = afflicted(e.guid)
   local crowd = c.enemies(8) >= 2
   local casting = c.power >= 100 and caster_at_hand(c)
-  if casting and from(c, "Berserker Stance", "Pummel", casting, NOW) then return true end
+  -- A full rage bar is worth more than stopping a damage spell, not more than stopping a heal.
+  if casting and (c.has("Berserker Stance") or c.power <= 250 or HEALER[casting.class]) and
+     from(c, "Berserker Stance", "Pummel", casting, NOW) then return true end
 
   -- Getting to it.
   if c.dist >= 8 then
@@ -113,9 +123,11 @@ function M.fight(c)
     end
   end
   -- Back to where everything else works, but not at once: Mortal Strike,
-  -- Hamstring and Execute work here too, and another Pummel may be wanted.
+  -- Hamstring and Execute work here too, another Pummel may be wanted, and
+  -- the change costs all but ten rage.
   local battle = not c.has("Berserker Stance")
-  if not battle and since(c, "stance_at") >= 16 and c.cast("Battle Stance", nil, NOW) then
+  local dodged = c.combo(e) > 0 or c.has("Taste for Blood")
+  if not battle and since(c, "stance_at") >= 16 and (c.power <= 150 or dodged and c.power < 300) and c.cast("Battle Stance", nil, NOW) then
     memory.stance_at = o.tick
     return true
   end
@@ -131,19 +143,22 @@ function M.fight(c)
     end
   end
   local slowed = it.slow or it.root or it.stun
+  -- Rend, Hamstring on something standing still and the shouts wait while
+  -- Mortal Strike is ready and only lacks the rage: they would spend it first, every time.
+  local rich = not c.known("Mortal Strike") or c.power >= 400 or on_cooldown("Mortal Strike", c)
   local runs = e.is_player and not slowed and in_reach(c, "Hamstring")
   return (c.has("Victorious") and c.cast("Victory Rush", e))
       or (runs and e.moving and c.dot("Hamstring", e))
       or (e.health < e.max_health * 0.2 and c.cast("Execute", e))
       -- A dodge hands us a combo point on whoever dodged: that is Overpower's light.
-      or (battle and (c.combo(e) > 0 or c.has("Taste for Blood")) and c.cast("Overpower", e))
+      or (battle and dodged and c.cast("Overpower", e))
       or (battle and crowd and close and (c.cast("Sweeping Strikes") or c.cast("Bladestorm")))
       or c.cast("Mortal Strike", e)
       or c.cast("Bloodthirst", e)
-      or (runs and c.dot("Hamstring", e))
-      or (battle and e.health > e.max_health * 0.3 and c.dot("Rend", e))
-      or (c.dist <= 8 and c.buff("Battle Shout"))
-      or (battle and crowd and c.cast("Thunder Clap"))
+      or (rich and runs and c.dot("Hamstring", e))
+      or (rich and battle and e.health > e.max_health * 0.3 and c.dot("Rend", e))
+      or ((rich or c.power < 150) and c.dist <= 8 and c.buff("Battle Shout"))
+      or (rich and battle and crowd and c.cast("Thunder Clap"))
       or M.spare(c, e, crowd)
 end
 
