@@ -608,9 +608,23 @@ function M.step(obs, keep, reach)
     if u.entry == job.entry and not u.dead then unit = u break end
   end
   if not unit or unit.distance > 4.5 then
-    -- Near as the crow flies may be a long way round: once under way the
-    -- route is known, and one far longer than it looked is not worth it.
-    if not unit and not job.measured then
+    -- Near as the crow flies may be a long way round, or up a lift: the route
+    -- is looked at before setting out, and one that does not get there, or is
+    -- far longer than it looked, is not worth it.
+    if not unit and not job.measured and wb.path and npc.z then
+      local route, why = wb.path(npc.x, npc.y, npc.z)
+      if not route and why and string.find(why, "planning", 1, true) then return true end
+      job.measured = true
+      local last = route and route.points[#route.points]
+      local short = last and math.sqrt((last[1] - npc.x) ^ 2 + (last[2] - npc.y) ^ 2 + (last[3] - npc.z) ^ 2) or 0
+      if route and route.partial and short > 10 then
+        wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
+        return not finish(obs, job, 14400)                    -- An hour: a mountain does not move.
+      elseif route and route.length > travel.distance(obs, npc) * 2.5 + 150 then
+        wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
+        return not finish(obs, job, 2400)
+      end
+    elseif not unit and not job.measured then
       job.steps = obs.moving and (job.steps or 0) + 1 or 0
       if job.steps >= 4 then
         job.measured = true
