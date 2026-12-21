@@ -23,6 +23,8 @@ local side = {
   },
 }
 
+include("errands").home = side.home
+
 function decide(obs)
   if memory.resting then return end
   memory.shown = obs
