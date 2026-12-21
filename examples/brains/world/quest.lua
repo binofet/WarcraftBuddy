@@ -828,6 +828,16 @@ function M.shun(obs, foe)
 end
 
 -- Where such a crowd stood in the last three minutes.
+-- A goal in the middle of a camp we can see: more than five enemies within 30
+-- yards of it. Only a finished quest's taker is worth that.
+local function camp(obs, place)
+  local n = 0
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and apart(unit, place) < 30 then n = n + 1 end
+  end
+  return n > 5
+end
+
 local function crowded(obs, place)
   for _, c in ipairs(store().crowds or {}) do
     if obs.tick < c.till and c.map == obs.map and apart(c, place) < 45 then return true end
@@ -867,6 +877,7 @@ local function round(obs, go)
           if sea and sea.map == map and z and z < sea.z - 6 and math.abs(sea.x - x) + math.abs(sea.y - y) < 800 then return end
           -- Who takes a finished one may stand at the edge of such a place: half as wide then.
           if deadly(obs, { x = x, y = y }, quest.complete and DANGER / 2) or crowded(obs, { x = x, y = y }) then return end
+          if not quest.complete and camp(obs, { x = x, y = y }) then return end
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
