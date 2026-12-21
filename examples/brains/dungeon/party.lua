@@ -12,6 +12,7 @@
 --   enter   through the portal
 --   ready   gathering, mending and drinking before the next move
 --   walk    on to the next stop
+--   sap     before a pull: a rogue takes one enemy (`sleeper`) out of it; the others wait
 --   pull    the leader fetches a pack; the others wait at `anchor`
 --   fight
 --   down    the leader is dead; the others hold where they are
@@ -315,6 +316,45 @@ local function set_phase(obs, phase)
   end
 end
 
+-- Before a pull of two or more: one of them, not the first, that a rogue of
+-- ours could reach without passing others. True while the leader waits for it;
+-- half a minute at most, once a pull. Nothing happens where the class file
+-- cannot do it.
+local function sap(obs, pack, others)
+  if not class.can_control then return false end
+  local s = memory.sap
+  if s and s.pulls ~= (memory.run.pulls or 0) then s = nil memory.sap = nil end
+  if s and s.done then return false end
+  if not s then
+    local someone = false
+    for _, h in pairs(memory.heard) do if h.sap and obs.time - h.time < 15 and not h.dead then someone = true end end
+    if not someone or #pack < 2 then return false end
+    local best
+    for i = 2, #pack do
+      local unit, kind = pack[i], wb.creature(pack[i].entry)
+      local fine = kind ~= nil and kind.type == 7 and (kind.rank or 0) < 3 and unit.distance < 38 and
+                   not unit.moving and not field.patrols(unit)
+      for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
+      for _, other in ipairs(others) do if field.gap(other, unit) < 14 then fine = false end end
+      if fine and (not best or unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0) then best = unit end
+    end
+    s = { pulls = memory.run.pulls or 0, tick = obs.tick, guid = best and best.guid, name = best and (best.name or best.entry), done = not best }
+    memory.sap = s
+    if not best then return false end
+    say(obs, "sap: " .. s.name)
+  end
+  local waited = obs.tick - s.tick
+  local held = camp.aura(s.guid, "Sap") ~= nil   -- class.held may answer from an earlier tick
+  if held or waited > 130 or waited < 0 or not find(obs.units, s.guid) then
+    s.done, s.held = true, held
+    say(obs, string.format("sap %s after %.1f s", held and "holds" or "failed", waited / 4))
+    return false
+  end
+  memory.sleeper = s.guid
+  set_phase(obs, "sap")
+  return true
+end
+
 local function broadcast(obs)
   if not memory.changed and obs.tick % 3 ~= 0 then return end
   memory.changed = nil
@@ -422,6 +462,8 @@ end
 local function skipped(obs)
   return function(unit)
     local s = memory.skip and memory.skip[unit.guid]
+    local sapped = memory.sap
+    if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
     return s ~= nil and obs.tick >= s.tick and obs.tick - s.tick < 120 and unit.distance > s.distance * 0.6 or behind_door(obs, unit)
   end
 end
@@ -434,6 +476,7 @@ end
 local function start_run(obs)
   memory.run = { n = (memory.run.n or 0) + 1, at = obs.time, last_fight = obs.time }
   memory.stop, memory.skip, memory.seen, memory.trail, memory.door, memory.shop = 1, {}, {}, nil, nil, nil
+  memory.sap = nil
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
 end
 
@@ -643,7 +686,8 @@ local function clear(obs, foes, goal)
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
   local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
-  local why = unready(obs, pack and 22 or 30)
+  -- The rogue on its way to sap somebody is not a straggler.
+  local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   if why then
     set_phase(obs, "ready")
     -- Not beside the next lot: once a fight we go back the way we came first.
@@ -673,6 +717,7 @@ local function clear(obs, foes, goal)
       return
     end
     memory.patrol_wait = 0
+    if sap(obs, pack, others) then return end
     memory.expect = #pack
     memory.plan, memory.anchor, memory.pulling, memory.target = plan, anchor, pack[1].guid, pack[1].guid
     memory.going = nil
@@ -841,6 +886,14 @@ local function follow(obs, foes, role)
     if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
     return
   end
+  if orders.phase == "sap" and together then
+    local unit = find(obs.units, orders.sleeper)
+    if obs.class == 4 and unit and class.control and class.control(obs, unit) == "busy" then return end
+    if leader and leader.distance > 12 then
+      if not obs.moving then wb.approach(leader.guid, 6) end
+    elseif obs.moving then wb.stop() end
+    return
+  end
   if orders.phase == "pull" and together then
     if not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
     return
@@ -891,11 +944,12 @@ function decide(obs)
   local role = role_of(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
-    tell_all(string.format("hi %d %s %d %d %d %d %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+    tell_all(string.format("hi %d %s %d %d %d %d %d %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
-                           (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0))
+                           (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0,
+                           class.can_control and camp.known("Sap") and 1 or 0))
   end
   if leading then
     if obs.dead or obs.ghost then
@@ -927,7 +981,7 @@ function on_message(peer, text)
     local before = memory.heard[peer]
     if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then count("deaths") end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
-                           close = words[7] == "1", needs = words[8] == "1" }
+                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1" }
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],

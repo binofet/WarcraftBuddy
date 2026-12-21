@@ -171,7 +171,8 @@ function M.come(obs, foes, anchor, yards)
     if here then near[#near + 1] = foe else
       local n = 0
       for _, unit in ipairs(obs.units) do
-        if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 then n = n + 1 end
+        if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 and
+           not (memory.sap and memory.sap.held and memory.sap.guid == unit.guid) then n = n + 1 end
       end
       risky = math.max(risky, n)
     end
