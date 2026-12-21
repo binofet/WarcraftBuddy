@@ -333,7 +333,10 @@ local function serves(npc, need)
   return npc.stock[need] ~= nil
 end
 
-local REACH = { strong = 900, weak = 45 }
+-- How far a need is worth walking for. A weak one only when it is on the way;
+-- a vendor whose goods we have not seen is not worth a real walk.
+local REACH = { train = 900, sell = 900, repair = 400, ammo = 700, bag = 200, food = 200, drink = 200 }
+local NEARBY = 45
 
 local function choose(obs, wanted)
   local m, best, score = state(), nil, nil
@@ -341,7 +344,9 @@ local function choose(obs, wanted)
     if npc.map == obs.map and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
-        if serves(npc, need) and far <= REACH[how] and not (need == "train" and m.bad[entry]) then
+        local reach = how == "strong" and REACH[need] or NEARBY
+        if not npc.stock and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
+        if serves(npc, need) and far <= reach and not (need == "train" and m.bad[entry]) then
           use = use + (how == "strong" and 100 or 10)
         end
       end
