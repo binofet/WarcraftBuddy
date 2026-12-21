@@ -30,6 +30,19 @@ local function afflicted(guid)
   return found
 end
 
+-- Whether a passive ability has been learned (the engine's book leaves them out).
+local passives, passives_of = {}, -1
+local function trained(name)
+  local n = wb.spell_count()
+  if n ~= passives_of then
+    passives, passives_of = {}, n
+    for _, s in ipairs(wb.spellbook() or {}) do
+      if s.passive then passives[s.name] = true end
+    end
+  end
+  return passives[name] == true
+end
+
 local function carrying(c)
   for _, name in ipairs(FLAGS) do
     if c.has(name) then return true end
@@ -86,7 +99,7 @@ function M.fight(c)
           (c.cast("Blood Fury", nil, NOW) or c.cast("Berserking", nil, NOW) or
            (c.power < 40 and c.cast("Adrenaline Rush")) or c.cast("Blade Flurry") or c.cast("Killing Spree", e)))
       -- Riposte wants a parry, which only somebody swinging at us can hand us.
-      or (on_us and on_us.guid == e.guid and MELEE[e.class or 1] and c.hp < 1 and not it.stun and c.cast("Riposte", e))
+      or (trained("Parry") and on_us and on_us.guid == e.guid and MELEE[e.class or 1] and c.hp < 1 and not it.stun and c.cast("Riposte", e))
       or ((points >= 5 or (points >= 3 and left < 0.35) or (points >= 1 and left < 0.1)) and c.cast("Eviscerate", e))
       or (points >= 1 and points <= 2 and left > 0.5 and c.buff("Slice and Dice"))
       or c.cast("Sinister Strike", e)

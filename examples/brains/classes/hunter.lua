@@ -33,6 +33,15 @@ local function afflicted(guid)
   return found
 end
 
+-- Raptor Strike goes with the next swing; asking again before then cancels it.
+local function raptor(c, e)
+  local tick = c.obs.tick
+  if memory.swung and tick >= memory.swung and tick - memory.swung < 14 then return false end
+  if not c.cast("Raptor Strike", e, NEXT_SWING) then return false end
+  memory.swung = tick
+  return true
+end
+
 local function has_ranged(c)
   for _, item in ipairs(c.obs.items) do
     if item.worn and item.slot == 17 and (item.inventory_type == 15 or item.inventory_type == 26) then return true end
@@ -90,6 +99,7 @@ end
 local function sleeper(c)
   for _, unit in ipairs(c.obs.units) do
     if unit.hostile and unit.is_player and not unit.dead and unit.guid ~= c.enemy.guid and unit.distance <= 34 and
+       unit.distance >= 10 and
        (unit.targeting_me or HEALER[unit.class] and unit.casting_spell) then
       local it = afflicted(unit.guid)
       if not it.stun and not it.lost and not it.root then return unit end
@@ -108,7 +118,7 @@ function M.fight(c)
   local held = it.stun or it.root or it.lost
   local slowed = held or it.slow
   if not c.ranged then
-    return (not slowed and c.dot("Wing Clip", e)) or c.cast("Mongoose Bite", e) or c.cast("Raptor Strike", e, NEXT_SWING)
+    return (not slowed and c.dot("Wing Clip", e)) or c.cast("Mongoose Bite", e) or raptor(c, e)
   end
   if c.dist < 6 then
     -- In its face: slow it, walk off, and swing until that is possible.
@@ -120,7 +130,7 @@ function M.fight(c)
         or (e.targeting_me and not held and (c.cast("Frost Trap") or c.cast("Freezing Trap") or c.cast("Immolation Trap")))
         or (slowed and not me.root and c.back_off(16))
         or c.cast("Mongoose Bite", e)
-        or c.cast("Raptor Strike", e, NEXT_SWING)
+        or raptor(c, e)
   end
   if memory.shot ~= e.guid or o.tick - (memory.shot_at or 0) > 40 or o.tick < (memory.shot_at or 0) then
     if c.cast("Auto Shot", e, NEXT_SWING) then

@@ -32,15 +32,30 @@ local function afflicted(guid)
   return found
 end
 
+-- Whether a passive ability has been learned (the engine's book leaves them out).
+local passives, passives_of = {}, -1
+local function trained(name)
+  local n = wb.spell_count()
+  if n ~= passives_of then
+    passives, passives_of = {}, n
+    for _, s in ipairs(wb.spellbook() or {}) do
+      if s.passive then passives[s.name] = true end
+    end
+  end
+  return passives[name] == true
+end
+
 local function in_reach(c, name)
   local range = c.range(name)
   return range and c.dist <= math.max(range, 5) - 0.5
 end
 
 -- Presses a spell that only works in one stance, changing stance first when
--- that is needed. Changing keeps no more than ten rage.
+-- that is needed. Changing keeps ten rage, enough for Pummel or Intercept,
+-- with Stance Mastery and none at all without it: then it is not worth it.
 local function from(c, stance, name, target, opts)
   if c.has(stance) or not c.known(stance) then return c.cast(name, target, opts) end
+  if stance ~= "Battle Stance" and not trained("Stance Mastery") then return false end
   if not c.ready(name) or not (c.free or opts and opts.off_gcd) then return false end
   return c.cast(stance, nil, NOW)
 end
@@ -80,18 +95,19 @@ function M.fight(c)
   if c.dist >= 8 then
     if not o.in_combat then
       if from(c, "Battle Stance", "Charge", e) then return true end
-    elseif c.dist <= 24 and c.known("Intercept") and c.ready("Bloodrage") and c.power < 100 and c.hp > 0.4 then
+    elseif c.dist <= 24 and c.ready("Intercept") and trained("Stance Mastery") and c.ready("Bloodrage") and c.power < 100 and c.hp > 0.4 then
       return c.cast("Bloodrage", nil, NOW)
-    elseif c.dist <= 24 and c.dist >= 9 and c.power >= 100 and from(c, "Berserker Stance", "Intercept", e) then
+    elseif c.dist <= 23 and c.dist >= 12 and c.power >= 100 and from(c, "Berserker Stance", "Intercept", e) then
       return true
     end
   end
   -- Back to where everything else works, once there is nothing left to do here.
-  if c.has("Berserker Stance") and c.cast("Battle Stance", nil, NOW) then return true end
+  local battle = not c.has("Berserker Stance")
+  if not battle and c.cast("Battle Stance", nil, NOW) then return true end
 
   -- Staying alive.
   if (c.hp < 0.5 and c.enemies(8) >= 2 or c.hp < 0.3 and close) and c.cast("Intimidating Shout", e) then return true end
-  if c.hp < 0.4 and c.pressed_by_melee(8) and c.cast("Retaliation") then return true end
+  if battle and c.hp < 0.4 and c.pressed_by_melee(8) and c.cast("Retaliation") then return true end
 
   if c.dist <= 8 then
     if c.power < 300 and c.hp > 0.35 and c.cast("Bloodrage", nil, NOW) then return true end
@@ -105,14 +121,14 @@ function M.fight(c)
       or (runs and e.moving and c.dot("Hamstring", e))
       or (e.health < e.max_health * 0.2 and c.cast("Execute", e))
       -- A dodge hands us a combo point on whoever dodged: that is Overpower's light.
-      or ((c.combo(e) > 0 or c.has("Taste for Blood")) and c.cast("Overpower", e))
-      or (crowd and close and (c.cast("Sweeping Strikes") or c.cast("Bladestorm")))
+      or (battle and (c.combo(e) > 0 or c.has("Taste for Blood")) and c.cast("Overpower", e))
+      or (battle and crowd and close and (c.cast("Sweeping Strikes") or c.cast("Bladestorm")))
       or c.cast("Mortal Strike", e)
       or c.cast("Bloodthirst", e)
       or (runs and c.dot("Hamstring", e))
-      or (e.health > e.max_health * 0.3 and c.dot("Rend", e))
+      or (battle and e.health > e.max_health * 0.3 and c.dot("Rend", e))
       or (c.dist <= 8 and c.buff("Battle Shout"))
-      or (crowd and c.cast("Thunder Clap"))
+      or (battle and crowd and c.cast("Thunder Clap"))
       or M.spare(c, e, crowd)
 end
 
