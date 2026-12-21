@@ -6,6 +6,9 @@
 --   class.fight(obs, enemy)   -- position and press; false if this class has no file
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
+--   class.control(obs, unit)  -- put that one enemy out of the fight: "busy", "held" or nil
+--   class.can_control(obs, unit)  -- whether this character could do that now
+--   class.held(guid)          -- asleep, sapped or frozen: any damage would wake it
 --   class.travel(obs, how)    -- running: speed, freedom; true: order no move this tick
 --
 -- A class file (classes/<name>.lua) returns a table:
@@ -15,6 +18,9 @@
 --   fight    function(c) -> true when it pressed something
 --   rest     function(c), optional
 --   support  function(c), optional
+--   control  function(c, unit), optional: see M.control; can_control goes with it
+--   evade    function(c), optional: called first in a fight; true when it is
+--            getting away, and then nothing else is ordered
 --   travel   function(c), optional: speed on the way somewhere (see M.travel)
 --   ride_to  how close it rides to an enemy before getting off (14 yards)
 --
@@ -210,6 +216,30 @@ end
 
 -- Whether we have given up on a unit for now: no line of sight to it from
 -- anywhere we could reach. Policies choosing a target should pass it over.
+-- Control that any damage ends.
+local BRITTLE = { "Sap", "Freezing Trap Effect", "Freezing Arrow Effect", "Polymorph", "Wyvern Sting", "Repentance",
+                  "Hibernate", "Shackle Undead", "Blind", "Gouge" }
+function M.held(guid)
+  for _, name in ipairs(BRITTLE) do
+    if c.aura(guid, name) then return true end
+  end
+  return false
+end
+
+-- Blows that land on everything around: not pressed next to somebody asleep.
+local AREA = { ["Thunder Clap"] = true, ["Cleave"] = true, ["Whirlwind"] = true, ["Sweeping Strikes"] = true,
+               ["Bladestorm"] = true, ["Blade Flurry"] = true, ["Fan of Knives"] = true, ["Consecration"] = true,
+               ["Multi-Shot"] = true, ["Explosive Trap"] = true, ["Volley"] = true }
+local function sleeper_near(target)
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and (not target or u.guid ~= target.guid) and
+       (u.distance < 10 or target and (u.x - target.x) ^ 2 + (u.y - target.y) ^ 2 < 100) and M.held(u.guid) then
+      return true
+    end
+  end
+  return false
+end
+
 function M.avoided(o, guid)
   local till = memory.avoid and memory.avoid[guid]
   return till ~= nil and o.tick < till and till - o.tick < 5000
@@ -264,6 +294,7 @@ end
 -- has no cast time (channels). opts.repeating: it keeps firing by itself
 -- (Auto Shot) and never reports a launch. Returns true when it used the tick.
 function c.cast(name, target, opts)
+  if AREA[name] and sleeper_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
   if not c.free and not (opts and opts.off_gcd) then return false end
   local s = book[name]
@@ -417,6 +448,7 @@ function M.fight(o, e)
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
+  if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
   if not ranged and obs.attack_target ~= e.guid then wb.attack(e.guid) end
   local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
@@ -643,6 +675,28 @@ function M.travel(o, how)
   if memory.pressed_at ~= o.tick then return true end   -- it stopped us, to cast next tick
   local f = fact(memory.pressed_spell)
   return f ~= nil and f.cast_time > 0
+end
+
+-- Takes one chosen enemy out of the fight: a rogue saps it, a hunter freezes
+-- it in a trap. The policy says whom, and calls this every tick before it does
+-- anything else. "busy": working on it, order nothing else this tick. "held":
+-- it is out of the fight, hit something else. nil: not possible now, go on.
+function M.control(o, unit)
+  begin(o, unit)
+  local cls = class_of()
+  if not cls or not cls.control or unit.dead then return nil end
+  if M.held(unit.guid) then return "held" end
+  if not cls.can_control(c, unit) then return nil end
+  if c.waiting then return "busy" end
+  if is_mounted() then wb.dismount() return "busy" end
+  c.closing, c.ranged = false, false
+  return cls.control(c, unit) and "busy" or nil
+end
+
+function M.can_control(o, unit)
+  begin(o, unit)
+  local cls = class_of()
+  return cls ~= nil and cls.can_control ~= nil and cls.can_control(c, unit) or false
 end
 
 function M.support(o)

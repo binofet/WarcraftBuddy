@@ -68,6 +68,83 @@ function M.travel(c)
       or false
 end
 
+-- Whether a unit is fighting somebody.
+local function fighting(unit) return math.floor((unit.unit_flags or 0) / 0x80000) % 2 == 1 end
+
+-- Sap: from stealth, on somebody not fighting yet. Humanoids only, until the
+-- last rank adds beasts, dragonkin and demons.
+function M.can_control(c, unit)
+  if not c.known("Sap") or c.obs.in_combat or fighting(unit) or carrying(c) then return false end
+  if unit.is_player then return true end
+  local kind = wb.creature and wb.creature(unit.entry)
+  return kind ~= nil and (kind.type == 7 or c.obs.level >= 71 and kind.type >= 1 and kind.type <= 3)
+end
+
+function M.control(c, unit)
+  local tick = c.obs.tick
+  local job = memory.sapping
+  if not job or job.guid ~= unit.guid or tick < job.tick or tick - job.tick > 400 then
+    job = { guid = unit.guid, tick = tick }
+    memory.sapping = job
+  end
+  if tick - job.tick > 120 then return false end     -- half a minute and no Sap: leave it
+  wb.stop_attack()
+  if not (c.has("Stealth") or c.has("Vanish")) then
+    if c.cast("Stealth", nil, NOW) then return true end
+    return unit.distance > 15      -- wait for it to be ready, but not under its nose
+  end
+  memory.hid = tick
+  if unit.distance > 4 then
+    if not c.obs.moving or tick % 4 == 0 then wb.approach(unit.guid, 2.5) end
+    return true
+  end
+  if math.abs(unit.bearing or 0) > 1 then wb.face_unit(unit.guid) return true end
+  c.cast("Sap", unit)
+  return true
+end
+
+-- After Vanish or a Blind to get away: put distance between us and them
+-- instead of opening again at a quarter of our health.
+function M.evade(c)
+  local o = c.obs
+  local at = memory.fled
+  if not at or o.tick < at or o.tick - at > 60 or c.hp > 0.6 then return false end
+  local hidden = c.has("Vanish") or c.has("Stealth")
+  if not hidden and (memory.fled_by ~= "Blind" or o.tick - at > 32) then return false end
+  wb.stop_attack()
+  if hidden then memory.hid = o.tick end
+  if c.enemies(25) == 0 then return true end
+  if not hidden then c.cast("Sprint", nil, NOW) end
+  if o.moving and memory.backed and o.tick - memory.backed < 12 then return true end
+  c.back_off(25)
+  return true
+end
+
+-- Presses something to get away with, and remembers that we did.
+local function flee(c, name, target, opts)
+  if not c.cast(name, target, opts) then return false end
+  if memory.pressed_at == c.obs.tick then memory.fled, memory.fled_by = c.obs.tick, name end
+  return true
+end
+
+-- Whether some spell on us can be thrown off with Cloak of Shadows.
+local function hexed(c)
+  for _, a in ipairs(wb.auras(c.obs.guid) or {}) do
+    local f = a.harmful and wb.spell(a.spell)
+    if f and f.dispel == 1 then return true end
+  end
+  return false
+end
+
+-- Somebody else within reach who has not joined the fight, seen from stealth.
+local function bystander(c, e)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and unit.is_player and not unit.dead and unit.guid ~= e.guid and unit.distance <= 4.5 and
+       not fighting(unit) then return unit end
+  end
+  return nil
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
@@ -77,7 +154,11 @@ function M.fight(c)
   -- Stealth's ten seconds start when it ends, not when it was pressed.
   if c.has("Stealth") then memory.hid = o.tick end
   local shown = not memory.hid or o.tick < memory.hid or o.tick - memory.hid > 42
-  if c.has("Stealth") or c.has("Vanish") then return open(c, e) end
+  if c.has("Stealth") or c.has("Vanish") then
+    local spare = c.known("Sap") and not o.in_combat and bystander(c, e)
+    if spare and c.cast("Sap", spare) then return true end
+    return open(c, e)
+  end
   local left = e.health / math.max(e.max_health, 1)
   -- Creeping up is slow: only on somebody fresh and far enough off to be worth it.
   if shown and not o.in_combat and c.dist > 12 and left > 0.6 and not carrying(c) and c.cast("Stealth", nil, NOW) then return true end
@@ -89,7 +170,9 @@ function M.fight(c)
   local second = c.hp < 0.7 and other(c, 9.5)
   return c.interrupt("Kick")
       or (c.known("Kick") and not c.ready("Kick") and e.casting_spell and (e.cast_remaining or 0) > 0.4 and c.cast("Gouge", e))
-      or (c.hp < 0.25 and on_us and not carrying(c) and c.cast("Vanish", nil, NOW))
+      or (c.hp < 0.25 and (on_us or e.targeting_me) and not carrying(c) and flee(c, "Vanish", nil, NOW))
+      or (c.hp < 0.3 and on_us and not c.ready("Vanish") and flee(c, "Blind", on_us))
+      or (c.hp < 0.5 and hexed(c) and c.cast("Cloak of Shadows"))
       or (c.hp < 0.6 and on_us and c.cast("Evasion", nil, NOW))
       or (second and c.cast("Blind", second))
       or (c.dist > 10 and c.cast("Sprint", nil, NOW))
