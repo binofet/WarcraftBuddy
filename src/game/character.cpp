@@ -830,7 +830,34 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   return true;
 }
 
+// The game client tells the server when it walks into one of the map's
+// trigger volumes; captures and doorways depend on it. Told once per entry.
+void Character::check_area_triggers() {
+  if (!spells_ || !conn_ || state_ != State::in_world) return;
+  if (triggers_map_ != self_.map) {
+    triggers_ = spells_->area_triggers(self_.map);
+    triggers_map_ = self_.map;
+    inside_triggers_.clear();
+  }
+  if (triggers_.empty()) return;
+  Vec3 at = mover_.position();
+  for (const AreaTrigger& t : triggers_) {
+    auto it = std::find(inside_triggers_.begin(), inside_triggers_.end(), t.id);
+    bool in = t.contains(at.x, at.y, at.z);
+    if (in && it == inside_triggers_.end()) {
+      inside_triggers_.push_back(t.id);
+      Writer w(4);
+      w.u32(t.id);
+      conn_->send(op::CMSG_AREATRIGGER, w);
+      WB_DEBUG(name(), "entered area trigger %u", t.id);
+    } else if (!in && it != inside_triggers_.end()) {
+      inside_triggers_.erase(it);
+    }
+  }
+}
+
 void Character::brain_tick() {
+  check_area_triggers();
   if (!brain_ || brain_paused_ || stopping_ || state_ != State::in_world || !mover_.placed()) return;
   SelfView self{self_.guid, self_.map, self_.level, self_.cls, self_.race, attacking_, attack_target_};
   auto begin = std::chrono::steady_clock::now();
@@ -967,6 +994,7 @@ void Character::names_tick() {
   if (state_ != State::in_world || !conn_) return;
   auto upkeep_begin = std::chrono::steady_clock::now();
   if (errands_.bg_active() && ++score_ticks_ % 5 == 0) errands_.ask_scores();
+  check_area_triggers();
   for (const Entity& e : world_.entities()) {
     if (e.type == ObjectType::unit) Names::get().creature(e.entry());
     else if (e.type == ObjectType::item || e.type == ObjectType::container) Names::get().item(e.entry());

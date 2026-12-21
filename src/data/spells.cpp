@@ -1,5 +1,7 @@
 #include "data/spells.h"
 
+#include <cmath>
+
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -92,10 +94,11 @@ SpellData::SpellData(const std::string& dir) {
   map(dir + "/SpellCastTimes.dbc", 2, &cast_times_);
   map(dir + "/SpellRange.dbc", 5, &ranges_);
   map(dir + "/Lock.dbc", 33, &locks_);
+  map(dir + "/AreaTrigger.dbc", 10, &areas_);
 }
 
 SpellData::~SpellData() {
-  for (Table* t : {&spell_, &cast_times_, &ranges_, &locks_})
+  for (Table* t : {&spell_, &cast_times_, &ranges_, &locks_, &areas_})
     if (t->base) munmap(const_cast<uint8_t*>(t->base), t->size);
 }
 
@@ -126,6 +129,29 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   }
   *out = s;
   return true;
+}
+
+bool AreaTrigger::contains(float px, float py, float pz) const {
+  float dx = px - x, dy = py - y, dz = pz - z;
+  if (radius > 0) return dx * dx + dy * dy + dz * dz <= radius * radius;
+  float c = std::cos(-box_o), s = std::sin(-box_o);
+  float lx = dx * c - dy * s, ly = dx * s + dy * c;
+  return std::fabs(lx) <= box_x / 2 && std::fabs(ly) <= box_y / 2 && std::fabs(dz) <= box_z / 2;
+}
+
+std::vector<AreaTrigger> SpellData::area_triggers(uint32_t map) const {
+  std::vector<AreaTrigger> out;
+  for (uint32_t i = 0; i < areas_.records; ++i) {
+    const uint8_t* r = areas_.record(i);
+    if (u32_at(r, 1) != map) continue;
+    AreaTrigger t;
+    t.id = u32_at(r, 0);
+    float f[8];
+    std::memcpy(f, r + 8, sizeof(f));
+    t.x = f[0], t.y = f[1], t.z = f[2], t.radius = f[3], t.box_x = f[4], t.box_y = f[5], t.box_z = f[6], t.box_o = f[7];
+    out.push_back(t);
+  }
+  return out;
 }
 
 bool SpellData::lock_accepts(uint32_t lock_id, uint32_t lock_type) const {

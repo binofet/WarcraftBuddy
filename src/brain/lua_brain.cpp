@@ -736,6 +736,13 @@ class LuaBrain final : public Brain {
     lua_pushnumber(L, v);
     return 1;
   }
+  // wb.match_ended(): "alliance" or "horde" once the battle is decided, else nil.
+  static int l_match_ended(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands || !errands->scores().known || !errands->scores().ended) return 0;
+    lua_pushstring(L, errands->scores().winner ? "alliance" : "horde");
+    return 1;
+  }
   // wb.scores(): the last scoreboard the server sent (asked for every few seconds in a battle), or nil.
   static int l_scores(lua_State* L) {
     LuaBrain* brain = self(L);
@@ -973,7 +980,7 @@ class LuaBrain final : public Brain {
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
-        {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"trainer", l_trainer}, {"learn", l_learn},
+        {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

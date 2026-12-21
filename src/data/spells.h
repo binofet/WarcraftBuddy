@@ -6,6 +6,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <string_view>
 
 namespace wb {
@@ -30,6 +31,15 @@ struct SpellInfo {
   uint32_t cost_for(uint32_t base_mana) const { return cost + cost_percent * base_mana / 100; }
 };
 
+// A place the game client reports walking into (AreaTrigger.dbc): flag
+// captures, instance doors, and the like.
+struct AreaTrigger {
+  uint32_t id = 0;
+  float x = 0, y = 0, z = 0, radius = 0;       // A sphere when radius > 0,
+  float box_x = 0, box_y = 0, box_z = 0, box_o = 0;  // else a turned box (full lengths).
+  bool contains(float px, float py, float pz) const;
+};
+
 class SpellData {
  public:
   explicit SpellData(const std::string& dbc_dir);
@@ -40,6 +50,7 @@ class SpellData {
   bool ok() const { return spell_.records != 0; }
   size_t count() const { return spell_.records; }
   bool find(uint32_t id, SpellInfo* out) const;
+  std::vector<AreaTrigger> area_triggers(uint32_t map) const;
   // Whether a lock (from an object's template) yields to this kind of opening.
   bool lock_accepts(uint32_t lock_id, uint32_t lock_type) const;
   // "Holy Light (Rank 1)", or "" when unknown.
@@ -56,7 +67,7 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table spell_, cast_times_, ranges_, locks_;
+  Table spell_, cast_times_, ranges_, locks_, areas_;
 };
 
 // The process-wide instance for a directory; null when the directory has no

@@ -178,6 +178,11 @@ class Character : public ActionSink {
   Looter looter_;
   Errands errands_;
   uint32_t score_ticks_ = 0;
+  // Area triggers on the current map, and the ones the character is standing in.
+  void check_area_triggers();
+  std::vector<AreaTrigger> triggers_;
+  uint32_t triggers_map_ = ~0u;
+  std::vector<uint32_t> inside_triggers_;
   // An approach keeps following its unit while that unit moves.
   uint64_t chase_guid_ = 0, chase_replans_ = 0, corpse_asked_ms_ = 0;
   float chase_range_ = 0;

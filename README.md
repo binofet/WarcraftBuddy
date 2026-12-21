@@ -85,10 +85,14 @@ pages every `wb` process shares.
   its quest launched and showed an empty crate; a crate with its quest has
   not been tried.
 
-- Battlegrounds: queueing, the invitation, entering, leaving, the
-  scoreboard, the map's world states and spirit guides are written and pass
-  offline tests. Live, only world states have been seen: the test characters
-  are below level 10, and the realm answers their queue request with silence.
+- Battlegrounds: a 10v10 Warsong Gulch and a 15v15 Arathi Basin ran at the
+  same time, every one of the 50 players a `wb` character on a Lua policy
+  (`examples/brains/warsong.lua`, `arathi.lua`). Queueing, invitations,
+  entering, the scoreboard, world states, spirit guides, flag pickups, flag
+  captures (through area triggers) and banner assaults all worked. The four
+  processes (10, 10, 15 and 15 characters; one thread each) together used
+  about 31 ms of CPU per second, and about 0.7 MB of private memory per
+  character. Neither match had finished when this was written.
 
 A brain tick is the main running cost. In a tight loop a Lua tick takes about
 0.06 ms, but a character sleeps between ticks and wakes to cold caches, and
