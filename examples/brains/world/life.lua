@@ -72,8 +72,13 @@ local function recover(obs)
   -- Seven minutes a ghost: take the spirit healer. Up to level ten that leaves
   -- no sickness, but it wears the gear by a quarter: only when the body is far
   -- or lies where we were just killed twice.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or corpse and corpse.distance > 400))
-  if long or not corpse or not corpse.same_map then
+  -- Settled once: on the way to one of the two the distances change.
+  if s.far == nil and corpse then s.far = corpse.distance > 400 end
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or s.far))
+  s.seeking = long and (s.seeking or obs.tick) or nil
+  -- A minute after the healer without reaching it: walk to the body, then try once more.
+  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map
+  if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer and (s.healer_tries or 0) < 8 then
         if unit.distance > 4 then
@@ -277,7 +282,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer = nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far = nil, nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
