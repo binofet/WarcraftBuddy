@@ -122,7 +122,7 @@ class Errands {
   // Selling and buying go to the vendor whose list was last received.
   uint64_t sell(uint64_t item, uint32_t count, uint64_t now_ms);
   uint64_t buy(uint32_t entry, uint32_t count, uint64_t now_ms);
-  uint64_t repair(uint64_t npc, uint64_t now_ms);
+  uint64_t repair(uint64_t npc, uint64_t now_ms, uint64_t item = 0);   // item 0: everything damaged.
   uint64_t quest_hello(uint64_t npc, uint64_t now_ms);
   uint64_t quest_accept(uint64_t npc, uint32_t quest, uint64_t now_ms);
   uint64_t quest_turn_in(uint64_t npc, uint32_t quest, uint32_t choice, uint64_t now_ms);

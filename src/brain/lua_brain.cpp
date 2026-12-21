@@ -184,6 +184,8 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "slot", static_cast<double>(it.slot));
     set(L, "worn", it.worn != 0);
     set(L, "damaged", it.damaged != 0);
+    set(L, "durability", static_cast<double>(it.durability));
+    set(L, "max_durability", static_cast<double>(it.max_durability));
     set(L, "quality", static_cast<double>(it.quality));
     if (const ItemName* info = Names::get().item(it.entry)) set(L, "name", info->name.c_str());
     if (it.known) {
@@ -713,7 +715,14 @@ class LuaBrain final : public Brain {
     return errand(L, kBuy, false, static_cast<uint32_t>(luaL_checknumber(L, 1)),
                   static_cast<float>(luaL_optnumber(L, 2, 1)));
   }
-  static int l_repair(lua_State* L) { return errand(L, kRepair, true, 0, 0); }
+  // wb.repair(npc[, item guid]): mend everything, or the one item named (what a thin purse can afford).
+  static int l_repair(lua_State* L) {
+    Action a{};
+    a.kind = kRepair;
+    a.guid = check_guid(L, 1);
+    if (!lua_isnoneornil(L, 2)) a.target = check_guid(L, 2);
+    return finish(L, a);
+  }
   static int l_quest_hello(lua_State* L) { return errand(L, kQuestHello, true, 0, 0); }
   static int l_quest_accept(lua_State* L) {
     return errand(L, kQuestAccept, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
@@ -936,6 +945,15 @@ class LuaBrain final : public Brain {
     a.spell = static_cast<uint32_t>(luaL_checknumber(L, 2));
     const char* kind = luaL_optstring(L, 3, "spell");
     a.flags = kind[0] == 'i' ? 0x80 : 0;
+    return finish(L, a);
+  }
+  // wb.destroy(item guid[, count]): throws the item away for good (the whole stack without a count).
+  // The item leaving obs.items is the proof; the server says nothing on success.
+  static int l_destroy(lua_State* L) {
+    Action a{};
+    a.kind = kDestroyItem;
+    a.guid = check_guid(L, 1);
+    a.param = static_cast<float>(luaL_optnumber(L, 2, 0));
     return finish(L, a);
   }
   static int l_quest_drop(lua_State* L) {   // wb.quest_drop(quest id): abandon a quest in our log.
@@ -1435,7 +1453,7 @@ class LuaBrain final : public Brain {
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

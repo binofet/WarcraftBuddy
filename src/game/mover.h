@@ -57,6 +57,14 @@ class Mover {
   // sends what is around the new spot only once it has heard this.
   void report();
 
+  // The server is moving our body itself (a fear, a charge, a scripted walk):
+  // `self` is our entity after its monster move. We follow that path and send
+  // nothing until it ends; any walk of our own ends quietly.
+  void carry(const Entity& self);
+  // The server holds our body: it is moving us, or has taken control away
+  // (feared, charmed). It ignores our movement packets, so no walk starts.
+  bool held();
+
   // Server-forced movement changes. Returns true when the opcode was one of
   // them, whether or not it concerned us.
   bool handle(uint16_t opcode, ByteView body);
@@ -95,6 +103,9 @@ class Mover {
   Loop::TimerId timer_ = 0;
   Loop::TimerId land_timer_ = 0;
   uint64_t packets_sent_ = 0;
+  std::array<float, 4> fall_{};  // While falling: vertical speed, sine, cosine, horizontal speed.
+  Entity carry_;                 // Its spline is the path the server is moving us along; empty when it is not.
+  uint64_t control_lost_ms_ = 0;  // When the server took control away; 0 while it is ours.
 };
 
 }  // namespace wb

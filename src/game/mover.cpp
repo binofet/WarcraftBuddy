@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "base/log.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -58,6 +59,27 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation) {
   orientation_ = orientation;
   flags_ &= moveflag::kRoot;
   last_ms_ = Loop::clock_ms();
+  carry_.spline = {};
+  control_lost_ms_ = 0;
+}
+
+void Mover::carry(const Entity& self) {
+  if (!placed()) return;
+  if (moving()) end(false, "moved by the server");
+  flags_ &= moveflag::kRoot;
+  position_ = self.position;
+  orientation_ = self.orientation;
+  carry_.position = self.position;
+  carry_.spline = self.spline;   // Empty: the server stopped us where we are.
+  last_ms_ = Loop::clock_ms();
+}
+
+// Control taken away and never given back would hold us for ever, so it is
+// believed for 45 s at most (the longest fear or charm is shorter).
+bool Mover::held() {
+  advance();
+  if (control_lost_ms_ && Loop::clock_ms() - control_lost_ms_ > 45000) control_lost_ms_ = 0;
+  return !carry_.spline.path.empty() || control_lost_ms_ != 0;
 }
 
 void Mover::reset() {
@@ -73,9 +95,21 @@ void Mover::reset() {
 }
 
 void Mover::write_info(Writer& w) const {
+  // The server drops a packet holding a float that is not a number, without a word to us.
+  if (!(std::isfinite(position_.x) && std::isfinite(position_.y) && std::isfinite(position_.z) &&
+        std::isfinite(orientation_))) {
+    static uint64_t seen = 0;
+    if (seen++ % 200 == 0)
+      WB_WARN("mover", "guid %llx: position %.2f %.2f %.2f facing %.3f is not finite (flags %x, %zu waypoints, %llu so far)",
+              static_cast<unsigned long long>(guid_), position_.x, position_.y, position_.z, orientation_, flags_,
+              path_.size(), static_cast<unsigned long long>(seen));
+  }
   w.u32(flags_).u16(0).u32(hooks_.ticks() + static_cast<uint32_t>(stamp_offset_ms_));
   w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
   w.u32(0);  // Fall time.
+  // A falling body states its fall; the server reads these four whenever the flag is set,
+  // and drops the whole packet as malformed without them.
+  if (flags_ & moveflag::kFalling) w.f32(fall_[0]).f32(fall_[1]).f32(fall_[2]).f32(fall_[3]);
 }
 
 void Mover::report() {
@@ -83,7 +117,7 @@ void Mover::report() {
 }
 
 void Mover::send_move(uint16_t opcode) {
-  Writer w(48);
+  Writer w(64);
   write_packed(w, guid_);
   write_info(w);
   if (hooks_.send(opcode, w)) ++packets_sent_;
@@ -107,6 +141,11 @@ void Mover::advance() {
   uint64_t now = Loop::clock_ms();
   uint64_t elapsed = now - last_ms_;
   last_ms_ = now;
+  if (!carry_.spline.path.empty()) {
+    position_ = carry_.position_at(now);
+    if (!carry_.spline.active(now)) carry_.spline = {};
+    return;
+  }
   if (path_.empty() || rooted() || elapsed == 0) return;
   float budget = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun] *
                  static_cast<float>(elapsed) / 1000.0f;
@@ -163,7 +202,7 @@ void Mover::on_timer() {
 }
 
 bool Mover::follow(std::vector<Vec3> path) {
-  if (!placed() || path.size() < 2) return false;
+  if (!placed() || path.size() < 2 || held()) return false;
   for (const Vec3& p : path)
     if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
   if (moving()) {
@@ -234,6 +273,16 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     if (moving()) schedule();
     return true;
   }
+  if (opcode == op::SMSG_CLIENT_CONTROL_UPDATE) {
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    bool ours = r.u8() != 0;
+    if (!r.ok() || guid != guid_) return true;
+    advance();
+    if (!ours && moving()) end(false, "the server took control");
+    control_lost_ms_ = ours ? 0 : Loop::clock_ms();
+    return true;
+  }
   if (opcode == op::SMSG_FORCE_MOVE_ROOT || opcode == op::SMSG_FORCE_MOVE_UNROOT) {
     Reader r(body);
     uint64_t guid = r.packed_guid();
@@ -281,19 +330,32 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
     if (hooks_.finished) hooks_.finished(false, "knocked back");
   }
   flags_ = (flags_ & moveflag::kRoot) | moveflag::kFalling;
+  fall_ = {vertical, sin_angle, cos_angle, horizontal};
   Writer w(80);
   write_packed(w, guid_);
   w.u32(counter);
-  w.u32(flags_).u16(0).u32(hooks_.ticks() + static_cast<uint32_t>(stamp_offset_ms_));
-  w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
-  w.u32(0);
-  w.f32(vertical).f32(sin_angle).f32(cos_angle).f32(horizontal);
+  write_info(w);
   hooks_.send(op::CMSG_MOVE_KNOCK_BACK_ACK, w);
 
   float air_seconds = 2.0f * std::fabs(vertical) / kGravity;
+  // A free throw would carry us this far; a wall or a drop stops a real
+  // body sooner. Walk the line a yard at a time and land on the last spot
+  // that is still walkable ground.
+  float reach = horizontal * air_seconds;
   Vec3 landing = position_;
-  landing.x += cos_angle * horizontal * air_seconds;
-  landing.y += sin_angle * horizontal * air_seconds;
+  if (hooks_.ground && std::isfinite(reach)) {
+    int steps = static_cast<int>(std::fabs(reach)) + 1;
+    if (steps > 60) steps = 60;
+    for (int i = 1; i <= steps; ++i) {
+      float d = reach * static_cast<float>(i) / static_cast<float>(steps);
+      Vec3 probe{position_.x + cos_angle * d, position_.y + sin_angle * d, landing.z};
+      if (!hooks_.ground(&probe)) break;
+      landing = probe;
+    }
+  } else {
+    landing.x += cos_angle * reach;
+    landing.y += sin_angle * reach;
+  }
   loop_.cancel(land_timer_);
   land_timer_ = loop_.after(static_cast<uint64_t>(air_seconds * 1000.0f) + 1, [this, landing] {
     land_timer_ = 0;
