@@ -3,7 +3,7 @@
 //
 // The client is authoritative for its own position in this protocol. Mover
 // walks a path at the current speed, wakes only when there is something to
-// say (a heartbeat every 500 ms, a turn at a waypoint, the stop on arrival),
+// say (a heartbeat every 100 ms, a turn at a waypoint, the stop on arrival),
 // and answers the server's forced changes: speed, root, knockback.
 #pragma once
 #include <functional>
