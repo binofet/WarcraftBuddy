@@ -23,6 +23,7 @@
 #include "game/names.h"
 #include "game/party.h"
 #include "nav/nav.h"
+#include "spectator/activity.h"
 #include "spectator/spectator.h"
 #include "game/world.h"
 #include "net/auth.h"
@@ -249,6 +250,9 @@ class Character : public ActionSink {
   uint64_t route_guid_ = 0;
   std::string route_reply_;
   Spectator spectator_;
+  ActivityTee activity_{&spectator_};
+  uint32_t logins_ = 0;          // Times this process has entered the world as this character.
+  std::string discover_text();
   std::unique_ptr<Brain> brain_;
   std::string brain_spec_ = "none";
   bool brain_paused_ = false;

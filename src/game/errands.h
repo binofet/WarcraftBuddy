@@ -88,7 +88,8 @@ struct BgSlot {
   uint8_t arena_type = 0;
   uint8_t team = 0;             // In progress: 1 alliance, 0 horde.
   uint32_t type = 0;            // 1 Alterac Valley, 2 Warsong Gulch, 3 Arathi Basin, 32 random...
-  uint32_t instance = 0, map = 0;
+  uint32_t instance = 0, map = 0;  // The instance number restarts in every level bracket.
+  uint8_t min_level = 0;          // The bracket's lowest level.
   uint32_t time_ms = 0;         // Queued: time waited. Invited: time left to enter. In progress: elapsed.
   uint32_t average_wait_ms = 0;
   uint64_t since_ms = 0;        // When the server said so.
@@ -145,6 +146,9 @@ class Errands {
   const BgSlot* bg_active() const;              // The battle the character is in.
   const BgScores& scores() const { return scores_; }
   const std::unordered_map<uint32_t, int32_t>& world_states() const { return world_states_; }
+  // Changes to a state already known: score, flag and node events in a battleground.
+  uint64_t world_state_changes() const { return world_state_changes_; }
+  uint64_t world_state_changed_ms() const { return world_state_changed_ms_; }
   int32_t world_state(uint32_t id, bool* known = nullptr) const;
   uint64_t spirit_raise_at_ms() const { return spirit_raise_at_ms_; }
   bool ghost() const;
@@ -189,6 +193,7 @@ class Errands {
   std::array<BgSlot, 3> bg_slots_;
   BgScores scores_;
   std::unordered_map<uint32_t, int32_t> world_states_;
+  uint64_t world_state_changes_ = 0, world_state_changed_ms_ = 0;
   uint64_t spirit_raise_at_ms_ = 0;
 };
 

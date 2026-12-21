@@ -3,6 +3,8 @@
 // request is read from what the server then says about the queue slot.
 #include "base/bytes.h"
 #include "game/errands.h"
+
+#include "base/loop.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -90,7 +92,7 @@ bool Errands::handle_battlefield(uint16_t opcode, ByteView body, uint64_t now_ms
         r.u8();
         s.type = r.u32();
         r.u16();
-        r.u8(), r.u8();  // Level bracket.
+        s.min_level = r.u8(), r.u8();  // Level bracket.
         s.instance = r.u32();
         r.u8();          // Rated.
         uint32_t status = r.u32();
@@ -167,7 +169,12 @@ bool Errands::handle_battlefield(uint16_t opcode, ByteView body, uint64_t now_ms
     case op::SMSG_UPDATE_WORLD_STATE: {
       uint32_t id = r.u32();
       int32_t value = static_cast<int32_t>(r.u32());
-      if (r.ok()) world_states_[id] = value;
+      if (r.ok()) {
+        auto it = world_states_.find(id);
+        if (it != world_states_.end() && it->second != value)
+          ++world_state_changes_, world_state_changed_ms_ = Loop::clock_ms();
+        world_states_[id] = value;
+      }
       return true;
     }
     case op::SMSG_AREA_SPIRIT_HEALER_TIME: {

@@ -278,6 +278,7 @@ enum ActionKind : uint8_t {
   kBgLeave = 31,     // spell: type or 0; declines, leaves the queue, or leaves the battle
   kSpiritQueue = 32, // guid: a battleground spirit guide
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
+  kDismount = 36,    // get off the mount
   kSetAmmo = 35,     // spell: the item id of the ammunition to shoot
   kLearnTalent = 33, // spell: talent id (Talent.dbc); takes its next rank
   kUseObject = 28,   // guid: a game object; opened the way the game client would

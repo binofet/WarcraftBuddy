@@ -41,6 +41,9 @@ local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache = {}, {}
+local mount             -- The name of the fastest mount known, or nil.
+-- A build from before mounts has neither call; such a character never rides.
+local is_mounted = wb.mounted or function() return false end
 
 local function fact(id)
   local f = facts[id]
@@ -55,9 +58,15 @@ end
 local function refresh()
   local n = wb.spell_count()
   if n == book_count then return end
-  book_count, book = n, {}
+  book_count, book, mount = n, {}, nil
+  local fastest = -1
   for _, s in ipairs(wb.spellbook() or {}) do
     if not s.passive then
+      -- A mount: its first effect seats us (aura 78), its second is the speed.
+      local f = fact(s.id)
+      if f and f.auras[1] == 78 and f.auras[2] == 32 and f.points[2] > fastest then
+        mount, fastest = s.name, f.points[2]
+      end
       local have = book[s.name]
       if not have or s.level > have.level or (s.level == have.level and s.id > have.id) then book[s.name] = s end
     end
@@ -384,6 +393,11 @@ function M.fight(o, e)
   end
   -- Turn only when it has got out of the arc in front of us.
   if not c.closing and not obs.moving and not backing and math.abs(e.bearing or 1) > 0.3 then wb.face_unit(e.guid) end
+  if is_mounted() then
+    -- Ride up to it, then get off: nothing can be pressed from the saddle.
+    if not c.closing or e.distance < 14 then wb.dismount() end
+    return true
+  end
   if c.waiting then return true end
   if cls.support and obs.tick % 2 == 0 and cls.support(c) then return true end
   cls.fight(c)
@@ -396,18 +410,35 @@ function M.known(o)
   return class_of() ~= nil
 end
 
+-- Gets on the fastest mount known when a long run lies ahead and no enemy is
+-- near. The decision is remembered for a few seconds, because we have to
+-- stop to cast it and the run it was made for is then no longer under way.
+local function mount_up()
+  if not mount or obs.in_combat or is_mounted() then return false end
+  local wanted = memory.mounting and obs.tick >= memory.mounting and obs.tick - memory.mounting < 16
+  if not wanted then
+    if (obs.move_remaining or 0) < 70 or c.enemies(45) > 0 then return false end
+    memory.mounting = obs.tick
+  end
+  return c.cast(mount)
+end
+
 function M.rest(o)
   begin(o, nil)
   local cls = class_of()
-  if not cls or c.waiting or not c.free then return false end
+  if not cls then return false end
+  -- Casting the mount: hold still until it is done.
+  if c.waiting then return mount ~= nil and obs.casting_spell == c.known(mount) end
+  if not c.free then return false end
   c.closing, c.ranged = false, false
-  return (cls.support and cls.support(c)) or (cls.rest and cls.rest(c)) or false
+  if is_mounted() then return false end   -- nothing can be cast from the saddle
+  return (cls.support and cls.support(c)) or (cls.rest and cls.rest(c)) or mount_up() or false
 end
 
 function M.support(o)
   begin(o, nil)
   local cls = class_of()
-  if not cls or not cls.support or c.waiting or not c.free then return false end
+  if not cls or not cls.support or c.waiting or not c.free or is_mounted() then return false end
   c.closing = false
   return cls.support(c) or false
 end

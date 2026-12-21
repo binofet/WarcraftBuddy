@@ -1,6 +1,7 @@
 #include "game/character.h"
 
 #include <strings.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -134,7 +135,7 @@ Character::Character(Loop& loop, Config config)
       errands_(world_, &self_.guid, [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); }),
       spectator_(loop, bus_, world_),
       bus_(loop) {
-  world_.set_listener(&spectator_);
+  world_.set_listener(&activity_);
   if (config_.runtime_dir.empty()) config_.runtime_dir = bus::default_runtime_dir();
   brain_spec_ = config_.brain;
   if (config_.dbc_dir.empty()) {
@@ -541,6 +542,7 @@ void Character::on_char_enum(ByteView body) {
     self_ = c;
     caster_.set_self(c.guid);
     spectator_.set_identity(c.guid, c.map);
+    activity_.set_self(c.guid);
     config_.character = c.name;  // Adopt the server's spelling.
     names_[c.guid] = c.name;
     Writer w(8);
@@ -570,6 +572,7 @@ void Character::on_login_verify(ByteView body) {
   retries_ = 0;
   last_error_.clear();
   set_state(State::in_world);
+  ++logins_;
   conn_->send(op::CMSG_BATTLEFIELD_STATUS);  // The game client asks at every login: a battle may be waiting.
   if (!spells_) spells_ = spell_data(config_.dbc_dir);
   if (!names_timer_) names_timer_ = loop_.after(1000, [this] { names_tick(); }, 1000);
@@ -761,6 +764,67 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
   }
 }
 
+// One cheap, read-only answer for a spectator director: who this is, which
+// match or group it belongs to, whether it can be watched, and counters that
+// only grow. Nothing here depends on a brain.
+std::string Character::discover_text() {
+  uint64_t now = Loop::clock_ms();
+  auto ago = [now](uint64_t at) { return at ? static_cast<long long>(now - at) : -1LL; };
+  bool in = state_ == State::in_world || state_ == State::logging_out;
+  std::string out = strf("character=%s\nstate=%s\nsession=%d-%llu-%u\nlogins=%u\nspectate_socket=%s\n"
+                         "spectate_available=%s\nspectate_subscribers=%zu\n",
+                         config_.character.c_str(), state_name(state_), static_cast<int>(getpid()),
+                         static_cast<unsigned long long>(started_ms_), logins_, logins_,
+                         bus_.path().c_str(), in ? "yes" : "no", spectator_.subscriber_count());
+  if (!in) return out;
+  const Entity* me = world_.find(self_.guid);
+  Vec3 at = self_position();
+  out += strf("guid=%llu\nlevel=%u\nrace=%s\nclass=%s\nmap=%u\nposition=%.1f %.1f %.1f\n",
+              static_cast<unsigned long long>(self_.guid), self_.level, race_name(self_.race),
+              class_name(self_.cls), self_.map, at.x, at.y, at.z);
+  // A stable id for whatever this character is part of: the server's own
+  // battleground instance (shared by both teams), else its group, else itself.
+  const BgSlot* bg = errands_.bg_active();
+  uint64_t leader = party_.in_group ? party_.leader : 0;
+  std::string group = leader ? strf("group-%llx", static_cast<unsigned long long>(leader)) : "";
+  if (bg)
+    out += strf("scene=bg-%u-%u-%u\nscene_kind=battleground\nbg_type=%u\nbg_bracket=%u\nbg_instance=%u\n"
+                "bg_team=%s\nbg_elapsed_ms=%llu\n", bg->type, bg->min_level, bg->instance, bg->type,
+                bg->min_level, bg->instance,
+                bg->team ? "alliance" : "horde",
+                static_cast<unsigned long long>(bg->time_ms + (now - bg->since_ms)));
+  else if (leader)
+    out += "scene=" + group + "\nscene_kind=group\n";
+  else
+    out += strf("scene=solo-%llx\nscene_kind=solo\n", static_cast<unsigned long long>(self_.guid));
+  if (leader) {
+    out += "group=" + group + strf("\ngroup_leader=%llu\ngroup_members=", static_cast<unsigned long long>(leader));
+    for (size_t i = 0; i < party_.members.size(); ++i)
+      out += strf(i ? " %llu" : "%llu", static_cast<unsigned long long>(party_.members[i].guid));
+    out += "\n";
+  }
+  if (me)
+    out += strf("health=%u\nmax_health=%u\ndead=%s\nin_combat=%s\ntarget=%llu\n", me->health(),
+                me->max_health(), me->dead() ? "yes" : "no", me->in_combat() ? "yes" : "no",
+                static_cast<unsigned long long>(attack_target_));
+  const Activity& a = activity_.activity();
+  auto n = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+  out += strf("combat_events=%llu\ndamage_done=%llu\ndamage_taken=%llu\nhealing_done=%llu\n"
+              "healing_taken=%llu\ndeaths=%llu\nseen_combat_events=%llu\nseen_damage=%llu\n"
+              "seen_healing=%llu\nseen_deaths=%llu\nseen_player_deaths=%llu\ncasts_started=%llu\n"
+              "objective_events=%llu\n",
+              n(a.combat_events), n(a.damage_done), n(a.damage_taken), n(a.healing_done),
+              n(a.healing_taken), n(a.deaths), n(a.seen_combat_events), n(a.seen_damage),
+              n(a.seen_healing), n(a.seen_deaths), n(a.seen_player_deaths), n(a.casts_started),
+              n(errands_.world_state_changes()));
+  out += strf("combat_ago_ms=%lld\nseen_combat_ago_ms=%lld\ndeath_ago_ms=%lld\nseen_death_ago_ms=%lld\n"
+              "objective_ago_ms=%lld\nplayers_in_view=%zu\nunits_in_view=%zu\n",
+              ago(a.last_combat_ms), ago(a.last_seen_combat_ms), ago(a.last_death_ms),
+              ago(a.last_seen_death_ms), ago(errands_.world_state_changed_ms()),
+              world_.count(ObjectType::player), world_.count(ObjectType::unit));
+  return out;
+}
+
 std::string Character::status_text() {
   uint64_t now = Loop::clock_ms();
   std::string out = strf("character=%s\nstate=%s\nstate_seconds=%llu\nuptime_seconds=%llu\n",
@@ -921,6 +985,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
+  book_view_.mounted = [this] {
+    const Entity* me = world_.find(self_.guid);
+    return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
+  };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
   book_view_.auras = [this](uint64_t guid) {
     const Entity* e = world_.find(guid);
@@ -1097,6 +1165,11 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kDismount: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      conn_->send(op::CMSG_CANCEL_MOUNT_AURA, Writer());
+      return 1;
+    }
     case brain::kSetAmmo: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w;
@@ -1858,6 +1931,7 @@ std::string Character::ctl(std::string_view command) {
   auto sent = [](bool ok) { return std::string(ok ? "sent\n" : "not sent: not in world or bad text\n"); };
 
   if (verb == "status") return status_text();
+  if (verb == "discover") return discover_text();
   if (verb == "world") return world_text();
   if (verb == "near") return near_text(rest.empty() ? 40.0f : static_cast<float>(atof(std::string(rest).c_str())));
   if (verb == "quit") return "stopping\n";

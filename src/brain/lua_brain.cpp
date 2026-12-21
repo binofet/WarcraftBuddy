@@ -870,6 +870,12 @@ class LuaBrain final : public Brain {
     lua_pushnumber(L, book && book->combo ? book->combo(check_guid(L, 1)) : 0);
     return 1;
   }
+  static int l_mounted(lua_State* L) {   // wb.mounted() -> riding a mount now.
+    const BookView* book = self(L)->context_.book;
+    lua_pushboolean(L, book && book->mounted && book->mounted());
+    return 1;
+  }
+  static int l_dismount(lua_State* L) { return errand(L, kDismount, false, 0, 0); }
   static int l_set_ammo(lua_State* L) {   // wb.set_ammo(item id): what a bow or gun shoots.
     return errand(L, kSetAmmo, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
@@ -1014,6 +1020,9 @@ class LuaBrain final : public Brain {
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
     set(L, "passive", info.passive);
     set(L, "level", static_cast<double>(info.level));
+    lua_createtable(L, 3, 0);
+    for (int i = 0; i < 3; ++i) lua_pushnumber(L, info.points[i]), lua_rawseti(L, -2, i + 1);
+    lua_setfield(L, -2, "points");
     for (const auto& [key, values] : {std::pair<const char*, const uint32_t*>{"effects", info.effect},
                                       {"auras", info.aura}, {"targets", info.target}}) {
       lua_createtable(L, 3, 0);
@@ -1108,7 +1117,7 @@ class LuaBrain final : public Brain {
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"auras", l_auras}, {"mounted", l_mounted}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

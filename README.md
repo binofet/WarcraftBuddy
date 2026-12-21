@@ -114,6 +114,17 @@ pages every `wb` process shares.
   server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
   wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
   yards off, which a game client shows as a hitch in the run.
+- **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
+  each effect's amount. The class engine rides the fastest mount a character
+  knows on runs over 70 yards with no enemy near, and gets off to fight.
+- **Spectator discovery.** `wb discover` prints one JSON line per running
+  character (`wb ctl <name> discover` for one, as key=value): a `scene` id
+  shared by everyone in the same battleground instance or group, guid, group
+  members, the socket to subscribe to for its spectator stream, a `session`
+  that changes when the character reconnects, and counters that only grow
+  (combat events, damage and healing done, taken and seen, deaths, objective
+  events) with how long ago each last happened. A director polls it, takes
+  differences, and subscribes only to the cameras it picks. It needs no brain.
 - **Position reports every 100 ms.** A moving character reports its position
   ten times a second (`heartbeat_ms` in the config, `wb ctl <name> heartbeat
   <ms>` live). At 500 ms a real game client watching it showed a hitch on
