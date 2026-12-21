@@ -75,17 +75,28 @@ local function may_press(obs)
     -- for that long, a minute at most, instead of asking every few seconds.
     memory.sulk = memory.sulk or {}
     memory.sulk[last.spell] = nil
+    memory.fails = memory.fails or {}
     if last.reason == 67 then   -- SPELL_FAILED_NOT_READY
       local facts = wb.spell and wb.spell(last.spell)
       if facts and facts.cooldown > 4 then memory.sulk[last.spell] = math.min(facts.cooldown, 60) * 4 end
+    elseif last.reason == 22 then
+      -- Its condition is not met (Riposte without a parry, Counterattack
+      -- likewise): each refusal in a row doubles the wait, up to five minutes.
+      local n = math.min((memory.fails[last.spell] or 0) + 1, 6)
+      memory.fails[last.spell] = n
+      memory.sulk[last.spell] = math.min(SULK_TICKS * 2 ^ n, 1200)
     end
     memory.pressed_spell = nil
-    return true                      -- a refused press costs no global cooldown
+    -- 105: something of ours is still going (Bladestorm): wait a beat like any
+    -- press. Any other refusal costs no global cooldown.
+    if last.reason == 105 then return obs.tick - memory.pressed >= GCD_TICKS or obs.tick < memory.pressed end
+    return true
   end
   -- A launch starts the spell's own cooldown. The server does not always say
   -- so, so count it from the client data as well.
   if last and last.stage == "launched" and last.spell == memory.pressed_spell and memory.cooled ~= memory.pressed then
     memory.cooled = memory.pressed
+    if memory.fails then memory.fails[last.spell] = nil end
     local facts = wb.spell and wb.spell(last.spell)
     if facts and facts.cooldown > 1.5 then
       memory.cool = memory.cool or {}
@@ -284,9 +295,21 @@ function M.fight(obs, enemy)
   local order = {}
   for _, s in ipairs(obs.bar) do if kind(s.spell) then order[#order + 1] = s end end
   for _, s in ipairs(obs.bar) do if not kind(s.spell) then order[#order + 1] = s end end
+  -- Rage and energy are saved for a talent strike that is ready but not yet
+  -- affordable: the cheap kit would otherwise spend them first, every time.
+  local saving = false
+  if obs.power_type == 1 or obs.power_type == 3 then
+    for _, s in ipairs(order) do
+      local cool = memory.cool and memory.cool[s.spell]
+      if kind(s.spell) == "attack" and s.known and s.cooldown == 0 and s.cost > obs.power and
+         not (cool and obs.tick < cool) then
+        saving = true
+      end
+    end
+  end
   for _, s in ipairs(order) do
     local k = kind(s.spell)
-    local attack = not HEAL[s.spell] and not BUFF[s.spell] and k ~= "burst" and k ~= "nova"
+    local attack = not HEAL[s.spell] and not BUFF[s.spell] and k ~= "burst" and k ~= "nova" and (k or not saving)
     local dot = DOT[s.spell] or k == "dot"
     local in_range = enemy.distance <= math.max(s.range, 5) - 0.5
     if attack and in_range and usable(obs, s) and not (dot and dotted(obs, enemy, s.spell)) then
