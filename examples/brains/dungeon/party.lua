@@ -104,13 +104,22 @@ local function recover(obs)
     if (not fighting and waited > 12) or waited > 240 then wb.release() end
     return
   end
-  if memory.died.map == here.map and obs.map ~= here.map then
-    return through(obs, here.outside.door, here.outside.meet)   -- the portal gives the body back
+  -- A body inside is shown to us as lying at the door, sometimes on the ground
+  -- above it. If one there cannot be taken back, it is inside.
+  local tries = memory.died.tries or 0
+  local door = here.outside.door
+  if tries >= 3 and field.gap(obs, door) < 90 then memory.died.inside = true end
+  if obs.map ~= here.map and (memory.died.map == here.map or memory.died.inside) then
+    return through(obs, door, here.outside.meet)   -- the portal gives the body back
   end
   local corpse = obs.corpse
   if not corpse or not corpse.same_map then return end
   if corpse.distance > 30 then go(obs, corpse)
-  elseif corpse.wait <= 0 then wb.stop() wb.reclaim() end
+  elseif corpse.wait <= 0 then
+    memory.died.tries = tries + 1
+    wb.stop()
+    wb.reclaim()
+  end
 end
 
 -- -------------------------------------------------------------- fighting
@@ -664,7 +673,11 @@ function decide(obs)
     broadcast(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
-  memory.died = nil
+  -- Between dying and being a ghost we look alive for a moment: be sure first.
+  if memory.died then
+    memory.died.alive = (memory.died.alive or 0) + 1
+    if memory.died.alive > 12 then memory.died = nil end
+  end
   for _, m in ipairs(obs.party) do
     if memory.avoid then memory.avoid[m.guid] = nil end
     if memory.avoided then memory.avoided[m.guid] = nil end
