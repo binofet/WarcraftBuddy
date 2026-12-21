@@ -109,7 +109,7 @@ bool TrainingRecorder::check(uint64_t now_ms) {
   return file_ >= 0;
 }
 
-void TrainingRecorder::tick(const brain::Observation& observation, const SenseBuilder::Inputs& in, uint64_t now_ms) {
+void TrainingRecorder::tick(const brain::Observation& observation, const brain::Senses& senses, uint64_t now_ms) {
   if (!check(now_ms)) return;
   if (chunk_.data().size() >= kChunkBytes) {
     flush(now_ms);
@@ -118,7 +118,7 @@ void TrainingRecorder::tick(const brain::Observation& observation, const SenseBu
   }
   uint64_t begin = micros();
   frame_.observation = observation;
-  senses_.build(in, observation, now_ms, &frame_.senses);
+  frame_.senses = senses;
   static_assert(sizeof(Frame) % 4 == 0 && sizeof(Frame) == sizeof(brain::Observation) + sizeof(brain::Senses));
   constexpr size_t words = sizeof(Frame) / 4, mask_bytes = (words + 7) / 8;
   Bytes& out = scratch_.data();

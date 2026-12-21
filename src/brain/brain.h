@@ -39,6 +39,9 @@ class Brain {
   virtual ~Brain() = default;
   virtual const char* kind() const = 0;
   virtual void decide(const brain::Observation& observation, ActionSink& sink) = 0;
+  // A brain that wants the Senses as well is handed them just before each decide.
+  virtual bool wants_senses() const { return false; }
+  virtual void sense(const brain::Senses& /*senses*/) {}
   // A bus datagram that is not a control command. Returns true if consumed.
   virtual bool on_message(const bus::Message& /*message*/, ActionSink& /*sink*/) { return false; }
   // Someone invited this character to a group.
