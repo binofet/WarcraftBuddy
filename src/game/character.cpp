@@ -1,4 +1,6 @@
 #include "game/character.h"
+
+#include <sys/time.h>
 #include "data/spawns.h"
 
 #include <strings.h>
@@ -27,7 +29,20 @@ constexpr uint64_t kPongTimeoutMs = 90000;
 constexpr uint64_t kLoginTimeoutMs = 60000;
 constexpr uint64_t kLogoutTimeoutMs = 22000;  // The server's own logout timer is 20 s.
 
-constexpr uint32_t kChatSay = 1, kChatParty = 2, kChatWhisper = 7;
+constexpr uint32_t kChatSay = 1, kChatParty = 2, kChatRaid = 3, kChatYell = 6, kChatWhisper = 7, kChatBattleground = 44;
+
+const char* chat_kind(uint8_t type) {
+  switch (type) {
+    case 1: return "say";
+    case 2: case 51: return "party";
+    case 3: case 39: case 40: return "raid";
+    case 4: return "guild";
+    case 6: return "yell";
+    case 7: return "whisper";
+    case 44: case 45: return "battleground";
+    default: return nullptr;
+  }
+}
 constexpr uint32_t kLangOrcish = 1, kLangCommon = 7, kLangAddon = 0xffffffff;
 constexpr std::string_view kAddonPrefix = "WB";
 
@@ -316,6 +331,7 @@ void Character::finish_stop() {
   }
   spectator_.stop_recording();
   spectator_.flush();
+  end_recording("logged out");
   if (conn_) conn_->close();
   bus_.close();
   set_state(State::stopped);
@@ -377,6 +393,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         if (const Entity* me = world_.find(self_.guid)) mover_.carry(*me);
       }
       return;
+    case op::SMSG_PET_SPELLS: return on_pet_spells(body);
     case op::SMSG_AUTH_CHALLENGE: return on_auth_challenge(body);
     case op::SMSG_AUTH_RESPONSE: return on_auth_response(body);
     case op::SMSG_CHAR_ENUM: return on_char_enum(body);
@@ -710,6 +727,33 @@ void Character::on_name_query(ByteView body) {
     for (auto& fn : node.mapped()) fn(player_name);
 }
 
+// The pet bar, sent when a pet appears (and empty when it goes). A pet's attacks that can fire by themselves
+// are switched on here: a freshly summoned imp otherwise stands beside its master and casts nothing.
+void Character::on_pet_spells(ByteView body) {
+  pet_spells_.clear();
+  pet_guid_ = 0;
+  Reader r(body);
+  uint64_t pet = r.u64();
+  if (!r.ok() || !pet) return;
+  r.skip(2 + 4 + 1 + 1 + 2);   // Family, duration, reaction, command, flags.
+  r.skip(10 * 4);              // The bar.
+  uint8_t count = r.u8();
+  if (!r.ok()) return;
+  pet_guid_ = pet;
+  for (uint8_t i = 0; i < count && r.remaining() >= 4; ++i) {
+    uint32_t packed = r.u32();
+    uint32_t spell = packed & 0xffffff;
+    uint8_t state = static_cast<uint8_t>(packed >> 24);
+    if (state == 0x81 && conn_) {
+      Writer w(13);
+      w.u64(pet).u32(spell).u8(1);
+      conn_->send(op::CMSG_PET_SPELL_AUTOCAST, w);
+      state = 0xc1;
+    }
+    pet_spells_.push_back({spell, state});
+  }
+}
+
 void Character::on_chat(ByteView body) {
   // type u8, language u32, sender u64, u32, receiver u64, length u32, text, tag u8.
   // Only the player-to-player layouts share this shape; the rest are skipped.
@@ -729,6 +773,18 @@ void Character::on_chat(ByteView body) {
   }
   WB_DEBUG(name(), "chat type %u from %llx: %.*s", type, static_cast<unsigned long long>(sender),
            static_cast<int>(text.size()), text.data());
+  if (sender == self_.guid || !chat_kind(type) || text.empty()) return;
+  // Kept once the speaker's name is known, in the order the names arrive.
+  std::string said(text.substr(0, 400));
+  for (char& c : said)
+    if (c == '\n' || c == '\t' || c == '\r') c = ' ';
+  with_name(sender, [this, type, sender, said](const std::string& who) {
+    timeval tv{};
+    gettimeofday(&tv, nullptr);
+    chat_.push_back({++chat_seq_, static_cast<uint64_t>(tv.tv_sec) * 1000 + static_cast<uint64_t>(tv.tv_usec) / 1000,
+                     sender, type, who, said});
+    if (chat_.size() > 100) chat_.pop_front();
+  });
 }
 
 // The in-game addon speaks to characters over the hidden addon channel:
@@ -772,15 +828,20 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
         brain_last_refusal_ = brain_paused_ ? "paused" : "not in world";
         return;
       }
-      if (brain_) brain_->on_message(message, *this);
+      if (brain_) {
+        FromBrain mark(&action_origin_, rec::kBetweenTicks);
+        brain_->on_message(message, *this);
+      }
       return;
-    case bus::kPolicy:
+    case bus::kPolicy: {
+      FromBrain mark(&action_origin_, rec::kBetweenTicks);
       if (brain_ && !brain_paused_ && !stopping_ && state_ == State::in_world &&
           brain_->on_message(message, *this))
         return;
       WB_DEBUG(name(), "peer message from %s: %.*s", message.from.c_str(),
                static_cast<int>(message.body.size()), message.body.data());
       return;
+    }
     default:
       return;
   }
@@ -789,6 +850,30 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
 // One cheap, read-only answer for a spectator director: who this is, which
 // match or group it belongs to, whether it can be watched, and counters that
 // only grow. Nothing here depends on a brain.
+// The owner's own characters, played from a real game client: "guid name" per
+// line in $WB_OWNERS or ~/.config/wb/owners. Read again at most every 10 s.
+static const std::vector<std::pair<uint64_t, std::string>>& owners() {
+  static std::vector<std::pair<uint64_t, std::string>> list;
+  static uint64_t read_ms = 0;
+  uint64_t now = Loop::clock_ms();
+  if (read_ms && now - read_ms < 10000) return list;
+  read_ms = now ? now : 1;
+  list.clear();
+  const char* env = getenv("WB_OWNERS");
+  const char* home = getenv("HOME");
+  std::string path = env ? env : std::string(home ? home : "") + "/.config/wb/owners";
+  if (FILE* f = fopen(path.c_str(), "r")) {
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+      unsigned long long guid = 0;
+      char name[64] = {0};
+      if (sscanf(line, "%llu %63s", &guid, name) == 2 && guid) list.emplace_back(guid, name);
+    }
+    fclose(f);
+  }
+  return list;
+}
+
 std::string Character::discover_text() {
   uint64_t now = Loop::clock_ms();
   auto ago = [now](uint64_t at) { return at ? static_cast<long long>(now - at) : -1LL; };
@@ -829,6 +914,17 @@ std::string Character::discover_text() {
     out += strf("health=%u\nmax_health=%u\ndead=%s\nin_combat=%s\ntarget=%llu\n", me->health(),
                 me->max_health(), me->dead() ? "yes" : "no", me->in_combat() ? "yes" : "no",
                 static_cast<unsigned long long>(attack_target_));
+  // An owner's character in view: a director gives these cameras more time.
+  for (const auto& [guid, name] : owners()) {
+    const Entity* owner = world_.find(guid);
+    if (!owner) continue;
+    Vec3 where = owner->position_at(now);
+    out += strf("owner=%s\nowner_guid=%llu\nowner_yards=%.1f\nowner_position=%.1f %.1f %.1f\nowner_health=%u\n"
+                "owner_max_health=%u\nowner_in_combat=%s\n", name.c_str(), static_cast<unsigned long long>(guid),
+                distance(at, where), where.x, where.y, where.z, owner->health(), owner->max_health(),
+                owner->in_combat() ? "yes" : "no");
+    break;
+  }
   const Activity& a = activity_.activity();
   auto n = [](uint64_t v) { return static_cast<unsigned long long>(v); };
   out += strf("combat_events=%llu\ndamage_done=%llu\ndamage_taken=%llu\nhealing_done=%llu\n"
@@ -971,7 +1067,8 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
       1000,
       // A lane of its own, 0.4 to 2.5 yards to one side or the other, so a crowd does not run one line.
       (0.4f + static_cast<float>((self_.guid * 2654435761ull >> 7) % 22) * 0.1f) *
-          ((self_.guid * 2654435761ull >> 13) & 1 ? 1.0f : -1.0f));
+          ((self_.guid * 2654435761ull >> 13) & 1 ? 1.0f : -1.0f),
+      avoid_);
   route_ticket_ = ticket;
   if (ticket) *late = true;
 }
@@ -1011,9 +1108,61 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());
   };
   book_view_.button = [this](uint32_t slot) { return slot < buttons_.size() ? buttons_[slot] : 0u; };
+  book_view_.xp = [this]() -> std::pair<uint32_t, uint32_t> {
+    const Entity* me = world_.find(self_.guid);
+    return me ? std::make_pair(me->u32(field::PLAYER_XP), me->u32(field::PLAYER_NEXT_LEVEL_XP)) : std::make_pair(0u, 0u);
+  };
+  book_view_.avoid = [this](const std::vector<std::array<float, 3>>& circles) {
+    avoid_.clear();
+    for (size_t i = 0; i < circles.size() && i < 32; ++i)
+      if (circles[i][2] > 0 && std::isfinite(circles[i][0]) && std::isfinite(circles[i][1]))
+        avoid_.push_back({circles[i][0], circles[i][1], std::min(circles[i][2], 300.0f)});
+  };
+  // 1 with the route, 0 with *why ("planning" while the planner works), for a goal on this map.
+  book_view_.path = [this](const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
+    if (!mover_.placed() || config_.nav_dir.empty()) { *why = "no navigation data"; return false; }
+    bool same = distance(goal, probe_.goal) < 1.0f && (probe_.ready || probe_.ticket);
+    if (!same) {
+      if (probe_.ticket) Router::get().cancel(probe_.ticket);
+      probe_ = Probe{};
+      probe_.goal = goal;
+      probe_.ticket = Router::get().plan(
+          loop_, config_.nav_dir, self_.map, mover_.position(), goal,
+          [this](bool ok, NavMap::Path& path, const std::string& failure, uint64_t) {
+            probe_.ticket = 0;
+            probe_.ready = true;
+            probe_.ok = ok;
+            probe_.path = std::move(path);
+            probe_.error = failure;
+          },
+          1000, 0, avoid_);
+    }
+    if (!probe_.ready) { *why = "planning"; return false; }
+    bool ok = probe_.ok;
+    if (ok) { *points = probe_.path.points; *length = probe_.path.length; *partial = probe_.path.partial; }
+    else *why = probe_.error;
+    probe_.ready = false;   // Asked again, it is planned again from where we stand then.
+    return ok;
+  };
+  caster_.stance = [this](uint64_t unit, float* facing, float* angle, float* yards) {
+    const Entity* it = world_.find(unit);
+    if (!it || !it->has_position || !mover_.placed() || unit == self_.guid) return;
+    Vec3 me = mover_.position(), at = it->position_at(Loop::clock_ms());
+    *facing = mover_.orientation();
+    *angle = std::atan2(at.y - me.y, at.x - me.x);
+    *yards = distance(me, at);
+  };
   book_view_.unfriendly = [this](uint32_t theirs) {
     const Entity* me = world_.find(self_.guid);
     return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
+  };
+  book_view_.pet_spells = [this] {
+    const Entity* me = world_.find(self_.guid);
+    return me && me->u64(field::UNIT_SUMMON) == pet_guid_ && pet_guid_ ? pet_spells_ : std::vector<std::pair<uint32_t, uint8_t>>{};
+  };
+  book_view_.pet = [this](int which) -> uint64_t {
+    const Entity* me = world_.find(self_.guid);
+    return me ? me->u64(which == 1 ? field::UNIT_CRITTER : field::UNIT_SUMMON) : 0;
   };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
@@ -1044,6 +1193,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   if (brain_)
     brain_timer_ = loop_.after(config_.brain_interval_ms, [this] { brain_tick(); },
                                config_.brain_interval_ms);
+  if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
   WB_INFO(name(), "brain: %s", brain_spec_.c_str());
   return true;
 }
@@ -1082,8 +1232,24 @@ void Character::brain_tick() {
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
                     &observation_, &looter_, spells_, &errands_);
   if (route_ticket_) observation_.moving = 1;  // A route is on its way.
+  if (recorder_ || brain_->wants_senses()) {
+    if (!senses_) senses_ = std::make_unique<brain::Senses>();
+    sense_builder_.build({self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_},
+                         observation_, observation_.time_ms, senses_.get());
+    brain_->sense(*senses_);
+  }
   auto built = std::chrono::steady_clock::now();
-  brain_->decide(observation_, *this);
+  if (recorder_) {
+    // What came of earlier ticks, then what the brain is shown now; its actions follow.
+    uint64_t now = observation_.time_ms;
+    recorder_->outcomes(caster_, errands_.scores(), now);
+    recorder_->tick(observation_, *senses_, now);
+    check_recording();
+  }
+  {
+    FromBrain mark(&action_origin_, rec::kInTick);
+    brain_->decide(observation_, *this);
+  }
   auto micros = [](auto from, auto to) {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(to - from).count());
   };
@@ -1115,7 +1281,79 @@ bool Character::attack(uint64_t guid) {
   return conn_->send(op::CMSG_ATTACKSWING, w) && selected;
 }
 
+// ---------------------------------------------------------------------------
+// Recording for training
+
+// The first word, and what follows the space after it.
+static std::pair<std::string_view, std::string_view> split(std::string_view s) {
+  size_t space = s.find(' ');
+  if (space == std::string_view::npos) return {s, {}};
+  return {s.substr(0, space), s.substr(space + 1)};
+}
+
+std::string Character::policy_text() const {
+  return "brain=" + brain_spec_ + "\n" + (brain_ ? brain_->status() : "");
+}
+
+// record <file> [minutes] [megabytes] | record stop | record
+std::string Character::record(std::string_view args) {
+  uint64_t now = Loop::clock_ms();
+  if (args.empty()) return recorder_ ? recorder_->status(now) : last_recording_.empty() ? "recording=no\n" : last_recording_;
+  if (args == "stop") {
+    if (!recorder_) return "not recording\n";
+    end_recording("stopped by hand");
+    return last_recording_;
+  }
+  auto [file, rest] = split(args);
+  auto [minutes_text, megabytes_text] = split(rest);
+  long minutes = minutes_text.empty() ? 30 : atol(std::string(minutes_text).c_str());
+  long megabytes = megabytes_text.empty() ? 256 : atol(std::string(megabytes_text).c_str());
+  if (file[0] != '/' || minutes < 1 || minutes > 360 || megabytes < 1 || megabytes > 4096)
+    return "usage: record [<absolute path of a new file> [minutes 1-360, 30] [megabytes 1-4096, 256] | stop]\n";
+  if (recorder_) return "already recording; `record stop` ends it\n";
+  if (state_ != State::in_world) return "not in world\n";
+  std::string header = strf(
+      "contract=%u\nobservation_bytes=%zu\nsenses_version=%u\nsenses_bytes=%zu\naction_bytes=%zu\ncharacter=%s\n"
+      "guid=%llu\nclass=%u\nrace=%u\nlevel=%u\nmap=%u\nmono_ms=%llu\nwall_ms=%llu\ninterval_ms=%u\n",
+      brain::kVersion, sizeof(brain::Observation), brain::kSensesVersion, sizeof(brain::Senses), sizeof(brain::Action),
+      name().c_str(), static_cast<unsigned long long>(self_.guid), self_.cls, self_.race, self_.level, self_.map,
+      static_cast<unsigned long long>(now),
+      static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::system_clock::now().time_since_epoch()).count()),
+      static_cast<unsigned>(config_.brain_interval_ms));
+  std::string error;
+  TrainingRecorder::Limits limits{static_cast<uint64_t>(minutes) * 60000, static_cast<uint64_t>(megabytes) << 20};
+  recorder_ = TrainingRecorder::open(std::string(file), limits, self_.guid, world_, header, &spectator_, now, &error);
+  if (!recorder_) return "failed: " + error + "\n";
+  activity_.set_next(recorder_.get());
+  recorder_->policy(policy_text(), now);
+  WB_INFO(name(), "recording to %s", std::string(file).c_str());
+  return recorder_->status(now);
+}
+
+// Lets go of a recording that is over: by its limits, or because writing failed.
+void Character::check_recording() {
+  if (recorder_ && !recorder_->check(Loop::clock_ms())) end_recording("");
+}
+
+void Character::end_recording(const std::string& why) {
+  if (!recorder_) return;
+  recorder_->stop(why, Loop::clock_ms());   // Keeps its own reason when it has already ended.
+  last_recording_ = recorder_->status(Loop::clock_ms());
+  activity_.set_next(&spectator_);
+  recorder_.reset();
+}
+
 uint64_t Character::act(const brain::Action& a, std::string* why) {
+  if (!recorder_) return carry_out(a, why);
+  std::string scratch;
+  std::string& reason = why ? *why : scratch;
+  uint64_t result = carry_out(a, &reason);
+  recorder_->action(a, result, action_origin_, reason, Loop::clock_ms());
+  return result;
+}
+
+uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
   std::string scratch;
   std::string& reason = why ? *why : scratch;
   ++brain_actions_;
@@ -1217,6 +1455,32 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       buttons_[static_cast<size_t>(slot)] = packed;
       return 1;
     }
+    case brain::kPetCommand: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
+      if (!pet) return refused("no pet is out");
+      // The pet bar's own button: an action id with its kind in the top byte (7 a command, 6 a reaction).
+      if (a.spell >= 100 && a.param != 0) {
+        Writer w(13);
+        w.u64(pet).u32(a.spell).u8(a.param > 0 ? 1 : 0);
+        conn_->send(op::CMSG_PET_SPELL_AUTOCAST, w);
+        for (auto& [id, state] : pet_spells_)
+          if (id == a.spell && state != 0x01) state = a.param > 0 ? 0xc1 : 0x81;
+        return 1;
+      }
+      if (a.spell >= 100) {
+        Writer w(20);
+        w.u64(pet).u32(a.spell | 0xc1u << 24).u64(a.guid);
+        conn_->send(op::CMSG_PET_ACTION, w);
+        return 1;
+      }
+      uint32_t button = a.spell >= 16 ? ((a.spell - 16) & 3u) | 6u << 24 : (a.spell & 3u) | 7u << 24;
+      Writer w(20);
+      w.u64(pet).u32(button).u64(a.spell == 2 ? a.guid : 0);
+      conn_->send(op::CMSG_PET_ACTION, w);
+      return 1;
+    }
     case brain::kDestroyItem: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Holdings held = holdings(world_, self_.guid);
@@ -1286,6 +1550,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
 // Asks the server for names somebody wanted, a few at a time. The cache is
 // shared by every character in the process, so each name is asked for once.
 void Character::names_tick() {
+  check_recording();   // Also with no brain ticking or no connection.
   if (state_ != State::in_world || !conn_) return;
   auto upkeep_begin = std::chrono::steady_clock::now();
   if (errands_.bg_active() && ++score_ticks_ % 5 == 0) errands_.ask_scores();
@@ -1689,7 +1954,10 @@ bool Character::on_party_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_GROUP_INVITE:
       if (party_.apply_invite(body)) {
         WB_INFO(name(), "invited to a group by %s", party_.invite_from.c_str());
-        if (brain_ && !brain_paused_ && !stopping_) brain_->on_invite(party_.invite_from, *this);
+        if (brain_ && !brain_paused_ && !stopping_) {
+          FromBrain mark(&action_origin_, rec::kBetweenTicks);
+          brain_->on_invite(party_.invite_from, *this);
+        }
       }
       return true;
     case op::SMSG_GROUP_LIST: {
@@ -1925,6 +2193,9 @@ std::string Character::presses_text(size_t count) {
       out += strf(" (server reason %u %s%s)", p.fail_reason, fail_reason_name(p.fail_reason),
                   p.interrupted ? ", after it started" : "");
     if (!p.note.empty()) out += " (" + p.note + ")";
+    if (!std::isnan(p.facing)) out += strf(" [pressed facing %.2f, target at %.2f, %.1f yd]", p.facing, p.angle, p.yards);
+    if (!std::isnan(p.fail_facing))
+      out += strf(" [refused facing %.2f, target at %.2f, %.1f yd]", p.fail_facing, p.fail_angle, p.fail_yards);
     if (p.resolved_ms) out += strf(" after %llu ms", static_cast<unsigned long long>(p.resolved_ms - p.pressed_ms));
     out += "\n";
   }
@@ -2012,16 +2283,68 @@ std::string Character::near_text(float radius) {
 }
 
 std::string Character::ctl(std::string_view command) {
-  auto split = [](std::string_view s) -> std::pair<std::string_view, std::string_view> {
-    size_t space = s.find(' ');
-    if (space == std::string_view::npos) return {s, {}};
-    return {s.substr(0, space), s.substr(space + 1)};
-  };
   auto [verb, rest] = split(command);
   auto sent = [](bool ok) { return std::string(ok ? "sent\n" : "not sent: not in world or bad text\n"); };
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
+  if (verb == "destroy") {   // destroy <item guid> [count]: throw an item away for good.
+    brain::Action act{};
+    act.kind = brain::kDestroyItem;
+    std::string text(rest);
+    act.guid = strtoull(text.c_str(), nullptr, 16);
+    size_t space = text.find(' ');
+    act.param = space == std::string::npos ? 0 : static_cast<float>(atof(text.c_str() + space));
+    std::string why;
+    return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
+  }
+  if (verb == "pet") {   // pet: our pet and its own spells.
+    const Entity* me = world_.find(self_.guid);
+    uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
+    if (!pet) return "no pet\n";
+    std::string out = strf("pet %llx\n", static_cast<unsigned long long>(pet));
+    if (pet == pet_guid_)
+      for (const auto& [id, state] : pet_spells_) {
+        SpellInfo info;
+        bool found = spells_ && spells_->find(id, &info);
+        out += strf("  %u %s: %s\n", id, found ? std::string(info.name).c_str() : "?",
+                    state == 0xc1 ? "autocast on" : state == 0x81 ? "autocast off" : "passive");
+      }
+    return out;
+  }
+  if (verb == "avoid" && rest.empty()) {   // avoid: show the circles.
+    std::string out = strf("avoiding %zu area(s)\n", avoid_.size());
+    for (const auto& c : avoid_) out += strf("  %.1f %.1f radius %.1f\n", c.x, c.y, c.radius);
+    return out;
+  }
+  if (verb == "avoid") {   // avoid <x y radius>... | avoid clear: circles routes go round.
+    std::vector<std::array<float, 3>> circles;
+    std::string text(rest);
+    const char* at = text.c_str();
+    float x, y, r;
+    int used = 0;
+    while (sscanf(at, "%f %f %f%n", &x, &y, &r, &used) == 3) {
+      circles.push_back({x, y, r});
+      at += used;
+    }
+    book_view_.avoid(circles);
+    return strf("avoiding %zu area(s)\n", avoid_.size());
+  }
+  if (verb == "self") {   // self [field index]: what the server says about our own body.
+    const Entity* me = world_.find(self_.guid);
+    if (!me) return "no self entity\n";
+    if (!rest.empty()) {
+      uint32_t i = static_cast<uint32_t>(atoi(std::string(rest).c_str()));
+      return strf("field %u = 0x%08x\n", i, me->u32(i));
+    }
+    // 3.3.5a unit fields: 0x3b flags, 0x3c flags 2, 0x4a bytes 1 (stand state), 0x7a bytes 2; player 0x96 flags.
+    Vec3 at = me->position_at(Loop::clock_ms());
+    return strf("server position %.1f %.1f %.1f facing %.2f move_flags 0x%x\nunit_flags 0x%08x unit_flags2 0x%08x "
+                "bytes1 0x%08x bytes2 0x%08x player_flags 0x%08x mount %u\nmover: placed %d held %d rooted %d at %.1f %.1f %.1f\n",
+                at.x, at.y, at.z, me->orientation, me->move_flags, me->u32(0x3b), me->u32(0x3c), me->u32(0x4a),
+                me->u32(0x7a), me->u32(field::PLAYER_FLAGS), me->u32(0x45), mover_.placed(), mover_.held(), mover_.rooted(),
+                self_position().x, self_position().y, self_position().z);
+  }
   if (verb == "poi") {   // poi <quest id>: the areas the server marks for a quest.
     uint32_t quest = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
     const std::vector<QuestPoi>* pois = Names::get().quest_poi(quest);
@@ -2338,6 +2661,7 @@ std::string Character::ctl(std::string_view command) {
     }
     return "usage: spectate [on <socket path> | off <socket path> | record <file> | stop]\n";
   }
+  if (verb == "record") return record(rest);
   if (verb == "brain") {
     auto [what, spec] = split(rest);
     if (what == "off" || what == "on") {
@@ -2355,7 +2679,9 @@ std::string Character::ctl(std::string_view command) {
     if (what == "reload" || what == "input") {
       if (!brain_) return "no brain\n";
       std::string error;
+      FromBrain mark(&action_origin_, rec::kBetweenTicks);
       bool ok = what == "reload" ? brain_->reload(&error) : brain_->input(spec, *this, &error);
+      if (ok && recorder_ && what == "reload") recorder_->policy(policy_text(), Loop::clock_ms());
       if (!ok) return "failed: " + error + "\n";
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
@@ -2439,6 +2765,18 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "say") return sent(send_chat(kChatSay, native_language(), {}, rest));
   if (verb == "party") return sent(send_chat(kChatParty, native_language(), {}, rest));
+  if (verb == "raid") return sent(send_chat(kChatRaid, native_language(), {}, rest));
+  if (verb == "yell") return sent(send_chat(kChatYell, native_language(), {}, rest));
+  if (verb == "bgsay") return sent(send_chat(kChatBattleground, native_language(), {}, rest));
+  if (verb == "chat") {   // chat [since seq]: what others said in earshot, one line each: seq, unix ms, kind, speaker, text.
+    uint64_t since = rest.empty() ? 0 : strtoull(std::string(rest).c_str(), nullptr, 10);
+    std::string out = strf("seq=%llu\n", static_cast<unsigned long long>(chat_seq_));
+    for (const ChatLine& line : chat_)
+      if (line.seq > since)
+        out += strf("%llu\t%llu\t%s\t%s\t%s\n", static_cast<unsigned long long>(line.seq),
+                    static_cast<unsigned long long>(line.unix_ms), chat_kind(line.type), line.name.c_str(), line.text.c_str());
+    return out;
+  }
   if (verb == "whisper") {
     auto [to, text] = split(rest);
     return sent(send_chat(kChatWhisper, native_language(), to, text));
@@ -2455,7 +2793,7 @@ std::string Character::ctl(std::string_view command) {
          "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | objects [yards] | open <object guid> | use <item> [target guid] | equip <item> | vendor [guid] | "
          "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | trainer [guid] | learn <spell id> | "
          "release | reclaim | spirit <guid> | corpse | bg [join|joinparty <type> | enter | leave | score | states] | "
-         "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
+         "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | record [<file> [minutes] [megabytes] | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 

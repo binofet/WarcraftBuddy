@@ -17,7 +17,8 @@ find_package(Threads REQUIRED)
 file(GLOB DETOUR_SOURCES third_party/recastnavigation/Detour/Source/*.cpp)
 add_library(detour STATIC ${DETOUR_SOURCES})
 target_include_directories(detour SYSTEM PUBLIC third_party/recastnavigation/Detour/Include)
-target_compile_definitions(detour PUBLIC DT_POLYREF64=1)
+# The query filter is virtual so routes can be made to cost more inside areas a brain wants to avoid.
+target_compile_definitions(detour PUBLIC DT_POLYREF64=1 DT_VIRTUAL_QUERYFILTER=1)
 target_compile_options(detour PRIVATE -w -fno-exceptions -fno-rtti)
 
 file(GLOB LUA_SOURCES third_party/lua/src/*.c)
@@ -50,6 +51,8 @@ add_library(wbcore STATIC
   src/data/spawns.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
+  src/brain/senses.cpp
+  src/brain/recorder.cpp
   src/spectator/spectator.cpp
   src/nav/nav.cpp
   src/nav/terrain.cpp

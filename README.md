@@ -151,6 +151,34 @@ pages every `wb` process shares.
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.
+- **Routes a brain can see and steer.** `wb.path(x, y, z)` returns the planned
+  waypoints and length without moving anyone (`nil, "planning"` while the
+  planner works). `wb.avoid({{x, y, radius}, ...})` makes every later route go
+  round those circles where a way round exists. `wb.xp()` gives experience and
+  what the next level takes. Each press records our facing, the direction to
+  its target and the distance, when pressed and again when refused
+  (`wb ctl <name> presses`).
+- **Pets.** `wb.pet()` and `wb.companion()` give the guid of our pet or demon
+  and of our vanity pet; `wb.pet_attack(guid)`, `wb.pet_follow()`,
+  `wb.pet_stay()` and `wb.pet_mode("passive" | "defensive" | "aggressive")`
+  press the pet bar. `wb.creature(entry).tameable` and `wb.spell(id).companion`
+  say what can be tamed and what brings out a vanity pet. The class engine
+  keeps a warlock's demon and a hunter's beast out (calling, reviving, or
+  taming the nearest beast when a hunter has none) and sends it at the
+  master's target; everyone brings out a favourite companion when idle.
+- **Agents in chat.** `wb ctl <name> chat [since]` is what others said in a
+  character's earshot (say, party, raid, yell, whisper, battleground).
+  `tools/wb_agent.py agents.json` serves any number of characters from any
+  OpenAI-compatible endpoint: when one is whispered to or named, the model can
+  look at the game, answer in chat, keep notes that survive restarts, message
+  its policy, and edit its own copy of the policy (`_agent/<name>.lua` beside
+  it), undone automatically when the edit does not load. Only people listed as
+  owners can make it change policy or notes.
+- **Owner in view.** List the owner's own characters (played from a real game
+  client) as `guid name` lines in `~/.config/wb/owners` (or `$WB_OWNERS`). A
+  character that can see one adds `owner`, `owner_guid`, `owner_yards`,
+  `owner_position`, `owner_health` and `owner_in_combat` to its discovery line,
+  so a director can give those cameras more time.
 - **Spectator discovery.** `wb discover` prints one JSON line per running
   character (`wb ctl <name> discover` for one, as key=value): a `scene` id
   shared by everyone in the same battleground instance or group, guid, group
@@ -282,6 +310,7 @@ build/wb ctl thrall group                # who is in the group and how they are
 build/wb watch thrall 30                 # print thrall's spectator stream for 30 s
 build/wb ctl thrall spectate record /path/run.wbspec   # record it; `spectate stop` ends
 build/wb dump /path/run.wbspec           # print a recording
+build/wb ctl thrall record /path/run.wbrec 30 256   # observations, actions and outcomes for training (docs/recording.md)
 build/wb ctl thrall brain off            # human pause: halts and ignores the brain; `on` resumes
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout

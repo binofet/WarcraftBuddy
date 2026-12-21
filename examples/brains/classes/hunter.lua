@@ -76,7 +76,12 @@ local function ammo(c)
       best, most = item.entry, facts.dps or 0
     end
   end
-  if not best then return false end
+  if not best then
+    -- Auto Shot stops with the last arrow. Somebody has to bring more.
+    memory.ammo_at = o.tick
+    wb.log("hunter: no ammunition left for the ranged weapon")
+    return false
+  end
   memory.ammo_at = o.tick
   wb.set_ammo(best)
   return true
@@ -107,6 +112,14 @@ local function sleeper(c)
     end
   end
   return nil
+end
+
+-- On the way somewhere that matters: Cheetah while nobody is near enough to
+-- hit us, because a hit in it dazes. Resting or fighting puts Hawk back on.
+function M.travel(c)
+  if c.run < 40 or not (c.carrying or c.chasing) then return false end
+  if c.enemies(35) > 0 then return c.has("Aspect of the Cheetah") and aspect(c) or false end
+  return c.buff("Aspect of the Cheetah")
 end
 
 function M.fight(c)

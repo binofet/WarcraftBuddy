@@ -60,6 +60,7 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation) {
   flags_ &= moveflag::kRoot;
   last_ms_ = Loop::clock_ms();
   carry_.spline = {};
+  carry_end_ms_ = 0;
   control_lost_ms_ = 0;
 }
 
@@ -79,6 +80,9 @@ void Mover::carry(const Entity& self) {
 bool Mover::held() {
   advance();
   if (control_lost_ms_ && Loop::clock_ms() - control_lost_ms_ > 45000) control_lost_ms_ = 0;
+  // A fear moves us leg after leg; the next leg follows the last at once, so
+  // the body is still the server's for a moment after one ends.
+  if (carry_end_ms_ && Loop::clock_ms() - carry_end_ms_ < 400) return true;
   return !carry_.spline.path.empty() || control_lost_ms_ != 0;
 }
 
@@ -143,7 +147,10 @@ void Mover::advance() {
   last_ms_ = now;
   if (!carry_.spline.path.empty()) {
     position_ = carry_.position_at(now);
-    if (!carry_.spline.active(now)) carry_.spline = {};
+    if (!carry_.spline.active(now)) {
+      carry_.spline = {};
+      carry_end_ms_ = now;
+    }
     return;
   }
   if (path_.empty() || rooted() || elapsed == 0) return;
@@ -247,7 +254,7 @@ void Mover::stop(const std::string& why) {
 }
 
 void Mover::face(float orientation) {
-  if (!placed()) return;
+  if (!placed() || !std::isfinite(orientation) || held()) return;   // Held: the server would ignore it.
   advance();
   orientation_ = orientation;
   send_move(op::MSG_MOVE_SET_FACING);
@@ -280,7 +287,10 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     if (!r.ok() || guid != guid_) return true;
     advance();
     if (!ours && moving()) end(false, "the server took control");
+    bool back = ours && control_lost_ms_ != 0;
     control_lost_ms_ = ours ? 0 : Loop::clock_ms();
+    // Ours again: say where we stand and which way we face, so both sides agree from here.
+    if (back && carry_.spline.path.empty()) send_move(op::MSG_MOVE_HEARTBEAT);
     return true;
   }
   if (opcode == op::SMSG_FORCE_MOVE_ROOT || opcode == op::SMSG_FORCE_MOVE_UNROOT) {
