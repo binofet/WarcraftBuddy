@@ -906,6 +906,9 @@ class LuaBrain final : public Brain {
   static int l_cancel_aura(lua_State* L) {   // wb.cancel_aura(spell id)
     return errand(L, kCancelAura, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
+  static int l_quest_drop(lua_State* L) {   // wb.quest_drop(quest id): abandon a quest in our log.
+    return errand(L, kDropQuest, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
   static int l_mounted(lua_State* L) {   // wb.mounted() -> riding a mount now.
     const BookView* book = self(L)->context_.book;
     lua_pushboolean(L, book && book->mounted && book->mounted());
@@ -1383,7 +1386,7 @@ class LuaBrain final : public Brain {
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

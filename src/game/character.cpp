@@ -1187,6 +1187,18 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kDropQuest: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      for (uint8_t slot = 0; me && slot < 25; ++slot) {
+        if (me->u32(field::PLAYER_QUEST_LOG + slot * 5u) != a.spell || a.spell == 0) continue;
+        Writer w(1);
+        w.u8(slot);
+        conn_->send(op::CMSG_QUESTLOG_REMOVE_QUEST, w);
+        return 1;
+      }
+      return refused("that quest is not in the log");
+    }
     case brain::kCancelAura: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
