@@ -11,7 +11,6 @@ local M = {}
 local PROGRESS_TICKS = 24     -- six seconds without moving two yards: blocked
 local REPLAN_TICKS = 60       -- ask for the route again this often on the way
 local GIVE_UP = 5             -- blocked this many times in a row on one journey
-local NEARER_TICKS = 240      -- a minute moving without coming ten yards nearer: going round in circles
 
 -- A place off a map has no height of its own: tried in turn above and below.
 local HEIGHTS = { 0 }
@@ -139,31 +138,12 @@ function M.to(obs, place, within)
   if fresh then
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
-    s.best, s.best_at, s.circles = left, obs.tick, 0
   elseif obs.tick - s.called > 2 then
     -- Something else had the body in between: that was no failure to move.
     s.at_x, s.at_y, s.at, s.sent = obs.x, obs.y, obs.tick, nil
-    s.best, s.best_at = left, obs.tick
   end
   s.called = obs.tick
   if left < s.nearest - 15 then s.nearest, s.blocked = left, 0 end
-  -- Walking to and fro moves us, so the two-yard check never fires: count
-  -- what matters, coming nearer. Once, step aside and ask the way again;
-  -- the second time, give up.
-  if left < s.best - 10 then s.best, s.best_at = left, obs.tick end
-  if obs.tick - s.best_at > NEARER_TICKS then
-    s.circles = s.circles + 1
-    wb.log(string.format("no nearer to %.0f %.0f for a minute at %d %.0f %.0f (%.0f yd left)",
-                         place.x, place.y, obs.map, obs.x, obs.y, left))
-    if s.circles >= 2 then
-      if obs.moving then wb.stop() end
-      s.x = nil
-      return "stuck"
-    end
-    s.best, s.best_at, s.sent = left, obs.tick, nil
-    sidestep(obs, s)
-    return "going"
-  end
   if flat(obs.x, obs.y, s.at_x, s.at_y) > 2 then
     s.at_x, s.at_y, s.at = obs.x, obs.y, obs.tick
   elseif obs.tick - s.at > PROGRESS_TICKS then
