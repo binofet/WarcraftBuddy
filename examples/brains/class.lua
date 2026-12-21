@@ -419,9 +419,35 @@ function c.human(unit)
   return seen.guids[unit.guid] == true
 end
 
+-- How much more hurt than it is a friend counts, as a share of health: a tenth
+-- for a human, to break near ties. Nothing for one more than five levels above
+-- us, whose health would empty us; nor while any of ours is below half, or has
+-- more enemies on it.
+local friends = {}
+function c.favour(unit)
+  if not c.human(unit) or (unit.level or 0) > obs.level + 5 then return 0 end
+  if friends.o ~= obs then
+    local on = {}
+    friends = { o = obs, on = on, most = 0, low = c.hp < 0.5 }
+    for _, u in ipairs(obs.units) do
+      if u.hostile and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
+    end
+    friends.most = on[obs.guid] or 0
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and
+         u.distance <= 38 and not c.human(u) then
+        friends.most = math.max(friends.most, on[u.guid] or 0)
+        if u.health < u.max_health * 0.5 then friends.low = true end
+      end
+    end
+  end
+  if friends.low or friends.most > (friends.on[unit.guid] or 0) then return 0 end
+  return 0.1
+end
+
 -- The worst-hurt friendly player within `yards` under `below` (a fraction of
--- health), ourselves included ("self"), or nil. Of several, a human goes before
--- one of ours that is up to a quarter of its health worse off.
+-- health), ourselves included ("self"), or nil. A human wins near ties
+-- (see c.favour).
 function c.hurt(below, yards)
   local worst, least = nil, below
   if c.hp < least then worst, least = "self", c.hp end
@@ -430,7 +456,7 @@ function c.hurt(below, yards)
        unit.distance <= (yards or 38) then
       local part = unit.health / unit.max_health
       if part < below then
-        if c.human(unit) then part = part - 0.25 end
+        part = part - c.favour(unit)
         if part < least then worst, least = unit, part end
       end
     end
