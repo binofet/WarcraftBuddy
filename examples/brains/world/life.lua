@@ -395,8 +395,8 @@ local function witness(obs)
   if obs.dead or obs.ghost then
     local f = s.fight
     if f and f.most then
-      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s",
-        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none"))
+      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
+        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
     s.fight = nil
@@ -425,6 +425,20 @@ local function witness(obs)
     local g = memory.quest.goal
     if g then f.doing = string.format("%s to %s, %.0f yd", f.doing, g.key, math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)) end
     s.fight = f
+  end
+  -- When each one came: seconds in, yards we had moved, yards it was from us,
+  -- our health and that of the one we fought, in percent.
+  f.known, f.joins = f.known or {}, f.joins or {}
+  for _, u in ipairs(obs.units) do
+    if u.targeting_me and not u.dead and not u.is_player and not f.known[u.guid] and #f.joins < 9 then
+      f.known[u.guid] = true
+      local first = 0
+      for _, a in ipairs(obs.units) do
+        if a.guid == s.foe then first = 100 * a.health / math.max(a.max_health, 1) end
+      end
+      f.joins[#f.joins + 1] = string.format("%.0fs/%.0f/%.0f/%.0f/%.0f", (obs.tick - f.at) / 4,
+        math.sqrt((f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2), u.distance, 100 * obs.health / math.max(obs.max_health, 1), first)
+    end
   end
   local by = {}
   for _, u in ipairs(obs.units) do

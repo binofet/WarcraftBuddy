@@ -769,7 +769,18 @@ function M.fell(obs)
   local q = store()
   -- A camp too big for one closed spot: count against the quest that took us there as well.
   local toil = q.toil
-  if toil and obs.tick - toil.tick < 400 and toil.map == obs.map and apart(toil, obs) < 150 then
+  if toil and obs.tick - toil.tick < 400 and toil.map == obs.map and apart(toil, obs) >= 150 then
+    -- On the way to it: twice, and the way is too dangerous for us.
+    q.fatal = q.fatal or {}
+    local f = q.fatal[toil.quest] or { times = 0, level = obs.level }
+    q.fatal[toil.quest] = f
+    f.way = (f.way_level == obs.level and f.way or 0) + 1
+    f.way_level = obs.level
+    if f.way == 2 then
+      f.times, f.level = 2, obs.level
+      wb.log("quest " .. toil.quest .. " waits for the next level: the way there")
+    end
+  elseif toil and obs.tick - toil.tick < 400 and toil.map == obs.map then
     q.fatal = q.fatal or {}
     local f = q.fatal[toil.quest]
     if not f then f = { times = 0, level = obs.level } q.fatal[toil.quest] = f end
