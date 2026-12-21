@@ -56,19 +56,62 @@ local function note_imbue(c)
   if last and last.stage == "launched" and last.spell == c.known("Flametongue Weapon") then memory.imbued = true end
 end
 
+local function flagged(c)
+  return c.carrying or c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag")
+end
+
+-- Nothing can be cast as a wolf.
+local function leave(c)
+  local wolf = c.aura(nil, "Ghost Wolf")
+  if not wolf or not wb.cancel_aura then return false end
+  wb.cancel_aura(wolf.spell)
+  return true
+end
+
+-- Ghost Wolf for a run with no enemy near that cannot be ridden: with a flag,
+-- or before there is a mount. It takes two seconds standing still, so the
+-- wish is remembered for a few seconds, as the engine does for mounts.
+local function wolf(c)
+  local o = c.obs
+  if (o.in_combat and not flagged(c)) or c.has("Ghost Wolf") or not c.known("Ghost Wolf") then return false end   -- a carrier is hardly ever out of combat
+  local last = o.presses[1]
+  if last and last.stage == "failed" and last.reason == 93 and last.spell == c.known("Ghost Wolf") then memory.wolf = nil end   -- under a roof
+  local at = memory.wolf
+  if not (at and o.tick >= at and o.tick - at < 16) then
+    local rides = c.mount or (c.mount == nil and o.level >= 40)
+    local far = (c.run or 0) > 0 and c.run or o.move_remaining or 0
+    if not o.moving or far < 50 or c.enemies(45) > 0 or (rides and not flagged(c)) then return false end
+    -- Indoors it is refused: no more of it for ten seconds.
+    if memory.wolfed and o.tick >= memory.wolfed and o.tick - memory.wolfed < 40 then return false end
+    memory.wolf, memory.wolfed = o.tick, o.tick
+  end
+  return c.cast("Ghost Wolf")
+end
+
+function M.travel(c)
+  return wolf(c)
+end
+
 function M.support(c)
   local who = c.hurt(0.5)
   if not who then return false end
+  if c.has("Ghost Wolf") then return not (flagged(c) and c.obs.moving) and leave(c) end
   return c.cast("Gift of the Naaru", who) or c.cast("Lesser Healing Wave", who) or c.cast("Healing Wave", who)
 end
 
 function M.rest(c)
   note_imbue(c)
-  return shield(c) or imbue(c)
+  if c.has("Ghost Wolf") then
+    -- Off to ride, or standing about: back to our own shape.
+    local ride = (c.obs.move_remaining or 0) >= 70 and not flagged(c) and (c.mount or (c.mount == nil and c.obs.level >= 40))
+    return (ride or not c.obs.moving) and leave(c)
+  end
+  return shield(c) or imbue(c) or wolf(c)
 end
 
 function M.fight(c)
   local e = c.enemy
+  if c.has("Ghost Wolf") then return not (c.closing and c.dist > 35) and leave(c) end
   local dying = e.health < e.max_health * 0.25
   return shock(c, function() return c.interrupt("Wind Shear") end)
       or (c.pressed_by_melee(8) and c.cast("Thunderstorm"))
