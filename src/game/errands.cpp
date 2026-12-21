@@ -277,7 +277,7 @@ void Errands::poll(uint64_t now_ms) {
     bool late = now_ms - e.started_ms > kTimeoutMs;
     switch (e.kind) {
       case Errand::Kind::equip:
-        if (const HeldItem* at = look().find(e.guid); at && at->worn()) settle(e, Errand::Stage::done, now_ms);
+        if (const HeldItem* at = look().find(e.guid); at && (at->worn() || at->is_bag())) settle(e, Errand::Stage::done, now_ms);
         break;
       case Errand::Kind::sell: {
         // Sold when the stack we saw has shrunk or gone. An item never seen
