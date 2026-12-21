@@ -21,6 +21,13 @@ struct SpellInfo {
   uint32_t cooldown_ms = 0;      // The larger of the spell's own and its category's.
   float range_min = 0, range_max = 0, range_max_friend = 0;
   uint32_t effect[3] = {}, effect_misc[3] = {};
+  uint32_t aura[3] = {};          // What an apply-aura effect applies (3 periodic damage, 36 shapeshift...).
+  uint32_t target[3] = {};        // Whom each effect lands on (1 the caster, 6 the enemy targeted...).
+  uint32_t dispel = 0;            // 1 magic, 2 curse, 3 disease, 4 poison.
+  uint32_t mechanic = 0;          // 5 fear, 7 root, 11 snare, 12 stun, 17 polymorph... (SpellMechanic.dbc)
+  int32_t points[3] = {};         // Each effect's amount (a mount's speed bonus in percent, a heal's base...).
+  bool passive = false;           // Never pressed: always on once learned.
+  uint32_t level = 0;             // The level it is trained at; orders the ranks of one spell.
   // The lock type this spell opens (Opening, Herb Gathering...); 0 if it opens none.
   uint32_t opens() const {
     for (int i = 0; i < 3; ++i)
@@ -40,6 +47,18 @@ struct AreaTrigger {
   bool contains(float px, float py, float pz) const;
 };
 
+// One talent of a class's three trees (Talent.dbc, TalentTab.dbc).
+struct TalentInfo {
+  uint32_t id = 0;
+  uint32_t rank_spell[9] = {};   // The spell each rank teaches.
+  uint32_t needs = 0;         // Another talent that must be taken first, or 0,
+  uint8_t requires_ranks = 0;    // to this many ranks.
+  uint8_t max_rank = 0;
+  uint8_t tab = 0;               // 1-3, in the order the game shows the trees.
+  uint8_t row = 0, col = 0;      // From 0. Row n needs 5n points already in the tree.
+  std::string_view tab_name;
+};
+
 class SpellData {
  public:
   explicit SpellData(const std::string& dbc_dir);
@@ -55,6 +74,8 @@ class SpellData {
   bool hostile(uint32_t mine, uint32_t theirs) const;
   // Whether a lock (from an object's template) yields to this kind of opening.
   bool lock_accepts(uint32_t lock_id, uint32_t lock_type) const;
+  // Every talent a class can take (class ids as the server numbers them, warrior 1).
+  std::vector<TalentInfo> talents(uint32_t class_id) const;
   // "Holy Light (Rank 1)", or "" when unknown.
   std::string label(uint32_t id) const;
 
@@ -69,7 +90,7 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table spell_, cast_times_, ranges_, locks_, areas_, factions_;
+  Table spell_, cast_times_, ranges_, locks_, areas_, factions_, talents_, talent_tabs_;
 };
 
 // The process-wide instance for a directory; null when the directory has no

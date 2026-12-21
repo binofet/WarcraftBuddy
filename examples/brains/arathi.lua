@@ -152,19 +152,11 @@ function decide(obs)
   local number = tonumber(string.sub(obs.guid, -2), 16)
   if not memory.node then memory.node = number % #NODES + 1 end
 
-  local enemy
-  for _, unit in ipairs(obs.units) do
-    if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and unit.distance < 30 then
-      if not enemy or (unit.targeting_me and not enemy.targeting_me) or
-         (unit.targeting_me == enemy.targeting_me and unit.distance < enemy.distance) then
-        enemy = unit
-      end
-    end
-  end
+  local enemy = combat.pick(obs, function(unit) return unit.is_player and alliance(unit.race) ~= mine end, 30)
   if enemy then return fight(obs, enemy) end
 
   local node = NODES[memory.node]
-  if not go(obs, node, 12) then return end
+  if not go(obs, combat.spot(obs, node, 8), 4) then return end
 
   -- At the base: take the banner unless it is already ours.
   for _, object in ipairs(obs.objects) do

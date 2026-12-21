@@ -301,16 +301,7 @@ function decide(obs)
   local there = distance2(obs, place) < 45 * 45
 
   -- Enemy players nearby, whatever is on us, and the one we came to kill.
-  local enemy
-  for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and unit.health > 1 and unit.distance < 30 and
-       (unit.is_player or unit.targeting_me) then
-      if not enemy or (unit.targeting_me and not enemy.targeting_me) or
-         (unit.targeting_me == enemy.targeting_me and unit.distance < enemy.distance) then
-        enemy = unit
-      end
-    end
-  end
+  local enemy = combat.pick(obs, function(unit) return unit.hostile and (unit.is_player or unit.targeting_me) end, 30)
   if not enemy and there and (task == "kill" or task == "general") then
     enemy = named(obs, place.name, 45)
     if not enemy and task == "kill" and distance2(obs, place) < 12 * 12 then
@@ -344,7 +335,7 @@ function decide(obs)
       return
     end
   end
-  go(obs, place, task == "hold" and 12 or 4)
+  go(obs, task == "hold" and combat.spot(obs, place, 8) or place, 4)
 end
 
 function on_input(text)

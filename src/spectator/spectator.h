@@ -81,6 +81,7 @@ class Spectator final : public WorldListener {
   bool record(const std::string& file, std::string* error);
   void stop_recording();
   bool active() const { return !subscribers_.empty() || file_ >= 0; }
+  size_t subscriber_count() const { return subscribers_.size(); }
   std::string status() const;
   // Sends what is buffered now instead of at the next flush tick.
   void flush();

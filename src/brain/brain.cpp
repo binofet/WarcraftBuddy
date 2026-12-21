@@ -328,21 +328,31 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
   }
   if (near.size() > static_cast<size_t>(kUnitSlots) ||
       (!near.empty() && distance(at, near.back()->position_at(now_ms)) > kViewYards)) {
-    std::vector<const Entity*> kept, strangers;
-    for (const Entity* e : near) (party.find(e->guid) ? kept : strangers).push_back(e);
-    // In a crowd the slots go first to whoever is on us and to enemies, then
-    // to creatures that can be dealt with (vendors, spirit guides, quest
-    // givers), then to bystanders; each group nearest first.
+    // In a crowd the slots go first to whoever is on us and to enemies (up to
+    // two thirds of them), then to our own group (a battleground team is one
+    // raid of up to forty, and must not crowd the enemy out), then to creatures
+    // that can be dealt with (vendors, spirit guides, quest givers), then to
+    // any enemies left over, then to bystanders; each group nearest first.
     auto rank = [&](const Entity* e) {
       if (e->u64(field::UNIT_TARGET) == self.guid ||
           (spells && spells->hostile(my_faction, e->u32(field::UNIT_FACTION_TEMPLATE))))
         return 0;
-      return e->type == ObjectType::unit && e->u32(field::UNIT_NPC_FLAGS) != 0 ? 1 : 2;
+      if (party.find(e->guid)) return 1;
+      return e->type == ObjectType::unit && e->u32(field::UNIT_NPC_FLAGS) != 0 ? 2 : 3;
     };
-    std::stable_sort(strangers.begin(), strangers.end(),
-                     [&](const Entity* a, const Entity* b) { return rank(a) < rank(b); });
-    for (const Entity* e : strangers)
-      if (kept.size() < static_cast<size_t>(kUnitSlots)) kept.push_back(e);
+    std::vector<const Entity*> kept, later;
+    const size_t slots = static_cast<size_t>(kUnitSlots), enemy_share = slots * 2 / 3;
+    for (const Entity* e : near) {
+      if (rank(e) != 0) continue;
+      (kept.size() < enemy_share ? kept : later).push_back(e);
+    }
+    for (int wanted = 1; wanted <= 3; ++wanted) {
+      for (const Entity* e : near)
+        if (rank(e) == wanted && kept.size() < slots) kept.push_back(e);
+      if (wanted == 2)
+        for (const Entity* e : later)
+          if (kept.size() < slots) kept.push_back(e);
+    }
     std::sort(kept.begin(), kept.end(), [&](const Entity* a, const Entity* b) {
       return distance(at, a->position_at(now_ms)) < distance(at, b->position_at(now_ms));
     });
