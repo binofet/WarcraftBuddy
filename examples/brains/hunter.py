@@ -53,8 +53,8 @@ assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 152, 48, 8400)
 
 
 def parse(body):
-    h = HEAD.unpack_from(body, 0)
-    if h[0] != OBS_MAGIC or h[1] != VERSION or h[3] != len(body):
+    h = HEAD.unpack_from(body, 0)   # Senses follow the observation; this policy has no use for them.
+    if h[0] != OBS_MAGIC or h[1] != VERSION or h[3] != OBS_SIZE or len(body) < OBS_SIZE:
         return None
     me = dict(unit_count=h[2], tick=h[5], guid=h[7], attack_target=h[8], party_leader=h[9],
               health=h[14], power=h[16], moving=h[26], attacking=h[27], dead=h[30])
