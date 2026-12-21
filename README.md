@@ -97,6 +97,13 @@ pages every `wb` process shares.
   and 0.7 MB of private memory per character. The Alterac Valley match had
   not finished when this was written, and its policy is crude: both armies
   run at the enemy general and die to him.
+- The three battleground policies share `examples/brains/combat.lua`, which
+  plays whatever is on the character's bar: it keeps buffs up, applies each
+  damage-over-time spell once per target, heals itself under half health,
+  waits out the global cooldown, leaves a refused spell alone for a few
+  seconds, and puts on any green-or-better gear found in the bags. With
+  trained spells and level-appropriate gear on all 130 characters the three
+  battles together cost about 147 ms of CPU per second.
 
 A brain tick is the main running cost. In a tight loop a Lua tick takes about
 0.06 ms, but a character sleeps between ticks and wakes to cold caches, and
