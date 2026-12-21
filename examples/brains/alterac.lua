@@ -652,6 +652,13 @@ function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "bench" then memory.benched = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting, memory.benched = false, false
+  elseif text:match("^creature %d+$") then     -- what the server says of a creature kind this character has seen
+    local entry = tonumber(text:match("%d+"))
+    local kind = wb.creature(entry)
+    local at = (wb.spawns(entry, 3) or {})[1]
+    wb.log(("creature %d %s tameable %s type %s family %s, nearest spawn %s"):format(entry, kind and kind.name or "not seen",
+      tostring(kind and kind.tameable), tostring(kind and kind.type), tostring(kind and kind.family),
+      at and ("%.0f %.0f %.0f at %.0f yd"):format(at.x, at.y, at.z, at.distance) or "none"))
   elseif text == "plan" then
     local order = memory.order
     local line = "order " .. (order and order.key .. " " .. order.task or "none")
