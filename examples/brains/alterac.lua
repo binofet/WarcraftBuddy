@@ -269,8 +269,8 @@ local function enemies_near(obs)
   return n
 end
 
--- Whether the server has lost track of us. Now and then it goes on believing a
--- character is still in the starting cave, until its next death: whatever it
+-- Whether the server has lost track of us (issue 15). For some logins it goes on
+-- believing the character is still in the starting cave: whatever it
 -- does out here reaches nobody. It shows as teammates "in view" a valley away.
 local function lost(obs)
   for _, unit in ipairs(obs.units) do
@@ -435,11 +435,7 @@ local function queue(obs)
       return nil
     end
   end
-  -- Entering a battle within seconds of leaving the last one has left characters
-  -- whose moves the server never accepted: stand outside for a moment first.
-  local out = memory.outside
-  if not out or obs.time < out then memory.outside = obs.time return nil end
-  if obs.time - out > 12 and obs.time - memory.queued_at > 15 then
+  if obs.time - memory.queued_at > 15 then
     wb.bg_join(ALTERAC)
     memory.queued_at = obs.time
   end
@@ -533,7 +529,6 @@ function decide(obs)
     return
   end
   memory.told_end = false
-  memory.outside = nil
 
   local me = field.alliance and "alliance" or "horde"
   local them = field.alliance and "horde" or "alliance"
