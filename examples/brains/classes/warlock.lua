@@ -1,5 +1,6 @@
 -- Warlock, Affliction. Damage-over-time on every enemy player in reach,
--- fear for whoever is on us, drain when hurt, Shadow Bolt otherwise.
+-- fear for whoever is on us, drain when hurt, Shadow Bolt otherwise. The
+-- engine calls the demon and sends it in; we keep Soul Shards for it.
 local engine = include("class")
 local M = {}
 
@@ -7,25 +8,49 @@ M.nuke = "Shadow Bolt"
 
 -- Asked every tick of a fight, casting or not: a summoning takes ten seconds,
 -- far too long with an enemy here, so it is dropped.
+local SUMMONS = { "Summon Felguard", "Summon Felhunter", "Summon Succubus", "Summon Imp", "Summon Voidwalker" }
 function M.ranged(c)
   local cast = c.obs.casting_spell
-  if cast and cast == c.known("Summon Imp") then wb.cancel(cast) end
+  for _, name in ipairs(cast and cast ~= 0 and SUMMONS or {}) do
+    if cast == c.known(name) then wb.cancel(cast) end
+  end
   return true
 end
 
--- The imp costs no soul shard. We cannot ask whether we have a demon, only
--- look for one near us; not seeing one, call it, at most every two minutes.
-local DEMONS = { [416] = true, [417] = true, [1860] = true, [1863] = true, [17252] = true }
-local function summon(c)
-  local o = c.obs
-  if o.in_combat or c.enemies(30) > 0 then return false end
-  if memory.called and o.tick >= memory.called and o.tick - memory.called < 480 then return false end
-  for _, u in ipairs(o.units) do
-    if DEMONS[u.entry] and not u.hostile and not u.dead and u.distance < 40 then return false end
+local SHARD = 6265
+local function shards(c)
+  local n = 0
+  for _, item in ipairs(c.obs.items) do
+    if item.entry == SHARD then n = n + (item.count or 1) end
   end
-  if not c.cast("Summon Imp") then return false end
-  if memory.pressed_at == o.tick then memory.called = o.tick end
+  return n
+end
+
+local function healthstone(c)
+  for _, item in ipairs(c.obs.items) do
+    if item.name and string.find(item.name, "Healthstone", 1, true) then return item end
+  end
+  return nil
+end
+
+-- Eats the healthstone when badly hurt: it works every two minutes.
+local function eat(c)
+  local o, at = c.obs, memory.stone
+  if c.hp > 0.4 or not wb.use_item or (at and o.tick >= at and o.tick - at < 480) then return false end
+  local stone = healthstone(c)
+  if not stone then return false end
+  wb.use_item(stone.guid)
+  memory.stone = o.tick
   return true
+end
+
+-- Our demon, when we can see it.
+local function demon(c)
+  local pet = wb.pet and wb.pet()
+  for _, u in ipairs(pet and c.obs.units or {}) do
+    if u.guid == pet and not u.dead and u.health > 1 then return u end
+  end
+  return nil
 end
 
 local function armor(c)
@@ -45,23 +70,35 @@ local function fear(c, unit)
   return true
 end
 
--- Drain Life runs five seconds and does not show as a cast: note the press
--- and leave it running.
-local function drain(c, unit)
-  if not c.cast("Drain Life", unit, { still = true }) then return false end
-  if memory.pressed_at == c.obs.tick then memory.channel = c.obs.tick + 20 end
+-- The channels do not show as casts: note the press and leave it running,
+-- Drain Life for five seconds, Drain Soul for fifteen, Health Funnel for ten.
+local function channel(c, name, unit, seconds)
+  if not c.cast(name, unit, { still = true }) then return false end
+  if memory.pressed_at == c.obs.tick then
+    memory.channel, memory.channel_from, memory.channel_name = c.obs.tick + seconds * 4, c.obs.tick, name
+  end
   return true
 end
 
 local function channelling(c)
-  local till, last = memory.channel, c.obs.presses[1]
-  if not till or c.obs.tick >= till or till - c.obs.tick > 20 then return false end
-  local stopped = wb.channeling and till - c.obs.tick < 16 and not wb.channeling()
-  if c.obs.moving or (last and last.stage == "failed") or stopped then
+  local o, till, from = c.obs, memory.channel, memory.channel_from
+  if not till or not from or o.tick < from or o.tick >= till then return false end
+  local last = o.presses[1]
+  -- Seen to have stopped, once it has had a second to start.
+  local stopped = wb.channeling and o.tick - from > 4 and not wb.channeling()
+  -- Fifteen seconds is too long to stand there being hit.
+  local hit = memory.channel_name ~= "Drain Life" and c.pressed_by_melee(8)
+  if o.moving or (last and last.stage == "failed") or stopped or hit then
     memory.channel = nil
     return false
   end
   return true
+end
+
+-- An enemy that dies under Drain Soul leaves a shard: the better demons and
+-- the healthstone cost one. Three are enough, they fill the bags.
+local function reap(c, e)
+  return e.health < e.max_health * 0.25 and shards(c) < 3 and channel(c, "Drain Soul", e, 15)
 end
 
 local function spread(c, name)
@@ -75,24 +112,55 @@ local function spread(c, name)
   return false
 end
 
+-- The engine calls the best demon it can, which without a shard is the imp.
+-- With one in hand, trade the imp for a demon that goes in and hits.
+local IMP = 416
+local function trade(c, pet)
+  local o, at = c.obs, memory.traded
+  if not pet or pet.entry ~= IMP or shards(c) == 0 or o.in_combat or c.enemies(45) > 0 then return false end
+  if at and o.tick >= at and o.tick - at < 240 then return false end
+  for _, name in ipairs({ "Summon Felguard", "Summon Felhunter", "Summon Succubus" }) do
+    if c.known(name) and c.cast(name) then
+      if memory.pressed_at == o.tick then memory.traded = o.tick end
+      return true
+    end
+  end
+  return false
+end
+
 function M.rest(c)
-  return armor(c) or summon(c) or (c.mana < 0.7 and c.hp > 0.6 and c.cast("Life Tap"))
+  if channelling(c) then return true end
+  local pet = demon(c)
+  return armor(c)
+      or trade(c, pet)
+      or (pet and c.hp > 0.7 and pet.health < pet.max_health * 0.5 and channel(c, "Health Funnel", pet, 10))
+      or (shards(c) >= (pet and 1 or 2) and not healthstone(c) and c.cast("Create Healthstone"))
+      or (c.mana < 0.7 and c.hp > 0.6 and c.cast("Life Tap"))
+end
+
+-- In a fight only for a demon about to die, and only while nobody is on us.
+local function funnel(c, melee)
+  local pet = not melee and c.hp > 0.7 and demon(c)
+  return pet and pet.health < pet.max_health * 0.4 and channel(c, "Health Funnel", pet, 10)
 end
 
 function M.fight(c)
   if channelling(c) then return true end
   local e = c.enemy
   local melee = c.pressed_by_melee(8)
-  return (c.hp < 0.5 and c.cast("Death Coil", melee or e))
+  return eat(c)
+      or (c.hp < 0.5 and c.cast("Death Coil", melee or e))
       or (melee and c.enemies(9) >= 2 and c.cast("Howl of Terror"))
       or (melee and fear(c, melee))
       or (c.has("Shadow Trance") and c.cast("Shadow Bolt", e))
+      or funnel(c, melee)
+      or (not melee and reap(c, e))
       or (not c.closing and c.cast("Blood Fury"))
       or c.dot("Haunt", e)
       or c.dot("Corruption", e)
       or c.dot("Curse of Agony", e)
       or c.dot("Unstable Affliction", e)
-      or (c.hp < 0.6 and drain(c, e))
+      or (c.hp < 0.6 and channel(c, "Drain Life", e, 5))
       or (c.mana < 0.2 and c.hp > 0.5 and c.cast("Life Tap"))
       or spread(c, "Corruption")
       or spread(c, "Curse of Agony")
