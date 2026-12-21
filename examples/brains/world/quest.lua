@@ -117,6 +117,14 @@ function M.prey(obs)
   return kinds
 end
 
+-- Whether we are on the way to hand something in, or have nothing to do in the
+-- field: the time for errands.
+function M.in_town(obs)
+  local goal = store().goal
+  if goal then return goal.complete end
+  return #obs.quests == 0
+end
+
 function M.keep(obs)
   local keep = {}
   for _, quest in ipairs(obs.quests) do
@@ -377,7 +385,10 @@ end
 function M.fair(obs, unit)
   if unit.dead or unit.is_player or unit.npc_flags ~= 0 then return false end
   if math.floor(unit.unit_flags / 2) % 2 == 1 or math.floor(unit.unit_flags / 256) % 2 == 1 then return false end
-  if unit.dynamic_flags % (TAPPED_BY_OTHER * 2) >= TAPPED_BY_OTHER then return false end
+  -- Another's kill, unless it is ours too (flag 8). One standing about unhurt
+  -- with the flag still on pays nothing either, but its replacement will: see choose().
+  local flags = unit.dynamic_flags
+  if flags % 8 >= TAPPED_BY_OTHER and flags % 16 < 8 and (unit.health < unit.max_health or unit.target) then return false end
   if unit.level > obs.level + 3 then return false end
   local kind = wb.creature and wb.creature(unit.entry)
   if kind and (kind.type == 8 or (kind.rank > 0 and kind.rank < 4 and unit.level > obs.level - 5)) then return false end
@@ -391,6 +402,7 @@ local function choose(obs, kinds)
   for _, unit in ipairs(obs.units) do
     if kinds[unit.entry] and M.fair(obs, unit) then
       local score = unit.distance + math.max(unit.level - obs.level, 0) * 6
+      if unit.dynamic_flags % 16 >= TAPPED_BY_OTHER and unit.dynamic_flags % 16 < 8 then score = score + 60 end
       for _, other in ipairs(obs.units) do
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
            apart(other, unit) < 12 then
@@ -401,6 +413,19 @@ local function choose(obs, kinds)
     end
   end
   return best
+end
+
+function M.explain(obs)
+  local q, kinds, list = store(), M.prey(obs), {}
+  for entry in pairs(kinds) do list[#list + 1] = entry end
+  wb.log("why: prey " .. table.concat(list, " ") .. " goal " .. (q.goal and q.goal.key or "none"))
+  for i, unit in ipairs(obs.units) do
+    if i <= 8 and not unit.is_player then
+      wb.log(string.format("why: %s %d prey=%s fair=%s avoided=%s wrong=%s npc=%d flags=%d dyn=%d", unit.name or "?", unit.entry,
+        tostring(kinds[unit.entry]), tostring(M.fair(obs, unit)), tostring(class.avoided(obs, unit.guid)),
+        tostring((q.wrong[unit.guid] or 0) > obs.tick), unit.npc_flags, unit.unit_flags, unit.dynamic_flags))
+    end
+  end
 end
 
 function M.target(obs)
