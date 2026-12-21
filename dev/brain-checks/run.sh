@@ -1,0 +1,34 @@
+#!/bin/bash
+# run.sh [brains folder]: runs every class file through random fights, offline.
+# Exit 0 when nothing raised an error. Seconds to run, no game server.
+here=$(cd "$(dirname "$0")" && pwd); root=$here/../..
+B=$(cd "${1:-$root/examples/brains}" && pwd) || exit 2
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+lua=$root/third_party/lua/src
+cc -O1 -I "$lua" "$here/runner.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$t/runner" -lm || exit 2
+# A kit for each class: every capitalised name its file mentions, so new spells are covered by themselves.
+python3 - "$B" "$here/random.lua" > "$t/random.lua" <<'P'
+import re,sys
+B,src=sys.argv[1:]; ids={'warrior':1,'paladin':2,'hunter':3,'rogue':4,'priest':5,'shaman':7,'mage':8,'warlock':9,'druid':11}
+import os
+kits=[]
+for f in sorted(os.listdir(B+'/classes')):
+    c=ids.get(f[:-4]); 
+    if not c: print('no class id for',f,file=sys.stderr); continue
+    names=[n for n in dict.fromkeys(re.findall(r'"([A-Z][A-Za-z\':\- ]{2,40})"',re.sub(r'--.*','',open(B+'/classes/'+f).read())))]
+    kits.append('[%d]={%s}'%(c,','.join('"%s"'%n for n in names)))
+s=open(src).read(); i=s.index('local KITS = {'); j=s.index('local AURAS',i)
+print(s[:i]+'local KITS = {'+',\n'.join(kits)+'}\n'+s[j:])
+P
+bad=0
+check() {   # check <name> <script>
+  if timeout 120 "$t/runner" "$2" "$B" > "$t/out" 2>&1; then echo "ok    $1"
+  else echo "FAIL  $1"; grep -E 'ERROR|WRONG|failed|\.lua:' "$t/out" | head -8; bad=1; fi
+}
+check "random fights, all classes" "$t/random.lua"
+check "random fights, low levels" "$here/random_low.lua"
+check "druid forms and Ghost Wolf" "$here/forms.lua"
+check "warlock demons, shards, healthstone" "$here/lock.lua"
+check "healers: hold still, shield, drink" "$here/heal.lua"
+check "Sap, Freezing Trap, getting away" "$here/control.lua"
+exit $bad

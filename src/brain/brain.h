@@ -67,6 +67,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
+  std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;
   std::function<std::vector<std::pair<uint32_t, uint32_t>>()> uses;   // Spell, times it has gone off this run.
@@ -77,6 +78,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
+  std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
+  std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
   std::function<std::vector<Aura>(uint64_t)> auras;      // Every aura the world model holds for a unit.
 };

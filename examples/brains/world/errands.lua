@@ -14,6 +14,7 @@
 
 local travel = include("travel")
 local class = include("class")
+local trades = include("trades")
 local M = {}
 
 -- The server shows the trainer flag only on a trainer who will teach us;
@@ -184,8 +185,11 @@ end
 
 local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 or (keep and keep[item.entry]) then return false end
+  if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
   local f = wb.item(item.entry)
   if not f or not f.sell_price or f.class == 12 or f.class == 13 or item.quality >= 3 then return false end
+  -- Shirts and tabards are for looks and may be a present: never money for us.
+  if f.inventory_type == 4 or f.inventory_type == 19 then return false end
   if item.quality == 0 then return true end
   if f.class == 0 then
     local kind = provision(item.entry)
@@ -368,13 +372,27 @@ end
 local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
-  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
-  elseif m.unpaid and spoils >= 3 then n.sell = "strong"
-  elseif spoils >= 4 then n.sell = "weak" end
   local arm, least = condition(obs)
+  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
+  elseif spoils > 0 and arm < 0.2 or m.unpaid and spoils >= 3 then n.sell = "strong"
+  elseif spoils >= 4 then n.sell = "weak" end
+  -- Three pieces of armour gone: one creature of our own level is too much now,
+  -- until every piece is whole again. Set beside `broken`, which is the weapon.
+  local gone = 0
+  for _, item in ipairs(obs.items) do
+    if item.worn and item.slot < 15 and (item.max_durability or 0) > 0 and item.durability <= 0 then gone = gone + 1 end
+  end
+  if gone >= 3 then
+    if not m.ragged then wb.log("in rags: " .. gone .. " pieces broken, money " .. obs.money) end
+    m.ragged = true
+  elseif gone == 0 then m.ragged = nil end
   m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
+  -- Refused for money: armour waits until there is a good deal more, but the
+  -- weapon, cheap at these levels, is asked for again after a few coppers.
   if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
-  if least < 0.9 and obs.money > 0 and not m.unpaid then
+  if m.unpaid_arm and (arm >= 0.9 or obs.money >= m.unpaid_arm + 5) then m.unpaid_arm = nil end
+  local weapon_first = arm < 0.4 and not m.unpaid_arm
+  if least < 0.9 and obs.money > 0 and (not m.unpaid or weapon_first) then
     n.repair = (arm < 0.2 or least < 0.1) and "urgent" or least < 0.4 and "strong"
                or obs.money >= obs.level * 10 and "weak" or nil
   end
@@ -450,6 +468,21 @@ local function give_up(obs, job, why)
   return false
 end
 
+-- What to spend scarce coppers on first: 0 for what hurts, 1 for what heals or
+-- protects, 2 for the rest. By the effects, so it holds for every class.
+local HURTS = { [2] = true, [9] = true, [17] = true, [31] = true, [58] = true, [121] = true }
+local function merit(id)
+  local f = wb.spell(id)
+  if not f then return 2 end
+  local best = 2
+  for i = 1, 3 do
+    local effect, aura = f.effects and f.effects[i], f.auras and f.auras[i]
+    if HURTS[effect] or aura == 3 or aura == 53 then return 0 end
+    if effect == 10 or aura == 8 or aura == 22 or aura == 69 or aura == 99 or aura == 13 then best = 1 end
+  end
+  return best
+end
+
 local function take_lesson(obs, job, unit)
   local m = state()
   local list = wb.trainer_spells()
@@ -465,22 +498,31 @@ local function take_lesson(obs, job, unit)
     job.wanted.train = nil
     return true
   end
-  local owed, next_level, next_cost = nil, nil, nil
+  local owed, next_level, next_cost, open = nil, nil, nil, {}
   for _, s in ipairs(list.spells) do
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
     end
     if s.state == "available" and not (job.learned and job.learned[s.spell]) then
-      if s.cost <= obs.money then
-        job.learned = job.learned or {}
-        job.learned[s.spell] = true
-        wb.log("learning " .. (s.name or s.spell))
-        wb.learn(s.spell)
-        job.asked = nil         -- One lesson may open the next: look again.
-        return true
-      elseif not owed or s.cost < owed then owed = s.cost end
+      open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = merit(s.spell) }
     end
   end
+  table.sort(open, function(a, b)
+    if a.merit ~= b.merit then return a.merit < b.merit end
+    if a.cost ~= b.cost then return a.cost < b.cost end
+    return a.spell < b.spell
+  end)
+  -- The first one we cannot pay is saved for, not passed over for a lesser one.
+  local s = open[1]
+  if s and s.cost <= obs.money then
+    job.learned = job.learned or {}
+    job.learned[s.spell] = true
+    wb.log(string.format("learning %s for %d (merit %d)", s.name or s.spell, s.cost, s.merit))
+    wb.learn(s.spell)
+    job.asked = nil             -- One lesson may open the next: look again.
+    return true
+  end
+  if s then owed = s.cost wb.log(string.format("saving for %s, %d", s.name or s.spell, s.cost)) end
   m.trained, m.owed, m.next_level, m.next_cost = obs.level, owed, next_level, next_cost
   job.wanted.train = nil
   return true
@@ -524,17 +566,19 @@ local function mend(obs, job, unit)
   local last = obs.errands[1]
   if last and last.kind == "repair" and last.stage == "failed" and next(job.mended) then
     m.unpaid = obs.money
+    if job.mending_arm then m.unpaid_arm = obs.money end
     return false
   end
   local pick, rank
   for _, item in ipairs(obs.items) do
     if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability and not job.mended[item.guid] then
-      local r = (item.slot >= 15 and 0 or 10) + item.durability / item.max_durability
+      local r = (item.slot == (obs.class == 3 and 17 or 15) and 0 or item.slot >= 15 and 5 or 10) + item.durability / item.max_durability
       if not pick or r < rank then pick, rank = item, r end
     end
   end
   if not pick then return false end
   job.mended[pick.guid] = true
+  job.mending_arm = pick.slot == (obs.class == 3 and 17 or 15)
   m.deaths = 0
   wb.repair(unit.guid, pick.guid)
   return true
@@ -580,10 +624,11 @@ function M.step(obs, keep, reach)
   if wear(obs) then return true end
   local job = m.job
   if not job then
+    if memory.trades and memory.trades.job then return trades.step(obs, reach) end
     if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)
-    if not npc then return false end
+    if not npc then return trades.step(obs, reach) end
     local why = {}
     for need, how in pairs(wanted) do
       if serves(obs, npc, need) then why[#why + 1] = need else wanted[need] = nil end
@@ -600,9 +645,29 @@ function M.step(obs, keep, reach)
     if u.entry == job.entry and not u.dead then unit = u break end
   end
   if not unit or unit.distance > 4.5 then
-    -- Near as the crow flies may be a long way round: once under way the
-    -- route is known, and one far longer than it looked is not worth it.
-    if not unit and not job.measured then
+    -- Near as the crow flies may be a long way round, or up a lift: the route
+    -- is looked at before setting out, and one that does not get there, or is
+    -- far longer than it looked, is not worth it.
+    if not unit and not job.measured and wb.path and npc.z then
+      local route, why = wb.path(npc.x, npc.y, npc.z)
+      if not route and why and string.find(why, "planning", 1, true) then return true end
+      job.measured = true
+      local last = route and route.points[#route.points]
+      local short = last and math.sqrt((last[1] - npc.x) ^ 2 + (last[2] - npc.y) ^ 2 + (last[3] - npc.z) ^ 2) or 0
+      if route and route.partial and short > 10 then
+        wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
+        return not finish(obs, job, 14400)                    -- An hour: a mountain does not move.
+      end
+      -- A lesson or a repair is worth as long a walk as it would be on a straight road.
+      local worth = 0
+      for need, how in pairs(job.wanted) do
+        if how ~= "weak" then worth = math.max(worth, REACH[need]) end
+      end
+      if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
+        wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
+        return not finish(obs, job, 2400)
+      end
+    elseif not unit and not job.measured then
       job.steps = obs.moving and (job.steps or 0) + 1 or 0
       if job.steps >= 4 then
         job.measured = true
