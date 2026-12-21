@@ -125,6 +125,18 @@ pages every `wb` process shares.
   creature stands on the current map, nearest first. It is reference data built once by
   `tools/spawns.py` from AzerothCore's public `creature.sql` into `~/.local/share/wb/spawns.bin`
   (or `WB_SPAWNS`), mapped read-only and shared by every process; nil when not installed.
+- **Quest givers and objects.** `wb.quest_givers(quest)` lists who starts and ends a quest,
+  `wb.quests_of(entry[, "object"])` what a giver starts and ends, and `wb.object_spawns(entry)` where a
+  kind of game object stands. Built by `tools/quests.py` and `tools/spawns.py --objects` from
+  AzerothCore's public data; `wb ctl <name> givers <quest>` and `ospawns <entry>` show the same.
+- **Service NPCs.** `wb.services(flags[, class[, max]])` gives the nearest vendors, repairers,
+  innkeepers, trainers, flight masters and so on on the current map that are not our enemies, from
+  `tools/services.py`'s index of the same public data.
+- **Vendor stock.** `wb.vendor_stock(entry)` lists what a vendor sells for money and
+  `wb.sellers(item[, max])` the nearest friendly vendors selling an item (`tools/vendors.py`).
+- **Abandoning a quest.** `wb.quest_drop(id)` removes a quest from the log.
+- **Item sources.** `wb.item_sources(item)` lists the creatures and objects that yield an item, likeliest
+  first (`tools/loot.py`, from AzerothCore's public loot tables); `wb ctl <name> sources <item>` shows it.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches

@@ -1,39 +1,39 @@
 -- Alterac Valley, played by every character on both sides from this one file.
 --
--- The battle is won on reinforcements, so the policy plays the map rather
--- than the general: it reads who holds each graveyard and tower from the
--- world states and works down the valley one objective at a time.
+-- The battle is won by killing the enemy general, and each of the enemy's
+-- four towers still standing keeps a lieutenant beside him. So a side splits
+-- into squads: one per tower to take its banner and hold it for the four
+-- minutes until it burns, a strike force for the captain, a few for the
+-- graveyards beside the general (whoever dies there comes back there), and
+-- whoever is nearest answers when one of our own places is assaulted. When
+-- the towers are down everyone gathers beside the general and goes in at once.
 --
---   Most characters attack: go to the first objective on their side's list
---   that is still the enemy's, clear what attacks them there, and cast on
---   its banner. A fifth of them stay behind at each banner their side has
---   assaulted until it turns. A fifth defend: they answer any of their own
---   banners the enemy has assaulted, and otherwise hold the home graveyard.
---   Nobody goes for the general until all four enemy towers have burned
---   (each standing tower keeps one of his lieutenants beside him), and then
---   only once enough of the team has gathered outside.
+-- The raid leader does the splitting. Everyone reports to them every two
+-- seconds (place, health, class, enemies in sight) and gets an order back: a
+-- place and what to do there. The plan is worked out afresh each time from
+-- those reports and the world states, and people keep the job they have
+-- unless something more pressing is short of hands. A character that hears
+-- nothing for a while makes the same plan for itself alone.
+--
+-- On the road nobody stops for a fight from the saddle; at the objective they
+-- fight whoever is on the same floor and near the banner.
 --
 --   wb ctl <name> brain use lua:/path/to/alterac.lua
 --   wb ctl <name> brain input rest | go
+--   wb ctl <name> brain input plan     -- log the order held and, for the leader, the head count of every job
 
-memory = memory or { resting = false, goal = nil, queued_at = -100, deaths = 0, told_end = false,
-                     tried = {}, captain_dead = false, pushing = false }
+memory = memory or {}
+if memory.deaths == nil then memory.deaths = 0 end
+memory.queued_at = memory.queued_at or -100
+memory.tried = memory.tried or {}
+memory.reports = memory.reports or {}   -- leader: name -> last report
+memory.jobs = memory.jobs or {}         -- leader: name -> job key
 
 local combat = include("combat")
 local busy, fight = combat.busy, combat.fight
 
 local ALTERAC = 1
--- The road, from the Alliance cave to the Horde one: stepping stones for long walks.
-local ROAD = {
-  { x = 873.0,   y = -491.0, z = 96.5 },   -- Alliance start
-  { x = 669.0,   y = -294.1, z = 30.3 },   -- Stormpike graveyard
-  { x = 77.8,    y = -404.7, z = 46.8 },   -- Stonehearth graveyard
-  { x = -57.0,   y = -286.0, z = 15.6 },   -- Stonehearth outpost
-  { x = -202.6,  y = -112.7, z = 78.5 },   -- Snowfall graveyard
-  { x = -611.9,  y = -396.2, z = 60.9 },   -- Iceblood graveyard
-  { x = -1082.4, y = -346.8, z = 54.9 },   -- Frostwolf graveyard
-  { x = -1437.0, y = -610.0, z = 51.2 },   -- Horde start
-}
+local START = { alliance = { x = 873.0, y = -491.0 }, horde = { x = -1437.0, y = -610.0 } }
 -- Every banner: where it stands, whose it is at the start, and the four world
 -- states that say who has it now, in the order alliance holds, alliance
 -- assaulted, horde holds, horde assaulted. A tower "held" by the other side
@@ -56,25 +56,36 @@ local NODE = {
   frostwolf_wtower = { x = -1297.5, y = -266.8, z = 114.2, home = "horde",    tower = true, states = { 1365, 1387, 1382, 1392 } },
 }
 local STATE = { "alliance", "alliance_assault", "horde", "horde_assault" }
--- Each side's objectives, nearest its own end first.
-local ATTACK = {
-  alliance = { "snowfall", "iceblood_tower", "iceblood_grave", "tower_point", "frostwolf_grave",
-               "frostwolf_etower", "frostwolf_wtower", "frostwolf_hut" },
-  horde    = { "snowfall", "stonehearth_bunker", "stonehearth_grave", "icewing_bunker", "stormpike_grave",
-               "dunbaldar_south", "dunbaldar_north", "firstaid" },
+-- The enemy's places, by whose side attacks them: towers in the order they are
+-- manned, graveyards nearest the general first.
+local TOWERS = {
+  alliance = { "frostwolf_etower", "frostwolf_wtower", "tower_point", "iceblood_tower" },
+  horde    = { "dunbaldar_south", "dunbaldar_north", "icewing_bunker", "stonehearth_bunker" },
 }
-local DEFEND = { alliance = ATTACK.horde, horde = ATTACK.alliance }
-local STATION = { alliance = "stormpike_grave", horde = "frostwolf_grave" }
--- The enemy captain (worth a hundred reinforcements) and general, and where each side gathers first.
+local GRAVES = {
+  alliance = { "frostwolf_hut", "frostwolf_grave" },
+  horde    = { "firstaid", "stormpike_grave" },
+}
 local CAPTAIN = {
   alliance = { name = "Galvangar", x = -545.2, y = -165.4, z = 57.8 },
   horde    = { name = "Balinda",   x = -57.8,  y = -286.6, z = 15.6 },
 }
 local GENERAL = {
-  alliance = { name = "Drek'Thar", x = -1370.9, y = -219.8, z = 98.4, rally = "frostwolf_hut" },
-  horde    = { name = "Vanndar",   x = 722.4,   y = -11.0,  z = 50.6, rally = "firstaid" },
+  alliance = { name = "Drek'Thar", x = -1370.9, y = -219.8, z = 98.4 },
+  horde    = { name = "Vanndar",   x = 722.4,   y = -11.0,  z = 50.6 },
 }
-local PUSH_WITH = 10    -- Teammates within 45 yards before anyone goes in to the general.
+local RALLY = { alliance = "frostwolf_hut", horde = "firstaid" }
+
+local HOLD_S = 240          -- how long an assaulted place takes to turn
+local TOWER_SQUAD = 5
+local STRIKE_FORCE = 12     -- for the captain
+local MOST_DEFENDERS = 12
+local PUSH_WITH = 22        -- gathered at the rally point before the general is attacked, its graveyard ours
+local PUSH_ANYWAY = 30      -- or this many without the graveyard
+local PUSH_FORCE = 36       -- sent for the general once his towers are down
+local DEFEND_FROM = 700     -- nobody is called back from further than this to defend
+local STALE_S = 15          -- a report or an order older than this counts for nothing
+local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 
 local function state(node)
   for column, id in ipairs(node.states) do
@@ -83,95 +94,321 @@ local function state(node)
   return "nobody"
 end
 
-local function distance2(obs, place) return (obs.x - place.x) ^ 2 + (obs.y - place.y) ^ 2 end
+local function distance2(a, b) return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 end
+local function within(a, b, yards) return distance2(a, b) <= yards * yards end
 
-local function road_index(place)
-  local best, at
-  for index, stone in ipairs(ROAD) do
-    local d = (stone.x - place.x) ^ 2 + (stone.y - place.y) ^ 2
-    if not best or d < best then best, at = d, index end
+-- Notes what the world states alone do not say: how long each place has been
+-- assaulted, and that a captain died (his side loses a hundred at one stroke).
+local function watch(obs)
+  memory.since = memory.since or {}
+  for key, node in pairs(NODE) do
+    local now, seen = state(node), memory.since[key]
+    if not seen or seen.state ~= now then memory.since[key] = { state = now, at = obs.time } end
   end
-  return at
+  local left = { alliance = wb.world_state(3127) or 0, horde = wb.world_state(3128) or 0 }
+  local before = memory.left
+  if before then
+    if before.alliance - left.alliance >= 100 then memory.balinda_dead = true end
+    if before.horde - left.horde >= 100 then memory.galvangar_dead = true end
+  end
+  memory.left = left
 end
 
--- Walks to a place, by way of the road when it is far. True on arrival.
--- The stepping stone is chosen once and kept until it is reached: choosing
--- afresh every tick can flip between the stone behind and the one ahead.
-local function go(obs, place, near)
-  if distance2(obs, place) <= near * near then return true end
-  local target = place
-  if distance2(obs, place) > 350 * 350 then
-    local there = road_index(place)
-    local via = memory.via
-    if not via or via.x ~= place.x or via.y ~= place.y then
-      local here = road_index(obs)
-      local index = here
-      if here ~= there then
-        local ahead = here + (there > here and 1 or -1)
-        -- Already past the nearest stone on the way to the next: skip it.
-        if distance2(obs, ROAD[ahead]) < distance2(ROAD[here], ROAD[ahead]) then index = ahead end
-      end
-      via = { x = place.x, y = place.y, index = index }
-      memory.via = via
-    end
-    if distance2(obs, ROAD[via.index]) < 30 * 30 and via.index ~= there then
-      via.index = via.index + (there > via.index and 1 or -1)
-    end
-    if via.index ~= there or distance2(ROAD[there], place) < distance2(obs, place) then
-      target = ROAD[via.index]
-    end
-  else
-    memory.via = nil
+local function captain_dead(me)
+  return me == "alliance" and memory.galvangar_dead or me == "horde" and memory.balinda_dead or false
+end
+
+-- ---------------------------------------------------------------- the plan
+
+-- Everything that wants people right now, most pressing first:
+-- { key, task, place, need }. `enemies(place)` is how many were reported there.
+local function wanted(me, them, now, enemies, pushing)
+  local jobs, burned, turning = {}, 0, 0
+  local function add(key, task, place, need, reach)
+    jobs[#jobs + 1] = { key = key, task = task, place = place, need = need, reach = reach }
   end
-  local goal = memory.goal
-  if not obs.moving or not goal or goal.x ~= target.x or goal.y ~= target.y then
-    wb.move_to(target.x, target.y, target.z)
-    memory.goal = { x = target.x, y = target.y }
+  for _, key in ipairs(TOWERS[me]) do
+    if state(NODE[key]) == me then burned = burned + 1 end
+  end
+  for _, key in ipairs(TOWERS[me]) do
+    if state(NODE[key]) == me .. "_assault" then turning = turning + 1 end
+  end
+  -- With his towers down the general is all that matters: gather, then go in.
+  -- (All but one and nothing more about to fall will do.)
+  local ready = burned == 4 or (burned == 3 and turning == 0)
+  if pushing then add("general", "general", GENERAL[me], PUSH_FORCE)
+  elseif ready then add("rally", "rally", NODE[RALLY[me]], PUSH_FORCE) end
+  for _, key in ipairs(TOWERS[me]) do
+    local node, held = NODE[key], state(NODE[key])
+    if held == me .. "_assault" then
+      add(key, "hold", node, math.min(TOWER_SQUAD - 1 + enemies(node), 9))
+    elseif held ~= me then
+      add(key, "capture", node, math.min(TOWER_SQUAD + enemies(node), 9))
+    end
+  end
+  -- Our own places under assault, while there is still time to get there.
+  local spare = MOST_DEFENDERS
+  for _, list in ipairs({ TOWERS[them], GRAVES[them] }) do
+    for _, key in ipairs(list) do
+      local since = memory.since and memory.since[key]
+      if state(NODE[key]) == them .. "_assault" and spare > 0 and now - (since and since.at or now) < HOLD_S - 25 then
+        local need = math.min(4 + enemies(NODE[key]), 8, spare)
+        spare = spare - need
+        add(key, "capture", NODE[key], need, DEFEND_FROM)
+      end
+    end
+  end
+  for _, key in ipairs(GRAVES[me]) do
+    local held = state(NODE[key])
+    if held == me .. "_assault" then add(key, "hold", NODE[key], 3)
+    elseif held ~= me then add(key, "capture", NODE[key], TOWER_SQUAD + math.min(enemies(NODE[key]), 4)) end
+  end
+  if not ready and not captain_dead(me) then add("captain", "kill", CAPTAIN[me], STRIKE_FORCE) end
+  return jobs, burned, turning, ready
+end
+
+-- Gives every reported character a job. `reports`: name -> { x, y, alive,
+-- class, enemies, at }; `held`: name -> the job key they had. Returns
+-- name -> job, and the jobs with their head counts.
+local function plan(me, them, now, reports, held)
+  local function enemies(place)
+    local most = 0
+    for _, r in pairs(reports) do
+      if r.enemies > most and within(r, place, 45) then most = r.enemies end
+    end
+    return most
+  end
+  local rally, general = NODE[RALLY[me]], GENERAL[me]
+  local up, gathered, inside = 0, 0, 0
+  for _, r in pairs(reports) do
+    if r.alive then
+      up = up + 1
+      if within(r, rally, 60) or within(r, general, 60) then gathered = gathered + 1 end
+      if within(r, general, 45) then inside = inside + 1 end
+    end
+  end
+  local jobs, burned, turning, ready = wanted(me, them, now, enemies, memory.pushing)
+  -- Go in when enough of us stand outside. The general kills one of us every
+  -- second or two, so what wins is that the dead come back at the graveyard
+  -- next door and run in again while he is still hurt: the push goes on until
+  -- nobody has been with him for a while (he is then back to full health).
+  if inside > 0 then memory.inside_at = now end
+  if memory.pushing then
+    if now - (memory.inside_at or now) > 10 and gathered < PUSH_WITH then memory.pushing = false end
+  elseif ready then
+    local ours = state(rally) == me
+    if gathered >= math.min(ours and PUSH_WITH or PUSH_ANYWAY, math.max(up * 0.75, 3)) then
+      memory.pushing, memory.inside_at = true, now
+    end
+  end
+
+  local given, free = {}, {}
+  for name, r in pairs(reports) do
+    if r.alive then free[name] = r end     -- the dead come back somewhere else: they are placed afresh
+  end
+  local function take(job, name)
+    given[name], free[name] = job, nil
+    job.have = (job.have or 0) + 1
+  end
+  for _, job in ipairs(jobs) do
+    job.have = 0
+    -- Whoever is on it already, nearest first, then the nearest others.
+    while job.have < job.need do
+      local best, least
+      for name, r in pairs(free) do
+        local d = math.sqrt(distance2(r, job.place))
+        local far = job.reach and d > job.reach
+        if held[name] == job.key then d = d - 400 end
+        if job.have == 1 and HEALER[r.class] then d = d - 80 end       -- a healer in every squad
+        if not far and (not best or d < least or (d == least and name < best)) then best, least = name, d end
+      end
+      if not best then break end
+      take(job, best)
+    end
+  end
+  -- Everyone left over: beside the general once the towers are done or nearly
+  -- so, otherwise thicken the holds, the thinnest first.
+  local rest = { key = "rally", task = memory.pushing and "general" or "rally",
+                 place = memory.pushing and general or rally, need = 0, have = 0 }
+  if memory.pushing then rest.key = "general" end
+  local holds = {}
+  for _, job in ipairs(jobs) do
+    if job.key ~= "general" and job.key ~= "rally" and job.key ~= "captain" and
+       (not job.reach) then holds[#holds + 1] = job end
+  end
+  local names = {}
+  for name in pairs(free) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local job = rest
+    if not ready and #holds > 0 then
+      job = nil
+      for _, h in ipairs(holds) do
+        local d = h.have * 120 + math.sqrt(distance2(free[name], h.place)) - (held[name] == h.key and 300 or 0)
+        if not job or d < job.cost then job = h h.cost = d end
+      end
+    end
+    take(job, name)
+  end
+  jobs[#jobs + 1] = rest
+  return given, jobs
+end
+
+local function place_of(key, me)
+  if key == "captain" then return CAPTAIN[me] end
+  if key == "general" then return GENERAL[me] end
+  if key == "rally" then return NODE[RALLY[me]] end
+  return NODE[key]
+end
+
+local function enemies_near(obs)
+  local n = 0
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.hostile and not unit.dead and unit.distance < 45 then n = n + 1 end
+  end
+  return n
+end
+
+-- Whether the server has lost track of us (issue 15). For some logins it goes on
+-- believing the character is still in the starting cave: whatever it
+-- does out here reaches nobody. It shows as teammates "in view" a valley away.
+local function lost(obs)
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.distance > 500 then return true end
   end
   return false
 end
 
-local function dead(obs)
+-- Reports to the leader, and as the leader answers everyone. Returns this
+-- character's own order: a job key and a task.
+local function command(obs, me, them, alive)
+  if alive and lost(obs) then alive = false end      -- the plan must not count on us
+  local mine = { x = obs.x, y = obs.y, alive = alive, class = obs.class, enemies = alive and enemies_near(obs) or 0,
+                 at = obs.time }
+  local beat = (obs.tick + (tonumber(string.sub(obs.guid, -2), 16) or 0)) % 8 == 0
+  if obs.is_leader then
+    if beat or not memory.order then
+      local reports = { [""] = mine }
+      for name, r in pairs(memory.reports) do
+        if obs.time - r.at < STALE_S and r.at <= obs.time then reports[name] = r else memory.reports[name] = nil end
+      end
+      local given, jobs = plan(me, them, obs.time, reports, memory.jobs)
+      memory.board = jobs
+      local fallen = (memory.balinda_dead and "b" or "") .. (memory.galvangar_dead and "g" or "") .. "-"
+      for name in pairs(reports) do
+        local job = given[name]
+        memory.jobs[name] = job and job.key or nil
+        if name == "" then memory.order = job and { key = job.key, task = job.task } or memory.order
+        elseif job then wb.tell(name, "av order " .. job.key .. " " .. job.task .. " " .. fallen) end
+      end
+      if memory.order then memory.order.at = obs.time end
+    end
+  elseif beat then
+    for _, member in ipairs(obs.party) do
+      if member.is_leader then
+        wb.tell(string.lower(member.name), string.format("av report %.0f %.0f %d %d %d", mine.x, mine.y,
+                                                         alive and 1 or 0, mine.class, mine.enemies))
+      end
+    end
+  end
+  local order = memory.order
+  if (not order or obs.time - order.at > STALE_S or order.at > obs.time) then
+    -- Nobody is leading: the same plan, for ourselves alone.
+    local given = plan(me, them, obs.time, { [""] = { x = obs.x, y = obs.y, alive = true, class = obs.class, enemies = 0 } },
+                       { [""] = order and order.key })
+    local job = given[""]
+    if job then order = { key = job.key, task = job.task, at = obs.time } memory.order = order end
+  end
+  return order
+end
+
+function on_message(peer, text)
+  local x, y, alive, class, enemies = string.match(text, "^av report (%-?%d+) (%-?%d+) (%d) (%d+) (%d+)$")
+  if x then
+    memory.reports[peer] = { x = tonumber(x), y = tonumber(y), alive = alive == "1", class = tonumber(class),
+                             enemies = tonumber(enemies), at = memory.now or 0 }
+    return
+  end
+  local key, task, fallen = string.match(text, "^av order ([%w_]+) (%w+) ([bg]*)%-$")
+  if key then
+    memory.order = { key = key, task = task, at = memory.now or 0 }
+    if string.find(fallen, "b", 1, true) then memory.balinda_dead = true end
+    if string.find(fallen, "g", 1, true) then memory.galvangar_dead = true end
+  end
+end
+
+-- ---------------------------------------------------------------- the body
+
+-- Runs to a place; the harness plans the whole valley in one route. True on
+-- arrival, on the right floor. Stepping aside when it gets nowhere for a while.
+local function go(obs, place, near)
+  if within(obs, place, near) and (not place.z or math.abs(obs.z - place.z) < 5) then return true end
+  local was = memory.was
+  if not was or not within(obs, was, 3) or obs.tick < was.tick or obs.tick - was.tick > 60 then
+    memory.was = { x = obs.x, y = obs.y, tick = obs.tick }
+  elseif obs.tick - was.tick == 32 then
+    local a = math.random() * 2 * math.pi
+    wb.move_to(obs.x + 12 * math.cos(a), obs.y + 12 * math.sin(a), obs.z)
+    memory.goal = nil
+    memory.aside = obs.tick
+    return false
+  end
+  if memory.aside and obs.tick >= memory.aside and obs.tick - memory.aside < 8 then return false end
+  local goal = memory.goal
+  if not obs.moving or not goal or not within(goal, place, 2) then
+    wb.move_to(place.x, place.y, place.z)
+    memory.goal = { x = place.x, y = place.y }
+  end
+  return false
+end
+
+local function find_guide(obs, mine)
+  local want = mine and "Alliance Spirit Guide" or "Horde Spirit Guide"
+  for _, unit in ipairs(obs.units) do
+    if unit.name == want and unit.distance < 40 then return unit end
+  end
+end
+
+-- A request sent the moment we turn ghost is often lost, so ask a second
+-- after that, and again every two seconds until the Waiting to Resurrect aura
+-- shows. The aura alone is not enough: when the base changes hands its ghosts
+-- are moved to another graveyard and dropped from the queue with the aura
+-- still on. So ask again when the guide is a new one, and after any wait
+-- longer than the guide's thirty-second round.
+local function waiting(obs)
+  for _, aura in ipairs(obs.auras) do
+    if aura.spell == 2584 then return true end
+  end
+  return false
+end
+
+local function dead(obs, mine)
   if obs.dead and not obs.ghost then
     if obs.tick % 12 == 0 then wb.release() end
     return true
   end
   if not obs.ghost then
-    memory.at_guide = nil
+    memory.at_guide, memory.unguided, memory.ghost_since = nil, nil, nil
     return false
   end
-  memory.pushing = false
-  memory.via = nil
-  if not memory.at_guide then
-    for _, unit in ipairs(obs.units) do
-      if unit.name and string.find(unit.name, "Spirit Guide", 1, true) and unit.distance < 40 then
-        wb.spirit_queue(unit.guid)
-        memory.at_guide = unit.guid
-        memory.deaths = memory.deaths + 1
-        break
-      end
+  memory.ghost_since = memory.ghost_since or obs.time
+  local guide = find_guide(obs, mine)
+  if guide then
+    if obs.time - memory.ghost_since < 1 then return true end
+    local since = obs.time - (memory.asked or 0)
+    if memory.at_guide ~= guide.guid or since > 33 or since < 0 or (since > 2 and not waiting(obs)) then
+      if not memory.at_guide then memory.deaths = memory.deaths + 1 end
+      memory.at_guide, memory.asked = guide.guid, obs.time
+      wb.spirit_queue(guide.guid)
     end
+    memory.unguided = nil
+    return true
   end
-  -- The server marks a queued ghost with Waiting to Resurrect (2584). Without
-  -- it the request did not take: ask again, and look for the guide afresh.
-  if memory.at_guide and obs.tick % 40 == 0 then
-    local waiting = false
-    for _, aura in ipairs(obs.auras) do
-      if aura.spell == 2584 then waiting = true end
-    end
-    if not waiting then
-      memory.at_guide = nil
-      for _, unit in ipairs(obs.units) do
-        if unit.name and string.find(unit.name, "Spirit Guide", 1, true) and unit.distance < 40 then
-          wb.spirit_queue(unit.guid)
-          memory.at_guide = unit.guid
-          break
-        end
-      end
-    end
-  end
-  -- A ghost with no guide in sight (it logged in dead, say) takes its body back.
-  if not memory.at_guide and obs.corpse and obs.corpse.same_map and obs.tick % 12 == 0 then
+  -- Just moved to another graveyard: its guide takes a moment to show.
+  memory.unguided = memory.unguided or obs.time
+  if obs.time - memory.unguided < 5 then return true end
+  if obs.corpse and obs.corpse.same_map and obs.tick % 12 == 0 then
+    -- A ghost with no guide in sight (it logged in dead, say) takes its body back.
     if obs.corpse.distance > 30 then
       if not obs.moving then wb.move_to(obs.corpse.x, obs.corpse.y, obs.corpse.z) end
     elseif obs.corpse.wait <= 0 then
@@ -205,68 +442,78 @@ local function queue(obs)
   return nil
 end
 
--- What this character should be doing: a place, and what to do there.
-local function objective(obs, me, them, role)
-  if role == "defend" then
-    local nearest, best
-    for _, key in ipairs(DEFEND[me]) do
-      local node = NODE[key]
-      if state(node) == them .. "_assault" then
-        local d = distance2(obs, node)
-        if not best or d < best then nearest, best = node, d end
-      end
-    end
-    if nearest then return nearest, "capture" end
-    return NODE[STATION[me]], state(NODE[STATION[me]]) == me and "hold" or "capture"
-  end
 
-  local first, held, towers_left = nil, nil, 0
-  for _, key in ipairs(ATTACK[me]) do
-    local node, now = NODE[key], state(NODE[key])
-    if node.tower and now ~= me then towers_left = towers_left + 1 end
-    if now == me .. "_assault" then
-      held = held or node
-    elseif now ~= me and not first then
-      first = node
-    end
-  end
-  if role == "hold" and held then return held, "hold" end
-  if not memory.captain_dead then
-    local captain = CAPTAIN[me]
-    -- On the way past: only before the first objective beyond him is ours.
-    if first and distance2(captain, first) < 500 * 500 then return captain, "kill" end
-  end
-  if first then return first, "capture" end
-  if towers_left > 0 then return held or NODE[GENERAL[me].rally], "hold" end
-  return GENERAL[me], "general"
-end
-
+-- The banner to use at a node, and how far it really is: a tower has floors.
 local function banner(obs, node)
-  local best
+  local best, reach
   for _, object in ipairs(obs.objects) do
     local name = object.name
     if name and object.ready and object.distance < 30 and string.find(name, "Banner", 1, true) and
-       not string.find(name, "Aura", 1, true) and not string.find(name, "BIG", 1, true) then
-      local again = memory.tried[object.guid]
-      if (not again or obs.time > again) and (not best or object.distance < best.distance) then best = object end
+       not string.find(name, "Aura", 1, true) and not string.find(name, "BIG", 1, true) and
+       within(object, node, 6) and math.abs(object.z - node.z) < 5 then
+      local d = math.sqrt(object.distance ^ 2 + (object.z - obs.z) ^ 2)
+      if not best or d < reach then best, reach = object, d end
     end
   end
-  return best
+  return best, reach
 end
 
-local function named(obs, name, within)
+-- Goes to the banner and uses it. True when that is what this tick was for.
+local function take(obs, flag, reach)
+  if reach > 4 then
+    if not obs.moving or memory.goal then wb.approach(flag.guid, 2) memory.goal = nil end
+    return true
+  end
+  if wb.mounted() then wb.dismount() return true end
+  local tried = memory.tried[flag.guid]
+  if busy(obs) or tried and obs.time >= tried and obs.time - tried < 2 then return false end
+  if obs.moving then wb.stop() end
+  wb.use_object(flag.guid)
+  memory.tried[flag.guid] = obs.time
+  return true
+end
+
+local function named(obs, name, yards)
   for _, unit in ipairs(obs.units) do
-    if not unit.dead and unit.name and unit.distance < within and string.find(unit.name, name, 1, true) then
+    if not unit.dead and unit.name and unit.distance < yards and string.find(unit.name, name, 1, true) then
       return unit
     end
   end
 end
 
+-- Whom to fight, if anyone, on the way to or at a place.
+local function threat(obs, place, task, there)
+  local riding = wb.mounted()
+  if not there then
+    if riding then return nil end          -- outride them
+    return combat.pick(obs, function(unit)
+      return unit.hostile and math.abs(unit.z - obs.z) < 8 and
+             (unit.is_player and unit.distance < 25 or unit.targeting_me and unit.distance < 12)
+    end, 25)
+  end
+  if task == "kill" or task == "general" then
+    -- Close in first: from the door there is no line of sight to him.
+    local boss = named(obs, place.name, 50)
+    if boss and (boss.distance < 24 or boss.targeting_me) then return boss end
+    if boss then return nil end
+  end
+  local tower = place.tower
+  return combat.pick(obs, function(unit)
+    if not unit.hostile then return false end
+    if tower and math.abs(unit.z - obs.z) > 5 and not (unit.targeting_me and unit.distance < 12) then return false end
+    if not within(unit, place, tower and 25 or 45) and not unit.targeting_me then return false end
+    -- Guards count too when it is their banner we are after.
+    return unit.is_player or unit.targeting_me or (task == "capture" and unit.max_health > 1 and unit.level < 70 and unit.distance < 20)
+  end, 35)
+end
+
 function decide(obs)
+  memory.now = obs.time
   if memory.resting then return end
   local field = queue(obs)
   if not field or obs.map ~= field.map then
-    memory.captain_dead, memory.pushing = false, false
+    memory.balinda_dead, memory.galvangar_dead, memory.pushing = false, false, false
+    memory.order, memory.left, memory.since, memory.reports, memory.jobs, memory.tried = nil, nil, nil, {}, {}, {}
     return
   end
 
@@ -282,63 +529,76 @@ function decide(obs)
     return
   end
   memory.told_end = false
-  if dead(obs) then return end
-  if obs.casting_spell then return end   -- Taking a banner, or mid-spell: stand still.
-  if not obs.in_combat and combat.upkeep(obs) then return end
 
   local me = field.alliance and "alliance" or "horde"
   local them = field.alliance and "horde" or "alliance"
-  local start = ROAD[field.alliance and 1 or #ROAD]
-  if distance2(obs, start) < 70 * 70 then
+  watch(obs)
+  local order = command(obs, me, them, not obs.dead and not obs.ghost)
+  if dead(obs, field.alliance) then return end
+  if obs.casting_spell and obs.casting_spell ~= memory.repeating then return end   -- Taking a banner, or mid-spell.
+  -- The start is a cave: no mount can be called there, and each refusal makes
+  -- the class engine wait longer before it asks again. Run out first.
+  local shut = false
+  if within(obs, START[me], 70) then
     for _, object in ipairs(obs.objects) do
-      if object.type == 0 and object.ready and object.distance < 45 then return end   -- The gate is shut.
+      if object.type == 0 and object.ready and object.distance < 45 then shut = true end   -- The gate.
     end
   end
+  if not obs.in_combat and (shut or not within(obs, START[me], 100)) and combat.upkeep(obs) then return end
+  if shut then return end
+  if not order then return end
 
-  local slot = tonumber(string.sub(obs.guid, -2), 16) % 10
-  local role = slot < 2 and "defend" or slot < 4 and "hold" or "attack"
-  local place, task = objective(obs, me, them, role)
-  local there = distance2(obs, place) < 45 * 45
+  local place, task = place_of(order.key, me), order.task
+  -- An order is up to two seconds old; the banner may have turned since.
+  if NODE[order.key] and task ~= "rally" then
+    task = state(place) == me .. "_assault" and "hold" or state(place) == me and "hold" or "capture"
+  end
+  local there = within(obs, place, 45)
 
-  -- Enemy players nearby, whatever is on us, and the one we came to kill.
-  local enemy = combat.pick(obs, function(unit) return unit.hostile and (unit.is_player or unit.targeting_me) end, 30)
-  if not enemy and there and (task == "kill" or task == "general") then
-    enemy = named(obs, place.name, 45)
-    if not enemy and task == "kill" and distance2(obs, place) < 12 * 12 then
-      memory.captain_dead = true          -- Stood where he stands and he is not here.
+  -- At the banner of a place that is not ours: one of us takes it as soon as
+  -- nobody is on them, the others keep the floor clear.
+  local flag, reach
+  if there and (task == "capture" or task == "rally" and state(place) ~= me and state(place) ~= me .. "_assault") then
+    flag, reach = banner(obs, place)
+  end
+  local pressed, taken = false, false
+  if flag and reach < 12 then
+    for _, unit in ipairs(obs.units) do
+      if not unit.dead and unit.targeting_me and unit.hostile and unit.distance < 12 then pressed = true end
+      if unit.is_player and not unit.hostile and unit.casting_spell and within(unit, flag, 6) and
+         math.abs(unit.z - flag.z) < 4 then taken = true end
     end
+    if not pressed and not taken and take(obs, flag, reach) then return end
+  end
+
+  local enemy = threat(obs, place, task, there)
+  if task == "kill" and not enemy and within(obs, place, 12) then
+    -- Stood where the captain stands and he is not here.
+    if me == "alliance" then memory.galvangar_dead = true else memory.balinda_dead = true end
   end
   if enemy then return fight(obs, enemy) end
   if combat.support(obs) then return end
 
-  if task == "general" and not memory.pushing then
-    local rally = NODE[place.rally]
-    if not go(obs, rally, 20) then return end
-    local friends = 0
-    for _, unit in ipairs(obs.units) do
-      if unit.is_player and not unit.hostile and not unit.dead and unit.distance < 45 then friends = friends + 1 end
-    end
-    if friends < PUSH_WITH then return end
-    memory.pushing = true
+  if flag and not taken then
+    take(obs, flag, reach)
+    return
   end
-
-  if task == "capture" and there then
-    local flag = banner(obs, place)
-    if flag then
-      if flag.distance > 4 then
-        if not obs.moving or memory.goal then wb.approach(flag.guid, 2) memory.goal = nil end
-      elseif not busy(obs) then
-        if obs.moving then wb.stop() end
-        wb.use_object(flag.guid)
-        memory.tried[flag.guid] = obs.time + 15
-      end
-      return
-    end
-  end
-  go(obs, task == "hold" and combat.spot(obs, place, 8) or place, 4)
+  if task == "hold" or task == "rally" then place = combat.spot(obs, place, place.tower and 3 or 10) end
+  go(obs, place, task == "capture" and 2 or 4)
 end
 
 function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting = false end
+  elseif text == "go" then memory.resting = false
+  elseif text == "plan" then
+    local order = memory.order
+    local line = "order " .. (order and order.key .. " " .. order.task or "none")
+    if memory.board then
+      line = line .. " | pushing " .. tostring(memory.pushing or false)
+      for _, job in ipairs(memory.board) do
+        line = line .. " | " .. job.key .. " " .. job.task .. " " .. (job.have or 0) .. "/" .. job.need
+      end
+    end
+    wb.log(line)
+  end
 end
