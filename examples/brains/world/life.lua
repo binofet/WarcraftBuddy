@@ -110,6 +110,9 @@ local function recover(obs)
       -- Dead again so soon: whatever did it stands around the body.
       s.again = s.died_at ~= nil and obs.tick - s.died_at < 1200
       s.died_at = obs.tick
+      s.falls = s.falls or {}
+      table.insert(s.falls, obs.tick)
+      if #s.falls > 3 then table.remove(s.falls, 1) end
       memory.stats.deaths = memory.stats.deaths + 1
       worn(1)
       wb.log("died at level " .. obs.level)
@@ -153,6 +156,33 @@ local function recover(obs)
     if obs.moving then wb.stop() end
     wb.reclaim()
   end
+end
+
+-- Three deaths in ten minutes: this is no place for us. The hearthstone, once an hour.
+local HEARTHSTONE = 6948
+local function escape(obs)
+  local s = store()
+  if s.leaving then
+    if obs.tick - s.leaving < 56 and not obs.in_combat then return true end    -- Ten seconds' cast, and the trip.
+    s.leaving = nil
+    return false
+  end
+  if not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400 or obs.in_combat then return false end
+  if s.hearth_at and obs.tick - s.hearth_at < 14400 then return false end
+  if obs.moving then
+    wb.stop()
+    return true
+  end
+  for _, item in ipairs(obs.items) do
+    if item.entry == HEARTHSTONE then
+      wb.log("taking the hearthstone home")
+      s.leaving, s.hearth_at, s.falls, s.walk = obs.tick, obs.tick, nil, nil
+      memory.quest.goal = nil
+      wb.use_item(item.guid)
+      return true
+    end
+  end
+  return false
 end
 
 -- ---------------------------------------------------------------- fighting
@@ -376,6 +406,7 @@ local function live(obs, side)
   end
   local friend = band.assist(obs)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
+  if escape(obs) then return "rest" end
   if loot(obs) then return "loot" end
   if rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end

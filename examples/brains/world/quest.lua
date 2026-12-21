@@ -445,7 +445,7 @@ local function choose(obs, kinds)
       local load = weight(obs, unit)
       for _, other in ipairs(obs.units) do
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
-           apart(other, unit) < 15 then
+           apart(other, unit) < 20 then
           score = score + 30                   -- Two at once is what kills at these levels.
           load = load + weight(obs, other)
         end
@@ -679,7 +679,8 @@ local function round(obs, go)
     q.goal = goal
   end
   if not goal then return false end
-  local state = go(obs, goal, goal.complete and 6 or 12)
+  -- Not into the middle of them: from here we see who stands alone.
+  local state = go(obs, goal, goal.complete and 6 or 25)
   if state == "going" then
     -- The straight line lied: a mountain is in between. Try elsewhere first.
     local straight = math.sqrt((goal.x - obs.x) ^ 2 + (goal.y - obs.y) ^ 2)
