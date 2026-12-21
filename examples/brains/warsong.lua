@@ -14,10 +14,12 @@
 -- A flag on the ground comes before any of these for whoever is near it.
 --
 --   wb ctl <name> brain use lua:/path/to/warsong.lua
---   wb ctl <name> brain input rest | bench | go
+--   wb ctl <name> brain input rest | bench | bench now | go
 --
--- `bench` leaves the match and the queue, and stays out until `go`: a slot
--- for a human player. `rest` stands still where it is.
+-- `bench` makes room for a human player: play a running match to its end, then
+-- stay out of the queue until `go`. `bench now` leaves a running match too,
+-- which the server answers with Deserter: no queueing for a quarter of an hour.
+-- `rest` stands still where it is.
 
 memory = memory or { resting = false, goal = nil, queued_at = -100, deaths = 0, told_end = false }
 memory.peers = memory.peers or {}     -- Whom to tell things, by name: when last heard from.
@@ -594,7 +596,11 @@ end
 
 function decide(obs)
   memory.now, memory.guid = obs.time, obs.guid
-  if memory.benched then return leave(obs) end
+  if memory.benched then
+    local playing = false
+    for _, field in ipairs(obs.battlefields) do playing = playing or field.status == "in_progress" end
+    if memory.benched == "now" or not playing then return leave(obs) end
+  end
   if memory.resting then return end
   -- A hunter with no pet tames one before the next match.
   local hold = obs.map ~= 489 and combat.pet_errand(obs)
@@ -690,7 +696,8 @@ end
 
 function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif text == "bench" then memory.benched, memory.left_at = true, nil wb.stop() wb.stop_attack()
+  elseif text == "bench" then memory.benched, memory.left_at = "after", nil
+  elseif text == "bench now" then memory.benched, memory.left_at = "now", nil wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting, memory.benched = false, false
   elseif text == "duty" then
     wb.log(string.format("duty %s, %d known", tostring(memory.duty), (function() local n = 0 for _ in pairs(memory.team) do n = n + 1 end return n end)()))
