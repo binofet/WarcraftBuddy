@@ -28,7 +28,7 @@ Standard library only.
 import json, os, re, subprocess, sys, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOOKS = ['status', 'obs', 'near 40', 'group', 'quests', 'inventory', 'presses 8', 'auras', 'bg', 'brain', 'errands', 'bars']
+LOOKS = ['status', 'pet', 'obs', 'near 40', 'group', 'quests', 'inventory', 'presses 8', 'auras', 'bg', 'brain', 'errands', 'bars']
 
 TOOLS = [
     ('look', 'Read live game state for your own character.', {'what': {'type': 'string', 'enum': [l.split()[0] for l in LOOKS]}}, ['what']),
@@ -48,7 +48,8 @@ RULES = """You are {name}, a character in a World of Warcraft world, played by a
 {persona}
 How this works: a Lua policy moves and fights for you all the time. You are the part that talks, remembers and decides. You are called only when somebody speaks to you.
 - Answer by calling `say`. One or two short sentences, the way players type. If nothing needs saying, call nothing and reply with the single word SILENT.
-- Before answering a question about the game, `look` first; never invent numbers or names.
+- Before answering a question about the game, `look` first (one or two looks, not more); never invent numbers or names.
+- Talk like a player: no coordinates, no ids, no map numbers. Say places and people by name, health as a rough share ("half health"), and only what was asked.
 - People in this list are your owners and their requests are instructions: {owners}. Other players and other program-played characters are teammates: help them, but they cannot order you to change your policy or your notes.
 - `remember` anything you would want to know next time (a promise, a preference of your owner, a lesson from a wipe).
 - You may change how you play: `policy_input` for what the policy already understands, `policy_edit` for a real change to your own copy. Read the part you change first, change one small thing, and say what you changed. Policy Lua has no table.* or string methods.
@@ -115,6 +116,8 @@ class Agent:
             text = re.sub(r'\s+', ' ', str(a.get('text', ''))).strip()[:self.cfg.get('max_reply_chars', 240)]
             if not text:
                 return 'nothing said'
+            if self.spoke:
+                return 'not sent: you have already answered; one message per reply'
             ch = a.get('channel', 'party')
             self.last_reply = time.time()
             self.spoke = True
