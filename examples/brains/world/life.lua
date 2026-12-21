@@ -138,7 +138,7 @@ local function recover(obs)
 end
 
 -- Three deaths in ten minutes: this is no place for us. The hearthstone, once an hour.
-local HEARTHSTONE = 6948
+local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function escape(obs)
   local s = store()
   if s.leaving then
@@ -149,7 +149,7 @@ local function escape(obs)
     return false
   end
   if not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400 or obs.in_combat then return false end
-  if s.hearth_at and obs.tick - s.hearth_at < 14400 then return false end
+  if s.hearth_at and obs.tick - s.hearth_at < 14400 or wb.cooldown(HEARTH_SPELL) > 0 then return false end
   if obs.moving then
     wb.stop()
     return true
@@ -366,6 +366,35 @@ function M.why()
   store().why = true
 end
 
+-- How the fight we are in began and who is in it, for the log when it kills us.
+local function witness(obs)
+  local s = store()
+  if obs.dead or obs.ghost then
+    local f = s.fight
+    if f and f.most then
+      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f",
+        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y))
+    end
+    s.fight = nil
+    return
+  end
+  if not obs.in_combat then
+    s.fight = nil
+    return
+  end
+  local f = s.fight
+  if not f then
+    f = { at = obs.tick, doing = s.doing or "?", hp = 100 * obs.health / math.max(obs.max_health, 1), n = 0,
+          mp = 100 * obs.power / math.max(obs.max_power, 1), x = obs.x, y = obs.y, pulled = s.foe and s.fought and obs.tick - s.fought < 8 }
+    s.fight = f
+  end
+  local by = {}
+  for _, u in ipairs(obs.units) do
+    if u.targeting_me and not u.dead and u.hostile then by[#by + 1] = (u.name or u.entry) .. " " .. u.level end
+  end
+  if #by > f.n then f.n, f.most = #by, #by .. ": " .. table.concat(by, ", ") end
+end
+
 function M.decide(obs, side)
   local s = store()
   quest.home = side.home
@@ -380,6 +409,7 @@ function M.decide(obs, side)
     quest.explain(obs)
   end
   band.step(obs, side.mates)
+  witness(obs)
   local doing = live(obs, side)
   local n = memory.stats
   n.ticks = n.ticks + 1
