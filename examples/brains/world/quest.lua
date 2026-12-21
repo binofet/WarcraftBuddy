@@ -571,7 +571,7 @@ local function places(obs, quest, add)
   local known, items = false, {}
   for _, o in ipairs(quest.objectives) do
     if not o.done and o.kind == "creature" then
-      local spawns = wb.spawns and wb.spawns(o.id, 24) or {}
+      local spawns = wb.spawns and wb.spawns(o.id, 40) or {}
       for _, p in ipairs(spawns) do add(obs.map, p.x, p.y, p.z) end
       if #spawns > 0 then
         known = true
@@ -600,7 +600,7 @@ local function places(obs, quest, add)
   end
   for _, need in ipairs(items) do
     for _, s in ipairs(sources_of(need.item)) do
-      for _, p in ipairs((s.kind == "object" and wb.object_spawns or wb.spawns)(s.entry, 24) or {}) do
+      for _, p in ipairs((s.kind == "object" and wb.object_spawns or wb.spawns)(s.entry, 40) or {}) do
         add(obs.map, p.x, p.y, p.z)
         known = true
       end
@@ -621,18 +621,18 @@ local function shelved(obs, quest)
   if quest.complete then return false end
   local q = store()
   q.effort = q.effort or {}
-  local sum = quest.complete and 1000 or 0
+  local sum = 0
   for _, o in ipairs(quest.objectives) do sum = sum + o.have end
   local e = q.effort[quest.id]
-  if not e or e.sum ~= sum then
-    e = { sum = sum, at = obs.tick }
+  if not e or e.sum ~= sum or not e.spent then
+    e = { sum = sum, spent = 0, times = e and e.times }
     q.effort[quest.id] = e
   end
   if e.till and obs.tick < e.till then return true end
-  if obs.tick - e.at > 4800 then
-    e.till, e.at = obs.tick + 14400, obs.tick + 14400
+  if e.spent > 2400 then                        -- Ten minutes on the way to it and nothing gained.
+    e.till, e.spent = obs.tick + 14400, 0
     e.times = (e.times or 0) + 1
-    if e.times >= 2 and wb.quest_drop and not quest.complete then   -- Twice in vain: make room in the log.
+    if e.times >= 2 and wb.quest_drop then      -- Twice in vain: make room in the log.
       wb.log("dropping quest " .. quest.id)
       wb.quest_drop(quest.id)
       q.dropped = q.dropped or {}
@@ -643,11 +643,34 @@ local function shelved(obs, quest)
     return true
   end
   local facts = wb.quest(quest.id)
-  return not quest.complete and facts ~= nil and facts.level > obs.level + (CLOTH[obs.class] and 1 or 2)
+  return facts ~= nil and facts.level > obs.level + (CLOTH[obs.class] and 1 or 2)
 end
 
 -- The round: of all the places all our quests point at, the nearest not
 -- visited in the last few minutes. Kept until reached.
+-- Where we died: after two deaths around a place it waits until we have grown.
+local DANGER = 90
+function M.fell(obs)
+  local q = store()
+  q.falls = q.falls or {}
+  for _, f in ipairs(q.falls) do
+    if f.map == obs.map and apart(f, obs) < DANGER / 2 then
+      f.times, f.level = (f.level == obs.level and f.times or 0) + 1, obs.level
+      if f.times == 2 then wb.log("too dangerous for now: around " .. math.floor(f.x) .. " " .. math.floor(f.y)) end
+      q.goal = nil
+      return
+    end
+  end
+  q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = 1 }
+end
+
+local function deadly(obs, place)
+  for _, f in ipairs(store().falls or {}) do
+    if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < DANGER then return true end
+  end
+  return false
+end
+
 local function round(obs, go)
   local q = store()
   q.been = q.been or {}
@@ -664,11 +687,15 @@ local function round(obs, go)
       if not quest.failed and not shelved(obs, quest) then
         -- Work above our level waits while there is easier work: 60 yards a level.
         local facts = not quest.complete and wb.quest(quest.id)
-        local bias = quest.complete and -80 or facts and math.max(facts.level - obs.level, 0) * 60 or 0
+        -- A finished one draws us back, more with every minute it is carried about.
+        q.ready = q.ready or {}
+        if quest.complete then q.ready[quest.id] = math.min(q.ready[quest.id] or obs.tick, obs.tick) else q.ready[quest.id] = nil end
+        local bias = quest.complete and -200 - (obs.tick - q.ready[quest.id]) / 4 or facts and math.max(facts.level - obs.level, 0) * 60 or 0
         places(obs, quest, function(map, x, y, z)
           if map ~= obs.map then return end
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
+          if not quest.complete and deadly(obs, { x = x, y = y }) then return end
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
@@ -682,6 +709,8 @@ local function round(obs, go)
   if not goal then return false end
   -- Not into the middle of them: from here we see who stands alone.
   local state = go(obs, goal, goal.complete and 6 or 25)
+  local effort = q.effort and q.effort[goal.quest]
+  if effort and effort.spent then effort.spent = effort.spent + 1 end
   if state == "going" then
     -- The straight line lied: a mountain is in between. Try elsewhere first.
     local straight = math.sqrt((goal.x - obs.x) ^ 2 + (goal.y - obs.y) ^ 2)

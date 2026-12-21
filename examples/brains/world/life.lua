@@ -4,8 +4,8 @@
 --
 --   life.decide(obs, side)
 --
--- side.hubs: list of { map=, x=, y=, z=, from=, to=, name=, race= }, places with quests
---            for levels from..to (race: only for characters of that race).
+-- side.hubs: list of { map=, x=, y=, z=, from=, to=, name= }, places with quests
+--            for levels from..to.
 --
 -- side.mates: guid -> name of our other characters, to group up with when they meet.
 --
@@ -19,74 +19,20 @@ local combat = include("combat")
 local quest = include("quest")
 local pvp = include("pvp")
 local band = include("band")
-
-local function optional(name)
-  local ok, module = pcall(include, name)
-  return ok and type(module) == "table" and module or nil
-end
-local errands = optional("errands")
-local travel = optional("travel")
+local errands = include("errands")
+local travel = include("travel")
 
 local function store()
   memory.life = memory.life or {}
-  memory.stats = memory.stats or { ticks = 0, idle = 0, rest = 0, fight = 0, walk = 0, deaths = 0, kills = 0, stuck = 0 }
+  memory.stats = memory.stats or { ticks = 0, idle = 0, rest = 0, fight = 0, deaths = 0, stuck = 0 }
   return memory.life
 end
 
--- ---------------------------------------------------------------- walking
-
--- Heights to try when the ground is not where we guessed: a place taken from
--- a map or a grid has none of its own.
-local HEIGHTS = { 0 }
-for i = 1, 14 do HEIGHTS[2 * i], HEIGHTS[2 * i + 1] = 11 * i, -11 * i end
-
 local function walk(obs, place, within)
-  if travel then return travel.to(obs, place, within) end
-  local s = store()
-  if place.map and place.map ~= obs.map then return "stuck" end
-  local gap = math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2)
-  if gap <= within then
-    s.walk = nil
-    return "there"
-  end
-  local w = s.walk
-  if not w or math.abs(w.x - place.x) + math.abs(w.y - place.y) > 1 then
-    w = { x = place.x, y = place.y, try = 0, best = gap, at = obs.tick }
-    s.walk = w
-  end
-  if gap < w.best - 3 then w.best, w.at = gap, obs.tick end
-  if obs.tick - w.at > 240 then                 -- A minute without getting nearer.
-    s.walk = nil
-    memory.stats.stuck = memory.stats.stuck + 1
-    return "stuck"
-  end
-  if obs.moving then w.started = true return "going" end
-  if w.asked and obs.tick - w.asked < 3 then return "going" end   -- The route may still be being planned.
-  if w.started then
-    -- It ran and stopped short: an interruption, or as near as the ground allows.
-    w.started, w.legs = false, (w.legs or 0) + 1
-    if w.legs > 6 then
-      s.walk = nil
-      return "stuck"
-    end
-  end
-  for _ = 1, 3 do
-    w.try = w.try + 1
-    local up = HEIGHTS[w.try]
-    if not up then
-      s.walk = nil
-      return "stuck"
-    end
-    local ok, why = wb.move_to(place.x, place.y, (place.z or obs.z) + up)
-    if ok or (why and string.find(why, "planning", 1, true)) then
-      if ok then w.try = w.try - 1 end          -- This height works: use it again.
-      w.asked = obs.tick
-      return "going"
-    end
-  end
-  return "going"
+  local state = travel.to(obs, place, within)
+  if state == "stuck" then memory.stats.stuck = memory.stats.stuck + 1 end
+  return state
 end
-M.walk = walk
 
 -- ---------------------------------------------------------------- death
 
@@ -115,6 +61,7 @@ local function recover(obs)
       if #s.falls > 3 then table.remove(s.falls, 1) end
       memory.stats.deaths = memory.stats.deaths + 1
       worn(1)
+      quest.fell(obs)
       wb.log("died at level " .. obs.level)
     end
     wb.release()
@@ -176,7 +123,7 @@ local function escape(obs)
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
       wb.log("taking the hearthstone home")
-      s.leaving, s.hearth_at, s.falls, s.walk = obs.tick, obs.tick, nil, nil
+      s.leaving, s.hearth_at, s.falls = obs.tick, obs.tick, nil
       memory.quest.goal = nil
       wb.use_item(item.guid)
       return true
@@ -278,84 +225,6 @@ local function loot(obs)
   return false
 end
 
--- ---------------------------------------------------------------- rest
-
-local HEALTH_REGEN, MANA_REGEN = 84, 85          -- What food and drink do, as auras.
-
-local function rest(obs)
-  if errands and errands.rest then return errands.rest(obs) end
-  local s = store()
-  local hp = obs.health / math.max(obs.max_health, 1)
-  local mana = obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
-  if hp >= 0.95 and mana >= 0.8 then s.resting = false end
-  if hp < 0.7 or mana < 0.35 then s.resting = true end
-  if not s.resting then return false end
-  if obs.moving then wb.stop() return true end
-  for _, item in ipairs(obs.items) do
-    local facts = item.use_spell and wb.spell(item.use_spell)
-    if facts and (item.required_level or 0) <= obs.level then
-      for i = 1, 3 do
-        local want = facts.auras[i] == HEALTH_REGEN and hp < 0.8 or facts.auras[i] == MANA_REGEN and mana < 0.7
-        if want and (not s.ate or obs.tick - (s.ate[item.entry] or -999) > 100) then
-          s.ate = s.ate or {}
-          s.ate[item.entry] = obs.tick
-          wb.use_item(item.guid)
-          return true
-        end
-      end
-    end
-  end
-  return true
-end
-
--- ---------------------------------------------------------------- a trainer, until errands does it
-
-local function train(obs)
-  if errands then return false end
-  local s = store()
-  s.no_trainer = s.no_trainer or {}
-  if (s.trained_at or 0) >= obs.level then return false end
-  for _, unit in ipairs(obs.units) do
-    if unit.trainer and not s.no_trainer[unit.entry] then
-      if unit.distance > 4 then
-        if not obs.moving then wb.approach(unit.guid, 3) end
-        s.near = s.near or obs.tick
-        if obs.tick - s.near > 200 then s.no_trainer[unit.entry], s.near = true, nil end
-        return true
-      end
-      s.near = nil
-      local list = wb.trainer_spells()
-      if list and list.npc == unit.guid and s.asked == unit.guid then
-        local ours, short = 0, false
-        local money = obs.money
-        for _, spell in ipairs(list.spells) do
-          ours = ours + 1
-          if spell.state == "available" then
-            if spell.cost <= money then
-              wb.log("learning " .. (spell.name or spell.spell))
-              wb.learn(spell.spell)
-              money = money - spell.cost
-            else
-              short = true
-            end
-          end
-        end
-        s.asked = nil
-        if ours == 0 then s.no_trainer[unit.entry] = true else s.trained_at = obs.level end
-        return true
-      end
-      if s.asked ~= unit.guid then
-        s.asked, s.asked_at = unit.guid, obs.tick
-        wb.trainer(unit.guid)
-      elseif obs.tick - s.asked_at > 20 then      -- Another class's trainer does not answer.
-        s.no_trainer[unit.entry], s.asked = true, nil
-      end
-      return true
-    end
-  end
-  return false
-end
-
 -- ---------------------------------------------------------------- one tick
 
 local function next_hub(obs, side, new)
@@ -395,7 +264,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.walk, s.healer_tries, s.no_healer = nil, nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer = nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
@@ -409,10 +278,9 @@ local function live(obs, side)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if escape(obs) then return "rest" end
   if loot(obs) then return "loot" end
-  if rest(obs) then return "rest" end
+  if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
-  if errands and errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
-  if train(obs) then return "errand" end
+  if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
   if survey(obs, side) then return "quest" end
@@ -456,7 +324,7 @@ function M.decide(obs, side)
     worn(2)
   end
   quest.see(obs)
-  if errands and errands.see then errands.see(obs) end
+  errands.see(obs)
   if s.why then
     s.why = nil
     quest.explain(obs)
