@@ -157,11 +157,16 @@ end
 -- Whoever is on us, the one we are already fighting first, then the weakest.
 local function attacker(obs)
   local best, least
+  local s = store()
+  if s.hp and obs.health < s.hp then s.hurt_at = obs.tick end
+  s.hp = obs.health
+  local hurting = s.hurt_at and obs.tick - s.hurt_at < 20
   for _, unit in ipairs(obs.units) do
     if not unit.dead and not unit.is_player and unit.distance < 45 and
        (unit.targeting_me or unit.guid == obs.attack_target) and obs.in_combat then
       local wrong = memory.quest.wrong[unit.guid]
-      if not (wrong and obs.tick < wrong) then
+      -- One we got nowhere with is left alone, unless it is what is hurting us.
+      if not (wrong and obs.tick < wrong) or (hurting and unit.targeting_me and unit.distance < 8) then
         local score = unit.health + unit.distance * 3 - (unit.guid == store().foe and 40 or 0)
         if not best or score < least then best, least = unit, score end
       end
@@ -339,6 +344,10 @@ local function live(obs, side)
   if train(obs) then return "errand" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
+  if quest.searching(obs) then
+    local game = quest.game(obs)
+    if game and game.distance < 25 and engage(obs, game) then return "fight" end
+  end
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
   if hub then

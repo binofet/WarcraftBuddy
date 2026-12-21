@@ -81,6 +81,19 @@ local function unfinished_items(obs)
   return out
 end
 
+-- Where an item comes from, by the reference index when the harness has one.
+local sources = {}
+local function sources_of(item)
+  if not wb.item_sources then return {} end
+  if not sources[item] then
+    sources[item] = {}
+    for _, s in ipairs(wb.item_sources(item) or {}) do
+      if (s.chance or 100) >= 4 then table.insert(sources[item], s) end
+    end
+  end
+  return sources[item]
+end
+
 -- Whether a creature kind is known or thought to carry an item we still need.
 local function carries(entry, name, items)
   local q = store()
@@ -112,6 +125,11 @@ function M.prey(obs)
   if #items > 0 then
     for entry, spots in pairs(store().spots) do
       if not kinds[entry] and carries(entry, spots.name, items) then kinds[entry] = true end
+    end
+    for _, need in ipairs(items) do
+      for _, s in ipairs(sources_of(need.item)) do
+        if s.kind == "creature" then kinds[s.entry] = true end
+      end
     end
   end
   return kinds
@@ -451,6 +469,12 @@ function M.target(obs)
   return choose(obs, M.prey(obs))
 end
 
+-- Looking for something with no idea where it is: what we pass is worth fighting.
+function M.searching(obs)
+  local at = store().searching
+  return at ~= nil and obs.tick - at < 40
+end
+
 -- Anything alive of about our level: experience when no quest is at hand.
 function M.game(obs)
   local kinds = {}
@@ -568,7 +592,15 @@ local function places(obs, quest, add)
       end
     end
   end
-  if #items > 0 then
+  for _, need in ipairs(items) do
+    for _, s in ipairs(sources_of(need.item)) do
+      for _, p in ipairs((s.kind == "object" and wb.object_spawns or wb.spawns)(s.entry, 24) or {}) do
+        add(obs.map, p.x, p.y, p.z)
+        known = true
+      end
+    end
+  end
+  if #items > 0 and not known then
     for entry, spots in pairs(q.spots) do
       if carries(entry, spots.name, items) then
         for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or spots) do add(p.map or obs.map, p.x, p.y, p.z) end
@@ -790,6 +822,7 @@ function M.step(obs, go)
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
     if not quest.failed and not shelved(obs, quest) and
        M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
+      q.searching = obs.tick
       return true
     end
   end
