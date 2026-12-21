@@ -70,7 +70,16 @@ local function refresh()
         mount, fastest = s.name, f.points[2]
       end
       local have = book[s.name]
-      if not have or s.level > have.level or (s.level == have.level and s.id > have.id) then book[s.name] = s end
+      -- Two of one rank: the one that costs something is the button. The free
+      -- one is what a talent or the server fires (45284, a Lightning Bolt that
+      -- draws no threat, sits beside 403 in a shaman's book from level 1).
+      local better = not have or s.level > have.level
+      if have and s.level == have.level then
+        local g = fact(have.id)
+        local pays, paid = f and f.cost + f.cost_percent > 0, g and g.cost + g.cost_percent > 0
+        if pays ~= paid then better = pays else better = s.id > have.id end
+      end
+      if better then book[s.name] = s end
     end
   end
 end
