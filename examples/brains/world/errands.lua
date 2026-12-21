@@ -239,7 +239,7 @@ end
 
 -- Of what a vendor has, the best this character can use of each kind.
 local function take_stock(obs, npc, list)
-  local sub, s, unknown, arms = ammunition(obs), {}, false, {}
+  local sub, s, unknown, arms, cheap = ammunition(obs), {}, false, {}, {}
   for _, item in ipairs(list.items) do
     local f = wb.item(item.entry)
     if not f or not f.sell_price then unknown = true end
@@ -253,11 +253,13 @@ local function take_stock(obs, npc, list)
         local have = s[kind]
         local better = not have or (kind == "bag" and (item.price or f.buy_price or 0) < have.price)
                        or (kind ~= "bag" and (f.item_level or 0) > have.level)
-        if better then s[kind] = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name } end
+        local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name }
+        if better then s[kind] = this end
+        if not cheap[kind] or this.price < cheap[kind].price then cheap[kind] = this end
       end
     end
   end
-  npc.stock, npc.arms = s, arms
+  npc.stock, npc.arms, npc.cheap = s, arms, cheap
   return not unknown
 end
 
@@ -321,6 +323,8 @@ end
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
 local function lessons_due(obs, m)
+  -- Every class has lessons every other level: a gap this wide came from the wrong teacher.
+  if m.next_level and m.next_level > obs.level + 6 then m.trained, m.owed, m.next_level, m.next_cost = nil, nil, nil, nil end
   if not m.trained then return obs.money >= (obs.level < 4 and 10 or 95) end
   if m.owed and obs.money >= m.owed then return true end
   if m.next_level then return obs.level >= m.next_level and obs.money >= (m.next_cost or 0) end
@@ -329,8 +333,9 @@ end
 
 -- Money put by for lessons that are due or nearly so; food comes after.
 local function purse(obs, m)
-  local put_by = m.owed or 0
+  local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
   if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
+  if m.unpaid then put_by = put_by + m.unpaid end      -- broken gear before bread
   return math.max(obs.money - put_by, 0)
 end
 
@@ -389,12 +394,13 @@ local function needs(obs, keep)
   m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
   -- Refused for money: armour waits until there is a good deal more, but the
   -- weapon, cheap at these levels, is asked for again after a few coppers.
-  if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
+  -- Forgotten after five minutes, but only with more money than was refused.
+  if m.unpaid and (obs.money > m.unpaid * 1.5 + 20 or obs.money > m.unpaid and obs.tick - (m.unpaid_at or 0) > 1200) then m.unpaid = nil end
   if m.unpaid_arm and (arm >= 0.9 or obs.money >= m.unpaid_arm + 5) then m.unpaid_arm = nil end
   local weapon_first = arm < 0.4 and not m.unpaid_arm
   if least < 0.9 and obs.money > 0 and (not m.unpaid or weapon_first) then
     n.repair = (arm < 0.2 or least < 0.1) and "urgent" or least < 0.4 and "strong"
-               or obs.money >= obs.level * 10 and "weak" or nil
+               or purse(obs, m) >= obs.level * 10 and "weak" or nil
   end
   if lessons_due(obs, m) then
     n.train = m.next_level and obs.level >= m.next_level + 2 and "urgent" or "strong"
@@ -417,6 +423,19 @@ local function needs(obs, keep)
   return n
 end
 
+-- What to buy of a kind from this vendor: the best we can use, or else the
+-- cheapest, if the purse allows. Food and drink may take a third of the purse,
+-- ammunition most of it.
+local SHARE = { ammo = 0.9, bag = 0.7, food = 0.34, drink = 0.34 }
+local function offer(obs, npc, kind)
+  local m = state()
+  local money = (kind == "ammo" and obs.money or purse(obs, m)) * SHARE[kind]
+  for _, item in ipairs({ npc.stock and npc.stock[kind] or false, npc.cheap and npc.cheap[kind] or false }) do
+    if item and item.price <= money then return item end
+  end
+  return nil
+end
+
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
   if need == "repair" then return npc.mends end
@@ -425,7 +444,7 @@ local function serves(obs, npc, need)
   if need == "arms" then return better_arm(obs, state(), npc) ~= nil end
   -- Not looked at yet: smiths sell no food; anyone else might have anything.
   if not npc.stock then return not (npc.mends and (need == "food" or need == "drink")) end
-  return npc.stock[need] ~= nil
+  return offer(obs, npc, need) ~= nil
 end
 
 -- How far a need is worth walking for. A weak one only when it is on the way;
@@ -498,6 +517,18 @@ local function take_lesson(obs, job, unit)
     job.wanted.train = nil
     return true
   end
+  -- A pet trainer wears the class trainer's flag and answers with one lesson
+  -- for level 20. Ours has something we know or could learn by now.
+  local ours = false
+  for _, s in ipairs(list.spells) do
+    if s.state ~= "unavailable" or s.level <= obs.level then ours = true break end
+  end
+  if not ours then
+    wb.log((job.name or job.entry) .. " does not teach us")
+    m.bad[job.entry] = true
+    job.wanted.train = nil
+    return true
+  end
   local owed, next_level, next_cost, open = nil, nil, nil, {}
   for _, s in ipairs(list.spells) do
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
@@ -542,13 +573,10 @@ local function buy(obs, job, npc)
                  drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < 15 end,
                  bag = function() return bag_room(obs) > 0 end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
-    local item = npc.stock[kind]
+    local item = offer(obs, npc, kind)
     job.bought = job.bought or {}
     local times = job.bought[kind] or 0
-    -- Food and drink may take a third of the purse, ammunition most of it.
-    local money = kind == "ammo" and obs.money or purse(obs, m)
-    local share = kind == "ammo" and 0.9 or kind == "bag" and 0.7 or 0.34
-    if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() and item.price <= money * share then
+    if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() then
       job.bought[kind] = times + 1
       wb.log("buying " .. item.name .. " for " .. item.price)
       wb.buy(item.entry, 1)
@@ -560,25 +588,38 @@ end
 
 -- Mends one piece at a time, the weapons first, so that a thin purse goes
 -- where it counts. A refusal means the money ran out.
+-- About what a piece costs to mend, to put the cheap ones first: the server
+-- asks more for higher and better items, by the point of durability lost.
+local function mending_price(item)
+  local f = wb.item(item.entry)
+  return (item.max_durability - item.durability) * ((f and f.item_level or 1) + 1)
+end
+
+-- The weapon first, then what is broken, then what is worn, cheap before dear.
+-- One piece too dear leaves the cheaper ones to be tried.
 local function mend(obs, job, unit)
   local m = state()
   job.mended = job.mended or {}
   local last = obs.errands[1]
-  if last and last.kind == "repair" and last.stage == "failed" and next(job.mended) then
-    m.unpaid = obs.money
-    if job.mending_arm then m.unpaid_arm = obs.money end
-    return false
+  if job.mending and last and last.kind == "repair" and last.stage == "failed" and last.id ~= job.refused then
+    job.refused = last.id
+    if job.mending.arm then m.unpaid_arm = obs.money end
+    job.too_dear = math.min(job.too_dear or math.huge, job.mending.price)
+    m.unpaid, m.unpaid_at = obs.money, obs.tick
+    job.mending = nil
   end
-  local pick, rank
+  local pick, rank, cost
   for _, item in ipairs(obs.items) do
     if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability and not job.mended[item.guid] then
-      local r = (item.slot == (obs.class == 3 and 17 or 15) and 0 or item.slot >= 15 and 5 or 10) + item.durability / item.max_durability
-      if not pick or r < rank then pick, rank = item, r end
+      local price = mending_price(item)
+      local arm = item.slot == (obs.class == 3 and 17 or 15)
+      local r = (arm and 0 or item.durability <= 0 and 100000 or 200000) + price
+      if price < (job.too_dear or math.huge) and (not pick or r < rank) then pick, rank, cost = item, r, price end
     end
   end
   if not pick then return false end
   job.mended[pick.guid] = true
-  job.mending_arm = pick.slot == (obs.class == 3 and 17 or 15)
+  job.mending = { price = cost, arm = pick.slot == (obs.class == 3 and 17 or 15) }
   m.deaths = 0
   wb.repair(unit.guid, pick.guid)
   return true

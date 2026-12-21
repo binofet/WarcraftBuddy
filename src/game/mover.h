@@ -28,6 +28,9 @@ class Mover {
     // Optional: a move ended. `arrived` is false when it was stopped,
     // replaced or interrupted; `why` says which.
     std::function<void(bool arrived, const std::string& why)> finished;
+    // Optional: how many players we can see. The server repeats every position report to each of
+    // them, so in a crowd reports are spaced out (see Mover::schedule).
+    std::function<uint32_t()> crowd;
   };
 
   Mover(Loop& loop, Hooks hooks) : loop_(loop), hooks_(std::move(hooks)) {}
@@ -42,6 +45,7 @@ class Mover {
   // watching us corrects our position visibly on each one; at 100 ms it is smooth.
   void set_heartbeat_ms(uint32_t ms) { heartbeat_ms_ = ms < 50 ? 50 : ms > 2000 ? 2000 : ms; }
   uint32_t heartbeat_ms() const { return heartbeat_ms_; }
+  void set_crowd(std::function<uint32_t()> crowd) { hooks_.crowd = std::move(crowd); }
   // Added to the timestamp of every movement packet; for diagnosing how observers' clients time us.
   void set_stamp_offset_ms(int32_t ms) { stamp_offset_ms_ = ms; }
   int32_t stamp_offset_ms() const { return stamp_offset_ms_; }

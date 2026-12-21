@@ -165,6 +165,16 @@ Character::Character(Loop& loop, Config config)
   }
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
   mover_.set_heartbeat_ms(config_.heartbeat_ms);
+  mover_.set_crowd([this]() -> uint32_t {   // Players in view, counted once a second.
+    uint64_t now = Loop::clock_ms();
+    if (now - crowd_at_ms_ >= 1000) {
+      crowd_at_ms_ = now;
+      crowd_ = 0;
+      for (const Entity& e : world_.entities())
+        if (e.type == ObjectType::player && e.guid != self_.guid) ++crowd_;
+    }
+    return crowd_;
+  });
   if (config_.nav_dir.empty())
     if (const char* dir = getenv("WB_NAV_DIR")) config_.nav_dir = dir;
 }
@@ -210,6 +220,8 @@ void Character::begin_login() {
   roster_.clear();
   world_.clear(Loop::clock_ms());
   caster_.reset(Loop::clock_ms());
+  book_peak_ = 0;
+  spells_removed_ = 0;
   looter_.reset(Loop::clock_ms());
   errands_.reset(Loop::clock_ms());
   end_chase();
@@ -459,7 +471,22 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         if (r.ok()) combo_target_ = target, combo_points_ = points;
         return;
       }
-      if (caster_.handle(opcode, body, Loop::clock_ms())) return;
+      if (caster_.handle(opcode, body, Loop::clock_ms())) {
+        // Three characters were found with an empty spellbook mid-session (21 Dec 2026), cause
+        // unknown: the server only sends the whole book at login. A character that cannot press
+        // anything is no use, so say what emptied it and log in again for a fresh book.
+        size_t known = caster_.known().size();
+        if (opcode == op::SMSG_REMOVED_SPELL) ++spells_removed_;
+        if (known > book_peak_) book_peak_ = known;
+        if (known == 0 && book_peak_ > 20) {
+          std::string why = strf("spellbook emptied (had %zu) by opcode 0x%x of %zu bytes, %llu spells removed singly",
+                                 book_peak_, opcode, body.size(), static_cast<unsigned long long>(spells_removed_));
+          book_peak_ = 0;
+          spells_removed_ = 0;
+          return drop(why);
+        }
+        return;
+      }
       if (on_melee_packet(opcode, body)) return;
       if (on_party_packet(opcode, body)) return;
       if (errands_.handle(opcode, body, Loop::clock_ms())) return;
@@ -467,6 +494,23 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         uint64_t item;
         memcpy(&item, body.data() + 1, 8);
         if (item && caster_.fail_item(item, body[0], Loop::clock_ms())) return;
+      }
+      if (opcode == op::SMSG_LOOT_START_ROLL) {
+        Reader r(body);
+        uint64_t source = r.u64();
+        r.u32();   // map
+        uint32_t slot = r.u32(), item = r.u32();
+        r.u32(); r.u32(); r.u32();   // suffix, property, count
+        r.u32();   // countdown
+        uint8_t mask = r.u8();
+        if (!r.ok()) return;
+        Names::get().item(item);
+        WB_INFO(name(), "roll offered: item %u, slot %u, mask %u", item, slot, mask);
+        if (brain_ && !brain_paused_ && !stopping_) {
+          FromBrain mark(&action_origin_, rec::kBetweenTicks);
+          brain_->on_roll(source, slot, item, mask, *this);
+        }
+        return;
       }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
       if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
@@ -1203,7 +1247,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   if (brain_)
     brain_timer_ = loop_.after(config_.brain_interval_ms, [this] { brain_tick(); },
                                config_.brain_interval_ms);
-  if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
+  record_policy();
   WB_INFO(name(), "brain: %s", brain_spec_.c_str());
   return true;
 }
@@ -1261,6 +1305,7 @@ void Character::brain_tick() {
     FromBrain mark(&action_origin_, rec::kInTick);
     brain_->decide(observation_, *this);
   }
+  if (recorder_ && brain_->sources() != recorded_sources_) record_policy();   // It loaded another file.
   auto micros = [](auto from, auto to) {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(to - from).count());
   };
@@ -1312,11 +1357,17 @@ std::string Character::advise(std::string_view service) {
     if (service != "off" && service[0] != '/') return "usage: brain input advice [<absolute socket path> | off]\n";
     std::string last = advisor_ ? advisor_->status() : "";
     advisor_ = service == "off" ? nullptr : std::make_unique<Advisor>(bus_, std::string(service));
-    if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
+    record_policy();
     WB_INFO(name(), "advice: %s", std::string(service).c_str());
     if (!advisor_) return "advice off\n" + last;   // The counts it ended with.
   }
   return advisor_ ? advisor_->status() : "advice=off\n";
+}
+
+void Character::record_policy() {
+  if (!recorder_) return;
+  recorded_sources_ = brain_ ? brain_->sources() : 0;
+  recorder_->policy(policy_text(), Loop::clock_ms());
 }
 
 // record <file> [minutes] [megabytes] | record stop | record
@@ -1350,7 +1401,7 @@ std::string Character::record(std::string_view args) {
   recorder_ = TrainingRecorder::open(std::string(file), limits, self_.guid, world_, header, &spectator_, now, &error);
   if (!recorder_) return "failed: " + error + "\n";
   activity_.set_next(recorder_.get());
-  recorder_->policy(policy_text(), now);
+  record_policy();
   WB_INFO(name(), "recording to %s", std::string(file).c_str());
   return recorder_->status(now);
 }
@@ -1535,6 +1586,20 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       Writer w(4);
       w.u32(a.spell);
       conn_->send(op::CMSG_CANCEL_AURA, w);
+      return 1;
+    }
+    case brain::kRoll: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w;
+      w.u64(a.guid).u32(a.spell).u8(static_cast<uint8_t>(a.param));
+      conn_->send(op::CMSG_LOOT_ROLL, w);
+      return 1;
+    }
+    case brain::kSetPvp: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w;
+      w.u8(a.param != 0 ? 1 : 0);
+      conn_->send(op::CMSG_TOGGLE_PVP, w);
       return 1;
     }
     case brain::kDismount: {
@@ -2708,7 +2773,7 @@ std::string Character::ctl(std::string_view command) {
       std::string error;
       FromBrain mark(&action_origin_, rec::kBetweenTicks);
       bool ok = what == "reload" ? brain_->reload(&error) : brain_->input(spec, *this, &error);
-      if (ok && recorder_ && what == "reload") recorder_->policy(policy_text(), Loop::clock_ms());
+      if (ok && what == "reload") record_policy();
       if (!ok) return "failed: " + error + "\n";
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
@@ -2722,7 +2787,7 @@ std::string Character::ctl(std::string_view command) {
       if (verb == "heartbeat") mover_.set_heartbeat_ms(static_cast<uint32_t>(value < 0 ? 0 : value));
       else mover_.set_stamp_offset_ms(value);
     }
-    return strf("heartbeat_ms=%u\nstamp_offset_ms=%d\n", mover_.heartbeat_ms(), mover_.stamp_offset_ms());
+    return strf("heartbeat_ms=%u\nstamp_offset_ms=%d\nplayers_in_view=%u\n", mover_.heartbeat_ms(), mover_.stamp_offset_ms(), crowd_);
   }
   if (verb == "bar") {
     if (!rest.empty()) {

@@ -201,7 +201,9 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
     case op::SMSG_INITIAL_SPELLS: {
       r.u8();
       uint16_t count = r.u16();
-      known_.clear();
+      // The server also uses this packet with no spells in it to send a cooldown (seen as 21
+      // bytes after Will of the Forsaken, 21 Dec 2026): that is not a new, empty book.
+      if (count > 0) known_.clear();
       for (uint16_t i = 0; i < count && r.ok(); ++i) {
         uint32_t spell = r.u32();
         r.u16();
