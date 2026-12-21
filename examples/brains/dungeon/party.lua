@@ -87,6 +87,12 @@ end
 local function recover(obs)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
+    -- Already a ghost when we first look (we were restarted): a body by the
+    -- door is most likely inside.
+    local c, d = obs.corpse, here.outside.door
+    if obs.ghost and c and c.same_map and obs.map ~= here.map and (c.x - d.x) ^ 2 + (c.y - d.y) ^ 2 < 45 ^ 2 then
+      memory.died.inside = true
+    end
     count("deaths")
     say(obs, "died")
   end
@@ -110,7 +116,12 @@ local function recover(obs)
   local door = here.outside.door
   if tries >= 3 and field.gap(obs, door) < 90 then memory.died.inside = true end
   if obs.map ~= here.map and (memory.died.map == here.map or memory.died.inside) then
-    return through(obs, door, here.outside.meet)   -- the portal gives the body back
+    -- Half a minute in the doorway for nothing: then it is out here after all.
+    if near(obs, door, 6) then memory.died.knocks = (memory.died.knocks or 0) + 1 end
+    if (memory.died.knocks or 0) < 120 then
+      return through(obs, door, here.outside.meet)   -- the portal gives the body back
+    end
+    memory.died.inside, memory.died.map, memory.died.knocks, memory.died.tries = nil, obs.map, 0, -20
   end
   local corpse = obs.corpse
   if not corpse or not corpse.same_map then return end
@@ -290,13 +301,14 @@ end
 
 -- Members who can be here: heard from lately, on one of our two maps. Once
 -- we are inside, one who is still far from the door is not waited for; they
--- come in when they get there, and are waited for from then on.
+-- come in when they get there, and are waited for from then on. The dead
+-- run back quickly and are always waited for.
 local function expected(obs, all)
   local list = {}
   for _, name in ipairs(party) do
     local h = memory.heard[name]
     if name ~= me and h and obs.time - h.time < 15 and (h.map == here.map or h.map == here.outside.map) and
-       (all or h.close or obs.map ~= here.map) then
+       (all or h.close or h.dead or obs.map ~= here.map) then
       list[#list + 1] = name
     end
   end
