@@ -352,8 +352,10 @@ local function form(obs)
 end
 
 -- Why the party cannot move on, or nil. `yards`: how close all must be.
--- Whether a boss is near enough to walk into the next fight.
+-- Whether the next fight may be a hard one: a boss near enough to walk into
+-- it, or a room full of enemies.
 local function boss_near(obs)
+  if obs.map == here.map and field.crowd(obs, 45) >= 5 then return true end
   for _, unit in ipairs(obs.units) do
     if not unit.dead and unit.hostile and unit.distance < 70 then
       for _, stop in ipairs(here.stops) do
@@ -454,13 +456,14 @@ local function lead_fight(obs, foes)
   memory.fought = memory.fought or {}
   for _, unit in ipairs(foes) do memory.fought[unit.guid] = true end
   local r = memory.run
+  r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
     memory.fighting, memory.thirst = obs.time, 0
     memory.leash = { ticks = 0 }
     if not memory.plan or not memory.anchor then memory.anchor = { x = obs.x, y = obs.y, z = obs.z } end
     count("pulls")
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
-    say(obs, string.format("fight %d size=%d plan=%s first=%s", r.pulls, #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
+    say(obs, string.format("fight %d size=%d of %d plan=%s first=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
   end
   -- We fight where we chose to. What hangs back among others is waited for,
   -- then drawn further back along the way we came; after fifty seconds we go.
@@ -471,7 +474,7 @@ local function lead_fight(obs, foes)
     if #come > 0 then foes = come
     elseif risky then
       leash.ticks = leash.ticks + 1
-      if leash.ticks % 50 == 0 then
+      if leash.ticks % 50 == 0 and leash.ticks <= 100 then
         local place = field.back(obs, 18)
         if place then memory.anchor = place say(obs, "falling back") end
       end
@@ -592,7 +595,8 @@ local function clear(obs, foes, goal)
       memory.quiet = memory.quiet or obs.time
       return
     end
-    say(obs, string.format("fight %d over seconds=%.1f hp=%.2f", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health))
+    say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0))
+    memory.run.most = 0
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper = nil, nil, nil, nil, nil
     memory.run.last_fight = obs.time
     set_phase(obs, "ready")
@@ -643,6 +647,7 @@ local function clear(obs, foes, goal)
       return
     end
     memory.patrol_wait = 0
+    memory.expect = #pack
     memory.plan, memory.anchor, memory.pulling, memory.target = plan, anchor, pack[1].guid, pack[1].guid
     memory.going = nil
     set_phase(obs, "pull")

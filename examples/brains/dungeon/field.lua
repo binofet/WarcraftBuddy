@@ -78,13 +78,27 @@ function M.pack(obs, reach, skip)
     end
   end
   if not lead then return nil end
-  local pack, others = { lead }, {}
+  -- Each calls those within ten yards of it, and they call theirs.
+  local pack, others, rest = { lead }, {}, {}
   for _, unit in ipairs(obs.units) do
-    if living(unit) and unit.hostile and unit.guid ~= lead.guid then
-      if M.gap(unit, lead) <= 9 then pack[#pack + 1] = unit else others[#others + 1] = unit end
-    end
+    if living(unit) and unit.hostile and unit.guid ~= lead.guid then rest[#rest + 1] = unit end
   end
-  return pack, others
+  local i = 1
+  while pack[i] do
+    others = {}
+    for _, unit in ipairs(rest) do
+      if M.gap(unit, pack[i]) <= 10 then pack[#pack + 1] = unit else others[#others + 1] = unit end
+    end
+    rest, i = others, i + 1
+  end
+  return pack, rest
+end
+
+-- How many enemies stand within `yards`.
+function M.crowd(obs, yards)
+  local n = 0
+  for _, unit in ipairs(obs.units) do if living(unit) and unit.hostile and unit.distance < yards then n = n + 1 end end
+  return n
 end
 
 -- A patrol that is about to walk into the fight: on the move, not of this
