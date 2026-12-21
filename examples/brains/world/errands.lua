@@ -650,15 +650,16 @@ function M.rest(obs)
   local mana = USES_MANA[obs.class] and obs.power_type == 0 and obs.power / math.max(obs.max_power, 1) or 1
   local r = m.resting
   if not r then
-    if hp >= 0.6 and mana >= 0.35 then return false end
+    -- One creature of our own level takes most of a bar: begin nothing on less.
+    if hp >= 0.8 and mana >= 0.6 then return false end
     r = { since = obs.tick }
     m.resting = r
   end
-  if (hp >= 0.9 and mana >= 0.8) or obs.tick - r.since > 160 then m.resting = nil return false end
+  if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
   if obs.moving then wb.stop() return true end
   if hp < 0.7 and mana > 0.4 and class.rest(obs) then return true end   -- a healer mends itself
   if obs.casting_spell then return true end
-  for _, want in ipairs({ { "food", 84, hp < 0.9 }, { "drink", 85, mana < 0.8 } }) do
+  for _, want in ipairs({ { "food", 84, hp < 0.95 }, { "drink", 85, mana < 0.9 } }) do
     local kind, aura, wanted = want[1], want[2], want[3]
     if wanted and not consuming(obs, aura) and not (r[kind] and obs.tick - r[kind] < 12) then
       for _, item in ipairs(obs.items) do
@@ -671,7 +672,7 @@ function M.rest(obs)
     end
   end
   -- Nothing to eat: sit out only what makes the next fight unsafe.
-  if not r.ate and hp >= 0.7 and mana >= 0.5 then m.resting = nil return false end
+  if not r.ate and hp >= 0.85 and mana >= 0.7 then m.resting = nil return false end
   return true
 end
 
