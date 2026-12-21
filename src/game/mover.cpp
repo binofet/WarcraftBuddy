@@ -79,6 +79,10 @@ void Mover::write_info(Writer& w) const {
   w.u32(0);  // Fall time.
 }
 
+void Mover::report() {
+  if (guid_ && path_.empty()) send_move(op::MSG_MOVE_HEARTBEAT);
+}
+
 void Mover::send_move(uint16_t opcode) {
   Writer w(48);
   write_packed(w, guid_);

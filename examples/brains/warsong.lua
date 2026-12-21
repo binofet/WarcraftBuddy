@@ -83,6 +83,14 @@ local function dead(obs)
       end
     end
   end
+  -- A ghost with no guide in sight (it logged in dead, say) takes its body back.
+  if not memory.at_guide and obs.corpse and obs.corpse.same_map and obs.tick % 12 == 0 then
+    if obs.corpse.distance > 30 then
+      if not obs.moving then wb.move_to(obs.corpse.x, obs.corpse.y, obs.corpse.z) end
+    elseif obs.corpse.wait <= 0 then
+      wb.reclaim()
+    end
+  end
   return true
 end
 

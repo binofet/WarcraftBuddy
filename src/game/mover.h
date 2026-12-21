@@ -46,6 +46,9 @@ class Mover {
   bool follow(std::vector<Vec3> path);
   void stop(const std::string& why = "stopped");
   void face(float orientation);
+  // Tells the server where we stand, unprompted. After a long teleport it
+  // sends what is around the new spot only once it has heard this.
+  void report();
 
   // Server-forced movement changes. Returns true when the opcode was one of
   // them, whether or not it concerned us.

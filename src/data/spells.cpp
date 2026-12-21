@@ -95,10 +95,11 @@ SpellData::SpellData(const std::string& dir) {
   map(dir + "/SpellRange.dbc", 5, &ranges_);
   map(dir + "/Lock.dbc", 33, &locks_);
   map(dir + "/AreaTrigger.dbc", 10, &areas_);
+  map(dir + "/FactionTemplate.dbc", 14, &factions_);
 }
 
 SpellData::~SpellData() {
-  for (Table* t : {&spell_, &cast_times_, &ranges_, &locks_, &areas_})
+  for (Table* t : {&spell_, &cast_times_, &ranges_, &locks_, &areas_, &factions_})
     if (t->base) munmap(const_cast<uint8_t*>(t->base), t->size);
 }
 
@@ -129,6 +130,22 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   }
   *out = s;
   return true;
+}
+
+bool SpellData::hostile(uint32_t mine, uint32_t theirs) const {
+  if (!factions_.records || !mine || !theirs) return false;
+  const uint8_t* a = factions_.find(mine);
+  const uint8_t* b = factions_.find(theirs);
+  if (!a || !b) return false;
+  // Fields: id, faction, flags, our mask, friend mask, enemy mask, 4 enemies, 4 friends.
+  uint32_t their_faction = u32_at(b, 1);
+  if (their_faction) {
+    for (uint32_t i = 0; i < 4; ++i)
+      if (u32_at(a, 6 + i) == their_faction) return true;
+    for (uint32_t i = 0; i < 4; ++i)
+      if (u32_at(a, 10 + i) == their_faction) return false;
+  }
+  return (u32_at(a, 5) & u32_at(b, 3)) != 0;
 }
 
 bool AreaTrigger::contains(float px, float py, float pz) const {
