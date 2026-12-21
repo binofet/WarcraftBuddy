@@ -404,8 +404,50 @@ function c.pressed_by_melee(yards)
   return nil
 end
 
+-- Whether a friendly unit is a person at a keyboard: in our group, and not one
+-- of our own clients. Looked up again every five seconds.
+function c.human(unit)
+  if type(unit) ~= "table" or not wb.is_ours then return false end
+  local seen = memory.humans
+  if not seen or obs.tick < seen.tick or obs.tick - seen.tick >= 20 then
+    seen = { tick = obs.tick, guids = {} }
+    for _, m in ipairs(wb.group and wb.group() or obs.party or {}) do
+      if m.guid and m.name and m.name ~= "" and not wb.is_ours(m.name) then seen.guids[m.guid] = true end
+    end
+    memory.humans = seen
+  end
+  return seen.guids[unit.guid] == true
+end
+
+-- How much more hurt than it is a friend counts, as a share of health: a tenth
+-- for a human, to break near ties. Nothing for one more than five levels above
+-- us, whose health would empty us; nor while any of ours is below half, or has
+-- more enemies on it.
+local friends = {}
+function c.favour(unit)
+  if not c.human(unit) or (unit.level or 0) > obs.level + 5 then return 0 end
+  if friends.o ~= obs then
+    local on = {}
+    friends = { o = obs, on = on, most = 0, low = c.hp < 0.5 }
+    for _, u in ipairs(obs.units) do
+      if u.hostile and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
+    end
+    friends.most = on[obs.guid] or 0
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and
+         u.distance <= 38 and not c.human(u) then
+        friends.most = math.max(friends.most, on[u.guid] or 0)
+        if u.health < u.max_health * 0.5 then friends.low = true end
+      end
+    end
+  end
+  if friends.low or friends.most > (friends.on[unit.guid] or 0) then return 0 end
+  return 0.1
+end
+
 -- The worst-hurt friendly player within `yards` under `below` (a fraction of
--- health), ourselves included ("self"), or nil.
+-- health), ourselves included ("self"), or nil. A human wins near ties
+-- (see c.favour).
 function c.hurt(below, yards)
   local worst, least = nil, below
   if c.hp < least then worst, least = "self", c.hp end
@@ -413,7 +455,10 @@ function c.hurt(below, yards)
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
        unit.distance <= (yards or 38) then
       local part = unit.health / unit.max_health
-      if part < least then worst, least = unit, part end
+      if part < below then
+        part = part - c.favour(unit)
+        if part < least then worst, least = unit, part end
+      end
     end
   end
   return worst
