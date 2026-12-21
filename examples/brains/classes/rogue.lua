@@ -71,7 +71,7 @@ end
 -- Whether a unit is fighting somebody.
 local function fighting(unit) return math.floor((unit.unit_flags or 0) / 0x80000) % 2 == 1 end
 
--- Sap: from stealth, on somebody not fighting yet. Humanoids only, until the
+-- Sap: only from stealth, and only on somebody not fighting yet. Humanoids only, until the
 -- last rank adds beasts, dragonkin and demons.
 function M.can_control(c, unit)
   if not c.known("Sap") or c.obs.in_combat or fighting(unit) or carrying(c) then return false end
@@ -91,7 +91,9 @@ function M.control(c, unit)
   wb.stop_attack()
   if not (c.has("Stealth") or c.has("Vanish")) then
     if c.cast("Stealth", nil, NOW) then return true end
-    return unit.distance > 15      -- wait for it to be ready, but not under its nose
+    -- Out of stealth and it is not ready yet: wait for it, but not under its nose.
+    if unit.distance < 15 then c.back_off(15) end
+    return true
   end
   memory.hid = tick
   if unit.distance > 4 then
@@ -171,8 +173,9 @@ function M.fight(c)
   local second = c.hp < 0.7 and other(c, 9.5)
   return c.interrupt("Kick")
       or (c.known("Kick") and not c.ready("Kick") and e.casting_spell and (e.cast_remaining or 0) > 0.4 and c.cast("Gouge", e))
-      or (c.hp < 0.25 and (on_us or e.targeting_me) and not carrying(c) and flee(c, "Vanish", nil, NOW))
-      or (c.hp < 0.3 and on_us and not c.ready("Vanish") and flee(c, "Blind", on_us))
+      -- Not later: poisons and curses go on ticking, some three per cent a second.
+      or (c.hp < 0.4 and (on_us or e.targeting_me) and not carrying(c) and flee(c, "Vanish", nil, NOW))
+      or (c.hp < 0.4 and on_us and not c.ready("Vanish") and flee(c, "Blind", on_us))
       or (c.hp < 0.5 and hexed(c) and c.cast("Cloak of Shadows"))
       or (c.hp < 0.6 and on_us and c.cast("Evasion", nil, NOW))
       or (second and c.cast("Blind", second))
