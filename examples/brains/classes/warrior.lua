@@ -50,6 +50,12 @@ local function in_reach(c, name)
   return range and c.dist <= math.max(range, 5) - 0.5
 end
 
+-- Ticks since something we noted down; large if never.
+local function since(c, key)
+  local at = memory[key]
+  return at and c.obs.tick >= at and c.obs.tick - at or 9999
+end
+
 -- Presses a spell that only works in one stance, changing stance first when
 -- that is needed. Changing keeps ten rage, enough for Pummel or Intercept,
 -- with Stance Mastery and none at all without it: then it is not worth it.
@@ -57,14 +63,19 @@ local function from(c, stance, name, target, opts)
   if c.has(stance) or not c.known(stance) then return c.cast(name, target, opts) end
   if stance ~= "Battle Stance" and not trained("Stance Mastery") then return false end
   if not c.ready(name) or not (c.free or opts and opts.off_gcd) then return false end
-  return c.cast(stance, nil, NOW)
+  if since(c, "stance_at") < 8 then return false end
+  if not c.cast(stance, nil, NOW) then return false end
+  memory.stance_at = c.obs.tick
+  return true
 end
 
--- The nearest enemy in arm's reach with enough of a cast left to stop.
+-- The nearest enemy in arm's reach with enough of a cast left to stop:
+-- changing stance on the way takes about another half second.
 local function caster_at_hand(c)
+  local enough = c.has("Berserker Stance") and 0.3 or 1.1
   for _, unit in ipairs(c.obs.units) do
     if unit.hostile and not unit.dead and unit.distance <= 4.5 and unit.casting_spell and
-       (unit.cast_remaining or 0) > 0.6 then
+       (unit.cast_remaining or 0) > enough then
       return unit
     end
   end
@@ -101,9 +112,13 @@ function M.fight(c)
       return true
     end
   end
-  -- Back to where everything else works, once there is nothing left to do here.
+  -- Back to where everything else works, but not at once: Mortal Strike,
+  -- Hamstring and Execute work here too, and another Pummel may be wanted.
   local battle = not c.has("Berserker Stance")
-  if not battle and c.cast("Battle Stance", nil, NOW) then return true end
+  if not battle and since(c, "stance_at") >= 16 and c.cast("Battle Stance", nil, NOW) then
+    memory.stance_at = o.tick
+    return true
+  end
 
   -- Staying alive.
   if (c.hp < 0.5 and c.enemies(8) >= 2 or c.hp < 0.3 and close) and c.cast("Intimidating Shout", e) then return true end
