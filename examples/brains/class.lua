@@ -588,7 +588,7 @@ local function drink()
         p.used, p.refused = p.used + (took and 1 or 0), p.refused + (took and 0 or 1)
         p.next = obs.tick + (took and 240 or press.reason == 67 and 120 or 8)
         p.sent = nil
-        wb.log(string.format("potion %s at %d%% (reason %s): %d drunk, %d refused", took and "drunk" or "refused", c.hp * 100,
+        wb.log(string.format("potion %s, pressed at %d%% health (reason %s): %d drunk, %d refused", took and "drunk" or "refused", p.hp * 100,
                              tostring(press.reason or 0), p.used, p.refused))
         break
       end
@@ -602,7 +602,7 @@ local function drink()
   if not best or wb.cooldown(best.spell) > 0 then return false end
   p = p or { used = 0, refused = 0 }
   memory.potion = p
-  p.sent, p.tick, p.before = best.spell, obs.tick, nil
+  p.sent, p.tick, p.before, p.hp = best.spell, obs.tick, nil, c.hp
   for _, press in ipairs(obs.presses) do if press.spell == best.spell then p.before = press.id break end end
   wb.use_item(best.guid)
   return true
