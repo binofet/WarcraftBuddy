@@ -364,13 +364,13 @@ function M.decide(obs, side)
   local n = memory.stats
   n.ticks = n.ticks + 1
   n[doing] = (n[doing] or 0) + 1
-  -- Idle: neither moving, fighting, resting nor waiting for an answer, for over two seconds.
-  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" or doing == "errand" or
-     doing == "loot" then
+  -- Idle: neither moving, fighting, casting nor resting for over two seconds;
+  -- at a merchant or a corpse, where answers take a moment, for over five.
+  if obs.moving or obs.in_combat or obs.casting_spell or doing == "rest" or doing == "dead" then
     s.still = 0
   else
     s.still = (s.still or 0) + 1
-    if s.still > 8 then n.idle = n.idle + 1 end
+    if s.still > ((doing == "errand" or doing == "loot") and 20 or 8) then n.idle = n.idle + 1 end
   end
   if doing ~= s.doing then s.doing = doing end
   if obs.tick % 240 == 0 then                    -- A line a minute, for whoever is measuring.
