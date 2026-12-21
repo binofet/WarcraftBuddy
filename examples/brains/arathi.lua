@@ -13,6 +13,7 @@
 --
 --   wb ctl <name> brain use lua:/path/to/arathi.lua
 --   wb ctl <name> brain input rest | go | 1..5 (hold that base)
+--   wb ctl <name> brain input bench (leave the battle and the queue, until go)
 
 memory = memory or {}
 memory.queued_at = memory.queued_at or -100
@@ -136,11 +137,11 @@ local function dead(obs, mine)
   return true
 end
 
-local function queue(obs)
+local function queue(obs, hold)
   for _, field in ipairs(obs.battlefields) do
     if field.status == "in_progress" then return field end
     if field.status == "invited" then
-      if obs.tick % 8 == 0 then wb.bg_enter(field.type) end
+      if not hold and obs.tick % 8 == 0 then wb.bg_enter(field.type) end
       return nil
     end
     if field.status == "queued" then
@@ -153,7 +154,7 @@ local function queue(obs)
       return nil
     end
   end
-  if obs.time - memory.queued_at > 15 then
+  if not hold and obs.time - memory.queued_at > 15 then
     wb.bg_join(ARATHI)
     memory.queued_at = obs.time
   end
@@ -455,9 +456,24 @@ local function patrol(obs, node)
   end
 end
 
+-- Benched, to free a place for somebody else: out of the battle and the queue.
+local function sit_out(obs)
+  if obs.time - (memory.left_at or -100) < 5 then return end
+  for _, field in ipairs(obs.battlefields) do
+    if field.status == "in_progress" or field.status == "invited" or field.status == "queued" then
+      wb.bg_leave(field.type)
+      memory.left_at = obs.time
+      return
+    end
+  end
+end
+
 function decide(obs)
+  if memory.benched then return sit_out(obs) end
   if memory.resting then return end
-  local field = queue(obs)
+  -- A hunter with no pet gets one before the next match.
+  local hold = obs.map ~= 529 and combat.pet_errand(obs)
+  local field = queue(obs, hold)
   if not field or obs.map ~= field.map then return end
 
   local winner = wb.match_ended()
@@ -528,7 +544,8 @@ end
 
 function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting, memory.fixed = false, nil
+  elseif text == "bench" then memory.benched, memory.left_at = true, nil wb.stop() wb.stop_attack()
+  elseif text == "go" then memory.resting, memory.benched, memory.fixed = false, false, nil
   elseif tonumber(text) and NODES[tonumber(text)] then memory.fixed = tonumber(text)
   elseif text == "plan" and next(memory.team) then
     wb.log("orders changed so far: " .. (memory.moves or 0))
