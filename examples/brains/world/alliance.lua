@@ -1,0 +1,65 @@
+-- An Alliance character living in the world on its own, from level 1 up. The
+-- behavior is life.lua's, shared with the Horde; this file is the Alliance's map.
+--
+--   brain = lua:examples/brains/world/alliance.lua
+--   wb ctl <name> brain input rest | go | forget
+
+memory = memory or {}
+local life = include("life")
+local travel = include("travel")
+local quest = include("quest")
+
+-- Where each race begins, and towns with quests for the levels they are for.
+-- A town is only tried when it is on this map.
+local side = {
+  home = {
+    [1] = { map = 0, x = -8933, y = -136, z = 83 },
+    [3] = { map = 0, x = -6230, y = 330, z = 383 }, [7] = { map = 0, x = -6230, y = 330, z = 383 },
+    [4] = { map = 1, x = 10311, y = 832, z = 1326 }, [11] = { map = 530, x = -4085, y = -13750, z = 74 },
+  },
+  hubs = {
+    { name = "Goldshire", map = 0, x = -9465, y = 65, z = 56, from = 5, to = 11 },
+    { name = "Kharanos", map = 0, x = -5605, y = -480, z = 397, from = 5, to = 11 },
+    { name = "Dolanaar", map = 1, x = 9823, y = 966, z = 1308, from = 5, to = 11 },
+    { name = "Azure Watch", map = 530, x = -4185, y = -12510, z = 45, from = 5, to = 11 },
+  },
+}
+
+function decide(obs)
+  if memory.resting then return end
+  memory.shown = obs
+  if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  life.decide(obs, side)
+  if obs.tick % 240 == 0 and wb.xp then
+    local have, need = wb.xp()
+    wb.log(string.format("xp level=%d have=%d need=%d", obs.level, have or 0, need or 0))
+  end
+end
+
+function on_input(text)
+  if text == "rest" then
+    memory.resting = true
+    wb.stop()
+    wb.stop_attack()
+  elseif text == "go" then
+    memory.resting = nil
+  elseif text == "forget" then
+    memory.quest, memory.life = nil, nil
+  elseif text == "why" then               -- What it makes of each creature in view.
+    local kinds = quest.prey(memory.shown)
+    for _, u in ipairs(memory.shown.units) do
+      wb.log(string.format("why %s %d lvl %d %.0fyd wanted=%s fair=%s npc=%d flags=%d dyn=%d", u.name or "?", u.entry, u.level,
+        u.distance, tostring(kinds[u.entry]), tostring(quest.fair(memory.shown, u)), u.npc_flags, u.unit_flags, u.dynamic_flags))
+    end
+  elseif string.find(text, "^route ") then  -- "route x y z cx cy": how near the way there passes to cx cy.
+    local n = {}
+    for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
+    local r, why = wb.path(n[1], n[2], n[3])
+    local near = math.huge
+    for _, p in ipairs(r and r.points or {}) do near = math.min(near, math.sqrt((p[1] - n[4]) ^ 2 + (p[2] - n[5]) ^ 2)) end
+    wb.log(r and string.format("route %.0f yd, %d points, partial=%s, nearest point %.0f yd", r.length, #r.points, tostring(r.partial), near)
+           or "route: " .. tostring(why))
+  else
+    error("unknown input: " .. text)
+  end
+end

@@ -275,6 +275,7 @@ build/wb ctl thrall brain use external:/run/user/1000/wb/brains/hunter.sock
 build/wb ctl thrall brain use lua:/path/to/hunter.lua
 build/wb ctl thrall brain reload         # re-run the edited Lua file; globals survive
 build/wb ctl thrall brain input rest     # structured input to the policy's on_input
+build/wb ctl thrall brain input advice /path/service.sock   # ask an inference service what to press; `advice off` ends it
 build/wb ctl thrall spell 635            # what the client data says about a spell
 build/wb ctl thrall loot <guid>          # open a corpse, take everything, close it
 build/wb ctl thrall loots                # each loot attempt and what came of it
@@ -428,6 +429,15 @@ population can be packed many to a process.
   never waits on it: with the service slow or gone it keeps its connection,
   its body and its counters. Only the configured service may drive a body.
   `examples/brains/hunter.py` is a complete service in about 100 lines.
+- **A net can advise a Lua policy** instead of replacing it. With `brain input
+  advice <socket>` the character sends that service what an external brain
+  would get and keeps the newest `Advice` it answers (spell, target, the tick
+  it was computed for, a confidence). `wb.advice()` reads it as `{ spell,
+  target, age_ticks, confidence }` or nil. `class.fight` presses advice under
+  four ticks old through `c.cast` and leaves every other tick to the class
+  rotation. `wb ctl <name> brain` counts advised presses and their refusals,
+  ticks where advice could not be used, and the rotation's own presses and
+  refusals; an advised press carries tag 1 in `presses` and in recordings.
 - **Spectators watch without touching.** `src/spectator` turns everything a
   character's world model learns into timestamped records: a snapshot of
   every entity in view, then each creation, movement and path, raw field
