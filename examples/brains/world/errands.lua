@@ -349,29 +349,29 @@ local function better_arm(obs, m, npc)
   return best
 end
 
+-- How whole our gear is, from 0 to 1: the weapon we live by, and the worst piece.
+local function condition(obs)
+  local arm, least = 1, 1
+  for _, item in ipairs(obs.items) do
+    if item.worn and (item.max_durability or 0) > 0 then
+      local part = item.durability / item.max_durability
+      if part < least then least = part end
+      if item.slot == (obs.class == 3 and 17 or 15) then arm = part end
+    end
+  end
+  return arm, least
+end
+
 local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
   if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent" elseif spoils >= 4 then n.sell = "weak" end
-  -- Nothing says how worn a piece is. A press refused for a broken weapon
-  -- (reason 30) is certain; two deaths since the last repair are a fair guess
-  -- (life.lua counts them here, a spirit healer's revival as more).
-  for _, press in ipairs(obs.presses) do
-    if press.stage == "failed" and press.reason == 30 then m.broken = true end
-  end
-  -- A repair we could not pay in full: not again until the purse has grown.
-  for _, e in ipairs(obs.errands) do
-    if e.kind == "repair" and e.stage == "failed" and e.id ~= m.unpaid_id then
-      m.unpaid_id, m.unpaid = e.id, obs.money
-    end
-  end
+  local arm, least = condition(obs)
+  m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
   if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
-  for _, item in ipairs(obs.items) do
-    if item.worn and item.damaged and not m.unpaid then
-      if m.broken or (m.deaths or 0) >= 2 then n.repair = obs.money > 0 and "urgent" or nil
-      elseif obs.money >= obs.level * 10 then n.repair = "weak" end
-      break
-    end
+  if least < 0.9 and obs.money > 0 and not m.unpaid then
+    n.repair = (arm < 0.2 or least < 0.1) and "urgent" or least < 0.4 and "strong"
+               or obs.money >= obs.level * 10 and "weak" or nil
   end
   if lessons_due(obs, m) then
     n.train = m.next_level and obs.level >= m.next_level + 2 and "urgent" or "strong"
@@ -511,17 +511,31 @@ local function buy(obs, job, npc)
   return false
 end
 
-local function trade(obs, job, npc, unit, keep)
-  if npc.mends and not job.mended then
-    job.mended = true
-    for _, item in ipairs(obs.items) do
-      if item.damaged then
-        wb.repair(unit.guid)
-        state().broken, state().deaths = nil, 0
-        return true
-      end
+-- Mends one piece at a time, the weapons first, so that a thin purse goes
+-- where it counts. A refusal means the money ran out.
+local function mend(obs, job, unit)
+  local m = state()
+  job.mended = job.mended or {}
+  local last = obs.errands[1]
+  if last and last.kind == "repair" and last.stage == "failed" and next(job.mended) then
+    m.unpaid = obs.money
+    return false
+  end
+  local pick, rank
+  for _, item in ipairs(obs.items) do
+    if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability and not job.mended[item.guid] then
+      local r = (item.slot >= 15 and 0 or 10) + item.durability / item.max_durability
+      if not pick or r < rank then pick, rank = item, r end
     end
   end
+  if not pick then return false end
+  job.mended[pick.guid] = true
+  m.deaths = 0
+  wb.repair(unit.guid, pick.guid)
+  return true
+end
+
+local function trade(obs, job, npc, unit, keep)
   local list = wb.vendor_items()
   if not list or list.npc ~= unit.guid or not job.listed then
     if not job.listed then
@@ -545,6 +559,10 @@ local function trade(obs, job, npc, unit, keep)
     job.selling, job.sold = item.guid, (job.sold or 0) + 1
     wb.sell(item.guid)
     return true
+  end
+  if npc.mends and not job.whole then
+    if mend(obs, job, unit) then return true end
+    job.whole = true
   end
   take_stock(obs, npc, list)
   return buy(obs, job, npc)
