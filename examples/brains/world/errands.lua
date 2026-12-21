@@ -335,6 +335,7 @@ end
 local function purse(obs, m)
   local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
   if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
+  if m.unpaid then put_by = put_by + m.unpaid end      -- broken gear before bread
   return math.max(obs.money - put_by, 0)
 end
 
@@ -393,7 +394,7 @@ local function needs(obs, keep)
   m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
   -- Refused for money: armour waits until there is a good deal more, but the
   -- weapon, cheap at these levels, is asked for again after a few coppers.
-  if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
+  if m.unpaid and (obs.money > m.unpaid * 1.5 + 20 or obs.tick - (m.unpaid_at or 0) > 1200) then m.unpaid = nil end
   if m.unpaid_arm and (arm >= 0.9 or obs.money >= m.unpaid_arm + 5) then m.unpaid_arm = nil end
   local weapon_first = arm < 0.4 and not m.unpaid_arm
   if least < 0.9 and obs.money > 0 and (not m.unpaid or weapon_first) then
@@ -586,25 +587,38 @@ end
 
 -- Mends one piece at a time, the weapons first, so that a thin purse goes
 -- where it counts. A refusal means the money ran out.
+-- About what a piece costs to mend, to put the cheap ones first: the server
+-- asks more for higher and better items, by the point of durability lost.
+local function mending_price(item)
+  local f = wb.item(item.entry)
+  return (item.max_durability - item.durability) * ((f and f.item_level or 1) + 1)
+end
+
+-- The weapon first, then what is broken, then what is worn, cheap before dear.
+-- One piece too dear leaves the cheaper ones to be tried.
 local function mend(obs, job, unit)
   local m = state()
   job.mended = job.mended or {}
   local last = obs.errands[1]
-  if last and last.kind == "repair" and last.stage == "failed" and next(job.mended) then
-    m.unpaid = obs.money
-    if job.mending_arm then m.unpaid_arm = obs.money end
-    return false
+  if job.mending and last and last.kind == "repair" and last.stage == "failed" and last.id ~= job.refused then
+    job.refused = last.id
+    if job.mending.arm then m.unpaid_arm = obs.money end
+    job.too_dear = math.min(job.too_dear or math.huge, job.mending.price)
+    m.unpaid, m.unpaid_at = obs.money, obs.tick
+    job.mending = nil
   end
-  local pick, rank
+  local pick, rank, cost
   for _, item in ipairs(obs.items) do
     if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability and not job.mended[item.guid] then
-      local r = (item.slot == (obs.class == 3 and 17 or 15) and 0 or item.slot >= 15 and 5 or 10) + item.durability / item.max_durability
-      if not pick or r < rank then pick, rank = item, r end
+      local price = mending_price(item)
+      local arm = item.slot == (obs.class == 3 and 17 or 15)
+      local r = (arm and 0 or item.durability <= 0 and 100000 or 200000) + price
+      if price < (job.too_dear or math.huge) and (not pick or r < rank) then pick, rank, cost = item, r, price end
     end
   end
   if not pick then return false end
   job.mended[pick.guid] = true
-  job.mending_arm = pick.slot == (obs.class == 3 and 17 or 15)
+  job.mending = { price = cost, arm = pick.slot == (obs.class == 3 and 17 or 15) }
   m.deaths = 0
   wb.repair(unit.guid, pick.guid)
   return true
