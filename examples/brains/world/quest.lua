@@ -692,6 +692,27 @@ function M.fell(obs)
   q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = 1 }
 end
 
+-- Enemies in the way that we could not take together: on the path we walk,
+-- near enough to notice us within a few steps. Returns the middle of them.
+local function crowd(obs)
+  local load, n, x, y = 0, 0, 0, 0
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and unit.distance < 42 and unit.level > obs.level - 5 and
+       math.abs(unit.bearing or 0) < 1.2 and math.abs(unit.z - obs.z) < 20 then
+      load, n, x, y = load + weight(obs, unit), n + 1, x + unit.x, y + unit.y
+    end
+  end
+  if n >= 2 and load > strength(obs) then return { x = x / n, y = y / n, map = obs.map } end
+end
+
+-- Where such a crowd stood in the last three minutes.
+local function crowded(obs, place)
+  for _, c in ipairs(store().crowds or {}) do
+    if obs.tick < c.till and c.map == obs.map and apart(c, place) < 45 then return true end
+  end
+  return false
+end
+
 local function round(obs, go)
   local q = store()
   q.been = q.been or {}
@@ -719,7 +740,7 @@ local function round(obs, go)
           -- On the bed of a sea we have found we only swim on top of.
           local sea = q.sea
           if sea and sea.map == map and z and z < sea.z - 6 and math.abs(sea.x - x) + math.abs(sea.y - y) < 800 then return end
-          if not quest.complete and deadly(obs, { x = x, y = y }) then return end
+          if not quest.complete and (deadly(obs, { x = x, y = y }) or crowded(obs, { x = x, y = y })) then return end
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
@@ -731,6 +752,18 @@ local function round(obs, go)
     q.goal = goal
   end
   if not goal then return false end
+  local them = not goal.complete and obs.moving and crowd(obs)
+  if them then
+    if apart(them, goal) > 45 then q.been[goal.key] = obs.tick + 720 end      -- They stand in the way to it.
+    q.crowds = q.crowds or {}
+    if #q.crowds >= 8 then table.remove(q.crowds, 1) end
+    them.till = obs.tick + 720
+    table.insert(q.crowds, them)
+    wb.log(string.format("too many ahead: around %.0f %.0f", them.x, them.y))
+    q.goal = nil
+    wb.stop()
+    return true
+  end
   -- Not into the middle of them: from here we see who stands alone.
   local state = go(obs, goal, goal.complete and 6 or 25)
   local effort = q.effort and q.effort[goal.quest]
@@ -845,7 +878,7 @@ local function use_tricks(obs)
           local facts = wb.spell(spell.id)
           local reach = facts.range > 5 and math.min(facts.range, facts.range_friend > 0 and facts.range_friend or 99, 25) or 5
           for _, unit in ipairs(obs.units) do
-            if not unit.is_player and not unit.dead and unit.name and word_in(unit.name, text) and
+            if not unit.is_player and not unit.dead and unit.name and unit.npc_flags == 0 and word_in(unit.name, text) and
                not (q.wrong[unit.guid] and obs.tick < q.wrong[unit.guid]) then
               local walked = up_to(obs, unit, reach)
               if walked == "no" then

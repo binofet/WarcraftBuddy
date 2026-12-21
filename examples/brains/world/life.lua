@@ -173,11 +173,17 @@ local function tag(obs, unit)          -- Forget a fight in which nothing happen
   local s = store()
   -- Out of reach, and we neither walk nor cast: it stands where we cannot get at it.
   s.dull = (obs.moving or obs.casting_spell or unit.distance < 8) and 0 or (s.dull or 0) + 1
+  -- Refused as a bad target twice, unhurt so far: a friend, or not to be fought.
+  local last = obs.presses[1]
+  if last and last.id ~= s.judged then
+    s.judged = last.id
+    if s.foe == unit.guid and last.stage == "failed" and last.reason == 12 then s.bad = (s.bad or 0) + 1 end
+  end
   if s.foe ~= unit.guid then
-    s.foe, s.since, s.health, s.dull = unit.guid, obs.tick, unit.health, 0
+    s.foe, s.since, s.health, s.dull, s.bad = unit.guid, obs.tick, unit.health, 0, 0
   elseif unit.health < s.health then
-    s.since, s.health, s.dull = obs.tick, unit.health, 0
-  elseif s.dull > 24 or obs.tick - s.since > (unit.distance < 8 and 60 or 120) then
+    s.since, s.health, s.dull, s.bad = obs.tick, unit.health, 0, 0
+  elseif (s.bad or 0) >= 2 or s.dull > 24 or obs.tick - s.since > (unit.distance < 8 and 60 or 120) then
     memory.quest.wrong[unit.guid] = obs.tick + 1200
     s.foe = nil
     wb.stop_attack()
@@ -386,6 +392,8 @@ local function witness(obs)
   if not f then
     f = { at = obs.tick, doing = s.doing or "?", hp = 100 * obs.health / math.max(obs.max_health, 1), n = 0,
           mp = 100 * obs.power / math.max(obs.max_power, 1), x = obs.x, y = obs.y, pulled = s.foe and s.fought and obs.tick - s.fought < 8 }
+    local g = memory.quest.goal
+    if g then f.doing = string.format("%s to %s, %.0f yd", f.doing, g.key, math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)) end
     s.fight = f
   end
   local by = {}
