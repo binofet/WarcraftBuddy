@@ -367,11 +367,26 @@ local function unready(obs, yards, all)
   end
 end
 
--- Units we could not walk to in a sensible distance: another floor, a wall.
+-- Whether a shut door lies between us and a place, straight as the crow flies.
+local function behind_door(obs, place)
+  local dx, dy = place.x - obs.x, place.y - obs.y
+  local length = dx * dx + dy * dy
+  if length < 1 then return false end
+  for _, o in ipairs(obs.objects) do
+    if o.type == 0 and o.ready and math.abs(o.z - obs.z) < 12 then
+      local t = ((o.x - obs.x) * dx + (o.y - obs.y) * dy) / length
+      if t > 0 and t < 1 and (obs.x + t * dx - o.x) ^ 2 + (obs.y + t * dy - o.y) ^ 2 < 36 then return true end
+    end
+  end
+  return false
+end
+
+-- Units not to be pulled now: behind a shut door, or not to be walked to in a
+-- sensible distance (another floor, a wall).
 local function skipped(obs)
   return function(unit)
     local s = memory.skip and memory.skip[unit.guid]
-    return s ~= nil and obs.tick >= s.tick and obs.tick - s.tick < 120 and unit.distance > s.distance * 0.6
+    return s ~= nil and obs.tick >= s.tick and obs.tick - s.tick < 120 and unit.distance > s.distance * 0.6 or behind_door(obs, unit)
   end
 end
 
@@ -532,7 +547,7 @@ local function chore(obs, stop)
   end
   if obs.moving then wb.stop() return true end
   t.tries, t.at = t.tries + 1, obs.tick
-  if stop.take then wb.loot(object.guid) else wb.use_item(held.guid, object.guid) end
+  if stop.take then wb.use_object(object.guid) else wb.use_item(held.guid, object.guid) end
   return true
 end
 
@@ -561,7 +576,7 @@ local function clear(obs, foes, goal)
       if unit then skip(obs, unit) end
       return set_phase(obs, "ready")
     end
-    if obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
+    if behind_door(obs, unit) or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
       wb.stop()
       skip(obs, unit)
       return set_phase(obs, "ready")
