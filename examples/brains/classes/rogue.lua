@@ -30,19 +30,6 @@ local function afflicted(guid)
   return found
 end
 
--- Whether a passive ability has been learned (the engine's book leaves them out).
-local passives, passives_of = {}, -1
-local function trained(name)
-  local n = wb.spell_count()
-  if n ~= passives_of then
-    passives, passives_of = {}, n
-    for _, s in ipairs(wb.spellbook() or {}) do
-      if s.passive then passives[s.name] = true end
-    end
-  end
-  return passives[name] == true
-end
-
 local function carrying(c)
   for _, name in ipairs(FLAGS) do
     if c.has(name) then return true end
@@ -99,8 +86,8 @@ function M.fight(c)
       or (close and left > 0.4 and
           (c.cast("Blood Fury", nil, NOW) or c.cast("Berserking", nil, NOW) or
            (c.power < 40 and c.cast("Adrenaline Rush")) or c.cast("Blade Flurry") or c.cast("Killing Spree", e)))
-      -- Riposte wants a parry, which only somebody swinging at us can hand us.
-      or (trained("Parry") and on_us and on_us.guid == e.guid and MELEE[e.class or 1] and c.hp < 1 and not it.stun and c.cast("Riposte", e))
+      -- No Riposte: only a parry lights it up, nothing we are shown says when,
+      -- and asked blindly it was refused every time (issue 8, item 3).
       or ((points >= 4 or (points >= 3 and left < 0.6) or (points >= 2 and left < 0.25)) and c.cast("Eviscerate", e))
       -- A target the whole side is on is dead before Slice and Dice has paid for itself.
       or (points >= 2 and left > 0.8 and c.buff("Slice and Dice"))
