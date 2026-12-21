@@ -454,9 +454,9 @@ end
 
 -- A place where we died twice at this level (see M.fell).
 local DANGER = 90
-local function deadly(obs, place)
+local function deadly(obs, place, within)
   for _, f in ipairs(store().falls or {}) do
-    if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < DANGER then return true end
+    if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < (within or DANGER) then return true end
   end
   return false
 end
@@ -525,6 +525,12 @@ function M.explore(obs, go, anchor, limit, once)
   if goal and goal.map == obs.map then
     local key = goal.key
     local state = q.cells[key] and "there" or go(obs, goal, 12)
+    -- Near as the crow flies, far on foot: not worth a look.
+    goal.asked = goal.asked or obs.tick
+    if state == "going" and obs.moving and obs.tick - goal.asked >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
+      wb.stop()
+      state = "stuck"
+    end
     if state == "going" then return true end
     if state == "stuck" then q.cells[key] = obs.tick end
     q.look = nil
@@ -740,7 +746,8 @@ local function round(obs, go)
           -- On the bed of a sea we have found we only swim on top of.
           local sea = q.sea
           if sea and sea.map == map and z and z < sea.z - 6 and math.abs(sea.x - x) + math.abs(sea.y - y) < 800 then return end
-          if not quest.complete and (deadly(obs, { x = x, y = y }) or crowded(obs, { x = x, y = y })) then return end
+          -- Who takes a finished one may stand at the edge of such a place: half as wide then.
+          if deadly(obs, { x = x, y = y }, quest.complete and DANGER / 2) or crowded(obs, { x = x, y = y }) then return end
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
@@ -752,14 +759,15 @@ local function round(obs, go)
     q.goal = goal
   end
   if not goal then return false end
-  local them = not goal.complete and obs.moving and crowd(obs)
+  local them = obs.moving and crowd(obs)
   if them then
     if apart(them, goal) > 45 then q.been[goal.key] = obs.tick + 720 end      -- They stand in the way to it.
     q.crowds = q.crowds or {}
     if #q.crowds >= 8 then table.remove(q.crowds, 1) end
     them.till = obs.tick + 720
     table.insert(q.crowds, them)
-    wb.log(string.format("too many ahead: around %.0f %.0f", them.x, them.y))
+    if obs.tick - (q.warned or -999) > 40 then wb.log(string.format("too many ahead: around %.0f %.0f", them.x, them.y)) end
+    q.warned = obs.tick
     q.goal = nil
     wb.stop()
     return true
