@@ -309,7 +309,7 @@ end
 -- A broken weapon and no money to mend it: earn some where creatures are weak,
 -- the ground we began on.
 local function earn(obs, side)
-  if not (memory.errands and memory.errands.broken) then return false end
+  if not (memory.errands and (memory.errands.broken or memory.errands.ragged)) then return false end
   local home = side.home and side.home[obs.race]
   if not home or home.map ~= obs.map then return false end
   local game = quest.game(obs)
@@ -387,10 +387,12 @@ local function witness(obs)
       wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f",
         obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y))
     end
+    if f and f.n > 0 then quest.fought(obs, false, f.n) end
     s.fight = nil
     return
   end
   if not obs.in_combat then
+    if s.fight and s.fight.n > 0 then quest.fought(obs, true, s.fight.n) end
     s.fight = nil
     return
   end

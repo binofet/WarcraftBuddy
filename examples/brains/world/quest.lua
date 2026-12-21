@@ -441,6 +441,20 @@ local function company(obs)
   return false
 end
 
+-- What we have learned of ourselves at this level: lower for each fight lost to
+-- one or two, higher for each one won. See M.fought.
+local function nerve(obs)
+  local q = store()
+  if q.nerve_level ~= obs.level then q.nerve, q.nerve_level = math.max(q.nerve or 1, 0.9), obs.level end
+  return q.nerve
+end
+
+function M.fought(obs, won, foes)
+  local now = nerve(obs)
+  if won then store().nerve = math.min(now + 0.02, 1.15)
+  elseif foes <= 2 then store().nerve = math.max(now * 0.88, 0.65) end
+end
+
 local function strength(obs)
   local can = CLOTH[obs.class] and 1.5 or 1.9
   for _, m in ipairs(obs.party) do
@@ -448,7 +462,9 @@ local function strength(obs)
   end
   local fit = obs.health / math.max(obs.max_health, 1)
   if obs.power_type == 0 then fit = math.min(fit, 0.4 + obs.power / math.max(obs.max_power, 1)) end
-  if memory.errands and memory.errands.broken then can = can * 0.6 end      -- A broken weapon hits like a fist.
+  local gear = memory.errands or {}
+  if gear.broken then can = can * 0.6 elseif gear.ragged then can = can * 0.7 end    -- A broken weapon hits like a fist.
+  can = can * nerve(obs)
   return can * (0.4 + 0.6 * fit)
 end
 
@@ -596,6 +612,16 @@ local function marked(quest, done, add)
 end
 
 -- Every place worth going to for one quest, through add(map, x, y, z).
+-- Is `name` the creature an objective speaks of ("Nestlewood Owlkin inoculated")?
+local function meant(quest, objective, name)
+  if not name or #name < 4 then return false end
+  local facts = wb.quest(quest.id)
+  for _, need in ipairs(facts and facts.needs or {}) do
+    if need.target == objective.id and need.text and need.text ~= "" then return word_in(name, need.text) end
+  end
+  return false
+end
+
 local function places(obs, quest, add)
   local q = store()
   if quest.complete then
@@ -628,6 +654,14 @@ local function places(obs, quest, add)
         known = true
       else
         for _, p in ipairs(q.spots[o.id] or {}) do add(p.map, p.x, p.y, p.z) end
+        for entry, spots in pairs(q.spots) do     -- Counted under another entry than the one that stands there.
+          if entry ~= o.id and meant(quest, o, spots.name) then
+            for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or spots) do
+              add(p.map or obs.map, p.x, p.y, p.z)
+              known = true
+            end
+          end
+        end
       end
     elseif not o.done and o.kind == "gameobject" then
       for _, p in ipairs(wb.object_spawns and wb.object_spawns(o.id, 24) or {}) do
@@ -737,7 +771,7 @@ local function crowd(obs)
       load, n, x, y = load + weight(obs, unit), n + 1, x + unit.x, y + unit.y
     end
   end
-  if load > strength(obs) then return { x = x / n, y = y / n, map = obs.map } end
+  if load > math.max(strength(obs), 1.3) then return { x = x / n, y = y / n, map = obs.map } end
 end
 
 -- Enemies in sight, as circles { x, y, radius } for routes to go round: they
@@ -870,7 +904,8 @@ local function use_tools(obs)
         if not o.done and o.kind ~= "item" then
           for _, thing in ipairs(o.kind == "creature" and obs.units or obs.objects) do
             local used = q.used[thing.guid]
-            if thing.entry == o.id and not (used and obs.tick < used) then
+            if (thing.entry == o.id or o.kind == "creature" and not thing.dead and meant(quest, o, thing.name)) and
+               not (used and obs.tick < used) then
               local walked = up_to(obs, thing, 5)
               if walked == "no" then
                 q.used[thing.guid] = obs.tick + 2400
