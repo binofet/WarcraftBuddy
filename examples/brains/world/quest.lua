@@ -291,9 +291,18 @@ end
 
 local function turn_in(obs, npc, id)
   local q = store()
+  q.offers = q.offers or {}
+  local key = npc .. ":" .. id
+  q.offers[key] = (q.offers[key] or 0) + 1
+  if q.offers[key] > 3 then                     -- It will not take it: come back in twenty minutes.
+    q.skip[npc], q.offers[key] = obs.tick + 4800, nil
+    wb.log("quest " .. id .. " is not taken here")
+    return false
+  end
   wb.log("handing in quest " .. id)
   wb.quest_turn_in(npc, id, pick_reward(obs, id))
   q.handing = { id = id, tick = obs.tick }
+  return true
 end
 
 local function acceptable(obs, id, level)
@@ -327,14 +336,12 @@ local function talk_to(obs, unit)
   end
   q.greeted = nil
   if dialog.reward then
-    turn_in(obs, unit.guid, dialog.reward)
-    return true
+    return turn_in(obs, unit.guid, dialog.reward)
   end
   for _, row in ipairs(dialog.quests) do
     local mine = in_log(obs, row.id)
     if mine and mine.complete and not (q.handing and q.handing.id == row.id and obs.tick - q.handing.tick < 20) then
-      turn_in(obs, unit.guid, row.id)
-      return true
+      return turn_in(obs, unit.guid, row.id)
     end
   end
   if dialog.offered and acceptable(obs, dialog.offered) then
