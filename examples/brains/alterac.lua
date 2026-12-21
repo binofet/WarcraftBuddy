@@ -45,32 +45,8 @@ local function go(obs, place, near)
   return false
 end
 
-local function busy(obs)
-  local last = obs.presses[1]
-  return obs.casting_spell ~= nil or (last and (last.stage == "sent" or last.stage == "started"))
-end
-
-local function fight(obs, enemy)
-  memory.goal = nil
-  local spell = OPENER[obs.class]
-  if CASTER[obs.class] and spell and obs.power >= 30 then
-    if enemy.distance > 26 then
-      if not obs.moving then wb.approach(enemy.guid, 22) end
-    else
-      if obs.moving then wb.stop() end
-      wb.face_unit(enemy.guid)
-      if not busy(obs) then wb.cast(spell, enemy.guid) end
-    end
-    return
-  end
-  if obs.attack_target ~= enemy.guid then wb.attack(enemy.guid) end
-  if enemy.distance > 4 then
-    if not obs.moving then wb.approach(enemy.guid, 2.5) end
-  else
-    wb.face_unit(enemy.guid)
-    if spell and not CASTER[obs.class] and not busy(obs) and obs.tick % 8 == 0 then wb.cast(spell, enemy.guid) end
-  end
-end
+local combat = include("combat")
+local busy, fight = combat.busy, combat.fight
 
 local function dead(obs)
   if obs.dead and not obs.ghost then
@@ -88,6 +64,24 @@ local function dead(obs)
         memory.at_guide = unit.guid
         memory.deaths = memory.deaths + 1
         break
+      end
+    end
+  end
+  -- The server marks a queued ghost with Waiting to Resurrect (2584). Without
+  -- it the request did not take: ask again, and look for the guide afresh.
+  if memory.at_guide and obs.tick % 40 == 0 then
+    local waiting = false
+    for _, aura in ipairs(obs.auras) do
+      if aura.spell == 2584 then waiting = true end
+    end
+    if not waiting then
+      memory.at_guide = nil
+      for _, unit in ipairs(obs.units) do
+        if unit.name and string.find(unit.name, "Spirit Guide", 1, true) and unit.distance < 40 then
+          wb.spirit_queue(unit.guid)
+          memory.at_guide = unit.guid
+          break
+        end
       end
     end
   end
@@ -153,6 +147,7 @@ function decide(obs)
   end
   memory.told_end = false
   if dead(obs) then memory.step = nil return end
+  if not obs.in_combat and combat.upkeep(obs) then return end
   if obs.casting_spell then return end   -- Taking a banner: stand still.
 
   local mine = alliance(obs.race)
