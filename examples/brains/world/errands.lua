@@ -4,7 +4,8 @@
 --   local errands = include("errands")
 --   errands.see(obs)          -- every tick: remembers who sells, mends and teaches where
 --   errands.rest(obs)         -- between fights: eats and drinks; true while it does
---   errands.step(obs, keep)   -- true while on an errand; keep = set of item entries not to sell
+--   errands.step(obs, keep, reach)  -- true while on an errand; keep = set of item entries not to
+--                                   sell; reach caps the walk in yards, except for urgent needs
 --   errands.score(entry, obs) -- worth of an item to us; above its sell price means an upgrade
 --
 -- NPCs are known by having been seen, never by a list. What an errand needs
@@ -304,12 +305,14 @@ end
 local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
-  if spoils > 0 and obs.free_slots <= 3 then n.sell = "strong" elseif spoils >= 4 then n.sell = "weak" end
+  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent" elseif spoils >= 4 then n.sell = "weak" end
   for _, item in ipairs(obs.items) do
     if item.worn and item.damaged and obs.money >= obs.level * 10 then n.repair = "weak" end
   end
-  if n.repair and (m.deaths or 0) >= 2 then n.repair = "strong" end
-  if lessons_due(obs, m) then n.train = "strong" end
+  if n.repair and (m.deaths or 0) >= 2 then n.repair = "urgent" end
+  if lessons_due(obs, m) then
+    n.train = m.next_level and obs.level >= m.next_level + 2 and "urgent" or "strong"
+  end
   local spare = purse(obs, m)
   if spare >= 30 then
     if stock(obs, "food") < 4 then n.food = "weak" end
@@ -317,7 +320,7 @@ local function needs(obs, keep)
     if spare >= 150 then n.food, n.drink = n.food and "strong", n.drink and "strong" end
   end
   local left = shots(obs)
-  if left and left < 300 and obs.money >= 10 then n.ammo = left < 100 and "strong" or "weak" end
+  if left and left < 300 and obs.money >= 10 then n.ammo = left < 30 and "urgent" or left < 100 and "strong" or "weak" end
   if bag_room(obs) > 0 and spare >= 700 then n.bag = "weak" end
   for key in pairs(n) do if cooling(obs, key) then n[key] = nil end end
   return n
@@ -338,16 +341,17 @@ end
 local REACH = { train = 900, sell = 900, repair = 400, ammo = 700, bag = 200, food = 200, drink = 200 }
 local NEARBY = 45
 
-local function choose(obs, wanted)
+local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
   for entry, npc in pairs(m.npcs) do
     if npc.map == obs.map and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
-        local reach = how == "strong" and REACH[need] or NEARBY
+        local reach = how == "weak" and NEARBY or REACH[need]
+        if cap and how ~= "urgent" then reach = math.min(reach, cap) end
         if not npc.stock and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
         if serves(npc, need) and far <= reach and not (need == "train" and m.bad[entry]) then
-          use = use + (how == "strong" and 100 or 10)
+          use = use + (how == "weak" and 10 or 100)
         end
       end
       if use > 0 and (not best or far - use < score) then best, score = npc, far - use end
@@ -490,7 +494,7 @@ local function trade(obs, job, npc, unit, keep)
   return buy(obs, job, npc)
 end
 
-function M.step(obs, keep)
+function M.step(obs, keep, reach)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then return false end
   if waiting(obs) then return m.job ~= nil end
@@ -500,7 +504,7 @@ function M.step(obs, keep)
     if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     if not next(wanted) then return false end
-    local npc = choose(obs, wanted)
+    local npc = choose(obs, wanted, reach)
     if not npc then return false end
     local why = {}
     for need, how in pairs(wanted) do
