@@ -853,8 +853,9 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
         then(ok, path, error);
       },
       1000,
-      // A lane of its own, 0.3 to 2.4 yards off the walls, so a crowd does not run one line.
-      0.3f + static_cast<float>((self_.guid * 2654435761ull >> 7) % 22) * 0.1f);
+      // A lane of its own, 0.4 to 2.5 yards to one side or the other, so a crowd does not run one line.
+      (0.4f + static_cast<float>((self_.guid * 2654435761ull >> 7) % 22) * 0.1f) *
+          ((self_.guid * 2654435761ull >> 13) & 1 ? 1.0f : -1.0f));
   route_ticket_ = ticket;
   if (ticket) *late = true;
 }

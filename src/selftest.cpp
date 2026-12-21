@@ -1752,19 +1752,28 @@ static void test_nav() {
     bool both = map->find_path(spawn, far, &tight, &error) && map->find_path(spawn, far, &wide, &error, 2.0f);
     CHECK(both);
     if (both) {
-      CHECK(tight.points.size() == wide.points.size() && tight.points.size() > 2);
+      CHECK(wide.points.size() >= tight.points.size() && tight.points.size() > 2);
       CHECK(distance(tight.points.front(), wide.points.front()) < 0.01f &&
             distance(tight.points.back(), wide.points.back()) < 0.01f);
       size_t shifted = 0;
       float most = 0;
-      for (size_t i = 0; i < tight.points.size() && i < wide.points.size(); ++i) {
-        float d = distance(tight.points[i], wide.points[i]);
+      // Every point of the laned route stays within the lane of the tight route's line.
+      for (const Vec3& w : wide.points) {
+        float d = 1e9f;
+        for (size_t i = 0; i + 1 < tight.points.size(); ++i) {
+          Vec3 a = tight.points[i], b = tight.points[i + 1];
+          float vx = b.x - a.x, vy = b.y - a.y, len2 = vx * vx + vy * vy;
+          float t = len2 > 0 ? ((w.x - a.x) * vx + (w.y - a.y) * vy) / len2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          float ex = a.x + vx * t - w.x, ey = a.y + vy * t - w.y;
+          d = std::min(d, std::sqrt(ex * ex + ey * ey));
+        }
         if (d > 0.3f) ++shifted;
         if (d > most) most = d;
       }
       CHECK(shifted > 0 && most < 3.5f && wide.length < tight.length * 1.25f);
-      printf("nav: lane of 2 yd moved %zu of %zu corners, at most %.1f yd; %.0f yd against %.0f\n", shifted,
-             tight.points.size(), most, wide.length, tight.length);
+      printf("nav: lane of 2 yd moved %zu of %zu waypoints, at most %.1f yd; %.0f yd against %.0f\n", shifted,
+             wide.points.size(), most, wide.length, tight.length);
     }
   }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};

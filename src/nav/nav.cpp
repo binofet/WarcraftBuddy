@@ -223,52 +223,79 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   // A route cut short by a full buffer does not reach the goal either.
   if (dtStatusDetail(status, DT_BUFFER_TOO_SMALL) || dtStatusDetail(status, DT_PARTIAL_RESULT))
     path->partial = true;
+  std::vector<dtPolyRef> point_poly(static_cast<size_t>(count), 0);
+  point_poly[0] = start_poly;
+  auto clear = [&](dtPolyRef poly, const float* a, const float* b, dtPolyRef* at_b) {
+    float t = 0, normal[3];
+    dtPolyRef seen[48];
+    int n = 0;
+    if (!poly || dtStatusFailed(query_->raycast(poly, a, b, filter_, &t, normal, seen, &n, 48)) || t < 1.0f || n == 0)
+      return false;
+    if (at_b) *at_b = seen[n - 1];
+    return true;
+  };
+  // Slides `from` sideways by `by` yards (left of the direction dx,dz) along the mesh.
+  auto sidestep = [&](dtPolyRef poly, const float* origin, float dx, float dz, float by, float* got, dtPolyRef* got_poly) {
+    float len = std::sqrt(dx * dx + dz * dz);
+    if (len < 0.01f || !poly) return false;
+    float want[3] = {origin[0] - dz / len * by, origin[1], origin[2] + dx / len * by};
+    dtPolyRef visited[16];
+    int n = 0;
+    if (dtStatusFailed(query_->moveAlongSurface(poly, origin, want, filter_, got, visited, &n, 16)) || n == 0) return false;
+    float mx = got[0] - origin[0], mz = got[2] - origin[2];
+    if (mx * mx + mz * mz < 0.25f * by * by) return false;   // A wall on this side.
+    float h = got[1];
+    if (dtStatusSucceed(query_->getPolyHeight(visited[n - 1], got, &h))) got[1] = h;
+    *got_poly = visited[n - 1];
+    return true;
+  };
   if (lane != 0 && count > 2) {
     // Corners sit on the wall vertices the route turns around. Push each one
     // sideways along the mesh (it slides along walls, never through them),
     // towards whichever side has the room. A moved corner is kept only if the
     // legs into and out of it are still clear; otherwise that corner stays tight.
-    auto clear = [&](dtPolyRef poly, const float* a, const float* b) {
-      float t = 0, normal[3];
-      dtPolyRef seen[32];
-      int n = 0;
-      return poly && dtStatusSucceed(query_->raycast(poly, a, b, filter_, &t, normal, seen, &n, 32)) && t >= 1.0f;
-    };
     float last[3];
     dtVcopy(last, points);
     dtPolyRef last_poly = start_poly;
     for (int i = 1; i + 1 < count; ++i) {
       float* here = points + i * 3;
       const float* next = points + (i + 1) * 3;
-      float dx = next[0] - last[0], dz = next[2] - last[2];
-      float len = std::sqrt(dx * dx + dz * dz);
       bool kept = false;
-      if (len > 0.01f && corner_poly[i]) {
-        for (float side : {1.0f, -1.0f}) {
-          float want[3] = {here[0] - dz / len * lane * side, here[1], here[2] + dx / len * lane * side};
-          float got[3];
-          dtPolyRef visited[16];
-          int n = 0;
-          if (dtStatusFailed(query_->moveAlongSurface(corner_poly[i], here, want, filter_, got, visited, &n, 16)) || n == 0)
-            continue;
-          float mx = got[0] - here[0], mz = got[2] - here[2];
-          if (mx * mx + mz * mz < 0.25f * lane * lane) continue;   // A wall on this side.
-          float h = got[1];
-          if (dtStatusSucceed(query_->getPolyHeight(visited[n - 1], got, &h))) got[1] = h;
-          if (!clear(last_poly, last, got) || !clear(visited[n - 1], got, next)) continue;
-          dtVcopy(here, got);
-          last_poly = visited[n - 1];
-          kept = true;
-          break;
-        }
+      for (float side : {1.0f, -1.0f}) {
+        float got[3];
+        dtPolyRef got_poly = 0;
+        if (!sidestep(corner_poly[i], here, next[0] - last[0], next[2] - last[2], lane * side, got, &got_poly)) continue;
+        if (!clear(last_poly, last, got, nullptr) || !clear(got_poly, got, next, nullptr)) continue;
+        dtVcopy(here, got);
+        last_poly = got_poly;
+        kept = true;
+        break;
       }
       if (!kept) last_poly = corner_poly[i];
+      point_poly[static_cast<size_t>(i)] = last_poly;
       dtVcopy(last, here);
     }
   }
-  path->points.reserve(static_cast<size_t>(count));
+  path->points.reserve(static_cast<size_t>(count) * 2);
   for (int i = 0; i < count; ++i) {
     Vec3 p = from_detour(points + i * 3);
+    if (lane != 0 && i > 0) {
+      // A long straight leg gets a waypoint in the middle, off to this
+      // character's own side, so a group that sets out together fans out
+      // instead of running in one file. Kept only where both halves are clear.
+      const float* a = points + (i - 1) * 3;
+      const float* b = points + i * 3;
+      float dx = b[0] - a[0], dz = b[2] - a[2];
+      dtPolyRef a_poly = point_poly[static_cast<size_t>(i - 1)], mid_poly = 0, got_poly = 0;
+      float mid[3] = {(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2}, got[3];
+      if (dx * dx + dz * dz > 16.0f * 16.0f && clear(a_poly, a, mid, &mid_poly) &&
+          sidestep(mid_poly, mid, dx, dz, lane, got, &got_poly) && clear(a_poly, a, got, nullptr) &&
+          clear(got_poly, got, b, nullptr)) {
+        Vec3 m = from_detour(got);
+        path->length += distance(path->points.back(), m);
+        path->points.push_back(m);
+      }
+    }
     if (!path->points.empty()) path->length += distance(path->points.back(), p);
     path->points.push_back(p);
   }

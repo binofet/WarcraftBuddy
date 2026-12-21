@@ -110,9 +110,10 @@ pages every `wb` process shares.
   outcome. `combat.spot` gives each character its own place to wait, melee
   step to their own side of a standing target, and gear is only swapped for
   a higher item level.
-- **Route lanes.** Each character's routes keep its own distance (0.3 to 2.4
+- **Route lanes.** Each character's routes keep its own distance (0.4 to 2.5
   yards) from the corners they turn around, where the mesh has the room, so
-  a crowd does not run one line. A cast at a unit also selects it, as the
+  a crowd does not run one line, and long straight legs get a waypoint off to
+  the character's own side. A cast at a unit also selects it, as the
   game client does, which is how teammates see whom a caster is on.
 - The three battleground policies share `examples/brains/combat.lua`, which
   plays whatever is on the character's bar: it keeps buffs up, applies each
