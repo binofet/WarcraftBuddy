@@ -15,7 +15,7 @@ local M = {}
 -- The reference table knows who teaches a craft but not which one, so by name;
 -- the trainer's own list has the last word.
 local CRAFTS = {
-  { line = 393, spell = "Skinning", tool = 7005, level = 5,
+  { line = 393, spell = "Skinning", lesson = "Apprentice Skinner", tool = 7005, level = 5,
     teachers = { ["Helene Peltskinner"] = true, ["Maris Granger"] = true, ["Balthus Stoneflayer"] = true, ["Radnaal Maneweaver"] = true,
                  ["Eladriel"] = true, ["Gurf"] = true, ["Thuwd"] = true, ["Rand Rhobart"] = true, ["Yonn Deepcut"] = true,
                  ["Dranh"] = true, ["Mooranta"] = true, ["Killian Hagey"] = true } },
@@ -26,7 +26,7 @@ local SPARE = 60              -- coppers left over once lesson and tool are paid
 local function state()
   local t = memory.trades or {}
   memory.trades = t
-  t.want, t.keep, t.cool = t.want or {}, t.keep or {}, t.cool or {}
+  t.want, t.keep, t.later = t.want or {}, t.keep or {}, t.later or {}
   return t
 end
 
@@ -48,7 +48,7 @@ end
 
 local function put_off(obs, t, key, ticks, why)
   if why then wb.log("trade: " .. key .. " put off: " .. why) end
-  t.cool[key], t.job = obs.tick + ticks, nil
+  t.later[key], t.job = obs.tick + ticks, nil
   return false
 end
 
@@ -58,7 +58,7 @@ local function find(obs, craft, need, reach)
   local rows = need == "learn" and wb.services(PROFESSION_TRAINER, 0, 60) or need == "tool" and wb.sellers(craft.tool, 6) or {}
   for _, r in ipairs(rows) do
     local right = need == "tool" or craft.teachers[wb.creature_name(r.entry) or ""]
-    if right and r.x and not (state().cool[r.entry] and obs.tick < state().cool[r.entry]) then
+    if right and r.x and not (state().later[r.entry] and obs.tick < state().later[r.entry]) then
       local far = travel.distance(obs, { x = r.x, y = r.y })
       if far <= reach and (not least or far < least) then
         best, least = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z }, far
@@ -78,7 +78,7 @@ local function learn(obs, t, job, unit)
   end
   if not list or list.npc ~= unit.guid or obs.tick - job.asked < 4 then return true end
   for _, s in ipairs(list.spells) do
-    if s.state == "available" and s.cost <= obs.money and string.find(s.name or "", job.craft, 1, true) then
+    if s.state == "available" and s.cost <= obs.money and s.name == job.lesson then
       wb.log(string.format("learning %s for %d", s.name, s.cost))
       wb.learn(s.spell)
       job.asked = obs.tick
@@ -95,7 +95,7 @@ function M.step(obs, reach)
     local able, tooled = known(craft.spell), carries(obs, craft.tool)
     t.want[craft.line] = able and tooled or nil
     t.keep[craft.tool] = true
-    if t.job and t.job.craft == craft.spell and (t.job.need == "learn" and able or t.job.need == "tool" and tooled) then t.job = nil end
+    if t.job and t.job.craft == craft.spell and (not t.job.lesson or t.job.need == "learn" and able or t.job.need == "tool" and tooled) then t.job = nil end
     local job = t.job
     if not job and obs.tick % 40 == 0 and not (able and tooled) and obs.level >= craft.level then
       local e = memory.errands or {}
@@ -105,14 +105,14 @@ function M.step(obs, reach)
       local cost = (tooled and 0 or price) + (able and 0 or 10)
       -- Repairs and the lessons of our class come first.
       if not e.broken and not e.ragged and obs.free_slots > 0 and obs.money >= cost + SPARE + (e.owed or 0) and
-         not (t.cool[craft.spell] and obs.tick < t.cool[craft.spell]) then
+         not (t.later[craft.spell] and obs.tick < t.later[craft.spell]) then
         local npc = find(obs, craft, need, math.max(reach or 0, 700))
         if npc then
-          job = { craft = craft.spell, need = need, entry = npc.entry, at = npc, since = obs.tick }
+          job = { craft = craft.spell, lesson = craft.lesson, need = need, entry = npc.entry, at = npc, since = obs.tick }
           t.job = job
           wb.log(string.format("trade: %s for %s at %s", need, craft.spell, wb.creature_name(npc.entry) or npc.entry))
         else
-          t.cool[craft.spell] = obs.tick + 480
+          t.later[craft.spell] = obs.tick + 480
         end
       end
     end
