@@ -6,6 +6,7 @@
 
 memory = memory or {}
 local life = include("life")
+local travel = include("travel")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -26,7 +27,12 @@ local side = {
 function decide(obs)
   if memory.resting then return end
   memory.shown = obs
+  travel.beware(obs)
   life.decide(obs, side)
+  if obs.tick % 240 == 0 and wb.xp then
+    local have, need = wb.xp()
+    wb.log(string.format("xp level=%d have=%d need=%d", obs.level, have or 0, need or 0))
+  end
 end
 
 function on_input(text)
