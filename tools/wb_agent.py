@@ -19,7 +19,7 @@ agents.json:
       "api_key_env": "",                      # name of an environment variable holding a key, if one is needed
       "wb": "/home/me/WarcraftBuddy/build/wb", "home": "local/agents",
       "owners": ["Fartbreath"],               # people whose word counts as an instruction
-      "poll_seconds": 2, "max_reply_chars": 240, "allow_policy_edits": true,
+      "poll_seconds": 2, "max_reply_chars": 240, "allow_policy_edits": true, "allow_policy_input": true,
       "characters": { "Degmir": { "persona": "A dry, careful dwarf priest." } } }
 
 Nothing here grants a model more than the tools below; it cannot run commands.
@@ -140,6 +140,8 @@ class Agent:
             n = min(120, int(a.get('lines') or 60))
             return '%s (%d lines)\n' % (path, len(src)) + '\n'.join('%d: %s' % (i + 1, src[i]) for i in range(start - 1, min(len(src), start - 1 + n)))
         if name == 'policy_input':
+            if not self.cfg.get('allow_policy_input', True):
+                return 'messages to the policy are switched off here'
             return self.ctl('brain', 'input', str(a.get('text', ''))[:400])
         if name in ('policy_edit', 'policy_revert'):
             if not self.cfg.get('allow_policy_edits', True):
