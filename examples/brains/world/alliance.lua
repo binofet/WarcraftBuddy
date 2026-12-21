@@ -23,34 +23,9 @@ local side = {
   },
 }
 
--- What killed us, for the log: whoever was at us in the last look before it.
-local function witness(obs)
-  if obs.dead or obs.ghost then
-    if memory.fight then
-      wb.log("killed: " .. memory.fight)
-      memory.fight = nil
-    end
-  elseif obs.in_combat then
-    local by, n = {}, 0
-    for _, u in ipairs(obs.units) do
-      if u.targeting_me and not u.dead then
-        n = n + 1
-        if n <= 4 then by[n] = string.format("%s %d (%d%%)", u.name or u.entry, u.level, 100 * u.health / math.max(u.max_health, 1)) end
-      end
-    end
-    if n > 0 then
-      memory.fight = string.format("%d on us: %s; level %d at %d:%.0f,%.0f, goal %s", n, table.concat(by, ", "), obs.level,
-        obs.map, obs.x, obs.y, tostring(memory.life and memory.life.doing))
-    end
-  else
-    memory.fight = nil
-  end
-end
-
 function decide(obs)
   if memory.resting then return end
   memory.shown = obs
-  witness(obs)
   life.decide(obs, side)
 end
 
