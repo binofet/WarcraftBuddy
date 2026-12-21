@@ -529,7 +529,8 @@ end
 function M.explain(obs)
   local q, kinds, list = store(), M.prey(obs), {}
   for entry in pairs(kinds) do list[#list + 1] = entry end
-  wb.log("why: prey " .. table.concat(list, " ") .. " goal " .. (q.goal and q.goal.key or "none"))
+  wb.log("why: prey " .. table.concat(list, " ") .. " goal " .. (q.goal and q.goal.key or "none") ..
+         " busy " .. (q.busy or "-") .. " doing " .. tostring(memory.life and memory.life.doing))
   -- Does the way past the nearest enemy bend round it?
   local list = M.shun(obs)
   for _, c in ipairs(wb.path and list or {}) do
@@ -840,11 +841,12 @@ local function round(obs, go)
         -- A finished one draws us back, more with every minute it is carried about.
         q.ready = q.ready or {}
         if quest.complete then q.ready[quest.id] = math.min(q.ready[quest.id] or obs.tick, obs.tick) else q.ready[quest.id] = nil end
-        local bias = quest.complete and -200 - (obs.tick - q.ready[quest.id]) / 4 or facts and math.max(facts.level - obs.level, 0) * 60 or 0
+        local vain = q.vain and q.vain[quest.id]        -- Nobody took it where we went: no hurry then.
+        local bias = quest.complete and (vain and 0 or -200 - (obs.tick - q.ready[quest.id]) / 4) or facts and math.max(facts.level - obs.level, 0) * 60 or 0
         places(obs, quest, function(map, x, y, z)
-          if map ~= obs.map then return end
           q.placed = q.placed or {}
           q.placed[quest.id] = true
+          if map ~= obs.map then return end
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
           -- On the bed of a sea we have found we only swim on top of.
@@ -900,7 +902,13 @@ local function round(obs, go)
      math.abs(goal.x - obs.x) + math.abs(goal.y - obs.y) < 12 then
     q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
-  q.been[goal.key] = obs.tick + (state == "stuck" and 2400 or 720)
+  local wait = state == "stuck" and 2400 or 720
+  if goal.complete and state == "there" then      -- Still ours when we come again: rarer each time, to an hour.
+    q.vain = q.vain or {}
+    q.vain[goal.quest] = (q.vain[goal.quest] or 0) + 1
+    wait = math.min(720 * 3 ^ (q.vain[goal.quest] - 1), 14400)
+  end
+  q.been[goal.key] = obs.tick + wait
   q.goal = nil
   q.arrived = state == "there" and { quest = goal.quest, tick = obs.tick } or nil
   return true
@@ -1069,27 +1077,30 @@ function M.survey(obs, go, town, limit)
 end
 
 -- No quest to work on just now: to where creatures of about our level live, of
--- all those we have seen, the nearest place first.
-function M.graze(obs, go)
+-- all those we have seen, the nearest place first. With `easy`, to weaker ones.
+function M.graze(obs, go, easy)
   local q = store()
   local goal = q.graze
-  if goal and goal.map ~= obs.map then goal = nil end
+  if goal and (goal.map ~= obs.map or goal.easy ~= (easy or false)) then goal = nil end
+  local low, high = obs.level - 3, math.min(obs.level + 1, M.reach(obs))
+  if easy then low, high = obs.level - 4, obs.level - 2 end
   if not goal then
     local least
     for entry, spots in pairs(q.spots) do
-      if spots.level and spots.level <= math.min(obs.level + 1, M.reach(obs)) and spots.level >= obs.level - 3 then
+      if spots.level and spots.level <= high and spots.level >= low then
         for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
           local key = "g" .. math.floor(p.x / 40) .. ":" .. math.floor(p.y / 40)
           local far = apart(p, obs) + (obs.level - spots.level) * 60      -- Those of our level give the most.
           if (not least or far < least) and not (q.been and q.been[key] and obs.tick < q.been[key]) and
              not deadly(obs, p) and not crowded(obs, p) then
-            goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick }, far
+            goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false }, far
           end
         end
       end
     end
     if not goal then return false end
   end
+  if q.graze ~= goal then wb.log(string.format("%s at %.0f %.0f", easy and "earning on weaker creatures" or "no quest to do: creatures of our level", goal.x, goal.y)) end
   q.graze, q.been = goal, q.been or {}
   local them = obs.moving and crowd(obs)
   local state = them and "crowd" or go(obs, goal, 25)
@@ -1105,16 +1116,35 @@ end
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
-  if talk(obs) or gather(obs) or use_tools(obs) or use_tricks(obs) then return true end
-  if #obs.quests < 6 and offered(obs, go) then return true end
-  if round(obs, go) then return true end
+  -- What this tick went to is kept for M.explain.
+  if talk(obs) then q.busy = "talk" return true end
+  if gather(obs) then q.busy = "gather" return true end
+  if use_tools(obs) then q.busy = "tools" return true end
+  if use_tricks(obs) then q.busy = "tricks" return true end
+  if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
+  if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
-    if not quest.failed and not (q.placed and q.placed[quest.id]) and not shelved(obs, quest) and
-       M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
-      q.searching = obs.tick
-      return true
+    if not quest.failed and not (q.placed and q.placed[quest.id]) and not shelved(obs, quest) then
+      -- Five minutes of searching for one quest, then an hour without: there is better to do.
+      q.sought = q.sought or {}
+      local hunt = q.sought[quest.id]
+      if not hunt or hunt.till and obs.tick >= hunt.till then
+        hunt = { spent = 0 }
+        q.sought[quest.id] = hunt
+        wb.log("searching for quest " .. quest.id)
+      end
+      if hunt.spent >= 1200 and not hunt.till then
+        hunt.till, q.look = obs.tick + 14400, nil
+        wb.log("search for quest " .. quest.id .. " in vain")
+      end
+      if not hunt.till and M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
+        hunt.spent = hunt.spent + 1
+        q.searching, q.busy = obs.tick, "search"
+        return true
+      end
     end
   end
+  q.busy = "offered"
   return offered(obs, go)
 end
 
