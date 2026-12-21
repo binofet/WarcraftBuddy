@@ -424,11 +424,13 @@ end
 -- How much fight we can take on: cloth less than mail, with friends near more.
 local CLOTH = { [5] = true, [8] = true, [9] = true }
 local function strength(obs)
-  local can = CLOTH[obs.class] and 1.45 or 2.3
+  local can = CLOTH[obs.class] and 1.5 or 1.9
   for _, m in ipairs(obs.party) do
     if m.in_view and not m.dead and (m.distance or 99) < 30 then can = can + 1.2 end
   end
-  return can
+  local fit = obs.health / math.max(obs.max_health, 1)
+  if obs.power_type == 0 then fit = math.min(fit, 0.4 + obs.power / math.max(obs.max_power, 1)) end
+  return can * (0.4 + 0.6 * fit)
 end
 
 -- The creature to pull: near, and with as few others beside it as possible.
@@ -678,7 +680,21 @@ local function round(obs, go)
   end
   if not goal then return false end
   local state = go(obs, goal, goal.complete and 6 or 12)
-  if state == "going" then return true end
+  if state == "going" then
+    -- The straight line lied: a mountain is in between. Try elsewhere first.
+    local straight = math.sqrt((goal.x - obs.x) ^ 2 + (goal.y - obs.y) ^ 2)
+    if obs.moving and not goal.checked then
+      goal.checked = obs.tick
+    elseif goal.checked and not goal.far and obs.tick - goal.checked >= 4 then
+      goal.far = true
+      if not goal.complete and obs.moving and obs.move_remaining > 2.5 * straight + 150 then
+        q.been[goal.key] = obs.tick + 2400
+        q.goal = nil
+        wb.stop()
+      end
+    end
+    return true
+  end
   q.been[goal.key] = obs.tick + (state == "stuck" and 2400 or 720)
   q.goal = nil
   q.arrived = state == "there" and { quest = goal.quest, tick = obs.tick } or nil
