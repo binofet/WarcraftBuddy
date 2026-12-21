@@ -118,6 +118,8 @@ local function escape(obs)
   if s.leaving then
     if obs.tick - s.leaving < 56 and not obs.in_combat then return true end    -- Ten seconds' cast, and the trip.
     s.leaving = nil
+    -- Interrupted: we are still here, so it is not spent.
+    if math.abs(obs.x - s.left_x) + math.abs(obs.y - s.left_y) < 100 then s.hearth_at, s.falls = nil, s.fallen end
     return false
   end
   if not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400 or obs.in_combat then return false end
@@ -129,7 +131,8 @@ local function escape(obs)
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
       wb.log("taking the hearthstone home")
-      s.leaving, s.hearth_at, s.falls = obs.tick, obs.tick, nil
+      s.leaving, s.hearth_at, s.fallen, s.falls = obs.tick, obs.tick, s.falls, nil
+      s.left_x, s.left_y = obs.x, obs.y
       memory.quest.goal = nil
       wb.use_item(item.guid)
       return true
@@ -363,9 +366,9 @@ function M.decide(obs, side)
   end
   if doing ~= s.doing then s.doing = doing end
   if obs.tick % 240 == 0 then                    -- A line a minute, for whoever is measuring.
-    wb.log(string.format("stat level=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
+    wb.log(string.format("stat level=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d dead=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
       obs.level, memory.quest.done, n.deaths, obs.money, n.ticks, n.idle, n.rest or 0, n.fight or 0, n.quest or 0,
-      n.errand or 0, n.loot or 0, n.explore or 0, n.travel or 0, n.stuck, #obs.quests, doing,
+      n.errand or 0, n.loot or 0, n.explore or 0, n.travel or 0, n.dead or 0, n.stuck, #obs.quests, doing,
       obs.map, obs.x, obs.y, obs.z))
   end
 end
