@@ -67,6 +67,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
+  std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;
   std::function<std::vector<std::pair<uint32_t, uint32_t>>()> uses;   // Spell, times it has gone off this run.
