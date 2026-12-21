@@ -15,6 +15,7 @@
 
 #include "base/loop.h"
 #include "bus/bus.h"
+#include "brain/advisor.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
 #include "brain/senses.h"
@@ -284,6 +285,8 @@ class Character : public ActionSink {
   // Built for the recorder and for a brain that wants them, so both are given the same bytes.
   SenseBuilder sense_builder_;
   std::unique_ptr<brain::Senses> senses_;
+  std::unique_ptr<Advisor> advisor_;   // Only while a service advises the policy.
+  std::string advise(std::string_view service);
   rec::Origin action_origin_ = rec::kByHand;
   std::string record(std::string_view args);
   void check_recording();
