@@ -490,7 +490,7 @@ function M.explain(obs)
   wb.log("why: prey " .. table.concat(list, " ") .. " goal " .. (q.goal and q.goal.key or "none"))
   for i, unit in ipairs(obs.units) do
     if i <= 8 and not unit.is_player then
-      wb.log(string.format("why: %s %d prey=%s fair=%s avoided=%s wrong=%s npc=%d flags=%d dyn=%d", unit.name or "?", unit.entry,
+      wb.log(string.format("why: %s %d level=%d hostile=%s at=%.0f prey=%s fair=%s avoided=%s wrong=%s npc=%d flags=%d dyn=%d", unit.name or "?", unit.entry, unit.level, tostring(unit.hostile), unit.distance,
         tostring(kinds[unit.entry]), tostring(M.fair(obs, unit)), tostring(class.avoided(obs, unit.guid)),
         tostring((q.wrong[unit.guid] or 0) > obs.tick), unit.npc_flags, unit.unit_flags, unit.dynamic_flags))
     end
@@ -703,12 +703,26 @@ end
 local function crowd(obs)
   local load, n, x, y = 0, 0, 0, 0
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and not unit.is_player and unit.distance < 42 and unit.level > obs.level - 5 and
+    if unit.hostile and not unit.dead and not unit.is_player and unit.level > obs.level - 5 and
+       unit.distance < 42 + math.min(math.max(unit.level - obs.level, 0), 20) and
        math.abs(unit.bearing or 0) < 1.2 and math.abs(unit.z - obs.z) < 20 then
       load, n, x, y = load + weight(obs, unit), n + 1, x + unit.x, y + unit.y
     end
   end
-  if n >= 2 and load > strength(obs) then return { x = x / n, y = y / n, map = obs.map } end
+  if load > strength(obs) then return { x = x / n, y = y / n, map = obs.map } end
+end
+
+-- Enemies in sight, as circles { x, y, radius } for routes to go round: they
+-- notice us from further off the higher they are above us. Not the one we are after.
+function M.shun(obs, foe)
+  local list = {}
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and unit.guid ~= foe and unit.distance < 80 and
+       unit.level > obs.level - 6 and #list < 24 then
+      list[#list + 1] = { unit.x, unit.y, math.min(math.max(18 + unit.level - obs.level, 12), 40) }
+    end
+  end
+  return list
 end
 
 -- Where such a crowd stood in the last three minutes.
