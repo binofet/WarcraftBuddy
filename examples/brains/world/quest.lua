@@ -488,6 +488,23 @@ function M.explain(obs)
   local q, kinds, list = store(), M.prey(obs), {}
   for entry in pairs(kinds) do list[#list + 1] = entry end
   wb.log("why: prey " .. table.concat(list, " ") .. " goal " .. (q.goal and q.goal.key or "none"))
+  -- Does the way past the nearest enemy bend round it?
+  local list = M.shun(obs)
+  for _, c in ipairs(wb.path and list or {}) do
+    local dx, dy = c[1] - obs.x, c[2] - obs.y
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d > c[3] + 8 then
+      local route, no = wb.path(obs.x + dx * 1.8, obs.y + dy * 1.8, obs.z)
+      local near, ax, ay = 999, obs.x, obs.y
+      for _, p in ipairs(route and route.points or {}) do
+        for t = 0, 1, 0.05 do near = math.min(near, math.sqrt((ax + t * (p[1] - ax) - c[1]) ^ 2 + (ay + t * (p[2] - ay) - c[2]) ^ 2)) end
+        ax, ay = p[1], p[2]
+      end
+      wb.log(string.format("why: %d circles; the way past one at %.0f yd, radius %.0f: %s, passes at %.0f yd", #list, d, c[3],
+        route and #route.points .. " points" or tostring(no), near))
+      break
+    end
+  end
   for i, unit in ipairs(obs.units) do
     if i <= 8 and not unit.is_player then
       wb.log(string.format("why: %s %d level=%d hostile=%s at=%.0f prey=%s fair=%s avoided=%s wrong=%s npc=%d flags=%d dyn=%d", unit.name or "?", unit.entry, unit.level, tostring(unit.hostile), unit.distance,
