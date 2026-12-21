@@ -404,8 +404,24 @@ function c.pressed_by_melee(yards)
   return nil
 end
 
+-- Whether a friendly unit is a person at a keyboard: in our group, and not one
+-- of our own clients. Looked up again every five seconds.
+function c.human(unit)
+  if type(unit) ~= "table" or not wb.is_ours then return false end
+  local seen = memory.humans
+  if not seen or obs.tick < seen.tick or obs.tick - seen.tick >= 20 then
+    seen = { tick = obs.tick, guids = {} }
+    for _, m in ipairs(wb.group and wb.group() or obs.party or {}) do
+      if m.guid and m.name and m.name ~= "" and not wb.is_ours(m.name) then seen.guids[m.guid] = true end
+    end
+    memory.humans = seen
+  end
+  return seen.guids[unit.guid] == true
+end
+
 -- The worst-hurt friendly player within `yards` under `below` (a fraction of
--- health), ourselves included ("self"), or nil.
+-- health), ourselves included ("self"), or nil. Of several, a human goes before
+-- one of ours that is up to a quarter of its health worse off.
 function c.hurt(below, yards)
   local worst, least = nil, below
   if c.hp < least then worst, least = "self", c.hp end
@@ -413,7 +429,10 @@ function c.hurt(below, yards)
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
        unit.distance <= (yards or 38) then
       local part = unit.health / unit.max_health
-      if part < least then worst, least = unit, part end
+      if part < below then
+        if c.human(unit) then part = part - 0.25 end
+        if part < least then worst, least = unit, part end
+      end
     end
   end
   return worst

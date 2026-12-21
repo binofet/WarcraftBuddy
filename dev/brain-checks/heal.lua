@@ -14,10 +14,14 @@ wb=setmetatable({spell_count=function() return #N end, spellbook=function() loca
 local bad=0
 local function foe(d,on,player) return {guid="foe",hostile=true,is_player=player~=false,health=1000,max_health=1000,distance=d,x=d,y=0,z=0,bearing=0,target=on,entry=0,level=20} end
 local function mate(h,d) return {guid="mate",hostile=false,is_player=true,health=h*1000,max_health=1000,distance=d or 10,x=5,y=0,z=0,bearing=0,entry=0,level=20} end
+local function as(u,g) u.guid=g return u end
+local OURS={Bot=true}
+wb.group=function() return {{guid="mate",name="Bot"},{guid="joel",name="Person"}} end
+wb.is_ours=function(n) return OURS[n]==true end
 local water={guid="water",name="Dew",entry=8766,count=20,slot=30,use_spell=ID.Drink,required_level=45}
 local function T(title,want,s)
   inc={} memory=s.memory or {} log={} chan=s.chan auras=s.auras or {"Inner Fire","Power Word: Fortitude"}
-  local class=include("class") local units={} if s.foe then units[1]=s.foe end if s.mate then units[#units+1]=s.mate end
+  local class=include("class") local units={} if s.foe then units[1]=s.foe end if s.mate then units[#units+1]=s.mate end if s.man then units[#units+1]=as(s.man,"joel") end
   local o={guid="me",class=s.class or 5,tick=1000,time=250,level=50,health=1000,max_health=1000,power=(s.mana or 1)*1000,max_power=1000,power_type=0,base_mana=1000,x=0,y=0,z=0,facing=0,moving=s.moving or false,in_combat=s.combat or false,move_remaining=0,units=units,auras={},items=s.items or {},presses=s.presses or {},casting_spell=s.casting,free_slots=5,attack_target="foe"}
   local r if s.call=="fight" then r=class.fight(o,s.foe) else r=class[s.call](o) end
   local got=table.concat(log,", ")..(s.call=="support" and (r and " +hold" or "") or "")
@@ -39,5 +43,16 @@ T("drinking: stay","",{call="rest",mana=.6,items={water},auras={"Inner Fire","Po
 T("drinking, friend badly hurt: heal","Penance mate",{call="rest",mana=.6,items={water},auras={"Inner Fire","Power Word: Fortitude","Drink"},mate=mate(.4)})
 T("enemy near: no drink","",{call="rest",mana=.2,items={water},foe=foe(40)})
 T("enough mana: no drink","",{call="rest",mana=.7,items={water}})
+T("human and bot equally hurt: human first","Penance joel +hold",{call="support",combat=true,mate=mate(.5),man=mate(.5)})
+T("human a little better off: still first","Penance joel +hold",{call="support",combat=true,mate=mate(.4),man=mate(.6)})
+T("bot about to die, human scratched: bot","Power Word: Shield mate +hold",{call="support",combat=true,mate=mate(.1),man=mate(.9)})
+T("human unhurt: bot","Penance mate +hold",{call="support",combat=true,mate=mate(.5),man=mate(1)})
+T("human at three quarters: a real heal","Penance joel +hold",{call="support",combat=true,man=mate(.75)})
+T("bot at three quarters: Renew","Renew mate +hold",{call="support",combat=true,mate=mate(.75)})
+T("druid: human first","Regrowth joel +hold",{class=11,auras={},call="support",combat=true,mate=mate(.3),man=mate(.45)})
+T("druid: bot dying, human not badly hurt","Regrowth mate +hold",{class=11,auras={},call="support",combat=true,mate=mate(.3),man=mate(.6)})
+local is_ours=wb.is_ours wb.is_ours=false
+T("a build without is_ours: worst first","Penance mate +hold",{call="support",combat=true,mate=mate(.4),man=mate(.6)})
+wb.is_ours=is_ours
 print("wrong",bad)
 if bad > 0 then error("failed: " .. bad .. " wrong") end
