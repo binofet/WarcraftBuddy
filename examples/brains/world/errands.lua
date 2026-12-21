@@ -331,10 +331,8 @@ local function needs(obs, keep)
   local _, spoils = junk_item(obs, keep)
   if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent" elseif spoils >= 4 then n.sell = "weak" end
   -- Nothing says how worn a piece is. A press refused for a broken weapon
-  -- (reason 30) is certain; two deaths since the last repair are a fair guess,
-  -- a spirit healer taking a quarter of everything each time.
-  local died = memory.stats and memory.stats.deaths or 0
-  if m.mended_at and died < m.mended_at then m.mended_at = died end
+  -- (reason 30) is certain; two deaths since the last repair are a fair guess
+  -- (life.lua counts them here, a spirit healer's revival as more).
   for _, press in ipairs(obs.presses) do
     if press.stage == "failed" and press.reason == 30 then m.broken = true end
   end
@@ -347,7 +345,7 @@ local function needs(obs, keep)
   if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
   for _, item in ipairs(obs.items) do
     if item.worn and item.damaged and not m.unpaid then
-      if m.broken or died - (m.mended_at or 0) >= 2 then n.repair = obs.money > 0 and "urgent" or nil
+      if m.broken or (m.deaths or 0) >= 2 then n.repair = obs.money > 0 and "urgent" or nil
       elseif obs.money >= obs.level * 10 then n.repair = "weak" end
       break
     end
@@ -483,7 +481,7 @@ local function trade(obs, job, npc, unit, keep)
     for _, item in ipairs(obs.items) do
       if item.damaged then
         wb.repair(unit.guid)
-        state().broken, state().mended_at = nil, memory.stats and memory.stats.deaths or 0
+        state().broken, state().deaths = nil, 0
         return true
       end
     end
