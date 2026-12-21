@@ -1203,7 +1203,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   if (brain_)
     brain_timer_ = loop_.after(config_.brain_interval_ms, [this] { brain_tick(); },
                                config_.brain_interval_ms);
-  if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
+  record_policy();
   WB_INFO(name(), "brain: %s", brain_spec_.c_str());
   return true;
 }
@@ -1261,6 +1261,7 @@ void Character::brain_tick() {
     FromBrain mark(&action_origin_, rec::kInTick);
     brain_->decide(observation_, *this);
   }
+  if (recorder_ && brain_->sources() != recorded_sources_) record_policy();   // It loaded another file.
   auto micros = [](auto from, auto to) {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(to - from).count());
   };
@@ -1312,11 +1313,17 @@ std::string Character::advise(std::string_view service) {
     if (service != "off" && service[0] != '/') return "usage: brain input advice [<absolute socket path> | off]\n";
     std::string last = advisor_ ? advisor_->status() : "";
     advisor_ = service == "off" ? nullptr : std::make_unique<Advisor>(bus_, std::string(service));
-    if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
+    record_policy();
     WB_INFO(name(), "advice: %s", std::string(service).c_str());
     if (!advisor_) return "advice off\n" + last;   // The counts it ended with.
   }
   return advisor_ ? advisor_->status() : "advice=off\n";
+}
+
+void Character::record_policy() {
+  if (!recorder_) return;
+  recorded_sources_ = brain_ ? brain_->sources() : 0;
+  recorder_->policy(policy_text(), Loop::clock_ms());
 }
 
 // record <file> [minutes] [megabytes] | record stop | record
@@ -1350,7 +1357,7 @@ std::string Character::record(std::string_view args) {
   recorder_ = TrainingRecorder::open(std::string(file), limits, self_.guid, world_, header, &spectator_, now, &error);
   if (!recorder_) return "failed: " + error + "\n";
   activity_.set_next(recorder_.get());
-  recorder_->policy(policy_text(), now);
+  record_policy();
   WB_INFO(name(), "recording to %s", std::string(file).c_str());
   return recorder_->status(now);
 }
@@ -2708,7 +2715,7 @@ std::string Character::ctl(std::string_view command) {
       std::string error;
       FromBrain mark(&action_origin_, rec::kBetweenTicks);
       bool ok = what == "reload" ? brain_->reload(&error) : brain_->input(spec, *this, &error);
-      if (ok && recorder_ && what == "reload") recorder_->policy(policy_text(), Loop::clock_ms());
+      if (ok && what == "reload") record_policy();
       if (!ok) return "failed: " + error + "\n";
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
