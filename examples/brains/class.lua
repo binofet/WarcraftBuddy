@@ -455,7 +455,7 @@ local FRESH_TICKS = 4
 -- in our book, at somebody we cannot see or not ready leaves the tick to the rotation.
 local function advised()
   local a = c.free and wb.advice and wb.advice()
-  if not a or a.age_ticks >= FRESH_TICKS then return false end
+  if type(a) ~= "table" or a.age_ticks >= FRESH_TICKS then return false end
   local f = fact(a.spell)
   local s = f and book[f.name]
   local target
