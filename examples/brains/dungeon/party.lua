@@ -328,6 +328,24 @@ end
 -- ours could reach without passing others. True while the leader waits for it;
 -- half a minute at most, once a pull. Nothing happens where the class file
 -- cannot do it.
+-- Why a Sap came to nothing, for the log: seen on the way in (and by whom),
+-- target already fighting, or the rogue not hidden.
+local function sap_spoiled(obs, foes)
+  local s = memory.sap
+  if not s or s.done then return end
+  s.done = true
+  local rogue, unit = nil, find(obs.units, s.guid)
+  for _, m in ipairs(obs.units) do if m.is_player and not m.hostile and m.class == 4 then rogue = m end end
+  local hidden = rogue and (camp.aura(rogue.guid, "Stealth") or camp.aura(rogue.guid, "Vanish"))
+  local why = hidden and "hidden, but no Sap" or "rogue not stealthed"
+  if unit and unit.target and (tonumber(unit.target, 16) or 0) ~= 0 then why = "target in combat" end
+  for _, foe in ipairs(foes) do
+    if rogue and foe.target == rogue.guid then why = "rogue seen by " .. (foe.name or foe.entry) end
+  end
+  say(obs, string.format("sap failed after %.1f s: %s; rogue %.0f yards from target", (obs.tick - s.tick) / 4, why,
+                         rogue and unit and field.gap(rogue, unit) or -1))
+end
+
 local function sap(obs, pack, others)
   if not class.can_control then return false end
   local s = memory.sap
@@ -353,9 +371,14 @@ local function sap(obs, pack, others)
   end
   local waited = obs.tick - s.tick
   local held = camp.aura(s.guid, "Sap") ~= nil   -- class.held may answer from an earlier tick
-  if held or waited > 130 or waited < 0 or not find(obs.units, s.guid) then
-    s.done, s.held = true, held
-    say(obs, string.format("sap %s after %.1f s", held and "holds" or "failed", waited / 4))
+  if held then
+    s.done, s.held = true, true
+    say(obs, string.format("sap holds after %.1f s", waited / 4))
+    return false
+  end
+  local unit = find(obs.units, s.guid)
+  if waited > 130 or waited < 0 or not unit or unit.target and (tonumber(unit.target, 16) or 0) ~= 0 then
+    sap_spoiled(obs, {})
     return false
   end
   memory.sleeper = s.guid
@@ -529,6 +552,7 @@ local function lead_fight(obs, foes)
   local r = memory.run
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
+    sap_spoiled(obs, foes)
     memory.fighting, memory.thirst, memory.guest_wait = obs.time, 0, 0
     memory.leash = { ticks = 0 }
     if not memory.plan or not memory.anchor then
