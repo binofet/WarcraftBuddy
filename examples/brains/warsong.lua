@@ -1,36 +1,65 @@
 -- Warsong Gulch, played by every character on both sides from this one file.
 --
--- Out of a battle it queues and takes the invitation. In one, most of the
--- team runs for the enemy flag and brings it home; every third character
--- stays to guard its own flag room. Everyone fights the enemy players they
--- meet, and the dead wait at the graveyard's spirit guide.
+-- Everyone tells the team where it is, how hurt it is and whether it holds
+-- the flag, and passes on where it sees the enemy's carrier or a flag on the
+-- ground. From that, the state of the two flags (world states) and the
+-- classes present, each character works out its own duty, the same way:
+--
+--   carry   holds the enemy's flag: run it home, wait there if ours is gone
+--   escort  stays with our carrier, heals it and fights whoever is on it
+--   hunt    goes for the enemy's carrier until our flag is back
+--   guard   keeps our flag room
+--   attack  goes for the enemy's flag
+--
+-- A flag on the ground comes before any of these for whoever is near it.
 --
 --   wb ctl <name> brain use lua:/path/to/warsong.lua
 --   wb ctl <name> brain input rest | go
 
 memory = memory or { resting = false, goal = nil, queued_at = -100, deaths = 0, told_end = false }
+memory.team = memory.team or {}       -- What each teammate last said of itself, by name.
 
 local ALLIANCE_RACES = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local WARSONG = 2
--- Where each side keeps its flag. Standing there with the enemy's flag scores.
+-- Each side's places. Standing on `flag` with the enemy's flag scores while
+-- our own is home; `hold` is in the same room, off that spot. The flag room
+-- is reached by the `tunnel` or by the `ramp` that passes the graveyard.
 local BASE = {
-  [true]  = { x = 1539.9, y = 1481.4, z = 352.7 },   -- Alliance
-  [false] = { x = 918.5,  y = 1434.0, z = 346.1 },   -- Horde
+  [true] = {    -- Alliance
+    flag = { x = 1539.9, y = 1481.4, z = 352.7 }, hold = { x = 1530.0, y = 1478.1, z = 352.0 },
+    graveyard = { x = 1415.3, y = 1554.8, z = 343.2 },
+    tunnel = { x = 1377.1, y = 1459.6, z = 325.3 }, ramp = { x = 1337.7, y = 1535.1, z = 313.4 },
+  },
+  [false] = {   -- Horde
+    flag = { x = 918.5, y = 1434.0, z = 346.1 }, hold = { x = 906.5, y = 1421.5, z = 345.7 },
+    graveyard = { x = 1029.1, y = 1387.5, z = 340.8 },
+    tunnel = { x = 1064.3, y = 1461.2, z = 320.0 }, ramp = { x = 1085.1, y = 1366.2, z = 319.8 },
+  },
 }
-local FLAG_STAND = { [179830] = true, [179831] = true }      -- A flag at home.
-local FLAG_DROPPED = { [179785] = true, [179786] = true }    -- A flag on the ground.
-local CARRYING = { [23333] = true, [23335] = true }
--- The one attack each class starts with.
-local OPENER = { [1] = 78, [3] = 2973, [4] = 1752, [5] = 585, [7] = 403, [8] = 133, [9] = 686, [11] = 5176 }
-local CASTER = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
+-- World states: 1 at home, 2 carried, 3 on the ground.
+local FLAG_STATE = { [true] = 2338, [false] = 2339 }
+local HOME, CARRIED, GROUND = 1, 2, 3
+local STAND = { [179830] = true, [179831] = false }      -- A flag at home, by whose it is.
+local DROPPED = { [179785] = true, [179786] = false }    -- A flag on the ground, likewise.
+local FLAG_AURA = { [23333] = true, [23335] = true }
+local SPEED, RESTORE = 179871, 179904                    -- The rune a character runs over.
+local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
+-- Who guards first: classes that hold a room from a distance. Runners last.
+local GUARD_ORDER = { [3] = 1, [9] = 2, [5] = 3, [8] = 4, [7] = 5, [1] = 6, [2] = 7, [11] = 8, [4] = 9 }
+local GUARDS = 0.3           -- of the team
+local ESCORT_HEALERS = 2     -- stay with a carrier who has to wait at home
+local ESCORT_FIGHTERS = 1
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 
+local function apart(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
+
+-- Runs to a place; true when within `near` yards of it. A place that drifts
+-- (a teammate) is planned for again only once it has moved a few yards.
 local function go(obs, place, near)
-  local dx, dy = place.x - obs.x, place.y - obs.y
-  if dx * dx + dy * dy <= near * near then return true end
+  if apart(place.x, place.y, obs.x, obs.y) <= near then return true end
   local goal = memory.goal
-  if not obs.moving or not goal or goal.x ~= place.x or goal.y ~= place.y then
+  if not obs.moving or not goal or apart(goal.x, goal.y, place.x, place.y) > 4 then
     wb.move_to(place.x, place.y, place.z)
     memory.goal = { x = place.x, y = place.y }
   end
@@ -38,7 +67,7 @@ local function go(obs, place, near)
 end
 
 local combat = include("combat")
-local busy, fight = combat.busy, combat.fight
+local fight = combat.fight
 
 local function dead(obs)
   if obs.dead and not obs.ghost then
@@ -112,7 +141,266 @@ local function queue(obs)
   return nil
 end
 
+-- ------------------------------------------------------------ what we know
+
+local function flag_aura(auras)
+  for _, aura in ipairs(auras or {}) do
+    if FLAG_AURA[aura.spell] then return true end
+  end
+  return false
+end
+
+-- Tells the team where we are. Twice a second for a carrier, less for others.
+local function report(obs, carrying)
+  local every = carrying and 2 or 6
+  if (obs.tick + (tonumber(string.sub(obs.guid, -2), 16) or 0)) % every ~= 0 then return end
+  local hp = (obs.dead or obs.ghost) and 0 or obs.health / math.max(obs.max_health, 1)
+  wb.tell_party(string.format("at %s %d %.1f %.1f %.1f %.2f %d", obs.guid, obs.class, obs.x, obs.y, obs.z, hp,
+                              carrying and 1 or 0))
+end
+
+function on_message(peer, text)
+  local now = memory.now or 0
+  local guid, class, x, y, z, hp, carry = string.match(text, "^at (%x+) (%d+) (%S+) (%S+) (%S+) (%S+) (%d)")
+  if guid then
+    memory.team[peer] = { guid = guid, class = tonumber(class), x = tonumber(x), y = tonumber(y), z = tonumber(z),
+                          hp = tonumber(hp), carry = carry == "1", at = now }
+    return
+  end
+  local what
+  what, x, y, z = string.match(text, "^(%a+) (%S+) (%S+) (%S+)")
+  if what == "thief" or what == "ours" or what == "theirs" then
+    memory[what] = { x = tonumber(x), y = tonumber(y), z = tonumber(z), at = now }
+  end
+end
+
+-- Remembers a sighting and passes it on, unless the team has just heard one.
+local function sighted(obs, what, thing)
+  local old = memory[what]
+  if not old or obs.time - old.at > 0.9 then
+    wb.tell_party(string.format("%s %.1f %.1f %.1f", what, thing.x, thing.y, thing.z))
+    memory[what] = { x = thing.x, y = thing.y, z = thing.z, at = obs.time }
+  end
+end
+
+-- Everyone on the team heard from lately, ourselves included, in an order
+-- all of them agree on.
+local function roster(obs, carrying)
+  local all = { { guid = obs.guid, class = obs.class, x = obs.x, y = obs.y, z = obs.z, carry = carrying, me = true,
+                  hp = obs.health / math.max(obs.max_health, 1) } }
+  for name, mate in pairs(memory.team) do
+    if obs.time - mate.at > 12 or obs.time < mate.at then memory.team[name] = nil else all[#all + 1] = mate end
+  end
+  table.sort(all, function(a, b)
+    local ka, kb = GUARD_ORDER[a.class] or 10, GUARD_ORDER[b.class] or 10
+    if ka ~= kb then return ka < kb end
+    return a.guid < b.guid
+  end)
+  return all
+end
+
+-- What we should be doing. `ours` and `theirs` are the states of the flags.
+local function duty_of(obs, team, carrier, ours, theirs, mine)
+  local guards, healers, me_guard = 0, 0, false
+  local wanted = math.floor(#team * GUARDS)
+  for _, mate in ipairs(team) do
+    if guards < wanted and not (HEALER[mate.class] and healers > 0) then
+      guards = guards + 1
+      if HEALER[mate.class] then healers = healers + 1 end
+      if mate.me then me_guard = true end
+    end
+  end
+  if carrier then
+    if ours == HOME then return me_guard and "guard" or "escort" end
+    -- Both flags are out. Nobody scores until ours is back, so nearly all of
+    -- us go and get it; the carrier keeps the few who are closest to it.
+    local close = {}
+    for _, mate in ipairs(team) do
+      if mate ~= carrier and mate.hp > 0 then close[#close + 1] = mate end
+    end
+    table.sort(close, function(a, b)
+      local da, db = apart(a.x, a.y, carrier.x, carrier.y), apart(b.x, b.y, carrier.x, carrier.y)
+      if da ~= db then return da < db end
+      return a.guid < b.guid
+    end)
+    local h, f = 0, 0
+    for _, mate in ipairs(close) do
+      local healer = mate.class == 5 or mate.class == 7
+      local kept = healer and h < ESCORT_HEALERS or not healer and f < ESCORT_FIGHTERS
+      if kept then
+        if healer then h = h + 1 else f = f + 1 end
+        if mate.me then return "escort" end
+      end
+    end
+    return "hunt"
+  end
+  if ours == CARRIED or ours == GROUND then
+    -- The guards go after it, and so does whoever is on our half already.
+    local thief = memory.thief
+    if me_guard then return "hunt" end
+    if thief and obs.time - thief.at < 6 and apart(obs.x, obs.y, thief.x, thief.y) < 90 then return "hunt" end
+    if apart(obs.x, obs.y, BASE[mine].flag.x, BASE[mine].flag.y) < 220 then return "hunt" end
+    return "attack"
+  end
+  return me_guard and "guard" or "attack"
+end
+
+-- ------------------------------------------------------------- getting about
+
+-- Which way the team goes in and out this minute and a half: everyone works
+-- out the same answer, so an attack arrives together, and by another way than
+-- the last one.
+local function route(obs, field, salt)
+  return math.floor(field.time / 90 + salt) % 2 == 0 and "tunnel" or "ramp"
+end
+
+-- To a side's flag room by the given ways out of the one base and into the
+-- other. True when within `near` of `place` (by default, the flag itself).
+local function run_to(obs, side, out, into, place, near)
+  local from, to = BASE[not side], BASE[side]
+  local way = side and 1 or -1            -- The Alliance base lies at the high end of x.
+  -- Just back from the dead: the ramp is right there.
+  if apart(obs.x, obs.y, from.graveyard.x, from.graveyard.y) < 45 then out = "ramp" end
+  local first, second = from[out], to[into]
+  if (first.x - obs.x) * way > 8 then go(obs, first, 6) return false end
+  if (second.x - obs.x) * way > 8 then go(obs, second, 6) return false end
+  return go(obs, place or to.flag, near or 3)
+end
+
+local function indoors(obs)
+  for _, side in pairs(BASE) do
+    if apart(obs.x, obs.y, side.flag.x, side.flag.y) < 75 then return true end
+    -- The tunnel between the flag room and its mouth.
+    local lo, hi = math.min(side.tunnel.x, side.flag.x), math.max(side.tunnel.x, side.flag.x)
+    if obs.x > lo - 5 and obs.x < hi and math.abs(obs.y - side.tunnel.y) < 22 then return true end
+  end
+  return false
+end
+
+-- A rune worth stepping aside for: speed on a run, restoration when hurt.
+local function rune(obs, hurt)
+  for _, object in ipairs(obs.objects) do
+    if (object.entry == SPEED and object.distance < 18) or (object.entry == RESTORE and hurt and object.distance < 45) then
+      go(obs, object, 0.5)
+      return true
+    end
+  end
+  return false
+end
+
+-- A flag near enough to deal with: pick up theirs, send ours home.
+local function flag_work(obs, mine, carrying, theirs)
+  for _, object in ipairs(obs.objects) do
+    local whose = DROPPED[object.entry]
+    if whose ~= nil then
+      sighted(obs, whose == mine and "ours" or "theirs", object)
+    elseif STAND[object.entry] == not mine and theirs == HOME then
+      whose = not mine
+    end
+    local reach = carrying and 20 or 45
+    if whose ~= nil and object.distance < reach and not (carrying and whose ~= mine) then
+      if object.distance > 4 then
+        go(obs, object, 1.5)
+      else
+        if wb.mounted and wb.mounted() then wb.dismount() end
+        if obs.tick % 2 == 0 then wb.use_object(object.guid) end
+        if object.distance > 2 and not obs.moving then go(obs, object, 1) end
+      end
+      return true
+    end
+  end
+  return false
+end
+
+-- Heals one teammate: the class file sees nobody else to heal.
+local function mend(obs, unit)
+  if unit.health / math.max(unit.max_health, 1) > 0.9 then return false end
+  return combat.support(setmetatable({ units = { unit } }, { __index = obs }))
+end
+
+-- ------------------------------------------------------------------ duties
+
+local function carry(obs, field, mine, ours, foes)
+  local base = BASE[mine]
+  local home = apart(obs.x, obs.y, base.flag.x, base.flag.y)
+  local hp = obs.health / math.max(obs.max_health, 1)
+  if ours == HOME then
+    memory.held = nil
+    -- On the spot and nothing happened: the server scores on stepping in, so
+    -- step out and in again.
+    if home < 3 then
+      memory.stood = memory.stood or obs.time
+      if obs.time - memory.stood > 1.5 then memory.out = obs.time memory.stood = nil end
+    end
+    if memory.out and obs.time - memory.out < 2 then go(obs, base.hold, 2) return end
+    if home > 60 and rune(obs, hp < 0.5) then return end
+    run_to(obs, mine, memory.way or "tunnel", route(obs, field, 1))
+    return
+  end
+  memory.stood, memory.out = nil, nil
+  if home > 60 and rune(obs, hp < 0.5) then return end
+  if home > 25 then run_to(obs, mine, memory.way or "tunnel", route(obs, field, 1), base.hold, 3) return end
+  -- Waiting for our flag to come back: hold the room, and stay in it.
+  local enemy = foes(28)
+  if enemy then fight(obs, enemy) return end
+  if not obs.in_combat and combat.upkeep(obs) then return end
+  go(obs, base.hold, 3)
+end
+
+local function escort(obs, field, mine, carrier, foes, units)
+  local unit = units[carrier.guid]
+  local gap = apart(obs.x, obs.y, carrier.x, carrier.y)
+  if unit and gap < 40 and HEALER[obs.class] and mend(obs, unit) then return end
+  if gap > (HEALER[obs.class] and 15 or 28) then go(obs, carrier, 5) return end
+  -- Whoever is on the carrier, then whoever is near it.
+  local enemy = foes(30, function(foe)
+    return foe.target == carrier.guid or foe.targeting_me or apart(foe.x, foe.y, carrier.x, carrier.y) < 22
+  end)
+  if enemy then fight(obs, enemy) return end
+  if not obs.in_combat and combat.upkeep(obs) then return end
+  go(obs, combat.spot(obs, carrier, 7), 3)
+end
+
+local function hunt(obs, field, mine, thief_unit, foes)
+  if thief_unit then fight(obs, thief_unit) return end
+  local seen = memory.ours and obs.time - memory.ours.at < 4 and memory.ours or
+               memory.thief and obs.time - memory.thief.at < 6 and memory.thief
+  local enemy = foes(20, function(foe) return foe.targeting_me or foe.distance < 8 end)
+  if enemy then fight(obs, enemy) return end
+  if not obs.in_combat and combat.upkeep(obs) then return end
+  if seen and apart(obs.x, obs.y, seen.x, seen.y) < 200 then go(obs, seen, 3) return end
+  if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 8) then
+    enemy = foes(40)
+    if enemy then fight(obs, enemy) else go(obs, combat.spot(obs, BASE[not mine].flag, 12), 3) end
+  end
+end
+
+local function guard(obs, field, mine, foes)
+  local flag = BASE[mine].flag
+  local enemy = foes(45, function(foe) return apart(foe.x, foe.y, flag.x, flag.y) < 70 end)
+  if enemy then fight(obs, enemy) return end
+  if not obs.in_combat and combat.upkeep(obs) then return end
+  if apart(obs.x, obs.y, flag.x, flag.y) > 25 then run_to(obs, mine, "tunnel", "tunnel", nil, 8) return end
+  -- Walk from one of our own spots in the room to another now and then.
+  local turn = math.floor(obs.time / 12) % 3
+  go(obs, combat.spot(obs, { x = flag.x + (turn - 1) * 6, y = flag.y + (turn % 2) * 6, z = flag.z }, 6), 3)
+end
+
+local function attack(obs, field, mine, foes)
+  local flag = BASE[not mine].flag
+  local there = apart(obs.x, obs.y, flag.x, flag.y)
+  -- On the way, only fight who is on us or in the way; in their room, anyone.
+  local enemy = foes(30, function(foe) return there < 45 or foe.targeting_me or foe.distance < 10 end)
+  if enemy then fight(obs, enemy) return end
+  if not obs.in_combat and combat.upkeep(obs) then return end
+  if there > 60 and not obs.in_combat and rune(obs, obs.health < obs.max_health * 0.5) then return end
+  if run_to(obs, not mine, route(obs, field, 0), route(obs, field, 1), nil, 6) then
+    go(obs, combat.spot(obs, flag, 10), 3)
+  end
+end
+
 function decide(obs)
+  memory.now = obs.time
   if memory.resting then return end
   local field = queue(obs)
   if not field or obs.map ~= field.map then return end
@@ -126,58 +414,78 @@ function decide(obs)
       wb.bg_leave(field.type)
       memory.told_end = obs.time
     end
+    memory.thief, memory.ours, memory.theirs = nil, nil, nil
     return
   end
   memory.told_end = false
-  if dead(obs) then return end
-  if not obs.in_combat and combat.upkeep(obs) then return end
 
   local mine = alliance(obs.race)
-  local carrying = false
-  for _, aura in ipairs(obs.auras) do
-    if CARRYING[aura.spell] then carrying = true end
-  end
+  local carrying = flag_aura(obs.auras)
+  report(obs, carrying)
+  if dead(obs) then return end
+
+  -- Mounting drops the flag, and is refused indoors. The class engine mounts
+  -- when a long run lies ahead: tell it there is none.
+  if carrying or indoors(obs) then obs.move_remaining = 0 end
+  if carrying then memory.mounting = nil end
 
   -- The gates are shut until the battle starts.
-  local home = BASE[mine]
-  if (obs.x - home.x) ^ 2 + (obs.y - home.y) ^ 2 < 70 * 70 then
+  if apart(obs.x, obs.y, BASE[mine].flag.x, BASE[mine].flag.y) < 70 then
     for _, object in ipairs(obs.objects) do
-      if object.type == 0 and object.ready and object.distance < 45 then return end
-    end
-  end
-
-  -- The nearest living enemy; one that is on us comes first.
-  local enemy = combat.pick(obs, function(unit) return unit.is_player and alliance(unit.race) ~= mine end, 35)
-
-  if carrying then
-    -- Run it home; only fight what is in the way at the end.
-    if go(obs, BASE[mine], 2) and enemy then fight(obs, enemy) end
-    return
-  end
-
-  -- A flag within reach: take the enemy's from its stand, or touch one on the ground.
-  for _, object in ipairs(obs.objects) do
-    if (FLAG_STAND[object.entry] or FLAG_DROPPED[object.entry]) and object.distance < 25 then
-      local at_enemy_base = (object.x - BASE[not mine].x) ^ 2 + (object.y - BASE[not mine].y) ^ 2 < 400
-      if FLAG_DROPPED[object.entry] or at_enemy_base then
-        if object.distance > 3 then
-          if not obs.moving or memory.goal then wb.approach(object.guid, 1.5) memory.goal = nil end
-        elseif obs.tick % 4 == 0 then
-          wb.use_object(object.guid)
-        end
+      if object.type == 0 and object.ready and object.distance < 45 then
+        combat.upkeep(obs)
         return
       end
     end
   end
 
-  if enemy then return fight(obs, enemy) end
-  local guard = tonumber(string.sub(obs.guid, -2), 16) % 3 == 0
-  local side = mine
-  if not guard then side = not mine end
-  if guard then go(obs, combat.spot(obs, BASE[side], 7), 3) else go(obs, BASE[side], 3) end
+  local ours, theirs = wb.world_state(FLAG_STATE[mine]) or HOME, wb.world_state(FLAG_STATE[not mine]) or HOME
+  if ours == 0 then ours = HOME end
+  if theirs == 0 then theirs = HOME end
+  if ours ~= GROUND then memory.ours = nil end
+  if ours ~= CARRIED then memory.thief = nil end
+
+  local units, thief_unit = {}, nil
+  for _, unit in ipairs(obs.units) do
+    units[unit.guid] = unit
+    if ours == CARRIED and unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and
+       (flag_aura(unit.auras) or flag_aura(wb.auras(unit.guid))) then
+      thief_unit = unit
+      sighted(obs, "thief", unit)
+    end
+  end
+
+  if flag_work(obs, mine, carrying, theirs) then return end
+
+  local function foes(range, wanted)
+    return combat.pick(obs, function(unit)
+      return unit.is_player and alliance(unit.race) ~= mine and (not wanted or wanted(unit))
+    end, range)
+  end
+
+  if carrying then memory.duty = "carry" return carry(obs, field, mine, ours, foes) end
+  -- The way we came in is the way out, if we end up with the flag.
+  memory.way = route(obs, field, 1)
+
+  local team, carrier = roster(obs, carrying), nil
+  for _, mate in ipairs(team) do
+    if mate.carry and theirs == CARRIED then carrier = mate end
+  end
+  -- The thief within reach is everybody's target.
+  if thief_unit and thief_unit.distance < 45 then memory.duty = "hunt" return hunt(obs, field, mine, thief_unit, foes) end
+
+  local duty = duty_of(obs, team, carrier, ours, theirs, mine)
+  memory.duty = duty
+  if duty == "escort" then escort(obs, field, mine, carrier, foes, units)
+  elseif duty == "hunt" then hunt(obs, field, mine, thief_unit, foes)
+  elseif duty == "guard" then guard(obs, field, mine, foes)
+  else attack(obs, field, mine, foes) end
 end
 
 function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting = false end
+  elseif text == "go" then memory.resting = false
+  elseif text == "duty" then
+    wb.log(string.format("duty %s, %d known", tostring(memory.duty), (function() local n = 0 for _ in pairs(memory.team) do n = n + 1 end return n end)()))
+  end
 end
