@@ -305,8 +305,33 @@ local function turn_in(obs, npc, id)
   return true
 end
 
+-- Places the paths cannot reach yet: Thunder Bluff's top, above lifts (no
+-- transports in the harness). A quest handed in only there is not worth taking.
+local OUT_OF_REACH = { { map = 1, x1 = -1500, x2 = -950, y1 = -350, y2 = 350, z = 80 } }
+local function out_of_reach(map, p)
+  for _, box in ipairs(OUT_OF_REACH) do
+    if map == box.map and p.x > box.x1 and p.x < box.x2 and p.y > box.y1 and p.y < box.y2 and (p.z or 0) > box.z then
+      return true
+    end
+  end
+  return false
+end
+local function ends_aloft(id)
+  local any, all = false, true
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+    if who.ender then
+      for _, p in ipairs((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 4) or {}) do
+        any = true
+        if not out_of_reach(1, p) then all = false end
+      end
+    end
+  end
+  return any and all
+end
+
 local function acceptable(obs, id, level)
   local q = store()
+  if obs.map == 1 and ends_aloft(id) then return false end
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
   if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
