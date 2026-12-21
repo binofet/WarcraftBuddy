@@ -1,45 +1,105 @@
--- Priest, Discipline. A healer first: shields and heals teammates, and
--- puts damage on the team's target when nobody needs it.
+-- Priest, Discipline. A healer first: looks after whoever is in most danger
+-- (hurt, set upon, carrying a flag), shields before the damage lands, and
+-- spreads damage only with mana to spare.
+local engine = include("class")
 local M = {}
 
 M.ranged = true
 M.nuke = "Smite"
+
+local FLAGS = { "Warsong Flag", "Silverwing Flag", "Netherstorm Flag" }
+
+local function carrier(c, unit)
+  for _, name in ipairs(FLAGS) do
+    if c.aura(unit, name) then return true end
+  end
+  return false
+end
+
+-- The friend in most danger: who (a unit or "self"), its share of health, how
+-- many enemies are on it, and its danger, which is health less what is coming.
+local function triage(c)
+  local o, on = c.obs, {}
+  for _, u in ipairs(o.units) do
+    if u.hostile and u.is_player and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
+  end
+  local who, part, foes = "self", c.hp, on[o.guid] or 0
+  local danger = part - 0.06 * math.min(foes, 3)
+  for _, u in ipairs(o.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and
+       u.distance <= 38 then
+      local p, n = u.health / u.max_health, on[u.guid] or 0
+      local d = p - 0.06 * math.min(n, 3)
+      if (p < 1 or n > 0) and carrier(c, u) then d = d - 0.15 end
+      if d < danger then who, part, foes, danger = u, p, n, d end
+    end
+  end
+  return who, part, foes, danger
+end
 
 local function shield(c, who)
   if c.aura(who, "Weakened Soul") or c.aura(who, "Power Word: Shield") then return false end
   return c.cast("Power Word: Shield", who)
 end
 
+local function renew(c, who)
+  return not c.aura(who, "Renew", true) and c.cast("Renew", who)
+end
+
 function M.support(c)
-  local who = c.hurt(0.3)
-  if who and c.cast("Pain Suppression", who) then return true end
-  who = c.hurt(0.6)
-  if who then
-    return shield(c, who)
-        or c.cast("Penance", who, { still = true })
+  local who, part, foes, danger = triage(c)
+  if danger < 0.35 then
+    if c.ready("Inner Focus") and c.cast("Inner Focus", nil, { off_gcd = true }) then return true end
+    if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
+  end
+  -- Shield what is being hit before it is hurt: it costs a heal and saves two.
+  if foes > 0 and part < 0.95 and c.mana > 0.15 and shield(c, who) then return true end
+  if part < 0.65 then
+    return c.cast("Penance", who, { still = true })
         or c.cast("Flash Heal", who)
+        or renew(c, who)
         or c.cast("Lesser Heal", who)
   end
-  who = c.hurt(0.85)
-  return who ~= nil and not c.aura(who, "Renew", true) and c.cast("Renew", who) or false
+  return part < 0.9 and renew(c, who) or false
 end
 
 function M.rest(c)
   return c.buff("Power Word: Fortitude") or c.buff("Inner Fire")
 end
 
+-- Our own `name` on any enemy player in reach that has not got it, the
+-- team's target first.
+local function spread(c, name)
+  if c.dot(name, c.enemy) then return true end
+  for _, u in ipairs(c.obs.units) do
+    if u.hostile and u.is_player and not u.dead and u.health > 1 and u.distance < 28 and
+       math.abs(u.bearing or 0) < 1.4 and not engine.avoided(c.obs, u.guid) and c.dot(name, u) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Whether there is anybody but ourselves to save mana for.
+local function company(c)
+  for _, u in ipairs(c.obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.distance <= 40 then return true end
+  end
+  return false
+end
+
 function M.fight(c)
   local e = c.enemy
-  return M.support(c)
-      or (c.pressed_by_melee(8) and (c.cast("Psychic Scream") or shield(c, "self")))
-      or c.buff("Inner Fire")
-      or c.cast("Power Infusion", "self")
-      or c.dot("Shadow Word: Pain", e)
+  if M.support(c) then return true end
+  if c.pressed_by_melee(8) and (shield(c, "self") or c.cast("Psychic Scream")) then return true end
+  if c.buff("Inner Fire") then return true end
+  local alone = not company(c)
+  if c.mana < 0.15 and not alone then return c.dot("Shadow Word: Pain", e) end      -- the rest is for healing
+  return c.cast("Power Infusion", "self")
+      or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)
       or c.cast("Mind Blast", e)
-      or c.cast("Holy Fire", e)
-      or c.cast("Penance", e, { still = true })
-      or c.cast("Smite", e)
+      or ((alone or c.mana > 0.3) and (c.cast("Holy Fire", e) or c.cast("Penance", e, { still = true }) or c.cast("Smite", e)))
 end
 
 return M
