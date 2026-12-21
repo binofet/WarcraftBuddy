@@ -150,6 +150,9 @@ local function calm(obs)
     local id = camp.known(name)
     if id then memory.shy[id] = { at = obs.tick, wait = 8 } end
   end
+  -- Nor does a hunter without a pet go and tame what stands in the next room:
+  -- the class engine does that after sixty ticks without one, so it never gets there.
+  if memory.petless and obs.tick - memory.petless > 50 then memory.petless = obs.tick - 50 end
 end
 
 -- Whom to kill: what is casting or can, what is nearly dead, what is near;
