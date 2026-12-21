@@ -139,4 +139,34 @@ function M.plan(obs, pack, others)
   return "back", here
 end
 
+-- Of the enemies on us, those that have come to where we fight (or have got
+-- at one of ours), and whether any of the rest stands among others we have
+-- not woken: going after that one wakes them.
+function M.come(obs, foes, anchor, yards)
+  local near, risky, on_us = {}, false, {}
+  for _, unit in ipairs(foes) do on_us[unit.guid] = true end
+  for _, foe in ipairs(foes) do
+    local here = M.gap(foe, anchor) <= yards
+    for _, unit in ipairs(obs.units) do
+      if not here and unit.is_player and unit.guid == foe.target and M.gap(unit, foe) < 6 then here = true end
+    end
+    if here then near[#near + 1] = foe else
+      for _, unit in ipairs(obs.units) do
+        if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 then risky = true end
+      end
+    end
+  end
+  return near, risky
+end
+
+-- A place about `yards` back along our trail, or nil.
+function M.back(obs, yards)
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked >= yards then return from end
+  end
+end
+
 return M

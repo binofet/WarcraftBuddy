@@ -400,9 +400,31 @@ local function lead_fight(obs, foes)
   local r = memory.run
   if not memory.fighting then
     memory.fighting, memory.thirst = obs.time, 0
+    memory.leash = { ticks = 0 }
+    if not memory.plan or not memory.anchor then memory.anchor = { x = obs.x, y = obs.y, z = obs.z } end
     count("pulls")
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d plan=%s first=%s", r.pulls, #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
+  end
+  -- We fight where we chose to. What hangs back among others is waited for,
+  -- then drawn further back along the way we came; after fifty seconds we go.
+  local leash = memory.leash or { ticks = 0 }
+  memory.leash = leash
+  if leash.ticks < 200 then
+    local come, risky = field.come(obs, foes, memory.anchor, 16)
+    if #come > 0 then foes = come
+    elseif risky then
+      leash.ticks = leash.ticks + 1
+      if leash.ticks % 50 == 0 then
+        local place = field.back(obs, 18)
+        if place then memory.anchor = place say(obs, "falling back") end
+      end
+      memory.changed = memory.changed or memory.phase ~= "pull"
+      set_phase(obs, "pull")
+      if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
+      if obs.moving then wb.stop() end
+      return
+    end
   end
   local target = kill_order(obs, foes)
   if target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
