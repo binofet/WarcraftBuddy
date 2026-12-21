@@ -185,7 +185,7 @@ void Mover::schedule() {
   if (path_.empty()) return;
   // Eighty characters each reporting ten times a second to eighty onlookers stalled the realm
   // (Alterac, 21 Dec 2026: 63 connections lost a match at 100 ms, none at 400). Past 12 players in
-  // view the interval doubles, past 50 it is four times, never under 400 ms there.
+  // view the interval doubles, past 25 it is four times, never under 400 ms there.
   uint64_t delay = heartbeat_ms_;
   if (uint32_t crowd = hooks_.crowd ? hooks_.crowd() : 0; crowd > 25) delay = std::max<uint64_t>(delay * 4, 400);
   else if (crowd > 12) delay = std::max<uint64_t>(delay * 2, 200);
