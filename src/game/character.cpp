@@ -1217,6 +1217,19 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       buttons_[static_cast<size_t>(slot)] = packed;
       return 1;
     }
+    case brain::kDestroyItem: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Holdings held = holdings(world_, self_.guid);
+      for (const HeldItem& h : held.items) {
+        if (h.guid != a.guid) continue;
+        uint32_t count = a.param >= 1 && a.param < static_cast<float>(h.count) ? static_cast<uint32_t>(a.param) : h.count;
+        Writer w(6);
+        w.u8(h.bag).u8(h.slot).u8(static_cast<uint8_t>(count > 255 ? 255 : count)).u8(0).u8(0).u8(0);
+        conn_->send(op::CMSG_DESTROYITEM, w);
+        return 1;
+      }
+      return refused("no such item held");
+    }
     case brain::kDropQuest: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       const Entity* me = world_.find(self_.guid);
