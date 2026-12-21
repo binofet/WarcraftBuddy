@@ -394,7 +394,8 @@ local function needs(obs, keep)
   m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
   -- Refused for money: armour waits until there is a good deal more, but the
   -- weapon, cheap at these levels, is asked for again after a few coppers.
-  if m.unpaid and (obs.money > m.unpaid * 1.5 + 20 or obs.tick - (m.unpaid_at or 0) > 1200) then m.unpaid = nil end
+  -- Forgotten after five minutes, but only with more money than was refused.
+  if m.unpaid and (obs.money > m.unpaid * 1.5 + 20 or obs.money > m.unpaid and obs.tick - (m.unpaid_at or 0) > 1200) then m.unpaid = nil end
   if m.unpaid_arm and (arm >= 0.9 or obs.money >= m.unpaid_arm + 5) then m.unpaid_arm = nil end
   local weapon_first = arm < 0.4 and not m.unpaid_arm
   if least < 0.9 and obs.money > 0 and (not m.unpaid or weapon_first) then

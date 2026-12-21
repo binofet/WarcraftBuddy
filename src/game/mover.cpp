@@ -184,11 +184,11 @@ void Mover::schedule() {
   timer_ = 0;
   if (path_.empty()) return;
   // Eighty characters each reporting ten times a second to eighty onlookers stalled the realm
-  // (Alterac, 21 Dec 2026: 63 connections lost a match at 100 ms, none at 400). Past 25 players in
-  // view the interval doubles, past 50 it is four times, never under 400 ms there.
+  // (Alterac, 21 Dec 2026: 63 connections lost a match at 100 ms, none at 400). Past 12 players in
+  // view the interval doubles, past 25 it is four times, never under 400 ms there.
   uint64_t delay = heartbeat_ms_;
-  if (uint32_t crowd = hooks_.crowd ? hooks_.crowd() : 0; crowd > 50) delay = std::max<uint64_t>(delay * 4, 400);
-  else if (crowd > 25) delay = std::max<uint64_t>(delay * 2, 200);
+  if (uint32_t crowd = hooks_.crowd ? hooks_.crowd() : 0; crowd > 25) delay = std::max<uint64_t>(delay * 4, 400);
+  else if (crowd > 12) delay = std::max<uint64_t>(delay * 2, 200);
   float speed = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun];
   if (!rooted() && speed > 0) {
     // Wake exactly at the next waypoint when it comes before the heartbeat.

@@ -64,8 +64,10 @@ Say what you measured in the pull request. "No Lua errors" is not a result.
   faster than once a second, and stop any watcher you start.
 - Do not build C++, restart processes, create accounts or characters, or use
   the server console. Ask Thrall.
-- Merge your own pull request once it touches only your files and you have
-  measured it live. Thrall reloads the stream group from main.
+- Never merge your own pull request (Joel, 21 Dec 2026). Open it, say what
+  you measured and over how many matches, tell Thrall it is ready, and stop.
+  Thrall reviews and merges the same day, or assigns a fellow lead. Thrall
+  reloads the stream group from main.
 
 ## World and dungeon work
 

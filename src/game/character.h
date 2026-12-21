@@ -322,6 +322,8 @@ class Character : public ActionSink {
   uint64_t last_pong_ms_ = 0;
   uint32_t latency_ms_ = 0;
   uint64_t unhandled_packets_ = 0;
+  size_t book_peak_ = 0;          // Most spells known this login; see the empty-book check.
+  uint64_t spells_removed_ = 0;
 
   std::unordered_map<uint64_t, std::string> names_;
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
