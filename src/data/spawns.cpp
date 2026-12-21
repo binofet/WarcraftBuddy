@@ -141,6 +141,12 @@ const ListIndex* ListIndex::item_vendors() {
   return ok ? &index : nullptr;
 }
 
+const ListIndex* ListIndex::item_sources() {
+  static ListIndex index;
+  static bool ok = index.load("item_sources.bin");
+  return ok ? &index : nullptr;
+}
+
 const ListIndex* ListIndex::giver_quests() {
   static ListIndex index;
   static bool ok = index.load("giver_quests.bin");
