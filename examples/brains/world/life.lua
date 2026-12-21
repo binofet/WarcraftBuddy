@@ -218,7 +218,7 @@ local function attacker(obs)
 end
 
 -- Set true to leave closing in to class.lua alone (a measurement, see 9c262cf).
-side_test_no_halt = false
+side_test_no_halt = true
 
 local function engage(obs, unit)
   if not tag(obs, unit) then return false end

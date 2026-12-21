@@ -1125,6 +1125,7 @@ function M.graze(obs, go, easy)
   local q = store()
   local goal = q.graze
   if goal and (goal.map ~= obs.map or goal.easy ~= (easy or false)) then goal = nil end
+  if q.graze_off and obs.tick < q.graze_off then return false end
   local low, high = obs.level - 3, math.min(obs.level + 1, M.reach(obs))
   if easy then low, high = obs.level - 4, obs.level - 2 end
   if not goal then
@@ -1153,6 +1154,13 @@ function M.graze(obs, go, easy)
   if state == "going" and obs.tick - goal.since < 1200 then return true end
   if state == "crowd" or state == "far" then wb.stop() end
   q.been[goal.key], q.graze = obs.tick + 960, nil
+  -- Refused at once, again and again: no way to any of them from here. Two minutes without.
+  q.graze_refused = obs.tick - goal.since < 3 and (q.graze_refused or 0) + 1 or 0
+  if q.graze_refused >= 4 then
+    q.graze_off, q.graze_refused = obs.tick + 480, 0
+    wb.log("no way to creatures of our level from here")
+    return false
+  end
   return true
 end
 
