@@ -608,6 +608,10 @@ function M.pet_errand(o)
     memory.pet_hold = nil
     return false
   end
+  -- Asked again after a pause (a match was played in between): a fresh window,
+  -- or the time spent in the match uses the whole hold up.
+  if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end
+  memory.pet_asked = o.tick
   memory.pet_hold = memory.pet_hold or o.tick
   local held = o.tick - memory.pet_hold
   if held > 4800 or held < 0 then memory.pet_hold = o.tick end
