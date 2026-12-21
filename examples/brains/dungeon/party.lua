@@ -756,7 +756,8 @@ local function clear(obs, foes, goal)
   if why then
     set_phase(obs, "ready")
     -- Not beside the next lot: once a fight we go back the way we came first.
-    if pack and memory.run.pulls ~= memory.withdrew and pack[1].distance < 28 then
+    -- Inside only: outside, on the way in, stepping back undoes the way we came.
+    if pack and obs.map == here.map and memory.run.pulls ~= memory.withdrew and pack[1].distance < 28 then
       memory.withdrew = memory.run.pulls
       memory.camp = field.back(obs, 22)
       memory.camp_till = obs.tick + 60
@@ -1040,6 +1041,7 @@ function decide(obs)
     if memory.died.alive > 12 then memory.died = nil end
   end
   calm(obs)
+  memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
   local foes = field.engaged(obs, field.ours(obs))
   if leading then lead(obs, foes) else follow(obs, foes, role) end
@@ -1077,6 +1079,8 @@ end
 function on_input(text)
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order = nil
+  elseif text == "noshop" then   -- to the leader: no trip to the smith this time
+    memory.shop = false
   elseif text == "bench" then   -- make room for a guest
     memory.resting_order = true wb.stop() wb.stop_attack() wb.leave_party()
   elseif string.match(text, "^guest %a+$") then   -- to the leader: who plays along by hand, or "none"
