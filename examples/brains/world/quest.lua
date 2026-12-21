@@ -525,6 +525,12 @@ function M.explore(obs, go, anchor, limit, once)
   if goal and goal.map == obs.map then
     local key = goal.key
     local state = q.cells[key] and "there" or go(obs, goal, 12)
+    -- Near as the crow flies, far on foot: not worth a look.
+    goal.asked = goal.asked or obs.tick
+    if state == "going" and obs.moving and obs.tick - goal.asked >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
+      wb.stop()
+      state = "stuck"
+    end
     if state == "going" then return true end
     if state == "stuck" then q.cells[key] = obs.tick end
     q.look = nil
@@ -759,7 +765,8 @@ local function round(obs, go)
     if #q.crowds >= 8 then table.remove(q.crowds, 1) end
     them.till = obs.tick + 720
     table.insert(q.crowds, them)
-    wb.log(string.format("too many ahead: around %.0f %.0f", them.x, them.y))
+    if obs.tick - (q.warned or -999) > 40 then wb.log(string.format("too many ahead: around %.0f %.0f", them.x, them.y)) end
+    q.warned = obs.tick
     q.goal = nil
     wb.stop()
     return true
