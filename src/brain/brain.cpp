@@ -204,6 +204,8 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
       it.slot = h.slot;
       it.worn = h.worn();
       it.damaged = h.durability < h.max_durability;
+      it.durability = static_cast<uint8_t>(h.durability > 255 ? 255 : h.durability);
+      it.max_durability = static_cast<uint8_t>(h.max_durability > 255 ? 255 : h.max_durability);
       if (const ItemName* info = Names::get().item(h.entry)) {
         it.quality = static_cast<uint8_t>(info->quality);
         if (info->complete) {

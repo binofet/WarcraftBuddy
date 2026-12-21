@@ -85,6 +85,8 @@ class Caster {
   const Press* find(uint64_t id) const;
   // Oldest first. Holds every unanswered press plus the most recent answered ones.
   const std::deque<Press>& presses() const { return presses_; }
+  // How often each spell has gone off since this process started.
+  const std::unordered_map<uint32_t, uint32_t>& launches() const { return launches_; }
   bool knows(uint32_t spell) const { return known_.count(spell) != 0; }
   const std::unordered_set<uint32_t>& known() const { return known_; }
   // Milliseconds until the server-stated cooldown ends; 0 when none is known.
@@ -108,6 +110,7 @@ class Caster {
   uint64_t next_id_ = 1;
   uint8_t next_wire_ = 0;
   std::deque<Press> presses_;
+  std::unordered_map<uint32_t, uint32_t> launches_;
   std::unordered_set<uint32_t> known_;
   std::unordered_map<uint32_t, uint64_t> cooldown_until_;
 };
