@@ -273,6 +273,13 @@ function c.cast(name, target, opts)
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
     if unit.distance > reach or (f.range_min > 0 and unit.distance < f.range_min) then return false end
   end
+  -- Behind us: the server refuses nearly everything at what we do not face. On
+  -- the run it has to wait; standing, turn first and press on the next tick.
+  if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
+    if obs.moving then return false end
+    wb.face_unit(unit.guid)
+    return true
+  end
   if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
