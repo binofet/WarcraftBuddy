@@ -58,6 +58,8 @@ class Services {
 class ListIndex {
  public:
   static const ListIndex* quest_people();   // quest -> entries (bit 31 object, bit 30 ender)
+  static const ListIndex* vendor_items();   // vendor entry -> items sold for money (tools/vendors.py)
+  static const ListIndex* item_vendors();   // item -> vendor entries, sorted
   static const ListIndex* giver_quests();   // entry (bit 31 object) -> quests (bit 30 ender)
   const uint32_t* find(uint32_t key, size_t* count) const;
 

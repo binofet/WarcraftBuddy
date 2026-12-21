@@ -132,6 +132,8 @@ pages every `wb` process shares.
 - **Service NPCs.** `wb.services(flags[, class[, max]])` gives the nearest vendors, repairers,
   innkeepers, trainers, flight masters and so on on the current map that are not our enemies, from
   `tools/services.py`'s index of the same public data.
+- **Vendor stock.** `wb.vendor_stock(entry)` lists what a vendor sells for money and
+  `wb.sellers(item[, max])` the nearest friendly vendors selling an item (`tools/vendors.py`).
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches

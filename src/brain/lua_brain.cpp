@@ -1179,13 +1179,36 @@ class LuaBrain final : public Brain {
   // our enemies, nearest first: { {entry=, x=, y=, z=, distance=, npc_flags=, faction=, class=}, ... }.
   // `class` (a class id, 0 for any) keeps only class trainers of that class. Reference data; nil
   // when the index is not installed.
+  // wb.vendor_stock(entry) -> { item id, ... }: what that vendor sells for money. Reference data.
+  static int l_vendor_stock(lua_State* L) {
+    const ListIndex* index = ListIndex::vendor_items();
+    if (!index) return 0;
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(luaL_checknumber(L, 1)), &count);
+    lua_createtable(L, static_cast<int>(count), 0);
+    for (size_t i = 0; i < count; ++i) {
+      lua_pushnumber(L, values[i]);
+      lua_rawseti(L, -2, static_cast<int>(i) + 1);
+    }
+    return 1;
+  }
+  // wb.sellers(item[, max]) -> like wb.services, but only vendors that sell that item.
+  static int l_sellers(lua_State* L) {
+    const ListIndex* index = ListIndex::item_vendors();
+    if (!index) return 0;
+    size_t count = 0;
+    const uint32_t* who = index->find(static_cast<uint32_t>(luaL_checknumber(L, 1)), &count);
+    return service_list(L, 0x80, 0, static_cast<size_t>(luaL_optnumber(L, 2, 8)), who, count, true);
+  }
   static int l_services(lua_State* L) {
+    return service_list(L, static_cast<uint32_t>(luaL_checknumber(L, 1)), static_cast<uint32_t>(luaL_optnumber(L, 2, 0)),
+                        static_cast<size_t>(luaL_optnumber(L, 3, 8)), nullptr, 0, false);
+  }
+  static int service_list(lua_State* L, uint32_t flags, uint32_t cls, size_t want, const uint32_t* who, size_t who_count,
+                          bool only_who) {
     LuaBrain* brain = self(L);
     const Services* services = Services::get();
     if (!services) return 0;
-    uint32_t flags = static_cast<uint32_t>(luaL_checknumber(L, 1));
-    uint32_t cls = static_cast<uint32_t>(luaL_optnumber(L, 2, 0));
-    size_t want = static_cast<size_t>(luaL_optnumber(L, 3, 8));
     if (want > 64) want = 64;
     const BookView* book = brain->context_.book;
     size_t count = 0;
@@ -1193,6 +1216,7 @@ class LuaBrain final : public Brain {
     std::vector<std::pair<float, const ServiceNpc*>> near;
     for (size_t i = 0; i < count; ++i) {
       if (!(rows[i].npc_flags & flags) || (cls && rows[i].trainer_class != cls)) continue;
+      if (only_who && !std::binary_search(who, who + who_count, rows[i].entry)) continue;
       float dx = rows[i].x - brain->at_x_, dy = rows[i].y - brain->at_y_;
       near.emplace_back(dx * dx + dy * dy, &rows[i]);
     }
@@ -1360,7 +1384,7 @@ class LuaBrain final : public Brain {
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
-        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
+        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);
