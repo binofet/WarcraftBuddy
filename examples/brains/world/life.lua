@@ -74,7 +74,7 @@ local function recover(obs)
   -- or lies where we were just killed twice.
   -- Settled once: on the way to one of the two the distances change.
   if s.far == nil and corpse then s.far = corpse.distance > 400 end
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or s.far))
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- A minute after the healer without reaching it: walk to the body, then try once more.
   local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map
@@ -100,15 +100,41 @@ local function recover(obs)
     end
   end
   if not corpse or not corpse.same_map then return end
-  if corpse.distance > 30 then
+  if corpse.distance > 30 and not (s.spot and corpse.distance < 38) then
     if walk(obs, { map = obs.map, x = corpse.x, y = corpse.y, z = corpse.z }, 28) == "stuck" then s.ghost_at = obs.tick - 1601 end
     return
   end
-  -- Take the body back away from whatever killed us, as far as the reach allows.
-  if corpse.wait <= 0 then
-    if obs.moving then wb.stop() end
-    wb.reclaim()
+  if corpse.wait > 0 then return end
+  -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
+  local function clear(x, y)
+    local least = 99
+    for _, unit in ipairs(obs.units) do
+      if unit.hostile and not unit.dead and not unit.is_player then
+        least = math.min(least, math.sqrt((unit.x - x) ^ 2 + (unit.y - y) ^ 2))
+      end
+    end
+    return least
   end
+  if not s.spot and clear(obs.x, obs.y) < 25 then
+    local around = {}
+    for i = 0, 11 do
+      local x, y = corpse.x + 32 * math.cos(i * math.pi / 6), corpse.y + 32 * math.sin(i * math.pi / 6)
+      around[#around + 1] = { x = x, y = y, room = clear(x, y) }
+    end
+    table.sort(around, function(a, b) return a.room > b.room end)
+    s.spot = { at = obs.tick }
+    for i = 1, 3 do
+      if wb.move_to(around[i].x, around[i].y, corpse.z) then break end
+    end
+    return
+  end
+  if s.spot and obs.moving and obs.tick - s.spot.at < 80 then return end
+  if s.spot and obs.level <= 10 and clear(obs.x, obs.y) < 12 then      -- No room anywhere: the healer after all.
+    s.again = true
+    return
+  end
+  if obs.moving then wb.stop() end
+  wb.reclaim()
 end
 
 -- Three deaths in ten minutes: this is no place for us. The hearthstone, once an hour.
@@ -285,7 +311,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far = nil, nil, nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
