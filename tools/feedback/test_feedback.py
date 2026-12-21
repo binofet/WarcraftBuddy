@@ -23,7 +23,49 @@ def fixture():
     return dict(held_out=['m2', 'm3'], opportunities=rows + [rows[4]], angles=views)
 
 
+def warsong():
+    attempt = dict(match='wsg-demo-1', moment='return-7', map='WSG', time_ms=21000,
+                   clock='fixture_capture', generation='g1', actor='defender1', tick=7,
+                   ordinal=0, source='fixture', policy='lua', version='fixture-v1',
+                   role='defender', opportunity='friendly_flag_in_reach', hp_pct=None,
+                   action='return', effect_tick=8, outcome='success', override=False,
+                   cost_us=None)
+    failure = dict(attempt, moment='return-9', tick=9, effect_tick=10,
+                   time_ms=27000, outcome='failure')
+    unknown = dict(failure, moment='return-11', tick=11, effect_tick=None,
+                   time_ms=33000, outcome=None)
+    held = dict(attempt, match='wsg-demo-2')
+    angles = [dict({k: attempt[k] for k in MOMENT}, angle=a, available=a == 'A')
+              for a in ('A', 'B')]
+    return dict(held_out=['wsg-demo-2'], angles=angles,
+                opportunities=[attempt, attempt.copy(), failure, unknown, held])
+
+
 class TestFeedback(unittest.TestCase):
+    def test_shared_return(self):
+        data = warsong()
+        with tempfile.TemporaryDirectory() as tmp:
+            before = Path(tmp) / 'before'
+            after = Path(tmp) / 'after'
+            export(data, before)
+            data['angles'][0]['available'] = False
+            export(data, after)
+            for name in ('lua.tsv', 'train.jsonl', 'test.jsonl', 'review.jsonl', 'audit.jsonl'):
+                self.assertEqual((before / name).read_bytes(), (after / name).read_bytes())
+            lua = subprocess.check_output(['lua5.4', 'review.lua', after / 'lua.tsv'], text=True)
+            labels = {s[0]: s[-1] for s in map(str.split, lua.splitlines())}
+            train = [json.loads(s) for s in (after / 'train.jsonl').read_text().splitlines()]
+            self.assertEqual(len(labels), 4)
+            self.assertCountEqual([r['y'] for r in train], [1, 0, None])
+            for r in train:
+                self.assertEqual(labels[r['id']], {1:'success', 0:'failure', None:'censored'}[r['y']])
+            key = 'wsg-demo-1/return-7/defender1/7/0'
+            self.assertEqual(labels[key], 'success')
+            self.assertEqual(next(r['x'] for r in train if r['id'] == key),
+                             dict(map='WSG', role='defender', opportunity='friendly_flag_in_reach',
+                                  hp_pct=None, action='return'))
+            self.assertTrue(all(r['flag'] == 'abstain' for r in compare(join(data))))
+
     def test_consumers(self):
         data = fixture()
         with tempfile.TemporaryDirectory() as tmp:

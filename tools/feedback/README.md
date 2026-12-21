@@ -43,3 +43,11 @@ exact schema. Use opaque tokens, no names or account identifiers.
   with equal counts per match in the same matches. A single match cannot
   show replication. This is a descriptive prompt for human investigation,
   with no causal claim, promotion, retirement or automatic action.
+
+Use warsong() instead of fixture() for the shared return example. WSG
+maps to 489, fixture_capture is the synthetic capture clock. The opportunity
+means a dropped friendly flag was observed within reach. Health is unused
+for return. Only a separately witnessed attributable return or definitive
+failure resolves the label. No visual combat change qualifies. A and B are
+angle aliases at the event stamp. Export a new availability snapshot on
+withdrawal. Neither consumer needs an eligible angle.

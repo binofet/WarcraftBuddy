@@ -34,9 +34,10 @@ def validate(r):
     require(r['source'] in ('fixture', 'native-v7'))
     require(r['policy'] in ('lua', 'neural'))
     require(r['map'] in ('WSG', 'AB', 'AV'))
-    require(r['clock'] in ('match_elapsed', 'source_monotonic', None))
+    require(r['clock'] in ('match_elapsed', 'source_monotonic', 'fixture_capture', None))
     require(r['role'] in ('healer', 'defender', 'carrier', 'escort', 'attacker'))
     require((r['opportunity'], r['action']) in (
+        ('friendly_flag_in_reach', 'return'),
         ('injured_ally', 'heal'), ('flag_threat', 'defend'), ('flag_route', 'escort')))
     for k in PRESS[1:]:
         require(natural(r[k]))
@@ -65,15 +66,16 @@ def join(data):
         require(set(v) == set(MOMENT + ['angle', 'available']))
         stamp = values(v, MOMENT)
         require(moments.get(stamp[:2]) == stamp and type(v['time_ms']) is not bool)
-        require(v['angle'] in ('ally', 'opponent', 'observer'))
+        require(v['angle'] in ('ally', 'opponent', 'observer', 'A', 'B'))
         state = v['available']
         require(state is None or type(state) is bool)
         require(views.setdefault((*stamp, v['angle']), state) is state)
     for key, r in sorted(rows.items()):
         valid = (r['effect_tick'] is not None and r['effect_tick'] > r['tick']
-                 and r['override'] is False and r['hp_pct'] is not None
+                 and r['override'] is False
+                 and (r['hp_pct'] is not None or r['action'] == 'return')
                  and r['outcome'] is not None)
-        yield dict(r, id='/'.join(map(str, key)), split='test' if key[0] in held else 'train',
+        yield dict(r, id='/'.join(map(str, (key[0], r['moment'], *key[1:]))), split='test' if key[0] in held else 'train',
                    label=int(r['outcome'] == 'success') if valid else None)
 
 
