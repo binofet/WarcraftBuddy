@@ -293,6 +293,29 @@ static void test_mover() {
                         }});
   CHECK(!mover.follow({{0, 0, 0}, {10, 0, 0}}));  // Not placed yet.
   mover.place(7, {0, 0, 0}, 0);
+  {
+    // The server moves us (a fear): we go where it puts us and start no walk
+    // of our own until it is over.
+    Entity me;
+    me.position = {0, 0, 0};
+    me.spline.path = {{0, 0, 0}, {10, 0, 0}};
+    me.spline.duration_ms = 1000;
+    me.spline.start_ms = Loop::clock_ms() - 500;
+    mover.carry(me);
+    Vec3 at = mover.position();
+    CHECK(at.x > 4 && at.x < 7 && mover.held());
+    CHECK(!mover.follow({{0, 0, 0}, {10, 0, 0}}) && sent.empty());
+    me.spline.start_ms = Loop::clock_ms() - 2000;
+    mover.carry(me);
+    CHECK(mover.position().x == 10 && !mover.held());
+    Writer w(8);
+    w.u8(0x01).u8(7).u8(0);   // Control of guid 7 taken away, then given back.
+    CHECK(mover.handle(op::SMSG_CLIENT_CONTROL_UPDATE, w) && mover.held());
+    Writer back(8);
+    back.u8(0x01).u8(7).u8(1);
+    CHECK(mover.handle(op::SMSG_CLIENT_CONTROL_UPDATE, back) && !mover.held());
+    mover.place(7, {0, 0, 0}, 0);
+  }
   mover.set_speed(kRun, 100);  // Fast, to keep the test short.
 
   // An L-shaped run: 20 yd east, then 10 yd north.

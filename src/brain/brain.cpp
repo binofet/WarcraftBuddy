@@ -140,7 +140,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
   o.level = self.level, o.unit_class = self.unit_class, o.race = self.race;
   o.moving = mover.moving();
   o.attacking = self.attacking;
-  o.rooted = mover.rooted();
+  o.rooted = mover.rooted() || mover.held();   // Held (feared, charmed, being moved) counts: we cannot walk.
   o.move_remaining_yd = mover.moving() ? mover.remaining_yards() : 0;
   o.run_speed = mover.speed(kRun);
   if (const Entity* me = world.find(self.guid)) {
