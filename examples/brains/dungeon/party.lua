@@ -343,7 +343,11 @@ local function unready(obs, yards, all)
     if m.dead or h.dead then return name .. " dead" end
     if not m.in_view or m.distance > yards then return name .. " far" end
     if m.health < m.max_health * (full and 0.85 or 0.7) then return name .. " hurt" end
-    if m.power_type == 0 and m.max_power > 0 and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35) then
+    -- The healer's mana is waited for; anyone else's for half a minute per
+    -- fight, since one without water left would hold us up for good.
+    if m.power_type == 0 and m.max_power > 0 and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35) and
+       (h.role == "healer" or (memory.thirst or 0) < 120) then
+      if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       return name .. " out of mana"
     end
     if h.busy then return name .. " busy" end
@@ -395,7 +399,7 @@ local function lead_fight(obs, foes)
   for _, unit in ipairs(foes) do memory.fought[unit.guid] = true end
   local r = memory.run
   if not memory.fighting then
-    memory.fighting = obs.time
+    memory.fighting, memory.thirst = obs.time, 0
     count("pulls")
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d plan=%s first=%s", r.pulls, #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
