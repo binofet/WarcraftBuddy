@@ -205,20 +205,28 @@ local function member_fight(obs, foes, role, orders)
   local on_me
   for _, unit in ipairs(foes) do if unit.targeting_me then on_me = on_me or unit end end
   local lead = orders.unit
+  if lead and lead.dead then lead = nil end
+  -- Nobody calls the targets: everyone takes the nearest until that changes.
+  local phase = orders.phase
+  if phase == "down" or not lead then phase = nil end
+  if memory.going and phase ~= "pull" then
+    memory.going = nil
+    if obs.moving then wb.stop() end
+  end
   if role == "healer" then
     if combat.support(obs) then return end
-    if lead and not lead.dead and (lead.distance > 28 or (on_me and lead.distance > 6)) then
+    if lead and (lead.distance > 28 or (on_me and lead.distance > 6)) then
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
     end
-    if on_me or obs.power < obs.max_power * 0.7 then return end
+    if lead and (on_me or obs.power < obs.max_power * 0.7) then return end
   end
   local target = find(foes, orders.target)
-  if not target then target = on_me or (not orders.phase and foes[1]) or (orders.phase == "fight" and foes[1]) or nil end
+  if not target then target = on_me or (phase ~= "pull" and foes[1]) or nil end
   if not target then return true end
   -- Let the tank have it first.
   local fresh = target.target ~= obs.guid and lead and target.target ~= lead.guid and target.health > target.max_health * 0.95
-  if (orders.phase == "pull" and not on_me) or (fresh and orders.phase) then
+  if (phase == "pull" and not on_me) or (fresh and phase) then
     if orders.anchor and not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
     return
   end
