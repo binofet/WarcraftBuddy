@@ -186,6 +186,8 @@ local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 or (keep and keep[item.entry]) then return false end
   local f = wb.item(item.entry)
   if not f or not f.sell_price or f.class == 12 or f.class == 13 or item.quality >= 3 then return false end
+  -- Shirts and tabards are for looks and may be a present: never money for us.
+  if f.inventory_type == 4 or f.inventory_type == 19 then return false end
   if item.quality == 0 then return true end
   if f.class == 0 then
     local kind = provision(item.entry)
