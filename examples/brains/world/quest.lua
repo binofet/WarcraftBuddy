@@ -81,6 +81,20 @@ local function unfinished_items(obs)
   return out
 end
 
+-- Where an item comes from, by the reference index when the harness has one.
+local sources = {}
+local function sources_of(item)
+  if not wb.item_sources then return {} end
+  if not sources[item] then
+    sources[item] = {}
+    for _, s in ipairs(wb.item_sources(item) or {}) do
+      -- Chance 0: one of a set, the odds not given.
+      if (s.chance or 0) == 0 or s.chance >= 4 then table.insert(sources[item], s) end
+    end
+  end
+  return sources[item]
+end
+
 -- Whether a creature kind is known or thought to carry an item we still need.
 local function carries(entry, name, items)
   local q = store()
@@ -112,6 +126,11 @@ function M.prey(obs)
   if #items > 0 then
     for entry, spots in pairs(store().spots) do
       if not kinds[entry] and carries(entry, spots.name, items) then kinds[entry] = true end
+    end
+    for _, need in ipairs(items) do
+      for _, s in ipairs(sources_of(need.item)) do
+        if s.kind == "creature" then kinds[s.entry] = true end
+      end
     end
   end
   return kinds
@@ -251,6 +270,7 @@ local function acceptable(obs, id, level)
   local q = store()
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
+  if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
   return not level or level <= obs.level + 3
 end
 
@@ -396,20 +416,41 @@ function M.fair(obs, unit)
   return not (wrong and obs.tick < wrong) and not class.avoided(obs, unit.guid)
 end
 
+-- How much of a fight a creature is: one of our own level is 1.
+local function weight(obs, unit)
+  return math.max(1 + 0.25 * (unit.level - obs.level), 0.2)
+end
+
+-- How much fight we can take on: cloth less than mail, with friends near more.
+local CLOTH = { [5] = true, [8] = true, [9] = true }
+local function strength(obs)
+  local can = CLOTH[obs.class] and 1.5 or 1.9
+  for _, m in ipairs(obs.party) do
+    if m.in_view and not m.dead and (m.distance or 99) < 30 then can = can + 1.2 end
+  end
+  local fit = obs.health / math.max(obs.max_health, 1)
+  if obs.power_type == 0 then fit = math.min(fit, 0.4 + obs.power / math.max(obs.max_power, 1)) end
+  return can * (0.4 + 0.6 * fit)
+end
+
 -- The creature to pull: near, and with as few others beside it as possible.
+-- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds)
   local best, least
+  local can = strength(obs)
   for _, unit in ipairs(obs.units) do
-    if kinds[unit.entry] and M.fair(obs, unit) then
-      local score = unit.distance + math.max(unit.level - obs.level, 0) * 6
+    if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) then
+      local score = unit.distance + math.max(unit.level - obs.level, 0) * 12
       if unit.dynamic_flags % 16 >= TAPPED_BY_OTHER and unit.dynamic_flags % 16 < 8 then score = score + 60 end
+      local load = weight(obs, unit)
       for _, other in ipairs(obs.units) do
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
-           apart(other, unit) < 12 then
-          score = score + 14
+           apart(other, unit) < 15 then
+          score = score + 30                   -- Two at once is what kills at these levels.
+          load = load + weight(obs, other)
         end
       end
-      if not best or score < least then best, least = unit, score end
+      if load <= can and (not best or score < least) then best, least = unit, score end
     end
   end
   return best
@@ -432,6 +473,12 @@ function M.target(obs)
   return choose(obs, M.prey(obs))
 end
 
+-- Looking for something with no idea where it is: what we pass is worth fighting.
+function M.searching(obs)
+  local at = store().searching
+  return at ~= nil and obs.tick - at < 40
+end
+
 -- Anything alive of about our level: experience when no quest is at hand.
 function M.game(obs)
   local kinds = {}
@@ -443,7 +490,8 @@ end
 
 -- Walks to the nearest ground around `anchor` not yet looked at. Rings grow
 -- outward; when all within `limit` yards has been seen it starts over.
-function M.explore(obs, go, anchor, limit)
+-- `once`: a single look around, leaving the record of what was seen alone.
+function M.explore(obs, go, anchor, limit, once)
   local q = store()
   local goal = q.look
   if goal and goal.map == obs.map then
@@ -471,6 +519,7 @@ function M.explore(obs, go, anchor, limit)
       end
     end
   end
+  if not best and once then return false end
   if not best then
     q.cells = {}
     q.rounds = (q.rounds or 0) + 1
@@ -549,7 +598,15 @@ local function places(obs, quest, add)
       end
     end
   end
-  if #items > 0 then
+  for _, need in ipairs(items) do
+    for _, s in ipairs(sources_of(need.item)) do
+      for _, p in ipairs((s.kind == "object" and wb.object_spawns or wb.spawns)(s.entry, 24) or {}) do
+        add(obs.map, p.x, p.y, p.z)
+        known = true
+      end
+    end
+  end
+  if #items > 0 and not known then
     for entry, spots in pairs(q.spots) do
       if carries(entry, spots.name, items) then
         for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or spots) do add(p.map or obs.map, p.x, p.y, p.z) end
@@ -573,11 +630,19 @@ local function shelved(obs, quest)
   if e.till and obs.tick < e.till then return true end
   if obs.tick - e.at > 4800 then
     e.till, e.at = obs.tick + 14400, obs.tick + 14400
+    e.times = (e.times or 0) + 1
+    if e.times >= 2 and wb.quest_drop and not quest.complete then   -- Twice in vain: make room in the log.
+      wb.log("dropping quest " .. quest.id)
+      wb.quest_drop(quest.id)
+      q.dropped = q.dropped or {}
+      q.dropped[quest.id] = obs.level
+      return true
+    end
     wb.log("putting quest " .. quest.id .. " aside")
     return true
   end
   local facts = wb.quest(quest.id)
-  return not quest.complete and facts ~= nil and facts.level > obs.level + 3
+  return not quest.complete and facts ~= nil and facts.level > obs.level + (CLOTH[obs.class] and 1 or 2)
 end
 
 -- The round: of all the places all our quests point at, the nearest not
@@ -596,11 +661,14 @@ local function round(obs, go)
     local least
     for _, quest in ipairs(obs.quests) do
       if not quest.failed and not shelved(obs, quest) then
+        -- Work above our level waits while there is easier work: 60 yards a level.
+        local facts = not quest.complete and wb.quest(quest.id)
+        local bias = quest.complete and -80 or facts and math.max(facts.level - obs.level, 0) * 60 or 0
         places(obs, quest, function(map, x, y, z)
           if map ~= obs.map then return end
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
-          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) - (quest.complete and 80 or 0)
+          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
             goal = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = quest.complete }
@@ -612,7 +680,21 @@ local function round(obs, go)
   end
   if not goal then return false end
   local state = go(obs, goal, goal.complete and 6 or 12)
-  if state == "going" then return true end
+  if state == "going" then
+    -- The straight line lied: a mountain is in between. Try elsewhere first.
+    local straight = math.sqrt((goal.x - obs.x) ^ 2 + (goal.y - obs.y) ^ 2)
+    if obs.moving and not goal.checked then
+      goal.checked = obs.tick
+    elseif goal.checked and not goal.far and obs.tick - goal.checked >= 4 then
+      goal.far = true
+      if not goal.complete and obs.moving and obs.move_remaining > 2.5 * straight + 150 then
+        q.been[goal.key] = obs.tick + 2400
+        q.goal = nil
+        wb.stop()
+      end
+    end
+    return true
+  end
   q.been[goal.key] = obs.tick + (state == "stuck" and 2400 or 720)
   q.goal = nil
   q.arrived = state == "there" and { quest = goal.quest, tick = obs.tick } or nil
@@ -759,6 +841,14 @@ local function offered(obs, go)
   return true
 end
 
+-- A town's offers, for whoever has just come to it: the known ones first, then
+-- a look round for more. False when the log is full enough or all has been seen.
+function M.survey(obs, go, town, limit)
+  if talk(obs) then return true end
+  if #obs.quests >= 8 then return false end
+  return offered(obs, go) or M.explore(obs, go, town, limit, true)
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
@@ -768,6 +858,7 @@ function M.step(obs, go)
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
     if not quest.failed and not shelved(obs, quest) and
        M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
+      q.searching = obs.tick
       return true
     end
   end

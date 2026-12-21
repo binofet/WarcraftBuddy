@@ -1187,6 +1187,18 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kDropQuest: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      for (uint8_t slot = 0; me && slot < 25; ++slot) {
+        if (me->u32(field::PLAYER_QUEST_LOG + slot * 5u) != a.spell || a.spell == 0) continue;
+        Writer w(1);
+        w.u8(slot);
+        conn_->send(op::CMSG_QUESTLOG_REMOVE_QUEST, w);
+        return 1;
+      }
+      return refused("that quest is not in the log");
+    }
     case brain::kCancelAura: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
@@ -1977,6 +1989,17 @@ std::string Character::ctl(std::string_view command) {
       for (const auto& [x, y] : poi.points) out += strf(" (%d %d)", x, y);
       out += "\n";
     }
+    return out;
+  }
+  if (verb == "sources") {   // sources <item>: what drops or holds it, from the reference index.
+    const ListIndex* index = ListIndex::item_sources();
+    if (!index) return "no item-source index installed (tools/loot.py)\n";
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    std::string out = strf("%zu\n", count / 2);
+    for (size_t i = 0; i + 1 < count; i += 2)
+      out += strf("%s %u  %.2f%%\n", values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x7fffffffu,
+                  values[i + 1] / 100.0);
     return out;
   }
   if (verb == "givers") {   // givers <quest>: who starts and ends it, from the reference index.

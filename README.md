@@ -134,6 +134,9 @@ pages every `wb` process shares.
   `tools/services.py`'s index of the same public data.
 - **Vendor stock.** `wb.vendor_stock(entry)` lists what a vendor sells for money and
   `wb.sellers(item[, max])` the nearest friendly vendors selling an item (`tools/vendors.py`).
+- **Abandoning a quest.** `wb.quest_drop(id)` removes a quest from the log.
+- **Item sources.** `wb.item_sources(item)` lists the creatures and objects that yield an item, likeliest
+  first (`tools/loot.py`, from AzerothCore's public loot tables); `wb ctl <name> sources <item>` shows it.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
