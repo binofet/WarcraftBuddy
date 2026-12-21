@@ -94,5 +94,8 @@ wb.auras = function(g) return g == MOB and { { spell = 99, harmful = true } } or
 local spell = wb.spell
 wb.spell = function(i) return i == 99 and { name = "Freezing Trap Effect", auras = { 12, 0, 0 } } or spell(i) end
 for t = 1, 100 do o, u = w.step() engine.fight(o, u) end
+expect(engine.held(MOB), "held() sees the ice", w)
+wb.auras = real
+expect(not engine.held(MOB), "held() sees it gone on a tick the engine has not run", w)
 expect(before >= 1 and sent == before and back == 1, "the pet leaves a frozen enemy alone", w)
 if bad > 0 then error("failed: " .. bad) end

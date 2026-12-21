@@ -219,11 +219,17 @@ end
 -- Control that any damage ends.
 local BRITTLE = { "Sap", "Freezing Trap Effect", "Freezing Arrow Effect", "Polymorph", "Wyvern Sting", "Repentance",
                   "Hibernate", "Shackle Undead", "Blind", "Gouge" }
-function M.held(guid)
+local function brittle(guid)
   for _, name in ipairs(BRITTLE) do
     if c.aura(guid, name) then return true end
   end
   return false
+end
+
+-- For the policies, which may ask on a tick the engine has not run: read afresh.
+function M.held(guid)
+  aura_cache[guid] = nil
+  return brittle(guid)
 end
 
 -- Blows that land on everything around: not pressed next to somebody asleep.
@@ -233,7 +239,7 @@ local AREA = { ["Thunder Clap"] = true, ["Cleave"] = true, ["Whirlwind"] = true,
 local function sleeper_near(target)
   for _, u in ipairs(obs.units) do
     if u.hostile and not u.dead and (not target or u.guid ~= target.guid) and
-       (u.distance < 10 or target and (u.x - target.x) ^ 2 + (u.y - target.y) ^ 2 < 100) and M.held(u.guid) then
+       (u.distance < 10 or target and (u.x - target.x) ^ 2 + (u.y - target.y) ^ 2 < 100) and brittle(u.guid) then
       return true
     end
   end
@@ -604,7 +610,7 @@ function pet_fight(e)
     wb.pet_mode("defensive")
     memory.pet_mode = pet
   end
-  if M.held(e.guid) then       -- asleep or frozen: a bite would wake it
+  if brittle(e.guid) then      -- asleep or frozen: a bite would wake it
     if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
     return
   end
@@ -689,7 +695,7 @@ function M.control(o, unit)
   begin(o, unit)
   local cls = class_of()
   if not cls or not cls.control or unit.dead then return nil end
-  if M.held(unit.guid) then return "held" end
+  if brittle(unit.guid) then return "held" end
   if not cls.can_control(c, unit) then return nil end
   if c.waiting then return "busy" end
   if is_mounted() then wb.dismount() return "busy" end
