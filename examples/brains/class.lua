@@ -28,6 +28,7 @@
 -- the policy from asking for what it already knows will be refused.
 
 local M = {}
+local bars = include("bars")
 
 local GCD_TICKS = 6          -- 1.5 s at four ticks a second
 local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue", [5] = "priest",
@@ -440,6 +441,7 @@ end
 
 function M.rest(o)
   begin(o, nil)
+  if bars then bars.arrange(o, book, mount) end   -- for whoever watches this character in a game client
   local cls = class_of()
   if not cls then return false end
   -- Casting the mount: hold still until it is done.

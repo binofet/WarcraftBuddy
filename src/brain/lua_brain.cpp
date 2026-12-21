@@ -906,6 +906,38 @@ class LuaBrain final : public Brain {
   static int l_cancel_aura(lua_State* L) {   // wb.cancel_aura(spell id)
     return errand(L, kCancelAura, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
+  // wb.uses() -> { [spell id] = times it has gone off since this process started }.
+  static int l_uses(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    lua_newtable(L);
+    if (book && book->uses)
+      for (const auto& [spell, count] : book->uses()) {
+        lua_pushnumber(L, count);
+        lua_rawseti(L, -2, static_cast<int>(spell));
+      }
+    return 1;
+  }
+  // wb.button(slot) -> id, kind ("spell", "item", "other") of what sits in action-bar slot 1-144, or nil.
+  static int l_button(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    auto slot = static_cast<uint32_t>(luaL_checknumber(L, 1)) - 1;
+    uint32_t b = book && book->button ? book->button(slot) : 0;
+    if (!b) return 0;
+    lua_pushnumber(L, b & 0xffffff);
+    lua_pushstring(L, (b >> 24) == 0 ? "spell" : (b >> 24) == 0x80 ? "item" : "other");
+    return 2;
+  }
+  // wb.set_button(slot, id[, "item"]): put a spell (or item) in action-bar slot 1-144; id 0 clears it.
+  // The server keeps the bars, so a game client logging into this character sees them.
+  static int l_set_button(lua_State* L) {
+    Action a{};
+    a.kind = kSetButton;
+    a.param = static_cast<float>(luaL_checknumber(L, 1) - 1);
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 2));
+    const char* kind = luaL_optstring(L, 3, "spell");
+    a.flags = kind[0] == 'i' ? 0x80 : 0;
+    return finish(L, a);
+  }
   static int l_quest_drop(lua_State* L) {   // wb.quest_drop(quest id): abandon a quest in our log.
     return errand(L, kDropQuest, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
@@ -1403,7 +1435,7 @@ class LuaBrain final : public Brain {
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
