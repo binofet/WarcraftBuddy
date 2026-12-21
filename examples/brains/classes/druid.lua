@@ -1,13 +1,96 @@
--- Druid, Balance. Caster form between fights, where it can mend teammates,
--- Moonkin Form once it fights; roots and steps away from melee, then moon
--- and sun, with the instants spread over every enemy in reach.
+-- Druid, Balance. Caster form at rest, where it can mend teammates, Travel
+-- Form on the run, Moonkin Form once it fights; roots and steps away from
+-- melee, then moon and sun, with the instants spread over every enemy in reach.
 local engine = include("class")
 local M = {}
 
 M.ranged = true
 M.nuke = "Wrath"
 
+-- The form we run in, if we are in one: nothing but its own abilities can be
+-- pressed from it. Moonkin Form is not one of these.
+local RUNNING = { "Travel Form", "Cat Form" }
+local function running(c)
+  for _, name in ipairs(RUNNING) do
+    local a = c.aura(nil, name)
+    if a then return name, a.spell end
+  end
+  return nil
+end
+
+local function leave(spell, c)
+  if not spell or not wb.cancel_aura then return false end
+  wb.cancel_aura(spell)
+  if c then memory.unshaped = c.obs.tick end
+  return true
+end
+
+-- Into a running form. The server refuses to go from one form to another, so
+-- the old one goes first and the new one follows on the next tick; meanwhile
+-- we run on.
+local function shift(c, name)
+  if not c.free or not c.ready(name) then return false end
+  local old = c.aura(nil, "Moonkin Form") or c.aura(nil, "Travel Form") or c.aura(nil, "Cat Form")
+  if old then leave(old.spell) return false end
+  return c.cast(name)
+end
+
+local function flagged(c)
+  return c.carrying or c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag")
+end
+
+-- Speed on foot, where there is no riding: with a flag, in a fight, enemies
+-- near, a short way. Travel Form under the sky; under a roof Cat Form, and
+-- only for Dash or Prowl, since the form itself is no faster.
+local function run(c)
+  local o = c.obs
+  if not o.moving or not (c.known("Travel Form") or c.known("Cat Form")) then return false end
+  local flag = flagged(c)
+  local far = (c.run or 0) > 0 and c.run or (o.move_remaining or 0) > 0 and o.move_remaining or 30
+  if far < 20 and not c.chasing and not flag then return false end
+  -- Left a form a moment ago, to fight, heal or ride: get that done first.
+  if not flag and memory.unshaped and o.tick >= memory.unshaped and o.tick - memory.unshaped < 24 then return false end
+  local near = c.enemies(45)
+  if not flag and not c.chasing and o.in_combat and c.enemies(35) > 0 then return false end
+  local rides = c.mount or (c.mount == nil and o.level >= 40)
+  if rides and far >= 70 and near == 0 and not flag and not o.in_combat then return false end
+  -- Refused for being indoors: no more of it for ten seconds.
+  local last = o.presses[1]
+  if last and last.stage == "failed" and last.reason == 93 and last.spell == c.known("Travel Form") and
+     memory.roofed_on ~= memory.pressed_at then
+    memory.roofed, memory.roofed_on = o.tick, memory.pressed_at
+  end
+  local roof = memory.roofed and o.tick >= memory.roofed and o.tick - memory.roofed < 40
+  local form = running(c)
+  -- On our own and not yet in a fight, creep up on whoever is there; with
+  -- teammates beside us we would only arrive after them.
+  local sneak = not flag and not c.chasing and not o.in_combat and near > 0 and c.mana > 0.4 and c.known("Prowl")
+  for _, u in ipairs(sneak and o.units or {}) do
+    if u.is_player and u.hostile == false and not u.dead and u.distance < 40 then sneak = false end
+  end
+  if sneak and form ~= "Cat Form" then return shift(c, "Cat Form") end
+  if form == "Cat Form" then
+    if (flag or c.chasing or o.in_combat) and c.cast("Dash") then return true end
+    if sneak and not c.has("Prowl") and c.cast("Prowl") then return true end
+    if c.has("Dash") or c.has("Prowl") then return false end
+  end
+  if form == "Travel Form" then return false end
+  if not roof and c.known("Travel Form") then return shift(c, "Travel Form") end
+  if form or not (flag or c.mana > 0.4) then return false end
+  return (flag or c.chasing) and c.ready("Dash") and shift(c, "Cat Form") or false
+end
+
+-- Called by the policy while it runs (class.travel).
+function M.travel(c)
+  return run(c)
+end
+
 function M.support(c)
+  local shape, spell = running(c)
+  if shape then     -- a flag carrier under way keeps running; anyone else stops for the badly hurt
+    if (flagged(c) and c.obs.moving) or c.mana < 0.15 or not c.hurt(0.5) then return false end
+    return leave(spell, c)
+  end
   local form = c.aura(nil, "Moonkin Form")
   if form then      -- no healing in that form: leave it for someone in real trouble
     if not wb.cancel_aura or c.mana < 0.3 or not c.hurt(0.4) or c.pressed_by_melee(8) then return false end
@@ -23,7 +106,16 @@ function M.support(c)
 end
 
 function M.rest(c)
-  return c.buff("Mark of the Wild") or c.buff("Thorns")
+  local o = c.obs
+  local shape, spell = running(c)
+  -- A long ride ahead: nobody gets on a mount in a form, Moonkin Form included.
+  if not o.in_combat and (o.move_remaining or 0) >= 70 and c.enemies(45) == 0 and
+     (c.mount or (c.mount == nil and o.level >= 40)) then
+    local moonkin = c.aura(nil, "Moonkin Form")
+    if leave(spell or (moonkin and moonkin.spell), c) then return true end
+  end
+  if shape then return run(c) end
+  return c.buff("Mark of the Wild") or c.buff("Thorns") or run(c)
 end
 
 -- Each unit is rooted once in twenty seconds: sooner, it hardly lasts.
@@ -50,6 +142,11 @@ end
 
 function M.fight(c)
   local e = c.enemy
+  local shape, spell = running(c)
+  if shape then
+    if c.closing and c.dist > 38 then return false end      -- still on the way there
+    return leave(spell, c)
+  end
   local melee = c.pressed_by_melee(8)
   local dying = e.health < e.max_health * 0.15
   return (c.hp < 0.7 and melee and c.cast("Barkskin"))

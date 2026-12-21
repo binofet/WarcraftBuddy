@@ -303,6 +303,51 @@ struct Action {             // 48 bytes
   uint64_t target;          // A second guid, for actions that need one.
 };
 
+// What a policy can also ask for and the Observation has no room for. A
+// separate block, so nothing that reads an Observation changes: it is built
+// only for a reader that wants it (the recorder), never for a Lua tick.
+constexpr uint32_t kSensesMagic = 0x31534e53;       // "SNS1"
+constexpr uint16_t kSensesVersion = 1;
+constexpr int kSpellSlots = 64;     // The spellbook's buttons, by spell id.
+constexpr int kFullAuraSlots = 12;  // Per unit: our own first, then harmful, then the rest.
+constexpr int kStateSlots = 96;     // World states, by id.
+
+struct ObsSpell {           // 32 bytes
+  uint32_t spell;           // The highest rank known of each spell that can be pressed.
+  float cooldown_s;         // Server-stated cooldown left; 0 when none is known.
+  float since_press_s;      // How long ago we last pressed it, it last launched, and it was
+  float since_launch_s;     //   last refused; -1 when that has not been seen.
+  float since_fail_s;
+  uint32_t cost;            // In power units, for this character.
+  uint16_t cast_ms;
+  uint8_t range;            // Yards.
+  uint8_t fail_reason;      // Of the last refusal.
+  uint8_t power_type;
+  uint8_t pad[3];
+};
+
+struct ObsWorldState {      // 8 bytes
+  uint32_t id;              // 0: slot unused.
+  int32_t value;
+};
+
+struct Senses {
+  uint32_t magic;
+  uint16_t version;
+  uint8_t spell_count;      // Buttons known, which may exceed the slots.
+  uint8_t state_count;      // World states held, likewise.
+  uint32_t size;            // sizeof(Senses)
+  uint32_t channel_spell;   // What we are channelling.
+  uint64_t combo_target;
+  uint64_t pet;             // Our summoned pet, or 0.
+  uint8_t combo_points;
+  uint8_t mounted;
+  uint8_t pad[6];
+  ObsSpell spells[kSpellSlots];
+  ObsAura unit_auras[kUnitSlots][kFullAuraSlots];   // Of Observation::units, slot for slot.
+  ObsWorldState states[kStateSlots];
+};
+
 // Body of a bus::kActions datagram: this header, then `count` Actions.
 struct ActionsHeader {      // 16 bytes
   uint32_t magic;
@@ -330,5 +375,7 @@ static_assert(sizeof(Action) == 48);
 static_assert(sizeof(ObsObject) == 32);
 static_assert(sizeof(ObsBattlefield) == 16);
 static_assert(sizeof(ActionsHeader) == 16);
+static_assert(sizeof(ObsSpell) == 32);
+static_assert(sizeof(Senses) == 40 + 32 * kSpellSlots + 12 * kUnitSlots * kFullAuraSlots + 8 * kStateSlots);
 
 }  // namespace wb::brain

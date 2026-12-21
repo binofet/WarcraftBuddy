@@ -5,6 +5,7 @@
 // number can share a loop, which is how a whole population of background
 // characters fits in a handful of processes.
 #pragma once
+#include <deque>
 #include <array>
 #include <functional>
 #include <memory>
@@ -15,6 +16,7 @@
 #include "base/loop.h"
 #include "bus/bus.h"
 #include "brain/brain.h"
+#include "brain/recorder.h"
 #include "game/caster.h"
 #include "game/config.h"
 #include "game/errands.h"
@@ -246,13 +248,49 @@ class Character : public ActionSink {
   std::string finish_goto(bool ok, NavMap::Path& path, const std::string& error);
   std::string finish_approach(uint64_t guid, float stop_yards, const Vec3& goal, bool ok,
                               NavMap::Path& path, const std::string& error);
+  // What others said where this character could hear it, newest last: the feed an agent reads.
+  struct ChatLine {
+    uint64_t seq, unix_ms, sender;
+    uint8_t type;
+    std::string name, text;
+  };
+  std::deque<ChatLine> chat_;
+  uint64_t chat_seq_ = 0;
   uint64_t route_ticket_ = 0, routes_late_ = 0;
+  std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
+  // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.
+  struct Probe {
+    Vec3 goal{};
+    uint64_t ticket = 0;
+    bool ready = false, ok = false;
+    NavMap::Path path;
+    std::string error;
+  } probe_;
   uint8_t route_kind_ = 0;
   Vec3 route_goal_{};
   uint64_t route_guid_ = 0;
   std::string route_reply_;
   Spectator spectator_;
   ActivityTee activity_{&spectator_};
+  // The training recorder, only while one is running; it listens between the activity counters and the
+  // spectator. What the last one said of itself is kept after it ends.
+  std::unique_ptr<TrainingRecorder> recorder_;
+  std::string last_recording_;
+  rec::Origin action_origin_ = rec::kByHand;
+  std::string record(std::string_view args);
+  void check_recording();
+  void end_recording(const std::string& why);
+  std::string policy_text() const;
+  uint64_t carry_out(const brain::Action& action, std::string* why);
+  // Marks the actions made while it lives as the brain's.
+  struct FromBrain {
+    FromBrain(rec::Origin* at, rec::Origin origin) : at_(at), before_(*at) { *at = origin; }
+    ~FromBrain() { *at_ = before_; }
+    FromBrain(const FromBrain&) = delete;
+    FromBrain& operator=(const FromBrain&) = delete;
+    rec::Origin* at_;
+    rec::Origin before_;
+  };
   uint32_t logins_ = 0;          // Times this process has entered the world as this character.
   std::string discover_text();
   std::unique_ptr<Brain> brain_;

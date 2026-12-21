@@ -2,3 +2,5 @@
 *.conf
 !examples/*.conf
 /local/
+_agent/
+__pycache__/

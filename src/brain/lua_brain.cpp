@@ -927,6 +927,68 @@ class LuaBrain final : public Brain {
     return 1;
   }
   // wb.button(slot) -> id, kind ("spell", "item", "other") of what sits in action-bar slot 1-144, or nil.
+  // wb.xp() -> experience now, experience the next level takes.
+  static int l_xp(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    auto v = book && book->xp ? book->xp() : std::make_pair(0u, 0u);
+    lua_pushnumber(L, v.first);
+    lua_pushnumber(L, v.second);
+    return 2;
+  }
+  // wb.avoid({{x, y, radius}, ...}): every route planned from now on (move_to, approach, wb.path) costs
+  // eight times as much inside these circles, so it goes round them where a way round exists. At most 32;
+  // an empty list or no argument clears them. They last until changed; set them again after a restart.
+  static int l_avoid(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    std::vector<std::array<float, 3>> circles;
+    if (lua_istable(L, 1)) {
+      for (int i = 1; i <= 32; ++i) {
+        lua_rawgeti(L, 1, i);
+        if (!lua_istable(L, -1)) { lua_pop(L, 1); break; }
+        std::array<float, 3> c{};
+        for (int k = 0; k < 3; ++k) {
+          lua_rawgeti(L, -1, k + 1);
+          c[k] = static_cast<float>(lua_tonumber(L, -1));
+          lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        circles.push_back(c);
+      }
+    }
+    if (book && book->avoid) book->avoid(circles);
+    lua_pushnumber(L, static_cast<double>(circles.size()));
+    return 1;
+  }
+  // wb.path(x, y, z) -> {points = {{x, y, z}, ...}, length = yards, partial = bool}, or nil and why.
+  // "planning" means ask again next tick with the same goal: routes are planned off the game loop.
+  // The route starts where the character stands and honours wb.avoid. It moves nobody.
+  static int l_path(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Vec3 goal{static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)),
+              static_cast<float>(luaL_checknumber(L, 3))};
+    std::vector<Vec3> points;
+    float length = 0;
+    bool partial = false;
+    std::string why = "no navigation data";
+    if (!book || !book->path || !book->path(goal, &points, &length, &partial, &why)) {
+      lua_pushnil(L);
+      lua_pushstring(L, why.c_str());
+      return 2;
+    }
+    lua_newtable(L);
+    lua_newtable(L);
+    for (size_t i = 0; i < points.size(); ++i) {
+      lua_newtable(L);
+      lua_pushnumber(L, points[i].x); lua_rawseti(L, -2, 1);
+      lua_pushnumber(L, points[i].y); lua_rawseti(L, -2, 2);
+      lua_pushnumber(L, points[i].z); lua_rawseti(L, -2, 3);
+      lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    lua_setfield(L, -2, "points");
+    lua_pushnumber(L, length); lua_setfield(L, -2, "length");
+    lua_pushboolean(L, partial); lua_setfield(L, -2, "partial");
+    return 1;
+  }
   static int l_button(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     auto slot = static_cast<uint32_t>(luaL_checknumber(L, 1)) - 1;
@@ -1393,8 +1455,10 @@ class LuaBrain final : public Brain {
       // dungeon/ shares class.lua and classes/ with the rest.
       std::string file = brain->dir_ + "/" + name + ".lua";
       if (access(file.c_str(), R_OK) != 0) {
-        std::string above = brain->dir_ + "/../" + name + ".lua";
+        // ... then two up: a character's own edited copy lives in _agent/ under its policy's folder.
+        std::string above = brain->dir_ + "/../" + name + ".lua", higher = brain->dir_ + "/../../" + name + ".lua";
         if (access(above.c_str(), R_OK) == 0) file = above;
+        else if (access(higher.c_str(), R_OK) == 0) file = higher;
       }
       bool ok = read_file(file, &source) && (source.empty() || source[0] != '\x1b') &&
                 luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;
@@ -1453,7 +1517,7 @@ class LuaBrain final : public Brain {
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
