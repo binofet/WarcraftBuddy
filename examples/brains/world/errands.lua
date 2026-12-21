@@ -368,13 +368,17 @@ end
 local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
-  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
-  elseif m.unpaid and spoils >= 3 then n.sell = "strong"
-  elseif spoils >= 4 then n.sell = "weak" end
   local arm, least = condition(obs)
+  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
+  elseif spoils > 0 and arm < 0.2 or m.unpaid and spoils >= 3 then n.sell = "strong"
+  elseif spoils >= 4 then n.sell = "weak" end
   m.broken = arm <= 0 or nil                       -- life.lua keeps a ghost with a broken weapon out of the fight
+  -- Refused for money: armour waits until there is a good deal more, but the
+  -- weapon, cheap at these levels, is asked for again after a few coppers.
   if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
-  if least < 0.9 and obs.money > 0 and not m.unpaid then
+  if m.unpaid_arm and (arm >= 0.9 or obs.money >= m.unpaid_arm + 5) then m.unpaid_arm = nil end
+  local weapon_first = arm < 0.4 and not m.unpaid_arm
+  if least < 0.9 and obs.money > 0 and (not m.unpaid or weapon_first) then
     n.repair = (arm < 0.2 or least < 0.1) and "urgent" or least < 0.4 and "strong"
                or obs.money >= obs.level * 10 and "weak" or nil
   end
@@ -524,17 +528,19 @@ local function mend(obs, job, unit)
   local last = obs.errands[1]
   if last and last.kind == "repair" and last.stage == "failed" and next(job.mended) then
     m.unpaid = obs.money
+    if job.mending_arm then m.unpaid_arm = obs.money end
     return false
   end
   local pick, rank
   for _, item in ipairs(obs.items) do
     if item.worn and (item.max_durability or 0) > 0 and item.durability < item.max_durability and not job.mended[item.guid] then
-      local r = (item.slot >= 15 and 0 or 10) + item.durability / item.max_durability
+      local r = (item.slot == (obs.class == 3 and 17 or 15) and 0 or item.slot >= 15 and 5 or 10) + item.durability / item.max_durability
       if not pick or r < rank then pick, rank = item, r end
     end
   end
   if not pick then return false end
   job.mended[pick.guid] = true
+  job.mending_arm = pick.slot == (obs.class == 3 and 17 or 15)
   m.deaths = 0
   wb.repair(unit.guid, pick.guid)
   return true
