@@ -321,6 +321,8 @@ end
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
 local function lessons_due(obs, m)
+  -- Every class has lessons every other level: a gap this wide came from the wrong teacher.
+  if m.next_level and m.next_level > obs.level + 6 then m.trained, m.owed, m.next_level, m.next_cost = nil, nil, nil, nil end
   if not m.trained then return obs.money >= (obs.level < 4 and 10 or 95) end
   if m.owed and obs.money >= m.owed then return true end
   if m.next_level then return obs.level >= m.next_level and obs.money >= (m.next_cost or 0) end
@@ -329,7 +331,7 @@ end
 
 -- Money put by for lessons that are due or nearly so; food comes after.
 local function purse(obs, m)
-  local put_by = m.owed or 0
+  local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
   if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
   return math.max(obs.money - put_by, 0)
 end
@@ -394,7 +396,7 @@ local function needs(obs, keep)
   local weapon_first = arm < 0.4 and not m.unpaid_arm
   if least < 0.9 and obs.money > 0 and (not m.unpaid or weapon_first) then
     n.repair = (arm < 0.2 or least < 0.1) and "urgent" or least < 0.4 and "strong"
-               or obs.money >= obs.level * 10 and "weak" or nil
+               or purse(obs, m) >= obs.level * 10 and "weak" or nil
   end
   if lessons_due(obs, m) then
     n.train = m.next_level and obs.level >= m.next_level + 2 and "urgent" or "strong"
@@ -494,6 +496,18 @@ local function take_lesson(obs, job, unit)
   if not list or list.npc ~= unit.guid or #list.spells == 0 then
     if obs.tick - job.asked < 20 then return true end
     -- No answer: this one teaches some other class.
+    m.bad[job.entry] = true
+    job.wanted.train = nil
+    return true
+  end
+  -- A pet trainer wears the class trainer's flag and answers with one lesson
+  -- for level 20. Ours has something we know or could learn by now.
+  local ours = false
+  for _, s in ipairs(list.spells) do
+    if s.state ~= "unavailable" or s.level <= obs.level then ours = true break end
+  end
+  if not ours then
+    wb.log((job.name or job.entry) .. " does not teach us")
     m.bad[job.entry] = true
     job.wanted.train = nil
     return true
