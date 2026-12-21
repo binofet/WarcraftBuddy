@@ -137,7 +137,8 @@ local function awake(foes, sleeper)
 end
 
 -- The leader's choice of sleeper: a caster if there is one, never a boss,
--- never the kill target, never a kind that has refused before.
+-- never the kill target, only a kind the spell works on.
+local SLEEPS = { [1] = true, [7] = true, [8] = true }   -- beast, humanoid, critter
 local function choose_sleeper(obs, foes)
   local someone = false
   for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
@@ -146,8 +147,9 @@ local function choose_sleeper(obs, foes)
   if #foes < 3 then return nil end
   local best
   for _, unit in ipairs(foes) do
+    local kind = wb.creature(unit.entry)
     local fine = unit.guid ~= memory.target and unit.health > unit.max_health * 0.8 and
-                 unit.max_health < obs.max_health * 4 and not (memory.sleepless and memory.sleepless[unit.entry])
+                 unit.max_health < obs.max_health * 4 and kind ~= nil and SLEEPS[kind.type] == true
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
   return best and best.guid
@@ -158,13 +160,6 @@ local function put_to_sleep(obs, foes, guid)
   local spell = CONTROL[obs.class]
   local unit = spell and find(foes, guid)
   if not unit or not camp.known(spell) then return false end
-  local last = obs.presses[1]
-  if last and last.spell == camp.known(spell) and last.stage == "failed" and last.reason_name and
-     string.find(last.reason_name, "target") and memory.told_sleepless ~= last.id then
-    memory.told_sleepless = last.id
-    wb.tell_party("sleepless " .. unit.entry)
-    return false
-  end
   if camp.aura(unit.guid, spell) or unit.distance > 28 then return false end
   return camp.press(obs, spell, unit.guid)
 end
@@ -388,7 +383,7 @@ local function lead_inside(obs, foes)
     return
   end
 
-  if camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
+  if camp.shield(obs) or camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
   form(obs)
   local stop = here.stops[memory.stop]
   local pack, others = field.pack(obs, 34, skipped(obs))
@@ -560,9 +555,6 @@ function on_message(peer, text)
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11] }
-  elseif words[1] == "sleepless" and tonumber(words[2]) then
-    memory.sleepless = memory.sleepless or {}
-    memory.sleepless[tonumber(words[2])] = true
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end

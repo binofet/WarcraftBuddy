@@ -5,7 +5,7 @@ local M = {}
 
 local function pending(obs)
   local last = obs.presses[1]
-  return obs.casting_spell ~= nil or (last and last.age < 3 and (last.stage == "sent" or last.stage == "started")) or false
+  return obs.casting_spell ~= nil or wb.channeling() ~= nil or (last and last.age < 3 and (last.stage == "sent" or last.stage == "started")) or false
 end
 
 -- The highest rank known of a spell, by name.
@@ -136,6 +136,21 @@ function M.care(obs, role)
   end
   if M.known("Conjure Water") and obs.free_slots > 0 and stock(obs, 85) < 10 and M.press(obs, "Conjure Water") then return true end
   return false
+end
+
+-- A tank wears a shield when it has one, with a one-hander beside it.
+function M.shield(obs)
+  if obs.in_combat then return false end
+  local sword, shield
+  for _, item in ipairs(obs.items) do
+    if item.inventory_type == 14 then shield = item
+    elseif item.inventory_type == 13 or item.inventory_type == 21 then sword = item end
+  end
+  if not sword or not shield or (sword.worn and shield.worn) then return false end
+  if memory.armed and obs.tick >= memory.armed and obs.tick - memory.armed < 12 then return true end
+  memory.armed = obs.tick
+  if not sword.worn then wb.equip(sword.guid, 15) else wb.equip(shield.guid, 16) end
+  return true
 end
 
 function M.busy(obs) return pending(obs) end
