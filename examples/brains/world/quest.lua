@@ -396,20 +396,39 @@ function M.fair(obs, unit)
   return not (wrong and obs.tick < wrong) and not class.avoided(obs, unit.guid)
 end
 
+-- How much of a fight a creature is: one of our own level is 1.
+local function weight(obs, unit)
+  return math.max(1 + 0.25 * (unit.level - obs.level), 0.2)
+end
+
+-- How much fight we can take on: cloth less than mail, with friends near more.
+local CLOTH = { [5] = true, [8] = true, [9] = true }
+local function strength(obs)
+  local can = CLOTH[obs.class] and 1.8 or 2.3
+  for _, m in ipairs(obs.party) do
+    if m.in_view and not m.dead and (m.distance or 99) < 30 then can = can + 1.2 end
+  end
+  return can
+end
+
 -- The creature to pull: near, and with as few others beside it as possible.
+-- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds)
   local best, least
+  local can = strength(obs)
   for _, unit in ipairs(obs.units) do
     if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) then
       local score = unit.distance + math.max(unit.level - obs.level, 0) * 12
       if unit.dynamic_flags % 16 >= TAPPED_BY_OTHER and unit.dynamic_flags % 16 < 8 then score = score + 60 end
+      local load = weight(obs, unit)
       for _, other in ipairs(obs.units) do
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
            apart(other, unit) < 15 then
           score = score + 30                   -- Two at once is what kills at these levels.
+          load = load + weight(obs, other)
         end
       end
-      if not best or score < least then best, least = unit, score end
+      if load <= can and (not best or score < least) then best, least = unit, score end
     end
   end
   return best
@@ -596,11 +615,14 @@ local function round(obs, go)
     local least
     for _, quest in ipairs(obs.quests) do
       if not quest.failed and not shelved(obs, quest) then
+        -- Work above our level waits while there is easier work: 60 yards a level.
+        local facts = not quest.complete and wb.quest(quest.id)
+        local bias = quest.complete and -80 or facts and math.max(facts.level - obs.level, 0) * 60 or 0
         places(obs, quest, function(map, x, y, z)
           if map ~= obs.map then return end
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
-          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) - (quest.complete and 80 or 0)
+          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
             goal = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = quest.complete }

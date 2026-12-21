@@ -7,6 +7,8 @@
 -- side.hubs: list of { map=, x=, y=, z=, from=, to=, name=, race= }, places with quests
 --            for levels from..to (race: only for characters of that race).
 --
+-- side.mates: guid -> name of our other characters, to group up with when they meet.
+--
 -- side.home: race -> where its characters begin.
 --
 -- State is in memory.life; memory.stats counts what the leads measure.
@@ -16,6 +18,7 @@ local class = include("class")
 local combat = include("combat")
 local quest = include("quest")
 local pvp = include("pvp")
+local band = include("band")
 
 local function optional(name)
   local ok, module = pcall(include, name)
@@ -95,6 +98,9 @@ local function recover(obs)
   if not obs.ghost then
     if not s.died then
       s.died = true
+      -- Dead again so soon: whatever did it stands around the body.
+      s.again = s.died_at ~= nil and obs.tick - s.died_at < 1200
+      s.died_at = obs.tick
       memory.stats.deaths = memory.stats.deaths + 1
       wb.log("died at level " .. obs.level)
     end
@@ -105,7 +111,7 @@ local function recover(obs)
   local corpse = obs.corpse
   -- Seven minutes a ghost: take the spirit healer. Up to level ten that leaves
   -- no sickness, so a long walk back is not worth it either.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and corpse and corpse.distance > 150)
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or corpse and corpse.distance > 150))
   if long or not corpse or not corpse.same_map then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer and (s.healer_tries or 0) < 8 then
@@ -324,6 +330,8 @@ local function live(obs, side)
       if unit.guid == s.foe and not unit.dead and engage(obs, unit) then return "fight" end
     end
   end
+  local friend = band.assist(obs)
+  if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if loot(obs) then return "loot" end
   if rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
@@ -360,6 +368,7 @@ function M.decide(obs, side)
     s.why = nil
     quest.explain(obs)
   end
+  band.step(obs, side.mates)
   local doing = live(obs, side)
   local n = memory.stats
   n.ticks = n.ticks + 1
