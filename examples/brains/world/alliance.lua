@@ -25,6 +25,7 @@ local side = {
 
 function decide(obs)
   if memory.resting then return end
+  memory.shown = obs
   life.decide(obs, side)
 end
 
@@ -37,6 +38,13 @@ function on_input(text)
     memory.resting = nil
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif text == "why" then               -- What it makes of each creature in view.
+    local quest = include("quest")
+    local kinds = quest.prey(memory.shown)
+    for _, u in ipairs(memory.shown.units) do
+      wb.log(string.format("why %s %d lvl %d %.0fyd wanted=%s fair=%s npc=%d flags=%d dyn=%d", u.name or "?", u.entry, u.level,
+        u.distance, tostring(kinds[u.entry]), tostring(quest.fair(memory.shown, u)), u.npc_flags, u.unit_flags, u.dynamic_flags))
+    end
   else
     error("unknown input: " .. text)
   end
