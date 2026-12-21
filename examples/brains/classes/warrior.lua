@@ -1,24 +1,179 @@
--- Warrior, Battle Stance. Charge in, keep Rend and Hamstring up, Mortal
--- Strike on cooldown, Execute under a fifth, spend spare rage on Heroic Strike.
+-- Warrior. Lives in Battle Stance and steps into Berserker Stance only to
+-- Pummel a cast or Intercept something running away. Mortal Strike on
+-- cooldown, Overpower and Victory Rush the moment they light up, Hamstring
+-- on players, Execute under a fifth.
 local M = {}
 
+local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
+local NOW = { off_gcd = true }
+-- Attacks that wait for the next swing are never answered before it lands,
+-- so like Auto Shot they must not hold the other buttons back.
+local NEXT_SWING = { off_gcd = true, repeating = true }
+
+-- What kinds of control a unit is under, from what its harmful auras do.
+local KIND = { [5] = "lost", [7] = "lost", [12] = "stun", [26] = "root", [33] = "slow" }
+local kinds = {}
+local function afflicted(guid)
+  local found = {}
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      local k = kinds[a.spell]
+      if k == nil then
+        local f = wb.spell(a.spell)
+        k = {}
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind then k[#k + 1] = kind end
+        end
+        kinds[a.spell] = k
+      end
+      for _, kind in ipairs(k) do found[kind] = true end
+    end
+  end
+  return found
+end
+
+-- Whether a passive ability has been learned (the engine's book leaves them out).
+local passives, passives_of = {}, -1
+local function trained(name)
+  local n = wb.spell_count()
+  if n ~= passives_of then
+    passives, passives_of = {}, n
+    for _, s in ipairs(wb.spellbook() or {}) do
+      if s.passive then passives[s.name] = true end
+    end
+  end
+  return passives[name] == true
+end
+
+local function in_reach(c, name)
+  local range = c.range(name)
+  return range and c.dist <= math.max(range, 5) - 0.5
+end
+
+-- Ticks since something we noted down; large if never.
+local function since(c, key)
+  local at = memory[key]
+  return at and c.obs.tick >= at and c.obs.tick - at or 9999
+end
+
+-- Whether we know that spell to be cooling down, whatever our rage.
+local function on_cooldown(name, c)
+  local id = c.known(name)
+  local cool = id and memory.cool and memory.cool[id]
+  return id ~= nil and (wb.cooldown(id) > 0 or cool ~= nil and c.obs.tick < cool)
+end
+
+-- Presses a spell that only works in one stance, changing stance first when
+-- that is needed. Changing keeps ten rage, enough for Pummel or Intercept,
+-- with Stance Mastery and none at all without it: then it is not worth it.
+local function from(c, stance, name, target, opts)
+  if c.has(stance) or not c.known(stance) then return c.cast(name, target, opts) end
+  if stance ~= "Battle Stance" and not trained("Stance Mastery") then return false end
+  if not c.ready(name) or not (c.free or opts and opts.off_gcd) then return false end
+  if since(c, "stance_at") < 8 then return false end
+  if not c.cast(stance, nil, NOW) then return false end
+  memory.stance_at = c.obs.tick
+  return true
+end
+
+-- The nearest enemy in arm's reach with enough of a cast left to stop:
+-- changing stance on the way takes about another half second.
+local function caster_at_hand(c)
+  local enough = c.has("Berserker Stance") and 0.3 or 1.1
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.distance <= 4.5 and unit.casting_spell and
+       (unit.cast_remaining or 0) > enough then
+      return unit
+    end
+  end
+  return nil
+end
+
+function M.rest(c)
+  return (c.known("Battle Stance") and not c.has("Battle Stance") and c.cast("Battle Stance", nil, NOW)) or false
+end
+
 function M.fight(c)
-  local e = c.enemy
+  local e, o = c.enemy, c.obs
   if c.has("Bladestorm") then return false end   -- nothing else can be pressed while it spins
+  local me = afflicted(o.guid)
+  if me.stun then return c.cast("Every Man for Himself", nil, NOW) end
+  if me.lost then
+    return c.cast("Berserker Rage", nil, NOW) or c.cast("Every Man for Himself", nil, NOW)
+        or c.cast("Will of the Forsaken", nil, NOW)
+  end
+
+  local close = c.dist <= 5
+  local it = afflicted(e.guid)
   local crowd = c.enemies(8) >= 2
-  return (not c.obs.in_combat and c.cast("Charge", e))
-      or (c.dist <= 8 and c.power < 300 and c.cast("Bloodrage"))
-      or (c.hp < 0.4 and c.dist <= 8 and c.cast("Retaliation"))
-      or c.cast("Victory Rush", e)
+  local casting = c.power >= 100 and caster_at_hand(c)
+  -- A full rage bar is worth more than stopping a damage spell, not more than stopping a heal.
+  if casting and (c.has("Berserker Stance") or c.power <= 250 or HEALER[casting.class]) and
+     from(c, "Berserker Stance", "Pummel", casting, NOW) then return true end
+
+  -- Getting to it.
+  -- Both leaps want it in front of us; on a bent route it often is not yet.
+  local ahead = math.abs(e.bearing or 0) < 1
+  if c.dist >= 8 then
+    if not o.in_combat and ahead then
+      if from(c, "Battle Stance", "Charge", e) then return true end
+    elseif o.in_combat and c.dist <= 24 and c.ready("Intercept") and trained("Stance Mastery") and c.ready("Bloodrage") and c.power < 100 and c.hp > 0.4 then
+      return c.cast("Bloodrage", nil, NOW)
+    elseif o.in_combat and ahead and c.dist <= 23 and c.dist >= 12 and c.power >= 100 and from(c, "Berserker Stance", "Intercept", e) then
+      return true
+    end
+  end
+  -- Back to where everything else works, but not at once: Mortal Strike,
+  -- Hamstring and Execute work here too, another Pummel may be wanted, and
+  -- the change costs all but ten rage.
+  local battle = not c.has("Berserker Stance")
+  local dodged = c.combo(e) > 0 or c.has("Taste for Blood")
+  if not battle and since(c, "stance_at") >= 16 and (c.power <= 150 or dodged and c.power < 300) and c.cast("Battle Stance", nil, NOW) then
+    memory.stance_at = o.tick
+    return true
+  end
+
+  -- Staying alive.
+  if (c.hp < 0.5 and c.enemies(8) >= 2 or c.hp < 0.3 and close) and c.cast("Intimidating Shout", e) then return true end
+  if battle and c.hp < 0.4 and c.pressed_by_melee(8) and c.cast("Retaliation") then return true end
+
+  if c.dist <= 8 then
+    if c.power < 300 and c.hp > 0.35 and c.cast("Bloodrage", nil, NOW) then return true end
+    if e.health > e.max_health * 0.4 and (c.cast("Blood Fury", nil, NOW) or c.cast("Berserking", nil, NOW)) then
+      return true
+    end
+  end
+  local slowed = it.slow or it.root or it.stun
+  -- Rend, Hamstring on something standing still and the shouts wait while
+  -- Mortal Strike is ready and only lacks the rage: they would spend it first, every time.
+  local rich = not c.known("Mortal Strike") or c.power >= 400 or on_cooldown("Mortal Strike", c)
+  local runs = e.is_player and not slowed and in_reach(c, "Hamstring")
+  return (c.has("Victorious") and c.cast("Victory Rush", e))
+      or (runs and e.moving and c.dot("Hamstring", e))
       or (e.health < e.max_health * 0.2 and c.cast("Execute", e))
-      or (crowd and (c.cast("Sweeping Strikes") or c.cast("Bladestorm")))
+      -- A dodge hands us a combo point on whoever dodged: that is Overpower's light.
+      or (battle and dodged and c.cast("Overpower", e))
+      or (battle and crowd and close and (c.cast("Sweeping Strikes") or c.cast("Bladestorm")))
       or c.cast("Mortal Strike", e)
-      or c.cast("Overpower", e)
-      or c.dot("Rend", e)
-      or (e.is_player and c.dot("Hamstring", e))
-      or (c.dist <= 8 and c.buff("Battle Shout"))
-      or (crowd and c.cast("Thunder Clap"))
-      or (c.power >= 600 and c.cast("Heroic Strike", e))
+      or c.cast("Bloodthirst", e)
+      or (rich and runs and c.dot("Hamstring", e))
+      or (rich and battle and e.health > e.max_health * 0.3 and c.dot("Rend", e))
+      or ((rich or c.power < 150) and c.dist <= 8 and c.buff("Battle Shout"))
+      or (rich and battle and crowd and c.cast("Thunder Clap"))
+      or M.spare(c, e, crowd)
+end
+
+-- Rage we would otherwise lose goes into the next swing, once a swing.
+function M.spare(c, e, crowd)
+  local o = c.obs
+  if c.power < 600 or c.dist > 5 then return false end
+  if memory.swung and o.tick >= memory.swung and o.tick - memory.swung < 12 then return false end
+  if (crowd and c.cast("Cleave", e, NEXT_SWING)) or c.cast("Heroic Strike", e, NEXT_SWING) then
+    memory.swung = o.tick
+    return true
+  end
+  return false
 end
 
 return M
