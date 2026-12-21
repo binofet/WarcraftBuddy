@@ -92,9 +92,35 @@ local function through(obs, points, place)
   end
 end
 
+-- Ground with no way off it: stuck three times within a few steps. The
+-- hearthstone is the way out. True while it is being cast.
+local HEARTHSTONE, HOME_SPELL = 6948, 8690
+local function trapped(obs, s)
+  local t = s.trap
+  if t and flat(t.x, t.y, obs.x, obs.y) < 25 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
+  else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
+  t.at = obs.tick
+  if t.n < 3 or wb.cooldown(HOME_SPELL) > 0 then return false end
+  for _, item in ipairs(obs.items) do
+    if item.entry == HEARTHSTONE then
+      wb.log(string.format("no way off %.0f %.0f %.0f: the hearthstone", obs.x, obs.y, obs.z))
+      wb.stop()
+      wb.use_item(item.guid)
+      s.homing, s.trap = obs.tick, nil
+      return true
+    end
+  end
+  return false
+end
+
 function M.to(obs, place, within)
   local s = state()
   within = within or 5
+  if s.homing then                                -- Ten seconds' cast: hold still.
+    if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
+       (obs.casting_spell or obs.tick - s.homing < 6) then return "going" end
+    s.homing = nil
+  end
   if place.map and place.map ~= obs.map then return "stuck" end   -- no transports in the harness yet
   local left = M.distance(obs, place)
   if left <= within and (not place.z or math.abs(place.z - obs.z) < 12) then
@@ -119,6 +145,7 @@ function M.to(obs, place, within)
       wb.log(string.format("stuck at %d %.0f %.0f %.0f on the way to %.0f %.0f %.0f",
                            obs.map, obs.x, obs.y, obs.z, place.x, place.y, place.z or 0))
       s.x = nil
+      if trapped(obs, s) then return "going" end
       return "stuck"
     end
     sidestep(obs, s)
