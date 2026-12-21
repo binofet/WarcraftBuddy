@@ -1109,9 +1109,10 @@ class LuaBrain final : public Brain {
   // wb.spawns(entry[, max]) -> where that kind of creature stands on our map, nearest first:
   // { {x=, y=, z=, distance=}, ... }. From reference world data, so a point may be empty or
   // moved on this realm; nil when the index is not installed.
-  static int l_spawns(lua_State* L) {
+  static int l_spawns(lua_State* L) { return spawn_list(L, Spawns::get()); }
+  static int l_object_spawns(lua_State* L) { return spawn_list(L, Spawns::objects()); }
+  static int spawn_list(lua_State* L, const Spawns* spawns) {
     LuaBrain* brain = self(L);
-    const Spawns* spawns = Spawns::get();
     if (!spawns) return 0;
     size_t count = 0;
     const SpawnPoint* points = spawns->find(static_cast<uint32_t>(luaL_checknumber(L, 1)), &count);
@@ -1135,6 +1136,40 @@ class LuaBrain final : public Brain {
       set(L, "z", static_cast<double>(p->z));
       set(L, "distance", std::sqrt(static_cast<double>(d2)));
       lua_rawseti(L, -2, ++k);
+    }
+    return 1;
+  }
+  // wb.quest_givers(quest) -> { {kind="creature"|"object", entry=, ender=true|false}, ... } or nil.
+  static int l_quest_givers(lua_State* L) {
+    const ListIndex* index = ListIndex::quest_people();
+    if (!index) return 0;
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(luaL_checknumber(L, 1)), &count);
+    lua_createtable(L, static_cast<int>(count), 0);
+    for (size_t i = 0; i < count; ++i) {
+      lua_createtable(L, 0, 3);
+      set(L, "kind", values[i] & 0x80000000u ? "object" : "creature");
+      set(L, "entry", static_cast<double>(values[i] & 0x3fffffffu));
+      set(L, "ender", (values[i] & 0x40000000u) != 0);
+      lua_rawseti(L, -2, static_cast<int>(i) + 1);
+    }
+    return 1;
+  }
+  // wb.quests_of(entry[, "object"]) -> { {quest=, ender=true|false}, ... }: what that giver starts and ends.
+  static int l_quests_of(lua_State* L) {
+    const ListIndex* index = ListIndex::giver_quests();
+    if (!index) return 0;
+    uint32_t key = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    const char* kind = luaL_optstring(L, 2, "creature");
+    if (kind[0] == 'o') key |= 0x80000000u;
+    size_t count = 0;
+    const uint32_t* values = index->find(key, &count);
+    lua_createtable(L, static_cast<int>(count), 0);
+    for (size_t i = 0; i < count; ++i) {
+      lua_createtable(L, 0, 2);
+      set(L, "quest", static_cast<double>(values[i] & 0x3fffffffu));
+      set(L, "ender", (values[i] & 0x40000000u) != 0);
+      lua_rawseti(L, -2, static_cast<int>(i) + 1);
     }
     return 1;
   }
@@ -1283,7 +1318,7 @@ class LuaBrain final : public Brain {
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
-        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"object", l_object}};
+        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);

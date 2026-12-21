@@ -1310,7 +1310,7 @@ std::string Character::loots_text() {
     for (const LootItem& item : a.items) {
       const ItemName* name = Names::get().item(item.item);
       out += strf(", %ux %s%s", item.count, name ? name->name.c_str() : strf("item %u", item.item).c_str(),
-                  item.taken ? "" : " (not taken)");
+                  item.taken ? "" : strf(" (not taken, slot type %u)", item.slot_type).c_str());
     }
     if (a.inventory_errors) out += strf(", %u refused by the bags", a.inventory_errors);
     if (!a.note.empty()) out += " (" + a.note + ")";
@@ -1969,8 +1969,19 @@ std::string Character::ctl(std::string_view command) {
     }
     return out;
   }
-  if (verb == "spawns") {   // spawns <entry>: where that kind stands on this map, nearest first.
-    const Spawns* spawns = Spawns::get();
+  if (verb == "givers") {   // givers <quest>: who starts and ends it, from the reference index.
+    const ListIndex* index = ListIndex::quest_people();
+    if (!index) return "no quest index installed (tools/quests.py)\n";
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    std::string out = strf("%zu\n", count);
+    for (size_t i = 0; i < count; ++i)
+      out += strf("%s %s %u\n", values[i] & 0x40000000u ? "ends at" : "starts at",
+                  values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x3fffffffu);
+    return out;
+  }
+  if (verb == "spawns" || verb == "ospawns") {   // spawns <entry> (creatures), ospawns <entry> (objects): nearest first.
+    const Spawns* spawns = verb == "spawns" ? Spawns::get() : Spawns::objects();
     if (!spawns) return "no spawn index installed (tools/spawns.py)\n";
     size_t count = 0;
     const SpawnPoint* points = spawns->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);

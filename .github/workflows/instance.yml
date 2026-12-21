@@ -1,0 +1,19 @@
+name: Instance offline
+on:
+  pull_request:
+    paths:
+      - examples/brains/instance.lua
+      - tests/instance.cpp
+      - .github/workflows/instance.yml
+permissions:
+  contents: read
+jobs:
+  instance:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build
+      - run: cmake --build build --target wb_selftest wb_instance_test --parallel 2
+      - run: ctest --test-dir build --output-on-failure
