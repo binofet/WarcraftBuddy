@@ -468,6 +468,21 @@ local function give_up(obs, job, why)
   return false
 end
 
+-- What to spend scarce coppers on first: 0 for what hurts, 1 for what heals or
+-- protects, 2 for the rest. By the effects, so it holds for every class.
+local HURTS = { [2] = true, [9] = true, [17] = true, [31] = true, [58] = true, [121] = true }
+local function merit(id)
+  local f = wb.spell(id)
+  if not f then return 2 end
+  local best = 2
+  for i = 1, 3 do
+    local effect, aura = f.effects and f.effects[i], f.auras and f.auras[i]
+    if HURTS[effect] or aura == 3 or aura == 53 then return 0 end
+    if effect == 10 or aura == 8 or aura == 22 or aura == 69 or aura == 99 or aura == 13 then best = 1 end
+  end
+  return best
+end
+
 local function take_lesson(obs, job, unit)
   local m = state()
   local list = wb.trainer_spells()
@@ -483,22 +498,31 @@ local function take_lesson(obs, job, unit)
     job.wanted.train = nil
     return true
   end
-  local owed, next_level, next_cost = nil, nil, nil
+  local owed, next_level, next_cost, open = nil, nil, nil, {}
   for _, s in ipairs(list.spells) do
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
     end
     if s.state == "available" and not (job.learned and job.learned[s.spell]) then
-      if s.cost <= obs.money then
-        job.learned = job.learned or {}
-        job.learned[s.spell] = true
-        wb.log("learning " .. (s.name or s.spell))
-        wb.learn(s.spell)
-        job.asked = nil         -- One lesson may open the next: look again.
-        return true
-      elseif not owed or s.cost < owed then owed = s.cost end
+      open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = merit(s.spell) }
     end
   end
+  table.sort(open, function(a, b)
+    if a.merit ~= b.merit then return a.merit < b.merit end
+    if a.cost ~= b.cost then return a.cost < b.cost end
+    return a.spell < b.spell
+  end)
+  -- The first one we cannot pay is saved for, not passed over for a lesser one.
+  local s = open[1]
+  if s and s.cost <= obs.money then
+    job.learned = job.learned or {}
+    job.learned[s.spell] = true
+    wb.log(string.format("learning %s for %d (merit %d)", s.name or s.spell, s.cost, s.merit))
+    wb.learn(s.spell)
+    job.asked = nil             -- One lesson may open the next: look again.
+    return true
+  end
+  if s then owed = s.cost wb.log(string.format("saving for %s, %d", s.name or s.spell, s.cost)) end
   m.trained, m.owed, m.next_level, m.next_cost = obs.level, owed, next_level, next_cost
   job.wanted.train = nil
   return true
