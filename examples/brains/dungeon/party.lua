@@ -12,6 +12,7 @@
 --   walk    on to the next stop
 --   pull    the leader fetches a pack; the others wait at `anchor`
 --   fight
+--   down    the leader is dead; the others hold where they are
 --   leave   out through the portal, then a new party for a new copy
 memory = memory or {}
 memory.heard = memory.heard or {}
@@ -58,6 +59,15 @@ local function go(obs, place)
     memory.moaned = obs.tick
     say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", place.x, place.y, place.z, why))
   end
+end
+
+-- A fight ends a walk: what is on us runs along otherwise.
+local function engage(obs, target)
+  if memory.going then
+    memory.going = nil
+    if obs.moving then wb.stop() end
+  end
+  combat.fight(obs, target)
 end
 
 -- Through a portal. The trigger fires on stepping in, so if we stand in it
@@ -181,7 +191,7 @@ local function tank_fight(obs, foes)
   -- Rage is threat: it is never saved while something is hitting us.
   if target.distance < 5 and obs.power >= 250 and
      (camp.press(obs, "Sunder Armor", target.guid) or camp.press(obs, "Heroic Strike", target.guid)) then return end
-  combat.fight(obs, target)
+  engage(obs, target)
 end
 
 -- A runner at the end of its life is left to the ranged: chasing it finds its friends.
@@ -213,7 +223,7 @@ local function member_fight(obs, foes, role, orders)
     return
   end
   if running_away(target) and (obs.class == 1 or obs.class == 4) then return end
-  combat.fight(obs, target)
+  engage(obs, target)
 end
 
 -- --------------------------------------------------------------- leading
@@ -269,10 +279,13 @@ local function form(obs)
 end
 
 -- Why the party cannot move on, or nil. `yards`: how close all must be.
-local function unready(obs, yards)
+local function unready(obs, yards, all)
   if obs.health < obs.max_health * 0.75 then return "tank hurt" end
   for _, name in ipairs(expected(obs)) do
     local m, h = member(obs, name), memory.heard[name]
+    -- On the last stretch to the door one who is still far behind is not waited for.
+    local behind = not all and obs.map ~= here.map and (not m or h.map ~= obs.map or (m.distance or 999) > 250)
+    if not behind then
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
     if m.dead or h.dead then return name .. " dead" end
@@ -282,6 +295,7 @@ local function unready(obs, yards)
       return name .. " out of mana"
     end
     if h.busy then return name .. " busy" end
+    end
   end
 end
 
@@ -347,7 +361,9 @@ local function lead_fight(obs, foes)
   tank_fight(obs, awake(foes, sleeper))
 end
 
-local function lead_inside(obs, foes)
+-- Clearing the way, inside or on the last stretch outside. `goal`: where to,
+-- when not to the next stop.
+local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
   if #foes > 0 then return lead_fight(obs, foes) end
@@ -385,7 +401,7 @@ local function lead_inside(obs, foes)
 
   if camp.shield(obs) or camp.dress(obs) or camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
   form(obs)
-  local stop = here.stops[memory.stop]
+  local stop = goal or here.stops[memory.stop]
   local pack, others = field.pack(obs, 34, skipped(obs))
   local why = unready(obs, pack and 22 or 30)
   if why then
@@ -413,7 +429,7 @@ local function lead_inside(obs, foes)
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1])
   end
-  if near(obs, stop, 9) then
+  if not goal and near(obs, stop, 9) then
     say(obs, string.format("stop %d reached: %s", memory.stop, stop.name))
     memory.stop = memory.stop + 1
     return
@@ -444,9 +460,15 @@ local function lead(obs, foes)
       if not memory.run.at or memory.run.done then start_run(obs) else memory.trail = nil end
     end
     if memory.phase == "travel" or memory.phase == "enter" or not memory.phase then set_phase(obs, "ready") end
-    return lead_inside(obs, foes)
+    return clear(obs, foes)
   end
   memory.inside = nil
+  -- The tunnels before some doors are as crowded as what lies behind them.
+  if memory.phase ~= "leave" and not memory.reset and not near(obs, here.outside.meet, 6) and
+     field.gap(obs, here.outside.meet) < 350 then
+    if memory.phase == "travel" or memory.phase == "enter" or not memory.phase then set_phase(obs, "ready") end
+    return clear(obs, foes, here.outside.meet)
+  end
   if #foes > 0 then
     memory.target = kill_order(obs, foes).guid
     set_phase(obs, "fight")
@@ -471,7 +493,7 @@ local function lead(obs, foes)
     memory.reset = nil
   end
   if near(obs, here.outside.meet, 6) then
-    local why = form(obs) or unready(obs, 25)
+    local why = form(obs) or unready(obs, 25, true)
     if why or #obs.party == 0 then
       if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
       set_phase(obs, "travel")
@@ -506,6 +528,11 @@ local function follow(obs, foes, role)
   end
   if role == "healer" and orders.phase == "pull" and combat.support(obs) then return end
   local together = st and st.map == obs.map
+  if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
+    if obs.moving and memory.going then memory.going = nil wb.stop() end
+    if not camp.loot(obs) and not camp.consume(obs) and not camp.care(obs, role) then combat.upkeep(obs) end
+    return
+  end
   if orders.phase == "pull" and together then
     if not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
     return
@@ -551,9 +578,11 @@ function decide(obs)
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0))
   end
   if leading then
-    if (obs.dead or obs.ghost) and memory.phase ~= "travel" then
+    if obs.dead or obs.ghost then
       if obs.map == here.map and not memory.died then count("wipes") end   -- without its tank the party falls back too
       memory.fighting, memory.target = nil, nil
+      set_phase(obs, "down")
+    elseif memory.phase == "down" then
       set_phase(obs, "ready")
     end
     broadcast(obs)
