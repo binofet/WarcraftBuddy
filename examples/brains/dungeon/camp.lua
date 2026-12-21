@@ -195,6 +195,16 @@ end
 -- worn. Nothing else is ever thrown away; the rest is for a vendor.
 function M.room(obs)
   if obs.in_combat or obs.tick % 8 ~= 3 then return false end
+  -- The room in a quiver is no room: with one on, only the backpack counts.
+  local free, packed, quiver = obs.free_slots, 0, false
+  for _, item in ipairs(obs.items) do
+    if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
+    if item.inventory_type == 18 and item.bag == 255 and item.slot < 23 then
+      local info = wb.item(item.entry)
+      if info and info.class == 11 then quiver = true end
+    end
+  end
+  if quiver then free = math.min(free, 16 - packed) end
   memory.dressed = memory.dressed or {}
   for _, item in ipairs(obs.items) do
     local at = memory.dressed[item.guid]
@@ -205,7 +215,7 @@ function M.room(obs)
         wb.equip(item.guid)
         return true
       end
-      if wb.destroy and obs.free_slots < 4 and kind > 0 and kind ~= 18 and (item.required_level or 0) <= 1 and
+      if wb.destroy and free < 4 and kind > 0 and kind ~= 18 and (item.required_level or 0) <= 1 and
          (item.quality or 9) <= 1 and (item.sell_price or 999) > 0 and (item.sell_price or 999) <= 10 and not item.use_spell and item.count == 1 then
         memory.dressed[item.guid] = obs.tick
         wb.destroy(item.guid)
