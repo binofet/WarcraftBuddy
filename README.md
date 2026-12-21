@@ -302,6 +302,7 @@ build/wb ctl thrall group                # who is in the group and how they are
 build/wb watch thrall 30                 # print thrall's spectator stream for 30 s
 build/wb ctl thrall spectate record /path/run.wbspec   # record it; `spectate stop` ends
 build/wb dump /path/run.wbspec           # print a recording
+build/wb ctl thrall record /path/run.wbrec 30 256   # observations, actions and outcomes for training (docs/recording.md)
 build/wb ctl thrall brain off            # human pause: halts and ignores the brain; `on` resumes
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout

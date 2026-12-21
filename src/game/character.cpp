@@ -331,6 +331,7 @@ void Character::finish_stop() {
   }
   spectator_.stop_recording();
   spectator_.flush();
+  end_recording("logged out");
   if (conn_) conn_->close();
   bus_.close();
   set_state(State::stopped);
@@ -799,15 +800,20 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
         brain_last_refusal_ = brain_paused_ ? "paused" : "not in world";
         return;
       }
-      if (brain_) brain_->on_message(message, *this);
+      if (brain_) {
+        FromBrain mark(&action_origin_, rec::kBetweenTicks);
+        brain_->on_message(message, *this);
+      }
       return;
-    case bus::kPolicy:
+    case bus::kPolicy: {
+      FromBrain mark(&action_origin_, rec::kBetweenTicks);
       if (brain_ && !brain_paused_ && !stopping_ && state_ == State::in_world &&
           brain_->on_message(message, *this))
         return;
       WB_DEBUG(name(), "peer message from %s: %.*s", message.from.c_str(),
                static_cast<int>(message.body.size()), message.body.data());
       return;
+    }
     default:
       return;
   }
@@ -1151,6 +1157,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   if (brain_)
     brain_timer_ = loop_.after(config_.brain_interval_ms, [this] { brain_tick(); },
                                config_.brain_interval_ms);
+  if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
   WB_INFO(name(), "brain: %s", brain_spec_.c_str());
   return true;
 }
@@ -1190,7 +1197,17 @@ void Character::brain_tick() {
                     &observation_, &looter_, spells_, &errands_);
   if (route_ticket_) observation_.moving = 1;  // A route is on its way.
   auto built = std::chrono::steady_clock::now();
-  brain_->decide(observation_, *this);
+  if (recorder_) {
+    // What came of earlier ticks, then what the brain is shown now; its actions follow.
+    uint64_t now = observation_.time_ms;
+    recorder_->outcomes(caster_, errands_.scores(), now);
+    recorder_->tick(observation_, {self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_}, now);
+    check_recording();
+  }
+  {
+    FromBrain mark(&action_origin_, rec::kInTick);
+    brain_->decide(observation_, *this);
+  }
   auto micros = [](auto from, auto to) {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(to - from).count());
   };
@@ -1222,7 +1239,79 @@ bool Character::attack(uint64_t guid) {
   return conn_->send(op::CMSG_ATTACKSWING, w) && selected;
 }
 
+// ---------------------------------------------------------------------------
+// Recording for training
+
+// The first word, and what follows the space after it.
+static std::pair<std::string_view, std::string_view> split(std::string_view s) {
+  size_t space = s.find(' ');
+  if (space == std::string_view::npos) return {s, {}};
+  return {s.substr(0, space), s.substr(space + 1)};
+}
+
+std::string Character::policy_text() const {
+  return "brain=" + brain_spec_ + "\n" + (brain_ ? brain_->status() : "");
+}
+
+// record <file> [minutes] [megabytes] | record stop | record
+std::string Character::record(std::string_view args) {
+  uint64_t now = Loop::clock_ms();
+  if (args.empty()) return recorder_ ? recorder_->status(now) : last_recording_.empty() ? "recording=no\n" : last_recording_;
+  if (args == "stop") {
+    if (!recorder_) return "not recording\n";
+    end_recording("stopped by hand");
+    return last_recording_;
+  }
+  auto [file, rest] = split(args);
+  auto [minutes_text, megabytes_text] = split(rest);
+  long minutes = minutes_text.empty() ? 30 : atol(std::string(minutes_text).c_str());
+  long megabytes = megabytes_text.empty() ? 256 : atol(std::string(megabytes_text).c_str());
+  if (file[0] != '/' || minutes < 1 || minutes > 360 || megabytes < 1 || megabytes > 4096)
+    return "usage: record [<absolute path of a new file> [minutes 1-360, 30] [megabytes 1-4096, 256] | stop]\n";
+  if (recorder_) return "already recording; `record stop` ends it\n";
+  if (state_ != State::in_world) return "not in world\n";
+  std::string header = strf(
+      "contract=%u\nobservation_bytes=%zu\nsenses_version=%u\nsenses_bytes=%zu\naction_bytes=%zu\ncharacter=%s\n"
+      "guid=%llu\nclass=%u\nrace=%u\nlevel=%u\nmap=%u\nmono_ms=%llu\nwall_ms=%llu\ninterval_ms=%u\n",
+      brain::kVersion, sizeof(brain::Observation), brain::kSensesVersion, sizeof(brain::Senses), sizeof(brain::Action),
+      name().c_str(), static_cast<unsigned long long>(self_.guid), self_.cls, self_.race, self_.level, self_.map,
+      static_cast<unsigned long long>(now),
+      static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::system_clock::now().time_since_epoch()).count()),
+      static_cast<unsigned>(config_.brain_interval_ms));
+  std::string error;
+  TrainingRecorder::Limits limits{static_cast<uint64_t>(minutes) * 60000, static_cast<uint64_t>(megabytes) << 20};
+  recorder_ = TrainingRecorder::open(std::string(file), limits, self_.guid, world_, header, &spectator_, now, &error);
+  if (!recorder_) return "failed: " + error + "\n";
+  activity_.set_next(recorder_.get());
+  recorder_->policy(policy_text(), now);
+  WB_INFO(name(), "recording to %s", std::string(file).c_str());
+  return recorder_->status(now);
+}
+
+// Lets go of a recording that is over: by its limits, or because writing failed.
+void Character::check_recording() {
+  if (recorder_ && !recorder_->check(Loop::clock_ms())) end_recording("");
+}
+
+void Character::end_recording(const std::string& why) {
+  if (!recorder_) return;
+  recorder_->stop(why, Loop::clock_ms());   // Keeps its own reason when it has already ended.
+  last_recording_ = recorder_->status(Loop::clock_ms());
+  activity_.set_next(&spectator_);
+  recorder_.reset();
+}
+
 uint64_t Character::act(const brain::Action& a, std::string* why) {
+  if (!recorder_) return carry_out(a, why);
+  std::string scratch;
+  std::string& reason = why ? *why : scratch;
+  uint64_t result = carry_out(a, &reason);
+  recorder_->action(a, result, action_origin_, reason, Loop::clock_ms());
+  return result;
+}
+
+uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
   std::string scratch;
   std::string& reason = why ? *why : scratch;
   ++brain_actions_;
@@ -1393,6 +1482,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
 // Asks the server for names somebody wanted, a few at a time. The cache is
 // shared by every character in the process, so each name is asked for once.
 void Character::names_tick() {
+  check_recording();   // Also with no brain ticking or no connection.
   if (state_ != State::in_world || !conn_) return;
   auto upkeep_begin = std::chrono::steady_clock::now();
   if (errands_.bg_active() && ++score_ticks_ % 5 == 0) errands_.ask_scores();
@@ -1796,7 +1886,10 @@ bool Character::on_party_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_GROUP_INVITE:
       if (party_.apply_invite(body)) {
         WB_INFO(name(), "invited to a group by %s", party_.invite_from.c_str());
-        if (brain_ && !brain_paused_ && !stopping_) brain_->on_invite(party_.invite_from, *this);
+        if (brain_ && !brain_paused_ && !stopping_) {
+          FromBrain mark(&action_origin_, rec::kBetweenTicks);
+          brain_->on_invite(party_.invite_from, *this);
+        }
       }
       return true;
     case op::SMSG_GROUP_LIST: {
@@ -2122,11 +2215,6 @@ std::string Character::near_text(float radius) {
 }
 
 std::string Character::ctl(std::string_view command) {
-  auto split = [](std::string_view s) -> std::pair<std::string_view, std::string_view> {
-    size_t space = s.find(' ');
-    if (space == std::string_view::npos) return {s, {}};
-    return {s.substr(0, space), s.substr(space + 1)};
-  };
   auto [verb, rest] = split(command);
   auto sent = [](bool ok) { return std::string(ok ? "sent\n" : "not sent: not in world or bad text\n"); };
 
@@ -2486,6 +2574,7 @@ std::string Character::ctl(std::string_view command) {
     }
     return "usage: spectate [on <socket path> | off <socket path> | record <file> | stop]\n";
   }
+  if (verb == "record") return record(rest);
   if (verb == "brain") {
     auto [what, spec] = split(rest);
     if (what == "off" || what == "on") {
@@ -2503,7 +2592,9 @@ std::string Character::ctl(std::string_view command) {
     if (what == "reload" || what == "input") {
       if (!brain_) return "no brain\n";
       std::string error;
+      FromBrain mark(&action_origin_, rec::kBetweenTicks);
       bool ok = what == "reload" ? brain_->reload(&error) : brain_->input(spec, *this, &error);
+      if (ok && recorder_ && what == "reload") recorder_->policy(policy_text(), Loop::clock_ms());
       if (!ok) return "failed: " + error + "\n";
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
@@ -2615,7 +2706,7 @@ std::string Character::ctl(std::string_view command) {
          "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | objects [yards] | open <object guid> | use <item> [target guid] | equip <item> | vendor [guid] | "
          "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | trainer [guid] | learn <spell id> | "
          "release | reclaim | spirit <guid> | corpse | bg [join|joinparty <type> | enter | leave | score | states] | "
-         "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
+         "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | record [<file> [minutes] [megabytes] | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }
 
