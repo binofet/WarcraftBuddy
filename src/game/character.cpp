@@ -1,4 +1,5 @@
 #include "game/character.h"
+#include "data/spawns.h"
 
 #include <strings.h>
 #include <unistd.h>
@@ -433,6 +434,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
       if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
+      if (opcode == op::SMSG_QUEST_POI_QUERY_RESPONSE) return void(Names::get().apply_quest_poi(body));
       if (opcode == op::SMSG_GAMEOBJECT_QUERY_RESPONSE) return void(Names::get().apply_object(body));
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
@@ -1252,6 +1254,12 @@ void Character::names_tick() {
     w.u32(entry).u64(0);
     conn_->send(op::CMSG_GAMEOBJECT_QUERY, w);
   }
+  if (std::vector<uint32_t> pois = Names::get().take_wanted_pois(8); !pois.empty()) {
+    Writer w(4 + 4 * pois.size());
+    w.u32(static_cast<uint32_t>(pois.size()));
+    for (uint32_t quest : pois) w.u32(quest);
+    conn_->send(op::CMSG_QUEST_POI_QUERY, w);
+  }
   for (uint32_t quest : Names::get().take_wanted_quests(4)) {
     Writer w(4);
     w.u32(quest);
@@ -1949,6 +1957,42 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
+  if (verb == "poi") {   // poi <quest id>: the areas the server marks for a quest.
+    uint32_t quest = static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10));
+    const std::vector<QuestPoi>* pois = Names::get().quest_poi(quest);
+    if (!pois) return "asked the server; try again\n";
+    std::string out = strf("%zu areas\n", pois->size());
+    for (const QuestPoi& poi : *pois) {
+      out += strf("objective %d map %u area %u:", poi.objective, poi.map, poi.area);
+      for (const auto& [x, y] : poi.points) out += strf(" (%d %d)", x, y);
+      out += "\n";
+    }
+    return out;
+  }
+  if (verb == "spawns") {   // spawns <entry>: where that kind stands on this map, nearest first.
+    const Spawns* spawns = Spawns::get();
+    if (!spawns) return "no spawn index installed (tools/spawns.py)\n";
+    size_t count = 0;
+    const SpawnPoint* points = spawns->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    Vec3 at = self_position();
+    std::vector<std::pair<float, const SpawnPoint*>> near;
+    for (size_t i = 0; i < count; ++i)
+      if (points[i].map == self_.map)
+        near.emplace_back(std::hypot(points[i].x - at.x, points[i].y - at.y), &points[i]);
+    std::sort(near.begin(), near.end());
+    std::string out = strf("%zu known, %zu on this map\n", count, near.size());
+    for (size_t i = 0; i < near.size() && i < 8; ++i)
+      out += strf("%7.1f yd  %.1f %.1f %.1f\n", near[i].first, near[i].second->x, near[i].second->y, near[i].second->z);
+    return out;
+  }
+  if (verb == "creature") {   // creature <entry>: name, type, rank and quest drops.
+    const CreatureName* c = Names::get().creature(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)));
+    if (!c) return "asked the server; try again\n";
+    std::string out = strf("%s type %u family %u rank %u quest items:", c->name.c_str(), c->type, c->family, c->rank);
+    for (uint32_t item : c->quest_items)
+      if (item) out += strf(" %u", item);
+    return out + "\n";
+  }
   if (verb == "world") return world_text();
   if (verb == "near") return near_text(rest.empty() ? 40.0f : static_cast<float>(atof(std::string(rest).c_str())));
   if (verb == "quit") return "stopping\n";

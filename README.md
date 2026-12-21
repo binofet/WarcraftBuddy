@@ -116,6 +116,15 @@ pages every `wb` process shares.
   yards off, which a game client shows as a hitch in the run.
 - **Equip into a slot.** `wb.equip(item, slot)` and `wb ctl <name> equip <item> <slot>` put an
   item in a named worn slot (16 off hand, 11/12 rings, 13/14 trinkets); without a slot the server chooses.
+- **For questing.** `wb.quest_poi(id)` gives the areas the server marks for a quest (per objective, and
+  -1 for the hand-in), `wb.quest(id)` adds `needs`, `rewards`, `choices` and the quest's map point,
+  `wb.creature(entry)` and `wb.object(entry)` give type, rank and the quest items that kind can yield.
+  `wb ctl <name> poi <quest>` and `creature <entry>` show the same. `include("name")` also looks one
+  folder up, so a policy in `world/` or `dungeon/` loads `class.lua` and `classes/`.
+- **Spawn index.** `wb.spawns(entry[, max])` and `wb ctl <name> spawns <entry>` give where a kind of
+  creature stands on the current map, nearest first. It is reference data built once by
+  `tools/spawns.py` from AzerothCore's public `creature.sql` into `~/.local/share/wb/spawns.bin`
+  (or `WB_SPAWNS`), mapped read-only and shared by every process; nil when not installed.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
