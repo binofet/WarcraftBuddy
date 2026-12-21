@@ -383,7 +383,7 @@ local function lead_inside(obs, foes)
     return
   end
 
-  if camp.shield(obs) or camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
+  if camp.shield(obs) or camp.dress(obs) or camp.loot(obs) or camp.consume(obs) then return set_phase(obs, "ready") end
   form(obs)
   local stop = here.stops[memory.stop]
   local pack, others = field.pack(obs, 34, skipped(obs))
@@ -482,7 +482,7 @@ local function lead(obs, foes)
   if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
   set_phase(obs, "travel")
   form(obs)
-  if camp.loot(obs) or camp.consume(obs) or combat.upkeep(obs) then return end
+  if camp.dress(obs) or camp.loot(obs) or camp.consume(obs) or combat.upkeep(obs) then return end
   if straggling(obs) then
     if obs.moving then wb.stop() end
     return
@@ -511,7 +511,7 @@ local function follow(obs, foes, role)
     return
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
-    if camp.loot(obs) or camp.consume(obs) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    if camp.dress(obs) or camp.loot(obs) or camp.consume(obs) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if camp.busy(obs) then return end
   if not st then   -- no word from the leader: make for the meeting place

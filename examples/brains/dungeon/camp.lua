@@ -153,6 +153,42 @@ function M.shield(obs)
   return true
 end
 
+-- Wears what is clearly better than what is on: a higher item level, and for
+-- armor no lighter kind; a weapon by its damage. One piece a call. A tank
+-- with a shield looks at one-handers only. A refused piece rests ten minutes.
+local WORN = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 }, [6] = { 5 }, [7] = { 6 }, [8] = { 7 },
+  [9] = { 8 }, [10] = { 9 }, [16] = { 14 }, [11] = { 10, 11 }, [12] = { 12, 13 }, [13] = { 15 }, [21] = { 15 },
+  [17] = { 15 }, [14] = { 16 }, [23] = { 16 }, [15] = { 17 }, [26] = { 17 } }
+function M.dress(obs)
+  if obs.in_combat or obs.tick % 8 ~= 0 then return false end
+  local on = {}
+  for _, item in ipairs(obs.items) do if item.worn then on[item.slot] = item end end
+  local two_hander = on[15] and on[15].inventory_type == 17
+  memory.dressed = memory.dressed or {}
+  for _, item in ipairs(obs.items) do
+    local slots = not item.worn and WORN[item.inventory_type or 0]
+    local at = memory.dressed[item.guid]
+    local new = slots and (item.required_level or 0) <= obs.level and not (at and obs.tick >= at and obs.tick - at < 2400) and
+                wb.item(item.entry)
+    if new and new.item_level and not (item.inventory_type == 17 and on[16]) and not (slots[1] == 16 and two_hander) then
+      for _, slot in ipairs(slots) do
+        local old = on[slot] and wb.item(on[slot].entry)
+        local better = not on[slot]
+        if old and old.item_level then
+          if new.class == 2 then better = new.dps > old.dps * 1.03
+          else better = new.item_level > old.item_level and new.armor >= old.armor * 0.8 end
+        end
+        if better then
+          memory.dressed[item.guid] = obs.tick
+          wb.equip(item.guid, slot)
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M
