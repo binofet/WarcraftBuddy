@@ -179,14 +179,14 @@ int discover() {
       size_t eq = line.find('=');
       if (eq == std::string::npos) continue;
       std::string key = line.substr(0, eq), value = line.substr(eq + 1);
-      bool number = !value.empty() && key != "group_members" && key != "position" && key != "session" &&
-                    value.find_first_not_of("-0123456789") == std::string::npos;
+      bool number = !value.empty() && key != "group_members" && key != "position" && key != "owner_position" && key != "session" &&
+                    value.find_first_not_of("-0123456789.") == std::string::npos;
       std::string quoted;
       for (char c : value) {
         if (c == '"' || c == '\\') quoted += '\\';
         quoted += c;
       }
-      if (key == "group_members" || key == "position") {
+      if (key == "group_members" || key == "position" || key == "owner_position") {
         for (char& c : quoted)
           if (c == ' ') c = ',';
         quoted = "[" + quoted + "]";

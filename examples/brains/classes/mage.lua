@@ -1,5 +1,5 @@
--- Mage, Frost. Counterspell casts, freeze and step away from melee,
--- shatter what is frozen, Frostbolt otherwise.
+-- Mage, Frost. Counterspell casts, freeze or slow what gets into melee and
+-- step away from it, Frostbolt otherwise, and instants for the dying.
 local M = {}
 
 -- Frostbolt comes at level 4: until then, Fireball.
@@ -13,24 +13,47 @@ local function armor(c)
   return c.buff("Frost Armor")
 end
 
+-- A channel does not show as a cast: note the press and hold still through it.
+local function evocate(c)
+  if not c.cast("Evocation", nil, { still = true }) then return false end
+  if memory.pressed_at == c.obs.tick then memory.channel = c.obs.tick + 32 end
+  return true
+end
+
+local function channelling(c)
+  local till, last = memory.channel, c.obs.presses[1]
+  if not till or c.obs.tick >= till or till - c.obs.tick > 32 then return false end
+  if c.obs.moving or (last and last.stage == "failed") or c.pressed_by_melee(8) then
+    memory.channel = nil
+    return false
+  end
+  -- Seen to have stopped, once it has had a second to start.
+  if wb.channeling and till - c.obs.tick < 28 and not wb.channeling() then return false end
+  return true
+end
+
 function M.rest(c)
-  return armor(c) or c.buff("Arcane Intellect")
-      or (c.mana < 0.4 and c.cast("Evocation", nil, { still = true }))
+  return channelling(c) or armor(c) or c.buff("Arcane Intellect") or (c.mana < 0.4 and evocate(c))
 end
 
 function M.fight(c)
+  if channelling(c) then return true end
   local e = c.enemy
-  local melee = c.pressed_by_melee(8)
-  local frozen = c.aura(e, "Frost Nova") or c.aura(e, "Frostbite") or c.aura(e, "Deep Freeze")
+  local melee = c.pressed_by_melee(9)
+  local frozen = c.aura(e, "Frost Nova") or c.aura(e, "Frostbite")
+  local slowed = c.aura(e, "Cone of Cold") or c.aura(e, "Frostbolt") or c.aura(e, "Chilled")
+  local dying = e.health < e.max_health * 0.2
   return c.interrupt("Counterspell")
-      or (c.hp < 0.2 and c.cast("Ice Block"))
+      or (c.hp < 0.2 and (c.cast("Ice Block") or (c.known("Ice Block") and c.cast("Cold Snap"))))
       or (c.obs.in_combat and c.buff("Ice Barrier"))
       or (melee and c.cast("Frost Nova"))
-      or (frozen and c.dist < 10 and c.back_off(15))
-      or c.cast("Icy Veins")
+      or ((frozen or slowed) and c.dist < 10 and c.back_off(15))
+      or (dying and c.cast("Fire Blast", e))
+      or (c.dist <= 9 and c.cast("Cone of Cold"))
+      or (not c.closing and (c.cast("Summon Water Elemental") or c.cast("Icy Veins")))
       or (frozen and (c.cast("Deep Freeze", e) or c.cast("Ice Lance", e)))
-      or (c.dist <= 8 and c.cast("Cone of Cold"))
-      or (c.mana < 0.1 and not melee and c.cast("Evocation", nil, { still = true }))
+      or (c.mana < 0.1 and not melee and evocate(c))
+      or (c.obs.moving and c.cast("Fire Blast", e))
       or c.cast(M.nuke, e)
       or c.cast("Fire Blast", e)
       or c.cast("Ice Lance", e)
