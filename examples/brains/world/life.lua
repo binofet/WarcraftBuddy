@@ -194,9 +194,11 @@ local function loot(obs)
   local s = store()
   if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") and obs.loot.age < 5 then return true end
   s.looted = s.looted or {}
-  -- A second look at a corpse that would not give up what it holds is enough.
-  if obs.loot and obs.loot.stage == "done" and obs.loot.taken == 0 and (s.looted[obs.loot.guid] or 0) >= 2 then
-    s.looted[obs.loot.guid] = 9
+  -- The corpse keeps its sparkle for a moment after it has been emptied (or
+  -- another's claim refused): once answered, leave it be.
+  local last = obs.loot
+  if last and last.guid and (last.stage == "failed" or last.stage == "done" and (last.left == 0 or (s.looted[last.guid] or 0) >= 2)) then
+    s.looted[last.guid] = 9
   end
   for _, unit in ipairs(obs.units) do
     if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 then
@@ -363,8 +365,9 @@ function M.decide(obs, side)
   end
   if doing ~= s.doing then s.doing = doing end
   if obs.tick % 240 == 0 then                    -- A line a minute, for whoever is measuring.
-    wb.log(string.format("stat level=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
-      obs.level, memory.quest.done, n.deaths, obs.money, n.ticks, n.idle, n.rest, n.stuck, #obs.quests, doing,
+    wb.log(string.format("stat level=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
+      obs.level, memory.quest.done, n.deaths, obs.money, n.ticks, n.idle, n.rest or 0, n.fight or 0, n.quest or 0,
+      n.errand or 0, n.loot or 0, n.explore or 0, n.travel or 0, n.stuck, #obs.quests, doing,
       obs.map, obs.x, obs.y, obs.z))
   end
 end

@@ -590,6 +590,63 @@ local function use_tools(obs)
   return false
 end
 
+-- A quest that asks for one of our own spells ("Unleash an Arcane Torrent on
+-- a Mana Wyrm"): cast it at, or beside, whoever the text names.
+local tricks, trick_count = {}, -1
+local function trick(quest, objective)
+  if wb.spell_count() ~= trick_count then
+    trick_count, tricks = wb.spell_count(), {}
+    for _, s in ipairs(wb.spellbook() or {}) do
+      if not s.passive and #s.name > 4 then tricks[#tricks + 1] = s end
+    end
+  end
+  local facts = wb.quest(quest.id)
+  local text = facts and string.lower(facts.objectives or "") or ""
+  for _, need in ipairs(facts and facts.needs or {}) do
+    if need.target == objective.id then text = text .. " " .. string.lower(need.text or "") end
+  end
+  local best
+  for _, s in ipairs(tricks) do
+    if string.find(text, string.lower(s.name), 1, true) and (not best or s.level > best.level) then best = s end
+  end
+  return best, text
+end
+
+local function use_tricks(obs)
+  local q = store()
+  if obs.casting_spell or (q.tricked and obs.tick - q.tricked < 12) then return false end
+  for _, quest in ipairs(obs.quests) do
+    if not quest.complete and not quest.failed then
+      for _, o in ipairs(quest.objectives) do
+        local spell, text
+        if o.kind == "creature" and not o.done then spell, text = trick(quest, o) end
+        if spell and wb.cooldown(spell.id) == 0 then
+          local facts = wb.spell(spell.id)
+          local reach = facts.range > 5 and math.min(facts.range, facts.range_friend > 0 and facts.range_friend or 99, 25) or 5
+          for _, unit in ipairs(obs.units) do
+            if not unit.is_player and not unit.dead and unit.name and string.find(text, string.lower(unit.name), 1, true) and
+               not (q.wrong[unit.guid] and obs.tick < q.wrong[unit.guid]) then
+              if unit.distance > reach then
+                if not obs.moving then wb.approach(unit.guid, reach - 1) end
+              elseif obs.moving then
+                wb.stop()
+              else
+                q.tricked = obs.tick
+                q.tries = q.tries or {}
+                q.tries[unit.guid] = (q.tries[unit.guid] or 0) + 1
+                if q.tries[unit.guid] >= 4 then q.wrong[unit.guid], q.tries[unit.guid] = obs.tick + 2400, nil end
+                wb.cast(spell.id, facts.range > 5 and unit.guid or obs.guid)
+              end
+              return true
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- Notices when a quest we handed in has left the log.
 local function settle(obs, q)
   if q.handing and not in_log(obs, q.handing.id) then
@@ -621,7 +678,7 @@ end
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
-  if talk(obs) or gather(obs) or use_tools(obs) then return true end
+  if talk(obs) or gather(obs) or use_tools(obs) or use_tricks(obs) then return true end
   if #obs.quests < 4 and offered(obs, go) then return true end
   if round(obs, go) then return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
