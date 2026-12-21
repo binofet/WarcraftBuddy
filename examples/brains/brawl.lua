@@ -15,7 +15,7 @@ local combat = include("combat")
 local class = include("class")
 
 local ALLIANCE_RACES = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
-local FIELD = { map = 0, x = -436, y = -690, z = 55, radius = 22 }
+local FIELD = { map = 0, x = -436, y = -690, z = 55, radius = 30 }
 
 -- The winners do not stand on the losers' bodies: with no enemy in sight they
 -- push on toward the enemy's town, a step at a time, where its guards and its
@@ -25,6 +25,10 @@ local PUSH = {
   [false] = { { x = -531, y = -654, z = 42 }, { x = -626, y = -618, z = 33 }, { x = -720, y = -581, z = 24 }, { x = -815, y = -545, z = 15 } },
 }
 local QUIET = 80             -- ticks without an enemy before the next step
+-- Two steps, half way to the enemy's town and no further: in the town its guards do the
+-- killing, and at one moment 60 of 100 were dead or walking back (21 Dec 2026).
+local REACH = 2
+local WAVE = 20              -- seconds between the moments a side's dead stand up
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 local function apart(ax, ay, bx, by) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) end
@@ -58,9 +62,9 @@ local function dead(obs)
   if corpse and corpse.same_map then
     if corpse.distance > 25 then
       if not obs.moving or obs.tick % 40 == 0 then wb.move_to(corpse.x, corpse.y, corpse.z) end
-    -- The dead of a side rise together, in the same few seconds of each minute:
+    -- The dead of a side rise together, in the same few seconds of each wave:
     -- one at a time they are cut down as they stand up.
-    elseif corpse.wait <= 0 and obs.time % 60 < 6 and obs.tick % 4 == 0 then
+    elseif corpse.wait <= 0 and obs.time % WAVE < 5 and obs.tick % 4 == 0 then
       wb.reclaim()
     end
   end
@@ -95,11 +99,11 @@ function decide(obs)
   if combat.support(obs) then return end
   if not obs.in_combat and combat.upkeep(obs) then return end
   if obs.map ~= field.map then return end
-  local step = not memory.field and PUSH[mine][memory.push or 0]
+  local step = not memory.field and PUSH[mine][math.min(memory.push or 0, REACH)]
   local place = step and { x = step.x, y = step.y, z = step.z } or field
   if go(obs, combat.spot(obs, place, field.radius), 4) or apart(obs.x, obs.y, place.x, place.y) < field.radius + 8 then
     memory.quiet = (memory.quiet or 0) + 1
-    if memory.quiet > QUIET and (memory.push or 0) < #PUSH[mine] then
+    if memory.quiet > QUIET and (memory.push or 0) < REACH then
       memory.push, memory.quiet, memory.goal = (memory.push or 0) + 1, 0, nil
     end
   end
