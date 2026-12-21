@@ -478,13 +478,14 @@ local function lead_fight(obs, foes)
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
   end
   -- We fight where we chose to. What hangs back among others is waited for,
-  -- then drawn further back along the way we came; after fifty seconds we go.
+  -- then drawn further back along the way we came. After fifty seconds we go
+  -- where one or two more would wake, but into a full room only after three minutes.
   local leash = memory.leash or { ticks = 0 }
   memory.leash = leash
-  if leash.ticks < 200 then
-    local come, risky = field.come(obs, foes, memory.anchor, 16)
+  local come, risky = field.come(obs, foes, memory.anchor, 16)
+  if leash.ticks < (risky > 2 and 720 or 200) then
     if #come > 0 then foes = come
-    elseif risky then
+    elseif risky > 0 then
       leash.ticks = leash.ticks + 1
       if leash.ticks % 50 == 0 and leash.ticks <= 100 then
         local place = field.back(obs, 18)
@@ -726,6 +727,7 @@ end
 -- runs and there is one within a sensible walk; asked once a run, when the
 -- party stands together again.
 local function shopping(obs)
+  if memory.run.at and not memory.run.done then return nil end   -- wiped, and on the way back in
   if memory.shop then return memory.shop end
   if memory.shop == false or memory.reset or memory.phase == "leave" or not wb.services or #obs.party == 0 or form(obs) then return nil end
   local need = camp.needs(obs) or camp.thirsty(obs)

@@ -158,10 +158,10 @@ function M.plan(obs, pack, others)
 end
 
 -- Of the enemies on us, those that have come to where we fight (or have got
--- at one of ours), and whether any of the rest stands among others we have
--- not woken: going after that one wakes them.
+-- at one of ours), and how many we have not woken stand around the others:
+-- going after one of those wakes them.
 function M.come(obs, foes, anchor, yards)
-  local near, risky, on_us = {}, false, {}
+  local near, risky, on_us = {}, 0, {}
   for _, unit in ipairs(foes) do on_us[unit.guid] = true end
   for _, foe in ipairs(foes) do
     local here = M.gap(foe, anchor) <= yards
@@ -169,9 +169,11 @@ function M.come(obs, foes, anchor, yards)
       if not here and unit.is_player and unit.guid == foe.target and M.gap(unit, foe) < 6 then here = true end
     end
     if here then near[#near + 1] = foe else
+      local n = 0
       for _, unit in ipairs(obs.units) do
-        if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 then risky = true end
+        if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 then n = n + 1 end
       end
+      risky = math.max(risky, n)
     end
   end
   return near, risky
