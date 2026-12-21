@@ -38,7 +38,8 @@ class Mover {
   // The connection is gone: forget the body without sending anything.
   void reset();
   void set_speed(Speed which, float yards_per_second) { speeds_[which] = yards_per_second; }
-  // How often a position report goes out while moving. The game client's own is 500 ms.
+  // How often a position report goes out while moving. At 500 ms a game client
+  // watching us corrects our position visibly on each one; at 100 ms it is smooth.
   void set_heartbeat_ms(uint32_t ms) { heartbeat_ms_ = ms < 50 ? 50 : ms > 2000 ? 2000 : ms; }
   uint32_t heartbeat_ms() const { return heartbeat_ms_; }
   // Added to the timestamp of every movement packet; for diagnosing how observers' clients time us.
@@ -83,7 +84,7 @@ class Mover {
   Vec3 position_;
   float orientation_ = 0;
   uint32_t flags_ = 0;
-  uint32_t heartbeat_ms_ = 500;
+  uint32_t heartbeat_ms_ = 100;
   int32_t stamp_offset_ms_ = 0;
   std::array<float, kSpeedCount> speeds_{2.5f, 7.0f, 4.5f, 4.722222f, 2.5f, 7.0f, 4.5f, 3.141593f, 3.141593f};
 

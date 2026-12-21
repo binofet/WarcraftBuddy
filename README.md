@@ -114,6 +114,10 @@ pages every `wb` process shares.
   server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
   wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
   yards off, which a game client shows as a hitch in the run.
+- **Position reports every 100 ms.** A moving character reports its position
+  ten times a second (`heartbeat_ms` in the config, `wb ctl <name> heartbeat
+  <ms>` live). At 500 ms a real game client watching it showed a hitch on
+  every report; at 100 ms the run looks smooth.
 - **The class library.** `examples/brains/class.lua` is the engine and
   `examples/brains/classes/<class>.lua` holds one rotation per class (nine so
   far, no death knight). A class file names spells, never ids: the engine
