@@ -17,6 +17,7 @@
 --   wb ctl <name> brain input rest | go
 
 memory = memory or { resting = false, goal = nil, queued_at = -100, deaths = 0, told_end = false }
+memory.peers = memory.peers or {}     -- Whom to tell things, by name: when last heard from.
 memory.team = memory.team or {}       -- What each teammate last said of itself, by name.
 
 local ALLIANCE_RACES = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
@@ -154,23 +155,60 @@ local function flag_aura(auras)
   return false
 end
 
+-- A build without wb.group has a wb.tell_party that reaches only four members.
+-- There the team keeps its own address book: those four, whoever we hear from, and
+-- the names they pass on. A name nobody answers to is dropped.
+local function tell_team(text)
+  if wb.group then wb.tell_party(text) return end
+  for name in pairs(memory.peers) do wb.tell(name, text) end
+end
+
+local function address_book(obs)
+  if wb.group then return end
+  for _, member in ipairs(obs.party or {}) do
+    if member.name and member.online ~= false then
+      local name = string.lower(member.name)
+      memory.peers[name] = memory.peers[name] or obs.time
+    end
+  end
+  if (obs.tick + (tonumber(string.sub(obs.guid, -2), 16) or 0)) % 32 ~= 0 then return end
+  local names = {}
+  for name, heard in pairs(memory.peers) do
+    if obs.time - heard > 40 or obs.time < heard then memory.peers[name] = nil else names[#names + 1] = name end
+  end
+  tell_team("names " .. table.concat(names, " "))
+end
+
 -- Tells the team where we are. Twice a second for a carrier, less for others.
 local function report(obs, carrying)
   local every = carrying and 2 or 6
   if (obs.tick + (tonumber(string.sub(obs.guid, -2), 16) or 0)) % every ~= 0 then return end
   local hp = (obs.dead or obs.ghost) and 0 or obs.health / math.max(obs.max_health, 1)
-  wb.tell_party(string.format("at %s %d %.1f %.1f %.1f %.2f %d", obs.guid, obs.class, obs.x, obs.y, obs.z, hp,
+  tell_team(string.format("at %s %d %.1f %.1f %.1f %.2f %d", obs.guid, obs.class, obs.x, obs.y, obs.z, hp,
                               carrying and 1 or 0))
 end
 
 function on_message(peer, text)
   local now = memory.now or 0
-  local guid, class, x, y, z, hp, carry = string.match(text, "^at (%x+) (%d+) (%S+) (%S+) (%S+) (%S+) (%d)")
-  if guid then
-    memory.team[peer] = { guid = guid, class = tonumber(class), x = tonumber(x), y = tonumber(y), z = tonumber(z),
-                          hp = tonumber(hp), carry = carry == "1", at = now }
+  -- We only learn our own name by being on somebody's list: it is the peer
+  -- who says our guid.
+  if peer == memory.name then return end
+  memory.peers[peer] = now
+  local names = string.match(text, "^names (.*)")
+  if names then
+    for name in string.gmatch(names, "%S+") do
+      if name ~= memory.name then memory.peers[name] = memory.peers[name] or now end
+    end
     return
   end
+  local guid, class, x, y, z, hp, carry = string.match(text, "^at (%x+) (%d+) (%S+) (%S+) (%S+) (%S+) (%d)")
+  if guid == memory.guid and guid then
+    memory.name, memory.peers[peer], memory.team[peer] = peer, nil, nil
+  elseif guid then
+    memory.team[peer] = { guid = guid, class = tonumber(class), x = tonumber(x), y = tonumber(y), z = tonumber(z),
+                          hp = tonumber(hp), carry = carry == "1", at = now }
+  end
+  if guid then return end
   local what
   what, x, y, z = string.match(text, "^(%a+) (%S+) (%S+) (%S+)")
   if what == "thief" or what == "ours" or what == "theirs" then
@@ -182,7 +220,7 @@ end
 local function sighted(obs, what, thing)
   local old = memory[what]
   if not old or obs.time - old.at > 0.9 then
-    wb.tell_party(string.format("%s %.1f %.1f %.1f", what, thing.x, thing.y, thing.z))
+    tell_team(string.format("%s %.1f %.1f %.1f", what, thing.x, thing.y, thing.z))
     memory[what] = { x = thing.x, y = thing.y, z = thing.z, at = obs.time }
   end
 end
@@ -449,7 +487,7 @@ local function attack(obs, field, mine, foes, team)
 end
 
 function decide(obs)
-  memory.now = obs.time
+  memory.now, memory.guid = obs.time, obs.guid
   if memory.resting then return end
   local field = queue(obs)
   if not field or obs.map ~= field.map then return end
@@ -470,6 +508,7 @@ function decide(obs)
 
   local mine = alliance(obs.race)
   local carrying = flag_aura(obs.auras)
+  address_book(obs)
   report(obs, carrying)
   if dead(obs) then return end
 
