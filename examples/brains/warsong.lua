@@ -26,6 +26,19 @@ local CASTER = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 
+local function has_flag(auras)
+  for _, aura in ipairs(auras or {}) do
+    if CARRYING[aura.spell] then return true end
+  end
+  return false
+end
+
+local function prefer(unit, current)
+  if not current then return true end
+  if unit.targeting_me ~= current.targeting_me then return unit.targeting_me end
+  return unit.distance < current.distance
+end
+
 local function go(obs, place, near)
   local dx, dy = place.x - obs.x, place.y - obs.y
   if dx * dx + dy * dy <= near * near then return true end
@@ -133,10 +146,7 @@ function decide(obs)
   if not obs.in_combat and combat.upkeep(obs) then return end
 
   local mine = alliance(obs.race)
-  local carrying = false
-  for _, aura in ipairs(obs.auras) do
-    if CARRYING[aura.spell] then carrying = true end
-  end
+  local carrying = has_flag(obs.auras)
 
   -- The gates are shut until the battle starts.
   local home = BASE[mine]
@@ -146,14 +156,12 @@ function decide(obs)
     end
   end
 
-  -- The nearest living enemy; one that is on us comes first.
-  local enemy
+  -- Rank visible carriers and ordinary targets the same way: attackers first, then nearest.
+  local enemy, carrier
   for _, unit in ipairs(obs.units) do
     if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and unit.distance < 35 then
-      if not enemy or (unit.targeting_me and not enemy.targeting_me) or
-         (unit.targeting_me == enemy.targeting_me and unit.distance < enemy.distance) then
-        enemy = unit
-      end
+      if prefer(unit, enemy) then enemy = unit end
+      if not carrying and has_flag(unit.auras) and prefer(unit, carrier) then carrier = unit end
     end
   end
 
@@ -178,6 +186,8 @@ function decide(obs)
     end
   end
 
+  -- Only break off for a carrier whose flag we can see this tick.
+  enemy = carrier or enemy
   if enemy then return fight(obs, enemy) end
   local guard = tonumber(string.sub(obs.guid, -2), 16) % 3 == 0
   local side = mine

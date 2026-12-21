@@ -1,0 +1,23 @@
+name: Warsong Lua
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - examples/brains/warsong.lua
+      - examples/brains/combat.lua
+      - tests/warsong.lua
+      - .github/workflows/warsong.yml
+permissions:
+  contents: read
+jobs:
+  warsong:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run Warsong decisions offline with Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.1
+          lua5.1 tests/warsong.lua
