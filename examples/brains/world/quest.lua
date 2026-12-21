@@ -714,6 +714,9 @@ local function round(obs, go)
           if map ~= obs.map then return end
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
+          -- On the bed of a sea we have found we only swim on top of.
+          local sea = q.sea
+          if sea and sea.map == map and z and z < sea.z - 6 and math.abs(sea.x - x) + math.abs(sea.y - y) < 800 then return end
           if not quest.complete and deadly(obs, { x = x, y = y }) then return end
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
@@ -744,6 +747,10 @@ local function round(obs, go)
       end
     end
     return true
+  end
+  if state == "stuck" and goal.z and goal.z < obs.z - 6 and
+     math.abs(goal.x - obs.x) + math.abs(goal.y - obs.y) < 12 then
+    q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
   q.been[goal.key] = obs.tick + (state == "stuck" and 2400 or 720)
   q.goal = nil
