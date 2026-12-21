@@ -63,3 +63,7 @@ function on_input(text)
     error("unknown input: " .. text)
   end
 end
+
+-- Who groups with whom is band.lua's.
+function on_invite(name) include("band").invited(name) end
+function on_message(peer, text) include("band").heard(peer, text) end
