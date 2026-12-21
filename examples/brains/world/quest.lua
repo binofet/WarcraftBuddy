@@ -88,7 +88,8 @@ local function sources_of(item)
   if not sources[item] then
     sources[item] = {}
     for _, s in ipairs(wb.item_sources(item) or {}) do
-      if (s.chance or 100) >= 4 then table.insert(sources[item], s) end
+      -- Chance 0: one of a set, the odds not given.
+      if (s.chance or 0) == 0 or s.chance >= 4 then table.insert(sources[item], s) end
     end
   end
   return sources[item]
@@ -269,6 +270,7 @@ local function acceptable(obs, id, level)
   local q = store()
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
+  if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
   return not level or level <= obs.level + 3
 end
 
@@ -624,6 +626,14 @@ local function shelved(obs, quest)
   if e.till and obs.tick < e.till then return true end
   if obs.tick - e.at > 4800 then
     e.till, e.at = obs.tick + 14400, obs.tick + 14400
+    e.times = (e.times or 0) + 1
+    if e.times >= 2 and wb.quest_drop and not quest.complete then   -- Twice in vain: make room in the log.
+      wb.log("dropping quest " .. quest.id)
+      wb.quest_drop(quest.id)
+      q.dropped = q.dropped or {}
+      q.dropped[quest.id] = obs.level
+      return true
+    end
     wb.log("putting quest " .. quest.id .. " aside")
     return true
   end
