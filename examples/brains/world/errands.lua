@@ -14,6 +14,7 @@
 
 local travel = include("travel")
 local class = include("class")
+local trades = include("trades")
 local M = {}
 
 -- The server shows the trainer flag only on a trainer who will teach us;
@@ -184,6 +185,7 @@ end
 
 local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 or (keep and keep[item.entry]) then return false end
+  if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
   local f = wb.item(item.entry)
   if not f or not f.sell_price or f.class == 12 or f.class == 13 or item.quality >= 3 then return false end
   -- Shirts and tabards are for looks and may be a present: never money for us.
@@ -598,10 +600,11 @@ function M.step(obs, keep, reach)
   if wear(obs) then return true end
   local job = m.job
   if not job then
+    if memory.trades and memory.trades.job then return trades.step(obs, reach) end
     if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)
-    if not npc then return false end
+    if not npc then return trades.step(obs, reach) end
     local why = {}
     for need, how in pairs(wanted) do
       if serves(obs, npc, need) then why[#why + 1] = need else wanted[need] = nil end
