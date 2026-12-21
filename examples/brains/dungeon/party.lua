@@ -1003,7 +1003,14 @@ end
 -- ---------------------------------------------------------- entry points
 
 function decide(obs)
-  if not party or memory.resting_order then return end
+  if not party then return end
+  -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
+  if memory.resting_order then
+    if obs.dead or obs.ghost then return end
+    local foes = field.engaged(obs, field.ours(obs))
+    if #foes > 0 then combat.fight(obs, foes[1]) end
+    return
+  end
   local role = role_of(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
