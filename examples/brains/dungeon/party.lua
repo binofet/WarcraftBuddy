@@ -728,12 +728,14 @@ end
 local function shopping(obs)
   if memory.shop then return memory.shop end
   if memory.shop == false or memory.reset or memory.phase == "leave" or not wb.services or #obs.party == 0 or form(obs) then return nil end
-  local need = camp.needs(obs)
+  local need = camp.needs(obs) or camp.thirsty(obs)
   for _, h in pairs(memory.heard) do if h.needs and obs.time - h.time < 15 then need = true end end
   if not need then return nil end
   local place = (wb.services(4096, 0, 1) or {})[1]
   if not place or field.gap(obs, place) > 2500 then memory.shop = false return nil end
-  memory.shop = { x = place.x, y = place.y, z = place.z }
+  -- Then on to who sells water, if that is not far from the smith.
+  local well = camp.well(obs, place, 300)
+  memory.shop = { x = place.x, y = place.y, z = place.z, after = well and { x = well.x, y = well.y, z = well.z } }
   say(obs, string.format("off to the smith, %.0f yards", field.gap(obs, place)))
   return memory.shop
 end
@@ -756,14 +758,15 @@ local function lead(obs, foes)
   if shop and near(obs, shop, 12) and #foes == 0 then
     memory.phase = "shop"
     memory.changed = true
-    if camp.trade(obs) then return end
+    if camp.trade(obs) or camp.draw(obs) then return end
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
     local someone = false
     for _, h in pairs(memory.heard) do if h.needs and obs.time - h.time < 15 then someone = true end end
-    if (waited < 60 or someone) and waited < 720 then return combat.upkeep(obs) end
+    if (waited < 60 or someone and not memory.shop.after) and waited < 720 then return combat.upkeep(obs) end
     say(obs, "done trading")
-    memory.shop = false   -- until the next run
+    memory.shop = memory.shop.after or false   -- false: until the next run
+    if memory.shop then return end
     shop = nil
   end
   -- The tunnels before some doors are as crowded as what lies behind them.
@@ -849,7 +852,7 @@ local function follow(obs, foes, role)
     end
     if camp.consume(obs, boss_near(obs)) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
-  if obs.map == here.outside.map and #foes == 0 and camp.trade(obs) then return end
+  if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs)) then return end
   if orders.phase == "shop" and together then
     if field.gap(obs, st) > 12 and not obs.moving then go(obs, combat.spot(obs, st, 4)) end
     return
@@ -890,7 +893,7 @@ function decide(obs)
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
-                           (memory.trading or camp.needs(obs)) and 1 or 0))
+                           (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0))
   end
   if leading then
     if obs.dead or obs.ghost then

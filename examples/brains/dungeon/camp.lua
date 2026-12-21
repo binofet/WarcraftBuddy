@@ -316,6 +316,62 @@ function M.heel(obs)
   end
 end
 
+-- Drinks by the level they ask for, best first.
+local DRINKS = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 1179 }, { 1, 159 } }
+
+-- Whether we live on mana, have little to drink and the money for more.
+function M.thirsty(obs)
+  local at = memory.drew
+  if at and obs.tick >= at and obs.tick - at < 2400 then return false end
+  return obs.power_type == 0 and (obs.money or 0) > 500 and (stock(obs, 85)) < 20
+end
+
+-- The best drink for our level that somebody sells within `yards` of a place.
+function M.well(obs, place, yards)
+  for _, d in ipairs(DRINKS) do
+    if d[1] <= obs.level then
+      for _, p in ipairs(wb.sellers and wb.sellers(d[2], 6) or {}) do
+        if (p.x - place.x) ^ 2 + (p.y - place.y) ^ 2 < yards * yards then return p, d[2] end
+      end
+    end
+  end
+end
+
+-- Buys water from who sells it here, up to forty. True while at it.
+function M.draw(obs)
+  if obs.in_combat or not (M.thirsty(obs) or memory.drawing) then return false end
+  local t = memory.drawing or { tick = obs.tick, n = 0 }
+  local place, drink = t.place, t.drink
+  if not place then place, drink = M.well(obs, obs, 40) t.place, t.drink = place, drink end
+  if not place then return false end
+  memory.drawing = t
+  local function done() memory.drawing, memory.drew = nil, obs.tick return false end
+  if obs.tick - t.tick > 320 or obs.tick < t.tick then return done() end
+  local seller
+  for _, unit in ipairs(obs.units) do if unit.entry == place.entry and not unit.dead then seller = unit end end
+  if not seller then
+    if not obs.moving then wb.move_to(place.x, place.y, place.z) end
+    return true
+  end
+  if seller.distance > 4 then
+    if not obs.moving then wb.approach(seller.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  for _, e in ipairs(obs.errands) do if e.stage == "sent" and e.age < 5 then return true end end
+  local list = wb.vendor_items()
+  if not list or list.npc ~= seller.guid then
+    t.asked = (t.asked or 0) + 1
+    if t.asked > 3 then return done() end
+    wb.vendor(seller.guid)
+    return true
+  end
+  t.n = t.n + 1
+  if t.n > 12 or obs.free_slots == 0 or (obs.money or 0) < 500 or (stock(obs, 85)) >= 40 then return done() end
+  wb.buy(drink, 1)
+  return true
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M
