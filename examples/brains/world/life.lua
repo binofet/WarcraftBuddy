@@ -327,7 +327,7 @@ local function live(obs, side)
   if loot(obs) then return "loot" end
   if rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
-  if errands and errands.step(obs, quest.keep(obs)) then return "errand" end
+  if errands and errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if train(obs) then return "errand" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
@@ -346,11 +346,20 @@ local function live(obs, side)
   return "explore"
 end
 
+-- Says in the log, next tick, what is wanted and why each creature near is or is not prey.
+function M.why()
+  store().why = true
+end
+
 function M.decide(obs, side)
   local s = store()
   quest.home = side.home
   quest.see(obs)
   if errands and errands.see then errands.see(obs) end
+  if s.why then
+    s.why = nil
+    quest.explain(obs)
+  end
   local doing = live(obs, side)
   local n = memory.stats
   n.ticks = n.ticks + 1

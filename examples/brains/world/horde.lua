@@ -2,7 +2,7 @@
 -- enemy players. The behavior is life.lua's; this file is the Horde's map.
 --
 --   brain = lua:examples/brains/world/horde.lua
---   wb ctl <name> brain input rest | go | forget
+--   wb ctl <name> brain input rest | go | why | forget
 
 memory = memory or {}
 local life = include("life")
@@ -36,6 +36,8 @@ function on_input(text)
     wb.stop_attack()
   elseif text == "go" then
     memory.resting = nil
+  elseif text == "why" then
+    life.why()
   elseif text == "forget" then            -- Start again with nothing remembered of the world.
     memory.quest, memory.life = nil, nil
   else
