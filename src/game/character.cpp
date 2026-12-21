@@ -338,6 +338,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       // afresh. A bonus held from login (a talent, an enchant) arrives only
       // here, never as a forced change; moving at any other speed than the
       // one observers are told makes their clients correct us at every report.
+      // Our level is whatever the server now says it is: a level gained in
+      // play arrives only as a field change, never as a packet of its own.
+      if (const Entity* me = world_.find(self_.guid); me && me->level() != 0 && me->level() != self_.level) {
+        WB_INFO(name(), "level %u -> %u", self_.level, me->level());
+        self_.level = static_cast<uint8_t>(me->level());
+      }
       if (const Entity* me = world_.find(self_.guid); me && me->speeds != seen_speeds_) {
         seen_speeds_ = me->speeds;
         for (size_t k = 0; k < kSpeedCount; ++k) {
