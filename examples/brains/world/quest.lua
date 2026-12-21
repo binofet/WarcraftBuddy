@@ -680,6 +680,8 @@ local function shelved(obs, quest)
     q.effort[quest.id] = e
   end
   if e.till and obs.tick < e.till then return true end
+  local fatal = q.fatal and q.fatal[quest.id]
+  if fatal and fatal.times >= 2 and obs.level <= fatal.level then return true end
   if e.spent > 2400 then                        -- Ten minutes on the way to it and nothing gained.
     e.till, e.spent = obs.tick + 14400, 0
     e.times = (e.times or 0) + 1
@@ -702,6 +704,15 @@ end
 -- Where we died: after two deaths around a place it waits until we have grown.
 function M.fell(obs)
   local q = store()
+  -- A camp too big for one closed spot: count against the quest that took us there as well.
+  local toil = q.toil
+  if toil and obs.tick - toil.tick < 400 and toil.map == obs.map and apart(toil, obs) < 150 then
+    q.fatal = q.fatal or {}
+    local f = q.fatal[toil.quest]
+    if not f then f = { times = 0, level = obs.level } q.fatal[toil.quest] = f end
+    f.times, f.level = ((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, obs.level
+    if f.times == 2 then wb.log("quest " .. toil.quest .. " waits for the next level") end
+  end
   q.falls = q.falls or {}
   for _, f in ipairs(q.falls) do
     if f.map == obs.map and apart(f, obs) < DANGER / 2 then
@@ -790,6 +801,7 @@ local function round(obs, go)
     q.goal = goal
   end
   if not goal then return false end
+  if not goal.complete then q.toil = { quest = goal.quest, map = goal.map, x = goal.x, y = goal.y, tick = obs.tick } end
   local them = obs.moving and crowd(obs)
   if them then
     if apart(them, goal) > 45 then q.been[goal.key] = obs.tick + 720 end      -- They stand in the way to it.

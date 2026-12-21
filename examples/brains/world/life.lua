@@ -355,10 +355,9 @@ local function live(obs, side)
     s.hubs = s.hubs or {}
     s.hubs[town.name] = obs.tick + 2400
   end
-  if quest.searching(obs) then
-    local game = quest.game(obs)
-    if game and game.distance < 25 and engage(obs, game) then return "fight" end
-  end
+  -- Whatever stands alone by the way is experience too.
+  local game = quest.game(obs)
+  if game and game.distance < (quest.searching(obs) and 25 or 30) and game.level >= obs.level - 2 and engage(obs, game) then return "fight" end
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
   if hub then
@@ -428,6 +427,14 @@ function M.decide(obs, side)
   local doing = live(obs, side)
   local n = memory.stats
   n.ticks = n.ticks + 1
+  if wb.xp then                                  -- Experience gained so far, over the levels.
+    local have, need = wb.xp()
+    if need > 0 then
+      if s.xp and s.xp_need == need then n.xp = (n.xp or 0) + math.max(have - s.xp, 0)
+      elseif s.xp then n.xp = (n.xp or 0) + math.max(s.xp_need - s.xp, 0) + have end
+      s.xp, s.xp_need = have, need
+    end
+  end
   n[doing] = (n[doing] or 0) + 1
   -- Idle: neither moving, fighting, casting nor resting for over two seconds;
   -- at a merchant or a corpse, where answers take a moment, for over five.
@@ -439,8 +446,8 @@ function M.decide(obs, side)
   end
   if doing ~= s.doing then s.doing = doing end
   if obs.tick % 240 == 0 then                    -- A line a minute, for whoever is measuring.
-    wb.log(string.format("stat level=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d dead=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
-      obs.level, memory.quest.done, n.deaths, obs.money, n.ticks, n.idle, n.rest or 0, n.fight or 0, n.quest or 0,
+    wb.log(string.format("stat level=%d xp=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d dead=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
+      obs.level, n.xp or 0, memory.quest.done, n.deaths, obs.money, n.ticks, n.idle, n.rest or 0, n.fight or 0, n.quest or 0,
       n.errand or 0, n.loot or 0, n.explore or 0, n.travel or 0, n.dead or 0, n.stuck, #obs.quests, doing,
       obs.map, obs.x, obs.y, obs.z))
   end
