@@ -110,7 +110,8 @@ function M.evade(c)
   local at = memory.fled
   if not at or o.tick < at or o.tick - at > 60 or c.hp > 0.6 then return false end
   local hidden = c.has("Vanish") or c.has("Stealth")
-  if not hidden and (memory.fled_by ~= "Blind" or o.tick - at > 32) then return false end
+  -- Seen after all (a poison still ticking, or the aura not shown to us yet): keep running a while.
+  if not hidden and o.tick - at > 32 then return false end
   wb.stop_attack()
   if hidden then memory.hid = o.tick end
   if c.enemies(25) == 0 then return true end
@@ -123,7 +124,7 @@ end
 -- Presses something to get away with, and remembers that we did.
 local function flee(c, name, target, opts)
   if not c.cast(name, target, opts) then return false end
-  if memory.pressed_at == c.obs.tick then memory.fled, memory.fled_by = c.obs.tick, name end
+  if memory.pressed_at == c.obs.tick then memory.fled = c.obs.tick end
   return true
 end
 
