@@ -96,8 +96,24 @@ local function aspect(c)
   return c.buff("Aspect of the Hawk")
 end
 
+-- Our pet, when it is out, alive and in view.
+local function companion(c)
+  local guid = wb.pet and wb.pet()
+  if not guid then return nil end
+  for _, unit in ipairs(c.obs.units) do
+    if unit.guid == guid and not unit.dead and unit.health > 0 then return unit end
+  end
+  return nil
+end
+
+-- Mend Pet heals over several seconds: once it is on, let it run.
+local function mend(c, below)
+  local pet = companion(c)
+  return pet ~= nil and pet.health < pet.max_health * below and not c.aura(pet, "Mend Pet") and c.cast("Mend Pet", pet) or false
+end
+
 function M.rest(c)
-  return ammo(c) or aspect(c)
+  return mend(c, 0.8) or ammo(c) or aspect(c)
 end
 
 -- An enemy player other than our target worth putting to sleep: one casting
@@ -158,6 +174,8 @@ function M.fight(c)
       or (second and c.cast("Wyvern Sting", second))
       or (e.is_player and not slowed and (e.targeting_me or e.moving) and c.cast("Concussive Shot", e))
       or aspect(c)
+      or (c.hp > 0.4 and mend(c, 0.5))
+      or (companion(c) and c.cast("Kill Command"))
       or (left > 0.5 and (c.cast("Rapid Fire", nil, NOW) or c.cast("Blood Fury", nil, NOW)))
       or (e.is_player and left > 0.4 and c.dot("Hunter's Mark", e))
       or (left < 0.2 and c.cast("Kill Shot", e))
