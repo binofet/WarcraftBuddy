@@ -220,6 +220,8 @@ void Character::begin_login() {
   roster_.clear();
   world_.clear(Loop::clock_ms());
   caster_.reset(Loop::clock_ms());
+  book_peak_ = 0;
+  spells_removed_ = 0;
   looter_.reset(Loop::clock_ms());
   errands_.reset(Loop::clock_ms());
   end_chase();
@@ -469,7 +471,22 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         if (r.ok()) combo_target_ = target, combo_points_ = points;
         return;
       }
-      if (caster_.handle(opcode, body, Loop::clock_ms())) return;
+      if (caster_.handle(opcode, body, Loop::clock_ms())) {
+        // Three characters were found with an empty spellbook mid-session (21 Dec 2026), cause
+        // unknown: the server only sends the whole book at login. A character that cannot press
+        // anything is no use, so say what emptied it and log in again for a fresh book.
+        size_t known = caster_.known().size();
+        if (opcode == op::SMSG_REMOVED_SPELL) ++spells_removed_;
+        if (known > book_peak_) book_peak_ = known;
+        if (known == 0 && book_peak_ > 20) {
+          std::string why = strf("spellbook emptied (had %zu) by opcode 0x%x of %zu bytes, %llu spells removed singly",
+                                 book_peak_, opcode, body.size(), static_cast<unsigned long long>(spells_removed_));
+          book_peak_ = 0;
+          spells_removed_ = 0;
+          return drop(why);
+        }
+        return;
+      }
       if (on_melee_packet(opcode, body)) return;
       if (on_party_packet(opcode, body)) return;
       if (errands_.handle(opcode, body, Loop::clock_ms())) return;
