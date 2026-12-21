@@ -1007,6 +1007,8 @@ end
 
 function decide(obs)
   if not party then return end
+  -- Loot rolls are answered every tick, whatever else we do.
+  if combat.rolls then combat.rolls(obs) end
   -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
   if memory.resting_order then
     if obs.dead or obs.ghost then return end
