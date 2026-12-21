@@ -400,13 +400,13 @@ end
 local function choose(obs, kinds)
   local best, least
   for _, unit in ipairs(obs.units) do
-    if kinds[unit.entry] and M.fair(obs, unit) then
-      local score = unit.distance + math.max(unit.level - obs.level, 0) * 6
+    if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) then
+      local score = unit.distance + math.max(unit.level - obs.level, 0) * 12
       if unit.dynamic_flags % 16 >= TAPPED_BY_OTHER and unit.dynamic_flags % 16 < 8 then score = score + 60 end
       for _, other in ipairs(obs.units) do
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
-           apart(other, unit) < 12 then
-          score = score + 14
+           apart(other, unit) < 15 then
+          score = score + 30                   -- Two at once is what kills at these levels.
         end
       end
       if not best or score < least then best, least = unit, score end
