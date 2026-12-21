@@ -630,7 +630,13 @@ function M.step(obs, keep, reach)
       if route and route.partial and short > 10 then
         wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
         return not finish(obs, job, 14400)                    -- An hour: a mountain does not move.
-      elseif route and route.length > travel.distance(obs, npc) * 2.5 + 150 then
+      end
+      -- A lesson or a repair is worth as long a walk as it would be on a straight road.
+      local worth = 0
+      for need, how in pairs(job.wanted) do
+        if how ~= "weak" then worth = math.max(worth, REACH[need]) end
+      end
+      if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
         wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
         return not finish(obs, job, 2400)
       end
