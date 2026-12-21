@@ -40,6 +40,38 @@ std::vector<uint32_t> Names::take_wanted_creatures(size_t max) { return take(cre
 std::vector<uint32_t> Names::take_wanted_items(size_t max) { return take(item_state_, max); }
 std::vector<uint32_t> Names::take_wanted_quests(size_t max) { return take(quest_state_, max); }
 
+std::vector<uint32_t> Names::take_wanted_objects(size_t max) { return take(object_state_, max); }
+
+const ObjectName* Names::object(uint32_t entry) {
+  if (!entry) return nullptr;
+  if (auto it = objects_.find(entry); it != objects_.end()) return &it->second;
+  object_state_.emplace(entry, kWanted);
+  return nullptr;
+}
+
+bool Names::apply_object(ByteView body) {
+  Reader r(body);
+  uint32_t entry = r.u32();
+  if (!r.ok()) return false;
+  if (entry & 0x80000000u) {
+    object_state_[entry & 0x7fffffffu] = kAbsent;
+    return true;
+  }
+  ObjectName o;
+  o.type = r.u32();
+  r.u32();  // Display.
+  o.name = std::string(r.cstr());
+  r.cstr(), r.cstr(), r.cstr();  // Alternate names.
+  r.cstr(), r.cstr(), r.cstr();  // Icon, cast bar caption, unused.
+  for (uint32_t& d : o.data) d = r.u32();
+  r.f32();  // Scale.
+  if (!r.ok()) return false;
+  for (uint32_t& item : o.quest_items) item = r.u32();  // Absent on older servers: stays zero.
+  objects_[entry] = std::move(o);
+  object_state_.erase(entry);
+  return true;
+}
+
 const QuestInfo* Names::quest(uint32_t id) {
   if (!id) return nullptr;
   if (auto it = quests_.find(id); it != quests_.end()) return &it->second;

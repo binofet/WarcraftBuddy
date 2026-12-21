@@ -13,7 +13,7 @@ or live with `wb ctl <name> brain use external:<socket path>`.
 
 The policy here is deliberately small: walk to the nearest living creature of
 the given kinds, attack it, and press the first bar spell when there is power
-for it. Layouts mirror src/brain/contract.h, version 5.
+for it. Layouts mirror src/brain/contract.h, version 6.
 """
 import os
 import socket
@@ -37,17 +37,19 @@ MEMBER = struct.Struct("<Q4I4f8B16s")  # 64 bytes
 BAR_SLOTS, PRESS_SLOTS, SELF_AURAS, UNIT_AURAS, UNIT_SLOTS, PARTY_SLOTS = 12, 4, 16, 4, 24, 4
 ERRAND_SLOTS, QUEST_SLOTS, OBJECTIVE_SLOTS, ITEM_SLOTS = 4, 12, 6, 64
 QUEST_SIZE = QUEST.size + OBJECTIVE_SLOTS * OBJECTIVE.size
-ERRANDS_TO_ITEMS = CORPSE.size + ERRAND_SLOTS * ERRAND.size + QUEST_SLOTS * QUEST_SIZE + ITEM_SLOTS * ITEM.size
+OBJECT = struct.Struct("<QI4fBBBx")        # guid, entry, x, y, z, distance, type, ready, marked
+ERRANDS_TO_ITEMS = (CORPSE.size + ERRAND_SLOTS * ERRAND.size + QUEST_SLOTS * QUEST_SIZE + ITEM_SLOTS * ITEM.size
+                    + 16 * OBJECT.size)
 UNIT_SIZE = UNIT.size + UNIT_AURAS * AURA.size
 OBS_SIZE = (HEAD.size + BAR_SLOTS * BAR.size + PRESS_SLOTS * PRESS.size + LOOT.size + ERRANDS_TO_ITEMS
             + SELF_AURAS * AURA.size
             + PARTY_SLOTS * MEMBER.size + UNIT_SLOTS * UNIT_SIZE)
 ACTIONS = struct.Struct("<IHHQ")
-ACTION = struct.Struct("<BBHIIfQ3fI")
-OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 5
+ACTION = struct.Struct("<BBHIIfQ3fIQ")    # kind, flags, -, tag, spell, param, guid, x, y, z, -, target
+OBS_MAGIC, ACT_MAGIC, VERSION = 0x3153424F, 0x31544341, 6
 MOVE_TO, APPROACH, STOP, FACE, FACE_UNIT, CAST, CANCEL, ATTACK, STOP_ATTACK = range(1, 10)
 TAPPED_BY_OTHER = 0x4
-assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 152, 40, 7840)
+assert (HEAD.size, UNIT_SIZE, ACTION.size, OBS_SIZE) == (128, 152, 48, 8352)
 
 
 def parse(body):
@@ -71,7 +73,7 @@ def parse(body):
 
 
 def action(kind, guid=0, spell=0, param=0.0, tag=0):
-    return ACTION.pack(kind, 0, 0, tag, spell, param, guid, 0.0, 0.0, 0.0, 0)
+    return ACTION.pack(kind, 0, 0, tag, spell, param, guid, 0.0, 0.0, 0.0, 0, 0)
 
 
 def decide(me, prey):

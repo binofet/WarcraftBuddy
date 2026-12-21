@@ -1,4 +1,6 @@
 #include "brain/brain.h"
+
+#include <algorithm>
 #include "game/items.h"
 #include "game/names.h"
 
@@ -213,6 +215,33 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
         }
       }
     }
+
+  // Game objects in reach of a walk: the ones the server marks first.
+  struct Thing { const Entity* e; float d; bool marked; };
+  std::vector<Thing> things;
+  for (const Entity& e : world.entities()) {
+    if (e.type != ObjectType::gameobject || !e.has_position) continue;
+    Vec3 p = e.position_at(now_ms);
+    float d = std::hypot(p.x - o.x, p.y - o.y);
+    if (d > 80) continue;
+    things.push_back({&e, d, (e.u32(field::GAMEOBJECT_DYNAMIC) & 0x9) != 0});
+  }
+  std::sort(things.begin(), things.end(), [](const Thing& a, const Thing& b) {
+    return a.marked != b.marked ? a.marked : a.d < b.d;
+  });
+  for (size_t i = 0; i < things.size() && i < kObjectSlots; ++i) {
+    const Entity& e = *things[i].e;
+    ObsObject& g = o.objects[i];
+    Vec3 p = e.position_at(now_ms);
+    g.guid = e.guid;
+    g.entry = e.entry();
+    g.x = p.x, g.y = p.y, g.z = p.z;
+    g.distance = things[i].d;
+    uint32_t bytes = e.u32(field::GAMEOBJECT_BYTES_1);
+    g.ready = (bytes & 0xff) == 1;
+    g.type = static_cast<uint8_t>(bytes >> 8);
+    g.marked = things[i].marked;
+  }
 
   // The quest log, with each objective's progress.
   std::vector<LoggedQuest> log = quest_log(world, self.guid);

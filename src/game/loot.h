@@ -24,7 +24,7 @@ struct LootAttempt {
   enum class Stage { not_sent, opening, taking, done, failed, unknown };
   uint64_t id = 0, guid = 0;
   Stage stage = Stage::not_sent;
-  uint64_t started_ms = 0, resolved_ms = 0;
+  uint64_t started_ms = 0, resolved_ms = 0, give_up_ms = 0;
   uint32_t gold = 0;        // Copper offered.
   bool gold_taken = false;
   std::vector<LootItem> items;
@@ -46,6 +46,9 @@ class Looter {
   explicit Looter(Send send) : send_(std::move(send)) {}
 
   uint64_t open(uint64_t guid, uint64_t now_ms);
+  // An object is being opened by other means (a cast, a click): the server
+  // will show its contents unasked within `within_ms`. Take them when it does.
+  uint64_t expect(uint64_t guid, uint64_t now_ms, uint64_t within_ms);
   bool handle(uint16_t opcode, ByteView body, uint64_t now_ms);
   // Gives up on attempts the server stopped answering.
   void expire(uint64_t now_ms);

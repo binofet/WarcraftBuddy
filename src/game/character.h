@@ -189,7 +189,9 @@ class Character : public ActionSink {
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
   uint32_t giver_seen_log_ = 0;
-  uint64_t use_item(uint64_t item, std::string* why);
+  uint64_t use_item(uint64_t item, uint64_t target, std::string* why);
+  uint64_t use_object(uint64_t guid, std::string* how);
+  std::string objects_text(float yards);
   bool item_arg(std::string_view text, uint64_t* guid);
   std::string errands_text();
   std::string quests_text();

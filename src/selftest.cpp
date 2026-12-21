@@ -1316,6 +1316,40 @@ static void test_items_and_quests() {
   errands.poll(31050);
   CHECK(last().stage == Stage::done);  // Already alive: the fields say so.
 
+  // What the server says about a game object, and the loot that shows up
+  // unasked once it has been opened.
+  Writer crate;
+  crate.u32(161557).u32(3).u32(49).cstr("Milly's Harvest").u8(0).u8(0).u8(0).cstr("").cstr("").cstr("");
+  crate.u32(43);
+  for (int i = 1; i < 24; ++i) crate.u32(0);
+  crate.f32(1).u32(11119);
+  for (int i = 1; i < 6; ++i) crate.u32(0);
+  names.object(161557);
+  CHECK(names.take_wanted_objects(8) == std::vector<uint32_t>{161557} && names.apply_object(crate));
+  CHECK(names.object(161557)->name == "Milly's Harvest" && names.object(161557)->type == 3 &&
+        names.object(161557)->lock() == 43 && names.object(161557)->quest_items[0] == 11119);
+  {
+    const uint64_t box = 0xF11000276F000001ull;
+    std::vector<uint32_t> ops;
+    Looter expecting([&](uint32_t opcode, ByteView) { return ops.push_back(opcode), true; });
+    uint64_t attempt = expecting.expect(box, 1000, 10000);
+    CHECK(ops.empty() && expecting.last()->stage == LootAttempt::Stage::opening);
+    CHECK(expecting.expect(box, 2000, 10000) == attempt);  // Pressed again: still one attempt.
+    expecting.expire(9000);
+    CHECK(expecting.last()->pending());
+    Writer inside;
+    inside.u64(box).u8(1).u32(0).u8(1).u8(0).u32(11119).u32(1).u32(0).u32(0).u32(0).u8(0);
+    expecting.handle(op::SMSG_LOOT_RESPONSE, inside, 9500);
+    CHECK(ops == std::vector<uint32_t>{op::CMSG_AUTOSTORE_LOOT_ITEM});
+    Writer gone;
+    gone.u8(0);
+    expecting.handle(op::SMSG_LOOT_REMOVED, gone, 9600);
+    CHECK(expecting.last()->stage == LootAttempt::Stage::done && ops.back() == op::CMSG_LOOT_RELEASE);
+    expecting.expect(box + 1, 20000, 3000);
+    expecting.expire(24000);
+    CHECK(expecting.last()->stage == LootAttempt::Stage::unknown);
+  }
+
   // Using an item is a press: the server names the spell when we did not.
   std::vector<Sent> cast_sent;
   Caster caster(world, [&](uint32_t opcode, ByteView body) {
@@ -1333,6 +1367,16 @@ static void test_items_and_quests() {
   CHECK(caster.presses().back().id == press && caster.presses().back().stage == Press::Stage::launched &&
         caster.presses().back().spell == 439 && caster.presses().back().item == potion);
   caster.press_item(19, 1, potion, 439, 21000);
+  // A spell or an item aimed at a game object, and an item aimed at a unit.
+  SpellTarget at_object;
+  at_object.object = 0xF11000276F000001ull;
+  caster.press(6478, at_object, 20500);
+  CHECK(cast_sent.back().opcode == op::CMSG_CAST_SPELL && cast_sent.back().body[6] == 0x00 &&
+        cast_sent.back().body[7] == 0x08);  // Target mask 0x800.
+  SpellTarget at_unit;
+  at_unit.unit = npc;
+  caster.press_item(255, 4, potion, 439, 20600, 0, at_unit);
+  CHECK(cast_sent.back().opcode == op::CMSG_USE_ITEM && cast_sent.back().body[20] == 0x02);
   CHECK(caster.fail_item(potion, 38, 21050) && caster.presses().back().stage == Press::Stage::failed &&
         caster.presses().back().item_error == 38 && !caster.fail_item(potion, 38, 21060));
 
@@ -1341,9 +1385,15 @@ static void test_items_and_quests() {
   Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr, nullptr, nullptr});
   mover.place(me, {0, 0, 0}, 0);
   Party party;
+  // Two crates: the farther one is marked by the server, so it comes first.
+  CHECK(put_object(world, 0xF11000276F000003ull, 5, {{3, 161557}, {field::GAMEOBJECT_BYTES_1, 0x0301}}));
+  CHECK(put_object(world, 0xF11000276F000002ull, 5, {{3, 161557}, {field::GAMEOBJECT_BYTES_1, 0x0301},
+                                                    {field::GAMEOBJECT_DYNAMIC, 0x9}}));
   static Observation o;
   build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {}, 1, 22000, &o, nullptr,
                     nullptr, &errands);
+  CHECK(o.objects[0].guid == 0xF11000276F000002ull && o.objects[0].marked && o.objects[0].type == 3 &&
+        o.objects[0].ready && o.objects[1].guid == 0xF11000276F000003ull && !o.objects[1].marked);
   CHECK(o.money == 120 && o.item_count == 3 && o.quest_count == 2 && o.free_slots == 16 + 4);
   CHECK(o.items[0].worn && o.items[2].guid == bag && o.items[0].known);
   CHECK(o.quests[0].id == 33 && o.quests[0].known && o.quests[0].objectives[0].kind == 1 &&
@@ -1364,6 +1414,7 @@ static void test_items_and_quests() {
       assert(obs.corpse == nil and wb.trainer_spells().spells[1].state == "known")
       assert(wb.item(49778).dps == 2 and wb.quest(33).level == 2 and wb.vendor_items().items[2].price == 10)
       assert(wb.dialog().quests[1].on_offer and wb.dialog().quests[1].id == 783)
+      assert(obs.objects[1].marked and obs.objects[1].name == "Milly's Harvest" and #obs.objects == 2)
       for _, item in ipairs(obs.items) do
         if item.worn and item.name == "Worn Greatsword" then wb.sell(item.guid) end
         if item.entry == 118 then wb.use_item(item.guid) end

@@ -34,7 +34,7 @@ void Looter::reset(uint64_t now_ms) {
 
 void Looter::expire(uint64_t now_ms) {
   for (LootAttempt& a : attempts_) {
-    if (!a.pending() || now_ms - a.started_ms <= kTimeoutMs) continue;
+    if (!a.pending() || now_ms <= (a.give_up_ms ? a.give_up_ms : a.started_ms + kTimeoutMs)) continue;
     if (a.stage == LootAttempt::Stage::opening) {
       a.note = "no answer from the server";
       finish(a, LootAttempt::Stage::unknown, now_ms);
@@ -73,6 +73,23 @@ uint64_t Looter::open(uint64_t guid, uint64_t now_ms) {
     a.note = "no connection";
     a.resolved_ms = now_ms;
   }
+  attempts_.push_back(std::move(a));
+  while (attempts_.size() > kKeep) attempts_.pop_front();
+  return attempts_.back().id;
+}
+
+uint64_t Looter::expect(uint64_t guid, uint64_t now_ms, uint64_t within_ms) {
+  expire(now_ms);
+  if (LootAttempt* old = active(); old && old->guid == guid && old->stage == LootAttempt::Stage::opening) {
+    old->give_up_ms = now_ms + within_ms;  // Pressed again: the same wait, renewed.
+    return old->id;
+  }
+  LootAttempt a;
+  a.id = next_id_++;
+  a.guid = guid;
+  a.started_ms = now_ms;
+  a.give_up_ms = now_ms + within_ms;
+  a.stage = LootAttempt::Stage::opening;
   attempts_.push_back(std::move(a));
   while (attempts_.size() > kKeep) attempts_.pop_front();
   return attempts_.back().id;
@@ -123,6 +140,7 @@ bool Looter::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       a->gold = gold;
       a->items = std::move(items);
       a->stage = LootAttempt::Stage::taking;
+      a->give_up_ms = now_ms + kTimeoutMs;
       if (gold) send_(op::CMSG_LOOT_MONEY, {});
       for (const LootItem& item : a->items)
         if (item.slot_type == 0) {

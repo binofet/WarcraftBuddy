@@ -19,7 +19,7 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 5;
+constexpr uint16_t kVersion = 6;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
@@ -30,6 +30,7 @@ constexpr int kErrandSlots = 4;     // Most recent errands, newest first.
 constexpr int kQuestSlots = 12;     // Quest log entries, in log order.
 constexpr int kObjectiveSlots = 6;
 constexpr int kItemSlots = 64;      // Worn items first, then bag contents.
+constexpr int kObjectSlots = 16;     // Game objects: the ones the server marks for a quest first, then nearest.
 constexpr int kPressSlots = 4;      // Most recent presses, newest first.
 constexpr float kViewYards = 60.0f; // Units beyond this are not observed, party members excepted.
 
@@ -133,6 +134,17 @@ struct ObsItem {            // 32 bytes
   uint8_t pad[2];
 };
 
+struct ObsObject {          // 32 bytes
+  uint64_t guid;
+  uint32_t entry;
+  float x, y, z;
+  float distance;
+  uint8_t type;             // 3 chest, 10 a thing to click, 2 quest giver...
+  uint8_t ready;            // In its resting state: not already opened or in use.
+  uint8_t marked;           // The server marks it as usable by this character now (a quest wants it).
+  uint8_t pad;
+};
+
 struct ObsUnit {            // 152 bytes
   uint64_t guid;
   uint64_t target;          // Who it is targeting.
@@ -214,6 +226,7 @@ struct Observation {
   ObsErrand errands[kErrandSlots];
   ObsQuest quests[kQuestSlots];
   ObsItem items[kItemSlots];
+  ObsObject objects[kObjectSlots];
   ObsAura auras[kSelfAuraSlots];
   ObsMember party[kPartySlots];
   ObsUnit units[kUnitSlots];
@@ -234,7 +247,7 @@ enum ActionKind : uint8_t {
   kDeclineInvite = 11,
   kLeaveParty = 12,
   kLoot = 13,        // guid: open it, take everything, close it
-  kUseItem = 14,     // guid: an item held
+  kUseItem = 14,     // guid: an item held; target: a unit or object to use it on, or 0
   kEquip = 15,       // guid: an item held
   kVendorList = 16,  // guid: the vendor; its list arrives as an errand
   kSell = 17,        // guid: an item held; param: how many (0 all); to the vendor last listed
@@ -248,11 +261,12 @@ enum ActionKind : uint8_t {
   kSpiritHealer = 25,// guid: the spirit healer
   kTrainerList = 26, // guid: the trainer
   kLearn = 27,       // spell: from the trainer last listed
+  kUseObject = 28,   // guid: a game object; opened the way the game client would
   kActionKinds
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
 
-struct Action {             // 40 bytes
+struct Action {             // 48 bytes
   uint8_t kind;
   uint8_t flags;
   uint16_t pad;
@@ -262,6 +276,7 @@ struct Action {             // 40 bytes
   uint64_t guid;
   float x, y, z;
   uint32_t pad2;
+  uint64_t target;          // A second guid, for actions that need one.
 };
 
 // Body of a bus::kActions datagram: this header, then `count` Actions.
@@ -285,9 +300,10 @@ static_assert(sizeof(ObsItem) == 32);
 static_assert(sizeof(ObsMember) == 64);
 static_assert(sizeof(ObsCorpse) == 24);
 static_assert(sizeof(Observation) == 128 + 28 * kBarSlots + 24 * kPressSlots + 24 + 24 + 32 * kErrandSlots +
-                                         80 * kQuestSlots + 32 * kItemSlots + 12 * kSelfAuraSlots +
+                                         80 * kQuestSlots + 32 * kItemSlots + 32 * kObjectSlots + 12 * kSelfAuraSlots +
                                           64 * kPartySlots + 152 * kUnitSlots);
-static_assert(sizeof(Action) == 40);
+static_assert(sizeof(Action) == 48);
+static_assert(sizeof(ObsObject) == 32);
 static_assert(sizeof(ActionsHeader) == 16);
 
 }  // namespace wb::brain

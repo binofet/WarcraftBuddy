@@ -29,6 +29,7 @@ namespace wb {
 
 struct SpellTarget {
   uint64_t unit = 0;        // 0: no explicit unit (self or untargeted).
+  uint64_t object = 0;      // A game object, for opening and gathering.
   bool has_destination = false;
   Vec3 destination;         // Ground-targeted spells.
 };
@@ -72,7 +73,7 @@ class Caster {
   // Uses an item from a bag position. `spell` is what the item casts when it
   // is known (0 otherwise); the server decides either way.
   uint64_t press_item(uint8_t bag, uint8_t slot, uint64_t item, uint32_t spell, uint64_t now_ms,
-                      uint32_t tag = 0);
+                      uint32_t tag = 0, const SpellTarget& target = {});
   // SMSG_INVENTORY_CHANGE_FAILURE naming an item whose use is unanswered.
   bool fail_item(uint64_t item, uint8_t code, uint64_t now_ms);
   // Asks the server to cancel the cast in progress.

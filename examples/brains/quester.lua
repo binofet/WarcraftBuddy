@@ -7,14 +7,18 @@
 --   bar = 78                     # Heroic Strike, for a warrior
 --
 --   wb ctl <name> brain input roam -8770 -180 55   # where to look when nothing wanted is in view
+--   wb ctl <name> brain input prey 38 103          # also hunt these while a quest wants items
+--   wb ctl <name> brain input vendor -8904 -111 82 # where to sell before it has seen a vendor
 --   wb ctl <name> brain input rest | go
 --
 -- It knows no quest by name. Which creatures to hunt comes from the quest
 -- log's objectives; who to talk to comes from the marks the server puts over
--- quest givers. Where to look for the creatures is the one thing it has to
--- be told.
+-- quest givers, and what to pick up comes from the marks it puts on objects.
+-- It has to be told where to look, and which creatures carry a quest's items.
 
 memory = memory or { resting = false, kills = 0, givers = {}, skip = {} }
+memory.opened = memory.opened or {}
+memory.prey = memory.prey or {}
 
 local TAPPED_BY_OTHER = 4
 
@@ -46,6 +50,10 @@ local function wanted(obs)
       for _, objective in ipairs(quest.objectives) do
         if objective.kind == "creature" and not objective.done then
           kinds[objective.id] = true
+          any = true
+        elseif objective.kind == "item" and not objective.done then
+          -- Who carries a quest's items is not something the server tells us.
+          for id in pairs(memory.prey) do kinds[id] = true end
           any = true
         end
       end
@@ -110,6 +118,68 @@ local function loot_nearby(obs)
     local tried = obs.loot and obs.loot.guid == unit.guid and obs.loot.age < 30
     if unit.lootable and unit.distance < 25 and not tried and obs.free_slots > 0 then
       if go_near(obs, unit, 4) and not obs.moving then wb.loot(unit.guid) end
+      return true
+    end
+  end
+  return false
+end
+
+-- Full bags: walk to the last vendor seen and sell what no quest wants.
+local function sell_trip(obs)
+  for _, unit in ipairs(obs.units) do
+    if unit.vendor and not unit.hostile then memory.vendor = { x = unit.x, y = unit.y, z = unit.z } end
+  end
+  if obs.free_slots == 0 and not memory.selling and memory.vendor then
+    wb.log("bags full; going to sell")
+    memory.selling = true
+  end
+  if not memory.selling or obs.in_combat then return false end
+  local keeper
+  for _, unit in ipairs(obs.units) do
+    if unit.vendor and (not keeper or unit.distance < keeper.distance) then keeper = unit end
+  end
+  if not keeper then
+    if not obs.moving then wb.move_to(memory.vendor.x, memory.vendor.y, memory.vendor.z) end
+    return true
+  end
+  if not go_near(obs, keeper, 4) or waiting_on_errand(obs) then return true end
+  local list = wb.vendor_items()
+  if not list or list.npc ~= keeper.guid then
+    wb.vendor(keeper.guid)
+    return true
+  end
+  local wanted_items = {}
+  for _, quest in ipairs(obs.quests) do
+    for _, objective in ipairs(quest.objectives) do
+      if objective.kind == "item" then wanted_items[objective.id] = true end
+    end
+  end
+  for _, item in ipairs(obs.items) do
+    local facts = wb.item(item.entry)
+    if not item.worn and (item.sell_price or 0) > 0 and not wanted_items[item.entry]
+       and facts and facts.class ~= 0 then
+      wb.sell(item.guid)
+      return true   -- One at a time; each sale is its own errand.
+    end
+  end
+  memory.selling = false
+  return true
+end
+
+-- Things lying about that the server marks as usable for one of our quests.
+local function gather(obs)
+  if obs.in_combat then return false end
+  local last = obs.presses[1]
+  if last and (last.stage == "sent" or last.stage == "started") then return true end   -- Still opening one.
+  for _, object in ipairs(obs.objects) do
+    local tried = memory.opened[object.guid]
+    if object.marked and object.ready and obs.free_slots > 0 and not (tried and obs.tick < tried) then
+      if object.distance > 4 then
+        if not obs.moving then wb.approach(object.guid, 3) end
+      elseif not obs.moving then
+        wb.use_object(object.guid)
+        memory.opened[object.guid] = obs.tick + 60
+      end
       return true
     end
   end
@@ -209,6 +279,8 @@ function decide(obs)
   if loot_nearby(obs) then return end
   if talk(obs) then return end
   if train(obs) then return end
+  if sell_trip(obs) then return end
+  if gather(obs) then return end
   if target then return fight(obs, target) end
 
   -- Nothing to do in view. A finished quest goes back to where it was taken.
@@ -233,6 +305,11 @@ function on_input(text)
     memory.resting = false
   elseif words[1] == "roam" and #words == 4 then
     memory.roam = { x = tonumber(words[2]), y = tonumber(words[3]), z = tonumber(words[4]) }
+  elseif words[1] == "vendor" and #words == 4 then
+    memory.vendor = { x = tonumber(words[2]), y = tonumber(words[3]), z = tonumber(words[4]) }
+  elseif words[1] == "prey" then
+    memory.prey = {}
+    for i = 2, #words do memory.prey[tonumber(words[i])] = true end
   elseif words[1] == "giver" and #words == 5 then   -- giver <quest id> <x> <y> <z>
     memory.givers[tonumber(words[2])] = { x = tonumber(words[3]), y = tonumber(words[4]), z = tonumber(words[5]) }
   else

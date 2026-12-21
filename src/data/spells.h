@@ -19,6 +19,13 @@ struct SpellInfo {
   uint32_t cast_time_ms = 0;
   uint32_t cooldown_ms = 0;      // The larger of the spell's own and its category's.
   float range_min = 0, range_max = 0, range_max_friend = 0;
+  uint32_t effect[3] = {}, effect_misc[3] = {};
+  // The lock type this spell opens (Opening, Herb Gathering...); 0 if it opens none.
+  uint32_t opens() const {
+    for (int i = 0; i < 3; ++i)
+      if (effect[i] == 33) return effect_misc[i];
+    return 0;
+  }
   // What a caster with this much base mana pays.
   uint32_t cost_for(uint32_t base_mana) const { return cost + cost_percent * base_mana / 100; }
 };
@@ -33,6 +40,8 @@ class SpellData {
   bool ok() const { return spell_.records != 0; }
   size_t count() const { return spell_.records; }
   bool find(uint32_t id, SpellInfo* out) const;
+  // Whether a lock (from an object's template) yields to this kind of opening.
+  bool lock_accepts(uint32_t lock_id, uint32_t lock_type) const;
   // "Holy Light (Rank 1)", or "" when unknown.
   std::string label(uint32_t id) const;
 
@@ -47,7 +56,7 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table spell_, cast_times_, ranges_;
+  Table spell_, cast_times_, ranges_, locks_;
 };
 
 // The process-wide instance for a directory; null when the directory has no

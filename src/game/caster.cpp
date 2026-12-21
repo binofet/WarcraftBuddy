@@ -7,7 +7,7 @@ namespace {
 
 constexpr size_t kKeep = 128;
 constexpr uint64_t kAnswerTimeoutMs = 15000;
-constexpr uint32_t kTargetUnit = 0x2, kTargetDestination = 0x40;
+constexpr uint32_t kTargetUnit = 0x2, kTargetDestination = 0x40, kTargetObject = 0x800;
 
 void write_packed(Writer& w, uint64_t guid) {
   uint8_t mask = 0, bytes[8];
@@ -100,8 +100,8 @@ uint64_t Caster::press(uint32_t spell, const SpellTarget& target, uint64_t now_m
 }
 
 uint64_t Caster::press_item(uint8_t bag, uint8_t slot, uint64_t item, uint32_t spell, uint64_t now_ms,
-                            uint32_t tag) {
-  return press_any(spell, SpellTarget{}, now_ms, tag, item, bag, slot);
+                            uint32_t tag, const SpellTarget& target) {
+  return press_any(spell, target, now_ms, tag, item, bag, slot);
 }
 
 bool Caster::fail_item(uint64_t item, uint8_t code, uint64_t now_ms) {
@@ -140,9 +140,11 @@ uint64_t Caster::press_any(uint32_t spell, const SpellTarget& target, uint64_t n
   Writer w(40);
   if (item) w.u8(bag).u8(slot).u8(p.wire_id).u32(spell).u64(item).u32(0).u8(0);
   else w.u8(p.wire_id).u32(spell).u8(0);
-  uint32_t mask = (target.unit ? kTargetUnit : 0) | (target.has_destination ? kTargetDestination : 0);
+  uint32_t mask = (target.unit ? kTargetUnit : target.object ? kTargetObject : 0) |
+                  (target.has_destination ? kTargetDestination : 0);
   w.u32(mask);
   if (target.unit) write_packed(w, target.unit);
+  else if (target.object) write_packed(w, target.object);
   if (target.has_destination) {
     w.u8(0);  // Not on a transport.
     w.f32(target.destination.x).f32(target.destination.y).f32(target.destination.z);

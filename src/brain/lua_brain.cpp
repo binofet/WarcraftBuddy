@@ -193,6 +193,23 @@ void push_observation(lua_State* L, const Observation& o) {
   }
   lua_setfield(L, -2, "items");
 
+  lua_createtable(L, kObjectSlots, 0);
+  int objects = 0;
+  for (const ObsObject& g : o.objects) {
+    if (!g.guid) continue;
+    lua_createtable(L, 0, 10);
+    set_guid(L, "guid", g.guid);
+    set(L, "entry", static_cast<double>(g.entry));
+    set(L, "x", static_cast<double>(g.x)), set(L, "y", static_cast<double>(g.y)), set(L, "z", static_cast<double>(g.z));
+    set(L, "distance", static_cast<double>(g.distance));
+    set(L, "type", static_cast<double>(g.type));
+    set(L, "ready", g.ready != 0);
+    set(L, "marked", g.marked != 0);
+    if (const ObjectName* info = Names::get().object(g.entry)) set(L, "name", info->name.c_str());
+    lua_rawseti(L, -2, ++objects);
+  }
+  lua_setfield(L, -2, "objects");
+
   static const char* const objective_kinds[] = {"none", "creature", "gameobject", "item"};
   lua_createtable(L, kQuestSlots, 0);
   int quests = 0;
@@ -650,7 +667,14 @@ class LuaBrain final : public Brain {
     a.param = param;
     return finish(L, a);
   }
-  static int l_use_item(lua_State* L) { return errand(L, kUseItem, true, 0, 0); }
+  static int l_use_item(lua_State* L) {  // wb.use_item(item[, target unit or object])
+    Action a{};
+    a.kind = kUseItem;
+    a.guid = check_guid(L, 1);
+    if (!lua_isnoneornil(L, 2)) a.target = check_guid(L, 2);
+    return finish(L, a);
+  }
+  static int l_use_object(lua_State* L) { return errand(L, kUseObject, true, 0, 0); }
   static int l_equip(lua_State* L) { return errand(L, kEquip, true, 0, 0); }
   static int l_vendor(lua_State* L) { return errand(L, kVendorList, true, 0, 0); }
   static int l_sell(lua_State* L) {
@@ -874,7 +898,7 @@ class LuaBrain final : public Brain {
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
-        {"use_item", l_use_item}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
+        {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},

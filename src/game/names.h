@@ -30,6 +30,15 @@ struct ItemName {
   float dps() const { return delay_ms ? (damage_min + damage_max) * 500.0f / static_cast<float>(delay_ms) : 0; }
 };
 
+struct ObjectName {
+  std::string name;
+  uint32_t type = 0;          // 3 chest, 10 goober (a thing to click), 2 quest giver, 0 door...
+  uint32_t data[24] = {};     // The template's type-specific numbers.
+  uint32_t quest_items[6] = {};
+  // The lock on things that are opened; 0 for none.
+  uint32_t lock() const { return type == 3 || type == 10 ? data[0] : type == 0 ? data[1] : 0; }
+};
+
 struct QuestObjective {
   enum Kind : uint8_t { none, creature, gameobject, item };
   Kind kind = none;
@@ -51,16 +60,19 @@ class Names {
   const CreatureName* creature(uint32_t entry);
   const ItemName* item(uint32_t entry);
   const QuestInfo* quest(uint32_t id);
+  const ObjectName* object(uint32_t entry);
   // Entries wanted and not yet requested by anyone, up to `max`; they are
   // marked requested.
   std::vector<uint32_t> take_wanted_creatures(size_t max);
   std::vector<uint32_t> take_wanted_items(size_t max);
   std::vector<uint32_t> take_wanted_quests(size_t max);
+  std::vector<uint32_t> take_wanted_objects(size_t max);
 
   // SMSG_CREATURE_QUERY_RESPONSE and SMSG_ITEM_QUERY_SINGLE_RESPONSE.
   bool apply_creature(ByteView body);
   bool apply_item(ByteView body);
-  bool apply_quest(ByteView body);  // SMSG_QUEST_QUERY_RESPONSE.
+  bool apply_quest(ByteView body);
+  bool apply_object(ByteView body);  // SMSG_GAMEOBJECT_QUERY_RESPONSE.  // SMSG_QUEST_QUERY_RESPONSE.
   size_t creatures_known() const { return creatures_.size(); }
   size_t items_known() const { return items_.size(); }
 
@@ -69,6 +81,8 @@ class Names {
   std::unordered_map<uint32_t, CreatureName> creatures_;
   std::unordered_map<uint32_t, ItemName> items_;
   std::unordered_map<uint32_t, QuestInfo> quests_;
+  std::unordered_map<uint32_t, ObjectName> objects_;
+  std::unordered_map<uint32_t, uint8_t> object_state_;
   std::unordered_map<uint32_t, uint8_t> creature_state_, item_state_, quest_state_;
 };
 

@@ -28,7 +28,7 @@ float f32_at(const uint8_t* record, uint32_t field) {
 // Spell.dbc, 3.3.5a (build 12340).
 constexpr uint32_t kCastTimeIndex = 28, kRecovery = 29, kCategoryRecovery = 30, kPowerType = 41,
                    kCost = 42, kRangeIndex = 46, kName = 136, kRank = 153, kCostPercent = 204,
-                   kSpellFields = 234;
+                   kSpellFields = 234, kEffect = 71, kEffectMisc = 110;
 
 }  // namespace
 
@@ -91,10 +91,11 @@ SpellData::SpellData(const std::string& dir) {
   if (!map(dir + "/Spell.dbc", kSpellFields, &spell_)) return;
   map(dir + "/SpellCastTimes.dbc", 2, &cast_times_);
   map(dir + "/SpellRange.dbc", 5, &ranges_);
+  map(dir + "/Lock.dbc", 33, &locks_);
 }
 
 SpellData::~SpellData() {
-  for (Table* t : {&spell_, &cast_times_, &ranges_})
+  for (Table* t : {&spell_, &cast_times_, &ranges_, &locks_})
     if (t->base) munmap(const_cast<uint8_t*>(t->base), t->size);
 }
 
@@ -119,8 +120,20 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
     s.range_max = f32_at(t, 3);
     s.range_max_friend = f32_at(t, 4);
   }
+  for (uint32_t i = 0; i < 3; ++i) {
+    s.effect[i] = u32_at(r, kEffect + i);
+    s.effect_misc[i] = u32_at(r, kEffectMisc + i);
+  }
   *out = s;
   return true;
+}
+
+bool SpellData::lock_accepts(uint32_t lock_id, uint32_t lock_type) const {
+  const uint8_t* r = locks_.records ? locks_.find(lock_id) : nullptr;
+  if (!r || !lock_type) return false;
+  for (uint32_t i = 0; i < 8; ++i)  // Row kind 2: opened by a lock-type skill.
+    if (u32_at(r, 1 + i) == 2 && u32_at(r, 9 + i) == lock_type) return true;
+  return false;
 }
 
 std::string SpellData::label(uint32_t id) const {

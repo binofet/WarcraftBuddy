@@ -79,6 +79,12 @@ pages every `wb` process shares.
   a spell from its class trainer and was refused one it could not afford;
   and `approach` caught a wandering creature by planning again as it moved.
 
+- Objects: game objects show by name with the server's quest mark, and
+  `open` works a crate the way the game client does, choosing the spell that
+  opens its lock from the client's own lock table. Opening a crate without
+  its quest launched and showed an empty crate; a crate with its quest has
+  not been tried.
+
 A brain tick is the main running cost. In a tight loop a Lua tick takes about
 0.06 ms, but a character sleeps between ticks and wakes to cold caches, and
 then the same tick takes about 2.5 ms (`WB_BENCH=1 build/wb_selftest`). At
@@ -144,6 +150,9 @@ build/wb ctl thrall quests               # the quest log with progress
 build/wb ctl thrall quest hello <guid>   # then `dialog` shows what the giver said
 build/wb ctl thrall quest accept <guid> <quest id>
 build/wb ctl thrall quest turnin <guid> <quest id> [reward]
+build/wb ctl thrall objects [yards]      # game objects nearby, by name, with the server's quest mark
+build/wb ctl thrall open <guid>          # open or click one; what it holds is taken
+build/wb ctl thrall use <item> <guid>    # an item used on a unit or an object
 build/wb ctl thrall trainer <guid>       # ask a trainer for its list; `trainer` alone shows it
 build/wb ctl thrall learn 6673
 build/wb ctl thrall release              # dead: leave the body for the graveyard
@@ -218,9 +227,9 @@ population can be packed many to a process.
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
 - **Brains are pluggable.** `src/brain/contract.h` is the whole contract: a
-  fixed 7840-byte `Observation` (self, 12 watched spells, the last 4 presses,
+  fixed 8352-byte `Observation` (self, 12 watched spells, the last 4 presses,
   the last loot attempt, the last 4 errands, 12 quests with their objectives,
-  64 items, 16 auras, 4 party members, the 24 nearest units) and a 40-byte
+  64 items, 16 objects, 16 auras, 4 party members, the 24 nearest units) and a 48-byte
   `Action` (move, approach, stop, face, cast, cancel, attack, loot, use, equip,
   vendor list, sell, buy, repair, quest hello, accept and turn-in, trainer
   list, learn, release, reclaim, spirit healer, and the group actions). Both are packed, little-endian and free
@@ -317,7 +326,7 @@ in your group; `/wb list` shows them.
 
 1. Cheaper brain ticks: a smaller working set per tick, tables built only
    when a policy reads them, ticks driven by events instead of a clock.
-   Then quest objects in the world and items used on a target.
+   Then a merged view of where quest creatures and objects are.
 2. Following moving targets; swimming, falling, transports; route planning
    off the loop.
 3. A renderer for the spectator stream; chat and emotes in the stream; one

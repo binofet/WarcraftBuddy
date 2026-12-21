@@ -399,6 +399,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
       if (opcode == op::SMSG_QUEST_QUERY_RESPONSE) return void(Names::get().apply_quest(body));
+      if (opcode == op::SMSG_GAMEOBJECT_QUERY_RESPONSE) return void(Names::get().apply_object(body));
       if (opcode == op::SMSG_CREATURE_QUERY_RESPONSE) return void(Names::get().apply_creature(body));
       if (opcode == op::SMSG_ITEM_QUERY_SINGLE_RESPONSE) return void(Names::get().apply_item(body));
       if (is_relayed_move(opcode)) {
@@ -928,8 +929,12 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       return conn_->send(op::CMSG_GROUP_DECLINE) ? 1 : refused("no connection");
     case brain::kLoot: return looter_.open(a.guid, Loop::clock_ms());
     case brain::kUseItem: {
-      uint64_t press = use_item(a.guid, &reason);
+      uint64_t press = use_item(a.guid, a.target, &reason);
       return press ? press : refused(reason);
+    }
+    case brain::kUseObject: {
+      if (!world_.find(a.guid)) return refused("no such object in view");
+      return use_object(a.guid, nullptr);
     }
     case brain::kEquip: return errands_.equip(a.guid, Loop::clock_ms());
     case brain::kVendorList: return errands_.vendor_list(a.guid, Loop::clock_ms());
@@ -978,6 +983,13 @@ void Character::names_tick() {
   for (const LoggedQuest& q : log) {
     Names::get().quest(q.id);
     log_mark = log_mark * 31 + q.id * 7 + q.complete + q.counts[0] + q.counts[1] + q.counts[2] + q.counts[3];
+  }
+  for (const Entity& e : world_.entities())
+    if (e.type == ObjectType::gameobject) Names::get().object(e.entry());
+  for (uint32_t entry : Names::get().take_wanted_objects(8)) {
+    Writer w(12);
+    w.u32(entry).u64(0);
+    conn_->send(op::CMSG_GAMEOBJECT_QUERY, w);
   }
   for (uint32_t quest : Names::get().take_wanted_quests(4)) {
     Writer w(4);
@@ -1065,7 +1077,7 @@ std::string Character::inventory_text() {
   return out;
 }
 
-uint64_t Character::use_item(uint64_t item, std::string* why) {
+uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why) {
   // The packet names a bag position, so the item has to be found first.
   Holdings held = holdings(world_, self_.guid);
   const HeldItem* at = held.find(item);
@@ -1073,8 +1085,65 @@ uint64_t Character::use_item(uint64_t item, std::string* why) {
     *why = "not holding that item";
     return 0;
   }
+  SpellTarget on;
+  if (const Entity* e = target ? world_.find(target) : nullptr) (e->is_unit() ? on.unit : on.object) = target;
+  else on.unit = target;
   const ItemName* info = Names::get().item(at->entry);
-  return caster_.press_item(at->bag, at->slot, item, info ? info->use_spell : 0, Loop::clock_ms());
+  return caster_.press_item(at->bag, at->slot, item, info ? info->use_spell : 0, Loop::clock_ms(), 0, on);
+}
+
+// Uses a game object the way the game client does: a thing with a lock is
+// opened by casting whichever known spell opens that kind of lock on it;
+// anything else is simply clicked. Whatever it holds is taken when the
+// server shows it.
+uint64_t Character::use_object(uint64_t guid, std::string* how) {
+  const Entity* e = world_.find(guid);
+  const ObjectName* info = e ? Names::get().object(e->entry()) : nullptr;
+  uint64_t now = Loop::clock_ms();
+  uint32_t lock = info ? info->lock() : 0;
+  if (lock && spells_) {
+    for (uint32_t spell : caster_.known()) {
+      SpellInfo s;
+      if (!spells_->find(spell, &s) || !spells_->lock_accepts(lock, s.opens())) continue;
+      SpellTarget on;
+      on.object = guid;
+      uint64_t press = caster_.press(spell, on, now);
+      looter_.expect(guid, now, s.cast_time_ms + 5000);
+      if (how) *how = strf("press %llu: %s on it", static_cast<unsigned long long>(press), spell_label(spell).c_str());
+      return press;
+    }
+  }
+  Writer w(8);
+  w.u64(guid);
+  if (!conn_ || !conn_->send(op::CMSG_GAMEOBJ_USE, w)) {
+    if (how) *how = "no connection";
+    return 0;
+  }
+  conn_->send(op::CMSG_GAMEOBJ_REPORT_USE, w);
+  if (info && info->type == 3) looter_.expect(guid, now, 5000);
+  if (how) *how = !info ? "clicked (the server has not described it yet)" : lock ? "clicked (no known spell opens its lock)" : "clicked";
+  return 1;
+}
+
+std::string Character::objects_text(float yards) {
+  uint64_t now = Loop::clock_ms();
+  Vec3 origin = mover_.position();
+  std::vector<std::pair<float, const Entity*>> found;
+  for (const Entity& e : world_.entities())
+    if (e.type == ObjectType::gameobject && e.has_position) {
+      float d = distance(origin, e.position_at(now));
+      if (d <= yards) found.push_back({d, &e});
+    }
+  std::sort(found.begin(), found.end());
+  std::string out;
+  for (auto& [d, e] : found) {
+    const ObjectName* info = Names::get().object(e->entry());
+    uint32_t bytes = e->u32(field::GAMEOBJECT_BYTES_1);
+    out += strf("%5.1f yd  %016llx  %-28s type %-2u%s%s\n", d, static_cast<unsigned long long>(e->guid),
+                info ? info->name.c_str() : strf("entry %u", e->entry()).c_str(), (bytes >> 8) & 0xff,
+                (bytes & 0xff) == 1 ? "" : " in-use", (e->u32(field::GAMEOBJECT_DYNAMIC) & 0x9) ? " marked" : "");
+  }
+  return out.empty() ? "no objects nearby\n" : out;
 }
 
 // An item named by guid, or by entry number for whichever one is held.
@@ -1426,7 +1495,7 @@ std::string Character::presses_text(size_t count) {
   for (size_t i = all.size() > count ? all.size() - count : 0; i < all.size(); ++i) {
     const Press& p = all[i];
     out += strf("press %llu %s on %llx: %s", static_cast<unsigned long long>(p.id),
-                spell_label(p.spell).c_str(), static_cast<unsigned long long>(p.target.unit),
+                spell_label(p.spell).c_str(), static_cast<unsigned long long>(p.target.unit ? p.target.unit : p.target.object),
                 stage_name(p.stage));
     if (p.stage == Press::Stage::started) out += strf(" (%u ms cast)", p.cast_time_ms);
     if (p.stage == Press::Stage::launched) out += strf(" (hit %u, missed %u)", p.hits, p.misses);
@@ -1576,6 +1645,15 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "loots") return loots_text();
   if (verb == "inventory") return inventory_text();
   if (verb == "errands") return errands_text();
+  if (verb == "objects") return objects_text(rest.empty() ? 60.0f : static_cast<float>(atof(std::string(rest).c_str())));
+  if (verb == "open") {
+    uint64_t guid = 0;
+    if (!parse_guid(rest, &guid) || !world_.find(guid)) return "usage: open <object guid in view>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    std::string how;
+    use_object(guid, &how);
+    return how + "\n";
+  }
   if (verb == "quests") return quests_text();
   if (verb == "dialog") return dialog_text();
   if (verb == "use" || verb == "equip" || verb == "sell") {
@@ -1585,7 +1663,12 @@ std::string Character::ctl(std::string_view command) {
     uint64_t now = Loop::clock_ms();
     if (verb == "use") {
       std::string why;
-      uint64_t press = use_item(guid, &why);
+      uint64_t on = 0;
+      size_t gap = rest.find_first_not_of(' ');
+      gap = gap == std::string_view::npos ? gap : rest.find(' ', gap);
+      if (gap != std::string_view::npos && !parse_guid(rest.substr(rest.find_first_not_of(' ', gap)), &on))
+        return "usage: use <item> [target guid]\n";
+      uint64_t press = use_item(guid, on, &why);
       return press ? strf("press %llu: sent\n", static_cast<unsigned long long>(press)) : why + "\n";
     }
     size_t space = rest.find_first_not_of(' ');
@@ -1797,7 +1880,7 @@ std::string Character::ctl(std::string_view command) {
   return "commands: status | world | near [yards] | goto <x y z> | path <x y z> | stop | "
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
-         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | use <item> | equip <item> | vendor [guid] | "
+         "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | objects [yards] | open <object guid> | use <item> [target guid] | equip <item> | vendor [guid] | "
          "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | trainer [guid] | learn <spell id> | "
          "release | reclaim | spirit <guid> | corpse | "
          "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
