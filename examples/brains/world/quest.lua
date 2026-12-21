@@ -488,7 +488,8 @@ end
 
 -- Walks to the nearest ground around `anchor` not yet looked at. Rings grow
 -- outward; when all within `limit` yards has been seen it starts over.
-function M.explore(obs, go, anchor, limit)
+-- `once`: a single look around, leaving the record of what was seen alone.
+function M.explore(obs, go, anchor, limit, once)
   local q = store()
   local goal = q.look
   if goal and goal.map == obs.map then
@@ -516,6 +517,7 @@ function M.explore(obs, go, anchor, limit)
       end
     end
   end
+  if not best and once then return false end
   if not best then
     q.cells = {}
     q.rounds = (q.rounds or 0) + 1
@@ -638,7 +640,7 @@ local function shelved(obs, quest)
     return true
   end
   local facts = wb.quest(quest.id)
-  return not quest.complete and facts ~= nil and facts.level > obs.level + 3
+  return not quest.complete and facts ~= nil and facts.level > obs.level + 2
 end
 
 -- The round: of all the places all our quests point at, the nearest not
@@ -821,6 +823,14 @@ local function offered(obs, go)
   q.called = q.called or {}
   q.called[best] = obs.tick + 1200
   return true
+end
+
+-- A town's offers, for whoever has just come to it: the known ones first, then
+-- a look round for more. False when the log is full enough or all has been seen.
+function M.survey(obs, go, town, limit)
+  if talk(obs) then return true end
+  if #obs.quests >= 8 then return false end
+  return offered(obs, go) or M.explore(obs, go, town, limit, true)
 end
 
 function M.step(obs, go)

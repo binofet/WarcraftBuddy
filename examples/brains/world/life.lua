@@ -322,6 +322,27 @@ local function next_hub(obs, side)
   return best
 end
 
+-- The first time in a town, and again three levels later: gather its quests
+-- before leaving with the first one.
+local function survey(obs, side)
+  local s = store()
+  s.surveyed = s.surveyed or {}
+  if not s.survey then
+    for _, hub in ipairs(side.hubs or {}) do
+      if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and
+         obs.level >= (s.surveyed[hub.name] or -9) + 3 and math.abs(hub.x - obs.x) < 60 and math.abs(hub.y - obs.y) < 60 then
+        s.survey = { hub = hub, till = obs.tick + 960 }
+        s.surveyed[hub.name] = obs.level
+        wb.log("looking round " .. hub.name)
+      end
+    end
+  end
+  if not s.survey then return false end
+  if obs.tick < s.survey.till and quest.survey(obs, walk, s.survey.hub, 100) then return true end
+  s.survey = nil
+  return false
+end
+
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
@@ -344,6 +365,7 @@ local function live(obs, side)
   if train(obs) then return "errand" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
+  if survey(obs, side) then return "quest" end
   if quest.searching(obs) then
     local game = quest.game(obs)
     if game and game.distance < 25 and engage(obs, game) then return "fight" end
