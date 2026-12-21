@@ -116,6 +116,10 @@ pages every `wb` process shares.
   yards off, which a game client shows as a hitch in the run.
 - **Equip into a slot.** `wb.equip(item, slot)` and `wb ctl <name> equip <item> <slot>` put an
   item in a named worn slot (16 off hand, 11/12 rings, 13/14 trinkets); without a slot the server chooses.
+- **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
+  `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
+  channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches
+  all of them; `wb.spell(id)` adds `dispel` (1 magic, 2 curse, 3 disease, 4 poison) and `mechanic`.
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.

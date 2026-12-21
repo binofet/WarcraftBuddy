@@ -637,7 +637,14 @@ class LuaBrain final : public Brain {
     size_t n = 0;
     const char* text = luaL_checklstring(L, 1, &n);
     int delivered = 0;
-    for (const std::string& peer : brain->party_names_)
+    // The whole group as the server lists it; a raid is more than the four party slots observed.
+    std::vector<std::string> peers = brain->party_names_;
+    if (brain->context_.book && brain->context_.book->group) {
+      peers.clear();
+      for (const auto& member : brain->context_.book->group())
+        if (!member.second.empty()) peers.push_back(member.second);
+    }
+    for (const std::string& peer : peers)
       delivered += brain->context_.bus->send_to_path(
           bus::socket_path(brain->context_.runtime_dir, peer), bus::kPolicy, 0, ++brain->tell_seq_,
           brain->context_.guid, {reinterpret_cast<const uint8_t*>(text), n});
@@ -872,6 +879,29 @@ class LuaBrain final : public Brain {
     lua_pushnumber(L, book && book->combo ? book->combo(check_guid(L, 1)) : 0);
     return 1;
   }
+  static int l_channeling(lua_State* L) {   // wb.channeling([guid]) -> spell id being channelled, or nil.
+    const BookView* book = self(L)->context_.book;
+    uint32_t spell = book && book->channel ? book->channel(lua_isnoneornil(L, 1) ? 0 : check_guid(L, 1)) : 0;
+    if (spell) lua_pushnumber(L, spell); else lua_pushnil(L);
+    return 1;
+  }
+  static int l_group(lua_State* L) {   // wb.group() -> { {guid=, name=}, ... } every other member.
+    const BookView* book = self(L)->context_.book;
+    lua_newtable(L);
+    if (!book || !book->group) return 1;
+    int i = 0;
+    for (const auto& [guid, name] : book->group()) {
+      lua_createtable(L, 0, 2);
+      set_guid(L, "guid", guid);
+      lua_pushlstring(L, name.data(), name.size());
+      lua_setfield(L, -2, "name");
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
+  static int l_cancel_aura(lua_State* L) {   // wb.cancel_aura(spell id)
+    return errand(L, kCancelAura, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
   static int l_mounted(lua_State* L) {   // wb.mounted() -> riding a mount now.
     const BookView* book = self(L)->context_.book;
     lua_pushboolean(L, book && book->mounted && book->mounted());
@@ -1020,6 +1050,8 @@ class LuaBrain final : public Brain {
     set(L, "range_min", static_cast<double>(info.range_min));
     set(L, "range", static_cast<double>(info.range_max));
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
+    set(L, "dispel", static_cast<double>(info.dispel));
+    set(L, "mechanic", static_cast<double>(info.mechanic));
     set(L, "passive", info.passive);
     set(L, "level", static_cast<double>(info.level));
     lua_createtable(L, 3, 0);
@@ -1119,7 +1151,7 @@ class LuaBrain final : public Brain {
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"mounted", l_mounted}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"auras", l_auras}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
