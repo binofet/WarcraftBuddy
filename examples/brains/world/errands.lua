@@ -260,13 +260,16 @@ end
 -- Everyone within reach who offers a service, met or not, from the harness's
 -- reference table: asked again each minute as we move. It is a hint, not a
 -- promise: whoever is not there when we come is struck off.
+-- Holiday vendors the reference lists all year: never there when we came.
+local ABSENT = { [14846] = true, [14847] = true, [32836] = true }
+
 local function look_up(obs, m)
   if not wb.services or (m.looked and obs.tick >= m.looked and obs.tick - m.looked < 240) then return end
   m.looked = obs.tick
   local function add(rows, teaches)
     for _, r in ipairs(rows or {}) do
       -- Faction 35 is mostly event stalls that are not out there.
-      if r.faction ~= 35 and not m.npcs[r.entry] and not m.bad[r.entry] then
+      if r.faction ~= 35 and not ABSENT[r.entry] and not m.npcs[r.entry] and not m.bad[r.entry] then
         m.npcs[r.entry] = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z, teaches = teaches,
                             sells = bit(r.npc_flags, VENDOR), mends = bit(r.npc_flags, REPAIRS),
                             grocer = bit(r.npc_flags, 0x100) or bit(r.npc_flags, 0x200) }
@@ -570,41 +573,6 @@ local function trade(obs, job, npc, unit, keep)
   return buy(obs, job, npc)
 end
 
--- A broken weapon and no money to mend it: nothing our own level can be
--- beaten bare-handed, so back to where we began, to earn the repair from the
--- weakest creatures there. M.home (race -> place) is set by the entry policy.
-local function earn(obs)
-  local m = state()
-  if not (m.broken and m.unpaid) then m.earning = nil return false end
-  local best
-  for _, u in ipairs(obs.units) do
-    if not u.dead and not u.is_player and u.npc_flags == 0 and u.max_health > 25 and u.level <= math.max(obs.level - 2, 1)
-       and not bit(u.unit_flags, 2) and not bit(u.unit_flags, 0x100) and u.distance < 50
-       and not class.avoided(obs, u.guid) and not (m.cool[u.guid] and obs.tick < m.cool[u.guid])
-       and (not best or u.distance < best.distance) then best = u end
-  end
-  if best then
-    if m.on ~= best.guid then m.on, m.on_at = best.guid, obs.tick end
-    -- A friend cannot be hurt, and some cannot be reached.
-    if obs.tick - m.on_at > 160 then m.cool[best.guid] = obs.tick + 2400 return true end
-    if obs.attack_target ~= best.guid then wb.attack(best.guid) end
-    if best.distance > 4 then
-      if not obs.moving then wb.approach(best.guid, 2.5) end
-    elseif not obs.moving and math.abs(best.bearing or 0) > 0.3 then wb.face_unit(best.guid) end
-    return true
-  end
-  local home = M.home and M.home[obs.race]
-  if not home or home.map ~= obs.map then return false end
-  if not m.earning then
-    m.earning = true
-    wb.log("no money to mend a broken weapon: back to the start to earn it")
-  end
-  -- Round the valley, not to one spot in it.
-  local a = math.floor(obs.tick / 160) * 2.39996
-  travel.to(obs, { map = home.map, x = home.x + 60 * math.cos(a), y = home.y + 60 * math.sin(a) }, 15)
-  return true
-end
-
 function M.step(obs, keep, reach)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then return false end
@@ -612,10 +580,10 @@ function M.step(obs, keep, reach)
   if wear(obs) then return true end
   local job = m.job
   if not job then
-    if obs.tick % 4 ~= 0 then return m.broken and m.unpaid and earn(obs) or false end
+    if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)
-    if not npc then return earn(obs) end
+    if not npc then return false end
     local why = {}
     for need, how in pairs(wanted) do
       if serves(obs, npc, need) then why[#why + 1] = need else wanted[need] = nil end
