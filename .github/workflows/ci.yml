@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check and build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check independent review handling
+        run: python3 -B dev/test_ci_review.py
+      - name: Configure and build the client and offline checks
+        run: |
+          cmake -S . -B build
+          cmake --build build --parallel
+      - name: Run native checks
+        run: ctest --test-dir build --output-on-failure --no-tests=error
