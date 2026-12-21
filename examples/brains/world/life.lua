@@ -219,9 +219,20 @@ end
 
 local function engage(obs, unit)
   if not tag(obs, unit) then return false end
+  -- The class files close in only from a standstill, so a route walked before
+  -- the fight would carry us on through the creature's neighbours. Stop when it
+  -- begins, and whenever we are getting further from it.
+  local s = store()
+  if obs.moving then
+    local fresh = not s.engaged or obs.tick - s.engaged > 2 or s.engaged_on ~= unit.guid
+    if fresh or (s.engaged_at and unit.distance > s.engaged_at + 0.5) then
+      s.halts = (s.halts or 0) + 1
+      wb.stop()
+    end
+  end
+  s.engaged, s.engaged_on, s.engaged_at = obs.tick, unit.guid, unit.distance
   -- A caster out of mana, or too young for any spell its class file knows,
   -- presses nothing: after three seconds of that, close in and swing.
-  local s = store()
   local last = obs.presses[1]
   if unit.distance > 40 or not s.fought or obs.tick - s.fought > 8 or (last and last.id ~= s.press) then
     s.quiet, s.press = obs.tick, last and last.id
