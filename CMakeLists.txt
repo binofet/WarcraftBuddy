@@ -67,3 +67,7 @@ target_link_libraries(wb_selftest PRIVATE wbcore)
 target_compile_definitions(wb_selftest PRIVATE WB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 enable_testing()
 add_test(NAME selftest COMMAND wb_selftest)
+
+add_executable(wb_instance_test tests/instance.cpp)
+target_link_libraries(wb_instance_test PRIVATE wbcore)
+add_test(NAME instance COMMAND wb_instance_test ${CMAKE_CURRENT_SOURCE_DIR}/examples/brains/instance.lua)
