@@ -517,7 +517,15 @@ end
 
 local function lead_fight(obs, foes)
   memory.fought = memory.fought or {}
-  for _, unit in ipairs(foes) do memory.fought[unit.guid] = true end
+  -- Who joins a fight under way, and where: that is what loses fights.
+  for _, unit in ipairs(foes) do
+    if memory.fighting and not memory.fought[unit.guid] then
+      local a = memory.anchor or obs
+      say(obs, string.format("joined: %s at %.0f %.0f, %.0f yards off, after %.0f s; tank %.0f yards from anchor",
+                             unit.name or unit.entry, unit.x, unit.y, unit.distance, obs.time - memory.fighting, field.gap(obs, a)))
+    end
+    memory.fought[unit.guid] = true
+  end
   local r = memory.run
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
@@ -563,7 +571,7 @@ local function lead_fight(obs, foes)
   if target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Coming back with them: walk until we stand where the party waits.
   if memory.phase == "pull" and memory.plan ~= "hold" and memory.anchor and
-     not near(obs, memory.anchor, 4) and obs.tick - memory.since < 80 then
+     not near(obs, memory.anchor, 4) and obs.tick - memory.since < (memory.plan == "far" and 140 or 80) then
     return go(obs, memory.anchor)
   end
   set_phase(obs, "fight")

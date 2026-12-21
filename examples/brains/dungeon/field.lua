@@ -154,6 +154,9 @@ function M.plan(obs, pack, others)
       if walked > 8 and walked > M.gap(here, from) * 1.12 then return "corner", from end
     end
   end
+  -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
+  local far = crowd >= 3 and M.back(obs, 25)
+  if far then return "far", far end
   return "back", here
 end
 
