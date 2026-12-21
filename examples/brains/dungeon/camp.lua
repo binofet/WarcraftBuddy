@@ -190,6 +190,32 @@ function M.dress(obs)
   return false
 end
 
+-- Room in the bags: puts on a bag that lies among the others, and throws away
+-- the clothes and weapon a character starts life with once something better is
+-- worn. Nothing else is ever thrown away; the rest is for a vendor.
+function M.room(obs)
+  if obs.in_combat or obs.tick % 8 ~= 3 then return false end
+  memory.dressed = memory.dressed or {}
+  for _, item in ipairs(obs.items) do
+    local at = memory.dressed[item.guid]
+    if not item.worn and not (at and obs.tick >= at and obs.tick - at < 240) then
+      local kind = item.inventory_type or 0
+      if kind == 18 and not (item.bag == 255 and item.slot < 23) then
+        memory.dressed[item.guid] = obs.tick
+        wb.equip(item.guid)
+        return true
+      end
+      if wb.destroy and obs.free_slots < 4 and kind > 0 and kind ~= 18 and (item.required_level or 0) <= 1 and
+         (item.quality or 9) <= 1 and (item.sell_price or 999) > 0 and (item.sell_price or 999) <= 10 and not item.use_spell and item.count == 1 then
+        memory.dressed[item.guid] = obs.tick
+        wb.destroy(item.guid)
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M
