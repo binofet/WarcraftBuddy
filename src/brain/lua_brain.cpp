@@ -32,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <vector>
 
 #include "base/log.h"
@@ -444,6 +445,7 @@ class LuaBrain final : public Brain {
       lua_pop(L_, 1);
       return fail(error, message);
     }
+    included_.clear();
     lua_newtable(L_);  // Forget earlier includes, so edited ones load again.
     lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
     budget_ = kInstructionBudget;
@@ -453,25 +455,32 @@ class LuaBrain final : public Brain {
       return fail(error, message);
     }
     ++revision_;
-    Sha1Digest digest = sha1({ByteView{reinterpret_cast<const uint8_t*>(source.data()), source.size()}});
-    source_sha1_ = to_hex({digest.data(), 6});
+    ++sources_;
+    source_sha1_ = short_sha1(source);
     last_error_.clear();
     WB_INFO(context_.name, "lua policy %s loaded: revision %u, sha1 %s", path_.c_str(), revision_,
             source_sha1_.c_str());
     return true;
   }
 
+  uint64_t sources() const override { return sources_; }
   std::string status() const override {
-    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
+    std::string included;                 // Class files load when they are first needed.
+    for (const auto& [name, sha1] : included_) included += (included.empty() ? "" : " ") + name + ":" + sha1;
+    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nincluded=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
                 "last_error=%s\nlua_memory_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
                 "decide_mean_us=%llu\n",
-                path_.c_str(), revision_, source_sha1_.c_str(), static_cast<unsigned long long>(ticks_),
+                path_.c_str(), revision_, source_sha1_.c_str(), included.c_str(), static_cast<unsigned long long>(ticks_),
                 static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024,
                 static_cast<unsigned long long>(last_us_), static_cast<unsigned long long>(max_us_),
                 static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0));
   }
 
  private:
+  static std::string short_sha1(const std::string& source) {
+    Sha1Digest digest = sha1({ByteView{reinterpret_cast<const uint8_t*>(source.data()), source.size()}});
+    return to_hex({digest.data(), 6});
+  }
   static bool read_file(const std::string& path, std::string* out) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
@@ -1565,6 +1574,8 @@ class LuaBrain final : public Brain {
                 luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;
       if (!ok && lua_gettop(L) < 3) lua_pushfstring(L, "include: cannot read %s", file.c_str());
       if (!ok) goto failed;
+      brain->included_[name] = short_sha1(source);
+      ++brain->sources_;
     }
     lua_call(L, 0, 1);
     if (lua_isnil(L, -1)) {
@@ -1646,6 +1657,8 @@ class LuaBrain final : public Brain {
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
   std::string source_sha1_ = "none", last_error_;
+  std::map<std::string, std::string> included_;   // Module name to the hash of the file it came from.
+  uint64_t sources_ = 0;
   uint32_t at_map_ = 0;                   // Where we were at the latest observation.
   float at_x_ = 0, at_y_ = 0;
   std::vector<std::string> party_names_;  // As of the latest observation.
