@@ -531,7 +531,16 @@ local function lead_fight(obs, foes)
   if not memory.fighting then
     memory.fighting, memory.thirst, memory.guest_wait = obs.time, 0, 0
     memory.leash = { ticks = 0 }
-    if not memory.plan or not memory.anchor then memory.anchor = { x = obs.x, y = obs.y, z = obs.z } end
+    if not memory.plan or not memory.anchor then
+      memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
+      -- They came for us with more of them about: take it back the way we came.
+      local place = obs.map == here.map and field.crowd(obs, 35) - #foes >= 3 and field.back(obs, 25)
+      if place then
+        memory.anchor, memory.plan, memory.expect = place, "far", #foes
+        memory.phase = "ready"   -- so that the clock starts now
+        set_phase(obs, "pull")
+      end
+    end
     count("pulls")
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
