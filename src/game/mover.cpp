@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "base/log.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -94,9 +95,21 @@ void Mover::reset() {
 }
 
 void Mover::write_info(Writer& w) const {
+  // The server drops a packet holding a float that is not a number, without a word to us.
+  if (!(std::isfinite(position_.x) && std::isfinite(position_.y) && std::isfinite(position_.z) &&
+        std::isfinite(orientation_))) {
+    static uint64_t seen = 0;
+    if (seen++ % 200 == 0)
+      WB_WARN("mover", "guid %llx: position %.2f %.2f %.2f facing %.3f is not finite (flags %x, %zu waypoints, %llu so far)",
+              static_cast<unsigned long long>(guid_), position_.x, position_.y, position_.z, orientation_, flags_,
+              path_.size(), static_cast<unsigned long long>(seen));
+  }
   w.u32(flags_).u16(0).u32(hooks_.ticks() + static_cast<uint32_t>(stamp_offset_ms_));
   w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
   w.u32(0);  // Fall time.
+  // A falling body states its fall; the server reads these four whenever the flag is set,
+  // and drops the whole packet as malformed without them.
+  if (flags_ & moveflag::kFalling) w.f32(fall_[0]).f32(fall_[1]).f32(fall_[2]).f32(fall_[3]);
 }
 
 void Mover::report() {
@@ -104,7 +117,7 @@ void Mover::report() {
 }
 
 void Mover::send_move(uint16_t opcode) {
-  Writer w(48);
+  Writer w(64);
   write_packed(w, guid_);
   write_info(w);
   if (hooks_.send(opcode, w)) ++packets_sent_;
@@ -317,13 +330,11 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
     if (hooks_.finished) hooks_.finished(false, "knocked back");
   }
   flags_ = (flags_ & moveflag::kRoot) | moveflag::kFalling;
+  fall_ = {vertical, sin_angle, cos_angle, horizontal};
   Writer w(80);
   write_packed(w, guid_);
   w.u32(counter);
-  w.u32(flags_).u16(0).u32(hooks_.ticks() + static_cast<uint32_t>(stamp_offset_ms_));
-  w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
-  w.u32(0);
-  w.f32(vertical).f32(sin_angle).f32(cos_angle).f32(horizontal);
+  write_info(w);
   hooks_.send(op::CMSG_MOVE_KNOCK_BACK_ACK, w);
 
   float air_seconds = 2.0f * std::fabs(vertical) / kGravity;
