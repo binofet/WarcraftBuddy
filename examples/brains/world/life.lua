@@ -262,6 +262,18 @@ local function survey(obs, side)
   return false
 end
 
+-- A broken weapon and no money to mend it: earn some where creatures are weak,
+-- the ground we began on.
+local function earn(obs, side)
+  if not (memory.errands and memory.errands.broken) then return false end
+  local home = side.home and side.home[obs.race]
+  if not home or home.map ~= obs.map then return false end
+  local game = quest.game(obs)
+  if game and engage(obs, game) then return true end
+  if math.abs(home.x - obs.x) + math.abs(home.y - obs.y) > 500 then return walk(obs, home, 60) == "going" end
+  return quest.explore(obs, walk, home, 300)
+end
+
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
@@ -282,6 +294,7 @@ local function live(obs, side)
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  if earn(obs, side) then return "quest" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
   if survey(obs, side) then return "quest" end
