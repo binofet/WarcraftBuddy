@@ -325,7 +325,7 @@ end
 
 local function start_run(obs)
   memory.run = { n = (memory.run.n or 0) + 1, at = obs.time, last_fight = obs.time }
-  memory.stop, memory.skip, memory.seen, memory.trail = 1, {}, {}, nil
+  memory.stop, memory.skip, memory.seen, memory.trail, memory.door = 1, {}, {}, nil, nil
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
 end
 
@@ -370,6 +370,61 @@ local function lead_fight(obs, foes)
   local sleeper = choose_sleeper(obs, foes)
   if sleeper ~= memory.sleeper then memory.sleeper, memory.changed = sleeper, true end
   tank_fight(obs, awake(foes, sleeper))
+end
+
+-- A shut door across our way. The route planner does not know doors and would
+-- walk us through, which no player can do. Try the door, then every lever and
+-- thing to click within reach of it; if it stays shut, say so and give up on
+-- what lies behind it. Returns true while busy with one.
+local DOOR, BUTTON, GOOBER = 0, 1, 10
+local function doors(obs)
+  local d = memory.door
+  if not d then
+    if not obs.moving then return false end
+    for _, o in ipairs(obs.objects) do
+      local off = math.atan2(o.y - obs.y, o.x - obs.x) - obs.facing
+      if o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 then
+        d = { guid = o.guid, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z }
+        memory.door = d
+        wb.stop()
+        say(obs, "shut door: " .. d.name)
+        return true
+      end
+    end
+    return false
+  end
+  local door, best
+  for _, o in ipairs(obs.objects) do
+    if o.guid == d.guid then door = o end
+    if o.ready and (o.type == DOOR or o.type == BUTTON or o.type == GOOBER) and not d.tried[o.guid] and
+       field.gap(o, d) < 25 and (not best or o.guid == d.guid or (best.guid ~= d.guid and o.distance < best.distance)) then
+      best = o
+    end
+  end
+  if not door or not door.ready then
+    say(obs, "door open: " .. d.name)
+    memory.door = nil
+    return false
+  end
+  if d.wait and obs.tick >= d.wait and obs.tick - d.wait < 16 then return true end
+  if best then
+    if best.distance > 4.5 and best.guid ~= d.guid then
+      d.walk = (d.walk or 0) + 1
+      if d.walk > 60 then d.tried[best.guid], d.walk = true, 0 end
+      if not obs.moving then wb.approach(best.guid, 3) end
+      return true
+    end
+    if obs.moving then wb.stop() return true end
+    d.tried[best.guid], d.wait, d.walk = true, obs.tick, 0
+    say(obs, "trying " .. (best.name or best.entry))
+    wb.use_object(best.guid)
+    return true
+  end
+  say(obs, "door stays shut: " .. d.name)
+  memory.door = nil
+  memory.stop = #here.stops + 1
+  wb.stop()
+  return true
 end
 
 -- Clearing the way, inside or on the last stretch outside. `goal`: where to,
@@ -438,6 +493,7 @@ local function clear(obs, foes, goal)
     set_phase(obs, "pull")
     return
   end
+  if not goal and stop and doors(obs) then return end
   if not stop then
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1])
