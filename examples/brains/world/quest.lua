@@ -56,12 +56,17 @@ end
 
 -- "Plainstrider Meat" and "Kill 8 Mottled Boars" both name their creature.
 -- Until a drop has been seen, that is the best guess at who carries what.
+-- Whole words only (a plural "s" allowed), or every "locate" has a cat in it.
+local function word_in(name, text)
+  name = string.gsub(string.lower(name), "%W", "%%%0")
+  return string.find(string.lower(text), "%f[%a]" .. name .. "s?%f[%A]") ~= nil
+end
+
 local function named_in(name, text)
   if not name or not text or #name < 4 then return false end
-  name, text = string.lower(name), string.lower(text)
-  if string.find(text, name, 1, true) then return true end
+  if word_in(name, text) then return true end
   local last = string.match(name, "(%a+)$")            -- "Adult Plainstrider" -> "plainstrider"
-  return last ~= nil and #last > 4 and string.find(text, last, 1, true) ~= nil
+  return last ~= nil and #last > 4 and word_in(last, text)
 end
 
 local function unfinished_items(obs)
@@ -607,7 +612,7 @@ local function trick(quest, objective)
   end
   local best
   for _, s in ipairs(tricks) do
-    if string.find(text, string.lower(s.name), 1, true) and (not best or s.level > best.level) then best = s end
+    if word_in(s.name, text) and (not best or s.level > best.level) then best = s end
   end
   return best, text
 end
@@ -620,11 +625,11 @@ local function use_tricks(obs)
       for _, o in ipairs(quest.objectives) do
         local spell, text
         if o.kind == "creature" and not o.done then spell, text = trick(quest, o) end
-        if spell and wb.cooldown(spell.id) == 0 then
+        if spell and wb.cooldown(spell.id) == 0 and obs.tick >= (q.trick_ready and q.trick_ready[spell.id] or 0) then
           local facts = wb.spell(spell.id)
           local reach = facts.range > 5 and math.min(facts.range, facts.range_friend > 0 and facts.range_friend or 99, 25) or 5
           for _, unit in ipairs(obs.units) do
-            if not unit.is_player and not unit.dead and unit.name and string.find(text, string.lower(unit.name), 1, true) and
+            if not unit.is_player and not unit.dead and unit.name and word_in(unit.name, text) and
                not (q.wrong[unit.guid] and obs.tick < q.wrong[unit.guid]) then
               if unit.distance > reach then
                 if not obs.moving then wb.approach(unit.guid, reach - 1) end
@@ -632,6 +637,8 @@ local function use_tricks(obs)
                 wb.stop()
               else
                 q.tricked = obs.tick
+                q.trick_ready = q.trick_ready or {}      -- The server does not always say what a cooldown is.
+                q.trick_ready[spell.id] = obs.tick + (facts.cooldown or 0) * 4 + 8
                 q.tries = q.tries or {}
                 q.tries[unit.guid] = (q.tries[unit.guid] or 0) + 1
                 if q.tries[unit.guid] >= 4 then q.wrong[unit.guid], q.tries[unit.guid] = obs.tick + 2400, nil end
