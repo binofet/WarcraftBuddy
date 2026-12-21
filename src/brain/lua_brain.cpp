@@ -311,6 +311,7 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "npc_flags", static_cast<double>(u.npc_flags));
     set(L, "dynamic_flags", static_cast<double>(u.dynamic_flags));
     set(L, "faction", static_cast<double>(u.faction));
+    set(L, "hostile", u.hostile != 0);
     if (u.casting_spell) {
       set(L, "casting_spell", static_cast<double>(u.casting_spell));
       set(L, "cast_remaining", static_cast<double>(u.cast_remaining_s));

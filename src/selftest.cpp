@@ -1557,6 +1557,12 @@ static void test_spell_data() {
   CHECK(spells->find(78, &strike) && strike.name == "Heroic Strike" && strike.power_type == 1 &&
         strike.cost == 150 && strike.cast_time_ms == 0);
   CHECK(!spells->find(2000000, &none) && spells->label(635) == "Holy Light (Rank 1)" && spells->label(2000000).empty());
+  // Factions, locks and trigger volumes from the same files.
+  CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&
+        spells->hostile(2, 12) && !spells->hostile(1, 0));
+  CHECK(spells->lock_accepts(43, 13) && !spells->lock_accepts(43, 17) && spells->lock_accepts(1479, 17));
+  CHECK(spells->area_triggers(489).size() == 12 && spells->area_triggers(489)[0].contains(1540, 1481, 353) &&
+        !spells->area_triggers(489)[0].contains(1560, 1481, 353));
   fprintf(stderr, "spell data: %zu spells\n", spells->count());
 }
 

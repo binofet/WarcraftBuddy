@@ -537,6 +537,7 @@ void Character::on_login_verify(ByteView body) {
   retries_ = 0;
   last_error_.clear();
   set_state(State::in_world);
+  conn_->send(op::CMSG_BATTLEFIELD_STATUS);  // The game client asks at every login: a battle may be waiting.
   if (!spells_) spells_ = spell_data(config_.dbc_dir);
   if (!names_timer_) names_timer_ = loop_.after(1000, [this] { names_tick(); }, 1000);
   if (!brain_ && brain_spec_ != "none") {
@@ -584,6 +585,7 @@ void Character::on_teleport_ack(ByteView body) {
   conn_->send(op::MSG_MOVE_TELEPORT_ACK, w);
   mover_.place(guid, {x, y, z}, o);
   world_.apply_self_move(guid, {x, y, z}, o, 0, Loop::clock_ms());
+  mover_.report();
 }
 
 // A far teleport to another map.

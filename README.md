@@ -85,14 +85,18 @@ pages every `wb` process shares.
   its quest launched and showed an empty crate; a crate with its quest has
   not been tried.
 
-- Battlegrounds: a 10v10 Warsong Gulch and a 15v15 Arathi Basin ran at the
-  same time, every one of the 50 players a `wb` character on a Lua policy
-  (`examples/brains/warsong.lua`, `arathi.lua`). Queueing, invitations,
-  entering, the scoreboard, world states, spirit guides, flag pickups, flag
-  captures (through area triggers) and banner assaults all worked. The four
-  processes (10, 10, 15 and 15 characters; one thread each) together used
-  about 31 ms of CPU per second, and about 0.7 MB of private memory per
-  character. Neither match had finished when this was written.
+- Battlegrounds: a 10v10 Warsong Gulch, a 15v15 Arathi Basin and a 40v40
+  Alterac Valley ran at the same time, every one of the 130 players a `wb`
+  character on a Lua policy (`examples/brains/warsong.lua`, `arathi.lua`,
+  `alterac.lua`). Queueing, invitations, entering, the scoreboard, world
+  states, spirit guides, flag pickups and captures (through area triggers)
+  and banner assaults all worked; Warsong Gulch and Arathi Basin matches
+  played to a result and the characters queued again unprompted. The six
+  processes (one thread each) together used about 116 ms of CPU per second,
+  about 0.9 ms per character,
+  and 0.7 MB of private memory per character. The Alterac Valley match had
+  not finished when this was written, and its policy is crude: both armies
+  run at the enemy general and die to him.
 
 A brain tick is the main running cost. In a tight loop a Lua tick takes about
 0.06 ms, but a character sleeps between ticks and wakes to cold caches, and

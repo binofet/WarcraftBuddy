@@ -51,6 +51,8 @@ class SpellData {
   size_t count() const { return spell_.records; }
   bool find(uint32_t id, SpellInfo* out) const;
   std::vector<AreaTrigger> area_triggers(uint32_t map) const;
+  // Whether a unit of faction template `mine` treats one of `theirs` as an enemy (FactionTemplate.dbc).
+  bool hostile(uint32_t mine, uint32_t theirs) const;
   // Whether a lock (from an object's template) yields to this kind of opening.
   bool lock_accepts(uint32_t lock_id, uint32_t lock_type) const;
   // "Holy Light (Rank 1)", or "" when unknown.
@@ -67,7 +69,7 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table spell_, cast_times_, ranges_, locks_, areas_;
+  Table spell_, cast_times_, ranges_, locks_, areas_, factions_;
 };
 
 // The process-wide instance for a directory; null when the directory has no
