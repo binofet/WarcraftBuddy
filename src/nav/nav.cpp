@@ -192,6 +192,17 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   dtPolyRef start_poly = 0, end_poly = 0;
   query_->findNearestPoly(start, extents, filter_, &start_poly, start_on);
   query_->findNearestPoly(end, extents, filter_, &end_poly, end_on);
+  // Thrown or dropped somewhere the mesh does not cover (a ledge, behind a
+  // wall): the way back begins at the nearest walkable ground, looked for
+  // much further out. A goal just off the mesh gets a smaller second look.
+  if (!start_poly) {
+    const float wide[3] = {25.0f, 15.0f, 25.0f};
+    query_->findNearestPoly(start, wide, filter_, &start_poly, start_on);
+  }
+  if (!end_poly) {
+    const float wider[3] = {8.0f, 10.0f, 8.0f};
+    query_->findNearestPoly(end, wider, filter_, &end_poly, end_on);
+  }
   if (!start_poly) {
     *error = "the start is not on walkable ground";
     return false;

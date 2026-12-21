@@ -338,9 +338,24 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
   hooks_.send(op::CMSG_MOVE_KNOCK_BACK_ACK, w);
 
   float air_seconds = 2.0f * std::fabs(vertical) / kGravity;
+  // A free throw would carry us this far; a wall or a drop stops a real
+  // body sooner. Walk the line a yard at a time and land on the last spot
+  // that is still walkable ground.
+  float reach = horizontal * air_seconds;
   Vec3 landing = position_;
-  landing.x += cos_angle * horizontal * air_seconds;
-  landing.y += sin_angle * horizontal * air_seconds;
+  if (hooks_.ground && std::isfinite(reach)) {
+    int steps = static_cast<int>(std::fabs(reach)) + 1;
+    if (steps > 60) steps = 60;
+    for (int i = 1; i <= steps; ++i) {
+      float d = reach * static_cast<float>(i) / static_cast<float>(steps);
+      Vec3 probe{position_.x + cos_angle * d, position_.y + sin_angle * d, landing.z};
+      if (!hooks_.ground(&probe)) break;
+      landing = probe;
+    }
+  } else {
+    landing.x += cos_angle * reach;
+    landing.y += sin_angle * reach;
+  }
   loop_.cancel(land_timer_);
   land_timer_ = loop_.after(static_cast<uint64_t>(air_seconds * 1000.0f) + 1, [this, landing] {
     land_timer_ = 0;
