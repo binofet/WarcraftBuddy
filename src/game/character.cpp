@@ -338,6 +338,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       // afresh. A bonus held from login (a talent, an enchant) arrives only
       // here, never as a forced change; moving at any other speed than the
       // one observers are told makes their clients correct us at every report.
+      // Our level is whatever the server now says it is: a level gained in
+      // play arrives only as a field change, never as a packet of its own.
+      if (const Entity* me = world_.find(self_.guid); me && me->level() != 0 && me->level() != self_.level) {
+        WB_INFO(name(), "level %u -> %u", self_.level, me->level());
+        self_.level = static_cast<uint8_t>(me->level());
+      }
       if (const Entity* me = world_.find(self_.guid); me && me->speeds != seen_speeds_) {
         seen_speeds_ = me->speeds;
         for (size_t k = 0; k < kSpeedCount; ++k) {
@@ -987,6 +993,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
   book_view_.cooldown_ms = [this](uint32_t spell) { return caster_.cooldown_left(spell, Loop::clock_ms()); };
+  book_view_.unfriendly = [this](uint32_t theirs) {
+    const Entity* me = world_.find(self_.guid);
+    return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -1177,6 +1187,18 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kLearnTalent: return learn_talent(a.spell, why) ? 1 : 0;
+    case brain::kDropQuest: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      const Entity* me = world_.find(self_.guid);
+      for (uint8_t slot = 0; me && slot < 25; ++slot) {
+        if (me->u32(field::PLAYER_QUEST_LOG + slot * 5u) != a.spell || a.spell == 0) continue;
+        Writer w(1);
+        w.u8(slot);
+        conn_->send(op::CMSG_QUESTLOG_REMOVE_QUEST, w);
+        return 1;
+      }
+      return refused("that quest is not in the log");
+    }
     case brain::kCancelAura: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Writer w(4);
@@ -1969,8 +1991,30 @@ std::string Character::ctl(std::string_view command) {
     }
     return out;
   }
-  if (verb == "spawns") {   // spawns <entry>: where that kind stands on this map, nearest first.
-    const Spawns* spawns = Spawns::get();
+  if (verb == "sources") {   // sources <item>: what drops or holds it, from the reference index.
+    const ListIndex* index = ListIndex::item_sources();
+    if (!index) return "no item-source index installed (tools/loot.py)\n";
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    std::string out = strf("%zu\n", count / 2);
+    for (size_t i = 0; i + 1 < count; i += 2)
+      out += strf("%s %u  %.2f%%\n", values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x7fffffffu,
+                  values[i + 1] / 100.0);
+    return out;
+  }
+  if (verb == "givers") {   // givers <quest>: who starts and ends it, from the reference index.
+    const ListIndex* index = ListIndex::quest_people();
+    if (!index) return "no quest index installed (tools/quests.py)\n";
+    size_t count = 0;
+    const uint32_t* values = index->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
+    std::string out = strf("%zu\n", count);
+    for (size_t i = 0; i < count; ++i)
+      out += strf("%s %s %u\n", values[i] & 0x40000000u ? "ends at" : "starts at",
+                  values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x3fffffffu);
+    return out;
+  }
+  if (verb == "spawns" || verb == "ospawns") {   // spawns <entry> (creatures), ospawns <entry> (objects): nearest first.
+    const Spawns* spawns = verb == "spawns" ? Spawns::get() : Spawns::objects();
     if (!spawns) return "no spawn index installed (tools/spawns.py)\n";
     size_t count = 0;
     const SpawnPoint* points = spawns->find(static_cast<uint32_t>(strtoul(std::string(rest).c_str(), nullptr, 10)), &count);
