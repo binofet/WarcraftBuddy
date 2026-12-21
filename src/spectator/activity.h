@@ -27,6 +27,7 @@ class ActivityTee final : public WorldListener {
  public:
   explicit ActivityTee(WorldListener* next) : next_(next) {}
   void set_self(uint64_t guid) { self_ = guid; }
+  void set_next(WorldListener* next) { next_ = next; }
   const Activity& activity() const { return a_; }
 
   void on_create(const Entity& e, uint64_t now) override {

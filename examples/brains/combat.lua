@@ -226,6 +226,13 @@ function M.support(obs)
   return true
 end
 
+-- Outside the battle: true while a hunter with no pet is getting one, so the
+-- policy holds off joining until it has.
+function M.pet_errand(obs)
+  if obs.dead or obs.ghost or not class.known(obs) or not class.pet_errand then return false end
+  return class.pet_errand(obs)
+end
+
 -- Out of a fight. Returns true when it did something this tick.
 function M.upkeep(obs)
   if obs.dead or obs.ghost then return false end

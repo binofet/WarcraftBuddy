@@ -52,8 +52,13 @@ class ExternalBrain final : public Brain {
   ExternalBrain(Bus& bus, std::string path) : bus_(bus), path_(std::move(path)) {}
   const char* kind() const override { return "external"; }
 
+  bool wants_senses() const override { return true; }
+  void sense(const Senses& senses) override { memcpy(frame_.data() + sizeof(Observation), &senses, sizeof(senses)); }
+
+  // The Observation, whose own `size` says where it ends, then the Senses.
   void decide(const Observation& observation, ActionSink&) override {
-    ByteView body{reinterpret_cast<const uint8_t*>(&observation), sizeof(observation)};
+    memcpy(frame_.data(), &observation, sizeof(observation));
+    ByteView body = frame_;
     if (bus_.send_to_path(path_, bus::kObservation, 0, static_cast<uint32_t>(observation.tick),
                           observation.guid, body)) {
       ++sent_;
@@ -102,6 +107,7 @@ class ExternalBrain final : public Brain {
  private:
   Bus& bus_;
   std::string path_;
+  Bytes frame_ = Bytes(sizeof(Observation) + sizeof(Senses), 0);
   uint64_t sent_ = 0, undelivered_ = 0, replies_ = 0, actions_ = 0, malformed_ = 0, rejected_ = 0;
   uint64_t sent_tick_ = 0, sent_ms_ = 0, last_round_trip_ms_ = 0;
 };

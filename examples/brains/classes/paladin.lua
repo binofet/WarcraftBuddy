@@ -92,7 +92,7 @@ function M.support(c)
   local spent = c.has("Forbearance")
   -- Divine Shield works from inside a stun or a fear, and is the best answer to both.
   if c.obs.in_combat and c.hp < 0.3 and not spent then
-    if not carrying(c) and c.cast("Divine Shield", nil, NOW) then return true end
+    if not carrying(c) and c.cast("Divine Shield") then return true end
     if c.cast("Divine Protection", nil, NOW) then return true end
   end
   if me.stun or me.lost then return c.cast("Every Man for Himself", nil, NOW) end
@@ -110,6 +110,26 @@ function M.support(c)
   return c.cast("Flash of Light", who) or c.cast("Holy Light", who)
 end
 
+-- Hammer of Justice and Repentance stop a cast too, but unlike Kick they cost
+-- a global cooldown, so they are pressed like any other spell.
+local function stop_cast(c)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.casting_spell and (unit.cast_remaining or 0) > 0.4 and unit.distance <= 19 then
+      if c.cast("Hammer of Justice", unit) or c.cast("Repentance", unit) then return true end
+    end
+  end
+  return false
+end
+
+-- On the way somewhere that matters. Never Divine Shield with a flag: it drops it.
+function M.travel(c)
+  local me = afflicted(c.obs.guid)
+  if me.stun or me.lost then return false end
+  return ((me.root or me.slow) and c.cast("Hand of Freedom", "self"))
+      or (c.carrying and c.hp < 0.4 and not c.has("Forbearance") and c.cast("Divine Protection", nil, NOW))
+      or false
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
@@ -118,7 +138,7 @@ function M.fight(c)
   local left = e.health / math.max(e.max_health, 1)
   local close = c.dist <= 5
   local free = not it.stun and not it.lost
-  return c.interrupt("Hammer of Justice", "Arcane Torrent", "Repentance")
+  return c.interrupt("Arcane Torrent") or stop_cast(c)
       or ((me.root or me.slow and c.dist > 6) and c.cast("Hand of Freedom", "self"))
       or seal(c)
       or (e.is_player and free and (left < 0.5 or HEALER[e.class] or c.dist > 6 and e.moving or c.hp < 0.5) and

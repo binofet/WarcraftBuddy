@@ -82,6 +82,10 @@ local STRIKE_FORCE = 12     -- for the captain
 local MOST_DEFENDERS = 12
 local PUSH_WITH = 22        -- gathered at the rally point before the general is attacked, its graveyard ours
 local PUSH_ANYWAY = 30      -- or this many without the graveyard
+local PUSH_WITH_80 = 28     -- a general of the highest bracket kills with a single blow: go in all at once
+local WAIT_FOR_ALL = 90     -- seconds outside before three quarters of the living will do
+local TOO_FEW = 8           -- a push with fewer than this inside for 10 s is over
+local NEARLY = 30           -- unless the general is below this many percent: then everyone keeps coming
 local PUSH_FORCE = 36       -- sent for the general once his towers are down
 local DEFEND_FROM = 700     -- nobody is called back from further than this to defend
 local GUARDS = 12           -- most that stand by our own general when he is attacked
@@ -185,26 +189,35 @@ local function plan(me, them, now, reports, held)
     return most
   end
   local rally, general = NODE[RALLY[me]], GENERAL[me]
-  local up, gathered, inside = 0, 0, 0
+  local up, gathered, inside, weakest = 0, 0, 0, 100
   for _, r in pairs(reports) do
     if r.alive then
       up = up + 1
       if within(r, rally, 60) or within(r, general, 60) then gathered = gathered + 1 end
-      if within(r, general, 45) then inside = inside + 1 end
+      if within(r, general, 45) then
+        inside = inside + 1
+        weakest = math.min(weakest, r.boss or 100)
+      end
     end
   end
   local jobs, burned, turning, ready = wanted(me, them, now, enemies, memory.pushing)
   -- Go in when enough of us stand outside. The general kills one of us every
   -- second or two, so what wins is that the dead come back at the graveyard
-  -- next door and run in again while he is still hurt: the push goes on until
-  -- nobody has been with him for a while (he is then back to full health).
-  if inside > 0 then memory.inside_at = now end
+  -- next door and run in again while he is still hurt. Once only a few are
+  -- left with him they die one by one for nothing (only a player's kill costs
+  -- reinforcements, so that could go on for ever): then everyone gathers again.
+  local top = (memory.level or 0) > 70
+  if inside >= TOO_FEW or inside > 0 and weakest < NEARLY then memory.inside_at = now end
   if memory.pushing then
-    if now - (memory.inside_at or now) > 10 and gathered < PUSH_WITH then memory.pushing = false end
+    if now - (memory.inside_at or now) > 10 and (gathered < PUSH_WITH or top) then
+      memory.pushing, memory.waiting = false, now
+    end
   elseif ready then
-    local ours = state(rally) == me
-    if gathered >= math.min(ours and PUSH_WITH or PUSH_ANYWAY, math.max(up * 0.75, 3)) then
-      memory.pushing, memory.inside_at = true, now
+    memory.waiting = memory.waiting or now
+    local need = state(rally) == me and (top and PUSH_WITH_80 or PUSH_WITH) or PUSH_ANYWAY
+    if not top or now - memory.waiting > WAIT_FOR_ALL then need = math.min(need, math.max(up * 0.75, 3)) end
+    if gathered >= need then
+      memory.pushing, memory.inside_at, memory.waiting = true, now + 20, nil     -- time to run in
     end
   end
 
@@ -288,10 +301,20 @@ end
 
 -- Reports to the leader, and as the leader answers everyone. Returns this
 -- character's own order: a job key and a task.
+-- How much of his health the general we are after has left, in percent; 100 when out of sight.
+local function boss_health(obs, me)
+  for _, unit in ipairs(obs.units) do
+    if unit.name and unit.max_health > 0 and not unit.is_player and string.find(unit.name, GENERAL[me].name, 1, true) then
+      return math.ceil(unit.health * 100 / unit.max_health)
+    end
+  end
+  return 100
+end
+
 local function command(obs, me, them, alive)
   if alive and lost(obs) then alive = false end      -- the plan must not count on us
   local mine = { x = obs.x, y = obs.y, alive = alive, class = obs.class, enemies = alive and enemies_near(obs) or 0,
-                 at = obs.time }
+                 boss = boss_health(obs, me), at = obs.time }
   local beat = (obs.tick + (tonumber(string.sub(obs.guid, -2), 16) or 0)) % 8 == 0
   if obs.is_leader then
     if beat or not memory.order then
@@ -313,8 +336,8 @@ local function command(obs, me, them, alive)
   elseif beat then
     for _, member in ipairs(obs.party) do
       if member.is_leader then
-        wb.tell(string.lower(member.name), string.format("av report %.0f %.0f %d %d %d", mine.x, mine.y,
-                                                         alive and 1 or 0, mine.class, mine.enemies))
+        wb.tell(string.lower(member.name), string.format("av report %.0f %.0f %d %d %d %d", mine.x, mine.y,
+                                                         alive and 1 or 0, mine.class, mine.enemies, mine.boss))
       end
     end
   end
@@ -330,10 +353,10 @@ local function command(obs, me, them, alive)
 end
 
 function on_message(peer, text)
-  local x, y, alive, class, enemies = string.match(text, "^av report (%-?%d+) (%-?%d+) (%d) (%d+) (%d+)$")
+  local x, y, alive, class, enemies, boss = string.match(text, "^av report (%-?%d+) (%-?%d+) (%d) (%d+) (%d+) ?(%d*)$")
   if x then
     memory.reports[peer] = { x = tonumber(x), y = tonumber(y), alive = alive == "1", class = tonumber(class),
-                             enemies = tonumber(enemies), at = memory.now or 0 }
+                             enemies = tonumber(enemies), boss = tonumber(boss) or 100, at = memory.now or 0 }
     return
   end
   local key, task, fallen = string.match(text, "^av order ([%w_]+) (%w+) ([bg]*)%-$")
@@ -535,11 +558,11 @@ local function threat(obs, place, task, there)
 end
 
 function decide(obs)
-  memory.now = obs.time
+  memory.now, memory.level = obs.time, obs.level
   if memory.resting then return end
   local field = queue(obs)
   if not field or obs.map ~= field.map then
-    memory.balinda_dead, memory.galvangar_dead, memory.pushing = false, false, false
+    memory.balinda_dead, memory.galvangar_dead, memory.pushing, memory.waiting = false, false, false, nil
     memory.order, memory.left, memory.since, memory.reports, memory.jobs, memory.tried = nil, nil, nil, {}, {}, {}
     return
   end

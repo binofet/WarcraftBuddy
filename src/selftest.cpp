@@ -22,6 +22,8 @@ extern "C" {
 #include "crypto/crypto.h"
 #include "base/log.h"
 #include "brain/brain.h"
+#include "brain/recorder.h"
+#include "brain/senses.h"
 #include "data/spells.h"
 #include "game/caster.h"
 #include "game/errands.h"
@@ -662,10 +664,13 @@ static void test_brain() {
     if (sink.got.size() == 2) loop.stop();
   }, &error));
   CHECK(service.open(dir, "service", [&](const bus::Message& m, const sockaddr_un& from, socklen_t len) {
-    CHECK(m.kind == bus::kObservation && m.body.size() == sizeof(Observation) && m.sender_guid == me);
+    CHECK(m.kind == bus::kObservation && m.body.size() == sizeof(Observation) + sizeof(Senses) && m.sender_guid == me);
     Observation got;
     memcpy(&got, m.body.data(), sizeof(got));
     CHECK(got.tick == 5 && got.units[0].guid == near_wolf);
+    Senses felt;
+    memcpy(&felt, m.body.data() + got.size, sizeof(felt));
+    CHECK(felt.magic == kSensesMagic && felt.size == sizeof(Senses) && felt.combo_points == 3);
     ++observations;
     Writer reply;
     ActionsHeader header{kActionsMagic, kVersion, 2, got.tick};
@@ -683,7 +688,10 @@ static void test_brain() {
   CHECK(!make_brain("bogus", BrainContext{&character, dir, "body", me}, &error) && !error.empty());
   CHECK(!make_brain("none", BrainContext{&character, dir, "body", me}, &error) && error.empty());
   brain_ptr = make_brain("external:" + service.path(), BrainContext{&character, dir, "body", me}, &error);
-  CHECK(brain_ptr != nullptr);
+  CHECK(brain_ptr != nullptr && brain_ptr->wants_senses());
+  Senses senses{};
+  senses.magic = kSensesMagic, senses.size = sizeof(senses), senses.combo_points = 3;
+  brain_ptr->sense(senses);
   brain_ptr->decide(o, sink);
   loop.after(1000, [&] { loop.stop(); });
   loop.run();
@@ -1577,6 +1585,7 @@ static void test_items_and_quests() {
 }
 
 // Needs the client's DBC files; set WB_DBC_DIR to exercise it.
+static void test_senses(const SpellData& spells);
 static void test_spell_data() {
   const char* dir = getenv("WB_DBC_DIR");
   if (!dir || !*dir) {
@@ -1624,6 +1633,7 @@ static void test_spell_data() {
   }
   CHECK(spells->area_triggers(489).size() == 12 && spells->area_triggers(489)[0].contains(1540, 1481, 353) &&
         !spells->area_triggers(489)[0].contains(1560, 1481, 353));
+  test_senses(*spells);
   fprintf(stderr, "spell data: %zu spells\n", spells->count());
 }
 
@@ -1925,6 +1935,175 @@ static void test_nav() {
 }
 
 // WB_BENCH=1 build/wb_selftest: what one brain tick costs with a busy view.
+// Writes a small recording whose every value is known, and reads it back. With `keep` the file
+// stays there, for tools/record/check.py to hold the Python reader to the same values.
+static void test_recorder(const char* keep = nullptr) {
+  using namespace brain;
+  const uint64_t me = 7, wolf = 0xF130000123000001ull, pet = 0xF140000123000009ull;
+  std::string path = keep ? keep : strf("/tmp/wb-selftest-%d.wbrec", getpid()), error;
+  if (!keep) unlink(path.c_str());
+  World world;
+  put_object(world, me, 4, {{field::UNIT_HEALTH, 60}, {field::UNIT_MAX_HEALTH, 60}, {field::UNIT_CHANNEL_SPELL, 740},
+                            {field::UNIT_SUMMON, static_cast<uint32_t>(pet)}, {field::UNIT_SUMMON + 1, static_cast<uint32_t>(pet >> 32)}});
+  put_object(world, pet, 3, {{field::UNIT_HEALTH, 30}, {field::UNIT_MAX_HEALTH, 30}, {field::UNIT_SUMMONED_BY, me}});
+  Caster caster(world, [](uint32_t, ByteView) { return true; });
+  caster.set_self(me);
+  WorldListener nobody;
+  std::string header = strf("contract=%u\nobservation_bytes=%zu\nsenses_version=%u\nsenses_bytes=%zu\naction_bytes=%zu\n"
+                            "character=Test\nguid=7\nclass=1\nlevel=3\n",
+                            kVersion, sizeof(Observation), kSensesVersion, sizeof(Senses), sizeof(Action));
+  auto start = [&](TrainingRecorder::Limits limits) { return TrainingRecorder::open(path, limits, me, world, header, &nobody, 1000, &error); };
+  std::unique_ptr<TrainingRecorder> rec = start({60000, 1 << 20});
+  CHECK(rec != nullptr);
+  if (!rec) return;
+  CHECK(!start({60000, 1 << 20}) && !error.empty());   // Never over a file that is there.
+  world.set_listener(rec.get());
+
+  std::unordered_map<uint32_t, int32_t> states = {{2338, 1}, {1581, 3}};
+  SenseBuilder::Inputs in{me, &world, &caster, nullptr, &states, wolf, 4};
+  SenseBuilder builder;
+  Senses felt;
+  Observation o{};
+  o.magic = kObservationMagic, o.version = kVersion, o.size = sizeof(o), o.guid = me;
+  o.unit_count = 1, o.units[0].guid = wolf, o.units[0].distance = 12.5f;
+  rec->policy("brain=lua:test.lua", 1000);
+  SpellTarget target;
+  target.unit = wolf;
+  for (uint32_t i = 0; i < 3; ++i) {
+    uint64_t now = 1250 + 250 * i;
+    o.tick = i + 1, o.time_ms = now, o.health = 60 - i;
+    states[2338] = static_cast<int32_t>(i);
+    BgScores scores;
+    scores.known = true, scores.at_ms = now, scores.ended = i == 2, scores.winner = 1;
+    scores.players.resize(2);
+    scores.players[0].guid = me, scores.players[0].damage = 100, scores.players[0].objectives = {1, 2};
+    scores.players[1].guid = 8;
+    rec->outcomes(caster, scores, now);
+    builder.build(in, o, now, &felt);
+    rec->tick(o, felt, now);
+    if (i == 0) {
+      Action cast{};
+      cast.kind = kCast, cast.spell = 78, cast.guid = wolf, cast.tag = 5;
+      rec->action(cast, caster.press(78, target, now, 5), rec::kInTick, "", now);
+      Action move{};
+      move.kind = kMoveTo, move.x = 1.5f;
+      rec->action(move, 0, rec::kBetweenTicks, "no path", now);
+      Writer refused;   // SMSG_CAST_FAILED: out of range.
+      refused.u8(1).u32(78).u8(97);
+      caster.handle(op::SMSG_CAST_FAILED, refused, now + 40);
+      CombatEvent hit;
+      hit.kind = CombatEvent::spell_damage, hit.at_ms = now, hit.source = pet, hit.target = wolf, hit.amount = 17;
+      rec->on_combat(hit);
+      hit.source = wolf, hit.target = 99;   // None of our business.
+      rec->on_combat(hit);
+      put_object(world, me, 4, {{field::UNIT_HEALTH, 0}, {field::UNIT_MAX_HEALTH, 60}});
+      Writer dies;
+      dies.u32(1).u8(0);
+      packed(dies, pet);
+      put_values(dies, {{field::UNIT_HEALTH, 0}});
+      CHECK(world.apply_update(dies, false, now, &error));
+    }
+  }
+  CHECK(rec->status(2000).find("ticks=3\nactions=2\n") != std::string::npos);
+  rec->stop("test over", 2000);
+  rec->stop("again", 2000);
+  CHECK(rec->status(2000).find("ended=test over") != std::string::npos);
+  rec->action(Action{}, 1, rec::kInTick, "", 2000);   // After the end: nothing, quietly.
+  world.set_listener(nullptr);
+  if (keep) return;
+
+  // Read it back by the format's own description.
+  auto slurp = [&] {
+    Bytes data(static_cast<size_t>(std::filesystem::file_size(path)));
+    FILE* f = fopen(path.c_str(), "rb");
+    CHECK(f && fread(data.data(), 1, data.size(), f) == data.size());
+    if (f) fclose(f);
+    return data;
+  };
+  Bytes file = slurp();
+  Reader r(file);
+  CHECK(memcmp(r.take(8).data(), rec::kFileMagic, 8) == 0);
+  uint32_t length = r.u32();
+  CHECK(length == header.size() && memcmp(r.take(length).data(), header.data(), length) == 0);
+  CHECK(r.u32() == rec::kChunkMagic);
+  uLongf size = r.u32();
+  uint32_t packed_size = r.u32();
+  Bytes chunk(size);
+  CHECK(uncompress(chunk.data(), &size, r.take(packed_size).data(), packed_size) == Z_OK && r.done());
+  std::map<uint16_t, int> seen;
+  std::vector<uint32_t> frame((sizeof(Observation) + sizeof(Senses)) / 4, 0);
+  Reader records(chunk);
+  while (records.remaining() && records.ok()) {
+    uint16_t type = records.u16();
+    records.u16();
+    uint32_t n = records.u32();
+    uint64_t at_ms = records.u64();
+    ByteView payload = records.take(n);
+    ++seen[type];
+    if (type == rec::kTick) {
+      size_t at = (frame.size() + 7) / 8;
+      for (size_t i = 0; i < frame.size(); ++i)
+        if (payload[i / 8] >> (i % 8) & 1) memcpy(&frame[i], payload.data() + at, 4), at += 4;
+      CHECK(at == n);
+      Observation got;
+      Senses senses;
+      memcpy(&got, frame.data(), sizeof(got));
+      memcpy(&senses, frame.data() + sizeof(got) / 4, sizeof(senses));
+      auto i = static_cast<uint32_t>(seen[type] - 1);
+      CHECK(got.tick == i + 1 && got.time_ms == at_ms && got.health == 60 - i && got.units[0].distance == 12.5f);
+      CHECK(senses.combo_points == 4 && senses.combo_target == wolf && senses.state_count == 2 &&
+            senses.states[0].id == 1581 && senses.states[1].id == 2338 && senses.states[1].value == static_cast<int32_t>(i));
+    } else if (type == rec::kPress) {
+      rec::PressRecord p;
+      memcpy(&p, payload.data(), sizeof(p));
+      CHECK(p.spell == 78 && p.tag == 5 && p.stage == static_cast<uint8_t>(Press::Stage::failed) && p.fail_reason == 97);
+    } else if (type == rec::kCombat) {
+      rec::CombatRecord c;
+      memcpy(&c, payload.data(), sizeof(c));
+      CHECK(c.amount == 17 && c.who == 2);
+    }
+  }
+  CHECK(records.ok() && seen[rec::kTick] == 3 && seen[rec::kAction] == 2 && seen[rec::kPress] == 1);
+  // Our own score row once (it does not change) and everybody's at the end; the pet's death.
+  CHECK(seen[rec::kCombat] == 1 && seen[rec::kDeath] == 1 && seen[rec::kScore] == 2 && seen[rec::kPolicy] == 1 &&
+        seen[rec::kEnd] == 1);
+  unlink(path.c_str());
+
+  // Its limits end it: time, then size.
+  rec = start({1000, 1 << 20});
+  CHECK(rec && rec->check(1999) && !rec->check(2000) && rec->status(9000).find("ended=time limit") != std::string::npos);
+  unlink(path.c_str());
+  rec = start({60000, 1 << 20});
+  uint32_t noise = 1;
+  int ticks = 0;
+  for (; rec && ticks < 2000 && rec->check(1500); ++ticks) {
+    for (ObsItem& item : o.items) item.entry = noise = noise * 1664525u + 1013904223u, item.guid = uint64_t{noise} << 20;
+    rec->tick(o, felt, 1500);
+  }
+  CHECK(rec && rec->status(1500).find("ended=size limit") != std::string::npos && ticks < 2000);
+  CHECK(std::filesystem::file_size(path) <= 1 << 20);
+  unlink(path.c_str());
+}
+
+// What a client can press: one button a spell name, with its cost, and how long since each was used.
+static void test_senses(const SpellData& spells) {
+  using namespace brain;
+  World world;
+  Caster caster(world, [](uint32_t, ByteView) { return true; });
+  Writer book;   // Holy Light ranks 1 and 2, and Seal of Righteousness.
+  book.u8(0).u16(3).u32(635).u16(0).u32(639).u16(0).u32(21084).u16(0).u16(0);
+  caster.handle(op::SMSG_INITIAL_SPELLS, book, 1000);
+  caster.press(639, {}, 2000);
+  Observation o{};
+  o.base_mana = 100;
+  static Senses s;
+  SenseBuilder builder;
+  builder.build({7, &world, &caster, &spells}, o, 5000, &s);
+  CHECK(s.spell_count == 2 && s.spells[0].spell == 639 && s.spells[1].spell == 21084 && s.spells[2].spell == 0);
+  CHECK(s.spells[0].cast_ms == 2500 && s.spells[0].cost > 0 && s.spells[0].since_press_s == 3.0f &&
+        s.spells[0].since_launch_s == -1.0f && s.spells[1].since_press_s == -1.0f);
+}
+
 static void bench_brain() {
   using namespace brain;
   const uint64_t me = 7;
@@ -1968,6 +2147,24 @@ static void bench_brain() {
     build_observation(SelfView{me, 0, 1, 1, 1, false, 0}, world, caster, mover, party, {78}, static_cast<uint64_t>(i + 1),
                       2000, &o, &looter, nullptr, &errands);
   fprintf(stderr, "bench: build_observation %.1f us (%u units in view)\n", micros(begin, now()) / rounds, o.unit_count);
+
+  // What recording adds to a tick, with everybody in view a few steps further on each time.
+  std::string file = strf("/tmp/wb-selftest-bench-%d.wbrec", getpid()), why;
+  WorldListener nobody;
+  if (auto rec = TrainingRecorder::open(file, {3600000, 256 << 20}, me, world, "", &nobody, 1000, &why)) {
+    SenseBuilder::Inputs in{me, &world, &caster, nullptr, &errands.world_states(), 0, 0};
+    SenseBuilder builder;
+    Senses felt;
+    for (int i = 0; i < rounds; ++i) {
+      o.tick = static_cast<uint64_t>(i), o.time_ms = 2000 + static_cast<uint64_t>(i) * 250;
+      for (ObsUnit& u : o.units) u.x += 0.37f, u.distance += 0.21f, u.bearing += 0.01f, u.health -= 1;
+      builder.build(in, o, o.time_ms, &felt);
+      rec->tick(o, felt, o.time_ms);
+    }
+    rec->stop("bench over", 2000);
+    fprintf(stderr, "bench: recording, %d ticks\n%s", rounds, rec->status(2000).c_str());
+  }
+  unlink(file.c_str());
 
   std::string dir = strf("/tmp/wb-selftest-bench-%d", getpid());
   mkdir(dir.c_str(), 0700);
@@ -2013,6 +2210,7 @@ static void bench_brain() {
 static void test_example_policies_compile();
 int main() {
   if (getenv("WB_BENCH")) return bench_brain(), 0;
+  if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
   test_primitives();
   test_srp6_roundtrip();
   test_realm_list();
@@ -2031,6 +2229,7 @@ int main() {
   test_battlefield();
   test_spell_data();
   test_spectator();
+  test_recorder();
   test_nav();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);

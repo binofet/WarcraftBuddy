@@ -100,7 +100,7 @@ function M.fight(c)
   local me = afflicted(o.guid)
   if me.stun then return c.cast("Every Man for Himself", nil, NOW) end
   if me.lost then
-    return c.cast("Berserker Rage", nil, NOW) or c.cast("Every Man for Himself", nil, NOW)
+    return c.cast("Berserker Rage") or c.cast("Every Man for Himself", nil, NOW)
         or c.cast("Will of the Forsaken", nil, NOW)
   end
 
@@ -117,10 +117,10 @@ function M.fight(c)
   local ahead = math.abs(e.bearing or 0) < 1
   if c.dist >= 8 then
     if not o.in_combat and ahead then
-      if from(c, "Battle Stance", "Charge", e) then return true end
+      if from(c, "Battle Stance", "Charge", e, NOW) then return true end
     elseif o.in_combat and c.dist <= 24 and c.ready("Intercept") and trained("Stance Mastery") and c.ready("Bloodrage") and c.power < 100 and c.hp > 0.4 then
       return c.cast("Bloodrage", nil, NOW)
-    elseif o.in_combat and ahead and c.dist <= 23 and c.dist >= 12 and c.power >= 100 and from(c, "Berserker Stance", "Intercept", e) then
+    elseif o.in_combat and ahead and c.dist <= 23 and c.dist >= 12 and c.power >= 100 and from(c, "Berserker Stance", "Intercept", e, NOW) then
       return true
     end
   end
@@ -154,7 +154,7 @@ function M.fight(c)
       or (e.health < e.max_health * 0.2 and c.cast("Execute", e))
       -- A dodge hands us a combo point on whoever dodged: that is Overpower's light.
       or (battle and dodged and c.cast("Overpower", e))
-      or (battle and crowd and close and (c.cast("Sweeping Strikes") or c.cast("Bladestorm")))
+      or (battle and crowd and close and (c.cast("Sweeping Strikes", nil, NOW) or c.cast("Bladestorm")))
       or c.cast("Mortal Strike", e)
       or c.cast("Bloodthirst", e)
       or (rich and runs and c.dot("Hamstring", e))

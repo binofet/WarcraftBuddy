@@ -39,7 +39,7 @@ function on_invite(name) include("band").invited(name, side.mates) end
 
 function decide(obs)
   if memory.resting then return end
-  if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   life.decide(obs, side)
 end
 

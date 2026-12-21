@@ -158,6 +158,22 @@ pages every `wb` process shares.
   what the next level takes. Each press records our facing, the direction to
   its target and the distance, when pressed and again when refused
   (`wb ctl <name> presses`).
+- **Pets.** `wb.pet()` and `wb.companion()` give the guid of our pet or demon
+  and of our vanity pet; `wb.pet_attack(guid)`, `wb.pet_follow()`,
+  `wb.pet_stay()` and `wb.pet_mode("passive" | "defensive" | "aggressive")`
+  press the pet bar. `wb.creature(entry).tameable` and `wb.spell(id).companion`
+  say what can be tamed and what brings out a vanity pet. The class engine
+  keeps a warlock's demon and a hunter's beast out (calling, reviving, or
+  taming the nearest beast when a hunter has none) and sends it at the
+  master's target; everyone brings out a favourite companion when idle.
+- **Agents in chat.** `wb ctl <name> chat [since]` is what others said in a
+  character's earshot (say, party, raid, yell, whisper, battleground).
+  `tools/wb_agent.py agents.json` serves any number of characters from any
+  OpenAI-compatible endpoint: when one is whispered to or named, the model can
+  look at the game, answer in chat, keep notes that survive restarts, message
+  its policy, and edit its own copy of the policy (`_agent/<name>.lua` beside
+  it), undone automatically when the edit does not load. Only people listed as
+  owners can make it change policy or notes.
 - **Owner in view.** List the owner's own characters (played from a real game
   client) as `guid name` lines in `~/.config/wb/owners` (or `$WB_OWNERS`). A
   character that can see one adds `owner`, `owner_guid`, `owner_yards`,
@@ -294,6 +310,7 @@ build/wb ctl thrall group                # who is in the group and how they are
 build/wb watch thrall 30                 # print thrall's spectator stream for 30 s
 build/wb ctl thrall spectate record /path/run.wbspec   # record it; `spectate stop` ends
 build/wb dump /path/run.wbspec           # print a recording
+build/wb ctl thrall record /path/run.wbrec 30 256   # observations, actions and outcomes for training (docs/recording.md)
 build/wb ctl thrall brain off            # human pause: halts and ignores the brain; `on` resumes
 build/wb ctl thrall say hello
 build/wb ctl thrall quit                 # clean logout

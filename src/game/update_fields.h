@@ -13,6 +13,7 @@ enum : uint16_t {
 
   UNIT_CHARM = 0x06,          // 2
   UNIT_SUMMON = 0x08,         // 2
+  UNIT_CRITTER = 0x0a,        // 2: the companion (vanity pet) following us
   UNIT_CHARMED_BY = 0x0c,     // 2
   UNIT_SUMMONED_BY = 0x0e,    // 2
   UNIT_CREATED_BY = 0x10,     // 2

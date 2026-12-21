@@ -183,7 +183,7 @@ bool Names::apply_creature(ByteView body) {
   r.cstr(), r.cstr(), r.cstr();  // Alternate names.
   c.subname = std::string(r.cstr());
   r.cstr();  // Cursor icon.
-  r.u32();   // Type flags.
+  c.type_flags = r.u32();
   c.type = r.u32();
   c.family = r.u32();
   c.rank = r.u32();
