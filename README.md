@@ -151,6 +151,13 @@ pages every `wb` process shares.
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.
+- **Routes a brain can see and steer.** `wb.path(x, y, z)` returns the planned
+  waypoints and length without moving anyone (`nil, "planning"` while the
+  planner works). `wb.avoid({{x, y, radius}, ...})` makes every later route go
+  round those circles where a way round exists. `wb.xp()` gives experience and
+  what the next level takes. Each press records our facing, the direction to
+  its target and the distance, when pressed and again when refused
+  (`wb ctl <name> presses`).
 - **Owner in view.** List the owner's own characters (played from a real game
   client) as `guid name` lines in `~/.config/wb/owners` (or `$WB_OWNERS`). A
   character that can see one adds `owner`, `owner_guid`, `owner_yards`,

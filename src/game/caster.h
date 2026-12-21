@@ -16,6 +16,7 @@
 // "launched" is not proof of effect; effects show up in the combat log and
 // in auras.
 #pragma once
+#include <cmath>
 #include <deque>
 #include <functional>
 #include <string>
@@ -52,6 +53,9 @@ struct Press {
   // so a reply carrying it cannot be pinned on either.
   bool ambiguous_wire = false;
   uint8_t hits = 0, misses = 0;
+  // Where we stood to the target unit when pressing, and again when the server refused: our facing,
+  // the direction to the target (radians) and the distance. NaN when there was no unit or no position.
+  float facing = NAN, angle = NAN, yards = NAN, fail_facing = NAN, fail_angle = NAN, fail_yards = NAN;
   std::string note;
   bool pending() const { return stage == Stage::sent || stage == Stage::started; }
 };
@@ -62,6 +66,8 @@ const char* fail_reason_name(uint8_t reason);
 class Caster {
  public:
   using Send = std::function<bool(uint32_t opcode, ByteView body)>;
+  // Fills facing, angle and yards for a target unit; set by the owner.
+  std::function<void(uint64_t unit, float* facing, float* angle, float* yards)> stance;
   Caster(World& world, Send send) : world_(world), send_(std::move(send)) {}
 
   void set_self(uint64_t guid) { self_ = guid; }
