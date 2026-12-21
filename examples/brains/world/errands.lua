@@ -330,10 +330,28 @@ local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
   if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent" elseif spoils >= 4 then n.sell = "weak" end
-  for _, item in ipairs(obs.items) do
-    if item.worn and item.damaged and obs.money >= obs.level * 10 then n.repair = "weak" end
+  -- Nothing says how worn a piece is. A press refused for a broken weapon
+  -- (reason 30) is certain; two deaths since the last repair are a fair guess,
+  -- a spirit healer taking a quarter of everything each time.
+  local died = memory.stats and memory.stats.deaths or 0
+  if m.mended_at and died < m.mended_at then m.mended_at = died end
+  for _, press in ipairs(obs.presses) do
+    if press.stage == "failed" and press.reason == 30 then m.broken = true end
   end
-  if n.repair and (m.deaths or 0) >= 2 then n.repair = "urgent" end
+  -- A repair we could not pay in full: not again until the purse has grown.
+  for _, e in ipairs(obs.errands) do
+    if e.kind == "repair" and e.stage == "failed" and e.id ~= m.unpaid_id then
+      m.unpaid_id, m.unpaid = e.id, obs.money
+    end
+  end
+  if m.unpaid and obs.money > m.unpaid * 1.5 + 20 then m.unpaid = nil end
+  for _, item in ipairs(obs.items) do
+    if item.worn and item.damaged and not m.unpaid then
+      if m.broken or died - (m.mended_at or 0) >= 2 then n.repair = obs.money > 0 and "urgent" or nil
+      elseif obs.money >= obs.level * 10 then n.repair = "weak" end
+      break
+    end
+  end
   if lessons_due(obs, m) then
     n.train = m.next_level and obs.level >= m.next_level + 2 and "urgent" or "strong"
   end
@@ -362,7 +380,7 @@ end
 
 -- How far a need is worth walking for. A weak one only when it is on the way;
 -- a vendor whose goods we have not seen is not worth a real walk.
-local REACH = { train = 900, sell = 900, repair = 400, ammo = 700, bag = 200, food = 200, drink = 200 }
+local REACH = { train = 900, sell = 900, repair = 1500, ammo = 700, bag = 200, food = 200, drink = 200 }
 local NEARBY = 45
 
 local function choose(obs, wanted, cap)
@@ -465,7 +483,7 @@ local function trade(obs, job, npc, unit, keep)
     for _, item in ipairs(obs.items) do
       if item.damaged then
         wb.repair(unit.guid)
-        state().deaths = 0
+        state().broken, state().mended_at = nil, memory.stats and memory.stats.deaths or 0
         return true
       end
     end
@@ -526,6 +544,18 @@ function M.step(obs, keep, reach)
     if u.entry == job.entry and not u.dead then unit = u break end
   end
   if not unit or unit.distance > 4.5 then
+    -- Near as the crow flies may be a long way round: once under way the
+    -- route is known, and one far longer than it looked is not worth it.
+    if not unit and not job.measured then
+      job.steps = obs.moving and (job.steps or 0) + 1 or 0
+      if job.steps >= 4 then
+        job.measured = true
+        if (obs.move_remaining or 0) > travel.distance(obs, npc) * 2.5 + 150 then
+          wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, obs.move_remaining))
+          return not finish(obs, job, 2400)
+        end
+      end
+    end
     local how = travel.to(obs, unit or npc, unit and 4 or 6)
     if how == "stuck" then return give_up(obs, job, "cannot get there") end
     if how == "there" and not unit then
