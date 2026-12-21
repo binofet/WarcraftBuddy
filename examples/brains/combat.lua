@@ -115,16 +115,19 @@ local function stand_still(obs, s)
   return true
 end
 
--- Whether a piece in the bags has an empty place to go. Nothing worn is
--- ever replaced here: item level is no guide (heirlooms report level 1), so
+-- Whether a piece in the bags has an empty place to go. Nothing green or
+-- better that is worn is ever replaced here: item level is no guide (heirlooms report level 1), so
 -- choosing between two pieces is left to whoever handed them out.
 function M.upgrade(obs, item)
   local slots = SLOTS[item.inventory_type or 0]
-  if not slots or item.bag == 255 then return false end   -- not wearable, or a bag already in its slot
+  -- Not wearable, or a bag already in its slot. The backpack (slots 23 up)
+  -- also reports bag 255, so the slot has to be looked at as well.
+  if not slots or (item.bag == 255 and item.slot < 23) then return false end
   local taken, two_hander = {}, false
   for _, other in ipairs(obs.items) do
     if other.worn then
-      taken[other.slot] = true
+      -- White and grey starting gear does not hold a slot against a green.
+      if other.quality >= 2 then taken[other.slot] = true end
       if other.slot == 15 and other.inventory_type == 17 then two_hander = true end
     end
   end
