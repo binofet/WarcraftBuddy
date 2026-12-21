@@ -844,13 +844,20 @@ local function shopping(obs)
   if memory.shop then return memory.shop end
   if memory.shop == false or memory.reset or memory.phase == "leave" or not wb.services or #obs.party == 0 or form(obs) then return nil end
   local need = camp.needs(obs) or camp.thirsty(obs)
-  for _, h in pairs(memory.heard) do if h.needs and obs.time - h.time < 15 then need = true end end
+  local kinds = camp.short_kinds(obs)
+  for _, h in pairs(memory.heard) do
+    if h.needs and obs.time - h.time < 15 then need = true kinds = kinds .. (h.short or "") end
+  end
   if not need then return nil end
   local place = (wb.services(4096, 0, 1) or {})[1]
   if not place or field.gap(obs, place) > 2500 then memory.shop = false return nil end
-  -- Then on to who sells water, if that is not far from the smith.
-  local well = camp.well(obs, place, 300)
-  memory.shop = { x = place.x, y = place.y, z = place.z, after = well and { x = well.x, y = well.y, z = well.z } }
+  -- Then on to who sells water and ammunition, if that is not far from the smith.
+  local stops = {}
+  local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end
+  if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 300, "d")) end
+  if string.find(kinds, "a", 1, true) then add(camp.shop_for(obs, place, 300, "a")) add(camp.shop_for_shot(obs, place, 300)) end
+  for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
+  memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1] }
   say(obs, string.format("off to the smith, %.0f yards", field.gap(obs, place)))
   return memory.shop
 end
@@ -1021,12 +1028,12 @@ function decide(obs)
   local role = role_of(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
-    tell_all(string.format("hi %d %s %d %d %d %d %d %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0,
-                           class.can_control and camp.known("Sap") and 1 or 0))
+                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs)))
   end
   if leading then
     if obs.dead or obs.ghost then
@@ -1059,7 +1066,7 @@ function on_message(peer, text)
     local before = memory.heard[peer]
     if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then count("deaths") end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
-                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1" }
+                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10] }
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],

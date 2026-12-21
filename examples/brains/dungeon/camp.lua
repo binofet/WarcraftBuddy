@@ -316,19 +316,65 @@ function M.heel(obs)
   end
 end
 
--- Drinks by the level they ask for, best first.
+-- What we buy on the way, best first by the level it asks for: water for
+-- those who live on mana, arrows or shot for a hunter's bow or gun.
 local DRINKS = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 1179 }, { 1, 159 } }
+local ARROWS = { { 25, 3030 }, { 10, 2515 }, { 1, 2512 } }
+local SHOT = { { 25, 3033 }, { 10, 2519 }, { 1, 2516 } }
 
--- Whether we live on mana, have little to drink and the money for more.
+-- The kind of ammunition the ranged weapon we wear takes, if any.
+local function ammo_kind(obs)
+  for _, item in ipairs(obs.items) do
+    if item.worn and item.slot == 17 then
+      local f = wb.item(item.entry)
+      if f and f.class == 2 and (f.subclass == 2 or f.subclass == 18) then return 2, ARROWS end
+      if f and f.class == 2 and f.subclass == 3 then return 3, SHOT end
+    end
+  end
+end
+
+local function ammo_left(obs, sub)
+  local n = 0
+  for _, item in ipairs(obs.items) do
+    local f = not item.worn and wb.item(item.entry)
+    if f and f.class == 6 and f.subclass == sub then n = n + item.count end
+  end
+  return n
+end
+
+-- What we are short of: { kind, list, have, want }, those below their low mark.
+function M.short(obs)
+  local list = {}
+  if obs.power_type == 0 and (obs.money or 0) > 500 then
+    local n = stock(obs, 85)
+    if n < 20 then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = 40 } end
+  end
+  local sub, kinds = nil, nil
+  if obs.class == 3 then sub, kinds = ammo_kind(obs) end
+  if sub and (obs.money or 0) > 300 and ammo_left(obs, sub) < 600 then
+    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 1800 }
+  end
+  return list
+end
+
+-- Whether we are short of anything we buy, and may go for it now.
 function M.thirsty(obs)
   local at = memory.drew
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
-  return obs.power_type == 0 and (obs.money or 0) > 500 and (stock(obs, 85)) < 20
+  return #M.short(obs) > 0
 end
 
--- The best drink for our level that somebody sells within `yards` of a place.
-function M.well(obs, place, yards)
-  for _, d in ipairs(DRINKS) do
+-- Letters for what we are short of ("d" water, "a" ammunition), "-" for nothing.
+function M.short_kinds(obs)
+  if not M.thirsty(obs) then return "-" end
+  local s = ""
+  for _, need in ipairs(M.short(obs)) do s = s .. need.kind end
+  return s
+end
+
+-- Who sells the best of a list for our level within `yards` of a place.
+local function seller_of(obs, list, place, yards)
+  for _, d in ipairs(list) do
     if d[1] <= obs.level then
       for _, p in ipairs(wb.sellers and wb.sellers(d[2], 6) or {}) do
         if (p.x - place.x) ^ 2 + (p.y - place.y) ^ 2 < yards * yards then return p, d[2] end
@@ -337,20 +383,38 @@ function M.well(obs, place, yards)
   end
 end
 
--- Buys water from who sells it here, up to forty. True while at it.
+-- Where water ("d") or ammunition ("a") is sold within `yards` of a place.
+function M.well(obs, place, yards, kind)
+  local list = kind == "a" and ARROWS or DRINKS
+  if kind == "a" then
+    local _, kinds = ammo_kind(obs)
+    list = kinds or ARROWS
+  end
+  return seller_of(obs, list, place, yards)
+end
+function M.shop_for(obs, place, yards, kind)   -- for the leader, whose own weapon says nothing
+  return seller_of(obs, kind == "a" and (ARROWS) or DRINKS, place, yards)
+end
+function M.shop_for_shot(obs, place, yards) return seller_of(obs, SHOT, place, yards) end
+
+-- Buys what we are short of from who sells it here. True while at it.
 function M.draw(obs)
   if obs.in_combat or not (M.thirsty(obs) or memory.drawing) then return false end
-  local t = memory.drawing or { tick = obs.tick, n = 0 }
-  local place, drink = t.place, t.drink
-  if not place then place, drink = M.well(obs, obs, 40) t.place, t.drink = place, drink end
-  if not place then return false end
+  local t = memory.drawing
+  if not t then
+    for _, need in ipairs(M.short(obs)) do
+      local place, item = seller_of(obs, need.list, obs, 40)
+      if place then t = { tick = obs.tick, n = 0, place = place, item = item, need = need } break end
+    end
+    if not t then return false end
+  end
   memory.drawing = t
-  local function done() memory.drawing, memory.drew = nil, obs.tick return false end
-  if obs.tick - t.tick > 320 or obs.tick < t.tick then return done() end
+  local function done() memory.drawing = nil if #M.short(obs) == 0 or t.failed then memory.drew = obs.tick end return false end
+  if obs.tick - t.tick > 320 or obs.tick < t.tick then t.failed = true return done() end
   local seller
-  for _, unit in ipairs(obs.units) do if unit.entry == place.entry and not unit.dead then seller = unit end end
+  for _, unit in ipairs(obs.units) do if unit.entry == t.place.entry and not unit.dead then seller = unit end end
   if not seller then
-    if not obs.moving then wb.move_to(place.x, place.y, place.z) end
+    if not obs.moving then wb.move_to(t.place.x, t.place.y, t.place.z) end
     return true
   end
   if seller.distance > 4 then
@@ -362,13 +426,13 @@ function M.draw(obs)
   local list = wb.vendor_items()
   if not list or list.npc ~= seller.guid then
     t.asked = (t.asked or 0) + 1
-    if t.asked > 3 then return done() end
+    if t.asked > 3 then t.failed = true return done() end
     wb.vendor(seller.guid)
     return true
   end
   t.n = t.n + 1
-  if t.n > 12 or obs.free_slots == 0 or (obs.money or 0) < 500 or (stock(obs, 85)) >= 40 then return done() end
-  wb.buy(drink, 1)
+  if t.n > 12 or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  wb.buy(t.item, 1)
   return true
 end
 
