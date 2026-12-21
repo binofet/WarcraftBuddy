@@ -2022,6 +2022,16 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
+  if (verb == "destroy") {   // destroy <item guid> [count]: throw an item away for good.
+    brain::Action act{};
+    act.kind = brain::kDestroyItem;
+    std::string text(rest);
+    act.guid = strtoull(text.c_str(), nullptr, 16);
+    size_t space = text.find(' ');
+    act.param = space == std::string::npos ? 0 : static_cast<float>(atof(text.c_str() + space));
+    std::string why;
+    return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
+  }
   if (verb == "self") {   // self [field index]: what the server says about our own body.
     const Entity* me = world_.find(self_.guid);
     if (!me) return "no self entity\n";
