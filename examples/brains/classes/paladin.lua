@@ -121,6 +121,15 @@ local function stop_cast(c)
   return false
 end
 
+-- On the way somewhere that matters. Never Divine Shield with a flag: it drops it.
+function M.travel(c)
+  local me = afflicted(c.obs.guid)
+  if me.stun or me.lost then return false end
+  return ((me.root or me.slow) and c.cast("Hand of Freedom", "self"))
+      or (c.carrying and c.hp < 0.4 and not c.has("Forbearance") and c.cast("Divine Protection", nil, NOW))
+      or false
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)

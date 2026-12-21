@@ -114,6 +114,14 @@ local function sleeper(c)
   return nil
 end
 
+-- On the way somewhere that matters: Cheetah while nobody is near enough to
+-- hit us, because a hit in it dazes. Resting or fighting puts Hawk back on.
+function M.travel(c)
+  if c.run < 40 or not (c.carrying or c.chasing) then return false end
+  if c.enemies(35) > 0 then return c.has("Aspect of the Cheetah") and aspect(c) or false end
+  return c.buff("Aspect of the Cheetah")
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
