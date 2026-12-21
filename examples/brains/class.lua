@@ -73,11 +73,13 @@ local function refresh()
       -- Two of one rank: the one that costs something is the button. The free
       -- one is what a talent or the server fires (45284, a Lightning Bolt that
       -- draws no threat, sits beside 403 in a shaman's book from level 1).
+      -- Both free: the lower id is the button (Lightning Shield 10431, beside
+      -- 26370, the bolt it throws).
       local better = not have or s.level > have.level
       if have and s.level == have.level then
         local g = fact(have.id)
         local pays, paid = f and f.cost + f.cost_percent > 0, g and g.cost + g.cost_percent > 0
-        if pays ~= paid then better = pays else better = s.id > have.id end
+        if pays ~= paid then better = pays else better = s.id < have.id end
       end
       if better then book[s.name] = s end
     end
