@@ -639,6 +639,7 @@ void Character::on_new_world(ByteView body) {
   uint32_t map = r.u32();
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
   if (!r.done()) return;
+  conn_->capture(150);   // The wire around a map change, for `wire`.
   self_.map = map;
   spectator_.set_identity(self_.guid, map);
   self_.x = x;
@@ -2001,6 +2002,17 @@ std::string Character::ctl(std::string_view command) {
       out += strf("%s %u  %.2f%%\n", values[i] & 0x80000000u ? "object" : "creature", values[i] & 0x7fffffffu,
                   values[i + 1] / 100.0);
     return out;
+  }
+  if (verb == "wire") {   // wire: the packets recorded around the latest map changes.
+    if (!conn_) return "not connected\n";
+    std::string out;
+    uint64_t t0 = conn_->wire().empty() ? 0 : conn_->wire().front().ms;
+    for (const WorldSocket::Wire& w : conn_->wire()) {
+      out += strf("%8.3f %s %#05x %3u ", (w.ms - t0) / 1000.0, w.out ? "->" : "<-", w.opcode, w.size);
+      for (size_t i = 0; i < std::min<size_t>(w.size, sizeof w.head); ++i) out += strf("%02x", w.head[i]);
+      out += "\n";
+    }
+    return out.empty() ? "nothing recorded yet\n" : out;
   }
   if (verb == "givers") {   // givers <quest>: who starts and ends it, from the reference index.
     const ListIndex* index = ListIndex::quest_people();
