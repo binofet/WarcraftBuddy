@@ -415,6 +415,8 @@ end
 -- stop to cast it and the run it was made for is then no longer under way.
 local function mount_up()
   if not mount or obs.in_combat or is_mounted() then return false end
+  -- Mounting drops a battleground flag.
+  if c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
   local wanted = memory.mounting and obs.tick >= memory.mounting and obs.tick - memory.mounting < 16
   if not wanted then
     if (obs.move_remaining or 0) < 70 or c.enemies(45) > 0 then return false end

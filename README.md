@@ -114,6 +114,8 @@ pages every `wb` process shares.
   server's own terrain grids (`maps/` beside the mmaps, `src/nav/terrain.h`)
   wherever the mesh agrees to within a yard; the mesh alone is up to 0.8
   yards off, which a game client shows as a hitch in the run.
+- **Equip into a slot.** `wb.equip(item, slot)` and `wb ctl <name> equip <item> <slot>` put an
+  item in a named worn slot (16 off hand, 11/12 rings, 13/14 trinkets); without a slot the server chooses.
 - **Mounts.** `wb.mounted()` and `wb.dismount()`; `wb.spell(id).points` gives
   each effect's amount. The class engine rides the fastest mount a character
   knows on runs over 70 yards with no enemy near, and gets off to fight.

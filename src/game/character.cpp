@@ -1150,7 +1150,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
       if (!world_.find(a.guid)) return refused("no such object in view");
       return use_object(a.guid, nullptr);
     }
-    case brain::kEquip: return errands_.equip(a.guid, Loop::clock_ms());
+    case brain::kEquip: return errands_.equip(a.guid, Loop::clock_ms(), static_cast<int>(a.spell) - 1);
     case brain::kVendorList: return errands_.vendor_list(a.guid, Loop::clock_ms());
     case brain::kSell: return errands_.sell(a.guid, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
     case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
@@ -1991,7 +1991,7 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "dialog") return dialog_text();
   if (verb == "use" || verb == "equip" || verb == "sell") {
     uint64_t guid = 0;
-    if (!item_arg(rest, &guid)) return "usage: " + std::string(verb) + " <item guid | item id held>\n";
+    if (!item_arg(rest, &guid)) return "usage: " + std::string(verb) + " <item guid | item id held>" + (verb == "equip" ? " [worn slot 0-18]" : "") + "\n";
     if (state_ != State::in_world) return "not in world\n";
     uint64_t now = Loop::clock_ms();
     if (verb == "use") {
@@ -2007,7 +2007,8 @@ std::string Character::ctl(std::string_view command) {
     size_t space = rest.find_first_not_of(' ');
     space = space == std::string_view::npos ? space : rest.find(' ', space);
     uint32_t count = space == std::string_view::npos ? 0 : static_cast<uint32_t>(strtoul(std::string(rest.substr(space)).c_str(), nullptr, 10));
-    uint64_t id = verb == "equip" ? errands_.equip(guid, now) : errands_.sell(guid, count, now);
+    uint64_t id = verb == "equip" ? errands_.equip(guid, now, space == std::string_view::npos ? -1 : static_cast<int>(count))
+                                 : errands_.sell(guid, count, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
   }
   if (verb == "vendor" || verb == "repair") {

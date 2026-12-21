@@ -175,7 +175,7 @@ uint64_t Errands::spirit_healer(uint64_t npc, uint64_t now_ms) {
 
 void Errands::ask_giver_status() { send_(op::CMSG_QUESTGIVER_STATUS_MULTIPLE_QUERY, {}); }
 
-uint64_t Errands::equip(uint64_t item, uint64_t now_ms) {
+uint64_t Errands::equip(uint64_t item, uint64_t now_ms, int slot) {
   Errand& e = begin(Errand::Kind::equip, item, 0, 0, now_ms);
   // The packet names a bag position, so the item has to be found first.
   Holdings held = holdings(world_, *self_);
@@ -186,6 +186,11 @@ uint64_t Errands::equip(uint64_t item, uint64_t now_ms) {
     return e.id;
   }
   e.arg = at->entry;
+  if (slot >= 0 && slot < 19) {
+    Writer w(9);
+    w.u64(item).u8(static_cast<uint8_t>(slot));
+    return post(e, op::CMSG_AUTOEQUIP_ITEM_SLOT, w);
+  }
   Writer w(2);
   w.u8(at->bag).u8(at->slot);
   return post(e, op::CMSG_AUTOEQUIP_ITEM, w);
