@@ -1,4 +1,11 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <filesystem>
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+}
+#include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -26,6 +33,7 @@
 #include "net/opcodes.h"
 #include "spectator/spectator.h"
 #include "nav/nav.h"
+#include "nav/terrain.h"
 #include "net/tcp.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -1561,6 +1569,31 @@ static void test_spell_data() {
   CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&
         spells->hostile(2, 12) && !spells->hostile(1, 0));
   CHECK(spells->lock_accepts(43, 13) && !spells->lock_accepts(43, 17) && spells->lock_accepts(1479, 17));
+  {  // Talents: three trees a class, rows that start at 0, prerequisites inside the class.
+    for (uint32_t cls : {1u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 11u}) {
+      std::vector<TalentInfo> all = spells->talents(cls);
+      CHECK(all.size() > 60 && all.size() < 110);
+      uint32_t tabs = 0, top_row[4] = {}, points = 0;
+      for (const TalentInfo& t : all) {
+        CHECK(t.tab >= 1 && t.tab <= 3 && t.max_rank >= 1 && t.max_rank <= 5 && t.row <= 10 && t.col <= 3);
+        tabs |= 1u << t.tab;
+        if (t.row == 0) ++top_row[t.tab];
+        points += t.max_rank;
+        SpellInfo info;
+        CHECK(spells->find(t.rank_spell[0], &info) && !info.name.empty());
+        if (t.needs) {
+          bool found = false;
+          for (const TalentInfo& o : all) found = found || (o.id == t.needs && o.tab == t.tab && o.max_rank >= t.requires_ranks);
+          CHECK(found);
+        }
+      }
+      CHECK(tabs == 0xe && top_row[1] && top_row[2] && top_row[3] && points > 200);
+    }
+    std::vector<TalentInfo> mage = spells->talents(8);
+    bool frost = false;
+    for (const TalentInfo& t : mage) frost = frost || (t.tab == 3 && t.tab_name == "Frost");
+    CHECK(frost && spells->talents(0).empty() && spells->talents(99).empty());
+  }
   CHECK(spells->area_triggers(489).size() == 12 && spells->area_triggers(489)[0].contains(1540, 1481, 353) &&
         !spells->area_triggers(489)[0].contains(1560, 1481, 353));
   fprintf(stderr, "spell data: %zu spells\n", spells->count());
@@ -1702,6 +1735,9 @@ static void test_nav() {
   if (!map || !map->ok()) return;
   // The human starting spot in Northshire Valley.
   Vec3 spawn{-8949.95f, -132.49f, 90.0f};
+  Vec3 unmapped = spawn;
+  CHECK(!map->ground(&unmapped, 10));  // Heights never map a tile themselves.
+  map->load(spawn);
   CHECK(map->ground(&spawn, 10));
   CHECK(std::fabs(spawn.z - 83.53f) < 1.5f);
   NavMap::Path path;
@@ -1717,8 +1753,104 @@ static void test_nav() {
   } else {
     printf("nav: %s\n", error.c_str());
   }
+  {  // Exact terrain beside the mesh: they agree to within the mesh's error out of doors.
+    std::string maps = std::string(dir) + "/../maps";
+    float exact = 0;
+    bool have = terrain_height(maps, 0, spawn.x, spawn.y, &exact);
+    if (have) {
+      CHECK(std::fabs(exact - spawn.z) < 1.0f);
+      float worst = 0;
+      int both = 0;
+      for (int i = 0; i < 40; ++i) {
+        Vec3 p{spawn.x - static_cast<float>(i) * 2.0f, spawn.y + static_cast<float>(i % 7) * 3.0f, spawn.z};
+        float t;
+        if (map->ground(&p, 10) && terrain_height(maps, 0, p.x, p.y, &t) && std::fabs(t - p.z) < 3.0f) {
+          ++both;
+          worst = std::max(worst, std::fabs(t - p.z));
+        }
+      }
+      CHECK(both > 10);
+      printf("terrain: %.2f at the spawn against the mesh's %.2f; the mesh is up to %.2f yd off over %d points\n",
+             exact, spawn.z, worst, both);
+      CHECK(!terrain_height(maps, 0, 1e7f, 0, &exact) && !terrain_height(maps, 9999, 0, 0, &exact));
+    } else {
+      printf("terrain: skipped (no maps directory beside the mmaps)\n");
+    }
+  }
+  {  // Lanes: same ends, corners moved by no more than the lane, and a route that still holds.
+    Vec3 far{-9040.0f, -45.0f, 88.0f};
+    NavMap::Path tight, wide;
+    bool both = map->find_path(spawn, far, &tight, &error) && map->find_path(spawn, far, &wide, &error, 2.0f);
+    CHECK(both);
+    if (both) {
+      CHECK(wide.points.size() >= tight.points.size() && tight.points.size() > 2);
+      CHECK(distance(tight.points.front(), wide.points.front()) < 0.01f &&
+            distance(tight.points.back(), wide.points.back()) < 0.01f);
+      size_t shifted = 0;
+      float most = 0;
+      // Every point of the laned route stays within the lane of the tight route's line.
+      for (const Vec3& w : wide.points) {
+        float d = 1e9f;
+        for (size_t i = 0; i + 1 < tight.points.size(); ++i) {
+          Vec3 a = tight.points[i], b = tight.points[i + 1];
+          float vx = b.x - a.x, vy = b.y - a.y, len2 = vx * vx + vy * vy;
+          float t = len2 > 0 ? ((w.x - a.x) * vx + (w.y - a.y) * vy) / len2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          float ex = a.x + vx * t - w.x, ey = a.y + vy * t - w.y;
+          d = std::min(d, std::sqrt(ex * ex + ey * ey));
+        }
+        if (d > 0.3f) ++shifted;
+        if (d > most) most = d;
+      }
+      CHECK(shifted > 0 && most < 3.5f && wide.length < tight.length * 1.25f);
+      printf("nav: lane of 2 yd moved %zu of %zu waypoints, at most %.1f yd; %.0f yd against %.0f\n", shifted,
+             wide.points.size(), most, wide.length, tight.length);
+    }
+  }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
   CHECK(!map->ground(&nowhere, 4));
+
+  // Off the loop. A route over tiles already mapped answers inside plan().
+  Loop loop;
+  int warm = 0;
+  uint64_t ticket = Router::get().plan(loop, dir, 0, spawn, goal,
+      [&](bool ok, NavMap::Path& p, const std::string&, uint64_t) { warm += ok && p.points.size() >= 2; });
+  CHECK(ticket == 0 && warm == 1);
+  // A cold one (Kalimdor, nothing mapped) comes back later, on the loop, and
+  // the loop keeps turning while it is planned.
+  Vec3 durotar{-618.5f, -4251.7f, 38.7f}, razor_hill{300.0f, -4700.0f, 16.0f};
+  int cold = 0, turns = 0;
+  uint64_t cold_us = 0;
+  uint64_t before = Loop::clock_ms();
+  ticket = Router::get().plan(loop, dir, 1, durotar, razor_hill,
+      [&](bool ok, NavMap::Path& p, const std::string&, uint64_t us) {
+        cold += ok && p.points.size() >= 2;
+        cold_us = us;
+        loop.stop();
+      }, 0);
+  uint64_t asked_ms = Loop::clock_ms() - before;
+  CHECK(ticket != 0 && cold == 0 && asked_ms < 5);
+  // A cancelled plan never answers.
+  int dropped = 0;
+  uint64_t gone = Router::get().plan(loop, dir, 1, razor_hill, durotar,
+      [&](bool, NavMap::Path&, const std::string&, uint64_t) { ++dropped; }, 0);
+  Router::get().cancel(gone);
+  Loop::TimerId spin = loop.after(1, [&] { ++turns; }, 1);
+  Loop::TimerId guard = loop.after(20000, [&] { loop.stop(); });
+  loop.run();
+  loop.cancel(spin);
+  loop.cancel(guard);
+  CHECK(cold == 1 && dropped == 0);
+  CHECK(cold_us < 3000 || turns >= static_cast<int>(cold_us / 3000));
+  printf("nav: cold route planned off the loop in %.1f ms; asking took %llu ms; the loop turned %d times meanwhile\n",
+         static_cast<double>(cold_us) / 1000.0, static_cast<unsigned long long>(asked_ms), turns);
+  // Posting from another thread.
+  int posted = 0;
+  std::thread([&] { loop.post([&] { ++posted; loop.stop(); }); }).detach();
+  guard = loop.after(5000, [&] { loop.stop(); });
+  loop.run();
+  loop.cancel(guard);
+  CHECK(posted == 1);
 }
 
 // WB_BENCH=1 build/wb_selftest: what one brain tick costs with a busy view.
@@ -1807,6 +1939,7 @@ static void bench_brain() {
   rmdir(dir.c_str());
 }
 
+static void test_example_policies_compile();
 int main() {
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   test_primitives();
@@ -1828,12 +1961,31 @@ int main() {
   test_spell_data();
   test_spectator();
   test_nav();
+  test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;
 }
 
 #include <openssl/bn.h>
 #include <unistd.h>
+
+// Every example policy and class file must at least compile: a reload of a
+// file that does not is refused, and a class file is only loaded in a fight.
+static void test_example_policies_compile() {
+  namespace fs = std::filesystem;
+  int files = 0;
+  for (const auto& entry : fs::recursive_directory_iterator(WB_SOURCE_DIR "/examples/brains")) {
+    if (entry.path().extension() != ".lua") continue;
+    lua_State* L = luaL_newstate();
+    int rc = luaL_loadfile(L, entry.path().c_str());
+    if (rc != 0) printf("  %s\n", lua_tostring(L, -1));
+    CHECK(rc == 0);
+    lua_close(L);
+    ++files;
+  }
+  CHECK(files >= 15);
+  printf("example policies: %d Lua files compile\n", files);
+}
 
 static void test_srp6_roundtrip() {
   const std::string user = "TESTER", pass = "SECRET";
