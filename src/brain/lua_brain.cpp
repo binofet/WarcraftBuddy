@@ -193,6 +193,21 @@ void push_observation(lua_State* L, const Observation& o) {
   }
   lua_setfield(L, -2, "items");
 
+  static const char* const bg_status[] = {"none", "queued", "invited", "in_progress"};
+  lua_createtable(L, kBattlefieldSlots, 0);
+  int fields = 0;
+  for (const ObsBattlefield& f : o.battlefields) {
+    if (!f.status) continue;
+    lua_createtable(L, 0, 5);
+    set(L, "type", static_cast<double>(f.type));
+    set(L, "map", static_cast<double>(f.map));
+    set(L, "status", bg_status[f.status & 3]);
+    set(L, "time", static_cast<double>(f.time_ms) / 1000.0);
+    set(L, "alliance", f.team != 0);
+    lua_rawseti(L, -2, ++fields);
+  }
+  lua_setfield(L, -2, "battlefields");
+
   lua_createtable(L, kObjectSlots, 0);
   int objects = 0;
   for (const ObsObject& g : o.objects) {
@@ -244,7 +259,7 @@ void push_observation(lua_State* L, const Observation& o) {
     if (!e.id) continue;
     lua_createtable(L, 0, 8);
     set(L, "id", static_cast<double>(e.id));
-    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 14 ? e.kind : 0)));
+    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 18 ? e.kind : 0)));
     set(L, "stage", errand_stage_name(static_cast<Errand::Stage>(e.stage < 5 ? e.stage : 4)));
     set_guid(L, "guid", e.guid);
     set(L, "arg", static_cast<double>(e.arg));
@@ -696,6 +711,61 @@ class LuaBrain final : public Brain {
   static int l_release(lua_State* L) { return errand(L, kRelease, false, 0, 0); }
   static int l_reclaim(lua_State* L) { return errand(L, kReclaim, false, 0, 0); }
   static int l_spirit_healer(lua_State* L) { return errand(L, kSpiritHealer, true, 0, 0); }
+  static int l_spirit_queue(lua_State* L) { return errand(L, kSpiritQueue, true, 0, 0); }
+  static int l_bg_join(lua_State* L) {  // wb.bg_join(type[, with_party])
+    Action a{};
+    a.kind = kBgJoin;
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    a.flags = lua_toboolean(L, 2) ? 1 : 0;
+    return finish(L, a);
+  }
+  static int l_bg_enter(lua_State* L) {
+    return errand(L, kBgEnter, false, static_cast<uint32_t>(luaL_optnumber(L, 1, 0)), 0);
+  }
+  static int l_bg_leave(lua_State* L) {
+    return errand(L, kBgLeave, false, static_cast<uint32_t>(luaL_optnumber(L, 1, 0)), 0);
+  }
+  // wb.world_state(id): a number the map publishes (scores, who holds what), or nil.
+  static int l_world_state(lua_State* L) {
+    LuaBrain* brain = self(L);
+    bool known = false;
+    int32_t v = brain->context_.errands
+                    ? brain->context_.errands->world_state(static_cast<uint32_t>(luaL_checknumber(L, 1)), &known)
+                    : 0;
+    if (!known) return 0;
+    lua_pushnumber(L, v);
+    return 1;
+  }
+  // wb.scores(): the last scoreboard the server sent (asked for every few seconds in a battle), or nil.
+  static int l_scores(lua_State* L) {
+    LuaBrain* brain = self(L);
+    if (!brain->context_.errands) return 0;
+    const BgScores& b = brain->context_.errands->scores();
+    if (!b.known) return 0;
+    lua_createtable(L, 0, 3);
+    set(L, "ended", b.ended);
+    if (b.ended) set(L, "alliance_won", b.winner != 0);
+    lua_createtable(L, static_cast<int>(b.players.size()), 0);
+    int n = 0;
+    for (const BgScore& p : b.players) {
+      lua_createtable(L, 0, 7);
+      set_guid(L, "guid", p.guid);
+      set(L, "killing_blows", static_cast<double>(p.killing_blows));
+      set(L, "honorable_kills", static_cast<double>(p.honorable_kills));
+      set(L, "deaths", static_cast<double>(p.deaths));
+      set(L, "damage", static_cast<double>(p.damage));
+      set(L, "healing", static_cast<double>(p.healing));
+      lua_createtable(L, static_cast<int>(p.objectives.size()), 0);
+      for (size_t i = 0; i < p.objectives.size(); ++i) {
+        lua_pushnumber(L, p.objectives[i]);
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+      }
+      lua_setfield(L, -2, "objectives");
+      lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "players");
+    return 1;
+  }
   static int l_trainer(lua_State* L) { return errand(L, kTrainerList, true, 0, 0); }
   static int l_learn(lua_State* L) {
     return errand(L, kLearn, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
@@ -902,7 +972,8 @@ class LuaBrain final : public Brain {
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
-        {"spirit_healer", l_spirit_healer}, {"trainer", l_trainer}, {"learn", l_learn},
+        {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
+        {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"trainer", l_trainer}, {"learn", l_learn},
         {"trainer_spells", l_trainer_spells}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

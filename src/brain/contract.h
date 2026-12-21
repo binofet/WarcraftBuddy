@@ -19,7 +19,7 @@ namespace wb::brain {
 
 constexpr uint32_t kObservationMagic = 0x3153424f;  // "OBS1"
 constexpr uint32_t kActionsMagic = 0x31544341;      // "ACT1"
-constexpr uint16_t kVersion = 6;
+constexpr uint16_t kVersion = 7;
 
 constexpr int kUnitSlots = 24;      // Nearest units, nearest first.
 constexpr int kSelfAuraSlots = 16;
@@ -31,6 +31,7 @@ constexpr int kQuestSlots = 12;     // Quest log entries, in log order.
 constexpr int kObjectiveSlots = 6;
 constexpr int kItemSlots = 64;      // Worn items first, then bag contents.
 constexpr int kObjectSlots = 16;     // Game objects: the ones the server marks for a quest first, then nearest.
+constexpr int kBattlefieldSlots = 3;
 constexpr int kPressSlots = 4;      // Most recent presses, newest first.
 constexpr float kViewYards = 60.0f; // Units beyond this are not observed, party members excepted.
 
@@ -134,6 +135,15 @@ struct ObsItem {            // 32 bytes
   uint8_t pad[2];
 };
 
+struct ObsBattlefield {     // 16 bytes: one battleground queue slot
+  uint32_t type;            // 1 Alterac Valley, 2 Warsong Gulch, 3 Arathi Basin, 32 random... 0: slot unused
+  uint32_t map;
+  uint32_t time_ms;         // Queued: waited. Invited: left to enter. In progress: elapsed.
+  uint8_t status;           // 0 none, 1 queued, 2 invited, 3 in progress
+  uint8_t team;             // In progress: 1 alliance, 0 horde
+  uint16_t pad;
+};
+
 struct ObsObject {          // 32 bytes
   uint64_t guid;
   uint32_t entry;
@@ -223,6 +233,7 @@ struct Observation {
   ObsPress presses[kPressSlots];
   ObsLoot loot;
   ObsCorpse corpse;
+  ObsBattlefield battlefields[kBattlefieldSlots];
   ObsErrand errands[kErrandSlots];
   ObsQuest quests[kQuestSlots];
   ObsItem items[kItemSlots];
@@ -261,6 +272,10 @@ enum ActionKind : uint8_t {
   kSpiritHealer = 25,// guid: the spirit healer
   kTrainerList = 26, // guid: the trainer
   kLearn = 27,       // spell: from the trainer last listed
+  kBgJoin = 29,      // spell: battleground type; flags bit 0: with the whole party
+  kBgEnter = 30,     // spell: type, or 0 for whichever invitation stands
+  kBgLeave = 31,     // spell: type or 0; declines, leaves the queue, or leaves the battle
+  kSpiritQueue = 32, // guid: a battleground spirit guide
   kUseObject = 28,   // guid: a game object; opened the way the game client would
   kActionKinds
 };
@@ -300,10 +315,11 @@ static_assert(sizeof(ObsItem) == 32);
 static_assert(sizeof(ObsMember) == 64);
 static_assert(sizeof(ObsCorpse) == 24);
 static_assert(sizeof(Observation) == 128 + 28 * kBarSlots + 24 * kPressSlots + 24 + 24 + 32 * kErrandSlots +
-                                         80 * kQuestSlots + 32 * kItemSlots + 32 * kObjectSlots + 12 * kSelfAuraSlots +
+                                         16 * kBattlefieldSlots + 80 * kQuestSlots + 32 * kItemSlots + 32 * kObjectSlots + 12 * kSelfAuraSlots +
                                           64 * kPartySlots + 152 * kUnitSlots);
 static_assert(sizeof(Action) == 48);
 static_assert(sizeof(ObsObject) == 32);
+static_assert(sizeof(ObsBattlefield) == 16);
 static_assert(sizeof(ActionsHeader) == 16);
 
 }  // namespace wb::brain

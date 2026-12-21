@@ -48,7 +48,8 @@ bool read_items(Reader& r, uint32_t limit, std::vector<uint32_t>* out) {
 const char* errand_kind_name(Errand::Kind kind) {
   static const char* const names[] = {"none", "equip", "vendor_list", "sell", "buy",
                                       "repair", "quest_hello", "quest_accept", "quest_turn_in",
-                                      "trainer_list", "learn", "release", "reclaim", "spirit_healer"};
+                                      "trainer_list", "learn", "release", "reclaim", "spirit_healer",
+                                      "bg_join", "bg_enter", "bg_leave", "spirit_queue"};
   return names[static_cast<int>(kind)];
 }
 const char* errand_stage_name(Errand::Stage stage) {
@@ -108,6 +109,9 @@ void Errands::reset(uint64_t now_ms) {
   vendor_ = {};
   dialog_ = {};
   trainer_ = {};
+  bg_slots_ = {};
+  scores_ = {};
+  world_states_.clear();
   corpse_ = {};
   giver_status_.clear();
 }
@@ -613,7 +617,7 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       return true;
     }
     default:
-      return false;
+      return handle_battlefield(opcode, body, now_ms);
   }
 }
 

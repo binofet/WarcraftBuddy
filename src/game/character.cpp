@@ -944,6 +944,10 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kRelease: return errands_.release(Loop::clock_ms());
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
+    case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
+    case brain::kBgJoin: return errands_.bg_join(a.spell, (a.flags & 1) != 0, Loop::clock_ms());
+    case brain::kBgEnter: return errands_.bg_enter(a.spell, Loop::clock_ms());
+    case brain::kBgLeave: return errands_.bg_leave(a.spell, Loop::clock_ms());
     case brain::kTrainerList: return errands_.trainer_list(a.guid, Loop::clock_ms());
     case brain::kLearn: return errands_.learn(a.spell, Loop::clock_ms());
     case brain::kQuestHello: return errands_.quest_hello(a.guid, Loop::clock_ms());
@@ -962,6 +966,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
 void Character::names_tick() {
   if (state_ != State::in_world || !conn_) return;
   auto upkeep_begin = std::chrono::steady_clock::now();
+  if (errands_.bg_active() && ++score_ticks_ % 5 == 0) errands_.ask_scores();
   for (const Entity& e : world_.entities()) {
     if (e.type == ObjectType::unit) Names::get().creature(e.entry());
     else if (e.type == ObjectType::item || e.type == ObjectType::container) Names::get().item(e.entry());
@@ -1699,6 +1704,56 @@ std::string Character::ctl(std::string_view command) {
     return strf("errand %llu: %s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage),
                 e.note.empty() ? "" : (" (" + e.note + ")").c_str());
   }
+  if (verb == "bg") {
+    auto [what, arg] = split(rest);
+    uint32_t type = static_cast<uint32_t>(atoi(std::string(arg).c_str()));
+    uint64_t now = Loop::clock_ms();
+    auto asked = [&](uint64_t id) { return strf("errand %llu: sent\n", static_cast<unsigned long long>(id)); };
+    if (what == "join" || what == "joinparty") {
+      if (!type) return "usage: bg join|joinparty <type: 1 AV, 2 WSG, 3 AB, 32 random>\n";
+      return state_ != State::in_world ? "not in world\n" : asked(errands_.bg_join(type, what == "joinparty", now));
+    }
+    if (what == "enter") return asked(errands_.bg_enter(type, now));
+    if (what == "leave") return asked(errands_.bg_leave(type, now));
+    if (what == "score") {
+      errands_.ask_scores();
+      const BgScores& b = errands_.scores();
+      if (!b.known) return "no scoreboard received yet (asked; try again)\n";
+      std::string out = strf("%zu players, %.0f s old%s\n", b.players.size(), static_cast<double>(now - b.at_ms) / 1000,
+                             !b.ended ? "" : b.winner ? ", ended: alliance won" : ", ended: horde won");
+      for (const BgScore& p : b.players) {
+        out += strf("  %016llx  kills %u (blows %u)  deaths %u  damage %u  healing %u  objectives",
+                    static_cast<unsigned long long>(p.guid), p.honorable_kills, p.killing_blows, p.deaths, p.damage,
+                    p.healing);
+        for (uint32_t v : p.objectives) out += strf(" %u", v);
+        out += "\n";
+      }
+      return out;
+    }
+    if (what == "states") {
+      std::vector<std::pair<uint32_t, int32_t>> all(errands_.world_states().begin(), errands_.world_states().end());
+      std::sort(all.begin(), all.end());
+      std::string out = strf("%zu world states\n", all.size());
+      for (auto& [id, value] : all)
+        if (value) out += strf("  %u = %d\n", id, value);
+      return out;
+    }
+    if (!what.empty()) return "usage: bg [join|joinparty <type> | enter [type] | leave [type] | score | states]\n";
+    static const char* const status[] = {"none", "queued", "invited", "in progress"};
+    std::string out;
+    for (const BgSlot& s : errands_.bg_slots()) {
+      if (s.status == BgSlot::Status::none) continue;
+      out += strf("battleground type %u: %s", s.type, status[static_cast<int>(s.status)]);
+      double ago = static_cast<double>(now - s.since_ms) / 1000;
+      if (s.status == BgSlot::Status::queued)
+        out += strf(", waited %.0f s, average wait %.0f s", s.time_ms / 1000.0 + ago, s.average_wait_ms / 1000.0);
+      if (s.status == BgSlot::Status::invited) out += strf(", map %u, %.0f s left to enter", s.map, s.time_ms / 1000.0 - ago);
+      if (s.status == BgSlot::Status::in_progress)
+        out += strf(", map %u, %s, %.0f s elapsed", s.map, s.team ? "alliance" : "horde", s.time_ms / 1000.0 + ago);
+      out += "\n";
+    }
+    return out.empty() ? "not queued for any battleground\n" : out;
+  }
   if (verb == "corpse") {
     const Corpse& c = errands_.corpse();
     const Entity* me = world_.find(self_.guid);
@@ -1882,7 +1937,7 @@ std::string Character::ctl(std::string_view command) {
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
          "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | objects [yards] | open <object guid> | use <item> [target guid] | equip <item> | vendor [guid] | "
          "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | trainer [guid] | learn <spell id> | "
-         "release | reclaim | spirit <guid> | corpse | "
+         "release | reclaim | spirit <guid> | corpse | bg [join|joinparty <type> | enter | leave | score | states] | "
          "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
 }

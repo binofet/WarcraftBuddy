@@ -1016,6 +1016,100 @@ static bool change_object(World& world, uint64_t guid, const std::map<uint16_t, 
   return world.apply_update(w, false, 2000, &error);
 }
 
+static void test_battlefield() {
+  World world;
+  uint64_t self = 0x84;
+  struct Sent { uint32_t opcode; Bytes body; };
+  std::vector<Sent> sent;
+  Errands errands(world, &self, [&](uint32_t opcode, ByteView body) {
+    return sent.push_back({opcode, Bytes(body.begin(), body.end())}), true;
+  });
+  auto last = [&]() -> const Errand& { return errands.errands().back(); };
+  auto status = [&](uint32_t slot, uint32_t type, uint32_t state, uint64_t at) {
+    Writer w;
+    w.u32(slot).u8(0).u8(0).u32(type).u16(0x1F90).u8(10).u8(19).u32(7).u8(0).u32(state);
+    if (state == 1) w.u32(60000).u32(4000);
+    if (state == 2) w.u32(489).u64(0).u32(80000);
+    if (state == 3) w.u32(489).u64(0).u32(0).u32(15000).u8(1);
+    return errands.handle(op::SMSG_BATTLEFIELD_STATUS, w, at);
+  };
+
+  // Queue: the slot turning up queued is what makes the request done.
+  errands.bg_join(2, false, 1000);
+  CHECK(sent.back().opcode == op::CMSG_BATTLEMASTER_JOIN && sent.back().body.size() == 17 &&
+        sent.back().body[0] == 0x84 && sent.back().body[8] == 2 && sent.back().body[16] == 0);
+  CHECK(last().stage == Errand::Stage::sent && !errands.bg_slot(2));
+  CHECK(status(0, 2, 1, 1100) && last().stage == Errand::Stage::done);
+  CHECK(errands.bg_slot(0)->status == BgSlot::Status::queued && errands.bg_slot(2)->average_wait_ms == 60000);
+
+  // A refusal carries the server's code; silence ends as unknown.
+  errands.bg_join(3, true, 2000);
+  CHECK(sent.back().body[16] == 1);
+  Writer refused;
+  refused.u32(static_cast<uint32_t>(-9));
+  errands.handle(op::SMSG_GROUP_JOINED_BATTLEGROUND, refused, 2050);
+  CHECK(last().stage == Errand::Stage::failed && last().code == 9);
+  errands.bg_join(1, false, 3000);
+  errands.poll(9000);
+  CHECK(last().stage == Errand::Stage::unknown);
+
+  // Invited, then in: entering is done when the server says the battle is on.
+  CHECK(status(0, 2, 2, 10000) && errands.bg_slot(2)->status == BgSlot::Status::invited && errands.bg_slot(2)->map == 489);
+  errands.bg_enter(0, 10100);
+  CHECK(sent.back().opcode == op::CMSG_BATTLEFIELD_PORT && sent.back().body.size() == 9 && sent.back().body[2] == 2 &&
+        sent.back().body[6] == 0x90 && sent.back().body[7] == 0x1F && sent.back().body[8] == 1);
+  CHECK(status(0, 2, 3, 12000) && last().stage == Errand::Stage::done && errands.bg_active() &&
+        errands.bg_active()->team == 1);
+
+  // What the map publishes, and the scoreboard.
+  Writer init;
+  init.u32(489).u32(3277).u32(0).u16(2).u32(1581).u32(1).u32(1582).u32(0);
+  errands.handle(op::SMSG_INIT_WORLD_STATES, init, 12100);
+  Writer update;
+  update.u32(1582).u32(2);
+  errands.handle(op::SMSG_UPDATE_WORLD_STATE, update, 12200);
+  bool known = false;
+  CHECK(errands.world_state(1581) == 1 && errands.world_state(1582, &known) == 2 && known);
+  errands.world_state(99, &known);
+  CHECK(!known);
+  errands.ask_scores();
+  CHECK(sent.back().opcode == op::MSG_PVP_LOG_DATA && sent.back().body.empty());
+  Writer board;
+  board.u8(0).u8(1).u8(1).u32(2);
+  board.u64(0x84).u32(3).u32(5).u32(1).u32(40).u32(9000).u32(0).u32(2).u32(1).u32(0);
+  board.u64(0x90).u32(0).u32(1).u32(4).u32(0).u32(2000).u32(7000).u32(2).u32(0).u32(2);
+  errands.handle(op::MSG_PVP_LOG_DATA, board, 12300);
+  CHECK(errands.scores().known && errands.scores().ended && errands.scores().winner == 1 &&
+        errands.scores().players.size() == 2 && errands.scores().players[1].healing == 7000 &&
+        errands.scores().players[0].objectives == std::vector<uint32_t>({1, 0}));
+  Writer cut(board);
+  Bytes shorter(ByteView(cut).begin(), ByteView(cut).end() - 3);
+  errands.handle(op::MSG_PVP_LOG_DATA, shorter, 12400);
+  CHECK(errands.scores().at_ms == 12300);  // A truncated board changes nothing.
+
+  // Dead in a battle: waiting by a spirit guide.
+  errands.spirit_queue(0xF130000000000001ull, 13000);
+  Writer raise;
+  raise.u64(0xF130000000000001ull).u32(21000);
+  errands.handle(op::SMSG_AREA_SPIRIT_HEALER_TIME, raise, 13100);
+  CHECK(last().stage == Errand::Stage::done && errands.spirit_raise_at_ms() == 34100);
+
+  // Leaving the battle.
+  errands.bg_leave(0, 14000);
+  CHECK(sent.back().opcode == op::CMSG_LEAVE_BATTLEFIELD && sent.back().body.size() == 8);
+  Writer empty;
+  empty.u32(0).u64(0);
+  errands.handle(op::SMSG_BATTLEFIELD_STATUS, empty, 14500);
+  CHECK(last().stage == Errand::Stage::done && !errands.bg_slot(0) && !errands.scores().known);
+  errands.bg_leave(0, 15000);
+  CHECK(last().stage == Errand::Stage::not_sent && last().note == "not queued for that");
+
+  // Declining an invitation is a port packet with "no".
+  status(1, 3, 2, 16000);
+  errands.bg_leave(3, 16100);
+  CHECK(sent.back().opcode == op::CMSG_BATTLEFIELD_PORT && sent.back().body[8] == 0);
+}
+
 static void test_items_and_quests() {
   using namespace brain;
   // What the server says about an item: enough to sell, wear and use it.
@@ -1724,6 +1818,7 @@ int main() {
   test_party();
   test_names_and_loot();
   test_items_and_quests();
+  test_battlefield();
   test_spell_data();
   test_spectator();
   test_nav();

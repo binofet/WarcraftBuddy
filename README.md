@@ -85,6 +85,11 @@ pages every `wb` process shares.
   its quest launched and showed an empty crate; a crate with its quest has
   not been tried.
 
+- Battlegrounds: queueing, the invitation, entering, leaving, the
+  scoreboard, the map's world states and spirit guides are written and pass
+  offline tests. Live, only world states have been seen: the test characters
+  are below level 10, and the realm answers their queue request with silence.
+
 A brain tick is the main running cost. In a tight loop a Lua tick takes about
 0.06 ms, but a character sleeps between ticks and wakes to cold caches, and
 then the same tick takes about 2.5 ms (`WB_BENCH=1 build/wb_selftest`). At
@@ -153,6 +158,12 @@ build/wb ctl thrall quest turnin <guid> <quest id> [reward]
 build/wb ctl thrall objects [yards]      # game objects nearby, by name, with the server's quest mark
 build/wb ctl thrall open <guid>          # open or click one; what it holds is taken
 build/wb ctl thrall use <item> <guid>    # an item used on a unit or an object
+build/wb ctl thrall bg join 2            # queue: 1 Alterac Valley, 2 Warsong Gulch, 3 Arathi Basin, 32 random
+build/wb ctl thrall bg                   # queue slots: queued, invited, in progress
+build/wb ctl thrall bg enter             # take the invitation
+build/wb ctl thrall bg leave             # decline, drop the queue, or leave the battle
+build/wb ctl thrall bg score             # the scoreboard
+build/wb ctl thrall bg states            # what the map publishes: scores, who holds what
 build/wb ctl thrall trainer <guid>       # ask a trainer for its list; `trainer` alone shows it
 build/wb ctl thrall learn 6673
 build/wb ctl thrall release              # dead: leave the body for the graveyard
@@ -227,7 +238,7 @@ population can be packed many to a process.
   every press the brain makes and reports what the server did. It does not
   veto presses for cooldown, range, mana or anything else.
 - **Brains are pluggable.** `src/brain/contract.h` is the whole contract: a
-  fixed 8352-byte `Observation` (self, 12 watched spells, the last 4 presses,
+  fixed 8400-byte `Observation` (self, 12 watched spells, the last 4 presses,
   the last loot attempt, the last 4 errands, 12 quests with their objectives,
   64 items, 16 objects, 16 auras, 4 party members, the 24 nearest units) and a 48-byte
   `Action` (move, approach, stop, face, cast, cancel, attack, loot, use, equip,
@@ -331,4 +342,4 @@ in your group; `/wb list` shows them.
    off the loop.
 3. A renderer for the spectator stream; chat and emotes in the stream; one
    merged stream from many characters' overlapping views.
-4. Larger groups: raids, battleground queues, resurrection, loot rules.
+4. Larger groups: raids, a battleground played end to end, resurrection, loot rules.

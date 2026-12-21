@@ -266,6 +266,18 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
   }
 
   if (errands) {
+    int slot = 0;
+    for (const BgSlot& b : errands->bg_slots()) {
+      ObsBattlefield& f = o.battlefields[slot++];
+      if (b.status == BgSlot::Status::none) continue;
+      f.type = b.type, f.map = b.map, f.status = static_cast<uint8_t>(b.status), f.team = b.team;
+      // The server's figure, moved on by how long ago it gave it.
+      uint32_t passed = static_cast<uint32_t>(now_ms - b.since_ms);
+      f.time_ms = b.status == BgSlot::Status::invited ? (b.time_ms > passed ? b.time_ms - passed : 0) : b.time_ms + passed;
+    }
+  }
+
+  if (errands) {
     o.ghost = errands->ghost();
     if (const Corpse& c = errands->corpse(); c.known) {
       o.corpse.known = 1;

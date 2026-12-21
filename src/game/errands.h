@@ -5,6 +5,7 @@
 // identity and an outcome built only from what the server said or from what
 // the character's own fields then show. Silence becomes unknown.
 #pragma once
+#include <array>
 #include <deque>
 #include <functional>
 #include <string>
@@ -18,7 +19,8 @@ namespace wb {
 
 struct Errand {
   enum class Kind : uint8_t { none, equip, vendor_list, sell, buy, repair, quest_hello, quest_accept, quest_turn_in,
-                             trainer_list, learn, release, reclaim, spirit_healer };
+                             trainer_list, learn, release, reclaim, spirit_healer, bg_join, bg_enter, bg_leave,
+                             spirit_queue };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -79,6 +81,32 @@ struct Dialog {
   std::vector<uint32_t> reward_choices;  // Item entries to pick one from.
 };
 
+// One of the character's battleground queue slots, as the server last described it.
+struct BgSlot {
+  enum class Status : uint8_t { none, queued, invited, in_progress };
+  Status status = Status::none;
+  uint8_t arena_type = 0;
+  uint8_t team = 0;             // In progress: 1 alliance, 0 horde.
+  uint32_t type = 0;            // 1 Alterac Valley, 2 Warsong Gulch, 3 Arathi Basin, 32 random...
+  uint32_t instance = 0, map = 0;
+  uint32_t time_ms = 0;         // Queued: time waited. Invited: time left to enter. In progress: elapsed.
+  uint32_t average_wait_ms = 0;
+  uint64_t since_ms = 0;        // When the server said so.
+};
+
+struct BgScore {
+  uint64_t guid = 0;
+  uint32_t killing_blows = 0, honorable_kills = 0, deaths = 0, bonus_honor = 0, damage = 0, healing = 0;
+  std::vector<uint32_t> objectives;  // Flag captures and returns, bases assaulted, and so on.
+};
+
+struct BgScores {
+  bool known = false, ended = false;
+  uint8_t winner = 0;  // 1 alliance, 0 horde, as the server sends it.
+  uint64_t at_ms = 0;
+  std::vector<BgScore> players;
+};
+
 class Errands {
  public:
   using Send = std::function<bool(uint32_t opcode, ByteView body)>;
@@ -103,6 +131,22 @@ class Errands {
   uint64_t release(uint64_t now_ms);
   uint64_t reclaim(uint64_t now_ms);
   uint64_t spirit_healer(uint64_t npc, uint64_t now_ms);
+  // Battlegrounds. Queueing names a battleground type; entering and leaving
+  // take a type or 0 for whichever slot is in use. `bg_leave` declines an
+  // invitation, drops a queue, or leaves a battle in progress.
+  uint64_t bg_join(uint32_t type, bool as_group, uint64_t now_ms);
+  uint64_t bg_enter(uint32_t type, uint64_t now_ms);
+  uint64_t bg_leave(uint32_t type, uint64_t now_ms);
+  // In a battleground, dead: wait by a spirit guide for its next raising.
+  uint64_t spirit_queue(uint64_t npc, uint64_t now_ms);
+  void ask_scores();
+  const std::array<BgSlot, 3>& bg_slots() const { return bg_slots_; }
+  const BgSlot* bg_slot(uint32_t type) const;   // First slot in use for the type; any, for 0.
+  const BgSlot* bg_active() const;              // The battle the character is in.
+  const BgScores& scores() const { return scores_; }
+  const std::unordered_map<uint32_t, int32_t>& world_states() const { return world_states_; }
+  int32_t world_state(uint32_t id, bool* known = nullptr) const;
+  uint64_t spirit_raise_at_ms() const { return spirit_raise_at_ms_; }
   bool ghost() const;
   void ask_corpse();
   // Asks which creatures in view have quest business with this character.
@@ -130,6 +174,7 @@ class Errands {
   uint64_t post(Errand& errand, uint32_t opcode, ByteView body);
   Errand* pending(Errand::Kind kind, uint64_t guid = 0, uint32_t arg = 0);
   void settle(Errand& errand, Errand::Stage stage, uint64_t now_ms);
+  bool handle_battlefield(uint16_t opcode, ByteView body, uint64_t now_ms);
 
   const World& world_;
   const uint64_t* self_;
@@ -141,6 +186,10 @@ class Errands {
   Trainer trainer_;
   Corpse corpse_;
   std::unordered_map<uint64_t, uint8_t> giver_status_;
+  std::array<BgSlot, 3> bg_slots_;
+  BgScores scores_;
+  std::unordered_map<uint32_t, int32_t> world_states_;
+  uint64_t spirit_raise_at_ms_ = 0;
 };
 
 }  // namespace wb
