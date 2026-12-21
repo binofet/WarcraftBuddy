@@ -722,7 +722,7 @@ void Character::on_new_world(ByteView body) {
   orientation_ = o;
   world_.clear(Loop::clock_ms());  // Nothing from the old map is still around us.
   cancel_route();
-  mover_.place(self_.guid, {x, y, z}, o);
+  mover_.place(self_.guid, {x, y, z}, o, true);
   mover_placed_ = true;
   conn_->send(op::MSG_MOVE_WORLDPORT_ACK);
   WB_INFO(name(), "moved to map %u (%.1f, %.1f, %.1f)", map, x, y, z);
