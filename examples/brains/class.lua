@@ -470,6 +470,9 @@ end
 -- the master's target is the same for everyone, so it lives here.
 local DEMONS = { "Summon Felguard", "Summon Felhunter", "Summon Succubus", "Summon Imp", "Summon Voidwalker" }
 
+-- Beasts of the starting zones a hunter can tame: boars, wolves, cats, striders, scorpids, bats, moths.
+local BEASTS = { 3098, 3124, 705, 708, 2031, 1984, 2955, 2961, 1512, 299, 69, 113, 16520, 15366 }
+
 local function lately(key, ticks)
   local t = memory[key]
   return t ~= nil and obs.tick >= t and obs.tick - t < ticks
@@ -538,7 +541,21 @@ local function pet_up()
     memory.taming = nil
   end
   local beast = wild_beast()
-  if not beast then return false end
+  if not beast then
+    -- Nothing tameable in sight (a hunter waiting in a town): walk to where the
+    -- nearest starting-zone beasts stand, from the reference spawn data.
+    if obs.moving or not wb.spawns or lately("beast_walk", 80) then return obs.moving end
+    local near
+    for i = 1, #BEASTS do
+      local at = wb.spawns(BEASTS[i], 1)
+      at = at and at[1]
+      if at and at.distance < 700 and (not near or at.distance < near.distance) then near = at end
+    end
+    if not near then return false end
+    memory.beast_walk = obs.tick
+    wb.move_to(near.x, near.y, near.z)
+    return true
+  end
   if beast.distance > 24 then
     if not obs.moving then wb.approach(beast.guid, 18) end
     return true
