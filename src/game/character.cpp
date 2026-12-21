@@ -833,6 +833,9 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
         brain_->on_message(message, *this);
       }
       return;
+    case bus::kAdvice:
+      if (advisor_) advisor_->take(message);
+      return;
     case bus::kPolicy: {
       FromBrain mark(&action_origin_, rec::kBetweenTicks);
       if (brain_ && !brain_paused_ && !stopping_ && state_ == State::in_world &&
@@ -1182,6 +1185,8 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     for (const PartyMember& m : party_.members) out.emplace_back(m.guid, m.name);
     return out;
   };
+  book_view_.advice = [this](brain::Advice* out, uint64_t* age) { return advisor_ && advisor_->newest(out, age); };
+  book_view_.advised = [this](std::string_view what) { return advisor_ && advisor_->note(what); };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
   book_view_.auras = [this](uint64_t guid) {
     const Entity* e = world_.find(guid);
@@ -1237,7 +1242,7 @@ void Character::brain_tick() {
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
                     &observation_, &looter_, spells_, &errands_);
   if (route_ticket_) observation_.moving = 1;  // A route is on its way.
-  if (recorder_ || brain_->wants_senses()) {
+  if (recorder_ || advisor_ || brain_->wants_senses()) {
     if (!senses_) senses_ = std::make_unique<brain::Senses>();
     sense_builder_.build({self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_},
                          observation_, observation_.time_ms, senses_.get());
@@ -1251,6 +1256,7 @@ void Character::brain_tick() {
     recorder_->tick(observation_, *senses_, now);
     check_recording();
   }
+  if (advisor_) advisor_->send(observation_, *senses_);   // The answer comes later; the policy never waits for it.
   {
     FromBrain mark(&action_origin_, rec::kInTick);
     brain_->decide(observation_, *this);
@@ -1297,7 +1303,20 @@ static std::pair<std::string_view, std::string_view> split(std::string_view s) {
 }
 
 std::string Character::policy_text() const {
-  return "brain=" + brain_spec_ + "\n" + (brain_ ? brain_->status() : "");
+  return "brain=" + brain_spec_ + "\n" + (brain_ ? brain_->status() : "") + (advisor_ ? advisor_->status() : "");
+}
+
+// brain input advice <service socket> | advice off | advice
+std::string Character::advise(std::string_view service) {
+  if (!service.empty()) {
+    if (service != "off" && service[0] != '/') return "usage: brain input advice [<absolute socket path> | off]\n";
+    std::string last = advisor_ ? advisor_->status() : "";
+    advisor_ = service == "off" ? nullptr : std::make_unique<Advisor>(bus_, std::string(service));
+    if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
+    WB_INFO(name(), "advice: %s", std::string(service).c_str());
+    if (!advisor_) return "advice off\n" + last;   // The counts it ended with.
+  }
+  return advisor_ ? advisor_->status() : "advice=off\n";
 }
 
 // record <file> [minutes] [megabytes] | record stop | record
@@ -2047,6 +2066,7 @@ std::string Character::brain_text() {
   for (uint32_t id : config_.bar) out += strf("%u ", id);
   out += "\n";
   if (brain_) out += brain_->status();
+  if (advisor_) out += advisor_->status();
   return out;
 }
 
@@ -2683,6 +2703,8 @@ std::string Character::ctl(std::string_view command) {
     }
     if (what == "reload" || what == "input") {
       if (!brain_) return "no brain\n";
+      // Taken here, so every policy has the switch without an on_input of its own for it.
+      if (auto [word, service] = split(spec); what == "input" && word == "advice") return advise(service);
       std::string error;
       FromBrain mark(&action_origin_, rec::kBetweenTicks);
       bool ok = what == "reload" ? brain_->reload(&error) : brain_->input(spec, *this, &error);
@@ -2691,7 +2713,7 @@ std::string Character::ctl(std::string_view command) {
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
     if (!what.empty())
-      return "usage: brain [off | on | reload | input <text> | use <none | lua:<script> | external:<socket>>]\n";
+      return "usage: brain [off | on | reload | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
   }
   if (verb == "heartbeat" || verb == "stamp") {   // heartbeat [ms] | stamp [ms]: movement report timing

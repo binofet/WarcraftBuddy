@@ -4,6 +4,7 @@
 extern "C" {
 #include "lauxlib.h"
 #include "lua.h"
+#include "lualib.h"
 }
 #include <thread>
 #include <sys/stat.h>
@@ -21,6 +22,7 @@ extern "C" {
 
 #include "crypto/crypto.h"
 #include "base/log.h"
+#include "brain/advisor.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
 #include "brain/senses.h"
@@ -2085,6 +2087,90 @@ static void test_recorder(const char* keep = nullptr) {
   unlink(path.c_str());
 }
 
+// Advice to a Lua policy: asked of one service, read with wb.advice, and taken from nobody else.
+static void test_advice() {
+  using namespace brain;
+  Loop loop;
+  std::string dir = strf("/tmp/wb-selftest-advice-%d", getpid()), error;
+  Bus character(loop), service(loop);
+  size_t asked = 0;
+  auto nothing = [](const bus::Message&, const sockaddr_un&, socklen_t) {};
+  CHECK(character.open(dir, "body", nothing, &error));
+  CHECK(service.open(dir, "service", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    Observation o;
+    memcpy(&o, m.body.data(), sizeof(o));
+    asked += m.kind == bus::kObservation && m.body.size() == sizeof(Observation) + sizeof(Senses) && o.tick == 10;
+    loop.stop();
+  }, &error));
+  Advisor advisor(character, service.path());
+  Advice got{}, a{kAdviceMagic, kAdviceVersion, 0, 116, 0.75f, 0xF130000123000001ull, 10};
+  uint64_t age = 0;
+  auto hear = [&](const Advice& advice, const std::string& from) {
+    bus::Message m;
+    m.kind = bus::kAdvice, m.from = from, m.body = {reinterpret_cast<const uint8_t*>(&advice), sizeof(advice)};
+    advisor.take(m);
+  };
+  Observation o{};
+  Senses s{};
+  hear(a, service.path());                       // About a tick it was never shown.
+  CHECK(!advisor.newest(&got, &age));
+  o.tick = 10;
+  advisor.send(o, s);
+  loop.after(1000, [&] { loop.stop(); });
+  loop.run();
+  CHECK(asked == 1);
+  hear(a, dir + "/stranger.sock");
+  CHECK(!advisor.newest(&got, &age));
+  hear(a, service.path());
+  o.tick = 12;
+  advisor.send(o, s);
+  CHECK(advisor.newest(&got, &age) && got.spell == 116 && age == 2);
+  a.tick = 9;                                    // Overtaken on the way: the newer one stays.
+  hear(a, service.path());
+  CHECK(advisor.newest(&got, &age) && got.tick == 10);
+
+  // Through a policy.
+  BookView book;
+  book.advice = [&](Advice* out, uint64_t* ticks) { return advisor.newest(out, ticks); };
+  book.advised = [&](std::string_view what) { return advisor.note(what); };
+  write_file(dir + "/policy.lua",
+             "function decide(obs) local a = wb.advice() if a and a.target == 'f130000123000001' and a.confidence == 0.75 and "
+             "a.age_ticks == 2 then wb.cast(a.spell, a.target, 1) wb.advised('pressed') end end");
+  struct Sink : ActionSink {
+    std::vector<Action> got;
+    uint64_t act(const Action& action, std::string*) override { return got.push_back(action), 1; }
+  } sink;
+  BrainContext context{&character, dir, "Tester", 7};
+  context.book = &book;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.got.size() == 1 && sink.got[0].spell == 116 && sink.got[0].guid == a.target && sink.got[0].tag == 1);
+  CHECK(advisor.status().find("advice_received=1\nadvice_rejected=3\nadvice_pressed=1\n") != std::string::npos);
+  a.tick = 12, a.spell = 0;                      // Press nothing.
+  hear(a, service.path());
+  CHECK(!advisor.newest(&got, &age) && !advisor.note("nonsense"));
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.got.size() == 1);
+  unlink((dir + "/policy.lua").c_str());
+  character.close(), service.close();
+  rmdir(dir.c_str());
+
+  // The hook in class.lua that acts on it.
+  std::string brains = std::string(WB_SOURCE_DIR) + "/examples/brains/";
+  lua_State* L = luaL_newstate();
+  const luaL_Reg libraries[] = {{"", luaopen_base}, {LUA_MATHLIBNAME, luaopen_math}, {LUA_STRLIBNAME, luaopen_string}};
+  for (const luaL_Reg& lib : libraries) lua_pushcfunction(L, lib.func), lua_pushstring(L, lib.name), lua_call(L, 1, 0);
+  lua_pushstring(L, brains.c_str());
+  lua_setglobal(L, "BRAINS");
+  bool ok = luaL_dostring(L, "local seen = {} function include(n) if seen[n] == nil then "
+                             "seen[n] = assert(loadfile(BRAINS .. n .. '.lua'))() or false end return seen[n] end") == 0 &&
+            luaL_dofile(L, (std::string(WB_SOURCE_DIR) + "/tests/advice.lua").c_str()) == 0;
+  if (!ok) printf("%s\n", lua_tostring(L, -1));
+  CHECK(ok);
+  lua_close(L);
+}
+
 // What a client can press: one button a spell name, with its cost, and how long since each was used.
 static void test_senses(const SpellData& spells) {
   using namespace brain;
@@ -2230,6 +2316,7 @@ int main() {
   test_spell_data();
   test_spectator();
   test_recorder();
+  test_advice();
   test_nav();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
