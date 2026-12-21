@@ -41,6 +41,8 @@ class Brain {
   virtual void decide(const brain::Observation& observation, ActionSink& sink) = 0;
   // A brain that wants the Senses as well is handed them just before each decide.
   virtual bool wants_senses() const { return false; }
+  // Goes up whenever a source file is loaded, so a recording can note what now decides.
+  virtual uint64_t sources() const { return 0; }
   virtual void sense(const brain::Senses& /*senses*/) {}
   // A bus datagram that is not a control command. Returns true if consumed.
   virtual bool on_message(const bus::Message& /*message*/, ActionSink& /*sink*/) { return false; }
@@ -78,6 +80,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
+  std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
+  std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
   std::function<std::vector<Aura>(uint64_t)> auras;      // Every aura the world model holds for a unit.
 };

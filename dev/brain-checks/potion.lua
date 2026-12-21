@@ -1,0 +1,46 @@
+-- A healing potion when badly hurt in a fight: the best one allowed, once, never from stealth.
+local inc
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local ITEMS = { [1] = { class = 0, subclass = 1, required_level = 12, use_spell = 101 }, [2] = { class = 0, subclass = 1, required_level = 35, use_spell = 102 },
+                [3] = { class = 0, subclass = 1, required_level = 55, use_spell = 103 }, [4] = { class = 0, subclass = 1, required_level = 1, use_spell = 104 },
+                [5] = { class = 0, subclass = 5, required_level = 1, use_spell = 105 } }
+local EFFECT = { [101] = { 10, 200 }, [102] = { 10, 800 }, [103] = { 10, 1500 }, [104] = { 30, 9000 }, [105] = { 10, 5000 } }
+-- Runs `ticks` of a rogue at `hp` in a fight; answers with who was used at which tick, and what the server says to each.
+local function run(ticks, hp, how)
+  inc, memory = {}, {}
+  local used, presses, tick, aura = {}, {}, 0, how.aura
+  local none = function() return true end
+  wb = setmetatable({ spell_count = function() return 0 end, spellbook = function() return {} end, combo_points = function() return 0 end,
+    spell = function(i) local e = EFFECT[i] if e then return { name = "Potion", cooldown = 10, cast_time = 0, effects = { e[1], 0, 0 }, points = { e[2], 0, 0 }, auras = { 0, 0, 0 } } end
+      if i == 7 then return { name = aura, cooldown = 0, cast_time = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 } } end end,
+    item = function(e) return ITEMS[e] end, cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
+    auras = function(g) return g == "me" and aura and { { spell = 7, harmful = false } } or {} end,
+    use_item = function(g)
+      local entry = tonumber(g)
+      used[#used + 1] = { entry = entry, tick = tick }
+      local no = how.refuse and #used > 1
+      table.insert(presses, 1, { id = #used, spell = ITEMS[entry].use_spell, stage = no and "failed" or "launched", reason = no and 67 or nil })
+    end }, { __index = function() return none end })
+  local class = include("class")
+  local bag = {}
+  for i = 1, 5 do bag[i] = { guid = tostring(i), entry = i, worn = false } end
+  for t = 1, ticks do
+    tick = t
+    local enemy = { guid = "foe", target = "me", hostile = true, is_player = true, class = 1, dead = false, health = 900, max_health = 900, x = 2, y = 0, z = 0,
+                    distance = 2, bearing = 0, targeting_me = true, moving = false }
+    class.fight({ guid = "me", class = 4, tick = t, time = t / 4, level = 40, health = hp * 10, max_health = 1000, power = 0, max_power = 100, power_type = 3, base_mana = 0,
+                  x = 0, y = 0, z = 0, moving = false, in_combat = how.combat ~= false, move_remaining = 0, units = { enemy }, items = how.empty and {} or bag, auras = {}, presses = presses }, enemy)
+  end
+  return used
+end
+local u = run(40, 30, {})
+expect(#u == 1 and u[1].entry == 2, "drinks once, the best healing one its level allows", #u)
+expect(#run(40, 60, {}) == 0, "none while still healthy")
+expect(#run(40, 30, { aura = "Stealth" }) == 0 and #run(40, 30, { aura = "Vanish" }) == 0, "none from stealth")
+expect(#run(40, 30, { combat = false }) == 0, "none out of a fight")
+expect(#run(40, 30, { empty = true }) == 0, "none without potions, and no error")
+u = run(1200, 30, { refuse = true })
+expect(#u >= 3 and #u <= 10, "not ready: asks again now and then, not all the time", #u)
+if bad > 0 then error("failed: " .. bad) end

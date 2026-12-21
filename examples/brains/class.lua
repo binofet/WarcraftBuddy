@@ -6,6 +6,9 @@
 --   class.fight(obs, enemy)   -- position and press; false if this class has no file
 --   class.rest(obs)           -- out of a fight: buffs, ammunition; true if it acted
 --   class.support(obs)        -- heal or shield a teammate; true if it acted
+--   class.control(obs, unit)  -- put that one enemy out of the fight: "busy", "held" or nil
+--   class.can_control(obs, unit)  -- whether this character could do that now
+--   class.held(guid)          -- asleep, sapped or frozen: any damage would wake it
 --   class.travel(obs, how)    -- running: speed, freedom; true: order no move this tick
 --
 -- A class file (classes/<name>.lua) returns a table:
@@ -15,6 +18,9 @@
 --   fight    function(c) -> true when it pressed something
 --   rest     function(c), optional
 --   support  function(c), optional
+--   control  function(c, unit), optional: see M.control; can_control goes with it
+--   evade    function(c), optional: called first in a fight; true when it is
+--            getting away, and then nothing else is ordered
 --   travel   function(c), optional: speed on the way somewhere (see M.travel)
 --   ride_to  how close it rides to an enemy before getting off (14 yards)
 --
@@ -47,6 +53,7 @@ local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache = {}, {}
+local casting_still, holding   -- Defined below M.fight and M.support's callers.
 local pet_fight          -- Defined further down, used by M.fight above it.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
@@ -122,6 +129,7 @@ local function settle()
   if last and last.spell == memory.pressed_spell and memory.settled ~= memory.pressed_at then
     if last.stage == "failed" then
       memory.settled = memory.pressed_at
+      if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
       local f, wait = fact(last.spell), 8
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
         wait = f and f.cooldown > 4 and math.min(f.cooldown, 60) * 4 or 8
@@ -210,6 +218,36 @@ end
 
 -- Whether we have given up on a unit for now: no line of sight to it from
 -- anywhere we could reach. Policies choosing a target should pass it over.
+-- Control that any damage ends.
+local BRITTLE = { "Sap", "Freezing Trap Effect", "Freezing Arrow Effect", "Polymorph", "Wyvern Sting", "Repentance",
+                  "Hibernate", "Shackle Undead", "Blind", "Gouge" }
+local function brittle(guid)
+  for _, name in ipairs(BRITTLE) do
+    if c.aura(guid, name) then return true end
+  end
+  return false
+end
+
+-- For the policies, which may ask on a tick the engine has not run: read afresh.
+function M.held(guid)
+  aura_cache[guid] = nil
+  return brittle(guid)
+end
+
+-- Blows that land on everything around: not pressed next to somebody asleep.
+local AREA = { ["Thunder Clap"] = true, ["Cleave"] = true, ["Whirlwind"] = true, ["Sweeping Strikes"] = true,
+               ["Bladestorm"] = true, ["Blade Flurry"] = true, ["Fan of Knives"] = true, ["Consecration"] = true,
+               ["Multi-Shot"] = true, ["Explosive Trap"] = true, ["Volley"] = true }
+local function sleeper_near(target)
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and (not target or u.guid ~= target.guid) and
+       (u.distance < 10 or target and (u.x - target.x) ^ 2 + (u.y - target.y) ^ 2 < 100) and brittle(u.guid) then
+      return true
+    end
+  end
+  return false
+end
+
 function M.avoided(o, guid)
   local till = memory.avoid and memory.avoid[guid]
   return till ~= nil and o.tick < till and till - o.tick < 5000
@@ -263,7 +301,9 @@ end
 -- global cooldown (interrupts). opts.still: must stand still although it
 -- has no cast time (channels). opts.repeating: it keeps firing by itself
 -- (Auto Shot) and never reports a launch. Returns true when it used the tick.
+local press_tag   -- On the presses an adviser asked for, so the press ledger and recordings tell them apart.
 function c.cast(name, target, opts)
+  if AREA[name] and sleeper_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
   if not c.free and not (opts and opts.off_gcd) then return false end
   local s = book[name]
@@ -283,6 +323,7 @@ function c.cast(name, target, opts)
   if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
+    memory.halted = obs.tick
     return true
   end
   if opts and opts.repeating then
@@ -293,9 +334,9 @@ function c.cast(name, target, opts)
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
   if not (opts and opts.off_gcd) then memory.pressed = obs.tick end
-  if target == "self" then wb.cast(s.id, obs.guid)
-  elseif unit then wb.cast(s.id, unit.guid)
-  else wb.cast(s.id) end
+  if target == "self" then wb.cast(s.id, obs.guid, press_tag)
+  elseif unit then wb.cast(s.id, unit.guid, press_tag)
+  else wb.cast(s.id, nil, press_tag) end
   c.waiting = true
   return true
 end
@@ -363,8 +404,50 @@ function c.pressed_by_melee(yards)
   return nil
 end
 
+-- Whether a friendly unit is a person at a keyboard: in our group, and not one
+-- of our own clients. Looked up again every five seconds.
+function c.human(unit)
+  if type(unit) ~= "table" or not wb.is_ours then return false end
+  local seen = memory.humans
+  if not seen or obs.tick < seen.tick or obs.tick - seen.tick >= 20 then
+    seen = { tick = obs.tick, guids = {} }
+    for _, m in ipairs(wb.group and wb.group() or obs.party or {}) do
+      if m.guid and m.name and m.name ~= "" and not wb.is_ours(m.name) then seen.guids[m.guid] = true end
+    end
+    memory.humans = seen
+  end
+  return seen.guids[unit.guid] == true
+end
+
+-- How much more hurt than it is a friend counts, as a share of health: a tenth
+-- for a human, to break near ties. Nothing for one more than five levels above
+-- us, whose health would empty us; nor while any of ours is below half, or has
+-- more enemies on it.
+local friends = {}
+function c.favour(unit)
+  if not c.human(unit) or (unit.level or 0) > obs.level + 5 then return 0 end
+  if friends.o ~= obs then
+    local on = {}
+    friends = { o = obs, on = on, most = 0, low = c.hp < 0.5 }
+    for _, u in ipairs(obs.units) do
+      if u.hostile and not u.dead and u.target then on[u.target] = (on[u.target] or 0) + 1 end
+    end
+    friends.most = on[obs.guid] or 0
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and
+         u.distance <= 38 and not c.human(u) then
+        friends.most = math.max(friends.most, on[u.guid] or 0)
+        if u.health < u.max_health * 0.5 then friends.low = true end
+      end
+    end
+  end
+  if friends.low or friends.most > (friends.on[unit.guid] or 0) then return 0 end
+  return 0.1
+end
+
 -- The worst-hurt friendly player within `yards` under `below` (a fraction of
--- health), ourselves included ("self"), or nil.
+-- health), ourselves included ("self"), or nil. A human wins near ties
+-- (see c.favour).
 function c.hurt(below, yards)
   local worst, least = nil, below
   if c.hp < least then worst, least = "self", c.hp end
@@ -372,7 +455,10 @@ function c.hurt(below, yards)
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
        unit.distance <= (yards or 38) then
       local part = unit.health / unit.max_health
-      if part < least then worst, least = unit, part end
+      if part < below then
+        part = part - c.favour(unit)
+        if part < least then worst, least = unit, part end
+      end
     end
   end
   return worst
@@ -401,12 +487,132 @@ local function own_angle()
   return (tonumber(string.sub(obs.guid, -4), 16) or 0) * 2.39996
 end
 
+-- Spells whose class file keeps notes when it presses them, or that press in
+-- a way of their own (on the next swing, repeating, channelled): never taken
+-- from an adviser. Totems likewise.
+local OURS = { ["Auto Shot"] = true, ["Shoot"] = true, ["Raptor Strike"] = true, ["Heroic Strike"] = true,
+               ["Evocation"] = true, ["Drain Life"] = true, ["Drain Soul"] = true, ["Health Funnel"] = true, ["Fear"] = true, ["Summon Imp"] = true,
+               ["Entangling Roots"] = true, ["Earth Shock"] = true, ["Flame Shock"] = true, ["Frost Shock"] = true }
+local STILL = { ["Penance"] = { still = true }, ["Multi-Shot"] = { still = true } }
+local FRESH_TICKS = 4
+
+-- What an inference service would press now, pressed like any other: true
+-- when it used the tick. There is no advice unless someone switched it on
+-- (`wb ctl <name> brain input advice <socket>`), and advice that is old, not
+-- in our book, at somebody we cannot see or not ready leaves the tick to the rotation.
+local function advised()
+  local a = c.free and wb.advice and wb.advice()
+  if type(a) ~= "table" or a.age_ticks >= FRESH_TICKS then return false end
+  local f = fact(a.spell)
+  local s = f and book[f.name]
+  local target
+  if a.target == obs.guid then target = "self"
+  elseif a.target then
+    for _, unit in ipairs(obs.units) do
+      if unit.guid == a.target and not unit.dead then target = unit end
+    end
+  end
+  local used = false
+  if s and s.id == a.spell and (target or not a.target) and not OURS[f.name] and not string.find(f.name, "Totem", 1, true) then
+    press_tag = 1
+    used = c.cast(f.name, target, STILL[f.name])
+    press_tag = nil
+  end
+  if not used then wb.advised("fell_back") return false end
+  if memory.pressed_at == obs.tick then
+    memory.advised_at = obs.tick
+    wb.advised("pressed")
+    -- The notes c.dot and c.buff would have kept.
+    memory.dots, memory.buffed = memory.dots or {}, memory.buffed or {}
+    if type(target) == "table" then memory.dots[a.spell] = { guid = target.guid, tick = obs.tick }
+    else memory.buffed[a.spell] = obs.tick end
+  end
+  return true
+end
+
+-- Out of a fight: sits down to drink under `below` (a share of mana), and
+-- stays down until nearly full or disturbed. True while drinking.
+function c.drink(below)
+  if obs.power_type ~= 0 or obs.in_combat or not wb.use_item or c.enemies(45) > 0 then return false end
+  if c.has("Drink") then return c.mana < 0.95 end
+  if c.mana >= below or c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
+  if memory.drank and obs.tick >= memory.drank and obs.tick - memory.drank < 20 then return false end
+  local best
+  for _, item in ipairs(obs.items) do
+    local f = not item.worn and (item.use_spell or 0) ~= 0 and (item.required_level or 0) <= obs.level and fact(item.use_spell)
+    if f and f.name == "Drink" and (not best or (item.required_level or 0) > (best.required_level or 0)) then best = item end
+  end
+  if not best then return false end
+  if obs.moving then wb.stop() return true end
+  memory.drank = obs.tick
+  wb.use_item(best.guid)
+  return true
+end
+
+-- Something is being cast, or was stopped for a moment ago, that a step would
+-- cancel.
+function holding()
+  local at = memory.halted
+  if at and obs.tick >= at and obs.tick - at < 3 then return true end
+  return (wb.channeling and wb.channeling() and true) or (c.waiting and casting_still()) or false
+end
+
 -- Positions for the class and runs its rotation. Returns false when the
 -- class has no file, so the caller can fall back.
+-- The healing potion that heals most among those we carry and may drink: told
+-- by its use spell (effect 10 heals), not by its name.
+local function best_potion()
+  local best, most
+  for _, item in ipairs(obs.items) do
+    local kind = not item.worn and item.entry and wb.item(item.entry)
+    if kind and kind.class == 0 and kind.subclass == 1 and kind.use_spell and (kind.required_level or 0) <= obs.level then
+      local f = wb.spell(kind.use_spell)
+      local heals = 0
+      for i = 1, 3 do if f and f.effects[i] == 10 then heals = heals + math.max(f.points[i], 1) end end
+      if heals > 0 and (not best or heals > most) then best, most = { guid = item.guid, spell = kind.use_spell }, heals end
+    end
+  end
+  return best
+end
+
+-- Badly hurt in a fight: a healing potion. All potions share one cooldown, and
+-- the server holds it until we are out of combat: what it refuses as not ready
+-- is asked for again half a minute later. Never from stealth.
+local HIDDEN = { "Stealth", "Vanish", "Prowl", "Shadowmeld" }
+local function drink()
+  local p = memory.potion
+  if p and p.sent then
+    for _, press in ipairs(obs.presses) do
+      if press.spell == p.sent and press.id ~= p.before and (press.stage == "launched" or press.stage == "failed") then
+        local took = press.stage == "launched"
+        p.used, p.refused = p.used + (took and 1 or 0), p.refused + (took and 0 or 1)
+        p.next = obs.tick + (took and 240 or press.reason == 67 and 120 or 8)
+        p.sent = nil
+        wb.log(string.format("potion %s, pressed at %d%% health (reason %s): %d drunk, %d refused", took and "drunk" or "refused", p.hp * 100,
+                             tostring(press.reason or 0), p.used, p.refused))
+        break
+      end
+    end
+    if p.sent and obs.tick - p.tick > 12 then p.sent = nil end
+  end
+  if c.hp > 0.35 or not obs.in_combat or c.waiting or not wb.use_item or is_mounted() then return false end
+  if p and (p.sent or p.next and obs.tick < p.next and p.next - obs.tick < 1000) then return false end
+  for _, name in ipairs(HIDDEN) do if c.has(name) then return false end end
+  local best = best_potion()
+  if not best or wb.cooldown(best.spell) > 0 then return false end
+  p = p or { used = 0, refused = 0 }
+  memory.potion = p
+  p.sent, p.tick, p.before, p.hp = best.spell, obs.tick, nil, c.hp
+  for _, press in ipairs(obs.presses) do if press.spell == best.spell then p.before = press.id break end end
+  wb.use_item(best.guid)
+  return true
+end
+
 function M.fight(o, e)
   begin(o, e)
   local cls = class_of()
   if not cls then return false end
+  if drink() then return true end
   local ranged = cls.ranged
   if type(ranged) == "function" then ranged = ranged(c) end
   c.ranged = ranged and true or false
@@ -417,11 +623,32 @@ function M.fight(o, e)
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
+  if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
   if not ranged and obs.attack_target ~= e.guid then wb.attack(e.guid) end
   local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
-  if c.closing and not obs.moving then
-    wb.approach(e.guid, ranged and reach - 4 or 2.5)
+  -- Advice, then friends, before the next step: a step ordered now would cancel
+  -- the cast.
+  if not c.waiting and not is_mounted() then
+    if advised() then return true end
+    if cls.support and (obs.tick % 2 == 0 or c.closing or holding()) and cls.support(c) then
+      if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
+      return true
+    end
+  end
+  if holding() then   -- stand still
+  elseif c.closing then
+    -- From a standstill, or when a walk begun before the fight is carrying us away
+    -- from it (the enemy follows, and its neighbours join): at most once a second.
+    local was = memory.closing_on
+    local away = obs.moving and was and was.guid == e.guid and e.distance > was.d + 0.5 and
+                 obs.tick >= was.asked and obs.tick - was.asked >= 4
+    local asked = was and was.guid == e.guid and was.asked or -100
+    if not obs.moving or away then
+      wb.approach(e.guid, ranged and reach - 4 or 2.5)
+      asked = obs.tick
+    end
+    memory.closing_on = { guid = e.guid, d = e.distance, asked = asked }
     memory.ring = nil
   elseif not ranged and not c.closing and not obs.moving and not e.moving and memory.ring ~= e.guid then
     -- In reach of something standing still: step once to our own side of it,
@@ -439,8 +666,8 @@ function M.fight(o, e)
     return true
   end
   if c.waiting then return true end
-  if cls.support and obs.tick % 2 == 0 and cls.support(c) then return true end
   cls.fight(c)
+  if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
   return true
 end
 
@@ -572,13 +799,17 @@ function pet_fight(e)
     wb.pet_mode("defensive")
     memory.pet_mode = pet
   end
+  if brittle(e.guid) then      -- asleep or frozen: a bite would wake it
+    if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
+    return
+  end
   if memory.pet_on ~= e.guid or obs.tick % 40 == 0 then
     wb.pet_attack(e.guid)
     memory.pet_on = e.guid
   end
 end
 
-local function casting_still()
+function casting_still()
   local last = obs.presses[1]
   local f = fact(obs.casting_spell or last and last.spell or 0)
   return f ~= nil and f.cast_time > 0
@@ -636,6 +867,7 @@ function M.travel(o, how)
   local cls = class_of()
   if not cls or not cls.travel or is_mounted() then return false end
   if c.waiting then return casting_still() end
+  if drink() then return false end     -- instant: run on
   c.closing, c.ranged = false, false
   c.carrying, c.chasing = how and how.carrying or false, how and how.chasing or false
   c.run = how and how.remaining or o.move_remaining or 0
@@ -645,10 +877,35 @@ function M.travel(o, how)
   return f ~= nil and f.cast_time > 0
 end
 
+-- Takes one chosen enemy out of the fight: a rogue saps it, a hunter freezes
+-- it in a trap. The policy says whom, and calls this every tick before it does
+-- anything else. "busy": working on it, order nothing else this tick. "held":
+-- it is out of the fight, hit something else. nil: not possible now, go on.
+function M.control(o, unit)
+  begin(o, unit)
+  local cls = class_of()
+  if not cls or not cls.control or unit.dead then return nil end
+  if brittle(unit.guid) then return "held" end
+  if not cls.can_control(c, unit) then return nil end
+  if c.waiting then return "busy" end
+  if is_mounted() then wb.dismount() return "busy" end
+  c.closing, c.ranged = false, false
+  return cls.control(c, unit) and "busy" or nil
+end
+
+function M.can_control(o, unit)
+  begin(o, unit)
+  local cls = class_of()
+  return cls ~= nil and cls.can_control ~= nil and cls.can_control(c, unit) or false
+end
+
 function M.support(o)
   begin(o, nil)
   local cls = class_of()
-  if not cls or not cls.support or c.waiting or not c.free or is_mounted() then return false end
+  if not cls or not cls.support or is_mounted() then return false end
+  -- Our own heal is on its way: a step would cancel it, so hold still.
+  if c.waiting or (wb.channeling and wb.channeling()) then return holding() end
+  if not c.free then return false end
   c.closing = false
   return cls.support(c) or false
 end

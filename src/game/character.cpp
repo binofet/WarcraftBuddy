@@ -165,6 +165,16 @@ Character::Character(Loop& loop, Config config)
   }
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
   mover_.set_heartbeat_ms(config_.heartbeat_ms);
+  mover_.set_crowd([this]() -> uint32_t {   // Players in view, counted once a second.
+    uint64_t now = Loop::clock_ms();
+    if (now - crowd_at_ms_ >= 1000) {
+      crowd_at_ms_ = now;
+      crowd_ = 0;
+      for (const Entity& e : world_.entities())
+        if (e.type == ObjectType::player && e.guid != self_.guid) ++crowd_;
+    }
+    return crowd_;
+  });
   if (config_.nav_dir.empty())
     if (const char* dir = getenv("WB_NAV_DIR")) config_.nav_dir = dir;
 }
@@ -210,6 +220,8 @@ void Character::begin_login() {
   roster_.clear();
   world_.clear(Loop::clock_ms());
   caster_.reset(Loop::clock_ms());
+  book_peak_ = 0;
+  spells_removed_ = 0;
   looter_.reset(Loop::clock_ms());
   errands_.reset(Loop::clock_ms());
   end_chase();
@@ -459,7 +471,22 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         if (r.ok()) combo_target_ = target, combo_points_ = points;
         return;
       }
-      if (caster_.handle(opcode, body, Loop::clock_ms())) return;
+      if (caster_.handle(opcode, body, Loop::clock_ms())) {
+        // Three characters were found with an empty spellbook mid-session (21 Dec 2026), cause
+        // unknown: the server only sends the whole book at login. A character that cannot press
+        // anything is no use, so say what emptied it and log in again for a fresh book.
+        size_t known = caster_.known().size();
+        if (opcode == op::SMSG_REMOVED_SPELL) ++spells_removed_;
+        if (known > book_peak_) book_peak_ = known;
+        if (known == 0 && book_peak_ > 20) {
+          std::string why = strf("spellbook emptied (had %zu) by opcode 0x%x of %zu bytes, %llu spells removed singly",
+                                 book_peak_, opcode, body.size(), static_cast<unsigned long long>(spells_removed_));
+          book_peak_ = 0;
+          spells_removed_ = 0;
+          return drop(why);
+        }
+        return;
+      }
       if (on_melee_packet(opcode, body)) return;
       if (on_party_packet(opcode, body)) return;
       if (errands_.handle(opcode, body, Loop::clock_ms())) return;
@@ -833,6 +860,9 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
         brain_->on_message(message, *this);
       }
       return;
+    case bus::kAdvice:
+      if (advisor_) advisor_->take(message);
+      return;
     case bus::kPolicy: {
       FromBrain mark(&action_origin_, rec::kBetweenTicks);
       if (brain_ && !brain_paused_ && !stopping_ && state_ == State::in_world &&
@@ -1182,6 +1212,8 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     for (const PartyMember& m : party_.members) out.emplace_back(m.guid, m.name);
     return out;
   };
+  book_view_.advice = [this](brain::Advice* out, uint64_t* age) { return advisor_ && advisor_->newest(out, age); };
+  book_view_.advised = [this](std::string_view what) { return advisor_ && advisor_->note(what); };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
   book_view_.auras = [this](uint64_t guid) {
     const Entity* e = world_.find(guid);
@@ -1198,7 +1230,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   if (brain_)
     brain_timer_ = loop_.after(config_.brain_interval_ms, [this] { brain_tick(); },
                                config_.brain_interval_ms);
-  if (recorder_) recorder_->policy(policy_text(), Loop::clock_ms());
+  record_policy();
   WB_INFO(name(), "brain: %s", brain_spec_.c_str());
   return true;
 }
@@ -1237,7 +1269,7 @@ void Character::brain_tick() {
   build_observation(self, world_, caster_, mover_, party_, config_.bar, ++brain_ticks_, Loop::clock_ms(),
                     &observation_, &looter_, spells_, &errands_);
   if (route_ticket_) observation_.moving = 1;  // A route is on its way.
-  if (recorder_ || brain_->wants_senses()) {
+  if (recorder_ || advisor_ || brain_->wants_senses()) {
     if (!senses_) senses_ = std::make_unique<brain::Senses>();
     sense_builder_.build({self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_},
                          observation_, observation_.time_ms, senses_.get());
@@ -1251,10 +1283,12 @@ void Character::brain_tick() {
     recorder_->tick(observation_, *senses_, now);
     check_recording();
   }
+  if (advisor_) advisor_->send(observation_, *senses_);   // The answer comes later; the policy never waits for it.
   {
     FromBrain mark(&action_origin_, rec::kInTick);
     brain_->decide(observation_, *this);
   }
+  if (recorder_ && brain_->sources() != recorded_sources_) record_policy();   // It loaded another file.
   auto micros = [](auto from, auto to) {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(to - from).count());
   };
@@ -1297,7 +1331,26 @@ static std::pair<std::string_view, std::string_view> split(std::string_view s) {
 }
 
 std::string Character::policy_text() const {
-  return "brain=" + brain_spec_ + "\n" + (brain_ ? brain_->status() : "");
+  return "brain=" + brain_spec_ + "\n" + (brain_ ? brain_->status() : "") + (advisor_ ? advisor_->status() : "");
+}
+
+// brain input advice <service socket> | advice off | advice
+std::string Character::advise(std::string_view service) {
+  if (!service.empty()) {
+    if (service != "off" && service[0] != '/') return "usage: brain input advice [<absolute socket path> | off]\n";
+    std::string last = advisor_ ? advisor_->status() : "";
+    advisor_ = service == "off" ? nullptr : std::make_unique<Advisor>(bus_, std::string(service));
+    record_policy();
+    WB_INFO(name(), "advice: %s", std::string(service).c_str());
+    if (!advisor_) return "advice off\n" + last;   // The counts it ended with.
+  }
+  return advisor_ ? advisor_->status() : "advice=off\n";
+}
+
+void Character::record_policy() {
+  if (!recorder_) return;
+  recorded_sources_ = brain_ ? brain_->sources() : 0;
+  recorder_->policy(policy_text(), Loop::clock_ms());
 }
 
 // record <file> [minutes] [megabytes] | record stop | record
@@ -1331,7 +1384,7 @@ std::string Character::record(std::string_view args) {
   recorder_ = TrainingRecorder::open(std::string(file), limits, self_.guid, world_, header, &spectator_, now, &error);
   if (!recorder_) return "failed: " + error + "\n";
   activity_.set_next(recorder_.get());
-  recorder_->policy(policy_text(), now);
+  record_policy();
   WB_INFO(name(), "recording to %s", std::string(file).c_str());
   return recorder_->status(now);
 }
@@ -2047,6 +2100,7 @@ std::string Character::brain_text() {
   for (uint32_t id : config_.bar) out += strf("%u ", id);
   out += "\n";
   if (brain_) out += brain_->status();
+  if (advisor_) out += advisor_->status();
   return out;
 }
 
@@ -2683,15 +2737,17 @@ std::string Character::ctl(std::string_view command) {
     }
     if (what == "reload" || what == "input") {
       if (!brain_) return "no brain\n";
+      // Taken here, so every policy has the switch without an on_input of its own for it.
+      if (auto [word, service] = split(spec); what == "input" && word == "advice") return advise(service);
       std::string error;
       FromBrain mark(&action_origin_, rec::kBetweenTicks);
       bool ok = what == "reload" ? brain_->reload(&error) : brain_->input(spec, *this, &error);
-      if (ok && recorder_ && what == "reload") recorder_->policy(policy_text(), Loop::clock_ms());
+      if (ok && what == "reload") record_policy();
       if (!ok) return "failed: " + error + "\n";
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
     if (!what.empty())
-      return "usage: brain [off | on | reload | input <text> | use <none | lua:<script> | external:<socket>>]\n";
+      return "usage: brain [off | on | reload | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
   }
   if (verb == "heartbeat" || verb == "stamp") {   // heartbeat [ms] | stamp [ms]: movement report timing
@@ -2700,7 +2756,7 @@ std::string Character::ctl(std::string_view command) {
       if (verb == "heartbeat") mover_.set_heartbeat_ms(static_cast<uint32_t>(value < 0 ? 0 : value));
       else mover_.set_stamp_offset_ms(value);
     }
-    return strf("heartbeat_ms=%u\nstamp_offset_ms=%d\n", mover_.heartbeat_ms(), mover_.stamp_offset_ms());
+    return strf("heartbeat_ms=%u\nstamp_offset_ms=%d\nplayers_in_view=%u\n", mover_.heartbeat_ms(), mover_.stamp_offset_ms(), crowd_);
   }
   if (verb == "bar") {
     if (!rest.empty()) {

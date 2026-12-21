@@ -828,6 +828,16 @@ function M.shun(obs, foe)
 end
 
 -- Where such a crowd stood in the last three minutes.
+-- A goal in the middle of a camp we can see: more than five enemies within 30
+-- yards of it. Only a finished quest's taker is worth that.
+local function camp(obs, place)
+  local n = 0
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and apart(unit, place) < 30 then n = n + 1 end
+  end
+  return n > 5
+end
+
 local function crowded(obs, place)
   for _, c in ipairs(store().crowds or {}) do
     if obs.tick < c.till and c.map == obs.map and apart(c, place) < 45 then return true end
@@ -867,6 +877,7 @@ local function round(obs, go)
           if sea and sea.map == map and z and z < sea.z - 6 and math.abs(sea.x - x) + math.abs(sea.y - y) < 800 then return end
           -- Who takes a finished one may stand at the edge of such a place: half as wide then.
           if deadly(obs, { x = x, y = y }, quest.complete and DANGER / 2) or crowded(obs, { x = x, y = y }) then return end
+          if not quest.complete and camp(obs, { x = x, y = y }) then return end
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
@@ -1125,6 +1136,7 @@ function M.graze(obs, go, easy)
   local q = store()
   local goal = q.graze
   if goal and (goal.map ~= obs.map or goal.easy ~= (easy or false)) then goal = nil end
+  if q.graze_off and obs.tick < q.graze_off then return false end
   local low, high = obs.level - 3, math.min(obs.level + 1, M.reach(obs))
   if easy then low, high = obs.level - 4, obs.level - 2 end
   if not goal then
@@ -1150,9 +1162,19 @@ function M.graze(obs, go, easy)
   if state == "going" and obs.moving and obs.tick - goal.since >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
     state = "far"
   end
+  -- "Going" without a step for two seconds: there is no getting there from here.
+  goal.still = state == "going" and not obs.moving and (goal.still or 0) + 1 or 0
+  if goal.still > 8 then state = "far" end
   if state == "going" and obs.tick - goal.since < 1200 then return true end
   if state == "crowd" or state == "far" then wb.stop() end
   q.been[goal.key], q.graze = obs.tick + 960, nil
+  -- Refused at once, again and again: no way to any of them from here. Two minutes without.
+  q.graze_refused = obs.tick - goal.since < 3 and (q.graze_refused or 0) + 1 or 0
+  if q.graze_refused >= 4 then
+    q.graze_off, q.graze_refused = obs.tick + 480, 0
+    wb.log("no way to creatures of our level from here")
+    return false
+  end
   return true
 end
 

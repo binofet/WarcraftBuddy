@@ -15,6 +15,7 @@
 
 #include "base/loop.h"
 #include "bus/bus.h"
+#include "brain/advisor.h"
 #include "brain/brain.h"
 #include "brain/recorder.h"
 #include "brain/senses.h"
@@ -257,6 +258,8 @@ class Character : public ActionSink {
   };
   std::deque<ChatLine> chat_;
   uint64_t chat_seq_ = 0;
+  uint64_t crowd_at_ms_ = 0;   // Players in view, for spacing position reports in a crowd.
+  uint32_t crowd_ = 0;
   // Our pet's own spells as the server last listed them: id and state (0x01 passive, 0x81 autocast off, 0xc1 on).
   uint64_t pet_guid_ = 0;
   std::vector<std::pair<uint32_t, uint8_t>> pet_spells_;
@@ -284,7 +287,11 @@ class Character : public ActionSink {
   // Built for the recorder and for a brain that wants them, so both are given the same bytes.
   SenseBuilder sense_builder_;
   std::unique_ptr<brain::Senses> senses_;
+  std::unique_ptr<Advisor> advisor_;   // Only while a service advises the policy.
+  std::string advise(std::string_view service);
   rec::Origin action_origin_ = rec::kByHand;
+  uint64_t recorded_sources_ = 0;
+  void record_policy();
   std::string record(std::string_view args);
   void check_recording();
   void end_recording(const std::string& why);
@@ -315,6 +322,8 @@ class Character : public ActionSink {
   uint64_t last_pong_ms_ = 0;
   uint32_t latency_ms_ = 0;
   uint64_t unhandled_packets_ = 0;
+  size_t book_peak_ = 0;          // Most spells known this login; see the empty-book check.
+  uint64_t spells_removed_ = 0;
 
   std::unordered_map<uint64_t, std::string> names_;
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;

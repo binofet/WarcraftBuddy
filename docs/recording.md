@@ -38,7 +38,7 @@ its contract version and sizes, and `wbrec.py` refuses what it does not know.
 | combat | damage or healing we or our pet dealt or took | source, target, spell, amount, overkill or overheal |
 | death | a unit in view died | who |
 | score | our scoreboard row changed; the match ended | our row; at the end every row and the winner |
-| policy | at the start, on a change of brain, on a reload | which brain, with the script's hash |
+| policy | at the start, on a change of brain or advice, on a reload, when the script loads another file | which brain, with the hash of the script and of every file it has included |
 
 Times are the machine's monotonic clock, the same for every character on it,
 so recordings of one match line up. The header has one wall-clock reading.
