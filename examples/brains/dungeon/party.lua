@@ -467,10 +467,10 @@ local function unready(obs, yards, all)
     end
   end
   -- A guest plays by hand and tells us nothing: wait for them within reason,
-  -- five minutes at the door and half a minute before each fight.
+  -- a quarter of an hour at the door and half a minute before each fight.
   if memory.guest then
     local m = member(obs, memory.guest)
-    local limit = all and 1200 or 120
+    local limit = all and 3600 or 120
     if (all and not m) or (m and m.online and (not m.in_view or m.dead or m.distance > 40)) then
       memory.guest_wait = (memory.guest_wait or 0) + 1
       if memory.guest_wait < limit then return memory.guest .. " (guest)" end
