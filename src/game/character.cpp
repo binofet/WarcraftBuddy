@@ -1310,7 +1310,7 @@ std::string Character::loots_text() {
     for (const LootItem& item : a.items) {
       const ItemName* name = Names::get().item(item.item);
       out += strf(", %ux %s%s", item.count, name ? name->name.c_str() : strf("item %u", item.item).c_str(),
-                  item.taken ? "" : " (not taken)");
+                  item.taken ? "" : strf(" (not taken, slot type %u)", item.slot_type).c_str());
     }
     if (a.inventory_errors) out += strf(", %u refused by the bags", a.inventory_errors);
     if (!a.note.empty()) out += " (" + a.note + ")";
