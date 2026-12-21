@@ -452,13 +452,22 @@ local function strength(obs)
   return can * (0.4 + 0.6 * fit)
 end
 
+-- A place where we died twice at this level (see M.fell).
+local DANGER = 90
+local function deadly(obs, place)
+  for _, f in ipairs(store().falls or {}) do
+    if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < DANGER then return true end
+  end
+  return false
+end
+
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds)
   local best, least
   local can = strength(obs)
   for _, unit in ipairs(obs.units) do
-    if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) then
+    if unit.distance < 45 and kinds[unit.entry] and M.fair(obs, unit) and not deadly(obs, unit) then
       local score = unit.distance + math.max(unit.level - obs.level, 0) * 12
       if unit.dynamic_flags % 16 >= TAPPED_BY_OTHER and unit.dynamic_flags % 16 < 8 then score = score + 60 end
       local load = weight(obs, unit)
@@ -529,7 +538,7 @@ function M.explore(obs, go, anchor, limit, once)
       if not q.cells[key] then
         local p = { x = (ax + i + 0.5) * CELL, y = (ay + j + 0.5) * CELL }
         local out = apart(p, anchor)
-        if out <= limit then
+        if out <= limit and not deadly(obs, p) then
           local score = out + 0.8 * apart(p, obs)
           if not best or score < least then
             best, least = { map = obs.map, x = p.x, y = p.y, z = obs.z, key = key }, score
@@ -668,7 +677,6 @@ end
 -- The round: of all the places all our quests point at, the nearest not
 -- visited in the last few minutes. Kept until reached.
 -- Where we died: after two deaths around a place it waits until we have grown.
-local DANGER = 90
 function M.fell(obs)
   local q = store()
   q.falls = q.falls or {}
@@ -681,13 +689,6 @@ function M.fell(obs)
     end
   end
   q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = 1 }
-end
-
-local function deadly(obs, place)
-  for _, f in ipairs(store().falls or {}) do
-    if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < DANGER then return true end
-  end
-  return false
 end
 
 local function round(obs, go)
