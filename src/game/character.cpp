@@ -789,6 +789,30 @@ void Character::on_bus(const bus::Message& message, const sockaddr_un& from, soc
 // One cheap, read-only answer for a spectator director: who this is, which
 // match or group it belongs to, whether it can be watched, and counters that
 // only grow. Nothing here depends on a brain.
+// The owner's own characters, played from a real game client: "guid name" per
+// line in $WB_OWNERS or ~/.config/wb/owners. Read again at most every 10 s.
+static const std::vector<std::pair<uint64_t, std::string>>& owners() {
+  static std::vector<std::pair<uint64_t, std::string>> list;
+  static uint64_t read_ms = 0;
+  uint64_t now = Loop::clock_ms();
+  if (read_ms && now - read_ms < 10000) return list;
+  read_ms = now ? now : 1;
+  list.clear();
+  const char* env = getenv("WB_OWNERS");
+  const char* home = getenv("HOME");
+  std::string path = env ? env : std::string(home ? home : "") + "/.config/wb/owners";
+  if (FILE* f = fopen(path.c_str(), "r")) {
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+      unsigned long long guid = 0;
+      char name[64] = {0};
+      if (sscanf(line, "%llu %63s", &guid, name) == 2 && guid) list.emplace_back(guid, name);
+    }
+    fclose(f);
+  }
+  return list;
+}
+
 std::string Character::discover_text() {
   uint64_t now = Loop::clock_ms();
   auto ago = [now](uint64_t at) { return at ? static_cast<long long>(now - at) : -1LL; };
@@ -829,6 +853,17 @@ std::string Character::discover_text() {
     out += strf("health=%u\nmax_health=%u\ndead=%s\nin_combat=%s\ntarget=%llu\n", me->health(),
                 me->max_health(), me->dead() ? "yes" : "no", me->in_combat() ? "yes" : "no",
                 static_cast<unsigned long long>(attack_target_));
+  // An owner's character in view: a director gives these cameras more time.
+  for (const auto& [guid, name] : owners()) {
+    const Entity* owner = world_.find(guid);
+    if (!owner) continue;
+    Vec3 where = owner->position_at(now);
+    out += strf("owner=%s\nowner_guid=%llu\nowner_yards=%.1f\nowner_position=%.1f %.1f %.1f\nowner_health=%u\n"
+                "owner_max_health=%u\nowner_in_combat=%s\n", name.c_str(), static_cast<unsigned long long>(guid),
+                distance(at, where), where.x, where.y, where.z, owner->health(), owner->max_health(),
+                owner->in_combat() ? "yes" : "no");
+    break;
+  }
   const Activity& a = activity_.activity();
   auto n = [](uint64_t v) { return static_cast<unsigned long long>(v); };
   out += strf("combat_events=%llu\ndamage_done=%llu\ndamage_taken=%llu\nhealing_done=%llu\n"
@@ -971,7 +1006,8 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
       1000,
       // A lane of its own, 0.4 to 2.5 yards to one side or the other, so a crowd does not run one line.
       (0.4f + static_cast<float>((self_.guid * 2654435761ull >> 7) % 22) * 0.1f) *
-          ((self_.guid * 2654435761ull >> 13) & 1 ? 1.0f : -1.0f));
+          ((self_.guid * 2654435761ull >> 13) & 1 ? 1.0f : -1.0f),
+      avoid_);
   route_ticket_ = ticket;
   if (ticket) *late = true;
 }
@@ -1011,6 +1047,50 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return std::vector<std::pair<uint32_t, uint32_t>>(caster_.launches().begin(), caster_.launches().end());
   };
   book_view_.button = [this](uint32_t slot) { return slot < buttons_.size() ? buttons_[slot] : 0u; };
+  book_view_.xp = [this]() -> std::pair<uint32_t, uint32_t> {
+    const Entity* me = world_.find(self_.guid);
+    return me ? std::make_pair(me->u32(field::PLAYER_XP), me->u32(field::PLAYER_NEXT_LEVEL_XP)) : std::make_pair(0u, 0u);
+  };
+  book_view_.avoid = [this](const std::vector<std::array<float, 3>>& circles) {
+    avoid_.clear();
+    for (size_t i = 0; i < circles.size() && i < 32; ++i)
+      if (circles[i][2] > 0 && std::isfinite(circles[i][0]) && std::isfinite(circles[i][1]))
+        avoid_.push_back({circles[i][0], circles[i][1], std::min(circles[i][2], 300.0f)});
+  };
+  // 1 with the route, 0 with *why ("planning" while the planner works), for a goal on this map.
+  book_view_.path = [this](const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
+    if (!mover_.placed() || config_.nav_dir.empty()) { *why = "no navigation data"; return false; }
+    bool same = distance(goal, probe_.goal) < 1.0f && (probe_.ready || probe_.ticket);
+    if (!same) {
+      if (probe_.ticket) Router::get().cancel(probe_.ticket);
+      probe_ = Probe{};
+      probe_.goal = goal;
+      probe_.ticket = Router::get().plan(
+          loop_, config_.nav_dir, self_.map, mover_.position(), goal,
+          [this](bool ok, NavMap::Path& path, const std::string& failure, uint64_t) {
+            probe_.ticket = 0;
+            probe_.ready = true;
+            probe_.ok = ok;
+            probe_.path = std::move(path);
+            probe_.error = failure;
+          },
+          1000, 0, avoid_);
+    }
+    if (!probe_.ready) { *why = "planning"; return false; }
+    bool ok = probe_.ok;
+    if (ok) { *points = probe_.path.points; *length = probe_.path.length; *partial = probe_.path.partial; }
+    else *why = probe_.error;
+    probe_.ready = false;   // Asked again, it is planned again from where we stand then.
+    return ok;
+  };
+  caster_.stance = [this](uint64_t unit, float* facing, float* angle, float* yards) {
+    const Entity* it = world_.find(unit);
+    if (!it || !it->has_position || !mover_.placed() || unit == self_.guid) return;
+    Vec3 me = mover_.position(), at = it->position_at(Loop::clock_ms());
+    *facing = mover_.orientation();
+    *angle = std::atan2(at.y - me.y, at.x - me.x);
+    *yards = distance(me, at);
+  };
   book_view_.unfriendly = [this](uint32_t theirs) {
     const Entity* me = world_.find(self_.guid);
     return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
@@ -1925,6 +2005,9 @@ std::string Character::presses_text(size_t count) {
       out += strf(" (server reason %u %s%s)", p.fail_reason, fail_reason_name(p.fail_reason),
                   p.interrupted ? ", after it started" : "");
     if (!p.note.empty()) out += " (" + p.note + ")";
+    if (!std::isnan(p.facing)) out += strf(" [pressed facing %.2f, target at %.2f, %.1f yd]", p.facing, p.angle, p.yards);
+    if (!std::isnan(p.fail_facing))
+      out += strf(" [refused facing %.2f, target at %.2f, %.1f yd]", p.fail_facing, p.fail_angle, p.fail_yards);
     if (p.resolved_ms) out += strf(" after %llu ms", static_cast<unsigned long long>(p.resolved_ms - p.pressed_ms));
     out += "\n";
   }
@@ -2031,6 +2114,19 @@ std::string Character::ctl(std::string_view command) {
     act.param = space == std::string::npos ? 0 : static_cast<float>(atof(text.c_str() + space));
     std::string why;
     return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
+  }
+  if (verb == "avoid") {   // avoid [x y radius]...: circles routes go round; no arguments clears them.
+    std::vector<std::array<float, 3>> circles;
+    std::string text(rest);
+    const char* at = text.c_str();
+    float x, y, r;
+    int used = 0;
+    while (sscanf(at, "%f %f %f%n", &x, &y, &r, &used) == 3) {
+      circles.push_back({x, y, r});
+      at += used;
+    }
+    book_view_.avoid(circles);
+    return strf("avoiding %zu area(s)\n", avoid_.size());
   }
   if (verb == "self") {   // self [field index]: what the server says about our own body.
     const Entity* me = world_.find(self_.guid);

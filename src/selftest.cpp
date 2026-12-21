@@ -1805,6 +1805,49 @@ static void test_nav() {
       printf("terrain: skipped (no maps directory beside the mmaps)\n");
     }
   }
+  {  // Avoided ground: the route goes round a circle laid on its own middle, same ends, no shorter.
+    Vec3 far{-9040.0f, -45.0f, 88.0f};
+    NavMap::Path straight, round;
+    bool one = map->find_path(spawn, far, &straight, &error);
+    CHECK(one && straight.points.size() > 2);
+    if (one) {
+      // The point half-way along the plain route.
+      float want = straight.length / 2, run = 0;
+      Vec3 mid = straight.points[0];
+      for (size_t i = 1; i < straight.points.size(); ++i) {
+        float leg = distance(straight.points[i - 1], straight.points[i]);
+        if (run + leg >= want && leg > 0) {
+          float t = (want - run) / leg;
+          const Vec3& a = straight.points[i - 1];
+          const Vec3& b = straight.points[i];
+          mid = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+          break;
+        }
+        run += leg;
+      }
+      std::vector<NavMap::Avoid> avoid{{mid.x, mid.y, 12.0f}};
+      bool two = map->find_path(spawn, far, &round, &error, 0, &avoid);
+      CHECK(two);
+      if (two) {
+        auto nearest = [&](const NavMap::Path& p) {
+          float best = 1e9f;
+          for (size_t i = 1; i < p.points.size(); ++i)
+            for (int k = 0; k <= 20; ++k) {
+              float t = static_cast<float>(k) / 20;
+              float x = p.points[i - 1].x + (p.points[i].x - p.points[i - 1].x) * t;
+              float y = p.points[i - 1].y + (p.points[i].y - p.points[i - 1].y) * t;
+              best = std::min(best, std::hypot(x - mid.x, y - mid.y));
+            }
+          return best;
+        };
+        CHECK(distance(round.points.back(), straight.points.back()) < 0.01f);
+        CHECK(round.length >= straight.length - 0.01f);
+        printf("nav: avoid 12 yd at the middle: %.1f -> %.1f yd, nearest pass %.1f -> %.1f yd\n", straight.length,
+               round.length, nearest(straight), nearest(round));
+        CHECK(nearest(round) > nearest(straight) + 3.0f);
+      }
+    }
+  }
   {  // Lanes: same ends, corners moved by no more than the lane, and a route that still holds.
     Vec3 far{-9040.0f, -45.0f, 88.0f};
     NavMap::Path tight, wide;

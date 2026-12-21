@@ -1,5 +1,7 @@
 #include "nav/nav.h"
 
+#include <algorithm>
+
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -166,7 +168,39 @@ bool NavMap::ground(Vec3* p, float reach) {
   return true;
 }
 
-bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane) {
+namespace {
+// The map's own filter, with ground inside the avoided circles made dearer.
+class AvoidFilter : public dtQueryFilter {
+ public:
+  AvoidFilter(const dtQueryFilter& base, const std::vector<NavMap::Avoid>& avoid) : avoid_(avoid) {
+    setIncludeFlags(base.getIncludeFlags());
+    setExcludeFlags(base.getExcludeFlags());
+    for (int i = 0; i < DT_MAX_AREAS; ++i) setAreaCost(i, base.getAreaCost(i));
+  }
+  float getCost(const float* pa, const float* pb, const dtPolyRef prev_ref, const dtMeshTile* prev_tile,
+                const dtPoly* prev_poly, const dtPolyRef cur_ref, const dtMeshTile* cur_tile,
+                const dtPoly* cur_poly, const dtPolyRef next_ref, const dtMeshTile* next_tile,
+                const dtPoly* next_poly) const override {
+    float cost = dtQueryFilter::getCost(pa, pb, prev_ref, prev_tile, prev_poly, cur_ref, cur_tile, cur_poly,
+                                        next_ref, next_tile, next_poly);
+    // Detour's x is the game's y, its z the game's x. Either end or the middle inside a circle counts.
+    for (const NavMap::Avoid& a : avoid_) {
+      float r2 = a.radius * a.radius;
+      float sx = pb[2] - pa[2], sy = pb[0] - pa[0], len2 = sx * sx + sy * sy;
+      float t = len2 > 0 ? std::clamp(((a.x - pa[2]) * sx + (a.y - pa[0]) * sy) / len2, 0.0f, 1.0f) : 0;
+      float gx = pa[2] + sx * t - a.x, gy = pa[0] + sy * t - a.y;
+      if (gx * gx + gy * gy < r2) return cost * 8.0f;
+    }
+    return cost;
+  }
+
+ private:
+  const std::vector<NavMap::Avoid>& avoid_;
+};
+}  // namespace
+
+bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane,
+                       const std::vector<Avoid>* avoid) {
   path->points.clear();
   path->length = 0;
   path->partial = false;
@@ -215,7 +249,9 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   std::vector<dtPolyRef> corridor_store(kMaxPathPolys);
   dtPolyRef* corridor = corridor_store.data();
   int corridor_len = 0;
-  dtStatus status = query_->findPath(start_poly, end_poly, start_on, end_on, filter_, corridor,
+  AvoidFilter dear(*filter_, avoid ? *avoid : std::vector<Avoid>());
+  const dtQueryFilter* costs = avoid && !avoid->empty() ? &dear : filter_;
+  dtStatus status = query_->findPath(start_poly, end_poly, start_on, end_on, costs, corridor,
                                      &corridor_len, kMaxPathPolys);
   if (dtStatusFailed(status) || corridor_len == 0) {
     *error = "no route";
@@ -316,6 +352,60 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
     if (!path->points.empty()) path->length += distance(path->points.back(), p);
     path->points.push_back(p);
   }
+  if (avoid && !avoid->empty()) {
+    // Cost steers the route between polygons; inside one big open polygon it
+    // still runs straight through a circle. Bend each such leg round the
+    // circle's nearer side, through points on the mesh with clear legs between.
+    auto place = [&](const Vec3& want, float* on, dtPolyRef* poly) {
+      float c[3];
+      to_detour(want, c);
+      const float reach[3] = {3.0f, 12.0f, 3.0f};
+      *poly = 0;
+      if (dtStatusFailed(query_->findNearestPoly(c, reach, filter_, poly, on)) || !*poly) return false;
+      return std::hypot(on[0] - c[0], on[2] - c[2]) < 2.5f;
+    };
+    for (const Avoid& circle : *avoid) {
+      auto inside = [&](const Vec3& p) { return std::hypot(p.x - circle.x, p.y - circle.y) < circle.radius; };
+      for (size_t i = 1; i < path->points.size() && path->points.size() < 400; ++i) {
+        Vec3 a = path->points[i - 1];
+        if (inside(a)) continue;   // Starts inside: that is where we stand, nothing to bend.
+        // The stretch from `a` that passes through the circle ends at the next point outside it.
+        size_t j = i;
+        while (j < path->points.size() && inside(path->points[j])) ++j;
+        if (j == path->points.size()) break;   // The route ends inside: we were asked to go there.
+        Vec3 b = path->points[j];
+        float abx = b.x - a.x, aby = b.y - a.y, len2 = abx * abx + aby * aby;
+        if (len2 < 1.0f) continue;
+        float t = std::clamp(((circle.x - a.x) * abx + (circle.y - a.y) * aby) / len2, 0.0f, 1.0f);
+        float qx = a.x + abx * t, qy = a.y + aby * t, off = std::hypot(qx - circle.x, qy - circle.y);
+        if (j == i && off >= circle.radius) continue;   // A single leg that misses the circle.
+        float len = std::sqrt(len2), ux = abx / len, uy = aby / len;
+        float nx = off > 0.5f ? (qx - circle.x) / off : -uy, ny = off > 0.5f ? (qy - circle.y) / off : ux;
+        for (float side : {1.0f, -1.0f}) {
+          // Three points on that side: abreast of the circle before, beside and after it.
+          float out = circle.radius * 1.15f, along = circle.radius * 0.9f;
+          float on[3][3], af[3], bf[3];
+          dtPolyRef poly[3] = {0, 0, 0}, a_poly = 0, b_poly = 0;
+          bool ok = place(a, af, &a_poly) && place(b, bf, &b_poly);
+          for (int k = 0; k < 3 && ok; ++k) {
+            float step = static_cast<float>(k - 1) * along;
+            ok = place({circle.x + nx * side * out + ux * step, circle.y + ny * side * out + uy * step,
+                        a.z + (b.z - a.z) * t}, on[k], &poly[k]);
+          }
+          ok = ok && clear(a_poly, af, on[0], nullptr) && clear(poly[0], on[0], on[1], nullptr) &&
+               clear(poly[1], on[1], on[2], nullptr) && clear(poly[2], on[2], bf, nullptr);
+          if (!ok) continue;
+          Vec3 round[3] = {from_detour(on[0]), from_detour(on[1]), from_detour(on[2])};
+          path->points.erase(path->points.begin() + static_cast<long>(i), path->points.begin() + static_cast<long>(j));
+          path->points.insert(path->points.begin() + static_cast<long>(i), round, round + 3);
+          i += 3;
+          break;
+        }
+      }
+    }
+    path->length = 0;
+    for (size_t i = 1; i < path->points.size(); ++i) path->length += distance(path->points[i - 1], path->points[i]);
+  }
   if (path->points.size() == 1) path->points.push_back(path->points[0]);
   return true;
 }
@@ -339,11 +429,12 @@ Router& Router::get() {
 Router::Router() { std::thread([this] { work(); }).detach(); }
 
 uint64_t Router::plan(Loop& loop, const std::string& mmaps_dir, uint32_t map_id, const Vec3& from,
-                      const Vec3& to, Done done, uint32_t wait_us, float lane) {
+                      const Vec3& to, Done done, uint32_t wait_us, float lane,
+                      std::vector<NavMap::Avoid> avoid) {
   std::unique_lock<std::mutex> hold(lock_);
   uint64_t ticket = next_ticket_++;
   bool idle = !busy_ && jobs_.empty();
-  jobs_.push_back(Job{ticket, &loop, mmaps_dir, map_id, from, to, lane});
+  jobs_.push_back(Job{ticket, &loop, mmaps_dir, map_id, from, to, lane, std::move(avoid)});
   ++planned_;
   wake_.notify_one();
   if (idle && wait_us) {
@@ -401,7 +492,7 @@ void Router::work() {
     auto begin = std::chrono::steady_clock::now();
     NavMap* nav = nav_map(job.dir, job.map);
     if (!nav) result->error = "no navigation data";
-    else result->ok = nav->find_path(job.from, job.to, &result->path, &result->error, job.lane);
+    else result->ok = nav->find_path(job.from, job.to, &result->path, &result->error, job.lane, &job.avoid);
     result->micros = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                                                std::chrono::steady_clock::now() - begin).count());
     std::unique_lock<std::mutex> hold(lock_);

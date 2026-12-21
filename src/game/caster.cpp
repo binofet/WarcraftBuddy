@@ -122,6 +122,7 @@ uint64_t Caster::press_any(uint32_t spell, const SpellTarget& target, uint64_t n
   p.item = item;
   p.id = next_id_++;
   p.spell = spell;
+  if (stance && target.unit) stance(target.unit, &p.facing, &p.angle, &p.yards);
   p.tag = tag;
   p.target = target;
   p.pressed_ms = now_ms;
@@ -246,6 +247,7 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       if (!r.ok()) return true;
       if (Press* p = by_wire(wire_id, spell)) {
         p->fail_reason = reason;
+          if (stance && p->target.unit) stance(p->target.unit, &p->fail_facing, &p->fail_angle, &p->fail_yards);
         p->interrupted = p->stage == Press::Stage::started;
         settle(*p, Press::Stage::failed, now_ms);
       }
@@ -295,6 +297,7 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       if (caster == self_ && opcode == op::SMSG_SPELL_FAILURE)
         if (Press* p = by_wire(wire_id, spell)) {
           p->fail_reason = reason;
+          if (stance && p->target.unit) stance(p->target.unit, &p->fail_facing, &p->fail_angle, &p->fail_yards);
           p->interrupted = p->stage == Press::Stage::started;
           settle(*p, Press::Stage::failed, now_ms);
         }

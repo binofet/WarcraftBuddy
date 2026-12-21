@@ -41,6 +41,7 @@ class NavMap {
   const std::string& error() const { return error_; }
   size_t tiles_loaded() const { return tiles_loaded_.load(); }
 
+  struct Avoid { float x, y, radius; };   // A circle on the ground that routes should go round.
   struct Path {
     std::vector<Vec3> points;  // Game coordinates, start to end.
     float length = 0;
@@ -52,7 +53,10 @@ class NavMap {
   // `lane` (yards) moves the route's corners that far out from the walls they
   // turn around, where the mesh has the room, so characters given different
   // lanes do not all run the same line. 0 is the tight route.
-  bool find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane = 0);
+  // `avoid`: ground inside these circles costs eight times as much, so a route
+  // goes round them when a way round exists and through them when none does.
+  bool find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane = 0,
+                 const std::vector<Avoid>* avoid = nullptr);
 
   // Sets p->z to the mesh height at (x, y), searching `reach` yards up and
   // down from the given z. False when no ground is there, when the tile
@@ -102,7 +106,8 @@ class Router {
   // any route over tiles already mapped, so only slow plans come back later.
   // Call on `loop`'s thread; `done` runs there too.
   uint64_t plan(Loop& loop, const std::string& mmaps_dir, uint32_t map_id, const Vec3& from,
-                const Vec3& to, Done done, uint32_t wait_us = 1000, float lane = 0);
+                const Vec3& to, Done done, uint32_t wait_us = 1000, float lane = 0,
+                std::vector<NavMap::Avoid> avoid = {});
   // Forgets a ticket: its `done` will not run. Unknown tickets are ignored.
   void cancel(uint64_t ticket);
   uint64_t planned() const { return planned_.load(); }
@@ -116,6 +121,7 @@ class Router {
     uint32_t map;
     Vec3 from, to;
     float lane;
+    std::vector<NavMap::Avoid> avoid;
   };
   struct Result {
     bool ok = false;
