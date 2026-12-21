@@ -24,7 +24,9 @@
 // either is an error for that tick, and the next tick runs normally.
 #include "brain/lua_brain.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,6 +34,7 @@
 
 #include "base/log.h"
 #include "crypto/crypto.h"
+#include "data/spawns.h"
 #include "game/names.h"
 #include "game/update_fields.h"
 
@@ -365,6 +368,7 @@ class LuaBrain final : public Brain {
   void decide(const Observation& observation, ActionSink& sink) override {
     if (!L_) return;
     ++ticks_;
+    at_map_ = observation.map, at_x_ = observation.x, at_y_ = observation.y;
     lua_getglobal(L_, "decide");
     if (!lua_isfunction(L_, -1)) {
       lua_pop(L_, 1);
@@ -637,7 +641,14 @@ class LuaBrain final : public Brain {
     size_t n = 0;
     const char* text = luaL_checklstring(L, 1, &n);
     int delivered = 0;
-    for (const std::string& peer : brain->party_names_)
+    // The whole group as the server lists it; a raid is more than the four party slots observed.
+    std::vector<std::string> peers = brain->party_names_;
+    if (brain->context_.book && brain->context_.book->group) {
+      peers.clear();
+      for (const auto& member : brain->context_.book->group())
+        if (!member.second.empty()) peers.push_back(member.second);
+    }
+    for (const std::string& peer : peers)
       delivered += brain->context_.bus->send_to_path(
           bus::socket_path(brain->context_.runtime_dir, peer), bus::kPolicy, 0, ++brain->tell_seq_,
           brain->context_.guid, {reinterpret_cast<const uint8_t*>(text), n});
@@ -691,7 +702,9 @@ class LuaBrain final : public Brain {
     return finish(L, a);
   }
   static int l_use_object(lua_State* L) { return errand(L, kUseObject, true, 0, 0); }
-  static int l_equip(lua_State* L) { return errand(L, kEquip, true, 0, 0); }
+  static int l_equip(lua_State* L) {   // wb.equip(item[, worn slot 0-18])
+    return errand(L, kEquip, true, lua_isnoneornil(L, 2) ? 0 : static_cast<uint32_t>(luaL_checknumber(L, 2)) + 1, 0);
+  }
   static int l_vendor(lua_State* L) { return errand(L, kVendorList, true, 0, 0); }
   static int l_sell(lua_State* L) {
     return errand(L, kSell, true, 0, static_cast<float>(luaL_optnumber(L, 2, 0)));
@@ -777,6 +790,151 @@ class LuaBrain final : public Brain {
   static int l_trainer(lua_State* L) { return errand(L, kTrainerList, true, 0, 0); }
   static int l_learn(lua_State* L) {
     return errand(L, kLearn, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  // wb.talents(): every talent of this class with the rank held, or nil without game data.
+  static int l_talents(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const TalentView* view = brain->context_.talents;
+    if (!view || !view->all) return 0;
+    std::vector<TalentInfo> all = view->all();
+    if (all.empty()) return 0;
+    lua_createtable(L, static_cast<int>(all.size()), 0);
+    int n = 0;
+    for (const TalentInfo& t : all) {
+      lua_createtable(L, 0, 9);
+      set(L, "id", static_cast<double>(t.id));
+      set(L, "tab", static_cast<double>(t.tab));
+      set(L, "row", static_cast<double>(t.row));
+      set(L, "col", static_cast<double>(t.col));
+      set(L, "rank", static_cast<double>(view->rank(t)));
+      set(L, "max_rank", static_cast<double>(t.max_rank));
+      set(L, "requires", static_cast<double>(t.needs));
+      set(L, "requires_ranks", static_cast<double>(t.requires_ranks));
+      set(L, "spell", static_cast<double>(t.rank_spell[0]));
+      if (uint8_t have = view->rank(t)) set(L, "current", static_cast<double>(t.rank_spell[have - 1]));
+      SpellInfo info;
+      if (brain->context_.spells && brain->context_.spells->find(t.rank_spell[0], &info)) {
+        lua_pushlstring(L, info.name.data(), info.name.size());
+        lua_setfield(L, -2, "name");
+      }
+      lua_pushlstring(L, t.tab_name.data(), t.tab_name.size());
+      lua_setfield(L, -2, "tab_name");
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  // wb.talent_points(): points not yet spent.
+  // wb.spellbook() -> every spell known: { id, name, rank, level, passive }.
+  // Not cheap (hundreds of rows): call it when the count changes, not every tick.
+  static int l_spellbook(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    if (!book || !book->known || !brain->context_.spells) return 0;
+    std::vector<uint32_t> known = book->known();
+    lua_createtable(L, static_cast<int>(known.size()), 0);
+    int n = 0;
+    for (uint32_t id : known) {
+      SpellInfo info;
+      if (!brain->context_.spells->find(id, &info)) continue;
+      lua_createtable(L, 0, 5);
+      set(L, "id", static_cast<double>(id));
+      lua_pushlstring(L, info.name.data(), info.name.size()), lua_setfield(L, -2, "name");
+      lua_pushlstring(L, info.rank.data(), info.rank.size()), lua_setfield(L, -2, "rank");
+      set(L, "level", static_cast<double>(info.level));
+      set(L, "passive", info.passive);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  static int l_spell_count(lua_State* L) {   // How many spells are known; cheap.
+    const BookView* book = self(L)->context_.book;
+    lua_pushnumber(L, book && book->known ? static_cast<double>(book->known().size()) : 0);
+    return 1;
+  }
+  static int l_cooldown(lua_State* L) {   // wb.cooldown(spell) -> seconds the server says are left; 0 if none known.
+    const BookView* book = self(L)->context_.book;
+    auto id = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    lua_pushnumber(L, book && book->cooldown_ms ? static_cast<double>(book->cooldown_ms(id)) / 1000.0 : 0);
+    return 1;
+  }
+  // wb.auras(guid) -> every aura the world model holds for that unit:
+  // { spell, remaining (-1 untimed), stacks, harmful, mine }.
+  static int l_auras(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    if (!book || !book->auras) return 0;
+    std::vector<Aura> auras = book->auras(check_guid(L, 1));
+    uint64_t now = Loop::clock_ms();
+    lua_createtable(L, static_cast<int>(auras.size()), 0);
+    int n = 0;
+    for (const Aura& a : auras) {
+      lua_createtable(L, 0, 5);
+      set(L, "spell", static_cast<double>(a.spell));
+      set(L, "remaining", a.expires_ms ? (a.expires_ms > now ? static_cast<double>(a.expires_ms - now) / 1000.0 : 0.0) : -1.0);
+      set(L, "stacks", static_cast<double>(a.stacks));
+      set(L, "harmful", a.harmful());
+      set(L, "mine", a.caster == brain->context_.guid);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  static int l_combo_points(lua_State* L) {   // wb.combo_points(guid) -> points held on that unit.
+    const BookView* book = self(L)->context_.book;
+    lua_pushnumber(L, book && book->combo ? book->combo(check_guid(L, 1)) : 0);
+    return 1;
+  }
+  static int l_channeling(lua_State* L) {   // wb.channeling([guid]) -> spell id being channelled, or nil.
+    const BookView* book = self(L)->context_.book;
+    uint32_t spell = book && book->channel ? book->channel(lua_isnoneornil(L, 1) ? 0 : check_guid(L, 1)) : 0;
+    if (spell) lua_pushnumber(L, spell); else lua_pushnil(L);
+    return 1;
+  }
+  static int l_group(lua_State* L) {   // wb.group() -> { {guid=, name=}, ... } every other member.
+    const BookView* book = self(L)->context_.book;
+    lua_newtable(L);
+    if (!book || !book->group) return 1;
+    int i = 0;
+    for (const auto& [guid, name] : book->group()) {
+      lua_createtable(L, 0, 2);
+      set_guid(L, "guid", guid);
+      lua_pushlstring(L, name.data(), name.size());
+      lua_setfield(L, -2, "name");
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
+  static int l_cancel_aura(lua_State* L) {   // wb.cancel_aura(spell id)
+    return errand(L, kCancelAura, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  static int l_mounted(lua_State* L) {   // wb.mounted() -> riding a mount now.
+    const BookView* book = self(L)->context_.book;
+    lua_pushboolean(L, book && book->mounted && book->mounted());
+    return 1;
+  }
+  static int l_dismount(lua_State* L) { return errand(L, kDismount, false, 0, 0); }
+  static int l_set_ammo(lua_State* L) {   // wb.set_ammo(item id): what a bow or gun shoots.
+    return errand(L, kSetAmmo, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  static int l_talent_points(lua_State* L) {
+    const TalentView* view = self(L)->context_.talents;
+    lua_pushnumber(L, view && view->free_points ? view->free_points() : 0);
+    return 1;
+  }
+  // wb.learn_talent(id): asks for the talent's next rank. The server is silent
+  // either way; wb.talents() and wb.talent_points() show what came of it.
+  static int l_learn_talent(lua_State* L) {
+    return errand(L, kLearnTalent, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  // wb.watch(spell) puts a spell on the bar (obs.bar) if there is room; wb.unwatch(spell) takes it off.
+  static int l_watch(lua_State* L) {
+    return errand(L, kWatchSpell, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
+  }
+  static int l_unwatch(lua_State* L) {
+    Action a{};
+    a.kind = kWatchSpell;
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 1));
+    a.flags = 1;
+    return finish(L, a);
   }
   static int l_trainer_spells(lua_State* L) {  // The last trainer list received, or nil.
     LuaBrain* brain = self(L);
@@ -878,6 +1036,127 @@ class LuaBrain final : public Brain {
     set(L, "title", info->title.c_str());
     set(L, "objectives", info->objectives.c_str());
     set(L, "level", static_cast<double>(info->level));
+    lua_newtable(L);   // needs: what the quest asks for.
+    int n = 0;
+    for (const QuestObjective& o : info->needs) {
+      lua_createtable(L, 0, 5);
+      set(L, "kind", o.kind == QuestObjective::creature ? "creature" : o.kind == QuestObjective::gameobject ? "object" : "item");
+      set(L, "target", static_cast<double>(o.target));
+      set(L, "count", static_cast<double>(o.count));
+      set(L, "index", static_cast<double>(o.log_index));
+      set(L, "drop_item", static_cast<double>(o.drop_item));
+      set(L, "text", o.text.c_str());
+      lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "needs");
+    for (int which = 0; which < 2; ++which) {
+      lua_newtable(L);
+      int k = 0;
+      for (int i = 0; i < (which ? 6 : 4); ++i) {
+        const uint32_t* pair = which ? info->reward_choices[i] : info->reward_items[i];
+        if (!pair[0]) continue;
+        lua_createtable(L, 0, 2);
+        set(L, "item", static_cast<double>(pair[0]));
+        set(L, "count", static_cast<double>(pair[1]));
+        lua_rawseti(L, -2, ++k);
+      }
+      lua_setfield(L, -2, which ? "choices" : "rewards");
+    }
+    if (info->point_x != 0 || info->point_y != 0) {
+      set(L, "point_map", static_cast<double>(info->point_map));
+      set(L, "point_x", static_cast<double>(info->point_x));
+      set(L, "point_y", static_cast<double>(info->point_y));
+    }
+    return 1;
+  }
+  // wb.quest_poi(id) -> the areas the server marks for the quest, nil until it
+  // has answered: { {objective=, map=, area=, x=, y=, points={{x=,y=},...}}, ... }.
+  // objective is the index into the log's counters, or -1 for the hand-in.
+  static int l_quest_poi(lua_State* L) {
+    const std::vector<QuestPoi>* pois = Names::get().quest_poi(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!pois) return 0;
+    lua_createtable(L, static_cast<int>(pois->size()), 0);
+    int n = 0;
+    for (const QuestPoi& poi : *pois) {
+      lua_createtable(L, 0, 6);
+      set(L, "objective", static_cast<double>(poi.objective));
+      set(L, "map", static_cast<double>(poi.map));
+      set(L, "area", static_cast<double>(poi.area));
+      double sx = 0, sy = 0;
+      lua_createtable(L, static_cast<int>(poi.points.size()), 0);
+      int k = 0;
+      for (const auto& [x, y] : poi.points) {
+        sx += x, sy += y;
+        lua_createtable(L, 0, 2);
+        set(L, "x", static_cast<double>(x));
+        set(L, "y", static_cast<double>(y));
+        lua_rawseti(L, -2, ++k);
+      }
+      lua_setfield(L, -2, "points");
+      if (k) set(L, "x", sx / k), set(L, "y", sy / k);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  // wb.creature(entry) / wb.object(entry) -> what the server says about that kind, nil until known.
+  static void push_ids(lua_State* L, const uint32_t* ids, int count, const char* key) {
+    lua_newtable(L);
+    int k = 0;
+    for (int i = 0; i < count; ++i)
+      if (ids[i]) lua_pushnumber(L, ids[i]), lua_rawseti(L, -2, ++k);
+    lua_setfield(L, -2, key);
+  }
+  // wb.spawns(entry[, max]) -> where that kind of creature stands on our map, nearest first:
+  // { {x=, y=, z=, distance=}, ... }. From reference world data, so a point may be empty or
+  // moved on this realm; nil when the index is not installed.
+  static int l_spawns(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const Spawns* spawns = Spawns::get();
+    if (!spawns) return 0;
+    size_t count = 0;
+    const SpawnPoint* points = spawns->find(static_cast<uint32_t>(luaL_checknumber(L, 1)), &count);
+    size_t want = static_cast<size_t>(luaL_optnumber(L, 2, 16));
+    if (want > 64) want = 64;
+    std::vector<std::pair<float, const SpawnPoint*>> near;
+    for (size_t i = 0; i < count; ++i) {
+      if (points[i].map != brain->at_map_) continue;
+      float dx = points[i].x - brain->at_x_, dy = points[i].y - brain->at_y_;
+      near.emplace_back(dx * dx + dy * dy, &points[i]);
+    }
+    if (near.size() > want) std::partial_sort(near.begin(), near.begin() + static_cast<long>(want), near.end());
+    else std::sort(near.begin(), near.end());
+    if (near.size() > want) near.resize(want);
+    lua_createtable(L, static_cast<int>(near.size()), 0);
+    int k = 0;
+    for (const auto& [d2, p] : near) {
+      lua_createtable(L, 0, 4);
+      set(L, "x", static_cast<double>(p->x));
+      set(L, "y", static_cast<double>(p->y));
+      set(L, "z", static_cast<double>(p->z));
+      set(L, "distance", std::sqrt(static_cast<double>(d2)));
+      lua_rawseti(L, -2, ++k);
+    }
+    return 1;
+  }
+  static int l_creature(lua_State* L) {
+    const CreatureName* c = Names::get().creature(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!c) return 0;
+    lua_createtable(L, 0, 6);
+    set(L, "name", c->name.c_str());
+    set(L, "subname", c->subname.c_str());
+    set(L, "type", static_cast<double>(c->type));      // 1 beast, 7 humanoid, 8 critter...
+    set(L, "family", static_cast<double>(c->family));
+    set(L, "rank", static_cast<double>(c->rank));      // 0 normal, 1 elite, 2 rare elite, 3 boss, 4 rare
+    push_ids(L, c->quest_items, 6, "quest_items");
+    return 1;
+  }
+  static int l_object(lua_State* L) {
+    const ObjectName* o = Names::get().object(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!o) return 0;
+    lua_createtable(L, 0, 3);
+    set(L, "name", o->name.c_str());
+    set(L, "type", static_cast<double>(o->type));
+    push_ids(L, o->quest_items, 6, "quest_items");
     return 1;
   }
   static int l_spell(lua_State* L) {  // wb.spell(id) -> facts from the client data, or nil.
@@ -896,6 +1175,19 @@ class LuaBrain final : public Brain {
     set(L, "range_min", static_cast<double>(info.range_min));
     set(L, "range", static_cast<double>(info.range_max));
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
+    set(L, "dispel", static_cast<double>(info.dispel));
+    set(L, "mechanic", static_cast<double>(info.mechanic));
+    set(L, "passive", info.passive);
+    set(L, "level", static_cast<double>(info.level));
+    lua_createtable(L, 3, 0);
+    for (int i = 0; i < 3; ++i) lua_pushnumber(L, info.points[i]), lua_rawseti(L, -2, i + 1);
+    lua_setfield(L, -2, "points");
+    for (const auto& [key, values] : {std::pair<const char*, const uint32_t*>{"effects", info.effect},
+                                      {"auras", info.aura}, {"targets", info.target}}) {
+      lua_createtable(L, 3, 0);
+      for (int i = 0; i < 3; ++i) lua_pushnumber(L, values[i]), lua_rawseti(L, -2, i + 1);
+      lua_setfield(L, -2, key);
+    }
     return 1;
   }
   static int l_creature_name(lua_State* L) {  // nil until the server has answered.
@@ -926,7 +1218,13 @@ class LuaBrain final : public Brain {
     lua_pop(L, 1);
     {
       std::string source;
+      // Beside the policy first, then one folder up: a policy in world/ or
+      // dungeon/ shares class.lua and classes/ with the rest.
       std::string file = brain->dir_ + "/" + name + ".lua";
+      if (access(file.c_str(), R_OK) != 0) {
+        std::string above = brain->dir_ + "/../" + name + ".lua";
+        if (access(above.c_str(), R_OK) == 0) file = above;
+      }
       bool ok = read_file(file, &source) && (source.empty() || source[0] != '\x1b') &&
                 luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;
       if (!ok && lua_gettop(L) < 3) lua_pushfstring(L, "include: cannot read %s", file.c_str());
@@ -982,7 +1280,10 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}};
+        {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
+        {"auras", l_auras}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"set_ammo", l_set_ammo},
+        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);
@@ -1008,6 +1309,8 @@ class LuaBrain final : public Brain {
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
   std::string source_sha1_ = "none", last_error_;
+  uint32_t at_map_ = 0;                   // Where we were at the latest observation.
+  float at_x_ = 0, at_y_ = 0;
   std::vector<std::string> party_names_;  // As of the latest observation.
   uint64_t ticks_ = 0, errors_ = 0, last_us_ = 0, max_us_ = 0, total_us_ = 0;
 };

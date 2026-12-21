@@ -143,10 +143,13 @@ function decide(obs)
   end
   memory.told_end = false
   if dead(obs) then return end
-  if not obs.in_combat and combat.upkeep(obs) then return end
 
   local mine = alliance(obs.race)
   local carrying = has_flag(obs.auras)
+  -- Mounting drops the flag, and the class engine mounts when a long run lies
+  -- ahead: a carrier tells it there is none.
+  if carrying then obs.move_remaining = 0 memory.mounting = nil end
+  if not obs.in_combat and combat.upkeep(obs) then return end
 
   -- The gates are shut until the battle starts.
   local home = BASE[mine]
@@ -156,12 +159,13 @@ function decide(obs)
     end
   end
 
-  -- Rank visible carriers and ordinary targets the same way: attackers first, then nearest.
-  local enemy, carrier
-  for _, unit in ipairs(obs.units) do
-    if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and unit.distance < 35 then
-      if prefer(unit, enemy) then enemy = unit end
-      if not carrying and has_flag(unit.auras) and prefer(unit, carrier) then carrier = unit end
+  local function opponent(unit) return unit.is_player and alliance(unit.race) ~= mine end
+  local enemy = combat.pick(obs, opponent, 35)
+  local carrier
+  if not carrying then
+    for _, unit in ipairs(obs.units) do
+      if opponent(unit) and not unit.dead and unit.health > 1 and unit.distance < 35
+          and has_flag(unit.auras) and prefer(unit, carrier) then carrier = unit end
     end
   end
 
@@ -192,7 +196,7 @@ function decide(obs)
   local guard = tonumber(string.sub(obs.guid, -2), 16) % 3 == 0
   local side = mine
   if not guard then side = not mine end
-  go(obs, BASE[side], guard and 8 or 3)
+  if guard then go(obs, combat.spot(obs, BASE[side], 7), 3) else go(obs, BASE[side], 3) end
 end
 
 function on_input(text)

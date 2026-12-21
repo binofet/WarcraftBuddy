@@ -3,7 +3,7 @@
 function include(name) return dofile("examples/brains/" .. name .. ".lua") end
 
 local actions
-wb = { match_ended = function() return nil end }
+wb = { spell_count = function() return 0 end, spellbook = function() return {} end, auras = function() return {} end, match_ended = function() return nil end }
 for _, name in ipairs({ "attack", "approach", "move_to", "use_object", "stop", "stop_attack" }) do
   wb[name] = function(...)
     actions[#actions + 1] = table.concat({ name, ... }, " ")
@@ -17,12 +17,12 @@ end
 local function matchup(race, other, own_flag, their_flag, home, away, reversed)
   memory = nil
   include("warsong")
-  local near = { guid = "02", race = other, is_player = true, health = 100, distance = 8,
+  local near = { guid = "02", race = other, is_player = true, health = 100, max_health = 100, distance = 8,
                  targeting_me = true, auras = {} }
-  local far = { guid = "03", race = other, is_player = true, health = 100, distance = 22,
+  local far = { guid = "03", race = other, is_player = true, health = 100, max_health = 100, distance = 22,
                 targeting_me = false, auras = { { spell = own_flag } } }
   local obs = {
-    tick = 0, guid = "01", class = 1, race = race, health = 100, max_health = 100,
+    tick = 0, guid = "01", class = 1, power = 0, race = race, health = 100, max_health = 100,
     map = 489, x = 1220, y = 1450, battlefields = { { type = 2, map = 489, status = "in_progress" } },
     units = reversed and { far, near } or { near, far },
     moving = false, in_combat = false, objects = {}, items = {}, bar = {}, presses = {}, auras = {},
@@ -49,11 +49,11 @@ local function matchup(race, other, own_flag, their_flag, home, away, reversed)
   check("flag disappeared", fight(near))
 
   near.targeting_me, far.targeting_me = false, true
-  check("far attacker", fight(far))
+  check("near focus over distant attacker", fight(near))
   far.targeting_me = false
   check("neither attacking", fight(near))
   far.distance = near.distance
-  check("exact tie keeps first", fight(obs.units[1]))
+  check("exact tie keeps focus", fight(near))
   far.distance = 22
   far.auras = { { spell = own_flag } }
   check("carrier over distance", fight(far))

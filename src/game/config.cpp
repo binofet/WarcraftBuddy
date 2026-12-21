@@ -72,6 +72,7 @@ bool load_config(const std::string& path, Config* config, std::string* error) {
     else if (key == "auth_port") config->auth_port = static_cast<uint16_t>(atoi(value.c_str()));
     else if (key == "runtime_dir") config->runtime_dir = value;
     else if (key == "brain") config->brain = value;
+    else if (key == "heartbeat_ms") config->heartbeat_ms = static_cast<uint32_t>(atoi(value.c_str()));
     else if (key == "brain_interval_ms") config->brain_interval_ms = static_cast<uint32_t>(atoi(value.c_str()));
     else if (key == "bar") {
       config->bar.clear();

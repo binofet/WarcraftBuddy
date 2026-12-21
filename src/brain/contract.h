@@ -260,7 +260,7 @@ enum ActionKind : uint8_t {
   kLeaveParty = 12,
   kLoot = 13,        // guid: open it, take everything, close it
   kUseItem = 14,     // guid: an item held; target: a unit or object to use it on, or 0
-  kEquip = 15,       // guid: an item held
+  kEquip = 15,       // guid: an item held; spell: worn slot + 1, or 0 for the server's choice
   kVendorList = 16,  // guid: the vendor; its list arrives as an errand
   kSell = 17,        // guid: an item held; param: how many (0 all); to the vendor last listed
   kBuy = 18,         // spell: item entry; param: how many; from the vendor last listed
@@ -277,6 +277,11 @@ enum ActionKind : uint8_t {
   kBgEnter = 30,     // spell: type, or 0 for whichever invitation stands
   kBgLeave = 31,     // spell: type or 0; declines, leaves the queue, or leaves the battle
   kSpiritQueue = 32, // guid: a battleground spirit guide
+  kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
+  kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
+  kDismount = 36,    // get off the mount
+  kSetAmmo = 35,     // spell: the item id of the ammunition to shoot
+  kLearnTalent = 33, // spell: talent id (Talent.dbc); takes its next rank
   kUseObject = 28,   // guid: a game object; opened the way the game client would
   kActionKinds
 };
