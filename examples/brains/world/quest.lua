@@ -682,8 +682,9 @@ function M.fell(obs)
   q.falls = q.falls or {}
   for _, f in ipairs(q.falls) do
     if f.map == obs.map and apart(f, obs) < DANGER / 2 then
-      f.times, f.level = (f.level == obs.level and f.times or 0) + 1, obs.level
-      if f.times == 2 then wb.log("too dangerous for now: around " .. math.floor(f.x) .. " " .. math.floor(f.y)) end
+      -- Once closed, a single death after the next level closes it again.
+      f.times, f.level = ((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, obs.level
+      if f.times >= 2 then wb.log("too dangerous for now: around " .. math.floor(f.x) .. " " .. math.floor(f.y)) end
       q.goal = nil
       return
     end
