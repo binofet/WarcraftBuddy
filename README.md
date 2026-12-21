@@ -95,8 +95,11 @@ pages every `wb` process shares.
   processes (one thread each) together used about 116 ms of CPU per second,
   about 0.9 ms per character,
   and 0.7 MB of private memory per character. The Alterac Valley match had
-  not finished when this was written, and its policy is crude: both armies
-  run at the enemy general and die to him.
+  not finished when this was written. Its policy reads who holds each
+  graveyard and tower from the world states and works down the valley one
+  objective at a time, with a fifth of each side holding assaulted banners
+  and a fifth defending; nobody goes for the general until the enemy's four
+  towers have burned.
 - The three battleground policies share `examples/brains/combat.lua`, which
   plays whatever is on the character's bar: it keeps buffs up, applies each
   damage-over-time spell once per target, heals itself under half health,

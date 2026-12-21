@@ -110,6 +110,27 @@ local function dotted(obs, enemy, spell)
   return mine ~= nil and mine.guid == enemy.guid and obs.tick >= mine.tick and obs.tick - mine.tick < 48
 end
 
+-- Healers: mends the worst-hurt teammate in reach who is under 60% health.
+-- Returns true when it did something this tick.
+function M.support(obs)
+  local heal
+  for _, s in ipairs(obs.bar) do
+    if HEAL[s.spell] and usable(obs, s) then heal = s break end
+  end
+  if not heal or not may_press(obs) then return false end
+  local worst, least
+  for _, unit in ipairs(obs.units) do
+    if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
+       unit.distance < math.min(heal.range_friend > 0 and heal.range_friend or heal.range, 38) then
+      local part = unit.health / unit.max_health
+      if part < 0.6 and (not least or part < least) then worst, least = unit, part end
+    end
+  end
+  if not worst then return false end
+  if stand_still(obs, heal) then press(obs, heal, worst.guid) end
+  return true
+end
+
 -- Out of a fight. Returns true when it did something this tick.
 function M.upkeep(obs)
   if obs.dead or obs.ghost then return false end
@@ -137,6 +158,7 @@ function M.fight(obs, enemy)
   if not closing then wb.face_unit(enemy.guid) end
   if not may_press(obs) then return end
   if heal_self(obs) or (not obs.in_combat and buff_up(obs)) then return end
+  if obs.tick % 3 == 0 and M.support(obs) then return end
   for _, s in ipairs(obs.bar) do
     local attack = not HEAL[s.spell] and not BUFF[s.spell]
     local in_range = enemy.distance <= math.max(s.range, 5) - 0.5
