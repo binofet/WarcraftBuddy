@@ -407,7 +407,10 @@ local function gather(obs)
   if q.opening and obs.tick - q.opening < 40 and last and (last.stage == "sent" or last.stage == "started") then return true end
   for _, object in ipairs(obs.objects) do
     local tried = q.opened[object.guid]
-    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and obs.free_slots > 0 and not memory.bags_full then
+    q.kinds = q.kinds or {}
+    local kind = q.kinds[object.entry]
+    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and
+       not (kind and kind.till and obs.tick < kind.till) and obs.free_slots > 0 and not memory.bags_full then
       local walked = up_to(obs, object, 4)
       if walked == "no" then
         q.opened[object.guid] = obs.tick + 2400
@@ -419,6 +422,11 @@ local function gather(obs)
         if q.opens[object.guid] > 3 then
           q.opened[object.guid], q.opens[object.guid] = obs.tick + 4800, nil
           wb.log("leaving an object that gives nothing: " .. (object.name or object.entry))
+          -- Two of a kind that gave nothing: that kind is not for us now.
+          q.kinds[object.entry] = q.kinds[object.entry] or { n = 0 }
+          local k = q.kinds[object.entry]
+          k.n = k.n + 1
+          if k.n >= 2 then k.till, k.n = obs.tick + 4800, 0 end
           return false
         end
         wb.use_object(object.guid)
@@ -915,16 +923,6 @@ local function round(obs, go)
   local state = go(obs, goal, goal.complete and 6 or 25)
   local effort = q.effort and q.effort[goal.quest]
   if effort and effort.spent then effort.spent = effort.spent + 1 end
-  if state == "going" then
-    -- Walking, but no nearer for half a minute: pacing on a route that leads nowhere.
-    local d = apart(goal, obs)
-    if not goal.best or d < goal.best - 10 then goal.best, goal.best_at = d, obs.tick end
-    if obs.tick - goal.best_at > 120 then
-      wb.log(string.format("no nearer to %s for half a minute, %.0f yd off", goal.key, d))
-      wb.stop()
-      state = "stuck"
-    end
-  end
   if state == "going" then
     -- The straight line lied: a mountain is in between. Try elsewhere first.
     local straight = math.sqrt((goal.x - obs.x) ^ 2 + (goal.y - obs.y) ^ 2)
