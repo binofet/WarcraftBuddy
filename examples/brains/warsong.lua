@@ -49,6 +49,7 @@ local SPEED, RESTORE = 179871, 179904                    -- The rune a character
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 -- Who guards first: classes that hold a room from a distance. Runners last.
 local GUARD_ORDER = { [3] = 1, [9] = 2, [5] = 3, [8] = 4, [7] = 5, [1] = 6, [2] = 7, [11] = 8, [4] = 9 }
+local FRAIL = { [5] = true, [7] = true, [8] = true, [9] = true }
 local GUARDS = 0.3           -- of the team
 local ESCORT_HEALERS = 2     -- stay with a carrier who has to wait at home
 local ESCORT_FIGHTERS = 1
@@ -379,13 +380,29 @@ local function rune(obs, hurt)
   return false
 end
 
+-- Whether we are the one to take their flag off its stand: whoever is nearest
+-- to it, those who can live with it before the healers and cloth. Everyone
+-- else fights: seven people reaching for one flag is seven not fighting.
+local function taker(obs, team, flag)
+  local function worth_it(class, x, y) return apart(x, y, flag.x, flag.y) + (FRAIL[class] and 25 or 0) end
+  local ours = worth_it(obs.class, obs.x, obs.y)
+  for _, mate in ipairs(team) do
+    if not mate.me and mate.hp > 0 and not mate.carry then
+      local theirs = worth_it(mate.class, mate.x, mate.y)
+      if theirs < ours - 1 or (math.abs(theirs - ours) <= 1 and mate.guid < obs.guid) then return false end
+    end
+  end
+  return true
+end
+
 -- A flag near enough to deal with: pick up theirs, send ours home.
-local function flag_work(obs, mine, carrying, theirs)
+local function flag_work(obs, mine, carrying, theirs, team)
   for _, object in ipairs(obs.objects) do
     local whose = DROPPED[object.entry]
     if whose ~= nil then
       sighted(obs, whose == mine and "ours" or "theirs", object)
-    elseif STAND[object.entry] == not mine and theirs == HOME then
+    elseif STAND[object.entry] == not mine and theirs == HOME and
+           (object.distance < 5 or taker(obs, team, object)) then
       whose = not mine
     end
     local reach = carrying and 20 or 45
@@ -557,7 +574,8 @@ function decide(obs)
     end
   end
 
-  if flag_work(obs, mine, carrying, theirs) then return end
+  local team, carrier = roster(obs, carrying), nil
+  if flag_work(obs, mine, carrying, theirs, team) then return end
 
   local function foes(range, wanted)
     return combat.pick(obs, function(unit)
@@ -569,7 +587,6 @@ function decide(obs)
   -- The way we came in is the way out, if we end up with the flag.
   memory.way = route(obs, field, 1)
 
-  local team, carrier = roster(obs, carrying), nil
   for _, mate in ipairs(team) do
     if mate.carry and theirs == CARRIED then carrier = mate end
   end
