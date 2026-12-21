@@ -69,11 +69,14 @@ local function fact(id)
   return f or nil
 end
 
--- name -> the highest rank known. Rebuilt only when the spellbook grows.
+-- name -> the highest rank known. Rebuilt when the spellbook's size changes,
+-- and every half minute: a new rank replaces the old one without changing the
+-- size, and the server does not answer a press of a spell we no longer know.
+local book_tick
 local function refresh()
   local n = wb.spell_count()
-  if n == book_count then return end
-  book_count, book, mount = n, {}, nil
+  if n == book_count and obs.tick >= book_tick and obs.tick - book_tick < 120 then return end
+  book_count, book_tick, book, mount = n, obs.tick, {}, nil
   local fastest, mounts = -1, {}
   companions = {}
   for _, s in ipairs(wb.spellbook() or {}) do
