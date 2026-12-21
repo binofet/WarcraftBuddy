@@ -184,6 +184,8 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "slot", static_cast<double>(it.slot));
     set(L, "worn", it.worn != 0);
     set(L, "damaged", it.damaged != 0);
+    set(L, "durability", static_cast<double>(it.durability));
+    set(L, "max_durability", static_cast<double>(it.max_durability));
     set(L, "quality", static_cast<double>(it.quality));
     if (const ItemName* info = Names::get().item(it.entry)) set(L, "name", info->name.c_str());
     if (it.known) {
@@ -713,7 +715,14 @@ class LuaBrain final : public Brain {
     return errand(L, kBuy, false, static_cast<uint32_t>(luaL_checknumber(L, 1)),
                   static_cast<float>(luaL_optnumber(L, 2, 1)));
   }
-  static int l_repair(lua_State* L) { return errand(L, kRepair, true, 0, 0); }
+  // wb.repair(npc[, item guid]): mend everything, or the one item named (what a thin purse can afford).
+  static int l_repair(lua_State* L) {
+    Action a{};
+    a.kind = kRepair;
+    a.guid = check_guid(L, 1);
+    if (!lua_isnoneornil(L, 2)) a.target = check_guid(L, 2);
+    return finish(L, a);
+  }
   static int l_quest_hello(lua_State* L) { return errand(L, kQuestHello, true, 0, 0); }
   static int l_quest_accept(lua_State* L) {
     return errand(L, kQuestAccept, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);

@@ -141,6 +141,8 @@ pages every `wb` process shares.
   server-side action bars and say how often each spell has gone off. `examples/brains/bars.lua` (called by
   `class.lua` out of combat) keeps the most-used spells first on the main bar, for whoever watches the
   character in a game client; the policy itself never reads the bars. `wb ctl <name> bars` shows them.
+- **Repairs.** `wb.repair(npc[, item guid])` mends everything or one item; `obs.items[i].durability` and
+  `max_durability` say how worn each piece is.
 - **For the class files.** `wb.cast(spell, item guid)` casts at an item held (weapon imbues, poisons);
   `wb.cancel_aura(spell)` drops one of our own auras; `wb.channeling([guid])` is the spell a unit is
   channelling; `wb.group()` lists every other member of the party or raid and `wb.tell_party` reaches

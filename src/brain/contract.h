@@ -132,7 +132,7 @@ struct ObsItem {            // 32 bytes
   uint8_t damaged;          // Durability below its maximum.
   uint8_t required_level;
   uint8_t known;            // The server has described the item.
-  uint8_t pad[2];
+  uint8_t durability, max_durability;   // Points left and when whole (capped at 255); both 0 for what cannot wear out.
 };
 
 struct ObsBattlefield {     // 16 bytes: one battleground queue slot
@@ -264,7 +264,7 @@ enum ActionKind : uint8_t {
   kVendorList = 16,  // guid: the vendor; its list arrives as an errand
   kSell = 17,        // guid: an item held; param: how many (0 all); to the vendor last listed
   kBuy = 18,         // spell: item entry; param: how many; from the vendor last listed
-  kRepair = 19,      // guid: the vendor
+  kRepair = 19,      // guid: the vendor; target: one item to mend, or 0 for everything
   kQuestHello = 20,  // guid: the quest giver
   kQuestAccept = 21, // guid: the quest giver; spell: quest id
   kQuestTurnIn = 22, // guid: the quest giver; spell: quest id; param: which reward (from 0)

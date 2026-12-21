@@ -1190,7 +1190,7 @@ uint64_t Character::act(const brain::Action& a, std::string* why) {
     case brain::kVendorList: return errands_.vendor_list(a.guid, Loop::clock_ms());
     case brain::kSell: return errands_.sell(a.guid, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
     case brain::kBuy: return errands_.buy(a.spell, static_cast<uint32_t>(a.param > 1 ? a.param : 1), Loop::clock_ms());
-    case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms());
+    case brain::kRepair: return errands_.repair(a.guid, Loop::clock_ms(), a.target);
     case brain::kRelease: return errands_.release(Loop::clock_ms());
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
