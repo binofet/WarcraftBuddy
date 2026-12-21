@@ -482,7 +482,7 @@ end
 
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
-local function choose(obs, kinds)
+local function choose(obs, kinds, room)
   local best, least
   local can = strength(obs)
   for _, unit in ipairs(obs.units) do
@@ -492,7 +492,7 @@ local function choose(obs, kinds)
       local load = weight(obs, unit)
       for _, other in ipairs(obs.units) do
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
-           apart(other, unit) < 20 then
+           apart(other, unit) < (room or 25) then
           score = score + 30                   -- Two at once is what kills at these levels.
           load = load + weight(obs, other)
         end
@@ -549,7 +549,7 @@ function M.game(obs)
   for _, unit in ipairs(obs.units) do
     if unit.level >= obs.level - 4 and unit.max_health > 25 and not unit.quest_giver then kinds[unit.entry] = true end
   end
-  return choose(obs, kinds)
+  return choose(obs, kinds, 32)          -- No need of this one: only if it really stands alone.
 end
 
 -- Walks to the nearest ground around `anchor` not yet looked at. Rings grow
