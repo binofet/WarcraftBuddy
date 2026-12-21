@@ -31,25 +31,6 @@ local SLOTS = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 }
   [9] = { 8 }, [10] = { 9 }, [16] = { 14 }, [11] = { 10, 11 }, [12] = { 12, 13 }, [13] = { 15, 16 }, [17] = { 15 },
   [21] = { 15 }, [14] = { 16 }, [22] = { 16 }, [23] = { 16 }, [15] = { 17 }, [25] = { 17 }, [26] = { 17 } }
 
--- Class trainers of the starting valleys and the first towns, by side and
--- class. Only the names of kinds: the spawn index says where they stand, and
--- those on this map within reach are considered. Others are found by sight.
-local TEACHERS = {
-  alliance = {
-    [1] = { 911, 913, 912, 1229, 3593, 3598, 16503, 17480 }, [2] = { 925, 927, 926, 1232, 16501, 17483 },
-    [3] = { 895, 1231, 3596, 3601, 16499, 17110 }, [4] = { 915, 917, 916, 1234, 3594, 3599 },
-    [5] = { 375, 377, 837, 1226, 3595, 3600, 16502, 17482 }, [7] = { 17089, 17212 },
-    [8] = { 198, 328, 944, 1228, 16500, 17481 }, [9] = { 459, 906, 460, 5612 }, [11] = { 3597, 3602 },
-  },
-  horde = {
-    [1] = { 3153, 3169, 2119, 2131, 3059, 3063 }, [2] = { 15280, 16275 }, [3] = { 3154, 3171, 3061, 3065, 15513, 16270 },
-    [4] = { 3155, 3170, 2122, 2130, 15285, 16279 }, [5] = { 3707, 3706, 2123, 2129, 15284, 16276 },
-    [7] = { 3157, 3173, 3062, 3066 }, [8] = { 5884, 5880, 2124, 2128, 15279, 16269 },
-    [9] = { 3156, 3172, 2126, 2127, 15283, 16266 }, [11] = { 3060, 3064 },
-  },
-}
-local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
-
 local function state()
   local m = memory.errands or {}
   memory.errands = m
@@ -252,15 +233,23 @@ end
 
 -- ---------------------------------------------------------------- who is where
 
--- Trainers we have not met, from the spawn index; once per map.
+-- Everyone within reach who offers a service, met or not, from the harness's
+-- reference table: asked again each minute as we move. It is a hint, not a
+-- promise: whoever is not there when we come is struck off.
 local function look_up(obs, m)
-  if m.looked == obs.map or not wb.spawns then return end
-  m.looked = obs.map
-  local list = TEACHERS[ALLIANCE[obs.race] and "alliance" or "horde"][obs.class] or {}
-  for _, entry in ipairs(list) do
-    local p = not m.npcs[entry] and (wb.spawns(entry, 1) or {})[1]
-    if p then m.npcs[entry] = { entry = entry, map = obs.map, x = p.x, y = p.y, z = p.z, teaches = true } end
+  if not wb.services or (m.looked and obs.tick >= m.looked and obs.tick - m.looked < 240) then return end
+  m.looked = obs.tick
+  local function add(rows, teaches)
+    for _, r in ipairs(rows or {}) do
+      if not m.npcs[r.entry] and not m.bad[r.entry] then
+        m.npcs[r.entry] = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z, teaches = teaches,
+                            sells = bit(r.npc_flags, VENDOR), mends = bit(r.npc_flags, REPAIRS),
+                            grocer = bit(r.npc_flags, 0x100) or bit(r.npc_flags, 0x200) }
+      end
+    end
   end
+  add(wb.services(CLASS_TRAINER, obs.class, 4), true)
+  add(wb.services(VENDOR + REPAIRS, 0, 8), false)
 end
 
 function M.see(obs)
@@ -278,6 +267,7 @@ function M.see(obs)
         end
         n.map, n.x, n.y, n.z = obs.map, u.x, u.y, u.z
         n.teaches, n.mends, n.sells = teaches, mends, sells
+        n.grocer = bit(u.npc_flags, 0x100) or bit(u.npc_flags, 0x200)
       end
     end
   end
@@ -349,7 +339,7 @@ local function choose(obs, wanted, cap)
       for need, how in pairs(wanted) do
         local reach = how == "weak" and NEARBY or REACH[need]
         if cap and how ~= "urgent" then reach = math.min(reach, cap) end
-        if not npc.stock and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
+        if not npc.stock and not npc.grocer and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
         if serves(npc, need) and far <= reach and not (need == "train" and m.bad[entry]) then
           use = use + (how == "weak" and 10 or 100)
         end
@@ -524,7 +514,10 @@ function M.step(obs, keep, reach)
   if not unit or unit.distance > 4.5 then
     local how = travel.to(obs, unit or npc, unit and 4 or 6)
     if how == "stuck" then return give_up(obs, job, "cannot get there") end
-    if how == "there" and not unit then return give_up(obs, job, "nobody there") end
+    if how == "there" and not unit then
+      if not npc.met then m.npcs[job.entry], m.bad[job.entry] = nil, true end
+      return give_up(obs, job, "nobody there")
+    end
     if how == "there" then wb.approach(unit.guid, 3) end
     return true
   end
