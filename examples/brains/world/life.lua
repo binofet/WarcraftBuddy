@@ -262,6 +262,12 @@ local function attacker(obs)
 end
 
 local function engage(obs, unit)
+  -- Not to be attacked (flag 0x2) or not to be selected (0x100): a vendor's
+  -- display mounts, say. Whatever chose it, pass it by.
+  if not unit.is_player and (math.floor(unit.unit_flags / 2) % 2 == 1 or math.floor(unit.unit_flags / 256) % 2 == 1) then
+    memory.quest.wrong[unit.guid] = obs.tick + 2400
+    return false
+  end
   if not tag(obs, unit) then return false end
   -- The class files close in only from a standstill, so a route walked before
   -- the fight would carry us on through the creature's neighbours. Stop when it
