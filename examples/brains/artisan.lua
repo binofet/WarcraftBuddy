@@ -110,6 +110,14 @@ local function settle(obs, s)
   if not p then return end
   local over = obs.loot and obs.loot.stage == "done" or obs.tick - p.tick > 40 or obs.tick < p.tick
   if not over then return end
+  -- What the harness and the server made of it, for the first live nodes: one line a node.
+  local stage, code = p.sent and "unknown" or "refused", nil
+  for _, e in ipairs(obs.errands or {}) do
+    if p.id and e.id == p.id then stage, code = e.stage, e.code end
+  end
+  local loot = obs.loot
+  wb.log(string.format("artisan: node %s: errand %s %s%s, loot %s taken=%s left=%s", p.name, tostring(p.id), stage,
+    code and (" code " .. code) or "", loot and loot.stage or "none", loot and tostring(loot.taken) or "-", loot and tostring(loot.left) or "-"))
   local got = math.max(level_now(obs) - p.level, 0)
   s.gain[p.name] = math.max(s.gain[p.name] or 0, got)
   local day = math.floor((obs.time or 0) / DAY)
@@ -197,9 +205,9 @@ function M.step(obs, foes)
     end
     if obs.moving then wb.stop() end
     s.tried[node.guid] = obs.tick + TRIED
-    s.pending = { name = node.name, level = level_now(obs), tick = obs.tick }
+    local sent, id = wb.use_object(node.guid)
+    s.pending = { name = node.name, level = level_now(obs), tick = obs.tick, id = id, sent = sent }
     s.stat.nodes = s.stat.nodes + 1
-    wb.use_object(node.guid)
     return true
   end
   -- 3. A place where nodes grow.
