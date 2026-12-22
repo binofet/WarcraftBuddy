@@ -73,4 +73,36 @@ for t = 1, 12 do
   class.rest(obs)
 end
 expect(table.concat(pressed, ", "):find("Mend Pet on wolf", 1, true) ~= nil, "a hurt pet gets Mend Pet between fights", table.concat(pressed, ", "))
+-- Feeding, until happiness can be read: out of a fight, at most every five
+-- minutes; the best food first; one refused is not offered to that pet again.
+do
+  inc, memory = { bars = false }, {}
+  local FOOD = { [11] = { class = 0, subclass = 5, item_level = 15 }, [12] = { class = 0, subclass = 5, item_level = 5 },
+                 [13] = { class = 0, subclass = 1, item_level = 30 } }   -- 11 meat it will not eat, 12 bread, 13 a potion
+  local presses, fed = {}, {}
+  local none = function() return nil end
+  wb = setmetatable({
+    spell_count = function() return 1 end, spellbook = function() return { { id = 6991, name = "Feed Pet", level = 10 } } end,
+    spell = function(i) return i == 6991 and { name = "Feed Pet", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 0,
+                                               range_friend = 0, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    item = function(e) return FOOD[e] end, pet = function() return "wolf" end, cooldown = function() return 0 end, mounted = function() return false end,
+    auras = function() return {} end, combo_points = function() return 0 end,
+    cast = function(id, guid)
+      local entry = tonumber(guid)
+      fed[#fed + 1] = entry
+      table.insert(presses, 1, { id = #fed, spell = id, stage = entry == 11 and "failed" or "launched", reason = entry == 11 and 136 or nil })
+      return #fed
+    end }, { __index = function() return none end })
+  local class = include("class")
+  for t = 1, 1400 do
+    class.pet_errand({ guid = "me", class = 3, tick = t, time = t / 4, level = 12, health = 250, max_health = 250, power = 300, max_power = 300, power_type = 0,
+                       base_mana = 200, x = 0, y = 0, z = 0, in_combat = t > 600 and t < 700, moving = false, presses = presses, auras = {},
+                       units = { { guid = "wolf", hostile = false, dead = false, health = 100, max_health = 100, x = 2, y = 0, z = 0, distance = 2, bearing = 0 } },
+                       items = { { guid = "11", entry = 11 }, { guid = "12", entry = 12 }, { guid = "13", entry = 13 } } })
+  end
+  local got = table.concat(fed, " ")
+  expect(fed[1] == 11 and fed[2] == 12, "the best food first; refused, so the next", got)
+  expect(got:find("11", 3, true) == nil and got:find("13", 1, true) == nil, "the refused food is not offered again, a potion never", got)
+  expect(#fed == 3 and fed[3] == 12, "fed again only after five minutes", got)
+end
 if bad > 0 then error("failed: " .. bad) end
