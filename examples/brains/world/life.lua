@@ -419,6 +419,11 @@ local function settle(obs, side)
   if obs.in_combat then return false end
   local m, hx, hy = wb.home()
   if not m then return false end
+  -- Home already a town of our level: keep it (Dunmir made Ratchet home, then
+  -- the Crossroads again four minutes later).
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == m and obs.level >= hub.from and obs.level <= hub.to and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300 then return false end
+  end
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to
        and math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120
@@ -524,7 +529,7 @@ local function live(obs, side)
     local dread = quest.dread(obs)
     for _, unit in ipairs(obs.units) do
       local d = dread[unit.entry]
-      if d and not unit.dead and unit.distance < 60 and unit.level >= obs.level + 3 then
+      if d and not unit.dead and unit.distance < 45 and unit.level >= obs.level + 3 then
         if away(obs, unit) then
           if obs.tick - (s.shunned or -999) > 120 then
             s.shunned = obs.tick
