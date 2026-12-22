@@ -351,7 +351,8 @@ function M.short(obs)
   local list = {}
   if obs.power_type == 0 and (obs.money or 0) > 500 then
     local n = stock(obs, 85)
-    if n < 20 then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = 40 } end
+    -- A healer drank 40 in one Wailing Caverns run: below 40, up to 80.
+    if n < 40 then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = 80 } end
   end
   local sub, kinds = nil, nil
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
@@ -441,7 +442,7 @@ function M.draw(obs)
     return true
   end
   t.n = t.n + 1
-  if t.n > 12 or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  if t.n > 24 or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
   wb.buy(t.item, 1)
   return true
 end

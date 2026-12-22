@@ -67,8 +67,11 @@ memory = {}
 local mage = { tick = 1000, class = 8, level = 19, power_type = 0, power = 100, max_power = 100, money = 5000,
                items = { { guid = "w", entry = 1205, count = 5, use_spell = 430, required_level = 15 } }, units = {}, errands = {} }
 expect(camp.short_kinds(mage) == "d", "a caster with 5 drinks is short of water", camp.short_kinds(mage))
-mage.items[1].count = 30
+mage.items[1].count = 35
 memory = {}
-expect(camp.short_kinds(mage) == "-", "with 30, not short", camp.short_kinds(mage))
+expect(camp.short_kinds(mage) == "d", "with 35, still short: a healer drinks 40 in a run", camp.short_kinds(mage))
+mage.items[1].count = 45
+memory = {}
+expect(camp.short_kinds(mage) == "-", "with 45, not short", camp.short_kinds(mage))
 
 if bad > 0 then error("failed: " .. bad) end
