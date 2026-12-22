@@ -497,6 +497,19 @@ local function live(obs, side)
   if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
   if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  -- Resurrection Sickness: three-quarters of our strength gone for up to ten
+  -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
+  -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then
+      if obs.moving then wb.stop() end
+      if obs.tick - (s.sick_said or -9999) > 2400 then
+        s.sick_said = obs.tick
+        wb.log("sitting out Resurrection Sickness")
+      end
+      return "rest"
+    end
+  end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
