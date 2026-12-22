@@ -573,9 +573,15 @@ class LuaBrain final : public Brain {
       lua_pushlstring(L, why.data(), why.size());
       return 2;
     }
-    if (action.kind == kCast) lua_pushnumber(L, static_cast<double>(result));
-    else lua_pushboolean(L, 1);
-    return 1;
+    if (action.kind == kCast) {
+      lua_pushnumber(L, static_cast<double>(result));
+      return 1;
+    }
+    // Everything else: true, then the harness's number for it (an errand's id, to find
+    // its receipt in obs.errands; 1 for an action that has none).
+    lua_pushboolean(L, 1);
+    lua_pushnumber(L, static_cast<double>(result));
+    return 2;
   }
 
   static int l_move_to(lua_State* L) {
