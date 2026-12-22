@@ -1848,6 +1848,21 @@ class LuaBrain final : public Brain {
   // wb.spawns(entry[, max]) -> where that kind of creature stands on our map, nearest first:
   // { {x=, y=, z=, distance=}, ... }. From reference world data, so a point may be empty or
   // moved on this realm; nil when the index is not installed.
+  // wb.ground_levels(map, x, y, "horde" | "alliance"): the typical and the highest level of the
+  // creatures that would attack that side within about 75 yd of the point, from reference spawn
+  // data; nothing where none stand (or the index is not installed). For judging a route or a
+  // place before walking into it: wb.path says where one can walk, not what is there.
+  static int l_ground_levels(lua_State* L) {
+    const Levels* levels = Levels::get();
+    const char* side = luaL_checkstring(L, 4);
+    int typical = 0, highest = 0;
+    if (!levels || !levels->about(static_cast<uint32_t>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)),
+                                  static_cast<float>(luaL_checknumber(L, 3)), side[0] == 'h' || side[0] == 'H', &typical, &highest))
+      return 0;
+    lua_pushnumber(L, typical);
+    lua_pushnumber(L, highest);
+    return 2;
+  }
   static int l_spawns(lua_State* L) { return spawn_list(L, Spawns::get()); }
   static int l_object_spawns(lua_State* L) { return spawn_list(L, Spawns::objects()); }
   static int spawn_list(lua_State* L, const Spawns* spawns) {
@@ -2154,7 +2169,7 @@ class LuaBrain final : public Brain {
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
-        {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
+        {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
       lua_pushlightuserdata(L_, this);

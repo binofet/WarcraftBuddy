@@ -800,6 +800,11 @@ static void test_lua_brain() {
           assert(k.deaths == 3 and k.danger["12:34"] == 1.5 and k.danger[7] == "a \"quoted\"\n line" and k.alive == true and k.skip == nil)
           assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
           assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil)
+          if wb.ground_levels(0, 725, -885, "horde") then   -- With the index installed: the Alterac foothills.
+            local typical, highest = wb.ground_levels(0, 725, -885, "horde")
+            assert(typical >= 30 and highest >= typical and wb.ground_levels(0, 725, -885, "alliance") >= 30)
+            assert(wb.ground_levels(0, -30, -900, "horde") == nil or wb.ground_levels(0, -30, -900, "horde") < 30)
+          end
           wb.stop()
         elseif text == "list" then
           local l = wb.kept_list()
