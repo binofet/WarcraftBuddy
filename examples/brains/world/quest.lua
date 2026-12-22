@@ -483,7 +483,7 @@ function M.fair(obs, unit)
   if flags % 8 >= TAPPED_BY_OTHER and flags % 16 < 8 and (unit.health < unit.max_health or unit.target) then return false end
   if unit.level > M.reach(obs) then return false end
   local kind = wb.creature and wb.creature(unit.entry)
-  if kind and (kind.type == 8 or (kind.rank > 0 and kind.rank < 4 and unit.level > obs.level - 5)) then return false end
+  if kind and (kind.type == 8 or (kind.rank > 0 and kind.rank <= 4 and unit.level > obs.level - 5)) then return false end
   local wrong = store().wrong[unit.guid]
   return not (wrong and obs.tick < wrong) and not class.avoided(obs, unit.guid)
 end
@@ -533,6 +533,11 @@ local function strength(obs)
   local gear = memory.errands or {}
   if gear.broken then can = can * 0.6 elseif gear.ragged then can = can * 0.7 end    -- A broken weapon hits like a fist.
   can = can * nerve(obs)
+  -- Resurrection Sickness: three quarters of everything gone for minutes. Only
+  -- what is far below us (Elnbel died two minutes after its healer).
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then can = can * 0.3 break end
+  end
   return can * (0.4 + 0.6 * fit)
 end
 
@@ -544,6 +549,8 @@ local function deadly(obs, place, within)
   end
   return false
 end
+
+M.deadly = deadly
 
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
@@ -559,7 +566,10 @@ local function choose(obs, kinds, room)
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
            apart(other, unit) < (room or 25) then
           score = score + 30                   -- Two at once is what kills at these levels.
-          load = load + weight(obs, other)
+          -- Within 12 yards it comes along (all ten aw deaths 19:52 to 20:12 were
+          -- such adds): count it as one of our own level, unless grey.
+          local close = apart(other, unit) < 12 and other.level > obs.level - 6
+          load = load + (close and math.max(weight(obs, other), 1) or weight(obs, other))
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
@@ -922,7 +932,11 @@ local function round(obs, go)
           -- Who takes a finished one may stand at the edge of such a place: half as wide then.
           if deadly(obs, { x = x, y = y }, quest.complete and DANGER / 2) or crowded(obs, { x = x, y = y }) then return end
           if not quest.complete and camp(obs, { x = x, y = y }) then return end
-          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
+          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2)
+          -- Work more than 1,500 yards off lies in another zone, perhaps one far
+          -- above us (Elnnus walked 4,600 yards into Searing Gorge): leave it.
+          if not quest.complete and d > 1500 then return end
+          d = d + bias
           if not least or d < least then
             least = d
             goal = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = quest.complete }
@@ -949,6 +963,16 @@ local function round(obs, go)
   end
   -- Not into the middle of them: from here we see who stands alone.
   local state = go(obs, goal, goal.complete and 6 or 25)
+  -- A minute without moving two yards while the way says "going": pressed
+  -- against something (Elnzin, six minutes at Sentinel Hill's tower). Give it up.
+  local pin = q.pin
+  if state ~= "going" or not pin or pin.key ~= goal.key or math.abs(obs.x - pin.x) + math.abs(obs.y - pin.y) > 2 then
+    q.pin = { key = goal.key, x = obs.x, y = obs.y, tick = obs.tick }
+  elseif obs.tick - pin.tick > 240 then
+    wb.log(string.format("no step towards quest %d for a minute at %.0f %.0f", goal.quest, obs.x, obs.y))
+    q.pin = nil
+    state = "stuck"
+  end
   local effort = q.effort and q.effort[goal.quest]
   if effort and effort.spent then effort.spent = effort.spent + 1 end
   if state == "going" then
@@ -998,10 +1022,80 @@ end
 
 M.tool = tool
 
+-- A hunter's Taming Rod ("Tame Dire Mottled Boar"): its quest shows only the
+-- rod, already carried. Use it on the beast its spell names and let the channel
+-- run; the quest is done when it ends.
+local function use_rod(obs, go)
+  local q = store()
+  q.used = q.used or {}
+  if obs.class ~= 3 or obs.casting_spell then return false end
+  -- The beast tamed, the quest is done: the rod waits for the next step's hand-in.
+  local open = false
+  for _, quest in ipairs(obs.quests) do
+    if (quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675) and not quest.complete then open = true end
+  end
+  if not open then return false end
+  for _, item in ipairs(obs.items) do
+    local f = item.use_spell and not item.worn and item.name and string.find(item.name, "Taming Rod", 1, true) and wb.spell(item.use_spell)
+    local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
+    -- "No charges remain" (76): the rod is spent. Drop the quest; the trainer
+    -- gives it again, with a new rod.
+    if beast then
+      for _, p in ipairs(obs.presses) do
+        if p.spell == item.use_spell and p.stage == "failed" and p.reason == 76 and p.id > (q.rod_spent or 0) then
+          q.rod_spent = p.id                     -- The new rod's spell is the same: this press is settled.
+          for _, quest in ipairs(obs.quests) do
+            if (quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675) and wb.quest_drop then
+              wb.log("the Taming Rod is spent: dropping quest " .. quest.id .. " to take it again")
+              wb.quest_drop(quest.id)
+              return true
+            end
+          end
+        end
+      end
+    end
+    if beast then
+      local best
+      for _, unit in ipairs(obs.units) do
+        if unit.name == beast and not unit.dead and not unit.is_player and unit.health == unit.max_health and
+           not (q.used[unit.guid] and obs.tick < q.used[unit.guid]) and (not best or unit.distance < best.distance) then
+          best = unit
+        end
+      end
+      if best then
+        local walked = up_to(obs, best, 20)
+        if walked == "no" then q.used[best.guid] = obs.tick + 2400 return false end
+        if walked == "there" then
+          if obs.moving then wb.stop() return true end
+          wb.log("using the Taming Rod on " .. beast)
+          wb.use_item(item.guid, best.guid)
+          q.used[best.guid], q.using = obs.tick + 240, obs.tick
+        end
+        return true
+      end
+      -- None in sight: to the nearest place one lives.
+      if q.rod_off and obs.tick < q.rod_off then return false end
+      for entry, spots in pairs(q.spots) do
+        if spots.name == beast then
+          local p = (wb.spawns and wb.spawns(entry, 1) or {})[1] or spots[1]
+          if p and (not p.map or p.map == obs.map) then
+            local state = go(obs, { map = obs.map, x = p.x, y = p.y, z = p.z }, 15)
+            if state == "going" then return true end
+            q.rod_off = obs.tick + (state == "stuck" and 2400 or 120)     -- There, and none about: look again soon.
+          end
+          return false
+        end
+      end
+      return false
+    end
+  end
+  return false
+end
+
 local function use_tools(obs)
   local q = store()
   q.used = q.used or {}
-  if obs.casting_spell then return q.using ~= nil and obs.tick - q.using < 60 end
+  if obs.casting_spell then return q.using ~= nil and obs.tick - q.using < 80 end
   for _, quest in ipairs(obs.quests) do
     local item = not quest.failed and not shelved(obs, quest) and tool(obs, quest)
     if item then
@@ -1223,6 +1317,41 @@ function M.graze(obs, go, easy)
   return true
 end
 
+-- A hunter of ten without Tame Beast fights alone: to the trainer who starts
+-- the chain that teaches it. The rest of the chain is ordinary questing.
+local TAMING = { [2] = 6062, [8] = 6062, [6] = 6061, [3] = 6064, [4] = 6063, [11] = 9591, [10] = 9484 }
+local function tames(obs)
+  for _, s in ipairs(wb.spellbook() or {}) do
+    if s.name == "Tame Beast" then return true end
+  end
+  return false
+end
+local function pet_lesson(obs, go)
+  local q = store()
+  local first = TAMING[obs.race]
+  if obs.class ~= 3 or obs.level < 10 or not first or (q.lesson_off and obs.tick < q.lesson_off) then return false end
+  if obs.tick % 40 == 0 then q.tamer = tames(obs) end
+  if q.tamer ~= false then return false end
+  for _, quest in ipairs(obs.quests) do                  -- Under way: the round does the rest.
+    if quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675 then return false end
+  end
+  local who = (wb.quest_givers and wb.quest_givers(first) or {})[1]
+  local spot = who and wb.spawns and (wb.spawns(who.entry, 1) or {})[1]
+  if not spot or (spot.map and spot.map ~= obs.map) then q.lesson_off = obs.tick + 14400 return false end
+  local state = go(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 5)
+  if state == "going" then
+    if not q.lesson_said then wb.log(string.format("to the trainer for Tame Beast at %.0f %.0f", spot.x, spot.y)) end
+    q.lesson_said = true
+    return true
+  end
+  q.lesson_said = nil
+  if state == "stuck" then q.lesson_off = obs.tick + 2400 return false end
+  -- There: talk() takes it when he offers; if he does not, an hour before asking again.
+  q.lesson_tries = (q.lesson_tries or 0) + 1
+  if q.lesson_tries > 40 then q.lesson_off, q.lesson_tries = obs.tick + 14400, 0 end
+  return false
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
@@ -1230,7 +1359,9 @@ function M.step(obs, go)
   if talk(obs) then q.busy = "talk" return true end
   if gather(obs) then q.busy = "gather" return true end
   if use_tools(obs) then q.busy = "tools" return true end
+  if use_rod(obs, go) then q.busy = "rod" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
+  if pet_lesson(obs, go) then q.busy = "lesson" return true end
   if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
