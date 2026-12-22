@@ -107,8 +107,9 @@ function M.step(obs, fields, fit)
   -- Inside a battleground, whatever the stretch: play it out.
   for _, f in ipairs(fields) do
     if obs.map == f.map then
-      d.in_match = f.name
-      f.play.play(obs)
+      if d.in_match ~= f.name then d.in_match, d.entered, d.told = f.name, obs.tick, nil end
+      if not d.told then M.tell_end(obs, f, d) end
+      f.play.play(obs)                    -- Every tick, to the end: it leaves the match itself.
       return true
     end
   end
@@ -130,6 +131,25 @@ function M.step(obs, fields, fit)
   if obs.tick - d.asked > WAIT then finish(obs, d, fields, "no match within 15 minutes") return false end
   field.play.queue(obs, not fit)
   return false                            -- The queue waits; life.lua goes on with the day meanwhile.
+end
+
+-- Once a match is decided: one line from each resident in it, for the leads
+-- who play these fields (who won, by how much, how long, whether a resident
+-- led the side, and its own score). Gathered across residents offline.
+local ALLIANCE_RACES = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+function M.tell_end(obs, f, d)
+  local winner = wb.match_ended and wb.match_ended()
+  if not winner then return end
+  d.told = true
+  local me
+  for _, p in ipairs((wb.scores and wb.scores() or {}).players or {}) do
+    if p.guid == obs.guid then me = p end
+  end
+  local a, h = f.res and wb.world_state(f.res[1]), f.res and wb.world_state(f.res[2])
+  wb.log(string.format("resident: match end %s winner=%s side=%s minutes=%.1f score=%s-%s leader=%s kb=%s hk=%s deaths=%s damage=%s healing=%s objectives=%s",
+    f.name, winner, ALLIANCE_RACES[obs.race] and "alliance" or "horde", (obs.tick - (d.entered or obs.tick)) / MINUTE,
+    tostring(a), tostring(h), tostring(obs.is_leader == true), me and me.killing_blows or "?", me and me.honorable_kills or "?",
+    me and me.deaths or "?", me and me.damage or "?", me and me.healing or "?", me and table.concat(me.objectives or {}, "/") or "?"))
 end
 
 function M.say(obs)
