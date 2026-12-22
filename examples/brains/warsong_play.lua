@@ -7,6 +7,7 @@
 --   warsong.play(obs)          -- true: in a Warsong match, and this tick was used
 --   warsong.heard(peer, text)  -- from on_message: true if it was team chatter
 --   warsong.leave(obs)         -- give up the match or the queue
+--   warsong.input(text)        -- duty: log the duty and how many teammates we know
 --
 -- State lives in memory.warsong; class.lua keeps its own keys in memory.
 --
@@ -737,6 +738,14 @@ function M.duty()
   local n = 0
   for _ in pairs(W.team) do n = n + 1 end
   return W.duty, n
+end
+
+-- `duty` logs the above.
+function M.input(text)
+  if text == "duty" then
+    local duty, known = M.duty()
+    wb.log(string.format("duty %s, %d known", tostring(duty), known))
+  end
 end
 
 return M

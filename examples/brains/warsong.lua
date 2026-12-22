@@ -47,8 +47,5 @@ function on_input(text)
   elseif text == "bench" then memory.benched = "after"
   elseif text == "bench now" then memory.benched = "now" wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting, memory.benched = false, false
-  elseif text == "duty" then
-    local duty, known = warsong.duty()
-    wb.log(string.format("duty %s, %d known", tostring(duty), known))
-  end
+  else warsong.input(text) end
 end
