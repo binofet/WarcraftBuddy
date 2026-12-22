@@ -798,13 +798,15 @@ function M.rest(obs)
     if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
        (not near or u.distance < near.distance) then near = u end
   end
-  if near and (r.moves or 0) < 3 then
+  -- Only before eating: walking off spoils the meal, and the rest keeps its
+  -- one clock (Elnmir rested 64% of a window among the Gnarlpine).
+  if near and not r.ate and (r.moves or 0) < 3 then
     r.moves = (r.moves or 0) + 1
     local dx, dy = obs.x - near.x, obs.y - near.y
     local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
     local go = 45 - d
     wb.move_to(obs.x + dx / d * go, obs.y + dy / d * go, obs.z)
-    r.away, r.since = obs.tick + 24, obs.tick
+    r.away = obs.tick + 24
     wb.log(string.format("resting away from %s (%.0f yd)", near.name or near.entry, near.distance))
     return true
   end
