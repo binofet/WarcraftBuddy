@@ -595,6 +595,23 @@ local function live(obs, side)
     s.hubs = s.hubs or {}
     s.hubs[hub.name] = obs.tick + 2400
   end
+  -- No way to creatures of our level twice in ten minutes: walled in where we
+  -- stand (Dunsyn, 15, by Pyrewood: every spot behind a closed place, 24 times
+  -- stuck in twenty minutes). Back to a town of our level, and afresh from there.
+  local nw = memory.quest and memory.quest.no_way
+  if nw and nw.prev and nw.last - nw.prev < 2400 and not s.retreat then
+    nw.prev = nil
+    local hub = next_hub(obs, side)
+    if hub then
+      s.retreat = { hub = hub, till = obs.tick + 2400 }
+      wb.log("walled in twice: back to " .. hub.name)
+    end
+  end
+  if s.retreat then
+    if obs.tick < s.retreat.till and walk(obs, s.retreat.hub, 25) == "going" then return "travel" end
+    s.retreat = nil
+    quest.fresh(obs)
+  end
   local game = quest.game(obs)
   if game and engage(obs, game) then return "fight" end
   -- Nothing of our level within reach (Elnmir, walled in on Teldrassil until

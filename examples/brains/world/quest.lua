@@ -1374,6 +1374,13 @@ function M.deliver(obs, go)
   return false
 end
 
+-- Start afresh from a town: the places we turned back from and the crowds we
+-- met are forgotten.
+function M.fresh(obs)
+  local q = store()
+  q.been, q.crowds, q.graze, q.graze_off, q.no_way = {}, {}, nil, nil, nil
+end
+
 -- No quest to work on just now: to where creatures of about our level live, of
 -- all those we have seen, the nearest place first. With `easy`, to weaker ones.
 function M.graze(obs, go, easy)
@@ -1425,6 +1432,7 @@ function M.graze(obs, go, easy)
   if q.graze_refused >= 4 then
     q.graze_off, q.graze_refused = obs.tick + 480, 0
     wb.log("no way to creatures of our level from here")
+    q.no_way = { prev = q.no_way and q.no_way.last, last = obs.tick }
     return false
   end
   return true
