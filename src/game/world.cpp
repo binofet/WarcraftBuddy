@@ -526,6 +526,19 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     event.spell = r.u32();
     event.amount = r.u32();
     event.over = r.u32();
+  } else if (opcode == op::SMSG_PERIODICAURALOG) {
+    // One tick of a damage or healing effect over time. Without these a warlock's
+    // recorded damage was a fifth of the scoreboard's, a priest's healing 60% (21 Dec 2026).
+    event.target = r.packed_guid();
+    event.source = r.packed_guid();
+    event.spell = r.u32();
+    if (r.u32() != 1) return false;       // The server sends one effect a packet.
+    uint32_t aura = r.u32();
+    if (aura == 3 || aura == 89) event.kind = CombatEvent::spell_damage;   // Periodic damage, and by percent.
+    else if (aura == 8 || aura == 20) event.kind = CombatEvent::heal;      // Periodic heal, and by percent of health.
+    else return false;                    // Power gains and drains: not damage or healing.
+    event.amount = r.u32();
+    event.over = r.u32();
   } else {
     return false;
   }

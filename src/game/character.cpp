@@ -392,6 +392,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_ATTACKERSTATEUPDATE:
     case op::SMSG_SPELLNONMELEEDAMAGELOG:
     case op::SMSG_SPELLHEALLOG:
+    case op::SMSG_PERIODICAURALOG:
       if (world_.apply_combat(opcode, body, Loop::clock_ms()) &&
           world_.combat_log().back().source == self_.guid &&
           world_.combat_log().back().kind == CombatEvent::melee)

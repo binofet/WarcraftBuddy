@@ -545,6 +545,8 @@ local function deadly(obs, place, within)
   return false
 end
 
+M.deadly = deadly
+
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds, room)
@@ -1237,6 +1239,41 @@ function M.graze(obs, go, easy)
   return true
 end
 
+-- A hunter of ten without Tame Beast fights alone: to the trainer who starts
+-- the chain that teaches it. The rest of the chain is ordinary questing.
+local TAMING = { [2] = 6062, [8] = 6062, [6] = 6061, [3] = 6064, [4] = 6063, [11] = 9591, [10] = 9484 }
+local function tames(obs)
+  for _, s in ipairs(wb.spellbook() or {}) do
+    if s.name == "Tame Beast" then return true end
+  end
+  return false
+end
+local function pet_lesson(obs, go)
+  local q = store()
+  local first = TAMING[obs.race]
+  if obs.class ~= 3 or obs.level < 10 or not first or (q.lesson_off and obs.tick < q.lesson_off) then return false end
+  if obs.tick % 40 == 0 then q.tamer = tames(obs) end
+  if q.tamer ~= false then return false end
+  for _, quest in ipairs(obs.quests) do                  -- Under way: the round does the rest.
+    if quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675 then return false end
+  end
+  local who = (wb.quest_givers and wb.quest_givers(first) or {})[1]
+  local spot = who and wb.spawns and (wb.spawns(who.entry, 1) or {})[1]
+  if not spot or (spot.map and spot.map ~= obs.map) then q.lesson_off = obs.tick + 14400 return false end
+  local state = go(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 5)
+  if state == "going" then
+    if not q.lesson_said then wb.log(string.format("to the trainer for Tame Beast at %.0f %.0f", spot.x, spot.y)) end
+    q.lesson_said = true
+    return true
+  end
+  q.lesson_said = nil
+  if state == "stuck" then q.lesson_off = obs.tick + 2400 return false end
+  -- There: talk() takes it when he offers; if he does not, an hour before asking again.
+  q.lesson_tries = (q.lesson_tries or 0) + 1
+  if q.lesson_tries > 40 then q.lesson_off, q.lesson_tries = obs.tick + 14400, 0 end
+  return false
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
@@ -1245,6 +1282,7 @@ function M.step(obs, go)
   if gather(obs) then q.busy = "gather" return true end
   if use_tools(obs) then q.busy = "tools" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
+  if pet_lesson(obs, go) then q.busy = "lesson" return true end
   if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
