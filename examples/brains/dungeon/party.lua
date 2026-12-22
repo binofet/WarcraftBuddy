@@ -1136,6 +1136,8 @@ function on_input(text)
   elseif text == "go" then memory.resting_order = nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
+  elseif text == "shop" then   -- to anyone: go to the smith again now, even if just there
+    memory.traded, memory.drew, memory.shop = nil, nil, nil
   elseif text == "shops" then   -- logs the smith nearest us and who sells water and arrows by it
     local smith = (wb.services(4096, 0, 1) or {})[1]
     if not smith then wb.log("shops: no smith on this map") return end

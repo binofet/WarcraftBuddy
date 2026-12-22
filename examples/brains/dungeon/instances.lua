@@ -56,7 +56,7 @@ M.instances.dm = {
 
 -- The first member leads and tanks.
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "rfc" },
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
 }
 
