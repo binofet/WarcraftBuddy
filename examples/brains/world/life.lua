@@ -73,7 +73,10 @@ local function recover(obs)
   -- or lies where we were just killed twice.
   -- Settled once: on the way to one of the two the distances change.
   if s.far == nil and corpse then s.far = corpse.distance > 400 end
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or s.far or (memory.errands and memory.errands.broken)))
+  -- Dead again soon after: whatever did it stands by the body. Up to level 20 the
+  -- healer's sickness lasts minutes, cheaper than a third death there.
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or
+               (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- A minute after the healer without reaching it: walk to the body, then try once more.
   local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map
@@ -263,10 +266,31 @@ local function loot(obs)
   -- The corpse keeps its sparkle for a moment after it has been emptied (or
   -- another's claim refused): once answered, leave it be.
   local last = obs.loot
+  -- obs.free_slots counts a quiver's slots too: a loot that ends with nothing
+  -- taken and something left says the bags are full, until something is gone.
+  local packed = 0                       -- The backpack itself, slots 23 to 38.
+  for _, item in ipairs(obs.items) do
+    if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
+  end
+  if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id and
+     packed >= 16 then
+    s.full_id = last.id
+    if not memory.bags_full then wb.log("bags full, though free_slots says " .. obs.free_slots) end
+    memory.bags_full = #obs.items
+  end
+  if memory.bags_full and #obs.items < memory.bags_full then memory.bags_full = nil end
   if last and last.guid and (last.stage == "failed" or last.stage == "done" and (last.left == 0 or (s.looted[last.guid] or 0) >= 2)) then
     s.looted[last.guid] = 9
   end
   for _, unit in ipairs(obs.units) do
+    -- Twenty seconds for one corpse at most: one in deep water may never be reached.
+    s.loot_from = s.loot_from or {}
+    if unit.lootable and unit.distance < 30 and not s.loot_from[unit.guid] then s.loot_from[unit.guid] = obs.tick end
+    if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 and obs.tick - s.loot_from[unit.guid] > 80 then
+      s.looted[unit.guid] = 9
+      wb.log("leaving a corpse we cannot reach")
+      if obs.moving then wb.stop() end
+    end
     if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 then
       if unit.distance > 4 then
         if not obs.moving then

@@ -37,7 +37,10 @@ class Mover {
   ~Mover() { loop_.cancel(timer_); }
 
   // The server placed us: login, teleport, map change. Ends any move quietly.
-  void place(uint64_t guid, const Vec3& position, float orientation);
+  // new_map: we arrived on another map. A root from the old one does not follow us there, and
+  // the server sends no unroot for it (Alterac, 21 Dec 2026: a priest stood rooted in the
+  // starting cave for a whole match).
+  void place(uint64_t guid, const Vec3& position, float orientation, bool new_map = false);
   // The connection is gone: forget the body without sending anything.
   void reset();
   void set_speed(Speed which, float yards_per_second) { speeds_[which] = yards_per_second; }

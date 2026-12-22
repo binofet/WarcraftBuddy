@@ -22,6 +22,14 @@ local side = {
     { name = "Kharanos", map = 0, x = -5605, y = -480, z = 397, from = 5, to = 11 },
     { name = "Dolanaar", map = 1, x = 9823, y = 966, z = 1308, from = 5, to = 11 },
     { name = "Azure Watch", map = 530, x = -4185, y = -12510, z = 45, from = 5, to = 11 },
+    -- Next, by their innkeepers (brain input inns). Darkshore waits for the
+    -- boat: Teldrassil has no way there on foot.
+    { name = "Sentinel Hill", map = 0, x = -10653, y = 1167, z = 35, from = 10, to = 20 },
+    { name = "Thelsamar", map = 0, x = -5378, y = -2974, z = 323, from = 10, to = 20 },
+    { name = "Blood Watch", map = 530, x = -2059, y = -11897, z = 46, from = 10, to = 20 },
+    { name = "Lakeshire", map = 0, x = -9224, y = -2157, z = 64, from = 15, to = 25 },
+    { name = "Darkshire", map = 0, x = -10516, y = -1161, z = 28, from = 19, to = 30 },
+    { name = "Menethil Harbor", map = 0, x = -3828, y = -832, z = 10, from = 20, to = 30 },
   },
 }
 
@@ -50,6 +58,11 @@ function on_input(text)
     for _, u in ipairs(memory.shown.units) do
       wb.log(string.format("why %s %d lvl %d %.0fyd wanted=%s fair=%s npc=%d flags=%d dyn=%d", u.name or "?", u.entry, u.level,
         u.distance, tostring(kinds[u.entry]), tostring(quest.fair(memory.shown, u)), u.npc_flags, u.unit_flags, u.dynamic_flags))
+    end
+  elseif text == "inns" then               -- Every friendly innkeeper on this map: where the towns are.
+    for _, n in ipairs(wb.services(0x10000, 0, 60) or {}) do
+      wb.log(string.format("inn %s %d at %d %.0f %.0f %.0f, %.0f yd", wb.creature_name(n.entry) or "?", n.entry,
+                           memory.shown.map, n.x, n.y, n.z, n.distance))
     end
   elseif string.find(text, "^route ") then  -- "route x y z cx cy": how near the way there passes to cx cy.
     local n = {}

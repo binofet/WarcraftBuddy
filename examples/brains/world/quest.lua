@@ -305,11 +305,37 @@ local function turn_in(obs, npc, id)
   return true
 end
 
+-- Places the paths cannot reach yet: Thunder Bluff's top, above lifts (no
+-- transports in the harness). A quest handed in only there is not worth taking.
+local OUT_OF_REACH = { { map = 1, x1 = -1500, x2 = -950, y1 = -350, y2 = 350, z = 80 } }
+local function out_of_reach(map, p)
+  for _, box in ipairs(OUT_OF_REACH) do
+    if map == box.map and p.x > box.x1 and p.x < box.x2 and p.y > box.y1 and p.y < box.y2 and (p.z or 0) > box.z then
+      return true
+    end
+  end
+  return false
+end
+local function ends_aloft(id)
+  local any, all = false, true
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+    if who.ender then
+      for _, p in ipairs((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 4) or {}) do
+        any = true
+        if not out_of_reach(1, p) then all = false end
+      end
+    end
+  end
+  return any and all
+end
+
 local function acceptable(obs, id, level)
   local q = store()
+  if obs.map == 1 and ends_aloft(id) then return false end
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
   if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
+  if level and level > 0 and level <= obs.level - 6 then return false end     -- Grey: next to nothing.
   return not level or level <= obs.level + 3
 end
 
@@ -407,12 +433,28 @@ local function gather(obs)
   if q.opening and obs.tick - q.opening < 40 and last and (last.stage == "sent" or last.stage == "started") then return true end
   for _, object in ipairs(obs.objects) do
     local tried = q.opened[object.guid]
-    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and obs.free_slots > 0 then
+    q.kinds = q.kinds or {}
+    local kind = q.kinds[object.entry]
+    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and
+       not (kind and kind.till and obs.tick < kind.till) and obs.free_slots > 0 and not memory.bags_full then
       local walked = up_to(obs, object, 4)
       if walked == "no" then
         q.opened[object.guid] = obs.tick + 2400
         return false
       elseif walked == "there" then
+        -- Three tries that the server never answers or that leave it as it was: twenty minutes without.
+        q.opens = q.opens or {}
+        q.opens[object.guid] = (q.opens[object.guid] or 0) + 1
+        if q.opens[object.guid] > 3 then
+          q.opened[object.guid], q.opens[object.guid] = obs.tick + 4800, nil
+          wb.log("leaving an object that gives nothing: " .. (object.name or object.entry))
+          -- Two of a kind that gave nothing: that kind is not for us now.
+          q.kinds[object.entry] = q.kinds[object.entry] or { n = 0 }
+          local k = q.kinds[object.entry]
+          k.n = k.n + 1
+          if k.n >= 2 then k.till, k.n = obs.tick + 4800, 0 end
+          return false
+        end
         wb.use_object(object.guid)
         q.opening = obs.tick
         q.opened[object.guid] = obs.tick + 60
@@ -858,9 +900,11 @@ local function round(obs, go)
   if not goal then
     local least
     for _, quest in ipairs(obs.quests) do
-      if not quest.failed and not shelved(obs, quest) then
+      local facts = not quest.complete and wb.quest(quest.id)
+      -- Grey work pays next to nothing: not worth a walk across a spent zone.
+      local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6
+      if not quest.failed and not grey and not shelved(obs, quest) then
         -- Work above our level waits while there is easier work: 60 yards a level.
-        local facts = not quest.complete and wb.quest(quest.id)
         -- A finished one draws us back, more with every minute it is carried about.
         q.ready = q.ready or {}
         if quest.complete then q.ready[quest.id] = math.min(q.ready[quest.id] or obs.tick, obs.tick) else q.ready[quest.id] = nil end
@@ -927,7 +971,8 @@ local function round(obs, go)
     q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
   local wait = state == "stuck" and 2400 or 720
-  if goal.complete and state == "there" then      -- Still ours when we come again: rarer each time, to an hour.
+  -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
+  if goal.complete and (state == "there" or state == "stuck") then
     q.vain = q.vain or {}
     q.vain[goal.quest] = (q.vain[goal.quest] or 0) + 1
     wait = math.min(720 * 3 ^ (q.vain[goal.quest] - 1), 14400)

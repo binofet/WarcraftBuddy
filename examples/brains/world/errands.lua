@@ -378,7 +378,10 @@ local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
   local arm, least = condition(obs)
-  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
+  -- A quiver's slots count as free but take only arrows: life.lua sets
+  -- memory.bags_full when the bags refuse loot.
+  local full = obs.free_slots <= 2 or memory.bags_full
+  if spoils > 0 and full then n.sell = "urgent"
   elseif spoils > 0 and arm < 0.2 or m.unpaid and spoils >= 3 then n.sell = "strong"
   elseif spoils >= 4 then n.sell = "weak" end
   -- Three pieces of armour gone: one creature of our own level is too much now,
@@ -480,11 +483,19 @@ local function finish(obs, job, rest_ticks)
   return true
 end
 
+-- Gear broken and the mender out of reach on foot: home by hearthstone, where
+-- the inn's town has one (Elntok, everything at 0, died five times in twenty
+-- minutes beside Frostmane camps with 25 silver and both Kharanos menders refused).
+local function homeward(obs, job)
+  if job.wanted.repair ~= "urgent" then return false end
+  return travel.home(obs, "no way to a mender from " .. string.format("%.0f %.0f", obs.x, obs.y))
+end
+
 local function give_up(obs, job, why)
   wb.log("errand to " .. (job.name or job.entry) .. " given up: " .. why)
   for need in pairs(job.wanted) do state().cool[need] = obs.tick + 720 end
   finish(obs, job, 2400)
-  return false
+  return homeward(obs, job)
 end
 
 -- What to spend scarce coppers on first: 0 for what hurts, 1 for what heals or
@@ -661,6 +672,7 @@ end
 function M.step(obs, keep, reach)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then return false end
+  if travel.homing(obs) then return true end
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
   local job = m.job
@@ -697,7 +709,8 @@ function M.step(obs, keep, reach)
       local short = last and math.sqrt((last[1] - npc.x) ^ 2 + (last[2] - npc.y) ^ 2 + (last[3] - npc.z) ^ 2) or 0
       if route and route.partial and short > 10 then
         wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
-        return not finish(obs, job, 14400)                    -- An hour: a mountain does not move.
+        finish(obs, job, 14400)                               -- An hour: a mountain does not move.
+        return homeward(obs, job)
       end
       -- A lesson or a repair is worth as long a walk as it would be on a straight road.
       local worth = 0
@@ -706,7 +719,8 @@ function M.step(obs, keep, reach)
       end
       if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
         wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
-        return not finish(obs, job, 2400)
+        finish(obs, job, 2400)
+        return homeward(obs, job)
       end
     elseif not unit and not job.measured then
       job.steps = obs.moving and (job.steps or 0) + 1 or 0

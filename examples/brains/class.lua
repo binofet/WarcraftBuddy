@@ -645,9 +645,12 @@ function M.fight(o, e)
   end
   local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
   -- Advice, then friends, before the next step: a step ordered now would cancel
-  -- the cast.
+  -- the cast. Not while closing on something out of reach: the walk comes
+  -- first, as for the rotation, or an advised character stands and casts
+  -- where it should be walking in (21 Dec on ab: advised mages fought 21% of
+  -- the time against 28%).
   if not c.waiting and not is_mounted() then
-    if advised() then return true end
+    if not c.closing and advised() then return true end
     if cls.support and (obs.tick % 2 == 0 or c.closing or holding()) and cls.support(c) then
       if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
       return true

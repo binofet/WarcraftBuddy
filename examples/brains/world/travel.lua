@@ -11,6 +11,7 @@ local M = {}
 local PROGRESS_TICKS = 24     -- six seconds without moving two yards: blocked
 local REPLAN_TICKS = 60       -- ask for the route again this often on the way
 local GIVE_UP = 5             -- blocked this many times in a row on one journey
+local NEARER_TICKS = 240      -- a minute moving without coming ten yards nearer: going round in circles
 
 -- A place off a map has no height of its own: tried in turn above and below.
 local HEIGHTS = { 0 }
@@ -104,30 +105,43 @@ end
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
 local function trapped(obs, s)
   local t = s.trap
-  if t and flat(t.x, t.y, obs.x, obs.y) < 25 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
+  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
   else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
   t.at = obs.tick
-  if t.n < 3 or wb.cooldown(HOME_SPELL) > 0 then return false end
+  if t.n < 3 then return false end
+  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.trap = nil return true end
+  return false
+end
+
+-- The hearthstone, when it is ready: true when the cast has begun.
+function M.home(obs, why)
+  if obs.in_combat or wb.cooldown(HOME_SPELL) > 0 then return false end
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
-      wb.log(string.format("no way off %.0f %.0f %.0f: the hearthstone", obs.x, obs.y, obs.z))
+      wb.log(why .. ": the hearthstone")
       wb.stop()
       wb.use_item(item.guid)
-      s.homing, s.trap = obs.tick, nil
+      state().homing = obs.tick
       return true
     end
   end
   return false
 end
 
+-- True while the hearthstone is being cast: the caller holds still.
+function M.homing(obs)
+  local s = state()
+  if not s.homing then return false end
+  if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
+     (obs.casting_spell or obs.tick - s.homing < 6) then return true end
+  s.homing = nil
+  return false
+end
+
 function M.to(obs, place, within)
   local s = state()
   within = within or 5
-  if s.homing then                                -- Ten seconds' cast: hold still.
-    if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
-       (obs.casting_spell or obs.tick - s.homing < 6) then return "going" end
-    s.homing = nil
-  end
+  if M.homing(obs) then return "going" end        -- Ten seconds' cast: hold still.
   if place.map and place.map ~= obs.map then return "stuck" end   -- no transports in the harness yet
   local left = M.distance(obs, place)
   if left <= within and (not place.z or math.abs(place.z - obs.z) < 12) then
@@ -136,14 +150,46 @@ function M.to(obs, place, within)
   end
   local fresh = not s.x or flat(s.x, s.y, place.x, place.y) > 3 or obs.tick < s.called or obs.tick - s.called > 40
   if fresh then
+    -- The same goal asked for again (a vendor a few yards on, after a fight)
+    -- keeps the count of fruitless minutes: Elnmir's errand restarted every
+    -- three minutes and so never reached the second.
+    local again = s.last_x and flat(s.last_x, s.last_y, place.x, place.y) < 40 and
+                  obs.tick - (s.circled or -1e9) < 1200
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
+    s.best, s.best_at = math.huge, obs.tick
+    if not again or not s.circles then s.circles = 0 end
+    s.last_x, s.last_y = place.x, place.y
   elseif obs.tick - s.called > 2 then
     -- Something else had the body in between: that was no failure to move.
     s.at_x, s.at_y, s.at, s.sent = obs.x, obs.y, obs.tick, nil
+    s.best, s.best_at = math.huge, obs.tick
   end
   s.called = obs.tick
+  -- Coming nearer counts height too: a lift ride goes straight up.
+  local gap = place.z and math.sqrt(left ^ 2 + (place.z - obs.z) ^ 2) or left
+  if not s.best then s.best, s.best_at, s.circles = gap, obs.tick, 0 end   -- a journey begun before a reload
   if left < s.nearest - 15 then s.nearest, s.blocked = left, 0 end
+  -- Walking to and fro moves us, so the two-yard check never fires: count
+  -- what matters, coming nearer. Once, step aside and ask the way again;
+  -- the second time, give up.
+  if gap < s.best - 10 then s.best, s.best_at = gap, obs.tick end
+  if obs.tick - s.best_at > NEARER_TICKS then
+    s.circles, s.circled = s.circles + 1, obs.tick
+    wb.log(string.format("no nearer to %.0f %.0f for a minute at %d %.0f %.0f (%.0f yd left)",
+                         place.x, place.y, obs.map, obs.x, obs.y, left))
+    if s.circles >= 2 then
+      if obs.moving then wb.stop() end
+      s.x = nil
+      -- Three walks in a row out of one place that never got nearer: home by
+      -- hearthstone (Elnmir in Ban'ethil Barrow, full bags, Dolanaar 540 yd off).
+      if trapped(obs, s) then return "going" end
+      return "stuck"
+    end
+    s.best, s.best_at, s.sent = gap, obs.tick, nil
+    sidestep(obs, s)
+    return "going"
+  end
   if flat(obs.x, obs.y, s.at_x, s.at_y) > 2 then
     s.at_x, s.at_y, s.at = obs.x, obs.y, obs.tick
   elseif obs.tick - s.at > PROGRESS_TICKS then
