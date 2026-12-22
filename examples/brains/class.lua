@@ -619,6 +619,9 @@ function M.fight(o, e)
   begin(o, e)
   local cls = class_of()
   if not cls then return false end
+  -- Taming: the beast hits us for the whole channel, and a turn, a swing or a
+  -- shot of ours would break it. Let it run.
+  if obs.casting_spell and obs.casting_spell == c.known("Tame Beast") then return true end
   if drink() then return true end
   local ranged = cls.ranged
   if type(ranged) == "function" then ranged = ranged(c) end
@@ -741,15 +744,24 @@ local function companion_up()
   return press(companions[own_number() % #companions + 1], nil, "companion")
 end
 
--- A beast this hunter may tame: its kind allows it, and it is no higher than we are.
+-- Another creature within `yards` of this one, that would join the fight while we tame it.
+local function crowded(u, yards)
+  for _, o in ipairs(obs.units) do
+    if o ~= u and not o.is_player and not o.dead and o.hostile and (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < yards * yards then return true end
+  end
+  return false
+end
+
+-- A beast this hunter may tame: its kind allows it, it is no higher than we
+-- are, not elite, and alone. The highest such level, then the nearest.
 local function wild_beast()
   local best
   local skip = memory.tame_skip or {}
   for _, u in ipairs(obs.units) do
-    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.distance < 60
-       and not skip[u.guid] and (not best or u.distance < best.distance) then
+    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.distance < 60 and not skip[u.guid]
+       and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
       local kind = wb.creature(u.entry)
-      if kind and kind.tameable and kind.type == 1 then best = u end
+      if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
     end
   end
   return best
