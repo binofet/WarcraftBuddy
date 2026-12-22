@@ -420,6 +420,8 @@ local function live(obs, side)
   if gather.step(obs) then return "loot" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
+  -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
+  if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
   if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if earn(obs, side) then return "earn" end
