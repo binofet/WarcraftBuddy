@@ -19,6 +19,10 @@ local field = include("field")
 local camp = include("camp")
 local combat = include("combat")
 local class = include("class")
+-- Free time out of his party: Tirion's artisan (artisan.lua), switched on by
+-- the input "artisan on". Without that file the companions only stand by.
+local has_artisan, artisan = pcall(include, "artisan")
+if not has_artisan then artisan = nil end
 
 local HEALERS = { [2] = true, [5] = true }   -- paladin, priest; a druid deals damage here
 local me = string.lower(wb.name)
@@ -295,6 +299,7 @@ function decide(obs)
     end
   end
   if not leader then
+    if artisan and artisan.step(obs, foes) then return end
     -- Not in his party: stand where we are; only defend ourselves.
     if memory.with then memory.with = nil say(obs, "not in the leader's party: standing by") end
     local on_me
@@ -339,6 +344,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if artisan and artisan.input(text) then return end
   local words = {}
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
   if words[1] == "leader" and words[2] then
