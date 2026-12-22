@@ -356,13 +356,15 @@ end
 -- quarter harder than ours and leaves money over, or nil.
 local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
 local function better_arm(obs, m, npc)
-  if not FIGHTER[obs.class] or not npc.arms then return nil end
+  if not (FIGHTER[obs.class] or CASTER[obs.class]) or not npc.arms then return nil end
   local best, most
+  -- A hunter lives by the bow, a priest, mage or warlock out of mana by the
+  -- wand, the others by what is in the main hand.
+  local lives_by = (obs.class == 3 or CASTER[obs.class]) and 17 or 15
   for _, arm in ipairs(npc.arms) do
     local f = wb.item(arm.entry)
     local slot = f and arm.price > 0 and arm.price <= purse(obs, m) * 0.6 and improves(obs, arm.entry)
-    -- A hunter lives by the bow, the others by what is in the main hand.
-    if slot == (obs.class == 3 and 17 or 15) then
+    if slot == lives_by and (not CASTER[obs.class] or f.subclass == 19) then
       local held = worn_in(obs, slot)
       local ours = held and wb.item(held.entry)
       local dps = f.dps or 0
