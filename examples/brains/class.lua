@@ -640,16 +640,18 @@ local function drink()
   return true
 end
 
--- Channelling Tame Beast (a channel shows in wb.channeling(), not in
--- obs.casting_spell), or it launched a moment ago and the channel is not
--- shown yet.
+-- Taming: channelling a spell whose name begins with "Tame" (a channel shows
+-- in wb.channeling(), not in obs.casting_spell), or one pressed in the last
+-- second whose channel is not shown yet.
+local function tames(id)
+  local f = type(id) == "number" and id > 0 and fact(id)
+  return f ~= nil and f ~= false and string.sub(f.name, 1, 4) == "Tame"
+end
 local function taming()
-  local id = c.known("Tame Beast")
-  if not id then return false end
-  if (wb.channeling and wb.channeling() == id) or obs.casting_spell == id then return true end
+  -- Tame Beast, or a quest's Taming Rod (Tame Large Crag Boar, Tame Webwood Lurker...).
+  if (wb.channeling and tames(wb.channeling())) or tames(obs.casting_spell) then return true end
   local last = obs.presses[1]
-  return last ~= nil and last.spell == id and last.stage ~= "failed" and last.stage ~= "unknown"
-         and memory.pressed_at ~= nil and obs.tick >= memory.pressed_at and obs.tick - memory.pressed_at < 4
+  return last ~= nil and tames(last.spell) and last.stage ~= "failed" and last.stage ~= "unknown" and (last.age or 99) < 1.2
 end
 
 -- For a policy: whether this character is taming a beast, so that it takes no
