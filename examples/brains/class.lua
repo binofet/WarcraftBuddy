@@ -47,7 +47,7 @@ local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue",
 -- Dead (23), pacified (98), silenced (104) and stunned (108) say nothing about the spell either.
 local PASSING = { [23] = true, [26] = true, [34] = true, [40] = true, [47] = true, [51] = true, [62] = true,
                   [85] = true, [93] = true, [97] = true, [98] = true, [104] = true, [105] = true, [108] = true, [128] = true,
-                  [134] = true }
+                  [134] = true, [64] = true }   -- 64: not while mounted; settle dismounts
 
 local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
@@ -128,6 +128,12 @@ end
 -- launch starts its cooldown. Sets c.free: the global cooldown has run out.
 local function settle()
   local last = obs.presses[1]
+  -- Refused for being in the saddle (reason 64), whoever pressed it (the
+  -- policy's food and drink too): get down, and the next press can land.
+  if last and last.stage == "failed" and last.reason == 64 and last.id ~= memory.saddle_seen then
+    memory.saddle_seen = last.id
+    if is_mounted() then wb.dismount() end
+  end
   memory.shy, memory.cool, memory.fails = memory.shy or {}, memory.cool or {}, memory.fails or {}
   if last and last.spell == memory.pressed_spell and memory.settled ~= memory.pressed_at then
     if last.stage == "failed" then
@@ -816,8 +822,10 @@ end
 -- Gets on the fastest mount known when a long run lies ahead and no enemy is
 -- near. The decision is remembered for a few seconds, because we have to
 -- stop to cast it and the run it was made for is then no longer under way.
+local upkeep_due   -- below, with the pets
+
 local function mount_up()
-  if not mount or obs.in_combat or is_mounted() then return false end
+  if not mount or obs.in_combat or is_mounted() or upkeep_due() then return false end
   -- Mounting drops a battleground flag.
   if c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
   local wanted = memory.mounting and obs.tick >= memory.mounting and obs.tick - memory.mounting < 16
@@ -949,6 +957,21 @@ local function pet_resting()
   return at ~= nil and obs.tick >= at and obs.tick - at < 2400
 end
 
+-- Something to see to before riding on, none of it possible from the saddle:
+-- hurt, short of mana, or a hunter or warlock without its pet. Hunters stood
+-- mounted in town, petless, their food refused (22 Dec, brawl).
+upkeep_due = function()
+  if c.hp < 0.6 then return true end
+  if obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power / obs.max_power < 0.5 then return true end
+  -- Two minutes to bring one out; after that a hunter without one may ride.
+  local fresh = not memory.petless or obs.tick < memory.petless or obs.tick - memory.petless < 480
+  if (obs.class == 3 or obs.class == 9) and wb.pet and not wb.pet() and fresh and not pet_resting() then
+    if c.known("Call Pet") or c.known("Revive Pet") then return true end
+    for _, name in ipairs(DEMONS) do if c.known(name) then return true end end
+  end
+  return false
+end
+
 -- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
 local function pet_up()
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
@@ -1061,7 +1084,14 @@ function M.rest(o)
   if c.waiting then return casting_still() end
   if not c.free then return false end
   c.closing, c.ranged = false, false
-  if is_mounted() then return false end   -- nothing can be cast from the saddle
+  -- Nothing can be cast from the saddle: get down when something needs seeing to.
+  if is_mounted() then
+    if upkeep_due() and not obs.moving then
+      wb.dismount()
+      return true
+    end
+    return false
+  end
   return (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
 end
 
@@ -1090,7 +1120,8 @@ function M.pet_errand(o)
     casting_still()
     return true
   end
-  if c.free and not is_mounted() then pet_up() end
+  if is_mounted() then wb.dismount()   -- nothing to call or tame from the saddle
+  elseif c.free then pet_up() end
   return true
 end
 

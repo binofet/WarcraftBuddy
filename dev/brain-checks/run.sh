@@ -44,6 +44,7 @@ check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
 check "priest and druid alone: mana kept for heals" "$here/reserve.lua"
 check "the vanity companion: never with a foe about" "$here/companion.lua"
+check "the saddle: down to eat, drink or call a pet" "$here/saddle.lua"
 check "resident: its town's inn, bound once" "$here/resident.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 exit $bad
