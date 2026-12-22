@@ -79,6 +79,7 @@ function decide(obs)
     wb.set_pvp(true)
     memory.flagged_at = obs.tick
   end
+  if class.taming and class.taming(obs) then return end   -- A taming channel: no step, no press.
   local mine = alliance(obs.race)
   local field = memory.field or FIELD
 
