@@ -375,8 +375,8 @@ end
 
 -- Out of Quel'Thalas when no town on it is for us any more: the orb of
 -- translocation in Silvermoon to the Undercity's ruins (Dunnus, 21, at 733 xp an
--- hour in the Ghostlands). Off until a first trip has been watched.
-M.orb_ok = { Dunnus = true }      -- First trip watched with Thrall.
+-- hour in the Ghostlands).
+-- Dunnus's trip, watched with Thrall: map 530 to 0 in two seconds (13:22).
 local ORB = { entry = 184502, map = 530, x = 10032, y = -7000, z = 61 }
 local function outgrown(obs, side)
   if obs.map ~= ORB.map then return false end
@@ -387,7 +387,7 @@ local function outgrown(obs, side)
 end
 local function leave_by_orb(obs, side, walk)
   local s = memory.life
-  if not (M.orb_ok and M.orb_ok[wb.name]) or s.orb_failed or obs.in_combat or not outgrown(obs, side) then return false end
+  if s.orb_failed or obs.in_combat or not outgrown(obs, side) then return false end
   if not s.orb_said then s.orb_said = true wb.log("no town here for us: to the orb in Silvermoon") end
   local d = math.sqrt((ORB.x - obs.x) ^ 2 + (ORB.y - obs.y) ^ 2)
   if d > 6 then return walk(obs, ORB, 4) == "going" end
