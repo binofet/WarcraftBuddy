@@ -334,20 +334,58 @@ end
 -- The family purse's own memory (see M.heard and post below).
 local MAILBOX = 19                     -- a game object's type
 local function post_state(m)
-  m.post = m.post or { boxes = {}, owed = {} }
+  if not m.post then
+    -- Mailboxes seen before a restart (wb.kept, where the binary has it):
+    -- places only, no ticks, which start over.
+    local boxes = {}
+    local k = wb.kept and wb.kept() or {}
+    local kept = type(k.errands) == "table" and type(k.errands.mailboxes) == "table" and k.errands.mailboxes or {}
+    for key, b in pairs(kept) do
+      if type(b) == "table" and b.map and b.x and b.y and b.z then
+        boxes[key] = { key = key, map = b.map, x = b.x, y = b.y, z = b.z }
+      end
+    end
+    m.post = { boxes = boxes, owed = {} }
+  end
   return m.post
+end
+
+-- Writes the known mailboxes under k.errands, leaving the other files' keys
+-- (k.quest and so on) as they are: there is one kept table per character.
+local function keep_boxes(p)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  k.errands = type(k.errands) == "table" and k.errands or {}
+  k.errands.mailboxes = {}
+  for key, b in pairs(p.boxes) do k.errands.mailboxes[key] = { map = b.map, x = b.x, y = b.y, z = b.z } end
+  wb.keep(k)
 end
 
 function M.see(obs)
   local m = state()
   m.tick = obs.tick
+  -- Killed on the way to a trader, well short of him: not chosen from afar
+  -- again at this level (Dunbel, 16, died twice walking 900 yd to one).
+  if (obs.dead or obs.ghost) and m.job and not m.job.fell then
+    m.job.fell = true
+    local npc = m.npcs[m.job.entry]
+    if npc and npc.map == obs.map and travel.distance(obs, npc) > 60 then
+      npc.killed_on_way = obs.level
+      wb.log(string.format("died on the way to %s, %.0f yd short: not from afar again at this level", m.job.name or m.job.entry, travel.distance(obs, npc)))
+      m.cool[m.job.entry] = obs.tick + 2400                  -- As finish() does, which is further down.
+      m.job = nil
+    end
+  end
   look_up(obs, m)
   if obs.tick % 8 == 0 then
     local p = post_state(m)
     for _, o in ipairs(obs.objects) do
       if o.type == MAILBOX then
         local key = obs.map .. ":" .. math.floor(o.x / 20) .. ":" .. math.floor(o.y / 20)
-        if not p.boxes[key] then p.boxes[key] = { key = key, map = obs.map, x = o.x, y = o.y, z = o.z } end
+        if not p.boxes[key] then
+          p.boxes[key] = { key = key, map = obs.map, x = o.x, y = o.y, z = o.z }
+          keep_boxes(p)
+        end
       end
     end
   end
@@ -545,7 +583,9 @@ end
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
   for entry, npc in pairs(m.npcs) do
-    if npc.map == obs.map and not npc.camp and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
+    -- One that killed us on the way at this level is for when we are near (see M.step).
+    local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and travel.distance(obs, npc) > 150
+    if npc.map == obs.map and not npc.camp and not deadly_way and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
         local reach = how == "weak" and NEARBY or (how == "urgent" and (need == "food" or need == "drink") and 900) or REACH[need]
@@ -840,6 +880,7 @@ local function to_box(obs, p, within)
   local how = travel.to(obs, b, 3)
   if how == "stuck" or how == "there" then
     p.boxes[b.key] = nil                               -- Not there, or no way: forget it.
+    keep_boxes(p)
     return nil
   end
   return true
@@ -965,6 +1006,13 @@ function M.step(obs, keep, reach)
       local worth = 0
       for need, how in pairs(job.wanted) do
         if how ~= "weak" then worth = math.max(worth, REACH[need]) end
+      end
+      -- A way past where we died at this level is not taken for an errand.
+      local fall = route and travel.past_falls and travel.past_falls(obs, route.points)
+      if fall then
+        wb.log(string.format("errand to %s dropped: the way passes where we died, %.0f %.0f", job.name or job.entry, fall.x, fall.y))
+        finish(obs, job, 2400)
+        return homeward(obs, job)
       end
       if route and route.length > math.max(travel.distance(obs, npc) * 2.5 + 150, worth) then
         wb.log(string.format("errand to %s dropped: %.0f yards on foot", job.name or job.entry, route.length))
