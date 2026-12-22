@@ -21,6 +21,10 @@ s=open(src).read(); i=s.index('local KITS = {'); j=s.index('local AURAS',i)
 print(s[:i]+'local KITS = {'+',\n'.join(kits)+'}\n'+s[j:])
 P
 bad=0
+# Names no file assigns and the sandbox does not give: a local used above its declaration, a typo.
+cc -O1 -I "$lua" "$here/globals.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$t/globals" -lm 2>/dev/null || exit 2
+if "$t/globals" $(find "$B" -name '*.lua') > "$t/out" 2>&1; then echo "ok    no undeclared names"
+else echo "FAIL  undeclared names"; head -12 "$t/out"; bad=1; fi
 check() {   # check <name> <script>
   if timeout 120 "$t/runner" "$2" "$B" > "$t/out" 2>&1; then echo "ok    $1"
   else echo "FAIL  $1"; grep -E 'ERROR|WRONG|failed|\.lua:' "$t/out" | head -8; bad=1; fi
@@ -43,4 +47,7 @@ check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
 check "priest and druid alone: mana kept for heals" "$here/reserve.lua"
+check "the vanity companion: never with a foe about" "$here/companion.lua"
+check "the saddle: down to eat, drink or call a pet" "$here/saddle.lua"
+check "resident: its town's inn, bound once" "$here/resident.lua"
 exit $bad
