@@ -128,6 +128,11 @@ moves = {}
 expect(artisan.step(obs({ vein("Copper Vein", 20, "f110000000000033") }, { free_slots = 1 })) == false and #moves == 0,
        "bags full: gathering ends", #moves)
 
+-- The report names the professions with their values.
+said = {}
+artisan.input("artisan report")
+expect(string.find(said[#said] or "", "artisan: skills Mining 100/225", 1, true) ~= nil, "the report gives the professions", said[#said])
+
 -- Off again: nothing.
 artisan.input("artisan off")
 moves = {}
