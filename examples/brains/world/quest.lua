@@ -1029,6 +1029,12 @@ local function use_rod(obs, go)
   local q = store()
   q.used = q.used or {}
   if obs.class ~= 3 or obs.casting_spell then return false end
+  -- The beast tamed, the quest is done: the rod waits for the next step's hand-in.
+  local open = false
+  for _, quest in ipairs(obs.quests) do
+    if (quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675) and not quest.complete then open = true end
+  end
+  if not open then return false end
   for _, item in ipairs(obs.items) do
     local f = item.use_spell and not item.worn and item.name and string.find(item.name, "Taming Rod", 1, true) and wb.spell(item.use_spell)
     local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
