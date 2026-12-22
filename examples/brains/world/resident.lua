@@ -127,6 +127,124 @@ local function homecoming(obs, inn)
   return false
 end
 
+-- The post: at the town's mailbox, list the inbox and take each mail that
+-- holds money or things, one at a time, logging every receipt. A take whose
+-- answer is unclear is never sent again as it was: the inbox is listed again
+-- (a read) and only what it still shows is taken. Then mail is asked about
+-- every ten minutes while in town. True while it uses the tick.
+local MAILBOX = 19         -- Game object type.
+local POST_CHECK = 2400    -- Ticks between asking the server whether mail waits.
+local function receipt(obs, id)
+  for _, e in ipairs(obs.errands) do
+    if e.id == id then return e end
+  end
+end
+local function post(obs, inn)
+  if not (wb.mail_list and wb.mail_take and wb.mail) then return false end
+  local s = store()
+  local p = s.post
+  if not p then
+    p = { due = true, takes = 0, skip = {} }
+    s.post = p
+  end
+  for _, o in ipairs(obs.objects or {}) do          -- The nearest mailbox seen in town is the town's.
+    if o.type == MAILBOX and apart(o, inn) < 150 and (not p.box or o.distance < 5) then
+      p.box = { guid = o.guid, map = obs.map, x = o.x, y = o.y, z = o.z }
+    end
+  end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.targeting_me and unit.hostile and not unit.dead then return false end
+  end
+  local in_town = apart(obs, inn) < 300
+  if not p.due then
+    if in_town and wb.mail_waiting and wb.mail_waiting() then p.due, p.takes = true, 0 end
+    if in_town and wb.mail_check and obs.tick - (p.checked or -POST_CHECK) >= POST_CHECK then
+      p.checked = obs.tick
+      wb.mail_check()
+    end
+    if not p.due then return false end
+  end
+  if p.wait and obs.tick < p.wait then return false end
+  if not p.box then
+    if apart(obs, inn) < 30 then                    -- At the inn and none in sight: none to use here.
+      wb.log("resident: no mailbox seen by " .. inn.name)
+      p.due, p.wait = false, obs.tick + POST_CHECK
+    end
+    return false
+  end
+  if p.pending then                                 -- An answer awaited.
+    local e = receipt(obs, p.pending.id)
+    local age = obs.tick - p.pending.at
+    if e and e.stage == "sent" and age < 40 then return true end
+    if not e and age < 8 then return true end
+    local what = p.pending.what
+    wb.log(string.format("resident: mail %s: errand %d %s%s", what, p.pending.id, e and e.stage or "no receipt",
+                         e and e.code ~= 0 and (" code " .. e.code) or ""))
+    p.pending = nil
+    if what == "list" then
+      p.listed = e and e.stage == "done"
+      if not p.listed then p.due, p.wait = false, obs.tick + 480 return false end
+    else
+      if not (e and e.stage == "done") then p.skip[p.taking] = (p.skip[p.taking] or 0) + 1 end
+      p.listed = false                               -- Whatever came of it, see the inbox again.
+    end
+  end
+  if travel.distance(obs, p.box) > 4 then
+    local state = travel.to(obs, p.box, 3)
+    if state == "going" then return true end
+    wb.log("resident: no way to the mailbox (" .. tostring(state) .. ")")
+    p.due, p.wait = false, obs.tick + POST_CHECK
+    return false
+  end
+  if obs.moving then wb.stop() return true end
+  if not p.listed then
+    local ok, id = wb.mail_list(p.box.guid)
+    if not ok then wb.log("resident: mail list refused: " .. tostring(id)) p.due = false return false end
+    p.pending = { id = id, at = obs.tick, what = "list" }
+    return true
+  end
+  -- The next mail worth taking: money or things, no charge, room for the things, not refused twice.
+  for _, m in ipairs(wb.mail() or {}) do
+    local things = #(m.items or {})
+    if (m.money > 0 or things > 0) and m.cod == 0 and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
+      local ok, id = wb.mail_take(p.box.guid, m.id)
+      if not ok then wb.log("resident: mail take refused: " .. tostring(id)) p.due = false return false end
+      p.takes, p.taking = p.takes + 1, m.id
+      p.pending = { id = id, at = obs.tick, what = string.format("take %d (%s, %d c, %d things)", m.id, m.subject or "", m.money, things) }
+      return true
+    end
+  end
+  wb.log(string.format("resident: post done, money %d", obs.money))
+  p.due, p.listed, p.checked = false, false, obs.tick
+  return false
+end
+
+-- The hearthstone takes us to wb.home(). Until that is our own town's inn, a
+-- press of it strands us a continent away (Barmir, 22 Dec, Northshire). life.lua
+-- and travel.lua press it when trapped or dying again and again; here those
+-- presses are not made until home is the inn. Installed once; a reload keeps the original.
+local HEARTHSTONE = 6948
+local function guard_hearth()
+  if not wb.use_item or rawget(wb, "resident_use_item") then return end
+  wb.resident_use_item = wb.use_item
+  wb.use_item = function(guid, ...)
+    local s = store()
+    if not (s.bound or (s.inn and at_home(s.inn))) then
+      for _, item in ipairs(memory.shown and memory.shown.items or {}) do
+        if item.guid == guid and item.entry == HEARTHSTONE then
+          if not s.hearth_said or (memory.shown.tick or 0) - s.hearth_said > 240 then
+            s.hearth_said = memory.shown.tick
+            wb.log("resident: not the hearthstone: home is not " .. (s.inn and s.inn.name or "our town") .. " yet")
+          end
+          return nil, "home is not our town yet"
+        end
+      end
+    end
+    return wb.resident_use_item(guid, ...)
+  end
+end
+
 -- life.lua's map for one resident: its own town, for every level, and home for every race.
 local function side(inn)
   local place = { name = inn.name, map = inn.map, x = inn.x, y = inn.y, z = inn.z, from = 1, to = 80 }
@@ -152,9 +270,11 @@ function decide(obs)
     s.flagged_at = obs.tick
   end
   memory.shown = obs
+  guard_hearth()
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   local inn = town(obs)
   if inn and settle(obs, inn) then return end
+  if inn and post(obs, inn) then return end
   if inn and not store().home_done then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return end
