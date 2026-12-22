@@ -48,6 +48,22 @@ local function other(c, yards)
   return nil
 end
 
+-- Another enemy, player or creature, hitting us within `yards`.
+local function add_on_us(c, yards)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.health > 0 and unit.targeting_me and unit.guid ~= c.enemy.guid and unit.distance <= yards then
+      return unit
+    end
+  end
+  return nil
+end
+
+-- Stunned, Gouged, Blinded or Sapped already: leave it be.
+local function out_of_it(unit)
+  local a = afflicted(unit.guid)
+  return a.stun or a.lost
+end
+
 -- Hidden: say nothing until we are in arm's reach, then the best opener known.
 local function open(c, e)
   -- The engine has just turned auto-attack on; a white swing would give us
@@ -171,6 +187,7 @@ function M.fight(c)
   local on_us = c.pressed_by_melee(8)
   local it = afflicted(e.guid)
   local second = c.hp < 0.7 and other(c, 9.5)
+  local add = add_on_us(c, 5)
   return c.interrupt("Kick")
       or (c.known("Kick") and not c.ready("Kick") and e.casting_spell and (e.cast_remaining or 0) > 0.4 and c.cast("Gouge", e))
       -- Not later: poisons and curses go on ticking, some three per cent a second.
@@ -178,7 +195,10 @@ function M.fight(c)
       or (c.hp < 0.4 and on_us and not c.ready("Vanish") and flee(c, "Blind", on_us))
       or (c.hp < 0.5 and hexed(c) and c.cast("Cloak of Shadows"))
       or (c.hp < 0.6 and on_us and c.cast("Evasion", nil, NOW))
+      -- Two on us: Evasion now, not at half health, and Gouge the one we are not killing.
+      or (add and c.cast("Evasion", nil, NOW))
       or (second and c.cast("Blind", second))
+      or (add and not out_of_it(add) and c.cast("Gouge", add))
       or (c.dist > 10 and c.cast("Sprint", nil, NOW))
       or (e.is_player and points >= 4 and left > 0.5 and not it.stun and not it.lost and c.cast("Kidney Shot", e))
       or (e.is_player and MELEE[e.class] and e.targeting_me and not it.stun and c.cast("Dismantle", e))
