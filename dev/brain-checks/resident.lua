@@ -17,7 +17,7 @@ local none = function() end
 wb = setmetatable({
   name = "Sordan",
   services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x, y = INN.y, z = INN.z, distance = 450 } } end return {} end,
-  creature_name = function() return "Innkeeper Anderson" end,
+  creature = function() return { name = "Innkeeper Anderson" } end,
   home = function() return home[1], home[2], home[3], home[4], 1 end,
   bind = function(guid) binds[#binds + 1] = guid return true end,
   move_to = function(x, y, z) moves[#moves + 1] = { x = x, y = y } return true end,
