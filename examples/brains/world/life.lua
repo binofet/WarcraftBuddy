@@ -54,6 +54,17 @@ local function recover(obs)
       s.died = true
       -- Dead again so soon: whatever did it stands around the body.
       s.again = s.died_at ~= nil and obs.tick - s.died_at < 1200
+      -- Above 20, a third time within forty yards in fifteen minutes: the
+      -- healer too (Dunnus, 21, died nine times by Syndicate Spies, unseen in
+      -- their stealth, getting up by its body each time).
+      local spot, near = { x = obs.x, y = obs.y, map = obs.map, at = obs.tick }, 0
+      s.spots = s.spots or {}
+      for _, p in ipairs(s.spots) do
+        if p.map == spot.map and obs.tick - p.at < 3600 and math.abs(p.x - spot.x) + math.abs(p.y - spot.y) < 40 then near = near + 1 end
+      end
+      table.insert(s.spots, spot)
+      if #s.spots > 6 then table.remove(s.spots, 1) end
+      s.again3 = near >= 2
       s.died_at = obs.tick
       s.falls = s.falls or {}
       table.insert(s.falls, obs.tick)
@@ -79,7 +90,7 @@ local function recover(obs)
   if s.far == nil and corpse then s.far = corpse.distance > 400 end
   -- Dead again soon after: whatever did it stands by the body. Up to level 20 the
   -- healer's sickness lasts minutes, cheaper than a third death there.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.crowded or
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- A minute after the healer without reaching it: walk to the body, then try once more.
