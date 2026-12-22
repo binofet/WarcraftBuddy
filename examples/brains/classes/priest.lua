@@ -98,7 +98,14 @@ function M.fight(c)
   if c.pressed_by_melee(8) and (shield(c, "self") or c.cast("Psychic Scream")) then return true end
   if c.buff("Inner Fire") then return true end
   local alone = not company(c)
-  if c.mana < 0.15 and not alone then return c.dot("Shadow Word: Pain", e) end      -- the rest is for healing
+  if c.mana < 0.15 and not alone then return c.dot("Shadow Word: Pain", e) or c.wand(e) or c.swing(e) end      -- the rest is for healing
+  -- Alone, the last quarter of the mana is for our own heals: the wand, or
+  -- the staff once the creature is at us, unless it is nearly dead (22 Dec,
+  -- aw and hw: priests smote down to 1% mana and died under a creature with
+  -- no heal left, five deaths in 30 min).
+  local dying = e.health < e.max_health * 0.2
+  if alone and c.mana < 0.25 and not dying and (c.wand(e) or c.swing(e)) then return true end
+  if c.mana < 0.25 and c.wand(e) then return true end
   return c.cast("Power Infusion", "self")
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)

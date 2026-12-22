@@ -20,7 +20,7 @@ namespace wb {
 struct Errand {
   enum class Kind : uint8_t { none, equip, vendor_list, sell, buy, repair, quest_hello, quest_accept, quest_turn_in,
                              trainer_list, learn, release, reclaim, spirit_healer, bg_join, bg_enter, bg_leave,
-                             spirit_queue };
+                             spirit_queue, bind };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -142,6 +142,10 @@ class Errands {
   uint64_t bg_leave(uint32_t type, uint64_t now_ms);
   // In a battleground, dead: wait by a spirit guide for its next raising.
   uint64_t spirit_queue(uint64_t npc, uint64_t now_ms);
+  // Makes the innkeeper's inn our home (where the hearthstone goes). Done on SMSG_PLAYERBOUND.
+  uint64_t bind(uint64_t npc, uint64_t now_ms);
+  struct Home { bool known = false; uint32_t map = 0, area = 0; float x = 0, y = 0, z = 0; };
+  const Home& home() const { return home_; }
   void ask_scores();
   const std::array<BgSlot, 3>& bg_slots() const { return bg_slots_; }
   const BgSlot* bg_slot(uint32_t type) const;   // First slot in use for the type; any, for 0.
@@ -179,6 +183,7 @@ class Errands {
   Errand& begin(Errand::Kind kind, uint64_t guid, uint32_t arg, uint32_t count, uint64_t now_ms);
   uint64_t post(Errand& errand, uint32_t opcode, ByteView body);
   Errand* pending(Errand::Kind kind, uint64_t guid = 0, uint32_t arg = 0);
+  Home home_;
   void settle(Errand& errand, Errand::Stage stage, uint64_t now_ms);
   bool handle_battlefield(uint16_t opcode, ByteView body, uint64_t now_ms);
 

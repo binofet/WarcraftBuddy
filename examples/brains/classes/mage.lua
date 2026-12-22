@@ -38,22 +38,25 @@ end
 
 function M.fight(c)
   if channelling(c) then return true end
+  if c.hp >= 0.2 and c.stepping() then return true end
   local e = c.enemy
   local melee = c.pressed_by_melee(9)
   local frozen = c.aura(e, "Frost Nova") or c.aura(e, "Frostbite")
-  local slowed = c.aura(e, "Cone of Cold") or c.aura(e, "Frostbolt") or c.aura(e, "Chilled")
   local dying = e.health < e.max_health * 0.2
   return c.interrupt("Counterspell")
       or (c.hp < 0.2 and (c.cast("Ice Block") or (c.known("Ice Block") and c.cast("Cold Snap"))))
       or (c.obs.in_combat and c.buff("Ice Barrier"))
       or (melee and c.cast("Frost Nova"))
-      or ((frozen or slowed) and c.dist < 10 and c.back_off(15))
+      -- Away from what is frozen. Not from what is only slowed: it follows, and
+      -- a step every three seconds leaves no time to cast.
+      or (frozen and c.dist < 10 and c.back_off(15))
       or (dying and c.cast("Fire Blast", e))
       or (c.dist <= 9 and c.cast("Cone of Cold"))
       or (not c.closing and (c.cast("Summon Water Elemental") or c.cast("Icy Veins")))
       or (frozen and (c.cast("Deep Freeze", e) or c.cast("Ice Lance", e)))
       or (c.mana < 0.1 and not melee and evocate(c))
-      or (c.obs.moving and c.cast("Fire Blast", e))
+      or (c.mana < 0.1 and (c.wand(e) or c.swing(e)))
+      or ((c.obs.moving or melee) and c.cast("Fire Blast", e))   -- in melee, an instant has no pushback
       or c.cast(M.nuke, e)
       or c.cast("Fire Blast", e)
       or c.cast("Ice Lance", e)

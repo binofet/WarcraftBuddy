@@ -268,7 +268,7 @@ void push_observation(lua_State* L, const Observation& o) {
     if (!e.id) continue;
     lua_createtable(L, 0, 8);
     set(L, "id", static_cast<double>(e.id));
-    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 18 ? e.kind : 0)));
+    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 19 ? e.kind : 0)));
     set(L, "stage", errand_stage_name(static_cast<Errand::Stage>(e.stage < 5 ? e.stage : 4)));
     set_guid(L, "guid", e.guid);
     set(L, "arg", static_cast<double>(e.arg));
@@ -768,6 +768,17 @@ class LuaBrain final : public Brain {
   static int l_reclaim(lua_State* L) { return errand(L, kReclaim, false, 0, 0); }
   static int l_spirit_healer(lua_State* L) { return errand(L, kSpiritHealer, true, 0, 0); }
   static int l_spirit_queue(lua_State* L) { return errand(L, kSpiritQueue, true, 0, 0); }
+  // wb.bind(innkeeper): make that inn our home, where the hearthstone takes us. An errand (kind 18).
+  static int l_bind(lua_State* L) { return errand(L, kBind, true, 0, 0); }
+  // wb.home(): map, x, y, z, area of our home, or nothing before the server has said.
+  static int l_home(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands || !errands->home().known) return 0;
+    const Errands::Home& h = errands->home();
+    lua_pushnumber(L, h.map), lua_pushnumber(L, h.x), lua_pushnumber(L, h.y), lua_pushnumber(L, h.z);
+    lua_pushnumber(L, h.area);
+    return 5;
+  }
   static int l_bg_join(lua_State* L) {  // wb.bg_join(type[, with_party])
     Action a{};
     a.kind = kBgJoin;
@@ -1081,6 +1092,11 @@ class LuaBrain final : public Brain {
     set_guid(L, "guid", guid);
     lua_getfield(L, -1, "guid");
     lua_remove(L, -2);
+    if (which == 0 && book->pet_mood) {
+      // wb.pet() -> guid, mood: a hunter pet's happiness, 1 unhappy, 2 content, 3 happy; nil for a demon.
+      int mood = book->pet_mood();
+      if (mood) { lua_pushinteger(L, mood); return 2; }
+    }
     return 1;
   }
   static int l_pet(lua_State* L) { return push_pet(L, 0); }
@@ -1653,7 +1669,7 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"home", l_home}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

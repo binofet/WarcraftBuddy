@@ -392,6 +392,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_ATTACKERSTATEUPDATE:
     case op::SMSG_SPELLNONMELEEDAMAGELOG:
     case op::SMSG_SPELLHEALLOG:
+    case op::SMSG_PERIODICAURALOG:
       if (world_.apply_combat(opcode, body, Loop::clock_ms()) &&
           world_.combat_log().back().source == self_.guid &&
           world_.combat_log().back().kind == CombatEvent::melee)
@@ -1216,6 +1217,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me ? me->u64(which == 1 ? field::UNIT_CRITTER : field::UNIT_SUMMON) : 0;
   };
+  book_view_.pet_mood = [this]() -> int {
+    const Entity* me = world_.find(self_.guid);
+    const Entity* pet = me ? world_.find(me->u64(field::UNIT_SUMMON)) : nullptr;
+    if (!pet || pet->max_power(4) == 0) return 0;       // A demon has no happiness.
+    uint32_t h = pet->power(4);                         // Of 1,050,000: thirds.
+    return h < 350000 ? 1 : h < 700000 ? 2 : 3;
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -1512,6 +1520,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
+    case brain::kBind: return errands_.bind(a.guid, Loop::clock_ms());
     case brain::kBgJoin: return errands_.bg_join(a.spell, (a.flags & 1) != 0, Loop::clock_ms());
     case brain::kBgEnter: return errands_.bg_enter(a.spell, Loop::clock_ms());
     case brain::kBgLeave: return errands_.bg_leave(a.spell, Loop::clock_ms());
@@ -2393,6 +2402,8 @@ std::string Character::ctl(std::string_view command) {
     uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
     if (!pet) return "no pet\n";
     std::string out = strf("pet %llx\n", static_cast<unsigned long long>(pet));
+    if (const Entity* p = world_.find(pet); p && p->max_power(4))
+      out += strf("  happiness %u of %u (mood %d)\n", p->power(4), p->max_power(4), book_view_.pet_mood());
     if (pet == pet_guid_)
       for (const auto& [id, state] : pet_spells_) {
         SpellInfo info;
@@ -2603,6 +2614,17 @@ std::string Character::ctl(std::string_view command) {
     if (!parse_guid(rest, &guid)) return "usage: " + std::string(verb) + " <guid>\n";
     if (state_ != State::in_world) return "not in world\n";
     uint64_t id = verb == "vendor" ? errands_.vendor_list(guid, Loop::clock_ms()) : errands_.repair(guid, Loop::clock_ms());
+    return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
+  if (verb == "home") {
+    const Errands::Home& h = errands_.home();
+    return h.known ? strf("home: map %u area %u at %.1f %.1f %.1f\n", h.map, h.area, h.x, h.y, h.z) : "home: not told yet\n";
+  }
+  if (verb == "bind") {
+    uint64_t guid = 0;
+    if (!parse_guid(rest, &guid)) return "usage: bind <innkeeper guid>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t id = errands_.bind(guid, Loop::clock_ms());
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
   }
   if (verb == "trainer" && rest.empty()) return trainer_text();
@@ -2883,7 +2905,7 @@ std::string Character::ctl(std::string_view command) {
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
          "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | objects [yards] | open <object guid> | use <item> [target guid] | equip <item> | vendor [guid] | "
-         "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | trainer [guid] | learn <spell id> | "
+         "sell <item> [count] | buy <item id> [count] | repair <guid> | bind <guid> | home | quests | dialog | errands | trainer [guid] | learn <spell id> | "
          "release | reclaim | spirit <guid> | corpse | bg [join|joinparty <type> | enter | leave | score | states] | "
          "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | record [<file> [minutes] [megabytes] | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
