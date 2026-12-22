@@ -1,0 +1,249 @@
+-- Companions to a player who leads by hand: Joel tanks, pulls and sets the
+-- pace, and the companions follow, fight what is fighting the party, heal,
+-- drink and roll. They never pull and never lead. Out of his party they stand
+-- where they are and only defend themselves.
+--
+--   wb ctl <name> brain use lua:/path/to/dungeon/escort.lua
+--   wb ctl <name> brain input leader <Name>   whose invitations are taken (also: leader none)
+--   wb ctl <name> brain input rest | go       stop everything, stand still / carry on
+--   wb ctl <name> brain input release         a dead companion lets go of the body now
+--   wb ctl <name> brain input leave           out of the party
+--
+-- The leader's name may also be set in LEADERS below. Names are matched without
+-- case. memory survives `brain reload`, not a restart.
+memory = memory or {}
+
+local LEADERS = {}   -- lower-case names whose invitations are taken, besides memory.leader
+
+local field = include("field")
+local camp = include("camp")
+local combat = include("combat")
+local class = include("class")
+
+local HEALERS = { [2] = true, [5] = true }   -- paladin, priest; a druid deals damage here
+local me = string.lower(wb.name)
+
+local function say(obs, text)
+  wb.log(string.format("ES %.1f %s", obs.time, text))
+end
+
+local function trusted(name)
+  if not name then return false end
+  name = string.lower(name)
+  if memory.leader and name == memory.leader then return true end
+  for _, n in ipairs(LEADERS) do if n == name then return true end end
+  return false
+end
+
+-- The party member who leads, if it is Joel's character.
+local function leader_of(obs)
+  for _, m in ipairs(obs.party) do
+    if m.is_leader and trusted(m.name) then return m end
+  end
+end
+
+local function unit_of(obs, guid)
+  if not guid then return nil end
+  for _, unit in ipairs(obs.units) do if unit.guid == guid then return unit end end
+end
+
+-- No fears in a dungeon: what runs comes back with the next room. The class
+-- engine is told these are not to be had.
+local SCARES = { "Psychic Scream", "Fear", "Howl of Terror", "Intimidating Shout" }
+local function calm(obs)
+  if memory.petless and obs.tick - memory.petless > 50 then memory.petless = obs.tick - 50 end   -- no taming trips
+  memory.shy = memory.shy or {}
+  for _, name in ipairs(SCARES) do
+    local id = camp.known(name)
+    if id then memory.shy[id] = { at = obs.tick, wait = 8 } end
+  end
+end
+
+-- ------------------------------------------------------------------ dead
+
+-- Lie still while the fight goes on; let go when it is over, or when told.
+-- Nobody can bring us back where we lie: the harness cannot take a
+-- resurrection. A ghost walks to the body (one inside is shown at the
+-- door, and the door takes us in) and takes it back.
+local function recover(obs, foes)
+  if not memory.died then
+    memory.died = { tick = obs.tick }
+    say(obs, "died")
+  end
+  for _, errand in ipairs(obs.errands) do
+    if errand.stage == "sent" and errand.age < 5 then return end
+  end
+  if not obs.ghost then
+    local waited = obs.tick - memory.died.tick
+    local quiet = #foes == 0
+    if memory.release or (quiet and waited > 40) or waited > 480 then
+      memory.release = nil
+      say(obs, "releasing")
+      wb.release()
+    end
+    return
+  end
+  local corpse = obs.corpse
+  if not corpse then return end
+  if not corpse.same_map or corpse.distance > 30 then
+    -- In the doorway with nothing happening: step back out and in again.
+    if corpse.distance < 3 then
+      memory.died.door = (memory.died.door or 0) + 1
+      if memory.died.door > 20 then memory.died.door = -12 end
+    end
+    if (memory.died.door or 0) < 0 then
+      memory.died.door = memory.died.door + 1
+      if not obs.moving then wb.move_to(corpse.x + 8, corpse.y, corpse.z) end
+      return
+    end
+    if not obs.moving or memory.died.going ~= corpse.x then
+      memory.died.going = corpse.x
+      wb.move_to(corpse.x, corpse.y, corpse.z)
+    end
+    return
+  end
+  if corpse.wait <= 0 then
+    if obs.moving then wb.stop() end
+    wb.reclaim()
+  end
+end
+
+-- -------------------------------------------------------------- fighting
+
+-- Whom to hit: the leader's target when it is fighting us; else what is on
+-- us; else what is on the healer; else what is on anyone. Nothing that is not
+-- already fighting the party, ever: the leader pulls.
+local function choose(obs, foes, leader)
+  local lead = leader and unit_of(obs, leader.guid)
+  local his = lead and unit_of(obs, lead.target)
+  for _, f in ipairs(foes) do if his and f.guid == his.guid then return his, lead end end
+  for _, f in ipairs(foes) do if f.target == obs.guid then return f, lead end end
+  local healer
+  for _, m in ipairs(obs.party) do
+    local u = unit_of(obs, m.guid)
+    if u and HEALERS[u.class or 0] then healer = u.guid end
+  end
+  for _, f in ipairs(foes) do if healer and f.target == healer then return f, lead end end
+  return foes[1], lead
+end
+
+local function fight(obs, foes, leader, healer)
+  local target, lead = choose(obs, foes, leader)
+  local on_me = target and target.target == obs.guid
+  if healer then
+    if combat.support(obs) then return end
+    -- With mana to spare the leader is mended early.
+    if lead and lead.distance < 36 and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.4 then
+      for _, name in ipairs({ "Flash Heal", "Greater Heal", "Heal", "Lesser Heal", "Holy Light" }) do
+        if camp.press(obs, name, lead.guid) then return end
+      end
+    end
+    -- Never lose sight of him.
+    if lead and lead.distance > 28 then
+      if not obs.moving then wb.approach(lead.guid, 18) end
+      return
+    end
+    if not on_me and obs.power < obs.max_power * 0.6 then return end
+  end
+  if not target then return end
+  -- Let the leader have it first: a fresh one he has not touched waits.
+  local fresh = target.target ~= obs.guid and lead and target.target ~= lead.guid and
+                target.health > target.max_health * 0.95
+  if fresh and not on_me then return end
+  if memory.going then memory.going = nil if obs.moving then wb.stop() end end
+  combat.fight(obs, target)
+end
+
+-- --------------------------------------------------------------- keeping up
+
+local function keep_up(obs, leader)
+  local lead = unit_of(obs, leader.guid)
+  if lead then
+    memory.last = { x = lead.x, y = lead.y, z = lead.z }
+    if lead.distance > 10 and not obs.moving then
+      local spot = combat.spot(obs, lead, 4)
+      wb.move_to(spot.x, spot.y, spot.z)
+    end
+    return
+  end
+  -- Out of sight: to where we last saw him, then wait for him to show.
+  local last = memory.last
+  if last and leader.x and field.gap(obs, last) > 4 and not obs.moving then
+    memory.going = last.x
+    wb.move_to(last.x, last.y, last.z)
+  end
+end
+
+-- ---------------------------------------------------------- entry points
+
+function decide(obs)
+  if memory.resting then return end
+  -- Rolls every tick. With the bags nearly full, pass.
+  if obs.free_slots < 3 and memory.rolls then
+    for i = #memory.rolls, 1, -1 do
+      local r = memory.rolls[i]
+      wb.roll(r.source, r.slot, "pass")
+      wb.log("roll: pass on " .. (wb.item_name(r.item) or tostring(r.item)) .. ", bags full")
+      table.remove(memory.rolls, i)
+    end
+  end
+  combat.rolls(obs)
+  local leader = leader_of(obs)
+  local foes = field.engaged(obs, field.ours(obs))
+  if obs.dead or obs.ghost then return recover(obs, foes) end
+  if memory.died then memory.died = nil say(obs, "back on our feet") end
+  if not leader then
+    -- Not in his party: stand where we are; only defend ourselves.
+    if memory.with then memory.with = nil say(obs, "not in the leader's party: standing by") end
+    local on_me
+    for _, f in ipairs(foes) do if f.target == obs.guid then on_me = f end end
+    if on_me then return combat.fight(obs, on_me) end
+    if obs.moving then wb.stop() end
+    if not camp.consume(obs) then combat.upkeep(obs) end
+    return
+  end
+  if not memory.with then memory.with = leader.name say(obs, "with " .. leader.name) end
+  calm(obs)
+  local healer = HEALERS[obs.class] == true
+  if leader.dead then
+    -- He is down: hold here, mend, and wait for him.
+    if #foes > 0 then return fight(obs, foes, nil, healer) end
+    if obs.moving and memory.going then memory.going = nil wb.stop() end
+    if not camp.consume(obs) and not camp.care(obs, healer and "healer" or "damage") then combat.upkeep(obs) end
+    return
+  end
+  if #foes > 0 then return fight(obs, foes, leader, healer) end
+  if obs.in_combat then return end   -- something about us not yet seen: stay put
+  if healer and combat.support(obs) then return end
+  local lead = unit_of(obs, leader.guid)
+  -- He is going: keep up first, drink when he stops.
+  local going = lead and lead.moving
+  if not going then
+    if lead and lead.distance < 30 and (camp.dress(obs) or camp.loot(obs)) then return end
+    if camp.consume(obs) or camp.care(obs, healer and "healer" or "damage") or combat.upkeep(obs) then return end
+  end
+  keep_up(obs, leader)
+end
+
+function on_invite(name)
+  if trusted(name) and not memory.resting then
+    wb.log("joining " .. name)
+    wb.accept_invite()
+  else
+    wb.log("declining an invitation from " .. tostring(name))
+    wb.decline_invite()
+  end
+end
+
+function on_input(text)
+  local words = {}
+  for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
+  if words[1] == "leader" and words[2] then
+    memory.leader = words[2] ~= "none" and string.lower(words[2]) or nil
+    wb.log("leader: " .. (memory.leader or "none"))
+  elseif words[1] == "rest" then memory.resting = true wb.stop() wb.stop_attack()
+  elseif words[1] == "go" then memory.resting = nil
+  elseif words[1] == "release" then memory.release = true
+  elseif words[1] == "leave" then wb.leave_party()
+  end
+end
