@@ -22,7 +22,7 @@ wb = setmetatable({
   spell = function(i) return i == 116 and { name = "Frostbolt", cost = 50, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30,
                                              range_min = 0, range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil end,
   cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end, uses = function() return {} end,
-  auras = function() return {} end, channeling = function() return false end, item = function() return nil end,
+  auras = function() return {} end, channeling = function() return nil end, item = function() return nil end,
 }, { __index = function(_, k) return function(...) if FIGHTING then acts[#acts + 1] = { k } end end end })
 memory = {}
 assert(loadfile(BRAINS .. "/dungeon/escort.lua"))()
@@ -88,5 +88,85 @@ expect(count("move") > 0, "and when he walks off, we keep up", count("move"))
 acts = {}
 for t = 51, 70 do decide(obs(t, { lead_unit(30, true) }, { { guid = "0000000000000a09", name = "Other", is_leader = true, in_view = true, x = 30, y = 0, distance = 30 } })) end
 expect(count("move") + count("approach") == 0, "in another's party it stands by", #acts)
+
+-- Dead, one of the party offers to raise us: taken. A stranger's offer is not.
+local OFFER
+wb.resurrect_offer = function() if OFFER then return OFFER[1], OFFER[2] end end
+wb.accept_resurrect, wb.release = did("raised"), did("release")
+local function dead(tick, units, party)
+  local o = obs(tick, units, party)
+  o.dead, o.health = true, 0
+  return o
+end
+acts, memory.died = {}, nil
+OFFER = { "0000000000000a77", "Stranger" }
+for t = 100, 110 do decide(dead(t, { lead_unit(6, false) }, party)) end
+expect(count("raised") == 0, "a stranger's resurrection is not taken", count("raised"))
+OFFER = { LEAD, "Stonehoof" }
+for t = 111, 115 do decide(dead(t, { lead_unit(6, false) }, party)) end
+expect(count("raised") > 0, "the leader's is", count("raised"))
+OFFER = nil
+
+-- Dead with no healer near: let go once the fight is over. With the priest
+-- alive beside us: wait for him.
+local PRIEST = "0000000000000a03"
+local function priest_unit(is_dead)
+  return { guid = PRIEST, name = "Arlen", is_player = true, hostile = false, class = 5, x = 5, y = 0, z = 0, distance = 5,
+           health = is_dead and 0 or 3000, max_health = 3000, dead = is_dead, unit_flags = 0, auras = {} }
+end
+local with_priest = { party[1], { guid = PRIEST, name = "Arlen", in_view = true, x = 5, y = 0, distance = 5, health = 3000, max_health = 3000 } }
+acts, memory.died = {}, nil
+for t = 200, 260 do decide(dead(t, { lead_unit(6, false) }, party)) end
+expect(count("release") > 0, "no healer near: released after the fight", count("release"))
+acts, memory.died = {}, nil
+for t = 300, 500 do decide(dead(t, { lead_unit(6, false), priest_unit(false) }, with_priest)) end
+expect(count("release") == 0, "the priest alive beside us: waited for", count("release"))
+
+-- Summons: from the leader, out of a fight, taken; from a stranger, declined.
+local SUMMON
+wb.summon_offer = function() if SUMMON then return SUMMON, 100 end end
+wb.player_name = function(g) return g == LEAD and "Stonehoof" or "Stranger" end
+wb.accept_summon, wb.decline_summon = did("summoned"), did("declined")
+acts, memory.died = {}, nil
+SUMMON = "0000000000000a77"
+decide(obs(600, { lead_unit(6, false) }, party))
+expect(count("declined") == 1 and count("summoned") == 0, "a stranger's summons is declined", count("declined"))
+SUMMON = LEAD
+local fighting = obs(601, { lead_unit(6, false) }, party)
+fighting.in_combat = true
+decide(fighting)
+expect(count("summoned") == 0, "not taken in a fight", count("summoned"))
+decide(obs(602, { lead_unit(6, false) }, party))
+expect(count("summoned") == 1, "taken from the leader out of one", count("summoned"))
+SUMMON = nil
+
+-- The priest, after the fight, raises one of the party who lies dead in reach.
+local oldbook, oldcount, oldspell = wb.spellbook, wb.spell_count, wb.spell
+local BOOK = { { id = 2006, name = "Resurrection", level = 60 }, { id = 458, name = "Horse", level = 40 } }
+local SPELLS = {
+  [2006] = { name = "Resurrection", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 10000, range = 30, range_min = 0,
+             range_friend = 30, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } },
+  [458] = { name = "Horse", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 1500, range = 0, range_min = 0,
+            range_friend = 0, effects = { 6, 6, 0 }, points = { 0, 60, 0 }, auras = { 78, 32, 0 }, targets = { 0, 0, 0 } },
+}
+wb.spellbook, wb.spell_count = function() return BOOK end, function() return 2 end
+wb.spell = function(i) return SPELLS[i] end
+local casts = {}
+wb.cast = function(id, guid) casts[#casts + 1] = (SPELLS[id] and SPELLS[id].name or id) .. " " .. tostring(guid) return true end
+acts, memory.died = {}, nil
+local o = obs(700, { lead_unit(6, false), priest_unit(true) },
+              { party[1], { guid = PRIEST, name = "Arlen", in_view = true, dead = true, x = 5, y = 0, distance = 5, health = 0, max_health = 3000 } })
+o.class = 5
+decide(o)
+expect(casts[1] == "Resurrection " .. PRIEST, "the priest raises a dead member after the fight", table.concat(casts, ", "))
+
+-- He rides off: so do we, on our own mount.
+casts = {}
+wb.auras = function(g) if g == LEAD then return { { spell = 458 } } end return {} end
+wb.mounted = function() return false end
+for t = 800, 806 do decide(obs(t, { lead_unit(20, true) }, party)) end
+expect(casts[1] == "Horse nil", "he rides, so we mount", table.concat(casts, ", "))
+wb.auras = function() return {} end
+wb.spellbook, wb.spell_count, wb.spell = oldbook, oldcount, oldspell
 
 if bad > 0 then error("failed: " .. bad) end
