@@ -171,7 +171,7 @@ function M.fight(c)
       or (c.hp < 0.6 and channel(c, "Drain Life", e, 5))
       -- Life Tap costs health: not while something is hitting us, unless there is plenty.
       or (c.mana < 0.2 and c.hp > 0.5 and (c.hp > 0.8 or not hit(c)) and c.cast("Life Tap"))
-      or (c.mana < 0.15 and c.wand(e))
+      or (c.mana < 0.15 and (c.wand(e) or c.swing(e)))
       or spread(c, "Corruption")
       or spread(c, "Curse of Agony")
       or (not c.known("Unstable Affliction") and c.dot("Immolate", e))
