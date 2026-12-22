@@ -27,6 +27,7 @@ extern "C" {
 #include "brain/recorder.h"
 #include "brain/senses.h"
 #include "data/spells.h"
+#include "data/transports.h"
 #include "game/caster.h"
 #include "game/errands.h"
 #include "game/items.h"
@@ -1785,6 +1786,115 @@ static void test_spectator() {
   rmdir(dir.c_str());
 }
 
+// Needs the client's DBC files; set WB_DBC_DIR to exercise it. The two
+// templates are public world data, given here so no index file is needed.
+static void test_transports() {
+  {  // A passenger's offset and its place in the world convert both ways, at any facing.
+    for (float facing : {0.0f, 0.7f, 1.5707964f, 3.1415927f, 4.4f, 6.2f}) {
+      Vec3 ship{6594.6f, 769.8f, 0.0f}, offset{-12.5f, 4.25f, 6.0f};
+      float o = 5.5f;
+      Vec3 world = to_world(ship, facing, offset, &o);
+      CHECK(std::fabs(distance(world, ship) - distance(offset, Vec3{})) < 0.01f && world.z == 6.0f);
+      Vec3 back = to_offset(ship, facing, world, &o);
+      CHECK(distance(back, offset) < 0.01f && std::fabs(o - 5.5f) < 0.001f);
+    }
+    float o = 0;
+    Vec3 quarter = to_world({100, 200, 5}, 1.5707964f, {10, 0, 1}, &o);   // facing north, ten yards ahead
+    CHECK(std::fabs(quarter.x - 100) < 0.001f && std::fabs(quarter.y - 210) < 0.001f && quarter.z == 6 &&
+          std::fabs(o - 1.5707964f) < 0.001f);
+  }
+  const char* dir = getenv("WB_DBC_DIR");
+  if (!dir || !*dir) {
+    fprintf(stderr, "transports: skipped (set WB_DBC_DIR to the dbc directory)\n");
+    return;
+  }
+  Transports transports;
+  CHECK(!transports.load_nodes("/nonexistent") && !transports.load_nodes(""));
+  CHECK(transports.load_nodes(dir));
+  const uint32_t kBoat = 176244, kZeppelin = 164871;   // Moonspray, The Thundercaller
+  CHECK(!transports.add({kBoat, 293, 0, 1, false, "no speed"}) && !transports.add({kBoat, 293, 30, 0, false, "no acceleration"}) &&
+        !transports.add({kBoat, 4000000, 30, 1, false, "no path"}) && transports.path(kBoat) == nullptr);
+  CHECK(transports.add({kBoat, 293, 30, 1, false, "Ship, Night Elf (Moonspray)"}) &&
+        transports.add({kZeppelin, 302, 30, 1, false, "Zeppelin (The Thundercaller)"}));
+  const TransportPath* boat = transports.path(kBoat);
+  const TransportPath* zeppelin = transports.path(kZeppelin);
+  CHECK(boat && zeppelin && transports.path(1) == nullptr && transports.named("Thundercaller") == zeppelin);
+  if (!boat || !zeppelin) return;
+  uint32_t map = 0;
+  transports.position_at(1, 0, &map);
+  CHECK(map == 0xffffffffu);
+
+  // Every wait is a minute, the transport is at its dock for all of it, and
+  // it glides in: a millisecond before arriving it is all but there.
+  auto docks = [&](const TransportPath* p) {
+    for (const TransportStop& stop : p->stops) {
+      CHECK(stop.depart_ms == stop.arrive_ms + 60000 && stop.depart_ms <= p->period_ms);
+      for (uint32_t ms : {stop.arrive_ms, stop.arrive_ms + 30000, stop.depart_ms - 1, stop.arrive_ms + p->period_ms}) {
+        uint32_t at_map = 0;
+        float facing = 0;
+        bool moving = true;
+        Vec3 at = p->at(ms, &at_map, &facing, &moving);
+        CHECK(!moving && at_map == stop.map && distance(at, stop.pos) < 0.01f && std::fabs(facing - stop.orientation) < 0.001f);
+        CHECK(distance(transports.position_at(p->tmpl.entry, ms, &at_map), at) == 0 && at_map == stop.map);
+      }
+      bool moving = false;
+      CHECK(distance(p->at(stop.arrive_ms - 1, nullptr, nullptr, &moving), stop.pos) < 0.5f && moving);
+      CHECK(distance(p->at(stop.depart_ms + 1000, nullptr, nullptr, &moving), stop.pos) < 1.0f && moving);
+    }
+  };
+  // Rut'theran Village to Auberdine: two docks on Kalimdor, at the path's own stop nodes.
+  CHECK(boat->period_ms > 200000 && boat->period_ms < 400000 && !boat->changes_map && boat->maps == std::vector<uint32_t>{1});
+  CHECK(boat->stops.size() == 2);
+  if (boat->stops.size() == 2) {
+    const TransportStop& rut = boat->stops[0];
+    const TransportStop& aub = boat->stops[1];
+    CHECK(rut.map == 1 && distance(rut.pos, Vec3{8534.3f, 1018.0f, 0.0f}) < 0.5f && distance(rut.pos, Vec3{8553, 1020, 0}) < 30);
+    CHECK(aub.map == 1 && distance(aub.pos, Vec3{6594.6f, 769.8f, 0.0f}) < 0.5f && distance(aub.pos, Vec3{6420, 818, 0}) < 200);
+    CHECK(rut.arrive_ms < rut.depart_ms && rut.depart_ms < aub.arrive_ms && aub.arrive_ms < aub.depart_ms);
+    docks(boat);
+  }
+  // Orgrimmar to Undercity: a dock on each continent.
+  CHECK(zeppelin->changes_map && zeppelin->maps == (std::vector<uint32_t>{0, 1}) && zeppelin->stops.size() == 2);
+  if (zeppelin->stops.size() == 2) {
+    CHECK(zeppelin->stops[0].map == 1 && distance(zeppelin->stops[0].pos, Vec3{1318.1f, -4658.0f, 71.9f}) < 0.5f);
+    CHECK(zeppelin->stops[1].map == 0 && distance(zeppelin->stops[1].pos, Vec3{2062.4f, 293.0f, 115.0f}) < 0.5f);
+    docks(zeppelin);
+  }
+  // It moves smoothly. The server jumps it only between maps and from the end
+  // of the loop back to its start (600 yards of open sea, for this boat).
+  for (const TransportPath* p : {boat, zeppelin}) {
+    uint32_t last_map = 0, jumps = 0, map_changes = 0;
+    Vec3 last = p->at(0, &last_map);
+    float fastest = 0;
+    for (uint32_t ms = 500; ms < p->period_ms; ms += 500) {
+      uint32_t at_map = 0;
+      float facing = -1;
+      Vec3 at = p->at(ms, &at_map, &facing);
+      CHECK(facing >= 0 && facing < 6.2832f && std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z));
+      if (at_map != last_map) ++map_changes;
+      else if (distance(at, last) > 60) ++jumps;
+      else fastest = std::max(fastest, distance(at, last));
+      last = at, last_map = at_map;
+    }
+    CHECK(jumps == 0 && map_changes == (p->changes_map ? 1u : 0u));
+    // 30 yards a second sampled twice a second, give or take: the server
+    // spreads a piece's time evenly over its curve, which bunches up where
+    // the path's nodes are unevenly spaced.
+    CHECK(fastest > 14.0f && fastest < 30.0f);
+  }
+  CHECK(distance(boat->at(boat->period_ms - 1), boat->at(boat->period_ms)) > 500 &&
+        distance(boat->at(boat->period_ms), boat->at(0)) == 0);
+  // The index from tools/transports.py, when one has been built, agrees.
+  if (const Transports* built = Transports::get()) {
+    const TransportPath* named = built->named("Moonspray");
+    CHECK(named && named->tmpl.entry == kBoat && named->period_ms == boat->period_ms && named->stops.size() == 2);
+    const TransportPath* thunder = built->path(kZeppelin);
+    CHECK(thunder && thunder->period_ms == zeppelin->period_ms && thunder->changes_map);
+  } else {
+    fprintf(stderr, "transport index: skipped (build it with tools/transports.py)\n");
+  }
+}
+
 // Needs the realm's mmaps; skipped unless WB_NAV_DIR points at them.
 static void test_nav() {
   const char* dir = getenv("WB_NAV_DIR");
@@ -2336,6 +2446,7 @@ int main() {
   test_items_and_quests();
   test_battlefield();
   test_spell_data();
+  test_transports();
   test_spectator();
   test_recorder();
   test_advice();
