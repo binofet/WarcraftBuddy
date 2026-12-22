@@ -483,7 +483,7 @@ function M.fair(obs, unit)
   if flags % 8 >= TAPPED_BY_OTHER and flags % 16 < 8 and (unit.health < unit.max_health or unit.target) then return false end
   if unit.level > M.reach(obs) then return false end
   local kind = wb.creature and wb.creature(unit.entry)
-  if kind and (kind.type == 8 or (kind.rank > 0 and kind.rank < 4 and unit.level > obs.level - 5)) then return false end
+  if kind and (kind.type == 8 or (kind.rank > 0 and kind.rank <= 4 and unit.level > obs.level - 5)) then return false end
   local wrong = store().wrong[unit.guid]
   return not (wrong and obs.tick < wrong) and not class.avoided(obs, unit.guid)
 end

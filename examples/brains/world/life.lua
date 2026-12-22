@@ -79,10 +79,27 @@ local function recover(obs)
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- A minute after the healer without reaching it: walk to the body, then try once more.
-  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map
+  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map and not s.haven
+  -- Three deaths in ten minutes: the healer by the body brings us back among
+  -- the same. A ghost walks unharmed: to one at least 300 yards from it.
+  if long and s.haven == nil then
+    s.haven = false
+    local fell = corpse or obs
+    if s.falls and #s.falls >= 3 and obs.tick - s.falls[1] < 2400 then
+      for _, p in ipairs(wb.spawns and wb.spawns(SPIRIT_HEALER, 12) or {}) do
+        if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 then
+          s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z }
+          wb.log(string.format("dying here again and again: to the spirit healer at %.0f %.0f", p.x, p.y))
+          break
+        end
+      end
+    end
+  end
+  local haven = s.haven or nil
   if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
-      if unit.spirit_healer and (s.healer_tries or 0) < 8 then
+      if unit.spirit_healer and (s.healer_tries or 0) < 8 and
+         not (haven and math.sqrt((unit.x - haven.x) ^ 2 + (unit.y - haven.y) ^ 2) > 30) then
         if unit.distance > 4 then
           if not obs.moving then wb.approach(unit.guid, 3) end
         elseif obs.tick - (s.healer_at or -99) > 20 then
@@ -95,7 +112,7 @@ local function recover(obs)
     end
     -- None in view: it takes a moment to appear; else go to where one stands.
     if obs.tick - s.ghost_at < 20 then return end
-    local spot = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    local spot = haven or wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
     if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
       if walk(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 4) == "going" then return end
       s.no_healer = true
@@ -370,7 +387,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven = nil, nil, nil, nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
