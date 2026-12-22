@@ -14,20 +14,22 @@ local BEASTS = {
   { guid = "lone", entry = 1, level = 10, x = 18, y = 14 },       -- the one
   { guid = "small", entry = 1, level = 6, x = 5, y = -30 },       -- alone but lower
 }
-local function world(casting)
+local function world(casting, moving)
   inc, memory = { bars = false }, {}   -- action bars are for a watching game client, not this check
   local names, book, pressed, moved = {}, {}, {}, {}
   for i, name in ipairs(NAMES) do names[200 + i] = name; book[i] = { id = 200 + i, name = name, level = 10 } end
   local none = function() return nil end
   wb = setmetatable({
     spell_count = function() return #book end, spellbook = function() return book end,
-    spell = function(i) return names[i] and { name = names[i], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = names[i] == "Tame Beast" and 20 or 0,
+    spell = function(i) return names[i] and { name = names[i], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0,   -- Tame Beast is a channel: no cast time
                                               range = 30, range_friend = 40, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     creature = function(e) return KINDS[e] end, pet = function() return nil end, combo_points = function() return 0 end, cooldown = function() return 0 end,
     mounted = function() return false end, auras = function() return {} end, item = function() return nil end, spawns = function() return nil end,
     cast = function(id, guid) pressed[#pressed + 1] = names[id] .. (guid and guid ~= "me" and " on " .. guid or "") return #pressed end,
     attack = function(g) moved[#moved + 1] = "attack " .. g end, face_unit = function(g) moved[#moved + 1] = "face " .. g end,
     approach = function(g) moved[#moved + 1] = "approach " .. g end, move_to = function() moved[#moved + 1] = "move" end,
+    stop = function() moved[#moved + 1] = "stop" end,
+    channeling = function() return casting and 203 or nil end,   -- a channel shows here, not in obs.casting_spell
   }, { __index = function() return none end })
   local class = include("class")
   local function units()
@@ -40,8 +42,8 @@ local function world(casting)
   end
   local function o(t, fight)
     return { guid = "me", class = 3, tick = t, time = t / 4, level = 12, health = 250, max_health = 250, power = 300, max_power = 300, power_type = 0, base_mana = 200,
-             x = 0, y = 0, z = 0, in_combat = fight or false, moving = false, units = units(), auras = {}, presses = {}, items = {},
-             casting_spell = casting and 203 or nil, cast_remaining = casting and 12 or nil }
+             x = 0, y = 0, z = 0, in_combat = fight or false, units = units(), auras = {}, presses = {}, items = {},
+             moving = moving or false }
   end
   return class, o, pressed, moved
 end
@@ -64,6 +66,15 @@ for t = 1, 20 do
   class.fight(obs, e)
 end
 expect(#pressed == 0 and #moved == 0, "while taming, in a fight with that beast: no press, turn, swing or step", table.concat(pressed, ", ") .. " / " .. table.concat(moved, ", "))
+expect(class.taming(o(21, true)) == true, "class.taming(obs) says so, for the policy")
+local held = 0
+class, o, pressed, moved = world(true)
+for t = 1, 20 do if class.rest(o(t)) then held = held + 1 end; if class.pet_errand(o(t)) then held = held + 1 end end
+expect(#pressed == 0 and held == 40, "while taming, rest and the pet errand press nothing and hold the policy", held .. " / " .. table.concat(pressed, ", "))
+class, o, pressed, moved = world(false, true)
+for t = 1, 100 do class.pet_errand(o(t)) end
+expect(table.concat(moved, ","):find("stop", 1, true) ~= nil and table.concat(pressed, ", "):find("Tame Beast", 1, true) == nil,
+       "on the move: stops for Tame Beast rather than pressing it moving", table.concat(moved, ",") .. " / " .. table.concat(pressed, ", "))
 -- With a pet, hurt from the last fight: Mend Pet on it, out of the fight.
 class, o, pressed = world(false)
 wb.pet = function() return "wolf" end
