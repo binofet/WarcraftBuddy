@@ -231,10 +231,15 @@ function M.to(obs, place, within)
         if not route and no and string.find(no, "planning", 1, true) then s.sent = nil return "going" end
         local f = route and through(obs, route.points, place)
         if f then
-          -- After many refusals we go through all the same: better a fight than
-          -- standing before it until the next level.
-          f.refused = (f.refused or 0) + 1
-          if f.refused >= 20 then f.refused, f.pass = 0, obs.tick + 1200 end
+          -- The harness found no way that keeps clear of it. After four
+          -- refusals half a minute apart, about two minutes, we go through all
+          -- the same: a walled-in character earns nothing, worse than one risky
+          -- crossing (Elnbel, by Sentinel Hill, with the only road closed). The
+          -- count once was twenty, reached in seconds by one and never by another.
+          if obs.tick - (f.refused_at or -1e9) >= 120 then
+            f.refused, f.refused_at = (f.refused or 0) + 1, obs.tick
+          end
+          if f.refused >= 4 then f.refused, f.pass = 0, obs.tick + 1200 end
           wb.log(string.format("no way round %.0f %.0f to %.0f %.0f", f.x, f.y, place.x, place.y))
           if obs.moving then wb.stop() end
           s.x = nil
