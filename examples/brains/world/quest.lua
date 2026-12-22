@@ -533,6 +533,11 @@ local function strength(obs)
   local gear = memory.errands or {}
   if gear.broken then can = can * 0.6 elseif gear.ragged then can = can * 0.7 end    -- A broken weapon hits like a fist.
   can = can * nerve(obs)
+  -- Resurrection Sickness: three quarters of everything gone for minutes. Only
+  -- what is far below us (Elnbel died two minutes after its healer).
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then can = can * 0.3 break end
+  end
   return can * (0.4 + 0.6 * fit)
 end
 
