@@ -42,9 +42,19 @@ local function trusted(name)
 end
 
 -- The party member who leads, if it is Joel's character.
+-- One who has been offline two minutes is away: free time (Tirion's artisan,
+-- or standing by) while we stay in his party. A shorter gap, a disconnect or
+-- a loading screen, is waited out where we are, so nobody wanders off from
+-- the middle of a dungeon.
 local function leader_of(obs)
   for _, m in ipairs(obs.party) do
-    if m.is_leader and trusted(m.name) then return m end
+    if m.is_leader and trusted(m.name) then
+      if m.online ~= false then memory.offline_at = nil return m end
+      memory.offline_at = memory.offline_at or obs.tick
+      if obs.tick < memory.offline_at then memory.offline_at = obs.tick end
+      if obs.tick - memory.offline_at < 480 then return m end
+      return nil
+    end
   end
 end
 
