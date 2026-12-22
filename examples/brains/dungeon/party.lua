@@ -1050,6 +1050,13 @@ local function follow(obs, foes, role)
     return
   end
   if not together then
+    -- Out ahead of a leader who is on the way out too: wait outside. Going
+    -- back in for it only to be sent out again ran the party through the
+    -- door both ways for twenty seconds, and two of them came out broken.
+    if st.map == here.map and obs.map == here.outside.map and st.phase == "leave" then
+      if obs.moving and memory.going then memory.going = nil wb.stop() end
+      return
+    end
     if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
     if obs.map == here.map then return through(obs, here.exit, here.stops[1]) end
     return
