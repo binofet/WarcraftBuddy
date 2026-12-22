@@ -372,6 +372,55 @@ local function next_hub(obs, side, new)
   return best
 end
 
+-- In a town of our level whose inn is not our home: make it home, so the
+-- hearthstone brings us back here and not to the start (Dunhil, hearthed to
+-- Camp Narache from the Barrens, died five times walking back). A refusal
+-- or no answer: the town waits twenty minutes.
+local function settle(obs, side)
+  if not (wb.bind and wb.home) then return false end
+  local s = store()
+  s.settled = s.settled or {}
+  local job = s.settling
+  if job then
+    if obs.tick - job.at < 40 then return true end      -- Ten seconds for the server's answer.
+    s.settling = nil
+    local m, x, y = wb.home()
+    if m == job.hub.map and x and math.abs(x - job.hub.x) + math.abs(y - job.hub.y) < 300 then
+      wb.log("home is now " .. job.hub.name)
+    else
+      s.settled[job.hub.name] = obs.tick + 4800
+      wb.log("could not make " .. job.hub.name .. " home")
+    end
+    return false
+  end
+  if obs.in_combat then return false end
+  local m, hx, hy = wb.home()
+  if not m then return false end
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to
+       and math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120
+       and not (m == hub.map and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300)
+       and obs.tick >= (s.settled[hub.name] or 0) then
+      local inn
+      for _, unit in ipairs(obs.units) do
+        if not unit.is_player and not unit.dead and math.floor((unit.npc_flags or 0) / 65536) % 2 == 1
+           and (not inn or unit.distance < inn.distance) then inn = unit end
+      end
+      if not inn then return false end
+      if inn.distance > 4 then
+        if not obs.moving then wb.approach(inn.guid, 3) end
+        return true
+      end
+      if obs.moving then wb.stop() return true end
+      wb.bind(inn.guid)
+      wb.log("making " .. hub.name .. " home at " .. (inn.name or "the inn"))
+      s.settling = { hub = hub, at = obs.tick }
+      return true
+    end
+  end
+  return false
+end
+
 -- The first time in a town, and again three levels later: gather its quests
 -- before leaving with the first one.
 local function survey(obs, side)
@@ -442,6 +491,7 @@ local function live(obs, side)
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
+  if settle(obs, side) then return "errand" end
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
@@ -489,6 +539,15 @@ local function witness(obs)
     if f and f.most then
       wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
         obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
+      -- The last presses, for a death that makes no sense (Dundan, 17, to a quilboar of 7).
+      local last = {}
+      local ps = obs.presses or {}
+      for i = math.max(1, #ps - 7), #ps do
+        local p = ps[i]
+        local row = p.spell and wb.spell(p.spell)
+        last[#last + 1] = string.format("%s:%s%s", row and row.name or p.spell or "?", p.stage or "?", p.reason_name and p.reason_name ~= "" and ("/" .. p.reason_name) or "")
+      end
+      wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
     s.fight = nil
