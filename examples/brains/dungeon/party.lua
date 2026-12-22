@@ -1090,6 +1090,13 @@ function decide(obs)
     memory.rolls = {}
   end
   if combat.rolls then combat.rolls(obs) end
+  -- Just through a door: stand for three seconds. A step taken at once, on
+  -- what was planned on the other side, has carried members straight back in.
+  if memory.on_map ~= obs.map then
+    memory.on_map, memory.arrived = obs.map, obs.tick
+    if obs.moving then wb.stop() end
+  end
+  if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
   -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
   if memory.resting_order then
     if obs.dead or obs.ghost then return end
