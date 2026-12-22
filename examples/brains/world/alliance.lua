@@ -8,6 +8,7 @@ memory = memory or {}
 local life = include("life")
 local travel = include("travel")
 local quest = include("quest")
+local class = include("class")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -34,6 +35,7 @@ local side = {
 }
 
 function decide(obs)
+  if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   if memory.resting then return end
   memory.shown = obs
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
