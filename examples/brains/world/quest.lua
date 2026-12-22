@@ -28,7 +28,7 @@ local function store()
     q = { from = {}, givers = {}, spots = {}, drops = {}, cells = {}, skip = {}, opened = {}, done = 0, wrong = {} }
     -- What outlives a restart (wb.keep): where creatures live and how strong,
     -- who gives quests, what drops what, where and on which quests we died.
-    local k = wb.kept and wb.kept().quest
+    local k = wb.kept and (wb.kept() or {}).quest
     if k then
       q.spots, q.givers, q.drops = k.spots or q.spots, k.givers or q.givers, k.drops or q.drops
       q.falls, q.fatal, q.finished, q.beaten = k.falls, k.fatal, k.finished, k.beaten
@@ -1465,7 +1465,7 @@ function M.save(obs)
   local q = store()
   if not wb.keep or obs.tick - (q.kept_at or -999) < 240 then return end
   q.kept_at = obs.tick
-  local k = wb.kept()
+  local k = wb.kept() or {}
   -- At most four places a creature, rounded: the kept file holds 256 KB.
   local spots = {}
   for entry, list in pairs(q.spots) do
