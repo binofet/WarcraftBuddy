@@ -415,8 +415,9 @@ local function broadcast(obs)
   if not memory.changed and obs.tick % 3 ~= 0 then return end
   memory.changed = nil
   local a = memory.anchor or obs
-  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d", memory.phase or "travel", obs.map,
-                         obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0))
+  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d", memory.phase or "travel", obs.map,
+                         obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0,
+                         memory.big_wait and 1 or 0))
 end
 
 -- Members who can be here: heard from lately, on one of our two maps. Once
@@ -464,8 +465,8 @@ local function boss_near(obs)
   return false
 end
 
-local function unready(obs, yards, all)
-  local full = boss_near(obs)   -- then rest until there is nothing left to gain
+local function unready(obs, yards, all, big)
+  local full = big or boss_near(obs)   -- then rest until there is nothing left to gain
   if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
   for _, name in ipairs(expected(obs)) do
     local m, h = member(obs, name), memory.heard[name]
@@ -594,6 +595,7 @@ local function lead_fight(obs, foes)
         set_phase(obs, "pull")
       end
     end
+    memory.pull_spot = memory.pull_spot or field.spot(obs.map, foes[1])
     count("pulls")
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
@@ -762,6 +764,11 @@ local function clear(obs, foes, goal)
       return
     end
     say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0))
+    if memory.pull_spot then
+      memory.spots = memory.spots or {}
+      memory.spots[memory.pull_spot] = math.max(memory.spots[memory.pull_spot] or 0, memory.run.most or 0)
+      memory.pull_spot = nil
+    end
     memory.run.most = 0
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper = nil, nil, nil, nil, nil
     memory.run.last_fight = obs.time
@@ -829,8 +836,31 @@ local function clear(obs, foes, goal)
       return
     end
     memory.patrol_wait = 0
+    -- A pull that may bring four or more is the whole lot: rested to the
+    -- full first, and fought well back on ground already cleared.
+    local expect, own, near_by, seen = field.expect(obs, pack, others)
+    if expect >= 4 then
+      local why = unready(obs, 30, false, true)
+      if why then
+        memory.big_wait = (memory.big_wait or 0) + 1
+        if memory.big_wait == 1 then say(obs, string.format("waiting before a pull of %d: %s", expect, why)) end
+        if memory.big_wait < 480 then
+          set_phase(obs, "ready")
+          if camp.consume(obs, true) then return end
+          return combat.upkeep(obs)
+        end
+      end
+      local far = obs.map == here.map and field.back(obs, 25)
+      if far then plan, anchor = "far", far end
+      if memory.big_said ~= pack[1].guid then
+        memory.big_said = pack[1].guid
+        say(obs, string.format("big pull: %d (pack %d, %d near it, %d seen here before), plan=%s", expect, own, near_by, seen, plan))
+      end
+    end
+    memory.big_wait = nil
     if sap(obs, pack, others) then return end
-    memory.expect = #pack
+    memory.pull_spot = field.spot(obs.map, pack[1])
+    memory.expect = expect
     memory.plan, memory.anchor, memory.pulling, memory.target = plan, anchor, pack[1].guid, pack[1].guid
     memory.going = nil
     set_phase(obs, "pull")
@@ -1006,7 +1036,8 @@ local function follow(obs, foes, role)
   for _, m in ipairs(obs.party) do
     if string.lower(m.name) == party[1] and m.in_view then leader = m end
   end
-  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper }
+  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper,
+                   full = st and st.full }
   if #foes > 0 then
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
@@ -1037,7 +1068,8 @@ local function follow(obs, foes, role)
       if not obs.moving then wb.approach(leader.guid, 5) end
       return
     end
-    if camp.consume(obs, boss_near(obs)) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    -- Before a big pull the leader asks for everything full.
+    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs)) then return end
   if orders.phase == "shop" and together then
@@ -1159,7 +1191,8 @@ function on_message(peer, text)
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],
-                      anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1" }
+                      anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
+                      full = words[13] == "1" }
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end

@@ -74,4 +74,20 @@ mage.items[1].count = 45
 memory = {}
 expect(camp.short_kinds(mage) == "-", "with 45, not short", camp.short_kinds(mage))
 
+-- How many a pull may bring: the pack, all within assist distance of it, and
+-- the most that fought us at that spot before.
+local field = include("field")
+local function foe(g, x, y) return { guid = g, x = x, y = y, z = 0, hostile = true, health = 100, max_health = 100 } end
+local obs = { map = 43, x = 0, y = 0, z = 0 }
+memory = {}
+local pack = { foe("a", 30, 0), foe("b", 34, 0) }
+local others = { foe("c", 44, 0), foe("d", 46, 4), foe("e", 47, -3), foe("f", 80, 0) }
+local n, own, near = field.expect(obs, pack, others)
+expect(n == 5 and own == 2 and near == 3, "a pack of 2 with 3 more within 15 yards is a pull of 5", n)
+memory.spots = { [field.spot(43, pack[1])] = 6 }
+n = field.expect(obs, pack, {})
+expect(n == 6, "where 6 fought us before, a pull of 2 is a pull of 6", n)
+n = field.expect({ map = 36, x = 0, y = 0, z = 0 }, pack, {})
+expect(n == 2, "the same spot on another map is not that spot", n)
+
 if bad > 0 then error("failed: " .. bad) end
