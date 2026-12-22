@@ -373,6 +373,38 @@ end
 
 -- ---------------------------------------------------------------- one tick
 
+-- Out of Quel'Thalas when no town on it is for us any more: the orb of
+-- translocation in Silvermoon to the Undercity's ruins (Dunnus, 21, at 733 xp an
+-- hour in the Ghostlands). Off until a first trip has been watched.
+M.orb_ok = false
+local ORB = { entry = 184502, map = 530, x = 10032, y = -7000, z = 61 }
+local function outgrown(obs, side)
+  if obs.map ~= ORB.map then return false end
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and obs.level <= hub.to then return false end
+  end
+  return true
+end
+local function leave_by_orb(obs, side, walk)
+  if not M.orb_ok or obs.in_combat or not outgrown(obs, side) then return false end
+  local s = memory.life
+  if not s.orb_said then s.orb_said = true wb.log("no town here for us: to the orb in Silvermoon") end
+  local d = math.sqrt((ORB.x - obs.x) ^ 2 + (ORB.y - obs.y) ^ 2)
+  if d > 6 then return walk(obs, ORB, 4) == "going" end
+  for _, o in ipairs(obs.objects or {}) do
+    if o.entry == ORB.entry then
+      if obs.moving then wb.stop() return true end
+      if obs.tick - (s.orb_at or -999) > 40 then
+        s.orb_at = obs.tick
+        wb.log("using the orb to the Undercity")
+        wb.use_object(o.guid)
+      end
+      return true
+    end
+  end
+  return false
+end
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -577,6 +609,7 @@ local function live(obs, side)
   if settle(obs, side) then return "errand" end
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
+  if leave_by_orb(obs, side, walk) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
     local state = walk(obs, town, 25)
