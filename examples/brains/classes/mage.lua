@@ -32,30 +32,13 @@ local function channelling(c)
   return true
 end
 
--- A step away (c.back_off) runs to its end: we turn the way we walk at once,
--- but the walk shows a tick later, and a press in between goes off facing
--- away, is refused (134) and stops the step where it began. Then turn back to
--- the target once before the next cast. (21 Dec, hw: a mage of 14 pressed every
--- other Frostbolt facing away and died four times with 70% of its mana.)
-local function stepping(c)
-  local at, t = memory.backed, c.obs.tick
-  if not at or t < at or t - at >= 12 then memory.turn_back = nil return false end
-  if t - at < 2 or c.obs.moving then memory.turn_back = at return true end
-  if memory.turn_back == at then
-    memory.turn_back = nil
-    wb.face_unit(c.enemy.guid)
-    return true
-  end
-  return false
-end
-
 function M.rest(c)
   return channelling(c) or armor(c) or c.buff("Arcane Intellect") or (c.mana < 0.4 and evocate(c))
 end
 
 function M.fight(c)
   if channelling(c) then return true end
-  if c.hp >= 0.2 and stepping(c) then return true end
+  if c.hp >= 0.2 and c.stepping() then return true end
   local e = c.enemy
   local melee = c.pressed_by_melee(9)
   local frozen = c.aura(e, "Frost Nova") or c.aura(e, "Frostbite")
