@@ -30,8 +30,12 @@ local side = {
   },
 }
 
+-- Our own characters, who share a purse by post (errands.lua): money any of
+-- them earned, mailed to one too poor to mend its gear.
+include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
+
 function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) end
+function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end
 
 function decide(obs)
   if memory.resting then return end
