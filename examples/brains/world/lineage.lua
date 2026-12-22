@@ -130,11 +130,15 @@ local function minute(obs, s)
 end
 
 -- Who is hurting us now (players only), remembered for a few seconds, so a
--- death can be laid at their door even once they have turned away.
+-- death can be laid at their door even once they have turned away. A name
+-- is asked for at once: the first ask sends the query, the answer comes later.
 local function witness(obs, s)
   for _, u in ipairs(obs.units or {}) do
     if u.is_player and u.hostile and u.targeting_me and not u.dead then
-      s.recent[u.guid] = obs.tick
+      local seen = s.recent[u.guid] or {}
+      seen.t = obs.tick
+      if not seen.name and wb.player_name then seen.name = wb.player_name(u.guid) end
+      s.recent[u.guid] = seen
     end
   end
 end
@@ -142,9 +146,9 @@ end
 local function died(obs, s)
   local r = s.rec.record
   local by = {}
-  for guid, t in pairs(s.recent) do
-    if obs.tick - t <= NEAR then
-      local name = wb.player_name and wb.player_name(guid)
+  for guid, seen in pairs(s.recent) do
+    if obs.tick - seen.t <= NEAR then
+      local name = seen.name or (wb.player_name and wb.player_name(guid))
       by[#by + 1] = name or "?"
       if name then r.rivals[name] = (r.rivals[name] or 0) + 1 end
     end
@@ -160,12 +164,15 @@ end
 
 function M.step(obs)
   local s = store(obs)
+  if s.recent_v ~= 2 then s.recent, s.recent_v = {}, 2 end    -- Kept over a reload from when it held bare ticks.
   local down = obs.dead or obs.ghost
+  -- Dead already when the brain starts (logged in dead, or a restart): not a new death.
+  if s.down == nil then s.down = down end
   if down and not s.down then died(obs, s) end
   s.down = down
   if not down then witness(obs, s) end
-  for guid, t in pairs(s.recent) do
-    if obs.tick - t > NEAR or obs.tick < t then s.recent[guid] = nil end
+  for guid, seen in pairs(s.recent) do
+    if obs.tick - seen.t > NEAR or obs.tick < seen.t then s.recent[guid] = nil end
   end
   if not s.at or obs.tick - s.at >= EVERY or obs.tick < s.at then
     s.at = obs.tick
