@@ -210,4 +210,21 @@ expect(healed == 0, "not before a minute and a half", healed)
 for t = 1501, 1600 do decide(ghost(t)) end
 expect(healed > 0, "then the spirit healer", healed)
 
+-- He logs off, still leading the party: two minutes waited out where we are,
+-- then free time (the artisan is asked); back online, his again.
+local steps = 0
+for k in pairs(inc) do inc[k] = nil end
+inc.artisan = { step = function() steps = steps + 1 return true end, input = function() return false end, back = function() return false end }
+memory = { leader = "stonehoof" }
+assert(loadfile(BRAINS .. "/dungeon/escort.lua"))()
+local away = { { guid = LEAD, name = "Stonehoof", is_leader = true, online = false, in_view = false } }
+for t = 2000, 2400 do decide(obs(t, {}, away)) end
+expect(steps == 0, "offline under two minutes: still his", steps)
+for t = 2401, 2500 do decide(obs(t, {}, away)) end
+expect(steps > 0, "offline two minutes: free time", steps)
+steps = 0
+away[1].online = true
+for t = 2501, 2510 do decide(obs(t, {}, away)) end
+expect(steps == 0, "back online: his again", steps)
+
 if bad > 0 then error("failed: " .. bad) end
