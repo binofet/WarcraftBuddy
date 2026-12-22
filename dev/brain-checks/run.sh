@@ -36,4 +36,5 @@ check "new spell ranks replace old ones" "$here/ranks.lua"
 check "swinging again after the server stops it" "$here/swing.lua"
 check "advice waits while closing in" "$here/advice.lua"
 check "dungeon party: arrows, shot and water on the way" "$here/dungeon.lua"
+check "dungeon party: walks to a goal, and says when it stalls" "$here/dungeon_party.lua"
 exit $bad
