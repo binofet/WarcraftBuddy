@@ -439,6 +439,27 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     }
     case op::SMSG_CHARACTER_LOGIN_FAILED:
       return drop(strf("character login refused (0x%02x)", body.empty() ? 0 : body[0]));
+    case op::SMSG_RESURRECT_REQUEST: {   // guid, u32 name length, name, u8 sickness, u8 from a player
+      if (body.size() < 12) return;
+      Reader r(body);
+      rez_from_ = r.u64();
+      r.u32();
+      rez_name_ = std::string(r.cstr());
+      WB_INFO(name(), "resurrection offered by %s", rez_name_.empty() ? "someone" : rez_name_.c_str());
+      return;
+    }
+    case op::SMSG_SUMMON_REQUEST: {      // guid, u32 zone, u32 milliseconds to answer
+      if (body.size() < 16) return;
+      Reader r(body);
+      summon_from_ = r.u64();
+      r.u32();
+      summon_until_ms_ = Loop::clock_ms() + r.u32();
+      WB_INFO(name(), "summons offered by %016llx", static_cast<unsigned long long>(summon_from_));
+      return;
+    }
+    case op::SMSG_SUMMON_CANCEL:
+      summon_from_ = 0;
+      return;
     case op::SMSG_PLAYED_TIME: {
       if (body.size() < 8) return;
       Reader r(body);
@@ -1318,6 +1339,29 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.board = [this](uint64_t guid, const Vec3* offset) { return board(guid, offset); };
   book_view_.alight = [this](const Vec3* at) { return alight(at); };
   book_view_.riding = [this]() { return mover_.riding(); };
+  book_view_.offer = [this](int kind, uint64_t* from, std::string* who, uint32_t* seconds) {
+    uint64_t now = Loop::clock_ms();
+    if (kind == 0) {
+      if (!rez_from_) return false;
+      *from = rez_from_, *who = rez_name_, *seconds = 0;
+      return true;
+    }
+    if (!summon_from_ || now >= summon_until_ms_) return false;
+    *from = summon_from_, who->clear(), *seconds = static_cast<uint32_t>((summon_until_ms_ - now) / 1000);
+    return true;
+  };
+  book_view_.answer_offer = [this](int kind, bool accept) {
+    uint64_t& from = kind == 0 ? rez_from_ : summon_from_;
+    if (!from || state_ != State::in_world || (kind == 1 && Loop::clock_ms() >= summon_until_ms_)) return false;
+    Writer w(9);
+    w.u64(from).u8(accept ? 1 : 0);
+    bool sent = conn_->send(kind == 0 ? op::CMSG_RESURRECT_RESPONSE : op::CMSG_SUMMON_RESPONSE, w);
+    if (sent) {
+      WB_INFO(name(), "%s the %s", accept ? "accepted" : "declined", kind == 0 ? "resurrection" : "summons");
+      from = 0;
+    }
+    return sent;
+  };
   book_view_.played = [this](uint32_t* total, uint32_t* level) {
     if (!played_at_ms_) return false;
     uint32_t since = state_ == State::in_world ? static_cast<uint32_t>((Loop::clock_ms() - played_at_ms_) / 1000) : 0;

@@ -109,6 +109,10 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::string(const Vec3*)> alight;            // Empty when off; else why not.
   std::function<uint64_t()> riding;
   std::function<bool(uint32_t*, uint32_t*)> played;        // Seconds played, in all and at this level; false until the server has said.
+  // An offer standing before us: kind 0 a resurrection, 1 a summons. Who offers (guid, and the name
+  // when the server gave one) and, for a summons, the seconds left to answer. False when none stands.
+  std::function<bool(int, uint64_t*, std::string*, uint32_t*)> offer;
+  std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;

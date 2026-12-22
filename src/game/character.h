@@ -334,6 +334,9 @@ class Character : public ActionSink {
   uint32_t latency_ms_ = 0;
   uint32_t played_total_ = 0, played_level_ = 0;   // Seconds, as the server last said, at played_at_ms_.
   uint64_t played_at_ms_ = 0, played_asked_ms_ = 0;
+  // Offers from other players that wait for our answer; the brain decides.
+  uint64_t rez_from_ = 0, summon_from_ = 0, summon_until_ms_ = 0;
+  std::string rez_name_;
   uint64_t unhandled_packets_ = 0;
   size_t book_peak_ = 0;          // Most spells known this login; see the empty-book check.
   uint64_t spells_removed_ = 0;

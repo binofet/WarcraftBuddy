@@ -1235,6 +1235,33 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
+  // wb.resurrect_offer(): the guid and name of whoever offers to raise us, or nothing.
+  // wb.summon_offer(): the guid of whoever summons us and the seconds left to answer, or nothing.
+  // wb.accept_resurrect(), wb.decline_resurrect(), wb.accept_summon(), wb.decline_summon(): true
+  // when the answer was sent. Accepting a summons moves us to the summoner, across maps too.
+  static int offer(lua_State* L, int kind) {
+    const BookView* book = self(L)->context_.book;
+    uint64_t from = 0;
+    std::string who;
+    uint32_t seconds = 0;
+    if (!book || !book->offer || !book->offer(kind, &from, &who, &seconds)) return 0;
+    char text[17];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(from));
+    lua_pushstring(L, text);
+    if (kind == 0) lua_pushstring(L, who.c_str()); else lua_pushnumber(L, seconds);
+    return 2;
+  }
+  static int answer(lua_State* L, int kind, bool accept) {
+    const BookView* book = self(L)->context_.book;
+    lua_pushboolean(L, book && book->answer_offer && book->answer_offer(kind, accept));
+    return 1;
+  }
+  static int l_resurrect_offer(lua_State* L) { return offer(L, 0); }
+  static int l_summon_offer(lua_State* L) { return offer(L, 1); }
+  static int l_accept_resurrect(lua_State* L) { return answer(L, 0, true); }
+  static int l_decline_resurrect(lua_State* L) { return answer(L, 0, false); }
+  static int l_accept_summon(lua_State* L) { return answer(L, 1, true); }
+  static int l_decline_summon(lua_State* L) { return answer(L, 1, false); }
   static int l_riding(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint64_t guid = book && book->riding ? book->riding() : 0;
@@ -2165,7 +2192,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
