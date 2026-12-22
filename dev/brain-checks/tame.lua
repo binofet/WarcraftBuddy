@@ -1,0 +1,76 @@
+-- A hunter that knows Tame Beast and has no pet: calls, tries reviving, then
+-- tames a beast alone, normal, no higher than itself; and does nothing that
+-- would break the channel while the beast hits it.
+local inc
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
+local NAMES = { "Call Pet", "Revive Pet", "Tame Beast", "Mend Pet", "Auto Shot", "Arcane Shot", "Raptor Strike", "Serpent Sting" }
+local KINDS = { [1] = { tameable = true, type = 1, rank = 0 }, [2] = { tameable = true, type = 1, rank = 1 }, [3] = { tameable = false, type = 7, rank = 0 } }
+local BEASTS = {
+  { guid = "high", entry = 1, level = 14, x = 15, y = 0 },        -- higher than us
+  { guid = "elite", entry = 2, level = 10, x = 0, y = 15 },       -- elite
+  { guid = "pair1", entry = 1, level = 11, x = -20, y = 0 },      -- two together
+  { guid = "pair2", entry = 1, level = 11, x = -24, y = 2 },
+  { guid = "kobold", entry = 3, level = 12, x = 0, y = -12 },     -- not a beast
+  { guid = "lone", entry = 1, level = 10, x = 18, y = 14 },       -- the one
+  { guid = "small", entry = 1, level = 6, x = 5, y = -30 },       -- alone but lower
+}
+local function world(casting)
+  inc, memory = { bars = false }, {}   -- action bars are for a watching game client, not this check
+  local names, book, pressed, moved = {}, {}, {}, {}
+  for i, name in ipairs(NAMES) do names[200 + i] = name; book[i] = { id = 200 + i, name = name, level = 10 } end
+  local none = function() return nil end
+  wb = setmetatable({
+    spell_count = function() return #book end, spellbook = function() return book end,
+    spell = function(i) return names[i] and { name = names[i], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = names[i] == "Tame Beast" and 20 or 0,
+                                              range = 30, range_friend = 40, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    creature = function(e) return KINDS[e] end, pet = function() return nil end, combo_points = function() return 0 end, cooldown = function() return 0 end,
+    mounted = function() return false end, auras = function() return {} end, item = function() return nil end, spawns = function() return nil end,
+    cast = function(id, guid) pressed[#pressed + 1] = names[id] .. (guid and guid ~= "me" and " on " .. guid or "") return #pressed end,
+    attack = function(g) moved[#moved + 1] = "attack " .. g end, face_unit = function(g) moved[#moved + 1] = "face " .. g end,
+    approach = function(g) moved[#moved + 1] = "approach " .. g end, move_to = function() moved[#moved + 1] = "move" end,
+  }, { __index = function() return none end })
+  local class = include("class")
+  local function units()
+    local list = {}
+    for _, b in ipairs(BEASTS) do
+      list[#list + 1] = { guid = b.guid, entry = b.entry, level = b.level, hostile = true, dead = false, health = 100, max_health = 100, is_player = false,
+                          x = b.x, y = b.y, z = 0, distance = math.sqrt(b.x ^ 2 + b.y ^ 2), bearing = 0, targeting_me = casting and b.guid == "lone" }
+    end
+    return list
+  end
+  local function o(t, fight)
+    return { guid = "me", class = 3, tick = t, time = t / 4, level = 12, health = 250, max_health = 250, power = 300, max_power = 300, power_type = 0, base_mana = 200,
+             x = 0, y = 0, z = 0, in_combat = fight or false, moving = false, units = units(), auras = {}, presses = {}, items = {},
+             casting_spell = casting and 203 or nil, cast_remaining = casting and 12 or nil }
+  end
+  return class, o, pressed, moved
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local class, o, pressed = world(false)
+for t = 1, 100 do class.pet_errand(o(t)) end
+local all = table.concat(pressed, ", ")
+expect(pressed[1] == "Call Pet", "first calls its pet", all)
+expect(all:find("Revive Pet", 1, true) ~= nil, "then tries reviving it", all)
+expect(all:find("Tame Beast on lone", 1, true) ~= nil and not all:find("Tame Beast on [^l]"), "then tames the lone normal beast of the highest level allowed", all)
+
+local moved
+class, o, pressed, moved = world(true)
+local e
+for t = 1, 20 do
+  local obs = o(t, true)
+  for _, u in ipairs(obs.units) do if u.guid == "lone" then e = u end end
+  class.fight(obs, e)
+end
+expect(#pressed == 0 and #moved == 0, "while taming, in a fight with that beast: no press, turn, swing or step", table.concat(pressed, ", ") .. " / " .. table.concat(moved, ", "))
+-- With a pet, hurt from the last fight: Mend Pet on it, out of the fight.
+class, o, pressed = world(false)
+wb.pet = function() return "wolf" end
+for t = 1, 12 do
+  local obs = o(t)
+  obs.units[#obs.units + 1] = { guid = "wolf", hostile = false, dead = false, health = 40, max_health = 100, x = 2, y = 0, z = 0, distance = 2, bearing = 0 }
+  class.rest(obs)
+end
+expect(table.concat(pressed, ", "):find("Mend Pet on wolf", 1, true) ~= nil, "a hurt pet gets Mend Pet between fights", table.concat(pressed, ", "))
+if bad > 0 then error("failed: " .. bad) end

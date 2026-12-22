@@ -600,6 +600,23 @@ static void test_auras_and_combat() {
   packed(heal, 9);
   heal.u32(635).u32(50).u32(20).u32(0).u8(0).u8(0);
   CHECK(world.apply_combat(op::SMSG_SPELLHEALLOG, heal, 4100));
+  {
+    Writer dot, hot, mana;   // A damage tick, a heal tick, and a mana gain that is neither.
+    packed(dot, wolf), packed(dot, 9);
+    dot.u32(172).u32(1).u32(3).u32(40).u32(0xffffffff).u32(32).u32(0).u32(0).u8(0);
+    packed(hot, 7), packed(hot, 9);
+    hot.u32(139).u32(1).u32(8).u32(30).u32(12).u32(0).u8(0);
+    packed(mana, 7), packed(mana, 9);
+    mana.u32(1454).u32(1).u32(24).u32(0).u32(55);
+    World periodic;
+    CHECK(periodic.apply_combat(op::SMSG_PERIODICAURALOG, dot, 4200));
+    CHECK(periodic.apply_combat(op::SMSG_PERIODICAURALOG, hot, 4300));
+    CHECK(!periodic.apply_combat(op::SMSG_PERIODICAURALOG, mana, 4400));
+    const auto& ticks = periodic.combat_log();
+    CHECK(ticks.size() == 2 && ticks[0].kind == CombatEvent::spell_damage && ticks[0].source == 9 &&
+          ticks[0].target == wolf && ticks[0].spell == 172 && ticks[0].amount == 40 && ticks[0].over == 0);
+    CHECK(ticks[1].kind == CombatEvent::heal && ticks[1].target == 7 && ticks[1].amount == 30 && ticks[1].over == 12);
+  }
   const auto& log = world.combat_log();
   CHECK(log.size() == 2 && log[0].kind == CombatEvent::melee && log[0].source == 7 &&
         log[0].target == wolf && log[0].amount == 13 && log[0].over == 0);
