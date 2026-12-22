@@ -157,6 +157,22 @@ local function spread(c, name)
   return false
 end
 
+-- A step away (c.back_off) runs to its end: we turn the way we walk at once,
+-- but the walk shows a tick later, and a press in between goes off facing
+-- away, is refused (134) and stops the step where it began. Then turn back to
+-- the target once before the next cast. As in mage.lua.
+local function stepping(c)
+  local at, t = memory.backed, c.obs.tick
+  if not at or t < at or t - at >= 12 then memory.turn_back = nil return false end
+  if t - at < 2 or c.obs.moving then memory.turn_back = at return true end
+  if memory.turn_back == at then
+    memory.turn_back = nil
+    wb.face_unit(c.enemy.guid)
+    return true
+  end
+  return false
+end
+
 function M.fight(c)
   local e = c.enemy
   local shape, spell = running(c)
@@ -164,6 +180,7 @@ function M.fight(c)
     if c.closing and c.dist > 38 then return false end      -- still on the way there
     return leave(spell, c)
   end
+  if c.hp >= 0.2 and stepping(c) then return true end
   local melee = c.pressed_by_melee(8)
   local dying = e.health < e.max_health * 0.15
   return (c.hp < 0.7 and melee and c.cast("Barkskin"))
