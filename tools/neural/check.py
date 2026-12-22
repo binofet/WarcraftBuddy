@@ -17,6 +17,7 @@ import torch
 import features
 import wbrec
 import serve
+import train
 from model import Policy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -101,3 +102,17 @@ with tempfile.TemporaryDirectory() as folder:
         guard.cancel()
         run.kill()
 print("serve.py answers as the contract says")
+
+# What the leave-out list names is not learned from: a whole recording, or ticks of one.
+with tempfile.TemporaryDirectory() as tmp:
+    rules_file = os.path.join(tmp, "out.txt")
+    with open(rules_file, "w") as f:
+        f.write("# out of ammunition\nab-b/wblorian.wbrec 3716   # from here\nab-a/wbhaskel.wbrec\nab-c/wbtazjin.wbrec 0 192\n\n")
+    rules = train.leave_out(rules_file)
+    assert rules == [("ab-b/wblorian.wbrec", 3716, None), ("ab-a/wbhaskel.wbrec", 0, None), ("ab-c/wbtazjin.wbrec", 0, 192)], rules
+    assert train.ticks_left_out("/r/ab-a/wbhaskel.wbrec", rules) is None
+    assert train.ticks_left_out("/r/ab-b/wblorian.wbrec", rules) == [(3716, None)]
+    assert train.ticks_left_out("/r/ab-c/wbtazjin.wbrec", rules) == [(0, 192)]
+    assert train.ticks_left_out("/r/ab-b/xwblorian.wbrec", rules) == []     # A path's end, at a folder boundary.
+    assert train.ticks_left_out("/r/ab-a/wblorian.wbrec", rules) == []
+print("train.py leaves out what the list names")
