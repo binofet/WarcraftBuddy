@@ -897,6 +897,26 @@ local function crowded(obs, place)
   return false
 end
 
+-- Turned back four times in ten minutes on one quest's ways, by camps or by
+-- no way at all: its places lie past them. Twenty minutes for other work
+-- (Elnsyn, 18 minutes for 71 xp).
+local function blocked(obs, goal, why)
+  local q = store()
+  if not goal.quest or goal.complete then return end
+  q.blocks = q.blocks or {}
+  local b = q.blocks[goal.quest]
+  if not b or obs.tick - b.since > 2400 then b = { n = 0, since = obs.tick } q.blocks[goal.quest] = b end
+  if obs.tick - (b.last or -99) > 40 then b.n, b.last = b.n + 1, obs.tick end
+  if b.n >= 4 then
+    q.effort = q.effort or {}
+    local e = q.effort[goal.quest] or {}
+    q.effort[goal.quest] = e
+    e.till = obs.tick + 4800
+    q.blocks[goal.quest] = nil
+    wb.log("quest " .. goal.quest .. " waits: " .. why .. " in the way to all its places")
+  end
+end
+
 local function round(obs, go)
   local q = store()
   q.been = q.been or {}
@@ -961,22 +981,7 @@ local function round(obs, go)
     table.insert(q.crowds, them)
     if obs.tick - (q.warned or -999) > 40 then wb.log(string.format("too many ahead: around %.0f %.0f", them.x, them.y)) end
     q.warned = obs.tick
-    -- Turned back four times in ten minutes on one quest's ways: its places
-    -- lie past camps. Twenty minutes for other work (Elnsyn, 18 minutes for 71 xp).
-    if goal.quest and not goal.complete then
-      q.blocks = q.blocks or {}
-      local b = q.blocks[goal.quest]
-      if not b or obs.tick - b.since > 2400 then b = { n = 0, since = obs.tick } q.blocks[goal.quest] = b end
-      if obs.tick - (b.last or -99) > 40 then b.n, b.last = b.n + 1, obs.tick end
-      if b.n >= 4 then
-        q.effort = q.effort or {}
-        local e = q.effort[goal.quest] or {}
-        q.effort[goal.quest] = e
-        e.till = obs.tick + 4800
-        q.blocks[goal.quest] = nil
-        wb.log("quest " .. goal.quest .. " waits: camps in the way to all its places")
-      end
-    end
+    blocked(obs, goal, "camps")
     q.goal = nil
     wb.stop()
     return true
@@ -1014,6 +1019,7 @@ local function round(obs, go)
      math.abs(goal.x - obs.x) + math.abs(goal.y - obs.y) < 12 then
     q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
+  if state == "stuck" then blocked(obs, goal, "no way") end
   local wait = state == "stuck" and 2400 or 720
   -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
   if goal.complete and (state == "there" or state == "stuck") then
