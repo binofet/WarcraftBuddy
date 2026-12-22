@@ -1,0 +1,20 @@
+# tools/neural
+
+Python tools for neural brains. They need Python 3 with numpy and torch; the system `python3` has neither. On this machine, start with:
+
+```bash
+source /home/jmax/dev/media-production/.runtime/venv-gpu/bin/activate
+```
+
+On a machine with two GPUs, train and serve on GPU 0, the RTX 4090. Prefix commands with `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0`, and run them under `nice`.
+
+| File | What it does |
+|---|---|
+| `check.py <dbc>` | The tests for every file here. Runs in seconds on the CPU, with no game server. |
+| `features.py` | Turns recorded or live observations into model inputs. |
+| `model.py` | The policy network. |
+| `train.py <recordings> <dbc> <out> [--hold-out N] [--leave-out list]` | Behaviour cloning of the Lua ability choice. Whole matches are held out. |
+| `serve.py <policy.pt> <dbc> <socket> [--minutes M]` | The advice service a character's brain asks (`brain input advice <socket>`). |
+| `reward.py <recordings>` | A reward for each tick, and the check of that reward against the battleground scoreboard. |
+
+`dev/brain-checks/run.sh` and the C++ tests don't need this environment.

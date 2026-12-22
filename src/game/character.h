@@ -115,6 +115,10 @@ class Character : public ActionSink {
   std::string world_text();
   std::string near_text(float radius);
   std::string go_to(const Vec3& goal, bool dry_run);
+  // Scheduled transports: where one is by its timetable, stepping aboard, stepping off.
+  bool transport_now(uint64_t guid, TransportView* out);
+  std::string board(uint64_t guid, const Vec3* offset);
+  std::string alight(const Vec3* at);
   void place_self_from_world();
   std::string approach(uint64_t guid, float stop_yards);
   std::string presses_text(size_t count);
@@ -130,6 +134,10 @@ class Character : public ActionSink {
   // ActionSink: carries out one action exactly as asked.
   uint64_t act(const brain::Action& action, std::string* why = nullptr) override;
   bool invite(std::string_view name) override;
+  uint64_t mail_send(const Letter& letter, std::string* why = nullptr) override;
+  uint64_t auction_search(uint64_t npc, const AuctionQuery& query, std::string* why = nullptr) override;
+  uint64_t auction_sell(uint64_t npc, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout, uint32_t minutes,
+                        std::string* why = nullptr) override;
 
  private:
   void send_ping();
@@ -216,6 +224,9 @@ class Character : public ActionSink {
   std::string errands_text();
   std::string quests_text();
   std::string vendor_text();
+  std::string mail_text();
+  std::string auctions_text(const AuctionPage& page);
+  std::string post_command(std::string_view verb, std::string_view rest);
   std::string dialog_text();
   const SpellData* spells_ = nullptr;
   std::array<uint32_t, 144> buttons_{};   // The server's action bars for this character.

@@ -147,6 +147,13 @@ local function settle()
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
       if last.reason == 134 and on then wb.face_unit(on) end
       -- No line of sight from here: close in on it for a few seconds.
+      -- No target of ours at all, says the server (a mount on show at a vendor,
+      -- a creature that cannot be attacked): class.avoided reports it to the
+      -- policy for ten minutes.
+      if last.reason == 12 and on and on ~= obs.guid then
+        memory.avoid = memory.avoid or {}
+        memory.avoid[on] = obs.tick + 2400
+      end
       if last.reason == 47 and on then
         local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
         memory.blind = { guid = on, tick = obs.tick, n = n + 1 }
@@ -323,6 +330,7 @@ function c.cast(name, target, opts)
     wb.face_unit(unit.guid)
     return true
   end
+  if (f.cast_time > 0 or (opts and opts.still)) and memory.walked == obs.tick then return false end
   if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
@@ -330,7 +338,7 @@ function c.cast(name, target, opts)
     return true
   end
   if opts and opts.repeating then
-    memory.repeating = s.id
+    memory.repeating, memory.repeated_at = s.id, obs.tick
     wb.cast(s.id, unit and unit.guid or obs.guid)
     return true
   end
@@ -484,6 +492,65 @@ function c.back_off(yards)
   return true
 end
 
+-- Shoots the wand at `unit` (the enemy by default), if one is worn: it costs no
+-- mana, for a caster that has run out. Pressed once, it repeats by itself until
+-- another press or a new target; until then this only says it is shooting.
+function c.wand(unit)
+  unit = unit or enemy
+  if not unit or not unit.hostile or not c.known("Shoot") then return false end
+  local worn = false
+  for _, it in ipairs(obs.items or {}) do
+    if it.worn and it.slot == 17 and it.inventory_type == 26 then worn = true end
+  end
+  if not worn then return false end
+  local w = memory.wand
+  -- Still shooting: same target, nothing pressed since (a press stops it), and not long ago.
+  if w and w.guid == unit.guid and obs.tick >= w.tick and obs.tick - w.tick < 40 and memory.pressed_at == w.after then return true end
+  local after = memory.pressed_at
+  if not c.cast("Shoot", unit, { repeating = true }) then return false end
+  if memory.repeated_at == obs.tick then memory.wand = { guid = unit.guid, tick = obs.tick, after = after } end
+  return true
+end
+
+-- With no wand and no mana, the weapon: swings at `unit` once it is at our feet
+-- and has us as its target, rather than standing there (21 Dec, hw: a priest
+-- at 17% mana pressed nothing for 20 s and died). At most every two seconds.
+function c.swing(unit)
+  unit = unit or enemy
+  if not unit or not unit.hostile or unit.distance > 5 or not unit.targeting_me then return false end
+  if obs.attacking and obs.attack_target == unit.guid then return true end
+  local at = memory.swing
+  if at and obs.tick >= at and obs.tick - at < 8 then return true end
+  memory.swing = obs.tick
+  wb.attack(unit.guid)
+  return true
+end
+
+-- Whether a step c.back_off ordered is still under way: two ticks (we turn the
+-- way we walk at once, but the walk shows a tick later), then for as long as
+-- we walk, at most three seconds.
+local function stepping_now()
+  local at, t = memory.backed, obs.tick
+  return at ~= nil and t >= at and t - at < 12 and (t - at < 2 or obs.moving)
+end
+
+-- Holds still for a step c.back_off ordered: true while it runs, so the caller
+-- presses nothing. A press in that time goes off facing away, is refused (134)
+-- and stops the step where it began (21 Dec, hw: a mage of 14 lost every other
+-- Frostbolt this way). Then once more, turning back to the target, unless
+-- opts.face is false (a getaway).
+function c.stepping(opts)
+  local at = memory.backed
+  if stepping_now() then memory.turn_back = at return true end
+  local turn = at ~= nil and memory.turn_back == at
+  memory.turn_back = nil
+  if turn and enemy and not (opts and opts.face == false) then
+    wb.face_unit(enemy.guid)
+    return true
+  end
+  return false
+end
+
 -- ---------------------------------------------------------------- entry points
 
 local function own_angle()
@@ -615,10 +682,51 @@ local function drink()
   return true
 end
 
+-- Taming: channelling a spell whose name begins with "Tame" (a channel shows
+-- in wb.channeling(), not in obs.casting_spell), or one pressed in the last
+-- second whose channel is not shown yet.
+local function tames(id)
+  local f = type(id) == "number" and id > 0 and fact(id)
+  return f ~= nil and f ~= false and string.sub(f.name, 1, 4) == "Tame"
+end
+local function taming()
+  -- Tame Beast, or a quest's Taming Rod (Tame Large Crag Boar, Tame Webwood Lurker...).
+  if (wb.channeling and tames(wb.channeling())) or tames(obs.casting_spell) then return true end
+  local last = obs.presses[1]
+  return last ~= nil and tames(last.spell) and last.stage ~= "failed" and last.stage ~= "unknown" and (last.age or 99) < 1.2
+end
+
+-- For a policy: whether this character is taming a beast, so that it takes no
+-- step and presses nothing of its own until the channel is over.
+function M.taming(o)
+  obs = o
+  return taming()
+end
+
+-- Never a fight with ourselves, our own pet, or any pet that is not hostile:
+-- a pet replaced after a boat crossing left its old guid in view, and the
+-- hunter pressed Wing Clip on it (21 Dec, aw). Pet guids begin f140; an
+-- enemy's pet is hostile, ours is not. Avoided, so the policy passes it over.
+local function own(e)
+  if e.guid == obs.guid then return true end
+  if wb.pet and e.guid == wb.pet() then return true end
+  return type(e.guid) == "string" and string.sub(e.guid, 1, 4) == "f140" and not e.hostile
+end
+
 function M.fight(o, e)
   begin(o, e)
+  if own(e) then
+    memory.avoid = memory.avoid or {}
+    if not memory.avoid[e.guid] then wb.log("fight: " .. tostring(e.guid) .. " is ours or a friendly pet, not a foe; avoided") end
+    memory.avoid[e.guid] = obs.tick + 2400
+    if obs.attack_target == e.guid and obs.attacking then wb.stop_attack() end
+    return true
+  end
   local cls = class_of()
   if not cls then return false end
+  -- Taming: the beast hits us for the whole channel, and a turn, a swing or a
+  -- shot of ours would break it. Let it run.
+  if taming() then return true end
   if drink() then return true end
   local ranged = cls.ranged
   if type(ranged) == "function" then ranged = ranged(c) end
@@ -630,6 +738,10 @@ function M.fight(o, e)
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
+  -- Coming at us and already in reach of our spell: stand and cast. A walk
+  -- ordered now would carry the next cast, which the server refuses (51) (21 Dec,
+  -- hw: a mage lost its second Frostbolt on every pull this way).
+  if c.closing and ranged and e.moving and e.targeting_me and e.distance <= reach + 3.5 then c.closing = false end
   if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
   if not ranged then
@@ -643,7 +755,7 @@ function M.fight(o, e)
       wb.attack(e.guid)
     end
   end
-  local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
+  local backing = stepping_now()
   -- Advice, then friends, before the next step: a step ordered now would cancel
   -- the cast. Not while closing on something out of reach: the walk comes
   -- first, as for the rotation, or an advised character stands and casts
@@ -651,7 +763,10 @@ function M.fight(o, e)
   -- the time against 28%).
   if not c.waiting and not is_mounted() then
     if not c.closing and advised() then return true end
-    if cls.support and (obs.tick % 2 == 0 or c.closing or holding()) and cls.support(c) then
+    -- Support is offered every other tick so the rotation gets its turn; not when we
+    -- are below half health ourselves, where a heal a tick late is another bolt cast
+    -- first (Dungor, shaman 15 on hw, 22 Dec: 4 heals in 130 presses, dead from full).
+    if cls.support and (obs.tick % 2 == 0 or c.closing or holding() or (c.hp or 1) < 0.5) and cls.support(c) then
       if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
       return true
     end
@@ -666,6 +781,7 @@ function M.fight(o, e)
     local asked = was and was.guid == e.guid and was.asked or -100
     if not obs.moving or away then
       wb.approach(e.guid, ranged and reach - 4 or 2.5)
+      memory.walked = obs.tick   -- the walk shows from the next tick: no cast before then
       asked = obs.tick
     end
     memory.closing_on = { guid = e.guid, d = e.distance, asked = asked }
@@ -726,9 +842,10 @@ local function lately(key, ticks)
 end
 
 -- Presses it and notes when under `key`; true when this tick is spent on it.
-local function press(name, target, key)
-  if not c.known(name) or not c.cast(name, target) then return false end
-  if memory.pressed_at == obs.tick and memory.pressed_spell == book[name].id then memory[key] = obs.tick end
+local function press(name, target, key, opts)
+  if not c.known(name) or not c.cast(name, target, opts) then return false end
+  -- Pressed this tick, whichever rank or copy of the name the book resolved to.
+  if memory.pressed_at == obs.tick then memory[key] = obs.tick end
   return true
 end
 
@@ -736,23 +853,100 @@ local function own_number()
   return tonumber(string.sub(obs.guid, -4), 16) or 0
 end
 
+-- Never with a foe about: a fight can run without the combat flag, and a
+-- warrior summoned Netherwhelp four times while a whelp killed it (22 Dec, aw).
+-- Once a minute at most, whatever the press did.
 local function companion_up()
-  if not wb.companion or #companions == 0 or obs.in_combat or wb.companion() or lately("companion", 240) then return false end
-  return press(companions[own_number() % #companions + 1], nil, "companion")
+  if not wb.companion or #companions == 0 or obs.in_combat or obs.attacking or wb.companion() or lately("companion", 240) then return false end
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and (u.targeting_me or u.distance < 10) then return false end
+  end
+  if not press(companions[own_number() % #companions + 1], nil, "companion") then return false end
+  memory.companion = obs.tick
+  return true
 end
 
--- A beast this hunter may tame: its kind allows it, and it is no higher than we are.
+-- Another creature within `yards` of this one, that would join the fight while we tame it.
+local function crowded(u, yards)
+  for _, o in ipairs(obs.units) do
+    if o ~= u and not o.is_player and not o.dead and o.hostile and (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < yards * yards then return true end
+  end
+  return false
+end
+
+-- A beast this hunter may tame: its kind allows it, it is no higher than we
+-- are, not elite, and alone. The highest such level, then the nearest.
 local function wild_beast()
   local best
   local skip = memory.tame_skip or {}
   for _, u in ipairs(obs.units) do
-    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.distance < 60
-       and not skip[u.guid] and (not best or u.distance < best.distance) then
+    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.distance < 60 and not skip[u.guid]
+       and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
       local kind = wb.creature(u.entry)
-      if kind and kind.tameable and kind.type == 1 then best = u end
+      if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
     end
   end
   return best
+end
+
+-- Feed Pet, out of a fight with the pet out and alive. Its happiness comes as
+-- wb.pet()'s second value (1 unhappy, 2 content, 3 happy): fed while below
+-- happy, half a minute apart (it eats for ten seconds), the hunter's own best
+-- food kept back unless the pet is unhappy. A binary too old to say: at most
+-- every five minutes, the best food first. A food the server refuses (the
+-- wrong kind for this pet, or too poor for its level) is not offered to it again.
+local function feed_pet(pet)
+  if obs.in_combat or obs.moving or not c.known("Feed Pet") or not c.free or c.waiting then return false end
+  local f = memory.feed
+  if not f or f.pet ~= pet then
+    f = { pet = pet, bad = {}, fed = 0, refused = 0 }
+    memory.feed = f
+  end
+  if f.sent then
+    for _, p in ipairs(obs.presses) do
+      if p.spell == f.sent and p.id ~= f.before and (p.stage == "launched" or p.stage == "failed") then
+        local took = p.stage == "launched"
+        if took then f.at, f.fed = obs.tick, f.fed + 1 else f.bad[f.entry], f.refused = true, f.refused + 1 end
+        wb.log(string.format("pet: fed item %d %s (reason %s): %d fed, %d refused", f.entry, took and "eaten" or "refused",
+                             tostring(p.reason or 0), f.fed, f.refused))
+        f.sent = nil
+        break
+      end
+    end
+    if f.sent and obs.tick - f.tick > 12 then f.sent = nil end
+    if f.sent then return false end
+  end
+  local _, mood = wb.pet()
+  if mood and mood >= 3 then return false end
+  if f.at and obs.tick >= f.at and obs.tick - f.at < (mood and 120 or 1200) then return false end
+  if f.tick and obs.tick >= f.tick and obs.tick - f.tick < 8 then return false end
+  local alive = false
+  for _, u in ipairs(obs.units) do if u.guid == pet and not u.dead and u.health > 0 then alive = true end end
+  if not alive then return false end
+  local foods = {}
+  for _, item in ipairs(obs.items) do
+    local kind = not item.worn and item.entry and wb.item(item.entry)
+    if kind and kind.class == 0 and kind.subclass == 5 then foods[#foods + 1] = { item = item, level = kind.item_level or 0 } end
+  end
+  table.sort(foods, function(a, b) return a.level > b.level end)
+  -- Content, not unhappy: the hunter's own best food stays for the hunter.
+  local first = (mood == 2 and #foods > 0) and 2 or 1
+  local best
+  for i = first, #foods do
+    if foods[i].item.entry ~= (foods[1] and first == 2 and foods[1].item.entry) and not f.bad[foods[i].item.entry] then best = foods[i].item break end
+  end
+  if not best then return false end
+  local id = c.known("Feed Pet")
+  f.before = nil
+  for _, p in ipairs(obs.presses) do if p.spell == id then f.before = p.id break end end
+  if not c.cast("Feed Pet", { guid = best.guid, distance = 0, bearing = 0, hostile = false }) then return false end
+  f.sent, f.tick, f.entry = id, obs.tick, best.entry
+  return true
+end
+
+local function pet_resting()
+  local at = memory.pet_rest
+  return at ~= nil and obs.tick >= at and obs.tick - at < 2400
 end
 
 -- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
@@ -770,14 +964,35 @@ local function pet_up()
   end
   if obs.class ~= 3 or not c.known("Call Pet") then return false end
   if pet then
-    memory.petless = nil
+    memory.petless, memory.pet_fails, memory.no_call = nil, 0, nil
     for _, u in ipairs(obs.units) do
       if u.guid == pet and u.dead and not lately("revived", 120) then return press("Revive Pet", nil, "revived") end
     end
-    return false
+    return feed_pet(pet)
   end
   memory.petless = memory.petless or obs.tick
-  if not lately("called", 120) and press("Call Pet", nil, "called") then return true end
+  -- What the server refused: Call Pet once is enough to know there is none to
+  -- call; a beast whose taming is refused is not tried again; six refusals in
+  -- a row and the errand rests ten minutes (a hunter stood fifteen minutes
+  -- pressing refused tames and calls, 21 Dec, aw).
+  local last = obs.presses[1]
+  local f = last and last.stage == "failed" and last.id ~= memory.pet_seen and fact(last.spell)
+  if f and (f.name == "Call Pet" or f.name == "Revive Pet" or f.name == "Tame Beast") then
+    memory.pet_seen = last.id
+    memory.pet_fails = (memory.pet_fails or 0) + 1
+    if f.name == "Call Pet" then memory.no_call = true end
+    if f.name == "Tame Beast" and memory.taming then
+      memory.tame_skip = memory.tame_skip or {}
+      memory.tame_skip[memory.taming.guid] = true
+      memory.taming = nil
+    end
+    if memory.pet_fails >= 6 then
+      memory.pet_rest, memory.pet_fails = obs.tick, 0
+      wb.log("pet: six refusals in a row (last reason " .. tostring(last.reason) .. "), resting the errand ten minutes")
+    end
+  end
+  if pet_resting() then return false end
+  if not memory.no_call and not lately("called", 120) and press("Call Pet", nil, "called") then return true end
   if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
   if obs.tick - memory.petless < 60 or not c.known("Tame Beast") then return false end
@@ -807,7 +1022,7 @@ local function pet_up()
     if not obs.moving then wb.approach(beast.guid, 18) end
     return true
   end
-  if press("Tame Beast", beast, "tamed") and memory.tamed == obs.tick then memory.taming = { guid = beast.guid, tick = obs.tick } end
+  if press("Tame Beast", beast, "tamed", { still = true }) and memory.tamed == obs.tick then memory.taming = { guid = beast.guid, tick = obs.tick } end
   return true
 end
 
@@ -841,7 +1056,8 @@ function M.rest(o)
   local cls = class_of()
   if not cls then return false end
   -- A cast under way (a mount, a heal, a ten-second summoning): hold still
-  -- until it is done.
+  -- until it is done. Taming too: true, so the policy holds still.
+  if taming() then return true end
   if c.waiting then return casting_still() end
   if not c.free then return false end
   c.closing, c.ranged = false, false
@@ -854,11 +1070,13 @@ end
 -- It gives up after three minutes and tries again twenty minutes later.
 function M.pet_errand(o)
   begin(o, nil)
-  if o.class ~= 3 or not wb.pet or not c.known("Tame Beast") then return false end
+  if o.class ~= 3 or not wb.pet then return false end
   if wb.pet() then
     memory.pet_hold = nil
+    if not is_mounted() then feed_pet(wb.pet()) end   -- a moment's press: nothing to hold the policy for
     return false
   end
+  if not c.known("Tame Beast") or pet_resting() then return false end
   -- Asked again after a pause (a match was played in between): a fresh window,
   -- or the time spent in the match uses the whole hold up.
   if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end
@@ -866,6 +1084,7 @@ function M.pet_errand(o)
   memory.pet_hold = memory.pet_hold or o.tick
   local held = o.tick - memory.pet_hold
   if held > 4800 or held < 0 then memory.pet_hold = o.tick end
+  if taming() then return true end
   if held > 720 then return false end
   if c.waiting then
     casting_still()

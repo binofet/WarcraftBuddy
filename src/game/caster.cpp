@@ -37,6 +37,7 @@ const char* fail_reason_name(uint8_t reason) {
     case 61: return "not in front";
     case 63: return "not known";
     case 67: return "not ready";
+    case 76: return "no charges remain";
     case 85: return "not enough power";
     case 97: return "out of range";
     default: return "";

@@ -100,12 +100,14 @@ local function through(obs, points, place)
   end
 end
 
--- Ground with no way off it: stuck three times within a few steps. The
--- hearthstone is the way out. True while it is being cast.
+-- Ground with no way off it: stuck three times within a few steps and half
+-- an hour (a goal given up is tired for ten minutes, so the tries come that
+-- far apart: Elnfay walked in place in southern Westfall for forty minutes).
+-- The hearthstone is the way out. True while it is being cast.
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
 local function trapped(obs, s)
   local t = s.trap
-  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
+  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
   else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
   t.at = obs.tick
   if t.n < 3 then return false end
@@ -116,6 +118,12 @@ end
 -- The hearthstone, when it is ready: true when the cast has begun.
 function M.home(obs, why)
   if obs.in_combat or wb.cooldown(HOME_SPELL) > 0 then return false end
+  -- Home is where we are stuck: the stone would only bring us back (Dunhil,
+  -- bound at Camp Narache, stalled at the mesa's edge 330 yd from the inn).
+  if wb.home then
+    local map, x, y = wb.home()
+    if map == obs.map and x and flat(x, y, obs.x, obs.y) < 500 then return false end
+  end
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
       wb.log(why .. ": the hearthstone")
@@ -154,7 +162,7 @@ function M.to(obs, place, within)
     -- keeps the count of fruitless minutes: Elnmir's errand restarted every
     -- three minutes and so never reached the second.
     local again = s.last_x and flat(s.last_x, s.last_y, place.x, place.y) < 40 and
-                  obs.tick - (s.circled or -1e9) < 1200
+                  obs.tick - (s.circled or -1e9) < 3600
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
     s.best, s.best_at = math.huge, obs.tick
@@ -185,6 +193,14 @@ function M.to(obs, place, within)
       -- hearthstone (Elnmir in Ban'ethil Barrow, full bags, Dolanaar 540 yd off).
       if trapped(obs, s) then return "going" end
       return "stuck"
+    end
+    -- The first fruitless minute counts too, whatever the goal, every two
+    -- minutes from one spot: Elnsyn stood on a Dun Morogh slope for twenty
+    -- minutes with a new goal every minute or two, and the count kept per
+    -- goal never reached two.
+    if obs.tick - (s.walled or -1e9) >= 480 then
+      s.walled = obs.tick
+      if trapped(obs, s) then return "going" end
     end
     s.best, s.best_at, s.sent = gap, obs.tick, nil
     sidestep(obs, s)
@@ -222,6 +238,13 @@ function M.to(obs, place, within)
           wb.log(string.format("no way round %.0f %.0f to %.0f %.0f", f.x, f.y, place.x, place.y))
           if obs.moving then wb.stop() end
           s.x = nil
+          -- Walled in by places we died: refused again two minutes on, from the
+          -- same spot, counts toward the hearthstone (Elnfay, ringed by its
+          -- deaths in southern Westfall, explored there for most of two hours).
+          if obs.tick - (s.walled or -1e9) >= 480 then
+            s.walled = obs.tick
+            if trapped(obs, s) then return "going" end
+          end
           return "stuck"
         end
       end
@@ -236,6 +259,97 @@ function M.to(obs, place, within)
     s.sent = nil            -- no ground there yet: try the next heights at once
   end
   return "going"
+end
+
+-- Teldrassil to Darkshore. The island has no way off on foot: Darnassus's
+-- portal down to Rut'theran, the Moonspray from its dock, off at Auberdine.
+-- Thrall rode Elnmir across by hand on 22 December with these places.
+local MOONSPRAY = 176244
+local PORTAL = { map = 1, x = 9947.5, y = 2630.0, z = 1318.6 }
+local DOCK = { map = 1, x = 8553, y = 1020, z = 6 }
+local DOCK_STOP = { x = 8534, y = 1018 }
+local SHORE_STOP = { x = 6594.6, y = 769.8 }
+local SHORE = { x = 6604.3, y = 753.6, z = 0.1 }
+local LOOP = 1300                       -- the boat's round, 312 s, in ticks
+
+function M.island(obs) return obs.map == 1 and obs.x > 8000 end
+local function rut_theran(obs) return obs.map == 1 and obs.x > 8300 and obs.x < 9100 and obs.z < 120 end
+
+local function boat()
+  for _, b in ipairs(wb.transports and wb.transports() or {}) do
+    if b.entry == MOONSPRAY then return b end
+  end
+end
+
+-- The stop the boat stands at now, if it is the one near `p`.
+local function at_stop(b, p)
+  for _, stop in ipairs(b and b.stops or {}) do
+    if stop.leaves_in and stop.arrives_in and stop.leaves_in < stop.arrives_in and flat(stop.x, stop.y, p.x, p.y) < 60 then
+      return true
+    end
+  end
+  return false
+end
+
+-- To Auberdine. True while under way; false when there is nothing to do here
+-- (not on the island, a fight, or a crossing given up a while).
+function M.sail(obs)
+  if not (wb.transports and wb.board and wb.riding and wb.alight) then return false end
+  local s = state()
+  local riding = wb.riding()
+  if riding then
+    s.sail = s.sail or { since = obs.tick }
+    local sail = s.sail
+    if at_stop(boat(), SHORE_STOP) and (not sail.off or obs.tick - sail.off > 8) then
+      sail.off = obs.tick
+      local ok, why = wb.alight(SHORE.x, SHORE.y, SHORE.z)
+      wb.log(ok and "off the boat at Auberdine" or ("cannot step off: " .. tostring(why)))
+    end
+    return true
+  end
+  if not M.island(obs) then
+    if s.sail then wb.log(string.format("crossed to Darkshore in %.0f s", (obs.tick - s.sail.since) / 4)) s.sail = nil end
+    return false
+  end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  if s.sail_off and obs.tick < s.sail_off then return false end
+  local sail = s.sail
+  if not sail then
+    sail = { since = obs.tick }
+    s.sail = sail
+    wb.log("for Darkshore: the portal, then the Moonspray")
+  end
+  if obs.tick - sail.since > 2 * LOOP + 2400 then
+    wb.log("crossing to Darkshore given up: took too long")
+    s.sail, s.sail_off = nil, obs.tick + 4800
+    return false
+  end
+  if not rut_theran(obs) then
+    local how = M.to(obs, PORTAL, 2)
+    if how == "stuck" then
+      wb.log("no way to Darnassus's portal")
+      s.sail, s.sail_off = nil, obs.tick + 4800
+      return false
+    end
+    return true
+  end
+  if flat(obs.x, obs.y, DOCK.x, DOCK.y) > 8 then
+    local how = M.to(obs, DOCK, 4)
+    if how == "stuck" then
+      wb.log("no way to Rut'theran's dock")
+      s.sail, s.sail_off = nil, obs.tick + 4800
+      return false
+    end
+    return true
+  end
+  if obs.moving then wb.stop() end
+  local b = boat()
+  if b and at_stop(b, DOCK_STOP) and flat(b.x, b.y, obs.x, obs.y) < 80 and (not sail.tried or obs.tick - sail.tried > 8) then
+    sail.tried = obs.tick
+    local ok, why = wb.board(b.guid)
+    wb.log(ok and "aboard the Moonspray" or ("cannot board: " .. tostring(why)))
+  end
+  return true                            -- At the dock: wait for the boat.
 end
 
 return M

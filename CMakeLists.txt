@@ -47,8 +47,10 @@ add_library(wbcore STATIC
   src/game/items.cpp
   src/game/errands.cpp
   src/game/battlefield.cpp
+  src/game/post.cpp
   src/data/spells.cpp
   src/data/spawns.cpp
+  src/data/transports.cpp
   src/brain/brain.cpp
   src/brain/lua_brain.cpp
   src/brain/senses.cpp

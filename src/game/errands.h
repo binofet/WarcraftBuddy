@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "game/post.h"
 #include "game/world.h"
 
 namespace wb {
@@ -20,7 +21,10 @@ namespace wb {
 struct Errand {
   enum class Kind : uint8_t { none, equip, vendor_list, sell, buy, repair, quest_hello, quest_accept, quest_turn_in,
                              trainer_list, learn, release, reclaim, spirit_healer, bg_join, bg_enter, bg_leave,
-                             spirit_queue };
+                             spirit_queue, bind,
+                             mail_list, mail_send, mail_take, mail_delete, mail_return,
+                             auction_hello, auction_list, auction_mine, auction_bids,
+                             auction_sell, auction_bid, auction_cancel, count_ };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -35,6 +39,7 @@ struct Errand {
   std::string note;
   bool pending() const { return stage == Stage::sent; }
 };
+constexpr uint8_t kErrandKinds = static_cast<uint8_t>(Errand::Kind::count_);
 const char* errand_kind_name(Errand::Kind kind);
 const char* errand_stage_name(Errand::Stage stage);
 
@@ -142,6 +147,57 @@ class Errands {
   uint64_t bg_leave(uint32_t type, uint64_t now_ms);
   // In a battleground, dead: wait by a spirit guide for its next raising.
   uint64_t spirit_queue(uint64_t npc, uint64_t now_ms);
+  // Makes the innkeeper's inn our home (where the hearthstone goes). Done on SMSG_PLAYERBOUND.
+  uint64_t bind(uint64_t npc, uint64_t now_ms);
+  struct Home { bool known = false; uint32_t map = 0, area = 0; float x = 0, y = 0, z = 0; };
+  const Home& home() const { return home_; }
+
+  // The post (post.cpp). Every call names the mailbox, a game object of type 19.
+  // `mail_list` is done when the list arrives. The others are settled by the
+  // server's SMSG_SEND_MAIL_RESULT: failed carries its error in `code` and by
+  // name in `note`.
+  uint64_t mail_list(uint64_t mailbox, uint64_t now_ms);
+  // Up to 12 items by guid; `money` and `cod` in copper. Postage is the server's to charge.
+  uint64_t mail_send(uint64_t mailbox, std::string_view to, std::string_view subject, std::string_view body,
+                     uint32_t money, uint32_t cod, const std::vector<uint64_t>& items, uint64_t now_ms);
+  // The money and every item of a mail in the last list, one request each; done
+  // when the server has confirmed them all. `count` is how many answers are
+  // still awaited. Taking an item from a cash-on-delivery mail pays for it.
+  uint64_t mail_take(uint64_t mailbox, uint32_t mail, uint64_t now_ms);
+  // Deleting destroys whatever is still attached.
+  uint64_t mail_delete(uint64_t mailbox, uint32_t mail, uint64_t now_ms);
+  uint64_t mail_return(uint64_t mailbox, uint32_t mail, uint64_t now_ms);
+  // Nothing answers these two: marking a mail read, and asking whether mail waits.
+  bool mail_read(uint64_t mailbox, uint32_t mail);
+  void ask_mail_time();
+  const Inbox& inbox() const { return inbox_; }
+  const MailNotice& mail_notice() const { return mail_notice_; }
+
+  // The auction house (post.cpp). Every call names the auctioneer. The lists
+  // are done when their page arrives; selling, bidding and cancelling are
+  // settled by SMSG_AUCTION_COMMAND_RESULT, with the server's error in `code`
+  // and by name in `note`. The server says nothing at all to a character that
+  // is not beside the auctioneer, which leaves the errand unknown.
+  uint64_t auction_hello(uint64_t npc, uint64_t now_ms);
+  uint64_t auction_list(uint64_t npc, const AuctionQuery& query, uint64_t now_ms);
+  uint64_t auction_mine(uint64_t npc, uint64_t now_ms);   // What we have up for sale.
+  uint64_t auction_bids(uint64_t npc, uint64_t now_ms);   // What we are the high bidder on.
+  // One auction made of the stacks named; a count of 0 means the whole stack
+  // as held. `minutes` is 720, 1440 or 2880; the server ignores any other.
+  // Done: `arg` is the new auction's id.
+  uint64_t auction_sell(uint64_t npc, const std::vector<AuctionLot>& lots, uint32_t bid, uint32_t buyout,
+                        uint32_t minutes, uint64_t now_ms);
+  // Offering the buyout price or more buys it outright.
+  uint64_t auction_bid(uint64_t npc, uint32_t auction, uint32_t copper, uint64_t now_ms);
+  uint64_t auction_cancel(uint64_t npc, uint32_t auction, uint64_t now_ms);
+  struct AuctionHouse { uint64_t npc = 0, at_ms = 0; uint32_t house = 0; bool enabled = false; };
+  const AuctionHouse& auction_house() const { return auction_house_; }
+  const AuctionPage& auctions() const { return auctions_; }
+  const AuctionPage& auctions_mine() const { return auctions_mine_; }
+  const AuctionPage& auctions_bid() const { return auctions_bid_; }
+  const AuctionReply& auction_reply() const { return auction_reply_; }
+  const std::deque<AuctionNotice>& auction_notices() const { return auction_notices_; }   // Oldest first; the last 16.
+
   void ask_scores();
   const std::array<BgSlot, 3>& bg_slots() const { return bg_slots_; }
   const BgSlot* bg_slot(uint32_t type) const;   // First slot in use for the type; any, for 0.
@@ -179,8 +235,11 @@ class Errands {
   Errand& begin(Errand::Kind kind, uint64_t guid, uint32_t arg, uint32_t count, uint64_t now_ms);
   uint64_t post(Errand& errand, uint32_t opcode, ByteView body);
   Errand* pending(Errand::Kind kind, uint64_t guid = 0, uint32_t arg = 0);
+  Home home_;
   void settle(Errand& errand, Errand::Stage stage, uint64_t now_ms);
   bool handle_battlefield(uint16_t opcode, ByteView body, uint64_t now_ms);
+  bool handle_post(uint16_t opcode, ByteView body, uint64_t now_ms);
+  bool auction_page(Reader& r, uint64_t now_ms, Errand::Kind kind, AuctionPage* page);
 
   const World& world_;
   const uint64_t* self_;
@@ -197,6 +256,12 @@ class Errands {
   std::unordered_map<uint32_t, int32_t> world_states_;
   uint64_t world_state_changes_ = 0, world_state_changed_ms_ = 0;
   uint64_t spirit_raise_at_ms_ = 0;
+  Inbox inbox_;
+  MailNotice mail_notice_;
+  AuctionHouse auction_house_;
+  AuctionPage auctions_, auctions_mine_, auctions_bid_;
+  AuctionReply auction_reply_;
+  std::deque<AuctionNotice> auction_notices_;
 };
 
 }  // namespace wb
