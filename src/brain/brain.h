@@ -113,6 +113,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // when the server gave one) and, for a summons, the seconds left to answer. False when none stands.
   std::function<bool(int, uint64_t*, std::string*, uint32_t*)> offer;
   std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.
+  std::function<uint32_t(uint32_t)> self_field;          // One of our own update fields; 0 when not known.
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;

@@ -1262,6 +1262,74 @@ class LuaBrain final : public Brain {
   static int l_decline_resurrect(lua_State* L) { return answer(L, 0, false); }
   static int l_accept_summon(lua_State* L) { return answer(L, 1, true); }
   static int l_decline_summon(lua_State* L) { return answer(L, 1, false); }
+  // wb.skills(): every skill we have: { {id=, name=, category=, value=, max=}, ... }. Category 11 is
+  // a profession, 9 a secondary skill (cooking, first aid, fishing, riding), 6 a weapon skill.
+  static int l_skills(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    if (!book || !book->self_field) return 0;
+    lua_newtable(L);
+    int n = 0;
+    for (uint32_t slot = 0; slot < 128; ++slot) {
+      uint32_t id = book->self_field(field::PLAYER_SKILL_INFO + slot * 3) & 0xffff;
+      if (!id) continue;
+      uint32_t values = book->self_field(field::PLAYER_SKILL_INFO + slot * 3 + 1);
+      std::string name;
+      uint32_t category = 0;
+      if (brain->context_.spells) brain->context_.spells->skill(id, &name, &category);
+      lua_createtable(L, 0, 5);
+      set(L, "id", static_cast<double>(id));
+      set(L, "name", name.c_str());
+      set(L, "category", static_cast<double>(category));
+      set(L, "value", static_cast<double>(values & 0xffff));
+      set(L, "max", static_cast<double>(values >> 16));
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  // wb.recipes(): what we know how to make: { {spell=, name=, skill=, colour=, makes=, reagents={{item=,
+  // count=}, ...}}, ... }. colour is "orange", "yellow", "green" or "grey" at our present skill: orange
+  // always raises the skill, grey never. wb.recipe(spell) gives the same for one spell, known or not
+  // (its colour then nil unless we have the skill).
+  static bool push_recipe(lua_State* L, LuaBrain* brain, uint32_t spell) {
+    const BookView* book = brain->context_.book;
+    SpellData::Recipe r;
+    SpellInfo info;
+    if (!brain->context_.spells || !brain->context_.spells->recipe(spell, &r) || !brain->context_.spells->find(spell, &info)) return false;
+    lua_createtable(L, 0, 6);
+    set(L, "spell", static_cast<double>(spell));
+    set(L, "name", std::string(info.name).c_str());
+    set(L, "skill", static_cast<double>(r.skill));
+    if (r.makes) set(L, "makes", static_cast<double>(r.makes));
+    for (uint32_t slot = 0; book && book->self_field && slot < 128; ++slot) {
+      if ((book->self_field(field::PLAYER_SKILL_INFO + slot * 3) & 0xffff) != r.skill) continue;
+      uint32_t value = book->self_field(field::PLAYER_SKILL_INFO + slot * 3 + 1) & 0xffff;
+      set(L, "colour", value >= r.grey ? "grey" : value >= (r.grey + r.yellow) / 2 ? "green" : value >= r.yellow ? "yellow" : "orange");
+      break;
+    }
+    lua_newtable(L);
+    int n = 0;
+    for (int i = 0; i < 8; ++i) {
+      if (!r.reagent[i]) continue;
+      lua_createtable(L, 0, 2);
+      set(L, "item", static_cast<double>(r.reagent[i]));
+      set(L, "count", static_cast<double>(r.count[i]));
+      lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "reagents");
+    return true;
+  }
+  static int l_recipe(lua_State* L) { return push_recipe(L, self(L), static_cast<uint32_t>(luaL_checknumber(L, 1))) ? 1 : 0; }
+  static int l_recipes(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    if (!book || !book->known) return 0;
+    lua_newtable(L);
+    int n = 0;
+    for (uint32_t spell : book->known())
+      if (push_recipe(L, brain, spell)) lua_rawseti(L, -2, ++n);
+    return 1;
+  }
   static int l_riding(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint64_t guid = book && book->riding ? book->riding() : 0;
@@ -2192,7 +2260,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

@@ -800,6 +800,9 @@ static void test_lua_brain() {
           assert(k.deaths == 3 and k.danger["12:34"] == 1.5 and k.danger[7] == "a \"quoted\"\n line" and k.alive == true and k.skip == nil)
           assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
           assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil)
+          local bolt = wb.recipe(3915)   -- Tailoring: Brown Linen Shirt, from linen cloth and thread.
+          if bolt then assert(bolt.skill == 197 and bolt.makes == 4344 and #bolt.reagents == 2 and bolt.reagents[1].item == 2996 and bolt.colour == nil) end
+          assert(wb.recipe(133) == nil)
           if wb.ground_levels(0, 725, -885, "horde") then   -- With the index installed: the Alterac foothills.
             local typical, highest = wb.ground_levels(0, 725, -885, "horde")
             assert(typical >= 30 and highest >= typical and wb.ground_levels(0, 725, -885, "alliance") >= 30)

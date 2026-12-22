@@ -1339,6 +1339,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.board = [this](uint64_t guid, const Vec3* offset) { return board(guid, offset); };
   book_view_.alight = [this](const Vec3* at) { return alight(at); };
   book_view_.riding = [this]() { return mover_.riding(); };
+  book_view_.self_field = [this](uint32_t index) {
+    const Entity* me = world_.find(self_.guid);
+    return me ? me->u32(static_cast<uint16_t>(index)) : 0u;
+  };
   book_view_.offer = [this](int kind, uint64_t* from, std::string* who, uint32_t* seconds) {
     uint64_t now = Loop::clock_ms();
     if (kind == 0) {
