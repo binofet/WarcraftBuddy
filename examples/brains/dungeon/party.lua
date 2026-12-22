@@ -1113,6 +1113,17 @@ function on_input(text)
   elseif text == "go" then memory.resting_order = nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
+  elseif text == "shops" then   -- logs the smith nearest us and who sells water and arrows by it
+    local smith = (wb.services(4096, 0, 1) or {})[1]
+    if not smith then wb.log("shops: no smith on this map") return end
+    wb.log(string.format("shops: smith %d at %.0f %.0f, %.0f yards", smith.entry, smith.x, smith.y, smith.distance))
+    for _, e in ipairs({ 159, 1179, 1205, 1708, 2512, 2515, 2516, 2519 }) do
+      local out = {}
+      for _, p in ipairs(wb.sellers(e, 6) or {}) do
+        out[#out + 1] = string.format("%d@%.0f", p.entry, math.sqrt((p.x - smith.x) ^ 2 + (p.y - smith.y) ^ 2))
+      end
+      wb.log("shops: item " .. e .. " sold by " .. (#out > 0 and table.concat(out, " ") or "nobody"))
+    end
   elseif text == "bench" then   -- make room for a guest
     memory.resting_order = true wb.stop() wb.stop_attack() wb.leave_party()
   elseif string.match(text, "^guest %a+$") then   -- to the leader: who plays along by hand, or "none"
