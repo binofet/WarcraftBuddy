@@ -43,6 +43,9 @@ end
 local KEEP_OFF = 60           -- routes are bent round this many yards of where we died twice at this level
 local KEEP_OFF_ONCE = 40      -- and this many of where we died once
 local TOO_NEAR = 45           -- a route still this near leads through it: not taken
+local HOT_ABOVE = 4           -- ground whose creatures reach this far over our level is shunned (wb.ground_levels)
+local HOT_RADIUS, HOT_STEP = 75, 75
+local JUDGE_FROM = 150        -- walks shorter than this are not judged
 
 local function closed(obs)
   local list = {}
@@ -66,7 +69,12 @@ function M.beware(obs, foes)
     sign[#sign + 1] = string.format("%.0f,%.0f,%.0f", x / 12, y / 12, r / 8)    -- A few steps of theirs are no news.
   end
   for _, f in ipairs(closed(obs)) do add(f.x, f.y, KEEP_OFF) end
+  s.foes = foes
   for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
+  -- Ground of creatures well above us that a route crossed (M.to, judged).
+  for _, h in ipairs(s.hot or {}) do
+    if h.map == obs.map and h.level > obs.level + HOT_ABOVE then add(h.x, h.y, HOT_RADIUS) end
+  end
   -- Where we died once at this level: worth a bend already, though never refused.
   local falls = memory.quest and memory.quest.falls or {}
   for i = #falls, 1, -1 do
@@ -212,6 +220,72 @@ function M.homing(obs)
   return false
 end
 
+-- ---------------------------------------------------------------- ground above us
+
+-- wb.ground_levels reads the creatures that would attack us within about 75
+-- yd of a point (reference spawns): a long route is judged by them before we
+-- walk it. Dunnus (21) went from the Undercity to Tarren Mill straight over
+-- the Alterac foothills, which read 35-36, and died there eleven times.
+M.faction = M.faction or "horde"
+
+-- The hottest point of a route more than HOT_ABOVE over our level, leaving out
+-- the first and last HOT_RADIUS yards (where we are and where we go are the
+-- caller's to judge). Returns x, y, highest; nil when the way is fair.
+local function hottest(obs, points, place)
+  local ax, ay, walked, next_at = obs.x, obs.y, 0, HOT_STEP
+  local worst, wx, wy
+  for _, p in ipairs(points) do
+    local dx, dy = p[1] - ax, p[2] - ay
+    local len = math.sqrt(dx * dx + dy * dy)
+    while len > 0 and walked + len >= next_at do
+      local f = (next_at - walked) / len
+      local x, y = ax + dx * f, ay + dy * f
+      if flat(x, y, obs.x, obs.y) > HOT_RADIUS and flat(x, y, place.x, place.y) > HOT_RADIUS then
+        local _, high = wb.ground_levels(obs.map, x, y, M.faction)
+        if high and high > obs.level + HOT_ABOVE and (not worst or high > worst) then worst, wx, wy = high, x, y end
+      end
+      next_at = next_at + HOT_STEP
+    end
+    walked, ax, ay = walked + len, p[1], p[2]
+  end
+  if worst then return wx, wy, worst end
+end
+
+-- Before a long walk: "fair" to go on, "bend" while a hot stretch is being
+-- planned round, "planning", or "hot" when three bends did not help.
+local function judge(obs, s, place, z)
+  if not (wb.ground_levels and wb.path) or obs.ghost then return "fair" end
+  -- A goal found hot stays so for ten minutes, asked again or not.
+  local r = s.too_hot
+  if r and r.map == obs.map and flat(r.x, r.y, place.x, place.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then return "hot" end
+  if s.judged then return "fair" end
+  if M.distance(obs, place) < JUDGE_FROM then s.judged = true return "fair" end
+  local route, no = wb.path(place.x, place.y, z)
+  if not route then
+    if no and string.find(no, "planning", 1, true) then return "planning" end
+    s.judged = true
+    return "fair"                                    -- Unwalkable is M.to's own business.
+  end
+  local x, y, high = hottest(obs, route.points, place)
+  if not x then s.judged = true return "fair" end
+  s.bends = (s.bends or 0) + 1
+  if s.bends > 3 then
+    s.judged, s.too_hot = true, { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+    wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f: not taken", place.x, place.y, high, x, y))
+    return "hot"
+  end
+  s.hot = s.hot or {}
+  for i = #s.hot, 1, -1 do
+    if s.hot[i].map ~= obs.map or s.hot[i].level <= obs.level + HOT_ABOVE then table.remove(s.hot, i) end
+  end
+  if #s.hot >= 16 then table.remove(s.hot, 1) end
+  s.hot[#s.hot + 1] = { map = obs.map, x = x, y = y, level = high }
+  wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f: round it", place.x, place.y, high, x, y))
+  s.told = nil
+  M.beware(obs, s.foes)
+  return "bend"
+end
+
 function M.to(obs, place, within)
   local s = state()
   within = within or 5
@@ -230,6 +304,7 @@ function M.to(obs, place, within)
     local again = s.last_x and flat(s.last_x, s.last_y, place.x, place.y) < 40 and
                   obs.tick - (s.circled or -1e9) < 3600
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
+    if not again then s.judged, s.bends = nil, 0 end
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
     s.best, s.best_at = math.huge, obs.tick
     if not again or not s.circles then s.circles = 0 end
@@ -290,6 +365,13 @@ function M.to(obs, place, within)
   s.aside = nil
   if not s.sent or obs.tick - s.sent > REPLAN_TICKS or (not obs.moving and obs.tick - s.sent > 3) then
     s.sent = obs.tick
+    local verdict = judge(obs, s, place, (place.z or obs.z) + HEIGHTS[s.height])
+    if verdict == "planning" or verdict == "bend" then s.sent = nil return "going" end
+    if verdict == "hot" then
+      if obs.moving then wb.stop() end
+      s.x = nil
+      return "stuck"
+    end
     for _ = 1, 3 do
       local z = (place.z or obs.z) + HEIGHTS[s.height]
       if wb.path and not obs.ghost and #closed(obs) > 0 then
