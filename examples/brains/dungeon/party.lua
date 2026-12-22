@@ -944,8 +944,10 @@ local function clear(obs, foes, goal)
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
-  local sought = not goal and seek(obs, stop)
-  if sought ~= nil then return sought end
+  if not goal then
+    local sought = seek(obs, stop)
+    if sought ~= nil then return sought end
+  end
   if not goal and near(obs, stop, 9) then
     -- Its boss walks about: twenty seconds for it to come to us, rested and
     -- on ground we know; then it is sought along its way.
