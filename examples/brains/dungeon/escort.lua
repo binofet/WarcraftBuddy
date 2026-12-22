@@ -47,6 +47,66 @@ local function unit_of(obs, guid)
   for _, unit in ipairs(obs.units) do if unit.guid == guid then return unit end end
 end
 
+-- Whether a name or guid is one of the party (or the leader).
+local function in_party(obs, guid, name)
+  if name and trusted(name) then return true end
+  for _, m in ipairs(obs.party) do
+    if (guid and m.guid == guid) or (name and string.lower(m.name) == string.lower(name)) then return true end
+  end
+  return false
+end
+
+-- A living healer of the party in sight, within reach of us.
+local function healer_near(obs)
+  for _, m in ipairs(obs.party) do
+    local u = unit_of(obs, m.guid)
+    if u and not m.dead and not u.dead and HEALERS[u.class or 0] and (u.distance or 99) < 40 then return true end
+  end
+  return false
+end
+
+-- A mount on a unit: an aura whose spell seats it (aura 78).
+local function mounted(guid)
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    local f = wb.spell(a.spell)
+    if f and f.auras and f.auras[1] == 78 then return true end
+  end
+  return false
+end
+
+-- Our own fastest mount, by name, if we know one.
+local function our_mount()
+  local best, speed
+  for _, sp in ipairs(wb.spellbook() or {}) do
+    local f = not sp.passive and wb.spell(sp.id)
+    if f and f.auras[1] == 78 and f.auras[2] == 32 and (not speed or f.points[2] > speed) then best, speed = sp.name, f.points[2] end
+  end
+  return best
+end
+
+-- A healer raises the dead of the party who lie in reach, after the fight.
+local RAISE = { "Resurrection", "Redemption", "Ancestral Spirit", "Revive" }
+local function raise(obs)
+  memory.raised = memory.raised or {}
+  for _, m in ipairs(obs.party) do
+    local u = unit_of(obs, m.guid)
+    local at = memory.raised[m.guid]
+    if m.dead and u and (u.distance or 99) < 28 and not (at and obs.tick >= at and obs.tick - at < 60) then
+      for _, name in ipairs(RAISE) do
+        if camp.known(name) then
+          if obs.moving then wb.stop() return true end
+          if camp.press(obs, name, m.guid) then
+            memory.raised[m.guid] = obs.tick
+            say(obs, "raising " .. m.name)
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- No fears in a dungeon: what runs comes back with the next room. The class
 -- engine is told these are not to be had.
 local SCARES = { "Psychic Scream", "Fear", "Howl of Terror", "Intimidating Shout" }
@@ -74,9 +134,23 @@ local function recover(obs, foes)
     if errand.stage == "sent" and errand.age < 5 then return end
   end
   if not obs.ghost then
+    -- One of the party offers to raise us: yes.
+    if wb.resurrect_offer then
+      local guid, who = wb.resurrect_offer()
+      if guid and in_party(obs, guid, who) then
+        if memory.died.offer ~= guid then memory.died.offer = guid say(obs, "accepting a resurrection from " .. tostring(who)) end
+        wb.accept_resurrect()
+        return
+      end
+    end
+    -- Lie still while the fight goes on, then let go; with a living healer of
+    -- the party near, wait two minutes after it for a resurrection first.
     local waited = obs.tick - memory.died.tick
     local quiet = #foes == 0
-    if memory.release or (quiet and waited > 40) or waited > 480 then
+    if quiet then memory.died.quiet = memory.died.quiet or obs.tick else memory.died.quiet = nil end
+    local still = memory.died.quiet and obs.tick - memory.died.quiet or 0
+    local healer = healer_near(obs)
+    if memory.release or (not healer and ((quiet and waited > 40) or waited > 480)) or (healer and still > 480) then
       memory.release = nil
       say(obs, "releasing")
       wb.release()
@@ -158,6 +232,17 @@ end
 
 local function keep_up(obs, leader)
   local lead = unit_of(obs, leader.guid)
+  -- He rides: so do we, if we can. He is down from the saddle: so are we.
+  if lead and not obs.in_combat then
+    local riding = wb.mounted and wb.mounted()
+    if mounted(lead.guid) then
+      local mount = not riding and our_mount()
+      if mount and camp.press(obs, mount) then return end
+    elseif riding and lead.distance < 15 then
+      wb.dismount()
+      return
+    end
+  end
   if lead then
     memory.last = { x = lead.x, y = lead.y, z = lead.z }
     if lead.distance > 10 and not obs.moving then
@@ -192,6 +277,23 @@ function decide(obs)
   local foes = field.engaged(obs, field.ours(obs))
   if obs.dead or obs.ghost then return recover(obs, foes) end
   if memory.died then memory.died = nil say(obs, "back on our feet") end
+  -- A summons from one of the party, out of a fight: yes. From anyone else: no.
+  if wb.summon_offer then
+    local guid = wb.summon_offer()
+    if guid then
+      local name = wb.player_name and wb.player_name(guid)
+      if name and in_party(obs, guid, name) then
+        if not obs.in_combat then
+          say(obs, "accepting a summons from " .. name)
+          wb.accept_summon()
+          return
+        end
+      elseif name then
+        say(obs, "declining a summons from " .. name)
+        wb.decline_summon()
+      end
+    end
+  end
   if not leader then
     -- Not in his party: stand where we are; only defend ourselves.
     if memory.with then memory.with = nil say(obs, "not in the leader's party: standing by") end
@@ -209,12 +311,13 @@ function decide(obs)
     -- He is down: hold here, mend, and wait for him.
     if #foes > 0 then return fight(obs, foes, nil, healer) end
     if obs.moving and memory.going then memory.going = nil wb.stop() end
+    if healer and raise(obs) then return end
     if not camp.consume(obs) and not camp.care(obs, healer and "healer" or "damage") then combat.upkeep(obs) end
     return
   end
   if #foes > 0 then return fight(obs, foes, leader, healer) end
   if obs.in_combat then return end   -- something about us not yet seen: stay put
-  if healer and combat.support(obs) then return end
+  if healer and (combat.support(obs) or raise(obs)) then return end
   local lead = unit_of(obs, leader.guid)
   -- He is going: keep up first, drink when he stops.
   local going = lead and lead.moving
