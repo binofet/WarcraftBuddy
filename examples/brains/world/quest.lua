@@ -922,7 +922,11 @@ local function round(obs, go)
           -- Who takes a finished one may stand at the edge of such a place: half as wide then.
           if deadly(obs, { x = x, y = y }, quest.complete and DANGER / 2) or crowded(obs, { x = x, y = y }) then return end
           if not quest.complete and camp(obs, { x = x, y = y }) then return end
-          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
+          local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2)
+          -- Work more than 1,500 yards off lies in another zone, perhaps one far
+          -- above us (Elnnus walked 4,600 yards into Searing Gorge): leave it.
+          if not quest.complete and d > 1500 then return end
+          d = d + bias
           if not least or d < least then
             least = d
             goal = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = quest.complete }
