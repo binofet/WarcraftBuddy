@@ -1217,6 +1217,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me ? me->u64(which == 1 ? field::UNIT_CRITTER : field::UNIT_SUMMON) : 0;
   };
+  book_view_.pet_mood = [this]() -> int {
+    const Entity* me = world_.find(self_.guid);
+    const Entity* pet = me ? world_.find(me->u64(field::UNIT_SUMMON)) : nullptr;
+    if (!pet || pet->max_power(4) == 0) return 0;       // A demon has no happiness.
+    uint32_t h = pet->power(4);                         // Of 1,050,000: thirds.
+    return h < 350000 ? 1 : h < 700000 ? 2 : 3;
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
