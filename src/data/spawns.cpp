@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -53,6 +54,43 @@ bool find_row(const uint8_t* data, uint32_t rows, uint32_t key, uint32_t* first,
 }
 
 }  // namespace
+
+const Levels* Levels::get() {
+  static const Levels* shared = [] {
+    static Levels levels;
+    const char* path = getenv("WB_LEVELS");
+    levels.data_ = map_index(path && *path ? path : data_path("levels.bin"), "WBLEVEL1", &levels.size_, &levels.cells_);
+    return levels.data_ ? &levels : nullptr;
+  }();
+  return shared;
+}
+
+bool Levels::about(uint32_t map, float x, float y, bool horde, int* typical, int* highest) const {
+  auto cell = [](float v) { return static_cast<int>(std::floor(v / 50.0f)); };
+  int cx = cell(x), cy = cell(y);
+  *typical = *highest = 0;
+  for (int dx = -1; dx <= 1; ++dx) {
+    for (int dy = -1; dy <= 1; ++dy) {
+      size_t lo = 0, hi = cells_;
+      while (lo < hi) {   // Rows are sorted by (map, cx, cy).
+        size_t mid = (lo + hi) / 2;
+        const uint8_t* row = data_ + 12 + mid * 12;
+        uint32_t m;
+        int16_t rx, ry;
+        memcpy(&m, row, 4), memcpy(&rx, row + 4, 2), memcpy(&ry, row + 6, 2);
+        int order = m != map ? (m < map ? -1 : 1) : rx != cx + dx ? (rx < cx + dx ? -1 : 1) : ry != cy + dy ? (ry < cy + dy ? -1 : 1) : 0;
+        if (order == 0) {
+          const uint8_t* pair = row + (horde ? 10 : 8);
+          if (pair[0] > *typical) *typical = pair[0];
+          if (pair[1] > *highest) *highest = pair[1];
+          break;
+        }
+        if (order < 0) lo = mid + 1; else hi = mid;
+      }
+    }
+  }
+  return *highest > 0;
+}
 
 bool Spawns::load(const std::string& path) {
   data_ = map_index(path, "WBSPAWN1", &size_, &entries_);

@@ -31,6 +31,21 @@ class Spawns {
   bool load(const std::string& path);
 };
 
+// How strong the creatures are that would attack a player standing somewhere, from where the
+// reference data spawns them (tools/levels.py): 50 yd squares, the square asked and its eight
+// neighbours taken together. Routes know where a character can walk, not what stands there.
+class Levels {
+ public:
+  static const Levels* get();   // ~/.local/share/wb/levels.bin (WB_LEVELS). Null if absent.
+  // The typical and highest level of creatures hostile to that side about the point; false if none.
+  bool about(uint32_t map, float x, float y, bool horde, int* typical, int* highest) const;
+
+ private:
+  const uint8_t* data_ = nullptr;
+  size_t size_ = 0;
+  uint32_t cells_ = 0;
+};
+
 // Spawned NPCs that offer a service, by map (tools/services.py).
 #pragma pack(push, 1)
 struct ServiceNpc {
