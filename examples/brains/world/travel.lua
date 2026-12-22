@@ -224,6 +224,13 @@ function M.to(obs, place, within)
           wb.log(string.format("no way round %.0f %.0f to %.0f %.0f", f.x, f.y, place.x, place.y))
           if obs.moving then wb.stop() end
           s.x = nil
+          -- Walled in by places we died: refused again two minutes on, from the
+          -- same spot, counts toward the hearthstone (Elnfay, ringed by its
+          -- deaths in southern Westfall, explored there for most of two hours).
+          if obs.tick - (s.walled or -1e9) >= 480 then
+            s.walled = obs.tick
+            if trapped(obs, s) then return "going" end
+          end
           return "stuck"
         end
       end
