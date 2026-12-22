@@ -1,0 +1,203 @@
+-- Reading the field: who is fighting us, which creatures stand together, who
+-- is walking about, and where to fight a pack once it is pulled.
+local M = {}
+
+local UNTOUCHABLE = { 0x2, 0x100, 0x2000000 }   -- not attackable, immune to players, not selectable
+
+local function flag(value, bit)
+  return value % (bit * 2) >= bit
+end
+
+function M.gap(a, b)
+  local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+  return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+-- The guids of our party, ourselves included.
+function M.ours(obs)
+  local set = { [obs.guid] = true }
+  for _, m in ipairs(obs.party) do set[m.guid] = true end
+  -- And our beasts and demons: what bites them fights us.
+  for _, unit in ipairs(obs.units) do
+    if not unit.hostile and string.sub(unit.guid, 1, 3) == "f14" then set[unit.guid] = true end
+  end
+  return set
+end
+
+local function living(unit)
+  if unit.is_player or unit.dead or unit.health <= 1 then return false end
+  for _, bit in ipairs(UNTOUCHABLE) do
+    if flag(unit.unit_flags, bit) then return false end
+  end
+  return true
+end
+
+-- Creatures fighting any of us, nearest first.
+function M.engaged(obs, ours)
+  local list = {}
+  for _, unit in ipairs(obs.units) do
+    if living(unit) and not ours[unit.guid] and unit.target and ours[unit.target] and
+       (unit.hostile or flag(unit.unit_flags, 0x80000)) then
+      list[#list + 1] = unit
+    end
+  end
+  return list
+end
+
+-- Remembers where each enemy has been, to know a patrol from a sentry.
+function M.track(obs)
+  local seen = memory.seen or {}
+  memory.seen = seen
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.is_player then
+      local t = seen[unit.guid]
+      if not t then
+        seen[unit.guid] = { x = unit.x, y = unit.y, z = unit.z, far = 0, tick = obs.tick }
+      else
+        t.far = math.max(t.far, M.gap(unit, t))
+        t.tick = obs.tick
+      end
+    end
+  end
+  if obs.tick % 400 == 0 then
+    for guid, t in pairs(seen) do if obs.tick - t.tick > 2400 or obs.tick < t.tick then seen[guid] = nil end end
+  end
+end
+
+-- Walks a beat: it has been seen further from where we first saw it than
+-- anything that only shuffles about its spawn.
+function M.patrols(unit)
+  local t = memory.seen and memory.seen[unit.guid]
+  return t ~= nil and t.far > 12
+end
+
+-- The nearest enemy worth pulling and those that would come with it. `skip`
+-- answers whether a unit is out of the question for now.
+function M.pack(obs, reach, skip)
+  local lead
+  for _, unit in ipairs(obs.units) do
+    if living(unit) and unit.hostile and unit.distance <= reach and math.abs(unit.z - obs.z) < 12 and
+       not skip(unit) and (not lead or unit.distance < lead.distance) then
+      lead = unit
+    end
+  end
+  if not lead then return nil end
+  -- Each calls those within ten yards of it, and they call theirs.
+  local pack, others, rest = { lead }, {}, {}
+  for _, unit in ipairs(obs.units) do
+    if living(unit) and unit.hostile and unit.guid ~= lead.guid then rest[#rest + 1] = unit end
+  end
+  local i = 1
+  while pack[i] do
+    others = {}
+    for _, unit in ipairs(rest) do
+      if M.gap(unit, pack[i]) <= 10 then pack[#pack + 1] = unit else others[#others + 1] = unit end
+    end
+    rest, i = others, i + 1
+  end
+  return pack, rest
+end
+
+-- How many enemies stand within `yards`.
+function M.crowd(obs, yards)
+  local n = 0
+  for _, unit in ipairs(obs.units) do if living(unit) and unit.hostile and unit.distance < yards then n = n + 1 end end
+  return n
+end
+
+-- A patrol that is about to walk into the fight: on the move, not of this
+-- pack, and near it or near where we mean to fight.
+function M.patrol_near(pack, others, anchor)
+  for _, unit in ipairs(others) do
+    if (unit.moving or M.patrols(unit)) and M.patrols(unit) and
+       (M.gap(unit, pack[1]) < 24 or M.gap(unit, anchor) < 24) then
+      return unit
+    end
+  end
+end
+
+-- The way we came, a crumb every four yards: ground known to be clear.
+function M.crumb(obs)
+  local trail = memory.trail
+  if not trail or trail.map ~= obs.map then
+    trail = { map = obs.map }
+    memory.trail = trail
+  end
+  local last = trail[#trail]
+  if not last or M.gap(last, obs) > 4 then
+    trail[#trail + 1] = { x = obs.x, y = obs.y, z = obs.z }
+    if #trail > 60 then table.remove(trail, 1) end
+  end
+end
+
+-- Where to fight. "hold": where they stand, when nothing else is near them.
+-- "back": where the party waits now, when something is. "corner": the crumb
+-- behind the last bend in our trail, so that casters have to come and look
+-- for us; a bend is where the walk is clearly longer than the straight line.
+function M.plan(obs, pack, others)
+  local here = { x = obs.x, y = obs.y, z = obs.z }
+  local casters, crowd = 0, 0
+  for _, unit in ipairs(pack) do
+    if unit.power_type == 0 and unit.max_power > 0 then casters = casters + 1 end
+  end
+  for _, unit in ipairs(others) do
+    if M.gap(unit, pack[1]) < 25 then crowd = crowd + 1 end
+  end
+  if crowd == 0 and #pack <= 2 then return "hold", here end
+  local trail = memory.trail or {}
+  if casters > 0 and crowd > 0 then
+    local walked, from = 0, here
+    for i = #trail, 1, -1 do
+      walked = walked + M.gap(from, trail[i])
+      from = trail[i]
+      if walked > 28 then break end
+      if walked > 8 and walked > M.gap(here, from) * 1.12 then return "corner", from end
+    end
+  end
+  -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
+  local far = crowd >= 3 and obs.map == memory.inside_map and M.back(obs, 25)
+  if far then return "far", far end
+  return "back", here
+end
+
+-- Of the enemies on us, those that have come to where we fight (or have got
+-- at one of ours), and how many we have not woken stand around the others:
+-- going after one of those wakes them.
+function M.come(obs, foes, anchor, yards)
+  local near, risky, on_us = {}, 0, {}
+  for _, unit in ipairs(foes) do on_us[unit.guid] = true end
+  for _, foe in ipairs(foes) do
+    local here = M.gap(foe, anchor) <= yards
+    for _, unit in ipairs(obs.units) do
+      if not here and unit.is_player and unit.guid == foe.target and M.gap(unit, foe) < 6 then here = true end
+    end
+    if here then near[#near + 1] = foe else
+      local n = 0
+      for _, unit in ipairs(obs.units) do
+        if living(unit) and unit.hostile and not on_us[unit.guid] and M.gap(unit, foe) < 24 and
+           not (memory.sap and memory.sap.held and memory.sap.guid == unit.guid) then n = n + 1 end
+      end
+      risky = math.max(risky, n)
+    end
+  end
+  return near, risky
+end
+
+-- One that casts at us from where it stands: waiting does not bring it.
+function M.shooter(obs, foes, ours)
+  for _, foe in ipairs(foes) do
+    if foe.power_type == 0 and foe.max_power > 0 and not foe.moving and ours[foe.target] and foe.distance < 45 then return foe end
+  end
+end
+
+-- A place about `yards` back along our trail, or nil.
+function M.back(obs, yards)
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked >= yards then return from end
+  end
+end
+
+return M
