@@ -936,6 +936,9 @@ local function round(obs, go)
           -- Work more than 1,500 yards off lies in another zone, perhaps one far
           -- above us (Elnnus walked 4,600 yards into Searing Gorge): leave it.
           if not quest.complete and d > 1500 then return end
+          -- A hand-in across two zones waits until the way brings us nearer
+          -- (Elndan walked 3,071 yards past Duskwood's level-25 skeletons).
+          if quest.complete and d > 2000 then return end
           d = d + bias
           if not least or d < least then
             least = d
