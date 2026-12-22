@@ -311,6 +311,19 @@ function M.see(obs)
         end
         n.map, n.x, n.y, n.z = obs.map, u.x, u.y, u.z
         n.teaches, n.mends, n.sells = teaches, mends, sells
+        -- A trader in an enemy camp (Defias Profiteer among twenty Defias in
+        -- Westfall: Elnbel died twice going to him) is no trader of ours.
+        if not n.camp then
+          local around = 0
+          for _, o in ipairs(obs.units) do
+            if o.hostile and not o.dead and not o.is_player and o.x and
+               (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < 900 then around = around + 1 end
+          end
+          if around >= 3 then
+            n.camp = true
+            wb.log(string.format("%s stands among %d enemies: not for errands", u.name or u.entry, around))
+          end
+        end
         n.grocer = bit(u.npc_flags, 0x100) or bit(u.npc_flags, 0x200)
       end
     end
@@ -343,13 +356,15 @@ end
 -- quarter harder than ours and leaves money over, or nil.
 local FIGHTER = { [1] = true, [2] = true, [3] = true, [4] = true }
 local function better_arm(obs, m, npc)
-  if not FIGHTER[obs.class] or not npc.arms then return nil end
+  if not (FIGHTER[obs.class] or CASTER[obs.class]) or not npc.arms then return nil end
   local best, most
+  -- A hunter lives by the bow, a priest, mage or warlock out of mana by the
+  -- wand, the others by what is in the main hand.
+  local lives_by = (obs.class == 3 or CASTER[obs.class]) and 17 or 15
   for _, arm in ipairs(npc.arms) do
     local f = wb.item(arm.entry)
     local slot = f and arm.price > 0 and arm.price <= purse(obs, m) * 0.6 and improves(obs, arm.entry)
-    -- A hunter lives by the bow, the others by what is in the main hand.
-    if slot == (obs.class == 3 and 17 or 15) then
+    if slot == lives_by and (not CASTER[obs.class] or f.subclass == 19) then
       local held = worn_in(obs, slot)
       local ours = held and wb.item(held.entry)
       local dps = f.dps or 0
@@ -458,7 +473,7 @@ local NEARBY = 45
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
   for entry, npc in pairs(m.npcs) do
-    if npc.map == obs.map and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
+    if npc.map == obs.map and not npc.camp and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
         local reach = how == "weak" and NEARBY or REACH[need]
@@ -776,6 +791,27 @@ function M.rest(obs)
     m.resting = r
   end
   if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
+  -- Not within reach of an enemy that could come or cast at us: Westfall's
+  -- Defias Pillagers killed Elnbel and Elnfay resting at 71% and 76% health.
+  -- Away from the nearest, three times at most; then rest where we stand.
+  if r.away and obs.tick < r.away then return true end
+  local near
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
+       (not near or u.distance < near.distance) then near = u end
+  end
+  -- Only before eating: walking off spoils the meal, and the rest keeps its
+  -- one clock (Elnmir rested 64% of a window among the Gnarlpine).
+  if near and not r.ate and (r.moves or 0) < 3 then
+    r.moves = (r.moves or 0) + 1
+    local dx, dy = obs.x - near.x, obs.y - near.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+    local go = 45 - d
+    wb.move_to(obs.x + dx / d * go, obs.y + dy / d * go, obs.z)
+    r.away = obs.tick + 24
+    wb.log(string.format("resting away from %s (%.0f yd)", near.name or near.entry, near.distance))
+    return true
+  end
   if obs.moving then wb.stop() return true end
   if hp < 0.7 and mana > 0.4 and class.rest(obs) then return true end   -- a healer mends itself
   if obs.casting_spell then return true end
