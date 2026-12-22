@@ -527,7 +527,26 @@ local function live(obs, side)
   if not s.band or obs.tick - (s.band_at or 0) > 480 then s.band, s.band_at = 1, obs.tick end
   if quest.graze(obs, walk, bands[s.band] or nil) then return "explore" end
   if s.band < #bands then s.band = s.band + 1 return "explore" end
-  s.anchor = s.anchor or { x = obs.x, y = obs.y, z = obs.z }
+  -- Explore round the nearest known spawn of a creature that still gives
+  -- something, not round the ledge we stand on: after a restart the spots
+  -- are relearned there (Elnmir, 0 xp on Teldrassil's ledges). Again every ten minutes.
+  if not s.anchor or obs.tick - (s.anchor_at or 0) > 2400 then
+    s.anchor_at = obs.tick
+    s.anchor = { x = obs.x, y = obs.y, z = obs.z }
+    local grey = obs.level - 5 - math.floor(obs.level / 10)
+    local least
+    for entry, spots in pairs((memory.quest or {}).spots or {}) do
+      if spots.level and spots.level > grey and spots.level <= obs.level + 1 then
+        for _, p in ipairs(wb.spawns and wb.spawns(entry, 4) or {}) do
+          local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+          if (p.map == nil or p.map == obs.map) and d > 100 and d < 1500 and (not least or d < least) then
+            s.anchor, least = { x = p.x, y = p.y, z = p.z }, d
+          end
+        end
+      end
+    end
+    if least then wb.log(string.format("exploring round known creatures at %.0f %.0f", s.anchor.x, s.anchor.y)) end
+  end
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
 end
