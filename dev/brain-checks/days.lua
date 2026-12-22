@@ -157,4 +157,36 @@ for i = 1, 30 do
 end
 expect(memory.resident.days.kind == "quest", "without a battleground it only quests", memory.resident.days.kind)
 
+-- Winding down before a restart: a match under way plays out; out of it, the
+-- queue is left and no battleground stretch is chosen again until told.
+memory = { resident = { days = { n = 3, kind = "bg", field = "Arathi Basin", since = 1, till = 99999, matches = 0, want = 3, asked = 1 } } }
+days.wind_down(true)
+local p0, l0 = played, #left
+for i = 1, 5 do local o = at(i, 529) o.guid = duelist days.step(o, fields, true) end
+expect(played == p0 + 5, "winding down: the match under way is played to the end", played - p0)
+local o = at(6, 0, { { status = "queued", type = 3 } })
+o.guid = duelist
+days.step(o, fields, true)
+expect(#left == l0 + 1 and memory.resident.days.kind == "quest", "back from it: the queue is left and it goes questing", memory.resident.days.kind)
+local again = 0
+for i = 1, 40 do
+  local d = memory.resident.days
+  d.till = 0
+  local o = at(1000 + i)
+  o.guid = duelist
+  days.step(o, fields, true)
+  if memory.resident.days.kind == "bg" then again = again + 1 end
+end
+expect(again == 0, "a duelist winding down chooses no battleground in forty stretches", again)
+days.wind_down(false)
+for i = 1, 40 do
+  local d = memory.resident.days
+  if d.kind == "quest" then d.till = 0 end
+  local o = at(2000 + i)
+  o.guid = duelist
+  days.step(o, fields, true)
+  if memory.resident.days.kind == "bg" then again = again + 1 end
+end
+expect(again > 0, "and after battlegrounds again, it goes back to them", again)
+
 if bad > 0 then error(bad .. " wrong") end

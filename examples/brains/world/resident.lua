@@ -326,6 +326,10 @@ function on_input(text)
     wb.stop_attack()
   elseif text == "go" then
     memory.resting = nil
+  elseif text == "wind down" then              -- Before a restart: matches under way end, no new ones.
+    days.wind_down(true)
+  elseif text == "battlegrounds" then
+    days.wind_down(false)
   elseif text == "why" then
     life.why()
   elseif text == "forget" then

@@ -9,6 +9,7 @@
 --     fields: list of { name =, map =, play = module with queue and play }
 --   days.temperament(guid)       -- { name, bg, quest = {min, max} minutes, matches = {min, max} }
 --   days.say(obs)                -- the plan, in the log
+--   days.wind_down(on)           -- no new battleground stretch; a match under way plays out
 --
 -- Stretches:
 --   quest    life.lua's day: quests, errands, enemies met on the way.
@@ -69,7 +70,7 @@ local function next_stretch(obs, d, fields, why)
   local t = M.temperament(obs.guid)
   d.n = d.n + 1
   local s = seed(obs.guid)
-  local kind = (#fields > 0 and draw(s, d.n * 3) < t.bg) and "bg" or "quest"
+  local kind = (#fields > 0 and not d.quiet and draw(s, d.n * 3) < t.bg) and "bg" or "quest"
   d.kind, d.since, d.matches, d.in_match, d.asked = kind, obs.tick, 0, nil, obs.tick
   d.field = kind == "bg" and fields[1 + math.floor(draw(s, d.n * 3 + 2) * 7919) % #fields].name or nil
   if kind == "quest" then
@@ -126,6 +127,7 @@ function M.step(obs, fields, fit)
     wb.log(string.format("resident: back from %s, %d of %d", d.in_match, d.matches + 1, d.want))
     d.in_match, d.matches, d.asked = nil, d.matches + 1, obs.tick
   end
+  if d.quiet then finish(obs, d, fields, "winding down") return false end
   if d.matches >= d.want then finish(obs, d, fields, "played enough") return false end
   if obs.tick - d.since > LONGEST then finish(obs, d, fields, "the stretch ran long") return false end
   if obs.tick - d.asked > WAIT then finish(obs, d, fields, "no match within 15 minutes") return false end
@@ -153,6 +155,13 @@ function M.tell_end(obs, f, d)
   if M.on_end then
     M.on_end({ field = f.name, won = winner == (ALLIANCE_RACES[obs.race] and "alliance" or "horde"), killing_blows = me and me.killing_blows or 0 })
   end
+end
+
+-- Before a restart: no queue is joined and none kept, so the characters can
+-- leave without deserting; whoever is in a match plays it out first.
+function M.wind_down(on)
+  store().quiet = on or nil
+  wb.log("resident: " .. (on and "winding down: no new battlegrounds" or "battlegrounds again"))
 end
 
 function M.say(obs)
