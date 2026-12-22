@@ -844,7 +844,8 @@ end
 -- Presses it and notes when under `key`; true when this tick is spent on it.
 local function press(name, target, key, opts)
   if not c.known(name) or not c.cast(name, target, opts) then return false end
-  if memory.pressed_at == obs.tick and memory.pressed_spell == book[name].id then memory[key] = obs.tick end
+  -- Pressed this tick, whichever rank or copy of the name the book resolved to.
+  if memory.pressed_at == obs.tick then memory[key] = obs.tick end
   return true
 end
 
@@ -852,9 +853,17 @@ local function own_number()
   return tonumber(string.sub(obs.guid, -4), 16) or 0
 end
 
+-- Never with a foe about: a fight can run without the combat flag, and a
+-- warrior summoned Netherwhelp four times while a whelp killed it (22 Dec, aw).
+-- Once a minute at most, whatever the press did.
 local function companion_up()
-  if not wb.companion or #companions == 0 or obs.in_combat or wb.companion() or lately("companion", 240) then return false end
-  return press(companions[own_number() % #companions + 1], nil, "companion")
+  if not wb.companion or #companions == 0 or obs.in_combat or obs.attacking or wb.companion() or lately("companion", 240) then return false end
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and (u.targeting_me or u.distance < 10) then return false end
+  end
+  if not press(companions[own_number() % #companions + 1], nil, "companion") then return false end
+  memory.companion = obs.tick
+  return true
 end
 
 -- Another creature within `yards` of this one, that would join the fight while we tame it.
