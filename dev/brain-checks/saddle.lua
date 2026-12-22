@@ -8,7 +8,7 @@ local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and 
 
 local function world(pet)
   inc, memory = { bars = false }, {}
-  local names = { [101] = "Call Pet", [102] = "Revive Pet", [103] = "Mend Pet", [104] = "Brown Wolf", [105] = "Auto Shot", [106] = "Tame Beast" }
+  local names = { [101] = "Call Pet", [102] = "Revive Pet", [103] = "Mend Pet", [104] = "Brown Wolf", [105] = "Auto Shot", [106] = "Tame Beast", [433] = "Food" }
   local book = {}
   for id = 101, 106 do book[#book + 1] = { id = id, name = names[id], level = 10 } end
   local log, mounted = {}, true
@@ -19,16 +19,18 @@ local function world(pet)
                                               range = i == 105 and 35 or 0, range_friend = 40, range_min = 0,
                                               effects = { 0, 0, 0 }, points = { 0, i == 104 and 60 or 0, 0 }, auras = { i == 104 and 78 or 0, i == 104 and 32 or 0, 0 }, targets = { 0, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return mounted end, auras = function() return {} end, combo_points = function() return 0 end,
-    pet = function() return pet end, companion = function() return nil end, item = function() return nil end,
+    pet = function() if pet == "stowed" then return (not mounted) and "wolf" or nil end return pet end, companion = function() return nil end, item = function() return nil end,
     dismount = function() log[#log + 1] = "dismount"; mounted = false end,
     cast = function(id) log[#log + 1] = names[id]; if names[id] == "Brown Wolf" then mounted = true end return #log end }, { __index = function() return none end })
   local class = include("class")
   local presses = {}
+  local auras = {}
   local function o(t, hp)
     return { guid = "me", class = 3, tick = t, time = t / 4, level = 30, health = 1400 * hp, max_health = 1400, power = 1000, max_power = 1000, power_type = 0, base_mana = 500,
-             x = 0, y = 0, z = 0, in_combat = false, moving = false, move_remaining = 200, units = {}, items = {}, auras = {}, presses = presses }
+             x = 0, y = 0, z = 0, in_combat = false, moving = false, move_remaining = 200, units = {}, items = {}, auras = auras, presses = presses }
   end
-  return class, o, log, presses, function(m) mounted = m end
+  wb.auras = function() return auras end
+  return class, o, log, presses, function(m) mounted = m end, auras
 end
 
 do
@@ -59,5 +61,21 @@ do
   for t = 1, 40 do class.rest(o(t, 1)) end
   local all = table.concat(log, ",")
   expect(all:find("Brown Wolf", 1, true) ~= nil, "with its pet and unhurt it still mounts to ride", all)
+end
+do
+  -- Mounting stows the pet: in the saddle wb.pet() is nil. No getting down for that.
+  local class, o, log, _, set = world("stowed")
+  set(false)
+  for t = 1, 400 do class.pet_errand(o(t, 1)) class.rest(o(t, 1)) end
+  local all = table.concat(log, ",")
+  local downs = select(2, all:gsub("dismount", ""))
+  expect(all:find("Brown Wolf", 1, true) ~= nil and downs == 0, "a hunter whose pet is stowed by the mount stays mounted", all)
+end
+do
+  local class, o, log, _, set, auras = world("wolf")
+  set(false)
+  auras[1] = { spell = 433, name = "Food", remaining = 20 }
+  for t = 1, 40 do class.rest(o(t, 1)) end
+  expect(not table.concat(log, ","):find("Brown Wolf", 1, true), "eating: no mounting until it is done", table.concat(log, ","))
 end
 if bad > 0 then error("failed: " .. bad) end
