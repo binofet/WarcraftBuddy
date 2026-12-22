@@ -170,6 +170,20 @@ local function bag_room(obs)
   return n
 end
 
+-- Room for a bag still to be bought: free bag slots less the bags already
+-- carried, waiting to be hung up (Raktok, with four Small Silk Packs just
+-- given, bought two Brown Leather Satchels it had nowhere to put).
+local function bag_wanted(obs)
+  local n = bag_room(obs)
+  for _, item in ipairs(obs.items) do
+    if carried(item) then
+      local f = wb.item(item.entry)
+      if f and f.class == 1 and f.subclass == 0 then n = n - 1 end
+    end
+  end
+  return n > 0
+end
+
 -- What the worn bow or gun shoots: the subclass of its ammunition.
 local function ammunition(obs)
   local w = worn_in(obs, 17)
@@ -230,6 +244,14 @@ end
 -- Puts on what is better and hangs up spare bags, one piece a call.
 local function wear(obs)
   local m = state()
+  -- Refused with 39, "can't do that right now" (mid-cast): again in five
+  -- seconds, not after the usual five minutes.
+  for _, e in ipairs(obs.errands or {}) do
+    if e.kind == "equip" and e.stage == "failed" and e.code == 39 and e.id > (m.retried or 0) then
+      m.retried = e.id
+      if m.tried[e.guid] then m.tried[e.guid] = obs.tick - 1180 end
+    end
+  end
   for _, item in ipairs(obs.items) do
     local at = m.tried[item.guid]
     if carried(item) and not (at and obs.tick >= at and obs.tick - at < 1200) then
@@ -471,7 +493,7 @@ local function needs(obs, keep)
   end
   local left = shots(obs)
   if left and left < 300 and obs.money >= 10 then n.ammo = left < 30 and "urgent" or left < 100 and "strong" or "weak" end
-  if bag_room(obs) > 0 and spare >= 700 then n.bag = "weak" end
+  if bag_wanted(obs) and spare >= 700 then n.bag = "weak" end
   if FIGHTER[obs.class] and (spare >= 100 or obs.money >= 200) and not cooling(obs, "arms") then
     for _, npc in pairs(m.npcs) do
       if npc.map == obs.map and better_arm(obs, m, npc) then n.arms = "strong" break end
@@ -669,7 +691,7 @@ local function buy(obs, job, npc)
   local want = { ammo = function() return (shots(obs) or 9999) < 600 end,
                  food = function() return stock(obs, "food") < 10 end,
                  drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < 15 end,
-                 bag = function() return bag_room(obs) > 0 end }
+                 bag = function() return bag_wanted(obs) end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
     local item = offer(obs, npc, kind)
     job.bought = job.bought or {}
