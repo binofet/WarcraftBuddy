@@ -1,0 +1,99 @@
+-- A resident wakes beside the brawl field, its hearthstone set to its race's
+-- first inn. It takes the nearest friendly inn as its town, walks there, binds
+-- once the innkeeper is in reach, and does not ask again once home has moved.
+-- world/resident.lua against a stand-in for the harness.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local INN = { entry = 2352, x = -857, y = -570, z = 11 }
+local home = { 0, -8867, 673, 97 }                    -- Stormwind's inn.
+local binds, moves, flags, uses, lists, takes, mails = {}, {}, 0, {}, 0, {}, {}
+local none = function() end
+wb = setmetatable({
+  name = "Sordan",
+  services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x, y = INN.y, z = INN.z, distance = 450 } } end return {} end,
+  creature = function() return { name = "Innkeeper Anderson" } end,
+  home = function() return home[1], home[2], home[3], home[4], 1 end,
+  bind = function(guid) binds[#binds + 1] = guid return true end,
+  move_to = function(x, y, z) moves[#moves + 1] = { x = x, y = y } return true end,
+  path = function(x, y, z) return { length = 450, points = { { x, y, z } }, partial = false } end,
+  set_pvp = function() flags = flags + 1 end,
+  spellbook = function() return {} end, spell_count = function() return 0 end,
+  sellers = function() return {} end, spawns = function() return {} end, cooldown = function() return 0 end,
+  xp = function() return 0, 100 end, quest_givers = function() return {} end,
+  use_item = function(guid) uses[#uses + 1] = guid return true, 1 end,
+  mail_list = function(box) lists = lists + 1 return true, 70 + lists end,
+  mail = function() return mails end,
+  mail_take = function(box, id) takes[#takes + 1] = id return true, 90 + #takes end,
+}, { __index = function() return none end })
+memory = {}
+assert(loadfile(BRAINS .. "/world/resident.lua"))()
+
+local function at(tick, x, y, units, errands)
+  return { tick = tick, time = tick / 4, guid = "0000000000000169", map = 0, x = x, y = y, z = 50, facing = 0, race = 1,
+           health = 834, max_health = 834, power = 0, max_power = 100, power_type = 1, level = 30, class = 1,
+           money = 0, free_slots = 12, items = {}, units = units or {}, party = {}, errands = errands or {}, presses = {},
+           auras = {}, quests = {}, objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
+end
+
+-- Far from the inn: it sets off toward it, and raises the PvP flag.
+for tick = 1, 12 do decide(at(tick, -436, -690)) end
+local last = moves[#moves]
+expect(last ~= nil, "a resident far from its inn walks", "no move")
+expect(flags >= 1, "and raises its PvP flag", flags)
+expect(#binds == 0, "and binds nothing yet", #binds)
+expect(memory.resident.inn and memory.resident.inn.entry == INN.entry, "its town is the nearest friendly inn",
+       memory.resident.inn and memory.resident.inn.entry)
+
+-- Not bound yet: the hearthstone is not pressed, whoever asks for it.
+local stone = { guid = "40000000000081e9", entry = 6948, bag = 255, slot = 23 }
+memory.shown.items = { stone }
+wb.use_item(stone.guid)
+expect(#uses == 0, "before home is the inn, the hearthstone is not pressed", #uses)
+
+-- Beside the innkeeper: it binds, once, while the answer is awaited.
+local keeper = { guid = "f130000930000aa1", entry = INN.entry, x = INN.x + 2, y = INN.y, z = INN.z, distance = 2.5,
+                 dead = false, is_player = false, hostile = false, health = 100, max_health = 100, level = 30, npc_flags = 0x10000,
+                 unit_flags = 0, bearing = 0 }
+for tick = 13, 30 do decide(at(tick, INN.x, INN.y, { keeper })) end
+expect(#binds == 1 and binds[1] == keeper.guid, "beside the innkeeper it binds there once", #binds)
+
+-- Bound: home is the inn; it never asks again.
+home = { 0, INN.x + 1, INN.y + 1, INN.z }
+for tick = 31, 200 do decide(at(tick, INN.x, INN.y, { keeper }, { { id = 5, kind = "bind", stage = "done", code = 0, age = 1 } })) end
+expect(#binds == 1, "once home is the inn it binds no more", #binds)
+expect(memory.resident.bound == true, "and knows it is bound", memory.resident.bound)
+
+memory.shown.items = { stone }
+wb.use_item(stone.guid)
+expect(#uses == 1, "once home is the inn, the hearthstone may be pressed", #uses)
+
+-- The post: a mailbox by the inn and five gold waiting. It lists, takes the
+-- mail, lists again (never takes twice on its own word), and is done.
+local box = { guid = "f11002327304be40", entry = 144011, type = 19, x = INN.x + 4, y = INN.y - 19, z = INN.z, distance = 2 }
+memory.resident.post = nil              -- At the inn with no mailbox in sight it gave up; one comes into view now.
+mails = { { id = 11, money = 50000, cod = 0, subject = "Stipend", items = {} } }
+local errs = {}
+for tick = 201, 260 do
+  if lists >= 1 then errs[1] = { id = 70 + lists, kind = "mail_list", stage = "done", code = 0, age = 0 } end
+  if #takes >= 1 then errs[2] = { id = 90 + #takes, kind = "mail_take", stage = "done", code = 0, age = 0 } mails = {} end
+  local o = at(tick, box.x, box.y, { keeper }, errs)
+  o.objects = { box }
+  decide(o)
+end
+expect(#takes == 1 and takes[1] == 11, "the mail with money in it is taken once", #takes)
+expect(lists >= 2, "and the inbox is listed again after the take", lists)
+local said = false
+for tick = 261, 300 do
+  local o = at(tick, box.x, box.y, { keeper }, errs)
+  o.objects = { box }
+  decide(o)
+end
+expect(#takes == 1 and memory.resident.post.due == false, "an empty inbox ends the visit", memory.resident.post.due)
+
+if bad > 0 then error(bad .. " wrong") end
