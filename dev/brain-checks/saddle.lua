@@ -1,0 +1,63 @@
+-- In the saddle nothing can be cast. A hunter standing mounted in town with
+-- no pet, hurt, gets down and sees to it; the policy's food refused with
+-- reason 64 (not while mounted) gets it down too (22 Dec, brawl).
+local inc
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local function world(pet)
+  inc, memory = { bars = false }, {}
+  local names = { [101] = "Call Pet", [102] = "Revive Pet", [103] = "Mend Pet", [104] = "Brown Wolf", [105] = "Auto Shot", [106] = "Tame Beast" }
+  local book = {}
+  for id = 101, 106 do book[#book + 1] = { id = id, name = names[id], level = 10 } end
+  local log, mounted = {}, true
+  local none = function() return nil end
+  wb = setmetatable({
+    spell_count = function() return #book end, spellbook = function() return book end,
+    spell = function(i) return names[i] and { name = names[i], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = i == 104 and 1500 or 0,
+                                              range = i == 105 and 35 or 0, range_friend = 40, range_min = 0,
+                                              effects = { 0, 0, 0 }, points = { 0, i == 104 and 60 or 0, 0 }, auras = { i == 104 and 78 or 0, i == 104 and 32 or 0, 0 }, targets = { 0, 0, 0 } } end,
+    cooldown = function() return 0 end, mounted = function() return mounted end, auras = function() return {} end, combo_points = function() return 0 end,
+    pet = function() return pet end, companion = function() return nil end, item = function() return nil end,
+    dismount = function() log[#log + 1] = "dismount"; mounted = false end,
+    cast = function(id) log[#log + 1] = names[id]; if names[id] == "Brown Wolf" then mounted = true end return #log end }, { __index = function() return none end })
+  local class = include("class")
+  local presses = {}
+  local function o(t, hp)
+    return { guid = "me", class = 3, tick = t, time = t / 4, level = 30, health = 1400 * hp, max_health = 1400, power = 1000, max_power = 1000, power_type = 0, base_mana = 500,
+             x = 0, y = 0, z = 0, in_combat = false, moving = false, move_remaining = 200, units = {}, items = {}, auras = {}, presses = presses }
+  end
+  return class, o, log, presses, function(m) mounted = m end
+end
+
+do
+  local class, o, log = world(nil)
+  for t = 1, 20 do class.rest(o(t, 0.4)) end
+  local all = table.concat(log, ",")
+  local d, call = all:find("dismount", 1, true), all:find("Call Pet", 1, true) or all:find("Revive Pet", 1, true)
+  expect(d ~= nil and call ~= nil and d < call, "mounted, no pet, hurt: gets down, then calls its pet", all)
+  expect(not all:find("Brown Wolf", 1, true), "and does not mount again while the pet is missing", all)
+end
+do
+  local class, o, log = world(nil)
+  for t = 1, 10 do class.pet_errand(o(t, 1)) end
+  local all = table.concat(log, ",")
+  expect(all:find("dismount", 1, true) == 1, "the pet errand gets a mounted hunter down first", all)
+end
+do
+  local class, o, log, presses = world("wolf")
+  class.rest(o(1, 1))
+  presses[1] = { id = 7, spell = 999, stage = "failed", reason = 64, age = 0 }   -- the policy's Food
+  class.rest(o(2, 1))
+  local all = table.concat(log, ",")
+  expect(all:find("dismount", 1, true) ~= nil, "food refused for the saddle (64): gets down", all)
+end
+do
+  local class, o, log, _, set = world("wolf")
+  set(false)
+  for t = 1, 40 do class.rest(o(t, 1)) end
+  local all = table.concat(log, ",")
+  expect(all:find("Brown Wolf", 1, true) ~= nil, "with its pet and unhurt it still mounts to ride", all)
+end
+if bad > 0 then error("failed: " .. bad) end
