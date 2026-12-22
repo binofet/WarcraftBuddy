@@ -433,6 +433,11 @@ local function needs(obs, keep)
     if stock(obs, "food") < 4 then n.food = "weak" end
     if USES_MANA[obs.class] and stock(obs, "drink") < 4 then n.drink = "weak" end
     if spare >= 150 then n.food, n.drink = n.food and "strong", n.drink and "strong" end
+    -- None at all: every rest waits on the slow mending of sitting still
+    -- (Elnbel, a priest with 65 silver and nothing to drink, rested 60% of a
+    -- window two fields from Sentinel Hill). Worth a walk to town.
+    if spare >= 60 and stock(obs, "food") == 0 then n.food = "urgent" end
+    if spare >= 60 and USES_MANA[obs.class] and stock(obs, "drink") == 0 then n.drink = "urgent" end
   end
   local left = shots(obs)
   if left and left < 300 and obs.money >= 10 then n.ammo = left < 30 and "urgent" or left < 100 and "strong" or "weak" end
@@ -481,7 +486,7 @@ local function choose(obs, wanted, cap)
     if npc.map == obs.map and not npc.camp and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
-        local reach = how == "weak" and NEARBY or REACH[need]
+        local reach = how == "weak" and NEARBY or (how == "urgent" and (need == "food" or need == "drink") and 900) or REACH[need]
         if cap and how ~= "urgent" then reach = math.min(reach, cap) end
         if not npc.stock and not npc.grocer and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
         if serves(obs, npc, need) and far <= reach and not (need == "train" and m.bad[entry]) then
@@ -717,6 +722,9 @@ function M.step(obs, keep, reach)
   end
   local npc = m.npcs[job.entry]
   if not npc or npc.map ~= obs.map then m.job = nil return false end
+  -- Found in an enemy camp on the way: not a step further (Elnfay died twice
+  -- more walking on to Defias Profiteer after seeing his camp).
+  if npc.camp then return give_up(obs, job, "he stands in an enemy camp") end
   if obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
   local unit
   for _, u in ipairs(obs.units) do
