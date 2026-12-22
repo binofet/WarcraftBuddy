@@ -1061,6 +1061,14 @@ end
 function decide(obs)
   if not party then return end
   -- Loot rolls are answered every tick, whatever else we do.
+  -- With the bags nearly full, pass: room is kept for water, arrows and what sells.
+  if obs.free_slots < 3 and memory.rolls then
+    for _, roll in ipairs(memory.rolls) do
+      wb.roll(roll.source, roll.slot, "pass")
+      wb.log("roll: pass on " .. (wb.item_name(roll.item) or tostring(roll.item)) .. ", bags full")
+    end
+    memory.rolls = {}
+  end
   if combat.rolls then combat.rolls(obs) end
   -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
   if memory.resting_order then
