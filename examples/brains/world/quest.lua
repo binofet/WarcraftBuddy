@@ -800,6 +800,28 @@ local function places(obs, quest, add)
 end
 
 -- A quest that has gone nowhere for twenty minutes is put aside for an hour.
+-- What killed our own other characters, from their kept files (wb.kept(name)):
+-- quest id to the highest level at which one died there twice. Read again
+-- every five minutes.
+local function kin_fatal(obs)
+  local q = store()
+  if q.kin and obs.tick - q.kin.at < 1200 then return q.kin.fatal end
+  local fatal = {}
+  local family = include("errands").family or {}
+  if wb.kept then
+    for _, name in ipairs(family) do
+      if name ~= wb.name then
+        local k = wb.kept(name)
+        for id, f in pairs(k and k.quest and k.quest.fatal or {}) do
+          if (f.times or 0) >= 2 and (not fatal[id] or f.level > fatal[id]) then fatal[id] = f.level end
+        end
+      end
+    end
+  end
+  q.kin = { at = obs.tick, fatal = fatal }
+  return fatal
+end
+
 local function shelved(obs, quest)
   if quest.complete then return false end
   local q = store()
@@ -814,6 +836,10 @@ local function shelved(obs, quest)
   if e.till and obs.tick < e.till then return true end
   local fatal = q.fatal and q.fatal[quest.id]
   if fatal and fatal.times >= 2 and obs.level <= fatal.level then return true end
+  -- A sibling it killed twice at our level or above waits too: each had to
+  -- learn the Bristleback quest (899) by dying there itself.
+  local theirs = kin_fatal(obs)[quest.id]
+  if theirs and obs.level <= theirs then return true end
   if e.spent > 2400 then                        -- Ten minutes on the way to it and nothing gained.
     e.till, e.spent = obs.tick + 14400, 0
     e.times = (e.times or 0) + 1
