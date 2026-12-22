@@ -1022,6 +1022,14 @@ end
 
 M.tool = tool
 
+-- Every quest of the hunters' taming chains, per race: three rods, then the
+-- lesson in the capital.
+local TAMING_CHAIN = {}
+for _, id in ipairs({ 6062, 6083, 6082, 6081, 6061, 6087, 6088, 6089, 6064, 6084, 6085, 6086,
+                      6063, 6101, 6102, 6103, 9484, 9485, 9486, 9673, 9591, 9592, 9593, 9675 }) do
+  TAMING_CHAIN[id] = true
+end
+
 -- A hunter's Taming Rod ("Tame Dire Mottled Boar"): its quest shows only the
 -- rod, already carried. Use it on the beast its spell names and let the channel
 -- run; the quest is done when it ends.
@@ -1032,7 +1040,7 @@ local function use_rod(obs, go)
   -- The beast tamed, the quest is done: the rod waits for the next step's hand-in.
   local open = false
   for _, quest in ipairs(obs.quests) do
-    if (quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675) and not quest.complete then open = true end
+    if TAMING_CHAIN[quest.id] and not quest.complete then open = true end
   end
   if not open then return false end
   for _, item in ipairs(obs.items) do
@@ -1045,7 +1053,7 @@ local function use_rod(obs, go)
         if p.spell == item.use_spell and p.stage == "failed" and p.reason == 76 and p.id > (q.rod_spent or 0) then
           q.rod_spent = p.id                     -- The new rod's spell is the same: this press is settled.
           for _, quest in ipairs(obs.quests) do
-            if (quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675) and wb.quest_drop then
+            if TAMING_CHAIN[quest.id] and wb.quest_drop then
               wb.log("the Taming Rod is spent: dropping quest " .. quest.id .. " to take it again")
               wb.quest_drop(quest.id)
               return true
@@ -1333,7 +1341,7 @@ local function pet_lesson(obs, go)
   if obs.tick % 40 == 0 then q.tamer = tames(obs) end
   if q.tamer ~= false then return false end
   for _, quest in ipairs(obs.quests) do                  -- Under way: the round does the rest.
-    if quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675 then return false end
+    if TAMING_CHAIN[quest.id] then return false end
   end
   local who = (wb.quest_givers and wb.quest_givers(first) or {})[1]
   local spot = who and wb.spawns and (wb.spawns(who.entry, 1) or {})[1]
