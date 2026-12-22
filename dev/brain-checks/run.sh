@@ -54,5 +54,6 @@ check "a hunter's ammunition fits its weapon" "$here/ammo.lua"
 check "resident: its town's inn, bound once" "$here/resident.lua"
 check "resident days: temperament, stretches, queues left" "$here/days.lua"
 check "lineage: a life's record, kept across restarts" "$here/lineage.lua"
+check "artisan: gathering, switched off, within skill, safe, experience kept" "$here/artisan.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 exit $bad
