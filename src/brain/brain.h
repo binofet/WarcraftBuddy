@@ -66,12 +66,25 @@ struct TalentView {   // What the character holds of its class's talents; not in
   std::function<std::vector<TalentInfo>()> all;
 };
 
+struct TransportView {   // A scheduled transport in view, and where its timetable puts it now.
+  uint64_t guid = 0;
+  uint32_t entry = 0, map = 0, period_ms = 0, path_ms = 0;
+  Vec3 at;
+  bool waiting = false;
+  struct Stop { uint32_t map; Vec3 at; uint32_t arrive_in_ms, depart_in_ms; };   // depart < arrive: it is there now.
+  std::vector<Stop> stops;
+};
+
 struct BookView {     // The spellbook, cooldowns and any unit's auras; more than the observation's slots hold.
   std::function<std::vector<uint32_t>()> known;
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
   std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
+  std::function<std::vector<TransportView>()> transports;
+  std::function<std::string(uint64_t, const Vec3*)> board;   // Empty when aboard; else why not.
+  std::function<std::string(const Vec3*)> alight;            // Empty when off; else why not.
+  std::function<uint64_t()> riding;
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;

@@ -415,8 +415,9 @@ local function broadcast(obs)
   if not memory.changed and obs.tick % 3 ~= 0 then return end
   memory.changed = nil
   local a = memory.anchor or obs
-  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d", memory.phase or "travel", obs.map,
-                         obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0))
+  tell_all(string.format("st %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %s %d %d", memory.phase or "travel", obs.map,
+                         obs.x, obs.y, obs.z, memory.target or "none", a.x, a.y, a.z, memory.sleeper or "none", memory.shop and 1 or 0,
+                         memory.big_wait and 1 or 0))
 end
 
 -- Members who can be here: heard from lately, on one of our two maps. Once
@@ -464,8 +465,8 @@ local function boss_near(obs)
   return false
 end
 
-local function unready(obs, yards, all)
-  local full = boss_near(obs)   -- then rest until there is nothing left to gain
+local function unready(obs, yards, all, big)
+  local full = big or boss_near(obs)   -- then rest until there is nothing left to gain
   if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
   for _, name in ipairs(expected(obs)) do
     local m, h = member(obs, name), memory.heard[name]
@@ -483,8 +484,18 @@ local function unready(obs, yards, all)
     -- fight, since one without water left would hold us up for good.
     -- With a guest along who heals (one far above us), our healer's mana is not waited for.
     local covered = memory.guest and h.role == "healer" and member(obs, memory.guest)
-    if m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35) and
-       (h.role == "healer" or (memory.thirst or 0) < 120) then
+    -- Before a big pull everyone's mana is waited for (within the big wait's
+    -- two minutes), save a caster with no water at all, which is said.
+    local low = m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35)
+    if low and big and h.role ~= "healer" and h.dry then
+      memory.dry_said = memory.dry_said or {}
+      if memory.dry_said[name] ~= memory.big_said then
+        memory.dry_said[name] = memory.big_said
+        say(obs, "not waiting for " .. name .. "'s mana before a big pull: no water")
+      end
+      low = false
+    end
+    if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       return name .. " out of mana"
     end
@@ -594,6 +605,7 @@ local function lead_fight(obs, foes)
         set_phase(obs, "pull")
       end
     end
+    memory.pull_spot = memory.pull_spot or field.spot(obs.map, foes[1])
     count("pulls")
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
@@ -752,9 +764,89 @@ end
 
 -- Clearing the way, inside or on the last stretch outside. `goal`: where to,
 -- when not to the next stop.
+-- A boss that walks about: where it has been seen, kept across runs, a point
+-- at least fifteen yards from the others, sixteen at most.
+local function note_roamers(obs)
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead then
+      for _, stop in ipairs(here.stops) do
+        if stop.boss == unit.entry then
+          memory.roams = memory.roams or {}
+          local list = memory.roams[unit.entry] or {}
+          memory.roams[unit.entry] = list
+          local new = true
+          for _, p in ipairs(list) do if field.gap(p, unit) < 15 then new = false end end
+          if new and #list < 16 then list[#list + 1] = { x = unit.x, y = unit.y, z = unit.z } end
+        end
+      end
+    end
+  end
+end
+
+-- Not at its place: look for it where it spawns and where it has been seen,
+-- the nearest place not yet looked at first, four minutes at most. What we
+-- meet on the way is fought as usual; the boss itself once it is in sight.
+local function start_seek(obs, stop)
+  local s = { stop = memory.stop, points = {}, since = obs.tick, still = 0 }
+  for _, p in ipairs(wb.spawns and wb.spawns(stop.boss, 8) or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
+  for _, p in ipairs(memory.roams and memory.roams[stop.boss] or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
+  -- A boss with one or two known places may roam out of sight of them (Kresh
+  -- swims): six more around each, 35 yards out. One we cannot reach is given
+  -- up after ten seconds standing.
+  if #s.points <= 2 then
+    for i = 1, #s.points do
+      local c = s.points[i]
+      for k = 0, 5 do
+        local a = k * math.pi / 3
+        s.points[#s.points + 1] = { x = c.x + 35 * math.cos(a), y = c.y + 35 * math.sin(a), z = c.z }
+      end
+    end
+  end
+  memory.seek = s
+  say(obs, string.format("seeking %s: %d places", stop.name, #s.points))
+end
+
+-- nil: not seeking. Otherwise what clear() returns.
+local function seek(obs, stop)
+  local s = memory.seek
+  if not s then return nil end
+  if s.stop ~= memory.stop or not stop or not stop.boss then memory.seek = nil return nil end
+  -- Found and killed, or not found: on to the next stop from where we are.
+  local function over(text)
+    memory.seek, memory.await = nil, nil
+    say(obs, text)
+    memory.stop = memory.stop + 1
+    return false
+  end
+  if memory.run.down and memory.run.down[stop.boss] then return over(string.format("stop %d reached: %s", memory.stop, stop.name)) end
+  for _, unit in ipairs(obs.units) do
+    if unit.entry == stop.boss and unit.hostile and not unit.dead then
+      if not s.found then s.found = true say(obs, string.format("found %s at %.0f %.0f, %.0f yards off", stop.name, unit.x, unit.y, unit.distance)) end
+      set_phase(obs, "walk")
+      go(obs, unit)
+      return false
+    end
+  end
+  if obs.tick - s.since > 960 or obs.tick < s.since then return over(string.format("no %s found in four minutes, going on", stop.name)) end
+  local best
+  for _, p in ipairs(s.points) do
+    if not p.done then
+      if near(obs, p, 9) then p.done = true
+      elseif not best or field.gap(obs, p) < field.gap(obs, best) then best = p end
+    end
+  end
+  if not best then return over(string.format("no %s at any of its places, going on", stop.name)) end
+  if obs.moving then s.still = 0 else s.still = s.still + 1 end
+  if s.still > 40 then best.done, s.still = true, 0 return false end   -- no way there
+  set_phase(obs, "walk")
+  go(obs, best)
+  return false
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
+  if obs.tick % 4 == 0 then note_roamers(obs) end
   if #foes > 0 then return lead_fight(obs, foes) end
   if memory.fighting then
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 4 then
@@ -762,6 +854,11 @@ local function clear(obs, foes, goal)
       return
     end
     say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0))
+    if memory.pull_spot then
+      memory.spots = memory.spots or {}
+      memory.spots[memory.pull_spot] = math.max(memory.spots[memory.pull_spot] or 0, memory.run.most or 0)
+      memory.pull_spot = nil
+    end
     memory.run.most = 0
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper = nil, nil, nil, nil, nil
     memory.run.last_fight = obs.time
@@ -790,7 +887,7 @@ local function clear(obs, foes, goal)
   end
 
   if not memory.camp and (camp.shield(obs) or camp.dress(obs) or camp.room(obs) or camp.loot(obs) or
-     field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then return set_phase(obs, "ready") end
+     field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then memory.waited = obs.tick return set_phase(obs, "ready") end
   form(obs)
   local stop = goal or here.stops[memory.stop]
   -- Only what would notice us walking by. Outside, where the dead come back
@@ -799,6 +896,7 @@ local function clear(obs, foes, goal)
   -- The rogue on its way to sap somebody is not a straggler.
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   if why then
+    memory.waited = obs.tick 
     set_phase(obs, "ready")
     -- Not beside the next lot: once a fight we go back the way we came first.
     -- Inside only: outside, on the way in, stepping back undoes the way we came.
@@ -824,13 +922,38 @@ local function clear(obs, foes, goal)
     local patrol = field.patrol_near(pack, others, anchor)
     if patrol and (memory.patrol_wait or 0) < 160 then
       memory.patrol_wait = (memory.patrol_wait or 0) + 1
+      memory.waited = obs.tick 
       if memory.patrol_wait == 40 then say(obs, "waiting: a patrol near " .. (pack[1].name or pack[1].entry)) end
       set_phase(obs, "ready")
       return
     end
     memory.patrol_wait = 0
+    -- A pull that may bring four or more is the whole lot: rested to the
+    -- full first, and fought well back on ground already cleared.
+    local expect, own, near_by, seen = field.expect(obs, pack, others)
+    if expect >= 4 then
+      local why = unready(obs, 30, false, true)
+      if why then
+        memory.big_wait = (memory.big_wait or 0) + 1
+        memory.waited = obs.tick 
+        if memory.big_wait == 1 then say(obs, string.format("waiting before a pull of %d: %s", expect, why)) end
+        if memory.big_wait < 480 then
+          set_phase(obs, "ready")
+          if camp.consume(obs, true) then return end
+          return combat.upkeep(obs)
+        end
+      end
+      local far = obs.map == here.map and field.back(obs, 25)
+      if far then plan, anchor = "far", far end
+      if memory.big_said ~= pack[1].guid then
+        memory.big_said = pack[1].guid
+        say(obs, string.format("big pull: %d (pack %d, %d near it, %d seen here before), plan=%s", expect, own, near_by, seen, plan))
+      end
+    end
+    memory.big_wait = nil
     if sap(obs, pack, others) then return end
-    memory.expect = #pack
+    memory.pull_spot = field.spot(obs.map, pack[1])
+    memory.expect = expect
     memory.plan, memory.anchor, memory.pulling, memory.target = plan, anchor, pack[1].guid, pack[1].guid
     memory.going = nil
     set_phase(obs, "pull")
@@ -846,18 +969,37 @@ local function clear(obs, foes, goal)
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
+  if not goal then
+    local sought = seek(obs, stop)
+    if sought ~= nil then return sought end
+  end
   if not goal and near(obs, stop, 9) then
-    -- Its boss walks about: let it come to us, rested and on ground we know,
-    -- rather than have it join the next fight. A minute and a half at most.
-    if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) and (memory.await or 0) < 360 then
+    -- Its boss walks about: twenty seconds for it to come to us, rested and
+    -- on ground we know; then it is sought along its way.
+    if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) and (memory.await or 0) < 80 then
       memory.await = (memory.await or 0) + 1
+      memory.waited = obs.tick 
       if memory.await == 1 then say(obs, "waiting: no " .. stop.name) end
       if obs.moving then wb.stop() end
       set_phase(obs, "ready")
       return combat.upkeep(obs)
     end
     memory.await = nil
+    if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) then return start_seek(obs, stop) end
     say(obs, string.format("stop %d reached: %s", memory.stop, stop.name))
+    memory.stop = memory.stop + 1
+    return
+  end
+  -- Thirty seconds on the walk standing still: the way there is not known to
+  -- us (the planner stops short of it). Said, and the stop given up, rather
+  -- than standing there for good. Only ticks spent here count.
+  local w = memory.nearing
+  if not w or w.stop ~= memory.stop then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+  if obs.moving then w.still = 0 else w.still = w.still + 1 end
+  if w.still > 120 and not goal then
+    local dx, dy = stop.x - obs.x, stop.y - obs.y
+    say(obs, string.format("no nearer to %s: %.0f yards off, going on without it", stop.name or "stop", math.sqrt(dx * dx + dy * dy)))
+    memory.nearing = nil
     memory.stop = memory.stop + 1
     return
   end
@@ -906,7 +1048,45 @@ local function shopping(obs)
   return memory.shop
 end
 
+-- Companions never stop. Out of combat, not resting and with nothing named
+-- to wait for, a leader that has not got five yards further in a minute says
+-- so and does the next thing: plans its way afresh, and the second time at
+-- the same stop gives that stop up (outside: gives up the shopping).
+local function stalled(obs)
+  local st = memory.stall
+  if not st or field.gap(st, obs) > 5 or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or
+     (memory.waited or -9) >= obs.tick - 2 or obs.tick < st.tick then
+    if not st or field.gap(st, obs) > 5 or obs.tick < st.tick then
+      memory.stall = { x = obs.x, y = obs.y, z = obs.z, tick = obs.tick, n = 0, times = st and st.times or {} }
+    else
+      st.n = 0
+    end
+    return false
+  end
+  st.n = st.n + 1
+  if st.n < 240 then return false end
+  local key = (obs.map == here.map and "stop " .. memory.stop) or "outside"
+  st.times[key] = (st.times[key] or 0) + 1
+  say(obs, string.format("stalled: %s, %s, %d time(s)", memory.phase or "none", key, st.times[key]))
+  st.n = 0
+  if obs.moving then wb.stop() end
+  memory.going, memory.gone, memory.pulling, memory.seek, memory.await, memory.camp = nil, nil, nil, nil, nil, nil
+  if st.times[key] >= 2 then
+    if obs.map == here.map and here.stops[memory.stop] then
+      say(obs, "giving up " .. (here.stops[memory.stop].name or "the stop"))
+      memory.stop = memory.stop + 1
+    elseif obs.map ~= here.map and memory.shop then
+      say(obs, "giving up the shopping")
+      memory.shop = false
+    end
+    st.times[key] = 0
+  end
+  set_phase(obs, "ready")
+  return true
+end
+
 local function lead(obs, foes)
+  if stalled(obs) then return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
     wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
@@ -923,6 +1103,7 @@ local function lead(obs, foes)
   local shop = shopping(obs)
   if shop and near(obs, shop, 12) and #foes == 0 then
     memory.phase = "shop"
+    memory.waited = obs.tick 
     memory.changed = true
     if camp.trade(obs) or camp.draw(obs) then return end
     local waited = memory.shop.wait or 0
@@ -949,7 +1130,7 @@ local function lead(obs, foes)
   memory.target = nil
   if memory.phase == "leave" then
     for _, name in ipairs(expected(obs)) do
-      if memory.heard[name].map ~= obs.map then return end   -- everyone out first
+      if memory.heard[name].map ~= obs.map then memory.waited = obs.tick return end   -- everyone out first
     end
     finish_run(obs)
     memory.run.done, memory.run.at = true, nil
@@ -959,6 +1140,7 @@ local function lead(obs, foes)
   end
   if memory.reset then   -- a new party gets a new copy of the instance
     if obs.tick < memory.reset then
+      memory.waited = obs.tick 
       if #obs.party > 0 then wb.leave_party() end
       return
     end
@@ -967,6 +1149,7 @@ local function lead(obs, foes)
   if near(obs, here.outside.meet, 6) and not shop then
     local why = form(obs) or unready(obs, 25, true)
     if why or #obs.party == 0 then
+      memory.waited = obs.tick 
       if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
       set_phase(obs, "travel")
       return combat.upkeep(obs)
@@ -976,8 +1159,12 @@ local function lead(obs, foes)
   if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
   set_phase(obs, "travel")
   form(obs)
-  if camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then return end
+  if camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then
+    memory.waited = obs.tick
+    return
+  end
   if straggling(obs) then
+    memory.waited = obs.tick 
     if obs.moving then wb.stop() end
     return
   end
@@ -993,7 +1180,8 @@ local function follow(obs, foes, role)
   for _, m in ipairs(obs.party) do
     if string.lower(m.name) == party[1] and m.in_view then leader = m end
   end
-  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper }
+  local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper,
+                   full = st and st.full }
   if #foes > 0 then
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
@@ -1024,7 +1212,8 @@ local function follow(obs, foes, role)
       if not obs.moving then wb.approach(leader.guid, 5) end
       return
     end
-    if camp.consume(obs, boss_near(obs)) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    -- Before a big pull the leader asks for everything full.
+    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs)) then return end
   if orders.phase == "shop" and together then
@@ -1037,6 +1226,13 @@ local function follow(obs, foes, role)
     return
   end
   if not together then
+    -- Out ahead of a leader who is on the way out too: wait outside. Going
+    -- back in for it only to be sent out again ran the party through the
+    -- door both ways for twenty seconds, and two of them came out broken.
+    if st.map == here.map and obs.map == here.outside.map and st.phase == "leave" then
+      if obs.moving and memory.going then memory.going = nil wb.stop() end
+      return
+    end
     if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
     if obs.map == here.map then return through(obs, here.exit, here.stops[1]) end
     return
@@ -1061,7 +1257,22 @@ end
 function decide(obs)
   if not party then return end
   -- Loot rolls are answered every tick, whatever else we do.
+  -- With the bags nearly full, pass: room is kept for water, arrows and what sells.
+  if obs.free_slots < 3 and memory.rolls then
+    for _, roll in ipairs(memory.rolls) do
+      wb.roll(roll.source, roll.slot, "pass")
+      wb.log("roll: pass on " .. (wb.item_name(roll.item) or tostring(roll.item)) .. ", bags full")
+    end
+    memory.rolls = {}
+  end
   if combat.rolls then combat.rolls(obs) end
+  -- Just through a door: stand for three seconds. A step taken at once, on
+  -- what was planned on the other side, has carried members straight back in.
+  if memory.on_map ~= obs.map then
+    memory.on_map, memory.arrived = obs.map, obs.tick
+    if obs.moving then wb.stop() end
+  end
+  if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
   -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
   if memory.resting_order then
     if obs.dead or obs.ghost then return end
@@ -1072,12 +1283,42 @@ function decide(obs)
   local role = role_of(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
-    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0,
-                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs)))
+                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0))
+  end
+  -- In a group led by another of our own five (one left over when a client
+  -- came back): leave it, so that our leader's invitation can land. A group
+  -- led by anyone else is never left: Joel plays with these parties and may
+  -- lead one (the harness does not tell a brain which characters are his).
+  if not leading and #obs.party > 0 and obs.tick % 20 == 0 then
+    local head = obs.is_leader and me or nil
+    for _, m in ipairs(obs.party) do if m.is_leader then head = string.lower(m.name) end end
+    local ours = false
+    for _, n in ipairs(party) do if n == head then ours = true end end
+    if head and head ~= party[1] and ours then
+      say(obs, "leaving a group led by " .. head)
+      wb.leave_party()
+    end
+  end
+  -- A boss we see die is told to the leader, who may be dead or elsewhere:
+  -- in Deadmines run 4 the rogue killed Greenskin after the wipe, and the
+  -- leader went looking for him.
+  if not leading and here and obs.tick % 4 == 0 then
+    memory.told_down = memory.told_down or {}
+    for _, unit in ipairs(obs.units) do
+      if unit.dead and unit.hostile and not unit.is_player and not memory.told_down[unit.guid] then
+        for _, stop in ipairs(here.stops) do
+          if stop.boss == unit.entry then
+            memory.told_down[unit.guid] = true
+            wb.tell(party[1], "down " .. unit.entry)
+          end
+        end
+      end
+    end
   end
   if leading then
     if obs.dead or obs.ghost then
@@ -1110,11 +1351,22 @@ function on_message(peer, text)
     local before = memory.heard[peer]
     if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then count("deaths") end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
-                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10] }
+                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1" }
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],
-                      anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1" }
+                      anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
+                      full = words[13] == "1" }
+  elseif words[1] == "down" and leading and here and memory.run then
+    local entry = tonumber(words[2])
+    memory.run.down = memory.run.down or {}
+    for _, stop in ipairs(here.stops) do
+      if stop.boss == entry and not memory.run.down[entry] then
+        memory.run.down[entry] = true
+        count("bosses")
+        wb.log(string.format("DG %.1f boss down %s (seen by %s)", memory.now or 0, stop.name, peer))
+      end
+    end
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end
@@ -1136,6 +1388,8 @@ function on_input(text)
   elseif text == "go" then memory.resting_order = nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
+  elseif text == "shop" then   -- to anyone: go to the smith again now, even if just there
+    memory.traded, memory.drew, memory.shop = nil, nil, nil
   elseif text == "shops" then   -- logs the smith nearest us and who sells water and arrows by it
     local smith = (wb.services(4096, 0, 1) or {})[1]
     if not smith then wb.log("shops: no smith on this map") return end

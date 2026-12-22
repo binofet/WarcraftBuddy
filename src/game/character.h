@@ -115,6 +115,10 @@ class Character : public ActionSink {
   std::string world_text();
   std::string near_text(float radius);
   std::string go_to(const Vec3& goal, bool dry_run);
+  // Scheduled transports: where one is by its timetable, stepping aboard, stepping off.
+  bool transport_now(uint64_t guid, TransportView* out);
+  std::string board(uint64_t guid, const Vec3* offset);
+  std::string alight(const Vec3* at);
   void place_self_from_world();
   std::string approach(uint64_t guid, float stop_yards);
   std::string presses_text(size_t count);
