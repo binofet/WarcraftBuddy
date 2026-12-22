@@ -311,6 +311,19 @@ function M.see(obs)
         end
         n.map, n.x, n.y, n.z = obs.map, u.x, u.y, u.z
         n.teaches, n.mends, n.sells = teaches, mends, sells
+        -- A trader in an enemy camp (Defias Profiteer among twenty Defias in
+        -- Westfall: Elnbel died twice going to him) is no trader of ours.
+        if not n.camp then
+          local around = 0
+          for _, o in ipairs(obs.units) do
+            if o.hostile and not o.dead and not o.is_player and o.x and
+               (o.x - u.x) ^ 2 + (o.y - u.y) ^ 2 < 900 then around = around + 1 end
+          end
+          if around >= 3 then
+            n.camp = true
+            wb.log(string.format("%s stands among %d enemies: not for errands", u.name or u.entry, around))
+          end
+        end
         n.grocer = bit(u.npc_flags, 0x100) or bit(u.npc_flags, 0x200)
       end
     end
@@ -458,7 +471,7 @@ local NEARBY = 45
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
   for entry, npc in pairs(m.npcs) do
-    if npc.map == obs.map and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
+    if npc.map == obs.map and not npc.camp and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
         local reach = how == "weak" and NEARBY or REACH[need]
