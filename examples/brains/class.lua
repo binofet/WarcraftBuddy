@@ -746,7 +746,10 @@ function M.fight(o, e)
   -- the time against 28%).
   if not c.waiting and not is_mounted() then
     if not c.closing and advised() then return true end
-    if cls.support and (obs.tick % 2 == 0 or c.closing or holding()) and cls.support(c) then
+    -- Support is offered every other tick so the rotation gets its turn; not when we
+    -- are below half health ourselves, where a heal a tick late is another bolt cast
+    -- first (Dungor, shaman 15 on hw, 22 Dec: 4 heals in 130 presses, dead from full).
+    if cls.support and (obs.tick % 2 == 0 or c.closing or holding() or (c.hp or 1) < 0.5) and cls.support(c) then
       if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
       return true
     end

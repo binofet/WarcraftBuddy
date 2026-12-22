@@ -92,11 +92,22 @@ function M.travel(c)
   return wolf(c)
 end
 
+local function heal(c, who)
+  return c.cast("Gift of the Naaru", who) or c.cast("Lesser Healing Wave", who) or c.cast("Healing Wave", who)
+end
+
 function M.support(c)
   local who = c.hurt(0.5)
   if not who then return false end
   if c.has("Ghost Wolf") then return not (flagged(c) and c.obs.moving) and leave(c) end
-  return c.cast("Gift of the Naaru", who) or c.cast("Lesser Healing Wave", who) or c.cast("Healing Wave", who)
+  return heal(c, who)
+end
+
+local function company(c)
+  for _, u in ipairs(c.obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.distance <= 40 then return true end
+  end
+  return false
 end
 
 function M.rest(c)
@@ -113,6 +124,17 @@ function M.fight(c)
   local e = c.enemy
   if c.has("Ghost Wolf") then return not (c.closing and c.dist > 35) and leave(c) end
   local dying = e.health < e.max_health * 0.25
+  local alone = not company(c)
+  -- Under half health, our own heal before the next bolt. The engine offers
+  -- support on every other tick only, and a bolt ending on the other one was
+  -- followed by another bolt (22 Dec, hw: a shaman 15 lost to a raptor 14 in
+  -- 17 s from full health, four heals in 130 presses).
+  if c.hp < 0.5 and heal(c, "self") then return true end
+  -- Something hitting us: the weapon swings between casts, Flametongue and
+  -- all (it stood in melee casting bolts with no swing at all).
+  c.swing(e)
+  -- Alone, the last third of the mana is for heals.
+  local bolts = not alone or c.mana > 0.3 or dying
   return shock(c, function() return c.interrupt("Wind Shear") end)
       or (c.pressed_by_melee(8) and c.cast("Thunderstorm"))
       or shield(c)
@@ -121,9 +143,10 @@ function M.fight(c)
       or (not c.closing and (c.cast("Blood Fury") or c.cast("Elemental Mastery")))
       or shock(c, function() return c.dot("Flame Shock", e) end)
       or (e.is_player and e.moving and shock(c, function() return c.cast("Frost Shock", e) end))
-      or c.cast("Chain Lightning", e)
-      or c.cast("Lightning Bolt", e)
+      or (bolts and (c.cast("Chain Lightning", e) or c.cast("Lightning Bolt", e)))
       or shock(c, function() return c.cast("Earth Shock", e) end)
+      or c.swing(e)
+      or c.cast("Lightning Bolt", e)   -- nothing else to do: better a bolt than standing idle
 end
 
 return M
