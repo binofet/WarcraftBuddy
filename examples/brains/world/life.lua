@@ -489,6 +489,7 @@ end
 
 local function live(obs, side)
   local s = store()
+  quest.save(obs)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end

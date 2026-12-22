@@ -26,6 +26,13 @@ local function store()
   local q = memory.quest
   if not q then
     q = { from = {}, givers = {}, spots = {}, drops = {}, cells = {}, skip = {}, opened = {}, done = 0, wrong = {} }
+    -- What outlives a restart (wb.keep): where creatures live and how strong,
+    -- who gives quests, what drops what, where and on which quests we died.
+    local k = wb.kept and wb.kept().quest
+    if k then
+      q.spots, q.givers, q.drops = k.spots or q.spots, k.givers or q.givers, k.drops or q.drops
+      q.falls, q.fatal, q.finished = k.falls, k.fatal, k.finished
+    end
     memory.quest = q
   end
   return q
@@ -1406,6 +1413,27 @@ local function pet_lesson(obs, go)
   q.lesson_tries = (q.lesson_tries or 0) + 1
   if q.lesson_tries > 40 then q.lesson_off, q.lesson_tries = obs.tick + 14400, 0 end
   return false
+end
+
+-- Every minute, what should outlive a restart. One kept table per character
+-- is shared by all modules: each rewrites only its own part of it.
+function M.save(obs)
+  local q = store()
+  if not wb.keep or obs.tick - (q.kept_at or -999) < 240 then return end
+  q.kept_at = obs.tick
+  local k = wb.kept()
+  -- At most four places a creature, rounded: the kept file holds 256 KB.
+  local spots = {}
+  for entry, list in pairs(q.spots) do
+    local few = { name = list.name, level = list.level }
+    for i = 1, math.min(4, #list) do
+      local p = list[i]
+      few[i] = { map = p.map, x = math.floor(p.x), y = math.floor(p.y), z = math.floor(p.z or 0) }
+    end
+    spots[entry] = few
+  end
+  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished }
+  wb.keep(k)
 end
 
 function M.step(obs, go)
