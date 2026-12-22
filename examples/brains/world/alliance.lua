@@ -18,13 +18,14 @@ local side = {
     [3] = { map = 0, x = -6230, y = 330, z = 383 }, [7] = { map = 0, x = -6230, y = 330, z = 383 },
     [4] = { map = 1, x = 10311, y = 832, z = 1326 }, [11] = { map = 530, x = -4085, y = -13750, z = 74 },
   },
-  hubs = {
+  all_hubs = {
     { name = "Goldshire", map = 0, x = -9465, y = 65, z = 56, from = 5, to = 11 },
     { name = "Kharanos", map = 0, x = -5605, y = -480, z = 397, from = 5, to = 11 },
     { name = "Dolanaar", map = 1, x = 9823, y = 966, z = 1308, from = 5, to = 11 },
     { name = "Azure Watch", map = 530, x = -4185, y = -12510, z = 45, from = 5, to = 11 },
-    -- Next, by their innkeepers (brain input inns). Darkshore waits for the
-    -- boat: Teldrassil has no way there on foot.
+    -- Next, by their innkeepers (brain input inns). Auberdine is reached
+    -- only by boat: hidden from those still on Teldrassil (see decide).
+    { name = "Auberdine", map = 1, x = 6407, y = 516, z = 8, from = 10, to = 20, mainland = true },
     { name = "Sentinel Hill", map = 0, x = -10653, y = 1167, z = 35, from = 10, to = 20 },
     { name = "Thelsamar", map = 0, x = -5378, y = -2974, z = 323, from = 10, to = 20 },
     { name = "Blood Watch", map = 530, x = -2059, y = -11897, z = 46, from = 10, to = 20 },
@@ -34,11 +35,22 @@ local side = {
   },
 }
 
+-- Teldrassil has no way off on foot: from there, no mainland town.
+local island_hubs = {}
+for _, hub in ipairs(side.all_hubs) do
+  if not hub.mainland then island_hubs[#island_hubs + 1] = hub end
+end
+
 function decide(obs)
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
+  side.hubs = (obs.map == 1 and obs.x > 8000) and island_hubs or side.all_hubs
   if memory.resting then return end
   memory.shown = obs
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  -- Teldrassil's own quests end about level 11; past that, Darkshore.
+  if (travel.island(obs) and obs.level >= 12) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
+    if travel.sail(obs) then return end
+  end
   life.decide(obs, side)
   if obs.tick % 240 == 0 and wb.xp then
     local have, need = wb.xp()
