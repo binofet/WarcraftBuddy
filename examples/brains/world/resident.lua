@@ -15,6 +15,18 @@ local life = include("life")
 local quest = include("quest")
 local travel = include("travel")
 local class = include("class")
+local days = include("days")
+-- The battlegrounds of the 30s, each a module of its lead's (Cairne's
+-- arathi_play.lua, Saurfang's warsong_play.lua); one this tree lacks is left out.
+local fields = {}
+for _, f in ipairs({ { name = "Arathi Basin", map = 529, file = "arathi_play" }, { name = "Warsong Gulch", map = 489, file = "warsong_play" } }) do
+  local ok, mod = pcall(include, f.file)
+  if ok and type(mod) == "table" and mod.play and mod.queue then fields[#fields + 1] = { name = f.name, map = f.map, play = mod } end
+end
+local function in_field(obs)
+  for _, f in ipairs(fields) do if obs.map == f.map then return true end end
+  return false
+end
 
 local INNKEEPER = 0x10000
 local TOWN = 1500          -- Yards: the inn a resident first wakes near is its town's.
@@ -255,6 +267,12 @@ local function guard_hearth()
   end
 end
 
+-- Fit for a battleground: alive, whole gear, room in the bags.
+local function fit(obs)
+  local e = memory.errands
+  return not (obs.dead or obs.ghost or memory.bags_full or (e and (e.broken or e.ragged)))
+end
+
 -- life.lua's map for one resident: its own town, for every level, and home for every race.
 local function side(inn)
   local place = { name = inn.name, map = inn.map, x = inn.x, y = inn.y, z = inn.z, from = 1, to = 80 }
@@ -281,6 +299,10 @@ function decide(obs)
   end
   memory.shown = obs
   guard_hearth()
+  if in_field(obs) then                         -- In a match: nothing of the town's here.
+    days.step(obs, fields, fit(obs))
+    return
+  end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   local inn = town(obs)
   if inn and settle(obs, inn) then return end
@@ -289,6 +311,7 @@ function decide(obs)
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return end
   end
+  if store().home_done and days.step(obs, fields, fit(obs)) then return end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
 end
 
@@ -303,6 +326,8 @@ function on_input(text)
     life.why()
   elseif text == "forget" then
     memory.quest, memory.life = nil, nil
+  elseif text == "days" then
+    days.say(memory.shown)
   elseif text == "where" then
     local s = store()
     local map, x, y, z
@@ -315,4 +340,7 @@ function on_input(text)
 end
 
 function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) end
+function on_message(peer, text)
+  include("band").heard(peer, text)
+  for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
+end
