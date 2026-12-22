@@ -85,13 +85,34 @@ run(lineage, 2)
 r = lineage.record().record
 expect(r.deaths.player == 1 and r.rivals.Rival == 1, "a player who was hurting us takes the death, and is a rival", r.deaths.player)
 
+-- A name the harness learns only after it is first asked (a name query): asked
+-- while the player is hurting us, so it is known by the time we die.
+local asked = {}
+names["0000000000000bbb"] = nil
+local slow = { guid = "0000000000000bbb", is_player = true, hostile = true, targeting_me = true, dead = false }
+local real = wb.player_name
+wb.player_name = function(g)
+  if g == "0000000000000bbb" then
+    if asked[g] then return "Slowname" end
+    asked[g] = true
+    return nil
+  end
+  return real(g)
+end
+run(lineage, 3, { units = { slow } })
+run(lineage, 1, { dead = true, units = { slow } })
+run(lineage, 2)
+wb.player_name = real
+r = lineage.record().record
+expect(r.rivals.Slowname == 1 and r.deaths.player == 2, "a name answered after the first ask is the rival's", r.rivals.Slowname)
+
 -- One who hit us long before is not.
 run(lineage, 1, { units = { foe } })
 run(lineage, 40)
 run(lineage, 1, { dead = true })
 run(lineage, 2)
 r = lineage.record().record
-expect(r.deaths.player == 1 and r.deaths.creature == 2, "a player half a minute gone does not", r.deaths.creature)
+expect(r.deaths.player == 2 and r.deaths.creature == 2, "a player half a minute gone does not", r.deaths.creature)
 
 lineage.match({ won = true, killing_blows = 3 })
 lineage.match({ won = false, killing_blows = 1 })
@@ -129,6 +150,16 @@ lineage = fresh()
 local ok, err = pcall(run, lineage, 500)
 expect(ok and writes == 0, "an older binary: no error and nothing written", err)
 expect(lineage.record().life.born_played == nil and lineage.record().record.played == 0, "no played time without wb.played", lineage.record().record.played)
+
+-- Logged in dead (a restart while dead): not a new death.
+kept, clock = {}, 100
+harness(true)
+lineage = fresh()
+run(lineage, 5, { dead = true })
+run(lineage, 5)
+expect(lineage.record().record.deaths.creature == 0, "a brain that starts dead counts no death", lineage.record().record.deaths.creature)
+run(lineage, 1, { dead = true })
+expect(lineage.record().record.deaths.creature == 1, "and the next death counts", lineage.record().record.deaths.creature)
 
 -- The heir's first file from the harness: its lineage carried.
 kept, clock = { born = { after = "Oldname", lineage = "brawl-37" } }, 100
