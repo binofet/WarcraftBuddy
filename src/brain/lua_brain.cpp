@@ -268,7 +268,7 @@ void push_observation(lua_State* L, const Observation& o) {
     if (!e.id) continue;
     lua_createtable(L, 0, 8);
     set(L, "id", static_cast<double>(e.id));
-    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 18 ? e.kind : 0)));
+    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 19 ? e.kind : 0)));
     set(L, "stage", errand_stage_name(static_cast<Errand::Stage>(e.stage < 5 ? e.stage : 4)));
     set_guid(L, "guid", e.guid);
     set(L, "arg", static_cast<double>(e.arg));
