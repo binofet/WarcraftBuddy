@@ -194,6 +194,7 @@ function M.fight(c)
   if me.stun or me.lost then
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
+  if c.stepping() then return true end   -- a step away runs to its end, then face it again
   local it = afflicted(e.guid)
   local held = it.stun or it.root or it.lost
   local slowed = held or it.slow

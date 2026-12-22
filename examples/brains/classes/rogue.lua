@@ -108,6 +108,7 @@ function M.control(c, unit)
   if not (c.has("Stealth") or c.has("Vanish")) then
     if c.cast("Stealth", nil, NOW) then return true end
     -- Out of stealth and it is not ready yet: wait for it, but not under its nose.
+    if c.stepping{ face = false } then return true end
     if unit.distance < 15 then c.back_off(15) end
     return true
   end
@@ -134,7 +135,7 @@ function M.evade(c)
   if hidden then memory.hid = o.tick end
   if c.enemies(25) == 0 then return true end
   if not hidden then c.cast("Sprint", nil, NOW) end
-  if o.moving and memory.backed and o.tick - memory.backed < 12 then return true end
+  if c.stepping{ face = false } then return true end
   c.back_off(25)
   return true
 end

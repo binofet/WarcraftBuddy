@@ -484,6 +484,31 @@ function c.back_off(yards)
   return true
 end
 
+-- Whether a step c.back_off ordered is still under way: two ticks (we turn the
+-- way we walk at once, but the walk shows a tick later), then for as long as
+-- we walk, at most three seconds.
+local function stepping_now()
+  local at, t = memory.backed, obs.tick
+  return at ~= nil and t >= at and t - at < 12 and (t - at < 2 or obs.moving)
+end
+
+-- Holds still for a step c.back_off ordered: true while it runs, so the caller
+-- presses nothing. A press in that time goes off facing away, is refused (134)
+-- and stops the step where it began (21 Dec, hw: a mage of 14 lost every other
+-- Frostbolt this way). Then once more, turning back to the target, unless
+-- opts.face is false (a getaway).
+function c.stepping(opts)
+  local at = memory.backed
+  if stepping_now() then memory.turn_back = at return true end
+  local turn = at ~= nil and memory.turn_back == at
+  memory.turn_back = nil
+  if turn and enemy and not (opts and opts.face == false) then
+    wb.face_unit(enemy.guid)
+    return true
+  end
+  return false
+end
+
 -- ---------------------------------------------------------------- entry points
 
 local function own_angle()
@@ -665,7 +690,7 @@ function M.fight(o, e)
       wb.attack(e.guid)
     end
   end
-  local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
+  local backing = stepping_now()
   -- Advice, then friends, before the next step: a step ordered now would cancel
   -- the cast. Not while closing on something out of reach: the walk comes
   -- first, as for the rotation, or an advised character stands and casts
