@@ -768,6 +768,17 @@ class LuaBrain final : public Brain {
   static int l_reclaim(lua_State* L) { return errand(L, kReclaim, false, 0, 0); }
   static int l_spirit_healer(lua_State* L) { return errand(L, kSpiritHealer, true, 0, 0); }
   static int l_spirit_queue(lua_State* L) { return errand(L, kSpiritQueue, true, 0, 0); }
+  // wb.bind(innkeeper): make that inn our home, where the hearthstone takes us. An errand (kind 18).
+  static int l_bind(lua_State* L) { return errand(L, kBind, true, 0, 0); }
+  // wb.home(): map, x, y, z, area of our home, or nothing before the server has said.
+  static int l_home(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands || !errands->home().known) return 0;
+    const Errands::Home& h = errands->home();
+    lua_pushnumber(L, h.map), lua_pushnumber(L, h.x), lua_pushnumber(L, h.y), lua_pushnumber(L, h.z);
+    lua_pushnumber(L, h.area);
+    return 5;
+  }
   static int l_bg_join(lua_State* L) {  // wb.bg_join(type[, with_party])
     Action a{};
     a.kind = kBgJoin;
@@ -1658,7 +1669,7 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"home", l_home}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

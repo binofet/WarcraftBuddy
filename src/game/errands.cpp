@@ -49,7 +49,7 @@ const char* errand_kind_name(Errand::Kind kind) {
   static const char* const names[] = {"none", "equip", "vendor_list", "sell", "buy",
                                       "repair", "quest_hello", "quest_accept", "quest_turn_in",
                                       "trainer_list", "learn", "release", "reclaim", "spirit_healer",
-                                      "bg_join", "bg_enter", "bg_leave", "spirit_queue"};
+                                      "bg_join", "bg_enter", "bg_leave", "spirit_queue", "bind"};
   return names[static_cast<int>(kind)];
 }
 const char* errand_stage_name(Errand::Stage stage) {
@@ -236,6 +236,13 @@ uint64_t Errands::buy(uint32_t entry, uint32_t count, uint64_t now_ms) {
   return post(e, op::CMSG_BUY_ITEM, w);
 }
 
+uint64_t Errands::bind(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::bind, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_BINDER_ACTIVATE, w);
+}
+
 uint64_t Errands::repair(uint64_t npc, uint64_t now_ms, uint64_t item) {
   Errand& e = begin(Errand::Kind::repair, npc, 0, 0, now_ms);
   e.count = holdings(world_, *self_).damaged();
@@ -383,6 +390,26 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       }
       trainer_ = std::move(t);
       if (e) e->count = count, settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_BINDPOINTUPDATE: {   // At login and whenever home changes.
+      Home h;
+      h.x = r.f32(), h.y = r.f32(), h.z = r.f32();
+      h.map = r.u32(), h.area = r.u32();
+      if (r.ok()) h.known = true, home_ = h;
+      return true;
+    }
+    case op::SMSG_PLAYERBOUND: {
+      uint64_t npc = r.u64();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::bind, npc) : nullptr) settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_PLAYERBINDERROR: {
+      uint32_t reason = r.u32();   // 0 not bindable here, 1 already bound here.
+      if (Errand* e = pending(Errand::Kind::bind)) {
+        e->code = reason;
+        settle(*e, reason == 1 ? Errand::Stage::done : Errand::Stage::failed, now_ms);
+      }
       return true;
     }
     case op::SMSG_TRAINER_BUY_SUCCEEDED: {
