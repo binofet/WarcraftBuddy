@@ -100,12 +100,14 @@ local function through(obs, points, place)
   end
 end
 
--- Ground with no way off it: stuck three times within a few steps. The
--- hearthstone is the way out. True while it is being cast.
+-- Ground with no way off it: stuck three times within a few steps and half
+-- an hour (a goal given up is tired for ten minutes, so the tries come that
+-- far apart: Elnfay walked in place in southern Westfall for forty minutes).
+-- The hearthstone is the way out. True while it is being cast.
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
 local function trapped(obs, s)
   local t = s.trap
-  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
+  if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
   else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
   t.at = obs.tick
   if t.n < 3 then return false end
@@ -154,7 +156,7 @@ function M.to(obs, place, within)
     -- keeps the count of fruitless minutes: Elnmir's errand restarted every
     -- three minutes and so never reached the second.
     local again = s.last_x and flat(s.last_x, s.last_y, place.x, place.y) < 40 and
-                  obs.tick - (s.circled or -1e9) < 1200
+                  obs.tick - (s.circled or -1e9) < 3600
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
     s.best, s.best_at = math.huge, obs.tick
