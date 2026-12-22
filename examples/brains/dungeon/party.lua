@@ -648,6 +648,27 @@ end
 -- thing to click within reach of it; if it stays shut, say so and give up on
 -- what lies behind it. Returns true while busy with one.
 local DOOR, BUTTON, GOOBER = 0, 1, 10
+-- A door we opened: whoever stood behind it may have seen us. Step back the
+-- way we came and let them come there, a few seconds, before pulling what is
+-- inside. True while at it.
+local function door_opened(obs)
+  local d = memory.door
+  if d and d.clicks and d.back then
+    local open = true
+    for _, o in ipairs(obs.objects) do if o.guid == d.guid and o.ready then open = false end end
+    if open then
+      say(obs, "door open: " .. d.name .. ", stepping back")
+      memory.door, memory.after_door = nil, { back = d.back, till = obs.tick + 48 }
+    end
+  end
+  local a = memory.after_door
+  if not a then return false end
+  if obs.tick >= a.till or obs.tick < a.till - 60 then memory.after_door = nil return false end
+  set_phase(obs, "ready")
+  if not near(obs, a.back, 3) then go(obs, a.back) elseif obs.moving then wb.stop() end
+  return true
+end
+
 local function doors(obs)
   local d = memory.door
   if not d then
@@ -655,7 +676,8 @@ local function doors(obs)
     for _, o in ipairs(obs.objects) do
       local off = math.atan2(o.y - obs.y, o.x - obs.x) - obs.facing
       if o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 then
-        d = { guid = o.guid, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z }
+        d = { guid = o.guid, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z,
+              back = field.back(obs, 20) }
         memory.door = d
         wb.stop()
         say(obs, "shut door: " .. d.name)
@@ -795,6 +817,7 @@ local function clear(obs, foes, goal)
     return combat.upkeep(obs)
   end
   memory.camp = nil
+  if door_opened(obs) then return end
   if pack then
     if obs.moving then wb.stop() return end
     local plan, anchor = field.plan(obs, pack, others)
