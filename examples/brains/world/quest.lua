@@ -953,6 +953,16 @@ local function round(obs, go)
   end
   -- Not into the middle of them: from here we see who stands alone.
   local state = go(obs, goal, goal.complete and 6 or 25)
+  -- A minute without moving two yards while the way says "going": pressed
+  -- against something (Elnzin, six minutes at Sentinel Hill's tower). Give it up.
+  local pin = q.pin
+  if state ~= "going" or not pin or pin.key ~= goal.key or math.abs(obs.x - pin.x) + math.abs(obs.y - pin.y) > 2 then
+    q.pin = { key = goal.key, x = obs.x, y = obs.y, tick = obs.tick }
+  elseif obs.tick - pin.tick > 240 then
+    wb.log(string.format("no step towards quest %d for a minute at %.0f %.0f", goal.quest, obs.x, obs.y))
+    q.pin = nil
+    state = "stuck"
+  end
   local effort = q.effort and q.effort[goal.quest]
   if effort and effort.spent then effort.spent = effort.spent + 1 end
   if state == "going" then
