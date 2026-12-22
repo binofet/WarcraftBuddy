@@ -34,5 +34,6 @@ check "Sap, Freezing Trap, getting away" "$here/control.lua"
 check "healing potions" "$here/potion.lua"
 check "new spell ranks replace old ones" "$here/ranks.lua"
 check "swinging again after the server stops it" "$here/swing.lua"
+check "outnumbered at low level: hunter, rogue" "$here/outnumbered.lua"
 check "advice waits while closing in" "$here/advice.lua"
 exit $bad
