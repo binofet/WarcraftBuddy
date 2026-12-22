@@ -241,7 +241,10 @@ local function attacker(obs)
   local hurting = s.hurt_at and obs.tick - s.hurt_at < 20
   for _, unit in ipairs(obs.units) do
     if not unit.dead and not unit.is_player and unit.distance < 45 and
-       (unit.targeting_me or unit.guid == obs.attack_target) and obs.in_combat then
+       (unit.targeting_me or unit.guid == obs.attack_target) and
+       (obs.in_combat or (hurting and unit.targeting_me and unit.distance < 10)) then
+      -- Hurt by one at our side counts even when the combat flag says otherwise
+      -- (Elnnus walked on, hit for 30 s, and died "out of combat").
       local wrong = memory.quest.wrong[unit.guid]
       -- One we got nowhere with is left alone, unless it is what is hurting us.
       if not (wrong and obs.tick < wrong) or (hurting and unit.targeting_me and unit.distance < 8) then
