@@ -99,6 +99,25 @@ expect(#left == 1 and left[1] == 3, "a stretch that ends leaves the queue", #lef
 expect(memory.resident.days.kind ~= "bg" or memory.resident.days.asked == tick - 1, "and the next stretch begins",
        memory.resident.days.kind)
 
+-- The end of a match is told once, with the score and our own line.
+memory = {}
+said = {}
+local ended = nil
+wb.match_ended = function() return ended end
+wb.world_state = function(id) return ({ [1776] = 1600, [1777] = 1210 })[id] end
+wb.scores = function() return { players = { { guid = duelist, killing_blows = 3, honorable_kills = 9, deaths = 2, damage = 5000, healing = 0, objectives = { 1, 0 } } } } end
+arathi.res = { 1776, 1777 }
+local function tells() local n = 0 for _, t in ipairs(said) do if string.find(t, "match end") then n = n + 1 end end return n end
+for i = 1, 20 do local o = at(i, 529) o.guid, o.race = duelist, 2 days.step(o, fields, true) end
+ended = "alliance"
+for i = 21, 60 do local o = at(i, 529) o.guid, o.race = duelist, 2 days.step(o, fields, true) end
+expect(tells() == 1, "the end of a match is told once", tells())
+local line = ""
+for _, t in ipairs(said) do if string.find(t, "match end") then line = t end end
+expect(string.find(line, "winner=alliance side=horde", 1, true) and string.find(line, "score=1600-1210", 1, true) and
+       string.find(line, "kb=3", 1, true), "with the winner, our side, the score and our own line", line)
+ended = nil
+
 -- Two battlegrounds: over a duelist's stretches, both are chosen.
 local warsong = { name = "Warsong Gulch", map = 489, play = { queue = function() end, play = function() return true end } }
 memory = {}

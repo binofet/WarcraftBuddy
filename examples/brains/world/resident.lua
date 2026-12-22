@@ -19,9 +19,10 @@ local days = include("days")
 -- The battlegrounds of the 30s, each a module of its lead's (Cairne's
 -- arathi_play.lua, Saurfang's warsong_play.lua); one this tree lacks is left out.
 local fields = {}
-for _, f in ipairs({ { name = "Arathi Basin", map = 529, file = "arathi_play" }, { name = "Warsong Gulch", map = 489, file = "warsong_play" } }) do
+for _, f in ipairs({ { name = "Arathi Basin", map = 529, file = "arathi_play", res = { 1776, 1777 } },
+                       { name = "Warsong Gulch", map = 489, file = "warsong_play", res = { 1581, 1582 } } }) do
   local ok, mod = pcall(include, f.file)
-  if ok and type(mod) == "table" and mod.play and mod.queue then fields[#fields + 1] = { name = f.name, map = f.map, play = mod } end
+  if ok and type(mod) == "table" and mod.play and mod.queue then fields[#fields + 1] = { name = f.name, map = f.map, res = f.res, play = mod } end
 end
 local function in_field(obs)
   for _, f in ipairs(fields) do if obs.map == f.map then return true end end
