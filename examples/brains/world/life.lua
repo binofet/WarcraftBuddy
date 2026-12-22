@@ -97,7 +97,8 @@ local function recover(obs)
           if g.map == obs.map and math.sqrt((p.x - g.x) ^ 2 + (p.y - g.y) ^ 2) < 200 then near_grave = true end
         end
         local key = math.floor(p.x) .. ":" .. math.floor(p.y)
-        if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 and not near_grave and not s.bad_havens[key] then
+        if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 and not near_grave and not s.bad_havens[key] and
+           not quest.deadly(obs, p) then
           s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key }
           wb.log(string.format("dying here again and again: to the spirit healer at %.0f %.0f", p.x, p.y))
           break

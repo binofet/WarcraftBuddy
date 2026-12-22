@@ -545,6 +545,8 @@ local function deadly(obs, place, within)
   return false
 end
 
+M.deadly = deadly
+
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
 local function choose(obs, kinds, room)
