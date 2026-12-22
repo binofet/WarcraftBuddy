@@ -98,8 +98,9 @@ function M.fight(c)
   if c.pressed_by_melee(8) and (shield(c, "self") or c.cast("Psychic Scream")) then return true end
   if c.buff("Inner Fire") then return true end
   local alone = not company(c)
-  if c.mana < 0.15 and not alone then return c.dot("Shadow Word: Pain", e) or c.wand(e) end      -- the rest is for healing
+  if c.mana < 0.15 and not alone then return c.dot("Shadow Word: Pain", e) or c.wand(e) or c.swing(e) end      -- the rest is for healing
   if c.mana < 0.25 and c.wand(e) then return true end   -- what is left is for heals
+  if c.mana < 0.1 and c.swing(e) then return true end   -- no wand: the staff, once it is at us
   return c.cast("Power Infusion", "self")
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)

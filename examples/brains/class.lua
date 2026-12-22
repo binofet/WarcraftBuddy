@@ -504,6 +504,20 @@ function c.wand(unit)
   return true
 end
 
+-- With no wand and no mana, the weapon: swings at `unit` once it is at our feet
+-- and has us as its target, rather than standing there (21 Dec, hw: a priest
+-- at 17% mana pressed nothing for 20 s and died). At most every two seconds.
+function c.swing(unit)
+  unit = unit or enemy
+  if not unit or not unit.hostile or unit.distance > 5 or not unit.targeting_me then return false end
+  if obs.attacking and obs.attack_target == unit.guid then return true end
+  local at = memory.swing
+  if at and obs.tick >= at and obs.tick - at < 8 then return true end
+  memory.swing = obs.tick
+  wb.attack(unit.guid)
+  return true
+end
+
 -- Whether a step c.back_off ordered is still under way: two ticks (we turn the
 -- way we walk at once, but the walk shows a tick later), then for as long as
 -- we walk, at most three seconds.
