@@ -1,13 +1,25 @@
 # WarcraftBuddy
 
-`wb` is a World of Warcraft 3.3.5a (build 12340) character as a small native
-process, for AI companions and whole AI populations on an AzerothCore realm.
-It replaces agent-wow.
+WarcraftBuddy runs AI companions on a World of Warcraft 3.3.5a (build 12340)
+AzerothCore realm you operate or have permission to use. Each character runs
+as a native Linux process called `wb`. You can follow a single character,
+coordinate a party, or run opposing teams in a battleground.
 
-One character is one single-threaded C++ process that sleeps in `epoll_wait`
-until a packet or a timer is due. There are no containers, no per-packet RPC
-and no garbage collector. An in-world character is one thread and about 1.5 MB of
-private memory; an idle one uses no CPU.
+The client maintains a world model and reports what happened after each
+action. A Lua policy or an external inference service makes decisions.
+A spectator can follow the same events without taking control.
+
+## Start here
+
+- [Build and run](#build-and-run) a character on your own realm.
+- Explore [Lua policies](examples/brains), the [brain interface](src/brain/contract.h)
+  and [recording for training](docs/recording.md).
+- Read the [design](#design), install the [optional addon](#the-addon)
+  or browse the [source layout](#layout).
+
+You supply the realm, an account and any required game data. The repository
+does not include a realm or a graphical game client. Use a separate test
+account. Keep credentials and recordings outside the checkout.
 
 ## Status
 
@@ -243,20 +255,36 @@ it.
 
 ## Build and run
 
-Needs a C++20 compiler, CMake, Ninja, and OpenSSL and zlib headers. Detour is
-vendored under `third_party`.
+On Linux, install a C++20 compiler, CMake, Ninja, OpenSSL development
+headers and zlib development headers. Detour and Lua are vendored in
+`third_party`. On Ubuntu you can use the following commands.
 
 ```sh
+sudo apt install build-essential cmake ninja-build libssl-dev zlib1g-dev
 cmake -S . -B build -G Ninja
-ninja -C build
-build/wb_selftest
+cmake --build build
+ctest --test-dir build --output-on-failure --no-tests=error
 ```
 
+Copy the [example configuration](examples/character.conf) once. Choose a
+new filename if you already have a configuration. Set the realm host,
+account, password and character name in the private copy.
+
 ```sh
-cp examples/character.conf thrall.conf   # edit it; *.conf is git-ignored
-build/wb chars thrall.conf               # list the account's characters
-build/wb create thrall.conf Thrall orc shaman male
-build/wb run thrall.conf                 # play one
+mkdir -p "$HOME/.config/warcraftbuddy"
+cfg="$HOME/.config/warcraftbuddy/thrall.conf"
+(umask 077 && set -C && cat examples/character.conf > "$cfg")
+${EDITOR:-vi} "$cfg"
+build/wb chars "$cfg"
+```
+
+Create a character only if needed. Run the character in one terminal
+and use the control commands in another from the same build directory's
+parent. Substitute your own character name for Thrall.
+
+```sh
+build/wb create "$cfg" Thrall orc shaman male
+build/wb run "$cfg"                 # play one
 build/wb ps                              # every running character
 build/wb ctl thrall status
 build/wb ctl thrall world                # what the character knows about
