@@ -618,7 +618,7 @@ end
 -- Channelling Tame Beast (a channel shows in wb.channeling(), not in
 -- obs.casting_spell), or it launched a moment ago and the channel is not
 -- shown yet.
-function taming()
+local function taming()
   local id = c.known("Tame Beast")
   if not id then return false end
   if (wb.channeling and wb.channeling() == id) or obs.casting_spell == id then return true end
