@@ -64,8 +64,8 @@ local function recover(obs)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
       if #s.graves > 6 then table.remove(s.graves, 1) end
-      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f%s", obs.level, obs.map, obs.x, obs.y, obs.z,
-                           obs.in_combat and "" or ", out of combat"))
+      -- No combat flag here: the dead are never in combat, so it says nothing.
+      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f", obs.level, obs.map, obs.x, obs.y, obs.z))
     end
     wb.release()
     return
@@ -245,6 +245,11 @@ local function attacker(obs)
        (obs.in_combat or (hurting and unit.targeting_me and unit.distance < 10)) then
       -- Hurt by one at our side counts even when the combat flag says otherwise
       -- (Elnnus walked on, hit for 30 s, and died "out of combat").
+      if not obs.in_combat and obs.tick - (s.flag_said or -999) > 240 then
+        s.flag_said = obs.tick                 -- Evidence for the harness: once a minute at most.
+        wb.log(string.format("hurt by %s (%s, %.0f yd, targeting us) while in_combat is false; health %d/%d",
+                             unit.name or "?", unit.guid, unit.distance, obs.health, obs.max_health))
+      end
       local wrong = memory.quest.wrong[unit.guid]
       -- One we got nowhere with is left alone, unless it is what is hurting us.
       if not (wrong and obs.tick < wrong) or (hurting and unit.targeting_me and unit.distance < 8) then
@@ -257,6 +262,13 @@ local function attacker(obs)
 end
 
 local function engage(obs, unit)
+  -- Not attackable (0x2), immune to players (0x100) or not selectable
+  -- (0x2000000): a vendor's display mounts, say. Whatever chose it, pass it by.
+  local f = unit.unit_flags
+  if not unit.is_player and (math.floor(f / 2) % 2 == 1 or math.floor(f / 256) % 2 == 1 or math.floor(f / 33554432) % 2 == 1) then
+    memory.quest.wrong[unit.guid] = obs.tick + 2400
+    return false
+  end
   if not tag(obs, unit) then return false end
   -- The class files close in only from a standstill, so a route walked before
   -- the fight would carry us on through the creature's neighbours. Stop when it
@@ -452,7 +464,13 @@ local function live(obs, side)
   end
   local game = quest.game(obs)
   if game and engage(obs, game) then return "fight" end
-  if quest.graze(obs, walk) then return "explore" end
+  -- Nothing of our level within reach (Elnmir, walled in on Teldrassil until
+  -- the boat works): weaker creatures, down to the last that still give
+  -- anything. One band at a time; our own level again every two minutes.
+  local bands = { false, true, "deep" }
+  if not s.band or obs.tick - (s.band_at or 0) > 480 then s.band, s.band_at = 1, obs.tick end
+  if quest.graze(obs, walk, bands[s.band] or nil) then return "explore" end
+  if s.band < #bands then s.band = s.band + 1 return "explore" end
   s.anchor = s.anchor or { x = obs.x, y = obs.y, z = obs.z }
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
