@@ -7,12 +7,14 @@
 memory = memory or {}
 local life = include("life")
 local travel = include("travel")
+travel.faction = "alliance"           -- whose enemies wb.ground_levels counts on a route
 local quest = include("quest")
 local class = include("class")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
 local side = {
+  faction = "alliance",          -- life.lua: whose enemies wb.ground_levels counts (it defaults to the Horde)
   home = {
     [1] = { map = 0, x = -8933, y = -136, z = 83 },
     [3] = { map = 0, x = -6230, y = 330, z = 383 }, [7] = { map = 0, x = -6230, y = 330, z = 383 },
