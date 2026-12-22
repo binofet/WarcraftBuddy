@@ -561,7 +561,10 @@ local function choose(obs, kinds, room)
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
            apart(other, unit) < (room or 25) then
           score = score + 30                   -- Two at once is what kills at these levels.
-          load = load + weight(obs, other)
+          -- Within 12 yards it comes along (all ten aw deaths 19:52 to 20:12 were
+          -- such adds): count it as one of our own level, unless grey.
+          local close = apart(other, unit) < 12 and other.level > obs.level - 6
+          load = load + (close and math.max(weight(obs, other), 1) or weight(obs, other))
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
