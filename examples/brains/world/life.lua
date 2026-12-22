@@ -79,7 +79,7 @@ local function recover(obs)
   if s.far == nil and corpse then s.far = corpse.distance > 400 end
   -- Dead again soon after: whatever did it stands by the body. Up to level 20 the
   -- healer's sickness lasts minutes, cheaper than a third death there.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- A minute after the healer without reaching it: walk to the body, then try once more.
@@ -166,6 +166,19 @@ local function recover(obs)
   if s.spot and obs.moving and obs.tick - s.spot.at < 80 then return end
   if s.spot and obs.level <= 10 and clear(obs.x, obs.y) < 12 then      -- No room anywhere: the healer after all.
     s.again = true
+    return
+  end
+  -- Older, still among them: a minute for them to wander off, then the
+  -- healer. Dunnus (21) got up in Masophet's pack at half health and died
+  -- again within half a minute.
+  if s.spot and obs.level > 10 and clear(obs.x, obs.y) < 15 then
+    s.spot.crowd = s.spot.crowd or obs.tick
+    if obs.tick - s.spot.crowd < 240 then
+      if obs.moving then wb.stop() end
+      return
+    end
+    wb.log("no room to get up by the body: to the spirit healer")
+    s.crowded = true
     return
   end
   if obs.moving then wb.stop() end
@@ -269,6 +282,7 @@ local function engage(obs, unit)
     memory.quest.wrong[unit.guid] = obs.tick + 2400
     return false
   end
+  if not unit.targeting_me and unit.level >= obs.level + 3 and quest.dread(obs)[unit.entry] then return false end
   if not tag(obs, unit) then return false end
   -- The class files close in only from a standstill, so a route walked before
   -- the fight would carry us on through the creature's neighbours. Stop when it
@@ -474,9 +488,9 @@ local function earn(obs, side)
 end
 
 -- A step away from the nearest hostile within 40 yd that could hurt us.
-local function away(obs)
-  local near
-  for _, unit in ipairs(obs.units) do
+local function away(obs, from)
+  local near = from
+  for _, unit in ipairs(from and {} or obs.units) do
     if unit.hostile and not unit.dead and not unit.is_player and unit.level >= obs.level - 8 and unit.distance < 40
        and (not near or unit.distance < near.distance) then near = unit end
   end
@@ -493,6 +507,7 @@ local function live(obs, side)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
+  s.crowded = nil
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
@@ -504,6 +519,22 @@ local function live(obs, side)
   end
   local friend = band.assist(obs)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
+  -- A dreaded one in sight and still above us: out of its way before anything else.
+  if not obs.in_combat then
+    local dread = quest.dread(obs)
+    for _, unit in ipairs(obs.units) do
+      local d = dread[unit.entry]
+      if d and not unit.dead and unit.distance < 60 and unit.level >= obs.level + 3 then
+        if away(obs, unit) then
+          if obs.tick - (s.shunned or -999) > 120 then
+            s.shunned = obs.tick
+            wb.log(string.format("keeping off %s (%d), %.0f yd", unit.name or "?", unit.level, unit.distance))
+          end
+          return "travel"
+        end
+      end
+    end
+  end
   if escape(obs) then return "rest" end
   -- Just back on our feet by the body, half healed: those that killed us
   -- stand round it (Dundan and Dunhil died again within a minute, looting).
@@ -616,6 +647,7 @@ local function witness(obs)
       wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
+    for entry, b in pairs(f and f.big or {}) do quest.dreaded(obs, entry, b.name, b.level) end
     s.fight = nil
     return
   end
@@ -660,6 +692,11 @@ local function witness(obs)
   local by = {}
   for _, u in ipairs(obs.units) do
     if u.targeting_me and not u.dead and u.hostile then by[#by + 1] = (u.name or u.entry) .. " " .. u.level end
+    -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
+    if u.targeting_me and not u.dead and u.hostile and not u.is_player and u.level >= obs.level + 4 then
+      f.big = f.big or {}
+      f.big[u.entry] = { name = u.name, level = u.level }
+    end
   end
   if #by > f.n then f.n, f.most = #by, #by .. ": " .. table.concat(by, ", ") end
 end

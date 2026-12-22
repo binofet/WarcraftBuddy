@@ -32,6 +32,7 @@ local function store()
     if k then
       q.spots, q.givers, q.drops = k.spots or q.spots, k.givers or q.givers, k.drops or q.drops
       q.falls, q.fatal, q.finished, q.beaten = k.falls, k.fatal, k.finished, k.beaten
+      q.dread = k.dread
     end
     memory.quest = q
   end
@@ -805,8 +806,8 @@ end
 -- every five minutes.
 local function kin_fatal(obs)
   local q = store()
-  if q.kin and obs.tick - q.kin.at < 1200 then return q.kin.fatal end
-  local fatal = {}
+  if q.kin and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
+  local fatal, dread = {}, {}
   local family = include("errands").family or {}
   if wb.kept then
     for _, name in ipairs(family) do
@@ -815,11 +816,28 @@ local function kin_fatal(obs)
         for id, f in pairs(k and k.quest and k.quest.fatal or {}) do
           if (f.times or 0) >= 2 and (not fatal[id] or f.level > fatal[id]) then fatal[id] = f.level end
         end
+        for entry, d in pairs(k and k.quest and k.quest.dread or {}) do dread[entry] = d end
       end
     end
   end
-  q.kin = { at = obs.tick, fatal = fatal }
-  return fatal
+  for entry, d in pairs(q.dread or {}) do dread[entry] = d end
+  q.kin = { at = obs.tick, fatal = fatal, dread = dread }
+  return fatal, dread
+end
+
+-- Creatures far above us that killed one of us, by entry, ours and our
+-- siblings': { name, level }. Kept off by sight wherever they wander.
+function M.dread(obs)
+  local _, dread = kin_fatal(obs)
+  return dread
+end
+
+function M.dreaded(obs, entry, name, level)
+  local q = store()
+  q.dread = q.dread or {}
+  if not q.dread[entry] then wb.log(string.format("dreading %s (%d), level %d", name or "?", entry, level)) end
+  q.dread[entry] = { name = name, level = level }
+  q.kin = nil
 end
 
 local function shelved(obs, quest)
@@ -1458,7 +1476,7 @@ function M.save(obs)
     end
     spots[entry] = few
   end
-  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten }
+  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
   wb.keep(k)
 end
 
