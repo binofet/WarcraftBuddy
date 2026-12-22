@@ -767,6 +767,53 @@ local function wild_beast()
   return best
 end
 
+-- Feed Pet, on a plain rule until the pet's happiness can be read (it is to
+-- come in wb.pet()'s result; then feed when it is low instead): out of a
+-- fight, the pet out and alive, at most every five minutes. Any food or drink
+-- in the bags is offered, the best first; one the server refuses (the wrong
+-- kind for this pet, or too poor for its level) is not offered to it again.
+local function feed_pet(pet)
+  if obs.in_combat or obs.moving or not c.known("Feed Pet") or not c.free or c.waiting then return false end
+  local f = memory.feed
+  if not f or f.pet ~= pet then
+    f = { pet = pet, bad = {}, fed = 0, refused = 0 }
+    memory.feed = f
+  end
+  if f.sent then
+    for _, p in ipairs(obs.presses) do
+      if p.spell == f.sent and p.id ~= f.before and (p.stage == "launched" or p.stage == "failed") then
+        local took = p.stage == "launched"
+        if took then f.at, f.fed = obs.tick, f.fed + 1 else f.bad[f.entry], f.refused = true, f.refused + 1 end
+        wb.log(string.format("pet: fed item %d %s (reason %s): %d fed, %d refused", f.entry, took and "eaten" or "refused",
+                             tostring(p.reason or 0), f.fed, f.refused))
+        f.sent = nil
+        break
+      end
+    end
+    if f.sent and obs.tick - f.tick > 12 then f.sent = nil end
+    if f.sent then return false end
+  end
+  if f.at and obs.tick >= f.at and obs.tick - f.at < 1200 then return false end
+  if f.tick and obs.tick >= f.tick and obs.tick - f.tick < 8 then return false end
+  local alive = false
+  for _, u in ipairs(obs.units) do if u.guid == pet and not u.dead and u.health > 0 then alive = true end end
+  if not alive then return false end
+  local best, best_level
+  for _, item in ipairs(obs.items) do
+    local kind = not item.worn and item.entry and not f.bad[item.entry] and wb.item(item.entry)
+    if kind and kind.class == 0 and kind.subclass == 5 and (not best or (kind.item_level or 0) > best_level) then
+      best, best_level = item, kind.item_level or 0
+    end
+  end
+  if not best then return false end
+  local id = c.known("Feed Pet")
+  f.before = nil
+  for _, p in ipairs(obs.presses) do if p.spell == id then f.before = p.id break end end
+  if not c.cast("Feed Pet", { guid = best.guid, distance = 0, bearing = 0, hostile = false }) then return false end
+  f.sent, f.tick, f.entry = id, obs.tick, best.entry
+  return true
+end
+
 -- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
 local function pet_up()
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
@@ -786,7 +833,7 @@ local function pet_up()
     for _, u in ipairs(obs.units) do
       if u.guid == pet and u.dead and not lately("revived", 120) then return press("Revive Pet", nil, "revived") end
     end
-    return false
+    return feed_pet(pet)
   end
   memory.petless = memory.petless or obs.tick
   if not lately("called", 120) and press("Call Pet", nil, "called") then return true end
@@ -866,11 +913,13 @@ end
 -- It gives up after three minutes and tries again twenty minutes later.
 function M.pet_errand(o)
   begin(o, nil)
-  if o.class ~= 3 or not wb.pet or not c.known("Tame Beast") then return false end
+  if o.class ~= 3 or not wb.pet then return false end
   if wb.pet() then
     memory.pet_hold = nil
+    if not is_mounted() then feed_pet(wb.pet()) end   -- a moment's press: nothing to hold the policy for
     return false
   end
+  if not c.known("Tame Beast") then return false end
   -- Asked again after a pause (a match was played in between): a fresh window,
   -- or the time spent in the match uses the whole hold up.
   if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end
