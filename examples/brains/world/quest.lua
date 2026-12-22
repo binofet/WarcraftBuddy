@@ -806,7 +806,7 @@ end
 -- every five minutes.
 local function kin_fatal(obs)
   local q = store()
-  if q.kin and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
+  if q.kin and q.kin.dread and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
   local fatal, dread = {}, {}
   local family = include("errands").family or {}
   if wb.kept then
@@ -829,7 +829,7 @@ end
 -- siblings': { name, level }. Kept off by sight wherever they wander.
 function M.dread(obs)
   local _, dread = kin_fatal(obs)
-  return dread
+  return dread or {}
 end
 
 function M.dreaded(obs, entry, name, level)
