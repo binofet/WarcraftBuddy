@@ -98,6 +98,12 @@ function decide(obs)
   end
   if combat.support(obs) then return end
   if not obs.in_combat and combat.upkeep(obs) then return end
+  -- A hunter with no pet tames one, and every pet is called, revived and fed.
+  if not obs.in_combat and combat.pet_errand(obs) then
+    if obs.moving then wb.stop() end   -- Tame Beast is a channel: a step breaks it.
+    memory.goal = nil
+    return
+  end
   if obs.map ~= field.map then return end
   local step = not memory.field and PUSH[mine][math.min(memory.push or 0, REACH)]
   local place = step and { x = step.x, y = step.y, z = step.z } or field
