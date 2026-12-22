@@ -1032,6 +1032,22 @@ local function use_rod(obs, go)
   for _, item in ipairs(obs.items) do
     local f = item.use_spell and not item.worn and item.name and string.find(item.name, "Taming Rod", 1, true) and wb.spell(item.use_spell)
     local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
+    -- "No charges remain" (76): the rod is spent. Drop the quest; the trainer
+    -- gives it again, with a new rod.
+    if beast then
+      for _, p in ipairs(obs.presses) do
+        if p.spell == item.use_spell and p.stage == "failed" and p.reason == 76 and p.id > (q.rod_spent or 0) then
+          q.rod_spent = p.id                     -- The new rod's spell is the same: this press is settled.
+          for _, quest in ipairs(obs.quests) do
+            if (quest.id >= 6061 and quest.id <= 6103 or quest.id >= 9484 and quest.id <= 9675) and wb.quest_drop then
+              wb.log("the Taming Rod is spent: dropping quest " .. quest.id .. " to take it again")
+              wb.quest_drop(quest.id)
+              return true
+            end
+          end
+        end
+      end
+    end
     if beast then
       local best
       for _, unit in ipairs(obs.units) do
