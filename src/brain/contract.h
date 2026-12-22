@@ -277,6 +277,7 @@ enum ActionKind : uint8_t {
   kBgEnter = 30,     // spell: type, or 0 for whichever invitation stands
   kBgLeave = 31,     // spell: type or 0; declines, leaves the queue, or leaves the battle
   kSpiritQueue = 32, // guid: a battleground spirit guide
+  kBind = 44,        // guid: an innkeeper; makes that inn our home
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.

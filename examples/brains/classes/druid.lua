@@ -157,6 +157,14 @@ local function spread(c, name)
   return false
 end
 
+-- Whether there is anybody but ourselves to save mana for.
+local function company(c)
+  for _, u in ipairs(c.obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.distance <= 40 then return true end
+  end
+  return false
+end
+
 function M.fight(c)
   local e = c.enemy
   local shape, spell = running(c)
@@ -171,6 +179,10 @@ function M.fight(c)
       or (melee and c.cast("Typhoon"))
       or (not c.hurt(0.6) and c.buff("Moonkin Form"))
       or (c.mana < 0.3 and c.cast("Innervate", "self"))
+      -- Alone, the last quarter of the mana is for our own heals: the staff
+      -- once the creature is at us (22 Dec, hw: a druid 15 spent its mana on
+      -- Moonfire and died at 9% health with 21 mana).
+      or (c.mana < 0.25 and not dying and not company(c) and c.swing(e))
       or (melee and melee.guid ~= e.guid and root(c, melee))
       or (c.aura(e, "Entangling Roots") and c.dist < 10 and c.back_off(15))
       or c.cast("Starfall")

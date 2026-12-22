@@ -1520,6 +1520,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kReclaim: return errands_.reclaim(Loop::clock_ms());
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
+    case brain::kBind: return errands_.bind(a.guid, Loop::clock_ms());
     case brain::kBgJoin: return errands_.bg_join(a.spell, (a.flags & 1) != 0, Loop::clock_ms());
     case brain::kBgEnter: return errands_.bg_enter(a.spell, Loop::clock_ms());
     case brain::kBgLeave: return errands_.bg_leave(a.spell, Loop::clock_ms());
@@ -2615,6 +2616,17 @@ std::string Character::ctl(std::string_view command) {
     uint64_t id = verb == "vendor" ? errands_.vendor_list(guid, Loop::clock_ms()) : errands_.repair(guid, Loop::clock_ms());
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
   }
+  if (verb == "home") {
+    const Errands::Home& h = errands_.home();
+    return h.known ? strf("home: map %u area %u at %.1f %.1f %.1f\n", h.map, h.area, h.x, h.y, h.z) : "home: not told yet\n";
+  }
+  if (verb == "bind") {
+    uint64_t guid = 0;
+    if (!parse_guid(rest, &guid)) return "usage: bind <innkeeper guid>\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t id = errands_.bind(guid, Loop::clock_ms());
+    return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
+  }
   if (verb == "trainer" && rest.empty()) return trainer_text();
   if (verb == "trainer" || verb == "spirit" || verb == "learn" || verb == "release" || verb == "reclaim") {
     uint64_t guid = 0, now = Loop::clock_ms();
@@ -2893,7 +2905,7 @@ std::string Character::ctl(std::string_view command) {
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
          "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | objects [yards] | open <object guid> | use <item> [target guid] | equip <item> | vendor [guid] | "
-         "sell <item> [count] | buy <item id> [count] | repair <guid> | quests | dialog | errands | trainer [guid] | learn <spell id> | "
+         "sell <item> [count] | buy <item id> [count] | repair <guid> | bind <guid> | home | quests | dialog | errands | trainer [guid] | learn <spell id> | "
          "release | reclaim | spirit <guid> | corpse | bg [join|joinparty <type> | enter | leave | score | states] | "
          "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | record [<file> [minutes] [megabytes] | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
