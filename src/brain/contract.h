@@ -98,7 +98,7 @@ struct ObsErrand {          // 32 bytes
   uint32_t code;            // The server's error code when failed.
   float age_s;
   uint8_t kind;             // 1 equip 2 vendor_list 3 sell 4 buy 5 repair 6 quest_hello 7 quest_accept 8 quest_turn_in
-                            // 9 trainer_list 10 learn 11 release 12 reclaim 13 spirit_healer
+                            // 9 trainer_list 10 learn 11 release 12 reclaim 13 spirit_healer (18 bind)
   uint8_t stage;            // 0 not_sent 1 sent 2 done 3 failed 4 unknown
   uint8_t pad[2];
 };
