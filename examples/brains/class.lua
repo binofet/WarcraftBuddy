@@ -323,6 +323,7 @@ function c.cast(name, target, opts)
     wb.face_unit(unit.guid)
     return true
   end
+  if (f.cast_time > 0 or (opts and opts.still)) and memory.walked == obs.tick then return false end
   if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
@@ -699,6 +700,10 @@ function M.fight(o, e)
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
+  -- Coming at us and already in reach of our spell: stand and cast. A walk
+  -- ordered now would carry the next cast, which the server refuses (51) (21 Dec,
+  -- hw: a mage lost its second Frostbolt on every pull this way).
+  if c.closing and ranged and e.moving and e.targeting_me and e.distance <= reach + 3.5 then c.closing = false end
   if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
   if not ranged then
@@ -735,6 +740,7 @@ function M.fight(o, e)
     local asked = was and was.guid == e.guid and was.asked or -100
     if not obs.moving or away then
       wb.approach(e.guid, ranged and reach - 4 or 2.5)
+      memory.walked = obs.tick   -- the walk shows from the next tick: no cast before then
       asked = obs.tick
     end
     memory.closing_on = { guid = e.guid, d = e.distance, asked = asked }
