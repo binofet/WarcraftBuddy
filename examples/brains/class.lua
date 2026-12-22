@@ -615,13 +615,32 @@ local function drink()
   return true
 end
 
+-- Channelling Tame Beast (a channel shows in wb.channeling(), not in
+-- obs.casting_spell), or it launched a moment ago and the channel is not
+-- shown yet.
+function taming()
+  local id = c.known("Tame Beast")
+  if not id then return false end
+  if (wb.channeling and wb.channeling() == id) or obs.casting_spell == id then return true end
+  local last = obs.presses[1]
+  return last ~= nil and last.spell == id and last.stage ~= "failed" and last.stage ~= "unknown"
+         and memory.pressed_at ~= nil and obs.tick >= memory.pressed_at and obs.tick - memory.pressed_at < 4
+end
+
+-- For a policy: whether this character is taming a beast, so that it takes no
+-- step and presses nothing of its own until the channel is over.
+function M.taming(o)
+  obs = o
+  return taming()
+end
+
 function M.fight(o, e)
   begin(o, e)
   local cls = class_of()
   if not cls then return false end
   -- Taming: the beast hits us for the whole channel, and a turn, a swing or a
   -- shot of ours would break it. Let it run.
-  if obs.casting_spell and obs.casting_spell == c.known("Tame Beast") then return true end
+  if taming() then return true end
   if drink() then return true end
   local ranged = cls.ranged
   if type(ranged) == "function" then ranged = ranged(c) end
@@ -729,8 +748,8 @@ local function lately(key, ticks)
 end
 
 -- Presses it and notes when under `key`; true when this tick is spent on it.
-local function press(name, target, key)
-  if not c.known(name) or not c.cast(name, target) then return false end
+local function press(name, target, key, opts)
+  if not c.known(name) or not c.cast(name, target, opts) then return false end
   if memory.pressed_at == obs.tick and memory.pressed_spell == book[name].id then memory[key] = obs.tick end
   return true
 end
@@ -874,7 +893,7 @@ local function pet_up()
     if not obs.moving then wb.approach(beast.guid, 18) end
     return true
   end
-  if press("Tame Beast", beast, "tamed") and memory.tamed == obs.tick then memory.taming = { guid = beast.guid, tick = obs.tick } end
+  if press("Tame Beast", beast, "tamed", { still = true }) and memory.tamed == obs.tick then memory.taming = { guid = beast.guid, tick = obs.tick } end
   return true
 end
 
@@ -908,7 +927,8 @@ function M.rest(o)
   local cls = class_of()
   if not cls then return false end
   -- A cast under way (a mount, a heal, a ten-second summoning): hold still
-  -- until it is done.
+  -- until it is done. Taming too: true, so the policy holds still.
+  if taming() then return true end
   if c.waiting then return casting_still() end
   if not c.free then return false end
   c.closing, c.ranged = false, false
@@ -935,6 +955,7 @@ function M.pet_errand(o)
   memory.pet_hold = memory.pet_hold or o.tick
   local held = o.tick - memory.pet_hold
   if held > 4800 or held < 0 then memory.pet_hold = o.tick end
+  if taming() then return true end
   if held > 720 then return false end
   if c.waiting then
     casting_still()
