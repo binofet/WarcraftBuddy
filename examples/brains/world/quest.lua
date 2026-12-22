@@ -1404,6 +1404,12 @@ function M.graze(obs, go, easy)
   if q.graze ~= goal then wb.log(string.format("%s at %.0f %.0f", easy and "earning on weaker creatures" or "no quest to do: creatures of our level", goal.x, goal.y)) end
   q.graze, q.been = goal, q.been or {}
   local them = obs.moving and crowd(obs)
+  if them then      -- Remember them, as quests do: Dunfay picked 22 places behind one camp in a minute.
+    q.crowds = q.crowds or {}
+    if #q.crowds >= 8 then table.remove(q.crowds, 1) end
+    them.till = obs.tick + 720
+    table.insert(q.crowds, them)
+  end
   local state = them and "crowd" or go(obs, goal, 25)
   if state == "going" and obs.moving and obs.tick - goal.since >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
     state = "far"
