@@ -88,6 +88,54 @@ local function skills()
   return out
 end
 
+-- Mining needs a pick in the bags; any of these will do.
+local PICKS = { [2901] = true, [40772] = true, [40892] = true, [40893] = true, [20723] = true }
+local PICK = 2901                                    -- Mining Pick, from a vendor of trade supplies
+local function has_pick(obs)
+  for _, item in ipairs(obs.items or {}) do if PICKS[item.entry] then return true end end
+  return false
+end
+
+-- Buys a mining pick at the nearest vendor that sells one: true while about it.
+-- Three tries that bring none, and mining is left alone until a restart.
+local function buy_pick(obs, s)
+  local b = s.pick or { tries = 0 }
+  s.pick = b
+  if b.given_up then return false end
+  if b.bought and obs.tick - b.bought < 40 then return true end      -- the pick is on its way into the bags
+  if b.bought then b.bought, b.listed, b.tries = nil, nil, b.tries + 1 end
+  if b.tries >= 3 or (obs.money or 0) < 100 then
+    b.given_up = true
+    wb.log("artisan: no mining pick to be had: mining left alone")
+    return false
+  end
+  if not b.at then
+    local list = wb.sellers and wb.sellers(PICK, 1)
+    b.at = list and list[1]
+    if not b.at then
+      b.given_up = true
+      wb.log("artisan: no vendor of mining picks known on this map: mining left alone")
+      return false
+    end
+    wb.log(string.format("artisan: off to buy a mining pick, %.0f yd", b.at.distance or 0))
+  end
+  local unit
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == b.at.entry and not u.dead and (not unit or u.distance < unit.distance) then unit = u end
+  end
+  s.doing = "buying a pick"
+  if not unit or unit.distance > 30 then wb.move_to(b.at.x, b.at.y, b.at.z) return true end
+  if unit.distance > 5 then if not obs.moving then wb.approach(unit.guid, 3) end return true end
+  local wares = wb.vendor_items and wb.vendor_items()
+  if not b.listed or not wares or wares.npc ~= unit.guid then
+    if not b.listed or obs.tick - b.listed > 24 then b.listed = obs.tick wb.vendor(unit.guid) end
+    return true
+  end
+  wb.buy(PICK, 1)
+  b.bought = obs.tick
+  return true
+end
+
 -- Ground we may gather on: every creature there that would attack us at least SAFE levels below.
 local function safe(obs, p)
   if not wb.ground_levels then return true end
@@ -197,6 +245,10 @@ function M.step(obs, foes)
     return false
   end
   local have = skills()
+  if have.mine and not has_pick(obs) then
+    if buy_pick(obs, s) then return true end
+    have.mine = nil
+  end
   if not next(have) then
     if s.doing ~= "unskilled" then wb.log("artisan: no gathering profession") end
     s.doing = "unskilled"

@@ -11,7 +11,8 @@ end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
-local moves, opened, said = {}, {}, {}
+local moves, opened, said, bought, listed = {}, {}, {}, {}, 0
+local items = { { entry = 2901, guid = "pick" } }
 local xp, skill, highest, confirmed, spawns = 0, nil, 40, {}, {}
 local none = function() end
 wb = setmetatable({
@@ -23,6 +24,11 @@ wb = setmetatable({
   ground_levels = function() return highest - 2, highest end,
   object = function(entry) return confirmed[entry] end,
   object_spawns = function(entry) return spawns[entry] or {} end,
+  sellers = function(item) return item == 2901 and { { entry = 3000, x = 50, y = 50, z = 0, distance = 70 } } or {} end,
+  vendor = function(g) listed = listed + 1 return true, 3 end,
+  vendor_items = function() return listed > 0 and { npc = "vendor" } or nil end,
+  buy = function(entry, n) bought[#bought + 1] = entry return true, 4 end,
+  approach = function() return true, 5 end,
 }, { __index = function() return none end })
 memory = {}
 local artisan = include("artisan")
@@ -31,7 +37,7 @@ local tick = 0
 local function obs(objects, extra)
   tick = tick + 1
   local o = { tick = tick, time = 1000 + tick / 4, guid = "0000000000000001", race = 1, level = 56, map = 0, x = 0, y = 0, z = 0,
-              free_slots = 10, objects = objects or {}, units = {}, party = {} }
+              free_slots = 10, objects = objects or {}, units = {}, party = {}, items = items, money = 50000 }
   for k, v in pairs(extra or {}) do o[k] = v end
   return o
 end
@@ -127,6 +133,35 @@ expect(artisan.back(obs({}, { map = 1 })) == false, "nothing to do on another ma
 moves = {}
 expect(artisan.step(obs({ vein("Copper Vein", 20, "f110000000000033") }, { free_slots = 1 })) == false and #moves == 0,
        "bags full: gathering ends", #moves)
+
+-- Mining with no pick: off to the nearest seller, its wares listed, one pick bought; then mining again.
+items = {}
+memory.artisan.tried, memory.artisan.place, moves = {}, nil, {}
+artisan.step(obs({ vein("Copper Vein", 3, "f110000000000055") }))
+expect(#opened == 3 and #moves == 1 and moves[1].x == 50, "no pick: no ore, but off to the vendor that sells one", #moves)
+local seller = { entry = 3000, guid = "vendor", distance = 4 }
+artisan.step(obs({}, { units = { seller } }))
+expect(listed == 1, "at the vendor: its wares asked for", listed)
+artisan.step(obs({}, { units = { seller } }))
+expect(#bought == 1 and bought[1] == 2901, "and one mining pick bought", #bought)
+for _ = 1, 5 do artisan.step(obs({}, { units = { seller } })) end
+expect(#bought == 1, "only one", #bought)
+items = { { entry = 2901, guid = "pick" } }
+artisan.step(obs({ vein("Copper Vein", 3, "f110000000000066") }))
+expect(#opened == 4, "with the pick in the bags, ore again", #opened)
+
+-- No seller anywhere: mining is left alone, herbs would not be.
+for _ = 1, 3 do artisan.step(obs({}, { loot = { stage = "done", age = 1 } })) end
+items = {}
+memory.artisan.pick = nil
+local real_sellers = wb.sellers
+wb.sellers = function() return {} end
+moves = {}
+expect(artisan.step(obs({ vein("Copper Vein", 3, "f110000000000077") })) == false and #opened == 4,
+       "no pick and no seller: no ore", #opened)
+wb.sellers = real_sellers
+items = { { entry = 2901, guid = "pick" } }
+memory.artisan.pick = nil
 
 -- The report names the professions with their values.
 said = {}
