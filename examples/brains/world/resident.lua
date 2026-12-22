@@ -16,6 +16,8 @@ local quest = include("quest")
 local travel = include("travel")
 local class = include("class")
 local days = include("days")
+local lineage = include("lineage")
+days.on_end = lineage.match             -- Each match decided goes into the life's record.
 -- The battlegrounds of the 30s, each a module of its lead's (Cairne's
 -- arathi_play.lua, Saurfang's warsong_play.lua); one this tree lacks is left out.
 local fields = {}
@@ -300,6 +302,7 @@ function decide(obs)
   end
   memory.shown = obs
   guard_hearth()
+  lineage.step(obs)                          -- The life's record: counts only, changes nothing.
   if in_field(obs) then                         -- In a match: nothing of the town's here.
     days.step(obs, fields, fit(obs))
     return

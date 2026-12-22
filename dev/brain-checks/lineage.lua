@@ -1,0 +1,141 @@
+-- A life's record (world/lineage.lua): begun once, counted across a restart,
+-- written under its own key without touching the other modules' keys, and a
+-- death laid at a player's door only when a player was hurting us just then.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local GUID = "00000000000001ff"
+local kept, writes, said, clock, names = {}, 0, {}, nil, { ["0000000000000aaa"] = "Rival" }
+local none = function() end
+local function copy(t)
+  if type(t) ~= "table" then return t end
+  local c = {}
+  for k, v in pairs(t) do c[k] = copy(v) end
+  return c
+end
+local function harness(with_keep)
+  local w = {
+    log = function(t) said[#said + 1] = t end,
+    xp = function() return 250, 1000 end,
+    player_name = function(g) return names[g] end,
+  }
+  if with_keep then
+    w.keep = function(t) kept = copy(t) writes = writes + 1 return true end
+    w.kept = function() return copy(kept) end
+  end
+  if clock then w.played = function() return clock end end
+  wb = setmetatable(w, { __index = function() return none end })
+end
+local function fresh()                     -- A restart: the Lua state and memory start over.
+  inc.lineage = nil
+  memory = { stats = { idle = 0 }, quest = { done = 0 } }
+  return include("lineage")
+end
+local tick = 0
+local function obs(extra)
+  tick = tick + 1
+  local o = { tick = tick, guid = GUID, race = 2, class = 3, level = 12, money = 500, map = 0, x = 120, y = 340, z = 0,
+              dead = false, ghost = false, units = {}, party = {} }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+local function run(lineage, n, extra) for _ = 1, n do lineage.step(obs(extra)) end end
+
+-- Another module's keys are already there (errands' mailboxes, quest's falls).
+kept = { errands = { mailboxes = { a = { map = 0, x = 1, y = 2, z = 3 } } }, quest = { falls = { { map = 0, x = 5, y = 5, level = 12, times = 2 } } } }
+clock = 7200
+harness(true)
+local lineage = fresh()
+run(lineage, 1)
+local r = lineage.record()
+expect(r and r.population == "lifecycle" and r.life.generation == 0, "a record begins: lifecycle, generation 0", r and r.population)
+expect(r.life.faction == "horde" and r.life.lineage == GUID and r.life.born_played == 7200, "faction from the race, lineage from the guid, born at its played time", r.life.faction)
+expect(math.abs(r.record.level_from - 12.25) < 1e-9, "the level it began at counts the part-level (console levels are not its own)", r.record.level_from)
+expect(writes == 1 and kept.lineage and kept.errands and kept.errands.mailboxes.a and kept.quest.falls[1],
+       "written under k.lineage, the errands and quest keys left as they were", writes)
+
+-- A minute on: counts from life.lua's, money and played time.
+memory.stats.idle, memory.quest.done = 40, 2
+clock = 7200 + 60
+run(lineage, 240, { money = 800, party = { { name = "Friend" } } })
+r = kept.lineage.record
+expect(r.quests == 2 and r.idle == 10, "quests and idle seconds from life.lua's counts", r.quests .. " " .. r.idle)
+expect(r.money == 300 and r.played == 60 and r.minutes >= 1, "money and played time from where it began", r.money .. " " .. r.played)
+expect(r.friends.Friend == 1, "grouped with: by minutes", r.friends.Friend)
+
+-- A death to creatures: once, however long dead and as a ghost after.
+run(lineage, 10, { dead = true })
+run(lineage, 10, { ghost = true })
+run(lineage, 2)
+r = lineage.record().record
+expect(r.deaths.creature == 1 and r.deaths.player == 0, "a death is counted once, dead then ghost", r.deaths.creature)
+expect(r.died_at["0:1:3"] == 1, "where it died, in squares of 100 yards", next(r.died_at))
+
+-- A player who hit us three ticks before: a death to a player and a rival named.
+local foe = { guid = "0000000000000aaa", is_player = true, hostile = true, targeting_me = true, dead = false }
+run(lineage, 1, { units = { foe } })
+run(lineage, 3)
+run(lineage, 1, { dead = true })
+run(lineage, 2)
+r = lineage.record().record
+expect(r.deaths.player == 1 and r.rivals.Rival == 1, "a player who was hurting us takes the death, and is a rival", r.deaths.player)
+
+-- One who hit us long before is not.
+run(lineage, 1, { units = { foe } })
+run(lineage, 40)
+run(lineage, 1, { dead = true })
+run(lineage, 2)
+r = lineage.record().record
+expect(r.deaths.player == 1 and r.deaths.creature == 2, "a player half a minute gone does not", r.deaths.creature)
+
+lineage.match({ won = true, killing_blows = 3 })
+lineage.match({ won = false, killing_blows = 1 })
+r = lineage.record().record
+expect(r.matches.played == 2 and r.matches.won == 1 and r.matches.killing_blows == 4, "matches, wins and killing blows", r.matches.played)
+
+-- A restart: the same life goes on from the kept file; counts start over without going back.
+run(lineage, 240)
+local deaths_before = kept.lineage.record.deaths.creature
+clock = 9000
+harness(true)
+lineage = fresh()
+memory.quest.done = 1                       -- life.lua's own count began again
+run(lineage, 1)
+r = lineage.record()
+expect(r.record.deaths.creature == deaths_before and r.life.born_played == 7200, "after a restart the kept life goes on", r.record.deaths.creature)
+run(lineage, 240)
+memory.quest.done = 3
+run(lineage, 240)
+r = kept.lineage.record
+expect(r.quests == 4 and r.played == 1800, "quests after the restart add on; played time from the server's clock", r.quests .. " " .. r.played)
+
+-- A file under this name from another life is not continued.
+kept.lineage.life.guid = "00000000000000aa"
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+r = lineage.record()
+expect(r.life.guid == GUID and r.record.deaths.creature == 0, "another life's record under the same name is not ours", r.record.deaths.creature)
+
+-- A harness without wb.keep or wb.played: counted, nothing kept, no error.
+clock, kept, writes = nil, {}, 0
+harness(false)
+lineage = fresh()
+local ok, err = pcall(run, lineage, 500)
+expect(ok and writes == 0, "an older binary: no error and nothing written", err)
+expect(lineage.record().life.born_played == nil and lineage.record().record.played == 0, "no played time without wb.played", lineage.record().record.played)
+
+-- The heir's first file from the harness: its lineage carried.
+kept, clock = { born = { after = "Oldname", lineage = "brawl-37" } }, 100
+harness(true)
+lineage = fresh()
+run(lineage, 1)
+r = lineage.record()
+expect(r.life.lineage == "brawl-37" and r.life.after == "Oldname", "a born file names the lineage it continues", r.life.lineage)
+
+if bad > 0 then error(bad .. " wrong") end

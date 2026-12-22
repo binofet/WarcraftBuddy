@@ -107,6 +107,8 @@ wb.match_ended = function() return ended end
 wb.world_state = function(id) return ({ [1776] = 1600, [1777] = 1210 })[id] end
 wb.scores = function() return { players = { { guid = duelist, killing_blows = 3, honorable_kills = 9, deaths = 2, damage = 5000, healing = 0, objectives = { 1, 0 } } } } end
 arathi.res = { 1776, 1777 }
+local results = {}
+days.on_end = function(r) results[#results + 1] = r end
 local function tells() local n = 0 for _, t in ipairs(said) do if string.find(t, "match end") then n = n + 1 end end return n end
 for i = 1, 20 do local o = at(i, 529) o.guid, o.race = duelist, 2 days.step(o, fields, true) end
 ended = "alliance"
@@ -116,6 +118,9 @@ local line = ""
 for _, t in ipairs(said) do if string.find(t, "match end") then line = t end end
 expect(string.find(line, "winner=alliance side=horde", 1, true) and string.find(line, "score=1600-1210", 1, true) and
        string.find(line, "kb=3", 1, true), "with the winner, our side, the score and our own line", line)
+expect(#results == 1 and results[1].won == false and results[1].killing_blows == 3 and results[1].field == "Arathi Basin",
+       "and handed once to the life's record: a loss, three killing blows", #results)
+days.on_end = nil
 ended = nil
 
 -- Two battlegrounds: over a duelist's stretches, both are chosen.
