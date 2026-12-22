@@ -1305,6 +1305,8 @@ function M.graze(obs, go, easy)
   if q.graze_off and obs.tick < q.graze_off then return false end
   local low, high = obs.level - 3, math.min(obs.level + 1, M.reach(obs))
   if easy then low, high = obs.level - 4, obs.level - 2 end
+  -- "deep": down to one above the grey line (level - 5 - level/10 is grey).
+  if easy == "deep" then low, high = obs.level - 4 - math.floor(obs.level / 10), obs.level - 2 end
   if not goal then
     local least
     for entry, spots in pairs(q.spots) do

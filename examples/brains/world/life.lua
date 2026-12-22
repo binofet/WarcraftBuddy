@@ -464,7 +464,13 @@ local function live(obs, side)
   end
   local game = quest.game(obs)
   if game and engage(obs, game) then return "fight" end
-  if quest.graze(obs, walk) then return "explore" end
+  -- Nothing of our level within reach (Elnmir, walled in on Teldrassil until
+  -- the boat works): weaker creatures, down to the last that still give
+  -- anything. One band at a time; our own level again every two minutes.
+  local bands = { false, true, "deep" }
+  if not s.band or obs.tick - (s.band_at or 0) > 480 then s.band, s.band_at = 1, obs.tick end
+  if quest.graze(obs, walk, bands[s.band] or nil) then return "explore" end
+  if s.band < #bands then s.band = s.band + 1 return "explore" end
   s.anchor = s.anchor or { x = obs.x, y = obs.y, z = obs.z }
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
