@@ -385,7 +385,10 @@ local function settle(obs, side)
     -- The receipt settles within half a second and newer errands push it out
     -- of the four kept: read it on each tick while it is there.
     for _, e in ipairs(obs.errands) do
-      if e.id == job.id then job.said = string.format("errand %d %s code %d", e.id, e.stage, e.code) end
+      if e.kind == "bind" and (not job.id or e.id >= job.id) then
+        job.id = e.id                                   -- wb.bind answers true, not the errand's id.
+        job.said = string.format("errand %d %s code %d", e.id, e.stage, e.code)
+      end
     end
     if obs.tick - job.at < 40 then return true end      -- Ten seconds for the server's answer.
     s.settling = nil
@@ -418,9 +421,9 @@ local function settle(obs, side)
         return true
       end
       if obs.moving then wb.stop() return true end
-      local id = wb.bind(inn.guid)
-      wb.log("making " .. hub.name .. " home at " .. (inn.name or "the inn"))
-      s.settling = { hub = hub, at = obs.tick, id = id }
+      local ok, why = wb.bind(inn.guid)
+      wb.log("making " .. hub.name .. " home at " .. (inn.name or "the inn") .. (ok and "" or (": refused, " .. tostring(why))))
+      s.settling = { hub = hub, at = obs.tick, said = not ok and ("refused: " .. tostring(why)) or nil }
       return true
     end
   end
