@@ -265,7 +265,7 @@ end
 function M.needs(obs)
   local at = memory.traded
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
-  return wear(obs) < 0.7 or (obs.free_slots < 5 and goods(obs) ~= nil)
+  return wear(obs) < 0.7 or (obs.free_slots < 8 and goods(obs) ~= nil)
 end
 
 -- With a smith at hand who also buys: sell, then mend. True while at it.
@@ -284,7 +284,11 @@ function M.trade(obs)
   if not smith then memory.trading = nil return false end
   local t = memory.trading or { tick = obs.tick }
   memory.trading = t
-  local function done() memory.trading, memory.traded = nil, obs.tick end
+  local function done()
+    memory.trading, memory.traded = nil, obs.tick
+    wb.log(string.format("DG traded: sold %d, %s, %d free, %dc", math.max((t.sold or 1) - 1, 0),
+      t.mended and "mended" or "not mended", obs.free_slots, obs.money or 0))
+  end
   if obs.tick - t.tick > 480 or obs.tick < t.tick then done() return false end
   if smith.distance > 4 then
     if not obs.moving then wb.approach(smith.guid, 3) end
@@ -347,7 +351,8 @@ function M.short(obs)
   local list = {}
   if obs.power_type == 0 and (obs.money or 0) > 500 then
     local n = stock(obs, 85)
-    if n < 20 then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = 40 } end
+    -- A healer drank 40 in one Wailing Caverns run: below 40, up to 80.
+    if n < 40 then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = 80 } end
   end
   local sub, kinds = nil, nil
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
@@ -409,7 +414,13 @@ function M.draw(obs)
     if not t then return false end
   end
   memory.drawing = t
-  local function done() memory.drawing = nil if #M.short(obs) == 0 or t.failed then memory.drew = obs.tick end return false end
+  local function done()
+    memory.drawing = nil
+    if #M.short(obs) == 0 or t.failed then memory.drew = obs.tick end
+    wb.log(string.format("DG bought %s: %d of %d%s, %d free, %dc", wb.item_name(t.item) or tostring(t.item),
+      t.need.have(obs), t.need.want, t.failed and " (gave up)" or "", obs.free_slots, obs.money or 0))
+    return false
+  end
   if obs.tick - t.tick > 320 or obs.tick < t.tick then t.failed = true return done() end
   local seller
   for _, unit in ipairs(obs.units) do if unit.entry == t.place.entry and not unit.dead then seller = unit end end
@@ -431,7 +442,7 @@ function M.draw(obs)
     return true
   end
   t.n = t.n + 1
-  if t.n > 12 or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  if t.n > 24 or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
   wb.buy(t.item, 1)
   return true
 end

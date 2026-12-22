@@ -1,0 +1,62 @@
+-- The dungeon party's leader, outside, on the way to the meeting place at the
+-- door with a goal set: it walks. (bb19264: a goal once made clear() return at
+-- once every tick, and the party stood still for 25 minutes.) Then: standing
+-- still for a minute with nothing to wait for is said and acted on.
+-- dungeon/party.lua against a stand-in for the harness.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local moves, said = {}, {}
+local none = function() end
+wb = setmetatable({
+  name = "Ragdan",
+  move_to = function(x, y, z) moves[#moves + 1] = { x = x, y = y, z = z } return true end,
+  log = function(text) said[#said + 1] = text end,
+  spellbook = function() return {} end, spell_count = function() return 0 end,
+  services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+}, { __index = function() return none end })
+memory = { shop = false }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+
+-- 100 yards short of the Wailing Caverns meeting place, alone, nothing about.
+local function at(tick, x, y)
+  return { tick = tick, time = tick / 4, guid = "0000000000000156", map = 1, x = x, y = y, z = 16.1, facing = 0,
+           health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 20, class = 1,
+           money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
+           in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
+end
+for tick = 1, 40 do decide(at(tick, -740.1, -2314.2)) end
+local last = moves[#moves]
+expect(last ~= nil and math.abs(last.x + 740.1) < 6 and math.abs(last.y + 2214.2) < 6,
+       "the leader with a goal walks to it", last and string.format("%.0f %.0f", last.x, last.y) or "no move")
+
+-- It does not get there (the stand-in never moves it): after a minute it says
+-- it has stalled and sets off again.
+local function stalls() local n = 0 for _, t in ipairs(said) do if string.find(t, "stalled:") then n = n + 1 end end return n end
+for tick = 41, 300 do decide(at(tick, -740.1, -2314.2)) end
+expect(stalls() == 1, "standing a minute on the way is said once", stalls())
+local before = #moves
+for tick = 301, 340 do decide(at(tick, -740.1, -2314.2)) end
+expect(#moves > before, "and it sets off again", #moves - before)
+
+-- At the door, waiting for one who is not in the party yet: a named reason,
+-- not a stall.
+said, moves = {}, {}
+memory = { shop = false }
+for k in pairs(inc) do inc[k] = nil end
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 400 do
+  memory.heard.ragmir = { time = tick / 4, map = 1, role = "healer", close = true }
+  decide(at(tick, -740.1, -2214.2))
+end
+local waiting = false
+for _, t in ipairs(said) do if string.find(t, "at the door, waiting: ragmir") then waiting = true end end
+expect(waiting, "it waits at the door for ragmir", table.concat(said, " | "))
+expect(stalls() == 0, "waiting at the door for a member is not a stall", stalls())
+
+if bad > 0 then error("failed: " .. bad) end
