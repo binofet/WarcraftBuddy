@@ -16,6 +16,7 @@ local function run(class_id, kit, how)
                                               cast_time = 0, range = 30, range_min = 0, range_friend = 40, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end, auras = function() return {} end,
     item = function() return nil end, channeling = function() return false end,
+    attack = function(g) pressed[#pressed + 1] = "swing " .. g end,
     cast = function(id, guid) pressed[#pressed + 1] = names[id]; last = { id = #pressed, spell = id, stage = "launched" } return #pressed end },
     { __index = function() return none end })
   local class = include("class")
@@ -36,6 +37,10 @@ local p = run(5, PRIEST, { mana = 0.1, hp = 0.9 })
 expect(count(p, "Shoot") == 1 and not p:find("Smite", 1, true), "priest alone at 10% mana: the wand, pressed once, no Smite", p)
 p = run(5, PRIEST, { mana = 0.1, hp = 0.9, wand = false })
 expect(not p:find("Shoot", 1, true), "priest with no wand: no Shoot", p)
+p = run(5, PRIEST, { mana = 0.05, hp = 0.9, wand = false, on_me = true, d = 3 })
+expect(p:find("swing foe", 1, true) and count(p, "swing") <= 3 and not p:find("Smite", 1, true), "priest with no wand and no mana, a creature at it: swings, not every tick", p)
+p = run(5, PRIEST, { mana = 0.05, hp = 0.9, wand = false, on_me = true, d = 15 })
+expect(not p:find("swing", 1, true), "priest with no wand, the creature still away: no swing", p)
 p = run(5, PRIEST, { mana = 0.6, hp = 0.9 })
 expect(not p:find("Shoot", 1, true) and p:find("Smite", 1, true), "priest with mana: Smite, not the wand", p)
 local LOCK = { "Shadow Bolt", "Life Tap", "Shoot" }
