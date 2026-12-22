@@ -18,6 +18,7 @@ local function world(casting, moving)
   inc, memory = { bars = false }, {}   -- action bars are for a watching game client, not this check
   local names, book, pressed, moved = {}, {}, {}, {}
   for i, name in ipairs(NAMES) do names[200 + i] = name; book[i] = { id = 200 + i, name = name, level = 10 } end
+  names[19674] = "Tame Large Crag Boar"   -- a quest's Taming Rod, used from the bags
   local none = function() return nil end
   wb = setmetatable({
     spell_count = function() return #book end, spellbook = function() return book end,
@@ -29,7 +30,7 @@ local function world(casting, moving)
     attack = function(g) moved[#moved + 1] = "attack " .. g end, face_unit = function(g) moved[#moved + 1] = "face " .. g end,
     approach = function(g) moved[#moved + 1] = "approach " .. g end, move_to = function() moved[#moved + 1] = "move" end,
     stop = function() moved[#moved + 1] = "stop" end,
-    channeling = function() return casting and 203 or nil end,   -- a channel shows here, not in obs.casting_spell
+    channeling = function() return casting == "rod" and 19674 or casting and 203 or nil end,   -- a channel shows here, not in obs.casting_spell
   }, { __index = function() return none end })
   local class = include("class")
   local function units()
@@ -67,6 +68,16 @@ for t = 1, 20 do
 end
 expect(#pressed == 0 and #moved == 0, "while taming, in a fight with that beast: no press, turn, swing or step", table.concat(pressed, ", ") .. " / " .. table.concat(moved, ", "))
 expect(class.taming(o(21, true)) == true, "class.taming(obs) says so, for the policy")
+local rod
+rod, o, pressed, moved = world("rod")
+for t = 1, 20 do
+  local obs = o(t, true)
+  for _, u in ipairs(obs.units) do if u.guid == "lone" then e = u end end
+  rod.fight(obs, e)
+end
+expect(rod.taming(o(21, true)) == true and #pressed == 0 and #moved == 0, "a Taming Rod's channel counts too: nothing pressed or moved",
+       table.concat(pressed, ", ") .. " / " .. table.concat(moved, ", "))
+class, o, pressed, moved = world(true)
 local held = 0
 class, o, pressed, moved = world(true)
 for t = 1, 20 do if class.rest(o(t)) then held = held + 1 end; if class.pet_errand(o(t)) then held = held + 1 end end

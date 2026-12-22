@@ -9,12 +9,14 @@ function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..
 local ME, MOB, bad = "0000000000000001", "0000000000000002", 0
 local CAST = { Frostbolt = 10, Wrath = 6 }                -- ticks
 local ROOT = { ["Frost Nova"] = 32, ["Entangling Roots"] = 48 }
-local FACING = { Frostbolt = true, ["Fire Blast"] = true, Wrath = true, Moonfire = true }
-local function run(class, kit, ticks, rooted)
+local FACING = { ["Wing Clip"] = true, ["Raptor Strike"] = true, ["Mongoose Bite"] = true, ["Arcane Shot"] = true, ["Auto Shot"] = true,
+                  Frostbolt = true, ["Fire Blast"] = true, Wrath = true, Moonfire = true }
+local function run(class, kit, ticks, rooted, how)
+  how = how or {}
   inc, memory = {}, {}
   local names, ids = {}, {}
   for i, n in ipairs(kit) do names[i] = n ids[n] = i end
-  local w = { tick = 0, x = 0, y = 0, facing = 0, mob = { x = 3, y = 0 }, root = 0, cool = {}, log = {}, refused = 0, press = nil, casting = nil, far = 0 }
+  local w = { tick = 0, x = 0, y = 0, facing = 0, mob = { x = 3, y = 0 }, root = 0, cool = {}, log = {}, refused = 0, faced = 0, press = nil, casting = nil, far = 0 }
   local function gap() return math.sqrt((w.x - w.mob.x) ^ 2 + (w.y - w.mob.y) ^ 2) end
   local function toward(x, y) return math.atan2(y - w.y, x - w.x) end
   local function bearing()
@@ -28,12 +30,14 @@ local function run(class, kit, ticks, rooted)
   wb = setmetatable({ spell_count = function() return #kit end,
     spellbook = function() local t = {} for i, s in ipairs(kit) do t[i] = { id = i, name = s, level = 1, passive = false } end return t end,
     spell = function(i) local s = names[i] return s and { name = s, cost = 0, cost_percent = 0, power_type = 0, cast_time = (CAST[s] or 0) / 4,
-      cooldown = ROOT[s] and 25 or (s == "Fire Blast" and 8 or 0), range_min = 0, range = ROOT[s] == 32 and 10 or 30, range_friend = 0, passive = false,
-      points = { 0, 0, 0 }, auras = { 0, 0, 0 }, effects = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+      cooldown = (s == "Vanish" and 180) or ROOT[s] and 25 or (s == "Fire Blast" and 8 or 0), range_min = 0, range = ROOT[s] == 32 and 10 or 30, range_friend = 0, passive = false,
+      points = { 0, 0, 0 }, auras = { s == "Wing Clip" and 33 or 0, 0, 0 }, effects = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     cooldown = function(i) return math.max((w.cool[i] or 0) - w.tick, 0) / 4 end, creature = function() return { type = 1, rank = 0 } end,
     auras = function(g)
       local t = {}
       if g == MOB and w.root > w.tick then t[#t + 1] = { spell = w.rooted_by, harmful = true, mine = true } end
+      if g == MOB and (w.clip or 0) > w.tick then t[#t + 1] = { spell = ids["Wing Clip"], harmful = true, mine = true } end
+      if (g == ME or g == "me") and how.hidden then t[#t + 1] = { spell = ids.Vanish, harmful = false, mine = true } end
       if g == MOB and (w.chill or 0) > w.tick then t[#t + 1] = { spell = ids.Frostbolt, harmful = true, mine = true } end
       return t
     end,
@@ -44,7 +48,7 @@ local function run(class, kit, ticks, rooted)
     -- observation still has us standing, facing the way we did.
     move_to = function(x, y) w.goal = { x = x, y = y, from = w.tick } w.seen = w.facing w.facing = toward(x, y) w.log[#w.log + 1] = "step" end,
     approach = function() w.goal = { mob = true } end,
-    face_unit = function() w.facing = toward(w.mob.x, w.mob.y) end,
+    face_unit = function() w.faced = w.faced + 1 w.facing = toward(w.mob.x, w.mob.y) end,
     cast = function(i, g)
       local s = names[i]
       n = n + 1
@@ -57,12 +61,14 @@ local function run(class, kit, ticks, rooted)
       end
       w.log[#w.log + 1] = s .. string.format("@%.0f", gap())
       w.cool[i] = w.tick + (ROOT[s] and 100 or (s == "Fire Blast" and 32 or 0))
+      if s == "Wing Clip" then w.clip = w.tick + 40 end
       if ROOT[s] then w.root, w.rooted_by = w.tick + ROOT[s], i end
       if CAST[s] then w.casting, w.until_ = i, w.tick + CAST[s] w.press = { id = n, spell = i, stage = "started" }
       else w.press = { id = n, spell = i, stage = "launched" } end
       return n
     end }, { __index = function() return none end })
   if rooted then w.root, w.rooted_by = rooted, ids["Entangling Roots"] end
+  if how.setup then how.setup(w) end
   local engine = include("class")
   for t = 1, ticks do
     w.tick = t
@@ -78,15 +84,16 @@ local function run(class, kit, ticks, rooted)
       w.casting = nil w.press.stage = "launched"
     end
     if w.root <= t and gap() > 2 then   -- it comes at us, a little slower than we walk
-      local d = gap() w.mob.x, w.mob.y = w.mob.x + (w.x - w.mob.x) / d * 1.2, w.mob.y + (w.y - w.mob.y) / d * 1.2
+      local v = ((w.clip or 0) > t or (w.chill or 0) > t) and 0.6 or 1.2   -- half as fast when slowed
+      local d = gap() w.mob.x, w.mob.y = w.mob.x + (w.x - w.mob.x) / d * v, w.mob.y + (w.y - w.mob.y) / d * v
     end
     if w.root > t then w.far = math.max(w.far, gap()) end
     local unit = { guid = MOB, entry = 5, target = ME, hostile = true, is_player = false, class = 1, level = 14, dead = false, health = 900, max_health = 900,
       x = w.mob.x, y = w.mob.y, z = 0, distance = gap(), bearing = late and 0 or bearing(), targeting_me = true, moving = w.root <= t and gap() > 2, unit_flags = 0x80000,
       power_type = 1, max_power = 1 }
-    engine.fight({ guid = ME, class = class, tick = t, time = t / 4, level = 14, health = 800, max_health = 1000, power = 800, max_power = 1000, power_type = 0,
+    engine.fight({ guid = ME, class = class, tick = t, time = t / 4, level = 14, health = (how.hp or 0.8) * 1000, max_health = 1000, power = 800, max_power = 1000, power_type = 0,
       base_mana = 1000, x = w.x, y = w.y, z = 0, facing = late and w.seen or w.facing, moving = w.goal ~= nil and not late, in_combat = true, move_remaining = 0, units = { unit }, auras = {},
-      items = {}, presses = { w.press }, casting_spell = w.casting, attack_target = MOB, attacking = false }, unit)
+      items = how.items or {}, presses = { w.press }, casting_spell = w.casting, attack_target = MOB, attacking = false }, unit)
   end
   return w
 end
@@ -104,4 +111,13 @@ expect(log:find("Fire Blast", 1, true) ~= nil, "mage, longer: Fire Blast on what
 w = run(11, { "Wrath", "Entangling Roots", "Moonfire" }, 40, 48)
 log = table.concat(w.log, ", ")
 expect(log:find("step", 1, true) and w.refused == 0 and w.far >= 10, "druid: steps away from what is rooted, nothing pressed facing away", w)
+local bow = { { guid = "bow", entry = 1, worn = true, slot = 17, inventory_type = 15 } }
+w = run(3, { "Auto Shot", "Arcane Shot", "Wing Clip", "Raptor Strike" }, 60, nil, { items = bow })
+log = table.concat(w.log, ", ")
+expect(log:find("Wing Clip", 1, true) and log:find("step", 1, true) and w.refused == 0, "hunter: Wing Clip in melee, a step away, nothing pressed facing away", w)
+expect(log:find("Auto Shot@1[0-9]") or log:find("Arcane Shot@1[0-9]"), "hunter: shoots from range after the step", w)
+w = run(4, { "Sinister Strike", "Vanish", "Sprint" }, 30, nil, { hp = 0.3, hidden = true, setup = function() memory.fled = 1 end })
+log = table.concat(w.log, ", ")
+expect(log:find("step", 1, true) and w.faced == 0 and log:find("Sinister", 1, true) == nil and w.mob.x ~= w.x and math.sqrt((w.x - w.mob.x) ^ 2 + (w.y - w.mob.y) ^ 2) > 10,
+       "rogue after Vanish: steps away, presses nothing, does not turn back", w)
 if bad > 0 then error("failed: " .. bad) end
