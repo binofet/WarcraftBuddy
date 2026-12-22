@@ -577,19 +577,27 @@ local function take_lesson(obs, job, unit)
     job.wanted.train = nil
     return true
   end
-  local owed, next_level, next_cost, open = nil, nil, nil, {}
+  local owed, next_level, next_cost, open, later = nil, nil, nil, {}, false
   for _, s in ipairs(list.spells) do
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
     end
     if s.state == "available" and not (job.learned and job.learned[s.spell]) then
-      open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = merit(s.spell) }
+      -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
+      -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
+      -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
+      local worth = merit(s.spell)
+      if worth < 2 or s.cost <= obs.money - obs.level * obs.level * 5 then
+        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = worth }
+      else
+        later = true
+      end
     end
   end
   -- All of it known and nothing for later levels: a starting-zone teacher we
   -- have outgrown (David Trias teaches to level 6; Dunsyn, rogue 12, took that
   -- for "trained" and never looked for another). Strike him off and keep looking.
-  if #open == 0 and not next_level then
+  if #open == 0 and not next_level and not later then
     wb.log((job.name or job.entry) .. " has nothing more for us")
     m.bad[job.entry] = true
     job.wanted.train = nil
