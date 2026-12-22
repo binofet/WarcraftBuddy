@@ -25,6 +25,7 @@
 // either is an error for that tick, and the next tick runs normally.
 #include "brain/lua_brain.h"
 
+#include <dirent.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1210,6 +1211,30 @@ class LuaBrain final : public Brain {
     return 2;
   }
   // wb.riding(): the transport we are aboard, or nil.
+  static int l_played(lua_State* L) {   // wb.played(): seconds played in all, and at this level; nothing until known.
+    const BookView* book = self(L)->context_.book;
+    uint32_t total = 0, level = 0;
+    if (!book || !book->played || !book->played(&total, &level)) return 0;
+    lua_pushnumber(L, total);
+    lua_pushnumber(L, level);
+    return 2;
+  }
+  static int l_kept_list(lua_State* L) {   // wb.kept_list(): the names that have a kept file, lower case.
+    std::string dir = kept_path("x");
+    dir.resize(dir.size() - 6);
+    lua_newtable(L);
+    int n = 0;
+    if (DIR* d = opendir(dir.c_str())) {
+      while (dirent* e = readdir(d)) {
+        std::string name = e->d_name;
+        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".lua") != 0) continue;
+        lua_pushlstring(L, name.data(), name.size() - 4);
+        lua_rawseti(L, -2, ++n);
+      }
+      closedir(d);
+    }
+    return 1;
+  }
   static int l_riding(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint64_t guid = book && book->riding ? book->riding() : 0;
@@ -2125,7 +2150,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

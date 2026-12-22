@@ -113,9 +113,13 @@ end
 function M.rest(c)
   note_imbue(c)
   if c.has("Ghost Wolf") then
-    -- Off to ride, or standing about: back to our own shape.
-    local ride = (c.obs.move_remaining or 0) >= 70 and not flagged(c) and (c.mount or (c.mount == nil and c.obs.level >= 40))
-    return (ride or not c.obs.moving) and leave(c)
+    -- Off to ride, or standing about with nowhere to go: back to our own
+    -- shape. Standing with the route still ahead is the moment after the
+    -- cast, before the walk picks up again: leaving then and casting again
+    -- held a shaman in place for an hour (22 Dec, hw, 1,900 yd to go).
+    local left = c.obs.move_remaining or 0
+    local ride = left >= 70 and not flagged(c) and (c.mount or (c.mount == nil and c.obs.level >= 40))
+    return (ride or (not c.obs.moving and left < 10)) and leave(c)
   end
   return shield(c) or imbue(c) or wolf(c)
 end

@@ -439,6 +439,13 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     }
     case op::SMSG_CHARACTER_LOGIN_FAILED:
       return drop(strf("character login refused (0x%02x)", body.empty() ? 0 : body[0]));
+    case op::SMSG_PLAYED_TIME: {
+      if (body.size() < 8) return;
+      Reader r(body);
+      played_total_ = r.u32(), played_level_ = r.u32();
+      played_at_ms_ = Loop::clock_ms();
+      return;
+    }
     case op::SMSG_TIME_SYNC_REQ: {
       if (body.size() != 4) return;
       Writer w(8);
@@ -682,6 +689,11 @@ void Character::send_ping() {
   if (!conn_ || !conn_->is_open()) return;
   uint64_t now = Loop::clock_ms();
   if (now - last_pong_ms_ > kPongTimeoutMs) return drop("world server stopped answering pings");
+  if (state_ == State::in_world && (played_asked_ms_ == 0 || now - played_asked_ms_ > 600000)) {
+    Writer ask(1);   // Time played, total and this level: the clock a life is measured by.
+    ask.u8(0);
+    if (conn_->send(op::CMSG_PLAYED_TIME, ask)) played_asked_ms_ = now;
+  }
   Writer w(8);
   w.u32(++ping_seq_).u32(latency_ms_);
   ping_sent_ms_ = now;
@@ -1008,6 +1020,9 @@ std::string Character::status_text() {
                 class_name(self_.cls), self_.map, at.x, at.y, at.z, latency_ms_,
                 world_.entities().size(), mover_.moving() || route_ticket_ ? "yes" : "no");
     if (mover_.moving()) out += strf("remaining_yards=%.1f\n", mover_.remaining_yards());
+    if (played_at_ms_)
+      out += strf("played_seconds=%u\nplayed_level_seconds=%u\n", played_total_ + static_cast<uint32_t>((now - played_at_ms_) / 1000),
+                  played_level_ + static_cast<uint32_t>((now - played_at_ms_) / 1000));
     if (!last_move_.empty()) out += "last_move=" + last_move_ + "\n";
     out += strf("attacking=%s\n", attacking_ ? "yes" : "no");
     if (attack_target_) out += strf("attack_target=%llx\n", static_cast<unsigned long long>(attack_target_));
@@ -1303,6 +1318,12 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.board = [this](uint64_t guid, const Vec3* offset) { return board(guid, offset); };
   book_view_.alight = [this](const Vec3* at) { return alight(at); };
   book_view_.riding = [this]() { return mover_.riding(); };
+  book_view_.played = [this](uint32_t* total, uint32_t* level) {
+    if (!played_at_ms_) return false;
+    uint32_t since = state_ == State::in_world ? static_cast<uint32_t>((Loop::clock_ms() - played_at_ms_) / 1000) : 0;
+    *total = played_total_ + since, *level = played_level_ + since;
+    return true;
+  };
   book_view_.pet_mood = [this]() -> int {
     const Entity* me = world_.find(self_.guid);
     const Entity* pet = me ? world_.find(me->u64(field::UNIT_SUMMON)) : nullptr;
