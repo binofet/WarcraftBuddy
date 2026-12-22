@@ -370,11 +370,16 @@ local function better_arm(obs, m, npc)
   local lives_by = (obs.class == 3 or CASTER[obs.class]) and 17 or 15
   for _, arm in ipairs(npc.arms) do
     local f = wb.item(arm.entry)
-    local slot = f and arm.price > 0 and arm.price <= purse(obs, m) * 0.6 and improves(obs, arm.entry)
+    local slot = f and arm.price > 0 and arm.price <= obs.money * 0.9 and improves(obs, arm.entry)
     if slot == lives_by and (not CASTER[obs.class] or f.subclass == 19) then
       local held = worn_in(obs, slot)
       local ours = held and wb.item(held.entry)
       local dps = f.dps or 0
+      -- Within 60% of what is not put by; twice the damage is worth the
+      -- savings and most of the purse (Dunsyn, 6 silver after its lessons,
+      -- fought on with a 1.9 dps dagger and died to single wolves).
+      local twice = dps >= (ours and ours.dps or 0) * 2
+      if arm.price > (twice and obs.money * 0.9 or purse(obs, m) * 0.6) then dps = 0 end
       -- Our own dps counts as it is; a hunter's new weapon must take the ammunition in the bags.
       local same = obs.class ~= 3 or not ours or ours.subclass == f.subclass
       if same and dps > (ours and ours.dps or 0) * 1.25 and (not best or dps > most) then best, most = arm, dps end
@@ -444,7 +449,7 @@ local function needs(obs, keep)
   local left = shots(obs)
   if left and left < 300 and obs.money >= 10 then n.ammo = left < 30 and "urgent" or left < 100 and "strong" or "weak" end
   if bag_room(obs) > 0 and spare >= 700 then n.bag = "weak" end
-  if FIGHTER[obs.class] and spare >= 100 and not cooling(obs, "arms") then
+  if FIGHTER[obs.class] and (spare >= 100 or obs.money >= 200) and not cooling(obs, "arms") then
     for _, npc in pairs(m.npcs) do
       if npc.map == obs.map and better_arm(obs, m, npc) then n.arms = "strong" break end
     end
