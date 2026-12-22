@@ -32,6 +32,29 @@ class ActionSink {
   virtual uint64_t act(const brain::Action& action, std::string* why = nullptr) = 0;
   // Invites a player to the group by name. Names do not fit the fixed Action.
   virtual bool invite(std::string_view /*name*/) { return false; }
+  // The post and the auction house, where a request carries text or more
+  // numbers than an Action holds. Each returns the errand's id, or 0 and why.
+  struct Letter {
+    uint64_t mailbox = 0;
+    std::string to, subject, body;
+    uint32_t money = 0, cod = 0;       // Copper.
+    std::vector<uint64_t> items;       // Item guids, at most 12.
+  };
+  virtual uint64_t mail_send(const Letter& /*letter*/, std::string* why = nullptr) { return unsupported(why); }
+  virtual uint64_t auction_search(uint64_t /*npc*/, const AuctionQuery& /*query*/, std::string* why = nullptr) {
+    return unsupported(why);
+  }
+  // count 0: the whole stack. minutes: 720, 1440 or 2880.
+  virtual uint64_t auction_sell(uint64_t /*npc*/, uint64_t /*item*/, uint32_t /*count*/, uint32_t /*bid*/,
+                                uint32_t /*buyout*/, uint32_t /*minutes*/, std::string* why = nullptr) {
+    return unsupported(why);
+  }
+
+ private:
+  static uint64_t unsupported(std::string* why) {
+    if (why) *why = "this body has no post or auction house";
+    return 0;
+  }
 };
 
 class Brain {
