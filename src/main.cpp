@@ -5,6 +5,7 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -16,6 +17,7 @@
 #include "bus/bus.h"
 #include "game/character.h"
 #include "game/config.h"
+#include "nav/nav.h"
 #include "spectator/spectator.h"
 
 using namespace wb;
@@ -33,6 +35,7 @@ int usage() {
         "  wb watch <character> [seconds]\n"
         "                            print the character's spectator stream as text\n"
         "  wb dump <recording> [-q]  print a spectator recording, or just its summary\n"
+         "  wb route <map> <x y z> <x y z>\n                            an offline route between two points (needs WB_NAV_DIR)\n"
         "  wb ctl <character> <command...>\n"
         "                            status | world | near | goto | path | approach | stop | face |\n"
         "                            cast | presses | spells | auras | combat | attack | peers |\n"
@@ -305,6 +308,23 @@ int main(int argc, char** argv) {
     return watch(args[0], args.size() == 2 ? atoi(args[1].c_str()) : 0);
   if (verb == "dump" && (args.size() == 1 || (args.size() == 2 && args[1] == "-q")))
     return dump(args[0], args.size() == 2);
+  if (verb == "route" && args.size() == 7) {
+    // route <map> <x y z> <x y z>: an offline route between any two points (WB_NAV_DIR), no character needed.
+    const char* dir = getenv("WB_NAV_DIR");
+    if (!dir) { fprintf(stderr, "set WB_NAV_DIR to the mmaps directory\n"); return 1; }
+    wb::NavMap nav(dir, static_cast<uint32_t>(atoi(args[0].c_str())));
+    if (!nav.ok()) { fprintf(stderr, "%s\n", nav.error().c_str()); return 1; }
+    auto f = [&](size_t i) { return static_cast<float>(atof(args[i].c_str())); };
+    wb::Vec3 from{f(1), f(2), f(3)}, to{f(4), f(5), f(6)};
+    wb::NavMap::Path path;
+    std::string error;
+    if (!nav.find_path(from, to, &path, &error)) { printf("no route: %s\n", error.c_str()); return 2; }
+    const wb::Vec3& end = path.points.back();
+    printf("%s: %.1f yd, %zu points, ends at %.1f %.1f %.1f (%.1f yd from the goal)\n", path.partial ? "partial" : "ok",
+           path.length, path.points.size(), end.x, end.y, end.z,
+           std::sqrt((end.x - to.x) * (end.x - to.x) + (end.y - to.y) * (end.y - to.y) + (end.z - to.z) * (end.z - to.z)));
+    return 0;
+  }
   if (verb == "ctl" && args.size() >= 2) {
     std::string command;
     for (size_t i = 1; i < args.size(); ++i) command += (i > 1 ? " " : "") + args[i];

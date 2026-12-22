@@ -3,7 +3,8 @@
 local inc
 function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
 local BOOK = { [3] = { "Auto Shot", "Arcane Shot", "Serpent Sting", "Raptor Strike", "Concussive Shot", "Aspect of the Hawk" },
-               [4] = { "Sinister Strike", "Eviscerate", "Evasion", "Gouge", "Sprint" } }
+               [4] = { "Sinister Strike", "Eviscerate", "Evasion", "Gouge", "Sprint" },
+               [2] = { "Holy Light", "Hammer of Justice", "Judgement of Wisdom", "Seal of Righteousness" } }
 local function run(class_id, units, how)
   inc, memory = {}, {}
   local names, pressed, used = {}, {}, {}
@@ -25,7 +26,7 @@ local function run(class_id, units, how)
                           targeting_me = true, moving = u.d > 5, is_player = false, level = 8 }
     end
     if how.pet then list[#list + 1] = { guid = "pet", hostile = false, dead = false, health = 100, max_health = 100, x = 15, y = 0, z = 0, distance = 15, bearing = 0 } end
-    class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 11, health = 200, max_health = 200, power = 100, max_power = 100,
+    class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 11, health = 200 * (how.hp or 1), max_health = 200, power = 100, max_power = 100,
                   power_type = class_id == 4 and 3 or 0, base_mana = 100, x = 0, y = 0, z = 0, in_combat = true, attack_target = list[1].guid, attacking = true,
                   units = list, auras = {}, presses = {},
                   items = { { guid = "bow", entry = 1, worn = true, slot = 17, inventory_type = 15 } } }, list[1])
@@ -42,4 +43,9 @@ p = run(4, { { guid = "gnome", d = 2 }, { guid = "bear", d = 3 } }, {})
 expect(p:find("Evasion", 1, true) ~= nil and p:find("Gouge on bear", 1, true) ~= nil, "rogue with two on it: Evasion, and Gouge on the second", p)
 p = run(4, { { guid = "gnome", d = 2 } }, {})
 expect(p:find("Evasion", 1, true) == nil and p:find("Gouge", 1, true) == nil, "rogue with one on it, unhurt: neither", p)
+p = run(2, { { guid = "bear", d = 2 } }, { hp = 0.35 })
+local hoj, heal = p:find("Hammer of Justice on bear", 1, true), p:find("Holy Light on me", 1, true)
+expect(hoj ~= nil and heal ~= nil and hoj < heal, "paladin at 35% with a creature on it: Hammer of Justice on it, then Holy Light", p)
+p = run(2, { { guid = "bear", d = 2 } }, { hp = 0.9 })
+expect(p:find("Hammer of Justice", 1, true) == nil, "paladin unhurt: no Hammer of Justice on a creature", p)
 if bad > 0 then error("failed: " .. bad) end

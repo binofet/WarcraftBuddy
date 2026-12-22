@@ -245,6 +245,11 @@ local function attacker(obs)
        (obs.in_combat or (hurting and unit.targeting_me and unit.distance < 10)) then
       -- Hurt by one at our side counts even when the combat flag says otherwise
       -- (Elnnus walked on, hit for 30 s, and died "out of combat").
+      if not obs.in_combat and obs.tick - (s.flag_said or -999) > 240 then
+        s.flag_said = obs.tick                 -- Evidence for the harness: once a minute at most.
+        wb.log(string.format("hurt by %s (%s, %.0f yd, targeting us) while in_combat is false; health %d/%d",
+                             unit.name or "?", unit.guid, unit.distance, obs.health, obs.max_health))
+      end
       local wrong = memory.quest.wrong[unit.guid]
       -- One we got nowhere with is left alone, unless it is what is hurting us.
       if not (wrong and obs.tick < wrong) or (hurting and unit.targeting_me and unit.distance < 8) then
