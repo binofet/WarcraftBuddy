@@ -798,7 +798,7 @@ end
 
 local function box_here(obs)
   for _, o in ipairs(obs.objects) do
-    if o.type == MAILBOX and o.distance < 6 then return o end
+    if o.type == MAILBOX and o.distance < 4 then return o end     -- The post answers within about 3 yd.
   end
 end
 
@@ -808,6 +808,11 @@ local function to_box(obs, p, within)
   if not b then return nil end
   local here = box_here(obs)
   if here then if obs.moving then wb.stop() end return here end
+  local near = false
+  for _, o in ipairs(obs.objects) do
+    if o.type == MAILBOX and o.distance < 25 then near = o break end
+  end
+  if near then if not obs.moving then wb.approach(near.guid, 2) end return true end
   local how = travel.to(obs, b, 3)
   if how == "stuck" or how == "there" then
     p.boxes[b.key] = nil                               -- Not there, or no way: forget it.
@@ -834,13 +839,14 @@ local function post(obs, m)
   -- Owed to a poor one: send when a mailbox is near.
   for name, debt in pairs(p.owed) do
     if obs.tick - debt.at > 14400 or obs.tick < debt.at then p.owed[name] = nil
-    elseif obs.money >= debt.copper + 30 + obs.level * obs.level * 20 then
+    -- One gift an hour from each giver: a long spiral cannot drain the rich one.
+    elseif obs.money >= debt.copper + 30 + obs.level * obs.level * 20 and obs.tick - (p.gave or -1e9) > 14400 then
       local box = to_box(obs, p, 300)
       if box == true then return true end
       if box then
         local ok, why = wb.mail_send(box.guid, name:sub(1, 1):upper() .. name:sub(2), "For repairs", "", debt.copper)
         wb.log(ok and string.format("sent %s %d copper", name, debt.copper) or ("cannot send: " .. tostring(why)))
-        if ok then wb.tell(name, SENT) end
+        if ok then wb.tell(name, SENT) p.gave = obs.tick end
         p.owed[name] = nil
         return true
       end
