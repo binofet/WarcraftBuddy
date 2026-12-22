@@ -787,6 +787,42 @@ static void test_lua_brain() {
   CHECK(has("revision=1") && has("lua_errors=0"));
   CHECK(has("\nincluded=helper:") && lua->sources() == 2);   // The script and its helper.
 
+  {  // wb.keep / wb.kept: a table that outlives the Lua state, one file per character.
+    setenv("WB_KEPT_DIR", (dir + "/kept").c_str(), 1);
+    std::string keeper = dir + "/keeper.lua";
+    FILE* f = fopen(keeper.c_str(), "w");
+    fputs(R"(
+      function on_input(text)
+        if text == "keep" then
+          wb.keep({deaths = 3, danger = {["12:34"] = 1.5, [7] = "a \"quoted\"\n line"}, alive = true, skip = function() end})
+        elseif text == "check" then
+          local k = wb.kept()
+          assert(k.deaths == 3 and k.danger["12:34"] == 1.5 and k.danger[7] == "a \"quoted\"\n line" and k.alive == true and k.skip == nil)
+          assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
+          assert(wb.kept("Keeper").deaths == 3)
+          wb.stop()
+        elseif text == "empty" then
+          assert(next(wb.kept()) == nil)
+          wb.stop()
+        end
+      end
+      function decide(obs) end
+    )", f);
+    fclose(f);
+    Sink kept_sink;
+    BrainContext first{&bus, dir, "Keeper", 8}, heir{&bus, dir, "Heir", 9};
+    std::unique_ptr<Brain> one = make_brain("lua:" + keeper, first, &error);
+    CHECK(one && one->input("empty", kept_sink, &error) && kept_sink.got.size() == 1);
+    CHECK(one->input("keep", kept_sink, &error));
+    CHECK(one->input("check", kept_sink, &error) && kept_sink.got.size() == 2);   // Readable before it is written.
+    one.reset();                                                                  // Closing writes it.
+    std::unique_ptr<Brain> two = make_brain("lua:" + keeper, first, &error);
+    CHECK(two && two->input("check", kept_sink, &error) && kept_sink.got.size() == 3);
+    std::unique_ptr<Brain> other = make_brain("lua:" + keeper, heir, &error);
+    CHECK(other && other->input("empty", kept_sink, &error) && kept_sink.got.size() == 4);
+    unsetenv("WB_KEPT_DIR");
+  }
+
   Observation o{};
   o.magic = kObservationMagic, o.version = kVersion, o.size = sizeof(o);
   o.guid = 7, o.health = 60, o.unit_count = 1;

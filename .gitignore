@@ -1,6 +1,15 @@
 /build/
 *.conf
-!examples/*.conf
+!examples/character.conf
 /local/
 _agent/
 __pycache__/
+
+# Local realm credentials and character recordings
+.env
+.env.*
+auth.json
+*.key
+*.pem
+*.p12
+*.wbrec

@@ -25,6 +25,8 @@
 // either is an error for that tick, and the next tick runs normally.
 #include "brain/lua_brain.h"
 
+#include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -366,12 +368,14 @@ class LuaBrain final : public Brain {
     reload(&error);
   }
   ~LuaBrain() override {
+    flush_kept(true);
     if (L_) lua_close(L_);
   }
 
   const char* kind() const override { return "lua"; }
 
   void decide(const Observation& observation, ActionSink& sink) override {
+    flush_kept(false);
     if (!L_) return;
     ++ticks_;
     at_map_ = observation.map, at_x_ = observation.x, at_y_ = observation.y;
@@ -664,6 +668,134 @@ class LuaBrain final : public Brain {
     a.kind = kStopAttack;
     return finish(L, a);
   }
+  // What a character keeps across restarts (the Lua state and `memory` do not survive one): a plain
+  // table of numbers, strings, booleans and tables, one file per character. wb.keep(table) replaces
+  // it (written at most every ten seconds, and when the brain closes); wb.kept() reads this
+  // character's, wb.kept(name) another's, for a newborn to read what its parents learned.
+  static std::string kept_path(const std::string& name) {
+    std::string lower;
+    for (char c : name) {
+      if (!isalnum(static_cast<unsigned char>(c))) return {};
+      lower += static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    }
+    if (lower.empty()) return {};
+    if (const char* dir = getenv("WB_KEPT_DIR"); dir && *dir) return std::string(dir) + "/" + lower + ".lua";
+    const char* home = getenv("HOME");
+    return std::string(home ? home : "") + "/.local/state/wb/kept/" + lower + ".lua";
+  }
+  static bool kept_write(lua_State* L, int index, int depth, std::string* out) {
+    if (depth > 12 || out->size() > kKeptBytes) return false;
+    *out += '{';
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+      int key = lua_type(L, -2), value = lua_type(L, -1);
+      bool ok = (key == LUA_TNUMBER || key == LUA_TSTRING) &&
+                (value == LUA_TNUMBER || value == LUA_TSTRING || value == LUA_TBOOLEAN || value == LUA_TTABLE);
+      if (ok) {
+        *out += '[';
+        kept_scalar(L, lua_gettop(L) - 1, out);
+        *out += "]=";
+        if (value == LUA_TTABLE) {
+          if (!kept_write(L, lua_gettop(L), depth + 1, out)) {
+            lua_pop(L, 2);
+            return false;
+          }
+        } else {
+          kept_scalar(L, lua_gettop(L), out);
+        }
+        *out += ',';
+      }
+      lua_pop(L, 1);
+    }
+    *out += '}';
+    return out->size() <= kKeptBytes;
+  }
+  static void kept_scalar(lua_State* L, int index, std::string* out) {
+    switch (lua_type(L, index)) {
+      case LUA_TBOOLEAN: *out += lua_toboolean(L, index) ? "true" : "false"; break;
+      case LUA_TNUMBER: {
+        double v = lua_tonumber(L, index);
+        char text[40];
+        if (v != v) v = 0;
+        if (v > 1e300) v = 1e300;
+        if (v < -1e300) v = -1e300;
+        snprintf(text, sizeof text, "%.17g", v);
+        *out += text;
+        break;
+      }
+      default: {
+        size_t n = 0;
+        const char* text = lua_tolstring(L, index, &n);   // A string: lua_next is not disturbed.
+        *out += '"';
+        for (size_t i = 0; i < n; ++i) {
+          char escaped[8];
+          snprintf(escaped, sizeof escaped, "\\%03u", static_cast<unsigned>(static_cast<unsigned char>(text[i])));
+          unsigned char c = static_cast<unsigned char>(text[i]);
+          if (c < 32 || c > 126 || c == '"' || c == '\\') *out += escaped; else *out += text[i];
+        }
+        *out += '"';
+      }
+    }
+  }
+  static int l_keep(lua_State* L) {
+    LuaBrain* brain = self(L);
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_settop(L, 1);
+    std::string text = "return ";
+    if (!kept_write(L, 1, 0, &text)) return luaL_error(L, "wb.keep: the table is too deep or over %d bytes", kKeptBytes);
+    if (text != brain->kept_text_) {
+      brain->kept_text_ = std::move(text);
+      brain->kept_dirty_ = true;
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+  }
+  static int l_kept(lua_State* L) {
+    LuaBrain* brain = self(L);
+    bool own = lua_isnoneornil(L, 1) || strcasecmp(luaL_checkstring(L, 1), brain->context_.name.c_str()) == 0;
+    std::string text;
+    if (own && !brain->kept_text_.empty()) {
+      text = brain->kept_text_;
+    } else {
+      std::string path = kept_path(own ? brain->context_.name : luaL_checkstring(L, 1));
+      FILE* f = path.empty() ? nullptr : fopen(path.c_str(), "rb");
+      if (f) {
+        char buffer[4096];
+        size_t n;
+        while ((n = fread(buffer, 1, sizeof buffer, f)) > 0 && text.size() <= kKeptBytes + 16) text.append(buffer, n);
+        fclose(f);
+      }
+    }
+    // Text only (never bytecode), run with no globals at all: a table literal needs none.
+    if (text.empty() || text[0] == 27 || text.size() > kKeptBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=kept")) {
+      lua_newtable(L);
+      return 1;
+    }
+    lua_newtable(L);
+    lua_setfenv(L, -2);
+    if (lua_pcall(L, 0, 1, 0) || !lua_istable(L, -1)) lua_newtable(L);
+    return 1;
+  }
+  void flush_kept(bool now) {
+    if (!kept_dirty_) return;
+    auto at = std::chrono::steady_clock::now();
+    if (!now && at - kept_written_ < std::chrono::seconds(10)) return;
+    std::string path = kept_path(context_.name);
+    if (path.empty()) return;
+    size_t slash = path.rfind('/');
+    std::string dir = path.substr(0, slash), made;
+    for (size_t i = 1; i <= dir.size(); ++i)
+      if (i == dir.size() || dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0700);
+    std::string temporary = path + ".new";
+    FILE* f = fopen(temporary.c_str(), "wb");
+    bool ok = f && fwrite(kept_text_.data(), 1, kept_text_.size(), f) == kept_text_.size();
+    if (f) ok = fclose(f) == 0 && ok;
+    if (ok) ok = rename(temporary.c_str(), path.c_str()) == 0;
+    if (!ok) WB_WARN(context_.name, "kept: cannot write %s", path.c_str());
+    kept_dirty_ = false;   // A failed write is not retried every tick; the next change tries again.
+    kept_written_ = at;
+  }
+
   static int l_log(lua_State* L) {
     size_t n = 0;
     const char* text = luaL_checklstring(L, 1, &n);
@@ -1976,7 +2108,7 @@ class LuaBrain final : public Brain {
     const luaL_Reg functions[] = {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
-        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell},
+        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
@@ -2022,6 +2154,10 @@ class LuaBrain final : public Brain {
   int budget_ = 0;
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
+  static constexpr int kKeptBytes = 256 * 1024;
+  std::string kept_text_;
+  bool kept_dirty_ = false;
+  std::chrono::steady_clock::time_point kept_written_{};
   std::string source_sha1_ = "none", last_error_;
   std::map<std::string, std::string> included_;   // Module name to the hash of the file it came from.
   uint64_t sources_ = 0;
