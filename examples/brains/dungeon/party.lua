@@ -754,9 +754,77 @@ end
 
 -- Clearing the way, inside or on the last stretch outside. `goal`: where to,
 -- when not to the next stop.
+-- A boss that walks about: where it has been seen, kept across runs, a point
+-- at least fifteen yards from the others, sixteen at most.
+local function note_roamers(obs)
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead then
+      for _, stop in ipairs(here.stops) do
+        if stop.boss == unit.entry then
+          memory.roams = memory.roams or {}
+          local list = memory.roams[unit.entry] or {}
+          memory.roams[unit.entry] = list
+          local new = true
+          for _, p in ipairs(list) do if field.gap(p, unit) < 15 then new = false end end
+          if new and #list < 16 then list[#list + 1] = { x = unit.x, y = unit.y, z = unit.z } end
+        end
+      end
+    end
+  end
+end
+
+-- Not at its place: look for it where it spawns and where it has been seen,
+-- the nearest place not yet looked at first, four minutes at most. What we
+-- meet on the way is fought as usual; the boss itself once it is in sight.
+local function start_seek(obs, stop)
+  local s = { stop = memory.stop, points = {}, since = obs.tick, still = 0 }
+  for _, p in ipairs(wb.spawns and wb.spawns(stop.boss, 8) or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
+  for _, p in ipairs(memory.roams and memory.roams[stop.boss] or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
+  memory.seek = s
+  say(obs, string.format("seeking %s: %d places", stop.name, #s.points))
+end
+
+-- nil: not seeking. Otherwise what clear() returns.
+local function seek(obs, stop)
+  local s = memory.seek
+  if not s then return nil end
+  if s.stop ~= memory.stop or not stop or not stop.boss then memory.seek = nil return nil end
+  -- Found and killed, or not found: on to the next stop from where we are.
+  local function over(text)
+    memory.seek, memory.await = nil, nil
+    say(obs, text)
+    memory.stop = memory.stop + 1
+    return false
+  end
+  if memory.run.down and memory.run.down[stop.boss] then return over(string.format("stop %d reached: %s", memory.stop, stop.name)) end
+  for _, unit in ipairs(obs.units) do
+    if unit.entry == stop.boss and unit.hostile and not unit.dead then
+      if not s.found then s.found = true say(obs, string.format("found %s at %.0f %.0f, %.0f yards off", stop.name, unit.x, unit.y, unit.distance)) end
+      set_phase(obs, "walk")
+      go(obs, unit)
+      return false
+    end
+  end
+  if obs.tick - s.since > 960 or obs.tick < s.since then return over(string.format("no %s found in four minutes, going on", stop.name)) end
+  local best
+  for _, p in ipairs(s.points) do
+    if not p.done then
+      if near(obs, p, 9) then p.done = true
+      elseif not best or field.gap(obs, p) < field.gap(obs, best) then best = p end
+    end
+  end
+  if not best then return over(string.format("no %s at any of its places, going on", stop.name)) end
+  if obs.moving then s.still = 0 else s.still = s.still + 1 end
+  if s.still > 40 then best.done, s.still = true, 0 return false end   -- no way there
+  set_phase(obs, "walk")
+  go(obs, best)
+  return false
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
+  if obs.tick % 4 == 0 then note_roamers(obs) end
   if #foes > 0 then return lead_fight(obs, foes) end
   if memory.fighting then
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 4 then
@@ -876,10 +944,12 @@ local function clear(obs, foes, goal)
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
+  local sought = not goal and seek(obs, stop)
+  if sought ~= nil then return sought end
   if not goal and near(obs, stop, 9) then
-    -- Its boss walks about: let it come to us, rested and on ground we know,
-    -- rather than have it join the next fight. A minute and a half at most.
-    if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) and (memory.await or 0) < 360 then
+    -- Its boss walks about: twenty seconds for it to come to us, rested and
+    -- on ground we know; then it is sought along its way.
+    if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) and (memory.await or 0) < 80 then
       memory.await = (memory.await or 0) + 1
       if memory.await == 1 then say(obs, "waiting: no " .. stop.name) end
       if obs.moving then wb.stop() end
@@ -887,6 +957,7 @@ local function clear(obs, foes, goal)
       return combat.upkeep(obs)
     end
     memory.await = nil
+    if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) then return start_seek(obs, stop) end
     say(obs, string.format("stop %d reached: %s", memory.stop, stop.name))
     memory.stop = memory.stop + 1
     return
