@@ -64,8 +64,8 @@ local function recover(obs)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
       if #s.graves > 6 then table.remove(s.graves, 1) end
-      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f%s", obs.level, obs.map, obs.x, obs.y, obs.z,
-                           obs.in_combat and "" or ", out of combat"))
+      -- No combat flag here: the dead are never in combat, so it says nothing.
+      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f", obs.level, obs.map, obs.x, obs.y, obs.z))
     end
     wb.release()
     return
@@ -262,6 +262,13 @@ local function attacker(obs)
 end
 
 local function engage(obs, unit)
+  -- Not attackable (0x2), immune to players (0x100) or not selectable
+  -- (0x2000000): a vendor's display mounts, say. Whatever chose it, pass it by.
+  local f = unit.unit_flags
+  if not unit.is_player and (math.floor(f / 2) % 2 == 1 or math.floor(f / 256) % 2 == 1 or math.floor(f / 33554432) % 2 == 1) then
+    memory.quest.wrong[unit.guid] = obs.tick + 2400
+    return false
+  end
   if not tag(obs, unit) then return false end
   -- The class files close in only from a standstill, so a route walked before
   -- the fight would carry us on through the creature's neighbours. Stop when it
