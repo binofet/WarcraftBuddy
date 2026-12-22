@@ -72,7 +72,8 @@ T("shaman carrier, enemy near","",{class=7,known=sham,units={foe(30)},how={carry
 T("shaman free to ride","",{class=7,known=sham,how={remaining=150}})
 T("shaman at 20 without a mount","stop, Ghost Wolf",{class=7,known={"Ghost Wolf","Lightning Bolt"},level=20,call="rest",far=150,next=function(o) o.moving=false end})
 T("wolf meets an enemy","cancel Ghost Wolf",{class=7,known=sham,auras={"Ghost Wolf"},call="fight",units={foe(20)},combat=true,moving=false})
-T("wolf arrives","cancel Ghost Wolf",{class=7,known=sham,auras={"Ghost Wolf"},call="rest",moving=false})
+T("wolf arrives","cancel Ghost Wolf",{class=7,known=sham,auras={"Ghost Wolf"},call="rest",moving=false,memory={wolf_since=980}})
 T("wolf just cast, the walk not yet picked up","",{class=7,known={"Ghost Wolf","Lightning Bolt"},auras={"Ghost Wolf"},call="rest",moving=false,far=1900,level=17})
+T("wolf just cast, the route stopped for the cast","",{class=7,known={"Ghost Wolf","Lightning Bolt"},auras={"Ghost Wolf"},call="rest",moving=false,far=0,level=17})
 print("wrong",bad)
 if bad > 0 then error("failed: " .. bad .. " wrong") end
