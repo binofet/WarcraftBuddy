@@ -908,6 +908,11 @@ local function feed_pet(pet)
   return true
 end
 
+local function pet_resting()
+  local at = memory.pet_rest
+  return at ~= nil and obs.tick >= at and obs.tick - at < 2400
+end
+
 -- Out of a fight: bring the class pet out, back to life, or (a hunter with none) go and tame one.
 local function pet_up()
   -- A hunter goes on in a fight: the beast it is taming is hitting it.
@@ -923,14 +928,35 @@ local function pet_up()
   end
   if obs.class ~= 3 or not c.known("Call Pet") then return false end
   if pet then
-    memory.petless = nil
+    memory.petless, memory.pet_fails, memory.no_call = nil, 0, nil
     for _, u in ipairs(obs.units) do
       if u.guid == pet and u.dead and not lately("revived", 120) then return press("Revive Pet", nil, "revived") end
     end
     return feed_pet(pet)
   end
   memory.petless = memory.petless or obs.tick
-  if not lately("called", 120) and press("Call Pet", nil, "called") then return true end
+  -- What the server refused: Call Pet once is enough to know there is none to
+  -- call; a beast whose taming is refused is not tried again; six refusals in
+  -- a row and the errand rests ten minutes (a hunter stood fifteen minutes
+  -- pressing refused tames and calls, 21 Dec, aw).
+  local last = obs.presses[1]
+  local f = last and last.stage == "failed" and last.id ~= memory.pet_seen and fact(last.spell)
+  if f and (f.name == "Call Pet" or f.name == "Revive Pet" or f.name == "Tame Beast") then
+    memory.pet_seen = last.id
+    memory.pet_fails = (memory.pet_fails or 0) + 1
+    if f.name == "Call Pet" then memory.no_call = true end
+    if f.name == "Tame Beast" and memory.taming then
+      memory.tame_skip = memory.tame_skip or {}
+      memory.tame_skip[memory.taming.guid] = true
+      memory.taming = nil
+    end
+    if memory.pet_fails >= 6 then
+      memory.pet_rest, memory.pet_fails = obs.tick, 0
+      wb.log("pet: six refusals in a row (last reason " .. tostring(last.reason) .. "), resting the errand ten minutes")
+    end
+  end
+  if pet_resting() then return false end
+  if not memory.no_call and not lately("called", 120) and press("Call Pet", nil, "called") then return true end
   if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
   if obs.tick - memory.petless < 60 or not c.known("Tame Beast") then return false end
@@ -1014,7 +1040,7 @@ function M.pet_errand(o)
     if not is_mounted() then feed_pet(wb.pet()) end   -- a moment's press: nothing to hold the policy for
     return false
   end
-  if not c.known("Tame Beast") then return false end
+  if not c.known("Tame Beast") or pet_resting() then return false end
   -- Asked again after a pause (a match was played in between): a fresh window,
   -- or the time spent in the match uses the whole hold up.
   if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end
