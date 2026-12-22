@@ -249,6 +249,7 @@ function M.see(obs)
           q.spots[unit.entry] = spots
         end
         spots.name = spots.name or unit.name
+        if unit.hostile then spots.level = unit.level end
         remember(spots, { map = obs.map, x = unit.x, y = unit.y, z = unit.z }, 12, 30)
       end
       if unit.quest_giver then
@@ -290,16 +291,51 @@ end
 
 local function turn_in(obs, npc, id)
   local q = store()
+  q.offers = q.offers or {}
+  local key = npc .. ":" .. id
+  q.offers[key] = (q.offers[key] or 0) + 1
+  if q.offers[key] > 3 then                     -- It will not take it: come back in twenty minutes.
+    q.skip[npc], q.offers[key] = obs.tick + 4800, nil
+    wb.log("quest " .. id .. " is not taken here")
+    return false
+  end
   wb.log("handing in quest " .. id)
   wb.quest_turn_in(npc, id, pick_reward(obs, id))
   q.handing = { id = id, tick = obs.tick }
+  return true
+end
+
+-- Places the paths cannot reach yet: Thunder Bluff's top, above lifts (no
+-- transports in the harness). A quest handed in only there is not worth taking.
+local OUT_OF_REACH = { { map = 1, x1 = -1500, x2 = -950, y1 = -350, y2 = 350, z = 80 } }
+local function out_of_reach(map, p)
+  for _, box in ipairs(OUT_OF_REACH) do
+    if map == box.map and p.x > box.x1 and p.x < box.x2 and p.y > box.y1 and p.y < box.y2 and (p.z or 0) > box.z then
+      return true
+    end
+  end
+  return false
+end
+local function ends_aloft(id)
+  local any, all = false, true
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+    if who.ender then
+      for _, p in ipairs((who.kind == "object" and wb.object_spawns or wb.spawns)(who.entry, 4) or {}) do
+        any = true
+        if not out_of_reach(1, p) then all = false end
+      end
+    end
+  end
+  return any and all
 end
 
 local function acceptable(obs, id, level)
   local q = store()
+  if obs.map == 1 and ends_aloft(id) then return false end
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
   if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
+  if level and level > 0 and level <= obs.level - 6 then return false end     -- Grey: next to nothing.
   return not level or level <= obs.level + 3
 end
 
@@ -326,14 +362,12 @@ local function talk_to(obs, unit)
   end
   q.greeted = nil
   if dialog.reward then
-    turn_in(obs, unit.guid, dialog.reward)
-    return true
+    return turn_in(obs, unit.guid, dialog.reward)
   end
   for _, row in ipairs(dialog.quests) do
     local mine = in_log(obs, row.id)
     if mine and mine.complete and not (q.handing and q.handing.id == row.id and obs.tick - q.handing.tick < 20) then
-      turn_in(obs, unit.guid, row.id)
-      return true
+      return turn_in(obs, unit.guid, row.id)
     end
   end
   if dialog.offered and acceptable(obs, dialog.offered) then
@@ -399,12 +433,28 @@ local function gather(obs)
   if q.opening and obs.tick - q.opening < 40 and last and (last.stage == "sent" or last.stage == "started") then return true end
   for _, object in ipairs(obs.objects) do
     local tried = q.opened[object.guid]
-    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and obs.free_slots > 0 then
+    q.kinds = q.kinds or {}
+    local kind = q.kinds[object.entry]
+    if object.marked and object.ready and object.type ~= 2 and not (tried and obs.tick < tried) and
+       not (kind and kind.till and obs.tick < kind.till) and obs.free_slots > 0 and not memory.bags_full then
       local walked = up_to(obs, object, 4)
       if walked == "no" then
         q.opened[object.guid] = obs.tick + 2400
         return false
       elseif walked == "there" then
+        -- Three tries that the server never answers or that leave it as it was: twenty minutes without.
+        q.opens = q.opens or {}
+        q.opens[object.guid] = (q.opens[object.guid] or 0) + 1
+        if q.opens[object.guid] > 3 then
+          q.opened[object.guid], q.opens[object.guid] = obs.tick + 4800, nil
+          wb.log("leaving an object that gives nothing: " .. (object.name or object.entry))
+          -- Two of a kind that gave nothing: that kind is not for us now.
+          q.kinds[object.entry] = q.kinds[object.entry] or { n = 0 }
+          local k = q.kinds[object.entry]
+          k.n = k.n + 1
+          if k.n >= 2 then k.till, k.n = obs.tick + 4800, 0 end
+          return false
+        end
         wb.use_object(object.guid)
         q.opening = obs.tick
         q.opened[object.guid] = obs.tick + 60
@@ -416,6 +466,14 @@ local function gather(obs)
 end
 
 -- Whether a creature can be fought at all, and is not a fight we would lose.
+-- The highest level worth pulling. Who loses to a single creature takes one level
+-- less each time (at most to two below its own), and three wins give one back.
+function M.reach(obs)
+  local beaten = math.ceil(store().beaten or 0)
+  if beaten <= 0 then return obs.level + 3 end
+  return obs.level + 1 - math.min(beaten, 3)
+end
+
 function M.fair(obs, unit)
   if unit.dead or unit.is_player or unit.npc_flags ~= 0 then return false end
   if math.floor(unit.unit_flags / 2) % 2 == 1 or math.floor(unit.unit_flags / 256) % 2 == 1 then return false end
@@ -423,7 +481,7 @@ function M.fair(obs, unit)
   -- with the flag still on pays nothing either, but its replacement will: see choose().
   local flags = unit.dynamic_flags
   if flags % 8 >= TAPPED_BY_OTHER and flags % 16 < 8 and (unit.health < unit.max_health or unit.target) then return false end
-  if unit.level > obs.level + 3 then return false end
+  if unit.level > M.reach(obs) then return false end
   local kind = wb.creature and wb.creature(unit.entry)
   if kind and (kind.type == 8 or (kind.rank > 0 and kind.rank < 4 and unit.level > obs.level - 5)) then return false end
   local wrong = store().wrong[unit.guid]
@@ -454,6 +512,13 @@ end
 
 function M.fought(obs, won, foes)
   local now = nerve(obs)
+  local q = store()
+  if won then
+    q.beaten = math.max((q.beaten or 0) - 0.34, 0)
+  elseif foes == 1 then
+    q.beaten = math.min(math.ceil(q.beaten or 0) + 1, 3)
+    wb.log("beaten by a single one: pulling up to level " .. M.reach(obs))
+  end
   if won then store().nerve = math.min(now + 0.02, 1.15)
   elseif foes <= 2 then store().nerve = math.max(now * 0.88, 0.65) end
 end
@@ -482,7 +547,7 @@ end
 
 -- The creature to pull: near, and with as few others beside it as possible.
 -- Company we could not survive rules it out: there are others elsewhere.
-local function choose(obs, kinds)
+local function choose(obs, kinds, room)
   local best, least
   local can = strength(obs)
   for _, unit in ipairs(obs.units) do
@@ -492,7 +557,7 @@ local function choose(obs, kinds)
       local load = weight(obs, unit)
       for _, other in ipairs(obs.units) do
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
-           apart(other, unit) < 20 then
+           apart(other, unit) < (room or 25) then
           score = score + 30                   -- Two at once is what kills at these levels.
           load = load + weight(obs, other)
         end
@@ -506,7 +571,8 @@ end
 function M.explain(obs)
   local q, kinds, list = store(), M.prey(obs), {}
   for entry in pairs(kinds) do list[#list + 1] = entry end
-  wb.log("why: prey " .. table.concat(list, " ") .. " goal " .. (q.goal and q.goal.key or "none"))
+  wb.log("why: prey " .. table.concat(list, " ") .. " goal " .. (q.goal and q.goal.key or "none") ..
+         " busy " .. (q.busy or "-") .. " doing " .. tostring(memory.life and memory.life.doing))
   -- Does the way past the nearest enemy bend round it?
   local list = M.shun(obs)
   for _, c in ipairs(wb.path and list or {}) do
@@ -549,7 +615,7 @@ function M.game(obs)
   for _, unit in ipairs(obs.units) do
     if unit.level >= obs.level - 4 and unit.max_health > 25 and not unit.quest_giver then kinds[unit.entry] = true end
   end
-  return choose(obs, kinds)
+  return choose(obs, kinds, 32)          -- No need of this one: only if it really stands alone.
 end
 
 -- Walks to the nearest ground around `anchor` not yet looked at. Rings grow
@@ -569,6 +635,8 @@ function M.explore(obs, go, anchor, limit, once)
     end
     if state == "going" then return true end
     if state == "stuck" then q.cells[key] = obs.tick end
+    -- Refused at once, several in a row: the ground here is closed (see M.step).
+    if state ~= "there" and obs.tick - goal.asked < 3 then q.refusals = (q.refusals or 0) + 1 else q.refusals = 0 end
     q.look = nil
   end
   local best, least
@@ -743,7 +811,18 @@ function M.fell(obs)
   local q = store()
   -- A camp too big for one closed spot: count against the quest that took us there as well.
   local toil = q.toil
-  if toil and obs.tick - toil.tick < 400 and toil.map == obs.map and apart(toil, obs) < 150 then
+  if toil and obs.tick - toil.tick < 400 and toil.map == obs.map and apart(toil, obs) >= 150 then
+    -- On the way to it: twice, and the way is too dangerous for us.
+    q.fatal = q.fatal or {}
+    local f = q.fatal[toil.quest] or { times = 0, level = obs.level }
+    q.fatal[toil.quest] = f
+    f.way = (f.way_level == obs.level and f.way or 0) + 1
+    f.way_level = obs.level
+    if f.way == 2 then
+      f.times, f.level = 2, obs.level
+      wb.log("quest " .. toil.quest .. " waits for the next level: the way there")
+    end
+  elseif toil and obs.tick - toil.tick < 400 and toil.map == obs.map then
     q.fatal = q.fatal or {}
     local f = q.fatal[toil.quest]
     if not f then f = { times = 0, level = obs.level } q.fatal[toil.quest] = f end
@@ -791,6 +870,16 @@ function M.shun(obs, foe)
 end
 
 -- Where such a crowd stood in the last three minutes.
+-- A goal in the middle of a camp we can see: more than five enemies within 30
+-- yards of it. Only a finished quest's taker is worth that.
+local function camp(obs, place)
+  local n = 0
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and apart(unit, place) < 30 then n = n + 1 end
+  end
+  return n > 5
+end
+
 local function crowded(obs, place)
   for _, c in ipairs(store().crowds or {}) do
     if obs.tick < c.till and c.map == obs.map and apart(c, place) < 45 then return true end
@@ -804,21 +893,26 @@ local function round(obs, go)
   local goal = q.goal
   if goal then
     local quest = in_log(obs, goal.quest)
-    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete then
+    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) then
       goal, q.goal = nil, nil
     end
   end
   if not goal then
     local least
     for _, quest in ipairs(obs.quests) do
-      if not quest.failed and not shelved(obs, quest) then
+      local facts = not quest.complete and wb.quest(quest.id)
+      -- Grey work pays next to nothing: not worth a walk across a spent zone.
+      local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6
+      if not quest.failed and not grey and not shelved(obs, quest) then
         -- Work above our level waits while there is easier work: 60 yards a level.
-        local facts = not quest.complete and wb.quest(quest.id)
         -- A finished one draws us back, more with every minute it is carried about.
         q.ready = q.ready or {}
         if quest.complete then q.ready[quest.id] = math.min(q.ready[quest.id] or obs.tick, obs.tick) else q.ready[quest.id] = nil end
-        local bias = quest.complete and -200 - (obs.tick - q.ready[quest.id]) / 4 or facts and math.max(facts.level - obs.level, 0) * 60 or 0
+        local vain = q.vain and q.vain[quest.id]        -- Nobody took it where we went: no hurry then.
+        local bias = quest.complete and (vain and 0 or -200 - (obs.tick - q.ready[quest.id]) / 4) or facts and math.max(facts.level - obs.level, 0) * 60 or 0
         places(obs, quest, function(map, x, y, z)
+          q.placed = q.placed or {}
+          q.placed[quest.id] = true
           if map ~= obs.map then return end
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
@@ -827,6 +921,7 @@ local function round(obs, go)
           if sea and sea.map == map and z and z < sea.z - 6 and math.abs(sea.x - x) + math.abs(sea.y - y) < 800 then return end
           -- Who takes a finished one may stand at the edge of such a place: half as wide then.
           if deadly(obs, { x = x, y = y }, quest.complete and DANGER / 2) or crowded(obs, { x = x, y = y }) then return end
+          if not quest.complete and camp(obs, { x = x, y = y }) then return end
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) + bias
           if not least or d < least then
             least = d
@@ -875,7 +970,14 @@ local function round(obs, go)
      math.abs(goal.x - obs.x) + math.abs(goal.y - obs.y) < 12 then
     q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
-  q.been[goal.key] = obs.tick + (state == "stuck" and 2400 or 720)
+  local wait = state == "stuck" and 2400 or 720
+  -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
+  if goal.complete and (state == "there" or state == "stuck") then
+    q.vain = q.vain or {}
+    q.vain[goal.quest] = (q.vain[goal.quest] or 0) + 1
+    wait = math.min(720 * 3 ^ (q.vain[goal.quest] - 1), 14400)
+  end
+  q.been[goal.key] = obs.tick + wait
   q.goal = nil
   q.arrived = state == "there" and { quest = goal.quest, tick = obs.tick } or nil
   return true
@@ -1043,19 +1145,117 @@ function M.survey(obs, go, town, limit)
   return offered(obs, go) or M.explore(obs, go, town, limit, true)
 end
 
+-- A finished quest whose taker is near goes before errands: what it pays often
+-- pays the repair. Once begun it is seen through; one refused there is no hurry.
+function M.deliver(obs, go)
+  local q = store()
+  local goal = q.goal
+  if not (goal and goal.near) then
+    if obs.tick % 8 ~= 0 then return false end
+    local least = 250
+    goal = nil
+    for _, quest in ipairs(obs.quests) do
+      if quest.complete and not quest.failed and not (q.vain and q.vain[quest.id]) then
+        places(obs, quest, function(map, x, y, z)
+          if map ~= obs.map then return end
+          local d = apart({ x = x, y = y }, obs)
+          local key = "e" .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
+          if d < least and not (q.been and q.been[key] and obs.tick < q.been[key]) and
+             not deadly(obs, { x = x, y = y }, DANGER / 2) and not crowded(obs, { x = x, y = y }) then
+            goal, least = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = true, near = true }, d
+          end
+        end)
+      end
+    end
+    if not goal then return false end
+    q.goal = goal
+  end
+  if talk(obs) then q.busy = "talk" return true end
+  if round(obs, go) then q.busy = "deliver" return true end
+  return false
+end
+
+-- No quest to work on just now: to where creatures of about our level live, of
+-- all those we have seen, the nearest place first. With `easy`, to weaker ones.
+function M.graze(obs, go, easy)
+  local q = store()
+  local goal = q.graze
+  if goal and (goal.map ~= obs.map or goal.easy ~= (easy or false)) then goal = nil end
+  if q.graze_off and obs.tick < q.graze_off then return false end
+  local low, high = obs.level - 3, math.min(obs.level + 1, M.reach(obs))
+  if easy then low, high = obs.level - 4, obs.level - 2 end
+  if not goal then
+    local least
+    for entry, spots in pairs(q.spots) do
+      if spots.level and spots.level <= high and spots.level >= low then
+        for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
+          local key = "g" .. math.floor(p.x / 40) .. ":" .. math.floor(p.y / 40)
+          local far = apart(p, obs) + (obs.level - spots.level) * 60      -- Those of our level give the most.
+          if (not least or far < least) and not (q.been and q.been[key] and obs.tick < q.been[key]) and
+             not deadly(obs, p) and not crowded(obs, p) then
+            goal, least = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key, since = obs.tick, easy = easy or false }, far
+          end
+        end
+      end
+    end
+    if not goal then return false end
+  end
+  if q.graze ~= goal then wb.log(string.format("%s at %.0f %.0f", easy and "earning on weaker creatures" or "no quest to do: creatures of our level", goal.x, goal.y)) end
+  q.graze, q.been = goal, q.been or {}
+  local them = obs.moving and crowd(obs)
+  local state = them and "crowd" or go(obs, goal, 25)
+  if state == "going" and obs.moving and obs.tick - goal.since >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
+    state = "far"
+  end
+  -- "Going" without a step for two seconds: there is no getting there from here.
+  goal.still = state == "going" and not obs.moving and (goal.still or 0) + 1 or 0
+  if goal.still > 8 then state = "far" end
+  if state == "going" and obs.tick - goal.since < 1200 then return true end
+  if state == "crowd" or state == "far" then wb.stop() end
+  q.been[goal.key], q.graze = obs.tick + 960, nil
+  -- Refused at once, again and again: no way to any of them from here. Two minutes without.
+  q.graze_refused = obs.tick - goal.since < 3 and (q.graze_refused or 0) + 1 or 0
+  if q.graze_refused >= 4 then
+    q.graze_off, q.graze_refused = obs.tick + 480, 0
+    wb.log("no way to creatures of our level from here")
+    return false
+  end
+  return true
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
-  if talk(obs) or gather(obs) or use_tools(obs) or use_tricks(obs) then return true end
-  if #obs.quests < 6 and offered(obs, go) then return true end
-  if round(obs, go) then return true end
+  -- What this tick went to is kept for M.explain.
+  if talk(obs) then q.busy = "talk" return true end
+  if gather(obs) then q.busy = "gather" return true end
+  if use_tools(obs) then q.busy = "tools" return true end
+  if use_tricks(obs) then q.busy = "tricks" return true end
+  if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
+  if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
-    if not quest.failed and not shelved(obs, quest) and
-       M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
-      q.searching = obs.tick
-      return true
+    if not quest.failed and not (q.placed and q.placed[quest.id]) and not shelved(obs, quest) then
+      -- Five minutes of searching for one quest, then an hour without: there is better to do.
+      q.sought = q.sought or {}
+      local hunt = q.sought[quest.id]
+      if not hunt or hunt.till and obs.tick >= hunt.till then
+        hunt = { spent = 0 }
+        q.sought[quest.id] = hunt
+        wb.log("searching for quest " .. quest.id)
+      end
+      if hunt.spent >= 1200 and not hunt.till then
+        hunt.till, q.look = obs.tick + 14400, nil
+        wb.log("search for quest " .. quest.id .. " in vain")
+      end
+      if not hunt.till and M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
+        hunt.spent = hunt.spent + 1
+        if (q.refusals or 0) >= 4 then hunt.spent, q.refusals = hunt.spent + 400, 0 end
+        q.searching, q.busy = obs.tick, "search"
+        return true
+      end
     end
   end
+  q.busy = "offered"
   return offered(obs, go)
 end
 

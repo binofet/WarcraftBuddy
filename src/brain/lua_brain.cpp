@@ -6,6 +6,7 @@
 //   function on_message(peer, text) end   -- optional; another character's `wb.tell`
 //   function on_input(text) end           -- optional; `wb ctl <name> brain input <text>`
 //   function on_invite(name) end          -- optional; someone invited this character to a group
+//   function on_roll(source, slot, item, mask) end  -- optional; the group rolls for an item (mask: 1 need, 2 greed, 4 disenchant)
 //
 // and acts by calling wb.* functions, which carry out the action at once and
 // return its result (a press id for a cast, true otherwise; nil plus a
@@ -32,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <vector>
 
 #include "base/log.h"
@@ -417,6 +419,19 @@ class LuaBrain final : public Brain {
     call(1, sink);
   }
 
+  void on_roll(uint64_t source, uint32_t slot, uint32_t item, uint8_t mask, ActionSink& sink) override {
+    if (!L_) return;
+    lua_getglobal(L_, "on_roll");
+    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
+    char text[20];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(source));
+    lua_pushstring(L_, text);
+    lua_pushnumber(L_, slot);
+    lua_pushnumber(L_, item);
+    lua_pushnumber(L_, mask);
+    call(4, sink);
+  }
+
   bool input(std::string_view text, ActionSink& sink, std::string* error) override {
     if (!L_) return *error = "no Lua state", false;
     lua_getglobal(L_, "on_input");
@@ -444,6 +459,7 @@ class LuaBrain final : public Brain {
       lua_pop(L_, 1);
       return fail(error, message);
     }
+    included_.clear();
     lua_newtable(L_);  // Forget earlier includes, so edited ones load again.
     lua_setfield(L_, LUA_REGISTRYINDEX, "wb.included");
     budget_ = kInstructionBudget;
@@ -453,25 +469,32 @@ class LuaBrain final : public Brain {
       return fail(error, message);
     }
     ++revision_;
-    Sha1Digest digest = sha1({ByteView{reinterpret_cast<const uint8_t*>(source.data()), source.size()}});
-    source_sha1_ = to_hex({digest.data(), 6});
+    ++sources_;
+    source_sha1_ = short_sha1(source);
     last_error_.clear();
     WB_INFO(context_.name, "lua policy %s loaded: revision %u, sha1 %s", path_.c_str(), revision_,
             source_sha1_.c_str());
     return true;
   }
 
+  uint64_t sources() const override { return sources_; }
   std::string status() const override {
-    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
+    std::string included;                 // Class files load when they are first needed.
+    for (const auto& [name, sha1] : included_) included += (included.empty() ? "" : " ") + name + ":" + sha1;
+    return strf("script=%s\nrevision=%u\nsource_sha1=%s\nincluded=%s\nlua_ticks=%llu\nlua_errors=%llu\n"
                 "last_error=%s\nlua_memory_kb=%zu\ndecide_last_us=%llu\ndecide_max_us=%llu\n"
                 "decide_mean_us=%llu\n",
-                path_.c_str(), revision_, source_sha1_.c_str(), static_cast<unsigned long long>(ticks_),
+                path_.c_str(), revision_, source_sha1_.c_str(), included.c_str(), static_cast<unsigned long long>(ticks_),
                 static_cast<unsigned long long>(errors_), last_error_.c_str(), used_ / 1024,
                 static_cast<unsigned long long>(last_us_), static_cast<unsigned long long>(max_us_),
                 static_cast<unsigned long long>(ticks_ ? total_us_ / ticks_ : 0));
   }
 
  private:
+  static std::string short_sha1(const std::string& source) {
+    Sha1Digest digest = sha1({ByteView{reinterpret_cast<const uint8_t*>(source.data()), source.size()}});
+    return to_hex({digest.data(), 6});
+  }
   static bool read_file(const std::string& path, std::string* out) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
@@ -1126,6 +1149,18 @@ class LuaBrain final : public Brain {
     return 1;
   }
   static int l_dismount(lua_State* L) { return errand(L, kDismount, false, 0, 0); }
+  static int l_roll(lua_State* L) {   // wb.roll(source, slot, "need" | "greed" | "disenchant" | "pass"): our vote in a group roll.
+    Action a{};
+    a.kind = kRoll;
+    a.guid = check_guid(L, 1);
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 2));
+    std::string_view how = luaL_checkstring(L, 3);
+    a.param = how == "need" ? 1 : how == "greed" ? 2 : how == "disenchant" ? 3 : 0;
+    return finish(L, a);
+  }
+  static int l_set_pvp(lua_State* L) {   // wb.set_pvp(on): flag ourselves for player-versus-player combat, or ask to drop it.
+    return errand(L, kSetPvp, false, 0, lua_toboolean(L, 1) ? 1 : 0);
+  }
   static int l_set_ammo(lua_State* L) {   // wb.set_ammo(item id): what a bow or gun shoots.
     return errand(L, kSetAmmo, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
@@ -1565,6 +1600,8 @@ class LuaBrain final : public Brain {
                 luaL_loadbuffer(L, source.data(), source.size(), ("=" + file).c_str()) == 0;
       if (!ok && lua_gettop(L) < 3) lua_pushfstring(L, "include: cannot read %s", file.c_str());
       if (!ok) goto failed;
+      brain->included_[name] = short_sha1(source);
+      ++brain->sources_;
     }
     lua_call(L, 0, 1);
     if (lua_isnil(L, -1)) {
@@ -1619,7 +1656,7 @@ class LuaBrain final : public Brain {
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {
@@ -1646,6 +1683,8 @@ class LuaBrain final : public Brain {
   size_t used_ = 0;
   uint32_t revision_ = 0, tell_seq_ = 0;
   std::string source_sha1_ = "none", last_error_;
+  std::map<std::string, std::string> included_;   // Module name to the hash of the file it came from.
+  uint64_t sources_ = 0;
   uint32_t at_map_ = 0;                   // Where we were at the latest observation.
   float at_x_ = 0, at_y_ = 0;
   std::vector<std::string> party_names_;  // As of the latest observation.

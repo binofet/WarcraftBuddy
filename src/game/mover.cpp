@@ -50,14 +50,14 @@ float flat_distance(const Vec3& a, const Vec3& b) {
 
 }  // namespace
 
-void Mover::place(uint64_t guid, const Vec3& position, float orientation) {
+void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool new_map) {
   if (moving()) end(false, "moved by the server");
   loop_.cancel(land_timer_);
   land_timer_ = 0;
   guid_ = guid;
   position_ = position;
   orientation_ = orientation;
-  flags_ &= moveflag::kRoot;
+  flags_ = new_map ? 0 : flags_ & moveflag::kRoot;
   last_ms_ = Loop::clock_ms();
   carry_.spline = {};
   carry_end_ms_ = 0;
@@ -183,7 +183,12 @@ void Mover::schedule() {
   loop_.cancel(timer_);
   timer_ = 0;
   if (path_.empty()) return;
+  // Eighty characters each reporting ten times a second to eighty onlookers stalled the realm
+  // (Alterac, 21 Dec 2026: 63 connections lost a match at 100 ms, none at 400). Past 12 players in
+  // view the interval doubles, past 25 it is four times, never under 400 ms there.
   uint64_t delay = heartbeat_ms_;
+  if (uint32_t crowd = hooks_.crowd ? hooks_.crowd() : 0; crowd > 25) delay = std::max<uint64_t>(delay * 4, 400);
+  else if (crowd > 12) delay = std::max<uint64_t>(delay * 2, 200);
   float speed = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun];
   if (!rooted() && speed > 0) {
     // Wake exactly at the next waypoint when it comes before the heartbeat.

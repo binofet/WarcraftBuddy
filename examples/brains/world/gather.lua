@@ -1,0 +1,70 @@
+-- Gathering in the field, on the way and never at the price of a fight:
+-- skinning what we have killed. Herbs, ore and fishing come when the harness
+-- can tell them. trades.lua (in town) learns the skill and buys the tool.
+--
+--   gather.step(obs)   -- true when it used the tick
+--
+-- Reads memory.trades.want[skill line]: set once the skill is learned and the
+-- tool is in the bags.
+
+local M = {}
+
+local SKINNING_LINE, SKINNING = 393, 8613
+local SKINNABLE = 0x04000000            -- unit flag: emptied, and its hide is still on
+
+local function store()
+  local g = memory.gather or { tried = {}, skinned = 0 }
+  memory.gather = g
+  return g
+end
+
+local function skin(obs)
+  local g = store()
+  local last = obs.presses[1]
+  if g.at and obs.tick - g.at < 24 and last and last.spell == SKINNING then
+    if last.stage == "sent" or last.stage == "started" then return true end
+    if g.press ~= last.id and last.stage ~= "failed" then
+      g.press, g.skinned = last.id, g.skinned + 1
+      wb.log("skinned one, " .. g.skinned .. " so far")
+      if g.hide then                    -- The hide is a second loot on the same corpse.
+        wb.loot(g.hide)
+        return true
+      end
+    end
+  end
+  if obs.free_slots < 1 or memory.bags_full then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.dead and not unit.lootable and unit.distance < 25 and math.floor(unit.unit_flags / SKINNABLE) % 2 == 1 and
+       (g.tried[unit.guid] or 0) < 3 then
+      g.from = g.from or {}
+      g.from[unit.guid] = g.from[unit.guid] or obs.tick
+      if obs.tick - g.from[unit.guid] > 80 then      -- Twenty seconds at most for one.
+        g.tried[unit.guid] = 9
+        if obs.moving then wb.stop() end
+        return false
+      end
+      if unit.distance > 4 then
+        if not obs.moving then
+          g.tried[unit.guid] = (g.tried[unit.guid] or 0) + 0.5
+          wb.approach(unit.guid, 3)
+        end
+      elseif obs.moving then
+        wb.stop()
+      else
+        g.tried[unit.guid], g.at = (g.tried[unit.guid] or 0) + 1, obs.tick
+        g.hide = unit.guid
+        wb.cast(SKINNING, unit.guid)
+      end
+      return true
+    end
+  end
+  return false
+end
+
+function M.step(obs)
+  local want = memory.trades and memory.trades.want
+  if not want or obs.in_combat then return false end
+  return want[SKINNING_LINE] and skin(obs) or false
+end
+
+return M
