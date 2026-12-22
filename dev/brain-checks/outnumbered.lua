@@ -48,4 +48,25 @@ local hoj, heal = p:find("Hammer of Justice on bear", 1, true), p:find("Holy Lig
 expect(hoj ~= nil and heal ~= nil and hoj < heal, "paladin at 35% with a creature on it: Hammer of Justice on it, then Holy Light", p)
 p = run(2, { { guid = "bear", d = 2 } }, { hp = 0.9 })
 expect(p:find("Hammer of Justice", 1, true) == nil, "paladin unhurt: no Hammer of Justice on a creature", p)
+-- A unit the server refuses as no target of ours is reported to the policy as avoided.
+do
+  inc, memory = {}, {}
+  local none = function() return nil end
+  wb = setmetatable({
+    spell_count = function() return 1 end, spellbook = function() return { { id = 101, name = "Sinister Strike", level = 10 } } end,
+    spell = function(i) return i == 101 and { name = "Sinister Strike", cost = 0, cost_percent = 0, power_type = 3, cooldown = 0, cast_time = 0, range = 5,
+                                              range_friend = 5, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    cooldown = function() return 0 end, mounted = function() return false end, auras = function() return {} end, combo_points = function() return 0 end,
+    cast = function() return 1 end }, { __index = function() return none end })
+  local class = include("class")
+  local raptor = { guid = "raptor", hostile = true, dead = false, health = 100, max_health = 100, x = 2, y = 0, z = 0, distance = 2, bearing = 0, targeting_me = false }
+  local function o(t, presses)
+    return { guid = "me", class = 4, tick = t, time = t / 4, level = 12, health = 200, max_health = 200, power = 100, max_power = 100, power_type = 3, base_mana = 0,
+             x = 0, y = 0, z = 0, in_combat = false, units = { raptor }, items = {}, auras = {}, presses = presses or {} }
+  end
+  class.fight(o(1), raptor)
+  class.fight(o(2, { { id = 1, spell = 101, stage = "failed", reason = 12 } }), raptor)
+  expect(class.avoided(o(3), "raptor") == true, "refused as a bad target: avoided, for the policy to pass over")
+  expect(class.avoided(o(3000), "raptor") == false, "and not for ever")
+end
 if bad > 0 then error("failed: " .. bad) end
