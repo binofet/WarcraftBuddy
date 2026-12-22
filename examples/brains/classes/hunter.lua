@@ -57,6 +57,17 @@ M.nuke = "Arcane Shot"
 -- the weapon (arrows for bows and crossbows, bullets for guns), looked for
 -- again every five minutes.
 local GUN, BULLET = 3, 3
+-- Vendor ammunition by the level it asks for, to name in the log when there is
+-- none (somebody supplies it); each is checked with wb.item before it is named.
+local VENDOR = { arrow = { { 55, 28053 }, { 40, 11285 }, { 25, 3030 }, { 10, 2515 }, { 1, 2512 } },
+                 bullet = { { 55, 28060 }, { 40, 11284 }, { 25, 3033 }, { 10, 2519 }, { 1, 2516 } } }
+local function wanted(gun, level)
+  for _, v in ipairs(VENDOR[gun and "bullet" or "arrow"]) do
+    local f = v[1] <= level and wb.item(v[2])
+    if f and f.class == 6 and (f.subclass == BULLET) == gun and (f.required_level or 0) <= level then return v[2] end
+  end
+  return nil
+end
 local function ammo(c)
   local o = c.obs
   if memory.ammo_at and o.tick >= memory.ammo_at and o.tick - memory.ammo_at < 1200 then return false end
@@ -79,7 +90,9 @@ local function ammo(c)
   if not best then
     -- Auto Shot stops with the last arrow. Somebody has to bring more.
     memory.ammo_at = o.tick
-    wb.log("hunter: no ammunition left for the ranged weapon")
+    local need = wanted(gun, o.level)
+    wb.log(string.format("hunter: no ammunition left for the ranged weapon: needs %s%s", gun and "bullets" or "arrows",
+                         need and string.format(", item %d", need) or ""))
     return false
   end
   memory.ammo_at = o.tick
