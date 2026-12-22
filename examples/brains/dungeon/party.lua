@@ -861,6 +861,19 @@ local function clear(obs, foes, goal)
     memory.stop = memory.stop + 1
     return
   end
+  -- Thirty seconds on the walk standing still: the way there is not known to
+  -- us (the planner stops short of it). Said, and the stop given up, rather
+  -- than standing there for good. Only ticks spent here count.
+  local w = memory.nearing
+  if not w or w.stop ~= memory.stop then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+  if obs.moving then w.still = 0 else w.still = w.still + 1 end
+  if w.still > 120 and not goal then
+    local dx, dy = stop.x - obs.x, stop.y - obs.y
+    say(obs, string.format("no nearer to %s: %.0f yards off, going on without it", stop.name or "stop", math.sqrt(dx * dx + dy * dy)))
+    memory.nearing = nil
+    memory.stop = memory.stop + 1
+    return
+  end
   set_phase(obs, "walk")
   go(obs, stop)
 end
