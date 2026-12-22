@@ -309,6 +309,12 @@ local function look_up(obs, m)
   add(wb.services(VENDOR + REPAIRS, 0, 8), false)
 end
 
+-- The family purse's own memory (see M.heard and post below).
+local function post_state(m)
+  m.post = m.post or { boxes = {}, owed = {} }
+  return m.post
+end
+
 function M.see(obs)
   local m = state()
   m.tick = obs.tick
@@ -764,10 +770,6 @@ M.family = M.family or {}
 local ASK, SENT = "purse:ask ", "purse:sent"
 local MAILBOX = 19
 
-local function post_state(m)
-  m.post = m.post or { boxes = {}, owed = {} }
-  return m.post
-end
 
 local function now() return state().tick or 0 end
 
