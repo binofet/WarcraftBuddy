@@ -768,7 +768,7 @@ end
 -- Elndan (warrior 17) and Elnbel (priest 16) had under a silver each, every
 -- piece broken, and died again for it, while Elnhil carried 170 silver.
 M.family = M.family or {}
-local ASK, SENT = "purse:ask ", "purse:sent"
+local ASK, SENT, PAID = "purse:ask ", "purse:sent", "purse:paid "
 
 
 local function now() return state().tick or 0 end
@@ -782,6 +782,8 @@ function M.heard(peer, text)
     if copper and copper > 0 then p.owed[string.lower(peer)] = { copper = copper, at = now() } end
   elseif text == SENT then
     p.expect = now()
+  elseif string.sub(text, 1, #PAID) == PAID then
+    p.owed[string.lower(string.sub(text, #PAID + 1))] = nil     -- Another of us has paid it.
   end
 end
 
@@ -846,7 +848,15 @@ local function post(obs, m)
       if box then
         local ok, why = wb.mail_send(box.guid, name:sub(1, 1):upper() .. name:sub(2), "For repairs", "", debt.copper)
         wb.log(ok and string.format("sent %s %d copper", name, debt.copper) or ("cannot send: " .. tostring(why)))
-        if ok then wb.tell(name, SENT) p.gave = obs.tick end
+        if ok then
+          wb.tell(name, SENT)
+          p.gave = obs.tick
+          -- Everyone else drops the same debt, or the poor one is paid three times.
+          for _, other in ipairs(M.family) do
+            local key = string.lower(other)
+            if key ~= name then wb.tell(key, PAID .. name) end
+          end
+        end
         p.owed[name] = nil
         return true
       end
@@ -866,6 +876,9 @@ local function post(obs, m)
         p.taken[mail.id] = true
         wb.mail_take(box.guid, mail.id)
         wb.log(string.format("taking %d copper from the post", mail.money))
+        -- Paid: no asking again for a day. Anything above the need, when two
+        -- gifts crossed, is kept for the next repair.
+        p.asked = obs.tick + 345600 - 6000
         p.listed = obs.tick - 8                        -- The next one after a moment.
         return true
       end
