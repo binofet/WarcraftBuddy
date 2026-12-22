@@ -62,7 +62,17 @@ function decide(obs)
 end
 
 function on_input(text)
-  if text == "rest" then
+  if text == "purse" then
+    -- What the family purse knows: mailboxes, debts, whether we ask or wait.
+    local p = memory.errands and memory.errands.post or {}
+    local boxes, owed = 0, {}
+    for _ in pairs(p.boxes or {}) do boxes = boxes + 1 end
+    for name, d in pairs(p.owed or {}) do owed[#owed + 1] = name .. "=" .. d.copper end
+    wb.log(string.format("purse: %d mailboxes, owed {%s}, asking %s, expect %s, gave %s, tick %s",
+      boxes, table.concat(owed, " "), tostring(p.asking), tostring(p.expect), tostring(p.gave),
+      tostring(memory.shown and memory.shown.tick)))
+    for _, b in pairs(p.boxes or {}) do wb.log(string.format("purse: mailbox %d %.0f %.0f", b.map, b.x, b.y)) end
+  elseif text == "rest" then
     memory.resting = true
     wb.stop()
     wb.stop_attack()
