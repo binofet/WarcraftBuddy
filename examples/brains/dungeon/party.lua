@@ -1294,6 +1294,22 @@ function decide(obs)
       wb.leave_party()
     end
   end
+  -- A boss we see die is told to the leader, who may be dead or elsewhere:
+  -- in Deadmines run 4 the rogue killed Greenskin after the wipe, and the
+  -- leader went looking for him.
+  if not leading and here and obs.tick % 4 == 0 then
+    memory.told_down = memory.told_down or {}
+    for _, unit in ipairs(obs.units) do
+      if unit.dead and unit.hostile and not unit.is_player and not memory.told_down[unit.guid] then
+        for _, stop in ipairs(here.stops) do
+          if stop.boss == unit.entry then
+            memory.told_down[unit.guid] = true
+            wb.tell(party[1], "down " .. unit.entry)
+          end
+        end
+      end
+    end
+  end
   if leading then
     if obs.dead or obs.ghost then
       if obs.map == here.map and not memory.died then count("wipes") end   -- without its tank the party falls back too
@@ -1331,6 +1347,16 @@ function on_message(peer, text)
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
                       full = words[13] == "1" }
+  elseif words[1] == "down" and leading and here and memory.run then
+    local entry = tonumber(words[2])
+    memory.run.down = memory.run.down or {}
+    for _, stop in ipairs(here.stops) do
+      if stop.boss == entry and not memory.run.down[entry] then
+        memory.run.down[entry] = true
+        count("bosses")
+        wb.log(string.format("DG %.1f boss down %s (seen by %s)", memory.now or 0, stop.name, peer))
+      end
+    end
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end

@@ -81,4 +81,33 @@ end
 expect(grouped("Moistmuffin") == 0, "a group led by Joel's character is not left", grouped("Moistmuffin"))
 expect(grouped("Ragtok") > 0, "a group led by another of ours is left", grouped("Ragtok"))
 
+-- The leader hears from a member that a boss died out of its sight (Greenskin,
+-- Deadmines run 4): counted once, and the stop is done.
+said = {}
+memory = { shop = false }
+for k in pairs(inc) do inc[k] = nil end
+wb.name = "Ragdan"
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+decide(at(1, -740.1, -2214.2))
+memory.run = memory.run or {}
+on_message("Ragbol", "down 3674")
+on_message("Ragsyn", "down 3674")
+local heard = 0
+for _, t in ipairs(said) do if string.find(t, "boss down Skum (seen by ragbol)", 1, true) then heard = heard + 1 end end
+expect(heard == 1 and memory.run.bosses == 1 and memory.run.down[3674], "a boss down seen by a member counts once", table.concat(said, " | "))
+
+-- And a member who sees that boss dead tells the leader, once.
+local told = {}
+memory = { shop = false }
+for k in pairs(inc) do inc[k] = nil end
+wb.name = "Ragbol"
+wb.tell = function(to, text) if string.find(text, "^down") then told[#told + 1] = to .. " " .. text end end
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 40 do
+  local o = at(tick, -740.1, -2214.2)
+  o.units = { { guid = "00000000000a0001", entry = 3674, name = "Skum", dead = true, hostile = true, x = -730, y = -2214, z = 16.1, distance = 10 } }
+  decide(o)
+end
+expect(#told == 1 and told[1] == "ragdan down 3674", "a member who sees a boss dead tells the leader once", table.concat(told, " | "))
+
 if bad > 0 then error("failed: " .. bad) end
