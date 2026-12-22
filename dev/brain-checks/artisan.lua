@@ -108,6 +108,21 @@ artisan.step(obs({}, { x = 190 }))
 artisan.step(obs({}, { x = 190 }))
 expect(moves[#moves].x == 300, "and from there to the next", moves[#moves].x)
 
+-- Never farther than 600 yd from where free time began.
+moves = {}
+memory.artisan.visited, memory.artisan.place = {}, nil
+memory.artisan.asked = nil                    -- a fresh start of free time, here at 0
+spawns[1731] = { { x = 650, y = 0, z = 0 }, { x = 500, y = 0, z = 0 } }
+artisan.step(obs({}))
+expect(#moves == 1 and moves[1].x == 500, "a place 650 yd from where free time began is too far", moves[1] and moves[1].x)
+
+-- Invited while far away: back to where free time began, then done.
+moves = {}
+expect(artisan.back(obs({}, { x = 400 })) == true and moves[1].x == 0, "back: walks to where free time began", moves[1] and moves[1].x)
+expect(artisan.back(obs({}, { x = 10 })) == false, "and stops there", "")
+expect(artisan.back(obs({}, { x = 400 })) == false, "the place is forgotten once reached", "")
+expect(artisan.back(obs({}, { map = 1 })) == false, "nothing to do on another map", "")
+
 -- Bags nearly full: the stretch ends.
 moves = {}
 expect(artisan.step(obs({ vein("Copper Vein", 20, "f110000000000033") }, { free_slots = 1 })) == false and #moves == 0,
