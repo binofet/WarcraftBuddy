@@ -767,11 +767,12 @@ local function wild_beast()
   return best
 end
 
--- Feed Pet, on a plain rule until the pet's happiness can be read (it is to
--- come in wb.pet()'s result; then feed when it is low instead): out of a
--- fight, the pet out and alive, at most every five minutes. Any food or drink
--- in the bags is offered, the best first; one the server refuses (the wrong
--- kind for this pet, or too poor for its level) is not offered to it again.
+-- Feed Pet, out of a fight with the pet out and alive. Its happiness comes as
+-- wb.pet()'s second value (1 unhappy, 2 content, 3 happy): fed while below
+-- happy, half a minute apart (it eats for ten seconds), the hunter's own best
+-- food kept back unless the pet is unhappy. A binary too old to say: at most
+-- every five minutes, the best food first. A food the server refuses (the
+-- wrong kind for this pet, or too poor for its level) is not offered to it again.
 local function feed_pet(pet)
   if obs.in_combat or obs.moving or not c.known("Feed Pet") or not c.free or c.waiting then return false end
   local f = memory.feed
@@ -793,17 +794,24 @@ local function feed_pet(pet)
     if f.sent and obs.tick - f.tick > 12 then f.sent = nil end
     if f.sent then return false end
   end
-  if f.at and obs.tick >= f.at and obs.tick - f.at < 1200 then return false end
+  local _, mood = wb.pet()
+  if mood and mood >= 3 then return false end
+  if f.at and obs.tick >= f.at and obs.tick - f.at < (mood and 120 or 1200) then return false end
   if f.tick and obs.tick >= f.tick and obs.tick - f.tick < 8 then return false end
   local alive = false
   for _, u in ipairs(obs.units) do if u.guid == pet and not u.dead and u.health > 0 then alive = true end end
   if not alive then return false end
-  local best, best_level
+  local foods = {}
   for _, item in ipairs(obs.items) do
-    local kind = not item.worn and item.entry and not f.bad[item.entry] and wb.item(item.entry)
-    if kind and kind.class == 0 and kind.subclass == 5 and (not best or (kind.item_level or 0) > best_level) then
-      best, best_level = item, kind.item_level or 0
-    end
+    local kind = not item.worn and item.entry and wb.item(item.entry)
+    if kind and kind.class == 0 and kind.subclass == 5 then foods[#foods + 1] = { item = item, level = kind.item_level or 0 } end
+  end
+  table.sort(foods, function(a, b) return a.level > b.level end)
+  -- Content, not unhappy: the hunter's own best food stays for the hunter.
+  local first = (mood == 2 and #foods > 0) and 2 or 1
+  local best
+  for i = first, #foods do
+    if foods[i].item.entry ~= (foods[1] and first == 2 and foods[1].item.entry) and not f.bad[foods[i].item.entry] then best = foods[i].item break end
   end
   if not best then return false end
   local id = c.known("Feed Pet")

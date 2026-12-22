@@ -105,4 +105,36 @@ do
   expect(got:find("11", 3, true) == nil and got:find("13", 1, true) == nil, "the refused food is not offered again, a potion never", got)
   expect(#fed == 3 and fed[3] == 12, "fed again only after five minutes", got)
 end
+-- With happiness known: none while happy; while content, fed half a minute
+-- apart, the hunter's best food kept back; unhappy, the best food too.
+local function moody(mood, ticks)
+  inc, memory = { bars = false }, {}
+  local FOOD = { [11] = { class = 0, subclass = 5, item_level = 15 }, [12] = { class = 0, subclass = 5, item_level = 5 } }
+  local presses, fed = {}, {}
+  local none = function() return nil end
+  wb = setmetatable({
+    spell_count = function() return 1 end, spellbook = function() return { { id = 6991, name = "Feed Pet", level = 10 } } end,
+    spell = function(i) return i == 6991 and { name = "Feed Pet", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 0,
+                                               range_friend = 0, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    item = function(e) return FOOD[e] end, pet = function() return "wolf", mood end, cooldown = function() return 0 end, mounted = function() return false end,
+    auras = function() return {} end, combo_points = function() return 0 end,
+    cast = function(id, guid)
+      fed[#fed + 1] = tonumber(guid)
+      table.insert(presses, 1, { id = #fed, spell = id, stage = "launched" })
+      return #fed
+    end }, { __index = function() return none end })
+  local class = include("class")
+  for t = 1, ticks do
+    class.pet_errand({ guid = "me", class = 3, tick = t, time = t / 4, level = 12, health = 250, max_health = 250, power = 300, max_power = 300, power_type = 0,
+                       base_mana = 200, x = 0, y = 0, z = 0, in_combat = false, moving = false, presses = presses, auras = {},
+                       units = { { guid = "wolf", hostile = false, dead = false, health = 100, max_health = 100, x = 2, y = 0, z = 0, distance = 2, bearing = 0 } },
+                       items = { { guid = "11", entry = 11 }, { guid = "12", entry = 12 } } })
+  end
+  return fed
+end
+expect(#moody(3, 400) == 0, "happy: not fed")
+local fed = moody(2, 400)
+expect(#fed >= 3 and #fed <= 4 and table.concat(fed, " "):find("11", 1, true) == nil, "content: fed half a minute apart, the hunter's best food kept back", table.concat(fed, " "))
+fed = moody(1, 10)
+expect(fed[1] == 11, "unhappy: the best food too", table.concat(fed, " "))
 if bad > 0 then error("failed: " .. bad) end
