@@ -32,7 +32,10 @@ local side = {
     { name = "Ratchet", map = 1, x = -1050, y = -3665, z = 24, from = 15, to = 22 },
     { name = "Camp Taurajo", map = 1, x = -2376, y = -1996, z = 97, from = 16, to = 25 },
     { name = "Splintertree Post", map = 1, x = 2342, y = -2567, z = 103, from = 19, to = 28 },
-    { name = "Tarren Mill", map = 0, x = -6, y = -942, z = 57, from = 19, to = 30 },
+    -- From the Undercity by Silverpine, not over the Alterac foothills (Dunnus,
+    -- 21, died twice to Syndicate of 36 on the straight way).
+    { name = "Tarren Mill", map = 0, x = -6, y = -942, z = 57, from = 19, to = 30,
+      via = { map = 0, x = 153, y = 1090, z = 90 } },
   },
 }
 

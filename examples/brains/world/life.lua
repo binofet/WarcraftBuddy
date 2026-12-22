@@ -414,6 +414,20 @@ local function leave_by_orb(obs, side, walk)
   return false
 end
 
+-- To a town by its way point, when it has one and we are not yet near it:
+-- passed once, straight on from there.
+local function to_town(obs, hub)
+  local s = memory.life
+  s.via = s.via or {}
+  local v = hub.via
+  local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+  if v and v.map == obs.map and d > 1000 and s.via[hub.name] ~= obs.map then
+    if walk(obs, v, 25) == "going" then return "going" end
+    s.via[hub.name] = obs.map      -- There, or no way to it: straight on.
+  end
+  return walk(obs, hub, 25)
+end
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -621,7 +635,7 @@ local function live(obs, side)
   if leave_by_orb(obs, side, walk) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
-    local state = walk(obs, town, 25)
+    local state = to_town(obs, town)
     if state == "going" then return "travel" end
     s.hubs = s.hubs or {}
     s.hubs[town.name] = obs.tick + 2400
@@ -632,7 +646,7 @@ local function live(obs, side)
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
   if hub then
-    local state = walk(obs, hub, 25)
+    local state = to_town(obs, hub)
     if state == "going" then return "travel" end
     s.hubs = s.hubs or {}
     s.hubs[hub.name] = obs.tick + 2400
