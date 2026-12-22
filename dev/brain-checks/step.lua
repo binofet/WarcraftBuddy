@@ -1,0 +1,107 @@
+-- Stepping away from a frozen or rooted creature: the step runs to its end,
+-- nothing is pressed facing away from the target (the server refuses that,
+-- reason 134), and the cast after it goes off facing the creature. In a small
+-- world where walking turns us the way we walk and only face_unit turns us back.
+-- (21 Dec, hw: Dunzin, mage 14, pressed every other Frostbolt facing away
+-- after Frost Nova and died four times with 70% of its mana.)
+local inc
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
+local ME, MOB, bad = "0000000000000001", "0000000000000002", 0
+local CAST = { Frostbolt = 10, Wrath = 6 }                -- ticks
+local ROOT = { ["Frost Nova"] = 32, ["Entangling Roots"] = 48 }
+local FACING = { Frostbolt = true, ["Fire Blast"] = true, Wrath = true, Moonfire = true }
+local function run(class, kit, ticks, rooted)
+  inc, memory = {}, {}
+  local names, ids = {}, {}
+  for i, n in ipairs(kit) do names[i] = n ids[n] = i end
+  local w = { tick = 0, x = 0, y = 0, facing = 0, mob = { x = 3, y = 0 }, root = 0, cool = {}, log = {}, refused = 0, press = nil, casting = nil, far = 0 }
+  local function gap() return math.sqrt((w.x - w.mob.x) ^ 2 + (w.y - w.mob.y) ^ 2) end
+  local function toward(x, y) return math.atan2(y - w.y, x - w.x) end
+  local function bearing()
+    local b = toward(w.mob.x, w.mob.y) - w.facing
+    while b > math.pi do b = b - 2 * math.pi end
+    while b < -math.pi do b = b + 2 * math.pi end
+    return b
+  end
+  local n = 0
+  local none = function() return true end
+  wb = setmetatable({ spell_count = function() return #kit end,
+    spellbook = function() local t = {} for i, s in ipairs(kit) do t[i] = { id = i, name = s, level = 1, passive = false } end return t end,
+    spell = function(i) local s = names[i] return s and { name = s, cost = 0, cost_percent = 0, power_type = 0, cast_time = (CAST[s] or 0) / 4,
+      cooldown = ROOT[s] and 25 or (s == "Fire Blast" and 8 or 0), range_min = 0, range = ROOT[s] == 32 and 10 or 30, range_friend = 0, passive = false,
+      points = { 0, 0, 0 }, auras = { 0, 0, 0 }, effects = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    cooldown = function(i) return math.max((w.cool[i] or 0) - w.tick, 0) / 4 end, creature = function() return { type = 1, rank = 0 } end,
+    auras = function(g)
+      local t = {}
+      if g == MOB and w.root > w.tick then t[#t + 1] = { spell = w.rooted_by, harmful = true, mine = true } end
+      if g == MOB and (w.chill or 0) > w.tick then t[#t + 1] = { spell = ids.Frostbolt, harmful = true, mine = true } end
+      return t
+    end,
+    combo_points = function() return 0 end, mounted = function() return false end, item = function() return nil end, pet = function() return nil end,
+    companion = function() return nil end, channeling = function() return false end,
+    stop = function() w.goal = nil end,
+    -- The turn is at once, the walk shows from the tick after next: the next
+    -- observation still has us standing, facing the way we did.
+    move_to = function(x, y) w.goal = { x = x, y = y, from = w.tick } w.seen = w.facing w.facing = toward(x, y) w.log[#w.log + 1] = "step" end,
+    approach = function() w.goal = { mob = true } end,
+    face_unit = function() w.facing = toward(w.mob.x, w.mob.y) end,
+    cast = function(i, g)
+      local s = names[i]
+      n = n + 1
+      if w.goal and not w.goal.mob then w.goal = nil end   -- a press stops the walk
+      if FACING[s] and math.abs(bearing()) > math.pi / 2 then
+        w.refused = w.refused + 1
+        w.log[#w.log + 1] = s .. " REFUSED facing"
+        w.press = { id = n, spell = i, stage = "failed", reason = 134 }
+        return n
+      end
+      w.log[#w.log + 1] = s .. string.format("@%.0f", gap())
+      w.cool[i] = w.tick + (ROOT[s] and 100 or (s == "Fire Blast" and 32 or 0))
+      if ROOT[s] then w.root, w.rooted_by = w.tick + ROOT[s], i end
+      if CAST[s] then w.casting, w.until_ = i, w.tick + CAST[s] w.press = { id = n, spell = i, stage = "started" }
+      else w.press = { id = n, spell = i, stage = "launched" } end
+      return n
+    end }, { __index = function() return none end })
+  if rooted then w.root, w.rooted_by = rooted, ids["Entangling Roots"] end
+  local engine = include("class")
+  for t = 1, ticks do
+    w.tick = t
+    local late = w.goal and w.goal.from == t - 1
+    if w.goal and not late then
+      local g = w.goal.mob and w.mob or w.goal
+      local d = math.sqrt((g.x - w.x) ^ 2 + (g.y - w.y) ^ 2)
+      if d < 0.5 then w.goal = nil else local s = math.min(1.75, d) w.x, w.y = w.x + (g.x - w.x) / d * s, w.y + (g.y - w.y) / d * s end
+      if w.casting then w.casting = nil w.press.stage = "failed" w.press.reason = 40 w.log[#w.log + 1] = "interrupted" end
+    end
+    if w.casting and t >= w.until_ then
+      if names[w.casting] == "Frostbolt" then w.chill = t + 36 end   -- slowed for nine seconds
+      w.casting = nil w.press.stage = "launched"
+    end
+    if w.root <= t and gap() > 2 then   -- it comes at us, a little slower than we walk
+      local d = gap() w.mob.x, w.mob.y = w.mob.x + (w.x - w.mob.x) / d * 1.2, w.mob.y + (w.y - w.mob.y) / d * 1.2
+    end
+    if w.root > t then w.far = math.max(w.far, gap()) end
+    local unit = { guid = MOB, entry = 5, target = ME, hostile = true, is_player = false, class = 1, level = 14, dead = false, health = 900, max_health = 900,
+      x = w.mob.x, y = w.mob.y, z = 0, distance = gap(), bearing = late and 0 or bearing(), targeting_me = true, moving = w.root <= t and gap() > 2, unit_flags = 0x80000,
+      power_type = 1, max_power = 1 }
+    engine.fight({ guid = ME, class = class, tick = t, time = t / 4, level = 14, health = 800, max_health = 1000, power = 800, max_power = 1000, power_type = 0,
+      base_mana = 1000, x = w.x, y = w.y, z = 0, facing = late and w.seen or w.facing, moving = w.goal ~= nil and not late, in_combat = true, move_remaining = 0, units = { unit }, auras = {},
+      items = {}, presses = { w.press }, casting_spell = w.casting, attack_target = MOB, attacking = false }, unit)
+  end
+  return w
+end
+local function expect(ok, what, w) if ok then print("ok", what) else bad = bad + 1 print("WRONG", what, table.concat(w.log, ", ")) end end
+local w = run(8, { "Frostbolt", "Frost Nova", "Fire Blast" }, 60)
+local log = table.concat(w.log, ", ")
+expect(log:find("Frost Nova", 1, true) and log:find("step", 1, true), "mage: Frost Nova on what is in melee, then a step away", w)
+expect(w.refused == 0, "mage: nothing pressed facing away from it", w)
+expect(w.far >= 10, "mage: the step carries it out of melee while it is frozen", w)
+expect(select(2, log:gsub("Frostbolt@", "")) >= 2, "mage: Frostbolts go off after the step", w)
+w = run(8, { "Frostbolt", "Frost Nova", "Fire Blast" }, 120)
+log = table.concat(w.log, ", ")
+expect(w.refused == 0 and select(2, log:gsub("Frost Nova", "")) >= 2, "mage, longer: Frost Nova again when it comes back, nothing refused", w)
+expect(log:find("Fire Blast", 1, true) ~= nil, "mage, longer: Fire Blast on what is in melee between the novas", w)
+w = run(11, { "Wrath", "Entangling Roots", "Moonfire" }, 40, 48)
+log = table.concat(w.log, ", ")
+expect(log:find("step", 1, true) and w.refused == 0 and w.far >= 10, "druid: steps away from what is rooted, nothing pressed facing away", w)
+if bad > 0 then error("failed: " .. bad) end

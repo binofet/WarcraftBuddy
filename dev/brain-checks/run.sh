@@ -37,4 +37,5 @@ check "swinging again after the server stops it" "$here/swing.lua"
 check "outnumbered at low level: hunter, rogue" "$here/outnumbered.lua"
 check "a hunter with no pet tames one" "$here/tame.lua"
 check "advice waits while closing in" "$here/advice.lua"
+check "stepping away: finish the step, then face it" "$here/step.lua"
 exit $bad

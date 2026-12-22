@@ -1081,6 +1081,11 @@ class LuaBrain final : public Brain {
     set_guid(L, "guid", guid);
     lua_getfield(L, -1, "guid");
     lua_remove(L, -2);
+    if (which == 0 && book->pet_mood) {
+      // wb.pet() -> guid, mood: a hunter pet's happiness, 1 unhappy, 2 content, 3 happy; nil for a demon.
+      int mood = book->pet_mood();
+      if (mood) { lua_pushinteger(L, mood); return 2; }
+    }
     return 1;
   }
   static int l_pet(lua_State* L) { return push_pet(L, 0); }
