@@ -122,6 +122,7 @@ local function improves(obs, entry)
   local slots = facts and SLOTS[facts.inventory_type or 0]
   if not slots or (facts.class ~= 2 and facts.class ~= 4) or not usable(obs, facts) then return nil end
   local mine, best, gain = value(obs, facts), nil, 0.5
+  local main_gain
   local main = worn_in(obs, 15)
   local two_handed = main and main.inventory_type == 17
   for _, slot in ipairs(slots) do
@@ -139,9 +140,14 @@ local function improves(obs, entry)
         local f = off and wb.item(off.entry)
         have = have + (f and value(obs, f) or 0)
       end
+      if slot == 15 then main_gain = mine - have end
       if mine - have > gain then best, gain = slot, mine - have end
     end
   end
+  -- A weapon better than the main hand goes there, not to an empty off hand,
+  -- which outbids it every time; the old one then takes the off hand. (Dunsyn
+  -- passed vendor daggers by: each counted as an off hand, never a main hand.)
+  if best == 16 and main_gain and main_gain > 0.5 then best, gain = 15, main_gain end
   return best, gain
 end
 
