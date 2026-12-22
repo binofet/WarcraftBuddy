@@ -409,6 +409,7 @@ local function outgrown(obs, side)
 end
 local function leave_by_orb(obs, side, walk)
   local s = memory.life
+  if obs.map ~= ORB.map then s.orb_at, s.orb_failed, s.orb_said = nil, nil, nil end    -- Each trip afresh (Dunnus, hearthed back).
   if s.orb_failed or obs.in_combat or not outgrown(obs, side) then return false end
   if not s.orb_said then s.orb_said = true wb.log("no town here for us: to the orb in Silvermoon") end
   local d = math.sqrt((ORB.x - obs.x) ^ 2 + (ORB.y - obs.y) ^ 2)
