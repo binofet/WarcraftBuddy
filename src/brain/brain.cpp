@@ -397,7 +397,11 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     u.race = e->race();
     u.targeting_me = u.target == self.guid;
     u.in_party = party.find(e->guid) != nullptr;
-    u.hostile = spells && spells->hostile(my_faction, u.faction);
+    // Hostile by faction, and attackable at all: not flagged non-attackable (0x2, 0x80),
+    // immune to players (0x100) or not selectable (0x2000000). A mount on show at a
+    // vendor is an enemy faction's creature that nothing can hit (21 Dec 2026, hw).
+    u.hostile = spells && spells->hostile(my_faction, u.faction) &&
+                (u.is_player || (u.unit_flags & (0x2u | 0x80u | 0x100u | 0x2000000u)) == 0);
     if (errands) u.quest_status = errands->giver_status(e->guid);
     fill_auras(*e, self.guid, now_ms, u.auras, kUnitAuraSlots);
   }
