@@ -33,6 +33,7 @@ local combat = include("combat")
 local busy, fight = combat.busy, combat.fight
 
 local ALTERAC = 1
+local PREPARE = 120        -- seconds from the start of a match until the gates open
 local START = { alliance = { x = 873.0, y = -491.0 }, horde = { x = -1437.0, y = -610.0 } }
 -- Every banner: where it stands, whose it is at the start, and the four world
 -- states that say who has it now, in the order alliance holds, alliance
@@ -597,7 +598,10 @@ function decide(obs)
   if obs.casting_spell and obs.casting_spell ~= memory.repeating then return end   -- Taking a banner, or mid-spell.
   -- The start is a cave: no mount can be called there, and each refusal makes
   -- the class engine wait longer before it asks again. Run out first.
-  local shut = false
+  -- The server lets us walk through a shut gate, so the clock holds us as
+  -- well: nobody leaves before the preparation time is over, gate seen or not.
+  local shut = (field.time or PREPARE) < PREPARE
+  if shut and obs.moving then wb.stop() end
   if within(obs, START[me], 70) then
     for _, object in ipairs(obs.objects) do
       if object.type == 0 and object.ready and object.distance < 45 then shut = true end   -- The gate.
@@ -652,6 +656,13 @@ function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "bench" then memory.benched = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting, memory.benched = false, false
+  elseif text:match("^creature %d+$") then     -- what the server says of a creature kind this character has seen
+    local entry = tonumber(text:match("%d+"))
+    local kind = wb.creature(entry)
+    local at = (wb.spawns(entry, 3) or {})[1]
+    wb.log(("creature %d %s tameable %s type %s family %s, nearest spawn %s"):format(entry, kind and kind.name or "not seen",
+      tostring(kind and kind.tameable), tostring(kind and kind.type), tostring(kind and kind.family),
+      at and ("%.0f %.0f %.0f at %.0f yd"):format(at.x, at.y, at.z, at.distance) or "none"))
   elseif text == "plan" then
     local order = memory.order
     local line = "order " .. (order and order.key .. " " .. order.task or "none")

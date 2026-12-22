@@ -50,14 +50,14 @@ float flat_distance(const Vec3& a, const Vec3& b) {
 
 }  // namespace
 
-void Mover::place(uint64_t guid, const Vec3& position, float orientation) {
+void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool new_map) {
   if (moving()) end(false, "moved by the server");
   loop_.cancel(land_timer_);
   land_timer_ = 0;
   guid_ = guid;
   position_ = position;
   orientation_ = orientation;
-  flags_ &= moveflag::kRoot;
+  flags_ = new_map ? 0 : flags_ & moveflag::kRoot;
   last_ms_ = Loop::clock_ms();
   carry_.spline = {};
   carry_end_ms_ = 0;

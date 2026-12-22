@@ -32,4 +32,6 @@ check "warlock demons, shards, healthstone" "$here/lock.lua"
 check "healers: hold still, shield, drink" "$here/heal.lua"
 check "Sap, Freezing Trap, getting away" "$here/control.lua"
 check "healing potions" "$here/potion.lua"
+check "new spell ranks replace old ones" "$here/ranks.lua"
+check "swinging again after the server stops it" "$here/swing.lua"
 exit $bad

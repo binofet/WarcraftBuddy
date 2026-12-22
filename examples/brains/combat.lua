@@ -175,6 +175,84 @@ local function gear_up(obs)
   return false
 end
 
+-- Group loot rolls. The harness hands each offer to on_roll; the vote waits
+-- for the item's facts and is cast from whatever of ours runs each tick.
+-- Need: a piece our class can wear that M.upgrade would put on. Otherwise
+-- greed. An offer nobody answers is a pass for the whole party.
+local ARMOR = {              -- armor subclass -> class -> level from which it is worn
+  [1] = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [5] = 1, [7] = 1, [8] = 1, [9] = 1, [11] = 1 },   -- cloth
+  [2] = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [7] = 1, [11] = 1 },                              -- leather
+  [3] = { [1] = 1, [2] = 1, [3] = 40, [7] = 40 },                                               -- mail
+  [4] = { [1] = 40, [2] = 40 },                                                                 -- plate
+  [6] = { [1] = 1, [2] = 1, [7] = 1 },                                                          -- shield
+}
+-- What the class wears by choice: the heaviest it can. A warrior does not need cloth.
+local function heaviest(obs)
+  local best = 1
+  for kind = 2, 4 do
+    local from = ARMOR[kind][obs.class]
+    if from and obs.level >= from then best = kind end
+  end
+  return best
+end
+
+local function wants(obs, entry)
+  local facts = wb.item(entry)
+  if not facts or not facts.inventory_type then return nil end        -- not described yet
+  if (facts.required_level or 0) > obs.level or (facts.inventory_type or 0) == 0 then return false end
+  if facts.class == 4 then
+    local from = ARMOR[facts.subclass] and ARMOR[facts.subclass][obs.class]
+    if facts.subclass == 0 then from = 1 end                           -- rings, necks, trinkets, cloaks
+    if not from or obs.level < from then return false end
+    local body = facts.inventory_type ~= 16 and facts.subclass >= 1 and facts.subclass <= 4
+    if body and facts.subclass ~= heaviest(obs) then return false end
+  elseif facts.class == 2 then
+    -- A weapon of a kind we already hold: that we can use it is then certain.
+    local same = false
+    for _, other in ipairs(obs.items) do
+      if other.worn then
+        local held = wb.item(other.entry)
+        if held and held.class == 2 and held.subclass == facts.subclass then same = true end
+      end
+    end
+    if not same then return false end
+  else
+    return false
+  end
+  return M.upgrade(obs, { entry = entry, inventory_type = facts.inventory_type, quality = facts.quality })
+end
+
+function M.offered(source, slot, item, mask)
+  memory.rolls = memory.rolls or {}
+  table.insert(memory.rolls, { source = source, slot = slot, item = item, mask = mask })
+end
+
+local function has_bit(mask, bit) return math.floor(mask / bit) % 2 == 1 end
+
+function M.rolls(obs)
+  local list = memory.rolls
+  if not list or #list == 0 then return end
+  for i = #list, 1, -1 do
+    local roll = list[i]
+    roll.at = roll.at or obs.tick
+    local want = wants(obs, roll.item)
+    -- Forty seconds without the item's facts: greed, not a pass by silence.
+    if want == nil and (obs.tick - roll.at > 160 or obs.tick < roll.at) then want = false end
+    if want ~= nil then
+      local vote = "pass"
+      if want and has_bit(roll.mask, 1) then vote = "need"
+      elseif has_bit(roll.mask, 2) then vote = "greed" end
+      wb.roll(roll.source, roll.slot, vote)
+      wb.log(string.format("roll: %s on %s", vote, wb.item_name(roll.item) or tostring(roll.item)))
+      table.remove(list, i)
+    end
+  end
+end
+
+if not on_roll then
+  function on_roll(source, slot, item, mask) M.offered(source, slot, item, mask) end
+end
+
 local function buff_up(obs)
   for _, s in ipairs(obs.bar) do
     if BUFF[s.spell] and usable(obs, s) and not has(obs.auras, s.spell) then
@@ -207,6 +285,7 @@ end
 -- Healers: mends the worst-hurt teammate in reach who is under 60% health.
 -- Returns true when it did something this tick.
 function M.support(obs)
+  M.rolls(obs)
   if class.known(obs) then return class.support(obs) end
   local heal
   for _, s in ipairs(obs.bar) do
@@ -235,6 +314,7 @@ end
 
 -- Out of a fight. Returns true when it did something this tick.
 function M.upkeep(obs)
+  M.rolls(obs)
   if obs.dead or obs.ghost then return false end
   if gear_up(obs) or talents.spend(obs) or talents.arm(obs) then return true end
   if class.known(obs) then return class.rest(obs) end
@@ -262,6 +342,7 @@ end
 -- it, then most hurt, then nearest. The one we are already on gets a bonus,
 -- so a target is not dropped for a marginally better one.
 function M.pick(obs, is_enemy, range)
+  M.rolls(obs)
   local on = {}
   for _, unit in ipairs(obs.units) do
     if unit.is_player and unit.target and not unit.dead and not is_enemy(unit) then
@@ -284,6 +365,7 @@ function M.pick(obs, is_enemy, range)
 end
 
 function M.fight(obs, enemy)
+  M.rolls(obs)
   memory.goal = nil
   if class.fight(obs, enemy) then return end
   local caster = CASTER[obs.class]
