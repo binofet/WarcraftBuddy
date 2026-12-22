@@ -717,6 +717,9 @@ function M.step(obs, keep, reach)
   end
   local npc = m.npcs[job.entry]
   if not npc or npc.map ~= obs.map then m.job = nil return false end
+  -- Found in an enemy camp on the way: not a step further (Elnfay died twice
+  -- more walking on to Defias Profiteer after seeing his camp).
+  if npc.camp then return give_up(obs, job, "he stands in an enemy camp") end
   if obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
   local unit
   for _, u in ipairs(obs.units) do
