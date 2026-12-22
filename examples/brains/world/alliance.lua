@@ -35,6 +35,9 @@ local side = {
   },
 }
 
+-- Our own characters, who share a purse by post (errands.lua).
+include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
+
 -- Teldrassil has no way off on foot: from there, no mainland town.
 local island_hubs = {}
 for _, hub in ipairs(side.all_hubs) do
@@ -93,4 +96,4 @@ end
 
 -- Who groups with whom is band.lua's.
 function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) end
+function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end

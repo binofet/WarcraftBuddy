@@ -311,7 +311,17 @@ end
 
 function M.see(obs)
   local m = state()
+  m.tick = obs.tick
   look_up(obs, m)
+  if obs.tick % 8 == 0 then
+    local p = post_state(m)
+    for _, o in ipairs(obs.objects) do
+      if o.type == MAILBOX then
+        local key = obs.map .. ":" .. math.floor(o.x / 20) .. ":" .. math.floor(o.y / 20)
+        if not p.boxes[key] then p.boxes[key] = { key = key, map = obs.map, x = o.x, y = o.y, z = o.z } end
+      end
+    end
+  end
   for _, u in ipairs(obs.units) do
     if u.entry ~= 0 and not u.hostile and not u.dead and not u.is_player then
       local teaches, mends, sells = bit(u.npc_flags, CLASS_TRAINER) and bit(u.npc_flags, TRAINER), bit(u.npc_flags, REPAIRS), bit(u.npc_flags, VENDOR)
@@ -744,6 +754,119 @@ local function trade(obs, job, npc, unit, keep)
   return buy(obs, job, npc)
 end
 
+
+-- The family purse. A character too poor to mend its gear asks the others
+-- (M.family, names of our own characters); one with plenty mails it money at
+-- the next mailbox it knows, and says so; the poor one takes it at its own.
+-- Elndan (warrior 17) and Elnbel (priest 16) had under a silver each, every
+-- piece broken, and died again for it, while Elnhil carried 170 silver.
+M.family = M.family or {}
+local ASK, SENT = "purse:ask ", "purse:sent"
+local MAILBOX = 19
+
+local function post_state(m)
+  m.post = m.post or { boxes = {}, owed = {} }
+  return m.post
+end
+
+local function now() return state().tick or 0 end
+
+function M.heard(peer, text)
+  local m = state()
+  local p = post_state(m)
+  if string.sub(text, 1, #ASK) == ASK then
+    if p.asking then return end                       -- Poor ourselves (or our own ask).
+    local copper = tonumber(string.sub(text, #ASK + 1))
+    if copper and copper > 0 then p.owed[string.lower(peer)] = { copper = copper, at = now() } end
+  elseif text == SENT then
+    p.expect = now()
+  end
+end
+
+local function nearest_box(obs, p, within)
+  local best, least
+  for _, b in pairs(p.boxes) do
+    if b.map == obs.map then
+      local d = travel.distance(obs, b)
+      if d <= within and (not least or d < least) then best, least = b, d end
+    end
+  end
+  return best
+end
+
+local function box_here(obs)
+  for _, o in ipairs(obs.objects) do
+    if o.type == MAILBOX and o.distance < 6 then return o end
+  end
+end
+
+-- Walk to the nearest known mailbox; true while going, the box when there.
+local function to_box(obs, p, within)
+  local b = nearest_box(obs, p, within)
+  if not b then return nil end
+  local here = box_here(obs)
+  if here then if obs.moving then wb.stop() end return here end
+  local how = travel.to(obs, b, 3)
+  if how == "stuck" or how == "there" then
+    p.boxes[b.key] = nil                               -- Not there, or no way: forget it.
+    return nil
+  end
+  return true
+end
+
+-- True while busy with the post.
+local function post(obs, m)
+  if not (wb.mail_send and wb.mail_list and wb.mail and wb.mail_take) then return false end
+  local p = post_state(m)
+  -- Poor: every piece worn down and too little to mend it, or a repair refused.
+  local arm, least = condition(obs)
+  local poor = (m.unpaid or least < 0.3) and obs.money < obs.level * obs.level * 5
+  p.asking = poor or nil
+  if poor and #M.family > 0 and obs.tick - (p.asked or -1e9) > 6000 then
+    p.asked = obs.tick
+    local copper = obs.level * obs.level * 10
+    for _, name in ipairs(M.family) do wb.tell(string.lower(name), ASK .. copper) end
+    wb.log(string.format("asking the family for %d copper", copper))
+  end
+  if wb.mail_waiting and wb.mail_waiting() and poor then p.expect = p.expect or obs.tick end
+  -- Owed to a poor one: send when a mailbox is near.
+  for name, debt in pairs(p.owed) do
+    if obs.tick - debt.at > 14400 or obs.tick < debt.at then p.owed[name] = nil
+    elseif obs.money >= debt.copper + 30 + obs.level * obs.level * 20 then
+      local box = to_box(obs, p, 300)
+      if box == true then return true end
+      if box then
+        local ok, why = wb.mail_send(box.guid, name:sub(1, 1):upper() .. name:sub(2), "For repairs", "", debt.copper)
+        wb.log(ok and string.format("sent %s %d copper", name, debt.copper) or ("cannot send: " .. tostring(why)))
+        if ok then wb.tell(name, SENT) end
+        p.owed[name] = nil
+        return true
+      end
+    end
+  end
+  -- Money waiting for us: take it at a mailbox.
+  if p.expect then
+    if obs.tick - p.expect > 4800 or obs.tick < p.expect then p.expect, p.listed = nil, nil return false end
+    local box = to_box(obs, p, 900)
+    if box == true then return true end
+    if not box then return false end
+    if not p.listed then p.listed = obs.tick wb.mail_list(box.guid) return true end
+    if obs.tick - p.listed < 12 then return true end
+    for _, mail in ipairs(wb.mail() or {}) do
+      if mail.type == 0 and (mail.money or 0) > 0 and (mail.cod or 0) == 0 and not (p.taken and p.taken[mail.id]) then
+        p.taken = p.taken or {}
+        p.taken[mail.id] = true
+        wb.mail_take(box.guid, mail.id)
+        wb.log(string.format("taking %d copper from the post", mail.money))
+        p.listed = obs.tick - 8                        -- The next one after a moment.
+        return true
+      end
+    end
+    p.expect, p.listed = nil, nil
+  end
+  return false
+end
+
 function M.step(obs, keep, reach)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then return false end
@@ -751,6 +874,7 @@ function M.step(obs, keep, reach)
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
   local job = m.job
+  if not job and post(obs, m) then return true end
   if not job then
     if memory.trades and memory.trades.job then return trades.step(obs, reach) end
     if obs.tick % 4 ~= 0 then return false end
