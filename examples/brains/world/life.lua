@@ -175,6 +175,17 @@ local function recover(obs)
     return
   end
   if s.spot and obs.moving and obs.tick - s.spot.at < 80 then return end
+  -- The ground round the body far above us (wb.ground_levels, from the spawn
+  -- data, sees the stealthed too: Dunnus by Syndicate Spies of 36): the healer.
+  if not s.ground_said and wb.ground_levels then
+    local _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, M.side and M.side.faction or "horde")
+    if top and top > obs.level + 4 then
+      s.ground_said = true
+      wb.log(string.format("the body lies among creatures of level %d: to the spirit healer", top))
+      s.crowded = true
+      return
+    end
+  end
   if s.spot and obs.level <= 10 and clear(obs.x, obs.y) < 12 then      -- No room anywhere: the healer after all.
     s.again = true
     return
@@ -578,7 +589,7 @@ local function live(obs, side)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
-  s.crowded = nil
+  s.crowded, s.ground_said = nil, nil
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end

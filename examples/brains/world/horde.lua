@@ -12,6 +12,7 @@ local travel = include("travel")
 -- Towns with quests, and the levels they are for. Every one was checked to be
 -- walkable from the starting zone on its map.
 local side = {
+  faction = "horde",
   home = {
     [2] = { map = 1, x = -618, y = -4251, z = 38 }, [8] = { map = 1, x = -618, y = -4251, z = 38 },
     [6] = { map = 1, x = -2917, y = -257, z = 52 }, [5] = { map = 0, x = 1676, y = 1678, z = 121 },
