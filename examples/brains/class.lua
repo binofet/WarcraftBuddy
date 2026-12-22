@@ -147,6 +147,13 @@ local function settle()
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
       if last.reason == 134 and on then wb.face_unit(on) end
       -- No line of sight from here: close in on it for a few seconds.
+      -- No target of ours at all, says the server (a mount on show at a vendor,
+      -- a creature that cannot be attacked): class.avoided reports it to the
+      -- policy for ten minutes.
+      if last.reason == 12 and on and on ~= obs.guid then
+        memory.avoid = memory.avoid or {}
+        memory.avoid[on] = obs.tick + 2400
+      end
       if last.reason == 47 and on then
         local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
         memory.blind = { guid = on, tick = obs.tick, n = n + 1 }
