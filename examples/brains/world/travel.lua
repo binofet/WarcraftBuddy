@@ -82,20 +82,86 @@ function M.beware(obs, foes)
   end
 end
 
+-- How a closed place stands with our routes. Kept here, not on the fall
+-- itself: quest.lua keeps the falls across restarts, and ticks start over
+-- (a pass or a refusal stamped before a restart held for hours after it).
+-- `since` is in seconds played (wb.played), kept across restarts under k.travel.
+local WALL_FOR = 1800         -- a closed place refuses routes for half an hour played, then bends them only
+local function wall(f)
+  local s = state()
+  if not s.walls then
+    s.walls = {}
+    local k = wb.kept and wb.kept() or {}
+    for key, since in pairs(type(k.travel) == "table" and type(k.travel.walls) == "table" and k.travel.walls or {}) do
+      if type(since) == "number" then s.walls[key] = { since = since } end
+    end
+  end
+  local key = string.format("%d:%d:%d", f.map or 0, math.floor(f.x / 10), math.floor(f.y / 10))
+  local w = s.walls[key]
+  if not w then w = {} s.walls[key] = w end
+  return w, key
+end
+
+local function played()
+  if not wb.played then return nil end
+  local total = wb.played()
+  return total
+end
+
+local function keep_walls()
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  k.travel = type(k.travel) == "table" and k.travel or {}
+  k.travel.walls = {}
+  local n = 0
+  for key, w in pairs(state().walls or {}) do
+    if w.since and n < 64 then k.travel.walls[key], n = w.since, n + 1 end
+  end
+  wb.keep(k)
+end
+
+-- True when the closed place still refuses routes: not passed for now, and
+-- not refusing for longer than WALL_FOR played.
+local function walls_us(obs, f)
+  local w = wall(f)
+  if w.pass and obs.tick >= w.pass - 1200 and obs.tick < w.pass then return false end
+  local now = played()
+  if now and w.since and now - w.since > WALL_FOR then return false end
+  return true
+end
+
+-- Whether a route passes within `near` yards of a point.
+local function passes(obs, points, x, y, near)
+  local ax, ay = obs.x, obs.y
+  for _, p in ipairs(points) do
+    local lx, ly = p[1] - ax, p[2] - ay
+    local t = ((x - ax) * lx + (y - ay) * ly) / math.max(lx * lx + ly * ly, 0.01)
+    t = math.max(0, math.min(1, t))
+    if flat(ax + t * lx, ay + t * ly, x, y) < near then return true end
+    ax, ay = p[1], p[2]
+  end
+  return false
+end
+
 -- The closed place a route leads through, having found no way round. Not one
 -- we stand in already, nor one we are going to: that is the caller's to judge.
 local function through(obs, points, place)
   for _, f in ipairs(closed(obs)) do
-    if not (f.pass and obs.tick < f.pass) and flat(obs.x, obs.y, f.x, f.y) > TOO_NEAR and
-       flat(place.x, place.y, f.x, f.y) > TOO_NEAR then
-      local ax, ay = obs.x, obs.y
-      for _, p in ipairs(points) do
-        local lx, ly = p[1] - ax, p[2] - ay
-        local t = ((f.x - ax) * lx + (f.y - ay) * ly) / math.max(lx * lx + ly * ly, 0.01)
-        t = math.max(0, math.min(1, t))
-        if flat(ax + t * lx, ay + t * ly, f.x, f.y) < TOO_NEAR then return f end
-        ax, ay = p[1], p[2]
-      end
+    if walls_us(obs, f) and flat(obs.x, obs.y, f.x, f.y) > TOO_NEAR and
+       flat(place.x, place.y, f.x, f.y) > TOO_NEAR and passes(obs, points, f.x, f.y, TOO_NEAR) then
+      return f
+    end
+  end
+end
+
+-- Where we died at this level (once or more) that a route passes near: for
+-- errands, which need not walk past it (Dunbel, 16, died twice on a 900 yd
+-- walk to a trader through pairs of creatures).
+function M.past_falls(obs, points)
+  for _, f in ipairs(memory.quest and memory.quest.falls or {}) do
+    if (f.times or 0) >= 1 and obs.level <= f.level and f.map == obs.map and
+       flat(obs.x, obs.y, f.x, f.y) > TOO_NEAR and passes(obs, points, f.x, f.y, TOO_NEAR) then
+      return f
     end
   end
 end
@@ -236,10 +302,28 @@ function M.to(obs, place, within)
           -- the same: a walled-in character earns nothing, worse than one risky
           -- crossing (Elnbel, by Sentinel Hill, with the only road closed). The
           -- count once was twenty, reached in seconds by one and never by another.
-          if obs.tick - (f.refused_at or -1e9) >= 120 then
-            f.refused, f.refused_at = (f.refused or 0) + 1, obs.tick
+          local w = wall(f)
+          if not w.since then w.since = played() keep_walls() end
+          if obs.tick < (w.refused_at or 0) then w.refused_at = nil end
+          if obs.tick - (w.refused_at or -1e9) >= 120 then
+            w.refused, w.refused_at = (w.refused or 0) + 1, obs.tick
           end
-          if f.refused >= 4 then f.refused, f.pass = 0, obs.tick + 1200 end
+          -- Every way out refused: three different goals within half a minute
+          -- (Dunsyn, 15, refused four hunting spots in a row, 24 times in twenty
+          -- minutes, all within 150 yd). Through it now, not after two minutes.
+          s.refusals = s.refusals or {}
+          local goal = string.format("%.0f:%.0f", place.x / 10, place.y / 10)
+          local goals, fresh = { [goal] = true }, { { goal = goal, at = obs.tick } }
+          for _, r in ipairs(s.refusals) do
+            if obs.tick >= r.at and obs.tick - r.at < 120 and r.goal ~= goal then goals[r.goal] = true fresh[#fresh + 1] = r end
+          end
+          s.refusals = fresh
+          local distinct = 0
+          for _ in pairs(goals) do distinct = distinct + 1 end
+          if (w.refused or 0) >= 4 or distinct >= 3 then
+            w.refused, w.pass, s.refusals = 0, obs.tick + 1200, {}
+            wb.log(string.format("every way out refused: through %.0f %.0f for five minutes", f.x, f.y))
+          end
           wb.log(string.format("no way round %.0f %.0f to %.0f %.0f", f.x, f.y, place.x, place.y))
           if obs.moving then wb.stop() end
           s.x = nil
