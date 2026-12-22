@@ -493,10 +493,20 @@ end
 local REACH = { train = 900, sell = 900, repair = 1500, ammo = 700, bag = 200, arms = 500, food = 200, drink = 200 }
 local NEARBY = 45
 
+-- Up where we cannot walk: Thunder Bluff's mesas, reached only by lift
+-- (the same box as quest.lua's).
+local OUT_OF_REACH = { { map = 1, x1 = -1500, x2 = -950, y1 = -350, y2 = 350, z = 80 } }
+local function out_of_reach(npc)
+  for _, b in ipairs(OUT_OF_REACH) do
+    if npc.map == b.map and npc.x > b.x1 and npc.x < b.x2 and npc.y > b.y1 and npc.y < b.y2 and (npc.z or 0) > b.z then return true end
+  end
+  return false
+end
+
 local function choose(obs, wanted, cap)
   local m, best, score = state(), nil, nil
   for entry, npc in pairs(m.npcs) do
-    if npc.map == obs.map and not npc.camp and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
+    if npc.map == obs.map and not npc.camp and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
         local reach = how == "weak" and NEARBY or (how == "urgent" and (need == "food" or need == "drink") and 900) or REACH[need]
@@ -751,7 +761,11 @@ function M.step(obs, keep, reach)
     wb.log("errand: " .. table.concat(why, ", ") .. " at " .. (job.name or npc.entry))
   end
   local npc = m.npcs[job.entry]
-  if not npc or npc.map ~= obs.map then m.job = nil return false end
+  if not npc or npc.map ~= obs.map then
+    wb.log(string.format("errand to %s ended: %s", job.name or job.entry, npc and "another map" or "forgotten"))
+    m.job = nil
+    return false
+  end
   -- Found in an enemy camp on the way: not a step further (Elnfay died twice
   -- more walking on to Defias Profiteer after seeing his camp).
   if npc.camp then return give_up(obs, job, "he stands in an enemy camp") end
