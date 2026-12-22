@@ -36,6 +36,11 @@ local function state()
   local m = memory.errands or {}
   memory.errands = m
   m.npcs, m.cool, m.bad, m.tried = m.npcs or {}, m.cool or {}, m.bad or {}, m.tried or {}
+  -- Trainers struck off by one slow reply, before silences were counted: ask again.
+  if not m.mute then
+    m.mute = {}
+    for entry, n in pairs(m.npcs) do if n.teaches then m.bad[entry] = nil end end
+  end
   return m
 end
 
@@ -537,9 +542,14 @@ local function take_lesson(obs, job, unit)
     return true
   end
   if not list or list.npc ~= unit.guid or #list.spells == 0 then
-    if obs.tick - job.asked < 20 then return true end
-    -- No answer: this one teaches some other class.
-    m.bad[job.entry] = true
+    if obs.tick - job.asked < 40 then return true end
+    -- No answer in ten seconds. Trainers are found by our own class, so this
+    -- is lag more often than a stranger: three silences before striking him
+    -- off (Dunsyn's one trainer near Silverpine was struck off for good by a
+    -- slow reply, and it went untrained from level 6 to 11).
+    m.mute[job.entry] = (m.mute[job.entry] or 0) + 1
+    wb.log(string.format("no answer from %s (%d)", job.name or job.entry, m.mute[job.entry]))
+    if m.mute[job.entry] >= 3 then m.bad[job.entry] = true end
     job.wanted.train = nil
     return true
   end
@@ -800,16 +810,19 @@ function M.rest(obs)
     if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
        (not near or u.distance < near.distance) then near = u end
   end
-  -- Only before eating: walking off spoils the meal, and the rest keeps its
-  -- one clock (Elnmir rested 64% of a window among the Gnarlpine).
-  if near and not r.ate and (r.moves or 0) < 3 then
+  -- Once eating, only for one that comes close: walking off spoils the meal
+  -- (Elnmir rested 64% of a window among the Gnarlpine), but a wanderer
+  -- arriving mid-meal kills (Dunnus died twice resting at 63-76% to Arcane
+  -- Reavers on their rounds). The rest keeps its one clock.
+  if near and r.ate and not (near.distance < 25 and near.level >= obs.level - 2) then near = nil end
+  if near and (r.moves or 0) < 3 then
     r.moves = (r.moves or 0) + 1
     local dx, dy = obs.x - near.x, obs.y - near.y
     local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
     local go = 45 - d
     wb.move_to(obs.x + dx / d * go, obs.y + dy / d * go, obs.z)
     r.away = obs.tick + 24
-    wb.log(string.format("resting away from %s (%.0f yd)", near.name or near.entry, near.distance))
+    wb.log(string.format("%s away from %s (%.0f yd)", r.ate and "standing up and" or "resting", near.name or near.entry, near.distance))
     return true
   end
   if obs.moving then wb.stop() return true end
