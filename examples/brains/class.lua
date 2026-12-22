@@ -330,7 +330,7 @@ function c.cast(name, target, opts)
     return true
   end
   if opts and opts.repeating then
-    memory.repeating = s.id
+    memory.repeating, memory.repeated_at = s.id, obs.tick
     wb.cast(s.id, unit and unit.guid or obs.guid)
     return true
   end
@@ -481,6 +481,26 @@ function c.back_off(yards)
   if d < 0.1 then return false end
   memory.backed = obs.tick
   wb.move_to(obs.x + dx / d * yards, obs.y + dy / d * yards, obs.z)
+  return true
+end
+
+-- Shoots the wand at `unit` (the enemy by default), if one is worn: it costs no
+-- mana, for a caster that has run out. Pressed once, it repeats by itself until
+-- another press or a new target; until then this only says it is shooting.
+function c.wand(unit)
+  unit = unit or enemy
+  if not unit or not unit.hostile or not c.known("Shoot") then return false end
+  local worn = false
+  for _, it in ipairs(obs.items or {}) do
+    if it.worn and it.slot == 17 and it.inventory_type == 26 then worn = true end
+  end
+  if not worn then return false end
+  local w = memory.wand
+  -- Still shooting: same target, nothing pressed since (a press stops it), and not long ago.
+  if w and w.guid == unit.guid and obs.tick >= w.tick and obs.tick - w.tick < 40 and memory.pressed_at == w.after then return true end
+  local after = memory.pressed_at
+  if not c.cast("Shoot", unit, { repeating = true }) then return false end
+  if memory.repeated_at == obs.tick then memory.wand = { guid = unit.guid, tick = obs.tick, after = after } end
   return true
 end
 
