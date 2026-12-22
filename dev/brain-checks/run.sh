@@ -39,4 +39,5 @@ check "a hunter with no pet tames one" "$here/tame.lua"
 check "advice waits while closing in" "$here/advice.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
+check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
 exit $bad
