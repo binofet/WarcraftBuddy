@@ -262,9 +262,10 @@ local function attacker(obs)
 end
 
 local function engage(obs, unit)
-  -- Not to be attacked (flag 0x2) or not to be selected (0x100): a vendor's
-  -- display mounts, say. Whatever chose it, pass it by.
-  if not unit.is_player and (math.floor(unit.unit_flags / 2) % 2 == 1 or math.floor(unit.unit_flags / 256) % 2 == 1) then
+  -- Not attackable (0x2), immune to players (0x100) or not selectable
+  -- (0x2000000): a vendor's display mounts, say. Whatever chose it, pass it by.
+  local f = unit.unit_flags
+  if not unit.is_player and (math.floor(f / 2) % 2 == 1 or math.floor(f / 256) % 2 == 1 or math.floor(f / 33554432) % 2 == 1) then
     memory.quest.wrong[unit.guid] = obs.tick + 2400
     return false
   end
