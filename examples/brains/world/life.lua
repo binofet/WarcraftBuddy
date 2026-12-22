@@ -61,7 +61,11 @@ local function recover(obs)
       memory.stats.deaths = memory.stats.deaths + 1
       worn(1)
       quest.fell(obs)
-      wb.log("died at level " .. obs.level)
+      s.graves = s.graves or {}
+      table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
+      if #s.graves > 6 then table.remove(s.graves, 1) end
+      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f%s", obs.level, obs.map, obs.x, obs.y, obs.z,
+                           obs.in_combat and "" or ", out of combat"))
     end
     wb.release()
     return
@@ -86,9 +90,15 @@ local function recover(obs)
     s.haven = false
     local fell = corpse or obs
     if s.falls and #s.falls >= 3 and obs.tick - s.falls[1] < 2400 then
+      s.bad_havens = s.bad_havens or {}
       for _, p in ipairs(wb.spawns and wb.spawns(SPIRIT_HEALER, 12) or {}) do
-        if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 then
-          s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z }
+        local near_grave = false                  -- Not back to where we died before either.
+        for _, g in ipairs(s.graves or {}) do
+          if g.map == obs.map and math.sqrt((p.x - g.x) ^ 2 + (p.y - g.y) ^ 2) < 200 then near_grave = true end
+        end
+        local key = math.floor(p.x) .. ":" .. math.floor(p.y)
+        if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 and not near_grave and not s.bad_havens[key] then
+          s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key }
           wb.log(string.format("dying here again and again: to the spirit healer at %.0f %.0f", p.x, p.y))
           break
         end
@@ -115,6 +125,11 @@ local function recover(obs)
     local spot = haven or wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
     if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
       if walk(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 4) == "going" then return end
+      if haven then                       -- No way there: the next one far enough off.
+        s.bad_havens[haven.key], s.haven = true, nil
+        wb.log("no way to that spirit healer")
+        return
+      end
       s.no_healer = true
     end
   end
@@ -387,7 +402,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven = nil, nil, nil, nil, nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
