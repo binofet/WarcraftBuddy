@@ -385,7 +385,10 @@ local function settle(obs, side)
     -- The receipt settles within half a second and newer errands push it out
     -- of the four kept: read it on each tick while it is there.
     for _, e in ipairs(obs.errands) do
-      if e.id == job.id then job.said = string.format("errand %d %s code %d", e.id, e.stage, e.code) end
+      if e.kind == "bind" and (not job.id or e.id >= job.id) then
+        job.id = e.id                                   -- wb.bind answers true, not the errand's id.
+        job.said = string.format("errand %d %s code %d", e.id, e.stage, e.code)
+      end
     end
     if obs.tick - job.at < 40 then return true end      -- Ten seconds for the server's answer.
     s.settling = nil
@@ -418,9 +421,9 @@ local function settle(obs, side)
         return true
       end
       if obs.moving then wb.stop() return true end
-      local id = wb.bind(inn.guid)
-      wb.log("making " .. hub.name .. " home at " .. (inn.name or "the inn"))
-      s.settling = { hub = hub, at = obs.tick, id = id }
+      local ok, why = wb.bind(inn.guid)
+      wb.log("making " .. hub.name .. " home at " .. (inn.name or "the inn") .. (ok and "" or (": refused, " .. tostring(why))))
+      s.settling = { hub = hub, at = obs.tick, said = not ok and ("refused: " .. tostring(why)) or nil }
       return true
     end
   end
@@ -494,6 +497,19 @@ local function live(obs, side)
   if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
   if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  -- Resurrection Sickness: three-quarters of our strength gone for up to ten
+  -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
+  -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then
+      if obs.moving then wb.stop() end
+      if obs.tick - (s.sick_said or -9999) > 2400 then
+        s.sick_said = obs.tick
+        wb.log("sitting out Resurrection Sickness")
+      end
+      return "rest"
+    end
+  end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
