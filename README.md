@@ -19,7 +19,9 @@ A spectator can follow the same events without taking control.
 
 You supply the realm, an account and any required game data. The repository
 does not include a realm or a graphical game client. Use a separate test
-account. Keep credentials and recordings outside the checkout.
+account. The ignore rules exclude private key formats by default. Check
+`git status --ignored` if an intentional public fixture is missing.
+Keep credentials and recordings outside the checkout.
 
 ## Status
 
@@ -279,8 +281,8 @@ build/wb chars "$cfg"
 ```
 
 Create a character only if needed. Run the character in one terminal
-and use the control commands in another from the same build directory's
-parent. Substitute your own character name for Thrall.
+and use the control commands in another. Run both from the repository
+root. Substitute your own character name for Thrall.
 
 ```sh
 build/wb create "$cfg" Thrall orc shaman male
