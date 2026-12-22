@@ -372,6 +372,64 @@ local function next_hub(obs, side, new)
   return best
 end
 
+-- In a town of our level whose inn is not our home: make it home, so the
+-- hearthstone brings us back here and not to the start (Dunhil, hearthed to
+-- Camp Narache from the Barrens, died five times walking back). A refusal
+-- or no answer: the town waits twenty minutes.
+local function settle(obs, side)
+  if not (wb.bind and wb.home) then return false end
+  local s = store()
+  s.settled = s.settled or {}
+  local job = s.settling
+  if job then
+    -- The receipt settles within half a second and newer errands push it out
+    -- of the four kept: read it on each tick while it is there.
+    for _, e in ipairs(obs.errands) do
+      if e.kind == "bind" and (not job.id or e.id >= job.id) then
+        job.id = e.id                                   -- wb.bind answers true, not the errand's id.
+        job.said = string.format("errand %d %s code %d", e.id, e.stage, e.code)
+      end
+    end
+    if obs.tick - job.at < 40 then return true end      -- Ten seconds for the server's answer.
+    s.settling = nil
+    local said = job.said or "no receipt"
+    local m, x, y = wb.home()
+    if m == job.hub.map and x and math.abs(x - job.hub.x) + math.abs(y - job.hub.y) < 300 then
+      wb.log("home is now " .. job.hub.name .. " (" .. said .. ")")
+    else
+      s.settled[job.hub.name] = obs.tick + 4800
+      wb.log("could not make " .. job.hub.name .. " home (" .. said .. ")")
+    end
+    return false
+  end
+  if obs.in_combat then return false end
+  local m, hx, hy = wb.home()
+  if not m then return false end
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to
+       and math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120
+       and not (m == hub.map and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300)
+       and obs.tick >= (s.settled[hub.name] or 0) then
+      local inn
+      for _, unit in ipairs(obs.units) do
+        if not unit.is_player and not unit.dead and math.floor((unit.npc_flags or 0) / 65536) % 2 == 1
+           and (not inn or unit.distance < inn.distance) then inn = unit end
+      end
+      if not inn then return false end
+      if inn.distance > 4 then
+        if not obs.moving then wb.approach(inn.guid, 3) end
+        return true
+      end
+      if obs.moving then wb.stop() return true end
+      local ok, why = wb.bind(inn.guid)
+      wb.log("making " .. hub.name .. " home at " .. (inn.name or "the inn") .. (ok and "" or (": refused, " .. tostring(why))))
+      s.settling = { hub = hub, at = obs.tick, said = not ok and ("refused: " .. tostring(why)) or nil }
+      return true
+    end
+  end
+  return false
+end
+
 -- The first time in a town, and again three levels later: gather its quests
 -- before leaving with the first one.
 local function survey(obs, side)
@@ -439,9 +497,23 @@ local function live(obs, side)
   if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
   if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
+  -- Resurrection Sickness: three-quarters of our strength gone for up to ten
+  -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
+  -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then
+      if obs.moving then wb.stop() end
+      if obs.tick - (s.sick_said or -9999) > 2400 then
+        s.sick_said = obs.tick
+        wb.log("sitting out Resurrection Sickness")
+      end
+      return "rest"
+    end
+  end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
+  if settle(obs, side) then return "errand" end
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
@@ -471,7 +543,26 @@ local function live(obs, side)
   if not s.band or obs.tick - (s.band_at or 0) > 480 then s.band, s.band_at = 1, obs.tick end
   if quest.graze(obs, walk, bands[s.band] or nil) then return "explore" end
   if s.band < #bands then s.band = s.band + 1 return "explore" end
-  s.anchor = s.anchor or { x = obs.x, y = obs.y, z = obs.z }
+  -- Explore round the nearest known spawn of a creature that still gives
+  -- something, not round the ledge we stand on: after a restart the spots
+  -- are relearned there (Elnmir, 0 xp on Teldrassil's ledges). Again every ten minutes.
+  if not s.anchor or obs.tick - (s.anchor_at or 0) > 2400 then
+    s.anchor_at = obs.tick
+    s.anchor = { x = obs.x, y = obs.y, z = obs.z }
+    local grey = obs.level - 5 - math.floor(obs.level / 10)
+    local least
+    for entry, spots in pairs((memory.quest or {}).spots or {}) do
+      if spots.level and spots.level > grey and spots.level <= obs.level + 1 then
+        for _, p in ipairs(wb.spawns and wb.spawns(entry, 4) or {}) do
+          local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+          if (p.map == nil or p.map == obs.map) and d > 100 and d < 1500 and (not least or d < least) then
+            s.anchor, least = { x = p.x, y = p.y, z = p.z }, d
+          end
+        end
+      end
+    end
+    if least then wb.log(string.format("exploring round known creatures at %.0f %.0f", s.anchor.x, s.anchor.y)) end
+  end
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
 end
@@ -489,6 +580,15 @@ local function witness(obs)
     if f and f.most then
       wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
         obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
+      -- The last presses, for a death that makes no sense (Dundan, 17, to a quilboar of 7).
+      local last = {}
+      local ps = obs.presses or {}
+      for i = math.max(1, #ps - 7), #ps do
+        local p = ps[i]
+        local row = p.spell and wb.spell(p.spell)
+        last[#last + 1] = string.format("%s:%s%s", row and row.name or p.spell or "?", p.stage or "?", p.reason_name and p.reason_name ~= "" and ("/" .. p.reason_name) or "")
+      end
+      wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
     s.fight = nil
