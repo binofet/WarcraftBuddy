@@ -502,6 +502,19 @@ local function live(obs, side)
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then
+      -- Not among those that killed us (Duntok sat down by the raptors and
+      -- died in 5 s): away from the nearest hostile first.
+      local near
+      for _, unit in ipairs(obs.units) do
+        if unit.hostile and not unit.dead and not unit.is_player and unit.level >= obs.level - 8 and unit.distance < 40
+           and (not near or unit.distance < near.distance) then near = unit end
+      end
+      if near then
+        local dx, dy = obs.x - near.x, obs.y - near.y
+        local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+        local to = { map = obs.map, x = obs.x + dx / d * 50, y = obs.y + dy / d * 50, z = obs.z }
+        if walk(obs, to, 5) == "going" then return "rest" end
+      end
       if obs.moving then wb.stop() end
       if obs.tick - (s.sick_said or -9999) > 2400 then
         s.sick_said = obs.tick
