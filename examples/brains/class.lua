@@ -323,6 +323,7 @@ function c.cast(name, target, opts)
     wb.face_unit(unit.guid)
     return true
   end
+  if (f.cast_time > 0 or (opts and opts.still)) and memory.walked == obs.tick then return false end
   if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
@@ -330,7 +331,7 @@ function c.cast(name, target, opts)
     return true
   end
   if opts and opts.repeating then
-    memory.repeating = s.id
+    memory.repeating, memory.repeated_at = s.id, obs.tick
     wb.cast(s.id, unit and unit.guid or obs.guid)
     return true
   end
@@ -481,6 +482,40 @@ function c.back_off(yards)
   if d < 0.1 then return false end
   memory.backed = obs.tick
   wb.move_to(obs.x + dx / d * yards, obs.y + dy / d * yards, obs.z)
+  return true
+end
+
+-- Shoots the wand at `unit` (the enemy by default), if one is worn: it costs no
+-- mana, for a caster that has run out. Pressed once, it repeats by itself until
+-- another press or a new target; until then this only says it is shooting.
+function c.wand(unit)
+  unit = unit or enemy
+  if not unit or not unit.hostile or not c.known("Shoot") then return false end
+  local worn = false
+  for _, it in ipairs(obs.items or {}) do
+    if it.worn and it.slot == 17 and it.inventory_type == 26 then worn = true end
+  end
+  if not worn then return false end
+  local w = memory.wand
+  -- Still shooting: same target, nothing pressed since (a press stops it), and not long ago.
+  if w and w.guid == unit.guid and obs.tick >= w.tick and obs.tick - w.tick < 40 and memory.pressed_at == w.after then return true end
+  local after = memory.pressed_at
+  if not c.cast("Shoot", unit, { repeating = true }) then return false end
+  if memory.repeated_at == obs.tick then memory.wand = { guid = unit.guid, tick = obs.tick, after = after } end
+  return true
+end
+
+-- With no wand and no mana, the weapon: swings at `unit` once it is at our feet
+-- and has us as its target, rather than standing there (21 Dec, hw: a priest
+-- at 17% mana pressed nothing for 20 s and died). At most every two seconds.
+function c.swing(unit)
+  unit = unit or enemy
+  if not unit or not unit.hostile or unit.distance > 5 or not unit.targeting_me then return false end
+  if obs.attacking and obs.attack_target == unit.guid then return true end
+  local at = memory.swing
+  if at and obs.tick >= at and obs.tick - at < 8 then return true end
+  memory.swing = obs.tick
+  wb.attack(unit.guid)
   return true
 end
 
@@ -679,6 +714,10 @@ function M.fight(o, e)
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
+  -- Coming at us and already in reach of our spell: stand and cast. A walk
+  -- ordered now would carry the next cast, which the server refuses (51) (21 Dec,
+  -- hw: a mage lost its second Frostbolt on every pull this way).
+  if c.closing and ranged and e.moving and e.targeting_me and e.distance <= reach + 3.5 then c.closing = false end
   if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
   if not ranged then
@@ -715,6 +754,7 @@ function M.fight(o, e)
     local asked = was and was.guid == e.guid and was.asked or -100
     if not obs.moving or away then
       wb.approach(e.guid, ranged and reach - 4 or 2.5)
+      memory.walked = obs.tick   -- the walk shows from the next tick: no cast before then
       asked = obs.tick
     end
     memory.closing_on = { guid = e.guid, d = e.distance, asked = asked }

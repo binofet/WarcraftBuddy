@@ -55,6 +55,7 @@ function M.fight(c)
       or (not c.closing and (c.cast("Summon Water Elemental") or c.cast("Icy Veins")))
       or (frozen and (c.cast("Deep Freeze", e) or c.cast("Ice Lance", e)))
       or (c.mana < 0.1 and not melee and evocate(c))
+      or (c.mana < 0.1 and (c.wand(e) or c.swing(e)))
       or ((c.obs.moving or melee) and c.cast("Fire Blast", e))   -- in melee, an instant has no pushback
       or c.cast(M.nuke, e)
       or c.cast("Fire Blast", e)
