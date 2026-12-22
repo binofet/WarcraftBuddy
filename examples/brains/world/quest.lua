@@ -1260,8 +1260,18 @@ local function offered(obs, go)
     end
   end
   if not best or #obs.quests >= LOG_FULL then return false end
-  if go(obs, q.givers[best], 6) == "going" then return true end
   q.called = q.called or {}
+  local state = go(obs, q.givers[best], 6)
+  -- "Going" without a step for fifteen seconds: out of reach (Dunfay, Ebru's ledge).
+  local pin = q.offer_pin
+  if state ~= "going" or obs.moving or not pin or pin.entry ~= best then
+    q.offer_pin = { entry = best, tick = obs.tick }
+  elseif obs.tick - pin.tick > 60 then
+    wb.log("cannot reach " .. (q.givers[best].name or "a quest giver") .. " for its quests: later")
+    q.called[best], q.offer_pin = obs.tick + 2400, nil
+    return false
+  end
+  if state == "going" then return true end
   q.called[best] = obs.tick + 1200
   return true
 end
