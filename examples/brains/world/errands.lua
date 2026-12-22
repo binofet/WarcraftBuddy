@@ -789,6 +789,25 @@ function M.rest(obs)
     m.resting = r
   end
   if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
+  -- Not within reach of an enemy that could come or cast at us: Westfall's
+  -- Defias Pillagers killed Elnbel and Elnfay resting at 71% and 76% health.
+  -- Away from the nearest, three times at most; then rest where we stand.
+  if r.away and obs.tick < r.away then return true end
+  local near
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
+       (not near or u.distance < near.distance) then near = u end
+  end
+  if near and (r.moves or 0) < 3 then
+    r.moves = (r.moves or 0) + 1
+    local dx, dy = obs.x - near.x, obs.y - near.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+    local go = 45 - d
+    wb.move_to(obs.x + dx / d * go, obs.y + dy / d * go, obs.z)
+    r.away, r.since = obs.tick + 24, obs.tick
+    wb.log(string.format("resting away from %s (%.0f yd)", near.name or near.entry, near.distance))
+    return true
+  end
   if obs.moving then wb.stop() return true end
   if hp < 0.7 and mana > 0.4 and class.rest(obs) then return true end   -- a healer mends itself
   if obs.casting_spell then return true end
