@@ -6,6 +6,7 @@
 //   function on_message(peer, text) end   -- optional; another character's `wb.tell`
 //   function on_input(text) end           -- optional; `wb ctl <name> brain input <text>`
 //   function on_invite(name) end          -- optional; someone invited this character to a group
+//   function on_roll(source, slot, item, mask) end  -- optional; the group rolls for an item (mask: 1 need, 2 greed, 4 disenchant)
 //
 // and acts by calling wb.* functions, which carry out the action at once and
 // return its result (a press id for a cast, true otherwise; nil plus a
@@ -416,6 +417,19 @@ class LuaBrain final : public Brain {
     if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
     lua_pushlstring(L_, from.data(), from.size());
     call(1, sink);
+  }
+
+  void on_roll(uint64_t source, uint32_t slot, uint32_t item, uint8_t mask, ActionSink& sink) override {
+    if (!L_) return;
+    lua_getglobal(L_, "on_roll");
+    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
+    char text[20];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(source));
+    lua_pushstring(L_, text);
+    lua_pushnumber(L_, slot);
+    lua_pushnumber(L_, item);
+    lua_pushnumber(L_, mask);
+    call(4, sink);
   }
 
   bool input(std::string_view text, ActionSink& sink, std::string* error) override {
@@ -1135,6 +1149,18 @@ class LuaBrain final : public Brain {
     return 1;
   }
   static int l_dismount(lua_State* L) { return errand(L, kDismount, false, 0, 0); }
+  static int l_roll(lua_State* L) {   // wb.roll(source, slot, "need" | "greed" | "disenchant" | "pass"): our vote in a group roll.
+    Action a{};
+    a.kind = kRoll;
+    a.guid = check_guid(L, 1);
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 2));
+    std::string_view how = luaL_checkstring(L, 3);
+    a.param = how == "need" ? 1 : how == "greed" ? 2 : how == "disenchant" ? 3 : 0;
+    return finish(L, a);
+  }
+  static int l_set_pvp(lua_State* L) {   // wb.set_pvp(on): flag ourselves for player-versus-player combat, or ask to drop it.
+    return errand(L, kSetPvp, false, 0, lua_toboolean(L, 1) ? 1 : 0);
+  }
   static int l_set_ammo(lua_State* L) {   // wb.set_ammo(item id): what a bow or gun shoots.
     return errand(L, kSetAmmo, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
@@ -1630,7 +1656,7 @@ class LuaBrain final : public Brain {
         {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

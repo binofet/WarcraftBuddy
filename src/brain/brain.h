@@ -48,6 +48,8 @@ class Brain {
   virtual bool on_message(const bus::Message& /*message*/, ActionSink& /*sink*/) { return false; }
   // Someone invited this character to a group.
   virtual void on_invite(const std::string& /*from*/, ActionSink& /*sink*/) {}
+  // The group is rolling for an item: mask has 1 need, 2 greed, 4 disenchant allowed.
+  virtual void on_roll(uint64_t /*source*/, uint32_t /*slot*/, uint32_t /*item*/, uint8_t /*mask*/, ActionSink& /*sink*/) {}
   // Reloads the policy source, for brains that have one.
   virtual bool reload(std::string* error) { return *error = "this brain has nothing to reload", false; }
   // Structured input from the owner (`wb ctl <name> brain input <text>`).

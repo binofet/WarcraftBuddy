@@ -69,11 +69,14 @@ local function fact(id)
   return f or nil
 end
 
--- name -> the highest rank known. Rebuilt only when the spellbook grows.
+-- name -> the highest rank known. Rebuilt when the spellbook's size changes,
+-- and every half minute: a new rank replaces the old one without changing the
+-- size, and the server does not answer a press of a spell we no longer know.
+local book_tick
 local function refresh()
   local n = wb.spell_count()
-  if n == book_count then return end
-  book_count, book, mount = n, {}, nil
+  if n == book_count and obs.tick >= book_tick and obs.tick - book_tick < 120 then return end
+  book_count, book_tick, book, mount = n, obs.tick, {}, nil
   local fastest, mounts = -1, {}
   companions = {}
   for _, s in ipairs(wb.spellbook() or {}) do
@@ -579,6 +582,10 @@ end
 -- the server holds it until we are out of combat: what it refuses as not ready
 -- is asked for again half a minute later. Never from stealth.
 local HIDDEN = { "Stealth", "Vanish", "Prowl", "Shadowmeld" }
+local function hidden()
+  for _, name in ipairs(HIDDEN) do if c.has(name) then return true end end
+  return false
+end
 local function drink()
   local p = memory.potion
   if p and p.sent then
@@ -597,7 +604,7 @@ local function drink()
   end
   if c.hp > 0.35 or not obs.in_combat or c.waiting or not wb.use_item or is_mounted() then return false end
   if p and (p.sent or p.next and obs.tick < p.next and p.next - obs.tick < 1000) then return false end
-  for _, name in ipairs(HIDDEN) do if c.has(name) then return false end end
+  if hidden() then return false end
   local best = best_potion()
   if not best or wb.cooldown(best.spell) > 0 then return false end
   p = p or { used = 0, refused = 0 }
@@ -625,7 +632,17 @@ function M.fight(o, e)
   c.closing = e.distance > reach
   if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
-  if not ranged and obs.attack_target ~= e.guid then wb.attack(e.guid) end
+  if not ranged then
+    if obs.attack_target ~= e.guid then wb.attack(e.guid)
+    -- The server stopped our swing (after a Gouge, a stun, a stealth) and we
+    -- still name the target: swing again, at most every two seconds, unless
+    -- what holds it breaks on a blow.
+    elseif not obs.attacking and e.distance <= 6 and not (memory.swing and obs.tick >= memory.swing and obs.tick - memory.swing < 8)
+           and not brittle(e.guid) and not hidden() then
+      memory.swing = obs.tick
+      wb.attack(e.guid)
+    end
+  end
   local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
   -- Advice, then friends, before the next step: a step ordered now would cancel
   -- the cast.
