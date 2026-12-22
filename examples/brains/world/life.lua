@@ -473,9 +473,24 @@ local function earn(obs, side)
   return quest.explore(obs, walk, home, 300)
 end
 
+-- A step away from the nearest hostile within 40 yd that could hurt us.
+local function away(obs)
+  local near
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and unit.level >= obs.level - 8 and unit.distance < 40
+       and (not near or unit.distance < near.distance) then near = unit end
+  end
+  if not near then return false end
+  local dx, dy = obs.x - near.x, obs.y - near.y
+  local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+  local to = { map = obs.map, x = obs.x + dx / d * 50, y = obs.y + dy / d * 50, z = obs.z }
+  return walk(obs, to, 5) == "going"
+end
+
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
+  if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
@@ -489,19 +504,27 @@ local function live(obs, side)
   local friend = band.assist(obs)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if escape(obs) then return "rest" end
-  if loot(obs) then return "loot" end
+  -- Just back on our feet by the body, half healed: those that killed us
+  -- stand round it (Dundan and Dunhil died again within a minute, looting).
+  -- Step away and heal before looting or anything else.
+  local fresh = s.revived and obs.tick - s.revived < 480 and obs.health < 0.9 * obs.max_health
+  if fresh and away(obs) then return "rest" end
+  if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then return "loot" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
   -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
   if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
   if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
-  if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
-  -- Resurrection Sickness: three-quarters of our strength gone for up to ten
+  -- Before errands too: Dunbel walked to a mender sick, in broken gear, and a
+  -- bear of 12 killed it at 16. Resurrection Sickness: three-quarters of our strength gone for up to ten
   -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
   for _, a in ipairs(obs.auras or {}) do
     if a.spell == 15007 then
+      -- Not among those that killed us (Duntok sat down by the raptors and
+      -- died in 5 s): away from the nearest hostile first.
+      if away(obs) then return "rest" end
       if obs.moving then wb.stop() end
       if obs.tick - (s.sick_said or -9999) > 2400 then
         s.sick_said = obs.tick
@@ -510,6 +533,7 @@ local function live(obs, side)
       return "rest"
     end
   end
+  if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
