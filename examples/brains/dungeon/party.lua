@@ -1107,6 +1107,16 @@ function decide(obs)
                            (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0,
                            class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs)))
   end
+  -- In a group led by someone other than our leader (one left over when a
+  -- client came back): leave it, so that our leader's invitation can land.
+  if not leading and #obs.party > 0 and obs.tick % 20 == 0 then
+    local head = obs.is_leader and me or nil
+    for _, m in ipairs(obs.party) do if m.is_leader then head = string.lower(m.name) end end
+    if head and head ~= party[1] then
+      say(obs, "leaving a group led by " .. head)
+      wb.leave_party()
+    end
+  end
   if leading then
     if obs.dead or obs.ghost then
       if obs.map == here.map and not memory.died then count("wipes") end   -- without its tank the party falls back too
