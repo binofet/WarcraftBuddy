@@ -68,5 +68,27 @@ do
   class.fight(o(2, { { id = 1, spell = 101, stage = "failed", reason = 12 } }), raptor)
   expect(class.avoided(o(3), "raptor") == true, "refused as a bad target: avoided, for the policy to pass over")
   expect(class.avoided(o(3000), "raptor") == false, "and not for ever")
+
+  -- Our own pet, or a pet left over that is not hostile, is never fought.
+  local pressed = {}
+  local was = wb.cast
+  wb.cast = function(id, g) pressed[#pressed + 1] = tostring(g) return 1 end
+  wb.pet = function() return "f1400000a7000342", 3 end
+  wb.stop_attack = function() pressed[#pressed + 1] = "stop" end
+  local function try(u)
+    pressed = {}
+    local w = { guid = "me", class = 4, tick = 10, time = 2.5, level = 12, health = 200, max_health = 200, power = 100, max_power = 100, power_type = 3, base_mana = 0,
+                x = 0, y = 0, z = 0, in_combat = true, attack_target = u.guid, attacking = true, units = { u }, items = {}, auras = {}, presses = {} }
+    local held = class.fight(w, u)
+    return held, table.concat(pressed, ","), class.avoided(w, u.guid)
+  end
+  local function unit(g, hostile) return { guid = g, hostile = hostile, dead = false, health = 100, max_health = 100, x = 2, y = 0, z = 0, distance = 2, bearing = 0 } end
+  local held, p, av = try(unit("f1400000a7000342", false))
+  expect(held and p == "stop" and av, "our pet as the enemy: no strike, the swing stopped, avoided", p)
+  held, p, av = try(unit("f1400000a6000438", false))
+  expect(held and p == "stop" and av, "an old pet of ours, not hostile: no strike, avoided", p)
+  held, p, av = try(unit("f1400000b1000999", true))
+  expect(p ~= "stop" and not av, "an enemy's hostile pet is fought", p)
+  wb.cast = was
 end
 if bad > 0 then error("failed: " .. bad) end
