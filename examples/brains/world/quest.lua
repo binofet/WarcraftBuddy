@@ -924,6 +924,7 @@ local function round(obs, go)
           q.placed = q.placed or {}
           q.placed[quest.id] = true
           if map ~= obs.map then return end
+          if out_of_reach(map, { x = x, y = y, z = z }) then return end     -- Up on Thunder Bluff: no lifts yet.
           local key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15)
           if q.been[key] and obs.tick < q.been[key] then return end
           -- On the bed of a sea we have found we only swim on top of.
@@ -1407,7 +1408,13 @@ function M.step(obs, go)
         hunt.till, q.look = obs.tick + 14400, nil
         wb.log("search for quest " .. quest.id .. " in vain")
       end
+      -- All searches together get five minutes in twenty: eight unplaced quests
+      -- had Dunnus searching 85% of a window for nothing.
+      local sb = q.search_budget
+      if not sb or obs.tick - sb.start > 4800 then sb = { start = obs.tick, used = 0 } q.search_budget = sb end
+      if sb.used >= 1200 then break end
       if not hunt.till and M.explore(obs, go, q.from[quest.id] or here(obs), 220 + 160 * (q.rounds or 0)) then
+        sb.used = sb.used + 1
         hunt.spent = hunt.spent + 1
         if (q.refusals or 0) >= 4 then hunt.spent, q.refusals = hunt.spent + 400, 0 end
         q.searching, q.busy = obs.tick, "search"
