@@ -561,7 +561,10 @@ local function choose(obs, kinds, room)
         if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
            apart(other, unit) < (room or 25) then
           score = score + 30                   -- Two at once is what kills at these levels.
-          load = load + weight(obs, other)
+          -- Within 12 yards it comes along (all ten aw deaths 19:52 to 20:12 were
+          -- such adds): count it as one of our own level, unless grey.
+          local close = apart(other, unit) < 12 and other.level > obs.level - 6
+          load = load + (close and math.max(weight(obs, other), 1) or weight(obs, other))
         end
       end
       if load <= can and (not best or score < least) then best, least = unit, score end
@@ -1014,10 +1017,58 @@ end
 
 M.tool = tool
 
+-- A hunter's Taming Rod ("Tame Dire Mottled Boar"): its quest shows only the
+-- rod, already carried. Use it on the beast its spell names and let the channel
+-- run; the quest is done when it ends.
+local function use_rod(obs, go)
+  local q = store()
+  q.used = q.used or {}
+  if obs.class ~= 3 or obs.casting_spell then return false end
+  for _, item in ipairs(obs.items) do
+    local f = item.use_spell and not item.worn and item.name and string.find(item.name, "Taming Rod", 1, true) and wb.spell(item.use_spell)
+    local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
+    if beast then
+      local best
+      for _, unit in ipairs(obs.units) do
+        if unit.name == beast and not unit.dead and not unit.is_player and unit.health == unit.max_health and
+           not (q.used[unit.guid] and obs.tick < q.used[unit.guid]) and (not best or unit.distance < best.distance) then
+          best = unit
+        end
+      end
+      if best then
+        local walked = up_to(obs, best, 20)
+        if walked == "no" then q.used[best.guid] = obs.tick + 2400 return false end
+        if walked == "there" then
+          if obs.moving then wb.stop() return true end
+          wb.log("using the Taming Rod on " .. beast)
+          wb.use_item(item.guid, best.guid)
+          q.used[best.guid], q.using = obs.tick + 240, obs.tick
+        end
+        return true
+      end
+      -- None in sight: to the nearest place one lives.
+      if q.rod_off and obs.tick < q.rod_off then return false end
+      for entry, spots in pairs(q.spots) do
+        if spots.name == beast then
+          local p = (wb.spawns and wb.spawns(entry, 1) or {})[1] or spots[1]
+          if p and (not p.map or p.map == obs.map) then
+            local state = go(obs, { map = obs.map, x = p.x, y = p.y, z = p.z }, 15)
+            if state == "going" then return true end
+            q.rod_off = obs.tick + (state == "stuck" and 2400 or 120)     -- There, and none about: look again soon.
+          end
+          return false
+        end
+      end
+      return false
+    end
+  end
+  return false
+end
+
 local function use_tools(obs)
   local q = store()
   q.used = q.used or {}
-  if obs.casting_spell then return q.using ~= nil and obs.tick - q.using < 60 end
+  if obs.casting_spell then return q.using ~= nil and obs.tick - q.using < 80 end
   for _, quest in ipairs(obs.quests) do
     local item = not quest.failed and not shelved(obs, quest) and tool(obs, quest)
     if item then
@@ -1281,6 +1332,7 @@ function M.step(obs, go)
   if talk(obs) then q.busy = "talk" return true end
   if gather(obs) then q.busy = "gather" return true end
   if use_tools(obs) then q.busy = "tools" return true end
+  if use_rod(obs, go) then q.busy = "rod" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
   if pet_lesson(obs, go) then q.busy = "lesson" return true end
   if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
