@@ -260,6 +260,12 @@ function M.input(text)
     table.sort(kinds)
     wb.log(string.format("artisan: on=%s nodes=%d xp=%.4f fights=%d gain %s", tostring(s.on == true), s.stat.nodes, s.stat.xp,
       s.stat.fights, #kinds > 0 and table.concat(kinds, " ") or "none"))
+    -- The professions as the server has them (category 11; 9 for cooking, first aid, fishing, riding).
+    local skills = {}
+    for _, k in ipairs(wb.skills and wb.skills() or {}) do
+      if k.category == 11 or k.category == 9 then skills[#skills + 1] = string.format("%s %d/%d", k.name, k.value, k.max) end
+    end
+    wb.log("artisan: skills " .. (#skills > 0 and table.concat(skills, ", ") or "none"))
   else
     return false
   end
