@@ -36,6 +36,12 @@ function on_message(peer, text) include("band").heard(peer, text) end
 function decide(obs)
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
+  -- The same for a Taming Rod's "Tame ..." channel, and the moment after using it.
+  local rod = memory.quest and memory.quest.rod_at
+  if rod and obs.tick - rod >= 0 and obs.tick - rod < 6 then return end
+  local c = obs.casting_spell
+  local f = c and c ~= 0 and wb.spell(c)
+  if f and f.name and string.find(f.name, "^Tame ") then return end
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   life.decide(obs, side)
 end

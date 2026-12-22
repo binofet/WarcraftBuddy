@@ -1042,7 +1042,7 @@ local function use_rod(obs, go)
           if obs.moving then wb.stop() return true end
           wb.log("using the Taming Rod on " .. beast)
           wb.use_item(item.guid, best.guid)
-          q.used[best.guid], q.using = obs.tick + 240, obs.tick
+          q.used[best.guid], q.using, q.rod_at = obs.tick + 240, obs.tick, obs.tick
         end
         return true
       end
