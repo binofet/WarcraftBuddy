@@ -780,6 +780,18 @@ local function start_seek(obs, stop)
   local s = { stop = memory.stop, points = {}, since = obs.tick, still = 0 }
   for _, p in ipairs(wb.spawns and wb.spawns(stop.boss, 8) or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
   for _, p in ipairs(memory.roams and memory.roams[stop.boss] or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
+  -- A boss with one or two known places may roam out of sight of them (Kresh
+  -- swims): six more around each, 35 yards out. One we cannot reach is given
+  -- up after ten seconds standing.
+  if #s.points <= 2 then
+    for i = 1, #s.points do
+      local c = s.points[i]
+      for k = 0, 5 do
+        local a = k * math.pi / 3
+        s.points[#s.points + 1] = { x = c.x + 35 * math.cos(a), y = c.y + 35 * math.sin(a), z = c.z }
+      end
+    end
+  end
   memory.seek = s
   say(obs, string.format("seeking %s: %d places", stop.name, #s.points))
 end
