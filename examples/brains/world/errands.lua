@@ -41,6 +41,8 @@ local function state()
     m.mute = {}
     for entry, n in pairs(m.npcs) do if n.teaches then m.bad[entry] = nil end end
   end
+  -- "Trained" by a teacher with nothing left for us, before that was told apart: ask again.
+  if not m.outgrown then m.outgrown, m.trained, m.next_level, m.next_cost = true, nil, nil, nil end
   return m
 end
 
@@ -578,6 +580,15 @@ local function take_lesson(obs, job, unit)
     if s.state == "available" and not (job.learned and job.learned[s.spell]) then
       open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = merit(s.spell) }
     end
+  end
+  -- All of it known and nothing for later levels: a starting-zone teacher we
+  -- have outgrown (David Trias teaches to level 6; Dunsyn, rogue 12, took that
+  -- for "trained" and never looked for another). Strike him off and keep looking.
+  if #open == 0 and not next_level then
+    wb.log((job.name or job.entry) .. " has nothing more for us")
+    m.bad[job.entry] = true
+    job.wanted.train = nil
+    return true
   end
   table.sort(open, function(a, b)
     if a.merit ~= b.merit then return a.merit < b.merit end
