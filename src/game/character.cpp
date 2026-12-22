@@ -2401,6 +2401,8 @@ std::string Character::ctl(std::string_view command) {
     uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
     if (!pet) return "no pet\n";
     std::string out = strf("pet %llx\n", static_cast<unsigned long long>(pet));
+    if (const Entity* p = world_.find(pet); p && p->max_power(4))
+      out += strf("  happiness %u of %u (mood %d)\n", p->power(4), p->max_power(4), book_view_.pet_mood());
     if (pet == pet_guid_)
       for (const auto& [id, state] : pet_spells_) {
         SpellInfo info;
