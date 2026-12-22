@@ -188,6 +188,14 @@ function M.to(obs, place, within)
       if trapped(obs, s) then return "going" end
       return "stuck"
     end
+    -- The first fruitless minute counts too, whatever the goal, every two
+    -- minutes from one spot: Elnsyn stood on a Dun Morogh slope for twenty
+    -- minutes with a new goal every minute or two, and the count kept per
+    -- goal never reached two.
+    if obs.tick - (s.walled or -1e9) >= 480 then
+      s.walled = obs.tick
+      if trapped(obs, s) then return "going" end
+    end
     s.best, s.best_at, s.sent = gap, obs.tick, nil
     sidestep(obs, s)
     return "going"
