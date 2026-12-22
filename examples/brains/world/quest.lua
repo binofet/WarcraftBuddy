@@ -26,6 +26,14 @@ local function store()
   local q = memory.quest
   if not q then
     q = { from = {}, givers = {}, spots = {}, drops = {}, cells = {}, skip = {}, opened = {}, done = 0, wrong = {} }
+    -- What outlives a restart (wb.keep): where creatures live and how strong,
+    -- who gives quests, what drops what, where and on which quests we died.
+    local k = wb.kept and (wb.kept() or {}).quest
+    if k then
+      q.spots, q.givers, q.drops = k.spots or q.spots, k.givers or q.givers, k.drops or q.drops
+      q.falls, q.fatal, q.finished, q.beaten = k.falls, k.fatal, k.finished, k.beaten
+      q.dread = k.dread
+    end
     memory.quest = q
   end
   return q
@@ -793,6 +801,45 @@ local function places(obs, quest, add)
 end
 
 -- A quest that has gone nowhere for twenty minutes is put aside for an hour.
+-- What killed our own other characters, from their kept files (wb.kept(name)):
+-- quest id to the highest level at which one died there twice. Read again
+-- every five minutes.
+local function kin_fatal(obs)
+  local q = store()
+  if q.kin and q.kin.dread and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
+  local fatal, dread = {}, {}
+  local family = include("errands").family or {}
+  if wb.kept then
+    for _, name in ipairs(family) do
+      if name ~= wb.name then
+        local k = wb.kept(name)
+        for id, f in pairs(k and k.quest and k.quest.fatal or {}) do
+          if (f.times or 0) >= 2 and (not fatal[id] or f.level > fatal[id]) then fatal[id] = f.level end
+        end
+        for entry, d in pairs(k and k.quest and k.quest.dread or {}) do dread[entry] = d end
+      end
+    end
+  end
+  for entry, d in pairs(q.dread or {}) do dread[entry] = d end
+  q.kin = { at = obs.tick, fatal = fatal, dread = dread }
+  return fatal, dread
+end
+
+-- Creatures far above us that killed one of us, by entry, ours and our
+-- siblings': { name, level }. Kept off by sight wherever they wander.
+function M.dread(obs)
+  local _, dread = kin_fatal(obs)
+  return dread or {}
+end
+
+function M.dreaded(obs, entry, name, level)
+  local q = store()
+  q.dread = q.dread or {}
+  if not q.dread[entry] then wb.log(string.format("dreading %s (%d), level %d", name or "?", entry, level)) end
+  q.dread[entry] = { name = name, level = level }
+  q.kin = nil
+end
+
 local function shelved(obs, quest)
   if quest.complete then return false end
   local q = store()
@@ -807,6 +854,10 @@ local function shelved(obs, quest)
   if e.till and obs.tick < e.till then return true end
   local fatal = q.fatal and q.fatal[quest.id]
   if fatal and fatal.times >= 2 and obs.level <= fatal.level then return true end
+  -- A sibling it killed twice at our level or above waits too: each had to
+  -- learn the Bristleback quest (899) by dying there itself.
+  local theirs = kin_fatal(obs)[quest.id]
+  if theirs and obs.level <= theirs then return true end
   if e.spent > 2400 then                        -- Ten minutes on the way to it and nothing gained.
     e.till, e.spent = obs.tick + 14400, 0
     e.times = (e.times or 0) + 1
@@ -1353,6 +1404,12 @@ function M.graze(obs, go, easy)
   if q.graze ~= goal then wb.log(string.format("%s at %.0f %.0f", easy and "earning on weaker creatures" or "no quest to do: creatures of our level", goal.x, goal.y)) end
   q.graze, q.been = goal, q.been or {}
   local them = obs.moving and crowd(obs)
+  if them then      -- Remember them, as quests do: Dunfay picked 22 places behind one camp in a minute.
+    q.crowds = q.crowds or {}
+    if #q.crowds >= 8 then table.remove(q.crowds, 1) end
+    them.till = obs.tick + 720
+    table.insert(q.crowds, them)
+  end
   local state = them and "crowd" or go(obs, goal, 25)
   if state == "going" and obs.moving and obs.tick - goal.since >= 6 and obs.move_remaining > 2.5 * apart(goal, obs) + 150 then
     state = "far"
@@ -1406,6 +1463,27 @@ local function pet_lesson(obs, go)
   q.lesson_tries = (q.lesson_tries or 0) + 1
   if q.lesson_tries > 40 then q.lesson_off, q.lesson_tries = obs.tick + 14400, 0 end
   return false
+end
+
+-- Every minute, what should outlive a restart. One kept table per character
+-- is shared by all modules: each rewrites only its own part of it.
+function M.save(obs)
+  local q = store()
+  if not wb.keep or obs.tick - (q.kept_at or -999) < 240 then return end
+  q.kept_at = obs.tick
+  local k = wb.kept() or {}
+  -- At most four places a creature, rounded: the kept file holds 256 KB.
+  local spots = {}
+  for entry, list in pairs(q.spots) do
+    local few = { name = list.name, level = list.level }
+    for i = 1, math.min(4, #list) do
+      local p = list[i]
+      few[i] = { map = p.map, x = math.floor(p.x), y = math.floor(p.y), z = math.floor(p.z or 0) }
+    end
+    spots[entry] = few
+  end
+  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
+  wb.keep(k)
 end
 
 function M.step(obs, go)

@@ -27,11 +27,21 @@ local side = {
     { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 },
     { name = "The Sepulcher", map = 0, x = 500, y = 1610, z = 126, from = 10, to = 20 },
     { name = "Tranquillien", map = 530, x = 7580, y = -6800, z = 87, from = 10, to = 20 },
+    -- Past 15: innkeepers' places from the spawn data, each walkable from the
+    -- Crossroads or the Sepulcher (Sun Rock and Freewind are not, in one route).
+    { name = "Ratchet", map = 1, x = -1050, y = -3665, z = 24, from = 15, to = 22 },
+    { name = "Camp Taurajo", map = 1, x = -2376, y = -1996, z = 97, from = 16, to = 25 },
+    { name = "Splintertree Post", map = 1, x = 2342, y = -2567, z = 103, from = 19, to = 28 },
+    { name = "Tarren Mill", map = 0, x = -6, y = -942, z = 57, from = 19, to = 30 },
   },
 }
 
+-- Our own characters, who share a purse by post (errands.lua): money any of
+-- them earned, mailed to one too poor to mend its gear.
+include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
+
 function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) end
+function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end
 
 function decide(obs)
   if memory.resting then return end

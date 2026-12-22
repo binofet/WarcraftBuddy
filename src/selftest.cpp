@@ -799,7 +799,11 @@ static void test_lua_brain() {
           local k = wb.kept()
           assert(k.deaths == 3 and k.danger["12:34"] == 1.5 and k.danger[7] == "a \"quoted\"\n line" and k.alive == true and k.skip == nil)
           assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
-          assert(wb.kept("Keeper").deaths == 3)
+          assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil)
+          wb.stop()
+        elseif text == "list" then
+          local l = wb.kept_list()
+          assert(#l == 1 and l[1] == "keeper")
           wb.stop()
         elseif text == "empty" then
           assert(next(wb.kept()) == nil)
@@ -818,8 +822,10 @@ static void test_lua_brain() {
     one.reset();                                                                  // Closing writes it.
     std::unique_ptr<Brain> two = make_brain("lua:" + keeper, first, &error);
     CHECK(two && two->input("check", kept_sink, &error) && kept_sink.got.size() == 3);
+    two->input("list", kept_sink, &error);
+    CHECK(kept_sink.got.size() == 4);
     std::unique_ptr<Brain> other = make_brain("lua:" + keeper, heir, &error);
-    CHECK(other && other->input("empty", kept_sink, &error) && kept_sink.got.size() == 4);
+    CHECK(other && other->input("empty", kept_sink, &error) && kept_sink.got.size() == 5);
     unsetenv("WB_KEPT_DIR");
   }
 
