@@ -47,6 +47,10 @@ function decide(obs)
   if memory.resting then return end
   memory.shown = obs
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  -- Teldrassil's own quests end about level 11; past that, Darkshore.
+  if (travel.island(obs) and obs.level >= 12) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
+    if travel.sail(obs) then return end
+  end
   life.decide(obs, side)
   if obs.tick % 240 == 0 and wb.xp then
     local have, need = wb.xp()

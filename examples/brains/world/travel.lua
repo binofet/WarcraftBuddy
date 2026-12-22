@@ -261,4 +261,95 @@ function M.to(obs, place, within)
   return "going"
 end
 
+-- Teldrassil to Darkshore. The island has no way off on foot: Darnassus's
+-- portal down to Rut'theran, the Moonspray from its dock, off at Auberdine.
+-- Thrall rode Elnmir across by hand on 22 December with these places.
+local MOONSPRAY = 176244
+local PORTAL = { map = 1, x = 9947.5, y = 2630.0, z = 1318.6 }
+local DOCK = { map = 1, x = 8553, y = 1020, z = 6 }
+local DOCK_STOP = { x = 8534, y = 1018 }
+local SHORE_STOP = { x = 6594.6, y = 769.8 }
+local SHORE = { x = 6604.3, y = 753.6, z = 0.1 }
+local LOOP = 1300                       -- the boat's round, 312 s, in ticks
+
+function M.island(obs) return obs.map == 1 and obs.x > 8000 end
+local function rut_theran(obs) return obs.map == 1 and obs.x > 8300 and obs.x < 9100 and obs.z < 120 end
+
+local function boat()
+  for _, b in ipairs(wb.transports and wb.transports() or {}) do
+    if b.entry == MOONSPRAY then return b end
+  end
+end
+
+-- The stop the boat stands at now, if it is the one near `p`.
+local function at_stop(b, p)
+  for _, stop in ipairs(b and b.stops or {}) do
+    if stop.leaves_in and stop.arrives_in and stop.leaves_in < stop.arrives_in and flat(stop.x, stop.y, p.x, p.y) < 60 then
+      return true
+    end
+  end
+  return false
+end
+
+-- To Auberdine. True while under way; false when there is nothing to do here
+-- (not on the island, a fight, or a crossing given up a while).
+function M.sail(obs)
+  if not (wb.transports and wb.board and wb.riding and wb.alight) then return false end
+  local s = state()
+  local riding = wb.riding()
+  if riding then
+    s.sail = s.sail or { since = obs.tick }
+    local sail = s.sail
+    if at_stop(boat(), SHORE_STOP) and (not sail.off or obs.tick - sail.off > 8) then
+      sail.off = obs.tick
+      local ok, why = wb.alight(SHORE.x, SHORE.y, SHORE.z)
+      wb.log(ok and "off the boat at Auberdine" or ("cannot step off: " .. tostring(why)))
+    end
+    return true
+  end
+  if not M.island(obs) then
+    if s.sail then wb.log(string.format("crossed to Darkshore in %.0f s", (obs.tick - s.sail.since) / 4)) s.sail = nil end
+    return false
+  end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  if s.sail_off and obs.tick < s.sail_off then return false end
+  local sail = s.sail
+  if not sail then
+    sail = { since = obs.tick }
+    s.sail = sail
+    wb.log("for Darkshore: the portal, then the Moonspray")
+  end
+  if obs.tick - sail.since > 2 * LOOP + 2400 then
+    wb.log("crossing to Darkshore given up: took too long")
+    s.sail, s.sail_off = nil, obs.tick + 4800
+    return false
+  end
+  if not rut_theran(obs) then
+    local how = M.to(obs, PORTAL, 2)
+    if how == "stuck" then
+      wb.log("no way to Darnassus's portal")
+      s.sail, s.sail_off = nil, obs.tick + 4800
+      return false
+    end
+    return true
+  end
+  if flat(obs.x, obs.y, DOCK.x, DOCK.y) > 8 then
+    local how = M.to(obs, DOCK, 4)
+    if how == "stuck" then
+      wb.log("no way to Rut'theran's dock")
+      s.sail, s.sail_off = nil, obs.tick + 4800
+      return false
+    end
+    return true
+  end
+  if obs.moving then wb.stop() end
+  local b = boat()
+  if b and at_stop(b, DOCK_STOP) and flat(b.x, b.y, obs.x, obs.y) < 80 and (not sail.tried or obs.tick - sail.tried > 8) then
+    sail.tried = obs.tick
+    local ok, why = wb.board(b.guid)
+    wb.log(ok and "aboard the Moonspray" or ("cannot board: " .. tostring(why)))
+  end
+  return true                            -- At the dock: wait for the boat.
+end
+
 return M
