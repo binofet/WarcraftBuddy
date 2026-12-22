@@ -85,6 +85,7 @@ local function wolf(c)
     if memory.wolfed and o.tick >= memory.wolfed and o.tick - memory.wolfed < 40 then return false end
     memory.wolf, memory.wolfed = o.tick, o.tick
   end
+  memory.wolf_since = nil   -- counted afresh from the new wolf
   return c.cast("Ghost Wolf")
 end
 
@@ -112,15 +113,20 @@ end
 
 function M.rest(c)
   note_imbue(c)
+  local o = c.obs
   if c.has("Ghost Wolf") then
     -- Off to ride, or standing about with nowhere to go: back to our own
-    -- shape. Standing with the route still ahead is the moment after the
-    -- cast, before the walk picks up again: leaving then and casting again
-    -- held a shaman in place for an hour (22 Dec, hw, 1,900 yd to go).
-    local left = c.obs.move_remaining or 0
-    local ride = left >= 70 and not flagged(c) and (c.mount or (c.mount == nil and c.obs.level >= 40))
-    return (ride or (not c.obs.moving and left < 10)) and leave(c)
+    -- shape. Not in the first three seconds as a wolf: the cast stopped the
+    -- walk, and until the next walk order we stand with no route left.
+    -- Leaving then and casting again held a shaman in place for an hour
+    -- (22 Dec, hw).
+    local since = memory.wolf_since
+    if not (since and o.tick >= since) then since = o.tick; memory.wolf_since = since end
+    local left = o.move_remaining or 0
+    local ride = left >= 70 and not flagged(c) and (c.mount or (c.mount == nil and o.level >= 40))
+    return (ride or (not o.moving and left < 10 and o.tick - since >= 12)) and leave(c)
   end
+  memory.wolf_since = nil
   return shield(c) or imbue(c) or wolf(c)
 end
 
