@@ -484,6 +484,31 @@ function c.back_off(yards)
   return true
 end
 
+-- Whether a step c.back_off ordered is still under way: two ticks (we turn the
+-- way we walk at once, but the walk shows a tick later), then for as long as
+-- we walk, at most three seconds.
+local function stepping_now()
+  local at, t = memory.backed, obs.tick
+  return at ~= nil and t >= at and t - at < 12 and (t - at < 2 or obs.moving)
+end
+
+-- Holds still for a step c.back_off ordered: true while it runs, so the caller
+-- presses nothing. A press in that time goes off facing away, is refused (134)
+-- and stops the step where it began (21 Dec, hw: a mage of 14 lost every other
+-- Frostbolt this way). Then once more, turning back to the target, unless
+-- opts.face is false (a getaway).
+function c.stepping(opts)
+  local at = memory.backed
+  if stepping_now() then memory.turn_back = at return true end
+  local turn = at ~= nil and memory.turn_back == at
+  memory.turn_back = nil
+  if turn and enemy and not (opts and opts.face == false) then
+    wb.face_unit(enemy.guid)
+    return true
+  end
+  return false
+end
+
 -- ---------------------------------------------------------------- entry points
 
 local function own_angle()
@@ -615,16 +640,18 @@ local function drink()
   return true
 end
 
--- Channelling Tame Beast (a channel shows in wb.channeling(), not in
--- obs.casting_spell), or it launched a moment ago and the channel is not
--- shown yet.
-function taming()
-  local id = c.known("Tame Beast")
-  if not id then return false end
-  if (wb.channeling and wb.channeling() == id) or obs.casting_spell == id then return true end
+-- Taming: channelling a spell whose name begins with "Tame" (a channel shows
+-- in wb.channeling(), not in obs.casting_spell), or one pressed in the last
+-- second whose channel is not shown yet.
+local function tames(id)
+  local f = type(id) == "number" and id > 0 and fact(id)
+  return f ~= nil and f ~= false and string.sub(f.name, 1, 4) == "Tame"
+end
+local function taming()
+  -- Tame Beast, or a quest's Taming Rod (Tame Large Crag Boar, Tame Webwood Lurker...).
+  if (wb.channeling and tames(wb.channeling())) or tames(obs.casting_spell) then return true end
   local last = obs.presses[1]
-  return last ~= nil and last.spell == id and last.stage ~= "failed" and last.stage ~= "unknown"
-         and memory.pressed_at ~= nil and obs.tick >= memory.pressed_at and obs.tick - memory.pressed_at < 4
+  return last ~= nil and tames(last.spell) and last.stage ~= "failed" and last.stage ~= "unknown" and (last.age or 99) < 1.2
 end
 
 -- For a policy: whether this character is taming a beast, so that it takes no
@@ -665,7 +692,7 @@ function M.fight(o, e)
       wb.attack(e.guid)
     end
   end
-  local backing = memory.backed and obs.tick >= memory.backed and obs.tick - memory.backed < 8
+  local backing = stepping_now()
   -- Advice, then friends, before the next step: a step ordered now would cancel
   -- the cast. Not while closing on something out of reach: the walk comes
   -- first, as for the rotation, or an advised character stands and casts
