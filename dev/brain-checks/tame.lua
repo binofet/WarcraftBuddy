@@ -14,9 +14,9 @@ local BEASTS = {
   { guid = "lone", entry = 1, level = 10, x = 18, y = 14 },       -- the one
   { guid = "small", entry = 1, level = 6, x = 5, y = -30 },       -- alone but lower
 }
-local function world(casting, moving)
+local function world(casting, moving, refuse)
   inc, memory = { bars = false }, {}   -- action bars are for a watching game client, not this check
-  local names, book, pressed, moved = {}, {}, {}, {}
+  local names, book, pressed, moved, presses = {}, {}, {}, {}, {}
   for i, name in ipairs(NAMES) do names[200 + i] = name; book[i] = { id = 200 + i, name = name, level = 10 } end
   names[19674] = "Tame Large Crag Boar"   -- a quest's Taming Rod, used from the bags
   local none = function() return nil end
@@ -26,7 +26,11 @@ local function world(casting, moving)
                                               range = 30, range_friend = 40, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     creature = function(e) return KINDS[e] end, pet = function() return nil end, combo_points = function() return 0 end, cooldown = function() return 0 end,
     mounted = function() return false end, auras = function() return {} end, item = function() return nil end, spawns = function() return nil end,
-    cast = function(id, guid) pressed[#pressed + 1] = names[id] .. (guid and guid ~= "me" and " on " .. guid or "") return #pressed end,
+    cast = function(id, guid)
+      pressed[#pressed + 1] = names[id] .. (guid and guid ~= "me" and " on " .. guid or "")
+      if refuse then table.insert(presses, 1, { id = #pressed, spell = id, stage = "failed", reason = names[id] == "Call Pet" and 6 or 27, age = 0 }) end
+      return #pressed
+    end,
     attack = function(g) moved[#moved + 1] = "attack " .. g end, face_unit = function(g) moved[#moved + 1] = "face " .. g end,
     approach = function(g) moved[#moved + 1] = "approach " .. g end, move_to = function() moved[#moved + 1] = "move" end,
     stop = function() moved[#moved + 1] = "stop" end,
@@ -43,7 +47,7 @@ local function world(casting, moving)
   end
   local function o(t, fight)
     return { guid = "me", class = 3, tick = t, time = t / 4, level = 12, health = 250, max_health = 250, power = 300, max_power = 300, power_type = 0, base_mana = 200,
-             x = 0, y = 0, z = 0, in_combat = fight or false, units = units(), auras = {}, presses = {}, items = {},
+             x = 0, y = 0, z = 0, in_combat = fight or false, units = units(), auras = {}, presses = presses, items = {},
              moving = moving or false }
   end
   return class, o, pressed, moved
@@ -159,4 +163,20 @@ local fed = moody(2, 400)
 expect(#fed >= 3 and #fed <= 4 and table.concat(fed, " "):find("11", 1, true) == nil, "content: fed half a minute apart, the hunter's best food kept back", table.concat(fed, " "))
 fed = moody(1, 10)
 expect(fed[1] == 11, "unhappy: the best food too", table.concat(fed, " "))
+-- The server refuses every call and every taming: one Call Pet, a beast
+-- refused is not tried again, and after six refusals the errand stops holding.
+do
+  local class, o, pressed = world(false, false, true)
+  local held_at = 0
+  for t = 1, 3000 do if class.pet_errand(o(t)) then held_at = t end end
+  local all = table.concat(pressed, ", ")
+  local calls, tames = select(2, all:gsub("Call Pet", "")), select(2, all:gsub("Tame Beast", ""))
+  local twice = false
+  for _, g in ipairs({ "lone", "small", "high", "elite", "pair1", "pair2" }) do
+    if select(2, all:gsub("Tame Beast on " .. g, "")) > 1 then twice = true end
+  end
+  expect(calls == 1, "a refused Call Pet is not pressed again", all)
+  expect(not twice, "a beast whose taming was refused is not tried again", all)
+  expect(held_at > 0 and held_at < 3000 and #pressed <= 8, "after six refusals the errand lets the policy go, and stays quiet", held_at .. " / " .. all)
+end
 if bad > 0 then error("failed: " .. bad) end
