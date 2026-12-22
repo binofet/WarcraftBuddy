@@ -1280,12 +1280,16 @@ function decide(obs)
                            (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0,
                            class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs)))
   end
-  -- In a group led by someone other than our leader (one left over when a
-  -- client came back): leave it, so that our leader's invitation can land.
+  -- In a group led by another of our own five (one left over when a client
+  -- came back): leave it, so that our leader's invitation can land. A group
+  -- led by anyone else is never left: Joel plays with these parties and may
+  -- lead one (the harness does not tell a brain which characters are his).
   if not leading and #obs.party > 0 and obs.tick % 20 == 0 then
     local head = obs.is_leader and me or nil
     for _, m in ipairs(obs.party) do if m.is_leader then head = string.lower(m.name) end end
-    if head and head ~= party[1] then
+    local ours = false
+    for _, n in ipairs(party) do if n == head then ours = true end end
+    if head and head ~= party[1] and ours then
       say(obs, "leaving a group led by " .. head)
       wb.leave_party()
     end

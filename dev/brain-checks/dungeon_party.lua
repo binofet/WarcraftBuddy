@@ -59,4 +59,26 @@ for _, t in ipairs(said) do if string.find(t, "at the door, waiting: ragmir") th
 expect(waiting, "it waits at the door for ragmir", table.concat(said, " | "))
 expect(stalls() == 0, "waiting at the door for a member is not a stall", stalls())
 
+-- A member, Ragmir, in a group: led by Joel's character it stays; led by
+-- Ragtok (one of ours, left over from a restart) it leaves for Ragdan's.
+local function grouped(head)
+  local left = 0
+  said, moves = {}, {}
+  memory = { shop = false }
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragmir"
+  wb.leave_party = function() left = left + 1 end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  for tick = 1, 80 do
+    local o = at(tick, -740.1, -2214.2)
+    o.guid, o.class = "0000000000000157", 5
+    o.party = { { name = head, guid = "0000000000000999", is_leader = true, in_view = true, distance = 5,
+                  x = -742, y = -2214, z = 16.1, health = 900, max_health = 900, dead = false } }
+    decide(o)
+  end
+  return left
+end
+expect(grouped("Moistmuffin") == 0, "a group led by Joel's character is not left", grouped("Moistmuffin"))
+expect(grouped("Ragtok") > 0, "a group led by another of ours is left", grouped("Ragtok"))
+
 if bad > 0 then error("failed: " .. bad) end
