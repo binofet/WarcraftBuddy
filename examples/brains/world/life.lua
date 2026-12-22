@@ -64,8 +64,8 @@ local function recover(obs)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
       if #s.graves > 6 then table.remove(s.graves, 1) end
-      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f%s", obs.level, obs.map, obs.x, obs.y, obs.z,
-                           obs.in_combat and "" or ", out of combat"))
+      -- No combat flag here: the dead are never in combat, so it says nothing.
+      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f", obs.level, obs.map, obs.x, obs.y, obs.z))
     end
     wb.release()
     return
