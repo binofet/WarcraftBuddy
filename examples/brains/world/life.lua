@@ -489,6 +489,14 @@ local function witness(obs)
     if f and f.most then
       wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
         obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
+      -- The last presses, for a death that makes no sense (Dundan, 17, to a quilboar of 7).
+      local last = {}
+      local ps = obs.presses or {}
+      for i = math.max(1, #ps - 7), #ps do
+        local p = ps[i]
+        last[#last + 1] = string.format("%s:%s%s", p.spell or "?", p.stage or "?", p.reason_name and p.reason_name ~= "" and ("/" .. p.reason_name) or "")
+      end
+      wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
     s.fight = nil
