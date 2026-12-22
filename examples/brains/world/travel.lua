@@ -118,6 +118,12 @@ end
 -- The hearthstone, when it is ready: true when the cast has begun.
 function M.home(obs, why)
   if obs.in_combat or wb.cooldown(HOME_SPELL) > 0 then return false end
+  -- Home is where we are stuck: the stone would only bring us back (Dunhil,
+  -- bound at Camp Narache, stalled at the mesa's edge 330 yd from the inn).
+  if wb.home then
+    local map, x, y = wb.home()
+    if map == obs.map and x and flat(x, y, obs.x, obs.y) < 500 then return false end
+  end
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
       wb.log(why .. ": the hearthstone")
