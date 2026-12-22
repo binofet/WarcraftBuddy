@@ -181,4 +181,33 @@ acts = {}
 decide(obs(900, {}, { { guid = LEAD, name = "Stonehoof", is_leader = true, in_view = false, x = 400, y = 0, distance = 400 } }))
 expect(backs == 1 and count("move") == 0, "out of sight of him, the artisan takes us back first", backs .. " " .. count("move"))
 
+-- Held by hand ("hold 30"): he walks off and we stay; after it, we follow.
+for k in pairs(inc) do inc[k] = nil end
+memory = { leader = "stonehoof" }
+assert(loadfile(BRAINS .. "/dungeon/escort.lua"))()
+local far_party = { { guid = LEAD, name = "Stonehoof", is_leader = true, in_view = true, x = 30, y = 0, distance = 30, health = 9000, max_health = 9000 } }
+acts = {}
+on_input("hold 30")
+for t = 1000, 1100 do decide(obs(t, { lead_unit(30, true) }, far_party)) end
+expect(count("move") + count("approach") == 0, "held for 30 s: no move of our own", count("move"))
+for t = 1121, 1130 do decide(obs(t, { lead_unit(30, true) }, far_party)) end
+expect(count("move") > 0, "and after it, we follow again", count("move"))
+
+-- A ghost thirty yards off a body it cannot get nearer: after a minute and a
+-- half, to the spirit healer.
+local healed = 0
+wb.spirit_healer = function() healed = healed + 1 end
+memory.died = nil
+local function ghost(t)
+  local o = obs(t, { lead_unit(6, false), { guid = "f130000000001111", entry = 6491, spirit_healer = true, hostile = false, x = 2, y = 0, z = 0,
+                                             distance = 2, health = 100, max_health = 100, unit_flags = 0, auras = {} } }, party)
+  o.ghost, o.dead = true, false
+  o.corpse = { x = 30, y = 0, z = 0, distance = 30, same_map = true, wait = 0 }
+  return o
+end
+for t = 1200, 1500 do decide(ghost(t)) end
+expect(healed == 0, "not before a minute and a half", healed)
+for t = 1501, 1600 do decide(ghost(t)) end
+expect(healed > 0, "then the spirit healer", healed)
+
 if bad > 0 then error("failed: " .. bad) end

@@ -6,6 +6,7 @@
 --   wb ctl <name> brain use lua:/path/to/dungeon/escort.lua
 --   wb ctl <name> brain input leader <Name>   whose invitations are taken (also: leader none)
 --   wb ctl <name> brain input rest | go       stop everything, stand still / carry on
+--   wb ctl <name> brain input hold [N]        no move of our own for N seconds (60); still fights back and heals
 --   wb ctl <name> brain input release         a dead companion lets go of the body now
 --   wb ctl <name> brain input leave           out of the party
 --
@@ -24,6 +25,7 @@ local class = include("class")
 local has_artisan, artisan = pcall(include, "artisan")
 if not has_artisan then artisan = nil end
 
+local SPIRIT_HEALER = 6491
 local HEALERS = { [2] = true, [5] = true }   -- paladin, priest; a druid deals damage here
 local me = string.lower(wb.name)
 
@@ -163,6 +165,32 @@ local function recover(obs, foes)
   end
   local corpse = obs.corpse
   if not corpse then return end
+  -- A minute and a half with the body no nearer (or not to be taken back):
+  -- the spirit healer instead. Arlen and Rook stood thirty yards off a body
+  -- in Dire Maul, at a door the ground there does not lead to.
+  local d = memory.died
+  local far = corpse.same_map and corpse.distance or 9999
+  if d.map ~= obs.map or not d.best or far < d.best - 2 then d.map, d.best, d.best_at = obs.map, far, obs.tick end
+  if not d.healer and obs.tick - d.best_at > 360 then
+    d.healer = obs.tick
+    say(obs, string.format("the body is out of reach (%.0f yards): to the spirit healer", math.min(far, corpse.distance or far)))
+  end
+  if d.healer then
+    for _, unit in ipairs(obs.units) do
+      if unit.spirit_healer then
+        if unit.distance > 4 then
+          if not obs.moving then wb.approach(unit.guid, 3) end
+        elseif obs.tick - (d.asked or -99) > 20 then
+          d.asked = obs.tick
+          wb.spirit_healer(unit.guid)
+        end
+        return
+      end
+    end
+    local spot = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    if spot and not obs.moving then wb.move_to(spot.x, spot.y, spot.z) end
+    return
+  end
   if not corpse.same_map or corpse.distance > 30 then
     -- In the doorway with nothing happening: step back out and in again.
     if corpse.distance < 3 then
@@ -269,7 +297,21 @@ end
 -- ---------------------------------------------------------- entry points
 
 function decide(obs)
+  memory.now = obs.time
   if memory.resting then return end
+  -- Held by hand: no move of our own for a while. Rolls are still answered,
+  -- what attacks us is still fought, and a healer still heals.
+  if memory.hold_for then memory.hold_until, memory.hold_for = obs.time + memory.hold_for, nil end
+  if memory.hold_until and obs.time < memory.hold_until then
+    combat.rolls(obs)
+    if obs.dead or obs.ghost then return end
+    for _, f in ipairs(field.engaged(obs, field.ours(obs))) do
+      if f.target == obs.guid then return combat.fight(obs, f) end
+    end
+    if HEALERS[obs.class] then combat.support(obs) end
+    return
+  end
+  memory.hold_until = nil
   -- Rolls every tick. With the bags nearly full, pass.
   if obs.free_slots < 3 and memory.rolls then
     for i = #memory.rolls, 1, -1 do
@@ -354,7 +396,11 @@ function on_input(text)
     memory.leader = words[2] ~= "none" and string.lower(words[2]) or nil
     wb.log("leader: " .. (memory.leader or "none"))
   elseif words[1] == "rest" then memory.resting = true wb.stop() wb.stop_attack()
-  elseif words[1] == "go" then memory.resting = nil
+  elseif words[1] == "go" then memory.resting, memory.hold_until = nil, nil
+  elseif words[1] == "hold" then   -- hold N: no move of our own for N seconds (default 60); hold 0 ends it
+    local n = tonumber(words[2] or "60") or 60
+    if n <= 0 then memory.hold_until, memory.hold_for = nil, nil else memory.hold_for = n end
+    wb.log("hold: " .. n .. " s")
   elseif words[1] == "release" then memory.release = true
   elseif words[1] == "leave" then wb.leave_party()
   end
