@@ -703,8 +703,25 @@ function M.taming(o)
   return taming()
 end
 
+-- Never a fight with ourselves, our own pet, or any pet that is not hostile:
+-- a pet replaced after a boat crossing left its old guid in view, and the
+-- hunter pressed Wing Clip on it (21 Dec, aw). Pet guids begin f140; an
+-- enemy's pet is hostile, ours is not. Avoided, so the policy passes it over.
+local function own(e)
+  if e.guid == obs.guid then return true end
+  if wb.pet and e.guid == wb.pet() then return true end
+  return type(e.guid) == "string" and string.sub(e.guid, 1, 4) == "f140" and not e.hostile
+end
+
 function M.fight(o, e)
   begin(o, e)
+  if own(e) then
+    memory.avoid = memory.avoid or {}
+    if not memory.avoid[e.guid] then wb.log("fight: " .. tostring(e.guid) .. " is ours or a friendly pet, not a foe; avoided") end
+    memory.avoid[e.guid] = obs.tick + 2400
+    if obs.attack_target == e.guid and obs.attacking then wb.stop_attack() end
+    return true
+  end
   local cls = class_of()
   if not cls then return false end
   -- Taming: the beast hits us for the whole channel, and a turn, a swing or a
