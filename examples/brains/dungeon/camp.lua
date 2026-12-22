@@ -351,8 +351,8 @@ function M.short(obs)
   end
   local sub, kinds = nil, nil
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
-  if sub and (obs.money or 0) > 300 and ammo_left(obs, sub) < 600 then
-    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 1800 }
+  if sub and (obs.money or 0) > 300 and ammo_left(obs, sub) < 1000 then   -- a run takes up to about 650
+    list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 2000 }
   end
   return list
 end
