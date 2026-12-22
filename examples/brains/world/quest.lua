@@ -1490,7 +1490,12 @@ function M.save(obs)
     end
     spots[entry] = few
   end
-  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
+  -- Falls as ours: travel.lua's old refused, refused_at and pass stay out.
+  local falls = {}
+  for i, f in ipairs(q.falls or {}) do
+    falls[i] = { map = f.map, x = f.x, y = f.y, z = f.z, level = f.level, times = f.times, quest = f.quest }
+  end
+  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
   wb.keep(k)
 end
 
