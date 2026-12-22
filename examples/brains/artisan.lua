@@ -32,7 +32,7 @@ local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- takes that for a locked node, or wants the gathering spell cast on it, is
 -- for the first live test (Thrall's list, point 2).
 local NEAR = 4                                       -- yards to stand from a node to open it
-local ROAM = 600                                     -- yards to the farthest place worth walking to
+local ROAM = 600                                     -- yards from where free time began: the farthest it goes
 local AGAIN = 2400                                   -- ticks (10 min) before a visited place is tried again
 local TRIED = 120                                    -- ticks before a node that gave nothing is tried again
 local SAFE = 5                                       -- the ground's creatures at least this many levels below us
@@ -153,7 +153,7 @@ local function next_place(obs, s, have)
         local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
         local seen = s.visited[key]
         local d = apart(obs, p)
-        if d < far and not (seen and obs.tick < seen) and safe(obs, p) then best, far = { x = p.x, y = p.y, z = p.z, key = key }, d end
+        if (not s.origin or apart(s.origin, p) <= ROAM) and d < far and not (seen and obs.tick < seen) and safe(obs, p) then best, far = { x = p.x, y = p.y, z = p.z, key = key }, d end
       end
     end
   end
@@ -165,6 +165,13 @@ function M.step(obs, foes)
   local s = store()
   if not s.on then return false end
   if obs.dead or obs.ghost then return false end
+  -- Where free time began: the first tick after a while not asked (left the
+  -- party, switched on, a restart). Gathering stays within ROAM of it, and
+  -- M.back walks there when the party wants us again.
+  if not s.asked or obs.tick - s.asked > 8 or obs.tick < s.asked then
+    s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
+  end
+  s.asked = obs.tick
   settle(obs, s)
   if obs.tick % 240 == 0 then
     wb.log(string.format("artisan: stat nodes=%d xp=%.4f fights=%d today=%.4f allowance=%.2f%% doing=%s",
@@ -224,6 +231,20 @@ function M.step(obs, foes)
   end
   s.doing = "nothing near"
   return false
+end
+
+-- Back to where free time began, for the party side to call once invited
+-- with the leader out of sight: true while walking, false once there (or with
+-- no such place, or another map). The place is forgotten once reached.
+function M.back(obs)
+  local s = store()
+  local o = s.origin
+  if not o or o.map ~= obs.map then return false end
+  if apart(obs, o) <= 15 then s.origin = nil return false end
+  if s.doing ~= "back" then wb.log(string.format("artisan: back to where free time began, %.0f yd", apart(obs, o))) end
+  s.doing, s.place = "back", nil
+  wb.move_to(o.x, o.y, o.z)
+  return true
 end
 
 function M.input(text)
