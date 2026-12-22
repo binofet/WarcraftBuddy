@@ -47,6 +47,7 @@ add_library(wbcore STATIC
   src/game/items.cpp
   src/game/errands.cpp
   src/game/battlefield.cpp
+  src/game/post.cpp
   src/data/spells.cpp
   src/data/spawns.cpp
   src/data/transports.cpp

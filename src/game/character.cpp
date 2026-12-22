@@ -1607,6 +1607,16 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
     case brain::kBind: return errands_.bind(a.guid, Loop::clock_ms());
+    case brain::kMailList: return errands_.mail_list(a.guid, Loop::clock_ms());
+    case brain::kMailTake: return errands_.mail_take(a.guid, a.spell, Loop::clock_ms());
+    case brain::kMailDelete: return errands_.mail_delete(a.guid, a.spell, Loop::clock_ms());
+    case brain::kMailReturn: return errands_.mail_return(a.guid, a.spell, Loop::clock_ms());
+    case brain::kMailCheck: return errands_.ask_mail_time(), 1;
+    case brain::kAuctionHello: return errands_.auction_hello(a.guid, Loop::clock_ms());
+    case brain::kAuctionMine: return errands_.auction_mine(a.guid, Loop::clock_ms());
+    case brain::kAuctionBids: return errands_.auction_bids(a.guid, Loop::clock_ms());
+    case brain::kAuctionBid: return errands_.auction_bid(a.guid, a.spell, static_cast<uint32_t>(a.target), Loop::clock_ms());
+    case brain::kAuctionCancel: return errands_.auction_cancel(a.guid, a.spell, Loop::clock_ms());
     case brain::kBgJoin: return errands_.bg_join(a.spell, (a.flags & 1) != 0, Loop::clock_ms());
     case brain::kBgEnter: return errands_.bg_enter(a.spell, Loop::clock_ms());
     case brain::kBgLeave: return errands_.bg_leave(a.spell, Loop::clock_ms());
@@ -1786,6 +1796,10 @@ void Character::names_tick() {
   }
   for (const VendorItem& item : errands_.vendor().items) Names::get().item(item.entry);
   for (uint32_t entry : errands_.dialog().reward_choices) Names::get().item(entry);
+  for (const Mail& m : errands_.inbox().mails)
+    for (const MailItem& item : m.items) Names::get().item(item.entry);
+  for (const AuctionPage* page : {&errands_.auctions(), &errands_.auctions_mine(), &errands_.auctions_bid()})
+    for (const Auction& a : page->items) Names::get().item(a.entry);
   errands_.poll(Loop::clock_ms());
   // Which creatures have quest business with us changes when new ones come
   // into view or the quest log moves; ask again then, and no more often.
@@ -1980,6 +1994,36 @@ std::string Character::errands_text() {
       case Errand::Kind::quest_hello:
         if (e.stage == Errand::Stage::done && e.note.empty()) out += strf(" (%u quests)", e.count);
         break;
+      case Errand::Kind::mail_list:
+        if (e.stage == Errand::Stage::done) out += strf(" (%u mails shown of %u)", e.count, e.arg);
+        break;
+      case Errand::Kind::mail_send:
+        out += strf(" %u copper, %u items", e.arg, e.count);
+        break;
+      case Errand::Kind::mail_take:
+        out += strf(" mail %u", e.arg);
+        if (e.pending()) out += strf(" (%u answers awaited)", e.count);
+        else if (e.money) out += strf(" (%u copper)", e.money);
+        break;
+      case Errand::Kind::mail_delete:
+      case Errand::Kind::mail_return:
+        out += strf(" mail %u", e.arg);
+        break;
+      case Errand::Kind::auction_list:
+      case Errand::Kind::auction_mine:
+      case Errand::Kind::auction_bids:
+        if (e.stage == Errand::Stage::done) out += strf(" (%u shown of %u)", e.count, e.arg);
+        break;
+      case Errand::Kind::auction_sell:
+        out += strf(" item %llx x%u", static_cast<unsigned long long>(e.guid), e.count);
+        if (e.stage == Errand::Stage::done) out += strf(" as auction %u", e.arg);
+        break;
+      case Errand::Kind::auction_bid:
+        out += strf(" auction %u, %u copper", e.arg, e.count);
+        break;
+      case Errand::Kind::auction_cancel:
+        out += strf(" auction %u", e.arg);
+        break;
       default:
         break;
     }
@@ -2019,6 +2063,146 @@ std::string Character::quests_text() {
     if (info->needs.empty()) out += "  " + info->objectives + "\n";
   }
   return out;
+}
+
+uint64_t Character::mail_send(const Letter& letter, std::string* why) {
+  if (state_ != State::in_world) return why ? (*why = "not in world", 0) : 0;
+  ++brain_actions_;
+  return errands_.mail_send(letter.mailbox, letter.to, letter.subject, letter.body, letter.money, letter.cod,
+                            letter.items, Loop::clock_ms());
+}
+
+uint64_t Character::auction_search(uint64_t npc, const AuctionQuery& query, std::string* why) {
+  if (state_ != State::in_world) return why ? (*why = "not in world", 0) : 0;
+  ++brain_actions_;
+  return errands_.auction_list(npc, query, Loop::clock_ms());
+}
+
+uint64_t Character::auction_sell(uint64_t npc, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout,
+                                 uint32_t minutes, std::string* why) {
+  if (state_ != State::in_world) return why ? (*why = "not in world", 0) : 0;
+  ++brain_actions_;
+  return errands_.auction_sell(npc, {{item, count}}, bid, buyout, minutes, Loop::clock_ms());
+}
+
+std::string Character::mail_text() {
+  const Inbox& in = errands_.inbox();
+  const MailNotice& notice = errands_.mail_notice();
+  uint64_t now = Loop::clock_ms();
+  std::string out;
+  if (notice.received_ms) out += strf("the server announced new mail %llu s ago\n", static_cast<unsigned long long>((now - notice.received_ms) / 1000));
+  if (notice.asked_ms) out += strf("asked %llu s ago: %u unread sender(s)\n", static_cast<unsigned long long>((now - notice.asked_ms) / 1000), notice.senders);
+  if (!in.at_ms) return out + "no mail list received yet (mail <mailbox guid>)\n";
+  out += strf("mailbox %llx, %zu mails shown of %u, %llu s ago\n", static_cast<unsigned long long>(in.mailbox), in.mails.size(),
+              in.total, static_cast<unsigned long long>((now - in.at_ms) / 1000));
+  for (const Mail& m : in.mails) {
+    out += strf("  mail %u type %u from %llx \"%s\": %u copper, cod %u, %.1f days left, flags 0x%x\n", m.id, m.type,
+                static_cast<unsigned long long>(m.sender), m.subject.c_str(), m.money, m.cod, static_cast<double>(m.days_left), m.flags);
+    if (!m.body.empty()) out += "    " + m.body.substr(0, 200) + "\n";
+    for (const MailItem& item : m.items) {
+      const ItemName* info = Names::get().item(item.entry);
+      out += strf("    slot %u: %ux %s (item %u, guid low %u)\n", item.slot, item.count, info ? info->name.c_str() : "?",
+                  item.entry, item.guid_low);
+    }
+  }
+  return out;
+}
+
+std::string Character::auctions_text(const AuctionPage& page) {
+  if (!page.at_ms) return "no such auction list received yet\n";
+  std::string out = strf("auctioneer %llx, %zu shown of %u, %llu s ago\n", static_cast<unsigned long long>(page.npc), page.items.size(),
+                         page.total, static_cast<unsigned long long>((Loop::clock_ms() - page.at_ms) / 1000));
+  for (const Auction& a : page.items) {
+    const ItemName* info = Names::get().item(a.entry);
+    out += strf("  auction %u: %ux %s (item %u) owner %llx, start %u, bid %u by %llx (+%u), buyout %u, %u s left\n", a.id, a.count,
+                info ? info->name.c_str() : "?", a.entry, static_cast<unsigned long long>(a.owner), a.start_bid, a.bid,
+                static_cast<unsigned long long>(a.bidder), a.min_increment, a.buyout, a.time_left_ms / 1000);
+  }
+  return out;
+}
+
+// `mail ...`, `auctions ...` and `auction ...`.
+std::string Character::post_command(std::string_view verb, std::string_view rest) {
+  uint64_t now = Loop::clock_ms();
+  auto asked = [&](uint64_t id) {
+    const Errand& e = errands_.errands().back();
+    return strf("errand %llu: %s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage),
+                e.note.empty() ? "" : (" (" + e.note + ")").c_str());
+  };
+  std::vector<std::string> words;
+  for (std::string_view left = rest; !left.empty();) {
+    auto [word, more] = split(left);
+    if (!word.empty()) words.emplace_back(word);
+    left = more;
+  }
+  auto guid_at = [&](size_t i, uint64_t* guid) { return i < words.size() && parse_guid(words[i], guid); };
+  auto number_at = [&](size_t i, uint32_t* out) {
+    if (i >= words.size()) return false;
+    char* end = nullptr;
+    unsigned long v = strtoul(words[i].c_str(), &end, 10);
+    return *out = static_cast<uint32_t>(v), end && !*end && !words[i].empty();
+  };
+  bool in_world = state_ == State::in_world;
+  uint64_t guid = 0;
+  uint32_t a = 0, b = 0, c = 0, d = 0;
+  if (verb == "mail") {
+    static const char* const usage =
+        "usage: mail | mail <mailbox guid> | mail take|delete|return|read <mailbox guid> <mail id> | "
+        "mail send <mailbox guid> <name> <copper> [item guid ...] | mail check\n";
+    if (words.empty()) return mail_text();
+    if (!in_world) return "not in world\n";
+    if (words[0] == "check") return errands_.ask_mail_time(), "asked\n";
+    if (words.size() == 1) return guid_at(0, &guid) ? asked(errands_.mail_list(guid, now)) : usage;
+    if (!guid_at(1, &guid)) return usage;
+    if (words[0] == "send") {
+      if (words.size() < 4 || !number_at(3, &a)) return usage;
+      std::vector<uint64_t> items;
+      for (size_t i = 4; i < words.size(); ++i) {
+        uint64_t item = 0;
+        if (!item_arg(words[i], &item)) return "no such item: " + words[i] + "\n";
+        items.push_back(item);
+      }
+      return asked(errands_.mail_send(guid, words[2], "Delivery", "", a, 0, items, now));
+    }
+    if (!number_at(2, &a)) return usage;
+    if (words[0] == "take") return asked(errands_.mail_take(guid, a, now));
+    if (words[0] == "delete") return asked(errands_.mail_delete(guid, a, now));
+    if (words[0] == "return") return asked(errands_.mail_return(guid, a, now));
+    if (words[0] == "read") return errands_.mail_read(guid, a) ? "sent\n" : "no connection\n";
+    return usage;
+  }
+  if (verb == "auctions") {
+    if (words.empty()) return auctions_text(errands_.auctions());
+    if (!guid_at(0, &guid)) return "usage: auctions | auctions <auctioneer guid> [name text]\n";
+    if (!in_world) return "not in world\n";
+    AuctionQuery query;
+    size_t gap = rest.find(' ', rest.find_first_not_of(' '));
+    if (gap != std::string_view::npos && rest.find_first_not_of(' ', gap) != std::string_view::npos)
+      query.name = std::string(rest.substr(rest.find_first_not_of(' ', gap)));
+    return asked(errands_.auction_list(guid, query, now));
+  }
+  static const char* const usage =
+      "usage: auction mine|bids [auctioneer guid] | auction hello <auctioneer guid> | "
+      "auction sell <auctioneer guid> <item> <count> <bid> <buyout> <hours 12|24|48> | "
+      "auction bid <auctioneer guid> <auction id> <copper> | auction cancel <auctioneer guid> <auction id>\n";
+  if (words.empty()) return usage;
+  if (words.size() == 1 && words[0] == "mine") return auctions_text(errands_.auctions_mine());
+  if (words.size() == 1 && words[0] == "bids") return auctions_text(errands_.auctions_bid());
+  if (!guid_at(1, &guid)) return usage;
+  if (!in_world) return "not in world\n";
+  if (words[0] == "mine") return asked(errands_.auction_mine(guid, now));
+  if (words[0] == "bids") return asked(errands_.auction_bids(guid, now));
+  if (words[0] == "hello") return asked(errands_.auction_hello(guid, now));
+  if (words[0] == "sell") {
+    uint64_t item = 0;
+    if (words.size() < 7 || !item_arg(words[2], &item) || !number_at(3, &a) || !number_at(4, &b) || !number_at(5, &c) ||
+        !number_at(6, &d))
+      return usage;
+    return asked(errands_.auction_sell(guid, {{item, a}}, b, c, d * 60, now));
+  }
+  if (words[0] == "bid" && number_at(2, &a) && number_at(3, &b)) return asked(errands_.auction_bid(guid, a, b, now));
+  if (words[0] == "cancel" && number_at(2, &a)) return asked(errands_.auction_cancel(guid, a, now));
+  return usage;
 }
 
 std::string Character::vendor_text() {
@@ -2726,6 +2910,7 @@ std::string Character::ctl(std::string_view command) {
     std::string why = alight(nullptr);
     return why.empty() ? "off\n" : why + "\n";
   }
+  if (verb == "mail" || verb == "auctions" || verb == "auction") return post_command(verb, rest);
   if (verb == "home") {
     const Errands::Home& h = errands_.home();
     return h.known ? strf("home: map %u area %u at %.1f %.1f %.1f\n", h.map, h.area, h.x, h.y, h.z) : "home: not told yet\n";
@@ -3015,7 +3200,7 @@ std::string Character::ctl(std::string_view command) {
          "approach <guid> [yards] | face <radians | guid> | cast <spell> [self | guid] | cancel | "
          "presses [n] | spells | auras [guid] | combat [n] | target <guid> | attack <guid> | "
          "stopattack | brain [off | on | reload | input <text> | use <spec>] | bar [spell ids] | obs | spell <id> | loot <guid> | loots | inventory | objects [yards] | open <object guid> | use <item> [target guid] | equip <item> | vendor [guid] | "
-         "sell <item> [count] | buy <item id> [count] | repair <guid> | bind <guid> | home | transports | board <guid> | alight | quests | dialog | errands | trainer [guid] | learn <spell id> | "
+         "sell <item> [count] | buy <item id> [count] | repair <guid> | bind <guid> | home | mail [<mailbox guid> | take|delete|return <mailbox guid> <mail id> | send <mailbox guid> <name> <copper> [item ...] | check] | auctions [<npc guid> [name text]] | auction mine|bids [npc guid] | auction sell <npc guid> <item> <count> <bid> <buyout> <hours> | auction bid <npc guid> <auction id> <copper> | auction cancel <npc guid> <auction id> | transports | board <guid> | alight | quests | dialog | errands | trainer [guid] | learn <spell id> | "
          "release | reclaim | spirit <guid> | corpse | bg [join|joinparty <type> | enter | leave | score | states] | "
          "quest hello|accept|turnin <guid> [quest id] [reward] | group | invite <name> | accept | decline | leave | spectate [on <socket> | off <socket> | record <file> | stop] | record [<file> [minutes] [megabytes] | stop] | peers | say <text> | party <text> | whisper <name> <text> | "
          "tell <peer> <text> | quit\n";
