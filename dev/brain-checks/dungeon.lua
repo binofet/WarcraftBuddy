@@ -73,6 +73,11 @@ expect(camp.short_kinds(mage) == "d", "with 35, still short: a healer drinks 40 
 mage.items[1].count = 45
 memory = {}
 expect(camp.short_kinds(mage) == "-", "with 45, not short", camp.short_kinds(mage))
+-- A caster with no water at all is not waited for before a big pull.
+expect(not camp.dry(mage), "a caster with 45 drinks is not dry", camp.dry(mage))
+mage.items = {}
+expect(camp.dry(mage), "a caster with none at all is dry", camp.dry(mage))
+expect(not camp.dry(hunter(0)), "one without mana is never dry", camp.dry(hunter(0)))
 
 -- How many a pull may bring: the pack, all within assist distance of it, and
 -- the most that fought us at that spot before.

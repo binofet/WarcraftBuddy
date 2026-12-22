@@ -484,8 +484,18 @@ local function unready(obs, yards, all, big)
     -- fight, since one without water left would hold us up for good.
     -- With a guest along who heals (one far above us), our healer's mana is not waited for.
     local covered = memory.guest and h.role == "healer" and member(obs, memory.guest)
-    if m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35) and
-       (h.role == "healer" or (memory.thirst or 0) < 120) then
+    -- Before a big pull everyone's mana is waited for (within the big wait's
+    -- two minutes), save a caster with no water at all, which is said.
+    local low = m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35)
+    if low and big and h.role ~= "healer" and h.dry then
+      memory.dry_said = memory.dry_said or {}
+      if memory.dry_said[name] ~= memory.big_said then
+        memory.dry_said[name] = memory.big_said
+        say(obs, "not waiting for " .. name .. "'s mana before a big pull: no water")
+      end
+      low = false
+    end
+    if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       return name .. " out of mana"
     end
@@ -1273,12 +1283,12 @@ function decide(obs)
   local role = role_of(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
-    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0,
-                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs)))
+                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0))
   end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
@@ -1341,7 +1351,7 @@ function on_message(peer, text)
     local before = memory.heard[peer]
     if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then count("deaths") end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
-                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10] }
+                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1" }
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],

@@ -369,6 +369,12 @@ function M.thirsty(obs)
   return #M.short(obs) > 0
 end
 
+-- A mana user with no water at all in the bags: not waited for before a big
+-- pull, since resting would take the whole wait.
+function M.dry(obs)
+  return obs.power_type == 0 and obs.max_power > 0 and (stock(obs, 85)) == 0
+end
+
 -- Letters for what we are short of ("d" water, "a" ammunition), "-" for nothing.
 function M.short_kinds(obs)
   if not M.thirsty(obs) then return "-" end
