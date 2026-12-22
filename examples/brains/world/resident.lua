@@ -167,10 +167,20 @@ local function post(obs, inn)
   end
   if p.wait and obs.tick < p.wait then return false end
   if not p.box then
-    if apart(obs, inn) < 30 then                    -- At the inn and none in sight: none to use here.
-      wb.log("resident: no mailbox seen by " .. inn.name)
-      p.due, p.wait = false, obs.tick + POST_CHECK
+    -- The observation keeps only the nearest objects: by a busy inn (Southshore's
+    -- chairs and fires) the mailbox drops out. Round the inn at 25 yards, eight
+    -- steps, looking; none on the way round: none to use here.
+    if apart(obs, inn) > 40 and not p.round then return false end
+    p.round = p.round or 0
+    while p.round < 8 do
+      local a = p.round * math.pi / 4
+      local spot = { map = inn.map, x = inn.x + 25 * math.cos(a), y = inn.y + 25 * math.sin(a), z = inn.z }
+      local state = travel.to(obs, spot, 5)
+      if state == "going" then return true end
+      p.round = p.round + 1
     end
+    wb.log("resident: no mailbox seen round " .. inn.name)
+    p.due, p.wait, p.round = false, obs.tick + POST_CHECK, nil
     return false
   end
   if p.pending then                                 -- An answer awaited.
