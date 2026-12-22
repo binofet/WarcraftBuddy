@@ -51,7 +51,10 @@ artisan.step(obs({ vein("Copper Vein", 3) }))
 expect(#opened == 1, "opens it within reach", #opened)
 for _ = 1, 10 do artisan.step(obs({ vein("Copper Vein", 3) }, { loot = { stage = "taking", age = 1 } })) end
 expect(#opened == 1, "and does not open it again while it is worked", #opened)
-artisan.step(obs({}, { loot = { stage = "done", age = 1 } }))
+said = {}
+artisan.step(obs({}, { loot = { stage = "done", age = 1, taken = 2, left = 0 }, errands = { { id = 2, kind = "use_object", stage = "done" } } }))
+local told = said[#said] or ""
+expect(string.find(told, "node Copper Vein: errand 2 done, loot done taken=2 left=0", 1, true) ~= nil, "each node's outcome is logged: errand and loot", told)
 
 -- Beyond our skill: left alone.
 moves = {}
