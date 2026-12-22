@@ -334,8 +334,29 @@ end
 -- The family purse's own memory (see M.heard and post below).
 local MAILBOX = 19                     -- a game object's type
 local function post_state(m)
-  m.post = m.post or { boxes = {}, owed = {} }
+  if not m.post then
+    -- Mailboxes seen before a restart (wb.kept, where the binary has it):
+    -- places only, no ticks, which start over.
+    local boxes = {}
+    local k = wb.kept and wb.kept() or {}
+    for key, b in pairs(type(k.mailboxes) == "table" and k.mailboxes or {}) do
+      if type(b) == "table" and b.map and b.x and b.y and b.z then
+        boxes[key] = { key = key, map = b.map, x = b.x, y = b.y, z = b.z }
+      end
+    end
+    m.post = { boxes = boxes, owed = {} }
+  end
   return m.post
+end
+
+-- Writes the known mailboxes into what this character keeps, beside whatever
+-- else is kept there.
+local function keep_boxes(p)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  k.mailboxes = {}
+  for key, b in pairs(p.boxes) do k.mailboxes[key] = { map = b.map, x = b.x, y = b.y, z = b.z } end
+  wb.keep(k)
 end
 
 function M.see(obs)
@@ -347,7 +368,10 @@ function M.see(obs)
     for _, o in ipairs(obs.objects) do
       if o.type == MAILBOX then
         local key = obs.map .. ":" .. math.floor(o.x / 20) .. ":" .. math.floor(o.y / 20)
-        if not p.boxes[key] then p.boxes[key] = { key = key, map = obs.map, x = o.x, y = o.y, z = o.z } end
+        if not p.boxes[key] then
+          p.boxes[key] = { key = key, map = obs.map, x = o.x, y = o.y, z = o.z }
+          keep_boxes(p)
+        end
       end
     end
   end
@@ -840,6 +864,7 @@ local function to_box(obs, p, within)
   local how = travel.to(obs, b, 3)
   if how == "stuck" or how == "there" then
     p.boxes[b.key] = nil                               -- Not there, or no way: forget it.
+    keep_boxes(p)
     return nil
   end
   return true
