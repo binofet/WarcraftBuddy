@@ -310,6 +310,7 @@ local function look_up(obs, m)
 end
 
 -- The family purse's own memory (see M.heard and post below).
+local MAILBOX = 19                     -- a game object's type
 local function post_state(m)
   m.post = m.post or { boxes = {}, owed = {} }
   return m.post
@@ -768,7 +769,6 @@ end
 -- piece broken, and died again for it, while Elnhil carried 170 silver.
 M.family = M.family or {}
 local ASK, SENT = "purse:ask ", "purse:sent"
-local MAILBOX = 19
 
 
 local function now() return state().tick or 0 end
