@@ -711,8 +711,13 @@ local function trade(obs, job, npc, unit, keep)
   if not list or list.npc ~= unit.guid or not job.listed then
     if not job.listed then
       job.listed = obs.tick
-      wb.vendor(unit.guid)
+      local ok, why = wb.vendor(unit.guid)
+      if not ok then wb.log(string.format("%s will not show his wares: %s", job.name or job.entry, why or "?")) end
     elseif obs.tick - job.listed > 24 then
+      -- Once more before going: Dunhil, just home by hearthstone, stood by
+      -- Bronk Steelrage in broken gear and left without a word or a repair.
+      if not job.relisted then job.relisted, job.listed = true, nil return true end
+      wb.log(string.format("no wares from %s", job.name or job.entry))
       npc.stock = {}
       return false
     end
