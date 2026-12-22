@@ -108,27 +108,40 @@ local function trapped(obs, s)
   if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 2400 then t.n = t.n + 1
   else t = { x = obs.x, y = obs.y, n = 1 } s.trap = t end
   t.at = obs.tick
-  if t.n < 3 or wb.cooldown(HOME_SPELL) > 0 then return false end
+  if t.n < 3 then return false end
+  if M.home(obs, string.format("no way off %.0f %.0f %.0f", obs.x, obs.y, obs.z)) then s.trap = nil return true end
+  return false
+end
+
+-- The hearthstone, when it is ready: true when the cast has begun.
+function M.home(obs, why)
+  if obs.in_combat or wb.cooldown(HOME_SPELL) > 0 then return false end
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
-      wb.log(string.format("no way off %.0f %.0f %.0f: the hearthstone", obs.x, obs.y, obs.z))
+      wb.log(why .. ": the hearthstone")
       wb.stop()
       wb.use_item(item.guid)
-      s.homing, s.trap = obs.tick, nil
+      state().homing = obs.tick
       return true
     end
   end
   return false
 end
 
+-- True while the hearthstone is being cast: the caller holds still.
+function M.homing(obs)
+  local s = state()
+  if not s.homing then return false end
+  if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
+     (obs.casting_spell or obs.tick - s.homing < 6) then return true end
+  s.homing = nil
+  return false
+end
+
 function M.to(obs, place, within)
   local s = state()
   within = within or 5
-  if s.homing then                                -- Ten seconds' cast: hold still.
-    if obs.tick >= s.homing and obs.tick - s.homing < 48 and not obs.in_combat and
-       (obs.casting_spell or obs.tick - s.homing < 6) then return "going" end
-    s.homing = nil
-  end
+  if M.homing(obs) then return "going" end        -- Ten seconds' cast: hold still.
   if place.map and place.map ~= obs.map then return "stuck" end   -- no transports in the harness yet
   local left = M.distance(obs, place)
   if left <= within and (not place.z or math.abs(place.z - obs.z) < 12) then
