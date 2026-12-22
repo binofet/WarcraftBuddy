@@ -634,8 +634,8 @@ local function witness(obs)
   if obs.dead or obs.ghost then
     local f = s.fight
     if f and f.most then
-      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
-        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
+      wb.log(string.format("killed%s: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
+        f.players and " by players" or "", obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
       -- The last presses, for a death that makes no sense (Dundan, 17, to a quilboar of 7).
       local last = {}
       local ps = obs.presses or {}
@@ -648,6 +648,22 @@ local function witness(obs)
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
     for entry, b in pairs(f and f.big or {}) do quest.dreaded(obs, entry, b.name, b.level) end
+    -- Twice killed by players near a town (Tarren Mill, among Tirion's
+    -- residents): another town of our level for an hour.
+    if f and f.players then
+      for _, hub in ipairs(M.side and M.side.hubs or {}) do
+        if hub.map == obs.map and math.abs(hub.x - obs.x) < 800 and math.abs(hub.y - obs.y) < 800 then
+          s.pvp_deaths = s.pvp_deaths or {}
+          s.pvp_deaths[hub.name] = (s.pvp_deaths[hub.name] or 0) + 1
+          if s.pvp_deaths[hub.name] >= 2 then
+            s.hubs = s.hubs or {}
+            s.hubs[hub.name] = obs.tick + 14400
+            s.pvp_deaths[hub.name] = 0
+            wb.log("killed by players twice near " .. hub.name .. ": another town for an hour")
+          end
+        end
+      end
+    end
     s.fight = nil
     return
   end
@@ -691,7 +707,10 @@ local function witness(obs)
   end
   local by = {}
   for _, u in ipairs(obs.units) do
-    if u.targeting_me and not u.dead and u.hostile then by[#by + 1] = (u.name or u.entry) .. " " .. u.level end
+    if u.targeting_me and not u.dead and u.hostile then
+      by[#by + 1] = (u.name or u.entry) .. " " .. u.level .. (u.is_player and " (player)" or "")
+      if u.is_player then f.players = true end
+    end
     -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
     if u.targeting_me and not u.dead and u.hostile and not u.is_player and u.level >= obs.level + 4 then
       f.big = f.big or {}
@@ -703,6 +722,7 @@ end
 
 function M.decide(obs, side)
   local s = store()
+  M.side = side
   quest.home = side.home
   if not s.wear then                             -- Nothing known of the gear yet: have it seen to.
     s.wear = true
