@@ -150,6 +150,9 @@ function M.tell_end(obs, f, d)
     f.name, winner, ALLIANCE_RACES[obs.race] and "alliance" or "horde", (obs.tick - (d.entered or obs.tick)) / MINUTE,
     tostring(a), tostring(h), tostring(obs.is_leader == true), me and me.killing_blows or "?", me and me.honorable_kills or "?",
     me and me.deaths or "?", me and me.damage or "?", me and me.healing or "?", me and table.concat(me.objectives or {}, "/") or "?"))
+  if M.on_end then
+    M.on_end({ field = f.name, won = winner == (ALLIANCE_RACES[obs.race] and "alliance" or "horde"), killing_blows = me and me.killing_blows or 0 })
+  end
 end
 
 function M.say(obs)

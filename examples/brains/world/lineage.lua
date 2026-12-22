@@ -1,0 +1,190 @@
+-- A life's record (world/lineage.lua): what one character's life has been, kept
+-- across restarts under its own key of the kept table (wb.keep), for the
+-- lifecycle population (aw, hw and the residents) to pick parents from later.
+--
+-- A recorder only. It reads, counts and keeps; it ends nothing, changes no
+-- behaviour and reads no genes. See tirion-rebirth-design.md.
+--
+-- One kept table per character is shared by all modules, and wb.keep replaces
+-- all of it: this file writes only k.lineage. What killed it (falls, fatal
+-- quests) is already kept by quest.lua under k.quest and is not copied here.
+--
+-- No ticks are kept: the tick starts over on a restart. Time is played seconds
+-- from wb.played() where the binary has it, and minutes seen by this brain.
+--
+--   local lineage = include("lineage")
+--   lineage.step(obs)               -- every tick, after life.decide
+--   lineage.match(result)           -- once a match is decided (days.lua calls it)
+local M = {}
+
+local KEY = "lineage"
+local EVERY = 240                 -- a minute of ticks between writes
+local NEAR = 20                   -- five seconds: a player who hit us this recently shares a death
+local PEOPLE = 8                  -- rivals and friends kept, the most frequent
+local PLACES = 30                 -- death places kept, the most frequent
+local CELL = 100                  -- yards: deaths are counted in squares this wide
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+
+local function level_now(obs)
+  local have, need = 0, 0
+  if wb.xp then have, need = wb.xp() end
+  return obs.level + ((need or 0) > 0 and (have or 0) / need or 0)
+end
+
+local function played()
+  if not rawget(wb, "played") then return nil end
+  local total = wb.played()
+  return type(total) == "number" and total or nil
+end
+
+-- The most frequent `n` of a name -> count table.
+local function trim(t, n)
+  local list = {}
+  for k, v in pairs(t) do list[#list + 1] = { k, v } end
+  if #list <= n then return t end
+  table.sort(list, function(a, b) return a[2] > b[2] end)
+  local out = {}
+  for i = 1, n do out[list[i][1]] = list[i][2] end
+  return out
+end
+
+local function born(obs, seed)
+  local p = played()
+  return {
+    v = 1,
+    population = "lifecycle",
+    life = {
+      guid = obs.guid, name = wb.player_name and wb.player_name(obs.guid) or nil,
+      race = obs.race, class = obs.class, faction = ALLIANCE[obs.race] and "alliance" or "horde",
+      lineage = seed and seed.lineage or obs.guid,
+      after = seed and seed.after or nil,
+      generation = 0,
+      born_played = p,
+    },
+    record = {
+      level_from = level_now(obs), level = obs.level, xp_levels = 0,
+      money_from = obs.money, money = 0,
+      minutes = 0, played = 0, idle = 0, quests = 0,
+      deaths = { creature = 0, player = 0 },
+      matches = { played = 0, won = 0, killing_blows = 0 },
+      rivals = {}, friends = {}, died_at = {},
+    },
+  }
+end
+
+local function store(obs)
+  local s = memory.lineage
+  if s then return s end
+  s = { recent = {} }
+  local k = rawget(wb, "kept") and wb.kept() or {}
+  local rec = type(k[KEY]) == "table" and k[KEY] or nil
+  -- A file under this name from another life (a name used again) is not ours.
+  if rec and type(rec.life) == "table" and rec.life.guid ~= obs.guid then
+    wb.log("lineage: the kept record is another life's (" .. tostring(rec.life.guid) .. "): starting a new one")
+    rec = nil
+  end
+  if not rec then
+    rec = born(obs, type(k.born) == "table" and k.born or nil)
+    wb.log(string.format("lineage: a record begins, level %.2f, money %d", rec.record.level_from, obs.money))
+  end
+  s.rec = rec
+  memory.lineage = s
+  return s
+end
+
+-- A minute's counts from life.lua's own (memory.stats, memory.quest.done),
+-- which start over on a restart: a count lower than before is a new start.
+local function since(s, name, now)
+  local before = s.last and s.last[name]
+  if now == nil then return 0 end
+  if before == nil or now < before then return before == nil and 0 or now end
+  return now - before
+end
+
+local function minute(obs, s)
+  local r, life = s.rec.record, s.rec.life
+  local stats = memory.stats or {}
+  local done = memory.quest and memory.quest.done
+  r.idle = r.idle + since(s, "idle", stats.idle) / 4
+  r.quests = r.quests + since(s, "quests", done)
+  s.last = { idle = stats.idle, quests = done }
+  r.minutes = r.minutes + 1
+  local p = played()
+  if p then
+    life.born_played = life.born_played or p
+    r.played = p - life.born_played
+  end
+  r.level = obs.level
+  r.xp_levels = level_now(obs) - r.level_from
+  r.money = obs.money - (r.money_from or obs.money)
+  for _, m in ipairs(obs.party or {}) do
+    if m.name then r.friends[m.name] = (r.friends[m.name] or 0) + 1 end
+  end
+  r.friends = trim(r.friends, PEOPLE)
+  local home = memory.resident and memory.resident.inn
+  if home and home.name then r.home = home.name end
+  if not (rawget(wb, "keep") and rawget(wb, "kept")) then return end    -- An older binary: counted, not kept.
+  local k = wb.kept()
+  k[KEY] = s.rec
+  wb.keep(k)
+end
+
+-- Who is hurting us now (players only), remembered for a few seconds, so a
+-- death can be laid at their door even once they have turned away.
+local function witness(obs, s)
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player and u.hostile and u.targeting_me and not u.dead then
+      s.recent[u.guid] = obs.tick
+    end
+  end
+end
+
+local function died(obs, s)
+  local r = s.rec.record
+  local by = {}
+  for guid, t in pairs(s.recent) do
+    if obs.tick - t <= NEAR then
+      local name = wb.player_name and wb.player_name(guid)
+      by[#by + 1] = name or "?"
+      if name then r.rivals[name] = (r.rivals[name] or 0) + 1 end
+    end
+  end
+  r.rivals = trim(r.rivals, PEOPLE)
+  if #by > 0 then r.deaths.player = r.deaths.player + 1 else r.deaths.creature = r.deaths.creature + 1 end
+  local cell = string.format("%d:%d:%d", obs.map, math.floor(obs.x / CELL), math.floor(obs.y / CELL))
+  r.died_at[cell] = (r.died_at[cell] or 0) + 1
+  r.died_at = trim(r.died_at, PLACES)
+  wb.log(string.format("lineage: death %d by %s at %s", r.deaths.player + r.deaths.creature,
+    #by > 0 and table.concat(by, ", ") or "creatures", cell))
+end
+
+function M.step(obs)
+  local s = store(obs)
+  local down = obs.dead or obs.ghost
+  if down and not s.down then died(obs, s) end
+  s.down = down
+  if not down then witness(obs, s) end
+  for guid, t in pairs(s.recent) do
+    if obs.tick - t > NEAR or obs.tick < t then s.recent[guid] = nil end
+  end
+  if not s.at or obs.tick - s.at >= EVERY or obs.tick < s.at then
+    s.at = obs.tick
+    minute(obs, s)
+  end
+end
+
+-- result: { won = bool, killing_blows = n }
+function M.match(result)
+  local s = memory.lineage
+  if not s then return end
+  local m = s.rec.record.matches
+  m.played = m.played + 1
+  if result.won then m.won = m.won + 1 end
+  m.killing_blows = m.killing_blows + (tonumber(result.killing_blows) or 0)
+end
+
+function M.record()
+  return memory.lineage and memory.lineage.rec
+end
+
+return M
