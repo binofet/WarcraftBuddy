@@ -346,6 +346,16 @@ local function talk_to(obs, unit)
   if walked ~= "there" then
     q.greeted = nil
     if walked == "no" then q.skip[unit.guid] = obs.tick + 1200 end   -- Come back later.
+    -- "Going" without a step for fifteen seconds: up on a ledge we cannot climb
+    -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
+    local pin = q.talk_pin
+    if walked ~= "going" or obs.moving or not pin or pin.guid ~= unit.guid then
+      q.talk_pin = { guid = unit.guid, tick = obs.tick }
+    elseif obs.tick - pin.tick > 60 then
+      wb.log("cannot reach " .. (unit.name or "a quest giver") .. " to talk: later")
+      q.skip[unit.guid], q.talk_pin = obs.tick + 2400, nil
+      return false
+    end
     return walked == "going"
   end
   if pending(obs) then return true end
