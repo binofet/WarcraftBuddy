@@ -494,7 +494,8 @@ local function witness(obs)
       local ps = obs.presses or {}
       for i = math.max(1, #ps - 7), #ps do
         local p = ps[i]
-        last[#last + 1] = string.format("%s:%s%s", p.spell or "?", p.stage or "?", p.reason_name and p.reason_name ~= "" and ("/" .. p.reason_name) or "")
+        local row = p.spell and wb.spell(p.spell)
+        last[#last + 1] = string.format("%s:%s%s", row and row.name or p.spell or "?", p.stage or "?", p.reason_name and p.reason_name ~= "" and ("/" .. p.reason_name) or "")
       end
       wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
