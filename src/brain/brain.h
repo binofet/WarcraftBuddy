@@ -32,6 +32,29 @@ class ActionSink {
   virtual uint64_t act(const brain::Action& action, std::string* why = nullptr) = 0;
   // Invites a player to the group by name. Names do not fit the fixed Action.
   virtual bool invite(std::string_view /*name*/) { return false; }
+  // The post and the auction house, where a request carries text or more
+  // numbers than an Action holds. Each returns the errand's id, or 0 and why.
+  struct Letter {
+    uint64_t mailbox = 0;
+    std::string to, subject, body;
+    uint32_t money = 0, cod = 0;       // Copper.
+    std::vector<uint64_t> items;       // Item guids, at most 12.
+  };
+  virtual uint64_t mail_send(const Letter& /*letter*/, std::string* why = nullptr) { return unsupported(why); }
+  virtual uint64_t auction_search(uint64_t /*npc*/, const AuctionQuery& /*query*/, std::string* why = nullptr) {
+    return unsupported(why);
+  }
+  // count 0: the whole stack. minutes: 720, 1440 or 2880.
+  virtual uint64_t auction_sell(uint64_t /*npc*/, uint64_t /*item*/, uint32_t /*count*/, uint32_t /*bid*/,
+                                uint32_t /*buyout*/, uint32_t /*minutes*/, std::string* why = nullptr) {
+    return unsupported(why);
+  }
+
+ private:
+  static uint64_t unsupported(std::string* why) {
+    if (why) *why = "this body has no post or auction house";
+    return 0;
+  }
 };
 
 class Brain {
@@ -48,6 +71,8 @@ class Brain {
   virtual bool on_message(const bus::Message& /*message*/, ActionSink& /*sink*/) { return false; }
   // Someone invited this character to a group.
   virtual void on_invite(const std::string& /*from*/, ActionSink& /*sink*/) {}
+  // The group is rolling for an item: mask has 1 need, 2 greed, 4 disenchant allowed.
+  virtual void on_roll(uint64_t /*source*/, uint32_t /*slot*/, uint32_t /*item*/, uint8_t /*mask*/, ActionSink& /*sink*/) {}
   // Reloads the policy source, for brains that have one.
   virtual bool reload(std::string* error) { return *error = "this brain has nothing to reload", false; }
   // Structured input from the owner (`wb ctl <name> brain input <text>`).
@@ -64,12 +89,26 @@ struct TalentView {   // What the character holds of its class's talents; not in
   std::function<std::vector<TalentInfo>()> all;
 };
 
+struct TransportView {   // A scheduled transport in view, and where its timetable puts it now.
+  uint64_t guid = 0;
+  uint32_t entry = 0, map = 0, period_ms = 0, path_ms = 0;
+  Vec3 at;
+  bool waiting = false;
+  struct Stop { uint32_t map; Vec3 at; uint32_t arrive_in_ms, depart_in_ms; };   // depart < arrive: it is there now.
+  std::vector<Stop> stops;
+};
+
 struct BookView {     // The spellbook, cooldowns and any unit's auras; more than the observation's slots hold.
   std::function<std::vector<uint32_t>()> known;
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
   std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
+  std::function<std::vector<TransportView>()> transports;
+  std::function<std::string(uint64_t, const Vec3*)> board;   // Empty when aboard; else why not.
+  std::function<std::string(const Vec3*)> alight;            // Empty when off; else why not.
+  std::function<uint64_t()> riding;
+  std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;
   std::function<std::vector<std::pair<uint32_t, uint32_t>>()> uses;   // Spell, times it has gone off this run.

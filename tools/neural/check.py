@@ -17,6 +17,8 @@ import torch
 import features
 import wbrec
 import serve
+import train
+import reward
 from model import Policy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -101,3 +103,44 @@ with tempfile.TemporaryDirectory() as folder:
         guard.cancel()
         run.kill()
 print("serve.py answers as the contract says")
+
+# What the leave-out list names is not learned from: a whole recording, or ticks of one.
+with tempfile.TemporaryDirectory() as tmp:
+    rules_file = os.path.join(tmp, "out.txt")
+    with open(rules_file, "w") as f:
+        f.write("# out of ammunition\nab-b/wblorian.wbrec 3716   # from here\nab-a/wbhaskel.wbrec\nab-c/wbtazjin.wbrec 0 192\n\n")
+    rules = train.leave_out(rules_file)
+    assert rules == [("ab-b/wblorian.wbrec", 3716, None), ("ab-a/wbhaskel.wbrec", 0, None), ("ab-c/wbtazjin.wbrec", 0, 192)], rules
+    assert train.ticks_left_out("/r/ab-a/wbhaskel.wbrec", rules) is None
+    assert train.ticks_left_out("/r/ab-b/wblorian.wbrec", rules) == [(3716, None)]
+    assert train.ticks_left_out("/r/ab-c/wbtazjin.wbrec", rules) == [(0, 192)]
+    assert train.ticks_left_out("/r/ab-b/xwblorian.wbrec", rules) == []     # A path's end, at a folder boundary.
+    assert train.ticks_left_out("/r/ab-a/wblorian.wbrec", rules) == []
+print("train.py leaves out what the list names")
+
+# The reward credits what the scoreboard adds for us at the snapshot's tick, a death, a refused press and the end.
+from types import SimpleNamespace
+def player(dmg, heal=0, kb=0, hk=0, obj=(0, 0), guid=ME):
+    return dict(guid=guid, killing_blows=kb, honorable_kills=hk, deaths=0, honor=0, damage=dmg, healing=heal, objectives=obj)
+snaps = [dict(time_ms=0, ended=False, winner=None, players=[player(0), player(9, guid=99)]),
+         dict(time_ms=1000, ended=False, winner=None, players=[player(500, 100, 1, 2, (1, 0)), player(900, guid=99)]),
+         dict(time_ms=2000, ended=True, winner="horde", players=[player(700, 100, 1, 2, (1, 0))]),
+         dict(time_ms=2250, ended=False, winner=None, players=[player(50)])]       # Another match: nothing carried over.
+deaths = np.zeros(1, wbrec._with(wbrec.DEATH, ("tick", "<i8"), ("time_ms", "<u8")))
+deaths["ourselves"], deaths["time_ms"] = 1, 1500
+press = np.zeros(2, wbrec._with(wbrec.PRESS, ("tick", "<i8"), ("time_ms", "<u8")))
+press["stage"], press["resolved_ms"], press["interrupted"] = reward.FAILED, 1750, (0, 1)    # Refused, then cut short.
+rec = SimpleNamespace(time_ms=np.arange(10, dtype="u8") * 250, header=dict(guid=ME, race=2), scores=snaps, deaths=deaths,
+                      final_presses=lambda: press)
+total, parts = reward.per_tick(rec)
+w = reward.WEIGHTS
+want = np.zeros(10)
+want[4] = 500 * w["damage"] + 100 * w["healing"] + w["killing_blow"] + 2 * w["honorable_kill"] + w["objective"]
+want[6] = w["death"]
+want[7] = w["refused"]
+want[8] = 200 * w["damage"] + w["won"]
+assert np.allclose(total, want), (total, want)
+assert np.allclose(reward.returns(np.array([1.0, 0, 2]), 0.5), [1.5, 1, 2])
+rec.header = dict(guid=ME, race=1)                                                   # Alliance lost the same match.
+assert np.isclose(reward.per_tick(rec)[1]["end"][8], w["lost"])
+print("reward.py credits what the scoreboard, deaths and presses say")

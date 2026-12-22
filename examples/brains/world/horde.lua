@@ -17,7 +17,6 @@ local side = {
     [6] = { map = 1, x = -2917, y = -257, z = 52 }, [5] = { map = 0, x = 1676, y = 1678, z = 121 },
     [10] = { map = 530, x = 10349, y = -6357, z = 33 },
   },
-  mates = {},
   hubs = {
     { name = "Razor Hill", map = 1, x = 340, y = -4686, z = 16, from = 5, to = 12 },
     { name = "Sen'jin Village", map = 1, x = -825, y = -4920, z = 19, from = 5, to = 10 },
@@ -31,14 +30,12 @@ local side = {
   },
 }
 
-for i, name in ipairs({ "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }) do
-  side.mates[string.format("%016x", 321 + i)] = name    -- Guids as our server gave them out.
-end
-
-function on_invite(name) include("band").invited(name, side.mates) end
+function on_invite(name) include("band").invited(name) end
+function on_message(peer, text) include("band").heard(peer, text) end
 
 function decide(obs)
   if memory.resting then return end
+  if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   life.decide(obs, side)
 end

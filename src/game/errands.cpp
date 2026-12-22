@@ -49,8 +49,12 @@ const char* errand_kind_name(Errand::Kind kind) {
   static const char* const names[] = {"none", "equip", "vendor_list", "sell", "buy",
                                       "repair", "quest_hello", "quest_accept", "quest_turn_in",
                                       "trainer_list", "learn", "release", "reclaim", "spirit_healer",
-                                      "bg_join", "bg_enter", "bg_leave", "spirit_queue"};
-  return names[static_cast<int>(kind)];
+                                      "bg_join", "bg_enter", "bg_leave", "spirit_queue", "bind",
+                                      "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return",
+                                      "auction_hello", "auction_list", "auction_mine", "auction_bids",
+                                      "auction_sell", "auction_bid", "auction_cancel"};
+  static_assert(sizeof(names) / sizeof(names[0]) == kErrandKinds);
+  return names[kind < Errand::Kind::count_ ? static_cast<int>(kind) : 0];
 }
 const char* errand_stage_name(Errand::Stage stage) {
   static const char* const names[] = {"not_sent", "sent", "done", "failed", "unknown"};
@@ -114,6 +118,9 @@ void Errands::reset(uint64_t now_ms) {
   world_states_.clear();
   corpse_ = {};
   giver_status_.clear();
+  inbox_ = {};
+  auction_house_ = {};
+  auctions_ = auctions_mine_ = auctions_bid_ = {};
 }
 
 uint8_t Errands::giver_status(uint64_t guid) const {
@@ -234,6 +241,13 @@ uint64_t Errands::buy(uint32_t entry, uint32_t count, uint64_t now_ms) {
   Writer w(21);
   w.u64(vendor_.npc).u32(entry).u32(row->slot).u32(e.count).u8(0);
   return post(e, op::CMSG_BUY_ITEM, w);
+}
+
+uint64_t Errands::bind(uint64_t npc, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::bind, npc, 0, 0, now_ms);
+  Writer w(8);
+  w.u64(npc);
+  return post(e, op::CMSG_BINDER_ACTIVATE, w);
 }
 
 uint64_t Errands::repair(uint64_t npc, uint64_t now_ms, uint64_t item) {
@@ -383,6 +397,26 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       }
       trainer_ = std::move(t);
       if (e) e->count = count, settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_BINDPOINTUPDATE: {   // At login and whenever home changes.
+      Home h;
+      h.x = r.f32(), h.y = r.f32(), h.z = r.f32();
+      h.map = r.u32(), h.area = r.u32();
+      if (r.ok()) h.known = true, home_ = h;
+      return true;
+    }
+    case op::SMSG_PLAYERBOUND: {
+      uint64_t npc = r.u64();
+      if (Errand* e = r.ok() ? pending(Errand::Kind::bind, npc) : nullptr) settle(*e, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_PLAYERBINDERROR: {
+      uint32_t reason = r.u32();   // 0 not bindable here, 1 already bound here.
+      if (Errand* e = pending(Errand::Kind::bind)) {
+        e->code = reason;
+        settle(*e, reason == 1 ? Errand::Stage::done : Errand::Stage::failed, now_ms);
+      }
       return true;
     }
     case op::SMSG_TRAINER_BUY_SUCCEEDED: {
@@ -623,7 +657,7 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       return true;
     }
     default:
-      return handle_battlefield(opcode, body, now_ms);
+      return handle_battlefield(opcode, body, now_ms) || handle_post(opcode, body, now_ms);
   }
 }
 

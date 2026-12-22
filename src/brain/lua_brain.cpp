@@ -6,6 +6,7 @@
 //   function on_message(peer, text) end   -- optional; another character's `wb.tell`
 //   function on_input(text) end           -- optional; `wb ctl <name> brain input <text>`
 //   function on_invite(name) end          -- optional; someone invited this character to a group
+//   function on_roll(source, slot, item, mask) end  -- optional; the group rolls for an item (mask: 1 need, 2 greed, 4 disenchant)
 //
 // and acts by calling wb.* functions, which carry out the action at once and
 // return its result (a press id for a cast, true otherwise; nil plus a
@@ -267,7 +268,7 @@ void push_observation(lua_State* L, const Observation& o) {
     if (!e.id) continue;
     lua_createtable(L, 0, 8);
     set(L, "id", static_cast<double>(e.id));
-    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < 18 ? e.kind : 0)));
+    set(L, "kind", errand_kind_name(static_cast<Errand::Kind>(e.kind < kErrandKinds ? e.kind : 0)));
     set(L, "stage", errand_stage_name(static_cast<Errand::Stage>(e.stage < 5 ? e.stage : 4)));
     set_guid(L, "guid", e.guid);
     set(L, "arg", static_cast<double>(e.arg));
@@ -418,6 +419,19 @@ class LuaBrain final : public Brain {
     call(1, sink);
   }
 
+  void on_roll(uint64_t source, uint32_t slot, uint32_t item, uint8_t mask, ActionSink& sink) override {
+    if (!L_) return;
+    lua_getglobal(L_, "on_roll");
+    if (!lua_isfunction(L_, -1)) return lua_pop(L_, 1);
+    char text[20];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(source));
+    lua_pushstring(L_, text);
+    lua_pushnumber(L_, slot);
+    lua_pushnumber(L_, item);
+    lua_pushnumber(L_, mask);
+    call(4, sink);
+  }
+
   bool input(std::string_view text, ActionSink& sink, std::string* error) override {
     if (!L_) return *error = "no Lua state", false;
     lua_getglobal(L_, "on_input");
@@ -559,9 +573,27 @@ class LuaBrain final : public Brain {
       lua_pushlstring(L, why.data(), why.size());
       return 2;
     }
-    if (action.kind == kCast) lua_pushnumber(L, static_cast<double>(result));
-    else lua_pushboolean(L, 1);
-    return 1;
+    if (action.kind == kCast) {
+      lua_pushnumber(L, static_cast<double>(result));
+      return 1;
+    }
+    // Everything else: true, then the harness's number for it (an errand's id, to find
+    // its receipt in obs.errands; 1 for an action that has none).
+    lua_pushboolean(L, 1);
+    lua_pushnumber(L, static_cast<double>(result));
+    return 2;
+  }
+
+  // The same answer for a request that went to the sink by another door.
+  static int answered(lua_State* L, uint64_t result, const std::string& why) {
+    if (!result) {
+      lua_pushnil(L);
+      lua_pushlstring(L, why.data(), why.size());
+      return 2;
+    }
+    lua_pushboolean(L, 1);
+    lua_pushnumber(L, static_cast<double>(result));
+    return 2;
   }
 
   static int l_move_to(lua_State* L) {
@@ -754,6 +786,316 @@ class LuaBrain final : public Brain {
   static int l_reclaim(lua_State* L) { return errand(L, kReclaim, false, 0, 0); }
   static int l_spirit_healer(lua_State* L) { return errand(L, kSpiritHealer, true, 0, 0); }
   static int l_spirit_queue(lua_State* L) { return errand(L, kSpiritQueue, true, 0, 0); }
+  // wb.bind(innkeeper): make that inn our home, where the hearthstone takes us. An errand (kind 18).
+  static int l_bind(lua_State* L) { return errand(L, kBind, true, 0, 0); }
+
+  // The post. A mailbox is a game object of type 19 in obs.objects; stand beside it. Every
+  // request is an errand: true and its id come back, and its outcome shows in obs.errands
+  // (kind "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return") as done, failed
+  // with the server's error in `code` (3 not enough money, 4 recipient not found, 1 no room
+  // in the bags...) or unknown when the server said nothing (too far from the mailbox).
+  //
+  // wb.mail_list(mailbox): ask for the inbox. Done: count mails shown, arg how many the server holds.
+  static int l_mail_list(lua_State* L) { return errand(L, kMailList, true, 0, 0); }
+  // wb.mail_take(mailbox, mail_id): the money and every item of a mail in the last list.
+  // Taking from a cash-on-delivery mail pays its `cod`.
+  static int l_mail_take(lua_State* L) {
+    return errand(L, kMailTake, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
+  }
+  // wb.mail_delete(mailbox, mail_id): gone for good, with anything still attached.
+  static int l_mail_delete(lua_State* L) {
+    return errand(L, kMailDelete, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
+  }
+  // wb.mail_return(mailbox, mail_id): back to the player who sent it.
+  static int l_mail_return(lua_State* L) {
+    return errand(L, kMailReturn, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
+  }
+  // wb.mail_check(): ask the server whether unread mail waits; wb.mail_waiting() has the answer later.
+  static int l_mail_check(lua_State* L) { return errand(L, kMailCheck, false, 0, 0); }
+  // wb.mail_waiting() -> true once the server has said there is mail we have not listed since.
+  static int l_mail_waiting(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands) return 0;
+    const MailNotice& n = errands->mail_notice();
+    uint64_t listed = errands->inbox().at_ms;
+    lua_pushboolean(L, (n.received_ms && n.received_ms >= listed) || (n.asked_ms && n.asked_ms >= listed && n.senders > 0));
+    return 1;
+  }
+  // wb.mail_send(mailbox, name, subject, body, copper[, {item guids}[, cod]]): up to 12 items;
+  // the server takes postage on top (30 copper an item, or for a letter).
+  static int l_mail_send(lua_State* L) {
+    LuaBrain* brain = self(L);
+    ActionSink::Letter letter;
+    letter.mailbox = check_guid(L, 1);
+    size_t n = 0;
+    const char* text = luaL_checklstring(L, 2, &n);
+    letter.to.assign(text, n);
+    text = luaL_optlstring(L, 3, "", &n);
+    letter.subject.assign(text, n);
+    text = luaL_optlstring(L, 4, "", &n);
+    letter.body.assign(text, n);
+    letter.money = static_cast<uint32_t>(luaL_optnumber(L, 5, 0));
+    if (lua_istable(L, 6)) {
+      int count = static_cast<int>(lua_objlen(L, 6));
+      for (int i = 1; i <= count; ++i) {
+        lua_rawgeti(L, 6, i);
+        letter.items.push_back(check_guid(L, -1));
+        lua_pop(L, 1);
+      }
+    } else if (!lua_isnoneornil(L, 6)) {
+      return luaL_argerror(L, 6, "expected an array of item guids");
+    }
+    letter.cod = static_cast<uint32_t>(luaL_optnumber(L, 7, 0));
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    std::string why;
+    return answered(L, brain->sink_->mail_send(letter, &why), why);
+  }
+  // wb.mail() -> the last inbox received, or nil: an array of
+  //   { id, type, sender, subject, body, money, cod, days_left, read, items = { { slot, entry, count, name } } }
+  // type 0 is from a player (sender is a guid; otherwise an entry number as text), 2 the auction house.
+  static int l_mail(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands || !errands->inbox().at_ms) return 0;
+    const Inbox& in = errands->inbox();
+    lua_createtable(L, static_cast<int>(in.mails.size()), 0);
+    int n = 0;
+    for (const Mail& m : in.mails) {
+      lua_createtable(L, 0, 10);
+      set(L, "id", static_cast<double>(m.id));
+      set(L, "type", static_cast<double>(m.type));
+      set_guid(L, "sender", m.sender);
+      lua_pushlstring(L, m.subject.data(), m.subject.size()), lua_setfield(L, -2, "subject");
+      lua_pushlstring(L, m.body.data(), m.body.size()), lua_setfield(L, -2, "body");
+      set(L, "money", static_cast<double>(m.money));
+      set(L, "cod", static_cast<double>(m.cod));
+      set(L, "days_left", static_cast<double>(m.days_left));
+      set(L, "read", (m.flags & 1) != 0);
+      lua_createtable(L, static_cast<int>(m.items.size()), 0);
+      int k = 0;
+      for (const MailItem& item : m.items) {
+        lua_createtable(L, 0, 4);
+        set(L, "slot", static_cast<double>(item.slot));
+        set(L, "entry", static_cast<double>(item.entry));
+        set(L, "count", static_cast<double>(item.count));
+        if (const ItemName* info = Names::get().item(item.entry)) set(L, "name", info->name.c_str());
+        lua_rawseti(L, -2, ++k);
+      }
+      lua_setfield(L, -2, "items");
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+
+  // The auction house. Stand beside an auctioneer (a creature with npc_flags bit 0x200000).
+  // Errands again: kinds "auction_list", "auction_mine", "auction_bids", "auction_sell",
+  // "auction_bid", "auction_cancel", "auction_hello"; a failure's `code` is the server's
+  // (3 not enough money, 4 not found, 5 a higher bid stands, 7 the bid adds too little,
+  // 10 our own auction, 2 its catch-all refusal).
+  //
+  // wb.auction_search(npc, { name=, min_level=, max_level=, class=, subclass=, slot=, quality=,
+  //                          usable=, start=, sort=, descending= }): every field optional.
+  // class and subclass are the item's own (ItemClass.dbc: 0 consumable, 2 weapon, 4 armor,
+  // 7 trade goods...), slot its inventory type, quality the least wanted (0 poor ... 4 epic),
+  // start the offset of the first result (a page is 50), sort a column (0 level, 1 quality,
+  // 2 buyout, 3 time left, 5 name, 6 lowest price, 7 owner, 8 bid, 9 stack size).
+  // Done: count results in the page, arg the number of matches.
+  static int l_auction_search(lua_State* L) {
+    LuaBrain* brain = self(L);
+    uint64_t npc = check_guid(L, 1);
+    AuctionQuery q;
+    if (lua_istable(L, 2)) {
+      auto number = [&](const char* key, double otherwise) {
+        lua_getfield(L, 2, key);
+        double v = lua_isnumber(L, -1) ? lua_tonumber(L, -1) : otherwise;
+        lua_pop(L, 1);
+        return v;
+      };
+      auto filter = [&](const char* key) {
+        double v = number(key, -1);
+        return v < 0 ? 0xffffffffu : static_cast<uint32_t>(v);
+      };
+      lua_getfield(L, 2, "name");
+      size_t n = 0;
+      if (const char* text = lua_tolstring(L, -1, &n)) q.name.assign(text, n);
+      lua_pop(L, 1);
+      q.min_level = static_cast<uint8_t>(number("min_level", 0));
+      q.max_level = static_cast<uint8_t>(number("max_level", 0));
+      q.item_class = filter("class"), q.subclass = filter("subclass");
+      q.inventory_type = filter("slot"), q.quality = filter("quality");
+      q.start = static_cast<uint32_t>(number("start", 0));
+      lua_getfield(L, 2, "usable");
+      q.usable = lua_toboolean(L, -1) != 0;
+      lua_getfield(L, 2, "descending");
+      bool descending = lua_toboolean(L, -1) != 0;
+      lua_pop(L, 2);
+      if (double column = number("sort", -1); column >= 0) q.sort.push_back({static_cast<uint8_t>(column), descending});
+    } else if (!lua_isnoneornil(L, 2)) {
+      return luaL_argerror(L, 2, "expected a table of filters");
+    }
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    std::string why;
+    return answered(L, brain->sink_->auction_search(npc, q, &why), why);
+  }
+  // wb.auction_sell(npc, item_guid, count, bid, buyout, hours): count 0 for the whole stack,
+  // prices in copper for the lot, buyout 0 for none, hours 12, 24 or 48 (the server ignores
+  // any other). It keeps a deposit. Done: arg is the new auction's id.
+  static int l_auction_sell(lua_State* L) {
+    LuaBrain* brain = self(L);
+    uint64_t npc = check_guid(L, 1), item = check_guid(L, 2);
+    auto count = static_cast<uint32_t>(luaL_optnumber(L, 3, 0)), bid = static_cast<uint32_t>(luaL_checknumber(L, 4));
+    auto buyout = static_cast<uint32_t>(luaL_optnumber(L, 5, 0));
+    auto minutes = static_cast<uint32_t>(luaL_optnumber(L, 6, 24) * 60);
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    std::string why;
+    return answered(L, brain->sink_->auction_sell(npc, item, count, bid, buyout, minutes, &why), why);
+  }
+  // wb.auction_bid(npc, auction_id, copper): offering the buyout price or more buys it at once.
+  static int l_auction_bid(lua_State* L) {
+    Action a{};
+    a.kind = kAuctionBid;
+    a.guid = check_guid(L, 1);
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 2));
+    a.target = static_cast<uint64_t>(luaL_checknumber(L, 3));
+    return finish(L, a);
+  }
+  // wb.auction_cancel(npc, auction_id): take one of ours down (the server keeps the deposit).
+  static int l_auction_cancel(lua_State* L) {
+    return errand(L, kAuctionCancel, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
+  }
+  // wb.auction_mine(npc), wb.auction_bids(npc): ask for what we have up, and what we lead the bidding on.
+  static int l_auction_mine(lua_State* L) { return errand(L, kAuctionMine, true, 0, 0); }
+  static int l_auction_bids(lua_State* L) { return errand(L, kAuctionBids, true, 0, 0); }
+  // wb.auction_hello(npc): which house this auctioneer serves. Done: arg is its id. Nothing else needs it first.
+  static int l_auction_hello(lua_State* L) { return errand(L, kAuctionHello, true, 0, 0); }
+  // wb.auctions([which]) -> the last page received, or nil: an array of
+  //   { id, entry, name, count, owner, start_bid, bid, min_increment, buyout, seconds_left, bidder, total }
+  // which: "search" (the default), "mine" or "bids". bid is the current bid (0 for none, then
+  // start_bid is the least to offer; else bid + min_increment). total, the same in every row, is
+  // the number of matches; an empty page is an empty array. seconds_left is as of when it arrived.
+  static int l_auctions(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands) return 0;
+    static const char* const which[] = {"search", "mine", "bids", nullptr};
+    int list = luaL_checkoption(L, 1, "search", which);
+    const AuctionPage& page = list == 1 ? errands->auctions_mine() : list == 2 ? errands->auctions_bid() : errands->auctions();
+    if (!page.at_ms) return 0;
+    lua_createtable(L, static_cast<int>(page.items.size()), 0);
+    int n = 0;
+    for (const Auction& a : page.items) {
+      lua_createtable(L, 0, 12);
+      set(L, "id", static_cast<double>(a.id));
+      set(L, "entry", static_cast<double>(a.entry));
+      if (const ItemName* info = Names::get().item(a.entry)) set(L, "name", info->name.c_str());
+      set(L, "count", static_cast<double>(a.count));
+      set_guid(L, "owner", a.owner);
+      set(L, "start_bid", static_cast<double>(a.start_bid));
+      set(L, "bid", static_cast<double>(a.bid));
+      set(L, "min_increment", static_cast<double>(a.min_increment));
+      set(L, "buyout", static_cast<double>(a.buyout));
+      set(L, "seconds_left", static_cast<double>(a.time_left_ms) / 1000.0);
+      set_guid(L, "bidder", a.bidder);
+      set(L, "total", static_cast<double>(page.total));
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  // wb.auction_notices() -> what the server said unasked, oldest first (the last 16):
+  //   { auction, item, ours, bid, bidder }
+  // ours: an auction we put up sold for `bid` (0: it expired). Otherwise one we bid on: `bidder`
+  // outbid us with `bid`, or we won it when bid is 0. Goods and money come by mail either way.
+  static int l_auction_notices(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands) return 0;
+    lua_createtable(L, static_cast<int>(errands->auction_notices().size()), 0);
+    int n = 0;
+    for (const AuctionNotice& note : errands->auction_notices()) {
+      lua_createtable(L, 0, 6);
+      set(L, "auction", static_cast<double>(note.auction));
+      set(L, "item", static_cast<double>(note.item));
+      set(L, "ours", note.ours);
+      set(L, "bid", static_cast<double>(note.bid));
+      set_guid(L, "bidder", note.bidder);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  // wb.transports(): scheduled transports in view (boats, zeppelins), each
+  //   { guid, entry, map, x, y, z, waiting, stops = { { map, x, y, z, arrives_in, leaves_in } } }
+  // with times in seconds by the server's timetable; a stop with leaves_in < arrives_in is where it is now.
+  static int l_transports(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    lua_newtable(L);
+    if (!book || !book->transports) return 1;
+    int n = 0;
+    for (const TransportView& t : book->transports()) {
+      lua_createtable(L, 0, 8);
+      set_guid(L, "guid", t.guid);
+      set(L, "entry", static_cast<double>(t.entry));
+      set(L, "map", static_cast<double>(t.map));
+      set(L, "x", static_cast<double>(t.at.x)), set(L, "y", static_cast<double>(t.at.y)), set(L, "z", static_cast<double>(t.at.z));
+      lua_pushboolean(L, t.waiting), lua_setfield(L, -2, "waiting");
+      lua_createtable(L, static_cast<int>(t.stops.size()), 0);
+      int k = 0;
+      for (const auto& s : t.stops) {
+        lua_createtable(L, 0, 6);
+        set(L, "map", static_cast<double>(s.map));
+        set(L, "x", static_cast<double>(s.at.x)), set(L, "y", static_cast<double>(s.at.y)), set(L, "z", static_cast<double>(s.at.z));
+        set(L, "arrives_in", s.arrive_in_ms / 1000.0), set(L, "leaves_in", s.depart_in_ms / 1000.0);
+        lua_rawseti(L, -2, ++k);
+      }
+      lua_setfield(L, -2, "stops");
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  static bool opt_vec(lua_State* L, int at, Vec3* v) {
+    if (lua_isnoneornil(L, at)) return false;
+    v->x = static_cast<float>(luaL_checknumber(L, at)), v->y = static_cast<float>(luaL_checknumber(L, at + 1));
+    v->z = static_cast<float>(luaL_checknumber(L, at + 2));
+    return true;
+  }
+  // wb.board(guid[, x, y, z]): step aboard a transport within 80 yd, to stand at that offset on it
+  // (default: beside its crew). True, or false and why. The server then carries us.
+  static int l_board(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Vec3 v;
+    bool has = opt_vec(L, 2, &v);
+    std::string why = book && book->board ? book->board(check_guid(L, 1), has ? &v : nullptr) : "not available";
+    lua_pushboolean(L, why.empty());
+    if (why.empty()) return 1;
+    lua_pushstring(L, why.c_str());
+    return 2;
+  }
+  // wb.alight([x, y, z]): step off, to that place within 80 yd or the nearest ground. True, or false and why.
+  static int l_alight(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Vec3 v;
+    bool has = opt_vec(L, 1, &v);
+    std::string why = book && book->alight ? book->alight(has ? &v : nullptr) : "not available";
+    lua_pushboolean(L, why.empty());
+    if (why.empty()) return 1;
+    lua_pushstring(L, why.c_str());
+    return 2;
+  }
+  // wb.riding(): the transport we are aboard, or nil.
+  static int l_riding(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint64_t guid = book && book->riding ? book->riding() : 0;
+    if (!guid) return 0;
+    char text[17];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(guid));
+    lua_pushstring(L, text);
+    return 1;
+  }
+  // wb.home(): map, x, y, z, area of our home, or nothing before the server has said.
+  static int l_home(lua_State* L) {
+    const Errands* errands = self(L)->context_.errands;
+    if (!errands || !errands->home().known) return 0;
+    const Errands::Home& h = errands->home();
+    lua_pushnumber(L, h.map), lua_pushnumber(L, h.x), lua_pushnumber(L, h.y), lua_pushnumber(L, h.z);
+    lua_pushnumber(L, h.area);
+    return 5;
+  }
   static int l_bg_join(lua_State* L) {  // wb.bg_join(type[, with_party])
     Action a{};
     a.kind = kBgJoin;
@@ -1067,6 +1409,11 @@ class LuaBrain final : public Brain {
     set_guid(L, "guid", guid);
     lua_getfield(L, -1, "guid");
     lua_remove(L, -2);
+    if (which == 0 && book->pet_mood) {
+      // wb.pet() -> guid, mood: a hunter pet's happiness, 1 unhappy, 2 content, 3 happy; nil for a demon.
+      int mood = book->pet_mood();
+      if (mood) { lua_pushinteger(L, mood); return 2; }
+    }
     return 1;
   }
   static int l_pet(lua_State* L) { return push_pet(L, 0); }
@@ -1135,6 +1482,18 @@ class LuaBrain final : public Brain {
     return 1;
   }
   static int l_dismount(lua_State* L) { return errand(L, kDismount, false, 0, 0); }
+  static int l_roll(lua_State* L) {   // wb.roll(source, slot, "need" | "greed" | "disenchant" | "pass"): our vote in a group roll.
+    Action a{};
+    a.kind = kRoll;
+    a.guid = check_guid(L, 1);
+    a.spell = static_cast<uint32_t>(luaL_checknumber(L, 2));
+    std::string_view how = luaL_checkstring(L, 3);
+    a.param = how == "need" ? 1 : how == "greed" ? 2 : how == "disenchant" ? 3 : 0;
+    return finish(L, a);
+  }
+  static int l_set_pvp(lua_State* L) {   // wb.set_pvp(on): flag ourselves for player-versus-player combat, or ask to drop it.
+    return errand(L, kSetPvp, false, 0, lua_toboolean(L, 1) ? 1 : 0);
+  }
   static int l_set_ammo(lua_State* L) {   // wb.set_ammo(item id): what a bow or gun shoots.
     return errand(L, kSetAmmo, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
@@ -1627,10 +1986,17 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"trainer_spells", l_trainer_spells}, {"bind", l_bind},
+        {"mail_list", l_mail_list}, {"mail", l_mail}, {"mail_take", l_mail_take}, {"mail_send", l_mail_send},
+        {"mail_delete", l_mail_delete}, {"mail_return", l_mail_return}, {"mail_check", l_mail_check},
+        {"mail_waiting", l_mail_waiting}, {"auction_search", l_auction_search}, {"auctions", l_auctions},
+        {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
+        {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
+        {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
+        {"alight", l_alight}, {"riding", l_riding}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
-        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
+        {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
     for (const luaL_Reg& f : functions) {

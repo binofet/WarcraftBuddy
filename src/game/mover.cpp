@@ -1,5 +1,7 @@
 #include "game/mover.h"
 
+#include "data/transports.h"
+
 #include <cmath>
 
 #include "base/log.h"
@@ -50,14 +52,15 @@ float flat_distance(const Vec3& a, const Vec3& b) {
 
 }  // namespace
 
-void Mover::place(uint64_t guid, const Vec3& position, float orientation) {
+void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool new_map) {
   if (moving()) end(false, "moved by the server");
   loop_.cancel(land_timer_);
   land_timer_ = 0;
   guid_ = guid;
   position_ = position;
   orientation_ = orientation;
-  flags_ &= moveflag::kRoot;
+  flags_ = new_map ? 0 : flags_ & moveflag::kRoot;
+  if (ride_guid_) flags_ |= moveflag::kOnTransport;   // Carried to another map, still aboard.
   last_ms_ = Loop::clock_ms();
   carry_.spline = {};
   carry_end_ms_ = 0;
@@ -87,6 +90,8 @@ bool Mover::held() {
 }
 
 void Mover::reset() {
+  loop_.cancel(ride_timer_);
+  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr;
   loop_.cancel(timer_);
   loop_.cancel(land_timer_);
   timer_ = land_timer_ = 0;
@@ -110,6 +115,11 @@ void Mover::write_info(Writer& w) const {
   }
   w.u32(flags_).u16(0).u32(hooks_.ticks() + static_cast<uint32_t>(stamp_offset_ms_));
   w.f32(position_.x).f32(position_.y).f32(position_.z).f32(orientation_);
+  if (flags_ & moveflag::kOnTransport) {
+    write_packed(w, ride_guid_);
+    w.f32(ride_offset_.x).f32(ride_offset_.y).f32(ride_offset_.z).f32(0);
+    w.u32(hooks_.ticks()).u8(0xff);   // Transport time; no seat.
+  }
   w.u32(0);  // Fall time.
   // A falling body states its fall; the server reads these four whenever the flag is set,
   // and drops the whole packet as malformed without them.
@@ -214,7 +224,7 @@ void Mover::on_timer() {
 }
 
 bool Mover::follow(std::vector<Vec3> path) {
-  if (!placed() || path.size() < 2 || held()) return false;
+  if (!placed() || path.size() < 2 || held() || ride_guid_) return false;
   for (const Vec3& p : path)
     if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
   if (moving()) {
@@ -240,6 +250,41 @@ bool Mover::follow(std::vector<Vec3> path) {
   send_move(op::MSG_MOVE_START_FORWARD);
   schedule();
   return true;
+}
+
+bool Mover::board(uint64_t transport, const Vec3& offset, std::function<bool(Vec3*, float*)> where) {
+  if (!placed() || held() || !where) return false;
+  if (moving()) end(false, "boarding");
+  ride_guid_ = transport;
+  ride_offset_ = offset;
+  ride_where_ = std::move(where);
+  flags_ = (flags_ & moveflag::kRoot) | moveflag::kOnTransport;
+  ride_tick();
+  return true;
+}
+
+void Mover::ride_tick() {
+  ride_timer_ = 0;
+  if (!ride_guid_) return;
+  Vec3 at;
+  float facing = 0;
+  if (ride_where_(&at, &facing)) {
+    position_ = to_world(at, facing, ride_offset_);
+    orientation_ = facing;
+    last_ms_ = Loop::clock_ms();
+    send_move(op::MSG_MOVE_HEARTBEAT);
+  }
+  ride_timer_ = loop_.after(1000, [this] { ride_tick(); });
+}
+
+void Mover::alight(const Vec3& at) {
+  if (!ride_guid_) return;
+  loop_.cancel(ride_timer_);
+  ride_timer_ = 0, ride_guid_ = 0, ride_where_ = nullptr;
+  flags_ &= ~moveflag::kOnTransport;
+  position_ = at;
+  last_ms_ = Loop::clock_ms();
+  send_move(op::MSG_MOVE_HEARTBEAT);
 }
 
 void Mover::end(bool arrived, const std::string& why) {

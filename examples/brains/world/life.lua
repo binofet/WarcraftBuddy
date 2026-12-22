@@ -7,8 +7,6 @@
 -- side.hubs: list of { map=, x=, y=, z=, from=, to=, name= }, places with quests
 --            for levels from..to.
 --
--- side.mates: guid -> name of our other characters, to group up with when they meet.
---
 -- side.home: race -> where its characters begin.
 --
 -- State is in memory.life; memory.stats counts what the leads measure.
@@ -21,6 +19,7 @@ local pvp = include("pvp")
 local band = include("band")
 local errands = include("errands")
 local travel = include("travel")
+local gather = include("gather")
 
 local function store()
   memory.life = memory.life or {}
@@ -62,7 +61,11 @@ local function recover(obs)
       memory.stats.deaths = memory.stats.deaths + 1
       worn(1)
       quest.fell(obs)
-      wb.log("died at level " .. obs.level)
+      s.graves = s.graves or {}
+      table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
+      if #s.graves > 6 then table.remove(s.graves, 1) end
+      -- No combat flag here: the dead are never in combat, so it says nothing.
+      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f", obs.level, obs.map, obs.x, obs.y, obs.z))
     end
     wb.release()
     return
@@ -74,13 +77,40 @@ local function recover(obs)
   -- or lies where we were just killed twice.
   -- Settled once: on the way to one of the two the distances change.
   if s.far == nil and corpse then s.far = corpse.distance > 400 end
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 10 and (s.again or s.far or (memory.errands and memory.errands.broken)))
+  -- Dead again soon after: whatever did it stands by the body. Up to level 20 the
+  -- healer's sickness lasts minutes, cheaper than a third death there.
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or
+               (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- A minute after the healer without reaching it: walk to the body, then try once more.
-  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map
+  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map and not s.haven
+  -- Three deaths in ten minutes: the healer by the body brings us back among
+  -- the same. A ghost walks unharmed: to one at least 300 yards from it.
+  if long and s.haven == nil then
+    s.haven = false
+    local fell = corpse or obs
+    if s.falls and #s.falls >= 3 and obs.tick - s.falls[1] < 2400 then
+      s.bad_havens = s.bad_havens or {}
+      for _, p in ipairs(wb.spawns and wb.spawns(SPIRIT_HEALER, 12) or {}) do
+        local near_grave = false                  -- Not back to where we died before either.
+        for _, g in ipairs(s.graves or {}) do
+          if g.map == obs.map and math.sqrt((p.x - g.x) ^ 2 + (p.y - g.y) ^ 2) < 200 then near_grave = true end
+        end
+        local key = math.floor(p.x) .. ":" .. math.floor(p.y)
+        if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 and not near_grave and not s.bad_havens[key] and
+           not quest.deadly(obs, p) then
+          s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key }
+          wb.log(string.format("dying here again and again: to the spirit healer at %.0f %.0f", p.x, p.y))
+          break
+        end
+      end
+    end
+  end
+  local haven = s.haven or nil
   if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
-      if unit.spirit_healer and (s.healer_tries or 0) < 8 then
+      if unit.spirit_healer and (s.healer_tries or 0) < 8 and
+         not (haven and math.sqrt((unit.x - haven.x) ^ 2 + (unit.y - haven.y) ^ 2) > 30) then
         if unit.distance > 4 then
           if not obs.moving then wb.approach(unit.guid, 3) end
         elseif obs.tick - (s.healer_at or -99) > 20 then
@@ -93,9 +123,14 @@ local function recover(obs)
     end
     -- None in view: it takes a moment to appear; else go to where one stands.
     if obs.tick - s.ghost_at < 20 then return end
-    local spot = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    local spot = haven or wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
     if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
       if walk(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 4) == "going" then return end
+      if haven then                       -- No way there: the next one far enough off.
+        s.bad_havens[haven.key], s.haven = true, nil
+        wb.log("no way to that spirit healer")
+        return
+      end
       s.no_healer = true
     end
   end
@@ -206,7 +241,15 @@ local function attacker(obs)
   local hurting = s.hurt_at and obs.tick - s.hurt_at < 20
   for _, unit in ipairs(obs.units) do
     if not unit.dead and not unit.is_player and unit.distance < 45 and
-       (unit.targeting_me or unit.guid == obs.attack_target) and obs.in_combat then
+       (unit.targeting_me or unit.guid == obs.attack_target) and
+       (obs.in_combat or (hurting and unit.targeting_me and unit.distance < 10)) then
+      -- Hurt by one at our side counts even when the combat flag says otherwise
+      -- (Elnnus walked on, hit for 30 s, and died "out of combat").
+      if not obs.in_combat and obs.tick - (s.flag_said or -999) > 240 then
+        s.flag_said = obs.tick                 -- Evidence for the harness: once a minute at most.
+        wb.log(string.format("hurt by %s (%s, %.0f yd, targeting us) while in_combat is false; health %d/%d",
+                             unit.name or "?", unit.guid, unit.distance, obs.health, obs.max_health))
+      end
       local wrong = memory.quest.wrong[unit.guid]
       -- One we got nowhere with is left alone, unless it is what is hurting us.
       if not (wrong and obs.tick < wrong) or (hurting and unit.targeting_me and unit.distance < 8) then
@@ -219,10 +262,28 @@ local function attacker(obs)
 end
 
 local function engage(obs, unit)
+  -- Not attackable (0x2), immune to players (0x100) or not selectable
+  -- (0x2000000): a vendor's display mounts, say. Whatever chose it, pass it by.
+  local f = unit.unit_flags
+  if not unit.is_player and (math.floor(f / 2) % 2 == 1 or math.floor(f / 256) % 2 == 1 or math.floor(f / 33554432) % 2 == 1) then
+    memory.quest.wrong[unit.guid] = obs.tick + 2400
+    return false
+  end
   if not tag(obs, unit) then return false end
+  -- The class files close in only from a standstill, so a route walked before
+  -- the fight would carry us on through the creature's neighbours. Stop when it
+  -- begins, and whenever we are getting further from it.
+  local s = store()
+  if obs.moving then
+    local fresh = not s.engaged or obs.tick - s.engaged > 2 or s.engaged_on ~= unit.guid
+    if fresh or (s.engaged_at and unit.distance > s.engaged_at + 0.5) then
+      s.halts = (s.halts or 0) + 1
+      wb.stop()
+    end
+  end
+  s.engaged, s.engaged_on, s.engaged_at = obs.tick, unit.guid, unit.distance
   -- A caster out of mana, or too young for any spell its class file knows,
   -- presses nothing: after three seconds of that, close in and swing.
-  local s = store()
   local last = obs.presses[1]
   if unit.distance > 40 or not s.fought or obs.tick - s.fought > 8 or (last and last.id ~= s.press) then
     s.quiet, s.press = obs.tick, last and last.id
@@ -253,10 +314,31 @@ local function loot(obs)
   -- The corpse keeps its sparkle for a moment after it has been emptied (or
   -- another's claim refused): once answered, leave it be.
   local last = obs.loot
+  -- obs.free_slots counts a quiver's slots too: a loot that ends with nothing
+  -- taken and something left says the bags are full, until something is gone.
+  local packed = 0                       -- The backpack itself, slots 23 to 38.
+  for _, item in ipairs(obs.items) do
+    if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
+  end
+  if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id and
+     packed >= 16 then
+    s.full_id = last.id
+    if not memory.bags_full then wb.log("bags full, though free_slots says " .. obs.free_slots) end
+    memory.bags_full = #obs.items
+  end
+  if memory.bags_full and #obs.items < memory.bags_full then memory.bags_full = nil end
   if last and last.guid and (last.stage == "failed" or last.stage == "done" and (last.left == 0 or (s.looted[last.guid] or 0) >= 2)) then
     s.looted[last.guid] = 9
   end
   for _, unit in ipairs(obs.units) do
+    -- Twenty seconds for one corpse at most: one in deep water may never be reached.
+    s.loot_from = s.loot_from or {}
+    if unit.lootable and unit.distance < 30 and not s.loot_from[unit.guid] then s.loot_from[unit.guid] = obs.tick end
+    if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 and obs.tick - s.loot_from[unit.guid] > 80 then
+      s.looted[unit.guid] = 9
+      wb.log("leaving a corpse we cannot reach")
+      if obs.moving then wb.stop() end
+    end
     if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 then
       if unit.distance > 4 then
         if not obs.moving then
@@ -290,6 +372,64 @@ local function next_hub(obs, side, new)
   return best
 end
 
+-- In a town of our level whose inn is not our home: make it home, so the
+-- hearthstone brings us back here and not to the start (Dunhil, hearthed to
+-- Camp Narache from the Barrens, died five times walking back). A refusal
+-- or no answer: the town waits twenty minutes.
+local function settle(obs, side)
+  if not (wb.bind and wb.home) then return false end
+  local s = store()
+  s.settled = s.settled or {}
+  local job = s.settling
+  if job then
+    -- The receipt settles within half a second and newer errands push it out
+    -- of the four kept: read it on each tick while it is there.
+    for _, e in ipairs(obs.errands) do
+      if e.kind == "bind" and (not job.id or e.id >= job.id) then
+        job.id = e.id                                   -- wb.bind answers true, not the errand's id.
+        job.said = string.format("errand %d %s code %d", e.id, e.stage, e.code)
+      end
+    end
+    if obs.tick - job.at < 40 then return true end      -- Ten seconds for the server's answer.
+    s.settling = nil
+    local said = job.said or "no receipt"
+    local m, x, y = wb.home()
+    if m == job.hub.map and x and math.abs(x - job.hub.x) + math.abs(y - job.hub.y) < 300 then
+      wb.log("home is now " .. job.hub.name .. " (" .. said .. ")")
+    else
+      s.settled[job.hub.name] = obs.tick + 4800
+      wb.log("could not make " .. job.hub.name .. " home (" .. said .. ")")
+    end
+    return false
+  end
+  if obs.in_combat then return false end
+  local m, hx, hy = wb.home()
+  if not m then return false end
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to
+       and math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120
+       and not (m == hub.map and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300)
+       and obs.tick >= (s.settled[hub.name] or 0) then
+      local inn
+      for _, unit in ipairs(obs.units) do
+        if not unit.is_player and not unit.dead and math.floor((unit.npc_flags or 0) / 65536) % 2 == 1
+           and (not inn or unit.distance < inn.distance) then inn = unit end
+      end
+      if not inn then return false end
+      if inn.distance > 4 then
+        if not obs.moving then wb.approach(inn.guid, 3) end
+        return true
+      end
+      if obs.moving then wb.stop() return true end
+      local ok, why = wb.bind(inn.guid)
+      wb.log("making " .. hub.name .. " home at " .. (inn.name or "the inn") .. (ok and "" or (": refused, " .. tostring(why))))
+      s.settling = { hub = hub, at = obs.tick, said = not ok and ("refused: " .. tostring(why)) or nil }
+      return true
+    end
+  end
+  return false
+end
+
 -- The first time in a town, and again three levels later: gather its quests
 -- before leaving with the first one.
 local function survey(obs, side)
@@ -311,15 +451,20 @@ local function survey(obs, side)
   return false
 end
 
--- A broken weapon and no money to mend it: earn some where creatures are weak,
--- the ground we began on.
+-- Broken gear and no money to mend it: earn some where creatures are weaker than
+-- we are; the young on the ground they began on. Ten minutes, then the quests
+-- have their turn for as long: strength() already counts the broken gear.
 local function earn(obs, side)
   if not (memory.errands and (memory.errands.broken or memory.errands.ragged)) then return false end
-  local home = side.home and side.home[obs.race]
-  if not home or home.map ~= obs.map then return false end
+  local s = store()
+  if not s.earning or obs.tick - s.earning >= 4800 then s.earning = obs.tick end
+  if obs.tick - s.earning > 2400 then return false end
   local game = quest.game(obs)
   if game and engage(obs, game) then return true end
-  local s, off = store(), math.abs(home.x - obs.x) + math.abs(home.y - obs.y)
+  if quest.graze(obs, walk, true) then return true end
+  local home = side.home and side.home[obs.race]
+  if not home or home.map ~= obs.map or obs.level > 5 then return false end
+  local off = math.abs(home.x - obs.x) + math.abs(home.y - obs.y)
   if off > 500 then s.homing = true elseif off < 150 then s.homing = nil end     -- Once on the way, all the way.
   if s.homing then
     if walk(obs, home, 60) == "going" then return true end
@@ -331,7 +476,7 @@ end
 local function live(obs, side)
   local s = store()
   if obs.dead or obs.ghost then recover(obs) return "dead" end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
@@ -345,12 +490,30 @@ local function live(obs, side)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   if escape(obs) then return "rest" end
   if loot(obs) then return "loot" end
+  if gather.step(obs) then return "loot" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
+  -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
+  if not obs.in_combat and combat.pet_errand(obs) then return "upkeep" end
+  if not (memory.errands and memory.errands.broken) and quest.deliver(obs, walk) then return "quest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
-  if earn(obs, side) then return "quest" end
+  -- Resurrection Sickness: three-quarters of our strength gone for up to ten
+  -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
+  -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then
+      if obs.moving then wb.stop() end
+      if obs.tick - (s.sick_said or -9999) > 2400 then
+        s.sick_said = obs.tick
+        wb.log("sitting out Resurrection Sickness")
+      end
+      return "rest"
+    end
+  end
+  if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
   if prey and prey.distance < 45 and engage(obs, prey) then return "fight" end
+  if settle(obs, side) then return "errand" end
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
@@ -373,7 +536,33 @@ local function live(obs, side)
   end
   local game = quest.game(obs)
   if game and engage(obs, game) then return "fight" end
-  s.anchor = s.anchor or { x = obs.x, y = obs.y, z = obs.z }
+  -- Nothing of our level within reach (Elnmir, walled in on Teldrassil until
+  -- the boat works): weaker creatures, down to the last that still give
+  -- anything. One band at a time; our own level again every two minutes.
+  local bands = { false, true, "deep" }
+  if not s.band or obs.tick - (s.band_at or 0) > 480 then s.band, s.band_at = 1, obs.tick end
+  if quest.graze(obs, walk, bands[s.band] or nil) then return "explore" end
+  if s.band < #bands then s.band = s.band + 1 return "explore" end
+  -- Explore round the nearest known spawn of a creature that still gives
+  -- something, not round the ledge we stand on: after a restart the spots
+  -- are relearned there (Elnmir, 0 xp on Teldrassil's ledges). Again every ten minutes.
+  if not s.anchor or obs.tick - (s.anchor_at or 0) > 2400 then
+    s.anchor_at = obs.tick
+    s.anchor = { x = obs.x, y = obs.y, z = obs.z }
+    local grey = obs.level - 5 - math.floor(obs.level / 10)
+    local least
+    for entry, spots in pairs((memory.quest or {}).spots or {}) do
+      if spots.level and spots.level > grey and spots.level <= obs.level + 1 then
+        for _, p in ipairs(wb.spawns and wb.spawns(entry, 4) or {}) do
+          local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+          if (p.map == nil or p.map == obs.map) and d > 100 and d < 1500 and (not least or d < least) then
+            s.anchor, least = { x = p.x, y = p.y, z = p.z }, d
+          end
+        end
+      end
+    end
+    if least then wb.log(string.format("exploring round known creatures at %.0f %.0f", s.anchor.x, s.anchor.y)) end
+  end
   quest.explore(obs, walk, s.anchor, 400)
   return "explore"
 end
@@ -389,8 +578,17 @@ local function witness(obs)
   if obs.dead or obs.ghost then
     local f = s.fight
     if f and f.most then
-      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f",
-        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y))
+      wb.log(string.format("killed: level %d with %d%% health, %d%% power, while %s%s; %.0f s; %s at %d:%.0f,%.0f; others at%s; came %s",
+        obs.level, f.hp, f.mp, f.doing, f.pulled and " (we pulled)" or "", (obs.tick - f.at) / 4, f.most, obs.map, f.x, f.y, f.others or " none", table.concat(f.joins or {}, " ")))
+      -- The last presses, for a death that makes no sense (Dundan, 17, to a quilboar of 7).
+      local last = {}
+      local ps = obs.presses or {}
+      for i = math.max(1, #ps - 7), #ps do
+        local p = ps[i]
+        local row = p.spell and wb.spell(p.spell)
+        last[#last + 1] = string.format("%s:%s%s", row and row.name or p.spell or "?", p.stage or "?", p.reason_name and p.reason_name ~= "" and ("/" .. p.reason_name) or "")
+      end
+      wb.log("last presses: " .. (#last > 0 and table.concat(last, " ") or "none"))
     end
     if f and f.n > 0 then quest.fought(obs, false, f.n) end
     s.fight = nil
@@ -405,9 +603,34 @@ local function witness(obs)
   if not f then
     f = { at = obs.tick, doing = s.doing or "?", hp = 100 * obs.health / math.max(obs.max_health, 1), n = 0,
           mp = 100 * obs.power / math.max(obs.max_power, 1), x = obs.x, y = obs.y, pulled = s.foe and s.fought and obs.tick - s.fought < 8 }
+    -- How far the others stood when it began: from the one we pulled, else from us.
+    local first = obs
+    for _, a in ipairs(obs.units) do
+      if f.pulled and a.guid == s.foe then first = a end
+    end
+    for _, b in ipairs(obs.units) do
+      if b.hostile and not b.dead and not b.is_player and b.guid ~= first.guid then
+        local d = math.sqrt((first.x - b.x) ^ 2 + (first.y - b.y) ^ 2)
+        if d < 60 then f.others = (f.others or "") .. string.format(" %.0f", d) end
+      end
+    end
     local g = memory.quest.goal
     if g then f.doing = string.format("%s to %s, %.0f yd", f.doing, g.key, math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)) end
     s.fight = f
+  end
+  -- When each one came: seconds in, yards we had moved, yards it was from us,
+  -- our health and that of the one we fought, in percent.
+  f.known, f.joins = f.known or {}, f.joins or {}
+  for _, u in ipairs(obs.units) do
+    if u.targeting_me and not u.dead and not u.is_player and not f.known[u.guid] and #f.joins < 9 then
+      f.known[u.guid] = true
+      local first = 0
+      for _, a in ipairs(obs.units) do
+        if a.guid == s.foe then first = 100 * a.health / math.max(a.max_health, 1) end
+      end
+      f.joins[#f.joins + 1] = string.format("%.0fs/%.0f/%.0f/%.0f/%.0f", (obs.tick - f.at) / 4,
+        math.sqrt((f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2), u.distance, 100 * obs.health / math.max(obs.max_health, 1), first)
+    end
   end
   local by = {}
   for _, u in ipairs(obs.units) do
@@ -429,7 +652,7 @@ function M.decide(obs, side)
     s.why = nil
     quest.explain(obs)
   end
-  band.step(obs, side.mates)
+  band.step(obs)
   witness(obs)
   local doing = live(obs, side)
   local n = memory.stats

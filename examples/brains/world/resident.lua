@@ -1,0 +1,318 @@
+-- A resident: a grown character (the 100 of the brawl group, level 30 in
+-- Hillsbrad) that lives in the world like a player. Its town is the nearest
+-- friendly inn when it first wakes, and it makes that inn its home. Its days
+-- are life.lua's: quests, errands, enemy players met on the way, death and
+-- the corpse run. This file adds only the town, the home and the flag.
+--
+--   brain = lua:examples/brains/world/resident.lua
+--   wb ctl <name> brain input rest | go | why | forget | where
+--
+-- State is in memory.resident; life.lua's in memory.life, memory.quest,
+-- memory.errands, memory.stats.
+
+memory = memory or {}
+local life = include("life")
+local quest = include("quest")
+local travel = include("travel")
+local class = include("class")
+
+local INNKEEPER = 0x10000
+local TOWN = 1500          -- Yards: the inn a resident first wakes near is its town's.
+local BOUND = 60           -- Yards: a home this near the inn is that inn.
+local RETRY = 2400         -- Ticks (ten minutes) before a refused or unreached bind is tried again.
+
+local function store()
+  memory.resident = memory.resident or {}
+  return memory.resident
+end
+
+local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+-- The town: the nearest friendly innkeeper on this map, chosen once.
+local function town(obs)
+  local s = store()
+  if s.inn then return s.inn end
+  if obs.dead or obs.ghost then return nil end
+  local n = (wb.services(INNKEEPER, 0, 1) or {})[1]
+  if not n or n.distance > TOWN then return nil end
+  s.inn = { entry = n.entry, map = obs.map, x = n.x, y = n.y, z = n.z, name = (wb.creature and wb.creature(n.entry) or {}).name or wb.creature_name(n.entry) or tostring(n.entry) }
+  wb.log(string.format("resident: my town's inn is %s at %d %.0f %.0f %.0f", s.inn.name, s.inn.map, s.inn.x, s.inn.y, s.inn.z))
+  return s.inn
+end
+
+-- Whether the hearthstone already takes us to the inn: nil when the harness
+-- cannot say (a build before wb.home), and then the server's word on our bind is taken.
+local function at_home(inn)
+  if not wb.home then return nil end
+  local map, x, y = wb.home()
+  return map ~= nil and map == inn.map and apart({ x = x, y = y }, inn) < BOUND
+end
+
+-- Make the inn our home: walk there, speak to the innkeeper, once. True while it uses the tick.
+local function settle(obs, inn)
+  local s = store()
+  if s.bound or not wb.bind then return false end     -- A build with no wb.bind: the life goes on unbound.
+  if at_home(inn) then
+    s.bound = true
+    wb.log("resident: home is " .. inn.name)
+    return false
+  end
+  if obs.in_combat or obs.dead or obs.ghost or (s.wait and obs.tick < s.wait) then return false end
+  -- What the last bind came to.
+  for _, e in ipairs(obs.errands) do
+    if e.kind == "bind" and e.id ~= s.seen then
+      if e.stage == "sent" then return true end
+      s.seen = e.id
+      if e.stage == "done" and s.asked and at_home(inn) == nil then
+        s.bound = true
+        wb.log("resident: bound at " .. inn.name .. " (the server says so)")
+        return false
+      elseif e.stage == "failed" then
+        wb.log("resident: the innkeeper would not bind us, code " .. tostring(e.code))
+        s.wait = obs.tick + RETRY
+        return false
+      end
+    end
+  end
+  if s.asked and obs.tick - s.asked < 40 then return true end      -- The answer takes a moment.
+  for _, unit in ipairs(obs.units) do
+    if unit.entry == inn.entry and not unit.dead then
+      if unit.distance > 4 then
+        if not obs.moving then wb.approach(unit.guid, 3) end
+      else
+        if obs.moving then wb.stop() end
+        s.asked = obs.tick
+        wb.bind(unit.guid)
+      end
+      return true
+    end
+  end
+  local state = travel.to(obs, inn, 10)
+  if state == "going" then return true end
+  wb.log("resident: no way to the inn (" .. tostring(state) .. ")")
+  s.wait = obs.tick + RETRY
+  return false
+end
+
+-- Coming home: from wherever it woke (the brawl field), to its town, and a
+-- look round the town's quest givers there, before life.lua has the days.
+-- life.lua would earn on the field first: broken gear, no money. Quests pay
+-- better. True while it uses the tick; a fight or death leaves it to life.lua.
+local SURVEY = 960         -- Ticks (four minutes) to gather the town's quests.
+local function homecoming(obs, inn)
+  local s = store()
+  if s.home_done or obs.in_combat or obs.dead or obs.ghost then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.targeting_me and unit.hostile and not unit.dead then return false end
+  end
+  if not s.arrived then
+    local state = travel.to(obs, inn, 25)
+    if state == "going" then return true end
+    s.arrived = obs.tick
+    if state ~= "there" then
+      wb.log("resident: no way home (" .. tostring(state) .. ")")
+      s.home_done = true
+      return false
+    end
+    wb.log("resident: home in " .. inn.name)
+    memory.life = memory.life or {}
+    memory.life.surveyed = memory.life.surveyed or {}
+    memory.life.surveyed[inn.name] = obs.level      -- life.lua need not look round again.
+  end
+  if obs.tick - s.arrived < SURVEY and quest.survey(obs, travel.to, { map = inn.map, x = inn.x, y = inn.y, z = inn.z }, 100) then
+    return true
+  end
+  s.home_done = true
+  wb.log(string.format("resident: looked round %s, %d quests taken", inn.name, #obs.quests))
+  return false
+end
+
+-- The post: at the town's mailbox, list the inbox and take each mail that
+-- holds money or things, one at a time, logging every receipt. A take whose
+-- answer is unclear is never sent again as it was: the inbox is listed again
+-- (a read) and only what it still shows is taken. Then mail is asked about
+-- every ten minutes while in town. True while it uses the tick.
+local MAILBOX = 19         -- Game object type.
+local POST_CHECK = 2400    -- Ticks between asking the server whether mail waits.
+local function receipt(obs, id)
+  for _, e in ipairs(obs.errands) do
+    if e.id == id then return e end
+  end
+end
+local function post(obs, inn)
+  if not (wb.mail_list and wb.mail_take and wb.mail) then return false end
+  local s = store()
+  local p = s.post
+  if not p then
+    p = { due = true, takes = 0, skip = {} }
+    s.post = p
+  end
+  for _, o in ipairs(obs.objects or {}) do          -- The nearest mailbox seen in town is the town's.
+    if o.type == MAILBOX and apart(o, inn) < 150 and (not p.box or o.distance < 5) then
+      p.box = { guid = o.guid, map = obs.map, x = o.x, y = o.y, z = o.z }
+    end
+  end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.targeting_me and unit.hostile and not unit.dead then return false end
+  end
+  local in_town = apart(obs, inn) < 300
+  if not p.due then
+    if in_town and wb.mail_waiting and wb.mail_waiting() then p.due, p.takes = true, 0 end
+    if in_town and wb.mail_check and obs.tick - (p.checked or -POST_CHECK) >= POST_CHECK then
+      p.checked = obs.tick
+      wb.mail_check()
+    end
+    if not p.due then return false end
+  end
+  if p.wait and obs.tick < p.wait then return false end
+  if not p.box then
+    -- The observation keeps only the nearest objects: by a busy inn (Southshore's
+    -- chairs and fires) the mailbox drops out. Round the inn at 25 yards, eight
+    -- steps, looking; none on the way round: none to use here.
+    if apart(obs, inn) > 40 and not p.round then return false end
+    p.round = p.round or 0
+    while p.round < 8 do
+      local a = p.round * math.pi / 4
+      local spot = { map = inn.map, x = inn.x + 25 * math.cos(a), y = inn.y + 25 * math.sin(a), z = inn.z }
+      local state = travel.to(obs, spot, 5)
+      if state == "going" then return true end
+      p.round = p.round + 1
+    end
+    wb.log("resident: no mailbox seen round " .. inn.name)
+    p.due, p.wait, p.round = false, obs.tick + POST_CHECK, nil
+    return false
+  end
+  if p.pending then                                 -- An answer awaited.
+    local e = receipt(obs, p.pending.id)
+    local age = obs.tick - p.pending.at
+    if e and e.stage == "sent" and age < 40 then return true end
+    if not e and age < 8 then return true end
+    local what = p.pending.what
+    wb.log(string.format("resident: mail %s: errand %d %s%s", what, p.pending.id, e and e.stage or "no receipt",
+                         e and e.code ~= 0 and (" code " .. e.code) or ""))
+    p.pending = nil
+    if what == "list" then
+      p.listed = e and e.stage == "done"
+      if not p.listed then p.due, p.wait = false, obs.tick + 480 return false end
+    else
+      if not (e and e.stage == "done") then p.skip[p.taking] = (p.skip[p.taking] or 0) + 1 end
+      p.listed = false                               -- Whatever came of it, see the inbox again.
+    end
+  end
+  if travel.distance(obs, p.box) > 4 then
+    local state = travel.to(obs, p.box, 3)
+    if state == "going" then return true end
+    wb.log("resident: no way to the mailbox (" .. tostring(state) .. ")")
+    p.due, p.wait = false, obs.tick + POST_CHECK
+    return false
+  end
+  if obs.moving then wb.stop() return true end
+  if not p.listed then
+    local ok, id = wb.mail_list(p.box.guid)
+    if not ok then wb.log("resident: mail list refused: " .. tostring(id)) p.due = false return false end
+    p.pending = { id = id, at = obs.tick, what = "list" }
+    return true
+  end
+  -- The next mail worth taking: money or things, no charge, room for the things, not refused twice.
+  for _, m in ipairs(wb.mail() or {}) do
+    local things = #(m.items or {})
+    if (m.money > 0 or things > 0) and m.cod == 0 and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
+      local ok, id = wb.mail_take(p.box.guid, m.id)
+      if not ok then wb.log("resident: mail take refused: " .. tostring(id)) p.due = false return false end
+      p.takes, p.taking = p.takes + 1, m.id
+      p.pending = { id = id, at = obs.tick, what = string.format("take %d (%s, %d c, %d things)", m.id, m.subject or "", m.money, things) }
+      return true
+    end
+  end
+  wb.log(string.format("resident: post done, money %d", obs.money))
+  p.due, p.listed, p.checked = false, false, obs.tick
+  return false
+end
+
+-- The hearthstone takes us to wb.home(). Until that is our own town's inn, a
+-- press of it strands us a continent away (Barmir, 22 Dec, Northshire). life.lua
+-- and travel.lua press it when trapped or dying again and again; here those
+-- presses are not made until home is the inn. Installed once; a reload keeps the original.
+local HEARTHSTONE = 6948
+local function guard_hearth()
+  if not wb.use_item or rawget(wb, "resident_use_item") then return end
+  wb.resident_use_item = wb.use_item
+  wb.use_item = function(guid, ...)
+    local s = store()
+    if not (s.bound or (s.inn and at_home(s.inn))) then
+      for _, item in ipairs(memory.shown and memory.shown.items or {}) do
+        if item.guid == guid and item.entry == HEARTHSTONE then
+          if not s.hearth_said or (memory.shown.tick or 0) - s.hearth_said > 240 then
+            s.hearth_said = memory.shown.tick
+            wb.log("resident: not the hearthstone: home is not " .. (s.inn and s.inn.name or "our town") .. " yet")
+          end
+          return nil, "home is not our town yet"
+        end
+      end
+    end
+    return wb.resident_use_item(guid, ...)
+  end
+end
+
+-- life.lua's map for one resident: its own town, for every level, and home for every race.
+local function side(inn)
+  local place = { name = inn.name, map = inn.map, x = inn.x, y = inn.y, z = inn.z, from = 1, to = 80 }
+  return { hubs = { place }, home = setmetatable({}, { __index = function() return place end }) }
+end
+
+function decide(obs)
+  if memory.resting then return end
+  if class.taming(obs) then return end      -- A step or a press breaks Tame Beast's channel.
+  local s = store()
+  if not s.checked then                    -- Once: what this harness build lacks of what the world files call.
+    s.checked = true
+    local missing = {}
+    for _, f in ipairs({ "home", "bind", "services", "creature", "xp", "spawns", "quest_givers", "quest_poi", "path", "sellers",
+                         "item_sources", "object_spawns", "vendor_stock", "trainer_spells", "transports" }) do
+      if not wb[f] then missing[#missing + 1] = f end
+    end
+    if #missing > 0 then wb.log("resident: this harness has no wb." .. table.concat(missing, ", wb.")) end
+  end
+  -- The flag is ours to raise: enemies of the other town can be fought, and fight us.
+  if not s.flagged_at or obs.tick - s.flagged_at > 240 or obs.tick < s.flagged_at then
+    wb.set_pvp(true)
+    s.flagged_at = obs.tick
+  end
+  memory.shown = obs
+  guard_hearth()
+  if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  local inn = town(obs)
+  if inn and settle(obs, inn) then return end
+  if inn and post(obs, inn) then return end
+  if inn and not store().home_done then
+    quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
+    if homecoming(obs, inn) then return end
+  end
+  life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
+end
+
+function on_input(text)
+  if text == "rest" then
+    memory.resting = true
+    wb.stop()
+    wb.stop_attack()
+  elseif text == "go" then
+    memory.resting = nil
+  elseif text == "why" then
+    life.why()
+  elseif text == "forget" then
+    memory.quest, memory.life = nil, nil
+  elseif text == "where" then
+    local s = store()
+    local map, x, y, z
+    if wb.home then map, x, y, z = wb.home() end
+    wb.log(string.format("resident: inn %s, bound=%s, home %s %s %s %s", s.inn and s.inn.name or "none", tostring(s.bound),
+                         tostring(map), tostring(x), tostring(y), tostring(z)))
+  else
+    error("unknown input: " .. text)
+  end
+end
+
+function on_invite(name) include("band").invited(name) end
+function on_message(peer, text) include("band").heard(peer, text) end

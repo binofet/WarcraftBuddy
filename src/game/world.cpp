@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "base/loop.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -173,6 +174,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
     e->orientation = info.orientation;
     e->move_flags = info.flags;
     e->transport = info.transport;
+    e->transport_offset = info.transport_offset;
     for (float& speed : e->speeds) {
       speed = r.f32();
       if (!(speed >= 0) || !sane(speed)) return false;
@@ -209,7 +211,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
   } else if (flags & kPositioned) {
     e->transport = r.packed_guid();
     e->position = read_vec3(r);
-    r.skip(12);  // Offset on the transport.
+    e->transport_offset = read_vec3(r);
     e->orientation = r.f32();
     r.f32();     // Corpse orientation.
     e->has_position = true;
@@ -223,7 +225,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
   if (flags & kHasUnknown) r.u32();
   if (flags & kHasLowGuid) r.u32();
   if (flags & kHasTarget) r.packed_guid();
-  if (flags & kHasTransportTime) r.u32();
+  if (flags & kHasTransportTime) e->path_progress = r.u32(), e->path_progress_ms = Loop::clock_ms();
   if (flags & kVehicle) r.skip(8);
   if (flags & kRotation) r.u64();
   return r.ok();
@@ -362,6 +364,7 @@ bool World::apply_player_move(ByteView body, uint64_t now_ms) {
   e->position_ms = now_ms;
   e->move_flags = info.flags;
   e->transport = info.transport;
+  e->transport_offset = info.transport_offset;
   e->spline = {};
   ++stats_.moves;
   if (listener_) listener_->on_move(*e, now_ms);
@@ -524,6 +527,19 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     event.target = r.packed_guid();
     event.source = r.packed_guid();
     event.spell = r.u32();
+    event.amount = r.u32();
+    event.over = r.u32();
+  } else if (opcode == op::SMSG_PERIODICAURALOG) {
+    // One tick of a damage or healing effect over time. Without these a warlock's
+    // recorded damage was a fifth of the scoreboard's, a priest's healing 60% (21 Dec 2026).
+    event.target = r.packed_guid();
+    event.source = r.packed_guid();
+    event.spell = r.u32();
+    if (r.u32() != 1) return false;       // The server sends one effect a packet.
+    uint32_t aura = r.u32();
+    if (aura == 3 || aura == 89) event.kind = CombatEvent::spell_damage;   // Periodic damage, and by percent.
+    else if (aura == 8 || aura == 20) event.kind = CombatEvent::heal;      // Periodic heal, and by percent of health.
+    else return false;                    // Power gains and drains: not damage or healing.
     event.amount = r.u32();
     event.over = r.u32();
   } else {

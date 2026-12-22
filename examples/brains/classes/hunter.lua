@@ -194,6 +194,7 @@ function M.fight(c)
   if me.stun or me.lost then
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
+  if c.hp >= 0.3 and c.stepping() then return true end   -- a step away runs to its end (below 30%, Deterrence first)
   local it = afflicted(e.guid)
   local held = it.stun or it.root or it.lost
   local slowed = held or it.slow
@@ -223,7 +224,8 @@ function M.fight(c)
   local second = c.ready("Wyvern Sting") and sleeper(c)
   return (c.hp < 0.3 and c.pressed_by_melee(8) and c.cast("Deterrence", nil, NOW))
       or (second and c.cast("Wyvern Sting", second))
-      or (e.is_player and not slowed and (e.targeting_me or e.moving) and c.cast("Concussive Shot", e))
+      -- A creature coming at us with no pet to hold it: slow it, so it is shot on the way.
+      or ((e.is_player or not companion(c)) and not slowed and (e.targeting_me or e.moving) and c.cast("Concussive Shot", e))
       or aspect(c)
       or (c.hp > 0.4 and mend(c, 0.5))
       or (companion(c) and c.cast("Kill Command"))

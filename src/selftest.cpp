@@ -27,6 +27,7 @@ extern "C" {
 #include "brain/recorder.h"
 #include "brain/senses.h"
 #include "data/spells.h"
+#include "data/transports.h"
 #include "game/caster.h"
 #include "game/errands.h"
 #include "game/items.h"
@@ -600,6 +601,23 @@ static void test_auras_and_combat() {
   packed(heal, 9);
   heal.u32(635).u32(50).u32(20).u32(0).u8(0).u8(0);
   CHECK(world.apply_combat(op::SMSG_SPELLHEALLOG, heal, 4100));
+  {
+    Writer dot, hot, mana;   // A damage tick, a heal tick, and a mana gain that is neither.
+    packed(dot, wolf), packed(dot, 9);
+    dot.u32(172).u32(1).u32(3).u32(40).u32(0xffffffff).u32(32).u32(0).u32(0).u8(0);
+    packed(hot, 7), packed(hot, 9);
+    hot.u32(139).u32(1).u32(8).u32(30).u32(12).u32(0).u8(0);
+    packed(mana, 7), packed(mana, 9);
+    mana.u32(1454).u32(1).u32(24).u32(0).u32(55);
+    World periodic;
+    CHECK(periodic.apply_combat(op::SMSG_PERIODICAURALOG, dot, 4200));
+    CHECK(periodic.apply_combat(op::SMSG_PERIODICAURALOG, hot, 4300));
+    CHECK(!periodic.apply_combat(op::SMSG_PERIODICAURALOG, mana, 4400));
+    const auto& ticks = periodic.combat_log();
+    CHECK(ticks.size() == 2 && ticks[0].kind == CombatEvent::spell_damage && ticks[0].source == 9 &&
+          ticks[0].target == wolf && ticks[0].spell == 172 && ticks[0].amount == 40 && ticks[0].over == 0);
+    CHECK(ticks[1].kind == CombatEvent::heal && ticks[1].target == 7 && ticks[1].amount == 30 && ticks[1].over == 12);
+  }
   const auto& log = world.combat_log();
   CHECK(log.size() == 2 && log[0].kind == CombatEvent::melee && log[0].source == 7 &&
         log[0].target == wolf && log[0].amount == 13 && log[0].over == 0);
@@ -1591,6 +1609,383 @@ static void test_items_and_quests() {
   rmdir(dir.c_str());
 }
 
+// The post and the auction house: every request's bytes, every reply decoded,
+// and each errand settled by what the server said.
+static void test_post() {
+  using namespace brain;
+  using Stage = Errand::Stage;
+  World world;
+  uint64_t self = 0x84;
+  struct Sent { uint32_t opcode; Bytes body; };
+  std::vector<Sent> sent;
+  Errands errands(world, &self, [&](uint32_t opcode, ByteView body) {
+    return sent.push_back({opcode, Bytes(body.begin(), body.end())}), true;
+  });
+  auto last = [&]() -> const Errand& { return errands.errands().back(); };
+  auto was = [&](uint32_t opcode, const Bytes& body) { return sent.back().opcode == opcode && sent.back().body == body; };
+  const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
+  const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
+  CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 31 &&
+        std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
+
+  // --- Mail. Nothing can be taken before a list has arrived.
+  errands.mail_take(box, 7, 50);
+  CHECK(sent.empty() && last().stage == Stage::not_sent && !last().note.empty());
+  errands.mail_list(box, 100);
+  CHECK(was(op::CMSG_GET_MAIL_LIST, {0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1}) && last().pending());
+
+  // Two mails: one from a player with money and two items, one from the auction house.
+  auto mail_item = [](Writer& w, uint8_t slot, uint32_t low, uint32_t entry, uint32_t count, uint32_t charges) {
+    w.u8(slot).u32(low).u32(entry);
+    for (int i = 0; i < 7; ++i) w.u32(i == 0 ? 66u : 0u).u32(0).u32(0);
+    w.u32(static_cast<uint32_t>(-5)).u32(11).u32(count).u32(charges).u32(40).u32(35).u8(0);
+  };
+  Writer list;
+  list.u32(3).u8(2);
+  list.u16(0).u32(7).u8(0).u64(friend_guid).u32(0).u32(0).u32(41).u32(500).u32(0x10).f32(29.5f).u32(0);
+  list.cstr("Ore for you").cstr("As promised.").u8(2);
+  mail_item(list, 0, 0xa01, 2770, 20, 0);
+  mail_item(list, 1, 0xa02, 2840, 5, 3);
+  list.u16(0).u32(8).u8(2).u32(2).u32(0).u32(0).u32(62).u32(12345).u32(0).f32(30.0f).u32(0);
+  list.cstr("2770:0:1").cstr("").u8(0);
+  CHECK(list.data().size() == 5 + (2 + 4 + 1 + 8 + 28 + 12 + 13 + 1 + 2 * 118) + (2 + 4 + 1 + 4 + 28 + 9 + 1 + 1));
+  // Cut short anywhere, it changes nothing and the request is left unknown.
+  for (size_t cut : {size_t{4}, size_t{30}, list.data().size() - 1, list.data().size() - 60}) {
+    Errands scratch(world, &self, [](uint32_t, ByteView) { return true; });
+    scratch.mail_list(box, 100);
+    CHECK(scratch.handle(op::SMSG_MAIL_LIST_RESULT, ByteView(list.data().data(), cut), 120) &&
+          !scratch.inbox().at_ms && scratch.inbox().mails.empty() && scratch.errands().back().stage == Stage::unknown);
+  }
+  CHECK(errands.handle(op::SMSG_MAIL_LIST_RESULT, list, 150) && last().stage == Stage::done && last().count == 2 &&
+        last().arg == 3);
+  const Inbox& in = errands.inbox();
+  CHECK(in.mailbox == box && in.at_ms == 150 && in.total == 3 && in.mails.size() == 2);
+  if (in.mails.size() == 2) {
+    const Mail& a = in.mails[0];
+    const Mail& b = in.mails[1];
+    CHECK(a.id == 7 && a.type == 0 && a.sender == friend_guid && a.cod == 0 && a.stationery == 41 && a.money == 500 &&
+          a.flags == 0x10 && a.days_left == 29.5f && a.subject == "Ore for you" && a.body == "As promised." &&
+          a.items.size() == 2);
+    if (a.items.size() == 2)
+      CHECK(a.items[0].slot == 0 && a.items[0].guid_low == 0xa01 && a.items[0].entry == 2770 && a.items[0].count == 20 &&
+            a.items[0].enchants[0].id == 66 && a.items[0].random_property == -5 && a.items[0].suffix_factor == 11 &&
+            a.items[1].slot == 1 && a.items[1].guid_low == 0xa02 && a.items[1].entry == 2840 && a.items[1].count == 5 &&
+            a.items[1].charges == 3 && a.items[1].max_durability == 40 && a.items[1].durability == 35);
+    CHECK(b.id == 8 && b.type == 2 && b.sender == 2 && b.money == 12345 && b.stationery == 62 && b.days_left == 30.0f &&
+          b.subject == "2770:0:1" && b.body.empty() && b.items.empty());
+  }
+
+  // Taking: one request for the money and one for each item, done when all three are confirmed.
+  size_t before = sent.size();
+  errands.mail_take(box, 7, 200);
+  CHECK(sent.size() == before + 3 && last().pending() && last().count == 3);
+  if (sent.size() == before + 3) {
+    CHECK(sent[before].opcode == op::CMSG_MAIL_TAKE_MONEY &&
+          sent[before].body == Bytes({0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 7, 0, 0, 0}));
+    CHECK(sent[before + 1].opcode == op::CMSG_MAIL_TAKE_ITEM &&
+          sent[before + 1].body == Bytes({0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 7, 0, 0, 0, 0x01, 0x0a, 0, 0}));
+    CHECK(sent[before + 2].opcode == op::CMSG_MAIL_TAKE_ITEM &&
+          sent[before + 2].body == Bytes({0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 7, 0, 0, 0, 0x02, 0x0a, 0, 0}));
+  }
+  auto mail_result = [&](uint32_t mail, uint32_t action, uint32_t error, std::initializer_list<uint32_t> more, uint64_t at) {
+    Writer w;
+    w.u32(mail).u32(action).u32(error);
+    for (uint32_t v : more) w.u32(v);
+    return errands.handle(op::SMSG_SEND_MAIL_RESULT, w, at);
+  };
+  CHECK(mail_result(7, 1, 0, {}, 210) && last().pending() && last().count == 2 && in.mails[0].money == 0);
+  // An item answer without its item fields is no answer.
+  CHECK(mail_result(7, 2, 0, {0xa01}, 215) && last().pending() && last().count == 2 && in.mails[0].items.size() == 2);
+  CHECK(mail_result(7, 2, 0, {0xa01, 20}, 220) && last().pending() && in.mails[0].items.size() == 1);
+  CHECK(mail_result(7, 2, 0, {0xa02, 5}, 230) && last().stage == Stage::done && last().money == 500 &&
+        in.mails[0].items.empty() && last().resolved_ms == 230);
+  errands.mail_take(box, 7, 240);
+  CHECK(last().stage == Stage::not_sent);   // Nothing is left on it.
+  // Full bags: the server's own refusal, with the inventory error it named.
+  errands.mail_take(box, 8, 250);
+  CHECK(was(op::CMSG_MAIL_TAKE_MONEY, {0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 8, 0, 0, 0}) && last().count == 1);
+  CHECK(mail_result(8, 1, 1, {50}, 260) && last().stage == Stage::failed && last().code == 1 &&
+        last().note.find("50") != std::string::npos && in.mails[1].money == 12345);
+
+  // Sending: mailbox, three strings, stationery, the items by guid, money, cash on delivery.
+  errands.mail_send(box, "Thrall", "Hi", "Yo", 0x01020304, 9, {ore, bar}, 300);
+  CHECK(was(op::CMSG_SEND_MAIL, {0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 'T', 'h', 'r', 'a', 'l', 'l', 0, 'H', 'i', 0, 'Y', 'o', 0,
+                                 41, 0, 0, 0, 0, 0, 0, 0, 2,
+                                 0, 0x01, 0x0a, 0, 0, 0, 0, 0, 0x40, 1, 0x02, 0x0a, 0, 0, 0, 0, 0, 0x40,
+                                 0x04, 0x03, 0x02, 0x01, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+  CHECK(last().pending() && last().arg == 0x01020304 && last().count == 2);
+  CHECK(mail_result(0, 0, 4, {}, 310) && last().stage == Stage::failed && last().code == 4 &&
+        last().note == "recipient not found");
+  errands.mail_send(box, "Thrall", "", "", 0, 0, {}, 320);
+  CHECK(sent.back().body.size() == 8 + 7 + 1 + 1 + 8 + 1 + 8 + 9);
+  CHECK(mail_result(0, 0, 0, {}, 330) && last().stage == Stage::done && last().code == 0);
+  CHECK(mail_result(0, 0, 0, {}, 331));   // Nobody's: nothing to settle, nothing breaks.
+
+  // Marking read, returning and deleting.
+  CHECK(errands.mail_read(box, 8) && was(op::CMSG_MAIL_MARK_AS_READ, {0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 8, 0, 0, 0}) &&
+        (in.mails[1].flags & 1));
+  errands.mail_return(box, 7, 340);
+  CHECK(was(op::CMSG_MAIL_RETURN_TO_SENDER, {0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 7, 0, 0, 0, 0x99, 0, 0, 0, 0, 0, 0, 0}));
+  CHECK(mail_result(7, 3, 6, {}, 345) && last().stage == Stage::failed && last().code == 6 && in.mails.size() == 2);
+  errands.mail_delete(box, 7, 350);
+  CHECK(was(op::CMSG_MAIL_DELETE, {0x23, 0x01, 0, 0, 0, 0, 0x10, 0xF1, 7, 0, 0, 0, 0, 0, 0, 0}) && last().pending());
+  CHECK(mail_result(99, 4, 0, {}, 355) && last().pending() && in.mails.size() == 2);   // About another mail.
+  CHECK(mail_result(7, 4, 0, {}, 360) && last().stage == Stage::done && in.mails.size() == 1 && in.mails[0].id == 8 &&
+        in.total == 2);
+  errands.mail_delete(box, 8, 370);
+  errands.poll(370 + 5001);
+  CHECK(last().stage == Stage::unknown);   // The server never answered.
+
+  // What the server volunteers about mail waiting.
+  Writer got_mail;
+  got_mail.u32(0);
+  CHECK(errands.handle(op::SMSG_RECEIVED_MAIL, got_mail, 6000) && errands.mail_notice().received_ms == 6000);
+  errands.ask_mail_time();
+  CHECK(was(op::MSG_QUERY_NEXT_MAIL_TIME, {}));
+  Writer next;
+  next.f32(0).u32(1).u64(friend_guid).u32(0).u32(0).u32(41).f32(-3.0f);
+  CHECK(errands.handle(op::MSG_QUERY_NEXT_MAIL_TIME, ByteView(next.data().data(), 20), 6050) && !errands.mail_notice().asked_ms);
+  CHECK(errands.handle(op::MSG_QUERY_NEXT_MAIL_TIME, next, 6100) && errands.mail_notice().asked_ms == 6100 &&
+        errands.mail_notice().senders == 1);
+
+  // --- The auction house.
+  errands.auction_hello(npc, 7000);
+  CHECK(was(op::MSG_AUCTION_HELLO, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1}));
+  Writer hello;
+  hello.u64(npc).u32(6).u8(1);
+  CHECK(errands.handle(op::MSG_AUCTION_HELLO, ByteView(hello.data().data(), 12), 7005) && last().pending());
+  CHECK(errands.handle(op::MSG_AUCTION_HELLO, hello, 7010) && last().stage == Stage::done && last().arg == 6 &&
+        errands.auction_house().house == 6 && errands.auction_house().enabled);
+
+  // A search: offset, name, levels, slot, class, subclass, quality, usable, everything-at-once, then sort columns.
+  AuctionQuery q;
+  q.start = 50;
+  q.name = "ore";
+  q.min_level = 10, q.max_level = 20;
+  q.inventory_type = 13, q.item_class = 7, q.subclass = 0x0102, q.quality = 2;
+  q.usable = true;
+  q.sort = {{2, false}, {9, true}};
+  errands.auction_list(npc, q, 7100);
+  CHECK(was(op::CMSG_AUCTION_LIST_ITEMS, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1, 50, 0, 0, 0, 'o', 'r', 'e', 0, 10, 20,
+                                          13, 0, 0, 0, 7, 0, 0, 0, 0x02, 0x01, 0, 0, 2, 0, 0, 0, 1, 0, 2, 2, 0, 9, 1}));
+  errands.auction_list(npc, AuctionQuery{}, 7110);   // Anything at all, unsorted.
+  CHECK(was(op::CMSG_AUCTION_LIST_ITEMS, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1, 0, 0, 0, 0, 0, 0, 0,
+                                          0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+                                          0xff, 0xff, 0xff, 0xff, 0, 0, 0}));
+  auto auction = [](Writer& w, uint32_t id, uint32_t entry, uint32_t count, uint64_t owner, uint32_t start,
+                    uint32_t step, uint32_t buyout, uint32_t left_ms, uint64_t bidder, uint32_t bid) {
+    w.u32(id).u32(entry);
+    for (int i = 0; i < 7; ++i) w.u32(i == 6 ? 77u : 0u).u32(i == 6 ? 5u : 0u).u32(i == 6 ? 1u : 0u);
+    w.u32(static_cast<uint32_t>(-12)).u32(21).u32(count).u32(0xffffffff).u32(0);
+    w.u64(owner).u32(start).u32(step).u32(buyout).u32(left_ms).u64(bidder).u32(bid);
+  };
+  Writer page;
+  page.u32(2);
+  auction(page, 901, 2770, 20, 0x55, 1000, 0, 5000, 3600000, 0, 0);
+  auction(page, 902, 2840, 5, 0x56, 200, 13, 0, 1800000, 0x57, 260);
+  page.u32(73).u32(300);
+  CHECK(page.data().size() == 4 + 2 * 148 + 8);
+  for (size_t cut : {size_t{3}, size_t{4}, size_t{4 + 148}, page.data().size() - 1, page.data().size() - 8}) {
+    Errands scratch(world, &self, [](uint32_t, ByteView) { return true; });
+    scratch.auction_list(npc, AuctionQuery{}, 100);
+    CHECK(scratch.handle(op::SMSG_AUCTION_LIST_RESULT, ByteView(page.data().data(), cut), 120) &&
+          !scratch.auctions().at_ms && scratch.auctions().items.empty() && scratch.errands().back().stage == Stage::unknown);
+  }
+  Writer liar;   // Claims a million auctions and holds none.
+  liar.u32(1000000).u32(0).u32(0);
+  {
+    Errands scratch(world, &self, [](uint32_t, ByteView) { return true; });
+    CHECK(scratch.handle(op::SMSG_AUCTION_LIST_RESULT, liar, 120) && !scratch.auctions().at_ms);
+  }
+  // Replies come in the order asked: the first search gets the first page.
+  CHECK(errands.handle(op::SMSG_AUCTION_LIST_RESULT, page, 7150));
+  {
+    const Errand& first = errands.errands()[errands.errands().size() - 2];
+    CHECK(first.kind == Errand::Kind::auction_list && first.stage == Stage::done && first.count == 2 && first.arg == 73 &&
+          last().pending());
+  }
+  const AuctionPage& found = errands.auctions();
+  CHECK(found.npc == npc && found.at_ms == 7150 && found.total == 73 && found.search_delay_ms == 300 && found.items.size() == 2);
+  if (found.items.size() == 2) {
+    const Auction& a = found.items[0];
+    const Auction& b = found.items[1];
+    CHECK(a.id == 901 && a.entry == 2770 && a.count == 20 && a.charges == 0xffffffff && a.owner == 0x55 &&
+          a.start_bid == 1000 && a.min_increment == 0 && a.buyout == 5000 && a.time_left_ms == 3600000 && a.bidder == 0 &&
+          a.bid == 0 && a.random_property == -12 && a.suffix_factor == 21 && a.enchants[6].id == 77 &&
+          a.enchants[6].duration == 5 && a.enchants[6].charges == 1 && a.enchants[0].id == 0);
+    CHECK(b.id == 902 && b.entry == 2840 && b.count == 5 && b.owner == 0x56 && b.start_bid == 200 && b.min_increment == 13 &&
+          b.buyout == 0 && b.time_left_ms == 1800000 && b.bidder == 0x57 && b.bid == 260);
+  }
+  Writer none;
+  none.u32(0).u32(0).u32(300);
+  CHECK(errands.handle(op::SMSG_AUCTION_LIST_RESULT, none, 7160) && last().stage == Stage::done && last().count == 0 &&
+        errands.auctions().items.empty() && errands.auctions().at_ms == 7160);
+
+  // Our own auctions and our bids are separate lists.
+  errands.auction_mine(npc, 7200);
+  CHECK(was(op::CMSG_AUCTION_LIST_OWNER_ITEMS, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1, 0, 0, 0, 0}));
+  CHECK(errands.handle(op::SMSG_AUCTION_OWNER_LIST_RESULT, page, 7210) && last().stage == Stage::done &&
+        errands.auctions_mine().items.size() == 2 && errands.auctions().items.empty());
+  errands.auction_bids(npc, 7220);
+  CHECK(was(op::CMSG_AUCTION_LIST_BIDDER_ITEMS, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1, 0, 0, 0, 0, 0, 0, 0, 0}));
+  CHECK(errands.handle(op::SMSG_AUCTION_BIDDER_LIST_RESULT, none, 7230) && last().stage == Stage::done &&
+        errands.auctions_bid().at_ms == 7230 && errands.auctions_bid().items.empty());
+
+  // Selling: the stacks with their counts, then bid, buyout and minutes.
+  auto command = [&](uint32_t id, uint32_t action, uint32_t error, std::initializer_list<uint32_t> more, uint64_t at) {
+    Writer w;
+    w.u32(id).u32(action).u32(error);
+    for (uint32_t v : more) w.u32(v);
+    return errands.handle(op::SMSG_AUCTION_COMMAND_RESULT, w, at);
+  };
+  errands.auction_sell(npc, {{ore, 20}}, 1000, 5000, 720, 7300);
+  CHECK(was(op::CMSG_AUCTION_SELL_ITEM, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1, 1, 0, 0, 0,
+                                         0x01, 0x0a, 0, 0, 0, 0, 0, 0x40, 20, 0, 0, 0,
+                                         0xe8, 0x03, 0, 0, 0x88, 0x13, 0, 0, 0xd0, 0x02, 0, 0}));
+  CHECK(last().pending() && last().guid == ore && last().count == 20);
+  Writer short_result;
+  short_result.u32(903).u32(0);
+  CHECK(errands.handle(op::SMSG_AUCTION_COMMAND_RESULT, short_result, 7305) && last().pending() &&
+        !errands.auction_reply().at_ms);
+  CHECK(command(903, 0, 0, {}, 7310) && last().stage == Stage::done && last().arg == 903 &&
+        errands.auction_reply().auction == 903);
+  errands.auction_sell(npc, {{ore, 5}, {bar, 3}}, 10, 0, 2880, 7320);
+  CHECK(sent.back().body.size() == 8 + 4 + 2 * 12 + 12 && sent.back().body[8] == 2 && last().count == 8);
+  CHECK(command(0, 0, 1, {}, 7325) && last().pending());   // The inventory error must come with its code.
+  CHECK(command(0, 0, 1, {22}, 7330) && last().stage == Stage::failed && last().code == 1 &&
+        errands.auction_reply().inventory_error == 22 && last().note.find("22") != std::string::npos);
+
+  // Bidding, which is also how a buyout is made.
+  errands.auction_bid(npc, 902, 273, 7400);
+  CHECK(was(op::CMSG_AUCTION_PLACE_BID, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1, 0x86, 0x03, 0, 0, 0x11, 0x01, 0, 0}));
+  CHECK(command(902, 2, 5, {0x57, 0}, 7405) && last().pending());   // A higher bid names who, how much and the step.
+  CHECK(command(902, 2, 5, {0x57, 0, 300, 15}, 7410) && last().stage == Stage::failed && last().code == 5 &&
+        errands.auction_reply().bidder == 0x57 && errands.auction_reply().bid == 300 &&
+        errands.auction_reply().min_increment == 15);
+  errands.auction_bid(npc, 902, 315, 7420);
+  CHECK(command(902, 2, 0, {16}, 7430) && last().stage == Stage::done && errands.auction_reply().min_increment == 16);
+  errands.auction_bid(npc, 901, 1, 7440);
+  CHECK(command(0, 2, 3, {}, 7450) && last().stage == Stage::failed && last().code == 3 && last().note == "not enough money");
+
+  // Cancelling one of ours.
+  errands.auction_cancel(npc, 903, 7500);
+  CHECK(was(op::CMSG_AUCTION_REMOVE_ITEM, {0x11, 0x22, 0, 0, 0, 0, 0x30, 0xF1, 0x87, 0x03, 0, 0}));
+  CHECK(command(903, 1, 0, {}, 7510) && last().stage == Stage::done);
+  errands.auction_cancel(npc, 904, 7520);
+  CHECK(command(0, 1, 2, {}, 7530) && last().stage == Stage::failed && last().code == 2);
+
+  // Outbid on one, sold another.
+  Writer outbid, sold;
+  outbid.u32(6).u32(902).u64(0x58).u32(400).u32(20).u32(2840).u32(0);
+  sold.u32(903).u32(5000).u32(0).u64(0).u32(2770).u32(0).f32(0);
+  CHECK(errands.handle(op::SMSG_AUCTION_BIDDER_NOTIFICATION, ByteView(outbid.data().data(), 27), 7600) &&
+        errands.auction_notices().empty());
+  CHECK(errands.handle(op::SMSG_AUCTION_BIDDER_NOTIFICATION, outbid, 7610) &&
+        errands.handle(op::SMSG_AUCTION_OWNER_NOTIFICATION, sold, 7620) && errands.auction_notices().size() == 2);
+  if (errands.auction_notices().size() == 2) {
+    const AuctionNotice& a = errands.auction_notices()[0];
+    const AuctionNotice& b = errands.auction_notices()[1];
+    CHECK(!a.ours && a.house == 6 && a.auction == 902 && a.bidder == 0x58 && a.bid == 400 && a.min_increment == 20 &&
+          a.item == 2840 && b.ours && b.auction == 903 && b.bid == 5000 && b.item == 2770);
+  }
+  CHECK(!errands.handle(op::SMSG_AUCTION_REMOVED_NOTIFICATION, none, 7700));   // Not ours to read.
+
+  // A dropped connection leaves what was asked unknown and forgets the lists.
+  errands.auction_bid(npc, 901, 5000, 7800);
+  errands.reset(7810);
+  CHECK(last().stage == Stage::unknown && !errands.inbox().at_ms && !errands.auctions_mine().at_ms);
+
+  // A Lua policy reads the inbox and a page, and every request reaches the body as asked.
+  errands.mail_list(box, 8000);
+  errands.handle(op::SMSG_MAIL_LIST_RESULT, list, 8010);
+  errands.auction_list(npc, AuctionQuery{}, 8020);
+  errands.handle(op::SMSG_AUCTION_LIST_RESULT, page, 8030);
+  std::string dir = strf("/tmp/wb-selftest-post-%d", getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua", R"(
+    function decide(obs)
+      local box, npc = "f110000000000123", "f130000000002211"
+      local mail, lots = wb.mail(), wb.auctions()
+      assert(#mail == 2 and mail[1].id == 7 and mail[1].money == 500 and mail[1].subject == "Ore for you")
+      assert(mail[1].sender == "0000000000000099" and mail[1].days_left == 29.5 and not mail[1].read)
+      assert(#mail[1].items == 2 and mail[1].items[2].slot == 1 and mail[1].items[2].entry == 2840 and mail[1].items[2].count == 5)
+      assert(mail[2].type == 2 and mail[2].cod == 0 and #mail[2].items == 0)
+      assert(#lots == 2 and lots[2].id == 902 and lots[2].entry == 2840 and lots[2].count == 5 and lots[2].bid == 260)
+      assert(lots[2].min_increment == 13 and lots[2].buyout == 0 and lots[2].seconds_left == 1800 and lots[2].total == 73)
+      assert(lots[2].owner == "0000000000000056" and lots[2].bidder == "0000000000000057" and lots[1].bidder == nil)
+      assert(wb.auctions("mine") == nil and wb.mail_waiting() == false and #wb.auction_notices() == 2)
+      local ok, id = wb.mail_list(box)
+      assert(ok == true and id == 1)
+      wb.mail_take(box, 7)
+      wb.mail_delete(box, 8)
+      wb.mail_return(box, 8)
+      ok, id = wb.mail_send(box, "Thrall", "Hi", "Yo", 1234, { "4000000000000a01", "4000000000000a02" })
+      assert(ok == true and id == 77)
+      ok, id = wb.auction_search(npc, { name = "ore", min_level = 10, max_level = 20, class = 7, subclass = 0,
+                                        quality = 2, usable = true, start = 50, sort = 2, descending = true })
+      assert(ok == true and id == 78)
+      wb.auction_search(npc)
+      ok, id = wb.auction_sell(npc, "4000000000000a01", 20, 1000, 5000, 12)
+      assert(ok == true and id == 79)
+      wb.auction_bid(npc, 902, 4000000000)
+      wb.auction_mine(npc)
+      wb.auction_bids(npc)
+      wb.auction_cancel(npc, 903)
+      wb.auction_hello(npc)
+      wb.mail_check()
+    end
+  )");
+  struct Sink : ActionSink {
+    std::vector<Action> got;
+    std::vector<Letter> letters;
+    std::vector<AuctionQuery> searches;
+    std::vector<std::array<uint64_t, 6>> sales;
+    uint64_t act(const Action& a, std::string*) override { return got.push_back(a), 1; }
+    uint64_t mail_send(const Letter& l, std::string*) override { return letters.push_back(l), 77; }
+    uint64_t auction_search(uint64_t, const AuctionQuery& query, std::string*) override { return searches.push_back(query), 78; }
+    uint64_t auction_sell(uint64_t n, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout, uint32_t minutes,
+                          std::string*) override {
+      return sales.push_back({n, item, count, bid, buyout, minutes}), 79;
+    }
+  } sink;
+  Loop loop;
+  Bus bus(loop);
+  std::string error;
+  BrainContext context{&bus, dir, "Tester", self, nullptr, &errands};
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  if (lua) {
+    Observation o{};
+    o.guid = self;
+    lua->decide(o, sink);
+    if (lua->status().find("lua_errors=0") == std::string::npos) fprintf(stderr, "%s\n", lua->status().c_str());
+    CHECK(lua->status().find("lua_errors=0") != std::string::npos && sink.got.size() == 10);
+    if (sink.got.size() == 10)
+      CHECK(sink.got[0].kind == kMailList && sink.got[0].guid == box && sink.got[1].kind == kMailTake &&
+            sink.got[1].spell == 7 && sink.got[2].kind == kMailDelete && sink.got[2].spell == 8 &&
+            sink.got[3].kind == kMailReturn && sink.got[4].kind == kAuctionBid && sink.got[4].guid == npc &&
+            sink.got[4].spell == 902 && sink.got[4].target == 4000000000ull && sink.got[5].kind == kAuctionMine &&
+            sink.got[6].kind == kAuctionBids && sink.got[7].kind == kAuctionCancel && sink.got[7].spell == 903 &&
+            sink.got[8].kind == kAuctionHello && sink.got[9].kind == kMailCheck);
+    CHECK(sink.letters.size() == 1 && sink.searches.size() == 2 && sink.sales.size() == 1);
+    if (sink.letters.size() == 1 && sink.searches.size() == 2 && sink.sales.size() == 1) {
+      const ActionSink::Letter& l = sink.letters[0];
+      CHECK(l.mailbox == box && l.to == "Thrall" && l.subject == "Hi" && l.body == "Yo" && l.money == 1234 && l.cod == 0 &&
+            l.items == std::vector<uint64_t>({ore, bar}));
+      const AuctionQuery& s = sink.searches[0];
+      CHECK(s.name == "ore" && s.min_level == 10 && s.max_level == 20 && s.item_class == 7 && s.subclass == 0 &&
+            s.inventory_type == 0xffffffff && s.quality == 2 && s.usable && !s.get_all && s.start == 50 &&
+            s.sort.size() == 1 && s.sort[0].first == 2 && s.sort[0].second);
+      const AuctionQuery& any = sink.searches[1];
+      CHECK(any.name.empty() && any.item_class == 0xffffffff && any.quality == 0xffffffff && any.sort.empty() && !any.usable);
+      CHECK(sink.sales[0] == (std::array<uint64_t, 6>{npc, ore, 20, 1000, 5000, 720}));
+    }
+  }
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 // Needs the client's DBC files; set WB_DBC_DIR to exercise it.
 static void test_senses(const SpellData& spells);
 static void test_spell_data() {
@@ -1766,6 +2161,115 @@ static void test_spectator() {
   unlink((file + "2").c_str());
   rmdir((dir + "/spectators").c_str());
   rmdir(dir.c_str());
+}
+
+// Needs the client's DBC files; set WB_DBC_DIR to exercise it. The two
+// templates are public world data, given here so no index file is needed.
+static void test_transports() {
+  {  // A passenger's offset and its place in the world convert both ways, at any facing.
+    for (float facing : {0.0f, 0.7f, 1.5707964f, 3.1415927f, 4.4f, 6.2f}) {
+      Vec3 ship{6594.6f, 769.8f, 0.0f}, offset{-12.5f, 4.25f, 6.0f};
+      float o = 5.5f;
+      Vec3 world = to_world(ship, facing, offset, &o);
+      CHECK(std::fabs(distance(world, ship) - distance(offset, Vec3{})) < 0.01f && world.z == 6.0f);
+      Vec3 back = to_offset(ship, facing, world, &o);
+      CHECK(distance(back, offset) < 0.01f && std::fabs(o - 5.5f) < 0.001f);
+    }
+    float o = 0;
+    Vec3 quarter = to_world({100, 200, 5}, 1.5707964f, {10, 0, 1}, &o);   // facing north, ten yards ahead
+    CHECK(std::fabs(quarter.x - 100) < 0.001f && std::fabs(quarter.y - 210) < 0.001f && quarter.z == 6 &&
+          std::fabs(o - 1.5707964f) < 0.001f);
+  }
+  const char* dir = getenv("WB_DBC_DIR");
+  if (!dir || !*dir) {
+    fprintf(stderr, "transports: skipped (set WB_DBC_DIR to the dbc directory)\n");
+    return;
+  }
+  Transports transports;
+  CHECK(!transports.load_nodes("/nonexistent") && !transports.load_nodes(""));
+  CHECK(transports.load_nodes(dir));
+  const uint32_t kBoat = 176244, kZeppelin = 164871;   // Moonspray, The Thundercaller
+  CHECK(!transports.add({kBoat, 293, 0, 1, false, "no speed"}) && !transports.add({kBoat, 293, 30, 0, false, "no acceleration"}) &&
+        !transports.add({kBoat, 4000000, 30, 1, false, "no path"}) && transports.path(kBoat) == nullptr);
+  CHECK(transports.add({kBoat, 293, 30, 1, false, "Ship, Night Elf (Moonspray)"}) &&
+        transports.add({kZeppelin, 302, 30, 1, false, "Zeppelin (The Thundercaller)"}));
+  const TransportPath* boat = transports.path(kBoat);
+  const TransportPath* zeppelin = transports.path(kZeppelin);
+  CHECK(boat && zeppelin && transports.path(1) == nullptr && transports.named("Thundercaller") == zeppelin);
+  if (!boat || !zeppelin) return;
+  uint32_t map = 0;
+  transports.position_at(1, 0, &map);
+  CHECK(map == 0xffffffffu);
+
+  // Every wait is a minute, the transport is at its dock for all of it, and
+  // it glides in: a millisecond before arriving it is all but there.
+  auto docks = [&](const TransportPath* p) {
+    for (const TransportStop& stop : p->stops) {
+      CHECK(stop.depart_ms == stop.arrive_ms + 60000 && stop.depart_ms <= p->period_ms);
+      for (uint32_t ms : {stop.arrive_ms, stop.arrive_ms + 30000, stop.depart_ms - 1, stop.arrive_ms + p->period_ms}) {
+        uint32_t at_map = 0;
+        float facing = 0;
+        bool moving = true;
+        Vec3 at = p->at(ms, &at_map, &facing, &moving);
+        CHECK(!moving && at_map == stop.map && distance(at, stop.pos) < 0.01f && std::fabs(facing - stop.orientation) < 0.001f);
+        CHECK(distance(transports.position_at(p->tmpl.entry, ms, &at_map), at) == 0 && at_map == stop.map);
+      }
+      bool moving = false;
+      CHECK(distance(p->at(stop.arrive_ms - 1, nullptr, nullptr, &moving), stop.pos) < 0.5f && moving);
+      CHECK(distance(p->at(stop.depart_ms + 1000, nullptr, nullptr, &moving), stop.pos) < 1.0f && moving);
+    }
+  };
+  // Rut'theran Village to Auberdine: two docks on Kalimdor, at the path's own stop nodes.
+  CHECK(boat->period_ms > 200000 && boat->period_ms < 400000 && !boat->changes_map && boat->maps == std::vector<uint32_t>{1});
+  CHECK(boat->stops.size() == 2);
+  if (boat->stops.size() == 2) {
+    const TransportStop& rut = boat->stops[0];
+    const TransportStop& aub = boat->stops[1];
+    CHECK(rut.map == 1 && distance(rut.pos, Vec3{8534.3f, 1018.0f, 0.0f}) < 0.5f && distance(rut.pos, Vec3{8553, 1020, 0}) < 30);
+    CHECK(aub.map == 1 && distance(aub.pos, Vec3{6594.6f, 769.8f, 0.0f}) < 0.5f && distance(aub.pos, Vec3{6420, 818, 0}) < 200);
+    CHECK(rut.arrive_ms < rut.depart_ms && rut.depart_ms < aub.arrive_ms && aub.arrive_ms < aub.depart_ms);
+    docks(boat);
+  }
+  // Orgrimmar to Undercity: a dock on each continent.
+  CHECK(zeppelin->changes_map && zeppelin->maps == (std::vector<uint32_t>{0, 1}) && zeppelin->stops.size() == 2);
+  if (zeppelin->stops.size() == 2) {
+    CHECK(zeppelin->stops[0].map == 1 && distance(zeppelin->stops[0].pos, Vec3{1318.1f, -4658.0f, 71.9f}) < 0.5f);
+    CHECK(zeppelin->stops[1].map == 0 && distance(zeppelin->stops[1].pos, Vec3{2062.4f, 293.0f, 115.0f}) < 0.5f);
+    docks(zeppelin);
+  }
+  // It moves smoothly. The server jumps it only between maps and from the end
+  // of the loop back to its start (600 yards of open sea, for this boat).
+  for (const TransportPath* p : {boat, zeppelin}) {
+    uint32_t last_map = 0, jumps = 0, map_changes = 0;
+    Vec3 last = p->at(0, &last_map);
+    float fastest = 0;
+    for (uint32_t ms = 500; ms < p->period_ms; ms += 500) {
+      uint32_t at_map = 0;
+      float facing = -1;
+      Vec3 at = p->at(ms, &at_map, &facing);
+      CHECK(facing >= 0 && facing < 6.2832f && std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z));
+      if (at_map != last_map) ++map_changes;
+      else if (distance(at, last) > 60) ++jumps;
+      else fastest = std::max(fastest, distance(at, last));
+      last = at, last_map = at_map;
+    }
+    CHECK(jumps == 0 && map_changes == (p->changes_map ? 1u : 0u));
+    // 30 yards a second sampled twice a second, give or take: the server
+    // spreads a piece's time evenly over its curve, which bunches up where
+    // the path's nodes are unevenly spaced.
+    CHECK(fastest > 14.0f && fastest < 30.0f);
+  }
+  CHECK(distance(boat->at(boat->period_ms - 1), boat->at(boat->period_ms)) > 500 &&
+        distance(boat->at(boat->period_ms), boat->at(0)) == 0);
+  // The index from tools/transports.py, when one has been built, agrees.
+  if (const Transports* built = Transports::get()) {
+    const TransportPath* named = built->named("Moonspray");
+    CHECK(named && named->tmpl.entry == kBoat && named->period_ms == boat->period_ms && named->stops.size() == 2);
+    const TransportPath* thunder = built->path(kZeppelin);
+    CHECK(thunder && thunder->period_ms == zeppelin->period_ms && thunder->changes_map);
+  } else {
+    fprintf(stderr, "transport index: skipped (build it with tools/transports.py)\n");
+  }
 }
 
 // Needs the realm's mmaps; skipped unless WB_NAV_DIR points at them.
@@ -2318,7 +2822,9 @@ int main() {
   test_names_and_loot();
   test_items_and_quests();
   test_battlefield();
+  test_post();
   test_spell_data();
+  test_transports();
   test_spectator();
   test_recorder();
   test_advice();
