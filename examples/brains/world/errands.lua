@@ -378,7 +378,10 @@ local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
   local arm, least = condition(obs)
-  if spoils > 0 and obs.free_slots <= 2 then n.sell = "urgent"
+  -- A quiver's slots count as free but take only arrows: life.lua sets
+  -- memory.bags_full when the bags refuse loot.
+  local full = obs.free_slots <= 2 or memory.bags_full
+  if spoils > 0 and full then n.sell = "urgent"
   elseif spoils > 0 and arm < 0.2 or m.unpaid and spoils >= 3 then n.sell = "strong"
   elseif spoils >= 4 then n.sell = "weak" end
   -- Three pieces of armour gone: one creature of our own level is too much now,
