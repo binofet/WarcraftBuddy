@@ -86,6 +86,11 @@ struct Entity {
   uint64_t position_ms = 0;
   uint32_t move_flags = 0;
   uint64_t transport = 0;
+  Vec3 transport_offset;          // Where it stands on that transport.
+  // A scheduled transport's clock: milliseconds into its run when the server
+  // described it to us, and when (our clock) that was.
+  uint32_t path_progress = 0;
+  uint64_t path_progress_ms = 0;
   std::array<float, kSpeedCount> speeds{};
   Spline spline;
 

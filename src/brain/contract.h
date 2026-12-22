@@ -98,7 +98,9 @@ struct ObsErrand {          // 32 bytes
   uint32_t code;            // The server's error code when failed.
   float age_s;
   uint8_t kind;             // 1 equip 2 vendor_list 3 sell 4 buy 5 repair 6 quest_hello 7 quest_accept 8 quest_turn_in
-                            // 9 trainer_list 10 learn 11 release 12 reclaim 13 spirit_healer
+                            // 9 trainer_list 10 learn 11 release 12 reclaim 13 spirit_healer (18 bind)
+                            // 19 mail_list 20 mail_send 21 mail_take 22 mail_delete 23 mail_return 24 auction_hello
+                            // 25 auction_list 26 auction_mine 27 auction_bids 28 auction_sell 29 auction_bid 30 auction_cancel
   uint8_t stage;            // 0 not_sent 1 sent 2 done 3 failed 4 unknown
   uint8_t pad[2];
 };
@@ -293,6 +295,18 @@ enum ActionKind : uint8_t {
   kSetAmmo = 35,     // spell: the item id of the ammunition to shoot
   kLearnTalent = 33, // spell: talent id (Talent.dbc); takes its next rank
   kUseObject = 28,   // guid: a game object; opened the way the game client would
+  // The post. guid: the mailbox (a game object). Sending a mail carries text and does not fit here: ActionSink::mail_send.
+  kMailList = 45,    // its list arrives as an errand
+  kMailTake = 46,    // spell: mail id from the last list; takes its money and every item
+  kMailDelete = 47,  // spell: mail id; whatever is still attached goes with it
+  kMailReturn = 48,  // spell: mail id; back to whoever sent it
+  kMailCheck = 54,   // asks the server whether unread mail waits (no mailbox needed); the answer is not an errand
+  // The auction house. guid: the auctioneer. Searching and selling do not fit here: ActionSink::auction_search, auction_sell.
+  kAuctionHello = 49,
+  kAuctionMine = 50, // what we have up for sale, as an errand
+  kAuctionBids = 51, // what we are the high bidder on
+  kAuctionBid = 52,  // spell: auction id; target: copper offered (the buyout price or more buys it)
+  kAuctionCancel = 53, // spell: auction id, one of ours
   kActionKinds
 };
 constexpr uint8_t kActionGroundTarget = 0x01;

@@ -33,8 +33,9 @@ M.instances.wc = {
     { boss = 3669, name = "Lord Cobrahn", x = -151.1, y = 414.4, z = -72.6 },
     { boss = 3670, name = "Lord Pythas", x = 36.8, y = -241.1, z = -79.5 },
     { boss = 3674, name = "Skum", x = -285.6, y = -313.0, z = -69.2 },
-    { boss = 3673, name = "Lord Serpentis", x = -120.2, y = -24.6, z = -28.6 },
-    { boss = 5775, name = "Verdan the Everliving", x = -81.9, y = 32.3, z = -31.0 },
+    -- Lord Serpentis (-120.2 -24.6 -28.6) and Verdan the Everliving (-81.9 32.3
+    -- -31.0) stand on a level reached by a jump the navmesh has no link for
+    -- (issue 13). Out until a party can jump; without them there is no Mutanus.
   },
 }
 
@@ -56,7 +57,7 @@ M.instances.dm = {
 
 -- The first member leads and tanks.
 M.parties = {
-  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "rfc" },
+  { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
 }
 
