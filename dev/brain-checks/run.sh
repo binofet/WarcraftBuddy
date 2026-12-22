@@ -40,4 +40,5 @@ check "advice waits while closing in" "$here/advice.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
+check "priest and druid alone: mana kept for heals" "$here/reserve.lua"
 exit $bad
