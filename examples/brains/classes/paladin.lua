@@ -105,6 +105,13 @@ function M.support(c)
   if hands(c) then return true end
   -- Safe behind the shield is the time to mend ourselves properly.
   if c.has("Divine Shield") and c.hp < 0.8 then return c.cast("Holy Light", "self") end
+  -- About to heal ourselves with something hitting us: stun it first, so its
+  -- blows do not push the heal back, and the heal lands in the stun.
+  local on_us = c.obs.in_combat and c.hp < 0.45 and c.pressed_by_melee(6)
+  if on_us and c.ready("Holy Light") then
+    local it = afflicted(on_us.guid)
+    if not (it.stun or it.lost) and c.cast("Hammer of Justice", on_us) then return true end
+  end
   local who = c.hurt(0.4, 38)
   if not who then return false end
   return c.cast("Flash of Light", who) or c.cast("Holy Light", who)
