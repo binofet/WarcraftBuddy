@@ -376,7 +376,7 @@ end
 -- Out of Quel'Thalas when no town on it is for us any more: the orb of
 -- translocation in Silvermoon to the Undercity's ruins (Dunnus, 21, at 733 xp an
 -- hour in the Ghostlands). Off until a first trip has been watched.
-M.orb_ok = false
+M.orb_ok = { Dunnus = true }      -- First trip watched with Thrall.
 local ORB = { entry = 184502, map = 530, x = 10032, y = -7000, z = 61 }
 local function outgrown(obs, side)
   if obs.map ~= ORB.map then return false end
@@ -386,18 +386,27 @@ local function outgrown(obs, side)
   return true
 end
 local function leave_by_orb(obs, side, walk)
-  if not M.orb_ok or obs.in_combat or not outgrown(obs, side) then return false end
   local s = memory.life
+  if not (M.orb_ok and M.orb_ok[wb.name]) or s.orb_failed or obs.in_combat or not outgrown(obs, side) then return false end
   if not s.orb_said then s.orb_said = true wb.log("no town here for us: to the orb in Silvermoon") end
   local d = math.sqrt((ORB.x - obs.x) ^ 2 + (ORB.y - obs.y) ^ 2)
   if d > 6 then return walk(obs, ORB, 4) == "going" end
   for _, o in ipairs(obs.objects or {}) do
     if o.entry == ORB.entry then
       if obs.moving then wb.stop() return true end
-      if obs.tick - (s.orb_at or -999) > 40 then
+      -- Once only: nothing within twenty seconds, and we walk off and say so.
+      if not s.orb_at then
         s.orb_at = obs.tick
-        wb.log("using the orb to the Undercity")
-        wb.use_object(o.guid)
+        local ok, id = wb.use_object(o.guid)
+        wb.log("using the orb to the Undercity (errand " .. tostring(id or ok) .. ")")
+      elseif obs.tick - s.orb_at > 80 then
+        local said = ""
+        for _, e in ipairs(obs.errands or {}) do
+          if e.guid == o.guid then said = string.format(" (errand %s %s code %s)", tostring(e.id), tostring(e.stage), tostring(e.code)) end
+        end
+        wb.log("the orb did nothing in twenty seconds" .. said .. ": not again")
+        s.orb_failed = true
+        return false
       end
       return true
     end
