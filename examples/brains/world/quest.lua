@@ -31,7 +31,7 @@ local function store()
     local k = wb.kept and wb.kept().quest
     if k then
       q.spots, q.givers, q.drops = k.spots or q.spots, k.givers or q.givers, k.drops or q.drops
-      q.falls, q.fatal, q.finished = k.falls, k.fatal, k.finished
+      q.falls, q.fatal, q.finished, q.beaten = k.falls, k.fatal, k.finished, k.beaten
     end
     memory.quest = q
   end
@@ -1432,7 +1432,7 @@ function M.save(obs)
     end
     spots[entry] = few
   end
-  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished }
+  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten }
   wb.keep(k)
 end
 
