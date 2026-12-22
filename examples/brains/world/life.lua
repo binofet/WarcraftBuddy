@@ -380,7 +380,7 @@ local function next_hub(obs, side, new)
       local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
-      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 1500) and (not best or d < least) then best, least = hub, d end
+      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and (not best or d < least) then best, least = hub, d end
     end
   end
   return best
