@@ -255,7 +255,10 @@ local function keep_up(obs, leader)
     end
     return
   end
-  -- Out of sight: to where we last saw him, then wait for him to show.
+  -- Out of sight. Gone off gathering before he asked us in: back to where
+  -- that free time began (artisan.back, #130), which is near where we left him.
+  if artisan and artisan.back and artisan.back(obs) then return end
+  -- Then to where we last saw him, and wait for him to show.
   local last = memory.last
   if last and leader.x and field.gap(obs, last) > 4 and not obs.moving then
     memory.going = last.x

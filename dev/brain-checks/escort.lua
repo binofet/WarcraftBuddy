@@ -169,4 +169,16 @@ expect(casts[1] == "Horse nil", "he rides, so we mount", table.concat(casts, ", 
 wb.auras = function() return {} end
 wb.spellbook, wb.spell_count, wb.spell = oldbook, oldcount, oldspell
 
+-- Asked in while off gathering, the leader out of sight: the artisan walks
+-- us back to where free time began, rather than standing where we are.
+local backs = 0
+for k in pairs(inc) do inc[k] = nil end
+inc.artisan = { step = function() return false end, input = function() return false end,
+                back = function() backs = backs + 1 return true end }
+memory = { leader = "stonehoof" }
+assert(loadfile(BRAINS .. "/dungeon/escort.lua"))()
+acts = {}
+decide(obs(900, {}, { { guid = LEAD, name = "Stonehoof", is_leader = true, in_view = false, x = 400, y = 0, distance = 400 } }))
+expect(backs == 1 and count("move") == 0, "out of sight of him, the artisan takes us back first", backs .. " " .. count("move"))
+
 if bad > 0 then error("failed: " .. bad) end
