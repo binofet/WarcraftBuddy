@@ -36,6 +36,11 @@ local function state()
   local m = memory.errands or {}
   memory.errands = m
   m.npcs, m.cool, m.bad, m.tried = m.npcs or {}, m.cool or {}, m.bad or {}, m.tried or {}
+  -- Trainers struck off by one slow reply, before silences were counted: ask again.
+  if not m.mute then
+    m.mute = {}
+    for entry, n in pairs(m.npcs) do if n.teaches then m.bad[entry] = nil end end
+  end
   return m
 end
 
@@ -428,6 +433,11 @@ local function needs(obs, keep)
     if stock(obs, "food") < 4 then n.food = "weak" end
     if USES_MANA[obs.class] and stock(obs, "drink") < 4 then n.drink = "weak" end
     if spare >= 150 then n.food, n.drink = n.food and "strong", n.drink and "strong" end
+    -- None at all: every rest waits on the slow mending of sitting still
+    -- (Elnbel, a priest with 65 silver and nothing to drink, rested 60% of a
+    -- window two fields from Sentinel Hill). Worth a walk to town.
+    if spare >= 60 and stock(obs, "food") == 0 then n.food = "urgent" end
+    if spare >= 60 and USES_MANA[obs.class] and stock(obs, "drink") == 0 then n.drink = "urgent" end
   end
   local left = shots(obs)
   if left and left < 300 and obs.money >= 10 then n.ammo = left < 30 and "urgent" or left < 100 and "strong" or "weak" end
@@ -476,7 +486,7 @@ local function choose(obs, wanted, cap)
     if npc.map == obs.map and not npc.camp and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
-        local reach = how == "weak" and NEARBY or REACH[need]
+        local reach = how == "weak" and NEARBY or (how == "urgent" and (need == "food" or need == "drink") and 900) or REACH[need]
         if cap and how ~= "urgent" then reach = math.min(reach, cap) end
         if not npc.stock and not npc.grocer and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
         if serves(obs, npc, need) and far <= reach and not (need == "train" and m.bad[entry]) then
@@ -537,9 +547,14 @@ local function take_lesson(obs, job, unit)
     return true
   end
   if not list or list.npc ~= unit.guid or #list.spells == 0 then
-    if obs.tick - job.asked < 20 then return true end
-    -- No answer: this one teaches some other class.
-    m.bad[job.entry] = true
+    if obs.tick - job.asked < 40 then return true end
+    -- No answer in ten seconds. Trainers are found by our own class, so this
+    -- is lag more often than a stranger: three silences before striking him
+    -- off (Dunsyn's one trainer near Silverpine was struck off for good by a
+    -- slow reply, and it went untrained from level 6 to 11).
+    m.mute[job.entry] = (m.mute[job.entry] or 0) + 1
+    wb.log(string.format("no answer from %s (%d)", job.name or job.entry, m.mute[job.entry]))
+    if m.mute[job.entry] >= 3 then m.bad[job.entry] = true end
     job.wanted.train = nil
     return true
   end
@@ -707,6 +722,9 @@ function M.step(obs, keep, reach)
   end
   local npc = m.npcs[job.entry]
   if not npc or npc.map ~= obs.map then m.job = nil return false end
+  -- Found in an enemy camp on the way: not a step further (Elnfay died twice
+  -- more walking on to Defias Profiteer after seeing his camp).
+  if npc.camp then return give_up(obs, job, "he stands in an enemy camp") end
   if obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
   local unit
   for _, u in ipairs(obs.units) do
@@ -800,16 +818,19 @@ function M.rest(obs)
     if u.hostile and not u.dead and not u.is_player and u.x and u.distance < 35 and u.level >= obs.level - 4 and
        (not near or u.distance < near.distance) then near = u end
   end
-  -- Only before eating: walking off spoils the meal, and the rest keeps its
-  -- one clock (Elnmir rested 64% of a window among the Gnarlpine).
-  if near and not r.ate and (r.moves or 0) < 3 then
+  -- Once eating, only for one that comes close: walking off spoils the meal
+  -- (Elnmir rested 64% of a window among the Gnarlpine), but a wanderer
+  -- arriving mid-meal kills (Dunnus died twice resting at 63-76% to Arcane
+  -- Reavers on their rounds). The rest keeps its one clock.
+  if near and r.ate and not (near.distance < 25 and near.level >= obs.level - 2) then near = nil end
+  if near and (r.moves or 0) < 3 then
     r.moves = (r.moves or 0) + 1
     local dx, dy = obs.x - near.x, obs.y - near.y
     local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
     local go = 45 - d
     wb.move_to(obs.x + dx / d * go, obs.y + dy / d * go, obs.z)
     r.away = obs.tick + 24
-    wb.log(string.format("resting away from %s (%.0f yd)", near.name or near.entry, near.distance))
+    wb.log(string.format("%s away from %s (%.0f yd)", r.ate and "standing up and" or "resting", near.name or near.entry, near.distance))
     return true
   end
   if obs.moving then wb.stop() return true end
