@@ -26,8 +26,32 @@ from model import Policy
 ALLIANCE = (1, 3, 4, 7, 11)
 
 
-def read(path):
-    """One recording: the fight rows, their labels, and what it was not possible to label."""
+def leave_out(path):
+    """A list of what not to learn from, one per line: a recording's path, or the end of it, and optionally
+    the ticks to leave out, from (and up to, not including). Without ticks the whole recording is left out.
+    # starts a comment. For example:  ab-b/wblorian.wbrec 3716   (out of ammunition from tick 3716)"""
+    out = []
+    for line in open(path):
+        words = line.split("#")[0].split()
+        if words:
+            out.append((words[0], int(words[1]) if len(words) > 1 else 0, int(words[2]) if len(words) > 2 else None))
+    return out
+
+
+def ticks_left_out(path, rules):
+    """The tick ranges of a recording that rules leave out; None when all of it is."""
+    spans = []
+    for end, first, last in rules:
+        if path == end or path.endswith("/" + end):
+            if first == 0 and last is None:
+                return None
+            spans.append((first, last))
+    return spans
+
+
+def read(path, spans=()):
+    """One recording: the fight rows, their labels, and what it was not possible to label.
+    Ticks in spans, (from, up to) pairs, are not learned from."""
     rec = wbrec.load(path)
     o, s = rec.obs, rec.senses
     n = len(o)
@@ -58,10 +82,14 @@ def read(path):
                 button[i] = -1
             else:
                 button[i], target[i] = slot[0] + 1, at[0] + 1 if guid else 0
-    keep = np.flatnonzero(features.in_fight(o, s) & (button >= 0))
+    wanted = features.in_fight(o, s) & (button >= 0)
+    for first, last in spans:
+        wanted[first:last] = False
+    keep = np.flatnonzero(wanted)
     ends = [x["time_ms"] for x in rec.scores if x["ended"]]
     side = "alliance" if rec.header["race"] in ALLIANCE else "horde"
-    info = dict(name=rec.header["character"], cls=rec.header["class"], side=side, ticks=n, fight=len(keep), **lost)
+    info = dict(name=rec.header["character"], cls=rec.header["class"], side=side, ticks=n, fight=len(keep),
+                left_out=int(sum(len(range(n)[a:b]) for a, b in spans)), **lost)
     return dict(o=o[keep], s=s[keep], button=button[keep], target=target[keep], last_target=last_target[:-1][keep],
                 previous=previous[:-1][keep], time=rec.time_ms[keep], start=rec.time_ms[0], ends=ends, info=info, at_self=at_self)
 
@@ -112,13 +140,21 @@ def main():
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--last-target", action="store_true", help="also show whom we last cast at; such a model cannot be served")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--leave-out", help="a file naming recordings, or ticks of them, not to learn from; see leave_out()")
     args = ap.parse_args()
     torch.manual_seed(args.seed), np.random.seed(args.seed)
     os.makedirs(args.out, exist_ok=True)
     wanted = {int(c) for c in args.classes.split(",") if c}
+    rules = leave_out(args.leave_out) if args.leave_out else []
+    paths, spans = [], []
+    for p in sorted(glob.glob(args.recordings + "/**/*.wbrec", recursive=True)):
+        cut = ticks_left_out(p, rules)
+        if cut is not None:
+            paths.append(p), spans.append(cut)
+    print(f"recordings {len(paths)}, left out whole {len(glob.glob(args.recordings + '/**/*.wbrec', recursive=True)) - len(paths)}, "
+          f"cut {sum(1 for c in spans if c)}", flush=True)
     with ProcessPoolExecutor(6) as pool:
-        recs = [r for r in pool.map(read, sorted(glob.glob(args.recordings + "/**/*.wbrec", recursive=True)))
-                if not wanted or r["info"]["cls"] in wanted]
+        recs = [r for r in pool.map(read, paths, spans) if not wanted or r["info"]["cls"] in wanted]
     # A match ends when the first of its scoreboards says so; the others follow within seconds.
     ends = []
     for t in sorted(t for r in recs for t in r["ends"]):
