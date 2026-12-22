@@ -770,6 +770,74 @@ class LuaBrain final : public Brain {
   static int l_spirit_queue(lua_State* L) { return errand(L, kSpiritQueue, true, 0, 0); }
   // wb.bind(innkeeper): make that inn our home, where the hearthstone takes us. An errand (kind 18).
   static int l_bind(lua_State* L) { return errand(L, kBind, true, 0, 0); }
+  // wb.transports(): scheduled transports in view (boats, zeppelins), each
+  //   { guid, entry, map, x, y, z, waiting, stops = { { map, x, y, z, arrives_in, leaves_in } } }
+  // with times in seconds by the server's timetable; a stop with leaves_in < arrives_in is where it is now.
+  static int l_transports(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    lua_newtable(L);
+    if (!book || !book->transports) return 1;
+    int n = 0;
+    for (const TransportView& t : book->transports()) {
+      lua_createtable(L, 0, 8);
+      set_guid(L, "guid", t.guid);
+      set(L, "entry", static_cast<double>(t.entry));
+      set(L, "map", static_cast<double>(t.map));
+      set(L, "x", static_cast<double>(t.at.x)), set(L, "y", static_cast<double>(t.at.y)), set(L, "z", static_cast<double>(t.at.z));
+      lua_pushboolean(L, t.waiting), lua_setfield(L, -2, "waiting");
+      lua_createtable(L, static_cast<int>(t.stops.size()), 0);
+      int k = 0;
+      for (const auto& s : t.stops) {
+        lua_createtable(L, 0, 6);
+        set(L, "map", static_cast<double>(s.map));
+        set(L, "x", static_cast<double>(s.at.x)), set(L, "y", static_cast<double>(s.at.y)), set(L, "z", static_cast<double>(s.at.z));
+        set(L, "arrives_in", s.arrive_in_ms / 1000.0), set(L, "leaves_in", s.depart_in_ms / 1000.0);
+        lua_rawseti(L, -2, ++k);
+      }
+      lua_setfield(L, -2, "stops");
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
+  static bool opt_vec(lua_State* L, int at, Vec3* v) {
+    if (lua_isnoneornil(L, at)) return false;
+    v->x = static_cast<float>(luaL_checknumber(L, at)), v->y = static_cast<float>(luaL_checknumber(L, at + 1));
+    v->z = static_cast<float>(luaL_checknumber(L, at + 2));
+    return true;
+  }
+  // wb.board(guid[, x, y, z]): step aboard a transport within 80 yd, to stand at that offset on it
+  // (default: beside its crew). True, or false and why. The server then carries us.
+  static int l_board(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Vec3 v;
+    bool has = opt_vec(L, 2, &v);
+    std::string why = book && book->board ? book->board(check_guid(L, 1), has ? &v : nullptr) : "not available";
+    lua_pushboolean(L, why.empty());
+    if (why.empty()) return 1;
+    lua_pushstring(L, why.c_str());
+    return 2;
+  }
+  // wb.alight([x, y, z]): step off, to that place within 80 yd or the nearest ground. True, or false and why.
+  static int l_alight(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    Vec3 v;
+    bool has = opt_vec(L, 1, &v);
+    std::string why = book && book->alight ? book->alight(has ? &v : nullptr) : "not available";
+    lua_pushboolean(L, why.empty());
+    if (why.empty()) return 1;
+    lua_pushstring(L, why.c_str());
+    return 2;
+  }
+  // wb.riding(): the transport we are aboard, or nil.
+  static int l_riding(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint64_t guid = book && book->riding ? book->riding() : 0;
+    if (!guid) return 0;
+    char text[17];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(guid));
+    lua_pushstring(L, text);
+    return 1;
+  }
   // wb.home(): map, x, y, z, area of our home, or nothing before the server has said.
   static int l_home(lua_State* L) {
     const Errands* errands = self(L)->context_.errands;
@@ -1669,7 +1737,8 @@ class LuaBrain final : public Brain {
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
         {"bg_enter", l_bg_enter}, {"bg_leave", l_bg_leave}, {"world_state", l_world_state}, {"scores", l_scores}, {"match_ended", l_match_ended}, {"trainer", l_trainer}, {"learn", l_learn},
-        {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"home", l_home}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"trainer_spells", l_trainer_spells}, {"bind", l_bind}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
+        {"alight", l_alight}, {"riding", l_riding}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

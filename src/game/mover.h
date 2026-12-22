@@ -76,6 +76,14 @@ class Mover {
   // them, whether or not it concerned us.
   bool handle(uint16_t opcode, ByteView body);
 
+  // Riding a scheduled transport (a boat, a zeppelin). `where` gives the transport's
+  // place and facing now; we stand at `offset` on it and say so once a second, which
+  // is what makes the server carry us. False if not placed or held.
+  bool board(uint64_t transport, const Vec3& offset, std::function<bool(Vec3*, float*)> where);
+  // Steps off to `at`, a place on the ground beside the transport.
+  void alight(const Vec3& at);
+  uint64_t riding() const { return ride_guid_; }
+
   bool placed() const { return guid_ != 0; }
   bool moving() const { return !path_.empty(); }
   bool rooted() const { return flags_ & moveflag::kRoot; }
@@ -93,8 +101,13 @@ class Mover {
   void end(bool arrived, const std::string& why);
   void on_knockback(Reader& r, uint32_t counter);
 
+  void ride_tick();
+
   Loop& loop_;
   Hooks hooks_;
+  uint64_t ride_guid_ = 0, ride_timer_ = 0;
+  Vec3 ride_offset_;
+  std::function<bool(Vec3*, float*)> ride_where_;
   uint64_t guid_ = 0;
   Vec3 position_;
   float orientation_ = 0;

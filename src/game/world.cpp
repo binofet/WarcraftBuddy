@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "base/loop.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -173,6 +174,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
     e->orientation = info.orientation;
     e->move_flags = info.flags;
     e->transport = info.transport;
+    e->transport_offset = info.transport_offset;
     for (float& speed : e->speeds) {
       speed = r.f32();
       if (!(speed >= 0) || !sane(speed)) return false;
@@ -209,7 +211,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
   } else if (flags & kPositioned) {
     e->transport = r.packed_guid();
     e->position = read_vec3(r);
-    r.skip(12);  // Offset on the transport.
+    e->transport_offset = read_vec3(r);
     e->orientation = r.f32();
     r.f32();     // Corpse orientation.
     e->has_position = true;
@@ -223,7 +225,7 @@ bool World::read_movement(Reader& r, Entity* e, uint64_t now_ms) {
   if (flags & kHasUnknown) r.u32();
   if (flags & kHasLowGuid) r.u32();
   if (flags & kHasTarget) r.packed_guid();
-  if (flags & kHasTransportTime) r.u32();
+  if (flags & kHasTransportTime) e->path_progress = r.u32(), e->path_progress_ms = Loop::clock_ms();
   if (flags & kVehicle) r.skip(8);
   if (flags & kRotation) r.u64();
   return r.ok();
@@ -362,6 +364,7 @@ bool World::apply_player_move(ByteView body, uint64_t now_ms) {
   e->position_ms = now_ms;
   e->move_flags = info.flags;
   e->transport = info.transport;
+  e->transport_offset = info.transport_offset;
   e->spline = {};
   ++stats_.moves;
   if (listener_) listener_->on_move(*e, now_ms);
