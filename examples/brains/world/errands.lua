@@ -339,7 +339,8 @@ local function post_state(m)
     -- places only, no ticks, which start over.
     local boxes = {}
     local k = wb.kept and wb.kept() or {}
-    for key, b in pairs(type(k.mailboxes) == "table" and k.mailboxes or {}) do
+    local kept = type(k.errands) == "table" and type(k.errands.mailboxes) == "table" and k.errands.mailboxes or {}
+    for key, b in pairs(kept) do
       if type(b) == "table" and b.map and b.x and b.y and b.z then
         boxes[key] = { key = key, map = b.map, x = b.x, y = b.y, z = b.z }
       end
@@ -349,13 +350,14 @@ local function post_state(m)
   return m.post
 end
 
--- Writes the known mailboxes into what this character keeps, beside whatever
--- else is kept there.
+-- Writes the known mailboxes under k.errands, leaving the other files' keys
+-- (k.quest and so on) as they are: there is one kept table per character.
 local function keep_boxes(p)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept()
-  k.mailboxes = {}
-  for key, b in pairs(p.boxes) do k.mailboxes[key] = { map = b.map, x = b.x, y = b.y, z = b.z } end
+  k.errands = type(k.errands) == "table" and k.errands or {}
+  k.errands.mailboxes = {}
+  for key, b in pairs(p.boxes) do k.errands.mailboxes[key] = { map = b.map, x = b.x, y = b.y, z = b.z } end
   wb.keep(k)
 end
 
