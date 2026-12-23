@@ -743,14 +743,14 @@ end
 -- Baron Geddon: the bomb is carried away from the rest, his Inferno left by all.
 for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   local boss = "f130000000000001"
-  local function go_from(n, x, y, aura, on)
+  local function go_from(n, x, y, aura, on, left)
     follower(who, class, { "Frostbolt" })
     include("combat").fight = function() end
     members = { { guid = "m1", name = "Maldan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1000, y = -872, z = -180 },
                 { guid = "m7", name = "Malbel", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1004, y = -870, z = -180 } }
     wb.roster = function() return { raid = true, members = members } end
     did = {}
-    auras[on] = { { spell = aura, harmful = true, remaining = 6, stacks = 1 } }
+    auras[on] = { { spell = aura, harmful = true, remaining = left or 6, stacks = 1 } }
     for tick = 1, n do
       memory.now = tick / 4 order("fight", boss)
       local u = foe(1, "m1", 800000, 12056)
@@ -762,6 +762,9 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   end
   local a = go_from(4, 1001, -868, 20475, "0000000000000001")
   expect(a and (a[1] - 1002) ^ 2 + (a[2] + 871) ^ 2 > 28 ^ 2, who .. " carries the bomb away", a and a[1] .. " " .. a[2])
+  expect(go_from(4, 1001, -868, 18173, "0000000000000001"), who .. " carries the burning one away at the end")
+  local stays = go_from(4, 1001, -868, 18173, "0000000000000001", 15)
+  expect(not stays or (stays[1] - 1002) ^ 2 + (stays[2] + 871) ^ 2 < 28 ^ 2, who .. " fights on with it until then")
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
   -- Looking at nobody, as he does in it: he is still at us, and it is left all the same.
@@ -1150,6 +1153,53 @@ do
     decide(look(tick, 9, { units = { major } }))
   end
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
+end
+
+-- Vaelastrasz: spoken to he stands there a minute more, no enemy yet, and his
+-- menu is gone. That is his answer: the tank goes beyond him, the rest behind.
+do
+  local h = include("data").instances.bwl
+  local v
+  for _, s in ipairs(h.stops) do if s.boss == 13020 then v = s end end
+  expect(v and not v.still, "his tank gets his five seconds and the raid its place behind him")
+  local vx, away = -7484, v.stand.x
+  expect((away - vx) * (v.wait.x - vx) < 0, "tank and raid on opposite sides of him")
+  expect(math.abs(v.wait.x - away) < 45, "and in reach of each other's heals")
+
+  start("Maldan", 1, {})
+  local D = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local chose, open = 0, false
+  wb.quest_hello = function() open = chose < 2 return true end
+  wb.dialog = function() return open and { npc = "vael", options = { { index = 1, text = "Yes" } } } or nil end      -- then silence
+  wb.gossip_select = function() chose = chose + 1 open = chose < 2 return true end
+  local x, stops = v.x, nil
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 13020 then stops = i end end
+  for tick = 1, 240 do
+    memory.now = tick / 4
+    if tick == 20 then memory.begun, memory.stop, memory.run = true, stops, { n = 1, at = 0, down = {} } end
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", v.x, v.y, v.z, i)) end
+    local him = foe(9, nil, 999300, 13020)
+    him.guid, him.hostile, him.max_health, him.distance = "vael", false, 3331000, 3
+    did = {}
+    decide(look(tick, 1, { map = 469, x = x, y = v.y, z = v.z, units = { him } }))
+  end
+  expect(chose == 2 and memory.call and memory.call.chosen, "spoken to, and his silence taken for the answer", chose)
+  expect(memory.stop == stops and memory.phase == "pull", "nobody goes on without him", tostring(memory.stop) .. " " .. tostring(memory.phase))
+  expect(memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "the tank's place is beyond him, the raid's behind him")
+  -- After a wipe he lies in wait as an enemy: an ordinary pull, to the same places.
+  memory.call, memory.anchor, memory.behind, memory.phase = nil, nil, nil, "ready"
+  for tick = 241, 300 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", v.x - 10, v.y, v.z, i)) end
+    local him = foe(9, nil, 999300, 13020)
+    him.guid, him.hostile, him.max_health, him.distance, him.x, him.y, him.z = "vael", true, 3331000, 24, -7484, v.y, v.z
+    decide(look(tick, 1, { map = 469, x = v.x - 10, y = v.y, z = v.z, units = { him } }))
+    if memory.phase == "pull" then break end
+  end
+  expect(memory.phase == "pull" and memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "after a wipe he is pulled to the same places", tostring(memory.phase))
 end
 
 -- Nobody gathers at the way out: three walked through it into the Spire.

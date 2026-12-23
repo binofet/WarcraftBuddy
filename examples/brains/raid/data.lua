@@ -42,7 +42,9 @@ M.ground = { ["Rain of Fire"] = true }
 
 -- On one of us, and it bursts among all near (Living Bomb): away from the rest.
 -- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
-M.bomb = { [20475] = true, [18173] = true, [23620] = true }
+-- A number: carried away only when so many seconds are left. Vaelastrasz's burns
+-- for twenty and doubles what its bearer does, and he is a race.
+M.bomb = { [20475] = true, [18173] = 7, [23620] = 7 }
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
@@ -70,7 +72,7 @@ M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 
 M.aside = 40      -- his Trust reaches 30 (20553)
 -- What piles up on a boss's tank, and at how many another takes him.
 -- Shadow of Ebonroc: every blow at who has it heals him, eight seconds.
-M.swap = { ["Magma Splash"] = 5, ["Shadow of Ebonroc"] = 1 }
+M.swap = { ["Magma Splash"] = 5, ["Shadow of Ebonroc"] = 1, ["Burning Adrenaline"] = 1 }
 M.leave = { [11672] = true }
 
 -- These burst as they die (Firesworn): one at a time, no rain on them all.
@@ -185,7 +187,9 @@ M.instances = {
       -- Lies there at 30% of his health and is spoken to: a minute of speech, then
       -- he goes for whoever spoke. A race: Burning Adrenaline on one of us every
       -- 15 seconds, two with mana and then his tank (M.bomb).
-      { boss = 13020, name = "Vaelastrasz the Corrupt", still = true, talk = 13020, x = -7498.0, y = -1016.0, z = 408.7 },
+      { boss = 13020, name = "Vaelastrasz the Corrupt", talk = 13020, x = -7498.0, y = -1016.0, z = 408.7,
+        -- His breath took seventeen at once (16:35): his tank beyond him, all others at his back. No taunt holds him.
+        stand = { x = -7464.0, y = -1016.0, z = 408.7 }, wait = { x = -7502.0, y = -1016.0, z = 408.7 } },
     },
   },
 }

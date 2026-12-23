@@ -996,7 +996,8 @@ local function clear_off(obs, foes)
   end
   if not from then
     for _, a in ipairs(wb.auras(obs.guid) or {}) do
-      if data.bomb[a.spell] then
+      local left = data.bomb[a.spell]
+      if left and (left == true or (a.remaining or 0) <= left) then
         local n, x, y = 0, 0, 0
         for _, m in ipairs(allies.list(obs, 25)) do if not m.dead and m.x then n, x, y = n + 1, x + m.x, y + m.y end end
         if n == 0 then if memory.clearing_off then memory.clearing_off = nil stand(obs) end return true end   -- far enough: wait for it here
@@ -1566,11 +1567,13 @@ local function speak(obs, npc, t)
     t.picked = obs.tick
     wb.gossip_select(npc.guid, d.options[1].index)
     say(obs, string.format("said to %s: %s", npc.name or npc.entry, d.options[1].text or "yes"))
-    t.said, t.hello = true, obs.tick                                   -- another menu may follow: answered, not greeted anew
+    t.said, t.hello, t.said_at = true, obs.tick, t.tries                                   -- another menu may follow: answered, not greeted anew
     return true
   end
   if t.said and d and d.closed then t.chosen = obs.tick return true end
   if t.hello and obs.tick - t.hello < 12 then return true end
+  -- He answers no more: all is said (Vaelastrasz speaks for a minute, standing there, 16:34).
+  if t.said and t.tries - (t.said_at or 0) >= 3 then t.chosen = obs.tick return true end
   if t.tries >= 12 then return false end
   t.tries, t.hello, t.asked = t.tries + 1, obs.tick, true
   wb.quest_hello(npc.guid)
@@ -1610,7 +1613,11 @@ end
 -- every buff on. True while there is something to say or to wait for.
 local function call_out(obs, stop)
   local npc
-  for _, u in ipairs(obs.units) do if u.entry == stop.talk and not u.dead and not u.hostile then npc = u end end
+  for _, u in ipairs(obs.units) do
+    if u.entry == stop.talk and not u.dead and not u.hostile then npc = u end
+    -- Said once, he is an enemy like any other after a wipe: pulled, not waited for.
+    if stop.talk == stop.boss and u.entry == stop.boss and not u.dead and u.hostile then memory.call = nil return false end
+  end
   local t = memory.call
   if not t or t.boss ~= stop.boss or obs.tick < t.at then t = { boss = stop.boss, at = obs.tick, tries = 0 } memory.call = t end
   local risen = false
@@ -1627,6 +1634,13 @@ local function call_out(obs, stop)
         set_phase(obs, "pull")
         return true
       end
+    end
+    -- He comes for whoever spoke: the tank goes beyond him meanwhile, the rest behind his back.
+    if stop.stand and stop.wait then
+      memory.anchor, memory.behind = stop.stand, stop.wait
+      set_phase(obs, "pull")
+      if not near(obs, stop.stand, 3) then go(obs, stop.stand) else stand(obs) end
+      return true
     end
     if stop.wait and not near(obs, stop.wait, 4) then set_phase(obs, "walk") go(obs, stop.wait) return true end
     set_phase(obs, "ready")
@@ -1805,7 +1819,7 @@ local function lead_inside(obs, foes)
   -- the whole three minutes (12:41 to 12:44).
   -- Up already, from a try before: all of us to the side with ground first, and
   -- made ready there; the tanks go up from there.
-  if stop.wait and not near(obs, stop.wait, 5) and (memory.round or 0) < 480 then
+  if stop.wait and stop.rooted and not near(obs, stop.wait, 5) and (memory.round or 0) < 480 then
     for _, u in ipairs(obs.units) do
       if u.entry == stop.boss and not u.dead and u.distance < 70 then
         memory.round = (memory.round or 0) + 1
@@ -1923,7 +1937,8 @@ local function lead_inside(obs, foes)
     memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
     memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
     local at = is_boss(pack[1].entry)
-    if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait end
+    if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
+    elseif at and at.stand and at.wait then memory.anchor, memory.behind = at.stand, at.wait end
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
