@@ -539,10 +539,10 @@ end
 -- to do, while another map, reached by a transport (ride.lua), has a town of
 -- our level not yet looked round: ride there (Dunbel, 17, three windows at 0 xp
 -- in Silverpine and Tirisfal; the Barrens are full of quests for 17).
-local function worked_out(obs, side)
-  local seen = memory.life.surveyed or {}
+local function worked_out(obs, side, stalled)
+  local seen = stalled and {} or memory.life.surveyed or {}
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
+    if not stalled and hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
   end
   -- Only a map a ride reaches from here (Tranquillien is on map 530: the orb, not a ride).
   local ride = include("ride")
@@ -554,18 +554,30 @@ end
 local function ride_away(obs, side)
   local ride = include("ride")
   if not ride.allowed() or obs.in_combat then return false end
+  -- Under a twentieth of a level in forty minutes is stalled, whatever quests
+  -- are held (Dunbel, 17, held quest 369 and skinned for an hour: 88 xp).
+  local s = memory.life
+  local have, need = 0, 1
+  if wb.xp then have, need = wb.xp() end
+  have, need = have or 0, need or 1
+  if not s.xp_at or obs.level ~= s.xp_level or have < (s.xp_seen or 0) then s.xp_seen, s.xp_at, s.xp_level = have, obs.tick, obs.level end
+  if obs.tick - s.xp_at > 9600 then
+    s.stalled = have - s.xp_seen < need / 20
+    s.xp_seen, s.xp_at = have, obs.tick
+  end
+  local stalled = s.stalled
   if not memory.ride then
-    if quest.at_hand(obs) > 0 then return false end
-    local to_map = worked_out(obs, side)
+    if not stalled and quest.at_hand(obs) > 0 then return false end
+    local to_map = worked_out(obs, side, stalled)
     local route = to_map and ride.route(obs, to_map)
     if not route then return false end
     memory.life.ride = route
-    wb.log(string.format("nothing left here for us: to the %s", route.name))
+    wb.log(string.format("%s: to the %s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name))
   end
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
   local state = ride.step(obs, route, walk)
-  if state == "there" or state == "failed" then memory.life.ride = nil return false end
+  if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
   return true
 end
 
