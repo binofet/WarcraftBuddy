@@ -508,17 +508,21 @@ end
 -- Why the party cannot move on, or nil. `yards`: how close all must be.
 -- Whether the next fight may be a hard one: a boss near enough to walk into
 -- it, or a room full of enemies.
-local function boss_near(obs)
-  if obs.map == here.map and field.crowd(obs, 45) >= 5 then return true end
+-- Why we rest to full here: a boss within 70 yards, or a crowd (five or
+-- more within 45 yards) inside; nil if neither.
+local function full_why(obs)
   for _, unit in ipairs(obs.units) do
     if not unit.dead and unit.hostile and unit.distance < 70 then
       for _, stop in ipairs(here.stops) do
-        if stop.boss == unit.entry then return true end
+        if stop.boss == unit.entry then return "boss" end
       end
     end
   end
-  return false
+  if obs.map == here.map and field.crowd(obs, 45) >= 5 then return "crowd" end
+  return nil
 end
+
+local function boss_near(obs) return full_why(obs) ~= nil end
 
 local function unready(obs, yards, all, big)
   local full = big or boss_near(obs)   -- then rest until there is nothing left to gain
@@ -555,7 +559,7 @@ local function unready(obs, yards, all, big)
     if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       -- Who, and to which bar: the run's end says where the waiting went.
-      memory.mana_why = string.format("%s:%s%.0f", name, big and "big" or full and "boss" or h.role == "healer" and "heal" or "",
+      memory.mana_why = string.format("%s:%s%.0f", name, big and "big" or full and (full_why(obs) or "boss") or h.role == "healer" and "heal" or "",
                                       bar * 100)
       return name .. " out of mana"
     end
