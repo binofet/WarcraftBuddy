@@ -3,7 +3,7 @@
 -- stops at the far dock, step aboard, ride, step off at the far dock.
 --
 --   local ride = include("ride")
---   local route = ride.route(obs, to_map)      -- a route from here to that map, or nil
+--   local route = ride.route(obs, to)          -- to a map number or a place {map,x,y}; or nil
 --   ride.step(obs, route, walk)                -- "going", "waiting", "riding", "there" or "failed"
 --
 -- Routes are data (ride.ROUTES): two docks, each where one waits on the tower,
@@ -35,13 +35,30 @@ function M.allowed()
   return M.allow == true or (type(M.allow) == "table" and M.allow[wb.name] == true)
 end
 
--- A route (from, to) leaving this map for `to_map`, or nil.
-function M.route(obs, to_map)
+-- A route (from, to) from this map toward `to`: a map number (the nearest
+-- dock leaving for that map), or a place { map, x, y } (the route whose far dock
+-- lies nearest it). A route may stay on one map (Rut'theran-Auberdine, both on
+-- Kalimdor): to a place, taken only when the ride brings us nearer it than we
+-- stand; to a map number, never. Several routes may join two maps (Menethil
+-- sails to Theramore and to Auberdine): the far dock nearest the place wins.
+function M.route(obs, to)
   if not (wb.transports and wb.board and wb.alight and wb.riding) then return nil end
+  local place = type(to) == "table" and to or nil
+  local to_map = place and place.map or to
+  local best, least
   for _, r in ipairs(M.ROUTES) do
-    if r.a.map == obs.map and r.b.map == to_map then return { name = r.name, from = r.a, to = r.b } end
-    if r.b.map == obs.map and r.a.map == to_map then return { name = r.name, from = r.b, to = r.a } end
+    for _, way in ipairs({ { r.a, r.b }, { r.b, r.a } }) do
+      local from, far = way[1], way[2]
+      if from.map == obs.map and far.map == to_map then
+        local cost = apart(obs, from) + (place and apart(far, place) or 0)
+        local same = from.map == far.map
+        if (not same or (place and cost < apart(obs, place))) and (not best or cost < least) then
+          best, least = { name = r.name, from = from, to = far }, cost
+        end
+      end
+    end
   end
+  return best
 end
 
 -- The docked transport within reach that stops by `to`.
