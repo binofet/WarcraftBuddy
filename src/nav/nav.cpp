@@ -33,6 +33,8 @@ constexpr int kMaxNodes = 32768;
 constexpr int kMaxSpanTiles = 6;             // Longest route planned in one call, in tiles.
 // Polygon flags written by the mesh generator.
 constexpr unsigned short kNavGround = 0x01;
+constexpr unsigned short kNavMagma = 0x02;   // Lava and slime polygons: never walked, used to tell a start is in one.
+constexpr unsigned short kNavSlime = 0x04;   // Molten Core's lava carries this one (read off its tiles: flag 4, area 4).
 constexpr unsigned short kNavWater = 0x08;   // Liquid polygons in these mmaps (read off a ford: flag 8, area 8).
 constexpr int kNavAreaWater = 8;
 
@@ -258,6 +260,51 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
     return false;
   }
   path->partial = corridor[corridor_len - 1] != end_poly;
+  // Knocked into lava or slime (Ragnaros, 23 Dec 2026): the lake bed is walkable ground in the mesh but joins no
+  // shore, so a route from it ends at a dead end in the lake. With such a liquid at the start and no whole route,
+  // begin instead at the nearest ground from which the goal can be reached, and wade straight to it.
+  if (path->partial) {
+    dtQueryFilter liquid;
+    liquid.setIncludeFlags(kNavMagma | kNavSlime);
+    liquid.setExcludeFlags(0);
+    const float over[3] = {2.0f, 15.0f, 2.0f};
+    dtPolyRef in_liquid = 0;
+    float liquid_at[3];
+    query_->findNearestPoly(start, over, &liquid, &in_liquid, liquid_at);
+    if (in_liquid) {
+      const float around[3] = {45.0f, 20.0f, 45.0f};
+      dtPolyRef near[512];
+      int found = 0;
+      query_->queryPolygons(start, around, filter_, near, &found, 512);
+      struct Shore { float d; dtPolyRef poly; float at[3]; };
+      std::vector<Shore> shores;
+      for (int i = 0; i < found; ++i) {
+        Shore c{0, near[i], {0, 0, 0}};
+        if (dtStatusFailed(query_->closestPointOnPoly(near[i], start, c.at, nullptr))) continue;
+        c.d = dtVdist(start, c.at);
+        shores.push_back(c);
+      }
+      std::sort(shores.begin(), shores.end(), [](const Shore& l, const Shore& r) { return l.d < r.d; });
+      std::vector<const Shore*> tried;
+      std::vector<dtPolyRef> other(kMaxPathPolys);
+      for (const Shore& c : shores) {
+        if (tried.size() >= 12) break;
+        bool close = false;   // Ground beside a start that already failed is the same dead end.
+        for (const Shore* t : tried) close = close || dtVdist(t->at, c.at) < 6.0f;
+        if (close || dtVdist(c.at, start_on) < 6.0f) continue;
+        tried.push_back(&c);
+        int n = 0;
+        dtStatus got = query_->findPath(c.poly, end_poly, c.at, end_on, costs, other.data(), &n, kMaxPathPolys);
+        if (dtStatusFailed(got) || n == 0 || other[static_cast<size_t>(n - 1)] != end_poly) continue;
+        start_poly = c.poly;
+        dtVcopy(start_on, c.at);
+        std::copy(other.begin(), other.begin() + n, corridor);
+        corridor_len = n;
+        path->partial = false;
+        break;
+      }
+    }
+  }
   float target[3];
   dtVcopy(target, end_on);
   if (path->partial)
