@@ -9,6 +9,18 @@
 --   combat.fight(obs, enemy)  -- close in and press buttons
 --   combat.spot(obs, place, r)  -- this character's own place to stand near `place`
 
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local DOT = { [970] = true, [980] = true, [1094] = true, [1715] = true, [2944] = true, [2974] = true, [6222] = true, [6547] = true, [8052] = true, [8925] = true, [9835] = true, [10894] = true, [11574] = true, [11713] = true, [19280] = true, [25309] = true, [25311] = true, [29228] = true }
 local HEAL = { [647] = true, [2061] = true, [5188] = true, [8004] = true, [10468] = true, [10917] = true, [25292] = true, [25297] = true }
 local BUFF = { [325] = true, [643] = true, [706] = true, [782] = true, [5242] = true, [7128] = true, [7301] = true, [9910] = true, [10220] = true, [10293] = true, [10432] = true, [10952] = true, [11735] = true, [13163] = true, [21084] = true, [25289] = true }
@@ -162,7 +174,7 @@ end
 local function gear_up(obs)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if not item.worn and item.quality >= 2 and M.upgrade(obs, item) then
       local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
       if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then
