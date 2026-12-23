@@ -38,6 +38,8 @@ local side = {
 }
 
 -- Our own characters, who share a purse by post (errands.lua).
+-- Boats by ride.lua: Elntok first, for the ordered Menethil-Theramore ride.
+include("ride").allow = { Elntok = true }
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
 -- Teldrassil has no way off on foot: from there, no mainland town.
@@ -106,6 +108,8 @@ function on_input(text)
     wb.log(r and string.format("route %.0f yd, %d points, partial=%s, nearest point %.0f yd, ends at %.1f %.1f %.1f", r.length, #r.points,
                                tostring(r.partial), near, last and last[1] or 0, last and last[2] or 0, last and last[3] or 0)
            or "route: " .. tostring(why))
+  elseif text == "ride" or text:match("^ride %d+$") then   -- A ride now (ride.lua), to that map: a watched first ride.
+    wb.log(include("life").ride_now(memory.shown, tonumber(text:match("%d+"))))
   elseif string.find(text, "^off ") then    -- "off x y z": step off a transport there (a watched ride's far pier).
     local n = {}
     for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
