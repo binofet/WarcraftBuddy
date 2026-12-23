@@ -151,6 +151,8 @@ local function passes(obs, points, x, y, near)
   return false
 end
 
+M.passes = passes   -- errands.lua: does a route pass near a place?
+
 -- The closed place a route leads through, having found no way round. Not one
 -- we stand in already, nor one we are going to: that is the caller's to judge.
 local function through(obs, points, place)
