@@ -95,8 +95,10 @@ local function recover(obs)
   local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
-  -- A minute after the healer without reaching it: walk to the body, then try once more.
-  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map and not s.haven
+  -- Six minutes after the healer without reaching it: four to the body, then
+  -- the healer again. (A minute was too short for a healer 755 yards off:
+  -- Dunhil turned back 268 short each time, a ghost for over an hour.)
+  local lost = s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map and not s.haven
   -- Three deaths in ten minutes: the healer by the body brings us back among
   -- the same. A ghost walks unharmed: to one at least 300 yards from it.
   if long and s.haven == nil then
@@ -148,7 +150,9 @@ local function recover(obs)
     end
   end
   if not corpse or not corpse.same_map then return end
-  if corpse.distance > 30 and not (s.spot and corpse.distance < 38) then
+  -- Within 34 yards, as the reach of 39 counts height too (Dundan stood 37
+  -- yards off and 19 below its body for twenty minutes, refused each time).
+  if corpse.distance > 30 and not (s.spot and corpse.distance < 34) then
     if walk(obs, { map = obs.map, x = corpse.x, y = corpse.y, z = corpse.z }, 28) == "stuck" then s.ghost_at = obs.tick - 1601 end
     return
   end
@@ -175,7 +179,7 @@ local function recover(obs)
   if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3)) then
     local around = {}
     for i = 0, 11 do
-      local x, y = corpse.x + 32 * math.cos(i * math.pi / 6), corpse.y + 32 * math.sin(i * math.pi / 6)
+      local x, y = corpse.x + 26 * math.cos(i * math.pi / 6), corpse.y + 26 * math.sin(i * math.pi / 6)
       around[#around + 1] = { x = x, y = y, room = clear(x, y) }
     end
     table.sort(around, function(a, b) return a.room > b.room end)
