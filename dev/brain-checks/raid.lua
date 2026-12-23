@@ -652,6 +652,31 @@ do
   expect(memory.stop == 3 and m and not memory.run.done, "a longer route is walked on", tostring(m and m[1]))
 end
 
+-- Short of Garr the raid stands until nothing walks by, then goes in.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 4, { n = 1, at = 0, down = { [11982] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  local g = h.instances.mc.stops[4]
+  said = {}
+  local function stand_at(from, to)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f -210 100 100 0 0 g%d 90", g.x + 80, g.y, i)) end
+      decide(look(tick, 1, { x = g.x + 80, y = g.y, z = g.z }))
+    end
+    return done("move")
+  end
+  expect(not stand_at(1, 120) and not memory.cleared, "eighty yards from Garr the raid waits for what walks about")
+  expect(stand_at(121, 260) and memory.cleared == 12057, "then it goes in", table.concat(said, "|"))
+  memory.run.over = true
+  stand_at(261, 262)
+  expect(memory.run.n == 2 and memory.run.down[11982] and not memory.cleared, "a new try knows who is dead")
+end
+
 -- A Firesworn near its end: the warrior steps back, the mage finishes it.
 for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
   for _, part in ipairs({ 0.5, 0.08 }) do

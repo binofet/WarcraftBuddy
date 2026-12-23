@@ -49,7 +49,8 @@ M.fireproof = { [11669] = true, [12099] = true }
 M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
 M.fire_potion = 13457
 
--- A stop's marks: `fire`, he burns the ground; `fears`; `still`, once alone he
+-- A stop's marks: `clear`, so many yards short of him we stand and kill what
+-- walks by before going in; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
 M.instances = {
   mc = {
@@ -72,7 +73,7 @@ M.instances = {
       -- Two Flamewakers with him, and he rains fire on where people stand.
       { boss = 12259, name = "Gehennas", fire = true, still = true, x = 898.1, y = -545.9, z = -203.4 },
       -- Eight Firesworn with him; each bursts where it dies.
-      { boss = 12057, name = "Garr", still = true, x = 691.0, y = -498.4, z = -214.3 },
+      { boss = 12057, name = "Garr", still = true, clear = 90, x = 691.0, y = -498.4, z = -214.3 },
     },
   },
 }

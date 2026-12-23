@@ -921,8 +921,11 @@ end
 local function lead_inside(obs, foes)
   local r = memory.run
   if not r.at or r.over then
-    memory.run = { n = (r.n or 0) + 1, at = obs.time, down = {} }
-    memory.stop, r = 1, memory.run
+    -- The bosses dead already stay dead: a new try goes straight to the next.
+    local down = {}
+    for guid_or_entry, v in pairs(r.down or {}) do if is_boss(guid_or_entry) then down[guid_or_entry] = v end end
+    memory.run = { n = (r.n or 0) + 1, at = obs.time, down = down }
+    memory.stop, r, memory.cleared = 1, memory.run, nil
     say(obs, string.format("run %d start %s with %d", r.n, here.name, #present(obs, obs.map) + 1))
     set_phase(obs, "ready")
   end
@@ -1019,6 +1022,27 @@ local function lead_inside(obs, foes)
   -- the whole three minutes (12:41 to 12:44).
   local with_him = false
   for _, u in ipairs(pack or {}) do with_him = with_him or is_boss(u.entry) end
+  -- Garr's nine came into a fight with a core hound 45 yards from him, and five
+  -- that walk about after them (12:53). Short of him we stand until nothing
+  -- has come by for forty seconds, three minutes at most without a fight.
+  if stop.clear and memory.cleared ~= stop.boss and near(obs, stop, stop.clear) then
+    local c = memory.clearing
+    if not c or c.boss ~= stop.boss or obs.tick < c.at then
+      c = { boss = stop.boss, at = obs.tick, quiet = obs.tick }
+      memory.clearing = c
+      say(obs, string.format("%d yards short of %s: what walks about comes first", stop.clear, stop.name))
+    end
+    if pack and not with_him and (pack[1].x - stop.x) ^ 2 + (pack[1].y - stop.y) ^ 2 > 50 ^ 2 then
+      c.quiet, c.at = obs.tick, obs.tick        -- pulled below, to where we stand
+    elseif obs.tick - c.quiet > 160 or obs.tick - c.at > 720 then
+      memory.cleared, memory.clearing = stop.boss, nil
+      say(obs, "nothing walks about, going in to " .. stop.name)
+    else
+      stand(obs)
+      set_phase(obs, "ready")
+      return camp.consume(obs, true) or combat.upkeep(obs)
+    end
+  end
   if pack and not with_him and (memory.boss_wait or 0) < 720 then
     for _, u in ipairs(obs.units) do
       if is_boss(u.entry) and u.hostile and not u.dead and (u.distance < 70 or field.gap(u, pack[1]) < 70) then
