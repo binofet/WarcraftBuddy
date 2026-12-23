@@ -194,6 +194,14 @@ local friend = { guid = "m6", is_player = true, hostile = false, dead = false, h
 for tick = 41, 60 do memory.now = tick / 4 order("fight", b.guid) local o = look(tick, 8, { in_combat = true }) o.units = { foe(3, "m1", 60000), friend } decide(o) end
 expect(done("cast", "Remove Curse") and done("cast", "Remove Curse")[2] == "m6", "it takes a curse off a tank")
 
+-- A friend attacked where the leader sees nothing is helped.
+follower("Maltok", 8, { "Frostbolt" })
+members[3] = { guid = "m9", name = "Malbel" }
+fought = 0
+include("combat").fight = function() fought = fought + 1 end
+for tick = 1, 12 do memory.now = tick / 4 order("ready", "none") local o = look(tick, 8, { in_combat = true }) o.units = { foe(3, "m9", 60000) } decide(o) end
+expect(fought > 0, "a friend attacked out of the leader's sight is helped", fought)
+
 -- A crowd on the tanks is rained on, where most of it stands; one enemy is not,
 -- nor a crowd that is on the others.
 local function rain(n, on)

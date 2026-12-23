@@ -424,6 +424,19 @@ local function fight(obs, foes, orders)
   if dispel.cures[obs.class] and dispel.run(obs, place_in(data.members, me)) then return true end
   if orders.phase == "fight" and crowd(obs, foes, tanks) then return true end
   local target = find(foes, orders.target)
+  -- Somebody is attacked where the leader does not see it, or its target is
+  -- out of our sight: help with what is here rather than stand by.
+  local alone = orders.phase ~= "pull" and orders.phase ~= "fight"
+  if not target and orders.phase ~= "pull" then
+    for _, u in ipairs(foes) do
+      if (alone or tanks[u.target]) and (not target or u.distance < target.distance) then target = u end
+    end
+    if target and alone then
+      if memory.going then stand(obs) end
+      combat.fight(obs, target)
+      return true
+    end
+  end
   local held = target and tanks[target.target]
   -- The tank has it first: no blow until it looks at a tank and is a little hurt.
   if not target or orders.phase == "pull" or not held and target.health > target.max_health * 0.9 then
