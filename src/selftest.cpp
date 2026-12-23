@@ -1420,6 +1420,14 @@ static void test_items_and_quests() {
   CHECK(errands.handle(op::SMSG_GOSSIP_MESSAGE, menu, 10050) && last().stage == Stage::done && last().count == 2);
   CHECK(errands.dialog().npc == npc && errands.dialog().quests.size() == 2 &&
         errands.dialog().quests[0].id == 783 && errands.dialog().quests[0].icon == 2);
+  // The menu's talk option: chosen by index with the menu id echoed, done when the server closes the menu.
+  CHECK(errands.dialog().menu == 0 && errands.dialog().options.size() == 1 && errands.dialog().options[0].text == "Let me browse.");
+  errands.gossip_select(npc, 0, 10060);
+  CHECK(sent.back().opcode == op::CMSG_GOSSIP_SELECT_OPTION && sent.back().body.size() == 16 && last().pending());
+  CHECK(errands.handle(op::SMSG_GOSSIP_COMPLETE, Writer(), 10070) && last().stage == Stage::done && last().note == "menu closed");
+  errands.gossip_select(npc, 0, 10080);
+  CHECK(last().stage == Stage::failed);  // The menu is closed: nothing is sent.
+  CHECK(sent.back().opcode == op::CMSG_GOSSIP_SELECT_OPTION);
   errands.quest_accept(npc, 783, 10100);
   CHECK(sent.back().opcode == op::CMSG_QUESTGIVER_ACCEPT_QUEST && sent.back().body.size() == 16 && last().pending());
   CHECK(change_object(world, me, {{static_cast<uint16_t>(field::PLAYER_QUEST_LOG + 5), 783}}));

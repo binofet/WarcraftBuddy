@@ -307,6 +307,7 @@ enum ActionKind : uint8_t {
   kAuctionBids = 51, // what we are the high bidder on
   kAuctionBid = 52,  // spell: auction id; target: copper offered (the buyout price or more buys it)
   kAuctionCancel = 53, // spell: auction id, one of ours
+  kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
   kActionKinds
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
