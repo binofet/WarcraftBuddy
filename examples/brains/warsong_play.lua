@@ -100,6 +100,8 @@ local function inside(side, part)
   return { x = a.x + (b.x - a.x) * part, y = a.y + (b.y - a.y) * part, z = b.z }
 end
 
+local combat = include("combat")
+
 -- Orders the move. A goal refused twice for want of a path is logged and left
 -- alone for half a minute.
 local function order(obs, place)
@@ -127,6 +129,11 @@ local function go(obs, place, near)
     place, near = plain(place), math.max(near, 3)
   end
   if apart(place.x, place.y, obs.x, obs.y) <= near then return true end
+  -- Our own cast under way (a Frostbolt, a heal): a move now breaks it. The
+  -- run waits the second or two; the carrier's does not (wsg, 22 Dec
+  -- 21:17-21:32: 39 of 138 interrupted casts began moving during the cast,
+  -- 11 of 17 Frostbolts).
+  if combat.busy(obs) and W.duty ~= "carry" then return false end
   local goal = W.goal
   if not obs.moving or not goal or apart(goal.x, goal.y, place.x, place.y) > 4 then
     order(obs, place)
@@ -135,7 +142,6 @@ local function go(obs, place, near)
   return false
 end
 
-local combat = include("combat")
 local fight = combat.fight
 local class = include("class")
 
