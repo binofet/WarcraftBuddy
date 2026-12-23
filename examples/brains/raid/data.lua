@@ -101,6 +101,9 @@ M.instances = {
     -- twenty yards across: whoever is near it walks in.
     bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 }, back = { x = 1118.0, y = -461.5, z = -102.8 } },
     arrive = { x = 1091.9, y = -467.0, z = -105.1 },
+    -- Hot coals in the floor of Majordomo's room: walked over on the way to the
+    -- chest, and all forty were dead in seven seconds (15:20).
+    avoid = { { 736.7, -1176.6, 17 } },
     exit = { x = 1115.2, y = -463.0, z = -95.0 },
     stops = {
       { boss = 12118, name = "Lucifron", still = true, x = 1037.0, y = -986.3, z = -181.5 },
@@ -146,7 +149,7 @@ M.instances = {
                 { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } } },
         x = 848.9, y = -812.9, z = -229.6 },
       -- What Majordomo leaves, where he was fought: opened by the leader, rolled for as any loot.
-      { boss = -1, chest = true, name = "the Cache of the Firelord", x = 720, y = -1160, z = -119 },
+      { boss = -1, chest = true, name = "the Cache of the Firelord", x = 764.3, y = -1191.3, z = -119 },
     },
   },
 }

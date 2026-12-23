@@ -1887,7 +1887,7 @@ local function lead_inside(obs, foes)
     set_phase(obs, "ready")
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
-  if stop.chest and near(obs, stop, 60) and chest(obs, stop) then return end
+  if stop.chest and (near(obs, stop, 5) or memory.chest and memory.chest.tries > 0 and near(obs, stop, 25) or memory.chest and memory.chest.near) and chest(obs, stop) then return end
   if near(obs, stop, 9) then
     memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))
@@ -2072,6 +2072,10 @@ function decide(obs)
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil
   if memory.aura and not (obs.dead or obs.ghost) and not camp.aura(obs.guid, memory.aura) and camp.press(obs, memory.aura) then return end
+  if wb.avoid and memory.avoiding ~= obs.map then      -- ground no route may cross; again after each load
+    memory.avoiding = obs.map
+    wb.avoid(obs.map == here.map and here.avoid or {})
+  end
   if leading then broadcast(obs) end
   if memory.on_map ~= obs.map then
     memory.on_map, memory.arrived = obs.map, obs.tick

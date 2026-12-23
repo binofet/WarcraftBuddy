@@ -1150,6 +1150,19 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- The coals of Majordomo's room: no route of anybody's goes over them.
+do
+  local set
+  follower("Maltok", 8, {})
+  rawset(wb, "avoid", function(list) set = list return #list end)
+  decide(look(1, 8, {}))
+  expect(set and #set == 1 and set[1][1] == 736.7 and set[1][3] >= 15, "the coals are shut to every route", set and #set)
+  local h = include("data")
+  local g = h.instances.mc.stops[11]
+  expect((g.x - 736.7) ^ 2 + (g.y + 1176.6) ^ 2 > 28 ^ 2, "and the raid waits well off them")
+  wb.avoid = nil
+end
+
 -- The chest: walked up to, opened once when it gives, twice when it does not.
 do
   local function opened(gives)
