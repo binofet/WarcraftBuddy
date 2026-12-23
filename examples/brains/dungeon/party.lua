@@ -1370,6 +1370,57 @@ local function chore(obs, stop)
   return true
 end
 
+-- A stop that is a word with somebody: `talk` to a creature, choose the option
+-- whose text has `says` in it (or its first plain one), and wait while what it
+-- `opens` opens: Shadowfang Keep's prisoner walks to the Courtyard Door and
+-- opens it. Nothing else is touched. Returns false when the door is open, or
+-- when it came to nothing (said, and the run goes on without what lies behind).
+local function talk(obs, stop)
+  local npc, opened
+  for _, u in ipairs(obs.units) do
+    if u.entry == stop.talk and not u.dead and not u.hostile then npc = u end
+  end
+  for _, o in ipairs(obs.objects) do if o.entry == stop.opens and not o.ready then opened = true end end
+  local t = memory.chore
+  if not t or t.name ~= stop.name then t = { name = stop.name, tries = 0, walk = 0 } memory.chore = t end
+  if opened then say(obs, "done: " .. stop.name) return false end
+  if t.chosen then
+    if obs.tick - t.chosen < 360 then
+      if obs.tick - t.chosen == 120 then say(obs, "waiting on " .. stop.name .. ": the door is still shut") end
+      return true
+    end
+    say(obs, string.format("cannot do %s: chosen, but the door stayed shut for 90 s", stop.name))
+    return false
+  end
+  if not npc or t.tries >= 3 or t.walk > 160 then
+    say(obs, string.format("cannot do %s: %s", stop.name, not npc and "nobody there to talk to" or "no answer"))
+    return false
+  end
+  if npc.distance > 4 then
+    t.walk = t.walk + 1
+    if not obs.moving then wb.approach(npc.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  local d = wb.dialog and wb.dialog()
+  if d and d.npc == npc.guid and not d.closed and d.options and #d.options > 0 then
+    local pick
+    for _, o in ipairs(d.options) do
+      if not o.coded and (not pick or (stop.says and string.find(string.lower(o.text or ""), string.lower(stop.says), 1, true))) then pick = o end
+    end
+    if pick then
+      wb.gossip_select(npc.guid, pick.index)
+      t.chosen = obs.tick
+      say(obs, string.format("said to %s: %s", npc.name or stop.talk, pick.text or pick.index))
+      return true
+    end
+  end
+  if t.at and obs.tick - t.at < 12 then return true end
+  t.tries, t.at = t.tries + 1, obs.tick
+  wb.quest_hello(npc.guid)
+  return true
+end
+
 -- Clearing the way, inside or on the last stretch outside. `goal`: where to,
 -- when not to the next stop.
 -- A boss that walks about: where it has been seen, kept across runs, a point
@@ -1667,6 +1718,11 @@ local function clear(obs, foes, goal)
   if not stop then
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1])
+  end
+  if not goal and stop.talk and near(obs, stop, 20) then
+    if talk(obs, stop) then return end
+    memory.stop, memory.chore = memory.stop + 1, nil
+    return
   end
   if not goal and (stop.take or stop.use) and near(obs, stop, 20) then
     if chore(obs, stop) then return end

@@ -83,6 +83,30 @@ M.instances.rfk = {
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
 -- Plain kills: the long hall, then the west wing, then the east. Bruegal
 -- Ironknuckle (a rare) left out.
+-- Shadowfang Keep (about 18-26), for the Horde party once Razorfen Kraul
+-- proved too much at 26 (2026-12-23). Door and exit from areatrigger 145/194
+-- and AreaTrigger.dbc; bosses from their spawns. Every boss after Rethilgore
+-- lies behind the Courtyard Door (18895), which Deathstalker Adamant (3849,
+-- the Horde's prisoner) opens once spoken to: a `talk` stop. If he does not,
+-- the run says so and goes on to what it can reach. Fenrus's death opens
+-- Arugal's way by itself. Unchecked until a run has walked it.
+M.instances.sfk = {
+  name = "Shadowfang Keep", map = 33,
+  outside = { map = 0, door = { x = -229.5, y = 1576.3, z = 78.9 }, meet = { x = -232.8, y = 1568.3, z = 76.9 }, unchecked = true },
+  exit = { x = -231.0, y = 2105.1, z = 79.8 },
+  stops = {
+    { boss = 3914, name = "Rethilgore", x = -252.1, y = 2123.1, z = 81.2 },
+    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3 },
+    { boss = 3886, name = "Razorclaw the Butcher", x = -202.6, y = 2258.0, z = 76.3 },
+    { boss = 3887, name = "Baron Silverlaine", x = -275.3, y = 2297.4, z = 76.2 },
+    { boss = 4278, name = "Commander Springvale", x = -222.6, y = 2259.4, z = 102.8 },
+    { boss = 4279, name = "Odo the Blindwatcher", x = -236.7, y = 2146.1, z = 100.1 },
+    { boss = 4274, name = "Fenrus the Devourer", x = -135.6, y = 2168.7, z = 128.8 },
+    { boss = 3927, name = "Wolf Master Nandos", x = -120.7, y = 2162.0, z = 155.8 },
+    { boss = 4275, name = "Archmage Arugal", x = -76.8, y = 2152.4, z = 155.8 },
+  },
+}
+
 M.instances.stocks = {
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
