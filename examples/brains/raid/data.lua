@@ -51,6 +51,12 @@ M.burst = { [19695] = 24, [20478] = 30 }
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 M.calmed = { [19451] = true }
 
+-- Killed before the others with them (Flamewaker Healer). And no rain of fire
+-- or ice on those who turn it back, and who is it that stops at which shield.
+M.first = { [11663] = true }
+M.guarded = { [11663] = true, [11664] = true }
+M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
+
 -- Casts that are always broken, whoever is fought: the priests about Sulfuron
 -- heal each other. And who breaks one: spell, from how far.
 M.broken = { ["Dark Mending"] = true }
@@ -112,6 +118,10 @@ M.instances = {
       { boss = 12098, name = "Sulfuron Harbinger", still = true, clear = 90, own = 25, x = 601.1, y = -1179.1, z = -195.9 },
       -- Two Core Ragers with him, whole again at half: held, not killed; they die with him.
       { boss = 11988, name = "Golemagg", still = true, clear = 90, own = 27, quake = 0.11, quake_reach = 21, x = 793.2, y = -998.3, z = -206.8 },
+      -- There once the seven are dead. He is not killed: he gives up when his
+      -- eight are, four who heal (first) and four Elites.
+      { boss = 12018, name = "Majordomo Executus", still = true, clear = 90, own = 40, yields = { [11663] = true, [11664] = true }, eight = 8,
+        x = 759.0, y = -1173.0, z = -119.0 },
     },
   },
 }

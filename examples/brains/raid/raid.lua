@@ -368,6 +368,9 @@ local function kill_order(foes)
     for _, u in ipairs(foes) do if not data.leave[u.entry] then rest[#rest + 1] = u end end
     foes = rest
   end
+  local first = {}
+  for _, u in ipairs(foes) do if data.first[u.entry] then first[#first + 1] = u end end
+  if #first > 0 then foes = first end
   local now = find(foes, memory.target)
   local most
   for _, u in ipairs(foes) do
@@ -657,7 +660,7 @@ local RAIN = { [3] = { "Volley" }, [8] = { "Blizzard" }, [9] = { "Rain of Fire" 
 local function crowd(obs, foes, tanks)
   local names = RAIN[obs.class]
   if not names or #foes < CROWD or not wb.cast_at then return false end
-  for _, u in ipairs(foes) do if data.apart[u.entry] then return false end end
+  for _, u in ipairs(foes) do if data.apart[u.entry] or data.guarded[u.entry] then return false end end
   if obs.casting_spell or rawget(wb, "channeling") and wb.channeling() then return true end
   if obs.power < obs.max_power * 0.2 then return false end
   local held = 0
@@ -1152,7 +1155,9 @@ local function fight(obs, foes, orders)
   end
   if dispel.cures[obs.class] and dispel.run(obs, place_in(data.members, me)) then return true end
   if orders.phase == "fight" and crowd(obs, foes, tanks) then return true end
-  if #foes >= MANY and (obs.class == 1 or obs.class == 4) and not (mine and mine.distance < 8) then
+  local guarded = false
+  for _, u in ipairs(foes) do guarded = guarded or data.guarded[u.entry] end
+  if #foes >= MANY and not guarded and (obs.class == 1 or obs.class == 4) and not (mine and mine.distance < 8) then
     local p = combat.spot(obs, orders.behind, 7)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return true
@@ -1179,6 +1184,27 @@ local function fight(obs, foes, orders)
     local p = post(obs, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return true
+  end
+  -- He gives up, he is not killed: no blow at him, his own come first.
+  local s = is_boss(target.entry)
+  if s and s.yields then
+    if obs.attacking then wb.stop_attack() end
+    stand(obs)
+    return true
+  end
+  -- What it wears turns our spells or our blows back on us: stop until it is off.
+  if data.guarded[target.entry] then
+    local magic = not (obs.class == 1 or obs.class == 4 or obs.class == 3)
+    for _, a in ipairs(wb.auras(target.guid) or {}) do
+      local f = wb.spell(a.spell)
+      local kind = f and data.shields[f.name or ""]
+      if kind == "magic" and magic or kind == "blades" and (obs.class == 1 or obs.class == 4) then
+        if magic and (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
+        if obs.attacking then wb.stop_attack() end
+        stand(obs)
+        return true
+      end
+    end
   end
   -- He blinked and forgot his tank: no blow until one has him, six seconds at most.
   if lone and stop.wide then
@@ -1247,6 +1273,17 @@ local function tally(obs)
         memory.run.killed[u.guid] = true
         count("kills")
         say(obs, "killed " .. (u.name or "something"))   -- read by the stream's footer
+        -- One who gives up when his own are dead (Majordomo).
+        for _, stop in ipairs(here.stops) do
+          if stop.yields and stop.yields[u.entry] and not memory.run.down[stop.boss] then
+            memory.run.yielded = (memory.run.yielded or 0) + 1
+            if memory.run.yielded >= stop.eight then
+              memory.run.down[stop.boss] = true
+              count("bosses")
+              say(obs, "boss down " .. stop.name)
+            end
+          end
+        end
       end
       local s = is_boss(u.entry)
       if s and not memory.run.down[u.entry] then

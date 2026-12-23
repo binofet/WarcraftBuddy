@@ -994,6 +994,51 @@ do
   expect(memory.target == "f130000000000003", "Golemagg first, his Core Ragers let be", tostring(memory.target))
 end
 
+-- Majordomo's: the healers first; a caster stops at the reflection, blades at the other shield.
+do
+  local function at(who, class, shield, entry)
+    follower(who, class, {})
+    NAMES[904], NAMES[905] = "Magic Reflection", "Damage Shield"
+    local u = foe(2, "m1", 60000, entry or 11663)
+    u.health = 30000
+    if shield then auras = { [u.guid] = { { spell = shield, stacks = 1 } } } end
+    local struck = 0
+    include("combat").fight = function() struck = struck + 1 end
+    for tick = 1, 40 do
+      memory.now = tick / 4
+      order("fight", u.guid)
+      decide(look(tick, class, { in_combat = true, units = { u, foe(3, "m6", 90000, 11664) } }))
+    end
+    return struck
+  end
+  expect(at("Maltok", 8) > 0, "a mage casts at one without a shield")
+  expect(at("Maltok", 8, 904) == 0, "and not into the reflection")
+  expect(at("Maltok", 8, 905) > 0, "the other shield is nothing to it")
+  expect(at("Malbel", 1, 905) == 0 and at("Malbel", 1, 904) > 0, "a blade stops at the damage shield only")
+  expect(at("Malbel", 1, nil, 12018) == 0, "nobody strikes Majordomo")
+end
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 9, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  said = {}
+  local function pass(from, to, dead)
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+      local units = { foe(9, ME, 300000, 12018) }
+      for i = 1, 8 do units[#units + 1] = foe(i, ME, 60000 + i, i <= 4 and 11664 or 11663) units[#units].dead = dead end
+      decide(look(tick, 1, { in_combat = not dead, units = units }))
+    end
+  end
+  pass(1, 30, false)
+  expect(memory.target and string.find("5678", string.sub(memory.target, -1), 1, true), "his healers are killed first", tostring(memory.target))
+  pass(31, 32, true)
+  expect(string.find(table.concat(said, "|"), "boss down Majordomo", 1, true), "with his eight dead he is beaten", table.concat(said, "|"))
+end
+
 -- With blades at Golemagg: in, out when his splash hurts, out for the quake.
 do
   local function at(hp, n, his, dist)
