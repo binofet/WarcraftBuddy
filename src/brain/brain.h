@@ -23,6 +23,9 @@
 #include "game/world.h"
 
 namespace wb {
+struct HeldItem;
+void fill_item(brain::ObsItem& it, const HeldItem& h);   // One held item as the observation describes it.
+
 
 // Where actions go. Returns the press id for a cast, 1 for any other action
 // that was carried out, 0 for one that could not be (and why, in *why).
@@ -117,6 +120,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // server's status: 8 complete, 3 cancelled, 10 too far, 0 none yet). trade_do: verb 0 ask `arg`
   // (a player guid), 1 agree to open, 2 put the held item `arg` (guid or item id) in the next
   // slot, 3 accept, 4 cancel; false when it does not apply or was not sent.
+  std::function<std::vector<brain::ObsItem>()> all_items;   // Everything held, worn first: no 64-entry limit.
   std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
   std::function<bool(int, uint64_t)> trade_do;
   std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.

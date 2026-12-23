@@ -1373,6 +1373,18 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *from = summon_from_, who->clear(), *seconds = static_cast<uint32_t>((summon_until_ms_ - now) / 1000);
     return true;
   };
+  book_view_.all_items = [this]() {
+    Holdings held = holdings(world_, self_.guid);
+    std::vector<brain::ObsItem> out;
+    out.reserve(held.items.size());
+    for (int pass = 0; pass < 2; ++pass)
+      for (const HeldItem& h : held.items) {
+        if (h.worn() != (pass == 0)) continue;
+        out.emplace_back();
+        fill_item(out.back(), h);
+      }
+    return out;
+  };
   book_view_.trade_state = [this](uint64_t* with, int* stage, bool* they, bool* we, int* last) {
     *with = trade_with_, *stage = trade_stage_, *they = trade_they_, *we = trade_we_, *last = trade_last_;
     return trade_stage_ != 0;
