@@ -586,6 +586,7 @@ local function ride_away(obs, side)
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
   local state = ride.step(obs, route, walk)
+  if state == "there" then s.landed = obs.tick end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
   return true
 end
@@ -782,6 +783,19 @@ local function live(obs, side)
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
   -- aboard, errands weighed the zeppelin's own vending machines).
   if (memory.life.ride or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
+  -- Just off a ride: to the nearest town of our level before anything else
+  -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
+  -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
+  if s.landed and not obs.in_combat then
+    local hub = next_hub(obs, side)
+    if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
+      s.landed = nil
+    else
+      if not s.landed_said then s.landed_said = true wb.log("off the ride: to " .. hub.name) end
+      if to_town(obs, hub) == "going" then return "travel" end
+      s.landed = nil
+    end
+  end
   -- Just back on our feet by the body, half healed: those that killed us
   -- stand round it (Dundan and Dunhil died again within a minute, looting).
   -- Step away and heal before looting or anything else.
