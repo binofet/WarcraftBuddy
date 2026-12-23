@@ -1150,6 +1150,19 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- Every one who stands off from Ragnaros has a clump, and one only.
+do
+  local h = include("data")
+  local g, seen, n = h.instances.mc.stops[10], {}, 0
+  local close = { ventok = 1, tibsyn = 1, sevbel = 1, hoxsyn = 1, nortok = 1, hoxbel = 1, paxbel = 1 }
+  for _, c in ipairs(g.arc.clumps) do for _, name in ipairs(c) do n = n + 1 seen[name] = (seen[name] or 0) + 1 end end
+  local wrong = {}
+  for _, name in ipairs(h.members) do
+    if (seen[name] or 0) ~= ((h.role[name] == "tank" or close[name]) and 0 or 1) then wrong[#wrong + 1] = name end
+  end
+  expect(n == 25 and #wrong == 0, "25 in five clumps, each once", n .. " " .. table.concat(wrong, " "))
+end
+
 -- Ragnaros up already from a try before: south of him first, then the tanks.
 do
   follower("Maldan", 1, {})

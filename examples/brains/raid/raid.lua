@@ -1008,30 +1008,20 @@ local BLADES = { [1] = true, [4] = true }
 local band
 -- A place of one's own on the arc about one who stands in the lava: healers in
 -- its middle, in reach of both his tanks; the spare tanks a little before them.
--- His Might and his bursts of lava strike whoever stands together (six and
--- seven at once, 14:46): those who strike from afar in two rows, one between
--- two, and the healers in a third behind them.
-local CLOSE = { ventok = true, tibsyn = true, sevbel = true, hoxsyn = true, nortok = true, hoxbel = true, paxbel = true }
+-- One's place among those who stand off, by the clumps of data.lua; whoever is
+-- in none (blades drawn back for healing, a guest) between two of them.
 local function arc_place(s)
-  local i, n = 0, 0
-  local mine = role == "tank" and "tank" or role == "healer" and "healer" or "close"
-  for _, name in ipairs(data.members) do
-    local r = data.role[name]
-    local kind = (r == "tank" or r == "healer") and r or CLOSE[name] and "close" or "far"
-    if name == me then mine = kind end
+  local a, off, x, y = 239.4, 31, 0, 0
+  for _, c in ipairs(s.arc.clumps) do
+    for i, name in ipairs(c) do
+      if name == me then
+        a, off = c.at, role == "healer" and s.arc.off or math.min(memory.edge or s.arc.off, s.arc.off)
+        x, y = 1.3 * math.cos(i * 1.2566), 1.3 * math.sin(i * 1.2566)
+      end
+    end
   end
-  for _, name in ipairs(data.members) do
-    local r = data.role[name]
-    local kind = (r == "tank" or r == "healer") and r or CLOSE[name] and "close" or "far"
-    if kind == mine then n = n + 1 if name == me then i = n end end
-  end
-  if i == 0 then i = math.ceil(n / 2) end                 -- a guest: the middle
-  local from, to, off = s.arc.from, s.arc.to, memory.edge or 32.7
-  if mine == "healer" then from, to, off = 256, 312, 37
-  elseif mine == "tank" or mine == "close" then from, to, off = 205, 305, 30
-  elseif i % 2 == 0 then off = 28 end
-  local a = math.rad(from + (to - from) * (n > 1 and (i - 1) / (n - 1) or 0.5))
-  return { x = s.body.x + off * math.cos(a), y = s.body.y + off * math.sin(a), z = s.arc.z }
+  a = math.rad(a)
+  return { x = s.body.x + off * math.cos(a) + x, y = s.body.y + off * math.sin(a) + y, z = s.arc.z }
 end
 local function on_arc(obs, boss, s)
   memory.edge = memory.edge or 32.7
@@ -1046,7 +1036,7 @@ local function on_arc(obs, boss, s)
     end
   end
   local p = arc_place(s)
-  if near(obs, p, 2.5) then memory.arc = nil if obs.moving then stand(obs) end return false end
+  if near(obs, p, 2) then memory.arc = nil if obs.moving then stand(obs) end return false end
   local since = memory.arc
   if not since or obs.tick < since.seen or obs.tick - since.seen > 8 then since = { at = obs.tick } memory.arc = since end
   since.seen = obs.tick
@@ -1059,12 +1049,7 @@ local function wide(obs, foes, orders)
   local boss, s = alone_with(foes)
   if not boss or not s.wide then return false end
   if s.arc then
-    if role == "tank" then
-      local holder = orders.holds and orders.holds[boss.guid]
-      if boss.target == obs.guid or holder == me or not holder or second(obs, holder) == me then return false end
-      on_arc(obs, boss, s)
-      return true
-    end
+    if role == "tank" then return false end        -- all up at him, clear of the clumps, and at hand for his Sons
     if MELEE[obs.class] then
       local hp = obs.health / math.max(obs.max_health, 1)
       if hp < 0.6 then memory.dip = true elseif hp > 0.9 then memory.dip = nil end

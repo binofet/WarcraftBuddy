@@ -131,7 +131,15 @@ M.instances = {
         -- Thirty yards off there is ground to the west and south only (195 to 315
         -- degrees; the rest is lava): all who stand off have their place on that
         -- arc, and his two tanks stand at the south-east and south-west of him.
-        body = { x = 838.3, y = -831.5 }, arc = { from = 195, to = 315, z = -229.0 },
+        body = { x = 838.3, y = -831.5 }, arc = { z = -229.0, off = 33, clumps = {
+          -- His Might: 2,000 to all within 20 yards of one with mana, whom he
+          -- picks. The ground holds five clumps that far from one another. The
+          -- healers in the three from which both his tanks are in reach.
+          { at = 185, "maltok", "malsyn", "vensyn", "venbel", "malbel" },
+          { at = 221.25, "gartok", "garsyn", "garbel", "paxtok", "paxsyn" },
+          { at = 257.5, "malmir", "venmir", "garmir", "tibbel", "hoxtok" },
+          { at = 293.75, "paxmir", "tibmir", "sevmir", "sevtok", "sevsyn" },
+          { at = 330, "normir", "hoxmir", "norsyn", "norbel", "tibtok" } } },
         wait = { x = 838.3, y = -864.5, z = -229.0 },
         stand = { x = 850.7, y = -834.7, z = -229.2 },   -- where the ground ends, 13 yards from him: a blow reaches (14:47)
         rim = { { { x = 850.7, y = -834.7, z = -229.2 }, { x = 847.0, y = -836.5, z = -230.0 }, { x = 846.3, y = -831.5, z = -230.0 } },
