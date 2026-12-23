@@ -2178,6 +2178,19 @@ function decide(obs)
     elseif orb.hand(obs, me, egg_stop.orb, go, function(text) wb.tell(data.leader, text) end) then return end
   end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
+  -- Taken from the hand he showed no enemy of ours for 74 seconds, and nobody
+  -- led the fight (16:07): he is one from then on.
+  if egg_stop and orb.free(obs, leading) then
+    for _, u in ipairs(obs.units) do
+      if u.entry == egg_stop.boss and not u.dead and u.health > 0 and u.distance < 90 and not find(foes, u.guid) then
+        foes[#foes + 1] = u
+        if leading and obs.tick - (memory.odd_told or -99) >= 40 then
+          memory.odd_told = obs.tick
+          say(obs, string.format("%s shows as no enemy: target %s, hostile %s, flags %x", egg_stop.name, tostring(u.target), tostring(u.hostile), u.unit_flags or 0))
+        end
+      end
+    end
+  end
   if egg_stop and orb.spared(obs, leading) then
     local him
     for i = #foes, 1, -1 do if foes[i].entry == egg_stop.boss then him = table.remove(foes, i) end end

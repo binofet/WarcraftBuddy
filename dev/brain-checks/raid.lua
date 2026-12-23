@@ -1256,6 +1256,19 @@ do
   expect(tanked == 0, "and lets go while a hand has him", tanked)
   for tick = 61, 80 do raze(tick, "ro on maltok " .. string.rep("0", 30) .. " hoxdan 0") end
   expect(tanked == 0, "nobody else touches him", tanked)
+  -- The eggs gone, he is fought though the client shows him as nobody's enemy.
+  local fought = 0
+  C.fight = function(_, u) if u and u.entry == 12435 then fought = fought + 1 end end
+  T.raid = function(_, u) if u.entry == 12435 then fought = fought + 1 end return true end
+  for tick = 81, 90 do
+    memory.now = tick / 4
+    on_message("maldan", "ro over")
+    on_message("maldan", "rs fight 469 -7613 -1026 413 raz -7613 -1026 413 -7613 -1026 413 lead raz=vendan none")
+    decide(look(tick, 1, { map = 469, x = -7613, y = -1026, z = 413.9,
+      units = { { guid = "raz", entry = 12435, name = "Razorgore the Untamed", hostile = false, health = 90, max_health = 100, level = 63,
+                  x = -7610, y = -1028, z = 413, distance = 4, unit_flags = 0, auras = {} } } }))
+  end
+  expect(fought > 0, "the eggs gone, he is fought whatever he looks like", fought)
   T.raid, C.fight = raid_was, fight_was
 
   -- The leader: two take turns, a dead one is passed over, the last egg opens the fight.

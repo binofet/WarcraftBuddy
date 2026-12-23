@@ -122,6 +122,13 @@ function M.keeps(obs, me)
   return w ~= nil and not w.over and w.keeper == me and not w.had and obs.tick >= w.at and obs.tick - w.at < 60
 end
 
+-- The eggs are gone: he is fought, whatever he looks like.
+function M.free(obs, leading)
+  if leading then return memory.orb ~= nil and memory.orb.over == true end
+  local w = memory.orb_word
+  return w ~= nil and w.over and obs.tick >= w.at and obs.tick - w.at < 60
+end
+
 local function drive(obs, orb, at, tell)
   local s = memory.driving
   local word = memory.orb_word or { broken = {} }
