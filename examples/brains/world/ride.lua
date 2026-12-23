@@ -32,8 +32,8 @@ M.ROUTES = {
   -- Spots on the decks, stood on by Muradin's aw (Elntok rode it by hand,
   -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Proven both
   -- ways by Thrall (#225): Theramore to Menethil by Elntok's ordered ride,
-  -- 04:19-04:20; Menethil to Theramore by hand on the same spots. The first
-  -- outbound ride through this file is to be watched and reported.
+  -- 04:19-04:20; Menethil to Theramore by Elntok's ordered ride, 04:30-04:34
+  -- (boarded 04:32:29 first try, off at 613/613), watched as Thrall asked.
   { name = "Menethil-Theramore boat", proven = true, side = "alliance",
     a = { map = 0, x = -3896.0, y = -596.4, z = 5.6, at = "the Menethil pier" },
     b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier" } },
