@@ -112,9 +112,22 @@ function M.support(c)
     local it = afflicted(on_us.guid)
     if not (it.stun or it.lost) and c.cast("Hammer of Justice", on_us) then return true end
   end
-  local who = c.hurt(0.4, 38)
-  if not who then return false end
-  return c.cast("Flash of Light", who) or c.cast("Holy Light", who)
+  -- Healing on a par with the other healers: on wsg two paladins healed 40 to
+  -- 390 a minute against the priests', druids' and shamans' 340 to 940 when
+  -- they waited for 40% (22 Dec). Low: the quick Flash of Light; half down,
+  -- Holy Light when nothing is hitting us to push it back; a scratch, Flash of
+  -- Light while the mana lasts.
+  local who = c.hurt(0.35, 38)
+  if who then return c.cast("Flash of Light", who) or c.cast("Holy Light", who) end
+  who = c.hurt(0.6, 38)
+  if who then
+    local hit = c.pressed_by_melee(6)
+    local pushed = hit and not (afflicted(hit.guid).stun or afflicted(hit.guid).lost)   -- a stunned one pushes nothing back
+    if c.mana > 0.3 and (not pushed or not c.known("Flash of Light")) and c.cast("Holy Light", who) then return true end
+    return c.cast("Flash of Light", who)
+  end
+  who = c.mana > 0.4 and c.hurt(0.85, 38)
+  return who and c.cast("Flash of Light", who) or false
 end
 
 -- Hammer of Justice and Repentance stop a cast too, but unlike Kick they cost
