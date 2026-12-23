@@ -446,6 +446,7 @@ end
 
 function decide(obs)
   if memory.resting then return end
+  watch.tell(obs)                         -- Tells others we are on watch, even while eating or fighting.
   if class.taming(obs) then return end      -- A step or a press breaks Tame Beast's channel.
   local s = store()
   if not s.checked then                    -- Once: what this harness build lacks of what the world files call.

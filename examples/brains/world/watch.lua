@@ -26,6 +26,7 @@ local travel = include("travel")
 local SHIFT = 1200              -- seconds a shift lasts
 local QUIET = 1200              -- ticks at a post with nothing before walking the roads (5 min)
 local TURN = 480                -- ticks between patrol points (2 min)
+local HEARD = 75                -- seconds a "watch here" counts
 local STANDBY = 3               -- ranks after the quota that may step up for an empty post
 local NEAR = 30                 -- yards: an enemy player this near a watcher is fought
 M.QUOTA = { ["Innkeeper Shay"] = 3, ["Innkeeper Anderson"] = 2 }               -- Tarren Mill, Southshore
@@ -90,27 +91,37 @@ function M.step(obs, inn, rally)
   local roster = quota > 0 and rally and rally.roster(obs)
   local rank = roster and M.rank(roster, string.lower(wb.name or ""), town, shift) or nil
   -- A post left empty: whoever is on watch tells the next few in rank every 30 s
-  -- ("watch here <shift> <rank>"); one of those next few steps up when fewer than
-  -- the quota ahead of it have been heard from in the last minute (a watcher in
-  -- a battleground, or dead, says nothing), but not in a shift's first 75 s.
+  -- ("watch here <shift> <rank>", from M.tell on every tick, eating or fighting);
+  -- one of those next few steps up when fewer than the quota ahead of it have
+  -- been heard from in the last 75 s (a watcher in a battleground, or dead, says
+  -- nothing), but not in a shift's first 75 s. A stand-in steps down only after
+  -- a full minute with every place ahead of it heard from.
   s.heard = s.heard or {}
   last = obs
-  local stepped = false
+  local stepped, ahead = false, 0
   if rank and rank > quota and rank <= quota + STANDBY and (obs.time or 0) - shift * SHIFT >= 75 then
-    local ahead = 0
     for r, h in pairs(s.heard) do
-      if r < rank and h.shift == shift and obs.time - h.at <= 60 then ahead = ahead + 1 end
+      if r < rank and h.shift == shift and obs.time - h.at <= HEARD then ahead = ahead + 1 end
     end
-    stepped = ahead < quota
+    local standing = s.on and s.on.shift == shift and s.on.rank == rank
+    if ahead < quota then
+      stepped, s.full_since = true, nil
+    elseif standing then
+      s.full_since = s.full_since or obs.time
+      stepped = obs.time - s.full_since < 60
+    end
   end
   local on = rank and (rank <= quota or stepped)
-  if on and not obs.dead and not obs.ghost and (not s.told or obs.time - s.told >= 30 or obs.time < s.told) then
-    s.told = obs.time
+  if on then
+    s.tell = { shift = shift, rank = rank, to = {} }
     local order = M.order(roster, town, shift)
     for r = rank + 1, quota + STANDBY do
-      if order[r] then wb.tell(order[r].name, string.format("watch here %d %d", shift, rank)) end
+      if order[r] then s.tell.to[#s.tell.to + 1] = order[r].name end
     end
+  else
+    s.tell = nil
   end
+  M.tell(obs)
   if on and (obs.dead or obs.ghost) then          -- Dead on watch: life.lua's; the shift is still ours.
     if rally then rally.watching = false end
     return false
@@ -125,8 +136,9 @@ function M.step(obs, inn, rally)
   end
   if not s.on or s.on.shift ~= shift then
     if s.on then wb.log(string.format("watch: off at %s, %.0f min, answered %d", s.on.town, (obs.time - s.on.since) / 60, s.on.answered)) end
-    s.on = { shift = shift, town = town, since = obs.time, rank = rank, answered = 0, quiet = obs.tick, turn = 0 }
-    wb.log(string.format("watch: on at %s, post %d%s", town, math.min(rank, #POSTS), rank > quota and " (stepping up for an empty post, rank " .. rank .. ")" or ""))
+    local spot = rank <= quota and rank or math.min(ahead + 1, quota)
+    s.on = { shift = shift, town = town, since = obs.time, rank = rank, post = spot, answered = 0, quiet = obs.tick, turn = 0 }
+    wb.log(string.format("watch: on at %s, post %d%s", town, math.min(spot, #POSTS), rank > quota and " (stepping up for an empty post, rank " .. rank .. ")" or ""))
   end
   local w = s.on
   if rally then
@@ -168,7 +180,7 @@ function M.step(obs, inn, rally)
   -- Standing, or after five quiet minutes, walking the roads round the inn.
   local place
   if obs.tick - w.quiet < QUIET then
-    local p = POSTS[math.min(w.rank, #POSTS)]
+    local p = POSTS[math.min(w.post or w.rank, #POSTS)]
     place = post(inn, w.rank, p[1], p[2])
   else
     local n = math.floor((obs.tick - w.quiet - QUIET) / TURN) % #PATROL + 1
@@ -181,6 +193,19 @@ function M.step(obs, inn, rally)
   end
   if obs.moving then wb.stop() end
   return true
+end
+
+-- Every tick, from decide, whatever else the tick does: while on watch and alive,
+-- "watch here" every 30 s to the next few in rank. A watcher that eats or fights
+-- is still on watch; only one away (a battleground) or dead goes quiet.
+function M.tell(obs)
+  local s = store()
+  local t = s.tell
+  last = obs
+  if not t or obs.dead or obs.ghost or math.floor((obs.time or 0) / SHIFT) ~= t.shift then return end
+  if s.told and obs.time - s.told < 30 and obs.time >= s.told then return end
+  s.told = obs.time
+  for _, name in ipairs(t.to) do wb.tell(name, string.format("watch here %d %d", t.shift, t.rank)) end
 end
 
 -- From on_message: a watcher ahead of us in rank is on watch.
