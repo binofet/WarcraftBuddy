@@ -35,6 +35,8 @@ local leading = party ~= nil and party[1] == me
 -- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads.
 if party and memory.instance and data.instances[memory.instance] then party.instance = memory.instance end
 local here = party and data.instances[party.instance]
+-- A run's worth of drink for a mana user: more stops, more rests.
+if here then camp.run_drinks = 20 + 10 * #here.stops end
 
 local function say(obs, text)
   wb.log(string.format("DG %.1f %s", obs.time, text))
@@ -580,9 +582,9 @@ end
 
 local function finish_run(obs)
   local r = memory.run
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
-                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4))
+                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4))
 end
 
 local function tally(obs)
@@ -870,6 +872,42 @@ local function seek(obs, stop)
   return false
 end
 
+-- Casters with no water at all: the names, from what they tell us (or their
+-- frames), and ourselves.
+local function dry_ones(obs)
+  local list = {}
+  if camp.dry(obs) then list[#list + 1] = me end
+  for _, name in ipairs(expected(obs, true)) do
+    local h = memory.heard[name]
+    if h and h.dry and not h.dead then list[#list + 1] = name end
+  end
+  return list
+end
+-- A mage along, who can make water: one who can Polymorph says so; frames show the class.
+local function mage_along(obs)
+  for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 then return true end end
+  for _, m in ipairs(obs.party) do
+    local unit = m.unit and obs.units[m.unit]
+    if unit and unit.class == 8 and m.online ~= false then return true end
+  end
+  return false
+end
+
+-- Inside: a caster dry for a minute with no mage along is a reason to go out
+-- and buy, not to wait on regeneration (Joel: "Casters should never be
+-- without water"). Once a run; the time dry is counted for the summary.
+local function resupply_due(obs)
+  local dry = dry_ones(obs)
+  if #dry == 0 then memory.dry_for = nil return false end
+  count("dry_ticks")
+  if memory.resupply or memory.resupplied == memory.run.n or mage_along(obs) or obs.in_combat then return false end
+  memory.dry_for = (memory.dry_for or 0) + 1
+  if memory.dry_for < 240 then return false end
+  memory.resupply, memory.resupplied, memory.shop, memory.dry_for = true, memory.run.n, nil, nil
+  say(obs, "out to buy water: " .. table.concat(dry, ", ") .. " dry, no mage along")
+  return true
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
@@ -913,6 +951,11 @@ local function clear(obs, foes, goal)
     return
   end
 
+  if obs.map == here.map and not goal then resupply_due(obs) end
+  if memory.resupply and obs.map == here.map then
+    set_phase(obs, "walk")
+    return through(obs, here.exit, here.stops[1])
+  end
   if not memory.camp and (camp.shield(obs) or camp.dress(obs) or camp.room(obs) or camp.loot(obs) or
      field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then memory.waited = obs.tick return set_phase(obs, "ready") end
   form(obs)
@@ -1024,7 +1067,8 @@ local function clear(obs, foes, goal)
     end
     memory.await = nil
     if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) then return start_seek(obs, stop) end
-    say(obs, string.format("stop %d reached: %s; %.1f minutes waited for mana so far", memory.stop, stop.name, (memory.run.mana_ticks or 0) / 240))
+    say(obs, string.format("stop %d reached: %s; %.1f minutes waited for mana, %.1f with a caster dry, so far", memory.stop, stop.name,
+                           (memory.run.mana_ticks or 0) / 240, (memory.run.dry_ticks or 0) / 240))
     memory.stop = memory.stop + 1
     return
   end
@@ -1064,7 +1108,7 @@ end
 -- runs and there is one within a sensible walk; asked once a run, when the
 -- party stands together again.
 local function shopping(obs)
-  if memory.run.at and not memory.run.done then return nil end   -- wiped, and on the way back in
+  if memory.run.at and not memory.run.done and not memory.resupply then return nil end   -- wiped, and on the way back in
   if memory.shop then return memory.shop end
   if memory.shop == false or memory.reset or memory.phase == "leave" or not wb.services or #obs.party == 0 or form(obs) then return nil end
   local need = camp.needs(obs) or camp.thirsty(obs)
@@ -1152,6 +1196,7 @@ local function lead(obs, foes)
     say(obs, "done trading")
     memory.shop = memory.shop.after or false   -- false: until the next run
     if memory.shop then return end
+    if memory.resupply then say(obs, "resupplied: back in") memory.resupply = nil end
     shop = nil
   end
   -- The tunnels before some doors are as crowded as what lies behind them.
@@ -1186,6 +1231,18 @@ local function lead(obs, foes)
   end
   if near(obs, here.outside.meet, 6) and not shop then
     local why = form(obs) or unready(obs, 25, true)
+    -- Nobody goes in dry: back to the shops once; dry after that, said and in anyway.
+    local dry = not why and dry_ones(obs)
+    if dry and #dry > 0 then
+      if memory.door_shop ~= (memory.run.n or 0) then
+        memory.door_shop, memory.shop = memory.run.n or 0, nil
+        say(obs, "not going in dry: " .. table.concat(dry, ", ") .. "; to the shops")
+        return
+      elseif memory.door_dry_said ~= (memory.run.n or 0) then
+        memory.door_dry_said = memory.run.n or 0
+        say(obs, "going in with " .. table.concat(dry, ", ") .. " dry: no water to be had")
+      end
+    end
     if why or #obs.party == 0 then
       memory.waited = obs.tick 
       if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
@@ -1468,6 +1525,7 @@ function on_input(text)
     local key = string.match(text, "^instance (%S+)$")
     if not data.instances[key] then error("no such instance: " .. key) end
     memory.instance, party.instance, here = key, key, data.instances[key]
+    camp.run_drinks = 20 + 10 * #here.stops
     memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
     memory.run.done, memory.phase = true, "travel"
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
