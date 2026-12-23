@@ -87,4 +87,24 @@ memory.quest.from[375] = { map = 0, x = 500, y = 1600 }
 memory.quest.from[870] = { map = 1, x = -440, y = -2640 }
 oq.map = 1
 expect(quest.at_hand(oq) == 1, "a quest of the other continent is not at hand", quest.at_hand(oq))
+-- A full log of the other continent's quests: after twenty minutes here,
+-- the lowest unfinished one of them is dropped; finished ones stay.
+local dropped = {}
+wb.quest_drop = function(id) dropped[#dropped + 1] = id return true end
+wb.quest = function(id) return { level = id == 424 and 10 or 15 } end
+local full = stalled_at(1000) full.map, full.quests = 1, {}
+for i = 1, 11 do full.quests[i] = { id = 400 + i * 2, objectives = {}, complete = (i == 1) } end
+full.quests[1].id, full.quests[2].id = 438, 424
+for _, qq in ipairs(full.quests) do memory.quest.from[qq.id] = { map = 0, x = 0, y = 0 } end
+memory.quest.on_map = nil
+quest.make_room(full, memory.quest)
+full.tick = 1000 + 4000
+expect(not quest.make_room(full, memory.quest) and #dropped == 0, "full log, fifteen minutes here: nothing dropped yet")
+full.tick = 1000 + 4801
+expect(quest.make_room(full, memory.quest) and dropped[1] == 424, "full log, twenty minutes here: the lowest unfinished dropped", dropped[1])
+full.tick = full.tick + 10
+expect(not quest.make_room(full, memory.quest) and #dropped == 1, "one a minute")
+full.map, full.tick = 489, full.tick + 100000
+memory.quest.on_map = { map = 489, since = 0 }
+expect(not quest.make_room(full, memory.quest) and #dropped == 1, "in a battleground: nothing dropped")
 if bad > 0 then error(bad .. " wrong") end
