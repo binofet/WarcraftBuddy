@@ -822,6 +822,8 @@ end
 local function dress(obs)
   -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
   if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
+  -- What a boss dropped and we won goes on at once, in here as well (epic; combat.upgrade judges).
+  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and combat.gear_up(obs, 4) then return true end
   if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
   memory.fire_tried = memory.fire_tried or {}
   local epic = {}                                   -- what a boss dropped is not taken off for it
@@ -2145,6 +2147,9 @@ function decide(obs)
   end
   calm(obs)
   memory.gear_kept = visitor or obs.map == here.map
+  -- What we are here for: rolls and upgrades are judged by it (combat.worth).
+  local role = data.role[me]
+  memory.job = role and (role ~= "damage" and role or ({ [1] = "melee", [2] = "melee", [3] = "ranged", [4] = "melee" })[obs.class] or "caster") or nil
   memory.blessed = obs.map == here.map
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end

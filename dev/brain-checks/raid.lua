@@ -1150,6 +1150,69 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- Loot: need only on what our class can use and what beats what we wear, judged
+-- by the stats for our job; the numbers are those of 23 Dec 2026.
+do
+  local combat = include("combat")
+  local ALL = 4294967295
+  local ITEM = {
+    [16915] = { class = 4, subclass = 1, inventory_type = 7, quality = 4, item_level = 76, required_level = 60, classes = 128, stats = { [5] = 27, [6] = 5, [7] = 16 }, worn_spells = { 14798, 18384 } },
+    [24083] = { class = 4, subclass = 1, inventory_type = 7, quality = 3, item_level = 85, required_level = 60, classes = ALL, stats = { [5] = 25, [6] = 12, [7] = 16 }, worn_spells = { 17371 } },
+    [17107] = { class = 4, subclass = 1, inventory_type = 16, quality = 4, item_level = 73, required_level = 60, classes = ALL, armor = 124, stats = { [7] = 22, [4] = 9 }, resist = { 0, 5, 0, 0, 5, 5 } },
+    [12905] = { class = 4, subclass = 1, inventory_type = 16, quality = 3, item_level = 61, required_level = 56, classes = ALL, armor = 43, stats = {}, resist = { 0, 20, 0, 0, 0, 0 } },
+    [21470] = { class = 4, subclass = 1, inventory_type = 16, quality = 3, item_level = 74, required_level = 60, classes = 32767, armor = 52, stats = { [5] = 11, [6] = 10, [7] = 10 }, worn_spells = { 9408 } },
+    [18646] = { class = 4, subclass = 0, inventory_type = 12, quality = 4, item_level = 71, required_level = 60, classes = 16, stats = {}, worn_spells = { 23101 } },
+    [19138] = { class = 4, subclass = 0, inventory_type = 11, quality = 4, item_level = 78, required_level = 60, classes = ALL, stats = { [5] = 23, [6] = 10, [7] = 13 } },
+    [17063] = { class = 4, subclass = 0, inventory_type = 11, quality = 4, item_level = 78, required_level = 60, classes = ALL, stats = { [3] = 12, [7] = 10 } },
+    [2246] = { class = 4, subclass = 0, inventory_type = 11, quality = 4, item_level = 58, required_level = 53, classes = ALL, stats = { [7] = 17, [4] = 10, [3] = 7 } },
+    [16733] = { class = 4, subclass = 0, inventory_type = 11, quality = 2, item_level = 50, required_level = 45, classes = ALL, stats = {} },
+  }
+  local SPELL = { [14798] = { auras = { 13, 135, 0 }, points = { 30, 30, 0 } }, [18384] = { auras = { 189, 0, 0 }, points = { 14, 0, 0 } },
+                  [17371] = { auras = { 135, 13, 0 }, points = { 44, 15, 0 } }, [9408] = { auras = { 135, 13, 0 }, points = { 22, 8, 0 } } }
+  local item, spell, roll, equip = wb.item, wb.spell, wb.roll, wb.equip
+  local votes, worn_at = {}, nil
+  rawset(wb, "item", function(e) return ITEM[e] end)
+  rawset(wb, "spell", function(id) return SPELL[id] end)
+  rawset(wb, "roll", function(_, _, v) votes[#votes + 1] = v end)
+  rawset(wb, "equip", function(_, slot) worn_at = slot or "any" end)
+  local function vote(class, job, entry, worn)
+    memory, votes = { job = job }, {}
+    local items = {}
+    for slot, e in pairs(worn or {}) do
+      items[#items + 1] = { guid = "w" .. slot, entry = e, worn = true, slot = slot, bag = 255, quality = ITEM[e].quality, inventory_type = ITEM[e].inventory_type }
+    end
+    combat.offered("x", 0, entry, 7)
+    combat.rolls({ tick = 1, class = class, level = 60, items = items })
+    return votes[1]
+  end
+  expect(vote(8, "caster", 16915, { [6] = 24083 }) == "need", "a mage needs the mage's trousers, though of a lower item level")
+  expect(vote(5, "healer", 16915, { [6] = 24083 }) == "greed", "a priest does not")
+  expect(vote(5, "healer", 18646) == "need", "a priest needs the priest's trinket")
+  expect(vote(1, "tank", 18646) == "greed", "nobody else needs it, whatever their empty place")
+  expect(vote(1, "tank", 17107, { [14] = 12905 }) == "need", "a tank needs the tank's cloak")
+  expect(vote(9, "caster", 17107, { [14] = 21470 }) == "greed", "a warlock does not")
+  expect(vote(4, "melee", 19138) == "greed", "a rogue does not need a ring of intellect for an empty finger")
+  expect(vote(5, "healer", 19138) == "need", "a healer does")
+  expect(vote(4, "melee", 17063, { [10] = 2246, [11] = 2246 }) == "greed", "a ring no better than the two worn: no")
+  expect(vote(11, nil, 19138) == "need", "no job known: an empty place, as before")
+  -- Won and in the bags: on at once, a ring in the place of the worse one.
+  memory = { job = "healer", gear_kept = true }
+  ITEM[1] = { class = 4, subclass = 0, inventory_type = 11, quality = 3, item_level = 60, classes = ALL, stats = { [5] = 20 } }
+  ITEM[2] = { class = 4, subclass = 0, inventory_type = 11, quality = 3, item_level = 60, classes = ALL, stats = { [5] = 5 } }
+  local bag = { tick = 7, class = 5, level = 60, items = {
+    { guid = "a", entry = 1, worn = true, slot = 10, bag = 255, quality = 3, inventory_type = 11 },
+    { guid = "b", entry = 2, worn = true, slot = 11, bag = 255, quality = 3, inventory_type = 11 },
+    { guid = "c", entry = 19138, worn = false, slot = 1, bag = 19, quality = 4, inventory_type = 11 } } }
+  local all = wb.items
+  rawset(wb, "items", function() return bag.items end)
+  expect(combat.gear_up(bag, 4) and worn_at == 11, "a won ring goes on in the place of the worse one", worn_at)
+  worn_at, bag.items[3].quality = nil, 3
+  memory.tried = nil
+  expect(not combat.gear_up(bag, 4) and not worn_at, "only what a boss dropped, where the policy dresses us")
+  rawset(wb, "items", all)
+  rawset(wb, "item", item) rawset(wb, "spell", spell) rawset(wb, "roll", roll) rawset(wb, "equip", equip)
+end
+
 -- The coals of Majordomo's room: no route of anybody's goes over them.
 do
   local set
