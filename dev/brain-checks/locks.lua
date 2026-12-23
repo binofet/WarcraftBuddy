@@ -127,6 +127,21 @@ expect(memory.stop == 6 and memory.run.down[9319] == true, "after a restart insi
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 expect(said_has("taken up after a restart at stop 6") ~= nil, "and it says so", table.concat(said, " | "))
 
+-- 3b. A reload mid-run (memory kept, no woke yet: the code that sets it just
+-- loaded), and a kept run already finished: neither is taken up later. dga,
+-- 00:02: a reload at 22:14 inside left woke "inside"; the next run's start,
+-- an hour on, took up the run finished at 23:10 (stop 9 of 8) and ended.
+fresh("Joel") kept = { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 99, n = 1, down = { 9319 } } }
+memory = { run = { n = 1, at = 5, last_fight = 5, down = {} }, stop = 4 }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+decide(at_door(500))
+expect(memory.woke == "outside", "a reload with a run in memory is not a wake inside", tostring(memory.woke))
+fresh("Joel") kept = { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 99, n = 1, down = { 9319 } } }
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 20 do decide(at_door(tick + 600)) end
+expect(said_has("taken up") == nil and memory.stop < 99, "a kept run past its last stop is not taken up", tostring(memory.stop) .. " " .. table.concat(said, " | "))
+
 
 -- 4. The warrior's ghost above Blackrock Mountain's portal, the way down ending
 -- where it stands (22:55): after three minutes no nearer, the spirit healer.

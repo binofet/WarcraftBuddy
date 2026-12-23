@@ -637,6 +637,7 @@ local function resume(obs)
   memory.woke = "used"
   local d = wb.kept and (wb.kept() or {}).dungeon
   if type(d) ~= "table" or d.instance ~= party.instance or d.map ~= obs.map or type(d.stop) ~= "number" or d.stop <= 1 then return false end
+  if d.stop > #here.stops then return false end   -- a run that was finished: nothing to take up
   memory.run.n, memory.stop = d.n or memory.run.n, d.stop
   local names = {}
   for _, entry in ipairs(d.down or {}) do
@@ -667,6 +668,9 @@ end
 
 local function finish_run(obs)
   local r = memory.run
+  -- Its kept stop and bosses are done with: a later restart starts afresh.
+  local k = wb.kept and wb.kept()
+  if type(k) == "table" and k.dungeon then k.dungeon = nil wb.keep(k) end
   local parts = {}
   for why, n in pairs(r.mana_by or {}) do parts[#parts + 1] = { why = why, s = n / 4 } end
   table.sort(parts, function(a, b) return a.s > b.s end)
@@ -1843,7 +1847,11 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   -- Where a fresh process woke: inside, a run may be taken up (resume).
-  if memory.woke == nil and here then memory.woke = obs.map == here.map and "inside" or "outside" end
+  -- A run already in memory (a reload, not a restart) is not one to take up:
+  -- dga, 00:02, took up a run finished an hour before, and ended its own.
+  if memory.woke == nil and here then
+    memory.woke = obs.map == here.map and not (memory.run and memory.run.at) and "inside" or "outside"
+  end
   return think(obs)
 end
 
