@@ -1070,7 +1070,7 @@ local function lead_inside(obs, foes)
     -- What stands about his room is fetched to us, not only what walks by: two
     -- Molten Destroyers and an Annihilator 57 yards from Garr came into both
     -- fights (12:54, 13:02).
-    local function his(u) return is_boss(u.entry) or (u.x - stop.x) ^ 2 + (u.y - stop.y) ^ 2 < 40 ^ 2 end
+    local function his(u) return is_boss(u.entry) or (u.x - stop.x) ^ 2 + (u.y - stop.y) ^ 2 < (stop.own or 40) ^ 2 end
     local far, rest = field.pack(obs, 85, function(u) return skip(u) or his(u) end)
     for _, u in ipairs(far or {}) do if his(u) then far = nil break end end
     pack, others, with_him = far, rest, false
