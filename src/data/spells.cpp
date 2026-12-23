@@ -218,6 +218,18 @@ bool SpellData::lock_accepts(uint32_t lock_id, uint32_t lock_type) const {
   return false;
 }
 
+bool SpellData::lock_ways(uint32_t lock_id, LockWay out[8], uint32_t* count) const {
+  const uint8_t* r = locks_.records ? locks_.find(lock_id) : nullptr;
+  *count = 0;
+  if (!r) return false;
+  for (uint32_t i = 0; i < 8; ++i) {
+    uint32_t kind = u32_at(r, 1 + i);
+    if (kind != 1 && kind != 2) continue;
+    out[(*count)++] = LockWay{kind, u32_at(r, 9 + i), u32_at(r, 17 + i)};
+  }
+  return true;
+}
+
 std::string SpellData::label(uint32_t id) const {
   SpellInfo s;
   if (!find(id, &s)) return "";

@@ -76,6 +76,12 @@ class SpellData {
   bool hostile(uint32_t mine, uint32_t theirs) const;
   // Whether a lock (from an object's template) yields to this kind of opening.
   bool lock_accepts(uint32_t lock_id, uint32_t lock_type) const;
+  // The ways a lock opens, from Lock.dbc. kind 1: holding the item `index`; kind 2: the lock type
+  // `index` (1 lockpicking, 2 herbalism, 3 mining...) at skill `skill`. False when there is no such lock.
+  struct LockWay {
+    uint32_t kind = 0, index = 0, skill = 0;
+  };
+  bool lock_ways(uint32_t lock_id, LockWay out[8], uint32_t* count) const;
   // Every talent a class can take (class ids as the server numbers them, warrior 1).
   std::vector<TalentInfo> talents(uint32_t class_id) const;
   // A skill line's name and category (SkillLine.dbc): 11 a profession, 9 a secondary skill

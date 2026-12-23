@@ -127,4 +127,70 @@ expect(memory.stop == 6 and memory.run.down[9319] == true, "after a restart insi
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 expect(said_has("taken up after a restart at stop 6") ~= nil, "and it says so", table.concat(said, " | "))
 
+-- 3b. A reload mid-run (memory kept, no woke yet: the code that sets it just
+-- loaded), and a kept run already finished: neither is taken up later. dga,
+-- 00:02: a reload at 22:14 inside left woke "inside"; the next run's start,
+-- an hour on, took up the run finished at 23:10 (stop 9 of 8) and ended.
+fresh("Joel") kept = { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 99, n = 1, down = { 9319 } } }
+memory = { run = { n = 1, at = 5, last_fight = 5, down = {} }, stop = 4 }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+decide(at_door(500))
+expect(memory.woke == "outside", "a reload with a run in memory is not a wake inside", tostring(memory.woke))
+fresh("Joel") kept = { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 99, n = 1, down = { 9319 } } }
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 20 do decide(at_door(tick + 600)) end
+expect(said_has("taken up") == nil and memory.stop < 99, "a kept run past its last stop is not taken up", tostring(memory.stop) .. " " .. table.concat(said, " | "))
+
+-- 3c. Joel's warrior keeps tonight's run (stop 10; Bael'Gar, Angerforge,
+-- Argelmach, Flamelash down). No instance id or clock tells a reset BRD from
+-- it, so the world does: one of those bosses alive means a new instance.
+local JOEL = function() return { own_bars = true, dungeon = { instance = "brd", map = 230, stop = 10, n = 1, down = { 8983, 9016, 9033, 9156 } } } end
+fresh("Joel") kept = JOEL()
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 20 do decide(at_door(tick + 700)) end
+expect(memory.stop == 10, "taken up at stop 10", tostring(memory.stop))
+for tick = 21, 30 do
+  local o = at_door(tick + 700)
+  o.units[5] = { guid = "F13000000000232F", entry = 9016, name = "Bael'Gar", hostile = true, dead = false, is_player = false,
+                 x = o.x + 60, y = o.y, z = o.z, distance = 60, health = 9000, max_health = 9000, level = 57,
+                 unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
+  decide(o)
+end
+expect(memory.stop == 1 and next(memory.run.down) == nil and said_has("Bael'Gar stands alive: a new instance") ~= nil,
+       "a boss kept as down, alive: a new instance, the run afresh", tostring(memory.stop) .. " " .. table.concat(said, " | "))
+expect(kept.dungeon == nil and kept.own_bars == true, "the kept run dropped, own_bars kept", tostring(kept.dungeon) .. " " .. tostring(kept.own_bars))
+
+-- A minute outside, alive: the kept run is abandoned; own_bars stays.
+fresh("Joel") kept = JOEL()
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 300 do
+  local o = at_door(tick + 900)
+  o.map, o.time = 0, tick / 4
+  decide(o)
+end
+expect(kept.dungeon == nil and kept.own_bars == true, "a minute outside, alive: the kept run dropped, own_bars kept",
+       tostring(kept.dungeon) .. " " .. tostring(kept.own_bars))
+
+
+-- 4. The warrior's ghost above Blackrock Mountain's portal, the way down ending
+-- where it stands (22:55): after three minutes no nearer, the spirit healer.
+fresh("Joel") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke = "used"
+local healer_walk = 0
+wb.spawns = function(e) if e == 6491 then return { { x = -6863, y = -1537, z = 242 } } end return {} end
+wb.move_to = function(x, y) if x == -6863 then healer_walk = healer_walk + 1 end moves[#moves + 1] = { x = x, y = y } return true end
+for tick = 1, 800 do
+  local o = body(tick, -7189.3, -960.0, 0)
+  o.z, o.class, o.ghost, o.dead = 251.3, 1, true, true
+  o.corpse = { x = -7178.8, y = -970.0, z = 246.6, same_map = true, distance = 15, wait = 0 }
+  decide(o)
+end
+expect(said_has("to the spirit healer") ~= nil and healer_walk > 0, "a ghost three minutes no nearer goes to the spirit healer",
+       table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

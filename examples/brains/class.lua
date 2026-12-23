@@ -65,7 +65,7 @@ local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache, sight_cache = {}, {}, {}
-local casting_still, holding   -- Defined below M.fight and M.support's callers.
+local casting_still, holding, hold_for   -- Defined below M.fight and M.support's callers.
 local pet_fight          -- Defined further down, used by M.fight above it.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
@@ -196,15 +196,20 @@ local function settle()
       if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
       local f, wait = fact(last.spell), 8
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
-        wait = f and f.cooldown > 4 and math.min(f.cooldown, 60) * 4 or 8
+        -- Up to its whole cooldown: Sprint (five minutes) was refused nine
+        -- times in a quarter of an hour on wsg when this stopped at one.
+        wait = f and f.cooldown > 4 and math.min(f.cooldown, 300) * 4 or 8
       elseif last.reason == 22 then           -- its moment has not come (Overpower without a dodge): ask again soon
         wait = 40
       elseif last.reason == 9 then            -- aura bounced: a stronger one is there (Battle Shout, a higher rank)
         wait = 1200
-      elseif last.reason == 29 then           -- no weapon for it: disarmed. Every strike that wanted one waits it out.
-        memory.weapon = memory.weapon or {}
-        memory.weapon[last.spell] = true
-        for id in pairs(memory.weapon) do memory.shy[id] = { at = obs.tick, wait = 40 } end
+      elseif last.reason == 29 then           -- no weapon for it: disarmed. Every strike in arm's reach waits it out,
+        -- not only those already refused: warriors were refused once for each
+        -- of five strikes in turn (wsg, 22 Dec).
+        for _, s in pairs(book) do
+          local g = fact(s.id)
+          if g and g.range > 0 and g.range <= 6 then memory.shy[s.id] = { at = obs.tick, wait = 40 } end
+        end
         wait = 40
       elseif not PASSING[last.reason] then
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
@@ -300,6 +305,21 @@ function c.ahead(unit, seconds)
   return { unit.x + dx * scale, unit.y + dy * scale, unit.z + dz * scale }
 end
 
+-- A cast held back for where its target is going (range, the edge of reach):
+-- noted, so that a tick with nothing pressed closes in on it instead of
+-- standing (wsg, 22 Dec 23:15-23:30: casters stood 2-3 points more of the time
+-- after these holds came in). Always false, for c.cast to return.
+local function lately_walked()
+  return memory.walked ~= nil and obs.tick >= memory.walked and obs.tick - memory.walked < 4
+end
+
+function hold_for(unit, reach)
+  if not memory.held or memory.held.tick ~= obs.tick then
+    memory.held = { tick = obs.tick, guid = unit.guid, reach = reach, hostile = unit.hostile ~= false }
+  end
+  return false
+end
+
 local function begin(o, e)
   obs, enemy = o, e
   for k in pairs(aura_cache) do aura_cache[k] = nil end
@@ -317,7 +337,7 @@ local function begin(o, e)
   if memory.dist_tick ~= o.tick then
     memory.dist_was, memory.dist_now, memory.dist_tick = memory.dist_tick == o.tick - 1 and memory.dist_now or {}, {}, o.tick
     for _, u in ipairs(o.units) do
-      if u.is_player and u.hostile then memory.dist_now[u.guid] = u.distance end
+      if u.is_player then memory.dist_now[u.guid] = u.distance end
     end
     -- Where every moving player was last tick, to tell where it will be.
     memory.pos_was, memory.pos_now = memory.pos_tick == o.tick - 1 and memory.pos_now or {}, {}
@@ -498,7 +518,16 @@ function c.cast(name, target, opts)
   if unit and unit.hostile and unit.is_player and unit.moving and f.cast_time > 0 then
     local was = memory.dist_was and memory.dist_was[unit.guid]
     local reach = math.max(f.range, 5) - 0.5
-    if was and unit.distance > was + 0.2 and unit.distance + 5 * f.cast_time > reach then return false end
+    if was and unit.distance > was + 0.2 and unit.distance + 5 * f.cast_time > reach then return hold_for(unit, reach) end
+  end
+  -- A long cast at a player on the move near the edge of reach and not
+  -- coming our way: a step or two more and it lands out of range (wsg, 22
+  -- Dec 22:46-23:01: 11 casts refused 97 after they started, most at targets
+  -- that began to run after the press).
+  if unit and unit.is_player and unit.moving and f.cast_time >= 1.5 then
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5)
+    local was = memory.dist_was and memory.dist_was[unit.guid]
+    if unit.distance > 0.8 * reach and not (was and unit.distance < was - 0.1) then return hold_for(unit, reach) end
   end
   -- Where any player on the move will be when the cast ends, at the pace it
   -- went last tick (wsg, 22 Dec 22:18-22:33: casts and heals pressed at 16-33
@@ -507,7 +536,7 @@ function c.cast(name, target, opts)
   if unit and unit.is_player and unit.moving and f.cast_time > 0 and unit.x then
     local spot = c.ahead(unit, f.cast_time)
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
-    if spot and (spot[1] - obs.x) ^ 2 + (spot[2] - obs.y) ^ 2 > reach * reach then return false end
+    if spot and (spot[1] - obs.x) ^ 2 + (spot[2] - obs.y) ^ 2 > reach * reach then return hold_for(unit, reach) end
   end
   -- No line of sight to this unit in the last three seconds, and we have not
   -- moved since: nothing else at it either (47: heals went at the same
@@ -1041,6 +1070,17 @@ function M.fight(o, e)
   if c.waiting then return true end
   cls.fight(c)
   if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
+  -- Nothing pressed because a cast was held for where its target is going:
+  -- the wand at an enemy in its reach, or walk in, never stand.
+  local h = memory.held
+  if h and h.tick == obs.tick and memory.pressed_at ~= obs.tick and not obs.moving then
+    local u
+    for _, x in ipairs(obs.units) do if x.guid == h.guid then u = x end end
+    if u and not (h.hostile and c.wand(u)) and not lately_walked() then
+      wb.approach(u.guid, math.max(h.reach * 0.6, 5))
+      memory.walked = obs.tick
+    end
+  end
   return true
 end
 

@@ -118,6 +118,34 @@ local function recover(obs)
     if (not fighting and waited > 12) or waited > 240 then wb.release() end
     return
   end
+  -- The way to the body ends short (Blackrock Depths, 22:55: the ground maps
+  -- do not join Blackrock Mountain's upper floor to the portal below, and the
+  -- ghost stood 32 yards off and 76 above it, for good): the spirit healer.
+  local died = memory.died
+  if died.healer then
+    for _, unit in ipairs(obs.units) do
+      if unit.spirit_healer then
+        if unit.distance > 4 then
+          if not obs.moving then wb.approach(unit.guid, 3) end
+        elseif obs.tick - (died.asked or -99) > 20 then
+          died.asked = obs.tick
+          wb.spirit_healer(unit.guid)
+        end
+        return
+      end
+    end
+    local spot = wb.spawns and (wb.spawns(6491, 1) or {})[1]   -- a spirit healer
+    if spot and not obs.moving then wb.move_to(spot.x, spot.y, spot.z) end
+    return
+  end
+  local aim = obs.corpse and obs.corpse.same_map and obs.corpse or here.outside.door
+  local gap = field.gap(obs, aim)
+  if not died.best or gap < died.best - 2 or obs.tick < (died.best_at or 0) then died.best, died.best_at = gap, obs.tick end
+  if obs.tick - died.best_at > 720 then
+    died.healer = obs.tick
+    say(obs, string.format("no nearer the body in three minutes (%.0f yards): to the spirit healer", gap))
+    return
+  end
   -- A body inside is shown to us as lying at the door, sometimes on the ground
   -- above it. If one there cannot be taken back, it is inside.
   local tries = memory.died.tries or 0
@@ -526,6 +554,9 @@ local function unready(obs, yards, all, big)
     end
     if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
+      -- Who, and to which bar: the run's end says where the waiting went.
+      memory.mana_why = string.format("%s:%s%.0f", name, full and "boss" or big and "big" or h.role == "healer" and "heal" or "",
+                                      bar * 100)
       return name .. " out of mana"
     end
     if h.busy then return name .. " busy" end
@@ -559,8 +590,17 @@ end
 
 -- Units not to be pulled now: behind a shut door, or not to be walked to in a
 -- sensible distance (another floor, a wall).
+-- Places that fill again as fast as we empty them: not pulled within 40 yards.
+local function refilled(unit)
+  for _, c in ipairs(memory.run and memory.run.refill or {}) do
+    if (unit.x - c.x) ^ 2 + (unit.y - c.y) ^ 2 < 1600 then return true end
+  end
+  return false
+end
+
 local function skipped(obs)
   return function(unit)
+    if refilled(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
@@ -597,12 +637,14 @@ local function resume(obs)
   memory.woke = "used"
   local d = wb.kept and (wb.kept() or {}).dungeon
   if type(d) ~= "table" or d.instance ~= party.instance or d.map ~= obs.map or type(d.stop) ~= "number" or d.stop <= 1 then return false end
+  if d.stop > #here.stops then return false end   -- a run that was finished: nothing to take up
   memory.run.n, memory.stop = d.n or memory.run.n, d.stop
   local names = {}
   for _, entry in ipairs(d.down or {}) do
     memory.run.down[entry] = true
     for _, stop in ipairs(here.stops) do if stop.boss == entry then names[#names + 1] = stop.name end end
   end
+  memory.run.resumed = true
   say(obs, string.format("run %d taken up after a restart at stop %d of %d; down before it: %s", memory.run.n, d.stop, #here.stops,
                          #names > 0 and table.concat(names, ", ") or "none"))
   return true
@@ -616,8 +658,48 @@ local function start_run(obs)
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
 end
 
+-- A tick of waiting on someone's mana, by who and to what bar (unready).
+local function mana_by(obs)
+  local why = memory.mana_why
+  if not why then return end
+  local by = memory.run.mana_by or {}
+  memory.run.mana_by = by
+  by[why] = (by[why] or 0) + 1
+end
+
+-- The kept run dropped, what else is kept (own_bars) left as it is.
+local function drop_kept()
+  local k = wb.kept and wb.kept()
+  if type(k) == "table" and k.dungeon then k.dungeon = nil wb.keep(k) end
+end
+
+-- There is no instance id or wall clock to tell this instance from the one a
+-- kept run was in; the world tells. A boss we took up as down, standing alive,
+-- means a new instance: start the run afresh. (Joel's warrior keeps tonight's
+-- Blackrock Depths run; a restart inside a reset instance must not skip it.)
+local function new_instance(obs)
+  if not memory.run.resumed then return false end
+  for _, u in ipairs(obs.units) do
+    if memory.run.down[u.entry] and not u.dead and u.hostile then
+      say(obs, string.format("%s stands alive: a new instance, not the run kept; starting it afresh", u.name or tostring(u.entry)))
+      drop_kept()
+      memory.run.down, memory.run.resumed, memory.stop, memory.skip, memory.seen, memory.shut = {}, nil, 1, {}, {}, nil
+      return true
+    end
+  end
+  return false
+end
+
 local function finish_run(obs)
   local r = memory.run
+  -- Its kept stop and bosses are done with: a later restart starts afresh.
+  drop_kept()
+  local parts = {}
+  for why, n in pairs(r.mana_by or {}) do parts[#parts + 1] = { why = why, s = n / 4 } end
+  table.sort(parts, function(a, b) return a.s > b.s end)
+  local text = {}
+  for i, p in ipairs(parts) do if i <= 8 then text[#text + 1] = string.format("%s=%.0f", p.why, p.s) end end
+  if #text > 0 then say(obs, "mana waits (who:bar%=seconds): " .. table.concat(text, " ")) end
   say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4))
@@ -631,6 +713,12 @@ local function tally(obs)
       if memory.fought and memory.fought[unit.guid] then
         memory.fought[unit.guid] = nil
         count("kills")
+        -- Where it fell, and in which fight: a place that fills again (refills()).
+        local key = string.format("%d:%d", math.floor(unit.x / 5), math.floor(unit.y / 5))
+        local fell = memory.run.fell or {}
+        memory.run.fell = fell
+        fell[key] = fell[key] or {}
+        fell[key][memory.run.pulls or 0] = true
       end
       for _, stop in ipairs(here.stops) do
         if stop.boss == unit.entry and not down[unit.entry] then
@@ -799,6 +887,7 @@ local function opener(obs, d, lock)
   if obs.moving then wb.stop() return true end
   if l.wait and obs.tick >= l.wait and obs.tick - l.wait < 24 then return true end
   if (l.tries or 0) >= 3 then l.used = true return true end
+  if not camp.may_use(obs, object) then l.used = true return true end
   l.tries, l.wait = (l.tries or 0) + 1, obs.tick
   say(obs, "using " .. (object.name or lock.name or tostring(lock.entry)))
   wb.use_object(object.guid)
@@ -814,6 +903,103 @@ local function beyond(obs, door, place)
   local to_place, to_door = math.sqrt(px * px + py * py), math.sqrt(dx * dx + dy * dy)
   if to_door < 0.5 then return true end
   return to_place > to_door and (px * dx + py * dy) / (to_place * to_door) > 0.7
+end
+
+-- A scripted encounter of the kind "gauntlet" (instances.lua `encounters`),
+-- for the stops that name it: a place no group clears, crossed by doing what
+-- opens the way. Drink before it; inside, kill only the `targets`, let their
+-- `item` be looted (camp.carry uses it, whoever holds it), take the party to
+-- each object in `uses` until it is lit, then see that `opens` is open. What
+-- is on us is fought; nothing else is pulled. True while at it.
+local function gauntlet(obs, stop)
+  local key = stop.encounter
+  local e = here.encounters and here.encounters[key]
+  if not e or e.kind ~= "gauntlet" then return false end
+  memory.run.enc = memory.run.enc or {}
+  local g = memory.run.enc[key]
+  if not g then g = { phase = "before", killed = {}, at = obs.tick } memory.run.enc[key] = g end
+  if g.phase == "done" or g.phase == "failed" then return false end
+  local function fail(text)
+    g.phase = "failed"
+    say(obs, e.name .. ": " .. text .. "; leaving the stops behind it")
+    while here.stops[memory.stop] and here.stops[memory.stop].encounter == key do memory.stop = memory.stop + 1 end
+    return false
+  end
+  local function object(entry) for _, o in ipairs(obs.objects) do if o.entry == entry then return o end end end
+  for _, entry in ipairs(e.opens or {}) do
+    local door = object(entry)
+    if door and not door.ready then g.phase = "done" say(obs, e.name .. ": the way on is open") return false end
+  end
+  if obs.tick < g.at or obs.tick - g.at > 4800 then return fail("twenty minutes and the way is not open") end
+  if g.phase == "before" then
+    if not near(obs, e.before, 6) then set_phase(obs, "walk") go(obs, e.before) return true end
+    memory.waited = obs.tick
+    set_phase(obs, "ready")
+    if obs.moving then wb.stop() end
+    if unready(obs, 30) or camp.consume(obs, true) then return true end   -- everyone full before it
+    g.phase = "targets"
+    say(obs, string.format("%s: in, for %d %s; nobody stops to drink inside", e.name, e.need or 1, e.item_name or "of what opens it"))
+  end
+  if camp.carry(obs) or camp.loot(obs) then return true end
+  if g.phase == "targets" then
+    for _, u in ipairs(obs.units) do if e.targets[u.entry] and u.dead then g.killed[u.guid] = true end end
+    local n = 0
+    for _ in pairs(g.killed) do n = n + 1 end
+    if n >= (e.need or 1) then
+      g.looting = g.looting or obs.tick
+      if obs.tick - g.looting < 40 then return true end   -- ten seconds for the others to loot
+      g.phase, g.i = "uses", 1
+      say(obs, string.format("%s: %d %s down; to the %s", e.name, n, "of what carries it", "objects"))
+      return true
+    end
+    local best
+    for _, u in ipairs(obs.units) do
+      if e.targets[u.entry] and u.hostile and not u.dead and (not best or u.distance < best.distance) then best = u end
+    end
+    if best then set_phase(obs, "walk") go(obs, best) return true end   -- the fight starts when it sees us
+    -- None in sight: where they stand, nearest first.
+    if not g.spots then
+      g.spots = {}
+      for entry in pairs(e.targets) do
+        for _, p in ipairs(wb.spawns and wb.spawns(entry, 8) or {}) do g.spots[#g.spots + 1] = { x = p.x, y = p.y, z = p.z } end
+      end
+    end
+    local spot
+    for _, p in ipairs(g.spots) do
+      if not p.done then
+        if near(obs, p, 8) then p.done = true elseif not spot or field.gap(obs, p) < field.gap(obs, spot) then spot = p end
+      end
+    end
+    if not spot then return fail(string.format("%d of %d found and killed, no more where they stand", n, e.need or 1)) end
+    set_phase(obs, "walk")
+    go(obs, spot)
+    return true
+  end
+  if g.phase == "uses" then
+    local u = e.uses[g.i]
+    if not u then g.phase, g.wait = "opens", obs.tick return true end
+    local o = object(u.entry)
+    if o and not o.ready then
+      say(obs, string.format("%s: %s lit", e.name, o.name or tostring(u.entry)))
+      g.i, g.wait = g.i + 1, nil
+      return true
+    end
+    if not near(obs, u, 6) then set_phase(obs, "walk") go(obs, u) return true end
+    if obs.moving then wb.stop() end
+    set_phase(obs, "ready")
+    g.wait = g.wait or obs.tick
+    if obs.tick - g.wait > 120 then
+      return fail(string.format("%s stays unlit after half a minute by it (nobody holds the %s, or using it does not light it)",
+                                (o and o.name) or tostring(u.entry), e.item_name or "item"))
+    end
+    return true
+  end
+  if g.phase == "opens" then
+    set_phase(obs, "ready")
+    if obs.tick - g.wait > 80 then return fail("all lit, and the way on stays shut") end
+    return true
+  end
+  return false
 end
 
 -- A door that stayed shut: what lies behind it is left, the route goes on.
@@ -879,6 +1065,12 @@ local function doors(obs)
       return true
     end
     if obs.moving then wb.stop() return true end
+    local may, wants = camp.may_use(obs, best)
+    if not may then   -- locked, and we have neither key nor skill: no click to see if it gives
+      d.tried[best.guid] = true
+      say(obs, string.format("%s is locked (it wants %s); we have neither, not using it", best.name or best.entry, wants))
+      return true
+    end
     d.clicks = (d.clicks or 0) + 1
     d.tried[best.guid], d.wait, d.walk = best.guid ~= d.guid or d.clicks >= 3, obs.tick, 0
     say(obs, "trying " .. (best.name or best.entry))
@@ -913,6 +1105,11 @@ local function chore(obs, stop)
     return true
   end
   if obs.moving then wb.stop() return true end
+  local may, wants = camp.may_use(obs, object)
+  if not may then
+    say(obs, string.format("cannot do %s: it is locked, it wants %s", stop.name, wants))
+    return false
+  end
   t.tries, t.at = t.tries + 1, obs.tick
   if stop.take then wb.use_object(object.guid) else wb.use_item(held.guid, object.guid) end
   return true
@@ -1038,6 +1235,7 @@ end
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
+  if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
   if #foes > 0 then return lead_fight(obs, foes) end
   if memory.fighting then
@@ -1057,6 +1255,8 @@ local function clear(obs, foes, goal)
     set_phase(obs, "ready")
   end
   field.crumb(obs)
+  local enc_stop = not goal and here.stops[memory.stop]
+  if enc_stop and enc_stop.encounter and gauntlet(obs, enc_stop) then return end
 
   -- On the way to fetch a pack.
   if memory.phase == "pull" then
@@ -1090,6 +1290,36 @@ local function clear(obs, foes, goal)
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
   local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
+  -- One standing where we killed in two fights before: the place fills again
+  -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
+  -- where the last ones fell, three lots fifteen yards apart; a pull grew to 12
+  -- and wiped us). We pull nothing there, and leave the stops beyond it.
+  -- A stop with a scripted encounter: its own rules, and nothing in its area is pulled.
+  local enc = stop and stop.encounter and here.encounters and here.encounters[stop.encounter]
+  if pack and enc and enc.area and (pack[1].x - enc.area.x) ^ 2 + (pack[1].y - enc.area.y) ^ 2 < enc.area.r ^ 2 then pack = nil end
+  if pack and obs.map == here.map and not goal and not enc then
+    local u = pack[1]
+    local cell = (memory.run.fell or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))]
+    local fights = 0
+    for _ in pairs(cell or {}) do fights = fights + 1 end
+    if fights >= 2 then
+      memory.run.refill = memory.run.refill or {}
+      table.insert(memory.run.refill, { x = u.x, y = u.y })
+      local at = here.stops[memory.stop]
+      say(obs, string.format("refilling: %s stands where we killed in %d fights (%.0f %.0f); not pulling there, going on past stop %d%s",
+                             u.name or tostring(u.entry), fights, u.x, u.y, memory.stop, at and (": " .. at.name) or ""))
+      memory.stop = memory.stop + 1
+      return
+    end
+  end
+  local beyond_refill = stop and not goal and obs.map == here.map and not enc
+  for _, c in ipairs(beyond_refill and memory.run.refill or {}) do
+    if beyond(obs, c, stop) then
+      say(obs, string.format("stop %d (%s) lies past a place that fills again; going on", memory.stop, stop.name))
+      memory.stop = memory.stop + 1
+      return
+    end
+  end
   -- The rogue on its way to sap somebody is not a straggler.
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   if why then
@@ -1108,7 +1338,7 @@ local function clear(obs, foes, goal)
     end
     if obs.moving then wb.stop() end
     if camp.consume(obs, boss_near(obs)) then return end
-    if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
+    if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
     if obs.tick - memory.since > 240 and obs.tick % 120 == 0 then say(obs, "waiting: " .. why) end
     return combat.upkeep(obs)
   end
@@ -1133,7 +1363,7 @@ local function clear(obs, foes, goal)
       local why = unready(obs, 30, false, true)
       if why then
         memory.big_wait = (memory.big_wait or 0) + 1
-        if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
+        if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
         memory.waited = obs.tick 
         if memory.big_wait == 1 then say(obs, string.format("waiting before a pull of %d: %s", expect, why)) end
         if memory.big_wait < 480 then
@@ -1503,6 +1733,7 @@ function decide(obs)
   if combat.rolls then combat.rolls(obs) end
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
+  if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
@@ -1640,7 +1871,27 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   -- Where a fresh process woke: inside, a run may be taken up (resume).
-  if memory.woke == nil and here then memory.woke = obs.map == here.map and "inside" or "outside" end
+  -- A run already in memory (a reload, not a restart) is not one to take up:
+  -- dga, 00:02, took up a run finished an hour before, and ended its own.
+  if memory.woke == nil and here then
+    memory.woke = obs.map == here.map and not (memory.run and memory.run.at) and "inside" or "outside"
+  end
+  -- A minute outside the instance, alive and on no corpse run: the kept run is
+  -- abandoned (hearthed out, taken elsewhere). The instance may reset; a later
+  -- restart inside starts afresh.
+  if here and obs.map ~= here.map and not (obs.dead or obs.ghost or memory.died) then
+    memory.outside_since = memory.outside_since or obs.time
+    if obs.time - memory.outside_since > 60 and not memory.kept_dropped then
+      local d = wb.kept and (wb.kept() or {}).dungeon
+      if type(d) == "table" then
+        wb.log("dungeon: a minute outside, alive: the kept run is dropped")
+        drop_kept()
+      end
+      memory.kept_dropped = true
+    end
+  else
+    memory.outside_since, memory.kept_dropped = nil, nil
+  end
   return think(obs)
 end
 

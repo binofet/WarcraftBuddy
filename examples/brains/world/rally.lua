@@ -8,6 +8,7 @@
 --   rally.defends = true                -- this character answers calls (default false: it only calls)
 --   if rally.step(obs) then return end  -- every tick, before the day's work: true while answering
 --   rally.heard(peer, text)             -- from on_message (returns true when the message was rally's)
+--   rally.refuge = function(obs) return place end   -- where to run to (its guards, its inn); optional
 --
 -- How it travels: the peer bus (wb.tell), our own characters only, same faction
 -- only. A directory of who is who comes from each one's kept table (k.rally:
@@ -15,15 +16,23 @@
 --
 -- The protocol, one call:
 --   1. the caller:   "rally help <id> <map> <x> <y> <attackers> <highest> <level>"   to every defender of its faction
---   2. a defender:   "rally coming <id> <yards>"                                     if it may and can
---   3. the caller:   "rally you <id>" to the nearest few, after two seconds of offers
+--   2. a defender:   "rally coming <id> <yards> <level>"                             if it may and can
+--   3. the caller, after two seconds of offers, one plan:
+--        fight: the nearest few with the caller at least match the attackers (count and levels):
+--                    "rally you <id>" to each
+--        run:   they do not, or none offered: the caller runs to its refuge (memory.rally.run, for
+--               life.lua's flee) and those few meet it there: "rally meet <id> <map> <x> <y>"
 --   4. a chosen one rides there, fights the enemy players round the place, and:
 --                    "rally where <id> <map> <x> <y>" from the caller every 20 s while still attacked (it may be running)
 --                    "rally there <id>" on arrival, "rally done <id> <won|left|dead>" at the end
+--   5. the caller, once per call, when it dies, or when no enemy player is on it for 20 s, or after
+--      three minutes: "rally end <id>" to those coming, and the log line
+--      "rally: outcome <id> plan=<fight|run|alone> attackers=N coming=N arrived=N defenders_dead=N caller=<lived|died>"
 --
 -- Caps, so the world does not empty and nothing is abandoned:
 --   a call:     at most once a minute; asks for attackers + 1, at most 4
---   an answer:  within 800 yd; level from the highest attacker - 2 to the caller + 10;
+--   an answer:  within 800 yd; never against an attacker 3 or more levels over the defender,
+--               nor from more than 10 levels over the caller;
 --               at most once in five minutes; never from a battleground, a dungeon
 --               or a party with a person in it; never in a fight or under 60% health;
 --               no chase beyond 150 yd of the place; three minutes at most.
@@ -52,6 +61,7 @@ local last                      -- The latest observation, for messages between 
 
 local function store()
   memory.rally = memory.rally or { n = 0, offers = {}, said = {}, stat = { calls = 0, answered = 0, arrived = 0, lived = 0, offered = 0 } }
+  memory.rally.stat.lived = memory.rally.stat.lived or 0
   return memory.rally
 end
 
@@ -92,7 +102,10 @@ local function scan(obs, s)
     return
   end
   if name ~= me() then
-    local k = wb.kept(name)
+    -- The small shared file first (a few hundred bytes); the big one only for a
+    -- character on an older harness that has none.
+    local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
+    if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
     local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
     if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
   end
@@ -103,8 +116,14 @@ local function publish(obs, s)
   if not (rawget(wb, "keep") and rawget(wb, "kept")) then return end
   if s.published and obs.tick - s.published < 240 and obs.tick >= s.published then return end
   s.published = obs.tick
-  local k = wb.kept()
-  k.rally = { faction = side(obs.race), level = obs.level, map = obs.map, defends = M.defends == true }
+  local entry = { faction = side(obs.race), level = obs.level, map = obs.map, defends = M.defends == true }
+  if rawget(wb, "keep_shared") and rawget(wb, "kept_shared") then   -- What others read: the small file.
+    local shared = wb.kept_shared() or {}
+    shared.rally = entry
+    wb.keep_shared(shared)
+  end
+  local k = wb.kept()                              -- And the big one, for readers on an older harness.
+  k.rally = entry
   wb.keep(k)
 end
 
@@ -118,21 +137,54 @@ local function call(obs, s)
   if c and c.picking and obs.tick - c.sent >= OFFERS then
     table.sort(c.offers, function(a, b) return a.yards < b.yards end)
     c.chosen = {}
+    local count, levels = 1, obs.level              -- The caller counts on its own side.
     for i = 1, math.min(c.need, #c.offers) do
       c.chosen[#c.chosen + 1] = c.offers[i].name
-      wb.tell(c.offers[i].name, "rally you " .. c.id)
+      count, levels = count + 1, levels + (c.offers[i].level or 0)
+    end
+    local refuge = M.refuge and M.refuge(obs)
+    if #c.chosen > 0 and count >= c.foes and levels >= c.total then
+      c.plan = "fight"
+      tell_all(c.chosen, "rally you " .. c.id)
+    elseif refuge and (not refuge.map or refuge.map == obs.map) then
+      c.plan = "run"                               -- Not enough to win here: to the guards, and meet there.
+      s.run = { x = refuge.x, y = refuge.y, z = refuge.z, map = obs.map, name = refuge.name }
+      tell_all(c.chosen, string.format("rally meet %s %d %.0f %.0f", c.id, obs.map, refuge.x, refuge.y))
+    else
+      c.plan = #c.chosen > 0 and "fight" or "alone"
+      tell_all(c.chosen, "rally you " .. c.id)
     end
     c.picking = nil
-    wb.log(string.format("rally: call %s, %d offered, %d coming: %s", c.id, #c.offers, #c.chosen, table.concat(c.chosen, ", ")))
+    wb.log(string.format("rally: call %s, %d offered, %d coming, plan %s: %s", c.id, #c.offers, #c.chosen, c.plan,
+      table.concat(c.chosen, ", ")))
+  end
+  -- 5: the call's end, once, whatever came of it.
+  if c and not c.picking and not c.ended then
+    local over
+    if obs.dead or obs.ghost then over = "died"
+    elseif obs.tick - c.sent > LONGEST then over = "lived"
+    elseif #attackers(obs) == 0 and not obs.in_combat then
+      c.calm = c.calm or obs.tick
+      if obs.tick - c.calm >= QUIET then over = "lived" end
+    else
+      c.calm = nil
+    end
+    if over then
+      c.ended, s.run = obs.tick, nil
+      if over == "lived" then s.stat.lived = s.stat.lived + 1 end
+      tell_all(c.chosen, "rally end " .. c.id)
+      wb.log(string.format("rally: outcome %s plan=%s attackers=%d coming=%d arrived=%d defenders_dead=%d caller=%s",
+        c.id, c.plan or "fight", c.foes or 0, #(c.chosen or {}), c.arrived or 0, c.dead or 0, over))   -- (a call from before #190 has no plan)
+    end
   end
   -- Running (life.lua flees toward the guards): where we are now, every 20 s while attacked.
-  if c and c.chosen and #c.chosen > 0 and not obs.dead and not obs.ghost and obs.tick - (c.moved or c.sent) >= MOVED
+  if c and c.plan == "fight" and #c.chosen > 0 and not c.ended and not obs.dead and not obs.ghost and obs.tick - (c.moved or c.sent) >= MOVED
      and obs.tick - c.sent < LONGEST and #attackers(obs) > 0 then
     c.moved = obs.tick
     tell_all(c.chosen, string.format("rally where %s %d %.0f %.0f", c.id, obs.map, obs.x, obs.y))
   end
-  if c and not c.picking and obs.tick - c.sent > LONGEST + 240 then
-    s.call = nil                                   -- Long over: its outcome was told.
+  if c and c.ended and obs.tick - c.ended > 240 then
+    s.call = nil                                   -- Long over: late news of its defenders is in.
   end
   if obs.dead or obs.ghost or not WORLD[obs.map] then return end
   local foes = attackers(obs)
@@ -142,11 +194,13 @@ local function call(obs, s)
   local outmatched = #foes >= 2 or high >= obs.level + 3 or obs.health < 0.5 * obs.max_health or total >= 1.5 * obs.level
   if not outmatched then return end
   if s.called_at and obs.tick - s.called_at < CALL_EVERY and obs.tick >= s.called_at then return end
+  if s.call and not s.call.ended then return end  -- One call at a time.
   local dir = directory(obs, s)
   if #dir == 0 then return end
   s.called_at, s.n = obs.tick, s.n + 1
   local id = me() .. ":" .. s.n
-  s.call = { id = id, sent = obs.tick, need = math.min(#foes + 1, MOST), offers = {}, picking = true, arrived = 0 }
+  s.call = { id = id, sent = obs.tick, need = math.min(#foes + 1, MOST), offers = {}, picking = true, arrived = 0,
+             foes = #foes, total = total }
   s.stat.calls = s.stat.calls + 1
   tell_all(dir, string.format("rally help %s %d %.0f %.0f %d %d %d", id, obs.map, obs.x, obs.y, #foes, high, obs.level))
 end
@@ -155,6 +209,7 @@ end
 local function free(obs, s)
   if not M.defends or obs.dead or obs.ghost or obs.in_combat or not WORLD[obs.map] then return false end
   if obs.health < 0.6 * obs.max_health then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- Resurrection Sickness
   if s.answer or (s.answered_at and obs.tick - s.answered_at < ANSWER_EVERY and obs.tick >= s.answered_at) then return false end
   for _, m in ipairs(obs.party or {}) do
     if m.name and wb.is_ours and not wb.is_ours(m.name) then return false end    -- a person's party: theirs
@@ -176,19 +231,27 @@ function M.heard(peer, text)
     if yards > REACH then return true end
     s.offer = { id = id, peer = peer, map = map, x = x, y = y, at = obs.tick }
     s.stat.offered = s.stat.offered + 1
-    wb.tell(peer, string.format("rally coming %s %.0f", id, yards))
+    wb.tell(peer, string.format("rally coming %s %.0f %d", id, yards, obs.level))
   elseif word == "coming" then
     local c = s.call
     if c and c.id == id and c.picking then
-      c.offers[#c.offers + 1] = { name = peer, yards = tonumber(string.match(text, "(%S+)$")) or REACH }
+      local yards, level = string.match(text, "^rally coming %S+ (%S+) ?(%d*)")
+      c.offers[#c.offers + 1] = { name = peer, yards = tonumber(yards) or REACH, level = tonumber(level) or 0 }
     end
-  elseif word == "you" and obs then
+  elseif (word == "you" or word == "meet") and obs then
     local o = s.offer
     if o and o.id == id and free(obs, s) then
       s.answer = { id = id, peer = o.peer, map = o.map, x = o.x, y = o.y, z = obs.z, at = obs.tick }
+      if word == "meet" then                       -- At the caller's refuge: wait there for it.
+        local map, x, y = string.match(text, "^rally meet %S+ (%d+) (%S+) (%S+)")
+        if tonumber(map) == o.map and tonumber(x) and tonumber(y) then
+          s.answer.x, s.answer.y, s.answer.hold = tonumber(x), tonumber(y), true
+        end
+      end
       s.offer, s.answered_at = nil, obs.tick
       s.stat.answered = s.stat.answered + 1
-      wb.log(string.format("rally: answering %s's call, %.0f yd", o.peer, apart(obs, o)))
+      wb.log(string.format("rally: answering %s's call (%s), %.0f yd", o.peer, word == "meet" and "meet at its refuge" or "fight",
+        apart(obs, s.answer)))
     end
   elseif word == "where" then
     local a = s.answer
@@ -203,13 +266,10 @@ function M.heard(peer, text)
     if c and c.id == id then c.arrived = c.arrived + 1 end
   elseif word == "done" then
     local c = s.call
-    if c and c.id == id and not c.told then
-      c.told = true
-      local alive = obs and not obs.dead and not obs.ghost
-      if alive then s.stat.lived = s.stat.lived + 1 end
-      wb.log(string.format("rally: call %s: %d arrived, %s, we %s", id, c.arrived, string.match(text, "(%S+)$") or "?",
-        alive and "lived" or "died"))
-    end
+    if c and c.id == id and string.match(text, "(%S+)$") == "dead" then c.dead = (c.dead or 0) + 1 end
+  elseif word == "end" then
+    local a = s.answer
+    if a and a.id == id then a.ended = true end
   end
   return true
 end
@@ -225,6 +285,7 @@ local function answer(obs, s)
   end
   if obs.dead or obs.ghost then finish("dead") return false end
   if obs.map ~= a.map or obs.tick - a.at > LONGEST or obs.tick < a.at then finish("left") return false end
+  if a.ended and not obs.in_combat then finish(a.arrived and "won" or "left") return false end   -- The caller's call is over.
   local enemy
   for _, u in ipairs(obs.units or {}) do
     if u.is_player and u.hostile and not u.dead and apart(u, a) < 60 and (not enemy or u.distance < enemy.distance) then enemy = u end
@@ -246,6 +307,10 @@ local function answer(obs, s)
     a.quiet = nil
     if near > LEASH then finish("left") return false end
     combat.fight(obs, enemy)
+    return true
+  end
+  if a.hold then                                   -- Waiting at the refuge till the caller's call ends.
+    if obs.moving then wb.stop() end
     return true
   end
   a.quiet = a.quiet or obs.tick

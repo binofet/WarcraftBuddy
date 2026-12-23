@@ -116,7 +116,9 @@ function M.fight(c)
   -- Both leaps want it in front of us; on a bent route it often is not yet.
   local ahead = math.abs(e.bearing or 0) < 1
   if c.dist >= 8 then
-    if not o.in_combat and ahead then
+    -- A player running off is further when the server takes the press: Charge
+    -- pressed at 24 yards was refused out of range at 27 (wsg, 22 Dec).
+    if not o.in_combat and ahead and not (e.moving and e.is_player and c.dist > 21) then
       if from(c, "Battle Stance", "Charge", e, NOW) then return true end
     elseif o.in_combat and c.dist <= 24 and c.ready("Intercept") and trained("Stance Mastery") and c.ready("Bloodrage") and c.power < 100 and c.hp > 0.4 then
       return c.cast("Bloodrage", nil, NOW)
@@ -168,6 +170,9 @@ end
 function M.spare(c, e, crowd)
   local o = c.obs
   if c.power < 600 or c.dist > 5 then return false end
+  -- Queued even at a target on the move: if the swing never comes, the strike
+  -- is interrupted at no cost (no rage, no global cooldown), and holding it
+  -- back cost landed strikes (wsg and lab2, 22 Dec).
   if memory.swung and o.tick >= memory.swung and o.tick - memory.swung < 12 then return false end
   if (crowd and c.cast("Cleave", e, NEXT_SWING)) or c.cast("Heroic Strike", e, NEXT_SWING) then
     memory.swung = o.tick

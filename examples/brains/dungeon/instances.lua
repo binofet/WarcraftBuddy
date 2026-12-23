@@ -65,6 +65,18 @@ M.instances.brd = {
     -- Lock, 112 yards off: Lock.dbc 680 takes the Shadowforge Key or Lockpicking 250.
     locks = { [157923] = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
                            key = 11000, key_name = "the Shadowforge Key", pick = 250 } },
+    -- The Lyceum, before Magmus: Anvilrage Reservists stand again as fast as
+    -- they fall (22:55, one wipe). A group does not clear it: it kills the two
+    -- Shadowforge Flame Keepers (9956), each dropping a Shadowforge Torch
+    -- (11885, 94%), lights the two Shadowforge Braziers with it (lock 799: the
+    -- torch in the bags), and the Golem Room doors to Magmus open.
+    encounters = { lyceum = { kind = "gauntlet", name = "the Lyceum",
+      before = { x = 1305, y = -322, z = -92 },          -- by the Lyceum door (170558), outside the hall
+      area = { x = 1360, y = -450, r = 130 },
+      targets = { [9956] = "Shadowforge Flame Keeper" },
+      item = 11885, item_name = "Shadowforge Torch", need = 2,
+      uses = { { entry = 174744, x = 1330.1, y = -508.9, z = -88.9 }, { entry = 174745, x = 1431.1, y = -508.9, z = -88.9 } },
+      opens = { 170573, 170574 } } },
   outside = { map = 0, door = { x = -7176.6, y = -937.7, z = 170 }, meet = { x = -7190, y = -931, z = 168 } },
   exit = { x = 456.9, y = 34.1, z = -68.1 },
   stops = {
@@ -77,8 +89,8 @@ M.instances.brd = {
     { boss = 9033, name = "General Angerforge", x = 652.4, y = 21.4, z = -60.0 },
     { boss = 8983, name = "Golem Lord Argelmach", x = 846.8, y = 16.3, z = -53.6 },
     { boss = 9156, name = "Ambassador Flamelash", x = 1009.8, y = -239.0, z = -61.3 },
-    { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 },
-    { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 },
+    { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 , encounter = "lyceum" },
+    { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 , encounter = "lyceum" },
   },
 }
 

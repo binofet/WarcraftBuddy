@@ -2254,6 +2254,34 @@ class LuaBrain final : public Brain {
     push_ids(L, o->quest_items, 6, "quest_items");
     return 1;
   }
+  // wb.lock(object entry) -> how that object opens, from the server's own description of it and the
+  // client's Lock.dbc; nil while the object is unknown (never seen) or the data is missing.
+  // {id = lock id (0: no lock), ways = {{item = id} | {lock_type = n, skill = needed}, ...}}.
+  // An empty `ways` with id > 0 opens for nobody by hand (a script opens it). The server opens
+  // doors and buttons on a bare click; the real client refuses without a way. So must a policy.
+  static int l_lock(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const ObjectName* o = Names::get().object(static_cast<uint32_t>(luaL_checknumber(L, 1)));
+    if (!o) return 0;
+    uint32_t id = o->lock(), count = 0;
+    SpellData::LockWay ways[8];
+    if (id && (!brain->context_.spells || !brain->context_.spells->lock_ways(id, ways, &count))) return 0;
+    lua_createtable(L, 0, 2);
+    set(L, "id", static_cast<double>(id));
+    lua_createtable(L, static_cast<int>(count), 0);
+    for (uint32_t i = 0; i < count; ++i) {
+      lua_createtable(L, 0, 2);
+      if (ways[i].kind == 1) {
+        set(L, "item", static_cast<double>(ways[i].index));
+      } else {
+        set(L, "lock_type", static_cast<double>(ways[i].index));
+        set(L, "skill", static_cast<double>(ways[i].skill));
+      }
+      lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    lua_setfield(L, -2, "ways");
+    return 1;
+  }
   static int l_spell(lua_State* L) {  // wb.spell(id) -> facts from the client data, or nil.
     LuaBrain* brain = self(L);
     SpellInfo info;
@@ -2387,7 +2415,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"outdoors", l_outdoors}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},

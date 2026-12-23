@@ -38,6 +38,8 @@ end
 local function raptor(c, e)
   local tick = c.obs.tick
   if memory.swung and tick >= memory.swung and tick - memory.swung < 14 then return false end
+  -- Queued even at a target on the move: an interrupted Raptor Strike costs
+  -- nothing, and holding it back halved those that landed (lab2, 22 Dec).
   if not c.cast("Raptor Strike", e, NEXT_SWING) then return false end
   memory.swung = tick
   return true

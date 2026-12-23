@@ -2063,6 +2063,19 @@ static void test_spell_data() {
   CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&
         spells->hostile(2, 12) && !spells->hostile(1, 0));
   CHECK(spells->lock_accepts(43, 13) && !spells->lock_accepts(43, 17) && spells->lock_accepts(1479, 17));
+  {  // Lock.dbc as wb.lock gives it: the Shadowforge Lock (key 11000 or Lockpicking 250), a brazier (the torch).
+    SpellData::LockWay ways[8];
+    uint32_t n = 0;
+    CHECK(spells->lock_ways(680, ways, &n) && n == 5);   // The key, Lockpicking 250, and three scripted kinds.
+    bool key = false, pick = false;
+    for (uint32_t i = 0; i < n; ++i) {
+      key = key || (ways[i].kind == 1 && ways[i].index == 11000);
+      pick = pick || (ways[i].kind == 2 && ways[i].index == 1 && ways[i].skill == 250);
+    }
+    CHECK(key && pick);
+    CHECK(spells->lock_ways(799, ways, &n) && n == 1 && ways[0].kind == 1 && ways[0].index == 11885);
+    CHECK(!spells->lock_ways(4000000, ways, &n) && n == 0);
+  }
   {  // Talents: three trees a class, rows that start at 0, prerequisites inside the class.
     for (uint32_t cls : {1u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 11u}) {
       std::vector<TalentInfo> all = spells->talents(cls);
