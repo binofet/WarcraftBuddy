@@ -138,6 +138,12 @@ local function town(obs)
       if rally then rally.about = nil end
     end
   end
+  -- A home taken before creature names were known is named by its entry
+  -- ("2352"), and rally's refuge and flee's lines say so: named again when known.
+  if s.inn and (not s.inn.name or string.match(s.inn.name, "^%d+$")) then
+    local named = inn_name(s.inn.entry)
+    if named and not string.match(named, "^%d+$") then s.inn.name = named keep_inn(s.inn) end
+  end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
   local n = residents_town(obs)

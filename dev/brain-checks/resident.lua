@@ -190,6 +190,11 @@ do
   decide(orc)
   expect(memory.resident.inn and memory.resident.inn.name == "Innkeeper Shay" and not memory.resident.home_done,
          "a home outside the residents' town is given up for it", memory.resident.inn and memory.resident.inn.name)
+  -- A home kept under its entry number (names not yet known) is named once they are.
+  memory.resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "2388" }, inn_checked = 2, home_done = true }
+  decide(orc)
+  expect(memory.resident.inn.name == "Innkeeper Shay" and kept.resident and kept.resident.inn and kept.resident.inn.name == "Innkeeper Shay",
+         "a home named by its entry is named again, and kept so", memory.resident.inn.name)
   wb.keep, wb.kept = real_keep, real_kept
   wb.services, wb.creature = real_services, real_creature
 end
