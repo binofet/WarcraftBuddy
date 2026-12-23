@@ -15,7 +15,10 @@
 -- has it; it keeps the same memory, so the two never ask twice.
 local M = {}
 local MAGE = 8
-local USES_MANA = { [2] = true, [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
+-- By class, not by the power shown: a druid in a form still drinks to rest,
+-- and hunters use mana (Muradin, 22 Dec: hunters walked to an innkeeper
+-- every few minutes for an hour and bought nothing).
+local USES_MANA = { [2] = true, [3] = true, [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
 
 -- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
 local holdings_obs, holdings_list
@@ -74,7 +77,7 @@ function M.ahead(obs)
   return "world"
 end
 function M.need(obs)
-  if not USES_MANA[obs.class] or obs.power_type ~= 0 then return 0 end
+  if not USES_MANA[obs.class] then return 0 end
   local need = NEED[M.ahead(obs)] or NEED.world
   local floor = memory.water_ahead
   if type(floor) == "number" and floor > need then need = math.floor(floor) end
@@ -393,7 +396,7 @@ end
 
 -- Out of a fight, with nothing more pressing: keep the water up.
 function M.keep(obs)
-  if obs.in_combat or obs.dead or obs.ghost or not USES_MANA[obs.class] or obs.power_type ~= 0 then return false end
+  if obs.in_combat or obs.dead or obs.ghost or not USES_MANA[obs.class] then return false end
   if obs.class == MAGE and known("Conjure Water") then return conjure(obs) end
   return buy(obs) or ask(obs)
 end
