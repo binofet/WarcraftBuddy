@@ -85,6 +85,22 @@ attacked(0.40)
 expect(memory.retreat and memory.anchor and memory.anchor.x == -20 and has("retreat fight: the healer at 40%; back to -20 0") and has("healer=40%"),
        "the healer at 40%: a retreat fight, back to the cleared ground", table.concat(said, " | "))
 expect((memory.run.dry_starts or 0) == 1 and (memory.run.retreats or 0) == 1, "counted: a dry start, a retreat", tostring(memory.run.dry_starts))
+-- 1b. One that comes three seconds after a fight's end is its tail: no
+-- retreat even with the healer at 30%, and not a dry start.
+local function tail_of(share)
+  base("Degdan")
+  memory.phase, memory.run = "ready", { n = 1, at = 0, last_fight = 9001 / 4 - 3, pulls = 5, down = {} }
+  memory.stop, memory.since, memory.cleared = 2, 1000, { x = -20, y = 0, z = 0 }
+  for tick = 1, 3 do
+    local o = obs_of(9000 + tick, "0000000000000300", 1)
+    foe(o, "F130000600000001", 3, o.guid)
+    party_of(o, share)
+    decide(o)
+  end
+end
+tail_of(0.30)
+expect(not memory.retreat and not has("retreat fight") and (memory.run.tails or 0) == 1 and (memory.run.dry_starts or 0) == 0,
+       "three seconds after a fight: its tail, no retreat, not a dry start", table.concat(said, " | "))
 attacked(0.80)
 expect(not memory.retreat and has("healer=80%") and not has("retreat fight"), "the healer at 80%: an ordinary fight", table.concat(said, " | "))
 
