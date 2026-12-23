@@ -7,7 +7,8 @@
 --                        in reach, or ask a mage of ours nearby when dry (a
 --                        person only in our party, once in ten minutes)
 --   water.need(obs)   -- how much to hold: more with a battleground or a
---                        dungeon ahead than for a walk in the world
+--                        dungeon ahead than for a walk in the world, and at
+--                        least memory.water_ahead when that is a number
 --   water.stock(obs)  -- how much it holds that it can drink
 -- Each returns true when it used the tick. The trade itself is Bolvar's from
 -- dungeon/camp.lua (water from the party's mage), lifted here so every group
@@ -59,18 +60,25 @@ end
 -- What is ahead, by where we have been: a character that has once been in a
 -- battleground stocks for the next one between matches (nothing can be bought
 -- in a match), a party of five for a dungeon. A policy may say better by
--- setting memory.water_ahead ("world", "battleground", "dungeon", "raid").
+-- setting memory.water_ahead: a name ("world", "battleground", "dungeon",
+-- "raid"), or a number, "hold at least this many" on top of the need (errands
+-- sets one when the nearest seller is far).
 local BATTLEGROUND = { [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }
 local NEED = { world = 20, battleground = 40, dungeon = 60, raid = 120 }
 function M.ahead(obs)
-  if BATTLEGROUND[obs.map] then memory.water_ahead = memory.water_ahead == "raid" and "raid" or "battleground" end
-  if memory.water_ahead then return memory.water_ahead end
+  local said = memory.water_ahead
+  if BATTLEGROUND[obs.map] then memory.water_mode = "battleground" end   -- kept apart, so a number set later does not wipe it
+  if type(said) == "string" and not (said ~= "raid" and BATTLEGROUND[obs.map]) then return said end
+  if memory.water_mode then return memory.water_mode end
   if #(obs.party or {}) >= 4 then return "dungeon" end
   return "world"
 end
 function M.need(obs)
   if not USES_MANA[obs.class] or obs.power_type ~= 0 then return 0 end
-  return NEED[M.ahead(obs)] or NEED.world
+  local need = NEED[M.ahead(obs)] or NEED.world
+  local floor = memory.water_ahead
+  if type(floor) == "number" and floor > need then need = math.floor(floor) end
+  return need
 end
 
 local function pending(obs)
