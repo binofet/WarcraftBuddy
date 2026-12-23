@@ -83,6 +83,7 @@ check "low ground: up to level 5 a route rounds ground two levels over us" "$her
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
+check "explore: no look among creatures far above us" "$here/explore.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
 check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/raid_tank.lua"
 check "another copy: out to be invited, never in without a group" "$here/astray.lua"
