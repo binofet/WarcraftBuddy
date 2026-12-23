@@ -147,6 +147,12 @@ end
 -- launch starts its cooldown. Sets c.free: the global cooldown has run out.
 local function settle()
   local last = obs.presses[1]
+  -- Out from under the roof that refused a mount: those spells may be asked for again.
+  local roof = memory.roof
+  if roof and ((obs.x - roof.x) ^ 2 + (obs.y - roof.y) ^ 2 > 900 or obs.tick < roof.at or obs.tick - roof.at > 1200) then
+    for spell in pairs(roof.spells) do memory.shy[spell] = nil end
+    memory.roof = nil
+  end
   -- Refused for being in the saddle (reason 64), whoever pressed it (the
   -- policy's food and drink too): get down, and the next press can land.
   if last and last.stage == "failed" and last.reason == 64 and last.id ~= memory.saddle_seen then
@@ -167,6 +173,15 @@ local function settle()
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
         memory.fails[last.spell] = n
         wait = math.min(8 * 2 ^ n, 1200)
+      end
+      -- Only outdoors (93): a mount or a travel form under a roof. Asking again
+      -- every two seconds is the refusal a watcher hears over and over. Not
+      -- again until we are 30 yards from here, or five minutes have gone.
+      if last.reason == 93 then
+        wait = 1200
+        memory.roof = memory.roof or { spells = {} }
+        memory.roof.x, memory.roof.y, memory.roof.at = obs.x, obs.y, obs.tick
+        memory.roof.spells[last.spell] = true
       end
       memory.shy[last.spell] = { at = obs.tick, wait = wait }
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
