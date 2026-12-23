@@ -808,6 +808,9 @@ function on_input(text)
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true
   elseif text == "pull" then memory.begun = true
+  elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until all are here
+    memory.resting, memory.begun, memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil, nil, nil
+    memory.run.at, memory.phase, memory.since, memory.changed = nil, "ready", memory.now_tick or 0, true
   elseif string.match(text, "^guest %a+$") then
     memory.guest = string.lower(string.match(text, "^guest (%a+)$"))
     if memory.guest == "none" then memory.guest = nil end

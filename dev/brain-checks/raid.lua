@@ -111,6 +111,18 @@ two.health = 50000
 for tick = 107, 108 do inside(tick, { one, two }, { in_combat = true }) end
 expect(memory.target == one.guid, "then the next", memory.target)
 
+-- Held: the old order is gone, and few inside do not go on.
+do
+  local all = members
+  on_input("hold")
+  members = { all[1], all[2], all[3], all[4] }
+  memory.heard, did = {}, {}
+  for tick = 109, 110 do inside(tick, {}) end
+  expect(memory.phase == "ready" and not memory.begun and not done("move"), "held, the leader waits for the raid", memory.phase)
+  on_input("pull")
+  members = all
+end
+
 -- The leader falls: it still names what to hit, and says when it is over.
 memory.phase, memory.target = "pull", nil
 for tick = 109, 110 do inside(tick, { a }, { dead = true, health = 0 }) end
