@@ -25,6 +25,9 @@ for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#
 -- seconds: worn down evenly, the healthiest first (Core Hound, five a pack).
 M.together = { [11671] = true }
 
+-- Fire does nothing to these (Flame Imp).
+M.fireproof = { [11669] = true }
+
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,

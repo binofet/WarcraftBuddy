@@ -395,6 +395,9 @@ local function crowd(obs, foes, tanks)
   local held = 0
   for _, u in ipairs(foes) do if tanks[u.target] then held = held + 1 end end
   if held < #foes * 0.6 then return false end
+  local proof = 0
+  for _, u in ipairs(foes) do if data.fireproof[u.entry] then proof = proof + 1 end end
+  if obs.class == 9 and proof > #foes / 2 then return false end   -- a warlock's rain is fire: shadow, one at a time
   local best, most
   for _, u in ipairs(foes) do
     local n = 0

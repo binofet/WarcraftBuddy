@@ -202,6 +202,27 @@ include("combat").fight = function() fought = fought + 1 end
 for tick = 1, 12 do memory.now = tick / 4 order("ready", "none") local o = look(tick, 8, { in_combat = true }) o.units = { foe(3, "m9", 60000) } decide(o) end
 expect(fought > 0, "a friend attacked out of the leader's sight is helped", fought)
 
+follower("Malsyn", 9, { "Shadow Bolt", "Rain of Fire" })
+do
+  local rained = 0
+  include("combat").fight = function() end
+  wb.cast_at = function() rained = rained + 1 return true end
+  local function try(entry)
+    rained = 0
+    for tick = 1, 12 do
+      memory.now = tick / 4
+      order("fight", "f130000000000001")
+      local o = look(tick, 9, { in_combat = true })
+      for i = 1, 7 do o.units[i] = foe(i, "m1", 9000, entry) end
+      decide(o)
+    end
+    return rained
+  end
+  expect(try(11669) == 0, "no rain of fire on what fire cannot hurt", rained)
+  memory.rained = nil
+  expect(try(12118) > 0, "but on others", rained)
+end
+
 -- Many that burn all near them: a rogue keeps back; and a refused rain for
 -- want of sight sends the mage closer. The raid's fire resistance is kept up.
 follower("Hoxsyn", 4, { "Sinister Strike" })
