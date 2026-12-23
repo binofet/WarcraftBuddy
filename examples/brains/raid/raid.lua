@@ -477,7 +477,7 @@ local function go_up(obs, u, s, second_side)
   local spots = s.rim and s.rim[r.side] or { s.stand }
   local spot = spots[r.i]
   -- Refused for range from there: the next spot along the rim.
-  if near(obs, spot, 3) and not obs.moving and (obs.tick - r.at >= 8 or obs.tick < r.at) then
+  if near(obs, spot, 7) and not obs.moving and (obs.tick - r.at >= 8 or obs.tick < r.at) then
     for _, p in ipairs(obs.presses or {}) do
       if p.stage == "failed" and p.reason == 97 and (p.age or 9) < 0.6 then
         r.i, r.at = r.i % #spots + 1, obs.tick
@@ -487,7 +487,11 @@ local function go_up(obs, u, s, second_side)
       end
     end
   end
-  if near(obs, spot, 1.2) or near(obs, spot, 3) and not obs.moving and obs.tick - r.at > 8 then
+  -- The ground ends short of the spot (3.8 yards, 14:45: both tanks walked on
+  -- the whole fight and struck nothing): where it ends is as near as one gets.
+  if obs.moving then r.still = nil else r.still = r.still or obs.tick end
+  local ends = r.still and obs.tick - r.still > 5 and near(obs, spot, 7)
+  if near(obs, spot, 1.2) or ends then
     if obs.moving then stand(obs) end
     u.distance = math.min(u.distance, 3)
     return false
