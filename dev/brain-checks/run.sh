@@ -75,4 +75,5 @@ check "kin: deadly quests shared in the small file, one sibling a tick" "$here/k
 check "flee: three to one, rally says run, a defender stands" "$here/flee.lua"
 check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
+check "warsong: both flags out, the carrier hides, one healer stays, hunters storm together" "$here/warsong.lua"
 exit $bad
