@@ -559,7 +559,15 @@ local function unready(obs, yards, all, big)
                                       bar * 100)
       return name .. " out of mana"
     end
-    if h.busy then return name .. " busy" end
+    -- One drinking who already stands at the bar we would hold them to is not
+    -- waited for: they drink on to 98% and stand when the pull reaches them.
+    -- (dga, Deadmines 02:28: 720 s of a run, 24%, went to waiting on drinkers,
+    -- most of them sat down at 72% and above the 35% asked of them.)
+    if h.busy then
+      local topped = not low and m.guid and camp.aura(m.guid, "Drink") and
+                     (m.power_type ~= 0 or (m.max_power or 0) == 0 or m.power >= m.max_power * bar)
+      if not topped then return name .. " busy" end
+    end
     end
   end
   -- A guest plays by hand and tells us nothing: wait for them within reason,
