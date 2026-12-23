@@ -1162,9 +1162,13 @@ do
   local v
   for _, s in ipairs(h.stops) do if s.boss == 13020 then v = s end end
   expect(v and not v.still, "his tank gets his five seconds and the raid its place behind him")
-  local vx, away = -7484, v.stand.x
-  expect((away - vx) * (v.wait.x - vx) < 0, "tank and raid on opposite sides of him")
-  expect(math.abs(v.wait.x - away) < 45, "and in reach of each other's heals")
+  -- He faces his tank from the side he comes from; the raid is off his flank.
+  local tx, ty = v.stand.x + 7484, v.stand.y + 1016
+  local wx, wy = v.wait.x - v.stand.x - 4, v.wait.y - v.stand.y
+  local turn = math.acos((tx * wx + ty * wy) / math.sqrt((tx ^ 2 + ty ^ 2) * (wx ^ 2 + wy ^ 2)))
+  expect(turn > 1.2, "the raid stands well out of his breath", turn)
+  expect(math.sqrt(wx ^ 2 + wy ^ 2) > 20 and math.sqrt(wx ^ 2 + wy ^ 2) < 33, "off his cleave, in reach of heals", math.sqrt(wx ^ 2 + wy ^ 2))
+  expect((v.wait.x + 7484) ^ 2 + (v.wait.y + 1016) ^ 2 > 40 ^ 2, "and too far from his place to wake him")
 
   start("Maldan", 1, {})
   local D = include("data")
@@ -1188,7 +1192,7 @@ do
   end
   expect(chose == 2 and memory.call and memory.call.chosen, "spoken to, and his silence taken for the answer", chose)
   expect(memory.stop == stops and memory.phase == "pull", "nobody goes on without him", tostring(memory.stop) .. " " .. tostring(memory.phase))
-  expect(memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "the tank's place is beyond him, the raid's behind him")
+  expect(memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "the tank has his place, the raid its own")
   -- After a wipe he lies in wait as an enemy: an ordinary pull, to the same places.
   memory.call, memory.anchor, memory.behind, memory.phase = nil, nil, nil, "ready"
   for tick = 241, 300 do
@@ -1200,6 +1204,45 @@ do
     if memory.phase == "pull" then break end
   end
   expect(memory.phase == "pull" and memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "after a wipe he is pulled to the same places", tostring(memory.phase))
+  -- Nobody fetches him before the others are in their places.
+  local went = 0
+  local approach = wb.approach
+  rawset(wb, "approach", function() went = went + 1 return true end)
+  local function lie(tick, px, py)
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", px, py, v.z, i)) end
+    local him = foe(9, nil, 999300, 13020)
+    him.guid, him.hostile, him.max_health, him.distance, him.x, him.y, him.z = "vael", true, 3331000, 44, -7484, -1016, v.z
+    decide(look(tick, 1, { map = 469, x = v.stand.x, y = v.stand.y, z = v.z, units = { him } }))
+  end
+  for tick = 301, 330 do lie(tick, v.stand.x, v.stand.y) end
+  expect(went == 0 and memory.phase == "pull", "nobody fetches him while the others are not in place", went)
+  for tick = 331, 336 do lie(tick, v.wait.x, v.wait.y) end
+  expect(went > 0, "all in place: he is fetched", went)
+  rawset(wb, "approach", approach)
+
+  -- Another tank keeps off until the first has had him there for eight seconds.
+  local T, C = include("tank"), include("combat")
+  follower("Vendan", 1, {})
+  T, C = include("tank"), include("combat")
+  local raid_was, fight_was, blows = T.raid, C.fight, 0
+  T.raid = function() blows = blows + 1 return true end
+  C.fight = function() blows = blows + 1 end
+  local function scene(tick, phase, bx, by)
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs %s 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 maldan=vael", phase, v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z))
+    local him = foe(9, "m1", 999300, 13020)
+    him.guid, him.max_health, him.x, him.y, him.z = "vael", 3331000, bx, by, v.z
+    him.distance = math.sqrt((bx - v.wait.x) ^ 2 + (by - v.wait.y) ^ 2)
+    decide(look(tick, 1, { map = 469, in_combat = true, x = v.wait.x, y = v.wait.y, z = v.z, units = { him } }))
+  end
+  for tick = 1, 20 do scene(tick, "pull", -7495, -1014) end
+  for tick = 21, 40 do scene(tick, "fight", -7505, -1014) end
+  for tick = 41, 65 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
+  expect(blows == 0, "another tank keeps its hands off while he is fetched", blows)
+  for tick = 66, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
+  expect(blows > 0, "and joins once he is held", blows)
+  T.raid, C.fight = raid_was, fight_was
 end
 
 -- Nobody gathers at the way out: three walked through it into the Spire.

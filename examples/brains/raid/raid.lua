@@ -711,7 +711,16 @@ end
 
 -- Where to wait: tanks and melee at the anchor, the rest behind it.
 local MELEE = { [1] = true, [4] = true }
+-- A boss with places laid out (stand, wait) who comes to his tank: everyone else
+-- on his flank until his tank has him there.
+local function staged(orders)
+  local a = orders.anchor
+  for _, s in ipairs(a and here.stops or {}) do
+    if s.stand and s.wait and not s.rooted and (a.x - s.stand.x) ^ 2 + (a.y - s.stand.y) ^ 2 < 4 then return s end
+  end
+end
 local function post(obs, orders)
+  if staged(orders) then return combat.spot(obs, orders.behind, 7) end
   local back = role == "healer" or not (role == "tank" or MELEE[obs.class] or obs.class == 2)
   return combat.spot(obs, back and orders.behind or orders.anchor, back and 7 or 4)
 end
@@ -878,6 +887,10 @@ local function place(obs, boss, orders)
   local s = memory.place
   if not s or s.guid ~= boss.guid or obs.tick < s.seen or obs.tick - s.seen > 40 then s = { guid = boss.guid, since = obs.tick } memory.place = s end
   s.seen = obs.tick
+  -- Still being fetched: eight seconds from when he is there, twenty for the way at most.
+  s.first = s.first or obs.tick
+  local a = orders.anchor
+  if staged(orders) and obs.tick - s.first < 80 and (boss.x - a.x) ^ 2 + (boss.y - a.y) ^ 2 > 12 ^ 2 then s.since = obs.tick + 12 end
   local ready = obs.tick - s.since - SETTLE
   if ready < 0 then return false end
   local front = front_of(obs, boss)
@@ -1278,6 +1291,13 @@ local function fight(obs, foes, orders)
   local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
   if settled and role ~= "tank" and specials(obs, foes) then return true end
   if settled and place(obs, lone, orders) then spent.place = spent.place + 1 return true end
+  -- The other tanks as well: he is not to be won from the one who fetches him.
+  if role == "tank" and lone and not mine_to_hold and staged(orders) and
+     (orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
+    local p = post(obs, orders)
+    if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+    return true
+  end
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
   if specials(obs, foes) then return true end
   local mine                                   -- on us: bring it to a tank, not away from one
@@ -1472,6 +1492,7 @@ local function lead_fight(obs, foes)
     end
     memory.fought[u.guid] = true
   end
+  memory.staging = nil
   if not memory.fighting then
     memory.fighting = obs.time
     if not memory.anchor then
@@ -1784,6 +1805,22 @@ local function lead_inside(obs, foes)
     end
     local s = is_boss(u.entry)
     if s and s.rooted and go_up(obs, u, s) then return end
+    -- All in their places first, half a minute at most; then he is fetched.
+    if memory.staging then
+      local all, there = 0, 0
+      for _, h in ipairs(present(obs, obs.map)) do
+        if not h.dead and not h.ghost and h.x then
+          all = all + 1
+          if (h.x - s.wait.x) ^ 2 + (h.y - s.wait.y) ^ 2 < 14 ^ 2 then there = there + 1 end
+        end
+      end
+      if not near(obs, s.stand, 3) then go(obs, s.stand) else stand(obs) end
+      if near(obs, s.stand, 3) and there >= all * 0.95 or obs.tick - memory.staging > 110 or obs.tick < memory.staging then
+        say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
+        memory.staging, memory.since = nil, obs.tick
+      end
+      return
+    end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     if not obs.moving then
       local ok, why = wb.approach(u.guid, 3)
@@ -1940,6 +1977,7 @@ local function lead_inside(obs, foes)
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait then memory.anchor, memory.behind = at.stand, at.wait end
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
+    memory.staging = at and at.stand and at.wait and not at.rooted and obs.tick or nil
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
   end

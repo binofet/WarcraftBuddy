@@ -188,8 +188,9 @@ M.instances = {
       -- he goes for whoever spoke. A race: Burning Adrenaline on one of us every
       -- 15 seconds, two with mana and then his tank (M.bomb).
       { boss = 13020, name = "Vaelastrasz the Corrupt", talk = 13020, x = -7498.0, y = -1016.0, z = 408.7,
-        -- His breath took seventeen at once (16:35): his tank beyond him, all others at his back. No taunt holds him.
-        stand = { x = -7464.0, y = -1016.0, z = 408.7 }, wait = { x = -7502.0, y = -1016.0, z = 408.7 } },
+        -- His breath took seventeen at once (16:35), and no taunt holds him: all but his tank wait on his
+        -- flank before he is pulled, and he is brought to where his tank stood (raid.lua, `staged`).
+        stand = { x = -7528.0, y = -1011.5, z = 408.8 }, wait = { x = -7518.0, y = -984.0, z = 408.8 } },
     },
   },
 }
