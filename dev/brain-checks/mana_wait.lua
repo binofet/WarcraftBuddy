@@ -121,4 +121,31 @@ local priest = drinking_scene("Arlen", 450)
 local b = memory.run.budget or {}
 expect((b["wait mana"] or 0) + (b["wait busy"] or 0) > 10, "a priest drinking at 50%: waited for", (b["wait mana"] or 0) .. " " .. priest)
 
+-- Resting to full beside a crowd (five within 45 yards) is kept as "crowd",
+-- not "boss": in the Deadmines most of degmir:boss90 was rooms, not bosses.
+fresh("Joel") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke, memory.inside, memory.phase = "used", true, "ready"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since = 2, 1000
+for tick = 1, 40 do
+  local o = at_door(tick + 1000)
+  o.x, o.y, o.z = 900, -100, -60
+  for i, m in ipairs(o.party) do
+    m.x, m.y, m.z = 902, -100, -60 o.units[i].x, o.units[i].y, o.units[i].z = 902, -100, -60
+    if m.name == "Arlen" then m.power = 700 end   -- 78%: short of 90
+  end
+  for k = 1, 5 do
+    o.units[4 + k] = { guid = string.format("F1300000000B%04X", k), entry = 1727, name = "Defias Worker", hostile = true, dead = false, is_player = false,
+                       x = 935 + k, y = -100, z = -60, distance = 35 + k, health = 900, max_health = 900, level = 18,
+                       unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
+  end
+  o.objects = {}
+  decide(o)
+end
+local crowd = (memory.run.mana_by or {})["arlen:crowd90"]
+local keys = {} for k in pairs(memory.run.mana_by or {}) do keys[#keys + 1] = k end
+expect(crowd and crowd > 0, "resting to full beside a crowd is kept as crowd90", table.concat(keys, " "))
+
 if bad > 0 then error("failed: " .. bad) end
