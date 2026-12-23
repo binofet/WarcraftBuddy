@@ -95,8 +95,10 @@ local function recover(obs)
   local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
-  -- A minute after the healer without reaching it: walk to the body, then try once more.
-  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map and not s.haven
+  -- Six minutes after the healer without reaching it: four to the body, then
+  -- the healer again. (A minute was too short for a healer 755 yards off:
+  -- Dunhil turned back 268 short each time, a ghost for over an hour.)
+  local lost = s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map and not s.haven
   -- Three deaths in ten minutes: the healer by the body brings us back among
   -- the same. A ghost walks unharmed: to one at least 300 yards from it.
   if long and s.haven == nil then
