@@ -644,6 +644,7 @@ local function resume(obs)
     memory.run.down[entry] = true
     for _, stop in ipairs(here.stops) do if stop.boss == entry then names[#names + 1] = stop.name end end
   end
+  memory.run.resumed = true
   say(obs, string.format("run %d taken up after a restart at stop %d of %d; down before it: %s", memory.run.n, d.stop, #here.stops,
                          #names > 0 and table.concat(names, ", ") or "none"))
   return true
@@ -666,11 +667,33 @@ local function mana_by(obs)
   by[why] = (by[why] or 0) + 1
 end
 
+-- The kept run dropped, what else is kept (own_bars) left as it is.
+local function drop_kept()
+  local k = wb.kept and wb.kept()
+  if type(k) == "table" and k.dungeon then k.dungeon = nil wb.keep(k) end
+end
+
+-- There is no instance id or wall clock to tell this instance from the one a
+-- kept run was in; the world tells. A boss we took up as down, standing alive,
+-- means a new instance: start the run afresh. (Joel's warrior keeps tonight's
+-- Blackrock Depths run; a restart inside a reset instance must not skip it.)
+local function new_instance(obs)
+  if not memory.run.resumed then return false end
+  for _, u in ipairs(obs.units) do
+    if memory.run.down[u.entry] and not u.dead and u.hostile then
+      say(obs, string.format("%s stands alive: a new instance, not the run kept; starting it afresh", u.name or tostring(u.entry)))
+      drop_kept()
+      memory.run.down, memory.run.resumed, memory.stop, memory.skip, memory.seen, memory.shut = {}, nil, 1, {}, {}, nil
+      return true
+    end
+  end
+  return false
+end
+
 local function finish_run(obs)
   local r = memory.run
   -- Its kept stop and bosses are done with: a later restart starts afresh.
-  local k = wb.kept and wb.kept()
-  if type(k) == "table" and k.dungeon then k.dungeon = nil wb.keep(k) end
+  drop_kept()
   local parts = {}
   for why, n in pairs(r.mana_by or {}) do parts[#parts + 1] = { why = why, s = n / 4 } end
   table.sort(parts, function(a, b) return a.s > b.s end)
@@ -1212,6 +1235,7 @@ end
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
+  if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
   if #foes > 0 then return lead_fight(obs, foes) end
   if memory.fighting then
@@ -1851,6 +1875,22 @@ function decide(obs)
   -- dga, 00:02, took up a run finished an hour before, and ended its own.
   if memory.woke == nil and here then
     memory.woke = obs.map == here.map and not (memory.run and memory.run.at) and "inside" or "outside"
+  end
+  -- A minute outside the instance, alive and on no corpse run: the kept run is
+  -- abandoned (hearthed out, taken elsewhere). The instance may reset; a later
+  -- restart inside starts afresh.
+  if here and obs.map ~= here.map and not (obs.dead or obs.ghost or memory.died) then
+    memory.outside_since = memory.outside_since or obs.time
+    if obs.time - memory.outside_since > 60 and not memory.kept_dropped then
+      local d = wb.kept and (wb.kept() or {}).dungeon
+      if type(d) == "table" then
+        wb.log("dungeon: a minute outside, alive: the kept run is dropped")
+        drop_kept()
+      end
+      memory.kept_dropped = true
+    end
+  else
+    memory.outside_since, memory.kept_dropped = nil, nil
   end
   return think(obs)
 end
