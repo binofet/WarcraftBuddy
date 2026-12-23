@@ -210,6 +210,10 @@ local function dead(obs, orders)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
     say(obs, "died")
+    local s = memory.spent
+    if s and obs.tick >= s.seen and obs.tick - s.seen < 40 then
+      wb.log(string.format("SPENT seconds=%.0f casting=%.0f%% out_of_fire=%.0f%% to_place=%.0f%%", s.all / 4, s.cast / s.all * 100, s.fire / s.all * 100, s.place / s.all * 100))
+    end
   end
   local d = memory.died
   if raise.offered(obs) then return end
@@ -551,6 +555,7 @@ local function drink_fire(obs, foes)
     local s = is_boss(u.entry)
     if s and s.fire then hot = MANY elseif data.fireproof[u.entry] then hot = hot + 1 end
   end
+  if role == "tank" and hot >= MANY and #foes == 1 then return false end   -- its one potion is stoneshield (raid/buffs.lua)
   if hot < MANY or obs.casting_spell or camp.aura(obs.guid, "Fire Protection") then return false end
   for _, item in ipairs(camp.holdings(obs)) do
     if item.entry == data.fire_potion then
@@ -578,7 +583,7 @@ local function place(obs, boss, orders)
   local s = memory.place
   if not s or s.guid ~= boss.guid or obs.tick < s.seen or obs.tick - s.seen > 40 then s = { guid = boss.guid, since = obs.tick } memory.place = s end
   s.seen = obs.tick
-  local ready = obs.tick - s.since - SETTLE - (role == "healer" and HEALER % 2 * 16 or 0)   -- half the healers walk later
+  local ready = obs.tick - s.since - SETTLE
   if ready < 0 then return false end
   local front = front_of(obs, boss)
   local holder = orders.holds and orders.holds[boss.guid]
@@ -597,7 +602,9 @@ local function place(obs, boss, orders)
     if at > 1.75 or boss.distance > 15 then return false end
     angle, ring = front + math.pi + (i % 5 - 2) * 0.35, 4
   else
-    if s.placed and at > 1.1 and not far then return false end
+    -- A caster that walks casts nothing (12:06: a sixth of him in 104 seconds,
+    -- and the tank dead after 34): they stay where they are, unless left behind.
+    if not far then return false end
     angle, ring = front + math.pi + (i % 20 - 9.5) / 9.5 * 1.6, i % 2 == 0 and 22 or 29
   end
   s.placed, s.at = true, obs.tick
@@ -620,12 +627,16 @@ local function burning(obs, foes)
   end
   if not boss then memory.off_fire = nil return false end
   local out = memory.off_fire
-  if not out and before and before - obs.health > obs.max_health * 0.06 then
+  local hurt = before and before - obs.health > obs.max_health * 0.06
+  local first = memory.burnt
+  if hurt then memory.burnt = obs.tick end
+  -- The second time within three seconds: one blow of heat is not worth a spell.
+  if not out and hurt and first and obs.tick > first and obs.tick - first <= 12 then
     local i = place_in(data.members, me)
     local dx, dy = obs.x - boss.x, obs.y - boss.y
     local r = math.sqrt(dx * dx + dy * dy)
     local ring = r < 10 and math.max(r, 4) or math.min(math.max(r, 20), 28)
-    local turn = math.min((13 + i % 3 * 5) / ring, 2.2) * (i % 2 == 0 and 1 or -1) * (memory.other_way and -1 or 1)
+    local turn = math.min((10 + i % 3 * 2) / ring, 2.2) * (i % 2 == 0 and 1 or -1) * (memory.other_way and -1 or 1)
     local angle = math.atan2(dy, dx) + turn
     local front = front_of(obs, boss)
     if front and math.cos(angle - front) > 0 then angle = angle - 2 * turn end   -- never before his mouth
@@ -649,10 +660,13 @@ local function fight(obs, foes, orders)
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
-  if not mine_to_hold and burning(obs, foes) then return true end
+  local spent = memory.spent
+  if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then spent = { all = 0, fire = 0, place = 0, cast = 0 } memory.spent = spent end
+  if lone then spent.all, spent.seen = spent.all + 1, obs.tick if obs.casting_spell then spent.cast = spent.cast + 1 end end
+  if not mine_to_hold and burning(obs, foes) then if lone then spent.fire = spent.fire + 1 end return true end
   local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
   if settled and role ~= "tank" and specials(obs, foes) then return true end
-  if settled and place(obs, lone, orders) then return true end
+  if settled and place(obs, lone, orders) then spent.place = spent.place + 1 return true end
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
   if specials(obs, foes) then return true end
   local mine                                   -- on us: bring it to a tank, not away from one
@@ -686,7 +700,7 @@ local function fight(obs, foes, orders)
   local held = target and tanks[target.target]
   -- The tank has it first: no blow until it looks at a tank and is a little hurt.
   local early = settled and obs.tick - memory.place.since < SETTLE   -- five seconds for his tank
-  if early and not (mine and mine.distance < 8) or not target or orders.phase == "pull" or not held and target.health > target.max_health * 0.9 then
+  if early and not (mine and mine.distance < 8) or not target or orders.phase == "pull" or not lone and not held and target.health > target.max_health * 0.9 then
     if mine and mine.distance < 8 and mine.health < mine.max_health * 0.2 then combat.fight(obs, mine) return true end
     local p = post(obs, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end

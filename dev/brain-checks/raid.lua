@@ -435,11 +435,14 @@ do
     did = {}
     tick_at(5, 3450)
     tick_at(6, 3450)
+    if who ~= "Vendan" then expect(not done("move"), who .. " finishes the spell after one blow of heat") end
+    tick_at(13, 2900)
+    tick_at(14, 2900)
     ways[who] = done("move")
     if who ~= "Vendan" then expect(not early and ways[who], who .. " steps out of the fire") else expect(not ways[who], "the tank stays") end
   end
   local a, b = ways.Maltok, ways.Malsyn
-  expect(a and b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 20 ^ 2, "each to its own side")
+  expect(a and b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 15 ^ 2, "each to its own side")
 end
 
 -- A boss alone: his tank taunts and turns him, no other tank does; blows come
@@ -477,10 +480,11 @@ do
     scene(who, 8, nil, 1, 15, 1000, -850)
     expect(fought == 0, who .. " waits for the tank", fought)
     did = {}
-    scene(who, 8, nil, 21, 22, 1000, -850)
-    local to = done("move")
-    local r = to and math.sqrt((to[1] - 1000) ^ 2 + (to[2] + 876) ^ 2) or 0
-    expect(to and to[1] ~= 1000 and to[2] < -870 and r > 20 and r < 31, who .. " stands at his side or back", to and to[2])
+    scene(who, 8, nil, 21, 40, 1000, -850)
+    expect(fought > 0 and not done("move"), who .. " casts from where it stands", fought)
+    did = {}
+    scene(who, 8, nil, 41, 42, 1000, -830)
+    expect(done("move") ~= nil, who .. " comes after him when left behind")
     scene(who, 8, nil, 60, 110, 1000, -900)
     expect(fought > 0, who .. " then fights", fought)
   end
