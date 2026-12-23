@@ -173,20 +173,46 @@ end
 
 -- Walks up to a unit or an object: "there", "going", or "no" when there is no
 -- way to it or it takes over forty seconds. One target at a time.
+-- A spot of our own beside a quest giver or other service creature, by our
+-- name: 300 newcomers on one point by each giver (23 Dec scale test) became a
+-- ring. Nil for creatures that offer nothing and for objects.
+local function beside(thing, reach)
+  if not thing.npc_flags or thing.npc_flags == 0 or not thing.x or reach < 3 then return nil end
+  local h = 0
+  for i = 1, #(wb.name or "") do h = (h * 31 + string.byte(wb.name, i)) % 3600 end
+  local a, r = h / 3600 * 2 * math.pi, 1.5 + (h % 7) / 6 * (math.min(reach, 6) - 3)
+  return thing.x + r * math.cos(a), thing.y + r * math.sin(a)
+end
+M.beside = beside
+
 local function up_to(obs, thing, reach)
   local q = store()
+  local sx, sy = beside(thing, reach)
   if thing.distance <= reach then
-    q.toward = nil
+    -- Within reach: on to our own spot for at most five seconds, then here will do.
+    if sx and q.toward == thing.guid and obs.tick - (q.inside_at or obs.tick) < 20 and
+       math.sqrt((obs.x - sx) ^ 2 + (obs.y - sy) ^ 2) > 1 then
+      q.inside_at = q.inside_at or obs.tick
+      if not obs.moving and not wb.move_to(sx, sy, thing.z) then q.inside_at = -999 end
+      return "going"
+    end
+    q.toward, q.inside_at = nil, nil
     if not obs.moving then return "there" end
     wb.stop()
     return "going"
   end
+  q.inside_at = nil
   if q.toward ~= thing.guid or obs.tick - q.toward_seen > 40 then
     q.toward, q.toward_at, q.refused = thing.guid, obs.tick, 0
   end
   q.toward_seen = obs.tick
   local ok, why = true, nil
-  if not obs.moving then ok, why = wb.approach(thing.guid, reach - 1) end
+  if not obs.moving then
+    -- Our spot first; refused, or not in reach after fifteen seconds: straight to it.
+    local spot = sx and q.refused == 0 and obs.tick - q.toward_at < 60
+    if spot then ok, why = wb.move_to(sx, sy, thing.z) end
+    if not spot or not ok then ok, why = wb.approach(thing.guid, reach - 1) end
+  end
   if not ok and not (why and string.find(why, "planning", 1, true)) then q.refused = q.refused + 1 end
   if q.refused >= 8 or obs.tick - q.toward_at > 160 then
     q.toward = nil

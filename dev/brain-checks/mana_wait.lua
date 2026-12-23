@@ -177,4 +177,37 @@ local mira = {} for k in pairs(memory.run.mana_by or {}) do if string.find(k, "m
 expect(#mira == 0 and cut, "beside a crowd a mage at 50% is not waited for; the cut rest is noted",
        table.concat(mira, " ") .. " cut " .. tostring(cut))
 
+-- The route done (past the last stop), a member far off is on the way out
+-- too: the leader leaves, it does not wait (dgh after Skum, dga after
+-- VanCleef: "ready" and "leave" in turn sent the members to the exit and
+-- back for ten minutes).
+fresh("Degdan") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+local dm = include("instances").instances.dm
+memory.woke, memory.inside, memory.phase = "used", true, "ready"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 40, down = {} }
+memory.stop, memory.since = #dm.stops + 1, 1000
+local waited
+for tick = 1, 40 do
+  local o = body(tick + 1000, -60, -810, 36)
+  o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+  local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+  local classes = { 5, 8, 9, 4 }
+  for i, n in ipairs(names) do
+    local far = n == "Degbel" and 60 or 3
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = true, online = true, distance = far,
+                   x = o.x - far, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900,
+                   power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+    o.units[i] = { guid = o.party[i].guid, name = n, class = classes[i], is_player = true, hostile = false, dead = false,
+                   x = o.x - far, y = o.y, z = o.z, distance = far, health = 900, max_health = 900 }
+    memory.now = o.time
+    on_message(n, string.format("hi 36 %s 0 0 0 1 0 0 - 0", classes[i] == 5 and "healer" or "dps"))
+  end
+  decide(o)
+  if memory.tick_kind and string.find(memory.tick_kind, "far", 1, true) then waited = waited or (tick .. ":" .. memory.tick_kind) end
+end
+expect(memory.phase == "leave" and not waited, "the route done, a member 60 yards off: the leader leaves, not waits",
+       tostring(memory.phase) .. " waited " .. tostring(waited) .. " | " .. table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

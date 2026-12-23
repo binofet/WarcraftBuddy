@@ -59,6 +59,43 @@ M.instances.dm = {
 -- 230), in the order of the usual way round: the Ring of Law, the Detention
 -- Block, the Black Forge, then Shadowforge City and the Imperial Seat. The
 -- door is area trigger 1466 as walked through on 2026-12-22.
+-- Razorfen Kraul (about 24-34), for the Horde party once Wailing Caverns
+-- was below it (level 26, 2026-12-23). Door, exit and the arrival points from
+-- areatrigger_teleport 244/242 and AreaTrigger.dbc; bosses from their spawns.
+-- Plain kills, no scripts. The order follows the usual way round and is
+-- unchecked until a run has walked it. Rares left out: Earthcaller Halmgar,
+-- Blind Hunter, Roogug.
+M.instances.rfk = {
+  name = "Razorfen Kraul", map = 47,
+  outside = { map = 1, door = { x = -4456.7, y = -1656.0, z = 86.1 }, meet = { x = -4464.9, y = -1666.2, z = 81.9 }, unchecked = true },
+  exit = { x = 1936.4, y = 1534.5, z = 86.9 },
+  stops = {
+    { boss = 4424, name = "Aggem Thorncurse", x = 2082.3, y = 1463.5, z = 73.2 },
+    { boss = 4428, name = "Death Speaker Jargba", x = 2146.4, y = 1411.2, z = 74.0 },
+    { boss = 4420, name = "Overlord Ramtusk", x = 2203.1, y = 1640.1, z = 85.9 },
+    { boss = 4422, name = "Agathelos the Raging", x = 1994.4, y = 1976.4, z = 63.3 },
+    { boss = 4421, name = "Charlga Razorflank", x = 2190.4, y = 1864.3, z = 79.1 },
+  },
+}
+
+-- The Stockade (about 22-30), for the Alliance party once the Deadmines was
+-- below it (level 25, 2026-12-23). Door, exit and arrival points from
+-- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
+-- Plain kills: the long hall, then the west wing, then the east. Bruegal
+-- Ironknuckle (a rare) left out.
+M.instances.stocks = {
+  name = "The Stockade", map = 34,
+  outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
+  exit = { x = 39.4, y = 0.8, z = -12.8 },
+  stops = {
+    { boss = 1696, name = "Targorr the Dread", x = 159.6, y = 1.3, z = -25.6 },
+    { boss = 1666, name = "Kam Deepfury", x = 142.6, y = -71.9, z = -34.9 },
+    { boss = 1717, name = "Hamhock", x = 105.5, y = -105.8, z = -35.1 },
+    { boss = 1716, name = "Bazil Thredd", x = 89.6, y = -136.9, z = -33.9 },
+    { boss = 1663, name = "Dextren Ward", x = 166.8, y = 134.8, z = -33.9 },
+  },
+}
+
 M.instances.brd = {
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge

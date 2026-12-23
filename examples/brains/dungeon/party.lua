@@ -1470,6 +1470,12 @@ local function clear(obs, foes, goal)
   end
   -- The rogue on its way to sap somebody is not a straggler.
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
+  -- The route done, everyone makes for the same exit: one far off is on the
+  -- way out too, not to be waited for. Waiting set "ready", which called the
+  -- members back, and "leave" sent them off again: dgh after Skum and dga
+  -- after VanCleef, 1300-1500-yard walks to the exit and back, ten minutes
+  -- of a run (08:14, 06:28-06:38).
+  if why and not stop and not party.once and string.find(why, " far$") then why = nil end
   if why then
     memory.tick_kind = wait_kind(why)
     memory.waited = obs.tick 

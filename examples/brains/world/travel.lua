@@ -26,6 +26,19 @@ local function flat(ax, ay, bx, by)
   return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
 end
 
+-- Our own spot beside a creature or trader, the same for one character every
+-- time: Joel's waves of fifty newcomers in Northshire (23 December) all stood
+-- on one point by each trainer. Units only (they carry a guid): a pier, a
+-- dock or a corpse keeps its exact place.
+function M.beside(place, within)
+  if not place.guid or (within or 5) < 4 or type(wb.name) ~= "string" or wb.name == "" then return nil end
+  local h = 0
+  for i = 1, #wb.name do h = (h * 31 + string.byte(wb.name, i)) % 1000003 end
+  local a = (h % 360) * math.pi / 180
+  local r = math.min(within - 1.5, 3.5) - (math.floor(h / 360) % 3) * 0.5
+  return place.x + r * math.cos(a), place.y + r * math.sin(a)
+end
+
 function M.distance(obs, place)
   if place.map and place.map ~= obs.map then return math.huge end
   return flat(obs.x, obs.y, place.x, place.y)
@@ -294,10 +307,17 @@ function M.to(obs, place, within)
   if M.homing(obs) then return "going" end        -- Ten seconds' cast: hold still.
   if place.map and place.map ~= obs.map then return "stuck" end   -- no transports in the harness yet
   local left = M.distance(obs, place)
+  local ax, ay = M.beside(place, within)
   if left <= within and (not place.z or math.abs(place.z - obs.z) < 12) then
-    s.x = nil
+    -- Walking on to our own spot beside it, for at most five seconds.
+    if ax and obs.moving and flat(obs.x, obs.y, ax, ay) > 1.5 then
+      if not s.inside or obs.tick < s.inside then s.inside = obs.tick end
+      if obs.tick - s.inside < 20 then return "going" end
+    end
+    s.x, s.inside = nil, nil
     return "there"
   end
+  s.inside = nil
   local fresh = not s.x or flat(s.x, s.y, place.x, place.y) > 3 or obs.tick < s.called or obs.tick - s.called > 40
   if fresh then
     -- The same goal asked for again (a vendor a few yards on, after a fight)
@@ -421,7 +441,11 @@ function M.to(obs, place, within)
           return "stuck"
         end
       end
-      local ok, why = wb.move_to(place.x, place.y, z)
+      local ok, why = wb.move_to(ax or place.x, ay or place.y, z)
+      if not ok and ax and not (why and string.find(why, "planning", 1, true)) then
+        ax, ay = nil, nil                -- no ground beside it: to the unit itself
+        ok, why = wb.move_to(place.x, place.y, z)
+      end
       if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then

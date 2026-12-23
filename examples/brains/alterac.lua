@@ -398,7 +398,7 @@ end
 -- every guide anyone sees is remembered (a guide's guid stays good while his
 -- graveyard is ours), and a ghost asks the nearest one it remembers.
 local GUIDE_KEPT = 600      -- seconds a guide seen is remembered
-local UNGUIDED_WAIT = 20    -- seconds a ghost in a battleground waits for an unseen guide
+local UNGUIDED_WAIT = 60    -- seconds a ghost in a battleground waits for an unseen guide (a last resort)
 local function remember_guides(obs, mine)
   local want = mine and "Alliance Spirit Guide" or "Horde Spirit Guide"
   memory.guides = memory.guides or {}
@@ -470,6 +470,7 @@ local function dead(obs, mine)
   -- to get up among his guards and die again: so first wait where the server
   -- put us for a guide to show. But a guide hidden by the crowd may never show,
   -- and a ghost waiting for ever is worse (all eighty stood a night like that).
+  -- Now that two observation slots are kept for guides it should hardly fire.
   if obs.map == 30 and obs.time - memory.unguided < UNGUIDED_WAIT then return true end
   if obs.corpse and obs.corpse.same_map and obs.tick % 12 == 0 then
     -- A ghost with no guide in sight (it logged in dead, say) takes its body back.
