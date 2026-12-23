@@ -54,17 +54,19 @@ local function recover(obs)
       s.died = true
       -- Dead again so soon: whatever did it stands around the body.
       s.again = s.died_at ~= nil and obs.tick - s.died_at < 1200
-      -- Above 20, a third time within forty yards in fifteen minutes: the
-      -- healer too (Dunnus, 21, died nine times by Syndicate Spies, unseen in
-      -- their stealth, getting up by its body each time).
+      -- Dunnus, 21, died nine times by Syndicate Spies, unseen in their
+      -- stealth, getting up by its body each time.
       local spot, near = { x = obs.x, y = obs.y, map = obs.map, at = obs.tick }, 0
       s.spots = s.spots or {}
       for _, p in ipairs(s.spots) do
-        if p.map == spot.map and obs.tick - p.at < 3600 and math.abs(p.x - spot.x) + math.abs(p.y - spot.y) < 40 then near = near + 1 end
+        if p.map == spot.map and obs.tick - p.at < 2400 and math.abs(p.x - spot.x) + math.abs(p.y - spot.y) < 100 then near = near + 1 end
       end
       table.insert(s.spots, spot)
       if #s.spots > 6 then table.remove(s.spots, 1) end
-      s.again3 = near >= 2
+      -- Twice within a hundred yards in ten minutes: the body lies in their
+      -- camp, so the healer, at any level (Tirion's residents: a third of all
+      -- deaths were such repeats).
+      s.again3 = near >= 1
       s.died_at = obs.tick
       s.falls = s.falls or {}
       table.insert(s.falls, obs.tick)
@@ -168,7 +170,9 @@ local function recover(obs)
     end
     return least
   end
-  if not s.spot and clear(obs.x, obs.y) < 25 then
+  -- Up by the body after all where we died twice: at the edge of the reach,
+  -- the side with the most room, not in their camp again.
+  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3)) then
     local around = {}
     for i = 0, 11 do
       local x, y = corpse.x + 32 * math.cos(i * math.pi / 6), corpse.y + 32 * math.sin(i * math.pi / 6)
