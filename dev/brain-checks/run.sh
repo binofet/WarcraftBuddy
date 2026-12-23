@@ -56,6 +56,7 @@ check "water for all groups: conjure, trade, buy for what is ahead" "$here/drink
 check "the vanity companion: never with a foe about" "$here/companion.lua"
 check "the saddle: down to eat, drink or call a pet" "$here/saddle.lua"
 check "a hunter's ammunition fits its weapon" "$here/ammo.lua"
+check "refusals: disarmed, aura bounced, too close" "$here/refusals.lua"
 check "resident: its town's inn, bound once" "$here/resident.lua"
 check "resident days: temperament, stretches, queues left" "$here/days.lua"
 check "lineage: a life's record, kept across restarts" "$here/lineage.lua"
