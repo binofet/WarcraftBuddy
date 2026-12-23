@@ -57,6 +57,7 @@ local ANSWER_EVERY = 1200       -- ticks between answers from one defender
 local LEASH = 150               -- yards from the place a defender fights within
 local LONGEST = 720             -- ticks (three minutes) an answer lasts
 local MOVED = 80                -- ticks between "where" from a caller still attacked (20 s)
+local MARGIN = 0.6              -- share of the measured time left that help must arrive within: callers fell at a median 0.67-0.78 of it (2026-12-23)
 local NEAR_ENOUGH = 150         -- yards a defender may be from a caller whose loss of health is not measured yet
 local SAMPLE = 8                -- ticks of health history for the rate of loss (2 s)
 local QUIET = 80                -- ticks with no enemy player near the place: done
@@ -169,7 +170,7 @@ local function call(obs, s)
   local rate, left = losing(obs, s)
   if c and c.picking and obs.tick - c.sent >= OFFERS then
     -- Who can be there in time comes first, a watcher before others; then the nearest.
-    local function timely(o) return left < math.huge and (o.seconds or o.yards / 7) <= left or left == math.huge and o.yards <= NEAR_ENOUGH end
+    local function timely(o) return left < math.huge and (o.seconds or o.yards / 7) <= left * MARGIN or left == math.huge and o.yards <= NEAR_ENOUGH end
     local function rank(o) return timely(o) and (o.watch and 0 or 1) or 2 end
     table.sort(c.offers, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end return a.yards < b.yards end)
     c.chosen = {}
