@@ -808,6 +808,18 @@ do
   auras[boss] = { { spell = 19714, harmful = false, remaining = 20, stacks = 1 } }
   against("Malmir", 5, -847, "m1", 1, 8)
   expect(done("cast", "Dispel Magic"), "a priest takes his magic off him")
+  -- The one beside him is freed of the curse before the one beside the mage.
+  new("Maltok", 8, { "Remove Curse", "Frostbolt" })
+  auras = { m1 = { { spell = 900, harmful = true, stacks = 1 } } }
+  members[2].x, members[2].y, members[2].distance = 1000, -836, 2
+  against("Maltok", 8, -842, "m1", 1, 3)
+  local c = done("cast", "Remove Curse")
+  expect(c and c[2] == "m1", "the curse is taken off his tank, 30 yards away", c and tostring(c[2]) or "none")
+  auras = { m7 = { { spell = 900, harmful = true, stacks = 1 } }, m1 = { { spell = 900, harmful = true, stacks = 1 } } }
+  against("Maltok", 8, -842, "m1", 20, 20)
+  c = done("cast", "Remove Curse")
+  expect(c and c[2] == "m1", "and before the one beside the mage", c and tostring(c[2]) or "none")
+  auras = {}
   auras[boss] = nil
   -- One of the other tanks keeps out; a blade goes out hurt and in again healed.
   new("Paxdan", 2, {})

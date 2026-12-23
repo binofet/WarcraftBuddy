@@ -920,9 +920,26 @@ local function wide(obs, foes, orders)
   return true
 end
 
+-- How far from him one is when his burst comes: nobody has told us his reach.
+local function caught(obs, foes)
+  local boss, s = alone_with(foes)
+  local was = memory.wide_hp
+  memory.wide_hp = boss and s.wide and obs.health or nil
+  if not memory.wide_hp or not was or boss.target == obs.guid or was - obs.health < obs.max_health * 0.1 then return end
+  say(obs, string.format("caught %.0f yards from him, %d down", math.sqrt((obs.x - boss.x) ^ 2 + (obs.y - boss.y) ^ 2), was - obs.health))
+end
+
+local CURSE_ORDER = { [8] = true, [11] = true }
+local function uncurse(obs, foes)
+  local boss, s = alone_with(foes)
+  if not boss or not s.wide or role == "tank" or not CURSE_ORDER[obs.class] then return false end
+  return dispel.beside(obs, boss, place_in(data.members, me), 35)
+end
+
 local function fight(obs, foes, orders)
+  caught(obs, foes)
   if clear_off(obs, foes) then return true end
-  if orders.phase == "fight" and (strip(obs, foes) or wide(obs, foes, orders)) then return true end
+  if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
