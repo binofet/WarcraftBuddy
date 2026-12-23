@@ -1539,9 +1539,41 @@ function M.save(obs)
   end
 end
 
+-- A log full of the other continent's work takes nothing here: after twenty
+-- minutes on this map, one unfinished quest of another map is dropped every
+-- minute, the lowest first, until there is room (Dunbel came to the
+-- Crossroads with ten Silverpine quests of eleven and took none there in
+-- forty minutes). Finished ones stay to be handed in.
+local function make_room(obs, q)
+  -- The open world only: a battleground or dungeon is no reason to drop the
+  -- work outside (Tirion's residents share this file).
+  if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end
+  local on = q.on_map
+  if not on or on.map ~= obs.map or obs.tick < on.since then q.on_map = { map = obs.map, since = obs.tick } return false end
+  if #obs.quests < LOG_FULL or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
+  if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
+  local pick, low
+  for _, quest in ipairs(obs.quests) do
+    if not quest.complete and elsewhere(obs, quest) then
+      local facts = wb.quest(quest.id)
+      local level = facts and facts.level or 0
+      if not low or level < low then pick, low = quest, level end
+    end
+  end
+  if not pick then return false end
+  q.room_at = obs.tick
+  wb.log("dropping quest " .. pick.id .. " of another map: room for work here")
+  wb.quest_drop(pick.id)
+  q.dropped = q.dropped or {}
+  q.dropped[pick.id] = obs.level
+  return true
+end
+M.make_room = make_room
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
+  make_room(obs, q)
   -- What this tick went to is kept for M.explain.
   if talk(obs) then q.busy = "talk" return true end
   if gather(obs) then q.busy = "gather" return true end
