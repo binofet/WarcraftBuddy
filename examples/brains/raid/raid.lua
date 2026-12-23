@@ -829,7 +829,8 @@ end
 
 -- Where a boss alone is and at whom, every two seconds: to read a fight afterwards.
 local function trace(obs, foes)
-  local boss = alone_with(foes)
+  local boss
+  for _, u in ipairs(foes) do if is_boss(u.entry) then boss = u end end   -- his guards still up or not
   if not boss or obs.tick % 8 ~= 0 then return end
   local at, t = "nobody", where(obs, boss.target)
   for name, guid in pairs(grouped()) do if guid == boss.target then at = name end end
@@ -1020,6 +1021,9 @@ local function lead_inside(obs, foes)
   -- He passes, or comes within reach and is taken by himself. Three minutes.
   -- Not when he stands in this very pack: before Gehennas and his two we stood
   -- the whole three minutes (12:41 to 12:44).
+  if stop.clear and memory.cleared == stop.boss then   -- cleared before him: he and his, and nothing else
+    pack, others = field.pack(obs, 45, function(u) return u.entry ~= stop.boss end)
+  end
   local with_him = false
   for _, u in ipairs(pack or {}) do with_him = with_him or is_boss(u.entry) end
   -- Garr's nine came into a fight with a core hound 45 yards from him, and five

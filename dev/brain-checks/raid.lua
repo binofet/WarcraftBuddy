@@ -672,8 +672,19 @@ do
   end
   expect(not stand_at(1, 120) and not memory.cleared, "eighty yards from Garr the raid waits for what walks about")
   expect(stand_at(121, 260) and memory.cleared == 12057, "then it goes in", table.concat(said, "|"))
+  local hound, him = foe(3, nil, 90000, 11673), foe(1, nil, 700000, 12057)
+  said = {}
+  for tick = 261, 270 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f -210 100 100 0 0 g%d 90", g.x + 44, g.y, i)) end
+    him.x, him.y, him.z, him.distance = g.x, g.y, g.z, 44
+    hound.x, hound.y, hound.z, hound.distance = g.x + 14, g.y, g.z, 30
+    decide(look(tick, 1, { x = g.x + 44, y = g.y, z = g.z, units = { hound, him } }))
+  end
+  expect(string.find(table.concat(said, "|"), "pulling foe1", 1, true), "past the clearing he is the one pulled", table.concat(said, "|"))
+  memory.phase = "ready"
   memory.run.over = true
-  stand_at(261, 262)
+  stand_at(271, 272)
   expect(memory.run.n == 2 and memory.run.down[11982] and not memory.cleared, "a new try knows who is dead")
 end
 
