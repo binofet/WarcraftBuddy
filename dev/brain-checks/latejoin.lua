@@ -173,4 +173,52 @@ local behind
 for _, t in ipairs(said) do if string.find(t, "behind: 50 yards from the leader, walking", 1, true) and string.find(t, "in stealth", 1, true) and string.find(t, "; at ", 1, true) and string.find(t, ", leader at ", 1, true) then behind = t end end
 expect(behind ~= nil, "a member far behind says what keeps it", table.concat(said, " | "))
 
+-- A member whose walk is many times the way to the leader stops and walks
+-- the leader's trail (dgh 04:33: 1100 yards to go, leader 40 yards off).
+fresh("Rook") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+local stopped = 0
+wb.stop = function() stopped = stopped + 1 end
+local base
+for tick = 1, 70 do
+  local o = at_door(tick + 2000)
+  base = base or { x = o.x, y = o.y }
+  o.x, o.y = base.x, base.y
+  -- The leader walks east from us, 1 yard a tick, to 40 yards; then stands.
+  local lx = base.x + math.min(tick, 40)
+  o.party = { { name = "Joel", guid = "0000000000000999", unit = 1, in_view = true, online = true, distance = lx - base.x,
+                x = lx, y = base.y, z = o.z, health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 56, dead = false } }
+  o.units = { { guid = "0000000000000999", name = "Joel", class = 1, is_player = true, hostile = false, dead = false,
+                x = lx, y = base.y, z = o.z, distance = lx - base.x, health = 900, max_health = 900 } }
+  o.loot = { stage = "done" }
+  memory.now = o.time
+  on_message("Joel", string.format("st ready %d %.1f %.1f %.1f none %.1f %.1f %.1f none 0 0", o.map, lx, base.y, o.z, lx, base.y, o.z))
+  if tick > 50 then o.moving, o.move_remaining = true, 1100 end
+  decide(o)
+end
+local long = said_has("long way: 1100 yards to go for a leader 40 yards off (asked: approach the leader, in view at")
+local last = moves[#moves]
+expect(long and stopped > 0 and last and last.x and last.x > base.x and last.x <= base.x + 40 and math.abs(last.y - base.y) < 1,
+       "a walk of 1100 yards to a leader 40 yards off: stopped, and the leader's trail walked instead",
+       tostring(long) .. " stopped " .. stopped .. " last " .. (last and (tostring(last.x) .. " " .. tostring(last.y) .. " " .. tostring(last.guid)) or "none") ..
+       " base " .. base.x .. " | " .. table.concat(said, " | "))
+-- A walk of about the way to the leader is left alone.
+fresh("Rook") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 60 do
+  local o = at_door(tick + 3000)
+  o.party = { { name = "Joel", guid = "0000000000000999", unit = 1, in_view = true, online = true, distance = 40,
+                x = o.x + 40, y = o.y, z = o.z, health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 56, dead = false } }
+  o.units = { { guid = "0000000000000999", name = "Joel", class = 1, is_player = true, hostile = false, dead = false,
+                x = o.x + 40, y = o.y, z = o.z, distance = 40, health = 900, max_health = 900 } }
+  o.loot = { stage = "done" }
+  memory.now = o.time
+  on_message("Joel", string.format("st ready %d %.1f %.1f %.1f none %.1f %.1f %.1f none 0 0", o.map, o.x + 40, o.y, o.z, o.x + 40, o.y, o.z))
+  o.moving, o.move_remaining = true, 55
+  decide(o)
+end
+expect(not said_has("long way"), "a walk of 55 yards to a leader 40 yards off: left alone", table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

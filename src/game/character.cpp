@@ -1953,9 +1953,17 @@ void Character::names_tick() {
   auto upkeep_begin = std::chrono::steady_clock::now();
   if (errands_.bg_active() && ++score_ticks_ % 5 == 0) errands_.ask_scores();
   check_area_triggers();
+  // Every player in view gets asked for by name, once: a renderer must never have to show an alias or
+  // "Unknown" for somebody this character can see (Joel, 23 Dec 2026).
+  int asked = 0;
   for (const Entity& e : world_.entities()) {
     if (e.type == ObjectType::unit) Names::get().creature(e.entry());
     else if (e.type == ObjectType::item || e.type == ObjectType::container) Names::get().item(e.entry());
+    else if (e.type == ObjectType::player && e.guid != self_.guid && asked < 8 && !names_.count(e.guid) &&
+             !name_waiters_.count(e.guid)) {
+      with_name(e.guid, [](const std::string&) {});
+      ++asked;
+    }
   }
   for (const LootAttempt& a : looter_.attempts())
     for (const LootItem& item : a.items) Names::get().item(item.item);
@@ -3018,6 +3026,15 @@ std::string Character::ctl(std::string_view command) {
     return out + "\n";
   }
   if (verb == "world") return world_text();
+  if (verb == "names") {   // names: "<guid> <name>" for ourselves and every player in view the server has named.
+    std::string out = strf("%llu %s\n", static_cast<unsigned long long>(self_.guid), self_.name.c_str());
+    for (const Entity& e : world_.entities()) {
+      if (e.type != ObjectType::player || e.guid == self_.guid) continue;
+      auto it = names_.find(e.guid);
+      out += strf("%llu %s\n", static_cast<unsigned long long>(e.guid), it == names_.end() ? "?" : it->second.c_str());
+    }
+    return out;
+  }
   if (verb == "near") return near_text(rest.empty() ? 40.0f : static_cast<float>(atof(std::string(rest).c_str())));
   if (verb == "quit") return "stopping\n";
   if (verb == "peers") {

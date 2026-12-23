@@ -40,16 +40,7 @@ local side = {
 -- Our own characters, who share a purse by post (errands.lua).
 -- Boats by ride.lua: Elntok first, for the ordered Menethil-Theramore ride.
 include("ride").allow = { Elntok = true }
-include("ride").side = "alliance"            -- ride.route takes only our side's routes (and those with none)
--- ride.ROUTES has no side yet: keep the Horde's zeppelins out of an Alliance
--- life (Elntok, allowed, chose the Undercity-Orgrimmar one on its own).
-do
-  local ride, ours = include("ride"), {}
-  for _, r in ipairs(ride.ROUTES) do
-    if r.side ~= "horde" and not string.find(r.name, "zeppelin", 1, true) then ours[#ours + 1] = r end
-  end
-  ride.ROUTES = ours
-end
+include("ride").side = "alliance"            -- ride.route takes only our side's routes and "both"
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
 -- Teldrassil has no way off on foot: from there, no mainland town.
