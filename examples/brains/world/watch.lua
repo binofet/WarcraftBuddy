@@ -28,6 +28,8 @@ local QUIET = 1200              -- ticks at a post with nothing before walking t
 local TURN = 480                -- ticks between patrol points (2 min)
 local NEAR = 30                 -- yards: an enemy player this near a watcher is fought
 M.QUOTA = { ["Innkeeper Shay"] = 3, ["Innkeeper Anderson"] = 2 }               -- Tarren Mill, Southshore
+M.OWNER = { ["Innkeeper Shay"] = "horde", ["Innkeeper Anderson"] = "alliance" }   -- A watch only at our own side's inn
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 M.ENEMY = { ["Innkeeper Shay"] = { x = -857, y = -571 }, ["Innkeeper Anderson"] = { x = -6, y = -942 } }
 
 local function store()
@@ -69,10 +71,16 @@ function M.step(obs, inn, rally)
   local s = store()
   local town = inn and inn.name
   local quota = town and M.QUOTA[town] or 0
+  local mine = ALLIANCE[obs.race] and "alliance" or "horde"
+  if town and M.OWNER[town] and M.OWNER[town] ~= mine then quota = 0 end   -- Our home is the enemy's town: no watch there.
   local shift = math.floor((obs.time or 0) / SHIFT)
   local roster = quota > 0 and rally and rally.roster(obs)
   local rank = roster and M.rank(roster, string.lower(wb.name or ""), town, shift) or nil
-  local on = rank and rank <= quota and not obs.dead and not obs.ghost
+  local on = rank and rank <= quota
+  if on and (obs.dead or obs.ghost) then          -- Dead on watch: life.lua's; the shift is still ours.
+    if rally then rally.watching = false end
+    return false
+  end
   if not on then
     if s.on then
       wb.log(string.format("watch: off at %s, %.0f min, answered %d", s.on.town, (obs.time - s.on.since) / 60, s.on.answered))
