@@ -931,6 +931,10 @@ local function still_on(obs, foes)
       local was = memory.boss_on[u.guid]
       if u.dead then memory.boss_on[u.guid] = nil
       elseif on[u.guid] then memory.boss_on[u.guid] = obs.tick
+      elseif was and obs.tick >= was and is_boss(u.entry).rooted then
+        -- Under the lava he is nobody's foe for 90 s, or until his Sons are
+        -- dead: them first, and with none left he is waited for.
+        if #foes == 0 and obs.tick - was < 400 and u.health < u.max_health then foes[#foes + 1] = u end
       elseif was and obs.tick >= was and obs.tick - was < 60 and u.health < u.max_health and u.distance < 80 then foes[#foes + 1] = u end
     end
   end
@@ -1004,17 +1008,28 @@ local BLADES = { [1] = true, [4] = true }
 local band
 -- A place of one's own on the arc about one who stands in the lava: healers in
 -- its middle, in reach of both his tanks; the spare tanks a little before them.
+-- His Might and his bursts of lava strike whoever stands together (six and
+-- seven at once, 14:46): those who strike from afar in two rows, one between
+-- two, and the healers in a third behind them.
+local CLOSE = { ventok = true, tibsyn = true, sevbel = true, hoxsyn = true, nortok = true, hoxbel = true, paxbel = true }
 local function arc_place(s)
-  local kin, i, n = {}, 0, 0
+  local i, n = 0, 0
+  local mine = role == "tank" and "tank" or role == "healer" and "healer" or "close"
   for _, name in ipairs(data.members) do
     local r = data.role[name]
-    local kind = r == "tank" and "tank" or r == "healer" and "healer" or "other"
-    local mine = role == "tank" and "tank" or role == "healer" and "healer" or "other"
+    local kind = (r == "tank" or r == "healer") and r or CLOSE[name] and "close" or "far"
+    if name == me then mine = kind end
+  end
+  for _, name in ipairs(data.members) do
+    local r = data.role[name]
+    local kind = (r == "tank" or r == "healer") and r or CLOSE[name] and "close" or "far"
     if kind == mine then n = n + 1 if name == me then i = n end end
   end
   if i == 0 then i = math.ceil(n / 2) end                 -- a guest: the middle
   local from, to, off = s.arc.from, s.arc.to, memory.edge or 32.7
-  if role == "healer" then from, to, off = 225, 300, 34 elseif role == "tank" then from, to, off = 205, 305, 29.5 end
+  if mine == "healer" then from, to, off = 256, 312, 37
+  elseif mine == "tank" or mine == "close" then from, to, off = 205, 305, 30
+  elseif i % 2 == 0 then off = 28 end
   local a = math.rad(from + (to - from) * (n > 1 and (i - 1) / (n - 1) or 0.5))
   return { x = s.body.x + off * math.cos(a), y = s.body.y + off * math.sin(a), z = s.arc.z }
 end
