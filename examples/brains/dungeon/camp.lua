@@ -94,6 +94,113 @@ local function stock(obs, aura)
   return n, one
 end
 
+-- Water from the party's mage, by trade (Joel: "Mages should make water for
+-- themselves and other casters in their party"). A mage cannot see the
+-- others' bags, so the one without water asks; the mage agrees to a party
+-- member, puts two stacks of conjured water they can drink and accepts; the
+-- one asked puts nothing and accepts only once the mage has. Never in a fight.
+local MAGE = 8
+local function conjured(obs, level)
+  local list = {}
+  for _, item in ipairs(obs.items) do
+    local name = wb.item_name and wb.item_name(item.entry) or ""
+    if not item.worn and string.find(name or "", "^Conjured") and (item.required_level or 0) <= level and restores(item, 85) then
+      list[#list + 1] = item
+    end
+  end
+  table.sort(list, function(a, b) return (a.required_level or 0) > (b.required_level or 0) end)
+  return list
+end
+local function count_of(list) local n = 0 for _, i in ipairs(list) do n = n + i.count end return n end
+
+local function party_member(obs, guid)
+  for _, m in ipairs(obs.party) do if m.guid == guid then return m end end
+end
+local function mage_near(obs)
+  for _, m in ipairs(obs.party) do
+    local unit = m.unit and obs.units[m.unit]
+    if unit and unit.class == MAGE and m.online ~= false and not m.dead and m.in_view then return m end
+  end
+end
+
+-- A trade under way, answered every tick. True when it used the tick.
+function M.hand(obs)
+  if not wb.trade then return false end
+  local t = wb.trade()
+  if not t then memory.hand = nil return false end
+  local h = memory.hand
+  if not h or h.with ~= t.with then
+    h = { with = t.with, since = obs.tick, asked = t.stage == "asked", put = 0 }
+    memory.hand = h
+  end
+  local m = party_member(obs, t.with)
+  -- In a fight, from a stranger, or open too long: no.
+  if obs.in_combat or obs.dead or obs.ghost or not m or obs.tick - h.since > 160 or obs.tick < h.since then
+    wb.trade_cancel()
+    memory.hand = nil
+    return false
+  end
+  if obs.moving then wb.stop() end
+  if t.stage == "asked" then
+    if obs.class == MAGE and #conjured(obs, m.level or obs.level) == 0 then
+      memory.water_wanted = obs.tick   -- none to give: no, and make some
+      wb.trade_cancel()
+      memory.hand = nil
+      return false
+    end
+    wb.trade_agree()
+    return true
+  end
+  if t.stage ~= "open" then return true end
+  if h.asked and obs.class == MAGE then
+    -- Two stacks they can drink, keeping one for ourselves when we have three.
+    local list = conjured(obs, m.level or obs.level)
+    local give = math.min(2, #list >= 3 and #list - 1 or #list)
+    if h.put < give then
+      h.put = h.put + 1
+      wb.trade_put(list[h.put].guid)
+      return true
+    end
+    if h.put == 0 then wb.trade_cancel() memory.hand = nil return false end
+    if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
+    if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
+    return true
+  end
+  -- Ours to take: we put nothing, and accept once they have.
+  if t.they_accepted and not t.we_accepted and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
+  return true
+end
+
+-- Out of water: ask the mage of the party (walking up to them first). A mage
+-- keeps two stacks of conjured water, three when someone was turned away.
+local function restock(obs)
+  if not wb.trade_ask or obs.in_combat or obs.power_type ~= 0 or obs.max_power == 0 then return false end
+  if obs.class == MAGE then
+    local want = (memory.water_wanted and obs.tick - memory.water_wanted < 1200) and 60 or 40
+    if obs.free_slots > 0 and count_of(conjured(obs, obs.level)) < want and M.press(obs, "Conjure Water") then return true end
+    return false
+  end
+  if stock(obs, 85) > 0 then memory.water_tries = nil return false end
+  local mage = mage_near(obs)
+  if not mage then return false end
+  local tries = memory.water_tries or { n = 0, at = -999 }
+  memory.water_tries = tries
+  if obs.tick < tries.at then tries.at = -999 end
+  if tries.n >= 6 and obs.tick - tries.at < 1200 then return false end   -- five minutes off after six asks
+  if tries.n >= 6 then tries.n = 0 end
+  if (mage.distance or 99) > 30 then return false end
+  if mage.distance > 8 then
+    if not obs.moving then wb.approach(mage.guid, 4) end
+    return true
+  end
+  if obs.tick - tries.at < 60 then return false end
+  tries.n, tries.at = tries.n + 1, obs.tick
+  if obs.moving then wb.stop() end
+  wb.trade_ask(mage.guid)
+  wb.log("water: asking " .. (mage.name or "the mage"))
+  return true
+end
+
 -- Sits down to food or water when low; stays down until full or disturbed.
 -- `full`: a hard fight is next, so top up what is only a little down.
 function M.consume(obs, full)
@@ -106,7 +213,7 @@ function M.consume(obs, full)
   local _, item
   if mana < (full and 0.92 or 0.72) then _, item = stock(obs, 85) end
   if not item and hp < (full and 0.9 or 0.6) then _, item = stock(obs, 84) end
-  if not item then return false end
+  if not item then return restock(obs) end
   if obs.moving then wb.stop() return true end
   memory.ate = obs.tick
   wb.use_item(item.guid)

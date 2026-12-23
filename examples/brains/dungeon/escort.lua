@@ -373,6 +373,7 @@ function decide(obs)
     end
   end
   combat.rolls(obs)
+  if camp.hand(obs) then return end   -- a trade of water under way
   local leader = leader_of(obs)
   local foes = field.engaged(obs, field.ours(obs))
   if obs.dead or obs.ghost then return recover(obs, foes) end
