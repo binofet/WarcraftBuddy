@@ -88,4 +88,13 @@ do  -- Heroic Strike waits for a swing that never comes while we move or a playe
   expect(n[1] > 0, "rage to spare, both standing: Heroic Strike", n[1])
   expect(n[2] == 0 and n[3] == 0, "a player running off, or we moving: no Heroic Strike", n[2] .. " " .. n[3])
 end
+do  -- the hunter's Raptor Strike likewise
+  local n = {}
+  for i, how in ipairs({ {}, { running = true }, { moving = true } }) do
+    local at, count = world(3, { ["Raptor Strike"] = { 5, 0, 0, 0 } }, nil, nil, how)
+    for t = 1, 60 do at(t, 2) end
+    n[i] = count("Raptor Strike", 1, 60)
+  end
+  expect(n[1] > 0 and n[2] == 0 and n[3] == 0, "Raptor Strike standing face to face only", table.concat(n, " "))
+end
 if bad > 0 then error("failed: " .. bad) end

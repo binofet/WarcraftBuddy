@@ -38,6 +38,8 @@ end
 local function raptor(c, e)
   local tick = c.obs.tick
   if memory.swung and tick >= memory.swung and tick - memory.swung < 14 then return false end
+  -- The swing it waits for never comes if we are moving or it is running (interrupted, wsg, 22 Dec).
+  if c.obs.moving or (e.moving and e.is_player) or c.dist > 5 then return false end
   if not c.cast("Raptor Strike", e, NEXT_SWING) then return false end
   memory.swung = tick
   return true
