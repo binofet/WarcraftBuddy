@@ -99,4 +99,5 @@ check "talents by part: tank, healer, damage" "$here/talents.lua"
 check "a druid healer is waited for" "$here/druid_healer.lua"
 check "a refused purchase is given up" "$here/refused_buy.lua"
 check "a big pull: a corner, an early sheep, the healer's potion and call, wipes counted whole" "$here/big_pull.lua"
+check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad
