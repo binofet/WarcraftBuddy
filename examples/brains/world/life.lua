@@ -601,13 +601,20 @@ local function flee(obs, side)
   -- deaths within a few yards of where the run began). Asked again every two
   -- seconds, as the attackers move.
   local f = s.flight
-  if f and f.ok and obs.tick >= f.at and obs.tick - f.at < 8 and (obs.moving or obs.tick - f.at < (f.planning and 8 or 3)) then return true end
+  -- Moving on this flight: no new ask, which would cancel and replan the
+  -- route. Asked, not yet moving: up to two seconds for a planned walk to
+  -- begin, under a second for a direct one.
+  if f and f.ok and obs.tick >= f.at and (obs.moving or obs.tick - f.at < (f.planning and 8 or 3)) then return true end
   -- wb.move_to answers nil, "planning: ..." while a route is worked out off the
   -- loop and the walk begins a moment later: that is a yes (as raid, quest,
   -- errands and travel read it), not "no way" (Thrall, 23 Dec: 2,366 such
   -- answers read as refusals in 15:33-16:13). A build after 1efbb17 says true, 2.
   local function planning(why) return type(why) == "string" and string.find(why, "planning", 1, true) ~= nil end
-  local ok, why = wb.move_to(to.x, to.y, to.z)
+  -- Two yeses to the refuge that never set us moving: the plan failed off
+  -- the loop. The step away instead.
+  local stalls = f and f.ok and not obs.moving and f.how == "to " .. (to.name or "?") and (f.stalls or 0) + 1 or 0
+  local ok, why
+  if stalls < 2 then ok, why = wb.move_to(to.x, to.y, to.z) else why = "no route came" end
   local planned = ok == true and why == 2 or not ok and planning(why)
   if planned then ok = true end
   local how = "to " .. (to.name or "?")
@@ -630,7 +637,7 @@ local function flee(obs, side)
   if not f or f.how ~= how or f.ok ~= (ok and true or false) then
     wb.log(ok and ("running " .. how) or ("no way to run " .. how .. ": " .. tostring(why or "no reason given") .. ": fighting here"))
   end
-  s.flight = { at = obs.tick, ok = ok and true or false, how = how, planning = planned and true or nil }
+  s.flight = { at = obs.tick, ok = ok and true or false, how = how, planning = planned and true or nil, stalls = stalls }
   return ok and true or false
 end
 
