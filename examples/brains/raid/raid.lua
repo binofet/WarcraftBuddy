@@ -69,6 +69,8 @@ local function place_in(list, name)
   return 0
 end
 local HEALER = place_in(data.healers, me)
+local buffs = include("raid/buffs")
+buffs.paladins = data.paladins
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
 local function near(obs, p, yards)
@@ -134,7 +136,8 @@ local function broadcast(obs)
   local held = {}
   for guid, name in pairs(memory.holds or {}) do held[#held + 1] = name .. "=" .. guid end
   local g = guest()
-  local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s", memory.phase or "gather", obs.map, obs.x, obs.y, obs.z,
+  local at = memory.phase == "door" and here.arrive or obs
+  local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s", memory.phase or "gather", obs.map, at.x, at.y, at.z,
     memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none", g and g.guid or "none")
   for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end
   if memory.guest then wb.tell(memory.guest, text) end   -- heard only while this policy runs it
@@ -801,6 +804,19 @@ local function fight_over(obs)
   set_phase(obs, "ready")
 end
 
+-- To the way in. From far off only after two minutes: alone it is a way
+-- through what has come back, and somebody may fetch us.
+local function homeward(obs)
+  local far = field.gap(obs, here.arrive)
+  if far < 14 then memory.stranded = nil return false end
+  if far > 80 then
+    memory.stranded = memory.stranded and obs.tick >= memory.stranded and memory.stranded or obs.tick
+    if obs.tick - memory.stranded < 480 then return false end
+  end
+  go(obs, combat.spot(obs, here.arrive, 10))
+  return true
+end
+
 local function lead_inside(obs, foes)
   local r = memory.run
   if not r.at or r.over then
@@ -811,6 +827,13 @@ local function lead_inside(obs, foes)
   end
   field.track(obs)
   tally(obs)
+  -- Before a try begins all gather at the way in, not at the leader: raised
+  -- beside the boss, it drew seventeen through the imps one by one (11:52).
+  local home = field.gap(obs, here.arrive) < 60
+  if #foes > 0 and not memory.begun and not home then
+    set_phase(obs, "door")
+    return hold(obs, foes, {}, tank_guids(obs))
+  end
   if #foes > 0 then return lead_fight(obs, foes) end
   if memory.fighting then
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 5 then memory.quiet = memory.quiet or obs.time return end
@@ -820,19 +843,24 @@ local function lead_inside(obs, foes)
   field.crumb(obs)
   -- Everyone in first: they come through the door a few at a time.
   local inside = 1
-  for _, h in ipairs(present(obs, obs.map)) do if not h.dead and not h.ghost then inside = inside + 1 end end
+  for _, h in ipairs(present(obs, obs.map)) do
+    if not h.dead and not h.ghost and (memory.begun or (h.x - here.arrive.x) ^ 2 + (h.y - here.arrive.y) ^ 2 < 80 ^ 2) then inside = inside + 1 end
+  end
   if not memory.begun then
     -- All of us, or enough of us and nobody new for fifteen seconds.
     local all = 1
     for name in pairs(grouped()) do if name ~= me and data.role[name] then all = all + 1 end end
     if inside ~= memory.inside or obs.tick < (memory.inside_at or 0) then memory.inside, memory.inside_at = inside, obs.tick end
-    if inside < data.need or memory.held or inside < all and obs.tick - memory.inside_at < 60 then
-      set_phase(obs, "ready")
+    local few = inside < data.need or memory.held or inside < all and obs.tick - memory.inside_at < 60
+    if few or not home then r.buffing = nil else r.buffing = r.buffing or obs.tick end
+    -- Buffed too, but a minute at most.
+    if few or not home or obs.tick - r.buffing < 240 and (obs.tick - r.buffing < 12 or buffs.lacking(obs) > 0.1) then
+      set_phase(obs, "door")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
-      return camp.consume(obs, true) or combat.upkeep(obs)
+      return buffs.run(obs, true) or camp.consume(obs, true) or combat.upkeep(obs) or homeward(obs)
     end
     memory.begun = true
-    say(obs, string.format("beginning with %d", inside))
+    say(obs, string.format("beginning with %d, %.0f%% lack a buff", inside, buffs.lacking(obs) * 100))
   end
   local stop = here.stops[memory.stop]
   if stop and r.down and r.down[stop.boss] then memory.stop = memory.stop + 1 return end
@@ -859,7 +887,7 @@ local function lead_inside(obs, foes)
     end
     return
   end
-  if tank.rest(obs) or camp.shield(obs) or camp.loot(obs) then return end
+  if tank.rest(obs) or camp.shield(obs) or camp.loot(obs) or buffs.run(obs) then return end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
   local pack, others = field.pack(obs, 45, skip)
@@ -1041,6 +1069,12 @@ local function follow(obs, foes)
     return
   end
   if tank.rest(obs) or raise.run(obs, place_in(data.members, me)) or dispel.run(obs, place_in(data.members, me)) then return end
+  if (o.phase == "ready" or o.phase == "door") and buffs.run(obs, o.phase == "door") then return end
+  if o.phase == "door" then
+    if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    homeward(obs)
+    return
+  end
   if o.phase == "ready" then
     if camp.shield(obs) or camp.loot(obs) then return end
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
@@ -1080,6 +1114,10 @@ function decide(obs)
   end
   calm(obs)
   memory.gear_kept = visitor or obs.map == here.map
+  memory.blessed = obs.map == here.map
+  local boss_on = alone_with(foes) or nil
+  for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
+  if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
   if not (obs.dead or obs.ghost) and (dress(obs) or drink_fire(obs, foes)) then return end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end

@@ -57,6 +57,7 @@ start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
 data = include("data")
 expect(#data.members == 40 and #data.healers == 8 and #data.tanks == 8, "forty members, eight tanks, eight healers", #data.members)
 local M = data.instances.mc.outside.meet
+data.instances.mc.arrive = { x = 1000, y = -900, z = -180 }   -- the scenes play there
 local function hear(who, map, x, y, z, extra) on_message(who, string.format("rh %d %.0f %.0f %.0f %s %s", map, x, y, z, extra or "100 100 0 0", "00000000000000" .. who)) end
 local outside = { map = 0, x = M.x, y = M.y, z = M.z }
 for tick = 1, 60 do
@@ -130,7 +131,7 @@ do
   members = { all[1], all[2], all[3], all[4] }
   memory.heard, did = {}, {}
   for tick = 109, 110 do inside(tick, {}) end
-  expect(memory.phase == "ready" and not memory.begun and not done("move"), "held, the leader waits for the raid", memory.phase)
+  expect(memory.phase == "door" and not memory.begun and not done("move"), "held, the leader waits for the raid", memory.phase)
   on_input("pull")
   members = all
 end
@@ -179,7 +180,7 @@ do
   members, memory.begun = { all[1], all[2], all[3], all[4] }, nil
   memory.heard, memory.fighting = {}, nil
   for tick = 215, 260 do inside(tick, {}) end
-  expect(memory.phase == "ready" and not memory.begun, "with five inside it waits for the others", memory.phase)
+  expect(memory.phase == "door" and not memory.begun, "with five inside it waits for the others", memory.phase)
   -- Nearly all: a short wait for the last ones, then on without a word from anyone.
   members = {}
   for i = 1, #all - 1 do members[i] = all[i] end
@@ -191,7 +192,10 @@ do
   memory.heard, memory.inside, memory.inside_at = {}, nil, nil
   for tick = 261, 300 do inside(tick, {}) end
   expect(not memory.begun, "one still outside: wait a little")
-  for tick = 301, 330 do inside(tick, {}) end
+  for tick = 301, 340 do inside(tick, {}) end
+  expect(not memory.begun, "and while buffs are still missing")
+  include("raid/buffs").lacking = function() return 0 end
+  for tick = 341, 345 do inside(tick, {}) end
   expect(memory.begun, "then begin without a word from anyone")
   all[#all].map, all[#all].in_view = map, true
   wb.group = group
@@ -199,7 +203,7 @@ do
 end
 
 -- All healers dead and hardly anyone up: the raid is told to release.
-for tick = 331, 340 do
+for tick = 346, 355 do
   memory.now = tick / 4
   for i, m in ipairs(members) do hear(m.name, 409, 1000, -900, -180, i > 2 and "0 0 1 0" or nil) end
   local o = look(tick, 1, { in_combat = true })
@@ -480,6 +484,37 @@ do
     scene(who, 8, nil, 60, 110, 1000, -900)
     expect(fought > 0, who .. " then fights", fought)
   end
+end
+
+-- Before a try: to the way in, not to the leader; buffs by class; a flask once.
+follower("Venmir", 5, { "Prayer of Fortitude" })
+do
+  data = include("data")
+  data.instances.mc.arrive = { x = 1040, y = -900, z = -180 }
+  local pal = { guid = "m1", name = "Maldan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1000, y = -872, z = -180, class = 1 }
+  members = { pal }
+  wb.roster = function() return { raid = true, members = members } end
+  local drunk = {}
+  wb.items = function() return { { entry = 13511, guid = "f1", count = 3, slot = 23, bag = 255 }, { entry = 13457, guid = "f2", count = 5, slot = 24, bag = 255 } } end
+  wb.use_item = function(g) drunk[g] = (drunk[g] or 0) + 1 return true end
+  local function door(tick, x)
+    memory.now = tick / 4
+    on_message("maldan", "rs door 409 1040 -900 -180 none 1040 -900 -180 1040 -900 -180 m1 none")
+    decide(look(tick, 5, { x = x }))
+  end
+  for tick = 1, 60 do door(tick, 1000) end
+  expect(drunk.f1 == 1 and drunk.f2 == 1, "one flask and one fire potion", (drunk.f1 or 0) .. " " .. (drunk.f2 or 0))
+  expect(done("cast", "Prayer of Fortitude") ~= nil, "Fortitude for the raid")
+  auras.m1 = { { spell = 1, harmful = false, remaining = 900, stacks = 1 } }
+  auras["0000000000000001"] = auras.m1
+  did = {}
+  for tick = 61, 90 do door(tick, 1000) end
+  expect(not done("cast", "Prayer of Fortitude"), "not twice")
+  local m = done("move")
+  expect(m and m[1] > 1020, "and on to the way in", m and m[1])
+  did = {}
+  for tick = 91, 120 do door(tick, 800) end
+  expect(not done("move"), "from far off nobody walks alone")
 end
 
 -- The bridge refuses once: out of the door and in again.

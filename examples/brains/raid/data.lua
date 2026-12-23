@@ -18,6 +18,7 @@ for i, tank in ipairs(M.tanks) do
     M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
   end
 end
+M.paladins = { "hoxmir", "normir", "paxdan" }   -- Kings on all; Might; Wisdom (raid/buffs.lua)
 M.healers = {}
 for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end
 
@@ -56,6 +57,7 @@ M.instances = {
     -- Trigger 2886, the Molten Bridge at the far end of Blackrock Depths,
     -- twenty yards across: whoever is near it walks in.
     bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 }, back = { x = 1118.0, y = -461.5, z = -102.8 } },
+    arrive = { x = 1091.9, y = -467.0, z = -105.1 },
     exit = { x = 1115.2, y = -463.0, z = -95.0 },
     stops = {
       { boss = 12118, name = "Lucifron", still = true, x = 1037.0, y = -986.3, z = -181.5 },
