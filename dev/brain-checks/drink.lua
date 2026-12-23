@@ -109,4 +109,17 @@ p = world({ units = MAGE_NEAR(20), map = 489 })
 expect(p == "", "in Warsong, our mage at 20 yd: no walk off for water", p)
 p = world({ units = MAGE_NEAR(5), map = 489 })
 expect(p == "ask mage", "in Warsong, our mage beside us: asked", p)
+-- A number in memory.water_ahead: hold at least that many (errands, far from a seller).
+local _, w = world({ memory = { water_ahead = 30 } })
+local o = { class = 5, power_type = 0, map = 0, party = {}, level = 20 }
+expect(w.need(o) == 30, "memory.water_ahead = 30 in the world: need 30", w.need(o))
+memory.water_ahead = 10
+expect(w.need(o) == 20, "memory.water_ahead = 10 in the world: need stays 20", w.need(o))
+memory.water_ahead, memory.water_mode = 30, "battleground"
+expect(w.need(o) == 40, "30 after a battleground: need 40", w.need(o))
+memory.water_ahead = nil
+expect(w.need(o) == 40, "the number taken away: the battleground need stays", w.need(o))
+memory.water_ahead, memory.water_mode = 50, nil
+o.map = 489
+expect(w.need(o) == 50 and memory.water_ahead == 50, "in Warsong with 50 set: need 50, the number kept", w.need(o))
 if bad > 0 then error("failed: " .. bad) end
