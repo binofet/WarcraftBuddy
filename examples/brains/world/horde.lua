@@ -64,6 +64,8 @@ function on_input(text)
     wb.stop_attack()
   elseif text == "go" then
     memory.resting = nil
+  elseif text == "ride" or text:match("^ride %d+$") then
+    wb.log(life.ride_now(memory.shown, tonumber(text:match("%d+"))))
   elseif text == "why" then
     life.why()
   elseif text == "errands" then           -- errands.lua's account of what it wants and why
