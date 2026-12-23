@@ -174,7 +174,7 @@ local function call(obs, s)
       if over == "lived" then s.stat.lived = s.stat.lived + 1 end
       tell_all(c.chosen, "rally end " .. c.id)
       wb.log(string.format("rally: outcome %s plan=%s attackers=%d coming=%d arrived=%d defenders_dead=%d caller=%s",
-        c.id, c.plan, c.foes, #c.chosen, c.arrived, c.dead or 0, over))
+        c.id, c.plan or "fight", c.foes or 0, #(c.chosen or {}), c.arrived or 0, c.dead or 0, over))   -- (a call from before #190 has no plan)
     end
   end
   -- Running (life.lua flees toward the guards): where we are now, every 20 s while attacked.

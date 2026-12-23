@@ -209,4 +209,11 @@ step(near, { auras = { { spell = 15007 } } })
 deliver()
 expect(#victim.memory.rally.call.offers == 0, "no offer against an attacker 3 levels over, nor while sick", #victim.memory.rally.call.offers)
 
+-- A call made by the code before #190 (memory survives a reload): it ends without an error.
+victim.memory.rally.call = { id = "victim:old", sent = 4000, need = 2, offers = {}, arrived = 0, chosen = { "near" } }
+tick = 5100
+enter(victim)
+local ok = pcall(victim.rally.step, obs(victim))
+expect(ok and victim.memory.rally.call.ended, "a call from before the reload ends without an error", ok)
+
 if bad > 0 then error(bad .. " wrong") end
