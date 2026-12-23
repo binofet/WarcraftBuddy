@@ -62,10 +62,13 @@ do
   expect(flee(o, side) == true and moved[1] and moved[1].x == 300, "rally says run: moving to the refuge", moved[1] and moved[1].x)
   o.tick, o.moving = 104, true
   flee(o, side)
-  expect(#moved == 1, "not asked again within two seconds while moving", #moved)
-  o.tick = 109
+  expect(#moved == 1, "not asked again while moving", #moved)
+  o.tick = 160
   flee(o, side)
-  expect(#moved == 2, "asked again after two seconds", #moved)
+  expect(#moved == 1, "nor a minute on, still moving (an ask cancels the route)", #moved)
+  o.moving = false
+  flee(o, side)
+  expect(#moved == 2, "asked again once standing", #moved)
   -- No way to the refuge: forty yards away from them (they stand west of us).
   life = setup() flee = life.flee
   refuse = function(x) return x == 300 end
@@ -88,6 +91,12 @@ do
   p.tick = p.tick + 6
   flee(p, side)
   expect(asked == 1, "not asked again while the route is worked out (under two seconds)", asked)
+  -- Two planned yeses that never set us moving: the plan failed; the step away.
+  local where = {}
+  wb.move_to = function(x) asked = asked + 1 where[#where + 1] = x return nil, "planning: the route is being worked out off the loop; moving when it is ready" end
+  p.tick = p.tick + 4 flee(p, side)     -- the second ask to the inn
+  p.tick = p.tick + 10 flee(p, side)    -- still standing: away
+  expect(where[#where] and where[#where] > 0 and where[#where] < 100 and has("running away from them"), "two planned yeses without a step: away from them", where[#where])
   -- The client after 1efbb17: true, 2 while planning.
   life = setup() flee = life.flee
   wb.move_to = function() return true, 2 end
