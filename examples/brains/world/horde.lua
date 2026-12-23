@@ -66,6 +66,8 @@ function on_input(text)
     memory.resting = nil
   elseif text == "ride" or text:match("^ride %d+$") then
     wb.log(life.ride_now(memory.shown, tonumber(text:match("%d+"))))
+  elseif text == "town" then                -- To the nearest town of our level, as just off a ride.
+    if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
   elseif text == "why" then
     life.why()
   elseif text == "errands" then           -- errands.lua's account of what it wants and why
