@@ -108,6 +108,7 @@ local function scan(obs, s)
     p = { names = wb.kept_list() or {}, i = 0, dir = {}, roster = {}, mine = side(obs.race) }
     s.scan = p
   end
+  p.roster = p.roster or {}                      -- A pass begun before #208 has none.
   p.i = p.i + 1
   local name = p.names[p.i]
   if name == nil then
