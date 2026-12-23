@@ -48,4 +48,25 @@ local early = pick(obs(100, 0, 0, f))
 memory.quest.base = { map = 1, x = 300, y = 0, tick = 4000 }
 local late = pick(obs(4000, 0, 0, f))
 expect(early == 1 and late == 3, "a far finished one: local work first, then it", tostring(early) .. " " .. tostring(late))
+-- An offered quest whose work all lies over 1,500 yd off is not taken; one with
+-- work near is; one we know nothing of is.
+local needs = { [70] = { { kind = "creature", target = 7001, count = 5 } }, [71] = { { kind = "creature", target = 7101, count = 5 } } }
+local spawn = { [7001] = { { x = 3000, y = 0, z = 0 } }, [7101] = { { x = 400, y = 0, z = 0 } } }
+wb.quest = function(id) return { level = 22, needs = needs[id] or {} } end
+wb.spawns = function(entry) return spawn[entry] or {} end
+local here = obs(10, 0, 0, {})
+expect(quest.work_far(here, 70) == true, "work 3,000 yd off: far")
+expect(quest.work_far(here, 71) == false, "work 400 yd off: not far")
+expect(quest.work_far(here, 72) == false, "nothing known of it: not far")
+-- Taken a few minutes ago: not dropped for its far work yet.
+local dropped = {}
+wb.quest_drop = function(id) dropped[#dropped + 1] = id return true end
+local zone = obs(200000, 0, 0, {})
+for i = 1, 7 do zone.quests[i] = { id = 80 + i, objectives = { { kind = "creature", id = 7001, have = 0, need = 5 } } } end
+memory.quest.on_map, memory.quest.room_at, memory.quest.toil = { map = 1, since = 0 }, nil, nil
+memory.quest.taken = {}
+for i = 1, 7 do memory.quest.taken[80 + i] = 200000 - 600 end
+expect(not quest.make_room(zone, memory.quest) and #dropped == 0, "all taken in the last fifteen minutes: none dropped", dropped[1])
+memory.quest.taken[81] = 200000 - 4000
+expect(quest.make_room(zone, memory.quest) and dropped[1] == 81, "the one taken long ago: dropped", dropped[1])
 if bad > 0 then error(bad .. " wrong") end
