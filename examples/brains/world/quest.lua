@@ -609,6 +609,10 @@ local function deadly(obs, place, within)
   for _, f in ipairs(store().falls or {}) do
     if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < (within or DANGER) then return true end
   end
+  -- Killed among three or more: fifteen minutes away, unless a partner is with us.
+  local m = store().mobbed
+  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < (within or DANGER) and
+     not company(obs) then return true end
   return false
 end
 
@@ -986,8 +990,13 @@ end
 -- The round: of all the places all our quests point at, the nearest not
 -- visited in the last few minutes. Kept until reached.
 -- Where we died: after two deaths around a place it waits until we have grown.
-function M.fell(obs)
+function M.fell(obs, mob)
   local q = store()
+  if mob and mob >= 3 then
+    q.mobbed = { map = obs.map, x = obs.x, y = obs.y, tick = obs.tick, till = obs.tick + 3600 }
+    q.goal = nil
+    wb.log(string.format("killed among %d: around %.0f %.0f closed fifteen minutes, unless with a partner", mob, obs.x, obs.y))
+  end
   -- A camp too big for one closed spot: count against the quest that took us there as well.
   local toil = q.toil
   if toil and obs.tick - toil.tick < 400 and toil.map == obs.map and apart(toil, obs) >= 150 then

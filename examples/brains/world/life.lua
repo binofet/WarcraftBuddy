@@ -73,7 +73,16 @@ local function recover(obs)
       if #s.falls > 3 then table.remove(s.falls, 1) end
       memory.stats.deaths = memory.stats.deaths + 1
       worn(1)
-      quest.fell(obs)
+      -- Three or more round us when we fell, of any level: no getting up
+      -- among them, and their spot stays closed a while (Dunnus, 27, died five
+      -- times in an hour at the Hillsbrad farm, 23 Dec).
+      local mob = 0
+      for _, unit in ipairs(obs.units) do
+        if unit.hostile and not unit.dead and not unit.is_player and
+           math.sqrt((unit.x - obs.x) ^ 2 + (unit.y - obs.y) ^ 2) < 20 then mob = mob + 1 end
+      end
+      s.mob = mob >= 3 and mob or nil
+      quest.fell(obs, mob)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
       if #s.graves > 6 then table.remove(s.graves, 1) end
@@ -174,6 +183,20 @@ local function recover(obs)
     end
     return least
   end
+  -- Three or more hostiles within 20 yd of the body, of any level: the healer
+  -- (Thrall, 23 Dec). Unless there is no healer to be had.
+  if not only_body and not s.crowded then
+    local round = 0
+    for _, unit in ipairs(obs.units) do
+      if unit.hostile and not unit.dead and not unit.is_player and
+         math.sqrt((unit.x - corpse.x) ^ 2 + (unit.y - corpse.y) ^ 2) < 20 then round = round + 1 end
+    end
+    if round >= 3 then
+      wb.log(string.format("%d hostile within 20 yd of the body: to the spirit healer", round))
+      s.crowded = true
+      return
+    end
+  end
   -- Up by the body after all where we died twice: at the edge of the reach,
   -- the side with the most room, not in their camp again.
   if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3)) then
@@ -221,6 +244,8 @@ local function recover(obs)
   if obs.moving then wb.stop() end
   wb.reclaim()
 end
+
+M.recover = recover   -- for dev/brain-checks/revive.lua
 
 -- Three deaths in ten minutes: this is no place for us. The hearthstone, once an hour.
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
