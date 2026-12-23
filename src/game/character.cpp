@@ -1545,6 +1545,44 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* e = world_.find(guid ? guid : self_.guid);
     return e ? e->u32(field::UNIT_CHANNEL_SPELL) : 0u;
   };
+  book_view_.foes = [this](float range) {
+    std::vector<BookView::Foe> out;
+    const Entity* me_entity = world_.find(self_.guid);
+    uint32_t mine = me_entity ? me_entity->u32(field::UNIT_FACTION_TEMPLATE) : 0;
+    uint64_t now = Loop::clock_ms();
+    Vec3 me = mover_.position();
+    for (const Entity* e : world_.units_near(me, std::clamp(range, 1.0f, 200.0f), now)) {
+      if (e->guid == self_.guid || party_.find(e->guid)) continue;
+      uint64_t target = e->target();
+      bool on_group = target && (target == self_.guid || party_.find(target));
+      uint32_t flags = e->u32(field::UNIT_FLAGS);
+      bool player = e->type == ObjectType::player;
+      bool hostile = spells_ && spells_->hostile(mine, e->u32(field::UNIT_FACTION_TEMPLATE)) &&
+                     (player || (flags & (0x2u | 0x80u | 0x100u | 0x2000000u)) == 0);
+      if (!hostile && !on_group) continue;
+      BookView::Foe f;
+      Vec3 at = e->position_at(now);
+      f.guid = e->guid;
+      f.target = target;
+      f.entry = player ? 0 : e->entry();
+      f.health = e->health();
+      f.max_health = e->max_health();
+      f.level = e->level();
+      if (e->casting_spell && e->casting_until_ms > now) {
+        f.casting_spell = e->casting_spell;
+        f.cast_remaining_s = static_cast<float>(e->casting_until_ms - now) / 1000.0f;
+      }
+      f.x = at.x; f.y = at.y; f.z = at.z;
+      f.distance = distance(me, at);
+      f.is_player = player;
+      f.dead = e->dead();
+      f.in_combat = e->in_combat();
+      f.on_group = on_group;
+      f.hostile = hostile;
+      out.push_back(f);
+    }
+    return out;
+  };
   book_view_.roster = [this] {
     BookView::Roster out;
     out.in_group = party_.in_group;

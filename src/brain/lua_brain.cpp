@@ -1687,6 +1687,40 @@ class LuaBrain final : public Brain {
     lua_setfield(L, -2, "members");
     return 1;
   }
+  // wb.foes([yards=60]) -> every unit in sight that is hostile and attackable, or is targeting us or one
+  // of our group, nearest first, with no slot limit: { guid, target, entry, level, health, max_health,
+  // casting_spell, cast_remaining, x, y, z, distance, is_player, dead, in_combat, on_group, hostile }.
+  static int l_foes(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    float range = static_cast<float>(luaL_optnumber(L, 1, 60));
+    lua_newtable(L);
+    if (!book || !book->foes) return 1;
+    auto flag = [L](const char* k, bool v) { lua_pushboolean(L, v); lua_setfield(L, -2, k); };
+    auto num = [L](const char* k, double v) { lua_pushnumber(L, v); lua_setfield(L, -2, k); };
+    int i = 0;
+    for (const BookView::Foe& f : book->foes(range)) {
+      lua_createtable(L, 0, 17);
+      set_guid(L, "guid", f.guid);
+      set_guid(L, "target", f.target);
+      num("entry", f.entry);
+      num("level", f.level);
+      num("health", f.health);
+      num("max_health", f.max_health);
+      num("casting_spell", f.casting_spell);
+      num("cast_remaining", f.cast_remaining_s);
+      num("x", f.x);
+      num("y", f.y);
+      num("z", f.z);
+      num("distance", f.distance);
+      flag("is_player", f.is_player);
+      flag("dead", f.dead);
+      flag("in_combat", f.in_combat);
+      flag("on_group", f.on_group);
+      flag("hostile", f.hostile);
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
   // The leader's group management. Each returns true when the request went out; the result shows in wb.roster().
   static int l_raid_convert(lua_State* L) {   // wb.raid_convert(): the party becomes a raid.
     LuaBrain* brain = self(L);
@@ -2499,7 +2533,7 @@ class LuaBrain final : public Brain {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept},
-        {"roster", l_roster}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
+        {"roster", l_roster}, {"foes", l_foes}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},

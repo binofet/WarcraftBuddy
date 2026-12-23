@@ -165,6 +165,15 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
     std::vector<Member> members;
   };
   std::function<Roster()> roster;
+  // Every unit in sight that is hostile and can be attacked, or is targeting this character or one
+  // of its group: no slot limit, nearest first. For a raid, where the observation's slots are few.
+  struct Foe {
+    uint64_t guid = 0, target = 0;
+    uint32_t entry = 0, health = 0, max_health = 0, casting_spell = 0, level = 0;
+    float x = 0, y = 0, z = 0, distance = 0, cast_remaining_s = 0;
+    bool is_player = false, dead = false, in_combat = false, on_group = false, hostile = false;
+  };
+  std::function<std::vector<Foe>(float)> foes;
   std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
   std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
