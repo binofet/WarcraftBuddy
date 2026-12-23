@@ -42,7 +42,7 @@ local rally = { watching = false, roster = function() return roster end }
 local shift = 0
 while watch.rank(roster, "gorgor", INN.name, shift) > 1 do shift = shift + 1 end
 local function at(tick, x, y, extra)
-  local o = { tick = tick, time = shift * 1200 + tick / 4, map = 0, x = x, y = y, z = 57, level = 32, health = 1000, max_health = 1000,
+  local o = { tick = tick, time = shift * 1200 + tick / 4, map = 0, race = 2, x = x, y = y, z = 57, level = 32, health = 1000, max_health = 1000,
               power = 100, max_power = 100, power_type = 1, units = {}, dead = false, ghost = false, in_combat = false, moving = false }
   for k, v in pairs(extra or {}) do o[k] = v end
   return o
@@ -72,6 +72,19 @@ expect(watch.step(at(1302, g.x, g.y, { health = 500 }), INN, rally) == false, "h
 expect(watch.step(at(1303, g.x, g.y), { name = "Innkeeper Adegwa", map = 0, x = 0, y = 0, z = 0 }, rally) == false and not rally.watching,
        "off watch: the day goes on", "")
 expect(string.find(said[#said], "^watch: off at Innkeeper Shay, %d+ min, answered 0") ~= nil, "and the time on watch is logged", said[#said])
+
+-- Dead on watch: the shift stays ours, no second "on" when it rises.
+local ons = 0 for _, l in ipairs(said) do if string.find(l, "^watch: on at") then ons = ons + 1 end end
+memory.watch = nil
+watch.step(at(1500, g.x, g.y), INN, rally)
+watch.step(at(1501, g.x, g.y, { dead = true }), INN, rally)
+watch.step(at(1502, g.x, g.y, { ghost = true }), INN, rally)
+watch.step(at(1503, g.x, g.y), INN, rally)
+local ons2 = 0 for _, l in ipairs(said) do if string.find(l, "^watch: on at") then ons2 = ons2 + 1 end end
+expect(ons2 == ons + 1 and memory.watch.on, "dead on watch and risen: one shift, one \"on\"", ons2 - ons)
+-- The enemy's inn as home (an Alliance character whose inn is Tarren Mill's): no watch there.
+memory.watch = nil
+expect(watch.step(at(1600, g.x, g.y, { race = 1 }), INN, rally) == false, "no watch at the other side's inn", "")
 
 -- No roster read yet (just loaded): nobody stands on watch.
 memory.watch = nil
@@ -103,5 +116,12 @@ rmod.heard("watcher", "rally coming me:1 90 32 15 w")
 told = {}
 rmod.step(at(5000, 0, 0, { race = 2, map = 0, level = 32 }))
 expect(memory.rally.call.chosen and memory.rally.call.chosen[1] == "watcher", "the watcher in time is chosen before a nearer other", memory.rally.call.chosen and memory.rally.call.chosen[1])
+
+-- A directory pass begun by the code before #208 (memory survives a reload) goes on without an error.
+memory.rally.scan = { names = { "zagdan" }, i = 0, dir = {}, mine = "horde" }
+wb = setmetatable({ name = "Gorgor", log = function() end, kept_list = function() return { "zagdan" } end,
+                    kept = function() return { rally = { faction = "horde", town = "Innkeeper Shay", defends = true } } end },
+                  { __index = function() return none end })
+expect(pcall(rmod.step, at(6000, 0, 0, { race = 2 })), "a pass begun before #208 goes on without an error", "")
 
 if bad > 0 then error(bad .. " wrong") end
