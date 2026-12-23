@@ -49,6 +49,7 @@ check "locked doors: the rogue picks, the route goes on; a restart takes the run
 check "a place that fills again: not pulled, the stops beyond it left" "$here/refill.lua"
 check "the Lyceum gauntlet: torches from the Flame Keepers, braziers lit, the way on" "$here/lyceum.lua"
 check "locked doors: no bare click without the key or the skill" "$here/doors_honest.lua"
+check "mana waits are kept by who and to what bar" "$here/mana_wait.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
