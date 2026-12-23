@@ -113,6 +113,20 @@ local function conjured(obs, level)
 end
 local function count_of(list) local n = 0 for _, i in ipairs(list) do n = n + i.count end return n end
 
+-- What each rank of Conjure Water makes, and from what level it is drunk. The
+-- trade puts water by item id: the harness finds a stack among everything
+-- held, past the 64 items obs.items shows (Mira holds 150).
+local CONJURE = { [5504] = { 5350, 1 }, [5505] = { 2288, 5 }, [5506] = { 2136, 15 }, [6127] = { 3772, 25 },
+                  [10138] = { 8077, 35 }, [10139] = { 8078, 45 }, [10140] = { 8079, 55 }, [37420] = { 30703, 65 }, [27090] = { 22018, 65 } }
+local function water_for(level)
+  local best, from = nil, -1
+  for _, s in ipairs(wb.spellbook() or {}) do
+    local c = CONJURE[s.id]
+    if c and c[2] <= level and c[2] > from then best, from = c[1], c[2] end
+  end
+  return best
+end
+
 local function party_member(obs, guid)
   for _, m in ipairs(obs.party) do if m.guid == guid then return m end end
 end
@@ -127,7 +141,13 @@ end
 function M.hand(obs)
   if not wb.trade then return false end
   local t = wb.trade()
-  if not t then memory.hand = nil return false end
+  if not t then
+    if memory.hand and wb.trade_last and wb.trade_last() == "complete" then
+      if memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+    end
+    memory.hand = nil
+    return false
+  end
   local h = memory.hand
   if not h or h.with ~= t.with then
     h = { with = t.with, since = obs.tick, asked = t.stage == "asked", put = 0 }
@@ -135,33 +155,34 @@ function M.hand(obs)
   end
   local m = party_member(obs, t.with)
   -- In a fight, from a stranger, or open too long: no.
-  if obs.in_combat or obs.dead or obs.ghost or not m or obs.tick - h.since > 160 or obs.tick < h.since then
+  local no = (obs.in_combat and "in a fight") or ((obs.dead or obs.ghost) and "dead") or (not m and "not of the party " .. tostring(t.with)) or
+             ((obs.tick - h.since > 160 or obs.tick < h.since) and "open too long")
+  if no then
+    wb.log("water: trade " .. t.stage .. " cancelled: " .. no)
     wb.trade_cancel()
     memory.hand = nil
     return false
   end
   if obs.moving then wb.stop() end
   if t.stage == "asked" then
-    if obs.class == MAGE and #conjured(obs, m.level or obs.level) == 0 then
-      memory.water_wanted = obs.tick   -- none to give: no, and make some
-      wb.trade_cancel()
-      memory.hand = nil
-      return false
-    end
     wb.trade_agree()
     return true
   end
   if t.stage ~= "open" then return true end
   if h.asked and obs.class == MAGE then
-    -- Two stacks they can drink, keeping one for ourselves when we have three.
-    local list = conjured(obs, m.level or obs.level)
-    local give = math.min(2, #list >= 3 and #list - 1 or #list)
-    if h.put < give then
-      h.put = h.put + 1
-      wb.trade_put(list[h.put].guid)
+    -- Two stacks of the best water they can drink, by item id.
+    local id = water_for(m.level and m.level > 0 and m.level or obs.level)
+    if id and h.put < 2 and not h.out then
+      if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end
       return true
     end
-    if h.put == 0 then wb.trade_cancel() memory.hand = nil return false end
+    if h.put == 0 then
+      wb.log(string.format("water: none for %s (level %s) yet", m.name or "?", tostring(m.level)))
+      memory.water_wanted = obs.tick   -- none to give: no, and make some
+      wb.trade_cancel()
+      memory.hand = nil
+      return false
+    end
     if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
     if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
     return true
@@ -176,11 +197,20 @@ end
 local function restock(obs)
   if not wb.trade_ask or obs.in_combat or obs.power_type ~= 0 or obs.max_power == 0 then return false end
   if obs.class == MAGE then
-    local want = (memory.water_wanted and obs.tick - memory.water_wanted < 1200) and 60 or 40
-    if obs.free_slots > 0 and count_of(conjured(obs, obs.level)) < want and M.press(obs, "Conjure Water") then return true end
+    -- What we hold past the 64 items shown cannot be counted: at most three
+    -- casts between two gifts (five after turning one away).
+    local wanted = memory.water_wanted and obs.tick - memory.water_wanted < 1200 and obs.tick >= memory.water_wanted
+    local casts = memory.conjures or 0
+    if obs.free_slots > 2 and casts < (wanted and 5 or 3) and count_of(conjured(obs, obs.level)) < (wanted and 60 or 40) and
+       M.press(obs, "Conjure Water") then
+      memory.conjures = casts + 1
+      return true
+    end
     return false
   end
   if stock(obs, 85) > 0 then memory.water_tries = nil return false end
+  -- Water came by trade lately: it may lie past what we are shown. Not again for ten minutes.
+  if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
   local mage = mage_near(obs)
   if not mage then return false end
   local tries = memory.water_tries or { n = 0, at = -999 }

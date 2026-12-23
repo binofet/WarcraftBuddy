@@ -11,6 +11,7 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
 local calls, trade = {}, nil
+HELD, LAST = 0, nil
 local function did(what) return function(...) calls[#calls + 1] = { what, ... } return true end end
 local NAMES = { [8079] = "Conjured Crystal Water", [8078] = "Conjured Sparkling Water", [8766] = "Morning Glory Dew" }
 local none = function() end
@@ -23,7 +24,9 @@ wb = setmetatable({
   spell_count = function() return MAGE and 1 or 0 end,
   channeling = function() return nil end, auras = function() return {} end,
   trade = function() return trade end,
-  trade_ask = did("ask"), trade_agree = did("agree"), trade_put = did("put"), trade_accept = did("accept"),
+  trade_ask = did("ask"), trade_agree = did("agree"), trade_accept = did("accept"),
+  trade_put = function(id) calls[#calls + 1] = { "put", id } return HELD > 0 and (function() HELD = HELD - 1 return true end)() end,
+  trade_last = function() return LAST end,
   trade_cancel = did("cancel"), approach = did("approach"), cast = did("cast"), log = none,
 }, { __index = function() return none end })
 memory = {}
@@ -64,45 +67,59 @@ trade.they_accepted = true
 camp.hand(me(2, 5))
 expect(n("accept") == 1 and n("put") == 0, "she has accepted: accept, having put nothing", n("accept") .. "/" .. n("put"))
 
--- Mira's side: agrees to a party member, puts two stacks Arlen can drink
--- (not the dew, not one above his level), keeps one, accepts.
+-- Mira's side: agrees to a party member, puts two stacks of the best water
+-- Arlen can drink by item id (the harness finds stacks past the 64 items
+-- obs.items shows), accepts.
 MAGE = true
 calls, memory = {}, {}
-local water = { { guid = "w1", entry = 8079, count = 20, use_spell = 430, required_level = 55 },
-                { guid = "w2", entry = 8079, count = 20, use_spell = 430, required_level = 55 },
-                { guid = "w3", entry = 8078, count = 20, use_spell = 430, required_level = 45 },
-                { guid = "w4", entry = 8079, count = 20, use_spell = 430, required_level = 60 },
-                { guid = "d1", entry = 8766, count = 20, use_spell = 430, required_level = 45 } }
+HELD = 5
 trade = { with = ARLEN, stage = "asked", they_accepted = false, we_accepted = false }
-camp.hand(me(1, 8, water))
+camp.hand(me(1, 8))
 expect(n("agree") == 1, "asked by a party member: the mage agrees", n("agree"))
 trade.stage = "open"
-for t = 2, 12 do camp.hand(me(t, 8, water)) end
+for t = 2, 12 do camp.hand(me(t, 8)) end
 local put = {}
 for _, c in ipairs(calls) do if c[1] == "put" then put[#put + 1] = c[2] end end
-expect(#put == 2 and put[1] ~= "d1" and put[2] ~= "d1" and put[1] ~= "w4" and put[2] ~= "w4", "two stacks of conjured water he can drink",
-       table.concat(put, " "))
+expect(#put == 2 and put[1] == 8079 and put[2] == 8079, "two stacks of Conjured Crystal Water, by item id", table.concat(put, " "))
 expect(n("accept") == 1, "then she accepts", n("accept"))
+LAST, trade = "complete", nil
+camp.hand(me(13, 8))
+expect(memory.conjures == 0, "a gift made: she may conjure again", memory.conjures)
 
--- No conjured water: no, and more is made.
-calls, memory = {}, {}
+-- None held: no, and more is made; at most three casts between gifts.
+calls, memory, HELD, LAST = {}, {}, 0, nil
 trade = { with = ARLEN, stage = "asked", they_accepted = false, we_accepted = false }
-camp.hand(me(1, 8, { dew[1] }))
-expect(n("cancel") == 1 and n("agree") == 0, "none to give: the mage says no", n("cancel"))
+camp.hand(me(1, 8))
+trade.stage = "open"
+for t = 2, 4 do camp.hand(me(t, 8)) end
+expect(n("cancel") == 1 and n("accept") == 0, "none to give: the mage says no", n("cancel"))
 trade = nil
-camp.hand(me(2, 8, { dew[1] }))
-o = me(3, 8, { dew[1] })
-camp.consume(o)
-expect(n("cast") == 1, "and conjures water", n("cast"))
+camp.hand(me(5, 8))
+for t = 10, 400, 10 do camp.consume(me(t, 8)) end
+expect(n("cast") == 5, "and conjures water, five casts after turning one away", n("cast"))
+memory.water_wanted = nil
+for t = 410, 800, 10 do camp.consume(me(t, 8)) end
+expect(n("cast") == 5, "and then no more until she gives some away", n("cast"))
+
+-- Arlen, given water a moment ago that he may not be shown: no asking for ten minutes.
+MAGE, calls, memory, LAST = nil, {}, {}, "complete"
+memory.hand = { with = MIRA, since = 1, asked = false, put = 0 }
+camp.hand(me(2, 5))
+for t = 3, 100 do camp.consume(me(t, 5)) end
+expect(n("ask") == 0, "water just received: no asking again for ten minutes", n("ask"))
+for t = 2500, 2520 do camp.consume(me(t, 5)) end
+expect(n("ask") == 1, "after ten minutes, asks again", n("ask"))
+LAST = nil
 
 -- A stranger, or a fight: cancelled.
+MAGE = true
 calls, memory = {}, {}
 trade = { with = STRANGER, stage = "asked" }
-camp.hand(me(1, 8, water))
+camp.hand(me(1, 8))
 expect(n("cancel") == 1 and n("agree") == 0, "a stranger's trade is cancelled", n("cancel"))
 calls, memory = {}, {}
 trade = { with = ARLEN, stage = "open" }
-o = me(1, 8, water) o.in_combat = true
+o = me(1, 8) o.in_combat = true
 camp.hand(o)
 expect(n("cancel") == 1 and n("put") == 0, "a fight cancels the trade", n("cancel"))
 
