@@ -424,7 +424,15 @@ local function talk_to(obs, unit)
       return true
     end
   end
-  q.skip[unit.guid] = obs.tick + 480            -- Nothing for us after all: two minutes.
+  -- Nothing for us after all: ten minutes. It stays marked for offers we
+  -- turn down (dropped, grey, too high), and two minutes brought us back to
+  -- greet it again and again (quest/talk was the largest idle in hw, 23 Dec).
+  q.skip[unit.guid] = obs.tick + 2400
+  q.nothing = q.nothing or {}
+  if not q.nothing[unit.guid] then
+    q.nothing[unit.guid] = true
+    wb.log("nothing for us at " .. (unit.name or "a quest giver") .. ": ten minutes")
+  end
   return false
 end
 
