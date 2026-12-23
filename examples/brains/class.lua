@@ -707,7 +707,7 @@ end
 -- (see c.favour).
 function c.hurt(below, yards)
   local worst, least = nil, below
-  local hidden, hidden_least = nil, below   -- out of sight: only when nobody we can see needs it
+  local hidden, hidden_least = nil, below   -- out of sight or slipping out of reach: only when nobody else needs it
   if c.hp < least then worst, least = "self", c.hp end
   for _, unit in ipairs(obs.units) do
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
@@ -715,7 +715,12 @@ function c.hurt(below, yards)
       local part = unit.health / unit.max_health
       if part < below then
         part = part - c.favour(unit)
-        if c.sees(unit) == false then
+        -- Out of sight, or on the move past 80% of reach and not coming our
+        -- way (a heal at them is held for range): only when nobody we can heal
+        -- now needs it.
+        local was = memory.dist_was and memory.dist_was[unit.guid]
+        local edge = unit.moving and unit.distance > 0.8 * (yards or 38) and not (was and unit.distance < was - 0.1)
+        if c.sees(unit) == false or edge then
           if part < hidden_least then hidden, hidden_least = unit, part end
         elseif part < least then worst, least = unit, part end
       end
