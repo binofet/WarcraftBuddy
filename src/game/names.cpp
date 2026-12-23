@@ -219,7 +219,8 @@ bool Names::apply_item(ByteView body) {
   item.buy_price = r.u32();
   item.sell_price = r.u32();
   item.inventory_type = r.u32();
-  r.u32(), r.u32();  // Allowed classes and races.
+  item.classes = r.u32();
+  r.u32();           // Allowed races.
   item.item_level = r.u32();
   item.required_level = r.u32();
   r.skip(7 * 4);     // Skill, spell, honor, city and reputation requirements.
@@ -228,14 +229,17 @@ bool Names::apply_item(ByteView body) {
   item.bag_slots = r.u32();
   uint32_t stats = r.u32();
   if (stats <= 10) {
-    r.skip(size_t{stats} * 8);
+    for (uint32_t i = 0; i < stats; ++i) {
+      uint32_t type = r.u32();
+      item.stats.emplace_back(type, static_cast<int32_t>(r.u32()));
+    }
     r.u32(), r.u32();  // Scaling.
     item.damage_min = r.f32();
     item.damage_max = r.f32();
     r.u32();
     r.skip(12);        // Second damage.
     item.armor = r.u32();
-    r.skip(6 * 4);     // Resistances.
+    for (uint32_t& resist : item.resist) resist = r.u32();
     item.delay_ms = r.u32();
     r.u32();           // Ammunition type.
     r.f32();           // Ranged range.
@@ -243,6 +247,7 @@ bool Names::apply_item(ByteView body) {
       uint32_t spell = r.u32(), trigger = r.u32();
       r.skip(16);
       if (spell && trigger == 0 && !item.use_spell) item.use_spell = spell;  // Trigger 0: on use.
+      if (spell && trigger == 1) item.worn_spells.push_back(spell);                    // 1: while worn.
     }
     item.complete = r.ok();
   }

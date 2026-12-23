@@ -347,6 +347,9 @@ int main(int argc, char** argv) {
     printf("%s: %.1f yd, %zu points, ends at %.1f %.1f %.1f (%.1f yd from the goal)\n", path.partial ? "partial" : "ok",
            path.length, path.points.size(), end.x, end.y, end.z,
            std::sqrt((end.x - to.x) * (end.x - to.x) + (end.y - to.y) * (end.y - to.y) + (end.z - to.z) * (end.z - to.z)));
+    for (const wb::Vec3& q : path.points) printf("  %.1f %.1f %.1f\n", q.x, q.y, q.z);
+    wb::Vec3 on = from;   // Where a body at the start would be put on the ground.
+    if (nav.ground(&on, 3.0f)) printf("ground at the start: %.1f\n", on.z);
     return 0;
   }
   if (verb == "outdoors" && args.size() == 4) {

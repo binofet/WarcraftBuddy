@@ -186,7 +186,9 @@ class Character : public ActionSink {
   std::vector<CharacterSummary> roster_;
   CharacterSummary self_;
   World world_;
+  Mover puppet_;            // A creature the server gave us control of (Possess); placed only while it lasts.
   Mover mover_;
+  uint64_t puppet_guid_ = 0;
   bool mover_placed_ = false;
   std::string last_move_;
   Caster caster_;

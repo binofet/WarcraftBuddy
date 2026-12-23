@@ -287,6 +287,8 @@ enum ActionKind : uint8_t {
                      // 18 aggressive; 100 and up: the pet casts that spell of its own (guid: its target, 0 for
                      // none); param 1 or -1 with it: switch that spell's autocast on or off instead.
                      // To the pet or demon we have out; refused when there is none.
+  kPuppetMove = 56,  // x, y, z: walk the creature we control (a Possess, an orb) there. Refused when we control none.
+  kPuppetStop = 57,  // The creature we control stands still.
   kDropQuest = 38,   // spell: a quest id in our log; abandons it
   kSetButton = 39,   // param: action-bar slot 0-143; spell: what to put there (0 clears); flags: 0 spell, 0x80 item
   kDismount = 36,    // get off the mount
@@ -308,7 +310,7 @@ enum ActionKind : uint8_t {
   kAuctionBid = 52,  // spell: auction id; target: copper offered (the buyout price or more buys it)
   kAuctionCancel = 53, // spell: auction id, one of ours
   kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
-  kActionKinds
+  kActionKinds = 58
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
 

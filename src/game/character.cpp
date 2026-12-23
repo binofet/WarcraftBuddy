@@ -125,6 +125,8 @@ Character::Character(Loop& loop, Config config)
       config_(std::move(config)),
       started_ms_(Loop::clock_ms()),
       state_since_ms_(started_ms_),
+      puppet_(loop, Mover::Hooks{[this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); },
+                                 [this] { return ticks(); }, nullptr, nullptr, nullptr, nullptr, nullptr}),
       mover_(loop,
              Mover::Hooks{
                  [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); },
@@ -298,6 +300,8 @@ void Character::drop(const std::string& reason, bool fatal) {
   last_error_ = reason;
   cancel_route();
   mover_.reset();
+  puppet_.reset();
+  puppet_guid_ = 0;
   if (conn_) conn_->close();
   loop_.cancel(ping_timer_);
   loop_.cancel(watchdog_timer_);
@@ -530,6 +534,39 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       if (state_ == State::logging_out) finish_stop();
       return;
     default:
+      if (opcode == op::SMSG_CLIENT_CONTROL_UPDATE) {
+        // Control of a body other than ours: a Possess (Razorgore's orb, Mind Control, an eye). The
+        // game client answers by naming that body its mover and from then on reports ITS movement.
+        Reader r(body);
+        uint64_t guid = r.packed_guid();
+        bool given = r.u8() != 0;
+        if (r.ok() && guid && guid != self_.guid) {
+          if (given) {
+            const Entity* it = world_.find(guid);
+            if (it && it->has_position && conn_) {
+              puppet_guid_ = guid;
+              puppet_.place(guid, it->position, it->orientation);
+              for (size_t i = 0; i < kSpeedCount; ++i)
+                if (it->speeds[i] > 0) puppet_.set_speed(static_cast<Speed>(i), it->speeds[i]);
+              Writer w(8);
+              w.u64(guid);
+              conn_->send(op::CMSG_SET_ACTIVE_MOVER, w);
+              WB_INFO(name(), "in control of %llx", static_cast<unsigned long long>(guid));
+            }
+          } else if (guid == puppet_guid_) {
+            puppet_.reset();
+            puppet_guid_ = 0;
+            if (conn_) {
+              Writer w(8);
+              w.u64(self_.guid);
+              conn_->send(op::CMSG_SET_ACTIVE_MOVER, w);
+            }
+            WB_INFO(name(), "control of %llx ended", static_cast<unsigned long long>(guid));
+          }
+          return;
+        }
+      }
+      if (puppet_guid_) puppet_.handle(opcode, body);   // Its speed changes and roots are ours to answer too.
       if (mover_.handle(opcode, body)) return;
       if (opcode == op::SMSG_UPDATE_COMBO_POINTS) {
         Reader r(body);
@@ -1533,6 +1570,12 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
   book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
+  book_view_.puppet = [this](Vec3* at, bool* moving) -> uint64_t {
+    if (!puppet_guid_ || !puppet_.placed()) return 0;
+    *at = puppet_.position();
+    *moving = puppet_.moving();
+    return puppet_guid_;
+  };
   book_view_.outdoors = [this](const Vec3* at) {
     if (config_.nav_dir.empty() || (!at && !mover_.placed())) return -1;
     Vec3 p = at ? *at : mover_.position();
@@ -1850,12 +1893,30 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kMoveTo: {
       end_chase();
       std::string out = go_to({a.x, a.y, a.z}, false);
+      // A route being worked out off the loop is a yes, not a refusal: the walk begins when it is ready (result 2,
+      // against 1 for a walk begun at once). Residents fleeing, 23 Dec 2026: half their runs were logged "no way
+      // to run" because the policy read this answer as a no and stood to fight.
+      if (out.compare(0, 8, "planning") == 0) return 2;
       return out.compare(0, 6, "moving") == 0 ? 1 : refused(out);
     }
     case brain::kApproach: {
       std::string out = approach(a.guid, a.param);
       return out[0] == 'a' ? 1 : refused(out);  // "approaching" or "already within range".
     }
+    case brain::kPuppetMove: {
+      if (!puppet_guid_ || !puppet_.placed()) return refused("no creature is under our control");
+      NavMap* nav = nav_map(config_.nav_dir, self_.map);
+      if (!nav) return refused("no navigation data");
+      NavMap::Path path;
+      std::string error;
+      if (!nav->find_path(puppet_.position(), {a.x, a.y, a.z}, &path, &error)) return refused("no path: " + error);
+      if (!path.points.empty()) path.points[0] = puppet_.position();
+      return puppet_.follow(std::move(path.points)) ? 1 : refused("the creature cannot move now");
+    }
+    case brain::kPuppetStop:
+      if (!puppet_guid_) return refused("no creature is under our control");
+      puppet_.stop();
+      return 1;
     case brain::kStop:
       end_chase();
       if (mover_.moving() || route_ticket_) halt();
@@ -1949,7 +2010,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kPetCommand: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       const Entity* me = world_.find(self_.guid);
-      uint64_t pet = me ? me->u64(field::UNIT_SUMMON) : 0;
+      uint64_t pet = puppet_guid_ ? puppet_guid_ : me ? me->u64(field::UNIT_SUMMON) : 0;   // A creature we control has the bar.
       if (!pet) return refused("no pet is out");
       // The pet bar's own button: an action id with its kind in the top byte (7 a command, 6 a reaction).
       if (a.spell >= 100 && a.param != 0) {
