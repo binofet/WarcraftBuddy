@@ -615,6 +615,10 @@ local function lead(obs, foes)
   end
   form(obs)
   if obs.dead or obs.ghost then return dead(obs) end
+  if memory.phase == "lost" then   -- the last of us up: fight on where we stand, or wait for help
+    if #foes > 0 then return hold(obs, foes, {}, tank_guids(obs)) end
+    return stand(obs)
+  end
   -- The word to release stands until nobody lies dead inside, a minute at most.
   if memory.phase == "wipe" then
     local lying = 0
