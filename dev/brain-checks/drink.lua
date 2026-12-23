@@ -36,6 +36,8 @@ local function world(how)
     is_ours = function(name) return not (how.people and how.people[name]) end,
     player_name = function() return nil end,
     mounted = function() return how.mounted or false end,
+    vendor_stock = function(entry) return how.stock and how.stock[entry] or { 159, 1179, 1205, 1708 } end,
+    path = function(x, y, z) if how.walls and how.walls[x] then return { points = {}, length = 60, partial = true } end return { points = {}, length = x, partial = false } end,
     log = function() end },
     { __index = function() return function() return nil end end })
   local water = include("water")
@@ -135,4 +137,10 @@ p = world({ class = 8, mage = true, items = drinks(12, 2136), map = 489 })
 expect(p == "", "a mage in Warsong with 12 conjured: no conjuring in the match", p)
 p = world({ class = 8, mage = true, items = drinks(5, 2136), map = 489 })
 expect(p == "cast 5506", "a mage in Warsong with 5 conjured: conjures", p)
+-- Sentinel Hill: a profiteer with no drink nearer than the innkeeper, a cook behind a wall.
+local HILL = { unit("profiteer", 5, { vendor = true, hostile = false, entry = 1, name = "Profiteer" }),
+               unit("cook", 10, { vendor = true, hostile = false, entry = 2, name = "Cook" }),
+               unit("inn", 15, { vendor = true, hostile = false, entry = 3, name = "Innkeeper" }) }
+p = world({ items = drinks(10), units = HILL, stock = { [1] = { 4000 }, [2] = { 1179 }, [3] = { 1179, 1205 } }, walls = { [10] = true } })
+expect(p == "approach inn", "a vendor with no drink and one behind a wall passed over: the innkeeper", p)
 if bad > 0 then error("failed: " .. bad) end
