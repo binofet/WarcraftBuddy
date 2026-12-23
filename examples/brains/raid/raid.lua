@@ -809,6 +809,7 @@ end
 local function homeward(obs)
   local far = field.gap(obs, here.arrive)
   if far < 14 then memory.stranded = nil return false end
+  if obs.in_combat then memory.stranded = nil return false end   -- what fights us would come along (Magmadar, 11:58)
   if far > 80 then
     memory.stranded = memory.stranded and obs.tick >= memory.stranded and memory.stranded or obs.tick
     if obs.tick - memory.stranded < 480 then return false end
@@ -832,6 +833,8 @@ local function lead_inside(obs, foes)
   local home = field.gap(obs, here.arrive) < 60
   if #foes > 0 and not memory.begun and not home then
     set_phase(obs, "door")
+    -- Awake but not at us: let him be, he goes home.
+    for _, u in ipairs(foes) do if is_boss(u.entry) and u.target ~= obs.guid then return stand(obs) end end
     return hold(obs, foes, {}, tank_guids(obs))
   end
   if #foes > 0 then return lead_fight(obs, foes) end
