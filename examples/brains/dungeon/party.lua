@@ -342,6 +342,44 @@ local function put_to_sleep(obs, foes, guid)
   return camp.press(obs, spell, unit.guid)
 end
 
+-- Where a ranged member or the healer waits for a pull: on the near side of
+-- the anchor, six yards from it, away from what is not yet fighting us within
+-- 45 yards of it; spread a little, each its own. The melee keep the old spot
+-- (they go to the target anyway). Kept per anchor for five seconds, so the
+-- walk is not asked anew every tick. (dga in the Stockade, 09:28 and 10:15:
+-- the tank fought at the mouth of Kam Deepfury's block, and Kam's room came
+-- in on Degzan, the mage, 20 to 36 s into each fight. Both wipes.)
+local MELEE = { [1] = true, [4] = true }
+local function stand_spot(obs, anchor, role)
+  if MELEE[obs.class] and role ~= "healer" then return combat.spot(obs, anchor, 4) end
+  local s = memory.stand
+  if s and s.ax == anchor.x and s.ay == anchor.y and obs.tick - s.tick < 20 then return s.spot end
+  local ours = field.ours(obs)
+  local sx, sy, n = 0, 0, 0
+  for _, unit in ipairs(obs.units) do
+    if unit.hostile and not unit.dead and not unit.is_player and unit.health > 1 and not (unit.target and ours[unit.target]) and
+       field.gap(unit, anchor) < 45 and math.abs((unit.z or anchor.z) - anchor.z) < 12 then
+      sx, sy, n = sx + unit.x, sy + unit.y, n + 1
+    end
+  end
+  local spot
+  if n > 0 then
+    local dx, dy = anchor.x - sx / n, anchor.y - sy / n
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len > 0.5 then
+      local ux, uy = dx / len, dy / len
+      local side = ((tonumber(string.sub(obs.guid, -2), 16) or 0) % 5 - 2) * 1.5   -- -3 .. 3 yards across
+      spot = { x = anchor.x + ux * 6 - uy * side, y = anchor.y + uy * 6 + ux * side, z = anchor.z }
+      -- Only ground we can walk to straight: no spot behind a wall.
+      local way = wb.path and wb.path(spot.x, spot.y, spot.z)
+      if not way or way.partial or way.length > 2 * field.gap(obs, spot) + 5 then spot = nil end
+    end
+  end
+  spot = spot or combat.spot(obs, anchor, 4)
+  memory.stand = { ax = anchor.x, ay = anchor.y, tick = obs.tick, spot = spot }
+  return spot
+end
+
 -- Something is on one of the others: the tank goes and takes it.
 local function loose(obs, foes)
   local best
@@ -417,7 +455,10 @@ local function member_fight(obs, foes, role, orders)
   -- Let the tank have it first.
   local fresh = target.target ~= obs.guid and lead and target.target ~= lead.guid and target.health > target.max_health * 0.95
   if (phase == "pull" and not on_me) or (fresh and phase) then
-    if orders.anchor and not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
+    if orders.anchor then
+      local spot = stand_spot(obs, orders.anchor, role)
+      if not near(obs, spot, 3) then go(obs, spot) end
+    end
     return
   end
   if running_away(target) and (obs.class == 1 or obs.class == 4) then return end
@@ -2014,7 +2055,8 @@ local function follow(obs, foes, role)
     return
   end
   if (orders.phase == "pull" or orders.phase == "shoot") and together then
-    if not near(obs, orders.anchor, 7) then go(obs, combat.spot(obs, orders.anchor, 4)) end
+    local spot = stand_spot(obs, orders.anchor, role)
+    if not near(obs, spot, 3) then go(obs, spot) end
     return
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
