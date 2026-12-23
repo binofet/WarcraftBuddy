@@ -599,10 +599,22 @@ local function flee(obs, side)
   -- (Bargor, 36, 23 Dec: "the way to -857 -571 crosses ground of level 45:
   -- not taken", its stuck count rising every tick; Tirion: 289 of 290 run
   -- deaths within a few yards of where the run began). Asked again every two
-  -- seconds, as the attackers move.
+  -- A long route is planned off the loop: move_to answers "planning: ...
+  -- moving when it is ready", which is a yes. Asked again only once we
+  -- stand still: each ask cancels the route being planned (Tirion, 23 Dec
+  -- 15:33-16:13: 2,366 "no way to run" lines against 275 runs, the median
+  -- refuge 654 yd, as each tick's ask cancelled the last).
   local f = s.flight
-  if f and f.ok and obs.tick >= f.at and obs.tick - f.at < 8 and (obs.moving or obs.tick - f.at < 3) then return true end
-  local ok = wb.move_to(to.x, to.y, to.z)
+  if f and f.ok and obs.tick >= f.at and (obs.moving or obs.tick - f.at < 12) then return true end
+  local function ask(x, y, z)
+    local yes, why = wb.move_to(x, y, z)
+    if not yes and type(why) == "string" and why:find("^planning") then return true end
+    return yes, why
+  end
+  -- Two yeses that never set us moving: the plan failed off the loop; away.
+  local stalls = f and f.ok and not obs.moving and f.how == "to " .. (to.name or "?") and (f.stalls or 0) + 1 or 0
+  local ok, why
+  if stalls < 2 then ok, why = ask(to.x, to.y, to.z) else why = "no route came" end
   local how = "to " .. (to.name or "?")
   if not ok then
     -- No way there: forty yards straight away from them.
@@ -614,14 +626,16 @@ local function flee(obs, side)
       local dx, dy = obs.x - ax / n, obs.y - ay / n
       local len = math.sqrt(dx * dx + dy * dy)
       if len < 1 then dx, dy, len = 1, 0, 1 end
-      ok = wb.move_to(obs.x + 40 * dx / len, obs.y + 40 * dy / len, obs.z)
+      local first = why
+      ok, why = ask(obs.x + 40 * dx / len, obs.y + 40 * dy / len, obs.z)
       how = "away from them"
+      if not ok then why = tostring(first or "?") .. "; away: " .. tostring(why or "?") end
     end
   end
   if not f or f.how ~= how or f.ok ~= (ok and true or false) then
-    wb.log(ok and ("running " .. how) or ("no way to run " .. how .. ": fighting here"))
+    wb.log(ok and ("running " .. how) or ("no way to run " .. how .. " (" .. tostring(why or "?"):gsub("%s+$", "") .. "): fighting here"))
   end
-  s.flight = { at = obs.tick, ok = ok and true or false, how = how }
+  s.flight = { at = obs.tick, ok = ok and true or false, how = how, stalls = stalls }
   return ok and true or false
 end
 
