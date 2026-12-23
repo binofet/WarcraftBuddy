@@ -630,9 +630,13 @@ function c.wand(unit)
   if not worn then return false end
   local w = memory.wand
   -- Still shooting: same target, nothing pressed since (a press stops it), and not long ago.
-  if w and w.guid == unit.guid and obs.tick >= w.tick and obs.tick - w.tick < 40 and memory.pressed_at == w.after then return true end
+  -- A step stops a wand (wsg, 22 Dec 21:17-21:32: Shoot was 27 of 138
+  -- interrupted casts, 20 of them with us moving): moving, it is not still
+  -- shooting, and it is pressed only standing.
+  if w and w.guid == unit.guid and obs.tick >= w.tick and obs.tick - w.tick < 40 and memory.pressed_at == w.after and
+     not obs.moving then return true end
   local after = memory.pressed_at
-  if not c.cast("Shoot", unit, { repeating = true }) then return false end
+  if not c.cast("Shoot", unit, { repeating = true, still = true }) then return false end
   if memory.repeated_at == obs.tick then memory.wand = { guid = unit.guid, tick = obs.tick, after = after } end
   return true
 end
