@@ -330,6 +330,7 @@ local function mend(obs, orders)
       if not obs.moving then wb.approach(unit.guid, 30) end
       return true
     end
+    if orders and orders.phase == "pull" and hp > 0.5 then return false end   -- healing now would bring the pack to us
     if hp < 0.7 then return press_one(obs, BIG[obs.class], unit.guid) or true end
     local first = tank_guids(obs)
     -- The third healer looks after the guest while the first tank is well.
