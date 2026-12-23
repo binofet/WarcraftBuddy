@@ -166,6 +166,7 @@ for tick = 1, 44 do
   o.units = { { guid = "0000000000000999", name = "Joel", class = 1, is_player = true, hostile = false, dead = false,
                 x = o.x + 50, y = o.y, z = o.z, distance = 50, health = 900, max_health = 900 } }
   o.moving, o.move_remaining = true, 48
+  o.loot = { stage = "done" }   -- a loot long finished: not looting
   decide(o)
 end
 local behind
