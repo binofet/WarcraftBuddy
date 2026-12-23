@@ -2945,11 +2945,11 @@ std::string Character::combat_text(size_t count) {
   std::string out;
   for (size_t i = log.size() > count ? log.size() - count : 0; i < log.size(); ++i) {
     const CombatEvent& e = log[i];
-    out += strf("%5.1f s ago  %-5s %llx -> %llx  %s%samount %u%s\n",
+    out += strf("%5.1f s ago  %-5s %llx -> %llx  %s%samount %u%s%s\n",
                 static_cast<double>(now - e.at_ms) / 1000.0, kinds[e.kind],
                 static_cast<unsigned long long>(e.source), static_cast<unsigned long long>(e.target),
                 e.spell ? spell_label(e.spell).c_str() : "", e.spell ? "  " : "", e.amount,
-                e.over ? strf(" (over %u)", e.over).c_str() : "");
+                e.over ? strf(" (over %u)", e.over).c_str() : "", e.critical ? " critical" : "");
   }
   return out.empty() ? "no combat yet\n" : out;
 }

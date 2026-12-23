@@ -62,6 +62,7 @@ struct CombatEvent {
   uint32_t spell = 0;
   uint32_t amount = 0;
   uint32_t over = 0;  // Overkill or overheal.
+  bool critical = false;  // Only set by an explicit server combat flag.
 };
 
 // A cast beginning or ending, as the server announced it.

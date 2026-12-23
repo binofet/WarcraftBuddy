@@ -509,7 +509,7 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   CombatEvent event;
   event.at_ms = now_ms;
   if (opcode == op::SMSG_ATTACKERSTATEUPDATE) {
-    r.u32();  // Hit info.
+    event.critical = (r.u32() & 0x200u) != 0;  // HITINFO_CRITICALHIT
     event.kind = CombatEvent::melee;
     event.source = r.packed_guid();
     event.target = r.packed_guid();
@@ -522,6 +522,9 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     event.spell = r.u32();
     event.amount = r.u32();
     event.over = r.u32();
+    // Wrath spell log: school, absorb, resist, physical, unused, blocked, hit info.
+    r.u8(); r.u32(); r.u32(); r.u8(); r.u8(); r.u32();
+    event.critical = (r.u32() & 0x02u) != 0;  // SPELL_HIT_TYPE_CRIT
   } else if (opcode == op::SMSG_SPELLHEALLOG) {
     event.kind = CombatEvent::heal;
     event.target = r.packed_guid();
@@ -529,6 +532,8 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     event.spell = r.u32();
     event.amount = r.u32();
     event.over = r.u32();
+    r.u32();  // Absorb.
+    event.critical = r.u8() != 0;
   } else if (opcode == op::SMSG_PERIODICAURALOG) {
     // One tick of a damage or healing effect over time. Without these a warlock's
     // recorded damage was a fifth of the scoreboard's, a priest's healing 60% (21 Dec 2026).
@@ -542,6 +547,12 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     else return false;                    // Power gains and drains: not damage or healing.
     event.amount = r.u32();
     event.over = r.u32();
+    if (event.kind == CombatEvent::heal) {
+      r.u32();  // Absorb.
+    } else {
+      r.u32(); r.u32(); r.u32();  // School, absorb, resist.
+    }
+    event.critical = r.u8() != 0;
   } else {
     return false;
   }
