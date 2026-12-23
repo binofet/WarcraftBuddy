@@ -2204,6 +2204,10 @@ function on_input(text)
     camp.run_drinks = 20 + 10 * #here.stops
     memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
     memory.run.done, memory.phase = true, "travel"
+    -- A shop picked for the old place is no shop for the new one: dga, sent
+    -- to the Stockade, walked 1,700 yards back to Westfall for the drink
+    -- seller queued behind its smith (2026-12-23 09:04). Asked again here.
+    memory.shop = nil
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end
