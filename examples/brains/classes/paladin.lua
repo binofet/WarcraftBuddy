@@ -53,7 +53,8 @@ function M.rest(c)
   return seal(c)
       -- One aura at a time: asking for the second when the first is up swaps them for ever.
       or c.buff(c.known("Retribution Aura") and "Retribution Aura" or "Devotion Aura")
-      or c.buff("Blessing of Might")
+      -- Battle Shout or a Greater Blessing is the stronger: Might bounces off it (9, wsg, 23 Dec).
+      or (not c.has("Battle Shout") and not c.has("Greater Blessing of Might") and c.buff("Blessing of Might"))
 end
 
 -- Whether an enemy melee player is on that teammate.
