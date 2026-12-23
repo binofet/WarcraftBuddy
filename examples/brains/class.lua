@@ -223,7 +223,22 @@ local function settle()
           memory.blind = nil
         end
       end
-      if not PASSING[last.reason] or last.reason == 85 then memory.pressed = nil end   -- a refusal costs no global cooldown
+      -- A refusal costs no global cooldown, but the one from the press before
+      -- it still runs: back to that, not to none (wsg, 22 Dec: a priest
+      -- refused "not ready" pressed every spell it had into the same global
+      -- cooldown, a refusal a tick).
+      if not PASSING[last.reason] or last.reason == 85 then memory.pressed = memory.pressed_before end
+      -- Not ready, for a spell with no cooldown of its own, twice within two
+      -- seconds or with no global cooldown running: the school is locked (a
+      -- Kick, a Counterspell, a Pummel). No spell that costs mana for three
+      -- seconds (wsg, 22 Dec: priests pressed Flash Heal, Renew, Lesser Heal
+      -- and Shield one after another into the same lockout).
+      if last.reason == 67 and f and f.cooldown <= 1.5 then
+        local again = memory.not_ready and obs.tick >= memory.not_ready and obs.tick - memory.not_ready < 8
+        local gcd = memory.pressed_before and obs.tick >= memory.pressed_before and obs.tick - memory.pressed_before < GCD_TICKS + 2
+        if again or not gcd then memory.locked = obs.tick end
+        memory.not_ready = obs.tick
+      end
     elseif last.stage == "launched" then
       memory.settled = memory.pressed_at
       memory.fails[last.spell] = nil
@@ -365,32 +380,36 @@ local press_tag   -- On the presses an adviser asked for, so the press ledger an
 -- confused, charmed: nothing can be cast), "silence" (no spell that costs
 -- mana), or nil. A press then is a refusal the stream hears (108 stunned, 104
 -- silenced: 38 of some 1,300 caster presses on lab3, 22 Dec).
-local HOLD = { [5] = "stun", [6] = "stun", [7] = "stun", [12] = "stun", [60] = "stun", [27] = "silence" }
--- Made to be pressed while held.
-local FREE = { ["Every Man for Himself"] = true, ["Will of the Forsaken"] = true, ["Ice Block"] = true,
+local HOLD = { [5] = "stun", [6] = "fear", [7] = "fear", [12] = "stun", [60] = "stun", [27] = "silence" }
+-- Made to be pressed while held: these under any hold, and the ones that
+-- break a fear only under a fear (Will of the Forsaken under a stun was
+-- refused four times on wsg, 22 Dec).
+local FREE = { ["Every Man for Himself"] = true, ["Ice Block"] = true,
                ["Divine Shield"] = true, ["Divine Protection"] = true, ["Hand of Protection"] = true,
-               ["Barkskin"] = true, ["Pain Suppression"] = true, ["Dispersion"] = true, ["Berserker Rage"] = true }
+               ["Barkskin"] = true, ["Pain Suppression"] = true, ["Dispersion"] = true }
+local FREE_FEAR = { ["Will of the Forsaken"] = true, ["Berserker Rage"] = true }
 local held_tick, held_now
 local function held()
   if held_tick == obs.tick then return held_now end
   held_tick, held_now = obs.tick, nil
+  local rank = { silence = 1, fear = 2, stun = 3 }
   for _, a in ipairs(auras_of(obs.guid)) do
     local f = a.harmful ~= false and fact(a.spell)
     for _, aura in ipairs(f and f.auras or {}) do
       local h = HOLD[aura]
-      if h == "stun" then held_now = "stun" return held_now end
-      if h then held_now = h end
+      if h and (not held_now or rank[h] > rank[held_now]) then held_now = h end
     end
   end
   return held_now
 end
 
 function c.cast(name, target, opts)
-  if obs.dead or obs.ghost then return false end   -- 23: the dead cast nothing
+  if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
     local h = held()
-    if h == "stun" then return false end
-    if h == "silence" then
+    if h == "stun" or (h == "fear" and not FREE_FEAR[name]) then return false end
+    local locked = memory.locked and obs.tick >= memory.locked and obs.tick - memory.locked < 12
+    if h == "silence" or locked then
       local s = book[name]
       local f = s and fact(s.id)
       if f and f.power_type == 0 and (f.cost > 0 or f.cost_percent > 0) then return false end
@@ -427,7 +446,7 @@ function c.cast(name, target, opts)
   end
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
-  if not (opts and opts.off_gcd) then memory.pressed = obs.tick end
+  if not (opts and opts.off_gcd) then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
   if target == "self" then wb.cast(s.id, obs.guid, press_tag)
   elseif unit then wb.cast(s.id, unit.guid, press_tag)
   else wb.cast(s.id, nil, press_tag) end
@@ -910,12 +929,18 @@ local function mount_up()
   if c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
   -- Under a roof the server refuses it: no press, and no stopping for one.
   if roofed() then memory.mounting = nil return false end
+  -- Just mounted: the saddle shows a moment after the cast lands, and a press
+  -- before then is refused (64, wsg 22 Dec: 12 mounts pressed in the saddle).
+  local mp = memory.mount_pressed
+  if mp and obs.tick >= mp and obs.tick - mp < 14 then return false end
   local wanted = memory.mounting and obs.tick >= memory.mounting and obs.tick - memory.mounting < 16
   if not wanted then
     if (obs.move_remaining or 0) < 70 or c.enemies(45) > 0 then return false end
     memory.mounting = obs.tick
   end
-  return c.cast(mount)
+  if not c.cast(mount) then return false end
+  if memory.pressed_at == obs.tick then memory.mount_pressed = obs.tick end
+  return true
 end
 
 -- Pets. A companion for show; a demon or a beast to fight beside its master.

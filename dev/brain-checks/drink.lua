@@ -35,6 +35,7 @@ local function world(how)
     cast = function(id) did[#did + 1] = "cast " .. id return true end,
     is_ours = function(name) return not (how.people and how.people[name]) end,
     player_name = function() return nil end,
+    mounted = function() return how.mounted or false end,
     log = function() end },
     { __index = function() return function() return nil end end })
   local water = include("water")
@@ -122,4 +123,8 @@ expect(w.need(o) == 40, "the number taken away: the battleground need stays", w.
 memory.water_ahead, memory.water_mode = 50, nil
 o.map = 489
 expect(w.need(o) == 50 and memory.water_ahead == 50, "in Warsong with 50 set: need 50, the number kept", w.need(o))
+p = world({ class = 8, mage = true, memory = { pressed = 99 } })
+expect(p == "", "a mage two ticks after a press: no Conjure Water inside the global cooldown", p)
+p = world({ class = 8, mage = true, mounted = true })
+expect(p == "", "a mage in the saddle: no Conjure Water", p)
 if bad > 0 then error("failed: " .. bad) end
