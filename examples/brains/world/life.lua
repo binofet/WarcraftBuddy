@@ -95,8 +95,10 @@ local function recover(obs)
   local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
-  -- A minute after the healer without reaching it: walk to the body, then try once more.
-  local lost = s.seeking and (obs.tick - s.seeking) % 960 > 240 and corpse and corpse.same_map and not s.haven
+  -- Six minutes after the healer without reaching it: four to the body, then
+  -- the healer again. (A minute was too short for a healer 755 yards off:
+  -- Dunhil turned back 268 short each time, a ghost for over an hour.)
+  local lost = s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map and not s.haven
   -- Three deaths in ten minutes: the healer by the body brings us back among
   -- the same. A ghost walks unharmed: to one at least 300 yards from it.
   if long and s.haven == nil then
@@ -148,7 +150,9 @@ local function recover(obs)
     end
   end
   if not corpse or not corpse.same_map then return end
-  if corpse.distance > 30 and not (s.spot and corpse.distance < 38) then
+  -- Within 34 yards, as the reach of 39 counts height too (Dundan stood 37
+  -- yards off and 19 below its body for twenty minutes, refused each time).
+  if corpse.distance > 30 and not (s.spot and corpse.distance < 34) then
     if walk(obs, { map = obs.map, x = corpse.x, y = corpse.y, z = corpse.z }, 28) == "stuck" then s.ghost_at = obs.tick - 1601 end
     return
   end
@@ -175,7 +179,7 @@ local function recover(obs)
   if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3)) then
     local around = {}
     for i = 0, 11 do
-      local x, y = corpse.x + 32 * math.cos(i * math.pi / 6), corpse.y + 32 * math.sin(i * math.pi / 6)
+      local x, y = corpse.x + 26 * math.cos(i * math.pi / 6), corpse.y + 26 * math.sin(i * math.pi / 6)
       around[#around + 1] = { x = x, y = y, room = clear(x, y) }
     end
     table.sort(around, function(a, b) return a.room > b.room end)
@@ -484,6 +488,154 @@ local function drink_floor(obs, side)
   return math.min(6 + math.floor(far / 100), 20)
 end
 
+-- Ganked (Tirion's rally.lua calls for help): three enemy players to one of
+-- us or worse, by count or by summed levels: no stand, a run to the nearest
+-- town guard or innkeeper of ours, else the nearest town, while the call goes out.
+local function flee(obs, side)
+  if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
+  if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
+  local foes, levels, friends = 0, 0, 1
+  for _, u in ipairs(obs.units) do
+    if u.is_player and not u.dead then
+      if u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat)) then     -- not a band passing by
+        foes, levels = foes + 1, levels + u.level
+      elseif u.hostile == false and u.distance < 40 then
+        friends = friends + 1
+      end
+    end
+  end
+  local s = memory.life
+  -- rally.lua's plan says run (Tirion, #190: defenders too few to win): to its
+  -- refuge, or a guard on the way, whatever the odds we see ourselves.
+  local run = memory.rally and memory.rally.run
+  if run and run.map ~= obs.map then run = nil end
+  if not run and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
+    if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
+    return false
+  end
+  local to
+  for _, u in ipairs(obs.units) do      -- Guards stand far above any quester: 55 and up.
+    if not u.is_player and not u.dead and u.hostile == false and u.distance < 300 and
+       (u.level >= 55 or math.floor((u.npc_flags or 0) / 65536) % 2 == 1) and (not to or u.distance < to.distance) then to = u end
+  end
+  if not to and run then
+    to = { x = run.x, y = run.y, z = run.z, map = run.map, name = run.name or "the refuge",
+           distance = math.sqrt((run.x - obs.x) ^ 2 + (run.y - obs.y) ^ 2) }
+  end
+  if not to then
+    for _, hub in ipairs(side.hubs or {}) do
+      if hub.map == obs.map then
+        local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+        if not to or d < to.distance then to = { x = hub.x, y = hub.y, z = hub.z, map = hub.map, distance = d, name = hub.name } end
+      end
+    end
+  end
+  if not to then return false end
+  if not s.fleeing or obs.tick - s.fleeing > 80 then
+    s.fleeing = obs.tick
+    wb.log(string.format("%s by %d players (levels %d): running to %s, %.0f yd", run and "rally says run" or "outnumbered",
+      foes, levels, to.name or "?", to.distance))
+  end
+  if to.distance < 8 then return false end      -- Among the guards: fight beside them.
+  if to.guid then
+    if not obs.moving then wb.approach(to.guid, 4) end
+    return true
+  end
+  return walk(obs, { map = obs.map, x = to.x, y = to.y, z = to.z }, 6) == "going"
+end
+
+-- Our towns on this map all looked round at about our level and nothing left
+-- to do, while another map, reached by a transport (ride.lua), has a town of
+-- our level not yet looked round: ride there (Dunbel, 17, three windows at 0 xp
+-- in Silverpine and Tirisfal; the Barrens are full of quests for 17).
+local function worked_out(obs, side, stalled)
+  local seen = stalled and {} or memory.life.surveyed or {}
+  local ride = include("ride")
+  -- Across water on this same map: a boat within the map reaches it sooner
+  -- than we would walk (Teldrassil to Auberdine, both Kalimdor; Muradin).
+  local function across(hub)
+    local r = hub.map == obs.map and ride.route(obs, hub)
+    return r and r.from.map == r.to.map
+  end
+  for _, hub in ipairs(side.hubs or {}) do
+    if not stalled and hub.map == obs.map and not across(hub) and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
+  end
+  -- Only a map a ride reaches from here (Tranquillien is on map 530: the orb, not a ride).
+  -- The town whose levels fit ours best, here or there (the middle of its
+  -- range nearest our level): stalled at 17 in Silverpine, Ratchet (15-22)
+  -- over the Sepulcher (10-20); a ride only when the best is across the sea,
+  -- a tie going to the other side (where we stalled is no better).
+  local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) end
+  local here_best, there_best, there_hub
+  for _, hub in ipairs(side.hubs or {}) do
+    if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
+      if hub.map == obs.map and not across(hub) then
+        if not here_best or fit(hub) < here_best then here_best = fit(hub) end
+      elseif ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
+        there_best, there_hub = fit(hub), hub
+      end
+    end
+  end
+  if there_best and (not here_best or there_best <= here_best) then return there_hub end
+end
+local function ride_away(obs, side)
+  local ride = include("ride")
+  if not ride.allowed() or obs.in_combat then return false end
+  -- Under a twentieth of a level in forty minutes is stalled, whatever quests
+  -- are held (Dunbel, 17, held quest 369 and skinned for an hour: 88 xp).
+  local s = memory.life
+  local have, need = 0, 1
+  if wb.xp then have, need = wb.xp() end
+  have, need = have or 0, need or 1
+  if not s.xp_at or obs.level ~= s.xp_level or have < (s.xp_seen or 0) then s.xp_seen, s.xp_at, s.xp_level = have, obs.tick, obs.level end
+  if obs.tick - s.xp_at > 9600 then
+    s.stalled = have - s.xp_seen < need / 20
+    s.xp_seen, s.xp_at = have, obs.tick
+  end
+  local stalled = s.stalled
+  if not memory.life.ride then
+    -- Two hours on a map after a ride, and the walk to town done, before the
+    -- next: Dunbel, stalled in Silverpine at 17, rode to Orgrimmar, was
+    -- called stalled again on the walk to the Crossroads (the forty minutes
+    -- began before the ride) and rode straight back, then again.
+    if s.landed or (s.rode_at and obs.tick >= s.rode_at and obs.tick - s.rode_at < 28800) then return false end
+    if not stalled and quest.at_hand(obs) > 0 then return false end
+    local to_hub = worked_out(obs, side, stalled)    -- the town; ride.route picks the dock nearest it
+    local route = to_hub and ride.route(obs, to_hub)
+    if not route then return false end
+    memory.life.ride = route
+    wb.log(string.format("%s: to the %s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name))
+  end
+  local route = memory.life.ride
+  if not route then memory.ride = nil return false end
+  local state = ride.step(obs, route, walk)
+  if state == "there" then
+    s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
+    s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
+  end
+  if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
+  return true
+end
+
+-- The "ride [map]" input: a ride now, to that map (default: the other end of
+-- the first route from here), for a watched first ride. Returns what it did.
+function M.ride_now(obs, to_map)
+  local ride = include("ride")
+  if not obs then return "no observation yet" end
+  if not ride.allowed() then return "not allowed to ride" end
+  if not to_map then
+    for _, r in ipairs(ride.ROUTES) do
+      if r.a.map == obs.map then to_map = r.b.map break end
+      if r.b.map == obs.map then to_map = r.a.map break end
+    end
+  end
+  local route = to_map and ride.route(obs, to_map, true)     -- an order may try an unproven route
+  if not route then return "no route from map " .. tostring(obs.map) .. " to " .. tostring(to_map) end
+  memory.ride, memory.life.ride = nil, route
+  wb.log("asked to ride: to the " .. route.name .. ", from " .. route.from.at)
+  return "riding the " .. route.name
+end
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -624,6 +776,7 @@ local function live(obs, side)
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   s.crowded, s.ground_said, s.body_said = nil, nil, nil
+  if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
@@ -652,6 +805,29 @@ local function live(obs, side)
     end
   end
   if escape(obs) then return "rest" end
+  -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
+  -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
+  -- aboard, errands weighed the zeppelin's own vending machines).
+  if (memory.life.ride or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
+  -- Just off a ride: to the nearest town of our level before anything else
+  -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
+  -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
+  if s.landed and not obs.in_combat then
+    local hub = next_hub(obs, side)
+    if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
+      s.landed = nil
+    else
+      if not s.landed_said then s.landed_said = true wb.log("off the ride: to " .. hub.name) end
+      -- Only there, or long stuck, ends it: one "stuck" (a bend, a wall)
+      -- dropped Dunbel's walk to the Crossroads after six minutes.
+      local state = to_town(obs, hub)
+      if state ~= "there" and (state ~= "stuck" or (s.landed_stuck or 0) < 120) then
+        if state == "stuck" then s.landed_stuck = (s.landed_stuck or 0) + 1 end
+        return "travel"
+      end
+      s.landed, s.landed_stuck = nil, nil
+    end
+  end
   -- Just back on our feet by the body, half healed: those that killed us
   -- stand round it (Dundan and Dunhil died again within a minute, looting).
   -- Step away and heal before looting or anything else.
@@ -689,6 +865,7 @@ local function live(obs, side)
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
   if leave_by_orb(obs, side, walk) then return "travel" end
+  if ride_away(obs, side) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
     local state = to_town(obs, town)
@@ -900,4 +1077,6 @@ function M.decide(obs, side)
   end
 end
 
+M.flee = flee      -- for the brain checks
+M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
 return M

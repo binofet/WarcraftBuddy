@@ -1,0 +1,135 @@
+-- The flee when ganked (world/life.lua): three to one runs to a guard; rally's
+-- "run" plan runs to its refuge whatever the odds; a defender stands.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, approached = {}, nil
+local function has(t) for _, l in ipairs(said) do if l:find(t, 1, true) then return true end end return false end
+local function obs_with(units)
+  return { tick = 100, map = 0, x = 0, y = 0, z = 0, level = 20, in_combat = true, moving = false, units = units, objects = {} }
+end
+local function foe(i) return { guid = "f" .. i, is_player = true, hostile = true, targeting_me = true, level = 20, distance = 10 } end
+local function setup()
+  inc, memory, said, approached = {}, { life = {} }, {}, nil
+  wb = setmetatable({ name = "Dunbel", log = function(t) said[#said + 1] = t end,
+    approach = function(g) approached = g return true end }, { __index = function() return function() end end })
+  return include("life")
+end
+local life = setup()
+local flee = life.flee
+expect(flee ~= nil, "life.flee is there to check")
+if flee then
+  local side = { hubs = { { name = "Town", map = 0, x = 200, y = 0, z = 0, from = 1, to = 60 } } }
+  local guard = { guid = "g", is_player = false, hostile = false, level = 60, distance = 120 }
+  expect(flee(obs_with({ foe(1) }), side) == false, "one foe: no flight")
+  expect(flee(obs_with({ foe(1), foe(2), foe(3), guard }), side) == true and approached == "g", "three to one: to the guard", approached)
+  memory.rally = { defending = true }
+  expect(flee(obs_with({ foe(1), foe(2), foe(3), guard }), side) == false, "a defender stands")
+  life = setup() flee = life.flee
+  local walked
+  memory.rally = { run = { map = 0, x = 50, y = 0, z = 0, name = "the inn" } }
+  expect(flee(obs_with({ foe(1) }), side) ~= nil and has("rally says run") and has("the inn"), "rally says run: to its refuge with one foe", said[1])
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 50, y = 0, z = 0, name = "the inn" } }
+  flee(obs_with({ foe(1), guard }), side)
+  expect(approached == "g", "rally says run, a guard in sight: the guard first", approached)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 1, x = 50, y = 0, z = 0, name = "elsewhere" } }
+  expect(flee(obs_with({ foe(1) }), side) == false, "a refuge on another map: our own rule only")
+end
+-- The "ride" input: a watched ride now, only when allowed.
+life = setup()
+local o = obs_with({})
+o.in_combat = false
+expect(life.ride_now(o) == "not allowed to ride" and memory.life.ride == nil, "ride input: not allowed, nothing set")
+wb.transports, wb.board, wb.alight, wb.riding = function() return {} end, function() return true end, function() return true end, function() return nil end
+include("ride").allow = { Dunbel = true }
+local said_back = life.ride_now(o)
+expect(memory.life.ride and memory.life.ride.to.map == 1, "ride input: from map 0 to map 1", said_back)
+expect(life.ride_now(o, 530):find("no route", 1, true), "ride input: no route to 530")
+-- A stalled character rides, but not again within two hours of a ride, nor
+-- while still walking to town from one (Dunbel rode Silverpine-Orgrimmar-
+-- Silverpine-... at 17).
+local kal = { hubs = { { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 } } }
+local function stalled_at(tick)
+  memory.life.ride = nil
+  memory.life.stalled, memory.life.xp_at, memory.life.xp_level, memory.life.xp_seen = true, tick, 17, 0
+  local s = obs_with({}) s.in_combat, s.level, s.tick = false, 17, tick
+  return s
+end
+memory.quest = nil
+expect(life.ride_away(stalled_at(1000), kal) and memory.life.ride and memory.life.ride.to.map == 1, "stalled: rides to the Barrens")
+memory.life.rode_at = 1000
+expect(not life.ride_away(stalled_at(5000), kal) and memory.life.ride == nil, "stalled an hour after a ride: stays")
+expect(life.ride_away(stalled_at(1000 + 28801), kal) and memory.life.ride, "stalled two hours after a ride: rides")
+memory.life.landed = 30000
+expect(not life.ride_away(stalled_at(40000), kal) and memory.life.ride == nil, "walking to town off a ride: stays")
+-- Stalled, the destination goes by level: across the sea only when a town
+-- there fits our level as well or better than any here.
+local both = { hubs = { { name = "The Sepulcher", map = 0, x = 500, y = 1610, z = 126, from = 10, to = 20 },
+  { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 },
+  { name = "Ratchet", map = 1, x = -1050, y = -3665, z = 24, from = 15, to = 22 } } }
+memory.life.landed, memory.life.rode_at = nil, nil
+expect(life.ride_away(stalled_at(1000), both) and memory.life.ride and memory.life.ride.to.map == 1, "stalled at 17 in Silverpine: to Kalimdor (Ratchet fits)")
+local o1 = stalled_at(1000) o1.map, o1.x, o1.y = 1, -440, -2640
+expect(not life.ride_away(o1, both) and memory.life.ride == nil, "stalled at 17 in the Barrens: no ride back")
+-- An island and its shore on one map, a boat between: stalled on the island,
+-- the shore town that fits our level better is reached by the boat.
+local ride = include("ride")
+local saved_routes = ride.ROUTES
+ride.ROUTES = { { name = "island boat", proven = true, a = { map = 1, x = 8534, y = 1018, z = 0, at = "Rut'theran" },
+  b = { map = 1, x = 6594, y = 770, z = 0, at = "Auberdine" } } }
+local isle = { hubs = { { name = "Dolanaar", map = 1, x = 9800, y = 950, z = 0, from = 5, to = 12 },
+  { name = "Auberdine", map = 1, x = 6400, y = 500, z = 0, from = 10, to = 20 } } }
+memory.life.landed, memory.life.rode_at = nil, nil
+memory.ride = nil
+local oi = stalled_at(1000) oi.map, oi.x, oi.y, oi.level = 1, 9800, 950, 12
+memory.life.xp_level = 12
+expect(life.ride_away(oi, isle) and memory.life.ride and memory.life.ride.name == "island boat", "stalled on an island: the boat to the shore town",
+  memory.life.ride and memory.life.ride.name)
+local oa = stalled_at(1000) oa.map, oa.x, oa.y, oa.level = 1, 6400, 500, 12
+memory.life.xp_level = 12
+expect(not life.ride_away(oa, isle) and memory.life.ride == nil, "stalled on the shore at 12: no boat back to the island")
+ride.ROUTES = saved_routes
+memory.ride = nil
+-- Quests taken on the other continent are neither counted nor sought here.
+local quest = include("quest")
+memory.quest = nil
+local oq = stalled_at(1000)
+oq.quests = { { id = 375, objectives = {} }, { id = 870, objectives = {} } }
+quest.at_hand(oq)
+memory.quest.from[375] = { map = 0, x = 500, y = 1600 }
+memory.quest.from[870] = { map = 1, x = -440, y = -2640 }
+oq.map = 1
+expect(quest.at_hand(oq) == 1, "a quest of the other continent is not at hand", quest.at_hand(oq))
+-- A full log of the other continent's quests: after twenty minutes here,
+-- the lowest unfinished one of them is dropped; finished ones stay.
+local dropped = {}
+wb.quest_drop = function(id) dropped[#dropped + 1] = id return true end
+wb.quest = function(id) return { level = id == 424 and 10 or 15 } end
+local full = stalled_at(1000) full.map, full.quests = 1, {}
+for i = 1, 11 do full.quests[i] = { id = 400 + i * 2, objectives = {}, complete = (i == 1) } end
+full.quests[1].id, full.quests[2].id = 438, 424
+for _, qq in ipairs(full.quests) do memory.quest.from[qq.id] = { map = 0, x = 0, y = 0 } end
+memory.quest.on_map = nil
+quest.make_room(full, memory.quest)
+full.tick = 1000 + 4000
+expect(not quest.make_room(full, memory.quest) and #dropped == 0, "full log, fifteen minutes here: nothing dropped yet")
+full.tick = 1000 + 4801
+expect(quest.make_room(full, memory.quest) and dropped[1] == 424, "full log, twenty minutes here: the lowest unfinished dropped", dropped[1])
+full.tick = full.tick + 10
+expect(not quest.make_room(full, memory.quest) and #dropped == 1, "one a minute")
+local five = { map = 1, tick = full.tick + 400, quests = {} }
+for i = 1, 5 do five.quests[i] = full.quests[i + 1] end
+expect(not quest.make_room(five, memory.quest) and #dropped == 1, "five quests: room enough, nothing dropped")
+local six = { map = 1, tick = full.tick + 400, quests = {} }
+for i = 1, 6 do six.quests[i] = full.quests[i + 1] end
+expect(quest.make_room(six, memory.quest) and #dropped == 2, "six quests: still too many for offers, one dropped")
+full.map, full.tick = 489, full.tick + 100000
+memory.quest.on_map = { map = 489, since = 0 }
+expect(not quest.make_room(full, memory.quest) and #dropped == 2, "in a battleground: nothing dropped")
+if bad > 0 then error(bad .. " wrong") end

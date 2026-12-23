@@ -36,11 +36,13 @@ local function world(how)
     is_ours = function(name) return not (how.people and how.people[name]) end,
     player_name = function() return nil end,
     mounted = function() return how.mounted or false end,
+    vendor_stock = function(entry) return how.stock and how.stock[entry] or { 159, 1179, 1205, 1708 } end,
+    path = function(x, y, z) if how.walls and how.walls[x] then return { points = {}, length = 60, partial = true } end return { points = {}, length = x, partial = false } end,
     log = function() end },
     { __index = function() return function() return nil end end })
   local water = include("water")
   for t = 1, how.ticks or 1 do
-    local o = { guid = "me", class = how.class or 5, level = 20, tick = 100 + t, map = how.map or 0, power_type = 0, power = 500, max_power = 600,
+    local o = { guid = "me", class = how.class or 5, level = 20, tick = 100 + t, map = how.map or 0, power_type = how.power_type or 0, power = 500, max_power = 600,
                 base_mana = 500, money = how.money or 10000, free_slots = 10, in_combat = false, moving = false, units = how.units or {},
                 party = how.party or {}, presses = how.presses or {}, items = {}, casting_spell = how.casting }
     if how.at and how.at[t] then how.at[t](o) end
@@ -78,6 +80,10 @@ p = world({ items = drinks(25), units = SHOP(3), ticks = 2, memory = mem })
 expect(p == "vendor shop, buy 1205", "after a battleground, 25 drinks is short: it buys for the next", p)
 p = world({ class = 1, units = SHOP(3) })
 expect(p == "", "a warrior: no water", p)
+p = world({ class = 3, units = SHOP(3), ticks = 2 })
+expect(p:find("buy", 1, true) ~= nil, "a hunter with no water: buys (hunters use mana)", p)
+p = world({ class = 11, power_type = 1, units = SHOP(3), ticks = 2 })
+expect(p:find("buy", 1, true) ~= nil, "a druid in bear form with no water: buys (it drinks to rest)", p)
 p = world({ class = 8, mage = true })
 expect(p == "cast 5506", "a mage with no water: conjures", p)
 p = world({ class = 8, mage = true, items = drinks(40, 2136) })
@@ -135,4 +141,10 @@ p = world({ class = 8, mage = true, items = drinks(12, 2136), map = 489 })
 expect(p == "", "a mage in Warsong with 12 conjured: no conjuring in the match", p)
 p = world({ class = 8, mage = true, items = drinks(5, 2136), map = 489 })
 expect(p == "cast 5506", "a mage in Warsong with 5 conjured: conjures", p)
+-- Sentinel Hill: a profiteer with no drink nearer than the innkeeper, a cook behind a wall.
+local HILL = { unit("profiteer", 5, { vendor = true, hostile = false, entry = 1, name = "Profiteer" }),
+               unit("cook", 10, { vendor = true, hostile = false, entry = 2, name = "Cook" }),
+               unit("inn", 15, { vendor = true, hostile = false, entry = 3, name = "Innkeeper" }) }
+p = world({ items = drinks(10), units = HILL, stock = { [1] = { 4000 }, [2] = { 1179 }, [3] = { 1179, 1205 } }, walls = { [10] = true } })
+expect(p == "approach inn", "a vendor with no drink and one behind a wall passed over: the innkeeper", p)
 if bad > 0 then error("failed: " .. bad) end

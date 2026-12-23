@@ -6,6 +6,12 @@
 
 memory = memory or {}
 local life = include("life")
+-- Every one of us may ride, under the stall rule (life.lua), now that Dunbel
+-- has ridden the Undercity-Orgrimmar zeppelin both ways and earned 3,818 xp/h
+-- at the Crossroads against 1,300 in Silverpine (Thrall, 23 Dec). That is the
+-- only route in ride.ROUTES: Grom'gol and the boats get one watched ride each
+-- before they go in.
+include("ride").allow = true
 local quest = include("quest")
 local travel = include("travel")
 
@@ -48,6 +54,7 @@ function on_invite(name) include("band").invited(name) end
 function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end
 
 function decide(obs)
+  memory.shown = obs                      -- for the "errands" input
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
@@ -61,8 +68,14 @@ function on_input(text)
     wb.stop_attack()
   elseif text == "go" then
     memory.resting = nil
+  elseif text == "ride" or text:match("^ride %d+$") then
+    wb.log(life.ride_now(memory.shown, tonumber(text:match("%d+"))))
+  elseif text == "town" then                -- To the nearest town of our level, as just off a ride.
+    if memory.life and memory.shown then memory.life.landed, memory.life.landed_said = memory.shown.tick, nil end
   elseif text == "why" then
     life.why()
+  elseif text == "errands" then           -- errands.lua's account of what it wants and why
+    if memory.shown then include("errands").explain(memory.shown) end
   elseif text == "forget" then            -- Start again with nothing remembered of the world.
     memory.quest, memory.life = nil, nil
   else

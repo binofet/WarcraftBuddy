@@ -124,9 +124,44 @@ local o = at(341, INN.x + 500, INN.y + 300, { foe })
 o.auras = SICK
 decide(o)
 expect(memory.resident.sick == nil, "attacked on the way home: the fight is life.lua's", memory.resident.sick)
+-- No way home on foot: the hearthstone once, bound as it is; then the inn.
+memory.resident.sick = nil
+local real_to = inc.travel.to
+inc.travel.to = function() return "stuck" end
+uses = {}
+for tick = 400, 405 do
+  local o = at(tick, INN.x + 900, INN.y + 300)
+  o.auras, o.items = SICK, { stone }
+  decide(o)
+end
+inc.travel.to = real_to
+local hearthed = 0
+for _, g in ipairs(uses) do if g == stone.guid then hearthed = hearthed + 1 end end
+expect(hearthed == 1, "no way on foot: the hearthstone, once", hearthed)
+memory.resident.sick = nil
+
 -- Well again: nothing of it left.
 o = at(342, INN.x, INN.y, { keeper })
 decide(o)
 expect(memory.resident.sick == nil, "well again: back to its day", memory.resident.sick)
+
+-- The enemy's inn is never home: an Alliance resident nearer Tarren Mill's inn takes
+-- Southshore's; and a home taken before this check, if the enemy's, is given up once.
+do
+  local real_services, real_creature = wb.services, wb.creature
+  local SHAY = { entry = 2388, x = -6, y = -942, z = 57, distance = 100 }
+  local ANDERSON = { entry = 2352, x = -857, y = -570, z = 11, distance = 900 }
+  wb.services = function() return { SHAY, ANDERSON } end
+  wb.creature = function(e) return { name = e == 2388 and "Innkeeper Shay" or "Innkeeper Anderson" } end
+  memory.resident = {}
+  decide(at(9000, -6, -900))
+  expect(memory.resident.inn and memory.resident.inn.name == "Innkeeper Anderson", "an Alliance resident's home is its own side's inn, not the nearer enemy's",
+         memory.resident.inn and memory.resident.inn.name)
+  memory.resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" }, home_done = true, bound = true }
+  decide(at(9010, -6, -900))
+  expect(memory.resident.inn and memory.resident.inn.name == "Innkeeper Anderson" and not memory.resident.home_done,
+         "a stored home at the enemy's inn is given up, and a new one taken on our side", memory.resident.inn and memory.resident.inn.name)
+  wb.services, wb.creature = real_services, real_creature
+end
 
 if bad > 0 then error(bad .. " wrong") end

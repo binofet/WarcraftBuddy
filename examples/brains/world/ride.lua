@@ -1,0 +1,155 @@
+-- A ride on a scheduled transport (a zeppelin or a boat) from one dock to
+-- another: walk to the dock, wait for the transport that is docked there and
+-- stops at the far dock, step aboard, ride, step off at the far dock.
+--
+--   local ride = include("ride")
+--   local route = ride.route(obs, to[, trial]) -- to a map number or a place {map,x,y}; or nil
+--                                              (trial: unproven routes too, for an ordered ride)
+--   ride.step(obs, route, walk)                -- "going", "waiting", "riding", "there" or "failed"
+--
+-- Routes are data (ride.ROUTES): two docks, each where one waits on the tower,
+-- beside the zeppelin master. Each route runs both ways. The transport itself is
+-- found by what wb.transports() says of it, not by its entry: docked (waiting),
+-- within boarding reach, and with a stop near the far dock.
+--
+-- Off unless ride.allow names the character (ride.allow = { Dunbel = true }) or
+-- ride.allow is true: the first rides are watched.
+
+local M = {}
+
+M.ROUTES = {
+  -- proven: ridden once by order and watched (Thrall); only proven routes are
+  -- taken of a character's own accord, the rest only by the "ride" input.
+  { name = "Undercity-Orgrimmar zeppelin", proven = true,
+    a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal" },
+    b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar" } },
+}
+
+M.allow = M.allow or {}
+
+local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+local function store()
+  memory.ride = memory.ride or {}
+  return memory.ride
+end
+
+function M.allowed()
+  return M.allow == true or (type(M.allow) == "table" and M.allow[wb.name] == true)
+end
+
+-- A route (from, to) from this map toward `to`: a map number (the nearest
+-- dock leaving for that map), or a place { map, x, y } (the route whose far dock
+-- lies nearest it). A route may stay on one map (Rut'theran-Auberdine, both on
+-- Kalimdor): to a place, taken only when the ride brings us nearer it than we
+-- stand; to a map number, never. Several routes may join two maps (Menethil
+-- sails to Theramore and to Auberdine): the far dock nearest the place wins.
+function M.route(obs, to, trial)
+  if not (wb.transports and wb.board and wb.alight and wb.riding) then return nil end
+  local place = type(to) == "table" and to or nil
+  local to_map = place and place.map or to
+  local best, least
+  for _, r in ipairs(M.ROUTES) do
+    for _, way in ipairs((r.proven or trial) and { { r.a, r.b }, { r.b, r.a } } or {}) do
+      local from, far = way[1], way[2]
+      if from.map == obs.map and far.map == to_map then
+        local cost = apart(obs, from) + (place and apart(far, place) or 0)
+        local same = from.map == far.map
+        if (not same or (place and cost < apart(obs, place))) and (not best or cost < least) then
+          best, least = { name = r.name, from = from, to = far }, cost
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- The docked transport within reach that stops by `to`.
+local function docked(obs, to)
+  for _, t in ipairs(wb.transports()) do
+    if t.waiting and t.map == obs.map and apart(t, obs) < 75 then
+      for _, stop in ipairs(t.stops or {}) do
+        if stop.map == to.map and apart(stop, to) < 200 then return t end
+      end
+    end
+  end
+end
+
+function M.step(obs, route, walk)
+  local r = store()
+  if r.failed_till and obs.tick < r.failed_till then return "failed" end
+  if r.name ~= route.name or r.to_map ~= route.to.map then
+    r.name, r.to_map, r.stage, r.since, r.tries = route.name, route.to.map, "going", obs.tick, 0
+  end
+  local riding = wb.riding()
+  if riding then
+    if r.stage ~= "riding" then
+      r.stage, r.since = "riding", obs.tick
+      wb.log(string.format("aboard the %s at %d %.0f %.0f %.0f", route.name, obs.map, obs.x, obs.y, obs.z))
+    end
+    if obs.moving then wb.stop() end
+    -- At the far dock: step off onto the tower.
+    if obs.map == route.to.map and apart(obs, route.to) < 80 then
+      for _, t in ipairs(wb.transports()) do
+        if t.guid == riding and t.waiting then
+          local ok, why = wb.alight(route.to.x, route.to.y, route.to.z)
+          if obs.tick - (r.alight_said or -999) > 20 then
+            r.alight_said = obs.tick
+            wb.log("stepping off at " .. route.to.at .. (ok and "" or (": refused, " .. tostring(why))))
+          end
+        end
+      end
+    end
+    -- A loop and a half without arriving: something is wrong; say so once.
+    if obs.tick - r.since > 4 * 600 and not r.long_said then
+      r.long_said = true
+      wb.log(string.format("riding the %s for ten minutes, at %d %.0f %.0f %.0f", route.name, obs.map, obs.x, obs.y, obs.z))
+    end
+    return "riding"
+  end
+  if r.stage == "riding" then         -- Off it: where are we?
+    r.stage = "off"
+    wb.log(string.format("off the %s at %d %.0f %.0f %.0f%s", route.name, obs.map, obs.x, obs.y, obs.z,
+      obs.map == route.to.map and apart(obs, route.to) < 40 and "" or " (not at " .. route.to.at .. ")"))
+  end
+  -- On the far map is there; on a boat within one map, only off it or by the far dock.
+  if obs.map == route.to.map and (route.from.map ~= route.to.map or r.stage == "off" or apart(obs, route.to) < 80) then
+    memory.ride = nil
+    return "there"
+  end
+  -- To the tower, then wait beside the master.
+  if apart(obs, route.from) > 12 then
+    r.stage = "going"
+    if walk(obs, route.from, 6) == "going" then return "going" end
+    if apart(obs, route.from) > 25 then
+      wb.log("no way to " .. route.from.at .. ": not riding for half an hour")
+      r.failed_till = obs.tick + 7200
+      return "failed"
+    end
+  end
+  if r.stage ~= "waiting" then
+    r.stage, r.since = "waiting", obs.tick
+    wb.log("waiting at " .. route.from.at .. " for the " .. route.name)
+  end
+  if obs.moving then wb.stop() end
+  local t = docked(obs, route.to)
+  if t and obs.tick - (r.board_at or -999) > 20 then
+    r.board_at, r.tries = obs.tick, r.tries + 1
+    local ok, why = wb.board(t.guid)
+    wb.log("boarding the " .. route.name .. (ok and "" or (": refused, " .. tostring(why))))
+    if r.tries >= 4 then
+      wb.log("could not board the " .. route.name .. " four times: not riding for half an hour")
+      r.failed_till = obs.tick + 7200
+      return "failed"
+    end
+  end
+  -- Two loops without boarding (a zeppelin loop is a few minutes).
+  if obs.tick - r.since > 4 * 900 then
+    wb.log("no " .. route.name .. " to board in fifteen minutes: not riding for half an hour")
+    r.failed_till = obs.tick + 7200
+    return "failed"
+  end
+  return "waiting"
+end
+
+return M

@@ -232,4 +232,34 @@ for key, inst in pairs(data.instances) do
   end
 end
 
+
+-- Between runs, outside, a priest in the frames (the others rage, energy or
+-- mana-less here) and nothing heard from anyone:
+-- the trip to the smith goes on to the innkeeper 448 yards from it (Sentinel
+-- Hill, 21:00 and 21:03: the leader heard no one short and went to the smith alone).
+said, moves = {}, {}
+memory = {}
+for k in pairs(inc) do inc[k] = nil end
+wb.name = "Ragdan"
+wb.services = function() return { { entry = 1669, x = -720, y = -2214, z = 16.1, distance = 20 } } end
+wb.sellers = function(e) if e == 1205 then return { { entry = 8931, x = -720 + 448, y = -2214, z = 16.1 } } end return {} end
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 30 do
+  local o = at(tick, -740.1, -2214.2)
+  o.party = {}
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    local caster = n == "Ragmir"
+    o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                   health = 900, max_health = 900, power = caster and 900 or 100, max_power = caster and 900 or 100,
+                   power_type = caster and 0 or 1, dead = false }
+  end
+  decide(o)
+end
+local trip = nil
+for _, t in ipairs(said) do if string.find(t, "off to the smith") then trip = t end end
+expect(memory.shop and memory.shop.after and math.abs(memory.shop.after.x - (-720 + 448)) < 1,
+       "a caster in the frames, nothing heard: the trip takes in the innkeeper", trip or table.concat(said, " | "))
+wb.services = function() return {} end
+wb.sellers = function() return {} end
+
 if bad > 0 then error("failed: " .. bad) end

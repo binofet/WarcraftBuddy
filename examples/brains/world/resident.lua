@@ -18,6 +18,8 @@ local class = include("class")
 local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
+local rally = include("rally")
+local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
 -- The battlegrounds of the 30s, each a module of its lead's (Cairne's
 -- arathi_play.lua, Saurfang's warsong_play.lua); one this tree lacks is left out.
@@ -27,6 +29,28 @@ for _, f in ipairs({ { name = "Arathi Basin", map = 529, file = "arathi_play", r
   local ok, mod = pcall(include, f.file)
   if ok and type(mod) == "table" and mod.play and mod.queue then fields[#fields + 1] = { name = f.name, map = f.map, res = f.res, play = mod } end
 end
+-- A battleground left alone for a while ("skip Warsong Gulch 60"): another
+-- group's test may need its bracket. A match under way is played out; a queue
+-- for it is left, and the next stretch picks among the others. Lifts by itself.
+local function open_fields(obs)
+  local k = memory.resident and memory.resident.skip
+  if not k then return fields end
+  if obs.tick >= k.till or obs.tick < k.from then
+    memory.resident.skip = nil
+    wb.log("resident: " .. k.name .. " open again")
+    return fields
+  end
+  local list = {}
+  for _, f in ipairs(fields) do
+    if f.name ~= k.name or obs.map == f.map then list[#list + 1] = f end
+  end
+  return list
+end
+
+local function named_field(name)
+  for _, f in ipairs(fields) do if f.name == name then return f end end
+end
+
 local function in_field(obs)
   for _, f in ipairs(fields) do if obs.map == f.map then return true end end
   return false
@@ -44,14 +68,44 @@ end
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
--- The town: the nearest friendly innkeeper on this map, chosen once.
+-- Whether an innkeeper is of our own side. wb.services leaves out only NPCs whose
+-- faction template is hostile, and a town's innkeeper is not: after the 00:12
+-- restart three residents took the enemy's inn as home. With wb.friendly (asked
+-- of the harness) its word; until then the brawl's two inns by name; else yes.
+local ALLIANCE_RACE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local function ours(obs, faction, name)
+  if rawget(wb, "friendly") and faction then return wb.friendly(faction) and true or false end
+  local owner = watch.OWNER[name]
+  if owner then return owner == (ALLIANCE_RACE[obs.race] and "alliance" or "horde") end
+  return true
+end
+
+local function inn_name(entry)
+  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or tostring(entry)
+end
+
+-- The town: the nearest innkeeper of our own side on this map, chosen once. A
+-- home chosen before the check is looked at once more: the enemy's is given up,
+-- and with it the bind and homecoming, so the resident goes to one of its own.
 local function town(obs)
   local s = store()
+  if s.inn and not s.inn_checked and obs.race then
+    s.inn_checked = true
+    if not ours(obs, s.inn.faction, s.inn.name) then
+      wb.log(string.format("resident: %s is the other side's inn: a home on our own side instead", s.inn.name))
+      s.inn, s.home_done, s.bound = nil, nil, nil
+      if rally then rally.about = nil end
+    end
+  end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
-  local n = (wb.services(INNKEEPER, 0, 1) or {})[1]
-  if not n or n.distance > TOWN then return nil end
-  s.inn = { entry = n.entry, map = obs.map, x = n.x, y = n.y, z = n.z, name = (wb.creature and wb.creature(n.entry) or {}).name or wb.creature_name(n.entry) or tostring(n.entry) }
+  local n
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+    if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
+  end
+  if not n then return nil end
+  s.inn = { entry = n.entry, map = obs.map, x = n.x, y = n.y, z = n.z, name = inn_name(n.entry), faction = n.faction }
+  s.inn_checked = true
   wb.log(string.format("resident: my town's inn is %s at %d %.0f %.0f %.0f", s.inn.name, s.inn.map, s.inn.x, s.inn.y, s.inn.z))
   return s.inn
 end
@@ -278,6 +332,7 @@ end
 -- sees to things: so to the inn, the errands there (sell, mend, drink), and
 -- then a wait at the inn. Whatever attacks us on the way is life.lua's to fight.
 local SICKNESS = 15007
+local HEARTH_SPELL = 8690
 local function sick(obs)
   for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return true end end
   return false
@@ -296,9 +351,28 @@ local function convalesce(obs, inn)
   end
   local c = s.sick
   if c.no_way then return false end              -- life.lua sits it out where it is, as before.
+  if c.hearthed then                             -- Ten seconds' cast and the trip home.
+    if obs.tick - c.hearthed < 60 then return true end
+    c.hearthed, c.hearth_done = nil, true
+    if apart(obs, inn) < 60 and (not inn.map or inn.map == obs.map) then c.arrived = obs.tick end
+  end
   if not c.arrived then
     local state = travel.to(obs, inn, 25)
     if state == "going" then return true end
+    -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
+    -- hearthstone, as a person would, once it is bound here and the stone is ready.
+    if state ~= "there" and not c.hearth_done and (s.bound or at_home(inn)) and
+       not (wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 0) > 0) then
+      for _, item in ipairs(obs.items or {}) do
+        if item.entry == HEARTHSTONE then
+          if obs.moving then wb.stop() end
+          wb.log("resident: sick, no way home on foot: the hearthstone")
+          wb.use_item(item.guid)
+          c.hearthed = obs.tick
+          return true
+        end
+      end
+    end
     if state ~= "there" then
       c.no_way = true
       wb.log("resident: sick, and no way home (" .. tostring(state) .. "): waiting here")
@@ -348,11 +422,20 @@ function decide(obs)
   guard_hearth()
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
   if in_field(obs) then                         -- In a match: nothing of the town's here.
-    days.step(obs, fields, fit(obs))
+    days.step(obs, open_fields(obs), fit(obs))
     return
   end
-  if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  -- Ganked: a call to our own, and every one of us answers when free (rally.lua
+  -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
+  rally.defends = true
+  rally.refuge = rally.refuge or function(o) return town(o) end
   local inn = town(obs)
+  if inn and not (rally.about and rally.about.town == inn.name) then   -- For the watch's rota (watch.lua).
+    local t = days.temperament(obs.guid)
+    rally.about = { town = inn.name, keen = t.name == "soldier" or t.name == "duelist" }
+  end
+  if rally.step(obs) then return end
+  if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   if inn and settle(obs, inn) then return end
   if inn and post(obs, inn) then return end
   if inn and convalesce(obs, inn) then return end
@@ -360,7 +443,9 @@ function decide(obs)
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return end
   end
-  if store().home_done and days.step(obs, fields, fit(obs)) then return end
+  -- On watch this shift: at the inn door or on the road, answering calls first.
+  if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return end
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
 end
 
@@ -375,6 +460,19 @@ function on_input(text)
     days.wind_down(true)
   elseif text == "battlegrounds" then
     days.wind_down(false)
+  elseif string.match(text, "^skip ") then        -- "skip Warsong Gulch 60" (minutes); "skip none"
+    local name, minutes = string.match(text, "^skip (.-) (%d+)$")
+    local now = memory.shown and memory.shown.tick or 0
+    if text == "skip none" then
+      if memory.resident then memory.resident.skip = nil end
+      wb.log("resident: every battleground open")
+    elseif name and named_field(name) then
+      memory.resident = memory.resident or {}
+      memory.resident.skip = { name = name, from = now, till = now + tonumber(minutes) * 240 }
+      wb.log(string.format("resident: skipping %s for %d minutes", name, tonumber(minutes)))
+    else
+      error("skip: no battleground " .. tostring(name) .. " (or no minutes)")
+    end
   elseif text == "why" then
     life.why()
   elseif text == "forget" then
@@ -394,6 +492,8 @@ end
 
 function on_invite(name) include("band").invited(name) end
 function on_message(peer, text)
+  if rally.heard(peer, text) then return end
+  if watch.heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end

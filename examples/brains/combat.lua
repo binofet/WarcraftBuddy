@@ -42,8 +42,12 @@ local SLOTS = {
   [15] = { 17 }, [25] = { 17 }, [26] = { 17 }, [28] = { 17 },
 }
 
+-- A cast under way, or the class stopped us a moment ago to cast (class.lua
+-- memory.halted): a walk ordered now would cancel it.
 function M.busy(obs)
   local last = obs.presses[1]
+  local halted = memory and memory.halted
+  if halted and obs.tick >= halted and obs.tick - halted < 3 then return true end
   return obs.casting_spell ~= nil or (last and (last.stage == "sent" or last.stage == "started")) or false
 end
 

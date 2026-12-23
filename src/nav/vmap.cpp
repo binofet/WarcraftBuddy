@@ -423,7 +423,50 @@ struct Model {
     if (found[Group::kMaybeInside] && found[Group::kAbove]) return found[Group::kMaybeInside];
     return nullptr;
   }
+
+  // WorldModel::IntersectRay. Doodads (M2) are never in the store, which is the server's
+  // ModelIgnoreFlags::M2: it is what every spell's line of sight check asks for.
+  bool ray(const Ray& r, float& distance, bool stop_at_first) const {
+    if (groups.empty()) return false;
+    if (groups.size() == 1) return groups[0].ray(r, distance, stop_at_first);
+    bool any = false;
+    bih_ray(tree, r, [&](const Ray& in, uint32_t entry, float& dist, bool stop) {
+      if (entry < groups.size() && groups[entry].ray(in, dist, stop)) any = true;
+      return any;
+    }, distance, stop_at_first);
+    return any;
+  }
 };
+
+// G3D's Ray::intersectionTime(AABox) != inf, which is Woo's test as G3D wrote it
+// (CollisionDetection::collisionLocationForMovingPointFixedAABox): does the ray, however
+// long, meet the box. An origin inside the box meets it.
+bool ray_meets(const Ray& r, const Box& box) {
+  auto bits = [](float f) { return u32_at(reinterpret_cast<const uint8_t*>(&f)); };
+  float org[3] = {r.origin.x, r.origin.y, r.origin.z}, dir[3] = {r.dir.x, r.dir.y, r.dir.z};
+  float max_t[3] = {-1.0f, -1.0f, -1.0f};
+  bool inside = true;
+  for (int i = 0; i < 3; ++i) {
+    if (org[i] < box.lo[i]) {
+      inside = false;
+      if (bits(dir[i])) max_t[i] = (box.lo[i] - org[i]) / dir[i];
+    } else if (org[i] > box.hi[i]) {
+      inside = false;
+      if (bits(dir[i])) max_t[i] = (box.hi[i] - org[i]) / dir[i];
+    }
+  }
+  if (inside) return true;
+  int plane = 0;
+  if (max_t[1] > max_t[plane]) plane = 1;
+  if (max_t[2] > max_t[plane]) plane = 2;
+  if (bits(max_t[plane]) & 0x80000000u) return false;
+  for (int i = 0; i < 3; ++i) {
+    if (i == plane) continue;
+    float at = org[i] + max_t[plane] * dir[i];
+    if (at < box.lo[i] || at > box.hi[i]) return false;
+  }
+  return true;
+}
 
 // WorldModel::readFile, keeping pointers into the mapping instead of copies. The liquid of
 // each room is stepped over: it plays no part in inside or outside.
@@ -648,6 +691,89 @@ Tables load_tables(const std::string& dbc_dir) {
   return t;
 }
 
+// The realm's data under one directory, opened once and kept: outdoors() and sight() share it.
+Store& store_at(const std::string& data_dir) {
+  static std::unordered_map<std::string, Store> stores;
+  auto found = stores.find(data_dir);
+  if (found == stores.end()) {
+    found = stores.emplace(data_dir, Store{}).first;
+    Store& fresh = found->second;
+    fresh.vmaps_dir = data_dir + "/vmaps";
+    fresh.maps_dir = data_dir + "/maps";
+    fresh.vmaps = is_dir(fresh.vmaps_dir);
+    fresh.maps = is_dir(fresh.maps_dir);
+  }
+  return found->second;
+}
+
+MapTree& tree_of(Store& store, uint32_t map) {
+  auto tree_at = store.trees.find(map);
+  if (tree_at == store.trees.end()) {
+    tree_at = store.trees.emplace(map, MapTree{}).first;
+    open_tree(store, map, &tree_at->second);
+  }
+  return tree_at->second;
+}
+
+// The tile a spot is on, as its file is numbered; false off the edge of the world.
+bool tile_of(float x, float y, int* tx, int* ty) {
+  float fx = 32.0f - x / kGridYards, fy = 32.0f - y / kGridYards;
+  if (!(fx >= 0 && fx < 64 && fy >= 0 && fy < 64)) return false;
+  *tx = static_cast<int>(fx), *ty = static_cast<int>(fy);
+  return true;
+}
+
+// The buildings of one tile, read the first time it is asked for. False: its file is damaged.
+bool tile_ready(const Store& store, uint32_t map, int tx, int ty, MapTree* tree) {
+  uint32_t key = static_cast<uint32_t>(tx) << 8 | static_cast<uint32_t>(ty);
+  auto tile = tree->tiles.find(key);
+  if (tile == tree->tiles.end()) tile = tree->tiles.emplace(key, load_tile(store, map, tx, ty, tree)).first;
+  return tile->second;
+}
+
+// A placed building's model, opened the first time it is needed. Null: its file is missing or damaged.
+const Model* model_of(Store& store, Instance& inst) {
+  if (!inst.tried) {
+    inst.tried = true;
+    auto model = store.models.find(inst.name);
+    if (model == store.models.end())
+      model = store.models.emplace(inst.name, open_model(store.vmaps_dir + "/" + inst.name + ".vmo")).first;
+    if (model->second.ok) inst.model = &model->second;
+  }
+  return inst.model;
+}
+
+// CreatureDisplayInfo.dbc and CreatureModelData.dbc: what Unit::GetCollisionHeight reads.
+struct Bodies {
+  bool ok = false;
+  struct Display { uint32_t model; float scale; };
+  struct Shape { float scale, height, mount_height; };
+  std::unordered_map<uint32_t, Display> displays;
+  std::unordered_map<uint32_t, Shape> shapes;
+};
+
+Bodies load_bodies(const std::string& dbc_dir) {
+  Bodies b;
+  Dbc displays, shapes;
+  if (!dbc_dir.empty() && open_dbc(dbc_dir + "/CreatureDisplayInfo.dbc", 5, &displays) &&
+      open_dbc(dbc_dir + "/CreatureModelData.dbc", 17, &shapes)) {
+    b.displays.reserve(displays.records);
+    for (uint32_t i = 0; i < displays.records; ++i) {
+      const uint8_t* r = displays.record(i);
+      b.displays[u32_at(r)] = {u32_at(r + 4), f32_at(r + 16)};
+    }
+    b.shapes.reserve(shapes.records);
+    for (uint32_t i = 0; i < shapes.records; ++i) {
+      const uint8_t* r = shapes.record(i);
+      b.shapes[u32_at(r)] = {f32_at(r + 16), f32_at(r + 60), f32_at(r + 64)};
+    }
+    b.ok = true;
+  }
+  if (displays.file.base) munmap(const_cast<uint8_t*>(displays.file.base), displays.file.size);
+  if (shapes.file.base) munmap(const_cast<uint8_t*>(shapes.file.base), shapes.file.size);
+  return b;
+}
+
 }  // namespace
 
 bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t map, float x, float y, float z,
@@ -663,18 +789,8 @@ bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t 
   if (data_dir.empty()) return unknown("no navigation data directory");
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return unknown("not a position");
 
-  static std::unordered_map<std::string, Store> stores;
   static std::unordered_map<std::string, Tables> all_tables;
-  auto found = stores.find(data_dir);
-  if (found == stores.end()) {
-    found = stores.emplace(data_dir, Store{}).first;
-    Store& fresh = found->second;
-    fresh.vmaps_dir = data_dir + "/vmaps";
-    fresh.maps_dir = data_dir + "/maps";
-    fresh.vmaps = is_dir(fresh.vmaps_dir);
-    fresh.maps = is_dir(fresh.maps_dir);
-  }
-  Store& store = found->second;
+  Store& store = store_at(data_dir);
   if (!store.vmaps) return unknown("no vmaps directory beside the mmaps");
   if (!store.maps) return unknown("no maps directory beside the mmaps");
   auto tables_at = all_tables.find(dbc_dir);
@@ -682,12 +798,7 @@ bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t 
   const Tables& tables = tables_at->second;
   if (!tables.ok) return unknown("no WMOAreaTable.dbc and AreaTable.dbc (dbc_dir)");
 
-  auto tree_at = store.trees.find(map);
-  if (tree_at == store.trees.end()) {
-    tree_at = store.trees.emplace(map, MapTree{}).first;
-    open_tree(store, map, &tree_at->second);
-  }
-  MapTree& tree = tree_at->second;
+  MapTree& tree = tree_of(store, map);
   if (tree.present && !tree.ok) return unknown(strf("%03u.vmtree is not a %s file", map, kMagic));
 
   // VMapMgr2::convertPositionToInternalRep.
@@ -701,14 +812,9 @@ bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t 
     if (tree.tiled) {
       // Every building is listed in each tile its bounds reach into, so the tile under
       // the point names all that could hold it.
-      float fx = 32.0f - x / kGridYards, fy = 32.0f - y / kGridYards;
-      if (fx >= 0 && fx < 64 && fy >= 0 && fy < 64) {
-        int tx = static_cast<int>(fx), ty = static_cast<int>(fy);
-        uint32_t key = static_cast<uint32_t>(tx) << 8 | static_cast<uint32_t>(ty);
-        auto tile = tree.tiles.find(key);
-        if (tile == tree.tiles.end()) tile = tree.tiles.emplace(key, load_tile(store, map, tx, ty, &tree)).first;
-        if (!tile->second) return unknown(strf("%03u_%02d_%02d.vmtile is damaged", map, ty, tx));
-      }
+      int tx, ty;
+      if (tile_of(x, y, &tx, &ty) && !tile_ready(store, map, tx, ty, &tree))
+        return unknown(strf("%03u_%02d_%02d.vmtile is damaged", map, ty, tx));
     }
     // StaticMapTree::GetLocationInfo over ModelInstance::GetLocationInfo.
     bih_point(tree.tree, pos, [&](uint32_t entry) {
@@ -716,14 +822,7 @@ bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t 
       if (it == tree.buildings.end()) return;
       Instance& inst = it->second;
       if (!inst.bound.contains(pos)) return;
-      if (!inst.tried) {
-        inst.tried = true;
-        auto model = store.models.find(inst.name);
-        if (model == store.models.end())
-          model = store.models.emplace(inst.name, open_model(store.vmaps_dir + "/" + inst.name + ".vmo")).first;
-        if (model->second.ok) inst.model = &model->second;
-      }
-      if (!inst.model) {
+      if (!model_of(store, inst)) {
         broken = inst.name;
         return;
       }
@@ -802,6 +901,157 @@ std::string outdoors_text(const OutdoorsInfo& info) {
   }
   text += info.terrain ? strf("; terrain %.2f", info.terrain_z) : std::string("; no terrain");
   return text;
+}
+
+// ---- Line of sight ----
+
+bool sight(const std::string& data_dir, uint32_t map, const float from[3], const float to[3], bool* known, SightInfo* info) {
+  SightInfo local;
+  SightInfo& out = info ? *info : local;
+  out = SightInfo{};
+  for (int i = 0; i < 3; ++i) out.from[i] = from[i], out.to[i] = to[i];
+  if (known) *known = false;
+  auto unknown = [&](std::string why) {
+    out.why = std::move(why);
+    return true;
+  };
+  auto clear = [&] {
+    out.known = true;
+    if (known) *known = true;
+    return true;
+  };
+  if (data_dir.empty()) return unknown("no navigation data directory");
+  for (int i = 0; i < 3; ++i)
+    if (!std::isfinite(from[i]) || !std::isfinite(to[i])) return unknown("not a position");
+  Store& store = store_at(data_dir);
+  if (!store.vmaps) return unknown("no vmaps directory beside the mmaps");
+  MapTree& tree = tree_of(store, map);
+  if (!tree.present) return clear();   // A map with no buildings: the server has no tree to ask either.
+  if (!tree.ok) return unknown(strf("%03u.vmtree is not a %s file", map, kMagic));
+
+  // StaticVMapCollisionData::isInLineOfSight, then StaticMapTree::isInLineOfSight.
+  V3 pos1{kMid - from[0], kMid - from[1], from[2]}, pos2{kMid - to[0], kMid - to[1], to[2]};
+  if (pos1.x == pos2.x && pos1.y == pos2.y && pos1.z == pos2.z) return clear();
+  V3 span = pos2 - pos1;
+  float max_dist = std::sqrt(dot(span, span));
+  if (!std::isfinite(max_dist)) return unknown("not a position");
+  if (max_dist < 1e-10f) return clear();
+  if (max_dist > kSightMaxYards) return unknown(strf("%.0f yd is further than a line of sight is asked for", max_dist));
+  Ray ray{pos1, span * (1.0f / max_dist)};
+
+  if (tree.tiled) {
+    // A building is listed in every tile its bounds reach into, so the tiles the line
+    // passes over name all it could meet. The server has them loaded: both ends are near
+    // a player.
+    int ax, ay, bx, by;
+    bool a = tile_of(from[0], from[1], &ax, &ay), b = tile_of(to[0], to[1], &bx, &by);
+    if (a && !b) bx = ax, by = ay;
+    if (b && !a) ax = bx, ay = by;
+    if (a || b)
+      for (int tx = std::min(ax, bx); tx <= std::max(ax, bx); ++tx)
+        for (int ty = std::min(ay, by); ty <= std::max(ay, by); ++ty)
+          if (!tile_ready(store, map, tx, ty, &tree)) return unknown(strf("%03u_%02d_%02d.vmtile is damaged", map, ty, tx));
+  }
+
+  std::string broken;
+  const Instance* blocker = nullptr;
+  // MapRayCallback over ModelInstance::intersectRay.
+  auto cast = [&](float& distance, bool stop_at_first) {
+    bool any = false;
+    bih_ray(tree.tree, ray, [&](const Ray& r, uint32_t entry, float& dist, bool stop) {
+      auto it = tree.buildings.find(entry);
+      if (it == tree.buildings.end()) return false;   // A doodad, or a tile the line is nowhere near.
+      Instance& inst = it->second;
+      if (!ray_meets(r, inst.bound)) return false;
+      const Model* model = model_of(store, inst);
+      if (!model) {
+        broken = inst.name;
+        return false;
+      }
+      Ray in_model{inst.to_model(r.origin - inst.pos) * inst.inv_scale, inst.to_model(r.dir)};
+      float d = dist * inst.inv_scale;
+      if (!model->ray(in_model, d, stop)) return false;
+      dist = d * inst.scale;
+      blocker = &inst;
+      any = true;
+      return true;
+    }, distance, stop_at_first);
+    return any;
+  };
+  float distance = max_dist;
+  bool hit = cast(distance, true);
+  if (!broken.empty()) return unknown(broken + ".vmo is missing or damaged");
+  out.known = true;
+  if (known) *known = true;
+  out.clear = !hit;
+  if (hit && info) {
+    // The server stops at the first wall it finds; a person wants the nearest one.
+    distance = max_dist;
+    cast(distance, false);
+    out.model = blocker->name;
+    out.at = distance;
+  }
+  return out.clear;
+}
+
+float collision_height(const std::string& dbc_dir, uint32_t native_display, uint32_t mount_display, float scale, bool* known) {
+  static std::unordered_map<std::string, Bodies> all;
+  auto at = all.find(dbc_dir);
+  if (at == all.end()) at = all.emplace(dbc_dir, load_bodies(dbc_dir)).first;
+  const Bodies& bodies = at->second;
+  if (known) *known = bodies.ok;
+  const float fallback = 2.03128f * scale;   // DEFAULT_COLLISION_HEIGHT.
+  if (!bodies.ok) return fallback;
+  // Unit::GetCollisionHeight. The server asserts that both rows exist.
+  auto display = bodies.displays.find(native_display);
+  if (display == bodies.displays.end()) return fallback;
+  auto shape = bodies.shapes.find(display->second.model);
+  if (shape == bodies.shapes.end()) return fallback;
+  float height = 0.0f;
+  if (mount_display) {
+    auto mount = bodies.displays.find(mount_display);
+    auto mount_shape = mount == bodies.displays.end() ? bodies.shapes.end() : bodies.shapes.find(mount->second.model);
+    if (mount_shape != bodies.shapes.end())
+      height = scale * (mount_shape->second.mount_height +
+                        shape->second.height * shape->second.scale * display->second.scale * 0.5f);
+  } else {
+    height = scale * shape->second.height * shape->second.scale * display->second.scale;
+  }
+  return height == 0.0f ? fallback : height;
+}
+
+void sight_line(const SightBody& us, const SightBody& them, float from[3], float to[3]) {
+  // WorldObject::IsWithinLOSInMap with a player casting.
+  from[0] = us.x, from[1] = us.y, from[2] = us.z + us.height;
+  if (them.player) {
+    to[0] = them.x, to[1] = them.y, to[2] = them.z + them.height;
+    return;
+  }
+  // WorldObject::GetHitSpherePointFor: from the middle of its top towards our feet raised by
+  // our own height, as far as its reach or the distance between the two, whichever is less.
+  V3 top{them.x, them.y, them.z + them.height};
+  V3 aim{us.x, us.y, us.z + us.height};
+  V3 feet{them.x, them.y, them.z};
+  V3 d = aim - top;
+  float length = std::sqrt(dot(d, d));
+  V3 unit = length < 0.0000001f ? V3{} : (length < 1.00001f && length > 0.99999f) ? d : d * (1.0f / length);   // directionOrZero.
+  V3 apart = aim - feet;
+  V3 contact = top + unit * std::min(std::sqrt(dot(apart, apart)), them.reach);
+  to[0] = contact.x, to[1] = contact.y, to[2] = contact.z;
+}
+
+void sight_line(const SightBody& us, float x, float y, float z, float from[3], float to[3]) {
+  // WorldObject::IsWithinLOS with a player casting: both ends are raised by our height.
+  from[0] = us.x, from[1] = us.y, from[2] = us.z + us.height;
+  to[0] = x, to[1] = y, to[2] = z + us.height;
+}
+
+std::string sight_text(const SightInfo& info) {
+  std::string line = strf("(%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f): ", info.from[0], info.from[1], info.from[2], info.to[0],
+                          info.to[1], info.to[2]);
+  if (!info.known) return line + "unknown: " + info.why;
+  if (info.clear) return line + "clear";
+  return line + strf("blocked by %s, %.2f yd along", info.model.c_str(), info.at);
 }
 
 }  // namespace wb

@@ -161,6 +161,21 @@ bool SpellData::hostile(uint32_t mine, uint32_t theirs) const {
   return (u32_at(a, 5) & u32_at(b, 3)) != 0;
 }
 
+bool SpellData::friendly(uint32_t mine, uint32_t theirs) const {
+  if (!factions_.records || !mine || !theirs) return false;
+  const uint8_t* a = factions_.find(mine);
+  const uint8_t* b = factions_.find(theirs);
+  if (!a || !b) return false;
+  uint32_t their_faction = u32_at(b, 1);
+  if (their_faction) {
+    for (uint32_t i = 0; i < 4; ++i)
+      if (u32_at(a, 6 + i) == their_faction) return false;
+    for (uint32_t i = 0; i < 4; ++i)
+      if (u32_at(a, 10 + i) == their_faction) return true;
+  }
+  return (u32_at(a, 4) & u32_at(b, 3)) != 0 || (u32_at(a, 3) & u32_at(b, 4)) != 0;
+}
+
 bool AreaTrigger::contains(float px, float py, float pz) const {
   float dx = px - x, dy = py - y, dz = pz - z;
   if (radius > 0) return dx * dx + dy * dy + dz * dz <= radius * radius;
@@ -216,6 +231,18 @@ bool SpellData::lock_accepts(uint32_t lock_id, uint32_t lock_type) const {
   for (uint32_t i = 0; i < 8; ++i)  // Row kind 2: opened by a lock-type skill.
     if (u32_at(r, 1 + i) == 2 && u32_at(r, 9 + i) == lock_type) return true;
   return false;
+}
+
+bool SpellData::lock_ways(uint32_t lock_id, LockWay out[8], uint32_t* count) const {
+  const uint8_t* r = locks_.records ? locks_.find(lock_id) : nullptr;
+  *count = 0;
+  if (!r) return false;
+  for (uint32_t i = 0; i < 8; ++i) {
+    uint32_t kind = u32_at(r, 1 + i);
+    if (kind != 1 && kind != 2) continue;
+    out[(*count)++] = LockWay{kind, u32_at(r, 9 + i), u32_at(r, 17 + i)};
+  }
+  return true;
 }
 
 std::string SpellData::label(uint32_t id) const {

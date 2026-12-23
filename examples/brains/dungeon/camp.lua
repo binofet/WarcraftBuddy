@@ -605,6 +605,151 @@ function M.draw(obs)
   return true
 end
 
+-- A lock the leader cannot open, picked by the party's rogue as a player does:
+-- the leader tells us "pick <object entry> <x> <y> <z> <skill needed>"; we read
+-- our own Lockpicking, say if it falls short, else walk to the lock and use it
+-- (wb.use_object casts the known spell that opens that kind of lock: Pick Lock).
+local LOCKPICKING = 633
+function M.lockpicking()
+  for _, s in ipairs(wb.skills and wb.skills() or {}) do
+    if s.id == LOCKPICKING then return s.value or 0, s.max or 0 end
+  end
+  return 0, 0
+end
+
+-- From on_message: true when it was a request to pick a lock.
+function M.heard(peer, text)
+  local entry, x, y, z, need = string.match(text or "", "^pick (%d+) (%S+) (%S+) (%S+) (%d+)$")
+  if not entry then return false end
+  memory.pick = { from = string.lower(peer), entry = tonumber(entry), x = tonumber(x), y = tonumber(y), z = tonumber(z), need = tonumber(need) }
+  return true
+end
+
+-- True while at it. Fights first: nothing here in combat.
+function M.pick(obs)
+  local p = memory.pick
+  if not p then return false end
+  if obs.dead or obs.ghost or not p.x then memory.pick = nil return false end
+  if obs.in_combat then return false end
+  local function done(word, text)
+    wb.tell(p.from, string.format("lock %d %s", p.entry, word))
+    wb.log("lock: " .. text)
+    memory.pick = nil
+    return false
+  end
+  if not p.since or obs.tick < p.since then p.since = obs.tick end
+  if not p.checked then
+    p.checked = true
+    local value, max = M.lockpicking()
+    wb.log(string.format("lock: %s asks us to pick %d; Lockpicking %d (of %d), it needs %d", p.from, p.entry, value, max, p.need))
+    if value < p.need then return done(string.format("short %d %d", value, p.need), "our Lockpicking is too low for it") end
+  end
+  if obs.tick - p.since > 720 then return done("gave up", "three minutes and the lock is not picked; giving up") end
+  local lock
+  for _, o in ipairs(obs.objects or {}) do if o.entry == p.entry then lock = o end end
+  if lock and p.tries and not lock.ready then return done("open", "picked " .. (lock.name or tostring(p.entry))) end
+  if not lock or lock.distance > 4 then
+    if not obs.moving then
+      if lock then wb.approach(lock.guid, 3) else wb.move_to(p.x, p.y, p.z) end
+    end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  if p.wait and obs.tick >= p.wait and obs.tick - p.wait < 28 then return true end   -- Pick Lock takes five seconds
+  if (p.tries or 0) >= 3 then return done("tried 3", "three tries and the lock holds") end
+  if not M.may_use(obs, lock) then return done(string.format("short %d %d", M.lockpicking(), p.need), "we may not open it") end
+  p.tries, p.wait = (p.tries or 0) + 1, obs.tick
+  wb.log(string.format("lock: picking %s, try %d", lock.name or tostring(p.entry), p.tries))
+  wb.use_object(lock.guid)
+  return true
+end
+
+-- An item an encounter wants used on an object (a torch for a brazier):
+-- whoever holds it uses it on one within reach, up to three tries each.
+-- The encounters are those of the instance named for our map (instances.lua).
+function M.carry(obs)
+  if obs.in_combat or not include then return false end
+  local ok, data = pcall(include, "instances")
+  if not ok or type(data) ~= "table" then return false end
+  for _, inst in pairs(data.instances or {}) do
+    if inst.map == obs.map then
+      for _, e in pairs(inst.encounters or {}) do
+        if e.item and e.uses then
+          local held = false
+          for _, item in ipairs(M.holdings(obs)) do if item.entry == e.item then held = true end end
+          for _, o in ipairs(held and obs.objects or {}) do
+            for _, u in ipairs(e.uses) do
+              memory.carried = memory.carried or {}
+              local c = memory.carried[o.guid] or { n = 0, at = -99 }
+              if o.entry == u.entry and o.ready and o.distance < 45 and c.n < 3 then
+                if o.distance > 4 then
+                  if not obs.moving then wb.approach(o.guid, 3) end
+                  return true
+                end
+                if obs.moving then wb.stop() return true end
+                if obs.tick >= c.at and obs.tick - c.at < 24 then return true end
+                c.n, c.at = c.n + 1, obs.tick
+                memory.carried[o.guid] = c
+                wb.log(string.format("encounter: using %s with the %s, try %d", o.name or tostring(o.entry), e.item_name or tostring(e.item), c.n))
+                wb.use_object(o.guid)
+                return true
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- Whether we may use an object as a player could: one whose lock wants a key
+-- or Lockpicking (locked.lua) only when we hold one of its keys or our own
+-- Lockpicking reaches it. The server would open a locked door on a plain use
+-- without asking (22:30 and 22:43 in Blackrock Depths it did, the Bar Door and
+-- the Lyceum, keyless): the real client refuses that click, and so do we.
+-- Returns true, or false and what the lock wants.
+function M.may_use(obs, object)
+  -- The server's own answer, where this build has it (wb.lock): any object in
+  -- view, in any instance. Keys and Lockpicking are the ways a player has;
+  -- other lock types (10, 11, 16 on the Lyceum) are a script's, and a lock
+  -- with no way a player has opens for nobody by hand.
+  local l = wb.lock and object and object.entry and wb.lock(object.entry)
+  if l then
+    if (l.id or 0) == 0 then return true end
+    local held = {}
+    for _, item in ipairs(M.holdings(obs)) do held[item.entry] = true end
+    local wants = {}
+    for _, w in ipairs(l.ways or {}) do
+      if w.item then
+        if held[w.item] then return true end
+        wants[#wants + 1] = "item " .. w.item
+      elseif w.lock_type == 1 then
+        if M.lockpicking() >= (w.skill or 0) then return true end
+        wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
+      end
+    end
+    if #wants == 0 then return false, string.format("what a script does (lock %d)", l.id) end
+    return false, table.concat(wants, " or ")
+  end
+  if not include then return true end
+  local ok, locked = pcall(include, "locked")
+  local lock = ok and type(locked) == "table" and object and locked[object.entry]
+  if not lock then return true end
+  local held = {}
+  for _, item in ipairs(M.holdings(obs)) do held[item.entry] = true end
+  local wants = {}
+  for _, e in ipairs(lock.items or {}) do
+    if held[e] then return true end
+    wants[#wants + 1] = "item " .. e
+  end
+  if lock.pick then
+    if M.lockpicking() >= lock.pick then return true end
+    wants[#wants + 1] = "Lockpicking " .. lock.pick
+  end
+  return false, table.concat(wants, " or ")
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M

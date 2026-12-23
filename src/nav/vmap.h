@@ -55,4 +55,64 @@ bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t 
 // One line for a person: the answer and what decided it.
 std::string outdoors_text(const OutdoorsInfo& info);
 
+// "Can I see it?", as the server asks before it lets a spell go.
+//
+// AzerothCore refuses a spell with SPELL_FAILED_LINE_OF_SIGHT (reason 47) when
+// Map::isInLineOfSight says no. For a spell that is a ray through the building
+// models (WMOs) of the same vmaps, stopping at the first triangle met; doodads
+// (M2: trees, stumps, fences, tents) are passed over, which is the server's
+// ModelIgnoreFlags::M2 and its shipped configuration (vmap.BlizzlikePvPLOS = 1,
+// vmap.BlizzlikeLOSInOpenWorld = 1). The terrain itself never blocks: a hill
+// between two units stops nothing on the server and nothing here.
+//
+// Not modelled: game objects (the server's dynamic tree: doors, portcullises,
+// battleground gates, destructible walls), so a closed gate reads as clear; a
+// realm that has set either option above to 0, where doodads block as well;
+// vmap.enableLOS = 0 and `disables` rows; and a spell that asks for no check
+// at all (SPELL_ATTR2_IGNORE_LINE_OF_SIGHT and the like).
+constexpr float kSightMaxYards = 1000.0f;   // Further apart than this is not answered.
+
+struct SightInfo {          // For `wb ctl <name> sight`.
+  bool known = false;       // False: files are missing or unreadable; `why` says which.
+  bool clear = true;
+  std::string why;
+  float from[3] = {0, 0, 0}, to[3] = {0, 0, 0};   // The line tested, in game coordinates.
+  std::string model;        // Blocked: the nearest building in the way (its file),
+  float at = 0;             //   and how many yards along the line its wall is.
+};
+
+// True when nothing stands between the two points, which are used as given: the
+// server's heights are added by sight_line. *known is false, and the answer true,
+// when the files needed are not there. `data_dir` is as for outdoors(). Loop thread only.
+bool sight(const std::string& data_dir, uint32_t map, const float from[3], const float to[3], bool* known,
+           SightInfo* info = nullptr);
+
+// Unit::GetCollisionHeight: how tall the server takes a unit to be, from its
+// native display id, the display of its mount (0 on foot) and its scale
+// (OBJECT_FIELD_SCALE_X), over CreatureDisplayInfo.dbc and CreatureModelData.dbc.
+// *known is false, and the answer the server's default (2.03128 x scale), when
+// those files are not in `dbc_dir`.
+float collision_height(const std::string& dbc_dir, uint32_t native_display, uint32_t mount_display, float scale,
+                       bool* known);
+
+struct SightBody {
+  bool player = false;
+  float x = 0, y = 0, z = 0;   // Its feet.
+  float height = 0;            // collision_height; 0 for what is not a unit.
+  float reach = 0;             // UNIT_FIELD_COMBATREACH; 0 for what is not a unit.
+};
+
+// The two ends of the line the server tests when a player (`us`) casts at
+// `them` (WorldObject::IsWithinLOSInMap): from our feet raised by our height
+// to, for a player, its feet raised by its height; for anything else, the point
+// on a sphere of its combat reach about the middle of its top that is nearest
+// our end.
+void sight_line(const SightBody& us, const SightBody& them, float from[3], float to[3]);
+// And when a player casts at a spot on the ground (WorldObject::IsWithinLOS):
+// both ends are raised by the caster's height.
+void sight_line(const SightBody& us, float x, float y, float z, float from[3], float to[3]);
+
+// One line for a person: the line tested, the answer and what blocks.
+std::string sight_text(const SightInfo& info);
+
 }  // namespace wb

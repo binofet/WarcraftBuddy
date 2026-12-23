@@ -802,26 +802,37 @@ end
 
 -- A quest that has gone nowhere for twenty minutes is put aside for an hour.
 -- What killed our own other characters, from their kept files (wb.kept(name)):
--- quest id to the highest level at which one died there twice. Read again
--- every five minutes.
+-- quest id to the highest level at which one died there twice. One sibling's
+-- file a tick at most, each again after five minutes (a parse costs about
+-- 0.6 ms; all nine in one tick was the cost Tirion measured).
 local function kin_fatal(obs)
   local q = store()
-  if q.kin and q.kin.dread and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
-  local fatal, dread, many = {}, {}, {}
+  q.kin_of = q.kin_of or {}
   local family = include("errands").family or {}
-  if wb.kept then
+  if wb.kept and (not q.kin or obs.tick ~= q.kin.at) then
     for _, name in ipairs(family) do
-      if name ~= wb.name then
-        local k = wb.kept(name)
-        for id, f in pairs(k and k.quest and k.quest.fatal or {}) do
-          if (f.times or 0) >= 2 then
-            if not fatal[id] or f.level > fatal[id] then fatal[id] = f.level end
-            many[id] = (many[id] or 0) + 1
-          end
-        end
-        for entry, d in pairs(k and k.quest and k.quest.dread or {}) do dread[entry] = d end
+      local seen = q.kin_of[name]
+      if name ~= wb.name and (not seen or obs.tick - seen.at >= 1200) then
+        -- The small shared file first; the whole kept file from builds without it.
+        local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
+        if not (k and k.quest) then k = wb.kept(name) end
+        local quest = k and k.quest or {}
+        q.kin_of[name] = { at = obs.tick, fatal = quest.fatal or {}, dread = quest.dread or {} }
+        q.kin = nil
+        break
       end
     end
+  end
+  if q.kin and q.kin.dread then return q.kin.fatal, q.kin.dread end
+  local fatal, dread, many = {}, {}, {}
+  for name, seen in pairs(q.kin_of) do
+    for id, f in pairs(seen.fatal) do
+      if (f.times or 0) >= 2 then
+        if not fatal[id] or f.level > fatal[id] then fatal[id] = f.level end
+        many[id] = (many[id] or 0) + 1
+      end
+    end
+    for entry, d in pairs(seen.dread) do dread[entry] = d end
   end
   -- Two of us or more: four levels more for the rest (Northwatch, quest 891,
   -- killed Dundan and Dunfay at 19 and 20, then Duntok, Dunhil and Dundan at 22).
@@ -1336,10 +1347,19 @@ local function offered(obs, go)
 end
 
 -- How many quests there is something to do for now.
+-- Taken on another continent: its work and its taker are most likely there
+-- too (Dunbel, off the zeppelin in Orgrimmar, spent five minutes searching
+-- Durotar for quest 375 of Silverpine). Neither sought nor counted here.
+local function elsewhere(obs, quest)
+  local from = store().from[quest.id]
+  return from ~= nil and from.map ~= nil and from.map ~= obs.map
+end
+M.elsewhere = elsewhere
+
 function M.at_hand(obs)
   local n = 0
   for _, quest in ipairs(obs.quests) do
-    if not quest.failed and not shelved(obs, quest) then n = n + 1 end
+    if not quest.failed and not elsewhere(obs, quest) and not shelved(obs, quest) then n = n + 1 end
   end
   return n
 end
@@ -1491,12 +1511,16 @@ function M.save(obs)
   -- At most four places a creature, rounded: the kept file holds 256 KB.
   local spots = {}
   for entry, list in pairs(q.spots) do
+    -- Not what has gone grey for us: it is worth nothing now (the spots were
+    -- most of each kept file).
+    if (list.level or 0) > obs.level - 5 - math.floor(obs.level / 10) then
     local few = { name = list.name, level = list.level }
     for i = 1, math.min(4, #list) do
       local p = list[i]
       few[i] = { map = p.map, x = math.floor(p.x), y = math.floor(p.y), z = math.floor(p.z or 0) }
     end
     spots[entry] = few
+    end
   end
   -- Falls as ours: travel.lua's old refused, refused_at and pass stay out.
   local falls = {}
@@ -1505,11 +1529,55 @@ function M.save(obs)
   end
   k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
   wb.keep(k)
+  -- What our siblings read, in the small shared file (8 KB at most; rally.lua
+  -- has its own key there): only on builds that have it.
+  if rawget(wb, "keep_shared") then
+    local shared = (rawget(wb, "kept_shared") and wb.kept_shared()) or {}
+    shared.quest = { fatal = q.fatal, dread = q.dread }
+    local ok, err = pcall(wb.keep_shared, shared)
+    if not ok and not q.shared_said then q.shared_said = true wb.log("shared kept file refused: " .. tostring(err)) end
+  end
 end
+
+local ROOM = 6             -- offers are taken with fewer quests than this (M.step)
+
+-- A log full of the other continent's work takes nothing here: after twenty
+-- minutes on this map, one unfinished quest of another map is dropped every
+-- minute, the lowest first, until there is room (Dunbel came to the
+-- Crossroads with ten Silverpine quests of eleven and took none there in
+-- forty minutes). Finished ones stay to be handed in.
+local function make_room(obs, q)
+  -- The open world only: a battleground or dungeon is no reason to drop the
+  -- work outside (Tirion's residents share this file).
+  if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end
+  local on = q.on_map
+  if not on or on.map ~= obs.map or obs.tick < on.since then q.on_map = { map = obs.map, since = obs.tick } return false end
+  -- Down to the room M.step takes offers with (under six): dropping to ten
+  -- of eleven left Dunbel taking nothing still.
+  if #obs.quests < ROOM or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
+  if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
+  local pick, low
+  for _, quest in ipairs(obs.quests) do
+    if not quest.complete and elsewhere(obs, quest) then
+      local facts = wb.quest(quest.id)
+      local level = facts and facts.level or 0
+      if not low or level < low then pick, low = quest, level end
+    end
+  end
+  if not pick then return false end
+  q.room_at = obs.tick
+  wb.log("dropping quest " .. pick.id .. " of another map: room for work here")
+  wb.quest_drop(pick.id)
+  q.dropped = q.dropped or {}
+  q.dropped[pick.id] = obs.level
+  return true
+end
+M.make_room = make_room
 
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
+  make_room(obs, q)
   -- What this tick went to is kept for M.explain.
   if talk(obs) then q.busy = "talk" return true end
   if gather(obs) then q.busy = "gather" return true end
@@ -1517,10 +1585,10 @@ function M.step(obs, go)
   if use_rod(obs, go) then q.busy = "rod" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
   if pet_lesson(obs, go) then q.busy = "lesson" return true end
-  if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
+  if #obs.quests < ROOM and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
-    if not quest.failed and not (q.placed and q.placed[quest.id]) and not shelved(obs, quest) then
+    if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) then
       -- Five minutes of searching for one quest, then an hour without: there is better to do.
       q.sought = q.sought or {}
       local hunt = q.sought[quest.id]

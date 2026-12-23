@@ -59,13 +59,13 @@ local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue",
 -- Dead (23), pacified (98), silenced (104) and stunned (108) say nothing about the spell either.
 local PASSING = { [23] = true, [26] = true, [34] = true, [40] = true, [47] = true, [51] = true, [62] = true,
                   [85] = true, [93] = true, [97] = true, [98] = true, [104] = true, [105] = true, [108] = true, [128] = true,
-                  [134] = true, [64] = true }   -- 64: not while mounted; settle dismounts
+                  [134] = true, [64] = true, [128] = true }   -- 64: not while mounted; settle dismounts
 
 local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
-local classes, aura_cache = {}, {}
-local casting_still, holding   -- Defined below M.fight and M.support's callers.
+local classes, aura_cache, sight_cache = {}, {}, {}
+local casting_still, holding, hold_for   -- Defined below M.fight and M.support's callers.
 local pet_fight          -- Defined further down, used by M.fight above it.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
@@ -150,6 +150,31 @@ end
 -- Reads what came of the last press: a refusal puts the spell aside for a
 -- while (twice as long each time in a row, unless the reason was passing), a
 -- launch starts its cooldown. Sets c.free: the global cooldown has run out.
+
+-- No line of sight to `on` from here (the server's refusal, or wb.sight
+-- before the press): close in on it for a few seconds. Still none after
+-- closing in: it is somewhere we cannot get to (another floor, a ledge).
+-- Leave it alone for a minute, and for twice as long each time it happens
+-- again, up to ten. Enemies only: a teammate behind a corner is still ours
+-- to heal, and we keep closing in on them (a healer that gave up on her tank
+-- let him die).
+local function went_blind(on)
+  local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
+  memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = obs.x, y = obs.y }
+  local enemy = false
+  for _, unit in ipairs(obs.units) do
+    if unit.guid == on then enemy = unit.hostile ~= false end
+  end
+  if n >= 2 and not enemy then memory.blind.n = 2 end
+  if n >= 2 and enemy then
+    memory.avoid, memory.avoided = memory.avoid or {}, memory.avoided or {}
+    local times = math.min((memory.avoided[on] or 0) + 1, 4)
+    memory.avoided[on] = times
+    memory.avoid[on] = obs.tick + 120 * 2 ^ times
+    memory.blind = nil
+  end
+end
+
 local function settle()
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
@@ -171,8 +196,20 @@ local function settle()
       if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
       local f, wait = fact(last.spell), 8
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
-        wait = f and f.cooldown > 4 and math.min(f.cooldown, 60) * 4 or 8
+        -- Up to its whole cooldown: Sprint (five minutes) was refused nine
+        -- times in a quarter of an hour on wsg when this stopped at one.
+        wait = f and f.cooldown > 4 and math.min(f.cooldown, 300) * 4 or 8
       elseif last.reason == 22 then           -- its moment has not come (Overpower without a dodge): ask again soon
+        wait = 40
+      elseif last.reason == 9 then            -- aura bounced: a stronger one is there (Battle Shout, a higher rank)
+        wait = 1200
+      elseif last.reason == 29 then           -- no weapon for it: disarmed. Every strike in arm's reach waits it out,
+        -- not only those already refused: warriors were refused once for each
+        -- of five strikes in turn (wsg, 22 Dec).
+        for _, s in pairs(book) do
+          local g = fact(s.id)
+          if g and g.range > 0 and g.range <= 6 then memory.shy[s.id] = { at = obs.tick, wait = 40 } end
+        end
         wait = 40
       elseif not PASSING[last.reason] then
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
@@ -198,31 +235,21 @@ local function settle()
       -- No target of ours at all, says the server (a mount on show at a vendor,
       -- a creature that cannot be attacked): class.avoided reports it to the
       -- policy for ten minutes.
-      if last.reason == 12 and on and on ~= obs.guid then
+      -- Not a player, and refused at the press: a player is a bad target for
+      -- a moment (an Ice Block, a Divine Shield, dead mid-cast), and a refusal
+      -- after the cast started says the target changed, not what it is (wsg,
+      -- 22 Dec: 12s were mostly "after it started", and the player was then
+      -- left alone for the rest of the match).
+      local player = false
+      for _, unit in ipairs(obs.units) do
+        if unit.guid == on then player = unit.is_player == true end
+      end
+      if last.reason == 12 and on and on ~= obs.guid then memory.untargetable = { guid = on, tick = obs.tick } end
+      if last.reason == 12 and on and on ~= obs.guid and not player and not last.interrupted then
         memory.avoid = memory.avoid or {}
         memory.avoid[on] = obs.tick + 2400
       end
-      if last.reason == 47 and on then
-        local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
-        memory.blind = { guid = on, tick = obs.tick, n = n + 1 }
-        -- Still no line of sight after closing in: it is somewhere we cannot
-        -- get to (another floor, a ledge). Leave it alone for a minute, and
-        -- for twice as long each time it happens again, up to ten. Enemies
-        -- only: a teammate behind a corner is still ours to heal, and we keep
-        -- closing in on them (a healer that gave up on her tank let him die).
-        local enemy = false
-        for _, unit in ipairs(obs.units) do
-          if unit.guid == on then enemy = unit.hostile ~= false end
-        end
-        if n >= 2 and not enemy then memory.blind.n = 2 end
-        if n >= 2 and enemy then
-          memory.avoid, memory.avoided = memory.avoid or {}, memory.avoided or {}
-          local times = math.min((memory.avoided[on] or 0) + 1, 4)
-          memory.avoided[on] = times
-          memory.avoid[on] = obs.tick + 120 * 2 ^ times
-          memory.blind = nil
-        end
-      end
+      if last.reason == 47 and on then went_blind(on) end
       -- A refusal costs no global cooldown, but the one from the press before
       -- it still runs: back to that, not to none (wsg, 22 Dec: a priest
       -- refused "not ready" pressed every spell it had into the same global
@@ -250,9 +277,53 @@ local function settle()
   c.free = not memory.pressed or obs.tick - memory.pressed >= GCD_TICKS or obs.tick < memory.pressed
 end
 
+-- Line of sight to a unit by the server's own geometry (wb.sight): true,
+-- false, or nil when there is no map data or the unit is not in view. Asked
+-- once a tick per unit. (wsg, 22 Dec 21:37-21:47: it said blocked at the press
+-- for 18 of 22 sight refusals, and for 18 of some 780 presses that landed.)
+function c.sees(unit)
+  if not wb.sight or not unit or not unit.guid or unit.guid == obs.guid then return nil end
+  local a = sight_cache[unit.guid]
+  if a == nil then
+    a = wb.sight(unit.guid)
+    if a == nil then a = "?" end
+    sight_cache[unit.guid] = a
+  end
+  if a == "?" then return nil end
+  return a
+end
+
+-- Where a moving player will be in `seconds`, at the pace it went last tick
+-- (at most 8 yd/s); nil when we did not see it last tick.
+function c.ahead(unit, seconds)
+  local was = memory.pos_was and memory.pos_was[unit.guid]
+  if not was or not unit.x then return nil end
+  local dx, dy, dz = unit.x - was[1], unit.y - was[2], unit.z - was[3]
+  local step = math.sqrt(dx * dx + dy * dy)
+  if step < 0.05 then return nil end
+  local scale = math.min(step * 4, 8) / step * seconds   -- yards a second, over the cast
+  return { unit.x + dx * scale, unit.y + dy * scale, unit.z + dz * scale }
+end
+
+-- A cast held back for where its target is going (range, the edge of reach):
+-- noted, so that a tick with nothing pressed closes in on it instead of
+-- standing (wsg, 22 Dec 23:15-23:30: casters stood 2-3 points more of the time
+-- after these holds came in). Always false, for c.cast to return.
+local function lately_walked()
+  return memory.walked ~= nil and obs.tick >= memory.walked and obs.tick - memory.walked < 4
+end
+
+function hold_for(unit, reach)
+  if not memory.held or memory.held.tick ~= obs.tick then
+    memory.held = { tick = obs.tick, guid = unit.guid, reach = reach, hostile = unit.hostile ~= false }
+  end
+  return false
+end
+
 local function begin(o, e)
   obs, enemy = o, e
   for k in pairs(aura_cache) do aura_cache[k] = nil end
+  for k in pairs(sight_cache) do sight_cache[k] = nil end
   refresh()
   c.obs, c.enemy = o, e
   c.hp = o.health / math.max(o.max_health, 1)
@@ -262,6 +333,19 @@ local function begin(o, e)
   c.moving = o.moving
   c.mount = mount or false   -- the riding spell this character knows, if any
   c.indoors = roofed         -- c.indoors(): the server would refuse an outdoors-only spell here
+  -- Hostile players' distances last tick, to tell who is running away.
+  if memory.dist_tick ~= o.tick then
+    memory.dist_was, memory.dist_now, memory.dist_tick = memory.dist_tick == o.tick - 1 and memory.dist_now or {}, {}, o.tick
+    for _, u in ipairs(o.units) do
+      if u.is_player then memory.dist_now[u.guid] = u.distance end
+    end
+    -- Where every moving player was last tick, to tell where it will be.
+    memory.pos_was, memory.pos_now = memory.pos_tick == o.tick - 1 and memory.pos_now or {}, {}
+    memory.pos_tick = o.tick
+    for _, u in ipairs(o.units) do
+      if u.is_player and u.moving and u.x then memory.pos_now[u.guid] = { u.x, u.y, u.z } end
+    end
+  end
   settle()
 end
 
@@ -423,7 +507,62 @@ function c.cast(name, target, opts)
   local unit = type(target) == "table" and target or nil
   if unit then
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
-    if unit.distance > reach or (f.range_min > 0 and unit.distance < f.range_min) then return false end
+    -- The server measures a least range between the two bodies' edges, about
+    -- three yards less than between centres: Charge, Multi-Shot and Arcane
+    -- Shot were refused as too close (128) on wsg, 22 Dec.
+    if unit.distance > reach or (f.range_min > 0 and unit.distance < f.range_min + 3) then return false end
+  end
+  -- A player running away: a cast that takes time lands out of range (97: on
+  -- wsg, 22 Dec, Lightning Bolt, Immolate, Starfire and Frostbolt pressed at
+  -- 18-25 yards were refused at 40). Leave it to what is instant.
+  if unit and unit.hostile and unit.is_player and unit.moving and f.cast_time > 0 then
+    local was = memory.dist_was and memory.dist_was[unit.guid]
+    local reach = math.max(f.range, 5) - 0.5
+    if was and unit.distance > was + 0.2 and unit.distance + 5 * f.cast_time > reach then return hold_for(unit, reach) end
+  end
+  -- A long cast at a player on the move near the edge of reach and not
+  -- coming our way: a step or two more and it lands out of range (wsg, 22
+  -- Dec 22:46-23:01: 11 casts refused 97 after they started, most at targets
+  -- that began to run after the press).
+  if unit and unit.is_player and unit.moving and f.cast_time >= 1.5 then
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5)
+    local was = memory.dist_was and memory.dist_was[unit.guid]
+    if unit.distance > 0.8 * reach and not (was and unit.distance < was - 0.1) then return hold_for(unit, reach) end
+  end
+  -- Where any player on the move will be when the cast ends, at the pace it
+  -- went last tick (wsg, 22 Dec 22:18-22:33: casts and heals pressed at 16-33
+  -- yd were refused at 39-48, the target going 8-10 yd/s, mounted or in a
+  -- form; heals at teammates as well as bolts at enemies).
+  if unit and unit.is_player and unit.moving and f.cast_time > 0 and unit.x then
+    local spot = c.ahead(unit, f.cast_time)
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
+    if spot and (spot[1] - obs.x) ^ 2 + (spot[2] - obs.y) ^ 2 > reach * reach then return hold_for(unit, reach) end
+  end
+  -- No line of sight to this unit in the last three seconds, and we have not
+  -- moved since: nothing else at it either (47: heals went at the same
+  -- teammate behind a pillar one spell after another, a global cooldown apart).
+  local blind = memory.blind
+  if unit and blind and blind.guid == unit.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 12 and
+     blind.x and (obs.x - blind.x) ^ 2 + (obs.y - blind.y) ^ 2 < 9 then return false end
+  -- The server called it no target of ours a moment ago (an Ice Block, a
+  -- Divine Shield, dead): nothing more at it for two seconds.
+  local bad = memory.untargetable
+  if unit and bad and bad.guid == unit.guid and obs.tick >= bad.tick and obs.tick - bad.tick < 8 then return false end
+  -- No line of sight now, by the map: not pressed, and treated as the
+  -- server's refusal would be (close in; an enemy we cannot reach is left).
+  if unit and c.sees(unit) == false then
+    local b = memory.blind
+    if not (b and b.guid == unit.guid and obs.tick >= b.tick and obs.tick - b.tick < 12) then went_blind(unit.guid) end
+    return false
+  end
+  -- A cast that takes time at a player on the move: the server asks for
+  -- sight again when it ends. Where the player will be by then, at the pace
+  -- of the last tick (at most 8 yd/s), must be in sight too (wsg, 22 Dec
+  -- 21:54-22:09: 10 of 25 sight refusals were clear at the press and
+  -- blocked by its end).
+  if unit and f.cast_time > 0 and unit.moving and wb.sight then
+    local spot = c.ahead(unit, f.cast_time)
+    if spot and wb.sight(spot[1], spot[2], spot[3]) == false then return false end
   end
   -- Behind us: the server refuses nearly everything at what we do not face. On
   -- the run it has to wait; standing, turn first and press on the next tick.
@@ -433,7 +572,10 @@ function c.cast(name, target, opts)
     return true
   end
   if (f.cast_time > 0 or (opts and opts.still)) and memory.walked == obs.tick then return false end
-  if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
+  -- On the move, or, for a spell at someone, a walk ordered that has not
+  -- started yet (a route left): stop first, or the step breaks the cast. A
+  -- mount or a form on the way is cast with the route still to walk.
+  if (f.cast_time > 0 or (opts and opts.still)) and (obs.moving or (unit and (obs.move_remaining or 0) > 0.5)) then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
     memory.halted = obs.tick
@@ -463,7 +605,9 @@ function c.buff(name)
   memory.buffed = memory.buffed or {}
   local at = memory.buffed[s.id]
   if at and obs.tick >= at and obs.tick - at < 120 then return false end
-  if not c.cast(name) then return false end
+  -- On ourselves by name: with no target the server takes whatever is
+  -- selected, a teammate out of range or behind a wall (97 and 47 on wsg).
+  if not c.cast(name, "self") then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then memory.buffed[s.id] = obs.tick end
   return true
 end
@@ -563,6 +707,7 @@ end
 -- (see c.favour).
 function c.hurt(below, yards)
   local worst, least = nil, below
+  local hidden, hidden_least = nil, below   -- out of sight or slipping out of reach: only when nobody else needs it
   if c.hp < least then worst, least = "self", c.hp end
   for _, unit in ipairs(obs.units) do
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
@@ -570,11 +715,18 @@ function c.hurt(below, yards)
       local part = unit.health / unit.max_health
       if part < below then
         part = part - c.favour(unit)
-        if part < least then worst, least = unit, part end
+        -- Out of sight, or on the move past 80% of reach and not coming our
+        -- way (a heal at them is held for range): only when nobody we can heal
+        -- now needs it.
+        local was = memory.dist_was and memory.dist_was[unit.guid]
+        local edge = unit.moving and unit.distance > 0.8 * (yards or 38) and not (was and unit.distance < was - 0.1)
+        if c.sees(unit) == false or edge then
+          if part < hidden_least then hidden, hidden_least = unit, part end
+        elseif part < least then worst, least = unit, part end
       end
     end
   end
-  return worst
+  return worst or hidden
 end
 
 -- Combo points held on a unit.
@@ -607,9 +759,13 @@ function c.wand(unit)
   if not worn then return false end
   local w = memory.wand
   -- Still shooting: same target, nothing pressed since (a press stops it), and not long ago.
-  if w and w.guid == unit.guid and obs.tick >= w.tick and obs.tick - w.tick < 40 and memory.pressed_at == w.after then return true end
+  -- A step stops a wand (wsg, 22 Dec 21:17-21:32: Shoot was 27 of 138
+  -- interrupted casts, 20 of them with us moving): moving, it is not still
+  -- shooting, and it is pressed only standing.
+  if w and w.guid == unit.guid and obs.tick >= w.tick and obs.tick - w.tick < 40 and memory.pressed_at == w.after and
+     not obs.moving then return true end
   local after = memory.pressed_at
-  if not c.cast("Shoot", unit, { repeating = true }) then return false end
+  if not c.cast("Shoot", unit, { repeating = true, still = true }) then return false end
   if memory.repeated_at == obs.tick then memory.wand = { guid = unit.guid, tick = obs.tick, after = after } end
   return true
 end
@@ -896,8 +1052,21 @@ function M.fight(o, e)
     local x, y = e.x + 2.2 * math.cos(a), e.y + 2.2 * math.sin(a)
     if (x - obs.x) ^ 2 + (y - obs.y) ^ 2 > 2.25 then wb.move_to(x, y, e.z) end
   end
+  -- Our cast under way: keep what it is at in front of us, whoever the fight
+  -- is about now; the server asks again at the end (134, wsg 22 Dec
+  -- 22:18-22:33: 9 casts refused "not facing" after they started, the target
+  -- come round to our side, our facing never moved).
+  local at = c.waiting and memory.pressed_on
+  local aim
+  if at and at ~= obs.guid then
+    for _, u in ipairs(obs.units) do
+      if u.guid == at and u.hostile ~= false and not u.dead then aim = u end
+    end
+  end
+  if aim then
+    if math.abs(aim.bearing or 0) > 1.0 then wb.face_unit(aim.guid) end
   -- Turn only when it has got out of the arc in front of us.
-  if not c.closing and not obs.moving and not backing and math.abs(e.bearing or 1) > 0.3 then wb.face_unit(e.guid) end
+  elseif not c.closing and not obs.moving and not backing and math.abs(e.bearing or 1) > 0.3 then wb.face_unit(e.guid) end
   if is_mounted() then
     -- Ride up to it, then get off: nothing can be pressed from the saddle.
     if not c.closing or e.distance < (cls.ride_to or 14) then wb.dismount() end
@@ -906,6 +1075,17 @@ function M.fight(o, e)
   if c.waiting then return true end
   cls.fight(c)
   if wb.advised and memory.pressed_at == obs.tick then wb.advised("rotation") end
+  -- Nothing pressed because a cast was held for where its target is going:
+  -- the wand at an enemy in its reach, or walk in, never stand.
+  local h = memory.held
+  if h and h.tick == obs.tick and memory.pressed_at ~= obs.tick and not obs.moving then
+    local u
+    for _, x in ipairs(obs.units) do if x.guid == h.guid then u = x end end
+    if u and not (h.hostile and c.wand(u)) and not lately_walked() then
+      wb.approach(u.guid, math.max(h.reach * 0.6, 5))
+      memory.walked = obs.tick
+    end
+  end
   return true
 end
 
@@ -920,11 +1100,21 @@ end
 -- stop to cast it and the run it was made for is then no longer under way.
 local upkeep_due   -- below, with the pets
 
+local FORMS = { "Ghost Wolf", "Travel Form", "Cat Form", "Bear Form", "Dire Bear Form", "Aquatic Form", "Moonkin Form",
+                "Tree of Life", "Flight Form", "Swift Flight Form" }
 local function mount_up()
   if not mount or obs.in_combat or is_mounted() or upkeep_due() then return false end
   -- Eating or drinking, or just got down to: mounting would end it.
   if c.has("Food") or c.has("Drink") then return false end
   if memory.unsaddled and obs.tick >= memory.unsaddled and obs.tick - memory.unsaddled < 120 then return false end
+  -- In a form the server refuses a mount (68, wsg 22 Dec 22:18-22:33: 11
+  -- Brown Wolf and Hawkstrider presses from a druid and a shaman in form).
+  -- Pressed a moment ago, its aura not shown yet, counts too.
+  local just = memory.pressed_spell and memory.pressed_at and obs.tick >= memory.pressed_at and obs.tick - memory.pressed_at < 8 and
+               fact(memory.pressed_spell)
+  for _, form in ipairs(FORMS) do
+    if c.has(form) or (just and just.name == form) then return false end
+  end
   -- Mounting drops a battleground flag.
   if c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
   -- Under a roof the server refuses it: no press, and no stopping for one.
