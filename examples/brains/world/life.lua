@@ -778,6 +778,10 @@ local function live(obs, side)
     end
   end
   if escape(obs) then return "rest" end
+  -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
+  -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
+  -- aboard, errands weighed the zeppelin's own vending machines).
+  if (memory.life.ride or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
   -- Just back on our feet by the body, half healed: those that killed us
   -- stand round it (Dundan and Dunhil died again within a minute, looting).
   -- Step away and heal before looting or anything else.
