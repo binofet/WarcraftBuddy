@@ -21,8 +21,11 @@ local function run(class_id, kit, how)
                      effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
     auras = function(g) if g == "me" and how.hold then return { { spell = how.hold, harmful = true } } end return {} end,
-    item = function() return nil end, channeling = function() return false end, attack = function() end, combo_points = function() return 0 end,
-    sight = function(g) if how.sight then return how.sight[g] end return true end,
+    item = function() return nil end, channeling = function() return false end, attack = function() end, stop = function() pressed[#pressed + 1] = "stop" end, combo_points = function() return 0 end,
+    sight = function(g, y, z)
+      if z then if how.spot then return how.spot(g, y, z) end return true end
+      if how.sight then return how.sight[g] end return true
+    end,
     group = function() return {} end, is_ours = function() return false end, advice = function() return nil end,
     cast = function(id, guid)
       pressed[#pressed + 1] = names[id] .. (how.show_on and ("@" .. tostring(guid)) or "")
@@ -34,10 +37,10 @@ local function run(class_id, kit, how)
   local class = include("class")
   for t = 1, how.ticks or 8 do
     local d = (how.d or 15) + (how.away or 0) * t
-    local foe = { guid = "foe", hostile = true, dead = false, health = 600, max_health = 1000, x = d, y = 0, z = 0, distance = d, bearing = 0,
-                  targeting_me = not how.away, target = "me", moving = how.away ~= nil, is_player = not how.creature, level = 60 }
+    local foe = { guid = "foe", hostile = true, dead = false, health = 600, max_health = 1000, x = d, y = (how.side or 0) * t, z = 0, distance = d, bearing = 0,
+                  targeting_me = not how.away, target = "me", moving = how.away ~= nil or how.side ~= nil, is_player = not how.creature, level = 60 }
     class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 60, health = 900, max_health = 1000, dead = how.dead or false,
-                  power = 500, max_power = 1000, power_type = how.rage and 1 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true,
+                  power = 500, max_power = 1000, power_type = how.rage and 1 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true, move_remaining = how.route and t <= how.route and 12 or 0,
                   attack_target = "foe", units = how.friends and { foe, how.friends[1], how.friends[2] } or { foe }, auras = {}, presses = { last }, items = {} }, foe)
   end
   AVOIDED = class.avoided({ tick = (how.ticks or 8) + 1 }, "foe")
@@ -72,4 +75,12 @@ p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 12, once = true, ticks = 4 
 expect(p == "Frostbolt", "a player refused as no target: nothing more at it for two seconds", p)
 p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 12, once = true, creature = true, ticks = 4 })
 expect(AVOIDED, "a creature refused as no target at the press: still left alone", tostring(AVOIDED))
+-- Running along a wall at 6 yd/s: in 2.5 s it is 15 yd on, behind the wall past y = 8.
+local WALL = function(x, y, z) return y < 8 end
+p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 20, side = 1.5, spot = WALL, ticks = 8 })
+expect(not p:find("Lightning Bolt", 1, true) and p:find("Shock", 1, true), "a player running behind a wall: shocks, no Lightning Bolt to lose", p)
+p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 20, side = 0.2, spot = WALL, ticks = 8 })
+expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player walking slowly, still in sight at the cast's end: Lightning Bolt", p)
+p = run(8, { "Frostbolt" }, { casts = { Frostbolt = 2.5 }, route = 1, ticks = 3 })
+expect(p:find("stop", 1, true) == 1, "a walk ordered, not started yet: stop before Frostbolt", p)
 if bad > 0 then error("failed: " .. bad) end
