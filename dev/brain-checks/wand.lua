@@ -17,6 +17,7 @@ local function run(class_id, kit, how)
     cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end, auras = function() return {} end,
     item = function() return nil end, channeling = function() return false end,
     attack = function(g) pressed[#pressed + 1] = "swing " .. g end,
+    stop = function() pressed[#pressed + 1] = "stop" end,
     cast = function(id, guid) pressed[#pressed + 1] = names[id]; last = { id = #pressed, spell = id, stage = "launched" } return #pressed end },
     { __index = function() return none end })
   local class = include("class")
@@ -24,7 +25,7 @@ local function run(class_id, kit, how)
     local foe = { guid = "foe", hostile = true, dead = false, health = 600, max_health = 1000, x = how.d or 20, y = 0, z = 0, distance = how.d or 20, bearing = 0,
                   targeting_me = how.on_me or false, target = how.on_me and "me" or nil, moving = false, is_player = false, level = 13 }
     class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 13, health = (how.hp or 0.7) * 300, max_health = 300,
-                  power = (how.mana or 0.05) * 500, max_power = 500, power_type = 0, base_mana = 500, x = 0, y = 0, z = 0, in_combat = true,
+                  power = (how.mana or 0.05) * 500, max_power = 500, power_type = 0, base_mana = 500, x = 0, y = 0, z = 0, in_combat = true, moving = how.moving ~= nil and t <= how.moving,
                   attack_target = "foe", units = { foe }, auras = {}, presses = { last }, items = how.wand == false and {} or { WAND } }, foe)
   end
   return table.concat(pressed, ", ")
@@ -50,4 +51,8 @@ p = run(9, LOCK, { mana = 0.1, hp = 0.6, on_me = false })
 expect(p:find("Life Tap", 1, true) ~= nil, "warlock at 60% with nothing on it: Life Tap", p)
 p = run(8, { "Frostbolt", "Shoot" }, { mana = 0.05, hp = 0.9 })
 expect(p:find("Shoot", 1, true) ~= nil, "mage out of mana: the wand", p)
+p = run(5, PRIEST, { mana = 0.1, hp = 0.9, moving = 24 })
+expect(not p:find("Shoot", 1, true), "priest out of mana, on the move all along: no Shoot (a step breaks it)", p)
+p = run(5, PRIEST, { mana = 0.1, hp = 0.9, moving = 6 })
+expect(count(p, "Shoot") == 1 and p:find("stop", 1, true) and p:find("stop", 1, true) < p:find("Shoot", 1, true), "priest out of mana, moving then standing: stops, then one Shoot", p)
 if bad > 0 then error("failed: " .. bad) end

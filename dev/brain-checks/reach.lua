@@ -22,8 +22,10 @@ local function run(class_id, kit, how)
     cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
     auras = function(g) if g == "me" and how.hold then return { { spell = how.hold, harmful = true } } end return {} end,
     item = function() return nil end, channeling = function() return false end, attack = function() end, combo_points = function() return 0 end,
-    cast = function(id)
-      pressed[#pressed + 1] = names[id]
+    sight = function(g) if how.sight then return how.sight[g] end return true end,
+    group = function() return {} end, is_ours = function() return false end, advice = function() return nil end,
+    cast = function(id, guid)
+      pressed[#pressed + 1] = names[id] .. (how.show_on and ("@" .. tostring(guid)) or "")
       last = how.answer and { id = #pressed, spell = id, stage = "failed", reason = how.answer } or nil
       if how.answer and how.once then how.answer = nil end
       return #pressed
@@ -36,7 +38,7 @@ local function run(class_id, kit, how)
                   targeting_me = not how.away, target = "me", moving = how.away ~= nil, is_player = true, level = 60 }
     class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 60, health = 900, max_health = 1000, dead = how.dead or false,
                   power = 500, max_power = 1000, power_type = how.rage and 1 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true,
-                  attack_target = "foe", units = { foe }, auras = {}, presses = { last }, items = {} }, foe)
+                  attack_target = "foe", units = how.friends and { foe, how.friends[1], how.friends[2] } or { foe }, auras = {}, presses = { last }, items = {} }, foe)
   end
   return table.concat(pressed, ", ")
 end
@@ -51,4 +53,16 @@ p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 8, away = 0.5 })
 expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player walking off at 8 yd, well in reach: Lightning Bolt", p)
 p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 47, once = true, ticks = 12 })
 expect(select(2, p:gsub(",", "")) == 0, "no line of sight to it, standing still: nothing more at it for three seconds", p)
+p = run(8, { "Frostbolt", "Fire Blast" }, { sight = { foe = false }, ticks = 12 })
+expect(p == "", "the map says no line of sight to the foe: nothing pressed at it", p)
+p = run(8, { "Frostbolt", "Fire Blast" }, { sight = { foe = true } })
+expect(p:find("Frostbolt", 1, true) ~= nil, "the map says clear: Frostbolt", p)
+local function mate(g, hp) return { guid = g, hostile = false, dead = false, health = hp, max_health = 1000, x = 10, y = 0, z = 0, distance = 10,
+                                      bearing = 0, is_player = true, level = 60 } end
+p = run(7, { "Lesser Healing Wave" }, { sight = { foe = true, hidden = false, seen = true }, show_on = true,
+        friends = { mate("hidden", 200), mate("seen", 400) }, ticks = 12 })
+expect(p:find("Lesser Healing Wave@seen", 1, true) and not p:find("@hidden", 1, true), "two teammates hurt, the worse behind a wall: heal the one in sight", p)
+p = run(7, { "Lesser Healing Wave" }, { sight = { foe = true, hidden = false }, show_on = true,
+        friends = { mate("hidden", 200) }, ticks = 12 })
+expect(not p:find("@hidden", 1, true), "the only hurt teammate behind a wall: no heal pressed at them", p)
 if bad > 0 then error("failed: " .. bad) end
