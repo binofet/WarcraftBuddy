@@ -70,7 +70,8 @@ function M.step(obs, inn, rally)
   local town = inn and inn.name
   local quota = town and M.QUOTA[town] or 0
   local shift = math.floor((obs.time or 0) / SHIFT)
-  local rank = quota > 0 and rally and M.rank(rally.roster(obs), string.lower(wb.name or ""), town, shift) or nil
+  local roster = quota > 0 and rally and rally.roster(obs)
+  local rank = roster and M.rank(roster, string.lower(wb.name or ""), town, shift) or nil
   local on = rank and rank <= quota and not obs.dead and not obs.ghost
   if not on then
     if s.on then
@@ -98,15 +99,29 @@ function M.step(obs, inn, rally)
     return false
   end
   -- An enemy player near: the watch is for this.
-  local enemy
+  local enemy, above
   for _, u in ipairs(obs.units or {}) do
-    if u.is_player and u.hostile and not u.dead and u.distance < NEAR and u.level <= obs.level + 2 and
-       (not enemy or u.distance < enemy.distance) then enemy = u end
+    if u.is_player and u.hostile and not u.dead and u.distance < NEAR then
+      if u.level <= obs.level + 2 then
+        if not enemy or u.distance < enemy.distance then enemy = u end
+      else
+        above = u
+      end
+    end
   end
   if enemy then
     w.quiet = obs.tick
+    if w.fighting ~= enemy.guid then
+      w.fighting = enemy.guid
+      wb.log(string.format("watch: at %s, fighting an enemy player of %d (we are %d), %.0f yd", town, enemy.level, obs.level, enemy.distance))
+    end
     combat.fight(obs, enemy)
     return true
+  end
+  w.fighting = nil
+  if above and w.declined ~= above.guid then
+    w.declined = above.guid
+    wb.log(string.format("watch: at %s, an enemy player of %d near (we are %d): not ours to fight", town, above.level, obs.level))
   end
   -- Standing, or after five quiet minutes, walking the roads round the inn.
   local place
