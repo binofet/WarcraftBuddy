@@ -32,6 +32,8 @@ local class = include("class")
 local me = string.lower(wb.name)
 local party = data.party_of(me)
 local leading = party ~= nil and party[1] == me
+-- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads.
+if party and memory.instance and data.instances[memory.instance] then party.instance = memory.instance end
 local here = party and data.instances[party.instance]
 
 local function say(obs, text)
@@ -436,6 +438,29 @@ local function expected(obs, all)
   return list
 end
 
+-- Companions on dungeon/escort.lua say nothing over the bus: their party
+-- frames stand in for it. Who is in view is on our map; one out of view keeps
+-- the map last known. Role by class, while they are in sight.
+local function hear_frames(obs)
+  for _, m in ipairs(obs.party) do
+    local name = string.lower(m.name or "")
+    local h = memory.heard[name] or {}
+    local unit = m.unit and obs.units[m.unit]
+    if m.online and name ~= "" then
+      if leading and not h.dead and m.dead and h.map == here.map then count("deaths") end
+      -- Their bags are not ours to see: one short of mana who has not drunk
+      -- for a minute counts as having no water (Arlen in Blackrock Depths).
+      local drinking = m.guid and camp.aura(m.guid, "Drink") and true or false
+      local short = (m.max_power or 0) > 0 and m.power_type == 0 and m.power < m.max_power * 0.9
+      local thirst = (not drinking and short) and (h.thirst or 0) + 1 or 0
+      memory.heard[name] = { time = obs.time, map = (m.in_view or not h.map) and obs.map or h.map,
+                             role = unit and unit.class and (data.roles[unit.class] == "tank" and "damage" or data.roles[unit.class]) or h.role or "damage",
+                             dead = m.dead, busy = drinking, close = true, frames = true, thirst = thirst,
+                             dry = thirst > 240 or (h.dry and short and not drinking) or false }
+    end
+  end
+end
+
 local function member(obs, name)
   for _, m in ipairs(obs.party) do if string.lower(m.name) == name then return m end end
 end
@@ -486,7 +511,9 @@ local function unready(obs, yards, all, big)
     local covered = memory.guest and h.role == "healer" and member(obs, memory.guest)
     -- Before a big pull everyone's mana is waited for (within the big wait's
     -- two minutes), save a caster with no water at all, which is said.
-    local low = m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35)
+    -- A healer with no water waits on bare regeneration: before a boss, 80%.
+    local bar = full and (h.role == "healer" and h.dry and 0.8 or 0.9) or h.role == "healer" and 0.7 or 0.35
+    local low = m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * bar
     if low and big and h.role ~= "healer" and h.dry then
       memory.dry_said = memory.dry_said or {}
       if memory.dry_said[name] ~= memory.big_said then
@@ -553,9 +580,9 @@ end
 
 local function finish_run(obs)
   local r = memory.run
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
-                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0))
+                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4))
 end
 
 local function tally(obs)
@@ -738,7 +765,7 @@ end
 -- or has failed five times.
 local function chore(obs, stop)
   local held, object, opened
-  for _, item in ipairs(obs.items) do if item.entry == (stop.take or stop.use) then held = item end end
+  for _, item in ipairs(camp.holdings(obs)) do if item.entry == (stop.take or stop.use) then held = item end end
   for _, o in ipairs(obs.objects) do
     if o.entry == (stop.from or stop.on) then object = o end
     if o.entry == stop.opens and not o.ready then opened = true end
@@ -911,6 +938,7 @@ local function clear(obs, foes, goal)
     end
     if obs.moving then wb.stop() end
     if camp.consume(obs, boss_near(obs)) then return end
+    if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
     if obs.tick - memory.since > 240 and obs.tick % 120 == 0 then say(obs, "waiting: " .. why) end
     return combat.upkeep(obs)
   end
@@ -935,6 +963,7 @@ local function clear(obs, foes, goal)
       local why = unready(obs, 30, false, true)
       if why then
         memory.big_wait = (memory.big_wait or 0) + 1
+        if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
         memory.waited = obs.tick 
         if memory.big_wait == 1 then say(obs, string.format("waiting before a pull of %d: %s", expect, why)) end
         if memory.big_wait < 480 then
@@ -960,6 +989,15 @@ local function clear(obs, foes, goal)
     return
   end
   if not goal and stop and doors(obs) then return end
+  if not stop and party.once then   -- a player's own copy: the run ends here
+    if not memory.run.done then
+      finish_run(obs)
+      memory.run.done = true
+    end
+    memory.waited = obs.tick
+    set_phase(obs, "ready")
+    return combat.upkeep(obs)
+  end
   if not stop then
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1])
@@ -986,7 +1024,7 @@ local function clear(obs, foes, goal)
     end
     memory.await = nil
     if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) then return start_seek(obs, stop) end
-    say(obs, string.format("stop %d reached: %s", memory.stop, stop.name))
+    say(obs, string.format("stop %d reached: %s; %.1f minutes waited for mana so far", memory.stop, stop.name, (memory.run.mana_ticks or 0) / 240))
     memory.stop = memory.stop + 1
     return
   end
@@ -1266,6 +1304,7 @@ function decide(obs)
     memory.rolls = {}
   end
   if combat.rolls then combat.rolls(obs) end
+  if camp.hand(obs) then return end   -- a trade of water under way
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
@@ -1322,7 +1361,17 @@ function decide(obs)
   end
   if leading then
     if obs.dead or obs.ghost then
-      if obs.map == here.map and not memory.died then count("wipes") end   -- without its tank the party falls back too
+      if obs.map == here.map and not memory.died then
+        count("wipes")   -- without its tank the party falls back too
+        -- The second time at the same place (fifty yards), the party holds
+        -- there once it is back up, until told to go on.
+        local last = memory.fell_at
+        if party.escort and last and last.map == obs.map and field.gap(last, obs) < 50 then
+          memory.halt = true
+          say(obs, string.format("second wipe at %.0f %.0f %.0f: holding after this, go to carry on", obs.x, obs.y, obs.z))
+        end
+        memory.fell_at = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
+      end
       memory.fighting, memory.target = nil, nil
       set_phase(obs, "down")
     elseif memory.phase == "down" then
@@ -1340,6 +1389,15 @@ function decide(obs)
   memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
   local foes = field.engaged(obs, field.ours(obs))
+  if leading and party.escort then hear_frames(obs) end
+  -- Held after a second wipe at one place: we defend ourselves, nothing more.
+  if leading and memory.halt then
+    if #foes > 0 then return tank_fight(obs, foes) end
+    memory.waited = obs.tick
+    if obs.moving then wb.stop() end
+    if obs.tick % 1200 == 0 then say(obs, "holding after two wipes at one place") end
+    return combat.upkeep(obs)
+  end
   if leading then lead(obs, foes) else follow(obs, foes, role) end
 end
 
@@ -1385,7 +1443,7 @@ end
 
 function on_input(text)
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting_order = nil
+  elseif text == "go" then memory.resting_order, memory.halt = nil, nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
   elseif text == "shop" then   -- to anyone: go to the smith again now, even if just there
@@ -1406,6 +1464,12 @@ function on_input(text)
   elseif string.match(text, "^guest %a+$") then   -- to the leader: who plays along by hand, or "none"
     local name = string.lower(string.match(text, "^guest (%a+)$"))
     memory.guest, memory.guest_wait = name ~= "none" and name or nil, 0
+  elseif string.match(text, "^instance %S+$") then   -- to the leader: the next run is there; the one under way ends
+    local key = string.match(text, "^instance (%S+)$")
+    if not data.instances[key] then error("no such instance: " .. key) end
+    memory.instance, party.instance, here = key, key, data.instances[key]
+    memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
+    memory.run.done, memory.phase = true, "travel"
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end

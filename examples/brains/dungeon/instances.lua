@@ -55,10 +55,128 @@ M.instances.dm = {
   },
 }
 
--- The first member leads and tanks.
+-- Bosses from creature.sql and creature_template.sql (unique elites of map
+-- 230), in the order of the usual way round: the Ring of Law, the Detention
+-- Block, the Black Forge, then Shadowforge City and the Imperial Seat. The
+-- door is area trigger 1466 as walked through on 2026-12-22.
+M.instances.brd = {
+  name = "Blackrock Depths", map = 230,
+  outside = { map = 0, door = { x = -7176.6, y = -937.7, z = 170 }, meet = { x = -7190, y = -931, z = 168 } },
+  exit = { x = 456.9, y = 34.1, z = -68.1 },
+  stops = {
+    { boss = 9319, name = "Houndmaster Grebmar", x = 607.7, y = -174.8, z = -84.5 },
+    { boss = 9025, name = "Lord Roccor", x = 615.5, y = -267.4, z = -83.6 },
+    { boss = 9018, name = "High Interrogator Gerstahn", x = 310.6, y = -146.3, z = -70.3 },
+    { boss = 9017, name = "Lord Incendius", x = 893.5, y = -267.1, z = -71.9 },
+    { boss = 9056, name = "Fineous Darkvire", x = 963.3, y = -343.7, z = -71.7 },
+    { boss = 9016, name = "Bael'Gar", x = 702.4, y = 184.5, z = -72.0 },
+    { boss = 9033, name = "General Angerforge", x = 652.4, y = 21.4, z = -60.0 },
+    { boss = 8983, name = "Golem Lord Argelmach", x = 846.8, y = 16.3, z = -53.6 },
+    { boss = 9156, name = "Ambassador Flamelash", x = 1009.8, y = -239.0, z = -61.3 },
+    { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 },
+    { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 },
+  },
+}
+
+-- Doors from AreaTrigger.dbc (the trigger's centre) and areatrigger_teleport
+-- (where the way out lands, outside: the meeting place); bosses are the
+-- unique elites of each map in creature.sql and creature_template.sql, in the
+-- usual order. `unchecked`: nobody of ours has walked that door yet. Bosses
+-- behind an event or a key are left out and said so.
+
+-- Blackrock Spire, lower part. The door is trigger 1468; the way out 1470.
+-- Left out: Gizrul and Bijou (event), rare spawns (Bannok, Ghok, Crystal Fang,
+-- the Spirestone lords, Burning Felguard).
+M.instances.lbrs = {
+  name = "Lower Blackrock Spire", map = 229,
+  outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
+  exit = { x = 73.5, y = -215.0, z = 52.4 },
+  stops = {
+    { boss = 9196, name = "Highlord Omokk", x = -22.8, y = -300.7, z = 31.8 },
+    { boss = 9236, name = "Shadow Hunter Vosh'gajin", x = -121.2, y = -482.2, z = 24.7 },
+    { boss = 9237, name = "War Master Voone", x = -17.0, y = -459.1, z = -18.6 },
+    { boss = 10596, name = "Mother Smolderweb", x = -135.5, y = -565.9, z = 10.2 },
+    { boss = 10220, name = "Halycon", x = -193.9, y = -338.1, z = 64.5 },
+    { boss = 9736, name = "Quartermaster Zigris", x = -190.5, y = -475.6, z = 87.4 },
+    { boss = 9568, name = "Overlord Wyrmthalak", x = -22.6, y = -486.2, z = 90.8 },
+  },
+}
+
+-- Blackrock Spire, upper part: the same door and map. The way up is shut
+-- without the Seal of Ascension; Emberseer wakes at his altar's event and Rend
+-- comes down after the gauntlet, so either may be given up. Left out:
+-- Solakar Flamewreath (event), Jed Runewatcher and Goraluk Anvilcrack (rare).
+M.instances.ubrs = {
+  name = "Upper Blackrock Spire", map = 229,
+  outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
+  exit = { x = 73.5, y = -215.0, z = 52.4 },
+  stops = {
+    { boss = 9816, name = "Pyroguard Emberseer", x = 144.4, y = -258.0, z = 96.4 },
+    { boss = 10429, name = "Warchief Rend Blackhand", x = 159.3, y = -443.6, z = 122.1 },
+    { boss = 10430, name = "The Beast", x = 124.2, y = -563.8, z = 107.4 },
+    { boss = 10363, name = "General Drakkisath", x = 36.5, y = -286.0, z = 111.0 },
+  },
+}
+
+-- Scholomance. The door is trigger 2567; the way out 2568. The first door
+-- inside takes the Skeleton Key. Darkmaster Gandling comes when the six
+-- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
+-- Blackwood (event).
+M.instances.scholo = {
+  name = "Scholomance", map = 289,
+  outside = { map = 0, door = { x = 1282.1, y = -2548.7, z = 85.4 }, meet = { x = 1275.1, y = -2552.0, z = 90.4 }, unchecked = true },
+  exit = { x = 182.3, y = 126.4, z = 143.7 },
+  stops = {
+    { boss = 10503, name = "Jandice Barov", x = 268.2, y = 73.6, z = 95.9 },
+    { boss = 11622, name = "Rattlegore", x = 137.1, y = 171.7, z = 96.0 },
+    { boss = 10508, name = "Ras Frostwhisper", x = -25.1, y = 141.3, z = 83.9 },
+    { boss = 10507, name = "The Ravenian", x = 103.3, y = -1.7, z = 75.2 },
+    { boss = 10901, name = "Lorekeeper Polkelt", x = 274.9, y = 1.3, z = 85.3 },
+    { boss = 10502, name = "Lady Illucia Barov", x = 266.0, y = 0.9, z = 75.3 },
+    { boss = 10504, name = "Lord Alexei Barov", x = 178.7, y = -91.0, z = 70.9 },
+    { boss = 1853, name = "Darkmaster Gandling", x = 180.8, y = -5.4, z = 75.6 },
+  },
+}
+
+-- Stratholme, the main gate (the living side). The door is trigger 2214; the
+-- way out 2221. Left out: Malor the Zealous (quest event), Hearthsinger
+-- Forresten, Skul and Stonespine (rare), Balzaphon (event).
+M.instances.strat = {
+  name = "Stratholme", map = 329,
+  outside = { map = 0, door = { x = 3237.5, y = -4060.6, z = 112.0 }, meet = { x = 3235.5, y = -4050.6, z = 108.5 }, unchecked = true },
+  exit = { x = 3584.8, y = -3632.1, z = 142.1 },
+  stops = {
+    { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
+    { boss = 10808, name = "Timmy the Cruel", x = 3651.6, y = -3190.1, z = 127.0 },
+    { boss = 10997, name = "Cannon Master Willey", x = 3573.6, y = -2937.3, z = 125.1 },
+    { boss = 10811, name = "Archivist Galford", x = 3456.0, y = -3103.4, z = 136.5 },
+    { boss = 10812, name = "Grand Crusader Dathrohan", x = 3415.8, y = -3044.5, z = 136.8 },
+  },
+}
+
+-- Stratholme, the service gate (the dead side): triggers 2216 and 2217 at the
+-- back of the city; the way out is the main gate's. Baron Rivendare's door
+-- opens when the three ziggurats are done; Ramstein comes before him.
+M.instances.strat_ud = {
+  name = "Stratholme (service gate)", map = 329,
+  outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3392.5, y = -3410, z = 143 }, unchecked = true },
+  exit = { x = 3584.8, y = -3632.1, z = 142.1 },
+  stops = {
+    { boss = 10435, name = "Magistrate Barthilas", x = 3663.2, y = -3619.1, z = 138.0 },
+    { boss = 10436, name = "Baroness Anastari", x = 3855.3, y = -3715.8, z = 148.2 },
+    { boss = 10437, name = "Nerub'enkan", x = 3855.0, y = -3528.8, z = 144.3 },
+    { boss = 10438, name = "Maleki the Pallid", x = 4035.8, y = -3647.8, z = 135.7 },
+    { boss = 10440, name = "Baron Rivendare", x = 4035.8, y = -3336.3, z = 115.1 },
+  },
+}
+
+-- The first member leads and tanks. `escort`: the others run dungeon/escort.lua
+-- and say nothing over the bus; their party frames stand in for it. `once`:
+-- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
+  { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage

@@ -9,6 +9,18 @@
 --   combat.fight(obs, enemy)  -- close in and press buttons
 --   combat.spot(obs, place, r)  -- this character's own place to stand near `place`
 
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local DOT = { [970] = true, [980] = true, [1094] = true, [1715] = true, [2944] = true, [2974] = true, [6222] = true, [6547] = true, [8052] = true, [8925] = true, [9835] = true, [10894] = true, [11574] = true, [11713] = true, [19280] = true, [25309] = true, [25311] = true, [29228] = true }
 local HEAL = { [647] = true, [2061] = true, [5188] = true, [8004] = true, [10468] = true, [10917] = true, [25292] = true, [25297] = true }
 local BUFF = { [325] = true, [643] = true, [706] = true, [782] = true, [5242] = true, [7128] = true, [7301] = true, [9910] = true, [10220] = true, [10293] = true, [10432] = true, [10952] = true, [11735] = true, [13163] = true, [21084] = true, [25289] = true }
@@ -162,7 +174,7 @@ end
 local function gear_up(obs)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if not item.worn and item.quality >= 2 and M.upgrade(obs, item) then
       local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
       if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then
@@ -178,7 +190,8 @@ end
 -- Group loot rolls. The harness hands each offer to on_roll; the vote waits
 -- for the item's facts and is cast from whatever of ours runs each tick.
 -- Need: a piece our class can wear that M.upgrade would put on. Otherwise
--- greed. An offer nobody answers is a pass for the whole party.
+-- greed, or disenchant from an enchanter when the group allows it. An offer
+-- nobody answers is a pass for the whole party.
 local ARMOR = {              -- armor subclass -> class -> level from which it is worn
   [1] = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [5] = 1, [7] = 1, [8] = 1, [9] = 1, [11] = 1 },   -- cloth
   [2] = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [7] = 1, [11] = 1 },                              -- leather
@@ -228,6 +241,22 @@ function M.offered(source, slot, item, mask)
 end
 
 local function has_bit(mask, bit) return math.floor(mask / bit) % 2 == 1 end
+-- The server's vote mask, as SMSG_LOOT_START_ROLL carries it: 7 is pass, need
+-- and greed; 15 adds disenchant.
+local NEED, GREED, DISENCHANT = 2, 4, 8
+
+-- Enchanting (skill 333) with some points, or failing the skill list, the Disenchant spell.
+local function enchanter()
+  if wb.skills then
+    for _, s in ipairs(wb.skills() or {}) do
+      if s.id == 333 then return (s.value or 0) > 0 end
+    end
+  end
+  for _, s in ipairs(wb.spellbook and wb.spellbook() or {}) do
+    if s.id == 13262 or s.name == "Disenchant" then return true end
+  end
+  return false
+end
 
 function M.rolls(obs)
   local list = memory.rolls
@@ -240,8 +269,9 @@ function M.rolls(obs)
     if want == nil and (obs.tick - roll.at > 160 or obs.tick < roll.at) then want = false end
     if want ~= nil then
       local vote = "pass"
-      if want and has_bit(roll.mask, 1) then vote = "need"
-      elseif has_bit(roll.mask, 2) then vote = "greed" end
+      if want and has_bit(roll.mask, NEED) then vote = "need"
+      elseif has_bit(roll.mask, DISENCHANT) and enchanter() then vote = "disenchant"
+      elseif has_bit(roll.mask, GREED) then vote = "greed" end
       wb.roll(roll.source, roll.slot, vote)
       wb.log(string.format("roll: %s on %s", vote, wb.item_name(roll.item) or tostring(roll.item)))
       table.remove(list, i)

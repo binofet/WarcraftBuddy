@@ -1,7 +1,20 @@
 -- Between fights: loot, eat and drink, mend each other, and come back from
 -- the dead. Each function returns true when it used the tick.
 local class = include("class")
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local M = {}
+M.holdings = holdings
 
 local function pending(obs)
   local last = obs.presses[1]
@@ -88,10 +101,147 @@ end
 
 local function stock(obs, aura)
   local n, one = 0, nil
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if (item.required_level or 0) <= obs.level and restores(item, aura) then n, one = n + item.count, item end
   end
   return n, one
+end
+
+-- Water from the party's mage, by trade (Joel: "Mages should make water for
+-- themselves and other casters in their party"). A mage cannot see the
+-- others' bags, so the one without water asks; the mage agrees to a party
+-- member, puts two stacks of conjured water they can drink and accepts; the
+-- one asked puts nothing and accepts only once the mage has. Never in a fight.
+local MAGE = 8
+local function conjured(obs, level)
+  local list = {}
+  for _, item in ipairs(holdings(obs)) do
+    local name = wb.item_name and wb.item_name(item.entry) or ""
+    if not item.worn and string.find(name or "", "^Conjured") and (item.required_level or 0) <= level and restores(item, 85) then
+      list[#list + 1] = item
+    end
+  end
+  table.sort(list, function(a, b) return (a.required_level or 0) > (b.required_level or 0) end)
+  return list
+end
+local function count_of(list) local n = 0 for _, i in ipairs(list) do n = n + i.count end return n end
+
+-- What each rank of Conjure Water makes, and from what level it is drunk. The
+-- trade puts water by item id: the harness finds a stack among everything
+-- held, whatever we are shown.
+local CONJURE = { [5504] = { 5350, 1 }, [5505] = { 2288, 5 }, [5506] = { 2136, 15 }, [6127] = { 3772, 25 },
+                  [10138] = { 8077, 35 }, [10139] = { 8078, 45 }, [10140] = { 8079, 55 }, [37420] = { 30703, 65 }, [27090] = { 22018, 65 } }
+local function water_for(level)
+  local best, from = nil, -1
+  for _, s in ipairs(wb.spellbook() or {}) do
+    local c = CONJURE[s.id]
+    if c and c[2] <= level and c[2] > from then best, from = c[1], c[2] end
+  end
+  return best
+end
+
+local function party_member(obs, guid)
+  for _, m in ipairs(obs.party) do if m.guid == guid then return m end end
+end
+local function mage_near(obs)
+  for _, m in ipairs(obs.party) do
+    local unit = m.unit and obs.units[m.unit]
+    if unit and unit.class == MAGE and m.online ~= false and not m.dead and m.in_view then return m end
+  end
+end
+
+-- A trade under way, answered every tick. True when it used the tick.
+function M.hand(obs)
+  if not wb.trade then return false end
+  local t = wb.trade()
+  if not t then
+    if memory.hand and wb.trade_last and wb.trade_last() == "complete" then
+      if memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+    end
+    memory.hand = nil
+    return false
+  end
+  local h = memory.hand
+  if not h or h.with ~= t.with then
+    h = { with = t.with, since = obs.tick, asked = t.stage == "asked", put = 0 }
+    memory.hand = h
+  end
+  local m = party_member(obs, t.with)
+  -- In a fight, from a stranger, or open too long: no.
+  local no = (obs.in_combat and "in a fight") or ((obs.dead or obs.ghost) and "dead") or (not m and "not of the party " .. tostring(t.with)) or
+             ((obs.tick - h.since > 160 or obs.tick < h.since) and "open too long")
+  if no then
+    wb.log("water: trade " .. t.stage .. " cancelled: " .. no)
+    wb.trade_cancel()
+    memory.hand = nil
+    return false
+  end
+  if obs.moving then wb.stop() end
+  if t.stage == "asked" then
+    wb.trade_agree()
+    return true
+  end
+  if t.stage ~= "open" then return true end
+  if h.asked and obs.class == MAGE then
+    -- Two stacks of the best water they can drink, by item id.
+    local id = water_for(m.level and m.level > 0 and m.level or obs.level)
+    if id and h.put < 2 and not h.out then
+      if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end
+      return true
+    end
+    if h.put == 0 then
+      wb.log(string.format("water: none for %s (level %s) yet", m.name or "?", tostring(m.level)))
+      memory.water_wanted = obs.tick   -- none to give: no, and make some
+      wb.trade_cancel()
+      memory.hand = nil
+      return false
+    end
+    if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
+    if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
+    return true
+  end
+  -- Ours to take: we put nothing, and accept once they have.
+  if t.they_accepted and not t.we_accepted and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
+  return true
+end
+
+-- Out of water: ask the mage of the party (walking up to them first). A mage
+-- keeps two stacks of conjured water, three when someone was turned away.
+local function restock(obs)
+  if not wb.trade_ask or obs.in_combat or obs.power_type ~= 0 or obs.max_power == 0 then return false end
+  if obs.class == MAGE then
+    -- What we hold past the 64 items shown cannot be counted: at most three
+    -- casts between two gifts (five after turning one away).
+    local wanted = memory.water_wanted and obs.tick - memory.water_wanted < 1200 and obs.tick >= memory.water_wanted
+    local casts = memory.conjures or 0
+    if obs.free_slots > 2 and casts < (wanted and 5 or 3) and count_of(conjured(obs, obs.level)) < (wanted and 60 or 40) and
+       M.press(obs, "Conjure Water") then
+      memory.conjures = casts + 1
+      return true
+    end
+    return false
+  end
+  if stock(obs, 85) > 0 then memory.water_tries = nil return false end
+  -- Water came by trade lately: it may lie past what we are shown. Not again for ten minutes.
+  if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
+  local mage = mage_near(obs)
+  if not mage then return false end
+  local tries = memory.water_tries or { n = 0, at = -999 }
+  memory.water_tries = tries
+  if obs.tick < tries.at then tries.at = -999 end
+  if tries.n >= 6 and obs.tick - tries.at < 1200 then return false end   -- five minutes off after six asks
+  if tries.n >= 6 then tries.n = 0 end
+  if (mage.distance or 99) > 30 then return false end
+  if mage.distance > 8 then
+    if not obs.moving then wb.approach(mage.guid, 4) end
+    return true
+  end
+  if obs.tick - tries.at < 60 then return false end
+  tries.n, tries.at = tries.n + 1, obs.tick
+  if obs.moving then wb.stop() end
+  wb.trade_ask(mage.guid)
+  wb.log("water: asking " .. (mage.name or "the mage"))
+  return true
 end
 
 -- Sits down to food or water when low; stays down until full or disturbed.
@@ -106,7 +256,7 @@ function M.consume(obs, full)
   local _, item
   if mana < (full and 0.92 or 0.72) then _, item = stock(obs, 85) end
   if not item and hp < (full and 0.9 or 0.6) then _, item = stock(obs, 84) end
-  if not item then return false end
+  if not item then return restock(obs) end
   if obs.moving then wb.stop() return true end
   memory.ate = obs.tick
   wb.use_item(item.guid)
@@ -152,7 +302,7 @@ end
 function M.shield(obs)
   if obs.in_combat then return false end
   local sword, shield
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.inventory_type == 14 and (not shield or item.worn) then shield = item
     elseif (item.inventory_type == 13 or item.inventory_type == 21) and (item.required_level or 0) <= obs.level then
       -- The one worn already will do; which of two is better is for M.dress.
@@ -175,10 +325,10 @@ local WORN = { [1] = { 0 }, [2] = { 1 }, [3] = { 2 }, [5] = { 4 }, [20] = { 4 },
 function M.dress(obs)
   if obs.in_combat or obs.tick % 8 ~= 0 then return false end
   local on = {}
-  for _, item in ipairs(obs.items) do if item.worn then on[item.slot] = item end end
+  for _, item in ipairs(holdings(obs)) do if item.worn then on[item.slot] = item end end
   local two_hander = on[15] and on[15].inventory_type == 17
   memory.dressed = memory.dressed or {}
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local slots = not item.worn and WORN[item.inventory_type or 0]
     local at = memory.dressed[item.guid]
     local new = slots and (item.required_level or 0) <= obs.level and not (at and obs.tick >= at and obs.tick - at < 2400) and
@@ -209,7 +359,7 @@ function M.room(obs)
   if obs.in_combat or obs.tick % 8 ~= 3 then return false end
   -- The room in a quiver is no room: with one on, only the backpack counts.
   local free, packed, quiver = obs.free_slots, 0, false
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
     if item.inventory_type == 18 and item.bag == 255 and item.slot < 23 then
       local info = wb.item(item.entry)
@@ -218,7 +368,7 @@ function M.room(obs)
   end
   if quiver then free = math.min(free, 16 - packed) end
   memory.dressed = memory.dressed or {}
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local at = memory.dressed[item.guid]
     if not item.worn and not (at and obs.tick >= at and obs.tick - at < 240) then
       local kind = item.inventory_type or 0
@@ -243,7 +393,7 @@ end
 -- Never food, water, bags, ammunition, quest things or what we cannot wear yet.
 local SELLS = { [2] = true, [4] = true, [7] = true, [9] = true, [15] = true }
 local function goods(obs)
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
       local info = wb.item(item.entry)
       if info and SELLS[info.class] then return item end
@@ -253,7 +403,7 @@ end
 
 local function wear(obs)
   local have, full = 0, 0
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.worn and (item.max_durability or 0) > 0 then
       have, full = have + item.durability, full + item.max_durability
     end
@@ -328,7 +478,7 @@ local SHOT = { { 25, 3033 }, { 10, 2519 }, { 1, 2516 } }
 
 -- The kind of ammunition the ranged weapon we wear takes, if any.
 local function ammo_kind(obs)
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.worn and item.slot == 17 then
       local f = wb.item(item.entry)
       if f and f.class == 2 and (f.subclass == 2 or f.subclass == 18) then return 2, ARROWS end
@@ -339,7 +489,7 @@ end
 
 local function ammo_left(obs, sub)
   local n = 0
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local f = not item.worn and wb.item(item.entry)
     if f and f.class == 6 and f.subclass == sub then n = n + item.count end
   end
