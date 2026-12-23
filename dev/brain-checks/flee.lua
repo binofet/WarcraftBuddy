@@ -104,7 +104,13 @@ full.tick = 1000 + 4801
 expect(quest.make_room(full, memory.quest) and dropped[1] == 424, "full log, twenty minutes here: the lowest unfinished dropped", dropped[1])
 full.tick = full.tick + 10
 expect(not quest.make_room(full, memory.quest) and #dropped == 1, "one a minute")
+local five = { map = 1, tick = full.tick + 400, quests = {} }
+for i = 1, 5 do five.quests[i] = full.quests[i + 1] end
+expect(not quest.make_room(five, memory.quest) and #dropped == 1, "five quests: room enough, nothing dropped")
+local six = { map = 1, tick = full.tick + 400, quests = {} }
+for i = 1, 6 do six.quests[i] = full.quests[i + 1] end
+expect(quest.make_room(six, memory.quest) and #dropped == 2, "six quests: still too many for offers, one dropped")
 full.map, full.tick = 489, full.tick + 100000
 memory.quest.on_map = { map = 489, since = 0 }
-expect(not quest.make_room(full, memory.quest) and #dropped == 1, "in a battleground: nothing dropped")
+expect(not quest.make_room(full, memory.quest) and #dropped == 2, "in a battleground: nothing dropped")
 if bad > 0 then error(bad .. " wrong") end
