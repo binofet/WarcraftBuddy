@@ -35,6 +35,13 @@ M.deadly = { [19702] = true, [19716] = true, [19713] = true }
 -- On us while we stand where it burns: out at once, no second look.
 M.ground = { ["Rain of Fire"] = true }
 
+-- On one of us, and it bursts among all near (Living Bomb): away from the rest.
+M.bomb = { [20475] = true }
+
+-- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
+-- nobody within so many yards.
+M.burst = { [19695] = 24, [20478] = 30 }
+
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 M.calmed = { [19451] = true }
@@ -78,6 +85,8 @@ M.instances = {
       { boss = 12057, name = "Garr", still = true, clear = 90, x = 691.0, y = -498.4, z = -214.3 },
       -- Alone. Blinks into the raid and bursts there; his tank fetches him.
       { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, x = 587.3, y = -802.0, z = -205.2 },
+      -- Walks about. Living Bomb on one of us, Inferno about himself.
+      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, x = 747.5, y = -981.7, z = -178.4 },
     },
   },
 }

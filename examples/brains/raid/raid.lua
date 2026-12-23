@@ -739,7 +739,51 @@ local function burning(obs, foes)
   return true
 end
 
+-- Out of a boss's burst, and with a bomb on us away from everybody: before
+-- anything else, tank or healer. A way that is closed: another after two seconds.
+local function clear_off(obs, foes)
+  local from, yards
+  for _, u in ipairs(foes) do
+    if is_boss(u.entry) then
+      local far = data.burst[u.casting_spell or 0]
+      if not far then for _, a in ipairs(wb.auras(u.guid) or {}) do far = far or data.burst[a.spell] end end
+      if far and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < far * far then from, yards = u, far + 3 end
+    end
+  end
+  if not from then
+    for _, a in ipairs(wb.auras(obs.guid) or {}) do
+      if data.bomb[a.spell] then
+        local n, x, y = 0, 0, 0
+        for _, m in ipairs(allies.list(obs, 25)) do if not m.dead and m.x then n, x, y = n + 1, x + m.x, y + m.y end end
+        if n == 0 then if memory.clearing_off then memory.clearing_off = nil stand(obs) end return true end   -- far enough: wait for it here
+        from, yards = { x = x / n, y = y / n }, 32
+      end
+    end
+  end
+  local c = memory.clearing_off
+  if not from then
+    if c then memory.clearing_off = nil stand(obs) end
+    return false
+  end
+  if not c or obs.tick < c.tick or obs.tick - c.tick > 40 then
+    count("cleared_off")
+    c = { tick = obs.tick, turn = 0, x = obs.x, y = obs.y }
+    memory.clearing_off = c
+  elseif obs.tick - c.tick >= 8 and (obs.x - c.x) ^ 2 + (obs.y - c.y) ^ 2 < 9 then
+    c.tick, c.turn, c.x, c.y = obs.tick, c.turn + 1, obs.x, obs.y
+    c.to = nil
+  end
+  if not c.to or near(obs, c.to, 3) then
+    local dx, dy = obs.x - from.x, obs.y - from.y
+    local angle = (dx * dx + dy * dy < 1 and place_in(data.members, me) or math.atan2(dy, dx)) + (c.turn % 2 == 1 and 1 or -1) * math.ceil(c.turn / 2) * 0.8
+    c.to = { x = from.x + yards * math.cos(angle), y = from.y + yards * math.sin(angle), z = obs.z }
+  end
+  go(obs, c.to)
+  return true
+end
+
 local function fight(obs, foes, orders)
+  if clear_off(obs, foes) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
@@ -909,6 +953,7 @@ local function lead_fight(obs, foes)
   end
   set_phase(obs, "fight")
   memory.going = nil
+  if clear_off(obs, foes) then return end
   hold(obs, foes, memory.holds, tank_guids(obs))
 end
 

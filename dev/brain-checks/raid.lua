@@ -738,6 +738,32 @@ do
   wb.item, wb.items = item, items
 end
 
+-- Baron Geddon: the bomb is carried away from the rest, his Inferno left by all.
+for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
+  local boss = "f130000000000001"
+  local function go_from(n, x, y, aura, on)
+    follower(who, class, { "Frostbolt" })
+    include("combat").fight = function() end
+    members = { { guid = "m1", name = "Maldan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1000, y = -872, z = -180 },
+                { guid = "m7", name = "Malbel", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1004, y = -870, z = -180 } }
+    wb.roster = function() return { raid = true, members = members } end
+    did = {}
+    auras[on] = { { spell = aura, harmful = true, remaining = 6, stacks = 1 } }
+    for tick = 1, n do
+      memory.now = tick / 4 order("fight", boss)
+      local u = foe(1, "m1", 800000, 12056)
+      u.x, u.y, u.distance = 1000, -876, 6
+      decide(look(tick, class, { in_combat = true, x = x, y = y, units = { u } }))
+    end
+    auras[on] = nil
+    return done("move")
+  end
+  local a = go_from(4, 1001, -868, 20475, "0000000000000001")
+  expect(a and (a[1] - 1002) ^ 2 + (a[2] + 871) ^ 2 > 28 ^ 2, who .. " carries the bomb away", a and a[1] .. " " .. a[2])
+  local b = go_from(4, 1001, -868, 19695, boss)
+  expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
+end
+
 -- A Firesworn near its end: the warrior steps back, the mage finishes it.
 for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
   for _, part in ipairs({ 0.5, 0.08 }) do
