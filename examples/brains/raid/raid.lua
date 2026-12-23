@@ -643,10 +643,30 @@ local function arm(obs)
   return true
 end
 
+-- A broken piece in the bags whose like is worn and whole is thrown away: each
+-- regroup hands out new ones, and two of us had no slot left (13:50, 23 Dec
+-- 2026). For good, so nothing else is: never a guest's, never what is not
+-- broken, never the only one.
+local function shed(obs)
+  if not data.role[me] or not wb.destroy or obs.in_combat or obs.dead or obs.ghost or obs.tick % 8 ~= 3 then return false end
+  local whole = {}
+  for _, item in ipairs(camp.holdings(obs)) do
+    if item.worn and (item.durability or 0) > 0 then whole[item.entry] = true end
+  end
+  for _, item in ipairs(camp.holdings(obs)) do
+    if not item.worn and whole[item.entry] and (item.max_durability or 0) > 0 and item.durability == 0 then
+      wb.log(string.format("RAID %.1f throws away a broken %s, wears a whole one", obs.time, item.name or item.entry))
+      wb.destroy(item.guid)
+      return true
+    end
+  end
+  return false
+end
+
 -- Fire resistance, worn and drunk (data.fire_gear, data.fire_potion).
 local function dress(obs)
   -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
-  if arm(obs) or data.role[me] and camp.room(obs) then return true end
+  if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
   if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
   memory.fire_tried = memory.fire_tried or {}
   for _, want in ipairs(data.fire_gear) do

@@ -836,6 +836,37 @@ do
   auras[boss] = nil
 end
 
+-- Broken copies of what is worn whole are thrown away, and nothing else.
+for _, who in ipairs({ "Malmir", "Stranger" }) do
+  follower(who, 5, {})
+  local gone, inside = {}, false
+  local held = {
+    { guid = "worn", entry = 1, worn = true, slot = 4, durability = 60, max_durability = 60 },
+    { guid = "broken", entry = 1, durability = 0, max_durability = 60 },
+    { guid = "used", entry = 1, durability = 5, max_durability = 60 },
+    { guid = "both", entry = 2, worn = true, slot = 6, durability = 0, max_durability = 60 },
+    { guid = "both2", entry = 2, durability = 0, max_durability = 60 },
+    { guid = "other", entry = 3, durability = 0, max_durability = 60 },
+    { guid = "ring", entry = 4, worn = true, slot = 10, durability = 0, max_durability = 0 },
+    { guid = "ring2", entry = 4, durability = 0, max_durability = 0 } }
+  wb.items = function() return held end
+  wb.destroy = function(guid) gone[guid] = true return true end
+  local function pass(from, fighting)
+    for tick = from, from + 23 do
+      memory.now = tick / 4
+      order("ready", "0")
+      decide(look(tick, 5, { in_combat = fighting, items = held }))
+    end
+    local list = {}
+    for guid in pairs(gone) do list[#list + 1] = guid end
+    table.sort(list)
+    return table.concat(list, " ")
+  end
+  expect(pass(1, true) == "", who .. " throws nothing away in a fight", pass(1, true))
+  local list = pass(40, false)
+  expect(list == (who == "Malmir" and "broken" or ""), who == "Malmir" and "only the broken copy goes" or "nothing of a guest's goes", list)
+end
+
 -- Shazzrah: after the quiet a last round on the side his blinks go to, then in.
 follower("Maldan", 1, {})
 do
