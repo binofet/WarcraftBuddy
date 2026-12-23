@@ -1089,18 +1089,18 @@ static void test_names_and_loot() {
   looter.handle(op::SMSG_LOOT_REMOVED, removed(0), 10100);
   CHECK(looter.last()->stage == LootAttempt::Stage::done && looter.last()->taken() == 1 &&
         looter.last()->items.size() == 2);
-  // A full bag: the item never leaves, and the window is closed on timeout.
+  // A full bag: the refused item never leaves; once the rest is taken the window is closed at once,
+  // not on the timeout.
   looter.open(corpse + 4, 20000);
   looter.handle(op::SMSG_LOOT_RESPONSE, response(corpse + 4, 0, false), 20050);
   Writer bag_full;
   bag_full.u8(50).u64(0).u64(0).u8(0);
-  looter.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, bag_full, 20100);
-  looter.handle(op::SMSG_LOOT_REMOVED, removed(1), 20150);
-  CHECK(looter.last()->stage == LootAttempt::Stage::taking && looter.last()->inventory_errors == 1);
   size_t before = sent.size();
-  looter.expire(26000);
+  looter.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, bag_full, 20100);
+  CHECK(looter.last()->stage == LootAttempt::Stage::taking && looter.last()->inventory_errors == 1);
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(1), 20150);
   CHECK(looter.last()->stage == LootAttempt::Stage::done && looter.last()->taken() == 1 &&
-        !looter.last()->note.empty() && sent.size() == before + 1 && sent.back() == op::CMSG_LOOT_RELEASE);
+        looter.last()->inventory_errors == 1 && sent.size() == before + 1 && sent.back() == op::CMSG_LOOT_RELEASE);
 
   // In the observation.
   Loop loop;
