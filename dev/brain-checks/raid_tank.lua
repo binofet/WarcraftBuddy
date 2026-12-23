@@ -90,6 +90,13 @@ wb.cooldown = function(id) return NAMES[id] == "Shield Slam" and 4 or 0 end
 expect(t.raid(obs, foe) and cast == "Devastate", "what is cooling down is passed over", cast)
 wb.cooldown = nil
 
+obs, foe = look(160, 1, ME)
+obs.presses = { { spell = 3, stage = "launched", age = 0.5 } }
+cast = nil
+expect(t.raid(obs, foe) and cast == nil, "nothing is pressed into the shared second and a half", cast)
+obs, foe = look(170, 1, ME)
+expect(t.raid(obs, foe) and cast == "Shield Slam", "and it goes on after it", cast)
+
 local data = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))()
 local seen, raid, wrong = {}, 0, {}
 local RAID = { maldan = 1, vendan = 1, hoxdan = 1, gardan = 1, tibdan = 1, sevdan = 1, nordan = 1, paxdan = 1 }

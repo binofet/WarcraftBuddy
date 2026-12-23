@@ -12,16 +12,31 @@ local M = {}
 local DRUID, PALADIN = 11, 2
 local BEARS = { "Dire Bear Form", "Bear Form" }
 
--- A press by name, unless the client knows it is still cooling down: half of a
--- warrior's presses came back "not ready" (Maldan, 09:22), each a lost tick.
+-- A press by name, unless it is still cooling down: half of a warrior's
+-- presses came back "not ready" (Gardan, 09:23). The server does not always
+-- say what is left, so our own launches are remembered, and the second and a
+-- half all abilities share, but for these:
+local FREE = { ["Taunt"] = true, ["Shield Block"] = true, ["Last Stand"] = true, ["Shield Wall"] = true, ["Growl"] = true, ["Hand of Reckoning"] = true,
+  ["Maul"] = true, ["Heroic Strike"] = true, ["Barkskin"] = true, ["Survival Instincts"] = true, ["Frenzied Regeneration"] = true }
 local function press(obs, name, guid)
   local id = camp.known(name)
   if not id or (wb.cooldown and wb.cooldown(id) or 0) > 0 then return false end
-  -- The server does not always say; our own last press of it tells too.
-  local wait = (wb.spell(id) or {}).cooldown or 0
-  for _, p in ipairs(wait > 1.5 and obs.presses or {}) do
-    if p.spell == id and p.stage == "launched" and p.age < wait then return false end
+  local seen = memory.launched
+  if not seen or obs.tick < seen.tick then seen = { tick = obs.tick, at = {} } memory.launched = seen end
+  if seen.tick ~= obs.tick or not seen.read then
+    seen.tick, seen.read = obs.tick, true
+    for _, p in ipairs(obs.presses) do
+      if p.stage == "launched" and p.spell and p.age then
+        local at = obs.tick - math.floor(p.age * 4)
+        seen.at[p.spell] = math.max(seen.at[p.spell] or at, at)
+        local f = wb.spell(p.spell)
+        if f and not FREE[f.name] then seen.shared = math.max(seen.shared or at, at) end
+      end
+    end
   end
+  if not FREE[name] and seen.shared and obs.tick - seen.shared < 6 then return false end
+  local at, wait = seen.at[id], (wb.spell(id) or {}).cooldown or 0
+  if at and wait > 1.5 and obs.tick - at < wait * 4 then return false end
   return camp.press(obs, name, guid)
 end
 
