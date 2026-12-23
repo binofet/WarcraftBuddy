@@ -64,7 +64,9 @@ function decide(obs)
 end
 
 function on_input(text)
-  if text == "purse" then
+  if text == "errands" then
+    if memory.shown then include("errands").explain(memory.shown) end
+  elseif text == "purse" then
     -- What the family purse knows: mailboxes, debts, whether we ask or wait.
     local p = memory.errands and memory.errands.post or {}
     local boxes, owed = 0, {}
