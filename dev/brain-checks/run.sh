@@ -82,4 +82,8 @@ check "low ground: up to level 5 a route rounds ground two levels over us" "$her
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
+check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/raid_tank.lua"
+check "another copy: out to be invited, never in without a group" "$here/astray.lua"
+check "raising the dead, waiting for it; a netted tank fights where it stands" "$here/raise.lua"
+check "a druid as the healer" "$here/mend.lua"
 exit $bad

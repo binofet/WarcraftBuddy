@@ -115,7 +115,7 @@ M.instances.brd = {
       uses = { { entry = 174744, x = 1330.1, y = -508.9, z = -88.9 }, { entry = 174745, x = 1431.1, y = -508.9, z = -88.9 } },
       opens = { 170573, 170574 } } },
   outside = { map = 0, door = { x = -7176.6, y = -937.7, z = 170 }, meet = { x = -7190, y = -931, z = 168 } },
-  exit = { x = 456.9, y = 34.1, z = -68.1 },
+  exit = { x = 457.0, y = 48.4, z = -65.3 },   -- trigger 1472; 456.9 34.1 is only where the way in lands
   stops = {
     { boss = 9319, name = "Houndmaster Grebmar", x = 607.7, y = -174.8, z = -84.5 },
     { boss = 9025, name = "Lord Roccor", x = 615.5, y = -267.4, z = -83.6 },
@@ -191,12 +191,14 @@ M.instances.scholo = {
   },
 }
 
--- Stratholme, the main gate (the living side). The door is trigger 2214; the
--- way out 2221. Left out: Malor the Zealous (quest event), Hearthsinger
+-- Stratholme, the main gate (the living side): triggers 2216 and 2217, which
+-- land at 3395 -3380. (Trigger 2214 is the service gate: walked 2026-12-23,
+-- it lands at 3593 -3646 before the locked Service Entrance Gate.) No way out
+-- is known on this side; the one listed, 2221, is behind the service gate. Left out: Malor the Zealous (quest event), Hearthsinger
 -- Forresten, Skul and Stonespine (rare), Balzaphon (event).
 M.instances.strat = {
   name = "Stratholme", map = 329,
-  outside = { map = 0, door = { x = 3237.5, y = -4060.6, z = 112.0 }, meet = { x = 3235.5, y = -4050.6, z = 108.5 }, unchecked = true },
+  outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
   stops = {
     { boss = 10516, name = "The Unforgiven", x = 3706.8, y = -3413.0, z = 132.1 },
@@ -207,12 +209,12 @@ M.instances.strat = {
   },
 }
 
--- Stratholme, the service gate (the dead side): triggers 2216 and 2217 at the
--- back of the city; the way out is the main gate's. Baron Rivendare's door
+-- Stratholme, the service gate (the dead side): trigger 2214, the way out
+-- 2221. The gate inside takes the Key to the City (12382) or Lockpicking 300. Baron Rivendare's door
 -- opens when the three ziggurats are done; Ramstein comes before him.
 M.instances.strat_ud = {
   name = "Stratholme (service gate)", map = 329,
-  outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3392.5, y = -3410, z = 143 }, unchecked = true },
+  outside = { map = 0, door = { x = 3237.5, y = -4060.6, z = 112.0 }, meet = { x = 3235.5, y = -4050.6, z = 108.5 } },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
   stops = {
     { boss = 10435, name = "Magistrate Barthilas", x = 3663.2, y = -3619.1, z = 138.0 },
@@ -230,6 +232,16 @@ M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
+  -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
+  -- name, where the class table says damage.
+  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd", raid = true },
+  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "strat", raid = true },
+  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd", raid = true },
+  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", raid = true, healer = "garmir" },
+  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "strat", raid = true },
+  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd", raid = true },
+  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat", raid = true },
+  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "strat", raid = true, healer = "paxmir" },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage

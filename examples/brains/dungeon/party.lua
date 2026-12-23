@@ -28,6 +28,9 @@ local field = include("field")
 local camp = include("camp")
 local combat = include("combat")
 local class = include("class")
+local tank = include("raid/tank")
+local raise = include("raid/raise")
+local mend = include("raid/mend")
 
 local me = string.lower(wb.name)
 local party = data.party_of(me)
@@ -48,6 +51,7 @@ end
 
 local function role_of(obs)
   if leading then return "tank" end
+  if party and party.healer == me then return "healer" end   -- by name, where the class says otherwise (a druid)
   local role = data.roles[obs.class]
   return role == "tank" and "damage" or role or "damage"
 end
@@ -132,7 +136,19 @@ local function recover(obs)
       if m.in_view and not m.dead then standing = true end
     end
     if standing then fighting = #field.engaged(obs, field.ours(obs)) > 0 end
+    if raise.offered(obs) then return end
     local waited = obs.tick - memory.died.tick
+    -- One of ours who can raise stands: we wait for that, two minutes once it
+    -- is quiet. No release while a living healer can bring us back (owner's
+    -- rule), and from Blackrock Depths there is no walking back at all.
+    local raiser = false
+    for _, m in ipairs(obs.party) do
+      local unit = m.unit and obs.units[m.unit]
+      local h = memory.heard[string.lower(m.name or "")]
+      if m.online ~= false and not m.dead and not (h and h.dead) and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
+    end
+    if fighting then memory.died.quiet = nil else memory.died.quiet = memory.died.quiet or obs.tick end
+    if raiser and obs.tick - (memory.died.quiet or obs.tick) < 480 and waited < 960 then return end
     if (not fighting and waited > 12) or waited > 240 then wb.release() end
     return
   end
@@ -322,9 +338,13 @@ local function tank_fight(obs, foes)
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
   if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
+  -- A level-60 warrior tank has a kit of its own: the class file fights in
+  -- Battle Stance, for damage.
+  if party.raid and tank.raid(obs, target) then memory.going = nil return end
   -- Rage is threat: it is never saved while something is hitting us.
   if target.distance < 5 and obs.power >= 250 and
      (camp.press(obs, "Sunder Armor", target.guid) or camp.press(obs, "Heroic Strike", target.guid)) then return end
+  if tank.fight(obs, target) then memory.going = nil return end
   engage(obs, target)
 end
 
@@ -354,7 +374,9 @@ local function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, 6) end
       return
     end
-    if combat.support(obs) then return end
+    if obs.class == 11 then
+      if mend.shape(obs) or mend.run(obs, lead and lead.guid) then return end
+    elseif combat.support(obs) then return end
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
     if lead and lead.distance < 36 and not on_me and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
@@ -362,7 +384,7 @@ local function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
     end
-    if lead and (on_me or obs.power < obs.max_power * 0.7) then return end
+    if lead and (on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
   end
   local target = find(foes, orders.target)
   if phase == "shoot" then
@@ -887,6 +909,22 @@ local function lead_fight(obs, foes)
     end
   end
   local r = memory.run
+  -- Held on the way back with a pull (an Anvilrage Warden's Hooked Net, 08:52
+  -- and 08:53: two tanks died netted 45 yards out while the party kept to the
+  -- anchor): this is where we fight, and the others come here.
+  if memory.phase == "pull" and memory.anchor and memory.fighting and not near(obs, memory.anchor, 8) then
+    local s = memory.stuck
+    if not s or (s.x - obs.x) ^ 2 + (s.y - obs.y) ^ 2 > 9 then s = { x = obs.x, y = obs.y, tick = obs.tick } memory.stuck = s end
+    if obs.rooted or obs.tick - s.tick > 12 then
+      say(obs, string.format("%s %.0f yards from the anchor: we fight here", obs.rooted and "held" or "stuck", field.gap(obs, memory.anchor)))
+      memory.anchor, memory.plan, memory.stuck, memory.going = { x = obs.x, y = obs.y, z = obs.z }, "hold", nil, nil
+      memory.leash = { ticks = 9999 }
+      memory.changed = true
+      set_phase(obs, "fight")
+    end
+  else
+    memory.stuck = nil
+  end
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
     sap_spoiled(obs, foes)
@@ -1419,7 +1457,7 @@ local function clear(obs, foes, goal)
       skip(obs, unit)
       return set_phase(obs, "ready")
     end
-    if unit.distance < 6 then return combat.fight(obs, unit) end
+    if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
       if not ok and why and not string.find(why, "planning") then skip(obs, unit) return set_phase(obs, "ready") end
@@ -1469,6 +1507,7 @@ local function clear(obs, foes, goal)
     end
   end
   -- The rogue on its way to sap somebody is not a straggler.
+  if tank.rest(obs) then return end
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   -- The route done, everyone makes for the same exit: one far off is on the
   -- way out too, not to be waited for. Waiting set "ready", which called the
@@ -1726,7 +1765,11 @@ local function lead(obs, foes)
     shop = nil
   end
   -- The tunnels before some doors are as crowded as what lies behind them.
-  if memory.phase ~= "leave" and not memory.reset and (shop or not near(obs, here.outside.meet, 6)) and
+  -- Once all are met and going in, the way from the meeting place to the door
+  -- is walked to its end: Stratholme's is 48 yards, and turning back at six had
+  -- four parties running to and fro before the gate (08:59-09:02).
+  local going_in = memory.phase == "enter" and #foes == 0 and #obs.party > 0 and field.gap(obs, here.outside.meet) < 60
+  if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and
      field.gap(obs, here.outside.meet) < 350 then
     if memory.phase == "travel" or memory.phase == "enter" or memory.phase == "shop" or not memory.phase then set_phase(obs, "ready") end
     return clear(obs, foes, shop or here.outside.meet)
@@ -1904,6 +1947,17 @@ local function follow(obs, foes, role)
     if obs.moving and memory.asked then where = where .. "; asked: " .. memory.asked end
     wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)%s", leader.distance, doing, tostring(orders.phase), where))
   end
+  -- In a copy of our own: inside, in no group, and the leader inside too but
+  -- nowhere in sight. The server refuses an invitation from one copy to another
+  -- (result 3; raid team 08:47, two fives short after ungrouped members went
+  -- in). Fifteen seconds of that and we go out, to be invited there.
+  if st and here and st.map == here.map and obs.map == here.map and #obs.party == 0 and #foes == 0 and not leader then
+    memory.astray = (memory.astray or 0) + 1
+    if memory.astray == 60 then say(obs, "in no group and in another copy than the leader: going out to be invited") end
+    if memory.astray >= 60 then return through(obs, here.exit, here.stops[1]) end
+  else
+    memory.astray = nil
+  end
   memory.branch = "trail"
   if trail_guard(obs, foes, st, leader, orders) then return end
   memory.branch = "fight"
@@ -1911,10 +1965,12 @@ local function follow(obs, foes, role)
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
   end
-  if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and combat.support(obs) then return end
+  if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
+     (mend.shape(obs) or mend.run(obs, leader and leader.guid) or obs.class ~= 11 and combat.support(obs)) then return end
   local together = st and st.map == obs.map
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
+    if raise.run(obs) then return end
     if obs.moving and memory.going then memory.going = nil wb.stop() end
     if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
     return
@@ -1932,6 +1988,8 @@ local function follow(obs, foes, role)
     return
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
+    memory.branch = "raising the dead"
+    if raise.run(obs) then return end
     memory.branch = "dress, bags or loot"
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
     memory.branch = "rest by the leader"
@@ -1964,6 +2022,11 @@ local function follow(obs, foes, role)
     -- door both ways for twenty seconds, and two of them came out broken.
     if st.map == here.map and obs.map == here.outside.map and st.phase == "leave" then
       if obs.moving and memory.going then memory.going = nil wb.stop() end
+      return
+    end
+    -- Never in without a group: that opens a copy of our own.
+    if st.map == here.map and obs.map == here.outside.map and #obs.party == 0 and near(obs, here.outside.door, 60) then
+      if near(obs, here.outside.door, 4) then go(obs, here.outside.meet) elseif obs.moving and memory.going == here.outside.door.x then memory.going = nil wb.stop() end
       return
     end
     if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
