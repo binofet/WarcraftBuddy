@@ -26,11 +26,14 @@ local travel = include("travel")
 local SHIFT = 1200              -- seconds a shift lasts
 local QUIET = 1200              -- ticks at a post with nothing before walking the roads (5 min)
 local TURN = 480                -- ticks between patrol points (2 min)
+local STANDBY = 3               -- ranks after the quota that may step up for an empty post
 local NEAR = 30                 -- yards: an enemy player this near a watcher is fought
 M.QUOTA = { ["Innkeeper Shay"] = 3, ["Innkeeper Anderson"] = 2 }               -- Tarren Mill, Southshore
 M.OWNER = { ["Innkeeper Shay"] = "horde", ["Innkeeper Anderson"] = "alliance" }   -- A watch only at our own side's inn
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 M.ENEMY = { ["Innkeeper Shay"] = { x = -857, y = -571 }, ["Innkeeper Anderson"] = { x = -6, y = -942 } }
+
+local last                      -- The latest observation, for messages between ticks.
 
 local function store()
   memory.watch = memory.watch or {}
@@ -46,6 +49,16 @@ local function hash(text)
 end
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+-- The town's roster in rank order for a shift.
+function M.order(roster, town, shift)
+  local list = {}
+  for _, r in ipairs(roster) do
+    if r.town == town then list[#list + 1] = { name = r.name, key = hash(r.name .. ":" .. shift) * (r.keen and 0.5 or 1) } end
+  end
+  table.sort(list, function(a, b) if a.key ~= b.key then return a.key < b.key end return a.name < b.name end)
+  return list
+end
 
 -- This character's rank in its town's roster for a shift (1 = first), or nil if it is not listed.
 function M.rank(roster, me, town, shift)
@@ -76,7 +89,28 @@ function M.step(obs, inn, rally)
   local shift = math.floor((obs.time or 0) / SHIFT)
   local roster = quota > 0 and rally and rally.roster(obs)
   local rank = roster and M.rank(roster, string.lower(wb.name or ""), town, shift) or nil
-  local on = rank and rank <= quota
+  -- A post left empty: whoever is on watch tells the next few in rank every 30 s
+  -- ("watch here <shift> <rank>"); one of those next few steps up when fewer than
+  -- the quota ahead of it have been heard from in the last minute (a watcher in
+  -- a battleground, or dead, says nothing), but not in a shift's first 75 s.
+  s.heard = s.heard or {}
+  last = obs
+  local stepped = false
+  if rank and rank > quota and rank <= quota + STANDBY and (obs.time or 0) - shift * SHIFT >= 75 then
+    local ahead = 0
+    for r, h in pairs(s.heard) do
+      if r < rank and h.shift == shift and obs.time - h.at <= 60 then ahead = ahead + 1 end
+    end
+    stepped = ahead < quota
+  end
+  local on = rank and (rank <= quota or stepped)
+  if on and not obs.dead and not obs.ghost and (not s.told or obs.time - s.told >= 30 or obs.time < s.told) then
+    s.told = obs.time
+    local order = M.order(roster, town, shift)
+    for r = rank + 1, quota + STANDBY do
+      if order[r] then wb.tell(order[r].name, string.format("watch here %d %d", shift, rank)) end
+    end
+  end
   if on and (obs.dead or obs.ghost) then          -- Dead on watch: life.lua's; the shift is still ours.
     if rally then rally.watching = false end
     return false
@@ -92,7 +126,7 @@ function M.step(obs, inn, rally)
   if not s.on or s.on.shift ~= shift then
     if s.on then wb.log(string.format("watch: off at %s, %.0f min, answered %d", s.on.town, (obs.time - s.on.since) / 60, s.on.answered)) end
     s.on = { shift = shift, town = town, since = obs.time, rank = rank, answered = 0, quiet = obs.tick, turn = 0 }
-    wb.log(string.format("watch: on at %s, post %d", town, rank))
+    wb.log(string.format("watch: on at %s, post %d%s", town, math.min(rank, #POSTS), rank > quota and " (stepping up for an empty post, rank " .. rank .. ")" or ""))
   end
   local w = s.on
   if rally then
@@ -146,6 +180,16 @@ function M.step(obs, inn, rally)
     if how == "going" then return true end
   end
   if obs.moving then wb.stop() end
+  return true
+end
+
+-- From on_message: a watcher ahead of us in rank is on watch.
+function M.heard(peer, text)
+  local shift, rank = string.match(text, "^watch here (%d+) (%d+)$")
+  if not shift then return false end
+  local s = store()
+  s.heard = s.heard or {}
+  s.heard[tonumber(rank)] = { shift = tonumber(shift), at = last and last.time or 0 }
   return true
 end
 
