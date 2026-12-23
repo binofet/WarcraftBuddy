@@ -23,8 +23,8 @@ local F = {
   [1205] = { class = 0, quality = 1, sell_price = 25, use_spell = 432 },      -- Melon Juice
 }
 local VG = "F130000ABC000001"
-local items, sold = {}, {}
-wb = setmetatable({ log = function() end, name = "Dunfay",
+local items, sold, said = {}, {}, {}
+wb = setmetatable({ log = function(t) said[#said + 1] = t end, name = "Dunfay",
   item = function(e) return F[e] end, vendor_items = function() return { npc = VG, items = {} } end,
   vendor = function() return true end, creature_name = function() return "Gahroot" end,
   sell = function(g)
@@ -79,6 +79,9 @@ expect(sold.shard1 and sold.shard2, "Blood Shards no quest asks for: sold")
 expect(sold.scale and sold.tail, "the grey and the meat: sold, as before")
 expect(not sold.hoof and not sold.soul, "quest items no trader buys: kept")
 expect(not sold.shirt and not sold.juice, "the shirt and the drink: kept")
+local told = 0
+for _, t in ipairs(said) do if t:find("selling quest item", 1, true) and t:find("item 5134", 1, true) then told = told + 1 end end
+expect(told == 2, "each paw stack sold is said in the log")
 
 items = { it("paw3", 5134, 5, 19, 3), it("shard3", 5075, 10, 20, 2) }
 visit({ { id = 1, objectives = { { kind = "item", id = 5134, have = 5, need = 8, done = false } } } })

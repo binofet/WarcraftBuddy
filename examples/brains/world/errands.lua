@@ -899,6 +899,12 @@ local function trade(obs, job, npc, unit, keep)
       if job.again % 4 ~= 0 then return true end
     else job.again = 0 end
     job.selling, job.sold = item.guid, (job.sold or 0) + 1
+    -- Said, so a sale just before taking the quest that wants it shows in the log.
+    local f = wb.item(item.entry)
+    if f and f.class == 12 then
+      wb.log(string.format("selling quest item %s x%d (item %d): no quest in the log asks for it",
+                           f.name or "?", item.count or 1, item.entry))
+    end
     wb.sell(item.guid)
     return true
   end
