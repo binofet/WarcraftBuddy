@@ -35,6 +35,7 @@ local dispel = include("dispel")
 local druid = include("raid/mend")
 local raise = include("raise")
 local allies = include("raid/allies")
+local talents = include("talents")
 
 local me = string.lower(wb.name)
 local leading
@@ -47,6 +48,7 @@ end
 follow_leader(memory.leader or data.leader)
 local role = data.role[me]
 local here = data.instances[memory.instance or "mc"]
+talents.role = role
 local FRESH = 10          -- seconds a word from someone holds
 local RANGED_BACK = 14    -- yards behind the anchor where healers and casters stand
 

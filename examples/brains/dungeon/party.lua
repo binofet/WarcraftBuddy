@@ -31,6 +31,7 @@ local class = include("class")
 local tank = include("raid/tank")
 local raise = include("raid/raise")
 local mend = include("raid/mend")
+local talents = include("talents")
 
 local me = string.lower(wb.name)
 local party = data.party_of(me)
@@ -2204,6 +2205,7 @@ end
 local think = decide
 function decide(obs)
   memory.now = obs.time
+  if party and party.raid then talents.role = role_of(obs) end   -- a raid's tanks and healers fill the trees of their part
   memory.branch = "before following"   -- the steps of follow() name themselves
   -- Where a fresh process woke: inside, a run may be taken up (resume).
   -- A run already in memory (a reload, not a restart) is not one to take up:

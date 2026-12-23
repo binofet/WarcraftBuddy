@@ -87,4 +87,5 @@ check "the raid: forming, tanks, kill order, curses, a wipe" "$here/raid.lua"
 check "another copy: out to be invited, never in without a group" "$here/astray.lua"
 check "raising the dead, waiting for it; a netted tank fights where it stands" "$here/raise.lua"
 check "a druid as the healer" "$here/mend.lua"
+check "talents by part: tank, healer, damage" "$here/talents.lua"
 exit $bad
