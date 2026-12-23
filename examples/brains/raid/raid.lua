@@ -824,10 +824,14 @@ local function dress(obs)
   if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
   if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
   memory.fire_tried = memory.fire_tried or {}
+  local epic = {}                                   -- what a boss dropped is not taken off for it
+  for _, item in ipairs(camp.holdings(obs)) do
+    if item.worn and (item.quality or 0) >= 4 then epic[item.slot] = true end
+  end
   for _, want in ipairs(data.fire_gear) do
     for _, item in ipairs(camp.holdings(obs)) do
       local n = memory.fire_tried[item.guid] or 0
-      if item.entry == want[1] and not item.worn and n < 3 then
+      if item.entry == want[1] and not item.worn and n < 3 and not epic[want[2]] then
         memory.fire_tried[item.guid] = n + 1
         wb.equip(item.guid, want[2])
         return true
