@@ -1,12 +1,12 @@
 # WarcraftBuddy instructions for managed Paperclip agents
 
-These instructions apply to Joel’s managed Warcraft Buddy team. They leave
+These instructions apply to the owner’s managed Warcraft Buddy team. They leave
 Claude’s independent work, local workspace, processes and running clients alone.
-Read [the team direction](https://paperclip.joelmax.com/GOO/issues/GOO-286#document-team-guidance)
+Read the team direction (GOO-286, in the team's private tracker)
 and the current assignment before working. Use the live Paperclip chart, assign
 by agent ID through your current reports and verify saved ownership. Preserve
 ongoing decisions, assigned work, earlier denials and the
-[LIFE-44 handoff](https://joelmax.atlassian.net/browse/LIFE-44).
+LIFE-44 handoff.
 
 ## Companion behavior
 
@@ -35,9 +35,8 @@ ongoing decisions, assigned work, earlier denials and the
 
 - Use an isolated clone of current published main. Never edit Claude’s checkout.
   Keep build trees, outputs and caches separate. Never compile, package,
-  benchmark or run development tests on Laniakea. Coordinate authorized
-  Quasar or Spacegoo work with Khadgar at the exact revision, or use
-  compatible Pulsar capacity. Use GitHub-hosted Ubuntu for pushed checks.
+  benchmark or run development tests on the live gameplay host. Coordinate
+  authorized build-host work with Khadgar at the exact revision. Use GitHub-hosted Ubuntu for pushed checks.
 - Keep focused tests with the change. Review and authorship require different
   agents, who may use the same account. Reuse the established family workflow
   with current head and base, independent whole-change review, passing required
@@ -49,7 +48,7 @@ ongoing decisions, assigned work, earlier denials and the
   actual conflicts. Preserve each runtime writer’s sole owner and reconcile
   prior effects before handoff. A development task does not start gameplay,
   deploy a change or restart a mission.
-- Preserve [Party Line](https://paperclip.joelmax.com/GOO/issues/GOO-202)
-  and [the native spectator handoff](https://paperclip.joelmax.com/GOO/issues/GOO-283).
+- Preserve Party Line (GOO-202)
+  and the native spectator handoff (GOO-283).
   Coda alone publishes. Keep game-only filtering, withdrawal on loss and
   unisolated audio muted. Respect later stops.
