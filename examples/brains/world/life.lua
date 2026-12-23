@@ -488,6 +488,52 @@ local function drink_floor(obs, side)
   return math.min(6 + math.floor(far / 100), 20)
 end
 
+-- Ganked (Tirion's rally.lua calls for help): three enemy players to one of
+-- us or worse, by count or by summed levels: no stand, a run to the nearest
+-- town guard or innkeeper of ours, else the nearest town, while the call goes out.
+local function flee(obs, side)
+  if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
+  local foes, levels, friends = 0, 0, 1
+  for _, u in ipairs(obs.units) do
+    if u.is_player and not u.dead then
+      if u.hostile and (u.targeting_me or u.distance < 30) then
+        foes, levels = foes + 1, levels + u.level
+      elseif u.hostile == false and u.distance < 40 then
+        friends = friends + 1
+      end
+    end
+  end
+  local s = memory.life
+  if foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends) then
+    if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
+    return false
+  end
+  local to
+  for _, u in ipairs(obs.units) do      -- Guards stand far above any quester: 55 and up.
+    if not u.is_player and not u.dead and u.hostile == false and u.distance < 300 and
+       (u.level >= 55 or math.floor((u.npc_flags or 0) / 65536) % 2 == 1) and (not to or u.distance < to.distance) then to = u end
+  end
+  if not to then
+    for _, hub in ipairs(side.hubs or {}) do
+      if hub.map == obs.map then
+        local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+        if not to or d < to.distance then to = { x = hub.x, y = hub.y, z = hub.z, map = hub.map, distance = d, name = hub.name } end
+      end
+    end
+  end
+  if not to then return false end
+  if not s.fleeing or obs.tick - s.fleeing > 80 then
+    s.fleeing = obs.tick
+    wb.log(string.format("outnumbered by %d players (levels %d): running to %s, %.0f yd", foes, levels, to.name or "?", to.distance))
+  end
+  if to.distance < 8 then return false end      -- Among the guards: fight beside them.
+  if to.guid then
+    if not obs.moving then wb.approach(to.guid, 4) end
+    return true
+  end
+  return walk(obs, { map = obs.map, x = to.x, y = to.y, z = to.z }, 6) == "going"
+end
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -628,6 +674,7 @@ local function live(obs, side)
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
   s.crowded, s.ground_said, s.body_said = nil, nil, nil
+  if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
