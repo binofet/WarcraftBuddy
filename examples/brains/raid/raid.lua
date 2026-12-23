@@ -316,6 +316,15 @@ end
 
 -- One at a time: the smallest first, a boss last; the one under way until it is dead.
 local function kill_order(foes)
+  local master, let
+  for _, u in ipairs(foes) do
+    if data.leave[u.entry] then let = true elseif is_boss(u.entry) then master = u end
+  end
+  if master and let then
+    local rest = {}
+    for _, u in ipairs(foes) do if not data.leave[u.entry] then rest[#rest + 1] = u end end
+    foes = rest
+  end
   local now = find(foes, memory.target)
   local most
   for _, u in ipairs(foes) do

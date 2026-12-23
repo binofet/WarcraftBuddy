@@ -835,6 +835,22 @@ for _, scene in ipairs({ { 65, false }, { 40, true } }) do
   else expect(not string.find(all, "pulling", 1, true), "no trash while he is near", all) end
 end
 
+-- Golemagg before his Core Ragers, which grow whole again while he lives.
+follower("Maldan", 1, {})
+do
+  memory.begun, memory.stop, memory.run = true, 8, { n = 1, at = 0 }
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  for tick = 1, 30 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local a, b, c = foe(1, "g2", 60000, 11672), foe(2, "g3", 60000, 11672), foe(3, ME, 800000, 11988)
+    decide(look(tick, 1, { in_combat = true, units = { a, b, c } }))
+  end
+  expect(memory.target == "f130000000000003", "Golemagg first, his Core Ragers let be", tostring(memory.target))
+end
+
 -- A Firesworn near its end: the warrior steps back, the mage finishes it.
 for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
   for _, part in ipairs({ 0.5, 0.08 }) do

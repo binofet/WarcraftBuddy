@@ -51,6 +51,9 @@ M.burst = { [19695] = 24, [20478] = 30 }
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 M.calmed = { [19451] = true }
 
+-- Held by a tank and let be while their master lives (Core Rager).
+M.leave = { [11672] = true }
+
 -- These burst as they die (Firesworn): one at a time, no rain on them all.
 M.apart = { [12099] = true }
 
@@ -94,6 +97,10 @@ M.instances = {
       { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, roams = true, hot = true, burst = 24, x = 747.5, y = -981.7, z = -178.4 },
       -- Alone. Blinks into the raid and bursts there; his tank fetches him.
       { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, wide = 31, x = 587.3, y = -802.0, z = -205.2 },
+      -- Four priests with him, who heal: they first.
+      { boss = 12098, name = "Sulfuron Harbinger", still = true, clear = 90, own = 25, x = 601.1, y = -1179.1, z = -195.9 },
+      -- Two Core Ragers with him, whole again at half: held, not killed; they die with him.
+      { boss = 11988, name = "Golemagg", still = true, clear = 90, own = 25, x = 793.2, y = -998.3, z = -206.8 },
     },
   },
 }
