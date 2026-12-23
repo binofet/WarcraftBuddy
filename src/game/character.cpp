@@ -1893,6 +1893,10 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kMoveTo: {
       end_chase();
       std::string out = go_to({a.x, a.y, a.z}, false);
+      // A route being worked out off the loop is a yes, not a refusal: the walk begins when it is ready (result 2,
+      // against 1 for a walk begun at once). Residents fleeing, 23 Dec 2026: half their runs were logged "no way
+      // to run" because the policy read this answer as a no and stood to fight.
+      if (out.compare(0, 8, "planning") == 0) return 2;
       return out.compare(0, 6, "moving") == 0 ? 1 : refused(out);
     }
     case brain::kApproach: {
