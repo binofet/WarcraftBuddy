@@ -291,6 +291,41 @@ local function ask(obs)
   return true
 end
 
+-- Whether a vendor stocks a drink we can drink, by the reference data
+-- (wb.vendor_stock): at Sentinel Hill water.lua walked to a profiteer and a
+-- cook before the innkeeper (22 Dec). Unknown when the reference is missing:
+-- then the open window tells.
+local stocked = {}
+local function sells_drink(obs, u)
+  if not wb.vendor_stock or not u.entry then return true end
+  local key = u.entry .. ":" .. obs.level
+  if stocked[key] ~= nil then return stocked[key] end
+  local list = wb.vendor_stock(u.entry)
+  if type(list) ~= "table" then return true end
+  local any, unknown = false, false
+  for _, id in ipairs(list) do
+    local level = drink_level(id)
+    if level == nil and drinks[id] == nil then unknown = true end   -- facts not here yet
+    if level and level <= obs.level then any = true end
+  end
+  if any or not unknown then stocked[key] = any end   -- ask again while facts are missing
+  return any
+end
+
+-- Whether we can walk up to it: a path that gets there, not part of the way.
+local reach_seen = {}
+local function reachable(obs, u)
+  if u.distance <= 4 or not wb.path then return true end
+  local seen = reach_seen[u.guid]
+  if seen and obs.tick >= seen.tick and obs.tick - seen.tick < 240 then return seen.ok end
+  local route, why = wb.path(u.x, u.y, u.z)
+  local ok
+  if route == nil then ok = why == nil or why == "no navigation data"   -- no map to ask: try the walk
+  else ok = not route.partial and (route.length or 0) < 80 end
+  reach_seen[u.guid] = { tick = obs.tick, ok = ok }
+  return ok
+end
+
 -- Under what is needed, with a vendor in reach: the best drink for our level
 -- that a third of the purse buys, enough to reach the need. Nothing in a
 -- battleground (no vendor there) or with full bags. A vendor with no drink, or
@@ -304,7 +339,8 @@ local function buy(obs)
   local vendor
   for _, u in ipairs(obs.units) do
     if u.vendor and u.hostile == false and not u.is_player and not u.dead and u.distance <= 40 and
-       not (shop and shop.done_with and shop.done_with[u.guid]) and (not vendor or u.distance < vendor.distance) then vendor = u end
+       not (shop and shop.done_with and shop.done_with[u.guid]) and (not vendor or u.distance < vendor.distance) and
+       sells_drink(obs, u) and reachable(obs, u) then vendor = u end
   end
   if shop and shop.guid then
     for _, u in ipairs(obs.units) do if u.guid == shop.guid then vendor = u end end
