@@ -4,6 +4,7 @@
 // on the machine shares one copy in the page cache and none of them builds
 // an index.
 #pragma once
+#include <unordered_map>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -77,6 +78,17 @@ class SpellData {
   bool lock_accepts(uint32_t lock_id, uint32_t lock_type) const;
   // Every talent a class can take (class ids as the server numbers them, warrior 1).
   std::vector<TalentInfo> talents(uint32_t class_id) const;
+  // A skill line's name and category (SkillLine.dbc): 11 a profession, 9 a secondary skill
+  // (cooking, first aid, fishing, riding), 6 a weapon, 7 a class skill. False when unknown.
+  bool skill(uint32_t id, std::string* name, uint32_t* category) const;
+  // What a spell is as a recipe (SkillLineAbility.dbc and the spell's reagents): its skill line, the
+  // skill values where it turns yellow and grey, the item it makes and what it uses up. False for a
+  // spell that belongs to no skill line or neither makes nor uses anything.
+  struct Recipe {
+    uint32_t skill = 0, yellow = 0, grey = 0, makes = 0;
+    uint32_t reagent[8] = {}, count[8] = {};
+  };
+  bool recipe(uint32_t spell, Recipe* out) const;
   // "Holy Light (Rank 1)", or "" when unknown.
   std::string label(uint32_t id) const;
 
@@ -91,7 +103,8 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table spell_, cast_times_, ranges_, locks_, areas_, factions_, talents_, talent_tabs_;
+  Table spell_, cast_times_, ranges_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_;
+  std::unordered_map<uint32_t, uint32_t> ability_of_;   // spell -> its SkillLineAbility record
 };
 
 // The process-wide instance for a directory; null when the directory has no

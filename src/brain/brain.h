@@ -23,6 +23,9 @@
 #include "game/world.h"
 
 namespace wb {
+struct HeldItem;
+void fill_item(brain::ObsItem& it, const HeldItem& h);   // One held item as the observation describes it.
+
 
 // Where actions go. Returns the press id for a cast, 1 for any other action
 // that was carried out, 0 for one that could not be (and why, in *why).
@@ -71,7 +74,7 @@ class Brain {
   virtual bool on_message(const bus::Message& /*message*/, ActionSink& /*sink*/) { return false; }
   // Someone invited this character to a group.
   virtual void on_invite(const std::string& /*from*/, ActionSink& /*sink*/) {}
-  // The group is rolling for an item: mask has 1 need, 2 greed, 4 disenchant allowed.
+  // The group is rolling for an item: mask has 1 pass, 2 need, 4 greed, 8 disenchant allowed.
   virtual void on_roll(uint64_t /*source*/, uint32_t /*slot*/, uint32_t /*item*/, uint8_t /*mask*/, ActionSink& /*sink*/) {}
   // Reloads the policy source, for brains that have one.
   virtual bool reload(std::string* error) { return *error = "this brain has nothing to reload", false; }
@@ -109,6 +112,19 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::string(const Vec3*)> alight;            // Empty when off; else why not.
   std::function<uint64_t()> riding;
   std::function<bool(uint32_t*, uint32_t*)> played;        // Seconds played, in all and at this level; false until the server has said.
+  // An offer standing before us: kind 0 a resurrection, 1 a summons. Who offers (guid, and the name
+  // when the server gave one) and, for a summons, the seconds left to answer. False when none stands.
+  std::function<bool(int, uint64_t*, std::string*, uint32_t*)> offer;
+  // A trade with another player. trade_state: who with, the stage (1 they ask us, 2 we ask them,
+  // 3 the window is open), whether each side has accepted, and how the last trade ended (the
+  // server's status: 8 complete, 3 cancelled, 10 too far, 0 none yet). trade_do: verb 0 ask `arg`
+  // (a player guid), 1 agree to open, 2 put the held item `arg` (guid or item id) in the next
+  // slot, 3 accept, 4 cancel; false when it does not apply or was not sent.
+  std::function<std::vector<brain::ObsItem>()> all_items;   // Everything held, worn first: no 64-entry limit.
+  std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
+  std::function<bool(int, uint64_t)> trade_do;
+  std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.
+  std::function<uint32_t(uint32_t)> self_field;          // One of our own update fields; 0 when not known.
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;

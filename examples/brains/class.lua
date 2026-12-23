@@ -36,6 +36,18 @@
 -- Nothing here vetoes a press for the server's sake; the checks only stop
 -- the policy from asking for what it already knows will be refused.
 
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local M = {}
 local bars = include("bars")
 
@@ -135,6 +147,12 @@ end
 -- launch starts its cooldown. Sets c.free: the global cooldown has run out.
 local function settle()
   local last = obs.presses[1]
+  -- Out from under the roof that refused a mount: those spells may be asked for again.
+  local roof = memory.roof
+  if roof and ((obs.x - roof.x) ^ 2 + (obs.y - roof.y) ^ 2 > 900 or obs.tick < roof.at or obs.tick - roof.at > 1200) then
+    for spell in pairs(roof.spells) do memory.shy[spell] = nil end
+    memory.roof = nil
+  end
   -- Refused for being in the saddle (reason 64), whoever pressed it (the
   -- policy's food and drink too): get down, and the next press can land.
   if last and last.stage == "failed" and last.reason == 64 and last.id ~= memory.saddle_seen then
@@ -155,6 +173,15 @@ local function settle()
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
         memory.fails[last.spell] = n
         wait = math.min(8 * 2 ^ n, 1200)
+      end
+      -- Only outdoors (93): a mount or a travel form under a roof. Asking again
+      -- every two seconds is the refusal a watcher hears over and over. Not
+      -- again until we are 30 yards from here, or five minutes have gone.
+      if last.reason == 93 then
+        wait = 1200
+        memory.roof = memory.roof or { spells = {} }
+        memory.roof.x, memory.roof.y, memory.roof.at = obs.x, obs.y, obs.tick
+        memory.roof.spells[last.spell] = true
       end
       memory.shy[last.spell] = { at = obs.tick, wait = wait }
       local on = memory.pressed_on   -- whom that press was at; this tick's target may be nobody
@@ -621,7 +648,7 @@ function c.drink(below)
   if c.mana >= below or c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
   if memory.drank and obs.tick >= memory.drank and obs.tick - memory.drank < 20 then return false end
   local best
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local f = not item.worn and (item.use_spell or 0) ~= 0 and (item.required_level or 0) <= obs.level and fact(item.use_spell)
     if f and f.name == "Drink" and (not best or (item.required_level or 0) > (best.required_level or 0)) then best = item end
   end
@@ -646,7 +673,7 @@ end
 -- by its use spell (effect 10 heals), not by its name.
 local function best_potion()
   local best, most
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local kind = not item.worn and item.entry and wb.item(item.entry)
     if kind and kind.class == 0 and kind.subclass == 1 and kind.use_spell and (kind.required_level or 0) <= obs.level then
       local f = wb.spell(kind.use_spell)
@@ -949,7 +976,7 @@ local function feed_pet(pet)
   for _, u in ipairs(obs.units) do if u.guid == pet and not u.dead and u.health > 0 then alive = true end end
   if not alive then return false end
   local foods = {}
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local kind = not item.worn and item.entry and wb.item(item.entry)
     if kind and kind.class == 0 and kind.subclass == 5 then foods[#foods + 1] = { item = item, level = kind.item_level or 0 } end
   end

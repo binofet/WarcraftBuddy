@@ -98,6 +98,9 @@ SpellData::SpellData(const std::string& dir) {
   map(dir + "/FactionTemplate.dbc", 14, &factions_);
   map(dir + "/Talent.dbc", 19, &talents_);
   map(dir + "/TalentTab.dbc", 23, &talent_tabs_);
+  map(dir + "/SkillLine.dbc", 4, &skill_lines_);
+  if (map(dir + "/SkillLineAbility.dbc", 12, &skill_abilities_))
+    for (uint32_t i = 0; i < skill_abilities_.records; ++i) ability_of_.emplace(u32_at(skill_abilities_.record(i), 2), i);
 }
 
 SpellData::~SpellData() {
@@ -179,6 +182,32 @@ std::vector<AreaTrigger> SpellData::area_triggers(uint32_t map) const {
     out.push_back(t);
   }
   return out;
+}
+
+bool SpellData::skill(uint32_t id, std::string* name, uint32_t* category) const {
+  const uint8_t* r = skill_lines_.records ? skill_lines_.find(id) : nullptr;
+  if (!r) return false;
+  *category = u32_at(r, 1);
+  *name = skill_lines_.string(u32_at(r, 3));
+  return true;
+}
+
+bool SpellData::recipe(uint32_t spell, Recipe* out) const {
+  auto it = ability_of_.find(spell);
+  const uint8_t* s = spell_.records ? spell_.find(spell) : nullptr;
+  if (it == ability_of_.end() || !s) return false;
+  const uint8_t* a = skill_abilities_.record(it->second);
+  Recipe r;
+  r.skill = u32_at(a, 1), r.grey = u32_at(a, 10), r.yellow = u32_at(a, 11);
+  bool uses = false;
+  for (uint32_t i = 0; i < 8; ++i) {
+    r.reagent[i] = u32_at(s, 52 + i), r.count[i] = u32_at(s, 60 + i);
+    if (r.reagent[i] && static_cast<int32_t>(r.reagent[i]) > 0) uses = true; else r.reagent[i] = r.count[i] = 0;
+  }
+  for (uint32_t i = 0; i < 3 && !r.makes; ++i) r.makes = u32_at(s, 107 + i);
+  if (!uses && !r.makes) return false;
+  *out = r;
+  return true;
 }
 
 bool SpellData::lock_accepts(uint32_t lock_id, uint32_t lock_type) const {
