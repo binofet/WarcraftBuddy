@@ -101,4 +101,21 @@ for t = 1, 200 do state = ride.step(obs_at(t, 0, 2064, 289, 97), route, walk) en
 expect(state == "failed" and w.boards == 4, "four refusals, then it stops trying", w.boards)
 expect(ride.step(obs_at(1000, 0, 2064, 289, 97), route, walk) == "failed" and w.boards == 4, "and stays off for a while", w.boards)
 
+-- Routes by place: one staying on a map (an island boat), and two from one
+-- dock to docks on one map, chosen by the far dock nearest the place.
+local saved = ride.ROUTES
+ride.ROUTES = {
+  { name = "island boat", a = { map = 1, x = 0, y = 0, z = 0, at = "the island" }, b = { map = 1, x = 0, y = 2000, z = 0, at = "the shore" } },
+  { name = "north boat", a = { map = 0, x = 5000, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = 2100, z = 0, at = "the north dock" } },
+  { name = "south boat", a = { map = 0, x = 5010, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = -4000, z = 0, at = "the south dock" } },
+}
+local isle = ride.route(obs_at(1, 1, 10, 10, 0), { map = 1, x = 0, y = 2500 })
+expect(isle and isle.name == "island boat" and isle.to.at == "the shore", "an island boat on one map, to a place across the water", isle and isle.name)
+expect(ride.route(obs_at(1, 1, 0, 1900, 0), { map = 1, x = 0, y = 2500 }) == nil, "no boat when the place is nearer on foot")
+expect(ride.route(obs_at(1, 1, 10, 10, 0), 1) == nil, "a map number never takes a boat within the map")
+local s = ride.route(obs_at(1, 0, 5000, 0, 0), { map = 1, x = 0, y = -3800 })
+expect(s and s.name == "south boat", "two docks on one map: the one nearest the place", s and s.name)
+local n = ride.route(obs_at(1, 0, 5000, 0, 0), 1)
+expect(n and n.name == "north boat", "to a map number: the nearest dock here", n and n.name)
+ride.ROUTES = saved
 if bad > 0 then error(bad .. " wrong") end
