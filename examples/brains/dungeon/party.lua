@@ -593,9 +593,32 @@ end
 -- Places that fill again as fast as we empty them: not pulled within 40 yards.
 local function refilled(unit)
   for _, c in ipairs(memory.run and memory.run.refill or {}) do
-    if (unit.x - c.x) ^ 2 + (unit.y - c.y) ^ 2 < 1600 then return true end
+    if c.v == 2 and (unit.x - c.x) ^ 2 + (unit.y - c.y) ^ 2 < 1600 then return true end
   end
   return false
+end
+
+-- At a fight's end: each place where this fight killed, if nothing hostile
+-- stands within ten yards of it now, was emptied once more. Only a place
+-- emptied in two fights and stood in again fills again: a pack pulled one at
+-- a time (dga, Deadmines 01:09: 2 of 11, 1 of 2, 1 of 3 at the same spot)
+-- has its others still standing there, and is not.
+local function emptied(obs)
+  local pull = memory.run.pulls or 0
+  for key, fights in pairs(memory.run.fell or {}) do
+    if fights[pull] then
+      local kx, ky = string.match(key, "^(-?%d+):(-?%d+)$")
+      local cx, cy = tonumber(kx) * 5 + 2.5, tonumber(ky) * 5 + 2.5
+      local busy = false
+      for _, u in ipairs(obs.units) do
+        if u.hostile and not u.dead and not u.is_player and (u.x - cx) ^ 2 + (u.y - cy) ^ 2 < 100 then busy = true end
+      end
+      if not busy then
+        memory.run.emptied = memory.run.emptied or {}
+        memory.run.emptied[key] = (memory.run.emptied[key] or 0) + 1
+      end
+    end
+  end
 end
 
 local function skipped(obs)
@@ -1243,6 +1266,7 @@ local function clear(obs, foes, goal)
       memory.quiet = memory.quiet or obs.time
       return
     end
+    emptied(obs)
     say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0))
     if memory.pull_spot then
       memory.spots = memory.spots or {}
@@ -1300,11 +1324,10 @@ local function clear(obs, foes, goal)
   if pack and obs.map == here.map and not goal and not enc then
     local u = pack[1]
     local cell = (memory.run.fell or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))]
-    local fights = 0
-    for _ in pairs(cell or {}) do fights = fights + 1 end
+    local fights = cell and (memory.run.emptied or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))] or 0
     if fights >= 2 then
       memory.run.refill = memory.run.refill or {}
-      table.insert(memory.run.refill, { x = u.x, y = u.y })
+      table.insert(memory.run.refill, { x = u.x, y = u.y, v = 2 })
       local at = here.stops[memory.stop]
       say(obs, string.format("refilling: %s stands where we killed in %d fights (%.0f %.0f); not pulling there, going on past stop %d%s",
                              u.name or tostring(u.entry), fights, u.x, u.y, memory.stop, at and (": " .. at.name) or ""))
@@ -1314,7 +1337,7 @@ local function clear(obs, foes, goal)
   end
   local beyond_refill = stop and not goal and obs.map == here.map and not enc
   for _, c in ipairs(beyond_refill and memory.run.refill or {}) do
-    if beyond(obs, c, stop) then
+    if c.v == 2 and beyond(obs, c, stop) then
       say(obs, string.format("stop %d (%s) lies past a place that fills again; going on", memory.stop, stop.name))
       memory.stop = memory.stop + 1
       return
