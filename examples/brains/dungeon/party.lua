@@ -32,6 +32,8 @@ local class = include("class")
 local me = string.lower(wb.name)
 local party = data.party_of(me)
 local leading = party ~= nil and party[1] == me
+-- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads.
+if party and memory.instance and data.instances[memory.instance] then party.instance = memory.instance end
 local here = party and data.instances[party.instance]
 
 local function say(obs, text)
@@ -1451,6 +1453,12 @@ function on_input(text)
   elseif string.match(text, "^guest %a+$") then   -- to the leader: who plays along by hand, or "none"
     local name = string.lower(string.match(text, "^guest (%a+)$"))
     memory.guest, memory.guest_wait = name ~= "none" and name or nil, 0
+  elseif string.match(text, "^instance %S+$") then   -- to the leader: the next run is there; the one under way ends
+    local key = string.match(text, "^instance (%S+)$")
+    if not data.instances[key] then error("no such instance: " .. key) end
+    memory.instance, party.instance, here = key, key, data.instances[key]
+    memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
+    memory.run.done, memory.phase = true, "travel"
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end
