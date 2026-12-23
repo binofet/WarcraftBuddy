@@ -360,7 +360,10 @@ end
 
 local function loot(obs)
   local s = store()
-  if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") and obs.loot.age < 5 then return true end
+  if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") and obs.loot.age < 5 then
+    s.loot_why = "window-" .. obs.loot.stage
+    return true
+  end
   s.looted = s.looted or {}
   -- The corpse keeps its sparkle for a moment after it has been emptied (or
   -- another's claim refused): once answered, leave it be.
@@ -392,6 +395,7 @@ local function loot(obs)
     end
     if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 then
       if unit.distance > 4 then
+        s.loot_why = "walk"
         if not obs.moving then
           s.looted[unit.guid] = (s.looted[unit.guid] or 0) + 0.5
           wb.approach(unit.guid, 3)
@@ -399,6 +403,7 @@ local function loot(obs)
       elseif obs.moving then
         wb.stop()
       else
+        s.loot_why = "ask"
         s.looted[unit.guid] = (s.looted[unit.guid] or 0) + 1
         wb.loot(unit.guid)
       end
@@ -852,7 +857,7 @@ local function live(obs, side)
   local fresh = s.revived and obs.tick - s.revived < 480 and obs.health < 0.9 * obs.max_health
   if fresh and away(obs) then return "rest" end
   if not fresh and loot(obs) then return "loot" end
-  if gather.step(obs) then return "loot" end
+  if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
   -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
@@ -1099,8 +1104,8 @@ function M.decide(obs, side)
       n.idle = n.idle + 1
       -- What the standing waits on, for the stat line (Thrall: Dungor, Dunsyn,
       -- Dunnus and Dunzin stood 450-500 ticks an hour on 23 Dec).
-      local busy = doing == "quest" and memory.quest and memory.quest.busy or nil
-      local why = busy and ("quest/" .. busy) or doing
+      local busy = doing == "quest" and memory.quest and memory.quest.busy or doing == "loot" and s.loot_why or nil
+      local why = busy and (doing .. "/" .. busy) or doing
       n.idle_on = n.idle_on or {}
       n.idle_on[why] = (n.idle_on[why] or 0) + 1
     end
