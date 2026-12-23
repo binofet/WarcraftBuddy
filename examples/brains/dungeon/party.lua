@@ -275,6 +275,19 @@ local function awake(foes, sleeper)
   return list
 end
 
+-- Late joiners came in on a pull here, or next to here, before.
+local function late_here(obs, unit)
+  local spots = memory.late_spots
+  if not spots or not unit then return false end
+  local gx, gy = math.floor(unit.x / 15), math.floor(unit.y / 15)
+  for dx = -1, 1 do
+    for dy = -1, 1 do
+      if spots[string.format("%d:%d:%d", obs.map, gx + dx, gy + dy)] then return true end
+    end
+  end
+  return false
+end
+
 -- The leader's choice of sleeper: a caster if there is one, never a boss,
 -- never the kill target, only a kind the spell works on.
 local SLEEPS = { [1] = true, [7] = true, [8] = true }   -- beast, humanoid, critter
@@ -301,7 +314,10 @@ local function choose_sleeper(obs, foes)
     elseif obs.tick - (memory.slept_at or obs.tick) > 32 then memory.sleepless[now.guid] = true now = nil end
   end
   if now and memory.sleeper ~= memory.target then return memory.sleeper end
-  if #foes < 3 then return nil end
+  -- On a big pull the second to arrive is put to sleep: waiting for a third let
+  -- the joiners in first (dga, Kam Deepfury's block, 2026-12-23 11:26: one of
+  -- five pulled, four more over forty seconds, the healer dry, a wipe).
+  if #foes < (memory.big and 2 or 3) then return nil end
   local best
   for _, unit in ipairs(foes) do
     local kind = wb.creature(unit.entry)
@@ -409,6 +425,50 @@ local function running_away(unit)
   return unit.moving and unit.health < unit.max_health * 0.3 and unit.distance > 12
 end
 
+-- The healer running dry in a fight: at 20% a mana potion if she carries one,
+-- at 15% she says so, and the tank is told ("oom"): he uses what he keeps for
+-- the worst. (dga, Kam Deepfury's block, 2026-12-23 11:27: Degmir at 15 of
+-- 1537 mana, the tank dead a moment later, then all five.) True when it used
+-- the tick.
+local function mana_potion(obs)
+  local items = wb.items and wb.items() or obs.items or {}
+  local best, most
+  for _, item in ipairs(items) do
+    local kind = not item.worn and item.entry and wb.item(item.entry)
+    if kind and kind.class == 0 and kind.subclass == 1 and kind.use_spell and (kind.required_level or 0) <= obs.level then
+      local f = wb.spell(kind.use_spell)
+      local gives = 0
+      for i = 1, 3 do if f and f.effects[i] == 30 then gives = gives + math.max(f.points[i], 1) end end
+      if gives > 0 and (not best or gives > most) then best, most = { guid = item.guid, spell = kind.use_spell }, gives end
+    end
+  end
+  return best
+end
+local function dry_in_fight(obs)
+  if not obs.in_combat or obs.power_type ~= 0 or (obs.max_power or 0) <= 0 then return false end
+  local share = obs.power / obs.max_power
+  if share < 0.15 and (not memory.oom_said or obs.tick - memory.oom_said > 120) then
+    memory.oom_said = obs.tick
+    say(obs, string.format("out of mana: %.0f%%", share * 100))
+    if party and party[1] then wb.tell(party[1], "oom") end
+  end
+  if share >= 0.2 or (memory.mana_pot and obs.tick < memory.mana_pot) then return false end
+  local p = mana_potion(obs)
+  if not p then
+    if not memory.no_pot_said or obs.tick - memory.no_pot_said > 2400 then
+      memory.no_pot_said = obs.tick
+      say(obs, string.format("no mana potion to drink at %.0f%%", share * 100))
+    end
+    memory.mana_pot = obs.tick + 40
+    return false
+  end
+  if wb.cooldown(p.spell) > 0 then memory.mana_pot = obs.tick + 8 return false end
+  memory.mana_pot = obs.tick + 12
+  say(obs, string.format("mana potion at %.0f%%", share * 100))
+  wb.use_item(p.guid)
+  return true
+end
+
 local function member_fight(obs, foes, role, orders)
   gently(obs, foes, orders.sleeper)
   if put_to_sleep(obs, foes, orders.sleeper) then return end
@@ -438,6 +498,7 @@ local function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, 4) end
       return
     end
+    if dry_in_fight(obs) then return end
     if obs.class == 11 then
       if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
     elseif combat.support(obs) then return end
@@ -923,11 +984,11 @@ local function finish_run(obs)
   local out = {}
   for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
   if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d tank_deaths=%d oom_calls=%d", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0,
                          r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0),
-                         r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0))
+                         r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0))
 end
 
 local function tally(obs)
@@ -956,6 +1017,8 @@ local function tally(obs)
   end
 end
 
+-- Any stance (Retaliation wants Battle Stance, which a tank is not in).
+local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 local function lead_fight(obs, foes)
   memory.fought = memory.fought or {}
   -- Who joins a fight under way, and where: that is what loses fights.
@@ -966,7 +1029,11 @@ local function lead_fight(obs, foes)
       local on = unit.target == obs.guid and "us" or "?"
       for _, m in ipairs(obs.party) do if m.guid == unit.target then on = string.lower(m.name or "?") end end
       local late = obs.time - memory.fighting > 10
-      if late then count("late_joins") memory.late_fight = true end
+      if late then
+        count("late_joins")
+        memory.late_fight = true
+        if memory.pull_spot then memory.late_spots = memory.late_spots or {} memory.late_spots[memory.pull_spot] = true end
+      end
       say(obs, string.format("joined: %s at %.0f %.0f, %.0f yards off, after %.0f s, on %s; tank %.0f yards from anchor %.0f %.0f",
                              unit.name or unit.entry, unit.x, unit.y, unit.distance, obs.time - memory.fighting, on, field.gap(obs, a), a.x, a.y))
     end
@@ -1005,6 +1072,18 @@ local function lead_fight(obs, foes)
     end
   end
   local r = memory.run
+  -- The healer is dry: what the tank keeps for the worst, one at a time.
+  if memory.oom_at and (memory.now or 0) - memory.oom_at < 20 then
+    for _, name in ipairs(LAST_DITCH) do
+      local id = camp.known(name)
+      if id and wb.cooldown(id) == 0 and camp.press(obs, name) then
+        say(obs, "the healer is dry: " .. name)
+        memory.oom_at = nil
+        return
+      end
+    end
+    if memory.oom_at then say(obs, "the healer is dry, and nothing is kept for it") memory.oom_at = nil end
+  end
   -- Held on the way back with a pull (an Anvilrage Warden's Hooked Net, 08:52
   -- and 08:53: two tanks died netted 45 yards out while the party kept to the
   -- anchor): this is where we fight, and the others come here.
@@ -1593,7 +1672,7 @@ local function clear(obs, foes, goal)
       memory.pull_spot = nil
     end
     memory.run.most = 0
-    memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper = nil, nil, nil, nil, nil
+    memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big = nil, nil, nil, nil, nil, nil
     memory.run.last_fight = obs.time
     set_phase(obs, "ready")
   end
@@ -1709,7 +1788,9 @@ local function clear(obs, foes, goal)
     -- A pull that may bring four or more is the whole lot: rested to the
     -- full first, and fought well back on ground already cleared.
     local expect, own, near_by, seen = field.expect(obs, pack, others)
-    if expect >= 4 then
+    local joined = late_here(obs, pack[1])
+    memory.big = nil
+    if expect >= 4 or joined then
       local why = unready(obs, 30, false, true)
       if why then
         memory.tick_kind = "big " .. wait_kind(why)
@@ -1723,11 +1804,17 @@ local function clear(obs, foes, goal)
           return combat.upkeep(obs)
         end
       end
-      local far = obs.map == here.map and field.back(obs, 25)
+      -- Back on ground already cleared, round a corner where there is one:
+      -- what comes must come round it, close, and the mage's sheep goes on
+      -- the second that arrives, not after the third and fourth.
+      local corner = obs.map == here.map and field.corner(obs, 12, 35)
+      local far = corner or (obs.map == here.map and field.back(obs, 25))
       if far then plan, anchor = "far", far end
+      memory.big = true
       if memory.big_said ~= pack[1].guid then
         memory.big_said = pack[1].guid
-        say(obs, string.format("big pull: %d (pack %d, %d near it, %d seen here before), plan=%s", expect, own, near_by, seen, plan))
+        say(obs, string.format("big pull: %d (pack %d, %d near it, %d seen here before%s), plan=%s%s", expect, own, near_by, seen,
+                               joined and ", late joiners here before" or "", plan, corner and " round a corner" or ""))
       end
     end
     memory.big_wait = nil
@@ -2283,8 +2370,23 @@ function decide(obs)
   end
   if leading then
     if obs.dead or obs.ghost then
+      -- A wipe is all five down; the tank alone down is a tank death. Both
+      -- were wipes on the run line before (dga's Stockade run 3: wipes=5, of
+      -- them two whole-party wipes and three lone tank deaths).
+      if memory.died and memory.died.map == here.map and not memory.wiped and #obs.party > 0 then
+        local all = true
+        for _, m in ipairs(obs.party) do
+          local h = memory.heard[string.lower(m.name or "")]
+          if not (m.dead or (h and h.dead)) then all = false end
+        end
+        if all then
+          memory.wiped = true
+          count("wipes")
+          say(obs, "wipe: all five down")
+        end
+      end
       if obs.map == here.map and not memory.died then
-        count("wipes")   -- without its tank the party falls back too
+        count("tank_deaths")
         -- The second time at the same place (fifty yards), the party holds
         -- there once it is back up, until told to go on.
         local last = memory.fell_at
@@ -2297,6 +2399,7 @@ function decide(obs)
       memory.fighting, memory.target = nil, nil
       set_phase(obs, "down")
     elseif memory.phase == "down" then
+      memory.wiped = nil
       set_phase(obs, "ready")
     end
     broadcast(obs)
@@ -2357,6 +2460,10 @@ function on_message(peer, text)
         wb.log(string.format("DG %.1f boss down %s (seen by %s)", memory.now or 0, stop.name, peer))
       end
     end
+  elseif words[1] == "oom" and leading then
+    memory.oom_at = memory.now or 0
+    if memory.run and memory.fighting then count("oom_calls") end
+    wb.log(string.format("DG %.1f %s: out of mana", memory.now or 0, peer))
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end
