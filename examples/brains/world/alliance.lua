@@ -40,6 +40,7 @@ local side = {
 -- Our own characters, who share a purse by post (errands.lua).
 -- Boats by ride.lua: Elntok first, for the ordered Menethil-Theramore ride.
 include("ride").allow = { Elntok = true }
+include("ride").side = "alliance"            -- ride.route takes only our side's routes (and those with none)
 -- ride.ROUTES has no side yet: keep the Horde's zeppelins out of an Alliance
 -- life (Elntok, allowed, chose the Undercity-Orgrimmar one on its own).
 do
