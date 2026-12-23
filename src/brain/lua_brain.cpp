@@ -2155,6 +2155,17 @@ class LuaBrain final : public Brain {
       set(L, "armor", static_cast<double>(info->armor));
       set(L, "dps", static_cast<double>(info->dps()));
       if (info->use_spell) set(L, "use_spell", static_cast<double>(info->use_spell));
+      set(L, "classes", static_cast<double>(info->classes));   // Bit (class - 1): who may use it.
+      lua_newtable(L);   // stats[type] = how much (4 strength, 5 intellect, 45 spell power...).
+      for (const auto& [type, value] : info->stats) lua_pushnumber(L, value), lua_rawseti(L, -2, static_cast<int>(type));
+      lua_setfield(L, -2, "stats");
+      lua_createtable(L, 6, 0);   // resist: holy, fire, nature, frost, shadow, arcane.
+      for (int i = 0; i < 6; ++i) lua_pushnumber(L, info->resist[i]), lua_rawseti(L, -2, i + 1);
+      lua_setfield(L, -2, "resist");
+      lua_newtable(L);   // worn_spells: in effect while it is worn (wb.spell says what they do).
+      for (size_t i = 0; i < info->worn_spells.size(); ++i)
+        lua_pushnumber(L, info->worn_spells[i]), lua_rawseti(L, -2, static_cast<int>(i + 1));
+      lua_setfield(L, -2, "worn_spells");
     }
     return 1;
   }
