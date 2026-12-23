@@ -539,39 +539,10 @@ local function flee(obs, side)
   -- refuge, or a guard on the way, whatever the odds we see ourselves.
   local run = memory.rally and memory.rally.run
   if run and run.map ~= obs.map then run = nil end
-  -- One on us when rally says run: by name, half stand and fight, half run, to
-  -- measure (Tirion's data, 23 Dec: 40% of one-attacker runs died, most within
-  -- seconds of the call). Decided once per call; a stand under 25% health runs.
-  if run then
-    local call = memory.rally.call
-    local id = call and call.id or string.format("%.0f:%.0f", run.x, run.y)
-    if not s.arm or s.arm.call ~= id then
-      local one
-      if foes == 1 then
-        for _, u in ipairs(obs.units) do
-          if u.is_player and not u.dead and u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat)) then one = u end
-        end
-      end
-      local arm, why = "none", foes == 1 and "" or string.format(" (%d on us)", foes)
-      if one and one.level <= obs.level + 2 and (obs.health or 0) > 0.5 * (obs.max_health or 1) then
-        local h = 0
-        for i = 1, #(wb.name or "") do h = (h * 31 + string.byte(wb.name, i)) % 1000003 end
-        arm = h % 2 == 0 and "stand" or "run"
-      elseif one then
-        why = one.level > obs.level + 2 and " (it is above us)" or " (under half health)"
-      end
-      s.arm = { call = id, arm = arm }
-      wb.log(string.format("rally says run, %s: %s (arm %s, call %s)%s", one and "one on us" or "not one on us",
-        arm == "stand" and "standing" or "running", arm, id, why))
-    end
-    if s.arm.arm == "stand" then
-      if (obs.health or 0) < 0.25 * (obs.max_health or 1) and not s.arm.broke then
-        s.arm.broke = true
-        wb.log(string.format("standing under 25%% health: running (arm stand, call %s)", s.arm.call))
-      end
-      if not s.arm.broke then return false end
-    end
-  end
+  -- One on us when rally says run still runs: Tirion's split, 23 Dec, 13:33-
+  -- 14:57 on 180 residents, standing died 49% of calls (42/86) and running 39%
+  -- (40/103); no window favoured standing, and 50 of 88 standers fell under
+  -- 25% and ran anyway. The arm is gone; running stays the rule.
   if not run and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
     if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
     return false
