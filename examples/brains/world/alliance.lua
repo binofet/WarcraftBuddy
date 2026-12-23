@@ -38,6 +38,17 @@ local side = {
 }
 
 -- Our own characters, who share a purse by post (errands.lua).
+-- Boats by ride.lua: Elntok first, for the ordered Menethil-Theramore ride.
+include("ride").allow = { Elntok = true }
+-- ride.ROUTES has no side yet: keep the Horde's zeppelins out of an Alliance
+-- life (Elntok, allowed, chose the Undercity-Orgrimmar one on its own).
+do
+  local ride, ours = include("ride"), {}
+  for _, r in ipairs(ride.ROUTES) do
+    if r.side ~= "horde" and not string.find(r.name, "zeppelin", 1, true) then ours[#ours + 1] = r end
+  end
+  ride.ROUTES = ours
+end
 include("errands").family = { "Elnbel", "Elndan", "Elnfay", "Elngor", "Elnhil", "Elnmir", "Elnnus", "Elnsyn", "Elntok", "Elnzin" }
 
 -- Teldrassil has no way off on foot: from there, no mainland town.
@@ -49,8 +60,8 @@ end
 function decide(obs)
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
   side.hubs = (obs.map == 1 and obs.x > 8000) and island_hubs or side.all_hubs
+  memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
-  memory.shown = obs
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   -- Teldrassil's own quests end about level 11; past that, Darkshore.
   if (travel.island(obs) and obs.level >= 12) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
@@ -106,6 +117,8 @@ function on_input(text)
     wb.log(r and string.format("route %.0f yd, %d points, partial=%s, nearest point %.0f yd, ends at %.1f %.1f %.1f", r.length, #r.points,
                                tostring(r.partial), near, last and last[1] or 0, last and last[2] or 0, last and last[3] or 0)
            or "route: " .. tostring(why))
+  elseif text == "ride" or text:match("^ride %d+$") then   -- A ride now (ride.lua), to that map: a watched first ride.
+    wb.log(include("life").ride_now(memory.shown, tonumber(text:match("%d+"))))
   elseif string.find(text, "^off ") then    -- "off x y z": step off a transport there (a watched ride's far pier).
     local n = {}
     for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
