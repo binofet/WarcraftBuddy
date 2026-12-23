@@ -544,8 +544,11 @@ local function worked_out(obs, side)
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
   end
+  -- Only a map a ride reaches from here (Tranquillien is on map 530: the orb, not a ride).
+  local ride = include("ride")
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map ~= obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return hub.map end
+    if hub.map ~= obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 and
+       ride.route(obs, hub.map) then return hub.map end
   end
 end
 local function ride_away(obs, side)
