@@ -227,4 +227,24 @@ away[1].online = true
 for t = 2501, 2510 do decide(obs(t, {}, away)) end
 expect(steps == 0, "back online: his again", steps)
 
+-- Group loot: an enchanter votes disenchant when the group allows it (mask 15)
+-- and the item is no upgrade; greed when it does not (7); others greed.
+local function votes()
+  local v = {}
+  for _, a in ipairs(acts) do if a[1] == "roll" then v[#v + 1] = a[4] end end
+  return table.concat(v, " ")
+end
+wb.roll = did("roll")
+wb.item = function(e) return e == 5000 and { inventory_type = 0, class = 15, subclass = 0, quality = 2 } or nil end
+wb.skills = function() return { { id = 333, name = "Enchanting", value = 300, max = 300 } } end
+acts = {}
+on_roll("f140000000000c01", 0, 5000, 15) on_roll("f140000000000c01", 1, 5000, 7)
+decide(obs(2600, {}, away))
+expect(votes() == "greed disenchant", "an enchanter: disenchant when allowed, else greed", votes())
+wb.skills = function() return { { id = 197, name = "Tailoring", value = 300, max = 300 } } end
+acts = {}
+on_roll("f140000000000c01", 2, 5000, 15)
+decide(obs(2601, {}, away))
+expect(votes() == "greed", "no enchanting: greed", votes())
+
 if bad > 0 then error("failed: " .. bad) end

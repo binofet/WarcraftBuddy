@@ -178,7 +178,8 @@ end
 -- Group loot rolls. The harness hands each offer to on_roll; the vote waits
 -- for the item's facts and is cast from whatever of ours runs each tick.
 -- Need: a piece our class can wear that M.upgrade would put on. Otherwise
--- greed. An offer nobody answers is a pass for the whole party.
+-- greed, or disenchant from an enchanter when the group allows it. An offer
+-- nobody answers is a pass for the whole party.
 local ARMOR = {              -- armor subclass -> class -> level from which it is worn
   [1] = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [5] = 1, [7] = 1, [8] = 1, [9] = 1, [11] = 1 },   -- cloth
   [2] = { [1] = 1, [2] = 1, [3] = 1, [4] = 1, [7] = 1, [11] = 1 },                              -- leather
@@ -228,6 +229,22 @@ function M.offered(source, slot, item, mask)
 end
 
 local function has_bit(mask, bit) return math.floor(mask / bit) % 2 == 1 end
+-- The server's vote mask, as SMSG_LOOT_START_ROLL carries it: 7 is pass, need
+-- and greed; 15 adds disenchant.
+local NEED, GREED, DISENCHANT = 2, 4, 8
+
+-- Enchanting (skill 333) with some points, or failing the skill list, the Disenchant spell.
+local function enchanter()
+  if wb.skills then
+    for _, s in ipairs(wb.skills() or {}) do
+      if s.id == 333 then return (s.value or 0) > 0 end
+    end
+  end
+  for _, s in ipairs(wb.spellbook and wb.spellbook() or {}) do
+    if s.id == 13262 or s.name == "Disenchant" then return true end
+  end
+  return false
+end
 
 function M.rolls(obs)
   local list = memory.rolls
@@ -240,8 +257,9 @@ function M.rolls(obs)
     if want == nil and (obs.tick - roll.at > 160 or obs.tick < roll.at) then want = false end
     if want ~= nil then
       local vote = "pass"
-      if want and has_bit(roll.mask, 1) then vote = "need"
-      elseif has_bit(roll.mask, 2) then vote = "greed" end
+      if want and has_bit(roll.mask, NEED) then vote = "need"
+      elseif has_bit(roll.mask, DISENCHANT) and enchanter() then vote = "disenchant"
+      elseif has_bit(roll.mask, GREED) then vote = "greed" end
       wb.roll(roll.source, roll.slot, vote)
       wb.log(string.format("roll: %s on %s", vote, wb.item_name(roll.item) or tostring(roll.item)))
       table.remove(list, i)
