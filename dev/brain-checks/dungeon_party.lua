@@ -154,6 +154,60 @@ wb.spell = function(i) return i == 430 and { name = "Drink", auras = { 0, 0, 0 }
 expect(not joel(3400, false, 320, true).pull, "drinking: 90% stands", "pulled")
 wb.auras, wb.spell = nil, nil
 
+-- Wailing Caverns, Ragmir (the healer) with no water at all and no mage along:
+-- after a minute the leader heads out to buy; with a mage along, it stays.
+local function dry_inside(mage)
+  said, moves = {}, {}
+  memory = { shop = false }
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  memory.run = { n = 3, at = 1 }
+  memory.inside = true
+  for tick = 1, 300 do
+    local o = at(tick, -100, 250)
+    o.map, o.z, o.objects = 43, -80, {}
+    o.party = { { name = "Ragmir", guid = "0000000000000157", in_view = true, online = true, distance = 4, x = -102, y = 250, z = -80,
+                  health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 0, dead = false } }
+    memory.heard.ragmir = { time = tick / 4, map = 43, role = "healer", close = true, dry = true }
+    if mage then memory.heard.ragtok = { time = tick / 4, map = 43, role = "damage", close = true, control = true } end
+    decide(o)
+  end
+  local out = false
+  for _, t in ipairs(said) do if string.find(t, "out to buy water: ragmir dry", 1, true) then out = true end end
+  local exit = false
+  for _, m in ipairs(moves) do if math.abs(m.x + 172.2) < 1 and math.abs(m.y - 139) < 1 then exit = true end end
+  return out and exit, memory.run.dry_ticks or 0
+end
+local went, dry = dry_inside(false)
+expect(went, "a dry healer and no mage: out through the door to buy", table.concat(said, " | "))
+expect(dry > 200, "the time with a caster dry is counted", dry)
+expect(not dry_inside(true), "with a mage along: no trip out", table.concat(said, " | "))
+
+-- At the door with Ragmir dry: back to the shops once, then in, said.
+said, moves = {}, {}
+memory = { shop = false }
+for k in pairs(inc) do inc[k] = nil end
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 40 do
+  memory.heard.ragmir = { time = tick / 4, map = 1, role = "healer", close = true, dry = true }
+  local o = at(tick, -740.1, -2214.2)
+  o.party = { { name = "Ragmir", guid = "0000000000000157", in_view = true, online = true, distance = 3, x = -741, y = -2214, z = 16.1,
+                health = 900, max_health = 900, power = 1000, max_power = 1000, power_type = 0, dead = false } }
+  decide(o)
+end
+local back, anyway = false, false
+for _, t in ipairs(said) do
+  if string.find(t, "not going in dry: ragmir", 1, true) then back = true end
+  if string.find(t, "going in with ragmir dry", 1, true) then anyway = true end
+end
+expect(back and anyway, "at the door with a dry caster: shops once, then in, said", table.concat(said, " | "))
+
+-- A run's worth of drink scales with the dungeon: Blackrock Depths, 11 stops, 130.
+local camp = include("camp")
+camp.run_drinks = 130
+expect(#camp.short({ power_type = 0, money = 100000, level = 56, items = {} }) == 1, "130 a run: one with none is short", "not short")
+
 -- Sent on by hand: "instance lbrs" makes Lower Blackrock Spire the next run,
 -- and so it stays across a reload.
 on_input("instance lbrs")
