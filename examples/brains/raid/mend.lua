@@ -4,7 +4,10 @@
 -- leaves the fighting to the others.
 --
 --   mend.shape(obs)        out of any form: true when it used the tick
---   mend.run(obs, tank)    the most needed heal; `tank`: guid of whoever takes the hits
+--   mend.run(obs, tank, early)    the most needed heal; `tank`: guid of whoever takes the hits.
+--                          `early`: the tank is still bringing the pack and has hurt none of it, so
+--                          any healing brings the pack to us (Garmir, 09:13: dead in six seconds of a
+--                          pull of seven): only those under half health
 local camp = include("dungeon/camp")
 local M = {}
 local FORMS = { "Moonkin Form", "Travel Form", "Cat Form", "Dire Bear Form", "Bear Form", "Aquatic Form" }
@@ -30,7 +33,7 @@ local function one(obs, unit, guid)
   return false
 end
 
-function M.run(obs, guid)
+function M.run(obs, guid, early)
   if obs.class ~= 11 then return false end
   if obs.casting_spell then return true end      -- our heal is on its way
   local list = { obs }
@@ -41,7 +44,9 @@ function M.run(obs, guid)
   local function need(u) return u.health / math.max(u.max_health, 1) - (u.guid == guid and 0.15 or 0) end
   table.sort(list, function(a, b) local x, y = need(a), need(b) if x ~= y then return x < y end return a.guid < b.guid end)
   if obs.power < obs.max_power * 0.3 and camp.press(obs, "Innervate", obs.guid) then return true end
-  for _, u in ipairs(list) do if one(obs, u, guid) then return true end end
+  for _, u in ipairs(list) do
+    if (not early or u.health < u.max_health * 0.5) and one(obs, u, guid) then return true end
+  end
   return false
 end
 

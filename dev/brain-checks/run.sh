@@ -86,4 +86,6 @@ check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/r
 check "another copy: out to be invited, never in without a group" "$here/astray.lua"
 check "raising the dead, waiting for it; a netted tank fights where it stands" "$here/raise.lua"
 check "a druid as the healer" "$here/mend.lua"
+check "talents by part: tank, healer, damage" "$here/talents.lua"
+check "a druid healer is waited for" "$here/druid_healer.lua"
 exit $bad
