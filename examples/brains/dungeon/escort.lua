@@ -375,6 +375,7 @@ function decide(obs)
   combat.rolls(obs)
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
+  if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   local leader = leader_of(obs)
   local foes = field.engaged(obs, field.ours(obs))
   if obs.dead or obs.ghost then return recover(obs, foes) end

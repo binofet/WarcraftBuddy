@@ -859,6 +859,103 @@ local function beyond(obs, door, place)
   return to_place > to_door and (px * dx + py * dy) / (to_place * to_door) > 0.7
 end
 
+-- A scripted encounter of the kind "gauntlet" (instances.lua `encounters`),
+-- for the stops that name it: a place no group clears, crossed by doing what
+-- opens the way. Drink before it; inside, kill only the `targets`, let their
+-- `item` be looted (camp.carry uses it, whoever holds it), take the party to
+-- each object in `uses` until it is lit, then see that `opens` is open. What
+-- is on us is fought; nothing else is pulled. True while at it.
+local function gauntlet(obs, stop)
+  local key = stop.encounter
+  local e = here.encounters and here.encounters[key]
+  if not e or e.kind ~= "gauntlet" then return false end
+  memory.run.enc = memory.run.enc or {}
+  local g = memory.run.enc[key]
+  if not g then g = { phase = "before", killed = {}, at = obs.tick } memory.run.enc[key] = g end
+  if g.phase == "done" or g.phase == "failed" then return false end
+  local function fail(text)
+    g.phase = "failed"
+    say(obs, e.name .. ": " .. text .. "; leaving the stops behind it")
+    while here.stops[memory.stop] and here.stops[memory.stop].encounter == key do memory.stop = memory.stop + 1 end
+    return false
+  end
+  local function object(entry) for _, o in ipairs(obs.objects) do if o.entry == entry then return o end end end
+  for _, entry in ipairs(e.opens or {}) do
+    local door = object(entry)
+    if door and not door.ready then g.phase = "done" say(obs, e.name .. ": the way on is open") return false end
+  end
+  if obs.tick < g.at or obs.tick - g.at > 4800 then return fail("twenty minutes and the way is not open") end
+  if g.phase == "before" then
+    if not near(obs, e.before, 6) then set_phase(obs, "walk") go(obs, e.before) return true end
+    memory.waited = obs.tick
+    set_phase(obs, "ready")
+    if obs.moving then wb.stop() end
+    if unready(obs, 30) or camp.consume(obs, true) then return true end   -- everyone full before it
+    g.phase = "targets"
+    say(obs, string.format("%s: in, for %d %s; nobody stops to drink inside", e.name, e.need or 1, e.item_name or "of what opens it"))
+  end
+  if camp.carry(obs) or camp.loot(obs) then return true end
+  if g.phase == "targets" then
+    for _, u in ipairs(obs.units) do if e.targets[u.entry] and u.dead then g.killed[u.guid] = true end end
+    local n = 0
+    for _ in pairs(g.killed) do n = n + 1 end
+    if n >= (e.need or 1) then
+      g.looting = g.looting or obs.tick
+      if obs.tick - g.looting < 40 then return true end   -- ten seconds for the others to loot
+      g.phase, g.i = "uses", 1
+      say(obs, string.format("%s: %d %s down; to the %s", e.name, n, "of what carries it", "objects"))
+      return true
+    end
+    local best
+    for _, u in ipairs(obs.units) do
+      if e.targets[u.entry] and u.hostile and not u.dead and (not best or u.distance < best.distance) then best = u end
+    end
+    if best then set_phase(obs, "walk") go(obs, best) return true end   -- the fight starts when it sees us
+    -- None in sight: where they stand, nearest first.
+    if not g.spots then
+      g.spots = {}
+      for entry in pairs(e.targets) do
+        for _, p in ipairs(wb.spawns and wb.spawns(entry, 8) or {}) do g.spots[#g.spots + 1] = { x = p.x, y = p.y, z = p.z } end
+      end
+    end
+    local spot
+    for _, p in ipairs(g.spots) do
+      if not p.done then
+        if near(obs, p, 8) then p.done = true elseif not spot or field.gap(obs, p) < field.gap(obs, spot) then spot = p end
+      end
+    end
+    if not spot then return fail(string.format("%d of %d found and killed, no more where they stand", n, e.need or 1)) end
+    set_phase(obs, "walk")
+    go(obs, spot)
+    return true
+  end
+  if g.phase == "uses" then
+    local u = e.uses[g.i]
+    if not u then g.phase, g.wait = "opens", obs.tick return true end
+    local o = object(u.entry)
+    if o and not o.ready then
+      say(obs, string.format("%s: %s lit", e.name, o.name or tostring(u.entry)))
+      g.i, g.wait = g.i + 1, nil
+      return true
+    end
+    if not near(obs, u, 6) then set_phase(obs, "walk") go(obs, u) return true end
+    if obs.moving then wb.stop() end
+    set_phase(obs, "ready")
+    g.wait = g.wait or obs.tick
+    if obs.tick - g.wait > 120 then
+      return fail(string.format("%s stays unlit after half a minute by it (nobody holds the %s, or using it does not light it)",
+                                (o and o.name) or tostring(u.entry), e.item_name or "item"))
+    end
+    return true
+  end
+  if g.phase == "opens" then
+    set_phase(obs, "ready")
+    if obs.tick - g.wait > 80 then return fail("all lit, and the way on stays shut") end
+    return true
+  end
+  return false
+end
+
 -- A door that stayed shut: what lies behind it is left, the route goes on.
 local function past(obs, d, text)
   memory.shut = memory.shut or {}
@@ -1100,6 +1197,8 @@ local function clear(obs, foes, goal)
     set_phase(obs, "ready")
   end
   field.crumb(obs)
+  local enc_stop = not goal and here.stops[memory.stop]
+  if enc_stop and enc_stop.encounter and gauntlet(obs, enc_stop) then return end
 
   -- On the way to fetch a pack.
   if memory.phase == "pull" then
@@ -1137,7 +1236,10 @@ local function clear(obs, foes, goal)
   -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
   -- where the last ones fell, three lots fifteen yards apart; a pull grew to 12
   -- and wiped us). We pull nothing there, and leave the stops beyond it.
-  if pack and obs.map == here.map and not goal then
+  -- A stop with a scripted encounter: its own rules, and nothing in its area is pulled.
+  local enc = stop and stop.encounter and here.encounters and here.encounters[stop.encounter]
+  if pack and enc and enc.area and (pack[1].x - enc.area.x) ^ 2 + (pack[1].y - enc.area.y) ^ 2 < enc.area.r ^ 2 then pack = nil end
+  if pack and obs.map == here.map and not goal and not enc then
     local u = pack[1]
     local cell = (memory.run.fell or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))]
     local fights = 0
@@ -1152,7 +1254,7 @@ local function clear(obs, foes, goal)
       return
     end
   end
-  local beyond_refill = stop and not goal and obs.map == here.map
+  local beyond_refill = stop and not goal and obs.map == here.map and not enc
   for _, c in ipairs(beyond_refill and memory.run.refill or {}) do
     if beyond(obs, c, stop) then
       say(obs, string.format("stop %d (%s) lies past a place that fills again; going on", memory.stop, stop.name))
@@ -1573,6 +1675,7 @@ function decide(obs)
   if combat.rolls then combat.rolls(obs) end
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
+  if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then

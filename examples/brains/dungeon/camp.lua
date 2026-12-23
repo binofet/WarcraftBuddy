@@ -663,6 +663,45 @@ function M.pick(obs)
   return true
 end
 
+-- An item an encounter wants used on an object (a torch for a brazier):
+-- whoever holds it uses it on one within reach, up to three tries each.
+-- The encounters are those of the instance named for our map (instances.lua).
+function M.carry(obs)
+  if obs.in_combat or not include then return false end
+  local ok, data = pcall(include, "instances")
+  if not ok or type(data) ~= "table" then return false end
+  for _, inst in pairs(data.instances or {}) do
+    if inst.map == obs.map then
+      for _, e in pairs(inst.encounters or {}) do
+        if e.item and e.uses then
+          local held = false
+          for _, item in ipairs(M.holdings(obs)) do if item.entry == e.item then held = true end end
+          for _, o in ipairs(held and obs.objects or {}) do
+            for _, u in ipairs(e.uses) do
+              memory.carried = memory.carried or {}
+              local c = memory.carried[o.guid] or { n = 0, at = -99 }
+              if o.entry == u.entry and o.ready and o.distance < 45 and c.n < 3 then
+                if o.distance > 4 then
+                  if not obs.moving then wb.approach(o.guid, 3) end
+                  return true
+                end
+                if obs.moving then wb.stop() return true end
+                if obs.tick >= c.at and obs.tick - c.at < 24 then return true end
+                c.n, c.at = c.n + 1, obs.tick
+                memory.carried[o.guid] = c
+                wb.log(string.format("encounter: using %s with the %s, try %d", o.name or tostring(o.entry), e.item_name or tostring(e.item), c.n))
+                wb.use_object(o.guid)
+                return true
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M
