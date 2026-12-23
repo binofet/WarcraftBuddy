@@ -83,4 +83,12 @@ local healer
 for k in pairs(by) do if string.find(k, "arlen:heal70", 1, true) then healer = k end end
 expect(healer ~= nil, "a wait on the priest's mana is kept as arlen, healer, to 70%", table.concat(keys, " ") .. " | " .. table.concat(said, " | "))
 
+-- The time budget: those ticks are kept as waiting on mana, and its total is
+-- the time that passed.
+local b, total = memory.run.budget or {}, 0
+for _, sec in pairs(b) do total = total + sec end
+local parts = {} for k, v in pairs(b) do parts[#parts + 1] = k .. "=" .. v end
+expect((b["wait mana"] or 0) >= 15 and math.abs(total - 79 / 4) < 1, "the time budget keeps those 20 s as waiting on mana",
+       string.format("%.1f %s", total, table.concat(parts, " ")))
+
 if bad > 0 then error("failed: " .. bad) end
