@@ -842,6 +842,7 @@ local function opener(obs, d, lock)
   if obs.moving then wb.stop() return true end
   if l.wait and obs.tick >= l.wait and obs.tick - l.wait < 24 then return true end
   if (l.tries or 0) >= 3 then l.used = true return true end
+  if not camp.may_use(obs, object) then l.used = true return true end
   l.tries, l.wait = (l.tries or 0) + 1, obs.tick
   say(obs, "using " .. (object.name or lock.name or tostring(lock.entry)))
   wb.use_object(object.guid)
@@ -1019,6 +1020,12 @@ local function doors(obs)
       return true
     end
     if obs.moving then wb.stop() return true end
+    local may, wants = camp.may_use(obs, best)
+    if not may then   -- locked, and we have neither key nor skill: no click to see if it gives
+      d.tried[best.guid] = true
+      say(obs, string.format("%s is locked (it wants %s); we have neither, not using it", best.name or best.entry, wants))
+      return true
+    end
     d.clicks = (d.clicks or 0) + 1
     d.tried[best.guid], d.wait, d.walk = best.guid ~= d.guid or d.clicks >= 3, obs.tick, 0
     say(obs, "trying " .. (best.name or best.entry))
@@ -1053,6 +1060,11 @@ local function chore(obs, stop)
     return true
   end
   if obs.moving then wb.stop() return true end
+  local may, wants = camp.may_use(obs, object)
+  if not may then
+    say(obs, string.format("cannot do %s: it is locked, it wants %s", stop.name, wants))
+    return false
+  end
   t.tries, t.at = t.tries + 1, obs.tick
   if stop.take then wb.use_object(object.guid) else wb.use_item(held.guid, object.guid) end
   return true
