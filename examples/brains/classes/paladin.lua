@@ -55,7 +55,7 @@ function M.rest(c)
       -- A policy may name another in memory.aura (a raid's fire resistance).
       or c.buff(memory.aura and c.known(memory.aura) and memory.aura or c.known("Retribution Aura") and "Retribution Aura" or "Devotion Aura")
       -- Battle Shout or a Greater Blessing is the stronger: Might bounces off it (9, wsg, 23 Dec).
-      or (not c.has("Battle Shout") and not c.has("Greater Blessing of Might") and c.buff("Blessing of Might"))
+      or (not memory.blessed and not c.has("Battle Shout") and not c.has("Greater Blessing of Might") and c.buff("Blessing of Might"))
 end
 
 -- Whether an enemy melee player is on that teammate.

@@ -1,0 +1,133 @@
+-- What a raid puts on before it fights: the group buffs of priests, druids and
+-- mages, the paladins' blessings split by class, a flask each, a potion
+-- against fire; and the potions drunk in a boss fight.
+--
+--   buffs.run(obs)            out of a fight: true when it pressed or drank
+--   buffs.lacking(obs)        the part of those in view who lack a buff that is to be had, 0 .. 1
+--   buffs.fight(obs, holder)  at a boss: true when it drank
+local camp = include("dungeon/camp")
+local allies = include("raid/allies")
+local M = {}
+
+local GROUP = {
+  [5] = { "Prayer of Fortitude", "Power Word: Fortitude" },
+  [11] = { "Gift of the Wild", "Mark of the Wild" },
+  [8] = { "Arcane Brilliance", "Arcane Intellect", mana = true },
+}
+local KINGS, MIGHT, WISDOM = "Greater Blessing of Kings", "Greater Blessing of Might", "Greater Blessing of Wisdom"
+local BLOWS = { [1] = true, [3] = true, [4] = true }      -- warriors, hunters, rogues
+local FLASKS = { { 13510, "Flask of the Titans" }, { 13511, "Distilled Wisdom" } }
+local FIRE, HEALTH, MANA, STONE = { 13457, "Fire Protection" }, 13446, 13444, { 13455, "Greater Stoneshield" }
+M.paladins = {}      -- by name, in order: Kings on all; Might; Wisdom
+
+local function class_of(m) return m.class or 0 end
+local function has(guid, ...)
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    local f = wb.spell(a.spell)
+    for _, n in ipairs({ ... }) do if f and f.name == n then return true end end
+  end
+  return false
+end
+local function people(obs, yards)
+  local list = { obs }
+  for _, m in ipairs(allies.list(obs, yards)) do if not m.dead and (m.health or 0) > 1 then list[#list + 1] = m end end
+  return list
+end
+
+-- Which buff goes on `m` from this one, or nil.
+local function wanted(obs, m)
+  local g = GROUP[obs.class]
+  if g then
+    if g.mana and BLOWS[class_of(m)] or has(m.guid, g[1], g[2]) then return nil end
+    return camp.known(g[1]) and g[1] or g[2]
+  end
+  if obs.class ~= 2 then return nil end
+  local place = 0
+  for i, n in ipairs(M.paladins) do if n == string.lower(wb.name) then place = i end end
+  if place == 1 then return not has(m.guid, KINGS) and KINGS or nil end
+  if place == 2 and BLOWS[class_of(m)] then return not has(m.guid, MIGHT, "Battle Shout") and MIGHT or nil end
+  if place == 3 and not BLOWS[class_of(m)] then return not has(m.guid, WISDOM) and WISDOM or nil end
+end
+
+-- Which casts were refused, and why: once a minute each, in the log.
+local function complain(obs)
+  memory.buff_told = memory.buff_told or {}
+  for _, p in ipairs(obs.presses or {}) do
+    if p.stage == "failed" and p.age and p.age < 1 then
+      local f = wb.spell(p.spell)
+      local n = f and f.name
+      if n and (string.find(n, "^Prayer of") or string.find(n, "^Gift of") or string.find(n, "^Arcane Bril") or string.find(n, "^Greater Blessing")) then
+        local key = n .. tostring(p.reason)
+        local at = memory.buff_told[key]
+        if not at or obs.tick < at or obs.tick - at > 240 then
+          memory.buff_told[key] = obs.tick
+          wb.log(string.format("BUFF %s refused: %s %s", n, tostring(p.reason), tostring(p.reason_name or "")))
+        end
+      end
+    end
+  end
+end
+
+local function drink(obs, entry, wait)
+  memory.drunk = memory.drunk or {}
+  local at = memory.drunk[entry]
+  if at and obs.tick >= at and obs.tick - at < wait then return false end
+  for _, item in ipairs(camp.holdings(obs)) do
+    if item.entry == entry then
+      memory.drunk[entry] = obs.tick
+      wb.use_item(item.guid)
+      return true
+    end
+  end
+  return false
+end
+
+-- Of one class the later ones start later (by guid), so that three priests do
+-- not press for the same forty.
+function M.run(obs, fire)
+  if obs.in_combat or obs.casting_spell or obs.dead or obs.ghost then return false end
+  complain(obs)
+  local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
+  if not flask then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
+  if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
+  if obs.tick % 4 ~= 0 then return false end
+  local need, rank = nil, 0
+  for _, m in ipairs(people(obs, 30)) do
+    need = need or wanted(obs, m)
+    if class_of(m) == obs.class and m.guid < obs.guid then rank = rank + 1 end
+  end
+  if not need then memory.buff_since = nil return false end
+  memory.buff_since = memory.buff_since and obs.tick >= memory.buff_since and memory.buff_since or obs.tick
+  if obs.class ~= 2 and obs.tick - memory.buff_since < rank * 12 then return false end
+  -- One that will not take it is not asked again for a while.
+  memory.buffed = memory.buffed or {}
+  for _, m in ipairs(people(obs, 30)) do
+    local w = wanted(obs, m)
+    local at = w and memory.buffed[m.guid .. w]
+    if w and not (at and obs.tick >= at and obs.tick - at < 60) and camp.press(obs, w, m.guid) then
+      memory.buffed[m.guid .. w] = obs.tick
+      return true
+    end
+  end
+  return false
+end
+
+function M.lacking(obs)
+  local list, without = people(obs, 45), 0
+  for _, m in ipairs(list) do
+    if not (has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude") and has(m.guid, "Gift of the Wild", "Mark of the Wild")
+            and has(m.guid, KINGS, MIGHT, WISDOM)) then without = without + 1 end
+  end
+  return without / #list
+end
+
+-- One potion a fight is all the server gives: what is needed first takes it.
+function M.fight(obs, holder)
+  if not obs.in_combat or obs.dead or obs.casting_spell then return false end
+  if holder and not has(obs.guid, STONE[2]) and drink(obs, STONE[1], 480) then return true end
+  if obs.health < obs.max_health * 0.35 and drink(obs, HEALTH, 240) then return true end
+  if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and drink(obs, MANA, 240) then return true end
+  return false
+end
+
+return M
