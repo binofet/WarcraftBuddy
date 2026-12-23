@@ -1814,6 +1814,19 @@ end
 -- Not at its place: look for it where it spawns and where it has been seen,
 -- the nearest place not yet looked at first, four minutes at most. What we
 -- meet on the way is fought as usual; the boss itself once it is in sight.
+-- Getting nearer to a place: the straight gap or, while moving, the route
+-- left, three yards under its best so far. Standing still is no progress,
+-- and nor is pacing (dgh in Shadowfang Keep, 2026-12-23 13:40 and 15:49:
+-- the body walked between two floors, the route left jumping from 36 to 55
+-- yards every three seconds, ten minutes each time; the give-ups counted
+-- only ticks standing still).
+local function nearer(w, obs, place)
+  local gap, left, better = field.gap(obs, place), obs.moving and obs.move_remaining or nil, false
+  if type(w.best_gap) ~= "number" or gap < w.best_gap - 3 then w.best_gap, better = gap, true end
+  if left and (type(w.best_left) ~= "number" or left < w.best_left - 3) then w.best_left, better = left, true end
+  return better
+end
+
 local function start_seek(obs, stop)
   local s = { stop = memory.stop, points = {}, since = obs.tick, still = 0 }
   for _, p in ipairs(wb.spawns and wb.spawns(stop.boss, 8) or {}) do s.points[#s.points + 1] = { x = p.x, y = p.y, z = p.z } end
@@ -1864,7 +1877,8 @@ local function seek(obs, stop)
     end
   end
   if not best then return over(string.format("no %s at any of its places, going on", stop.name)) end
-  if obs.moving then s.still = 0 else s.still = s.still + 1 end
+  if s.toward ~= best then s.toward, s.best_gap, s.best_left, s.still = best, nil, nil, 0 end
+  if nearer(s, obs, best) then s.still = 0 else s.still = (s.still or 0) + 1 end
   if s.still > 40 then best.done, s.still = true, 0 return false end   -- no way there
   set_phase(obs, "walk")
   go(obs, best)
@@ -2220,15 +2234,18 @@ local function clear(obs, foes, goal)
     memory.stop = memory.stop + 1
     return
   end
-  -- Thirty seconds on the walk standing still: the way there is not known to
-  -- us (the planner stops short of it). Said, and the stop given up, rather
-  -- than standing there for good. Only ticks spent here count.
+  -- Thirty seconds on the walk getting no nearer, standing or pacing: the
+  -- way there is not known to us (the planner stops short of it, or flips
+  -- between two floors). Said, and the stop given up, rather than standing
+  -- or pacing there for good. Only ticks spent here count. A kept entry of
+  -- another shape starts again.
   local w = memory.nearing
-  if not w or w.stop ~= memory.stop then w = { stop = memory.stop, still = 0 } memory.nearing = w end
-  if obs.moving then w.still = 0 else w.still = w.still + 1 end
+  if type(w) ~= "table" or w.stop ~= memory.stop or type(w.still) ~= "number" then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+  if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
   if w.still > 120 and not goal then
     local dx, dy = stop.x - obs.x, stop.y - obs.y
-    say(obs, string.format("no nearer to %s: %.0f yards off, going on without it", stop.name or "stop", math.sqrt(dx * dx + dy * dy)))
+    say(obs, string.format("no nearer to %s in thirty seconds (%s): %.0f yards off, going on without it", stop.name or "stop",
+                           obs.moving and "walking, no nearer" or "standing", math.sqrt(dx * dx + dy * dy)))
     memory.nearing = nil
     memory.stop = memory.stop + 1
     return

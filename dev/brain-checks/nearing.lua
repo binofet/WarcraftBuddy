@@ -1,0 +1,92 @@
+-- A walk to a stop that gets no nearer is given up after thirty seconds,
+-- whether the body stands or paces (dgh in Shadowfang Keep, 2026-12-23
+-- 13:40 and 15:49: the body flipped between two floors, the route left
+-- jumping from 36 to 55 yards every three seconds, ten minutes each time).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, told, used, cast = {}, nil, {}, {}, {}
+local none = function() end
+local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal" }
+local function base(name, extra)
+  said, kept, told, used, cast = {}, nil, {}, {}, {}
+  local t = {
+    name = name,
+    log = function(s) said[#said + 1] = s end,
+    keep = function(k) kept = k return true end, kept = function() return kept end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = 7, rank = 1 } end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    move_to = function() return true end, approach = function() return true end,
+    tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
+    use_item = function(g) used[#used + 1] = g end,
+    cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0,
+                              range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+  }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  wb = setmetatable(t, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance stocks")
+  memory.woke, memory.inside = "used", true
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function obs_of(tick, guid, class, extra)
+  local o = { tick = tick, time = tick / 4, guid = guid, map = 34, x = 0, y = 0, z = 0, facing = 0,
+              health = 900, max_health = 900, power = 300, max_power = 1000, power_type = class == 1 and 1 or 0, base_mana = 300,
+              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+              auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+
+
+local function walk(ticks, at)
+  base("Ragdan")
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+  memory.stop, memory.phase = 3, "walk"
+  memory.on_map, memory.arrived = 33, 0
+  local gave
+  for tick = 1, ticks do
+    local x, y, left, moving = at(tick)
+    local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = x, y = y, z = 77, in_combat = false, moving = moving,
+                                                           move_remaining = left })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = x - 2, y = y, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0,
+                     level = 26, dead = false }
+    end
+    decide(o)
+    if not gave and has("no nearer to Razorclaw") then gave = tick end
+  end
+  return gave
+end
+
+-- 1. Pacing between two floors: there and back every twelve ticks, the
+-- route left 36 to 55 yards.
+local gave = walk(400, function(tick)
+  local leg = math.floor(tick / 12) % 2
+  local f = (tick % 12) / 12
+  local y = leg == 0 and 2233 - 14 * f or 2219 + 14 * f
+  return -181, y, 55 - 19 * f, true
+end)
+expect(gave and gave < 200, "pacing, the route left no shorter: given up in about thirty seconds", tostring(gave) .. " " .. table.concat(said, " | "))
+expect(has("walking, no nearer"), "and said as walking, not standing", has("no nearer") or "")
+
+-- 2. A long way round: the straight gap grows (away from the stop) while
+-- the route left shrinks: never given up.
+gave = walk(300, function(tick)
+  return -181 + 0.2 * tick, 2233 - 0.3 * tick, 140 - 0.4 * tick, true
+end)
+expect(not gave, "the long way round, the route shrinking: walked on", has("no nearer") or "")
+if bad > 0 then error("failed: " .. bad) end
