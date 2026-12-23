@@ -43,7 +43,7 @@ M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
 M.fire_potion = 13457
 
 -- A stop's marks: `fire`, he burns the ground; `fears`; `still`, once alone he
--- is fought as he stands, not turned from the raid nor stood behind.
+-- is fought as he stands, nobody goes round behind him.
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,

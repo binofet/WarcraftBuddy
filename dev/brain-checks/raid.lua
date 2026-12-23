@@ -517,6 +517,32 @@ do
   expect(not done("move"), "from far off nobody walks alone")
 end
 
+-- The tank who has him: raging out of a fear, then back to where he was brought.
+follower("Maldan", 1, { "Berserker Rage", "Defensive Stance", "Taunt" })
+do
+  local enemy, ME = "f130000000000001", "0000000000000001"
+  local h = include("data")
+  NAMES[901] = "Panic"
+  memory.phase, memory.begun, memory.anchor, memory.behind = "fight", true, { x = 1000, y = -900, z = -180 }, { x = 1000, y = -914, z = -180 }
+  memory.run = { n = 1, at = 0, down = {} }
+  auras[ME] = { { spell = 2, harmful = false, remaining = 0, stacks = 1 }, { spell = 901, harmful = true, remaining = 5, stacks = 1 } }
+  local function hit(tick)
+    memory.now = tick / 4
+    for _, n in ipairs({ "malmir", "venmir", "hoxmir", "tibmir", "sevmir" }) do hear(n, 409, 1000, -914, -180) end
+    local u = foe(1, ME, 800000, 11982)
+    u.x, u.y = 1030, -900
+    decide(look(tick, 1, { in_combat = true, x = 1030, y = -900, units = { u } }))
+  end
+  did = {}
+  for tick = 1, 3 do hit(tick) end
+  expect(done("cast", "Berserker Rage") ~= nil and not done("move"), "Berserker Rage out of the fear")
+  auras[ME] = { auras[ME][1] }
+  did = {}
+  for tick = 12, 16 do hit(tick) end
+  local m = done("move")
+  expect(m and m[1] == 1000, "then he is walked back to his spot", m and m[1])
+end
+
 -- The bridge refuses once: out of the door and in again.
 follower("Malmir", 11, {})
 do

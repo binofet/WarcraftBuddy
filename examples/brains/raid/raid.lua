@@ -312,22 +312,15 @@ local function hold(obs, foes, holds, tanks)
   local holder = boss and holds and holds[boss.guid]
   if boss and holder and data.role[holder] == "tank" then
     if holder == me then
-      -- Turn him from the raid, once: through to his far side, and stand there.
-      local back = not stop.still and (leading and memory.behind or not leading and memory.orders and memory.orders.behind)
+      -- He is held where he was brought: the raid goes round him, not he round
+      -- the raid. After a fear (his Panic) back to that spot before anything else.
+      if stop.fears and camp.known("Berserker Rage") and camp.aura(obs.guid, "Panic") and camp.press(obs, "Berserker Rage") then return true end
+      local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
-      local t = memory.turned
-      if t and (obs.tick < t.seen or obs.tick - t.seen > 40) then t = nil end   -- another try
-      if back and phase == "fight" and boss.target == obs.guid and boss.distance < 8 and not (t and t.guid == boss.guid) then
-        local dx, dy = boss.x - back.x, boss.y - back.y
-        local r = math.max(math.sqrt(dx * dx + dy * dy), 1)
-        t = { guid = boss.guid, at = obs.tick, seen = obs.tick, x = boss.x + dx / r * 4, y = boss.y + dy / r * 4, z = boss.z or obs.z }
-        memory.turned = t
-      end
-      if t then t.seen = obs.tick end
-      if t and t.guid == boss.guid and not t.done then
-        if obs.tick - t.at < 16 and not near(obs, t, 2) then go(obs, t) return true end
-        t.done = true
-        stand(obs)
+      if spot and phase == "fight" and not camp.aura(obs.guid, "Panic") then
+        if not near(obs, spot, 12) then memory.back = true end
+        if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
+        if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
       if not tank.raid(obs, boss) then combat.fight(obs, boss) end
       return true
@@ -451,10 +444,22 @@ local function specials(obs, foes)
       if s and s.fears and u.distance < 40 and camp.press(obs, "Tremor Totem") then memory.tremor = obs.tick return true end
     end
   end
+  -- One ward for each fear, the priests in turn, a second apart.
   if obs.class == 5 and camp.known("Fear Ward") then
     local guid = grouped()[data.leader]
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.fears then
+        guid = grouped()[memory.orders and memory.orders.holds and memory.orders.holds[u.guid] or ""] or guid
+      end
+    end
     local u = guid and allies.find(obs, guid)
-    if u and not u.dead and u.distance < 28 and not camp.aura(guid, "Fear Ward") and camp.press(obs, "Fear Ward", guid) then return true end
+    if u and not u.dead and u.distance < 28 and not camp.aura(guid, "Fear Ward") then
+      memory.bare = memory.bare and obs.tick >= memory.bare and obs.tick - memory.bare < 60 and memory.bare or obs.tick
+      if obs.tick - memory.bare >= math.max(HEALER - 1, 0) * 4 and camp.press(obs, "Fear Ward", guid) then return true end
+    else
+      memory.bare = nil
+    end
   end
   return false
 end
@@ -1066,6 +1071,7 @@ local function follow(obs, foes)
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
   if o.phase == "pull" or o.phase == "fight" then
+    if o.phase == "pull" and specials(obs, foes) then return end
     if role == "healer" and mend(obs, o) then return end
     local p = post(obs, o)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
