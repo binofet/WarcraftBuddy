@@ -26,6 +26,9 @@ struct Holdings {
   uint32_t damaged() const;
 };
 Holdings holdings(const World& world, uint64_t self);
+// A quiver, ammo pouch, soul bag or profession bag takes only its own kind of item, so its
+// empty slots are not room for a trade, loot or a purchase. Told once the item's data is known.
+void note_special_bag(uint32_t entry);
 
 struct LoggedQuest {
   uint8_t slot = 0;
