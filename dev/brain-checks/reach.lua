@@ -21,7 +21,8 @@ local function run(class_id, kit, how)
                      effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
     auras = function(g) if g == "me" and how.hold then return { { spell = how.hold, harmful = true } } end return {} end,
-    item = function() return nil end, channeling = function() return false end, attack = function() end, stop = function() pressed[#pressed + 1] = "stop" end, face_unit = function(g) pressed[#pressed + 1] = "face " .. g end, combo_points = function() return 0 end,
+    item = function() return nil end, channeling = function() return false end, attack = function() end, stop = function() pressed[#pressed + 1] = "stop" end, face_unit = function(g) pressed[#pressed + 1] = "face " .. g end,
+    approach = function(g) if how.walks then pressed[#pressed + 1] = "approach " .. g end end, combo_points = function() return 0 end,
     sight = function(g, y, z)
       if z then if how.spot then return how.spot(g, y, z) end return true end
       if how.sight then return how.sight[g] end return true
@@ -104,4 +105,7 @@ p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 26, side = 0.3, tic
 expect(not p:find("Lightning Bolt", 1, true) and p:find("Shock", 1, true), "a player at 26 of 30 yd moving across: shocks, no Lightning Bolt", p)
 p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 28, away = -0.5, ticks = 8 })
 expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player at 28 yd coming at us: Lightning Bolt", p)
+-- Held for where it is going, nothing else to press: walk in, never stand.
+p = run(7, { "Lightning Bolt" }, { casts = { ["Lightning Bolt"] = 2.5 }, d = 26, side = 0.3, ticks = 3, walks = true })
+expect(p:find("approach foe", 1, true) ~= nil and not p:find("Lightning Bolt", 1, true), "only a long cast, held at a player at the edge: walks in", p)
 if bad > 0 then error("failed: " .. bad) end
