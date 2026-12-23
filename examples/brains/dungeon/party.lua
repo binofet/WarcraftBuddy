@@ -436,6 +436,23 @@ local function expected(obs, all)
   return list
 end
 
+-- Companions on dungeon/escort.lua say nothing over the bus: their party
+-- frames stand in for it. Who is in view is on our map; one out of view keeps
+-- the map last known. Role by class, while they are in sight.
+local function hear_frames(obs)
+  for _, m in ipairs(obs.party) do
+    local name = string.lower(m.name or "")
+    local h = memory.heard[name] or {}
+    local unit = m.unit and obs.units[m.unit]
+    if m.online and name ~= "" then
+      if leading and not h.dead and m.dead and h.map == here.map then count("deaths") end
+      memory.heard[name] = { time = obs.time, map = (m.in_view or not h.map) and obs.map or h.map,
+                             role = unit and unit.class and (data.roles[unit.class] == "tank" and "damage" or data.roles[unit.class]) or h.role or "damage",
+                             dead = m.dead, busy = m.guid and camp.aura(m.guid, "Drink") and true or false, close = true, frames = true }
+    end
+  end
+end
+
 local function member(obs, name)
   for _, m in ipairs(obs.party) do if string.lower(m.name) == name then return m end end
 end
@@ -960,6 +977,15 @@ local function clear(obs, foes, goal)
     return
   end
   if not goal and stop and doors(obs) then return end
+  if not stop and party.once then   -- a player's own copy: the run ends here
+    if not memory.run.done then
+      finish_run(obs)
+      memory.run.done = true
+    end
+    memory.waited = obs.tick
+    set_phase(obs, "ready")
+    return combat.upkeep(obs)
+  end
   if not stop then
     set_phase(obs, "leave")
     return through(obs, here.exit, here.stops[1])
@@ -1322,7 +1348,17 @@ function decide(obs)
   end
   if leading then
     if obs.dead or obs.ghost then
-      if obs.map == here.map and not memory.died then count("wipes") end   -- without its tank the party falls back too
+      if obs.map == here.map and not memory.died then
+        count("wipes")   -- without its tank the party falls back too
+        -- The second time at the same place (fifty yards), the party holds
+        -- there once it is back up, until told to go on.
+        local last = memory.fell_at
+        if party.escort and last and last.map == obs.map and field.gap(last, obs) < 50 then
+          memory.halt = true
+          say(obs, string.format("second wipe at %.0f %.0f %.0f: holding after this, go to carry on", obs.x, obs.y, obs.z))
+        end
+        memory.fell_at = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
+      end
       memory.fighting, memory.target = nil, nil
       set_phase(obs, "down")
     elseif memory.phase == "down" then
@@ -1340,6 +1376,15 @@ function decide(obs)
   memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
   local foes = field.engaged(obs, field.ours(obs))
+  if leading and party.escort then hear_frames(obs) end
+  -- Held after a second wipe at one place: we defend ourselves, nothing more.
+  if leading and memory.halt then
+    if #foes > 0 then return tank_fight(obs, foes) end
+    memory.waited = obs.tick
+    if obs.moving then wb.stop() end
+    if obs.tick % 1200 == 0 then say(obs, "holding after two wipes at one place") end
+    return combat.upkeep(obs)
+  end
   if leading then lead(obs, foes) else follow(obs, foes, role) end
 end
 
@@ -1385,7 +1430,7 @@ end
 
 function on_input(text)
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
-  elseif text == "go" then memory.resting_order = nil
+  elseif text == "go" then memory.resting_order, memory.halt = nil, nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
   elseif text == "shop" then   -- to anyone: go to the smith again now, even if just there

@@ -247,4 +247,39 @@ on_roll("f140000000000c01", 2, 5000, 15)
 decide(obs(2601, {}, away))
 expect(votes() == "greed", "no enchanting: greed", votes())
 
+-- Instance doors (instances.lua): Blackrock Depths, area trigger 1466 outside
+-- on map 0. A ghost whose body shows at the door goes in through it; so does
+-- one whose leader was last seen beside it and is gone.
+local function moved_to_door()
+  for _, a in ipairs(acts) do
+    if a[1] == "move" and math.abs(a[2] + 7176.6) < 1 and math.abs(a[3] + 937.7) < 1 then return true end
+  end
+  return false
+end
+for k in pairs(inc) do inc[k] = nil end
+memory = { leader = "stonehoof" }
+assert(loadfile(BRAINS .. "/dungeon/escort.lua"))()
+acts = {}
+local function outside(t)
+  local o = obs(t, {}, party)
+  o.map, o.x, o.y, o.z = 0, -7215, -925, 168
+  return o
+end
+for t = 3000, 3040 do
+  local o = outside(t)
+  o.ghost = true
+  o.corpse = { x = -7180, y = -935, z = 170, distance = 36, same_map = true, wait = 0 }
+  decide(o)
+end
+expect(moved_to_door(), "a ghost whose body lies at an instance door goes through the door", #acts)
+memory = { leader = "stonehoof", last = { x = -7182, y = -934, z = 170, map = 0 } }
+acts = {}
+local gone = { { guid = LEAD, name = "Stonehoof", is_leader = true, online = true, in_view = false } }
+for t = 3100, 3110 do
+  local o = outside(t)
+  o.party = gone
+  decide(o)
+end
+expect(moved_to_door(), "the leader last seen at an instance door and gone: through it after him", #acts)
+
 if bad > 0 then error("failed: " .. bad) end
