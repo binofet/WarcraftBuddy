@@ -258,7 +258,7 @@ local function dead(obs, orders)
   if raise.offered(obs) then return end
   if not obs.ghost then
     local told = orders and orders.phase == "wipe" or leading and memory.phase == "wipe"
-    if (told or (not orders and not leading and obs.tick - d.tick > 1200)) and obs.tick % 8 == 0 then wb.release() end
+    if (told or (not orders and not leading and obs.tick - d.tick > 7200)) and obs.tick % 8 == 0 then wb.release() end
     return
   end
   -- A ghost: back to the door; the portal gives the body back.
