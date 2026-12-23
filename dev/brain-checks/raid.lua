@@ -799,15 +799,29 @@ do
   new("Maltok", 8, { "Frostbolt" })
   local m = against("Maltok", 8, -856, "m1", 1, 6)
   expect(m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 31 ^ 2, "a mage goes beyond his bursts", m and m[1] .. " " .. m[2])
-  expect(not against("Maltok", 8, -844, "m1", 30, 60) and struck > 0, "and casts from there", struck)
-  against("Maltok", 8, -844, "m7", 61, 70)
+  expect(not against("Maltok", 8, -843.2, "m1", 30, 60) and struck > 0, "and casts from there", struck)
+  against("Maltok", 8, -843.2, "m7", 61, 70)
   expect(struck == 0, "no blow while he is at one who is no tank", struck)
-  against("Maltok", 8, -844, "m7", 71, 100)
+  against("Maltok", 8, -843.2, "m7", 71, 100)
   expect(struck > 0, "for six seconds at most", struck)
   new("Malmir", 5, { "Dispel Magic" })
   auras[boss] = { { spell = 19714, harmful = false, remaining = 20, stacks = 1 } }
   against("Malmir", 5, -847, "m1", 1, 8)
   expect(done("cast", "Dispel Magic"), "a priest takes his magic off him")
+  -- From the band a mage casts at once; refused for range it goes a yard in.
+  new("Maltok", 8, { "Frostbolt" })
+  local at
+  include("combat").fight = function(o, u) struck = struck + 1 at = u.distance end
+  expect(not against("Maltok", 8, -843.2, "m1", 1, 8) and struck > 0 and at < 26, "from 32.8 yards it casts and does not walk in", at)
+  local was = look
+  look = function(t, c, more) more.presses = { { spell = 1, stage = "failed", reason = 97, age = 0.2 } } return was(t, c, more) end
+  local w = against("Maltok", 8, -843.2, "m1", 20, 21)
+  look = was
+  local far = w and math.sqrt((w[1] - 1000) ^ 2 + (w[2] + 876) ^ 2)
+  expect(far and far > 31.4 and far < 32, "refused for range, a yard in", far)
+  w = against("Maltok", 8, -830, "m1", 60, 62)
+  far = w and math.sqrt((w[1] - 1000) ^ 2 + (w[2] + 876) ^ 2)
+  expect(far and far > 31 and far < 34, "from too far it comes into the band, no nearer", far)
   -- The one beside him is freed of the curse before the one beside the mage.
   new("Maltok", 8, { "Remove Curse", "Frostbolt" })
   auras = { m1 = { { spell = 900, harmful = true, stacks = 1 } } }

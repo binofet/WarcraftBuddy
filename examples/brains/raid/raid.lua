@@ -878,6 +878,7 @@ local BLADES = { [1] = true, [4] = true }
 -- (13:32: 800 to 1,700 to each near him every 4.6 seconds, on eight tanks and
 -- all the blades.) His tank and the second stay; the other tanks keep out; blades
 -- go out at six tenths of their health and in again at nine.
+local band
 local function wide(obs, foes, orders)
   local boss, s = alone_with(foes)
   if not boss or not s.wide then return false end
@@ -905,6 +906,7 @@ local function wide(obs, foes, orders)
   end
   local dx, dy = obs.x - boss.x, obs.y - boss.y
   local d = math.sqrt(dx * dx + dy * dy)
+  if not waits and role ~= "healer" then return band(obs, boss, d, math.atan2(dy, dx)) end
   local w = memory.wide
   if w and (obs.tick < w.tick or obs.tick - w.tick > 24) then w = nil memory.wide = nil end
   if w and (near(obs, w, 3) or d > s.wide + 1) then memory.wide = nil stand(obs) return waits end
@@ -917,6 +919,43 @@ local function wide(obs, foes, orders)
   -- Closed that way: what can be done from here is done, until the next look.
   if obs.tick - w.tick > 8 and not obs.moving then return false end
   go(obs, w)
+  return true
+end
+
+-- Who shoots or casts stands out of his burst (30 yards and our own body) and
+-- still in reach of a spell of thirty, which is measured between the bodies:
+-- 32 to 33.6. The class files walk in to 22 to cast, and this sent them out
+-- again: a mage cast 3% of its last minute and stood in the bursts (13:57).
+-- "Out of range" (97) from there: a yard nearer.
+local EDGE = 32.7
+band = function(obs, boss, d, angle)
+  local edge = memory.edge or EDGE
+  local seen = memory.edge_seen
+  if not seen or obs.tick < seen or obs.tick - seen >= 8 then
+    for _, p in ipairs(obs.presses or {}) do
+      if p.stage == "failed" and p.reason == 97 and (p.age or 9) < 1 and d > 29 and d < edge + 1 then
+        edge, memory.edge_seen = math.max(edge - 1, 29), obs.tick
+        say(obs, string.format("out of range %.1f yards from him, in to %.1f", d, edge))
+        break
+      end
+    end
+  end
+  memory.edge = edge
+  local b = memory.band
+  if b and (obs.tick < b.tick or obs.tick - b.tick > 24) then b = nil end
+  local ok = d > edge - 0.7 and d < edge + 0.9
+  if ok and (not b or math.abs(d - edge) < 0.5 or not obs.moving) then
+    if b or obs.moving then stand(obs) end
+    memory.band = nil
+    return false
+  end
+  if b and obs.tick - b.tick > 8 and not obs.moving then memory.band = b return false end   -- closed that way
+  if not b or (b.bx - boss.x) ^ 2 + (b.by - boss.y) ^ 2 > 4 then
+    if d < edge then angle = angle + (place_in(data.members, me) % 3 - 1) * 0.2 end
+    b = { x = boss.x + edge * math.cos(angle), y = boss.y + edge * math.sin(angle), z = obs.z, bx = boss.x, by = boss.y, tick = obs.tick }
+  end
+  memory.band = b
+  go(obs, b)
   return true
 end
 
@@ -1002,6 +1041,8 @@ local function fight(obs, foes, orders)
     return true
   end
   if memory.going then stand(obs) end
+  -- From the band he is in reach: the class files would walk in first.
+  if lone and stop.wide and target.guid == lone.guid and memory.edge and target.distance > 20 and target.distance < 34.5 then target.distance = 21 end
   combat.fight(obs, target)
   return true
 end
