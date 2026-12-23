@@ -1785,6 +1785,11 @@ end
 
 -- The next crumb of the leader's trail to make for: a few past the one
 -- nearest us. Nil when no crumb is within 40 yards.
+-- Only a crumb with a short way to it will do: the farthest of the nine
+-- ahead of the nearest whose path is at most twice the straight line (dga
+-- 06:28-06:38, the ship after VanCleef: 40-170 yards from the leader, and
+-- every plan 360-1300 yards). Chosen at most every two seconds; nil and
+-- why when there is none.
 local function trail_step(obs)
   local t = memory.lead_trail or {}
   local best, bd
@@ -1792,10 +1797,23 @@ local function trail_step(obs)
     local d = (t[i].x - obs.x) ^ 2 + (t[i].y - obs.y) ^ 2
     if not bd or d < bd then best, bd = i, d end
   end
-  if not best or bd > 1600 then return nil end
-  local j = math.min(best + 3, #t)
-  if near(obs, t[j], 3) and j < #t then j = j + 1 end
-  return t[j]
+  if not best or bd > 1600 then return nil, "no crumb of the leader's trail within 40 yards" end
+  local pick = memory.trail_pick
+  if pick and obs.tick >= pick.tick and obs.tick - pick.tick < 8 then
+    if not pick.at then return nil, pick.why end
+    if not near(obs, pick.at, 3) then return pick.at end
+  end
+  for j = math.min(#t, best + 8), best, -1 do
+    local c = t[j]
+    local straight = math.sqrt((c.x - obs.x) ^ 2 + (c.y - obs.y) ^ 2)
+    local path = straight >= 3 and rawget(wb, "path") and wb.path(c.x, c.y, c.z)
+    if path and path.length and path.length <= 2 * straight + 5 then
+      memory.trail_pick = { tick = obs.tick, at = c }
+      return c
+    end
+  end
+  memory.trail_pick = { tick = obs.tick, why = "no short way onto the leader's trail" }
+  return nil, memory.trail_pick.why
 end
 
 -- A walk many times longer than the way to the leader goes round, not to
@@ -1822,11 +1840,16 @@ local function trail_guard(obs, foes, st, leader, orders)
     t = { since = obs.tick }
     memory.trailing = t
   end
-  local step = trail_step(obs)
+  local step, why = trail_step(obs)
   if not step then
-    wb.log("long way: no crumb of the leader's trail within 40 yards; left to the usual way")
-    memory.trailing, memory.trail_failed = nil, obs.tick
-    return false
+    -- Better to stand than to walk the long way into the packs: the leader
+    -- comes within 12 yards, or after 40 s the usual way is tried again.
+    if obs.moving then wb.stop() end
+    if not t.said then
+      t.said = true
+      wb.log("long way: " .. why .. "; standing until the leader is near")
+    end
+    return true
   end
   go(obs, step)
   return true
