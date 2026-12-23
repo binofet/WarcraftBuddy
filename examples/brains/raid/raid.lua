@@ -629,7 +629,7 @@ local function drink_fire(obs, foes)
   local hot = 0
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
-    if s and s.fire then hot = MANY elseif data.fireproof[u.entry] then hot = hot + 1 end
+    if s and (s.fire or s.hot) then hot = MANY elseif data.fireproof[u.entry] then hot = hot + 1 end
   end
   if role == "tank" and hot >= MANY and #foes == 1 then return false end   -- its one potion is stoneshield (raid/buffs.lua)
   if hot < MANY or obs.casting_spell or camp.aura(obs.guid, "Fire Protection") then return false end
@@ -767,7 +767,7 @@ local function clear_off(obs, foes)
   end
   if not c or obs.tick < c.tick or obs.tick - c.tick > 40 then
     count("cleared_off")
-    c = { tick = obs.tick, turn = 0, x = obs.x, y = obs.y }
+    c = { tick = obs.tick, turn = place_in(data.members, me) % 3, x = obs.x, y = obs.y }
     memory.clearing_off = c
   elseif obs.tick - c.tick >= 8 and (obs.x - c.x) ^ 2 + (obs.y - c.y) ^ 2 < 9 then
     c.tick, c.turn, c.x, c.y = obs.tick, c.turn + 1, obs.x, obs.y
@@ -782,8 +782,44 @@ local function clear_off(obs, foes)
   return true
 end
 
+-- Priests and shamans: a boss's own magic off him.
+local function strip(obs, foes)
+  local name = obs.class == 5 and "Dispel Magic" or obs.class == 7 and "Purge"
+  if not name or not camp.known(name) then return false end
+  for _, u in ipairs(foes) do
+    if is_boss(u.entry) and u.distance < 30 then
+      for _, a in ipairs(wb.auras(u.guid) or {}) do
+        if data.strip[a.spell] then return camp.press(obs, name, u.guid) end
+      end
+    end
+  end
+  return false
+end
+-- One whose bursts reach far (Shazzrah): spells and healing from beyond them.
+local BLADES = { [1] = true, [4] = true }
+local function wide(obs, foes, tanks)
+  local boss, s = alone_with(foes)
+  if not boss or not s.wide or role == "tank" or BLADES[obs.class] or role ~= "healer" and obs.class == 7 then return false end
+  local dx, dy = obs.x - boss.x, obs.y - boss.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  local w = memory.wide
+  if w and (obs.tick < w.tick or obs.tick - w.tick > 24) then w = nil memory.wide = nil end
+  if w and (near(obs, w, 3) or d > s.wide + 1) then memory.wide = nil stand(obs) return false end
+  if not w then
+    if d >= s.wide - 1 then return false end
+    local angle = d < 1 and place_in(data.members, me) or math.atan2(dy, dx) + (place_in(data.members, me) % 3 - 1) * 0.35
+    w = { x = boss.x + (s.wide + 2) * math.cos(angle), y = boss.y + (s.wide + 2) * math.sin(angle), z = obs.z, tick = obs.tick }
+    memory.wide = w
+  end
+  -- Closed that way: what can be done from here is done, until the next look.
+  if obs.tick - w.tick > 8 and not obs.moving then return false end
+  go(obs, w)
+  return true
+end
+
 local function fight(obs, foes, orders)
   if clear_off(obs, foes) then return true end
+  if orders.phase == "fight" and (strip(obs, foes) or wide(obs, foes)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
@@ -832,6 +868,11 @@ local function fight(obs, foes, orders)
     local p = post(obs, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return true
+  end
+  -- He blinked and forgot his tank: no blow until one has him, three seconds at most.
+  if lone and stop.wide then
+    if held then memory.loose = nil else memory.loose = memory.loose or obs.tick end
+    if memory.loose and obs.tick - memory.loose < 12 then stand(obs) return true end
   end
   -- It bursts as it dies: those with blades step back and spells finish it.
   if data.apart[target.entry] and (obs.class == 1 or obs.class == 4 or obs.class == 7 and not camp.known("Lightning Bolt")) and

@@ -764,6 +764,42 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
 end
 
+-- Shazzrah: spells from beyond his bursts, no blow while he is at one who is no tank, his magic taken off.
+do
+  local boss = "f130000000000001"
+  local struck
+  local function against(who, class, y, on, from, to)
+    did, struck = {}, 0
+    for tick = from, to do
+      memory.now = tick / 4 order("fight", boss)
+      local u = foe(1, on, 800000, 12264)
+      u.x, u.y, u.distance = 1000, -876, math.abs(y + 876)
+      decide(look(tick, class, { in_combat = true, x = 1000, y = y, units = { u } }))
+    end
+    return done("move")
+  end
+  local function new(who, class, spells)
+    follower(who, class, spells)
+    include("combat").fight = function() struck = struck + 1 end
+    members = { { guid = "m1", name = "Maldan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 25, x = 1000, y = -872, z = -180 },
+                { guid = "m7", name = "Malbel", online = true, in_view = true, health = 4000, max_health = 4000, distance = 25, x = 1002, y = -870, z = -180 } }
+    wb.roster = function() return { raid = true, members = members } end
+  end
+  new("Maltok", 8, { "Frostbolt" })
+  local m = against("Maltok", 8, -856, "m1", 1, 6)
+  expect(m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 31 ^ 2, "a mage goes beyond his bursts", m and m[1] .. " " .. m[2])
+  expect(not against("Maltok", 8, -844, "m1", 30, 60) and struck > 0, "and casts from there", struck)
+  against("Maltok", 8, -844, "m7", 61, 70)
+  expect(struck == 0, "no blow while he is at one who is no tank", struck)
+  against("Maltok", 8, -844, "m7", 71, 90)
+  expect(struck > 0, "for three seconds at most", struck)
+  new("Malmir", 5, { "Dispel Magic" })
+  auras[boss] = { { spell = 19714, harmful = false, remaining = 20, stacks = 1 } }
+  against("Malmir", 5, -847, "m1", 1, 8)
+  expect(done("cast", "Dispel Magic"), "a priest takes his magic off him")
+  auras[boss] = nil
+end
+
 -- A Firesworn near its end: the warrior steps back, the mage finishes it.
 for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
   for _, part in ipairs({ 0.5, 0.08 }) do

@@ -29,8 +29,13 @@ M.together = { [11671] = true }
 -- Taken off before any healing: Impending Doom, two thousand after ten seconds
 -- (five fell to it together ten seconds after Lucifron was dead).
 -- And Gehennas' Curse: three quarters less healing.
--- Shazzrah's: twice the magic damage taken.
-M.deadly = { [19702] = true, [19716] = true, [19713] = true }
+-- Shazzrah's: twice the magic damage taken. Geddon's Ignite Mana: the mana
+-- burns away and the health with it.
+M.deadly = { [19702] = true, [19716] = true, [19713] = true, [19659] = true }
+
+-- A boss's own magic that priests and shamans take off him (Shazzrah's Magic
+-- Grounding: less magic damage taken).
+M.strip = { [19714] = true }
 
 -- On us while we stand where it burns: out at once, no second look.
 M.ground = { ["Rain of Fire"] = true }
@@ -59,7 +64,8 @@ M.fire_potion = 13457
 
 -- A stop's marks: `clear`, so many yards short of him we stand and kill what
 -- walks by or stands about before going in, but what is within `own` yards of
--- him (40 unless told), which comes with him; `fire`, he burns the ground; `fears`; `still`, once alone he
+-- him (40 unless told), which comes with him; `wide`, spells
+-- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
 M.instances = {
   mc = {
@@ -84,9 +90,9 @@ M.instances = {
       -- Eight Firesworn with him; each bursts where it dies.
       { boss = 12057, name = "Garr", still = true, clear = 90, x = 691.0, y = -498.4, z = -214.3 },
       -- Alone. Blinks into the raid and bursts there; his tank fetches him.
-      { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, x = 587.3, y = -802.0, z = -205.2 },
+      { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, wide = 31, x = 587.3, y = -802.0, z = -205.2 },
       -- Walks about. Living Bomb on one of us, Inferno about himself.
-      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, x = 747.5, y = -981.7, z = -178.4 },
+      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, hot = true, x = 747.5, y = -981.7, z = -178.4 },
     },
   },
 }
