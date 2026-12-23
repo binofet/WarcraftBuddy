@@ -110,6 +110,18 @@ expect(memory.target == two.guid, "until it is well below the next", memory.targ
 two.health = 50000
 for tick = 107, 108 do inside(tick, { one, two }, { in_combat = true }) end
 expect(memory.target == one.guid, "then the next", memory.target)
+-- Each death is told once, for the stream's footer, a second one of the same body not.
+do
+  two.dead, two.health = true, 0
+  for tick = 109, 110 do inside(tick, { one, two }, { in_combat = true }) end
+  two.dead, two.health = false, 60000
+  for tick = 111, 112 do inside(tick, { one, two }, { in_combat = true }) end
+  two.dead, two.health = true, 0
+  for tick = 113, 114 do inside(tick, { one, two }, { in_combat = true }) end
+  local n = 0
+  for _, t in ipairs(said) do if string.find(t, "killed foe5", 1, true) then n = n + 1 end end
+  expect(n == 1 and memory.run.kills == 1, "a death is told once", n)
+end
 
 -- Held: the old order is gone, and few inside do not go on.
 do

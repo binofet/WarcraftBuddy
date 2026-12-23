@@ -571,7 +571,13 @@ local function tally(obs)
   for _, u in ipairs(obs.units) do
     if u.dead and memory.fought[u.guid] then
       memory.fought[u.guid] = nil
-      count("kills")
+      -- Once each: a Core Hound may stand up and die again.
+      memory.run.killed = memory.run.killed or {}
+      if not memory.run.killed[u.guid] then
+        memory.run.killed[u.guid] = true
+        count("kills")
+        say(obs, "killed " .. (u.name or "something"))   -- read by the stream's footer
+      end
       local s = is_boss(u.entry)
       if s and not memory.run.down[u.entry] then
         memory.run.down[u.entry] = true
