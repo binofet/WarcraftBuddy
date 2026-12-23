@@ -3256,6 +3256,24 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "quests") return quests_text();
   if (verb == "dialog") return dialog_text();
+  if (verb == "gearset") {
+    // gearset <index 0-9> <name> [icon]: saves what is worn now as one of the game client's
+    // equipment sets (the Equipment Manager on the character pane), replacing that index.
+    auto [index_text, tail] = split(rest);
+    auto [set_name, icon] = split(tail);
+    if (index_text.empty() || set_name.empty() || set_name.size() > 16) return "usage: gearset <index 0-9> <name> [icon]\n";
+    uint32_t index = static_cast<uint32_t>(strtoul(std::string(index_text).c_str(), nullptr, 10));
+    if (index > 9) return "usage: gearset <index 0-9> <name> [icon]\n";
+    if (state_ != State::in_world || !conn_) return "not in world\n";
+    uint64_t worn[19] = {};
+    for (const HeldItem& item : holdings(world_, self_.guid).items)
+      if (item.worn()) worn[item.slot] = item.guid;
+    Writer w(256);
+    write_packed_guid(w, 0);   // A new set; the server replaces whatever held this index.
+    w.u32(index).cstr(set_name).cstr(icon.empty() ? std::string_view("INV_Chest_Plate04") : icon);
+    for (uint64_t guid : worn) write_packed_guid(w, guid);
+    return sent(conn_->send(op::CMSG_EQUIPMENT_SET_SAVE, w));
+  }
   if (verb == "use" || verb == "equip" || verb == "sell") {
     uint64_t guid = 0;
     if (!item_arg(rest, &guid)) return "usage: " + std::string(verb) + " <item guid | item id held>" + (verb == "equip" ? " [worn slot 0-18]" : "") + "\n";
