@@ -41,7 +41,8 @@ M.strip = { [19714] = true }
 M.ground = { ["Rain of Fire"] = true }
 
 -- On one of us, and it bursts among all near (Living Bomb): away from the rest.
-M.bomb = { [20475] = true }
+-- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
+M.bomb = { [20475] = true, [18173] = true, [23620] = true }
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
@@ -49,7 +50,8 @@ M.burst = { [19695] = 24, [20478] = 30 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
-M.calmed = { [19451] = true }
+-- Flamegor's and Chromaggus' are called so too (23342, 23128).
+M.calmed = { [19451] = true, [23342] = true, [23128] = true }
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
@@ -67,7 +69,8 @@ M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 
 -- `aside`: how far from where their master is fought they are held.
 M.aside = 40      -- his Trust reaches 30 (20553)
 -- What piles up on a boss's tank, and at how many another takes him.
-M.swap = { ["Magma Splash"] = 5 }
+-- Shadow of Ebonroc: every blow at who has it heals him, eight seconds.
+M.swap = { ["Magma Splash"] = 5, ["Shadow of Ebonroc"] = 1 }
 M.leave = { [11672] = true }
 
 -- These burst as they die (Firesworn): one at a time, no rain on them all.
