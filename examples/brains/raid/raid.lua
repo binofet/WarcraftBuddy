@@ -572,8 +572,36 @@ local function crowd(obs, foes, tanks)
   return true
 end
 
+-- A hunter's bow or gun: the better one in the bags goes on, and what fits it
+-- is loaded at once. (Until 13:00, 23 Dec 2026, four of five shot with a
+-- weapon of the first level.) One it cannot use is tried twice.
+local function arm(obs)
+  if obs.class ~= 3 or not data.role[me] or obs.in_combat or obs.tick % 8 ~= 1 then return false end
+  local on, best, most
+  memory.armed_try = memory.armed_try or {}
+  for _, item in ipairs(camp.holdings(obs)) do
+    if item.worn and item.slot == 17 then on = item end
+  end
+  most = on and (wb.item(on.entry) or {}).dps or 0
+  if memory.shooter ~= (on and on.entry) then memory.shooter, memory.ammo_at = on and on.entry, nil end
+  for _, item in ipairs(camp.holdings(obs)) do
+    local kind = item.inventory_type
+    if not item.worn and (kind == 15 or kind == 26) and (item.required_level or 0) <= obs.level and
+       ((item.max_durability or 0) == 0 or item.durability > 0) and (memory.armed_try[item.guid] or 0) < 2 then
+      local facts = wb.item(item.entry)
+      if facts and facts.class == 2 and facts.subclass ~= 19 and (facts.dps or 0) > most * 1.03 then best, most = item, facts.dps end   -- 19: a wand
+    end
+  end
+  if not best then return false end
+  memory.armed_try[best.guid] = (memory.armed_try[best.guid] or 0) + 1
+  wb.equip(best.guid, 17)
+  return true
+end
+
 -- Fire resistance, worn and drunk (data.fire_gear, data.fire_potion).
 local function dress(obs)
+  -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
+  if arm(obs) or data.role[me] and camp.room(obs) then return true end
   if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
   memory.fire_tried = memory.fire_tried or {}
   for _, want in ipairs(data.fire_gear) do

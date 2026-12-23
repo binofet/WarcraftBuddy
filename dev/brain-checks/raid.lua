@@ -688,6 +688,29 @@ do
   expect(memory.run.n == 2 and memory.run.down[11982] and not memory.cleared, "a new try knows who is dead")
 end
 
+-- A hunter puts on the better bow handed to it, not a wand, and only out of combat.
+follower("Malbel", 3, {})
+do
+  local put, worn = {}, "g1"
+  local kinds = { [2504] = { class = 2, subclass = 2, dps = 3.3 }, [11628] = { class = 2, subclass = 2, dps = 34 }, [5069] = { class = 2, subclass = 19, dps = 80 } }
+  local item, items = wb.item, wb.items
+  wb.item = function(e) return kinds[e] or item(e) end
+  wb.items = function()
+    local t = {}
+    for i, e in ipairs({ 2504, 11628, 5069 }) do
+      t[i] = { entry = e, guid = "g" .. i, worn = worn == "g" .. i, slot = worn == "g" .. i and 17 or 30, bag = 255, count = 1, quality = 2,
+               inventory_type = e == 5069 and 26 or 15, durability = 20, max_durability = 20, required_level = 1, sell_price = 500 }
+    end
+    return t
+  end
+  wb.equip = function(g, slot) put[#put + 1] = g worn = g return true end
+  for tick = 1, 20 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 3, { in_combat = true })) end
+  expect(#put == 0, "no change of weapon in a fight", #put)
+  for tick = 21, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 3, {})) end
+  expect(#put == 1 and put[1] == "g2", "the better bow goes on, once", table.concat(put, " "))
+  wb.item, wb.items = item, items
+end
+
 -- A Firesworn near its end: the warrior steps back, the mage finishes it.
 for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
   for _, part in ipairs({ 0.5, 0.08 }) do
