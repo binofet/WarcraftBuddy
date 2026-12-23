@@ -41,6 +41,8 @@ M.fireproof = { [11669] = true }
 M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
 M.fire_potion = 13457
 
+-- A stop's marks: `fire`, he burns the ground; `fears`; `still`, once alone he
+-- is fought as he stands, not turned from the raid nor stood behind.
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -53,10 +55,10 @@ M.instances = {
     outside = { map = 0, door = { x = -7512.2, y = -1034.8, z = 177.2 }, meet = { x = -7538.5, y = -1063.5, z = 181.0 } },
     -- Trigger 2886, the Molten Bridge at the far end of Blackrock Depths,
     -- twenty yards across: whoever is near it walks in.
-    bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 } },
+    bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 }, back = { x = 1118.0, y = -461.5, z = -102.8 } },
     exit = { x = 1115.2, y = -463.0, z = -95.0 },
     stops = {
-      { boss = 12118, name = "Lucifron", x = 1037.0, y = -986.3, z = -181.5 },
+      { boss = 12118, name = "Lucifron", still = true, x = 1037.0, y = -986.3, z = -181.5 },
       { boss = 11982, name = "Magmadar", fire = true, fears = true, x = 1144.6, y = -1020.5, z = -185.7 },
     },
   },

@@ -282,8 +282,59 @@ local function kill_order(foes)
 end
 
 -- A tank's part: the enemy it was given, else one that is on somebody who is no tank.
+-- A boss alone: one tank has him, the one the leader named, and nobody else
+-- taunts. (Magmadar, 11:34: eight taunted in turn, and he turned to each.)
+local function alone_with(foes)
+  local s = #foes == 1 and is_boss(foes[1].entry)
+  if s then return foes[1], s end
+end
+local function where(obs, guid)
+  if guid == obs.guid then return obs end
+  local u = guid and allies.find(obs, guid)
+  return u and u.x and u or nil
+end
+-- The second tank: the first living one in the list that is not `holder`.
+local function second(obs, holder)
+  local have = grouped()
+  have[me] = "me"
+  for _, t in ipairs(data.tanks) do
+    local h = memory.heard and memory.heard[t]
+    local u = have[t] and t ~= me and allies.find(obs, have[t])
+    if t ~= holder and have[t] and not (u and u.dead) and not (h and h.dead) then return t end
+  end
+end
 local function hold(obs, foes, holds, tanks)
   local mine
+  local boss, stop = alone_with(foes)
+  local holder = boss and holds and holds[boss.guid]
+  if boss and holder and data.role[holder] == "tank" then
+    if holder == me then
+      -- Turn him from the raid, once: through to his far side, and stand there.
+      local back = not stop.still and (leading and memory.behind or not leading and memory.orders and memory.orders.behind)
+      local phase = leading and memory.phase or memory.orders and memory.orders.phase
+      local t = memory.turned
+      if t and (obs.tick < t.seen or obs.tick - t.seen > 40) then t = nil end   -- another try
+      if back and phase == "fight" and boss.target == obs.guid and boss.distance < 8 and not (t and t.guid == boss.guid) then
+        local dx, dy = boss.x - back.x, boss.y - back.y
+        local r = math.max(math.sqrt(dx * dx + dy * dy), 1)
+        t = { guid = boss.guid, at = obs.tick, seen = obs.tick, x = boss.x + dx / r * 4, y = boss.y + dy / r * 4, z = boss.z or obs.z }
+        memory.turned = t
+      end
+      if t then t.seen = obs.tick end
+      if t and t.guid == boss.guid and not t.done then
+        if obs.tick - t.at < 16 and not near(obs, t, 2) then go(obs, t) return true end
+        t.done = true
+        stand(obs)
+      end
+      if not tank.raid(obs, boss) then combat.fight(obs, boss) end
+      return true
+    end
+    -- He is at one who is no tank, two seconds and more: the second takes him.
+    if tanks[boss.target] then memory.stray = nil else memory.stray = memory.stray or obs.tick end
+    local spare = not (memory.stray and obs.tick - memory.stray >= 8 and second(obs, holder) == me)
+    if not tank.raid(obs, boss, spare) then combat.fight(obs, boss) end
+    return true
+  end
   for guid, name in pairs(holds or {}) do
     if name == me then
       local u = find(foes, guid)
@@ -495,6 +546,49 @@ local function drink_fire(obs, foes)
   return false
 end
 
+-- Our place at a boss alone, by where he looks (at his tank): blows from
+-- behind; the rest on two rings, from one flank round the back to the other,
+-- each at its own angle. True while we walk there.
+local function turn_of(boss, p, front)   -- the angle from his front, 0 .. pi
+  local d = math.abs(math.atan2(p.y - boss.y, p.x - boss.x) - front) % (2 * math.pi)
+  return d > math.pi and 2 * math.pi - d or d
+end
+local function front_of(obs, boss)
+  local t = where(obs, boss.target)
+  if t and t ~= obs then return math.atan2(t.y - boss.y, t.x - boss.x) end
+end
+local SETTLE = 20      -- ticks after the pull: his tank has him and has turned him
+local function place(obs, boss, orders)
+  local s = memory.place
+  if not s or s.guid ~= boss.guid or obs.tick < s.seen or obs.tick - s.seen > 40 then s = { guid = boss.guid, since = obs.tick } memory.place = s end
+  s.seen = obs.tick
+  local ready = obs.tick - s.since - SETTLE - (role == "healer" and HEALER % 2 * 16 or 0)   -- half the healers walk later
+  if ready < 0 then return false end
+  local front = front_of(obs, boss)
+  local holder = orders.holds and orders.holds[boss.guid]
+  if not front or not holder or boss.target ~= grouped()[holder] then return false end
+  local close = role ~= "healer" and (role == "tank" or MELEE[obs.class] or obs.class == 2)
+  local at = turn_of(boss, obs, front)
+  if s.to then
+    if near(obs, s.to, close and 1.5 or 3) or obs.tick - s.at > 20 then s.to, s.rest = nil, obs.tick + 12 stand(obs) return false end
+    go(obs, s.to)
+    return true
+  end
+  if s.rest and obs.tick < s.rest then return false end
+  local i, angle, ring = place_in(data.members, me)
+  if close then
+    if at > 1.75 or boss.distance > 15 then return false end
+    angle, ring = front + math.pi + (i % 5 - 2) * 0.35, 4
+  else
+    if s.placed and at > 1.1 then return false end
+    angle, ring = front + math.pi + (i % 20 - 9.5) / 9.5 * 1.6, i % 2 == 0 and 22 or 29
+  end
+  s.placed, s.at = true, obs.tick
+  s.to = { x = boss.x + ring * math.cos(angle), y = boss.y + ring * math.sin(angle), z = boss.z or obs.z }
+  go(obs, s.to)
+  return true
+end
+
 -- The ground burns (Magmadar's Lava Bomb: five hundred every two seconds to all
 -- who stand in it, and nothing in the log): we lose health and nobody is at us.
 -- Round the boss to one side, each its own way, so that the raid comes apart too.
@@ -516,6 +610,8 @@ local function burning(obs, foes)
     local ring = r < 10 and math.max(r, 4) or math.min(math.max(r, 20), 28)
     local turn = math.min((13 + i % 3 * 5) / ring, 2.2) * (i % 2 == 0 and 1 or -1) * (memory.other_way and -1 or 1)
     local angle = math.atan2(dy, dx) + turn
+    local front = front_of(obs, boss)
+    if front and math.cos(angle - front) > 0 then angle = angle - 2 * turn end   -- never before his mouth
     out = { x = boss.x + ring * math.cos(angle), y = boss.y + ring * math.sin(angle), z = obs.z, at = obs.tick }
     memory.off_fire = out
     count("burned")
@@ -534,7 +630,12 @@ end
 
 local function fight(obs, foes, orders)
   local tanks = tank_guids(obs)
-  if burning(obs, foes) then return true end
+  local lone, stop = alone_with(foes)
+  local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
+  if not mine_to_hold and burning(obs, foes) then return true end
+  local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
+  if settled and role ~= "tank" and specials(obs, foes) then return true end
+  if settled and place(obs, lone, orders) then return true end
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
   if specials(obs, foes) then return true end
   local mine                                   -- on us: bring it to a tank, not away from one
@@ -567,7 +668,8 @@ local function fight(obs, foes, orders)
   end
   local held = target and tanks[target.target]
   -- The tank has it first: no blow until it looks at a tank and is a little hurt.
-  if not target or orders.phase == "pull" or not held and target.health > target.max_health * 0.9 then
+  local early = settled and obs.tick - memory.place.since < SETTLE   -- five seconds for his tank
+  if early and not (mine and mine.distance < 8) or not target or orders.phase == "pull" or not held and target.health > target.max_health * 0.9 then
     if mine and mine.distance < 8 and mine.health < mine.max_health * 0.2 then combat.fight(obs, mine) return true end
     local p = post(obs, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
@@ -949,7 +1051,14 @@ function decide(obs)
   local foes = field.engaged(obs, ours(obs))
   -- By the back door: near the bridge, everyone goes through, fight or not.
   local b = here.bridge
-  if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then return go(obs, b.door) end
+  if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then
+    -- The door takes who steps into it: refused once (a boss was still fighting
+    -- inside, 11:39), eight stood in it for good. Out again and in, every five seconds.
+    if near(obs, b.door, 3) then memory.in_door = (memory.in_door or 0) + 1 else memory.in_door = 0 end
+    if memory.in_door > 20 then memory.step_back = obs.tick end
+    local out = memory.step_back and obs.tick >= memory.step_back and obs.tick - memory.step_back < 20
+    return go(obs, out and b.back or b.door)
+  end
   if memory.resting then
     if #foes > 0 and not obs.dead then return combat.fight(obs, foes[1]) end
     return

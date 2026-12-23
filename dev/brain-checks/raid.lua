@@ -438,6 +438,64 @@ do
   expect(a and b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 20 ^ 2, "each to its own side")
 end
 
+-- A boss alone: his tank taunts and turns him, no other tank does; blows come
+-- from behind him, spells from his sides and back, and all wait five seconds.
+do
+  local enemy = "f130000000000001"
+  local function scene(who, class, spells, from, to, x, y, target)
+    for tick = from, to do
+      memory.now = tick / 4 order("fight", enemy)
+      local u = foe(1, target or "m1", 800000, 11982)
+      u.x, u.y = 1000, -876
+      u.distance = math.sqrt((x - 1000) ^ 2 + (y + 876) ^ 2)
+      members = { { guid = "m1", name = "Maldan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1000, y = -872, z = -180 }, { guid = "m6", name = "Vendan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = x, y = y, z = -180 }, { guid = "m7", name = "Malbel", online = true, in_view = true, health = 4000, max_health = 4000, distance = 9, x = 1003, y = -870, z = -180 } }
+      wb.roster = function() return { raid = true, members = members } end
+      decide(look(tick, class, { in_combat = true, x = x, y = y, units = { u } }))
+    end
+  end
+  follower("Vendan", 1, { "Taunt", "Defensive Stance" })
+  auras["0000000000000001"] = { { spell = 2, harmful = false, remaining = 0, stacks = 1 } }
+  fought = 0
+  include("combat").fight = function() fought = fought + 1 end
+  scene("Vendan", 1, nil, 1, 15, 1000, -873)
+  expect(not done("cast", "Taunt") and fought > 0, "a tank he is not given to does not taunt him")
+  did = {}
+  scene("Vendan", 1, nil, 16, 40, 1000, -873)
+  local m = done("move")
+  expect(m and m[2] < -876, "and goes behind him", m and m[2])
+  did = {}
+  scene("Vendan", 1, nil, 41, 60, 1000, -880, "m7")
+  expect(done("cast", "Taunt") ~= nil, "the second takes him when he is at one who is no tank")
+  for _, who in ipairs({ "Maltok", "Malsyn", "Garbel" }) do
+    follower(who, 8, { "Frostbolt" })
+    fought = 0
+    include("combat").fight = function() fought = fought + 1 end
+    scene(who, 8, nil, 1, 15, 1000, -850)
+    expect(fought == 0, who .. " waits for the tank", fought)
+    did = {}
+    scene(who, 8, nil, 21, 22, 1000, -850)
+    local to = done("move")
+    local r = to and math.sqrt((to[1] - 1000) ^ 2 + (to[2] + 876) ^ 2) or 0
+    expect(to and to[1] ~= 1000 and to[2] < -870 and r > 20 and r < 31, who .. " stands at his side or back", to and to[2])
+    scene(who, 8, nil, 60, 110, 1000, -900)
+    expect(fought > 0, who .. " then fights", fought)
+  end
+end
+
+-- The bridge refuses once: out of the door and in again.
+follower("Malmir", 11, {})
+do
+  local far
+  for tick = 1, 60 do
+    memory.now = tick / 4 order("ready", "none")
+    did = {}
+    decide(look(tick, 11, { map = 230, x = 1098, y = -466.5, z = -104.5 }))
+    local m = done("move")
+    if m and m[1] > 1110 then far = tick end
+  end
+  expect(far, "whoever stands in the door steps out to go in again")
+end
+
 -- Another tank may lead, for a test with one five.
 follower("Paxdan", 1)
 on_input("leader paxdan")
