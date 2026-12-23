@@ -1539,6 +1539,8 @@ function M.save(obs)
   end
 end
 
+local ROOM = 6             -- offers are taken with fewer quests than this (M.step)
+
 -- A log full of the other continent's work takes nothing here: after twenty
 -- minutes on this map, one unfinished quest of another map is dropped every
 -- minute, the lowest first, until there is room (Dunbel came to the
@@ -1550,7 +1552,9 @@ local function make_room(obs, q)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end
   local on = q.on_map
   if not on or on.map ~= obs.map or obs.tick < on.since then q.on_map = { map = obs.map, since = obs.tick } return false end
-  if #obs.quests < LOG_FULL or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
+  -- Down to the room M.step takes offers with (under six): dropping to ten
+  -- of eleven left Dunbel taking nothing still.
+  if #obs.quests < ROOM or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
   if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
   local pick, low
   for _, quest in ipairs(obs.quests) do
@@ -1581,7 +1585,7 @@ function M.step(obs, go)
   if use_rod(obs, go) then q.busy = "rod" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
   if pet_lesson(obs, go) then q.busy = "lesson" return true end
-  if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
+  if #obs.quests < ROOM and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
     if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) then
