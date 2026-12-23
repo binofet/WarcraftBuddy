@@ -278,6 +278,7 @@ end
 -- sees to things: so to the inn, the errands there (sell, mend, drink), and
 -- then a wait at the inn. Whatever attacks us on the way is life.lua's to fight.
 local SICKNESS = 15007
+local HEARTH_SPELL = 8690
 local function sick(obs)
   for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return true end end
   return false
@@ -296,9 +297,28 @@ local function convalesce(obs, inn)
   end
   local c = s.sick
   if c.no_way then return false end              -- life.lua sits it out where it is, as before.
+  if c.hearthed then                             -- Ten seconds' cast and the trip home.
+    if obs.tick - c.hearthed < 60 then return true end
+    c.hearthed, c.hearth_done = nil, true
+    if apart(obs, inn) < 60 and (not inn.map or inn.map == obs.map) then c.arrived = obs.tick end
+  end
   if not c.arrived then
     local state = travel.to(obs, inn, 25)
     if state == "going" then return true end
+    -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
+    -- hearthstone, as a person would, once it is bound here and the stone is ready.
+    if state ~= "there" and not c.hearth_done and (s.bound or at_home(inn)) and
+       not (wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 0) > 0) then
+      for _, item in ipairs(obs.items or {}) do
+        if item.entry == HEARTHSTONE then
+          if obs.moving then wb.stop() end
+          wb.log("resident: sick, no way home on foot: the hearthstone")
+          wb.use_item(item.guid)
+          c.hearthed = obs.tick
+          return true
+        end
+      end
+    end
     if state ~= "there" then
       c.no_way = true
       wb.log("resident: sick, and no way home (" .. tostring(state) .. "): waiting here")
