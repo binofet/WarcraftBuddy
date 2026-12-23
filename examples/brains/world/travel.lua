@@ -57,10 +57,12 @@ local KEEP_OFF = 60           -- routes are bent round this many yards of where 
 local KEEP_OFF_ONCE = 40      -- and this many of where we died once
 local TOO_NEAR = 45           -- a route still this near leads through it: not taken
 local HOT_ABOVE = 4           -- ground whose creatures reach this far over our level is shunned (wb.ground_levels)
--- Up to level 5, two levels over us is already too far: newcomers of level 1-2
--- walking Northshire to Goldshire met level 5-6 Mangy Wolves and Defias
+-- Up to level 5, three levels over us is already too far: newcomers of level
+-- 1-2 walking Northshire to Goldshire met level 5-6 Mangy Wolves and Defias
 -- Cutpurses by the road; nineteen died there in half an hour (23 December).
-local function above(level) return (level or 1) <= 5 and 2 or HOT_ABOVE end
+-- Two was too tight: a level 2 could not get back into Shadowglen past its
+-- level-5 creatures (Henmir), and ground three over was most refusals.
+local function above(level) return (level or 1) <= 5 and 3 or HOT_ABOVE end
 local HOT_RADIUS, HOT_STEP = 75, 75
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
 

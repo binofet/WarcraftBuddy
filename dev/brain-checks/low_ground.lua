@@ -1,4 +1,4 @@
--- Up to level 5 a route is bent round ground two levels over us, not four:
+-- Up to level 5 a route is bent round ground four levels over us, not five:
 -- nineteen newcomers of level 1-2 died by the Northshire-Goldshire road to
 -- level 5-6 Mangy Wolves and Defias Cutpurses in half an hour (23 December).
 local inc = {}
@@ -34,6 +34,9 @@ local function told(s) for _, t in ipairs(said) do if string.find(t, s, 1, true)
 expect(walk(2) == "going" and told("crosses ground of level 6") and moved == 0, "level 2: the road past level-6 ground is bent round", said[1])
 expect(walk(1) == "going" and told("round it") and moved == 0, "level 1: bent round too", said[1])
 expect(walk(5) == "going" and not told("crosses ground") and moved == 1, "level 5 past level 6: walked", said[1])
+wb.ground_levels = function(map, x, y) if x < -9080 and x > -9300 then return 4, 5 end return 1, 3 end
+expect(walk(2) == "going" and not told("crosses ground") and moved == 1, "level 2 past level 5 (Henmir into Shadowglen): walked", said[1])
+expect(walk(1) == "going" and told("crosses ground of level 5"), "level 1 past level 5: bent round", said[1])
 expect(walk(8) == "going" and not told("crosses ground") and moved == 1, "level 8: walked", said[1])
 wb.ground_levels = function(map, x, y) if x < -9080 and x > -9300 then return 9, 10 end return 1, 3 end
 expect(walk(6) == "going" and not told("crosses ground") and moved == 1, "level 6 past level 10 (four over): walked, as before", said[1])
