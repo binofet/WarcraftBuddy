@@ -36,6 +36,7 @@ local druid = include("raid/mend")
 local raise = include("raise")
 local allies = include("raid/allies")
 local talents = include("talents")
+local orb = include("raid/orb")
 
 local me = string.lower(wb.name)
 local leading
@@ -1439,6 +1440,9 @@ local function finish(obs, text)
 end
 
 local function skip(unit)
+  if data.never[unit.entry] then return true end
+  local s = is_boss(unit.entry)                          -- his eggs first: he is not pulled
+  if s and s.orb and not (memory.orb and memory.orb.over) then return true end
   if data.leave[unit.entry] then return true end          -- they come with their master, and do not die before him
   return memory.skip and memory.skip[unit.guid] and memory.skip[unit.guid] > (memory.now_tick or 0) or false
 end
@@ -1691,6 +1695,7 @@ local function lead_inside(obs, foes)
     for guid_or_entry, v in pairs(r.down or {}) do if is_boss(guid_or_entry) then down[guid_or_entry] = v end end
     memory.run = { n = (r.n or 0) + 1, at = obs.time, down = down }
     memory.stop, r, memory.cleared = 1, memory.run, nil
+    if memory.orb then memory.orb = nil for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, "ro off") end end end
     say(obs, string.format("run %d start %s with %d", r.n, here.name, #present(obs, obs.map) + 1))
     set_phase(obs, "ready")
   end
@@ -1737,6 +1742,12 @@ local function lead_inside(obs, foes)
     say(obs, string.format("beginning with %d, %.0f%% lack a buff", inside, buffs.lacking(obs) * 100))
   end
   local stop = here.stops[memory.stop]
+  if stop and stop.orb and orb.on() then               -- between two waves: at the orb, drinking
+    if not near(obs, stop, 8) then set_phase(obs, "walk") return go(obs, stop) end
+    set_phase(obs, "ready")
+    if obs.moving then stand(obs) end
+    return camp.shield(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+  end
   if stop and r.down and r.down[stop.boss] then memory.stop = memory.stop + 1 return end
   if not stop then
     if not r.done then r.done = true finish(obs, "route done") end
@@ -1926,6 +1937,7 @@ local function lead_inside(obs, foes)
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
   if stop.chest and (near(obs, stop, 5) or memory.chest and memory.chest.tries > 0 and near(obs, stop, 25) or memory.chest and memory.chest.near) and chest(obs, stop) then return end
+  if stop.orb and near(obs, stop, 9) and not memory.orb then return orb.begin(obs, say) end
   if near(obs, stop, 9) then
     memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))
@@ -2135,7 +2147,30 @@ function decide(obs)
     stand(obs)
   end
   if obs.tick >= memory.arrived and obs.tick - memory.arrived < 12 and not obs.in_combat then return end
+  -- Another raid's place: its stops are ours from here on.
+  for key, place in pairs(data.instances) do
+    if place.map == obs.map and place ~= here and not (obs.dead or obs.ghost) then
+      here, memory.instance = place, key
+      memory.stop, memory.run, memory.begun, memory.orb, memory.orb_word = 1, { n = memory.run.n or 0 }, nil, nil, nil
+      memory.cleared, memory.call, memory.gear_stop, memory.avoiding, memory.way = nil, nil, nil, nil, nil
+      say(obs, "this is " .. place.name)
+    end
+  end
+  local egg_stop
+  for _, s in ipairs(obs.map == here.map and here.stops or {}) do if s.orb then egg_stop = s end end
+  if egg_stop then
+    if leading then
+      orb.lead(obs, egg_stop.orb, function(name)
+        local h = memory.heard[name]
+        return h ~= nil and obs.time - h.time < FRESH and obs.time >= h.time and h.map == obs.map and not h.dead and not h.ghost
+      end, function(text) for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end end, say)
+    elseif orb.hand(obs, me, egg_stop.orb, go, function(text) wb.tell(data.leader, text) end) then return end
+  end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
+  if egg_stop and orb.spared(obs, leading) then
+    for i = #foes, 1, -1 do if foes[i].entry == egg_stop.boss then table.remove(foes, i) end end
+    if obs.attacking and #foes == 0 then wb.stop_attack() end
+  end
   -- By the back door: near the bridge, everyone goes through, fight or not.
   local b = here.bridge
   if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then
@@ -2174,6 +2209,11 @@ function on_message(peer, text)
     local was = memory.heard[peer]
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(w[2]), x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), hp = tonumber(w[6]),
                            mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), counted = was and was.counted }
+  elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
+  elseif w[1] == "rg" and leading then
+    for _, s in ipairs(here.stops) do
+      if s.orb then orb.heard_by_leader(peer, w, s.orb, memory.now_tick or 0, function(t) wb.log(string.format("RAID %.1f %s", memory.now or 0, t)) end) end
+    end
   elseif w[1] == "rt" and peer == data.leader then
     if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
     else wb.tell(data.leader, "rn") end

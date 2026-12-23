@@ -87,6 +87,7 @@ M.fire_potion = 13457
 -- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
+M.never = { [14459] = true }      -- a voice, not an enemy (Nefarian's Troops)
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -150,6 +151,28 @@ M.instances = {
         x = 848.9, y = -812.9, z = -229.6 },
       -- What Majordomo leaves, where he was fought: opened by the leader, rolled for as any loot.
       { boss = -1, chest = true, name = "the Cache of the Firelord", x = 764.3, y = -1191.3, z = -119 },
+    },
+  },
+  bwl = {
+    name = "Blackwing Lair", map = 469,
+    -- No way in on foot yet: nobody outside is sent anywhere.
+    outside = { map = -1, door = { x = 0, y = 0, z = 0 }, meet = { x = 0, y = 0, z = 0 } },
+    arrive = { x = -7672.6, y = -1107.2, z = 396.6 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
+    stops = {
+      -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
+      -- while mages, warriors and dragonkin come in from eight places; then he.
+      { boss = 12435, name = "Razorgore the Untamed", still = true, x = -7613.1, y = -1026.5, z = 413.9, orb = {
+          at = { x = -7615.0, y = -1027.0, z = 413.9 },
+          -- No pets: a hand with one gets no answer. Two take turns, the others stand in.
+          hands = { "maltok", "vensyn", "garsyn", "tibbel", "norbel", "ventok", "sevbel", "hoxsyn", "tibsyn" },
+          eggs = {
+            { -7549.5, -1070.0, 408.5 }, { -7554.4, -1061.5, 408.5 }, { -7563.1, -1088.7, 413.4 }, { -7564.9, -1058.9, 408.5 }, { -7566.0, -1045.9, 408.5 },
+            { -7568.3, -1097.7, 413.4 }, { -7568.6, -1086.6, 413.4 }, { -7569.4, -1079.7, 413.4 }, { -7572.5, -1095.0, 413.4 }, { -7576.9, -1083.7, 413.4 },
+            { -7577.8, -1036.0, 408.5 }, { -7578.6, -1089.9, 413.4 }, { -7579.5, -1051.5, 408.2 }, { -7580.8, -1067.3, 408.5 }, { -7584.7, -1075.8, 408.5 },
+            { -7586.4, -1024.4, 408.5 }, { -7588.8, -1053.8, 408.2 }, { -7592.4, -1010.8, 408.5 }, { -7592.4, -1035.7, 408.2 }, { -7594.4, -1102.9, 408.5 },
+            { -7597.5, -1094.5, 408.5 }, { -7599.0, -1044.8, 408.2 }, { -7601.1, -1077.1, 408.2 }, { -7604.4, -1060.2, 408.2 }, { -7609.9, -1035.1, 408.5 },
+            { -7611.6, -1020.3, 413.4 }, { -7618.1, -1069.3, 408.5 }, { -7619.8, -1058.9, 408.5 }, { -7626.7, -1011.7, 413.4 }, { -7628.3, -1044.6, 408.5 },
+          } } },
     },
   },
 }

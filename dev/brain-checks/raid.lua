@@ -1150,6 +1150,106 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- Razorgore's egg room. A hand takes the orb when told, walks him from egg to
+-- egg and breaks all thirty; the server ends it as the last one goes.
+do
+  local told, him = {}, nil
+  local h = include("data")
+  local eggs = h.instances.bwl.stops[1].orb.eggs
+  local tell, puppet = wb.tell, rawget(wb, "puppet")
+  follower("Maltok", 8, {})
+  rawset(wb, "tell", function(to, text) told[#told + 1] = text end)
+  local whole, used, cast_at, casts, early = {}, 0, nil, 0, 0
+  for i in ipairs(eggs) do whole[i] = true end
+  rawset(wb, "use_object", function() used = used + 1 him = { x = -7571, y = -1090, z = 413.6 } return true end)
+  rawset(wb, "puppet", function() if him then return "f1", him.x, him.y, him.z, him.to ~= nil end end)
+  rawset(wb, "puppet_move", function(x, y, z) him.to = { x, y, z } return true end)
+  rawset(wb, "puppet_stop", function() him.to = nil return true end)
+  rawset(wb, "pet_cast", function(id)
+    if id == 19873 then casts = casts + 1 if cast_at and memory.now_tick - cast_at < 28 then early = early + 1 end cast_at = memory.now_tick end
+    return true
+  end)
+  local function left() local n = 0 for _ in pairs(whole) do n = n + 1 end return n end
+  local broken = {}
+  local ended
+  for tick = 1, 2400 do
+    memory.now = tick / 4
+    if tick % 8 == 1 then
+      local d = {}
+      for i in ipairs(eggs) do d[i] = broken[i] and "1" or "0" end
+      on_message("maldan", "ro on maltok " .. table.concat(d))
+    end
+    local things = { { guid = "o1", entry = 177808, type = 10, x = -7615, y = -1027, z = 413.9, distance = 2 } }
+    for i in pairs(whole) do things[#things + 1] = { guid = "e" .. i, entry = 177807, type = 0, x = eggs[i][1], y = eggs[i][2], z = eggs[i][3], distance = 50 } end
+    decide(look(tick, 8, { map = 469, x = -7613, y = -1026, z = 413.9, objects = things }))
+    if him and him.to then                                 -- two yards a tick
+      local dx, dy = him.to[1] - him.x, him.to[2] - him.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      if d <= 2 then him.x, him.y, him.z, him.to = him.to[1], him.to[2], him.to[3], nil
+      else him.x, him.y, him.z = him.x + dx / d * 2, him.y + dy / d * 2, him.to[3] end
+    end
+    if him and cast_at and tick - cast_at == 12 then       -- the nearest egg within ten yards goes
+      local near_one, how
+      for i in pairs(whole) do
+        local d = math.sqrt((eggs[i][1] - him.x) ^ 2 + (eggs[i][2] - him.y) ^ 2)
+        if d < 10 and (not how or d < how) then near_one, how = i, d end
+      end
+      if near_one then whole[near_one] = nil end
+      if left() == 0 then him = nil end
+    end
+    if left() == 0 and not him then ended = ended or tick if tick > ended + 8 then break end end
+  end
+  local tolds = {}
+  for _, t in ipairs(told) do local n = string.match(t, "^rg egg (%d+)") if n then tolds[n] = true end end
+  local n = 0 for _ in pairs(tolds) do n = n + 1 end
+  expect(used == 1, "the orb is taken once", used)
+  expect(left() == 0, "every egg is broken", left() .. " left")
+  expect(ended and ended / 4 < 330, "in five and a half minutes at most", ended and ended / 4)
+  expect(early == 0, "no press before he can again", early)
+  expect(n == 30, "and the leader is told of each", n)
+  local last for _, t in ipairs(told) do if string.sub(t, 1, 2) == "rg" then last = t end end
+  expect(last == "rg lost", "and that it is over", last)
+
+  -- Not our turn: nothing of it. And he is nobody's enemy while an egg is whole.
+  him, used = nil, 0
+  follower("Vensyn", 8, {})
+  local function raze(tick, word)
+    memory.now = tick / 4
+    on_message("maldan", word)
+    on_message("maldan", "rs ready 469 -7613 -1026 413 none -7613 -1026 413 -7613 -1026 413 lead none none")
+    did = {}
+    decide(look(tick, 8, { map = 469, x = -7613, y = -1026, z = 413.9,
+      units = { { guid = "raz", entry = 12435, name = "Razorgore the Untamed", hostile = true, health = 100, max_health = 100, level = 63,
+                  x = -7600, y = -1040, z = 408, distance = 20, target = "me", unit_flags = 0, auras = {} } } }))
+    local hit = false
+    for _, d in ipairs(did) do if d.what == "cast" or d.what == "attack" then hit = true end end
+    return hit
+  end
+  for tick = 13, 40 do expect(not raze(tick, "ro on maltok " .. string.rep("0", 30)), "he is let be while eggs are whole") end
+  expect(used == 0, "nobody but the hand takes the orb", used)
+
+  -- The leader: two take turns, a dead one is passed over, the last egg opens the fight.
+  local O = include("raid/orb")
+  local room = { hands = { "maltok", "vensyn", "garsyn" }, eggs = { { 0, 0, 0 }, { 9, 0, 0 } } }
+  local up, words = { maltok = true, vensyn = true, garsyn = true }, {}
+  memory = {}
+  local function run(from, to) for tick = from, to do O.lead({ tick = tick }, room, function(n) return up[n] end, function(t) words[#words + 1] = t end, function() end) end end
+  local function rg(peer, text, tick) local w = {} for x in string.gmatch(text, "%S+") do w[#w + 1] = x end O.heard_by_leader(peer, w, room, tick, function() end) end
+  O.begin({ tick = 1 }, function() end)
+  run(1, 4)
+  expect(memory.orb.hand == "maltok", "the first hand first", memory.orb.hand)
+  rg("maltok", "rg took", 5) rg("maltok", "rg egg 1", 40) rg("maltok", "rg lost", 365)
+  run(366, 368)
+  expect(memory.orb.hand == "vensyn" and words[#words] == "ro on vensyn 10", "then the second, who hears what is broken", words[#words])
+  rg("vensyn", "rg took", 370) up.vensyn = false
+  run(371, 373)
+  expect(memory.orb.hand == "garsyn", "a dead one's turn goes on; the first is still tired", memory.orb.hand)
+  rg("garsyn", "rg took", 375) rg("garsyn", "rg egg 2", 400) rg("garsyn", "rg lost", 400)
+  expect(memory.orb.over and not O.on(), "no egg left: he is fought")
+  rawset(wb, "tell", tell) rawset(wb, "puppet", puppet)
+  for _, k in ipairs({ "puppet_move", "puppet_stop", "pet_cast", "use_object" }) do rawset(wb, k, nil) end
+end
+
 -- Loot: need only on what our class can use and what beats what we wear, judged
 -- by the stats for our job; the numbers are those of 23 Dec 2026.
 do
