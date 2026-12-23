@@ -1,0 +1,104 @@
+-- A ride on a scheduled transport (world/ride.lua): off unless allowed; walk
+-- to the dock; board only a transport that is docked here and stops by the far
+-- dock; ride without walking; step off at the far dock; arrive; and give up
+-- (not loop) after four refused boardings.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local FROM = { map = 0, x = 2064, y = 289, z = 97 }
+local TO = { map = 1, x = 1331, y = -4649, z = 54 }
+local w, said
+local function world(refuse)
+  said = {}
+  w = { boarded = nil, boards = 0, alights = 0, stops = 0, refuse = refuse,
+        transports = {
+          -- Another zeppelin docked beside us, bound elsewhere: never boarded.
+          { guid = "z-elsewhere", map = 0, x = 2058, y = 240, z = 100, waiting = true,
+            stops = { { map = 0, x = -12400, y = 200, z = 31 } } },
+          { guid = "z-orgrimmar", map = 0, x = 2070, y = 290, z = 98, waiting = false,
+            stops = { { map = 1, x = 1320, y = -4655, z = 54 }, { map = 0, x = 2070, y = 290, z = 98 } } } } }
+  wb = {
+    name = "Dunbel",
+    log = function(t) said[#said + 1] = t end,
+    transports = function() return w.transports end,
+    board = function(guid)
+      w.boards = w.boards + 1
+      if w.refuse then return false, "too far" end
+      w.boarded = guid
+      return true
+    end,
+    alight = function() w.alights = w.alights + 1 w.boarded = nil w.off = true return true end,
+    riding = function() return w.boarded end,
+    stop = function() w.stops = w.stops + 1 end,
+  }
+  memory = {}
+  inc = {}
+end
+local function obs_at(tick, map, x, y, z)
+  return { tick = tick, map = map, x = x, y = y, z = z, moving = false, in_combat = false }
+end
+local walked = 0
+local function walk(obs, place, within)
+  walked = walked + 1
+  return "going"
+end
+local function has(text)
+  for _, t in ipairs(said) do if t:find(text, 1, true) then return true end end
+  return false
+end
+
+-- Off by default.
+world()
+local ride = include("ride")
+expect(ride.allowed() == false, "off unless allowed", ride.allowed())
+ride.allow = { Dunbel = true }
+expect(ride.allowed() == true, "on for a character named in allow")
+
+local route = ride.route(obs_at(1, 0, 0, 0, 0), 1)
+expect(route and route.from.map == 0 and route.to.map == 1, "a route from map 0 to map 1", route and route.name)
+local back = ride.route(obs_at(1, 1, 0, 0, 0), 0)
+expect(back and back.from.map == 1 and back.to.map == 0, "the same route the other way")
+
+-- Far from the dock: walk there.
+expect(ride.step(obs_at(1, 0, 1800, 300, 60), route, walk) == "going" and walked == 1, "walks to the dock when far from it")
+
+-- At the dock, nothing docked for us: wait, board nothing.
+expect(ride.step(obs_at(2, 0, 2064, 289, 97), route, walk) == "waiting" and w.boards == 0,
+  "waits at the dock; the other docked zeppelin is not ours", w.boards)
+expect(has("waiting at"), "says it waits")
+
+-- Ours docks: board it.
+w.transports[2].waiting = true
+ride.step(obs_at(30, 0, 2064, 289, 97), route, walk)
+expect(w.boarded == "z-orgrimmar", "boards the docked zeppelin that stops by the far dock", w.boarded)
+
+-- Aboard and under way: still, no walking.
+w.transports[2].waiting = false
+local before = walked
+expect(ride.step(obs_at(40, 0, 2200, 0, 150), route, walk) == "riding" and walked == before, "rides without walking")
+expect(has("aboard the"), "says it is aboard")
+
+-- Across the map change, docked at the far tower: step off.
+w.transports[2].map, w.transports[2].x, w.transports[2].y, w.transports[2].waiting = 1, 1320, -4655, true
+ride.step(obs_at(500, 1, 1322, -4652, 54), route, walk)
+expect(w.alights == 1 and w.boarded == nil, "steps off at the far dock", w.alights)
+expect(ride.step(obs_at(501, 1, 1331, -4649, 54), route, walk) == "there" and memory.ride == nil, "arrives, and forgets the ride")
+expect(has("off the"), "says where it got off")
+
+-- Refused four times: gives up for half an hour rather than loop.
+world(true)
+ride = include("ride")
+ride.allow = { Dunbel = true }
+route = ride.route(obs_at(1, 0, 0, 0, 0), 1)
+w.transports[2].waiting = true
+local state
+for t = 1, 200 do state = ride.step(obs_at(t, 0, 2064, 289, 97), route, walk) end
+expect(state == "failed" and w.boards == 4, "four refusals, then it stops trying", w.boards)
+expect(ride.step(obs_at(1000, 0, 2064, 289, 97), route, walk) == "failed" and w.boards == 4, "and stays off for a while", w.boards)
+
+if bad > 0 then error(bad .. " wrong") end
