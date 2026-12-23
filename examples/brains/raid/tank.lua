@@ -124,7 +124,8 @@ local function as_warrior(obs, target)
   close_in(obs, target)
   if target.target ~= obs.guid and target.distance < 5 and press(obs, "Taunt", target.guid) then return true end
   if obs.health < obs.max_health * 0.35 and press(obs, "Last Stand") then return true end
-  if obs.health < obs.max_health * 0.25 and press(obs, "Shield Wall") then return true end
+  -- Fourteen imps killed the first tank in three seconds (10:18): against a crowd it does not wait.
+  if obs.health < obs.max_health * (close(obs, 10) >= 6 and 0.85 or 0.25) and press(obs, "Shield Wall") then return true end
   if target.distance > 5 then return true end
   if target.target == obs.guid and press(obs, "Shield Block") then return true end
   if close(obs, 8) >= 2 and press(obs, "Shockwave", target.guid) then return true end

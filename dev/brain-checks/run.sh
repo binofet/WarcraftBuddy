@@ -90,6 +90,7 @@ check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
 check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/raid_tank.lua"
+check "the raid: forming, tanks, kill order, curses, a wipe" "$here/raid.lua"
 check "another copy: out to be invited, never in without a group" "$here/astray.lua"
 check "raising the dead, waiting for it; a netted tank fights where it stands" "$here/raise.lua"
 check "a body behind a wall is walked up to" "$here/raise_sight.lua"
