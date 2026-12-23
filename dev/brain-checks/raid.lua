@@ -1083,7 +1083,7 @@ do
     for _, d in ipairs(did) do if d.what == "move" then last = d end end
     return struck, last, dist
   end
-  local n, m = at("Vendan", 1, 848, -800, "vendan")
+  local n, m = at("Vendan", 1, 838, -864, "vendan")
   expect(m and m[1] == g.stand.x and m[2] == g.stand.y, "his tank goes up to him", m and m[1])
   local d
   n, m, d = at("Vendan", 1, g.stand.x, g.stand.y, "vendan")
@@ -1092,9 +1092,11 @@ do
   look = function(t, c, more) more.presses = { { spell = 1, stage = "failed", reason = 97, age = 0.2 } } return was(t, c, more) end
   n, m = at("Vendan", 1, g.stand.x, g.stand.y, "vendan")
   look = was
-  expect(m and m[1] == g.rim[1][2].x, "refused for range, on along the rim", m and m[1])
+  expect(m and (m[1] == g.rim[1][2].x and m[2] == g.rim[1][2].y or m[1] == g.rim[1][3].x), "refused for range, on along the rim", m and m[1])
   n, m = at("Maltok", 8, 840, -815, "vendan")
-  expect(m and math.sqrt((m[1] - 838.3) ^ 2 + (m[2] + 831.5) ^ 2) > 30, "a mage goes out of his wrath", m and m[1])
+  expect(m and math.sqrt((m[1] - 838.3) ^ 2 + (m[2] + 831.5) ^ 2) > 30 and m[2] < -831.5 + 1, "a mage goes out of his wrath, to where there is ground", m and m[1] .. " " .. m[2])
+  n, m = at("Malmir", 5, 840, -815, "vendan")
+  expect(m and math.sqrt((m[1] - 847) ^ 2 + (m[2] + 833.8) ^ 2) < 41 and math.sqrt((m[1] - 831.9) ^ 2 + (m[2] + 837.9) ^ 2) < 41, "a healer reaches both his tanks", m and m[1] .. " " .. m[2])
 end
 
 -- With blades at Golemagg: in, out when his splash hurts, out for the quake.

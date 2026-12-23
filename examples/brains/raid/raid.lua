@@ -477,7 +477,7 @@ local function go_up(obs, u, s, second_side)
   local spots = s.rim and s.rim[r.side] or { s.stand }
   local spot = spots[r.i]
   -- Refused for range from there: the next spot along the rim.
-  if near(obs, spot, 3) and (obs.tick - r.at >= 8 or obs.tick < r.at) then
+  if near(obs, spot, 3) and not obs.moving and (obs.tick - r.at >= 8 or obs.tick < r.at) then
     for _, p in ipairs(obs.presses or {}) do
       if p.stage == "failed" and p.reason == 97 and (p.age or 9) < 0.6 then
         r.i, r.at = r.i % #spots + 1, obs.tick
@@ -487,7 +487,7 @@ local function go_up(obs, u, s, second_side)
       end
     end
   end
-  if near(obs, spot, 1.5) or near(obs, spot, 3) and not obs.moving then
+  if near(obs, spot, 1.2) or near(obs, spot, 3) and not obs.moving and obs.tick - r.at > 8 then
     if obs.moving then stand(obs) end
     u.distance = math.min(u.distance, 3)
     return false
@@ -522,7 +522,7 @@ local function hold(obs, foes, holds, tanks)
       if stop.fears and camp.known("Berserker Rage") and camp.aura(obs.guid, "Panic") and camp.press(obs, "Berserker Rage") then return true end
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
-      if spot and phase == "fight" and not camp.aura(obs.guid, "Panic") then
+      if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
         if not near(obs, spot, 12) then memory.back = true end
         if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
@@ -998,9 +998,62 @@ local BLADES = { [1] = true, [4] = true }
 -- all the blades.) His tank and the second stay; the other tanks keep out; blades
 -- go out at six tenths of their health and in again at nine.
 local band
+-- A place of one's own on the arc about one who stands in the lava: healers in
+-- its middle, in reach of both his tanks; the spare tanks a little before them.
+local function arc_place(s)
+  local kin, i, n = {}, 0, 0
+  for _, name in ipairs(data.members) do
+    local r = data.role[name]
+    local kind = r == "tank" and "tank" or r == "healer" and "healer" or "other"
+    local mine = role == "tank" and "tank" or role == "healer" and "healer" or "other"
+    if kind == mine then n = n + 1 if name == me then i = n end end
+  end
+  if i == 0 then i = math.ceil(n / 2) end                 -- a guest: the middle
+  local from, to, off = s.arc.from, s.arc.to, memory.edge or 32.7
+  if role == "healer" then from, to, off = 225, 300, 34 elseif role == "tank" then from, to, off = 205, 305, 29.5 end
+  local a = math.rad(from + (to - from) * (n > 1 and (i - 1) / (n - 1) or 0.5))
+  return { x = s.body.x + off * math.cos(a), y = s.body.y + off * math.sin(a), z = s.arc.z }
+end
+local function on_arc(obs, boss, s)
+  memory.edge = memory.edge or 32.7
+  local seen = memory.edge_seen
+  if role ~= "healer" and role ~= "tank" and boss.distance > 29 and (not seen or obs.tick < seen or obs.tick - seen >= 8) then
+    for _, p in ipairs(obs.presses or {}) do
+      if p.stage == "failed" and p.reason == 97 and (p.age or 9) < 1 then
+        memory.edge, memory.edge_seen, memory.arc = math.max(memory.edge - 1, 29), obs.tick, nil
+        say(obs, string.format("out of range %.1f yards from him, in to %.1f", boss.distance, memory.edge))
+        break
+      end
+    end
+  end
+  local p = arc_place(s)
+  if near(obs, p, 2.5) then memory.arc = nil if obs.moving then stand(obs) end return false end
+  local since = memory.arc
+  if not since or obs.tick < since.seen or obs.tick - since.seen > 8 then since = { at = obs.tick } memory.arc = since end
+  since.seen = obs.tick
+  -- Closed that way, and out of his blast already: from here, then.
+  if obs.tick - since.at > 12 and not obs.moving and boss.distance > 26 then return false end
+  go(obs, p)
+  return true
+end
 local function wide(obs, foes, orders)
   local boss, s = alone_with(foes)
   if not boss or not s.wide then return false end
+  if s.arc then
+    if role == "tank" then
+      local holder = orders.holds and orders.holds[boss.guid]
+      if boss.target == obs.guid or holder == me or not holder or second(obs, holder) == me then return false end
+      on_arc(obs, boss, s)
+      return true
+    end
+    if MELEE[obs.class] then
+      local hp = obs.health / math.max(obs.max_health, 1)
+      if hp < 0.6 then memory.dip = true elseif hp > 0.9 then memory.dip = nil end
+      if memory.dip then on_arc(obs, boss, s) return true end
+      return false
+    end
+    return on_arc(obs, boss, s)
+  end
   local waits = false
   if role == "tank" then
     local holder = orders.holds and orders.holds[boss.guid]
@@ -1397,7 +1450,7 @@ local function lead_fight(obs, foes)
     local s = is_boss(rooted.entry)
     if not near(obs, s.stand, 3) and obs.tick - memory.since < 100 then return go(obs, s.stand) end
     memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
-    memory.behind = field.back(obs, 26) or memory.anchor
+    memory.behind = s.wait
     set_phase(obs, "fight")
   end
   -- Coming back with them: to where the raid waits, fifteen seconds at most.
@@ -1461,6 +1514,7 @@ local function call_out(obs, stop)
   local t = memory.call
   if not t or t.boss ~= stop.boss or obs.tick < t.at then t = { boss = stop.boss, at = obs.tick, tries = 0 } memory.call = t end
   if t.chosen and obs.tick - t.chosen < 480 then                        -- he comes: two minutes
+    if stop.wait and not near(obs, stop.wait, 4) then set_phase(obs, "walk") go(obs, stop.wait) return true end
     set_phase(obs, "ready")
     if obs.moving then stand(obs) end
     return true
@@ -1566,7 +1620,8 @@ local function lead_inside(obs, foes)
   r.done = nil                       -- a stop more than there was (a policy loaded anew)
   if memory.phase == "pull" then
     local u = find(obs.units, memory.pulling)
-    if not u or u.dead or obs.tick - memory.since > 120 then
+    local at = u and is_boss(u.entry)
+    if not u or u.dead or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
       if u then memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240 end
       memory.anchor, memory.behind = nil, nil
       return set_phase(obs, "ready")
@@ -1708,11 +1763,13 @@ local function lead_inside(obs, foes)
     end
     memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
     memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
+    local at = is_boss(pack[1].entry)
+    if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait end
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
   end
-  if stop.talk and near(obs, stop, 40) and call_out(obs, stop) then return end
+  if stop.talk and near(obs, stop, stop.wait and 70 or 40) and call_out(obs, stop) then return end
   if near(obs, stop, 9) and stop.roams and (memory.home_wait or 0) < 720 then   -- out on his round
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
