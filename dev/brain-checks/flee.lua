@@ -133,6 +133,30 @@ expect(quest.make_room(six, memory.quest) and #dropped == 2, "six quests: still 
 full.map, full.tick = 489, full.tick + 100000
 memory.quest.on_map = { map = 489, since = 0 }
 expect(not quest.make_room(full, memory.quest) and #dropped == 2, "in a battleground: nothing dropped")
+-- None of another map: work over 1,500 yd off on this map, or grey, is
+-- dropped, the lowest first; near work, finished work and what we last
+-- worked on stay (Dundan, 24: eleven quests of other zones, none taken).
+memory.quest.on_map, memory.quest.room_at, memory.quest.toil = { map = 1, since = 0 }, nil, nil
+dropped = {}
+local lv = { [501] = 20, [503] = 22, [505] = 15, [507] = 22, [509] = 21 }
+wb.quest = function(id) return { level = lv[id] or 20 } end
+local where = { [501] = 3000, [503] = 200, [505] = 300, [507] = 3000, [509] = 2500 }
+wb.quest_poi = function(id) return { { objective = 0, map = 1, x = where[id] or 0, y = 0, points = {} } } end
+local zone = { map = 1, x = 0, y = 0, z = 0, level = 24, tick = 200000, quests = {}, units = {}, objects = {}, party = {} }
+for i, id in ipairs({ 501, 503, 505, 507, 509, 511, 513 }) do zone.quests[i] = { id = id, objectives = {}, complete = (id == 507) } end
+where[511], where[513] = 100, 150
+memory.quest.toil = { quest = 509, tick = 199000 }
+wb.quest_drop = function(id)
+  dropped[#dropped + 1] = id
+  for i, qq in ipairs(zone.quests) do if qq.id == id then table.remove(zone.quests, i) break end end
+  return true
+end
+expect(quest.make_room(zone, memory.quest) and dropped[1] == 505, "grey work dropped first (lowest)", dropped[1])
+zone.tick = zone.tick + 241
+expect(quest.make_room(zone, memory.quest) and dropped[2] == 501, "then work 3,000 yd off", dropped[2])
+zone.tick = zone.tick + 241
+local third = quest.make_room(zone, memory.quest)
+expect(not third and #dropped == 2, "not the finished one, not near work, not what we just worked on", dropped[3])
 -- A camp neutral to us: one pulled brings its own faction, hostile flag or not.
 local function merc(guid, x, faction)
   return { guid = guid, entry = 9524, name = "Grimtotem Mercenary", level = 14, hostile = false, faction = faction, dead = false,
