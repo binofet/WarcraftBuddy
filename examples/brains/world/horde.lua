@@ -48,6 +48,7 @@ function on_invite(name) include("band").invited(name) end
 function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end
 
 function decide(obs)
+  memory.shown = obs                      -- for the "errands" input
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
@@ -63,6 +64,8 @@ function on_input(text)
     memory.resting = nil
   elseif text == "why" then
     life.why()
+  elseif text == "errands" then           -- errands.lua's account of what it wants and why
+    if memory.shown then include("errands").explain(memory.shown) end
   elseif text == "forget" then            -- Start again with nothing remembered of the world.
     memory.quest, memory.life = nil, nil
   else
