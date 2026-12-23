@@ -8,8 +8,9 @@ local function flag(value, bit)
   return value % (bit * 2) >= bit
 end
 
+-- An anchor may carry no height; then the flat distance is the answer.
 function M.gap(a, b)
-  local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+  local dx, dy, dz = a.x - b.x, a.y - b.y, a.z and b.z and a.z - b.z or 0
   return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
