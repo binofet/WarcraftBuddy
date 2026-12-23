@@ -5,6 +5,7 @@
 --
 --   local talents = include("talents")
 --   talents.spend(obs)     -- out of a fight; true when it asked for a point
+--   talents.role = "tank"  -- the tree for that part: for one who holds or heals in a dungeon
 --   talents.arm(obs)       -- puts the abilities the talents taught on the bar
 --
 -- The server says nothing when it refuses a talent, so a request that
@@ -23,9 +24,15 @@ local TREE = {
   [9] = { 1, 3, 2 },   -- warlock: Affliction
   [11] = { 1, 3, 2 },  -- druid: Balance
 }
+-- The same for one whose part is not damage; `talents.role` says so.
+local PART = {
+  tank = { [1] = { 3, 1, 2 }, [2] = { 2, 1, 3 }, [6] = { 1, 2, 3 }, [11] = { 2, 3, 1 } },
+  healer = { [2] = { 1, 2, 3 }, [5] = { 2, 1, 3 }, [7] = { 3, 1, 2 }, [11] = { 3, 1, 2 } },
+}
 local WAIT_TICKS = 8
 
 local M = {}
+M.role = nil   -- "tank" or "healer"; anything else: damage
 
 local function choose(list, tab, banned)
   local spent, by_id, wanted = 0, {}, {}
@@ -58,13 +65,15 @@ function M.spend(obs)
   if not list then return false end
   memory.talent_banned = memory.talent_banned or {}
   local last = memory.talent_last
+  -- More points than a moment ago, by more than a level's: they were reset.
+  if last and points > last.points + 1 then memory.talent_banned, memory.talent_last, last = {}, nil, nil end
   if last then
     if last.points == points then
       last.tries = last.tries + 1
       if last.tries >= 3 then memory.talent_banned[last.id] = true end
     end
   end
-  for _, tab in ipairs(TREE[obs.class] or { 1, 2, 3 }) do
+  for _, tab in ipairs((PART[M.role] or TREE)[obs.class] or TREE[obs.class] or { 1, 2, 3 }) do
     local t = choose(list, tab, memory.talent_banned)
     if t then
       if not last or last.id ~= t.id or last.points ~= points then
