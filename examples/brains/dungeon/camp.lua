@@ -367,12 +367,20 @@ function M.room(obs)
     end
   end
   if quiver then free = math.min(free, 16 - packed) end
+  -- A bag goes on only where a bag slot is empty: with all four taken the
+  -- server refuses it, and we asked again every minute for an hour (dgh in
+  -- Shadowfang Keep, 2026-12-23 12:36-13:40: four spare bags, four Small Silk
+  -- Packs on, refused with code 20, each refusal a reason to stand).
+  local bags = 0
+  for _, item in ipairs(holdings(obs)) do
+    if item.bag == 255 and item.slot >= 19 and item.slot <= 22 then bags = bags + 1 end
+  end
   memory.dressed = memory.dressed or {}
   for _, item in ipairs(holdings(obs)) do
     local at = memory.dressed[item.guid]
     if not item.worn and not (at and obs.tick >= at and obs.tick - at < 240) then
       local kind = item.inventory_type or 0
-      if kind == 18 and not (item.bag == 255 and item.slot < 23) then
+      if kind == 18 and bags < 4 and not (item.bag == 255 and item.slot < 23) then
         memory.dressed[item.guid] = obs.tick
         wb.equip(item.guid)
         return true
