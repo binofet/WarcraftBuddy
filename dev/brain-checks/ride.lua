@@ -160,4 +160,28 @@ for _, sd in ipairs({ "horde", "alliance" }) do
 end
 ride.side = nil
 expect(ride.route(obs_at(1, 0, 2000, 300, 90), 1) and ride.route(obs_at(1, 0, 2000, 300, 90), 1).name == "neutral boat", "no side set: only a neutral route")
+-- A tower beyond one route: by a stone within reach of both (Dunhil at Camp
+-- Taurajo: "destination is too far for one route" to Frezza's tower).
+world()
+ride = include("ride")
+ride.allow, ride.side = true, "horde"
+ride.stones = { { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96 },
+                { name = "Camp Taurajo", map = 1, x = -2376, y = -1996, z = 97 },
+                { name = "Brill", map = 0, x = 2267, y = 245, z = 34 } }
+local to_place
+local function walk_to(obs, place) to_place = place return "going" end
+local far = obs_at(1, 1, -2354, -1579, 66)
+local zr = ride.route(far, 0, true)
+expect(zr and zr.from.at == "Frezza's tower in Orgrimmar", "from the Barrens: the zeppelin from Orgrimmar", zr and zr.from.at)
+memory.ride = nil
+ride.step(far, zr, walk_to)
+expect(to_place and to_place.name == "The Crossroads", "Taurajo to the tower: by the Crossroads", to_place and to_place.name)
+expect(has("by The Crossroads"), "and says so")
+to_place = nil
+ride.step(obs_at(2, 1, -440, -2640, 96), zr, walk_to)
+expect(to_place and to_place.x == zr.from.x, "from the Crossroads: straight to the tower", to_place and to_place.name)
+to_place = nil
+ride.stones = {}
+ride.step(far, zr, walk_to)
+expect(to_place and to_place.x == zr.from.x, "no stones: straight on as before")
 if bad > 0 then error(bad .. " wrong") end
