@@ -114,6 +114,30 @@ class ExternalBrain final : public Brain {
 
 }  // namespace
 
+void fill_item(brain::ObsItem& it, const HeldItem& h) {
+  it = {};
+  it.guid = h.guid;
+  it.entry = h.entry;
+  it.count = static_cast<uint16_t>(h.count > 0xffff ? 0xffff : h.count);
+  it.bag = h.bag;
+  it.slot = h.slot;
+  it.worn = h.worn();
+  it.damaged = h.durability < h.max_durability;
+  it.durability = static_cast<uint8_t>(h.durability > 255 ? 255 : h.durability);
+  it.max_durability = static_cast<uint8_t>(h.max_durability > 255 ? 255 : h.max_durability);
+  if (const ItemName* info = Names::get().item(h.entry)) {
+    it.quality = static_cast<uint8_t>(info->quality);
+    if (info->complete) {
+      it.known = 1;
+      it.sell_price = info->sell_price;
+      it.use_spell = info->use_spell;
+      it.inventory_type = static_cast<uint8_t>(info->inventory_type);
+      it.required_level = static_cast<uint8_t>(info->required_level);
+    }
+  }
+}
+
+
 std::unique_ptr<Brain> make_brain(const std::string& spec, const BrainContext& context,
                                   std::string* error) {
   error->clear();
@@ -202,26 +226,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
   for (int pass = 0; pass < 2; ++pass)
     for (const HeldItem& h : held.items) {
       if (h.worn() != (pass == 0) || item_slot == kItemSlots) continue;
-      ObsItem& it = o.items[item_slot++];
-      it.guid = h.guid;
-      it.entry = h.entry;
-      it.count = static_cast<uint16_t>(h.count > 0xffff ? 0xffff : h.count);
-      it.bag = h.bag;
-      it.slot = h.slot;
-      it.worn = h.worn();
-      it.damaged = h.durability < h.max_durability;
-      it.durability = static_cast<uint8_t>(h.durability > 255 ? 255 : h.durability);
-      it.max_durability = static_cast<uint8_t>(h.max_durability > 255 ? 255 : h.max_durability);
-      if (const ItemName* info = Names::get().item(h.entry)) {
-        it.quality = static_cast<uint8_t>(info->quality);
-        if (info->complete) {
-          it.known = 1;
-          it.sell_price = info->sell_price;
-          it.use_spell = info->use_spell;
-          it.inventory_type = static_cast<uint8_t>(info->inventory_type);
-          it.required_level = static_cast<uint8_t>(info->required_level);
-        }
-      }
+      fill_item(o.items[item_slot++], h);
     }
 
   // Game objects in reach of a walk: the ones the server marks first.

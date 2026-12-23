@@ -87,6 +87,27 @@ void push_auras(lua_State* L, const ObsAura* auras, int slots) {
   }
 }
 
+static void push_item(lua_State* L, const ObsItem& it) {   // One held item as a Lua table, left on the stack.
+    lua_createtable(L, 0, 12);
+    set_guid(L, "guid", it.guid);
+    set(L, "entry", static_cast<double>(it.entry));
+    set(L, "count", static_cast<double>(it.count));
+    set(L, "bag", static_cast<double>(it.bag));
+    set(L, "slot", static_cast<double>(it.slot));
+    set(L, "worn", it.worn != 0);
+    set(L, "damaged", it.damaged != 0);
+    set(L, "durability", static_cast<double>(it.durability));
+    set(L, "max_durability", static_cast<double>(it.max_durability));
+    set(L, "quality", static_cast<double>(it.quality));
+    if (const ItemName* info = Names::get().item(it.entry)) set(L, "name", info->name.c_str());
+    if (it.known) {
+      set(L, "sell_price", static_cast<double>(it.sell_price));
+      set(L, "inventory_type", static_cast<double>(it.inventory_type));
+      set(L, "required_level", static_cast<double>(it.required_level));
+      if (it.use_spell) set(L, "use_spell", static_cast<double>(it.use_spell));
+    }
+}
+
 void push_observation(lua_State* L, const Observation& o) {
   lua_createtable(L, 0, 32);
   set(L, "tick", static_cast<double>(o.tick));
@@ -183,24 +204,7 @@ void push_observation(lua_State* L, const Observation& o) {
   int items = 0;
   for (const ObsItem& it : o.items) {
     if (!it.guid) continue;
-    lua_createtable(L, 0, 12);
-    set_guid(L, "guid", it.guid);
-    set(L, "entry", static_cast<double>(it.entry));
-    set(L, "count", static_cast<double>(it.count));
-    set(L, "bag", static_cast<double>(it.bag));
-    set(L, "slot", static_cast<double>(it.slot));
-    set(L, "worn", it.worn != 0);
-    set(L, "damaged", it.damaged != 0);
-    set(L, "durability", static_cast<double>(it.durability));
-    set(L, "max_durability", static_cast<double>(it.max_durability));
-    set(L, "quality", static_cast<double>(it.quality));
-    if (const ItemName* info = Names::get().item(it.entry)) set(L, "name", info->name.c_str());
-    if (it.known) {
-      set(L, "sell_price", static_cast<double>(it.sell_price));
-      set(L, "inventory_type", static_cast<double>(it.inventory_type));
-      set(L, "required_level", static_cast<double>(it.required_level));
-      if (it.use_spell) set(L, "use_spell", static_cast<double>(it.use_spell));
-    }
+    push_item(L, it);
     lua_rawseti(L, -2, ++items);
   }
   lua_setfield(L, -2, "items");
@@ -1263,6 +1267,20 @@ class LuaBrain final : public Brain {
   // (putting an item afterwards withdraws both acceptances); wb.trade_cancel(). Each returns true
   // when sent. wb.trade_last() -> how the last trade ended: "complete", "cancelled", "too far",
   // "busy", "wrong faction", or the server's status number; nil before any.
+  // wb.items(): everything we hold, worn first, as obs.items describes each, with no limit on
+  // how many (obs.items stops at 64).
+  static int l_items(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    if (!book || !book->all_items) return 0;
+    std::vector<ObsItem> all = book->all_items();
+    lua_createtable(L, static_cast<int>(all.size()), 0);
+    int n = 0;
+    for (const ObsItem& it : all) {
+      push_item(L, it);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
   static int l_trade(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     uint64_t with = 0;
@@ -2307,7 +2325,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
