@@ -291,7 +291,29 @@ local function judge(obs, s, place, z)
   if not x then s.judged = true return "fair" end
   s.bends = (s.bends or 0) + 1
   if s.bends > 3 then
-    s.judged, s.too_hot = true, { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+    s.judged = true
+    -- Already among ground over us, every way out crosses some: past level 5,
+    -- once two other goals were refused in two minutes, the least hot way is
+    -- taken. Dunsyn (19) rose in Ashenvale ground of 25-32 and refused the
+    -- Crossroads, three hubs and thirty quest spots for 47 minutes (23 Dec).
+    local recent, least, others = {}, high, 0
+    for _, r in ipairs(s.refused or {}) do
+      if r.map == obs.map and obs.tick >= r.at and obs.tick - r.at < 480 then
+        recent[#recent + 1] = r
+        if flat(r.x, r.y, place.x, place.y) >= 40 then others = others + 1 end
+        least = math.min(least, r.high)
+      end
+    end
+    if obs.level > 5 and others >= 2 and high <= least then
+      s.refused = nil
+      wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f, the least of %d ways out: taken",
+                           place.x, place.y, high, x, y, others + 1))
+      return "fair"
+    end
+    if #recent >= 8 then table.remove(recent, 1) end
+    recent[#recent + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick, high = high }
+    s.refused = recent
+    s.too_hot = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
     wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f: not taken", place.x, place.y, high, x, y))
     return "hot"
   end

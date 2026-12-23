@@ -87,6 +87,7 @@ check "errand deaths: no errand way within 150 yd of one for half an hour" "$her
 check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "low ground: up to level 5 a route rounds ground four levels over us" "$here/low_ground.lua"
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
+check "past level 5, among ground over us: the least hot way out is taken" "$here/hot_way_out.lua"
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
