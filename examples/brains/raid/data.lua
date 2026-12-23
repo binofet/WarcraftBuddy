@@ -96,7 +96,7 @@ M.instances = {
       -- Walks about. Living Bomb on one of us, Inferno about himself.
       { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, roams = true, hot = true, burst = 24, x = 747.5, y = -981.7, z = -178.4 },
       -- Alone. Blinks into the raid and bursts there; his tank fetches him.
-      { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, wide = 31, x = 587.3, y = -802.0, z = -205.2 },
+      { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, wide = 31, sweep = { x = 655, y = -812, z = -208 }, x = 587.3, y = -802.0, z = -205.2 },
       -- Four priests with him, who heal: they first.
       { boss = 12098, name = "Sulfuron Harbinger", still = true, clear = 90, own = 25, x = 601.1, y = -1179.1, z = -195.9 },
       -- Two Core Ragers with him, whole again at half: held, not killed; they die with him.

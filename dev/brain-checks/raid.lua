@@ -836,6 +836,41 @@ do
   auras[boss] = nil
 end
 
+-- Shazzrah: after the quiet a last round on the side his blinks go to, then in.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 6, { n = 1, at = 0, down = { [12056] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  local g = h.instances.mc.stops[6]
+  said = {}
+  local function at(x, y, from, to, foes)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f -208 100 100 0 0 g%d 90", x, y, i)) end
+      decide(look(tick, 1, { x = x, y = y, z = g.z, units = foes and foes() }))
+    end
+    local last
+    for _, d in ipairs(did) do if d.what == "move" then last = d end end
+    return last
+  end
+  expect(g.sweep and not at(g.x + 80, g.y, 1, 120), "first the raid stands off Shazzrah", tostring(g.sweep))
+  local m = at(g.x + 80, g.y, 121, 260)
+  expect(m and m[1] == g.sweep.x and not memory.cleared, "then to the last round, not in to him", m and m[1])
+  said = {}
+  at(g.sweep.x, g.sweep.y, 261, 264, function()
+    local far = foe(7, nil, 90000, 11667)
+    far.x, far.y, far.z, far.distance = 679, -820, g.z, 25
+    return { far }
+  end)
+  expect(string.find(table.concat(said, "|"), "pulling foe7", 1, true), "the pack east of him is fetched", table.concat(said, "|"))
+  memory.phase, memory.clearing.quiet, memory.pulling, memory.target = "ready", 264, nil, nil
+  at(g.sweep.x, g.sweep.y, 265, 330)
+  expect(memory.cleared == 12264, "and then in to him", table.concat(said, "|"))
+end
+
 -- Geddon walks about: told where, no trash while he is near, taken when he comes by.
 for _, scene in ipairs({ { 65, false }, { 40, true } }) do
   follower("Maldan", 1, {})

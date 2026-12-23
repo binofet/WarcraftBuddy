@@ -997,9 +997,20 @@ end
 local function tally(obs)
   memory.fought = memory.fought or {}
   memory.run.down = memory.run.down or {}
+  -- When each fell, and when it stands again: the trash here comes back.
+  memory.fell = memory.fell or {}
   for _, u in ipairs(obs.units) do
+    local f = memory.fell[u.guid]
+    if f and not u.dead and u.hostile then
+      memory.fell[u.guid] = nil
+      if obs.time - f > 60 then say(obs, string.format("back: %s at %.0f %.0f, %.0f s after it fell", u.name or u.entry, u.x, u.y, obs.time - f)) end
+    end
     if u.dead and memory.fought[u.guid] then
       memory.fought[u.guid] = nil
+      if not is_boss(u.entry) then
+        memory.fell[u.guid] = obs.time
+        say(obs, string.format("fell: %s at %.0f %.0f", u.name or u.entry, u.x, u.y))
+      end
       -- Once each: a Core Hound may stand up and die again.
       memory.run.killed = memory.run.killed or {}
       if not memory.run.killed[u.guid] then
@@ -1266,7 +1277,18 @@ local function lead_inside(obs, foes)
     if with_him then c.quiet, c.at = obs.tick, obs.tick
     elseif pack then
       c.quiet, c.at = obs.tick, obs.tick        -- pulled below, to where we stand
-    elseif obs.tick - c.quiet > 160 or obs.tick - c.at > 720 then
+    elseif stop.sweep and not c.sweep and (obs.tick - c.quiet > 160 or obs.tick - c.at > 720) then
+      -- Last before him, the side his blinks carry him to: a pack stood 93 yards
+      -- east of Shazzrah, out of reach from where we clear (13:44).
+      c.sweep, c.quiet, c.at = true, obs.tick, obs.tick
+      say(obs, string.format("last round before %s, at %.0f %.0f", stop.name, stop.sweep.x, stop.sweep.y))
+      stand(obs)
+      return combat.upkeep(obs)
+    elseif c.sweep and not near(obs, stop.sweep, 6) and obs.tick - c.at <= 720 then
+      c.quiet = obs.tick
+      set_phase(obs, "walk")
+      return go(obs, stop.sweep)
+    elseif obs.tick - c.quiet > (c.sweep and 40 or 160) or obs.tick - c.at > 720 then
       memory.cleared, memory.clearing = stop.boss, nil
       say(obs, "nothing walks about, going in to " .. stop.name)
     else
