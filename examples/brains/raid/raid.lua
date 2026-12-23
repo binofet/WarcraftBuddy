@@ -1198,7 +1198,7 @@ local function fight(obs, foes, orders)
     for _, a in ipairs(wb.auras(target.guid) or {}) do
       local f = wb.spell(a.spell)
       local kind = f and data.shields[f.name or ""]
-      if kind == "magic" and magic or kind == "blades" and (obs.class == 1 or obs.class == 4) then
+      if kind == "magic" and magic or kind == "blades" and not magic then
         if magic and (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
         if obs.attacking then wb.stop_attack() end
         stand(obs)

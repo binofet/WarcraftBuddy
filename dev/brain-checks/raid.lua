@@ -1015,6 +1015,7 @@ do
   expect(at("Maltok", 8, 904) == 0, "and not into the reflection")
   expect(at("Maltok", 8, 905) > 0, "the other shield is nothing to it")
   expect(at("Malbel", 1, 905) == 0 and at("Malbel", 1, 904) > 0, "a blade stops at the damage shield only")
+  expect(at("Tibtok", 3, 905) == 0 and at("Tibtok", 3, 904) > 0, "and a hunter at that one too")
   expect(at("Malbel", 1, nil, 12018) == 0, "nobody strikes Majordomo")
 end
 follower("Maldan", 1, {})

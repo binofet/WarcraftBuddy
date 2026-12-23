@@ -121,7 +121,7 @@ M.instances = {
       -- There once the seven are dead. He is not killed: he gives up when his
       -- eight are, four who heal (first) and four Elites.
       { boss = 12018, name = "Majordomo Executus", still = true, clear = 90, own = 40, yields = { [11663] = true, [11664] = true }, eight = 8,
-        x = 759.0, y = -1173.0, z = -119.0 },
+        x = 759.5, y = -1173.4, z = -119.0 },
     },
   },
 }
