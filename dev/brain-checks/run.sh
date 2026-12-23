@@ -78,4 +78,5 @@ check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
 check "errand deaths: no errand way within 150 yd of one for half an hour" "$here/errand_deaths.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
+check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 exit $bad
