@@ -771,6 +771,36 @@ local function away(obs, from)
   return walk(obs, to, 5) == "going"
 end
 
+-- A dreaded one in sight and still above us: out of its way. True while walking off.
+local function shun(obs)
+  local s = store()
+  local dread = quest.dread(obs)
+  for _, unit in ipairs(obs.units) do
+    local d = dread[unit.entry]
+    s.shun_skip = s.shun_skip or {}
+    if d and not unit.dead and unit.distance < 45 and unit.level >= obs.level + 3 and
+       not (s.shun_skip[unit.guid] and obs.tick < s.shun_skip[unit.guid] and obs.tick > s.shun_skip[unit.guid] - 2400) then
+      -- A minute keeping off one and no further from it: let it be for ten
+      -- (Jeldan, 2, kept off a Mangy Wolf at 44 yd for eight minutes, 23 Dec).
+      if s.shun_on ~= unit.guid or obs.tick < s.shun_from or obs.tick - s.shun_seen > 8 or unit.distance > s.shun_dist + 10 then
+        s.shun_on, s.shun_from, s.shun_dist = unit.guid, obs.tick, unit.distance
+      end
+      s.shun_seen = obs.tick
+      if obs.tick - s.shun_from > 240 then
+        s.shun_skip[unit.guid], s.shun_on = obs.tick + 2400, nil
+        wb.log(string.format("keeping off %s got nowhere in a minute: on with our work", unit.name or "?"))
+      elseif away(obs, unit) then
+        if obs.tick - (s.shunned or -999) > 120 then
+          s.shunned = obs.tick
+          wb.log(string.format("keeping off %s (%d), %.0f yd", unit.name or "?", unit.level, unit.distance))
+        end
+        return true
+      end
+    end
+  end
+  return false
+end
+
 local function live(obs, side)
   local s = store()
   quest.save(obs)
@@ -791,21 +821,7 @@ local function live(obs, side)
   local friend = band.assist(obs)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
-  if not obs.in_combat then
-    local dread = quest.dread(obs)
-    for _, unit in ipairs(obs.units) do
-      local d = dread[unit.entry]
-      if d and not unit.dead and unit.distance < 45 and unit.level >= obs.level + 3 then
-        if away(obs, unit) then
-          if obs.tick - (s.shunned or -999) > 120 then
-            s.shunned = obs.tick
-            wb.log(string.format("keeping off %s (%d), %.0f yd", unit.name or "?", unit.level, unit.distance))
-          end
-          return "travel"
-        end
-      end
-    end
-  end
+  if not obs.in_combat and shun(obs) then return "travel" end
   if escape(obs) then return "rest" end
   -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
@@ -1082,4 +1098,5 @@ end
 M.flee = flee      -- for the brain checks
 M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
 M.settle = settle
+M.shun = shun      -- for dev/brain-checks/flee.lua
 return M
