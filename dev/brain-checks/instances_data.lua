@@ -1,0 +1,37 @@
+-- The instance table: every entry has a map, a door and meet outside, an exit
+-- and stops, each stop a place and a boss or a task; no boss twice. And the
+-- two added for the parties' next level (2026-12-23) are there, on their maps.
+local data = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))()
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local function place(p) return type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" and type(p.z) == "number" end
+
+local wrong = {}
+for key, i in pairs(data.instances) do
+  local seen = {}
+  if type(i.map) ~= "number" or not i.name then wrong[#wrong + 1] = key .. ": no map or name" end
+  if not (i.outside and type(i.outside.map) == "number" and place(i.outside.door) and place(i.outside.meet)) then wrong[#wrong + 1] = key .. ": outside" end
+  if not place(i.exit) then wrong[#wrong + 1] = key .. ": exit" end
+  if type(i.stops) ~= "table" or #i.stops == 0 then wrong[#wrong + 1] = key .. ": no stops" end
+  for n, s in ipairs(i.stops or {}) do
+    if not place(s) then wrong[#wrong + 1] = key .. " stop " .. n .. ": no place" end
+    if s.boss then
+      if seen[s.boss] then wrong[#wrong + 1] = key .. " stop " .. n .. ": boss twice" end
+      seen[s.boss] = true
+    end
+  end
+end
+expect(#wrong == 0, "every instance has a map, door, meet, exit and placed stops; no boss twice", table.concat(wrong, "; "))
+
+local rfk, stocks = data.instances.rfk, data.instances.stocks
+expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 5 and rfk.stops[5].boss == 4421,
+       "Razorfen Kraul: map 47, door in Kalimdor, five bosses ending with Charlga Razorflank", rfk and #rfk.stops)
+expect(stocks and stocks.map == 34 and stocks.outside.map == 0 and #stocks.stops == 5 and stocks.stops[1].boss == 1696,
+       "the Stockade: map 34, door in Stormwind, five bosses from Targorr the Dread", stocks and #stocks.stops)
+-- The parties keep their instance until told: a reload mid-run must not
+-- send a group in Wailing Caverns or the Deadmines somewhere else.
+local by = {}
+for _, p in ipairs(data.parties) do by[p[1]] = p.instance end
+expect(by.ragdan == "wc" and by.degdan == "dm", "the parties' standing instance is unchanged (switched by input)", tostring(by.ragdan) .. " " .. tostring(by.degdan))
+
+if bad > 0 then error("failed: " .. bad) end
