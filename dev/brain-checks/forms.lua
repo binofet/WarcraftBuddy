@@ -60,6 +60,8 @@ T("rest in a long chase, nobody near: ride","cancel Travel Form, stop",{known=dr
 T("rest, no hurry, long way: out to ride","cancel Travel Form, stop",{known=druid,call="rest",auras={"Travel Form"},far=300,next=function() end})
 T("chasing, enemy in reach: no shift","",{known=druid,units={foe(20)},how={chasing=true,remaining=60}})
 T("rest, long run in Moonkin: out, then mount","cancel Moonkin Form, stop",{known=druid,call="rest",auras={"Moonkin Form"},far=200,next=function() end})
+T("Ghost Wolf pressed a moment ago, not shown yet: no mount pressed","",{class=7,known=sham,call="rest",far=200,moving=false,memory={pressed_spell=ID["Ghost Wolf"],pressed_at=998,wolf_since=998}})
+T("Travel Form pressed a moment ago, not shown yet: no mount pressed","",{known=druid,call="rest",far=200,moving=false,memory={pressed_spell=ID["Travel Form"],pressed_at=998}})
 T("rest, buffs do not end a run","",{known=druid,call="rest",auras={"Travel Form"},far=40})
 T("rest, friend badly hurt: out of Travel Form","cancel Travel Form",{known=druid,call="rest",auras={"Travel Form"},far=40,units={mate(.3)}})
 T("carrier runs on past a hurt friend","",{known=druid,call="rest",auras={"Travel Form","Warsong Flag"},far=0,units={mate(.3)}})

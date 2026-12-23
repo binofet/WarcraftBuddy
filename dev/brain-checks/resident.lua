@@ -124,6 +124,22 @@ local o = at(341, INN.x + 500, INN.y + 300, { foe })
 o.auras = SICK
 decide(o)
 expect(memory.resident.sick == nil, "attacked on the way home: the fight is life.lua's", memory.resident.sick)
+-- No way home on foot: the hearthstone once, bound as it is; then the inn.
+memory.resident.sick = nil
+local real_to = inc.travel.to
+inc.travel.to = function() return "stuck" end
+uses = {}
+for tick = 400, 405 do
+  local o = at(tick, INN.x + 900, INN.y + 300)
+  o.auras, o.items = SICK, { stone }
+  decide(o)
+end
+inc.travel.to = real_to
+local hearthed = 0
+for _, g in ipairs(uses) do if g == stone.guid then hearthed = hearthed + 1 end end
+expect(hearthed == 1, "no way on foot: the hearthstone, once", hearthed)
+memory.resident.sick = nil
+
 -- Well again: nothing of it left.
 o = at(342, INN.x, INN.y, { keeper })
 decide(o)

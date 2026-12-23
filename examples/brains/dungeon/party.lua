@@ -573,10 +573,46 @@ local function skip(obs, unit)
   memory.skip[unit.guid] = { tick = obs.tick, distance = unit.distance }
 end
 
+-- Kept across a restart, which `memory` is not: the stop we are at and the
+-- bosses down, for the instance we stand in. Merged into what else is kept
+-- (wb.keep replaces the whole table; a person's own_bars lives there too).
+-- Without it a restart inside searched again for every boss already dead or
+-- not found (Blackrock Depths, 21:10: Grebmar, Roccor and Gerstahn again).
+local function keep_run(obs)
+  if not (wb.keep and wb.kept) or not memory.run.at then return end
+  local down = {}
+  for entry in pairs(memory.run.down or {}) do down[#down + 1] = entry end
+  table.sort(down)
+  local k = wb.kept() or {}
+  local old = k.dungeon
+  if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down then return end
+  k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down }
+  wb.keep(k)
+end
+
+-- The first run after a restart that found us already inside: take up the
+-- kept stop and bosses, if they are this instance's. True when it did.
+local function resume(obs)
+  if memory.woke ~= "inside" then return false end
+  memory.woke = "used"
+  local d = wb.kept and (wb.kept() or {}).dungeon
+  if type(d) ~= "table" or d.instance ~= party.instance or d.map ~= obs.map or type(d.stop) ~= "number" or d.stop <= 1 then return false end
+  memory.run.n, memory.stop = d.n or memory.run.n, d.stop
+  local names = {}
+  for _, entry in ipairs(d.down or {}) do
+    memory.run.down[entry] = true
+    for _, stop in ipairs(here.stops) do if stop.boss == entry then names[#names + 1] = stop.name end end
+  end
+  say(obs, string.format("run %d taken up after a restart at stop %d of %d; down before it: %s", memory.run.n, d.stop, #here.stops,
+                         #names > 0 and table.concat(names, ", ") or "none"))
+  return true
+end
+
 local function start_run(obs)
-  memory.run = { n = (memory.run.n or 0) + 1, at = obs.time, last_fight = obs.time }
+  memory.run = { n = (memory.run.n or 0) + 1, at = obs.time, last_fight = obs.time, down = {} }
   memory.stop, memory.skip, memory.seen, memory.trail, memory.door, memory.shop = 1, {}, {}, nil, nil, nil
-  memory.sap = nil
+  memory.sap, memory.shut = nil, nil
+  if resume(obs) then return end
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
 end
 
@@ -710,14 +746,103 @@ local function door_opened(obs)
   return true
 end
 
+-- What a lock wants, for the log: "the Shadowforge Key (11000) or Lockpicking 250".
+local function lock_needs(lock)
+  local out = {}
+  if lock.key then out[#out + 1] = string.format("%s (%d)", lock.key_name or "its key", lock.key) end
+  if lock.pick then out[#out + 1] = "Lockpicking " .. lock.pick end
+  return #out > 0 and table.concat(out, " or ") or "a click"
+end
+
+-- A shut door whose lock the instance names (`here.locks[door entry]`), further
+-- off than the 25 yards searched for levers. The party's rogue picks it if it
+-- may; with the key, or a plain lever, the leader walks there and uses it.
+-- True while at it; false once there is nothing more to try.
+local function opener(obs, d, lock)
+  local l = d.lock
+  if not l then
+    l = { at = obs.tick }
+    d.lock = l
+    for _, item in ipairs(camp.holdings(obs)) do if lock.key and item.entry == lock.key then l.how = "key" end end
+    if not l.how and lock.pick then
+      for _, m in ipairs(obs.party) do
+        local unit = m.unit and obs.units[m.unit]
+        if unit and unit.class == 4 and m.online ~= false and not m.dead then l.how, l.rogue = "pick", string.lower(m.name or "") end
+      end
+    end
+    if not l.how and not lock.key and not lock.pick then l.how = "click" end
+    if not l.how then say(obs, string.format("%s wants %s: none of us has the key, no rogue along", lock.name or "its lock", lock_needs(lock))) return false end
+    say(obs, string.format("%s: %s wants %s; %s", d.name, lock.name or "its lock", lock_needs(lock),
+                           l.how == "pick" and ("asking " .. l.rogue .. " to pick it") or ("going to it with " .. (l.how == "key" and "the key" or "nothing needed"))))
+  end
+  if obs.tick < l.at or obs.tick - l.at > 1200 then say(obs, "five minutes and " .. (lock.name or "the lock") .. " is not open") return false end
+  if l.reply and not string.find(l.reply, " open$") then return false end   -- short of skill, gave up, three tries
+  if l.how == "pick" then
+    if not l.told or obs.tick < l.told or obs.tick - l.told > 480 then
+      wb.tell(l.rogue, string.format("pick %d %.1f %.1f %.1f %d", lock.entry, lock.x, lock.y, lock.z, lock.pick))
+      l.told = obs.tick
+    end
+    memory.waited = obs.tick
+    set_phase(obs, "ready")
+    if obs.moving then wb.stop() end
+    return combat.upkeep(obs) or true
+  end
+  -- The key or a lever: there, use it, then back to the door to see.
+  if l.used then
+    if near(obs, d, 6) then return false end   -- back: the door says the rest
+    go(obs, d)
+    return true
+  end
+  local object
+  for _, o in ipairs(obs.objects) do if o.entry == lock.entry then object = o end end
+  if not object or object.distance > 4 then go(obs, object or lock) return true end
+  if obs.moving then wb.stop() return true end
+  if l.wait and obs.tick >= l.wait and obs.tick - l.wait < 24 then return true end
+  if (l.tries or 0) >= 3 then l.used = true return true end
+  l.tries, l.wait = (l.tries or 0) + 1, obs.tick
+  say(obs, "using " .. (object.name or lock.name or tostring(lock.entry)))
+  wb.use_object(object.guid)
+  if not object.ready then l.used = true end
+  return true
+end
+
+-- Whether a place lies beyond a door seen from here: the door is nearer than
+-- it, and no more than 45 degrees off the line to it.
+local function beyond(obs, door, place)
+  if not place then return false end
+  local px, py, dx, dy = place.x - obs.x, place.y - obs.y, door.x - obs.x, door.y - obs.y
+  local to_place, to_door = math.sqrt(px * px + py * py), math.sqrt(dx * dx + dy * dy)
+  if to_door < 0.5 then return true end
+  return to_place > to_door and (px * dx + py * dy) / (to_place * to_door) > 0.7
+end
+
+-- A door that stayed shut: what lies behind it is left, the route goes on.
+local function past(obs, d, text)
+  memory.shut = memory.shut or {}
+  memory.shut[d.guid] = true
+  local stop = here.stops[memory.stop]
+  say(obs, string.format("%s; going on past stop %d%s", text, memory.stop, stop and (": " .. stop.name) or ""))
+  memory.door = nil
+  memory.stop = memory.stop + 1
+  wb.stop()
+  return true
+end
+
 local function doors(obs)
   local d = memory.door
   if not d then
     if not obs.moving then return false end
     for _, o in ipairs(obs.objects) do
       local off = math.atan2(o.y - obs.y, o.x - obs.x) - obs.facing
-      if o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 then
-        d = { guid = o.guid, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z,
+      if o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 and memory.shut and memory.shut[o.guid] then
+        -- Known shut: skip the stop only if it lies beyond the door. Walking past
+        -- it on the way elsewhere is no reason (22:06: Angerforge, Argelmach,
+        -- Flamelash and Magmus were skipped in two seconds, standing at the door).
+        if beyond(obs, o, here.stops[memory.stop]) then
+          return past(obs, { guid = o.guid }, "shut door again: " .. (o.name or tostring(o.entry)))
+        end
+      elseif o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 then
+        d = { guid = o.guid, entry = o.entry, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z,
               back = field.back(obs, 20) }
         memory.door = d
         wb.stop()
@@ -734,6 +859,11 @@ local function doors(obs)
        field.gap(o, d) < 25 and (not best or o.guid == d.guid or (best.guid ~= d.guid and o.distance < best.distance)) then
       best = o
     end
+  end
+  -- Away at its lock with the key or a lever, the door out of sight: on with that.
+  local lock = here.locks and d.entry and here.locks[d.entry]
+  if not door and lock and d.lock and d.lock.how ~= "pick" and not near(obs, d, 20) then
+    if opener(obs, d, lock) then return true end
   end
   if not door or not door.ready then
     say(obs, "door open: " .. d.name)
@@ -755,11 +885,8 @@ local function doors(obs)
     wb.use_object(best.guid)
     return true
   end
-  say(obs, "door stays shut: " .. d.name)
-  memory.door = nil
-  memory.stop = #here.stops + 1
-  wb.stop()
-  return true
+  if lock and opener(obs, d, lock) then return true end
+  return past(obs, d, "door stays shut: " .. d.name .. (lock and (", it wants " .. lock_needs(lock)) or ""))
 end
 
 -- A stop that is a thing to do: `take` an item `from` an object, or `use` one
@@ -1191,6 +1318,7 @@ local function lead(obs, foes)
       if not memory.run.at or memory.run.done then start_run(obs) else memory.trail = nil end
     end
     if memory.phase == "travel" or memory.phase == "enter" or not memory.phase then set_phase(obs, "ready") end
+    if obs.tick % 20 == 0 then keep_run(obs) end
     return clear(obs, foes)
   end
   memory.inside = nil
@@ -1374,6 +1502,7 @@ function decide(obs)
   end
   if combat.rolls then combat.rolls(obs) end
   if camp.hand(obs) then return end   -- a trade of water under way
+  if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
@@ -1472,6 +1601,13 @@ end
 
 function on_message(peer, text)
   peer = string.lower(peer)
+  if camp.heard(peer, text) then return end
+  if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
+    local l = memory.door and memory.door.lock
+    if l then l.reply = text end
+    wb.log(string.format("DG %.1f %s: %s", memory.now or 0, peer, text))
+    return
+  end
   local words = {}
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
   if words[1] == "hi" then
@@ -1503,6 +1639,8 @@ end
 local think = decide
 function decide(obs)
   memory.now = obs.time
+  -- Where a fresh process woke: inside, a run may be taken up (resume).
+  if memory.woke == nil and here then memory.woke = obs.map == here.map and "inside" or "outside" end
   return think(obs)
 end
 

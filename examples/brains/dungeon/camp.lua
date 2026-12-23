@@ -605,6 +605,64 @@ function M.draw(obs)
   return true
 end
 
+-- A lock the leader cannot open, picked by the party's rogue as a player does:
+-- the leader tells us "pick <object entry> <x> <y> <z> <skill needed>"; we read
+-- our own Lockpicking, say if it falls short, else walk to the lock and use it
+-- (wb.use_object casts the known spell that opens that kind of lock: Pick Lock).
+local LOCKPICKING = 633
+function M.lockpicking()
+  for _, s in ipairs(wb.skills and wb.skills() or {}) do
+    if s.id == LOCKPICKING then return s.value or 0, s.max or 0 end
+  end
+  return 0, 0
+end
+
+-- From on_message: true when it was a request to pick a lock.
+function M.heard(peer, text)
+  local entry, x, y, z, need = string.match(text or "", "^pick (%d+) (%S+) (%S+) (%S+) (%d+)$")
+  if not entry then return false end
+  memory.pick = { from = string.lower(peer), entry = tonumber(entry), x = tonumber(x), y = tonumber(y), z = tonumber(z), need = tonumber(need) }
+  return true
+end
+
+-- True while at it. Fights first: nothing here in combat.
+function M.pick(obs)
+  local p = memory.pick
+  if not p then return false end
+  if obs.dead or obs.ghost or not p.x then memory.pick = nil return false end
+  if obs.in_combat then return false end
+  local function done(word, text)
+    wb.tell(p.from, string.format("lock %d %s", p.entry, word))
+    wb.log("lock: " .. text)
+    memory.pick = nil
+    return false
+  end
+  if not p.since or obs.tick < p.since then p.since = obs.tick end
+  if not p.checked then
+    p.checked = true
+    local value, max = M.lockpicking()
+    wb.log(string.format("lock: %s asks us to pick %d; Lockpicking %d (of %d), it needs %d", p.from, p.entry, value, max, p.need))
+    if value < p.need then return done(string.format("short %d %d", value, p.need), "our Lockpicking is too low for it") end
+  end
+  if obs.tick - p.since > 720 then return done("gave up", "three minutes and the lock is not picked; giving up") end
+  local lock
+  for _, o in ipairs(obs.objects or {}) do if o.entry == p.entry then lock = o end end
+  if lock and p.tries and not lock.ready then return done("open", "picked " .. (lock.name or tostring(p.entry))) end
+  if not lock or lock.distance > 4 then
+    if not obs.moving then
+      if lock then wb.approach(lock.guid, 3) else wb.move_to(p.x, p.y, p.z) end
+    end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  if p.wait and obs.tick >= p.wait and obs.tick - p.wait < 28 then return true end   -- Pick Lock takes five seconds
+  if (p.tries or 0) >= 3 then return done("tried 3", "three tries and the lock holds") end
+  p.tries, p.wait = (p.tries or 0) + 1, obs.tick
+  wb.log(string.format("lock: picking %s, try %d", lock.name or tostring(p.entry), p.tries))
+  wb.use_object(lock.guid)
+  return true
+end
+
 function M.busy(obs) return pending(obs) end
 
 return M
