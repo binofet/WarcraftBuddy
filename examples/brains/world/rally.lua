@@ -92,7 +92,10 @@ local function scan(obs, s)
     return
   end
   if name ~= me() then
-    local k = wb.kept(name)
+    -- The small shared file first (a few hundred bytes); the big one only for a
+    -- character on an older harness that has none.
+    local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
+    if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
     local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
     if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
   end
@@ -103,8 +106,14 @@ local function publish(obs, s)
   if not (rawget(wb, "keep") and rawget(wb, "kept")) then return end
   if s.published and obs.tick - s.published < 240 and obs.tick >= s.published then return end
   s.published = obs.tick
-  local k = wb.kept()
-  k.rally = { faction = side(obs.race), level = obs.level, map = obs.map, defends = M.defends == true }
+  local entry = { faction = side(obs.race), level = obs.level, map = obs.map, defends = M.defends == true }
+  if rawget(wb, "keep_shared") and rawget(wb, "kept_shared") then   -- What others read: the small file.
+    local shared = wb.kept_shared() or {}
+    shared.rally = entry
+    wb.keep_shared(shared)
+  end
+  local k = wb.kept()                              -- And the big one, for readers on an older harness.
+  k.rally = entry
   wb.keep(k)
 end
 
