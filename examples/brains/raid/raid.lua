@@ -1065,14 +1065,23 @@ local function lead_inside(obs, foes)
   -- Garr's nine came into a fight with a core hound 45 yards from him, and five
   -- that walk about after them (12:53). Short of him we stand until nothing
   -- has come by for forty seconds, three minutes at most without a fight.
+  local fetching = false
   if stop.clear and memory.cleared ~= stop.boss and near(obs, stop, stop.clear) then
+    -- What stands about his room is fetched to us, not only what walks by: two
+    -- Molten Destroyers and an Annihilator 57 yards from Garr came into both
+    -- fights (12:54, 13:02).
+    local function his(u) return is_boss(u.entry) or (u.x - stop.x) ^ 2 + (u.y - stop.y) ^ 2 < 40 ^ 2 end
+    local far, rest = field.pack(obs, 85, function(u) return skip(u) or his(u) end)
+    for _, u in ipairs(far or {}) do if his(u) then far = nil break end end
+    pack, others, with_him = far, rest, false
+    fetching = far ~= nil
     local c = memory.clearing
     if not c or c.boss ~= stop.boss or obs.tick < c.at then
       c = { boss = stop.boss, at = obs.tick, quiet = obs.tick }
       memory.clearing = c
       say(obs, string.format("%d yards short of %s: what walks about comes first", stop.clear, stop.name))
     end
-    if pack and not with_him and (pack[1].x - stop.x) ^ 2 + (pack[1].y - stop.y) ^ 2 > 50 ^ 2 then
+    if pack then
       c.quiet, c.at = obs.tick, obs.tick        -- pulled below, to where we stand
     elseif obs.tick - c.quiet > 160 or obs.tick - c.at > 720 then
       memory.cleared, memory.clearing = stop.boss, nil
@@ -1083,7 +1092,7 @@ local function lead_inside(obs, foes)
       return camp.consume(obs, true) or combat.upkeep(obs)
     end
   end
-  if pack and not with_him and (memory.boss_wait or 0) < 720 then
+  if pack and not with_him and not fetching and (memory.boss_wait or 0) < 720 then
     for _, u in ipairs(obs.units) do
       if is_boss(u.entry) and u.hostile and not u.dead and (u.distance < 70 or field.gap(u, pack[1]) < 70) then
         memory.boss_wait = (memory.boss_wait or 0) + 1

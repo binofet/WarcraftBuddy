@@ -671,10 +671,23 @@ do
     return done("move")
   end
   expect(not stand_at(1, 120) and not memory.cleared, "eighty yards from Garr the raid waits for what walks about")
-  expect(stand_at(121, 260) and memory.cleared == 12057, "then it goes in", table.concat(said, "|"))
-  local hound, him = foe(3, nil, 90000, 11673), foe(1, nil, 700000, 12057)
+  memory.clearing, said = nil, {}
+  for tick = 121, 124 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f -210 100 100 0 0 g%d 90", g.x + 80, g.y, i)) end
+    local garr, near_him, apart = foe(1, nil, 700000, 12057), foe(2, nil, 90000, 11673), foe(3, nil, 90000, 11659)
+    garr.x, garr.y, garr.z, garr.distance = g.x, g.y, g.z, 80
+    near_him.x, near_him.y, near_him.z, near_him.distance = g.x + 20, g.y, g.z, 60
+    apart.x, apart.y, apart.z, apart.distance = g.x, g.y - 57, g.z, 98 * 0.8
+    decide(look(tick, 1, { x = g.x + 80, y = g.y, z = g.z, units = { near_him, apart, garr } }))
+  end
+  expect(string.find(table.concat(said, "|"), "pulling foe3", 1, true), "what stands about his room is fetched, not what is beside him", table.concat(said, "|"))
+  memory.phase, memory.clearing, memory.pulling, memory.target = "ready", nil, nil, nil
+  stand_at(125, 126)
+  expect(stand_at(127, 300) and memory.cleared == 12057, "then it goes in", table.concat(said, "|"))
+  local hound, him = foe(4, nil, 90000, 11673), foe(1, nil, 700000, 12057)
   said = {}
-  for tick = 261, 270 do
+  for tick = 301, 310 do
     memory.now = tick / 4
     for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f -210 100 100 0 0 g%d 90", g.x + 44, g.y, i)) end
     him.x, him.y, him.z, him.distance = g.x, g.y, g.z, 44
@@ -684,7 +697,7 @@ do
   expect(string.find(table.concat(said, "|"), "pulling foe1", 1, true), "past the clearing he is the one pulled", table.concat(said, "|"))
   memory.phase = "ready"
   memory.run.over = true
-  stand_at(271, 272)
+  stand_at(311, 312)
   expect(memory.run.n == 2 and memory.run.down[11982] and not memory.cleared, "a new try knows who is dead")
 end
 
