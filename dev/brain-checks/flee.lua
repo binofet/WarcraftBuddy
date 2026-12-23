@@ -7,16 +7,18 @@ function include(n)
 end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
-local said, approached = {}, nil
+local said, approached, moved, refuse = {}, nil, {}, nil
 local function has(t) for _, l in ipairs(said) do if l:find(t, 1, true) then return true end end return false end
 local function obs_with(units)
   return { tick = 100, map = 0, x = 0, y = 0, z = 0, level = 20, in_combat = true, moving = false, units = units, objects = {} }
 end
-local function foe(i) return { guid = "f" .. i, is_player = true, hostile = true, targeting_me = true, level = 20, distance = 10 } end
+local function foe(i) return { guid = "f" .. i, is_player = true, hostile = true, targeting_me = true, level = 20, distance = 10, x = -10, y = 0, z = 0 } end
 local function setup()
-  inc, memory, said, approached = {}, { life = {} }, {}, nil
+  inc, memory, said, approached, moved = {}, { life = {} }, {}, nil, {}
   wb = setmetatable({ name = "Dunbel", log = function(t) said[#said + 1] = t end,
-    approach = function(g) approached = g return true end }, { __index = function() return function() end end })
+    approach = function(g) approached = g return true end,
+    move_to = function(x, y, z) moved[#moved + 1] = { x = x, y = y } return refuse == nil or not refuse(x, y) end },
+    { __index = function() return function() end end })
   return include("life")
 end
 local life = setup()
@@ -49,6 +51,32 @@ for _, n in ipairs({ "Ann", "Bob", "Cid", "Dee" }) do
   memory.rally = { run = { map = 0, x = 50, y = 0, z = 0, name = "the inn" }, call = { id = "c1" } }
   local o = obs_with({ foe(1) }) o.health, o.max_health = 80, 100
   expect(flee(o, side) ~= false and has("rally says run, 1 on us"), n .. ": one on us, rally says run: runs")
+end
+-- The run goes by the harness route, straight to the refuge: no high-ground
+-- refusal holds it still (Bargor, 23 Dec). Asked again every two seconds.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local o = obs_with({ foe(1) })
+  expect(flee(o, side) == true and moved[1] and moved[1].x == 300, "rally says run: moving to the refuge", moved[1] and moved[1].x)
+  o.tick, o.moving = 104, true
+  flee(o, side)
+  expect(#moved == 1, "not asked again within two seconds while moving", #moved)
+  o.tick = 109
+  flee(o, side)
+  expect(#moved == 2, "asked again after two seconds", #moved)
+  -- No way to the refuge: forty yards away from them (they stand west of us).
+  life = setup() flee = life.flee
+  refuse = function(x) return x == 300 end
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  expect(flee(obs_with({ foe(1) }), side) == true and moved[2] and moved[2].x > 30 and has("running away from them"), "no way to the refuge: away from them", moved[2] and moved[2].x)
+  -- No way anywhere: it says so and fights.
+  life = setup() flee = life.flee
+  refuse = function() return true end
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run"), "no way at all: fights here")
+  refuse = nil
 end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()

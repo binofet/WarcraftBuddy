@@ -575,7 +575,35 @@ local function flee(obs, side)
     if not obs.moving then wb.approach(to.guid, 4) end
     return true
   end
-  return walk(obs, { map = obs.map, x = to.x, y = to.y, z = to.z }, 6) == "going"
+  -- A flight goes by the harness's own route, straight: travel's care for
+  -- high ground refused the way and the runner stood and fought where it was
+  -- (Bargor, 36, 23 Dec: "the way to -857 -571 crosses ground of level 45:
+  -- not taken", its stuck count rising every tick; Tirion: 289 of 290 run
+  -- deaths within a few yards of where the run began). Asked again every two
+  -- seconds, as the attackers move.
+  local f = s.flight
+  if f and f.ok and obs.tick >= f.at and obs.tick - f.at < 8 and (obs.moving or obs.tick - f.at < 3) then return true end
+  local ok = wb.move_to(to.x, to.y, to.z)
+  local how = "to " .. (to.name or "?")
+  if not ok then
+    -- No way there: forty yards straight away from them.
+    local ax, ay, n = 0, 0, 0
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile and not u.dead and u.x and (u.distance or 99) < 40 then ax, ay, n = ax + u.x, ay + u.y, n + 1 end
+    end
+    if n > 0 then
+      local dx, dy = obs.x - ax / n, obs.y - ay / n
+      local len = math.sqrt(dx * dx + dy * dy)
+      if len < 1 then dx, dy, len = 1, 0, 1 end
+      ok = wb.move_to(obs.x + 40 * dx / len, obs.y + 40 * dy / len, obs.z)
+      how = "away from them"
+    end
+  end
+  if not f or f.how ~= how or f.ok ~= (ok and true or false) then
+    wb.log(ok and ("running " .. how) or ("no way to run " .. how .. ": fighting here"))
+  end
+  s.flight = { at = obs.tick, ok = ok and true or false, how = how }
+  return ok and true or false
 end
 
 -- Our towns on this map all looked round at about our level and nothing left
