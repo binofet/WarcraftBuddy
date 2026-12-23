@@ -7,6 +7,8 @@
 --   wb ctl <leader> brain input start         go in with whoever is here
 --   wb ctl <leader> brain input stop <n>      take up the route there
 --   wb ctl <leader> brain input release       after a wipe: everyone release now
+--   wb ctl <leader> brain input pull          inside: begin with whoever is here
+--   wb ctl <leader> brain input guest <name>  a person who plays along, as a tank for the adds; "guest none"
 --   wb ctl <name> brain input leader <tank>   another tank leads (told to each who is to follow it)
 --
 -- What the raid is doing (`phase`):
@@ -16,7 +18,9 @@
 --   walk    on to the next stop
 --   pull    the leader fetches a pack; the raid waits at `anchor`
 --   fight
---   wipe    nobody left to mend or resurrect: release and come back in
+--   lost    nobody left to mend or resurrect: the dead lie where they are for
+--           ten minutes, since a ghost has no walkable way back in
+--   wipe    the word to release and come back in
 memory = memory or {}
 memory.heard = memory.heard or {}
 memory.run = memory.run or { n = 0 }
@@ -88,6 +92,20 @@ local function grouped()
   return set
 end
 
+local function is_boss(entry) for _, s in ipairs(here.stops) do if s.boss == entry then return s end end end
+
+-- The guest: a person in our raid. What it has on it counts as held by a tank
+-- while it lives and is above a third of its health; then one of ours takes it.
+local function guest()
+  if not memory.guest then return nil end
+  local r = rawget(wb, "roster") and wb.roster()
+  for _, m in ipairs(r and r.members or {}) do if string.lower(m.name) == memory.guest then return m end end
+end
+local function guest_holds()
+  local g = guest()
+  return g and g.in_view and not g.dead and g.health > g.max_health * 0.35 and g or nil
+end
+
 -- ------------------------------------------------------------- the bus
 
 -- Everyone to the leader, once a second.
@@ -105,8 +123,9 @@ local function broadcast(obs)
   local a, b = memory.anchor or obs, memory.behind or memory.anchor or obs
   local held = {}
   for guid, name in pairs(memory.holds or {}) do held[#held + 1] = name .. "=" .. guid end
-  local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s", memory.phase or "gather", obs.map, obs.x, obs.y, obs.z,
-    memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none")
+  local g = guest()
+  local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s", memory.phase or "gather", obs.map, obs.x, obs.y, obs.z,
+    memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none", g and g.guid or "none")
   for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end
 end
 
@@ -150,6 +169,7 @@ local function form(obs)
     if n >= 4 then return end   -- a party takes no sixth: the raid first
   end
   memory.asked = memory.asked or {}
+  if memory.guest and raid and not have[memory.guest] and obs.tick % 60 == 0 then wb.invite(proper(memory.guest)) return end
   for _, h in ipairs(present(obs)) do
     local at = memory.asked[h.name]
     if not have[h.name] and not (at and obs.tick >= at and obs.tick - at < 60) then
@@ -209,8 +229,12 @@ local function assign(obs, foes)
   local list = {}
   for _, u in ipairs(foes) do list[#list + 1] = u end
   table.sort(list, function(a, b) if a.max_health ~= b.max_health then return a.max_health > b.max_health end return a.guid < b.guid end)
+  local person = guest_holds()
   for _, u in ipairs(list) do
-    local was = memory.holds and memory.holds[u.guid]
+    if person and u.target == person.guid and not is_boss(u.entry) then holds[u.guid] = "guest" end
+  end
+  for _, u in ipairs(list) do
+    local was = not holds[u.guid] and memory.holds and memory.holds[u.guid]
     if was and load[was] then holds[u.guid] = was load[was] = load[was] + 1 end
   end
   for _, u in ipairs(list) do
@@ -224,8 +248,6 @@ local function assign(obs, foes)
   end
   memory.holds = holds
 end
-
-local function is_boss(entry) for _, s in ipairs(here.stops) do if s.boss == entry then return s end end end
 
 -- One at a time: the smallest first, a boss last; the one under way until it is dead.
 local function kill_order(foes)
@@ -267,6 +289,16 @@ local function press_one(obs, names, guid)
   return false
 end
 
+local function tank_guids(obs)
+  local have, set = grouped(), {}
+  have[me] = obs.guid
+  for _, t in ipairs(data.tanks) do if have[t] then set[have[t]] = true end end
+  local g = leading and guest() or nil
+  g = g and g.guid or memory.orders and memory.orders.guest
+  if g then set[g] = true end
+  return set
+end
+
 -- Whoever else is hurt, ourselves included, the worst first; each healer
 -- starts at its own place in that list, so eight do not mend the same one.
 local function anyone(obs)
@@ -297,8 +329,10 @@ local function mend(obs, orders)
       return true
     end
     if hp < 0.7 then return press_one(obs, BIG[obs.class], unit.guid) or true end
-    local first = {}
-    for _, t in ipairs(data.tanks) do if have[t] then first[have[t]] = true end end
+    local first = tank_guids(obs)
+    -- The third healer looks after the guest while the first tank is well.
+    local g = HEALER == 3 and memory.orders and memory.orders.guest and allies.find(obs, memory.orders.guest)
+    if g and not g.dead and g.distance < 38 and g.health < g.max_health * 0.8 and press_one(obs, BIG[obs.class], g.guid) then return true end
     if dispel.run(obs, HEALER, first) then return true end
     if anyone(obs) then return true end
     if hp < 0.92 and not (obs.class == 11 and camp.aura(unit.guid, "Rejuvenation")) and press_one(obs, SMALL[obs.class], unit.guid) then return true end
@@ -321,12 +355,6 @@ local function specials(obs, foes)
   return false
 end
 
-local function tank_guids(obs)
-  local have, set = grouped(), {}
-  have[me] = obs.guid
-  for _, t in ipairs(data.tanks) do if have[t] then set[have[t]] = true end end
-  return set
-end
 
 -- Where to wait: tanks and melee at the anchor, the rest behind it.
 local MELEE = { [1] = true, [4] = true }
@@ -373,6 +401,12 @@ local function unready(obs, big)
     elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 45 ^ 2 then far[#far + 1] = h.name
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
+  end
+  local g = guest()
+  if g and g.online then
+    if g.dead then down[#down + 1] = "guest"
+    elseif not g.in_view or g.distance > 45 then far[#far + 1] = "guest"
+    elseif g.health < g.max_health * 0.8 then low[#low + 1] = "guest" end
   end
   local waited = (obs.tick - (memory.since or obs.tick)) / 4
   -- Each kind is waited for only so long: the dead longest, the far least.
@@ -475,6 +509,17 @@ local function lead_inside(obs, foes)
     fight_over(obs)
   end
   field.crumb(obs)
+  -- Everyone in first: they come through the door a few at a time.
+  local inside = #present(obs, obs.map) + 1
+  if not memory.begun then
+    if inside < data.need then
+      set_phase(obs, "ready")
+      if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
+      return camp.consume(obs, true) or combat.upkeep(obs)
+    end
+    memory.begun = true
+    say(obs, string.format("beginning with %d", inside))
+  end
   local stop = here.stops[memory.stop]
   if stop and r.down and r.down[stop.boss] then memory.stop = memory.stop + 1 return end
   if not stop then
@@ -558,11 +603,15 @@ local function lead(obs, foes)
     if h.dead and not h.counted then h.counted = true count("deaths") say(obs, h.name .. " is dead")
     elseif not h.dead and not h.ghost then h.counted = nil end
   end
-  if lost(obs) and memory.phase ~= "wipe" then
+  if lost(obs) and memory.phase ~= "wipe" and memory.phase ~= "lost" then
     count("wipes")
-    set_phase(obs, "wipe")
+    set_phase(obs, "lost")
     memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil
     finish(obs, "wipe")
+  end
+  if memory.phase == "lost" then
+    if not lost(obs) then set_phase(obs, "ready")
+    elseif obs.tick - memory.since > 2400 then set_phase(obs, "wipe") end
   end
   form(obs)
   if obs.dead or obs.ghost then return dead(obs) end
@@ -677,11 +726,12 @@ function on_message(peer, text)
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(w[2]), x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), hp = tonumber(w[6]),
                            mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], counted = was and was.counted }
   elseif w[1] == "rs" and peer == data.leader then
+    local with = w[16] ~= "none" and w[16] or nil
     local holds = {}
     for name, guid in string.gmatch(w[15] or "", "(%a+)=(%w+)") do holds[guid] = name end
     memory.orders = { time = memory.now or 0, phase = w[2], map = tonumber(w[3]), x = tonumber(w[4]), y = tonumber(w[5]), z = tonumber(w[6]), target = w[7],
                       anchor = { x = tonumber(w[8]), y = tonumber(w[9]), z = tonumber(w[10]) },
-                      behind = { x = tonumber(w[11]), y = tonumber(w[12]), z = tonumber(w[13]) }, leader = w[14], holds = holds }
+                      behind = { x = tonumber(w[11]), y = tonumber(w[12]), z = tonumber(w[13]) }, leader = w[14], holds = holds, guest = with }
   end
 end
 
@@ -693,10 +743,14 @@ function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true
+  elseif text == "pull" then memory.begun = true
+  elseif string.match(text, "^guest %a+$") then
+    memory.guest = string.lower(string.match(text, "^guest (%a+)$"))
+    if memory.guest == "none" then memory.guest = nil end
   elseif data.role[string.match(text, "^leader (%a+)$") or ""] == "tank" then
     memory.leader, memory.orders = string.match(text, "^leader (%a+)$"), nil
     follow_leader(memory.leader)
-  elseif text == "release" then memory.phase, memory.changed = "wipe", true
+  elseif text == "release" then memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
   elseif string.match(text, "^stop %d+$") then memory.stop = tonumber(string.match(text, "%d+"))
   else error("unknown input: " .. text) end
 end

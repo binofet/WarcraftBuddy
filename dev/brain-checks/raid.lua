@@ -98,8 +98,36 @@ expect(memory.target == b.guid, "the smallest is killed first, the boss last", m
 local orders = told.malmir
 expect(orders and string.find(orders, "maldan=" .. boss.guid, 1, true), "and the others are told", orders)
 
+-- A person plays along: invited, what it holds is left to it, and taken off it when it is nearly dead.
+did = {}
+on_input("guest visitor")
+wb.roster = function() return { raid = true, members = members } end
+for tick = 101, 125 do inside(tick, { boss, a, b }, { in_combat = true }) end
+local invited = false
+for tick = 126, 200 do inside(tick, {}, {}) invited = invited or done("invite", "Visitor") ~= nil end
+expect(invited, "the guest is invited")
+local person = { guid = "p1", name = "Visitor", online = true, in_view = true, dead = false, health = 5000, max_health = 5000, distance = 5, x = 1000, y = -900, z = -180, class = 1 }
+members[#members + 1] = person
+a.target = "p1"
+for tick = 201, 210 do inside(tick, { boss, a, b }, { in_combat = true }) end
+expect(memory.holds[a.guid] == "guest" and memory.holds[boss.guid] == "maldan", "what the guest has is the guest's, never the boss", memory.holds[a.guid])
+person.health = 1000
+for tick = 211, 214 do inside(tick, { boss, a, b }, { in_combat = true }) end
+expect(data.role[memory.holds[a.guid] or ""] == "tank", "and one of ours takes it when the guest is nearly dead", memory.holds[a.guid])
+members[#members] = nil
+
+-- Too few inside: nobody begins until told.
+do
+  local all, was = members, memory.begun
+  members, memory.begun = { all[1], all[2], all[3], all[4] }, nil
+  memory.heard, memory.fighting = {}, nil
+  for tick = 215, 260 do inside(tick, {}) end
+  expect(memory.phase == "ready" and not memory.begun, "with five inside it waits for the others", memory.phase)
+  members, memory.begun = all, was
+end
+
 -- All healers dead and hardly anyone up: the raid is told to release.
-for tick = 101, 110 do
+for tick = 261, 270 do
   memory.now = tick / 4
   for i, m in ipairs(members) do hear(m.name, 409, 1000, -900, -180, i > 2 and "0 0 1 0" or nil) end
   local o = look(tick, 1, { in_combat = true })
@@ -107,7 +135,9 @@ for tick = 101, 110 do
   o.units = { boss }
   decide(o)
 end
-expect(memory.phase == "wipe", "no healer left and fewer than five up: a wipe", memory.phase)
+expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
+on_input("release")
+expect(memory.phase == "wipe", "until told to", memory.phase)
 
 -- A mage: told of an enemy no tank has yet, it waits; once a tank has it, it fights.
 local function follower(name, class, spells) start(name, class, spells) members = { { guid = "m1", name = "Maldan" }, { guid = "m6", name = "Vendan" } } end
