@@ -57,6 +57,7 @@ world()
 local ride = include("ride")
 expect(ride.allowed() == false, "off unless allowed", ride.allowed())
 ride.allow = { Dunbel = true }
+ride.side = "horde"
 expect(ride.allowed() == true, "on for a character named in allow")
 
 local route = ride.route(obs_at(1, 0, 0, 0, 0), 1)
@@ -94,6 +95,7 @@ expect(has("off the"), "says where it got off")
 world(true)
 ride = include("ride")
 ride.allow = { Dunbel = true }
+ride.side = "horde"
 route = ride.route(obs_at(1, 0, 0, 0, 0), 1)
 w.transports[2].waiting = true
 local state
@@ -124,9 +126,14 @@ ride.ROUTES = saved
 -- The real list: only the zeppelin is taken unprompted; the Menethil boat by order only.
 world()
 ride = include("ride")
-ride.allow = true
+ride.allow, ride.side = true, "horde"
 local m = ride.route(obs_at(1, 0, -3800, -600, 5), 1)
-expect(m and m.name == "Undercity-Orgrimmar zeppelin", "from Menethil, unprompted: not the unproven boat", m and m.name)
-local mo = ride.route(obs_at(1, 0, -3800, -600, 5), { map = 1, x = -3900, y = -4500 }, true)
-expect(mo and mo.name == "Menethil-Theramore boat", "by order toward Theramore: the boat", mo and mo.name)
+expect(m and m.name == "Undercity-Orgrimmar zeppelin", "Horde at Menethil: not the Alliance boat", m and m.name)
+expect(ride.route(obs_at(1, 0, -3800, -600, 5), { map = 1, x = -3900, y = -4500 }, true).name ~= "Menethil-Theramore boat", "Horde, even by order: not the Alliance boat")
+ride.side = "alliance"
+local mo = ride.route(obs_at(1, 0, -3800, -600, 5), { map = 1, x = -3900, y = -4500 })
+expect(mo and mo.name == "Menethil-Theramore boat", "Alliance toward Theramore: the boat, proven", mo and mo.name)
+expect(ride.route(obs_at(1, 0, 2000, 300, 90), 1).name == "Menethil-Theramore boat", "Alliance by the Undercity: never the zeppelin")
+ride.side = nil
+expect(ride.route(obs_at(1, 0, 2000, 300, 90), 1) == nil, "no side set: no route of a side")
 if bad > 0 then error(bad .. " wrong") end

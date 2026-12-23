@@ -20,18 +20,21 @@ local M = {}
 M.ROUTES = {
   -- proven: ridden once by order and watched (Thrall); only proven routes are
   -- taken of a character's own accord, the rest only by the "ride" input.
-  { name = "Undercity-Orgrimmar zeppelin", proven = true,
+  -- side: whose route it is (ride.side, set by the policy); a route of
+  -- another side is never taken (Muradin's Elntok set off for the zeppelin).
+  { name = "Undercity-Orgrimmar zeppelin", proven = true, side = "horde",
     a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal" },
     b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar" } },
   -- Spots on the decks, stood on by Muradin's aw (Elntok rode it by hand,
-  -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Not proven
-  -- until the ordered ride.
-  { name = "Menethil-Theramore boat",
+  -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Proven by
+  -- Elntok's ordered ride, Theramore to Menethil, 04:19-04:20.
+  { name = "Menethil-Theramore boat", proven = true, side = "alliance",
     a = { map = 0, x = -3896.0, y = -596.4, z = 5.6, at = "the Menethil pier" },
     b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier" } },
 }
 
 M.allow = M.allow or {}
+M.side = M.side           -- "horde" or "alliance": set by the policy; unset takes only routes of no side
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
@@ -56,7 +59,8 @@ function M.route(obs, to, trial)
   local to_map = place and place.map or to
   local best, least
   for _, r in ipairs(M.ROUTES) do
-    for _, way in ipairs((r.proven or trial) and { { r.a, r.b }, { r.b, r.a } } or {}) do
+    local ours = r.side == nil or r.side == M.side
+    for _, way in ipairs(ours and (r.proven or trial) and { { r.a, r.b }, { r.b, r.a } } or {}) do
       local from, far = way[1], way[2]
       if from.map == obs.map and far.map == to_map then
         local cost = apart(obs, from) + (place and apart(far, place) or 0)
