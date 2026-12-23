@@ -28,7 +28,8 @@ M.together = { [11671] = true }
 
 -- Taken off before any healing: Impending Doom, two thousand after ten seconds
 -- (five fell to it together ten seconds after Lucifron was dead).
-M.deadly = { [19702] = true }
+-- And Gehennas' Curse: three quarters less healing.
+M.deadly = { [19702] = true, [19716] = true }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
@@ -62,6 +63,8 @@ M.instances = {
     stops = {
       { boss = 12118, name = "Lucifron", still = true, x = 1037.0, y = -986.3, z = -181.5 },
       { boss = 11982, name = "Magmadar", fire = true, fears = true, x = 1144.6, y = -1020.5, z = -185.7 },
+      -- Two Flamewakers with him, and he rains fire on where people stand.
+      { boss = 12259, name = "Gehennas", fire = true, still = true, x = 898.1, y = -545.9, z = -203.4 },
     },
   },
 }

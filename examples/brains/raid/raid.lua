@@ -960,6 +960,7 @@ local function lead_inside(obs, foes)
     set_phase(obs, "ready")
     return camp.loot(obs) or camp.consume(obs, true) or combat.upkeep(obs)
   end
+  r.done = nil                       -- a stop more than there was (a policy loaded anew)
   if memory.phase == "pull" then
     local u = find(obs.units, memory.pulling)
     if not u or u.dead or obs.tick - memory.since > 120 then

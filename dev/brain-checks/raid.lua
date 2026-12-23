@@ -612,6 +612,22 @@ do
   expect(memory.begun, "mended, they begin")
 end
 
+-- The route was done and has a stop more now: on to it.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 0, done = true, down = { [12118] = true, [11982] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    decide(look(tick, 1))
+  end
+  local m = done("move")
+  expect(memory.stop == 3 and m and not memory.run.done, "a longer route is walked on", tostring(m and m[1]))
+end
+
 -- The bridge refuses once: out of the door and in again.
 follower("Malmir", 11, {})
 do
