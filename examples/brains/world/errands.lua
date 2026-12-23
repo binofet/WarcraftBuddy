@@ -1190,4 +1190,29 @@ function M.rest(obs)
   return true
 end
 
+-- Brain input "errands" (alliance.lua): what is needed, and for each trader
+-- within 1500 yd what he would serve and why not.
+function M.explain(obs)
+  local m = state()
+  local wanted = needs(obs, {})
+  local list = {}
+  for need, how in pairs(wanted) do list[#list + 1] = need .. "=" .. how end
+  wb.log(string.format("errands: money %d purse %d free %d drink %d food %d needs {%s} job %s",
+    obs.money, purse(obs, m), obs.free_slots, stock(obs, "drink"), stock(obs, "food"),
+    table.concat(list, " "), m.job and (m.job.name or m.job.entry) or "none"))
+  for entry, npc in pairs(m.npcs) do
+    if npc.map == obs.map and travel.distance(obs, npc) < 1500 then
+      local serve = {}
+      for need in pairs(wanted) do if serves(obs, npc, need) then serve[#serve + 1] = need end end
+      local why = {}
+      if npc.camp then why[#why + 1] = "camp" end
+      if cooling(obs, entry) then why[#why + 1] = "cooling" end
+      if out_of_reach(npc) then why[#why + 1] = "out of reach" end
+      if npc.killed_on_way then why[#why + 1] = "killed on way " .. npc.killed_on_way end
+      wb.log(string.format("errands: %s %.0f yd serves {%s}%s%s", wb.creature_name(entry) or entry,
+        travel.distance(obs, npc), table.concat(serve, " "), #why > 0 and " not: " or "", table.concat(why, " ")))
+    end
+  end
+end
+
 return M
