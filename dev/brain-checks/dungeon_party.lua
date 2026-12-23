@@ -110,4 +110,33 @@ for tick = 1, 40 do
 end
 expect(#told == 1 and told[1] == "ragdan down 3674", "a member who sees a boss dead tells the leader once", table.concat(told, " | "))
 
+-- Joel's warrior leading his four on dungeon/escort.lua in Blackrock Depths:
+-- they say nothing over the bus, so their party frames decide. A pack 25
+-- yards off is pulled only with the healer's mana up and nobody dead.
+local function joel(power, dead, ticks)
+  said, moves = {}, {}
+  memory = { shop = false }
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Joel"
+  wb.approach = function() return true end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  local phases = {}
+  for tick = 1, ticks or 60 do
+    local o = at(tick, 592, 25)
+    o.map, o.z, o.level, o.health, o.max_health, o.objects = 230, -72, 56, 5000, 5000, {}
+    o.units = { { guid = "0000000000000a10", name = "Arlen", class = 5, is_player = true, in_party = true, hostile = false,
+                  x = 588, y = 25, z = -72, distance = 4, health = 3000, max_health = 3000, unit_flags = 0, auras = {} },
+                { guid = "f130000000000c01", entry = 8891, hostile = true, x = 617, y = 25, z = -72, distance = 25,
+                  health = 4000, max_health = 4000, level = 52, unit_flags = 0, auras = {} } }
+    o.party = { { name = "Arlen", guid = "0000000000000a10", online = true, in_view = true, distance = 4, x = 588, y = 25, z = -72,
+                  health = dead and 0 or 3000, max_health = 3000, power = power, max_power = 4000, power_type = 0, dead = dead, unit = 1 } }
+    decide(o)
+    phases[memory.phase or "none"] = true
+  end
+  return phases
+end
+expect(not joel(1200).pull, "the healer at 30% mana: no pull", "pulled")
+expect(joel(4000).pull, "the healer full: the pack is pulled", "no pull")
+expect(not joel(4000, true).pull, "the healer dead: no pull", "pulled")
+
 if bad > 0 then error("failed: " .. bad) end

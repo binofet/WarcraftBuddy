@@ -55,10 +55,36 @@ M.instances.dm = {
   },
 }
 
--- The first member leads and tanks.
+-- Bosses from creature.sql and creature_template.sql (unique elites of map
+-- 230), in the order of the usual way round: the Ring of Law, the Detention
+-- Block, the Black Forge, then Shadowforge City and the Imperial Seat. The
+-- door is area trigger 1466 as walked through on 2026-12-22.
+M.instances.brd = {
+  name = "Blackrock Depths", map = 230,
+  outside = { map = 0, door = { x = -7176.6, y = -937.7, z = 170 }, meet = { x = -7190, y = -931, z = 168 } },
+  exit = { x = 456.9, y = 34.1, z = -68.1 },
+  stops = {
+    { boss = 9319, name = "Houndmaster Grebmar", x = 607.7, y = -174.8, z = -84.5 },
+    { boss = 9025, name = "Lord Roccor", x = 615.5, y = -267.4, z = -83.6 },
+    { boss = 9018, name = "High Interrogator Gerstahn", x = 310.6, y = -146.3, z = -70.3 },
+    { boss = 9017, name = "Lord Incendius", x = 893.5, y = -267.1, z = -71.9 },
+    { boss = 9056, name = "Fineous Darkvire", x = 963.3, y = -343.7, z = -71.7 },
+    { boss = 9016, name = "Bael'Gar", x = 702.4, y = 184.5, z = -72.0 },
+    { boss = 9033, name = "General Angerforge", x = 652.4, y = 21.4, z = -60.0 },
+    { boss = 8983, name = "Golem Lord Argelmach", x = 846.8, y = 16.3, z = -53.6 },
+    { boss = 9156, name = "Ambassador Flamelash", x = 1009.8, y = -239.0, z = -61.3 },
+    { boss = 9938, name = "Magmus", x = 1380.7, y = -659.3, z = -92.0 },
+    { boss = 9019, name = "Emperor Dagran Thaurissan", x = 1380.2, y = -831.6, z = -87.6 },
+  },
+}
+
+-- The first member leads and tanks. `escort`: the others run dungeon/escort.lua
+-- and say nothing over the bus; their party frames stand in for it. `once`:
+-- one run and stop at the end, no reset (a player's own saved instance).
 M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
+  { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage

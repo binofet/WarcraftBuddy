@@ -23,6 +23,7 @@ local class = include("class")
 -- Free time out of his party: Tirion's artisan (artisan.lua), switched on by
 -- the input "artisan on". Without that file the companions only stand by.
 local has_artisan, artisan = pcall(include, "artisan")
+local has_data, data = pcall(include, "instances")
 if not has_artisan then artisan = nil end
 
 local SPIRIT_HEALER = 6491
@@ -141,6 +142,30 @@ end
 -- Nobody can bring us back where we lie: the harness cannot take a
 -- resurrection. A ghost walks to the body (one inside is shown at the
 -- door, and the door takes us in) and takes it back.
+-- The entrance of a known instance (instances.lua) on our map within `yards`
+-- of a place, or nil.
+local function door_by(obs, place, yards)
+  if not has_data or not place or not place.x then return nil end
+  for _, inst in pairs(data.instances) do
+    local out = inst.outside
+    if out and out.map == obs.map and (place.x - out.door.x) ^ 2 + (place.y - out.door.y) ^ 2 < yards * yards then return out end
+  end
+end
+
+-- Into an instance's portal: the area trigger fires on stepping in. Standing
+-- in it with nothing happening, step back to the meeting place and try again.
+local function through(obs, out)
+  local d = out.door
+  local close = (obs.x - d.x) ^ 2 + (obs.y - d.y) ^ 2 < 9
+  memory.in_door = close and (memory.in_door or 0) + 1 or 0
+  if memory.in_door > 20 then memory.door_back = obs.tick + 24 memory.in_door = 0 end
+  local to = memory.door_back and obs.tick < memory.door_back and out.meet or d
+  if not obs.moving or memory.going ~= to.x then
+    memory.going = to.x
+    wb.move_to(to.x, to.y, to.z)
+  end
+end
+
 local function recover(obs, foes)
   if not memory.died then
     memory.died = { tick = obs.tick }
@@ -179,6 +204,15 @@ local function recover(obs, foes)
   -- the spirit healer instead. Arlen and Rook stood thirty yards off a body
   -- in Dire Maul, at a door the ground there does not lead to.
   local d = memory.died
+  -- A body inside an instance is shown lying at its door outside: in through
+  -- the portal, five minutes at most, before anything else.
+  local out = corpse.same_map and door_by(obs, corpse, 45)
+  if out and (d.knocks or 0) < 1200 then
+    d.knocks = (d.knocks or 0) + 1
+    if d.knocks == 1 then say(obs, "the body is inside: through the door") end
+    d.best_at = obs.tick
+    return through(obs, out)
+  end
   local far = corpse.same_map and corpse.distance or 9999
   if d.map ~= obs.map or not d.best or far < d.best - 2 then d.map, d.best, d.best_at = obs.map, far, obs.tick end
   if not d.healer and obs.tick - d.best_at > 360 then
@@ -286,7 +320,7 @@ local function keep_up(obs, leader)
     end
   end
   if lead then
-    memory.last = { x = lead.x, y = lead.y, z = lead.z }
+    memory.last = { x = lead.x, y = lead.y, z = lead.z, map = obs.map }
     if lead.distance > 10 and not obs.moving then
       local spot = combat.spot(obs, lead, 4)
       wb.move_to(spot.x, spot.y, spot.z)
@@ -296,8 +330,15 @@ local function keep_up(obs, leader)
   -- Out of sight. Gone off gathering before he asked us in: back to where
   -- that free time began (artisan.back, #130), which is near where we left him.
   if artisan and artisan.back and artisan.back(obs) then return end
-  -- Then to where we last saw him, and wait for him to show.
+  -- Last seen by the door of an instance: he has gone in, and so do we.
   local last = memory.last
+  local out = last and last.map == obs.map and door_by(obs, last, 40)
+  if out then
+    if memory.door_said ~= out.door.x then memory.door_said = out.door.x say(obs, "after " .. leader.name .. " through the door") end
+    return through(obs, out)
+  end
+  memory.door_said = nil
+  -- Then to where we last saw him, and wait for him to show.
   if last and leader.x and field.gap(obs, last) > 4 and not obs.moving then
     memory.going = last.x
     wb.move_to(last.x, last.y, last.z)
