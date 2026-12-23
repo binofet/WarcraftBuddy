@@ -81,7 +81,7 @@ expect(not life.ride_away(o1, both) and memory.life.ride == nil, "stalled at 17 
 -- the shore town that fits our level better is reached by the boat.
 local ride = include("ride")
 local saved_routes = ride.ROUTES
-ride.ROUTES = { { name = "island boat", a = { map = 1, x = 8534, y = 1018, z = 0, at = "Rut'theran" },
+ride.ROUTES = { { name = "island boat", proven = true, a = { map = 1, x = 8534, y = 1018, z = 0, at = "Rut'theran" },
   b = { map = 1, x = 6594, y = 770, z = 0, at = "Auberdine" } } }
 local isle = { hubs = { { name = "Dolanaar", map = 1, x = 9800, y = 950, z = 0, from = 5, to = 12 },
   { name = "Auberdine", map = 1, x = 6400, y = 500, z = 0, from = 10, to = 20 } } }

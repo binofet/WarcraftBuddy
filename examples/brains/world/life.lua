@@ -629,7 +629,7 @@ function M.ride_now(obs, to_map)
       if r.b.map == obs.map then to_map = r.a.map break end
     end
   end
-  local route = to_map and ride.route(obs, to_map)
+  local route = to_map and ride.route(obs, to_map, true)     -- an order may try an unproven route
   if not route then return "no route from map " .. tostring(obs.map) .. " to " .. tostring(to_map) end
   memory.ride, memory.life.ride = nil, route
   wb.log("asked to ride: to the " .. route.name .. ", from " .. route.from.at)
