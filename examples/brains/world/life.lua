@@ -601,8 +601,15 @@ local function flee(obs, side)
   -- deaths within a few yards of where the run began). Asked again every two
   -- seconds, as the attackers move.
   local f = s.flight
-  if f and f.ok and obs.tick >= f.at and obs.tick - f.at < 8 and (obs.moving or obs.tick - f.at < 3) then return true end
-  local ok = wb.move_to(to.x, to.y, to.z)
+  if f and f.ok and obs.tick >= f.at and obs.tick - f.at < 8 and (obs.moving or obs.tick - f.at < (f.planning and 8 or 3)) then return true end
+  -- wb.move_to answers nil, "planning: ..." while a route is worked out off the
+  -- loop and the walk begins a moment later: that is a yes (as raid, quest,
+  -- errands and travel read it), not "no way" (Thrall, 23 Dec: 2,366 such
+  -- answers read as refusals in 15:33-16:13). A build after 1efbb17 says true, 2.
+  local function planning(why) return type(why) == "string" and string.find(why, "planning", 1, true) ~= nil end
+  local ok, why = wb.move_to(to.x, to.y, to.z)
+  local planned = ok == true and why == 2 or not ok and planning(why)
+  if planned then ok = true end
   local how = "to " .. (to.name or "?")
   if not ok then
     -- No way there: forty yards straight away from them.
@@ -614,14 +621,16 @@ local function flee(obs, side)
       local dx, dy = obs.x - ax / n, obs.y - ay / n
       local len = math.sqrt(dx * dx + dy * dy)
       if len < 1 then dx, dy, len = 1, 0, 1 end
-      ok = wb.move_to(obs.x + 40 * dx / len, obs.y + 40 * dy / len, obs.z)
+      ok, why = wb.move_to(obs.x + 40 * dx / len, obs.y + 40 * dy / len, obs.z)
+      planned = ok == true and why == 2 or not ok and planning(why)
+      if planned then ok = true end
       how = "away from them"
     end
   end
   if not f or f.how ~= how or f.ok ~= (ok and true or false) then
-    wb.log(ok and ("running " .. how) or ("no way to run " .. how .. ": fighting here"))
+    wb.log(ok and ("running " .. how) or ("no way to run " .. how .. ": " .. tostring(why or "no reason given") .. ": fighting here"))
   end
-  s.flight = { at = obs.tick, ok = ok and true or false, how = how }
+  s.flight = { at = obs.tick, ok = ok and true or false, how = how, planning = planned and true or nil }
   return ok and true or false
 end
 

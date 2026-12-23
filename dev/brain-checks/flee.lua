@@ -77,6 +77,27 @@ do
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
   expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run"), "no way at all: fights here")
   refuse = nil
+  -- A route planned off the loop: nil, "planning: ..." is a yes, not "no way" (Thrall, 23 Dec:
+  -- 2,366 of these read as refusals in 15:33-16:13). Not asked again while it is worked out.
+  life = setup() flee = life.flee
+  local asked = 0
+  wb.move_to = function() asked = asked + 1 return nil, "planning: the route is being worked out off the loop; moving when it is ready" end
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local p = obs_with({ foe(1) })
+  expect(flee(p, side) == true and has("running to the inn") and not has("no way to run"), "a route being planned: running, not fighting here", said[#said])
+  p.tick = p.tick + 6
+  flee(p, side)
+  expect(asked == 1, "not asked again while the route is worked out (under two seconds)", asked)
+  -- The client after 1efbb17: true, 2 while planning.
+  life = setup() flee = life.flee
+  wb.move_to = function() return true, 2 end
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  expect(flee(obs_with({ foe(1) }), side) == true and has("running to the inn"), "true, 2 (planning, newer client): running")
+  -- A real no: the reason is in the line.
+  life = setup() flee = life.flee
+  wb.move_to = function() return nil, "no path: off the mesh" end
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run away from them: no path: off the mesh: fighting here"), "a real refusal (to the inn, then away) says why", said[#said])
 end
 -- Dazed or slowed in flight: on the run line, and on the death line.
 do
