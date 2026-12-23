@@ -3222,6 +3222,25 @@ std::string Character::ctl(std::string_view command) {
                 caster_.knows(id) ? "yes" : "no");
   }
   if (verb == "group") return group_text();
+  if (verb == "frames") {
+    // What a game client's party frames show, one line a member in the group's order, for a
+    // viewer that draws this character's screen. Read-only; nothing here reaches the server.
+    if (!party_.in_group) return "group=none\n";
+    std::string out = strf("group=%zu leader=%llx\n", party_.members.size(),
+                           static_cast<unsigned long long>(party_.leader));
+    for (const PartyMember& m : party_.members) {
+      const Entity* e = world_.find(m.guid);
+      uint8_t type = e ? e->power_type() : m.power_type;
+      out += strf("member guid=%llx name=%s online=%d in_view=%d leader=%d class=%u level=%u health=%u max_health=%u "
+                  "power_type=%u power=%u max_power=%u dead=%d\n",
+                  static_cast<unsigned long long>(m.guid), m.name.c_str(), m.online ? 1 : 0, e ? 1 : 0,
+                  m.guid == party_.leader ? 1 : 0, e ? e->unit_class() : 0u, e ? e->level() : static_cast<uint32_t>(m.level),
+                  e ? e->health() : m.health, e ? e->max_health() : m.max_health, static_cast<unsigned>(type),
+                  e ? e->power(type) : m.power, e ? e->max_power(type) : m.max_power,
+                  m.online && (e ? e->dead() : (m.has_stats && m.health == 0)) ? 1 : 0);
+    }
+    return out;
+  }
   if (verb == "invite") return rest.empty() ? "usage: invite <name>\n" : sent(invite(rest));
   if (verb == "accept" || verb == "decline" || verb == "leave") {
     brain::Action action{};
