@@ -1628,6 +1628,7 @@ local function lead_inside(obs, foes)
   local r = memory.run
   if not r.at or r.over then
     -- The bosses dead already stay dead: a new try goes straight to the next.
+    memory.call, memory.round = nil, nil
     local down = {}
     for guid_or_entry, v in pairs(r.down or {}) do if is_boss(guid_or_entry) then down[guid_or_entry] = v end end
     memory.run = { n = (r.n or 0) + 1, at = obs.time, down = down }
@@ -1711,6 +1712,10 @@ local function lead_inside(obs, foes)
     end
     return
   end
+  -- Called by us just now: half a minute, and his tanks are to be up by then.
+  local c = memory.call
+  if stop.talk and c and c.boss == stop.boss and (c.said or c.chosen) and obs.tick >= c.at and obs.tick - c.at < 1200 and
+     near(obs, stop, stop.wait and 70 or 40) and call_out(obs, stop) then return end
   if tank.rest(obs) or camp.shield(obs) or camp.loot(obs) or buffs.run(obs) then return end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
@@ -1729,6 +1734,19 @@ local function lead_inside(obs, foes)
   -- He passes, or comes within reach and is taken by himself. Three minutes.
   -- Not when he stands in this very pack: before Gehennas and his two we stood
   -- the whole three minutes (12:41 to 12:44).
+  -- Up already, from a try before: all of us to the side with ground first, and
+  -- made ready there; the tanks go up from there.
+  if stop.wait and not near(obs, stop.wait, 5) and (memory.round or 0) < 480 then
+    for _, u in ipairs(obs.units) do
+      if u.entry == stop.boss and not u.dead and u.distance < 70 then
+        memory.round = (memory.round or 0) + 1
+        if memory.round == 1 then say(obs, stop.name .. " is up already: round to the south of him first") end
+        if memory.phase ~= "walk" then set_phase(obs, "walk") end
+        go(obs, stop.wait)
+        return
+      end
+    end
+  end
   if stop.clear and memory.cleared == stop.boss then   -- cleared before him: he and his, and nothing else
     pack, others = field.pack(obs, 45, function(u) return u.entry ~= stop.boss end)
   end

@@ -1150,6 +1150,34 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- Ragnaros up already from a try before: south of him first, then the tanks.
+do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 10, { n = 1, at = 0, down = { [12018] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  local g = h.instances.mc.stops[10]
+  local function stands(x, y, from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f -229 100 100 0 0 g%d 90", x, y, i)) end
+      local b = foe(3, nil, 1000000, 11502)
+      b.x, b.y, b.z, b.hostile = 838.3, -831.5, -232.2, true
+      b.distance = math.sqrt((x - b.x) ^ 2 + (y - b.y) ^ 2)
+      decide(look(tick, 1, { x = x, y = y, z = -229, units = { b } }))
+    end
+    local last
+    for _, d in ipairs(did) do if d.what == "move" then last = d end end
+    return last
+  end
+  local m = stands(870, -800, 1, 60)
+  expect(m and m[1] == g.wait.x and m[2] == g.wait.y and memory.phase == "walk", "round to the south before he is pulled", tostring(m and m[1]) .. " " .. tostring(memory.phase))
+  m = stands(g.wait.x, g.wait.y, 61, 120)
+  expect(memory.phase == "pull" and m and m[1] == g.stand.x, "and from there the tank goes up", tostring(m and m[1]) .. " " .. tostring(memory.phase))
+end
+
 -- With blades at Golemagg: in, out when his splash hurts, out for the quake.
 do
   local function at(hp, n, his, dist)
