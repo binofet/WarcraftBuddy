@@ -51,4 +51,40 @@ include("ride").allow = { Dunbel = true }
 local said_back = life.ride_now(o)
 expect(memory.life.ride and memory.life.ride.to.map == 1, "ride input: from map 0 to map 1", said_back)
 expect(life.ride_now(o, 530):find("no route", 1, true), "ride input: no route to 530")
+-- A stalled character rides, but not again within two hours of a ride, nor
+-- while still walking to town from one (Dunbel rode Silverpine-Orgrimmar-
+-- Silverpine-... at 17).
+local kal = { hubs = { { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 } } }
+local function stalled_at(tick)
+  memory.life.ride = nil
+  memory.life.stalled, memory.life.xp_at, memory.life.xp_level, memory.life.xp_seen = true, tick, 17, 0
+  local s = obs_with({}) s.in_combat, s.level, s.tick = false, 17, tick
+  return s
+end
+memory.quest = nil
+expect(life.ride_away(stalled_at(1000), kal) and memory.life.ride and memory.life.ride.to.map == 1, "stalled: rides to the Barrens")
+memory.life.rode_at = 1000
+expect(not life.ride_away(stalled_at(5000), kal) and memory.life.ride == nil, "stalled an hour after a ride: stays")
+expect(life.ride_away(stalled_at(1000 + 28801), kal) and memory.life.ride, "stalled two hours after a ride: rides")
+memory.life.landed = 30000
+expect(not life.ride_away(stalled_at(40000), kal) and memory.life.ride == nil, "walking to town off a ride: stays")
+-- Stalled, the destination goes by level: across the sea only when a town
+-- there fits our level as well or better than any here.
+local both = { hubs = { { name = "The Sepulcher", map = 0, x = 500, y = 1610, z = 126, from = 10, to = 20 },
+  { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 },
+  { name = "Ratchet", map = 1, x = -1050, y = -3665, z = 24, from = 15, to = 22 } } }
+memory.life.landed, memory.life.rode_at = nil, nil
+expect(life.ride_away(stalled_at(1000), both) and memory.life.ride and memory.life.ride.to.map == 1, "stalled at 17 in Silverpine: to Kalimdor (Ratchet fits)")
+local o1 = stalled_at(1000) o1.map, o1.x, o1.y = 1, -440, -2640
+expect(not life.ride_away(o1, both) and memory.life.ride == nil, "stalled at 17 in the Barrens: no ride back")
+-- Quests taken on the other continent are neither counted nor sought here.
+local quest = include("quest")
+memory.quest = nil
+local oq = stalled_at(1000)
+oq.quests = { { id = 375, objectives = {} }, { id = 870, objectives = {} } }
+quest.at_hand(oq)
+memory.quest.from[375] = { map = 0, x = 500, y = 1600 }
+memory.quest.from[870] = { map = 1, x = -440, y = -2640 }
+oq.map = 1
+expect(quest.at_hand(oq) == 1, "a quest of the other continent is not at hand", quest.at_hand(oq))
 if bad > 0 then error(bad .. " wrong") end

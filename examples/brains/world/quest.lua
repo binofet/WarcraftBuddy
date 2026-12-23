@@ -1347,10 +1347,19 @@ local function offered(obs, go)
 end
 
 -- How many quests there is something to do for now.
+-- Taken on another continent: its work and its taker are most likely there
+-- too (Dunbel, off the zeppelin in Orgrimmar, spent five minutes searching
+-- Durotar for quest 375 of Silverpine). Neither sought nor counted here.
+local function elsewhere(obs, quest)
+  local from = store().from[quest.id]
+  return from ~= nil and from.map ~= nil and from.map ~= obs.map
+end
+M.elsewhere = elsewhere
+
 function M.at_hand(obs)
   local n = 0
   for _, quest in ipairs(obs.quests) do
-    if not quest.failed and not shelved(obs, quest) then n = n + 1 end
+    if not quest.failed and not elsewhere(obs, quest) and not shelved(obs, quest) then n = n + 1 end
   end
   return n
 end
@@ -1543,7 +1552,7 @@ function M.step(obs, go)
   if #obs.quests < 6 and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
-    if not quest.failed and not (q.placed and q.placed[quest.id]) and not shelved(obs, quest) then
+    if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) then
       -- Five minutes of searching for one quest, then an hour without: there is better to do.
       q.sought = q.sought or {}
       local hunt = q.sought[quest.id]

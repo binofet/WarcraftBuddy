@@ -554,11 +554,23 @@ local function worked_out(obs, side, stalled)
     if not stalled and hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
   end
   -- Only a map a ride reaches from here (Tranquillien is on map 530: the orb, not a ride).
+  -- The town whose levels fit ours best, here or there (the middle of its
+  -- range nearest our level): stalled at 17 in Silverpine, Ratchet (15-22)
+  -- over the Sepulcher (10-20); a ride only when the best is across the sea,
+  -- a tie going to the other side (where we stalled is no better).
   local ride = include("ride")
+  local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) end
+  local here_best, there_best, there_map
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map ~= obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 and
-       ride.route(obs, hub.map) then return hub.map end
+    if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
+      if hub.map == obs.map then
+        if not here_best or fit(hub) < here_best then here_best = fit(hub) end
+      elseif ride.route(obs, hub.map) and (not there_best or fit(hub) < there_best) then
+        there_best, there_map = fit(hub), hub.map
+      end
+    end
   end
+  if there_best and (not here_best or there_best <= here_best) then return there_map end
 end
 local function ride_away(obs, side)
   local ride = include("ride")
@@ -576,6 +588,11 @@ local function ride_away(obs, side)
   end
   local stalled = s.stalled
   if not memory.life.ride then
+    -- Two hours on a map after a ride, and the walk to town done, before the
+    -- next: Dunbel, stalled in Silverpine at 17, rode to Orgrimmar, was
+    -- called stalled again on the walk to the Crossroads (the forty minutes
+    -- began before the ride) and rode straight back, then again.
+    if s.landed or (s.rode_at and obs.tick >= s.rode_at and obs.tick - s.rode_at < 28800) then return false end
     if not stalled and quest.at_hand(obs) > 0 then return false end
     local to_map = worked_out(obs, side, stalled)
     local route = to_map and ride.route(obs, to_map)
@@ -586,6 +603,10 @@ local function ride_away(obs, side)
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
   local state = ride.step(obs, route, walk)
+  if state == "there" then
+    s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
+    s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
+  end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
   return true
 end
@@ -782,6 +803,25 @@ local function live(obs, side)
   -- vending machine on Zapetta's tower and stuck there 50 s before boarding;
   -- aboard, errands weighed the zeppelin's own vending machines).
   if (memory.life.ride or (wb.riding and wb.riding())) and ride_away(obs, side) then return "travel" end
+  -- Just off a ride: to the nearest town of our level before anything else
+  -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
+  -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
+  if s.landed and not obs.in_combat then
+    local hub = next_hub(obs, side)
+    if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
+      s.landed = nil
+    else
+      if not s.landed_said then s.landed_said = true wb.log("off the ride: to " .. hub.name) end
+      -- Only there, or long stuck, ends it: one "stuck" (a bend, a wall)
+      -- dropped Dunbel's walk to the Crossroads after six minutes.
+      local state = to_town(obs, hub)
+      if state ~= "there" and (state ~= "stuck" or (s.landed_stuck or 0) < 120) then
+        if state == "stuck" then s.landed_stuck = (s.landed_stuck or 0) + 1 end
+        return "travel"
+      end
+      s.landed, s.landed_stuck = nil, nil
+    end
+  end
   -- Just back on our feet by the body, half healed: those that killed us
   -- stand round it (Dundan and Dunhil died again within a minute, looting).
   -- Step away and heal before looting or anything else.
@@ -1032,4 +1072,5 @@ function M.decide(obs, side)
 end
 
 M.flee = flee      -- for the brain checks
+M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
 return M
