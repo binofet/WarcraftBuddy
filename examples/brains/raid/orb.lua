@@ -163,6 +163,13 @@ function M.hand(obs, me, orb, go, tell)
     if not memory.driving then
       memory.driving = { broken = {}, tries = {}, shut = {}, done = 0, at = obs.tick }
       tell("rg took")
+      local bar = {}                                         -- what he can do, for the log (a heal?)
+      for _, b in ipairs(wb.pet_spells and wb.pet_spells() or {}) do
+        local id = type(b) == "table" and (b.id or b.spell) or b
+        local f = tonumber(id) and wb.spell and wb.spell(id)
+        bar[#bar + 1] = tostring(id) .. " " .. tostring(f and f.name or "?")
+      end
+      wb.log("ORB in control of him; his bar: " .. (#bar > 0 and table.concat(bar, ", ") or "nothing"))
     end
     drive(obs, orb, { x = x, y = y, z = z, moving = moving }, tell)
     return true
