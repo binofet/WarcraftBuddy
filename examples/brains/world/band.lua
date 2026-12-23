@@ -72,9 +72,14 @@ function M.step(obs)
   for _, unit in ipairs(obs.units) do
     local name = unit.is_player and not unit.hostile and unit.guid ~= obs.guid and not unit.in_party and not unit.dead and
                  unit.distance < NEAR and useful(obs, unit.level) and mate(obs, unit)
+    -- One invite at a time, half a minute for an answer, the same name again in
+    -- ten minutes: in a crowded starting zone (300 newcomers, 08:00 on 23 Dec)
+    -- most asked were in a group already, and a minute's wait per name alone
+    -- sent an invite every 2-4 s.
     if name and
-       (#obs.party > 0 or obs.guid < unit.guid) and obs.tick - (b.asked[name] or -9999) > 240 then
-      b.asked[name] = obs.tick
+       (#obs.party > 0 or obs.guid < unit.guid) and obs.tick - (b.asked[name] or -9999) > 2400 and
+       (obs.tick - (b.last or -9999) > 120 or obs.tick < b.last) then
+      b.asked[name], b.last = obs.tick, obs.tick
       wb.log("inviting " .. name)
       wb.invite(name)
       return
