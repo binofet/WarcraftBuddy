@@ -59,7 +59,7 @@ local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue",
 -- Dead (23), pacified (98), silenced (104) and stunned (108) say nothing about the spell either.
 local PASSING = { [23] = true, [26] = true, [34] = true, [40] = true, [47] = true, [51] = true, [62] = true,
                   [85] = true, [93] = true, [97] = true, [98] = true, [104] = true, [105] = true, [108] = true, [128] = true,
-                  [134] = true, [64] = true }   -- 64: not while mounted; settle dismounts
+                  [134] = true, [64] = true, [128] = true }   -- 64: not while mounted; settle dismounts
 
 local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
@@ -198,6 +198,13 @@ local function settle()
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
         wait = f and f.cooldown > 4 and math.min(f.cooldown, 60) * 4 or 8
       elseif last.reason == 22 then           -- its moment has not come (Overpower without a dodge): ask again soon
+        wait = 40
+      elseif last.reason == 9 then            -- aura bounced: a stronger one is there (Battle Shout, a higher rank)
+        wait = 1200
+      elseif last.reason == 29 then           -- no weapon for it: disarmed. Every strike that wanted one waits it out.
+        memory.weapon = memory.weapon or {}
+        memory.weapon[last.spell] = true
+        for id in pairs(memory.weapon) do memory.shy[id] = { at = obs.tick, wait = 40 } end
         wait = 40
       elseif not PASSING[last.reason] then
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
@@ -480,7 +487,10 @@ function c.cast(name, target, opts)
   local unit = type(target) == "table" and target or nil
   if unit then
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
-    if unit.distance > reach or (f.range_min > 0 and unit.distance < f.range_min) then return false end
+    -- The server measures a least range between the two bodies' edges, about
+    -- three yards less than between centres: Charge, Multi-Shot and Arcane
+    -- Shot were refused as too close (128) on wsg, 22 Dec.
+    if unit.distance > reach or (f.range_min > 0 and unit.distance < f.range_min + 3) then return false end
   end
   -- A player running away: a cast that takes time lands out of range (97: on
   -- wsg, 22 Dec, Lightning Bolt, Immolate, Starfire and Frostbolt pressed at
