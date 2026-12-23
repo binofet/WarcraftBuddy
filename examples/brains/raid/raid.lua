@@ -89,6 +89,14 @@ local function go(obs, p)
     say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", p.x, p.y, p.z or 0, why))
   end
 end
+-- A door takes who steps into it: refused once (a boss was still fighting
+-- inside, 11:39), eight stood in it for good. Out again and in, every five seconds.
+local function through(obs, door, back)
+  if near(obs, door, 3) then memory.in_door = (memory.in_door or 0) + 1 else memory.in_door = 0 end
+  if memory.in_door > 20 then memory.step_back = obs.tick end
+  local out = memory.step_back and obs.tick >= memory.step_back and obs.tick - memory.step_back < 20
+  return go(obs, out and back or door)
+end
 local function stand(obs) memory.going = nil if obs.moving then wb.stop() end end
 
 -- The group as the server lists it: guids and names, ourselves not among them.
@@ -211,7 +219,7 @@ local function dead(obs, orders)
     return
   end
   -- A ghost: back to the door; the portal gives the body back.
-  if obs.map ~= here.map and d.map == here.map then return go(obs, here.outside.door) end
+  if obs.map ~= here.map and d.map == here.map then return through(obs, here.outside.door, here.outside.meet) end
   local c = obs.corpse
   if not c or not c.same_map then return end
   if c.distance > 30 then return go(obs, c) end
@@ -1043,7 +1051,7 @@ local function lead(obs, foes)
   memory.target, memory.holds = nil, nil
   if obs.map ~= here.map and memory.run.at and not memory.begun then memory.run.at = nil end
   if obs.map ~= here.outside.map then return combat.upkeep(obs) end
-  if memory.phase == "enter" then return go(obs, here.outside.door) end
+  if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
   set_phase(obs, "gather")
   if not near(obs, here.outside.meet, 6) then return go(obs, here.outside.meet) end
   local at, have = 0, grouped()
@@ -1074,11 +1082,11 @@ local function follow(obs, foes)
   end
   if #foes > 0 then return fight(obs, foes, o) end
   if o.map ~= obs.map then
-    if o.map == here.map and obs.map == here.outside.map then return go(obs, here.outside.door) end
+    if o.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
     if obs.map == here.map then return go(obs, here.exit) end
     return combat.upkeep(obs)
   end
-  if o.phase == "enter" then return go(obs, here.outside.door) end
+  if o.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
   if o.phase == "gather" then
     if not near(obs, here.outside.meet, 14) then return go(obs, combat.spot(obs, here.outside.meet, 10)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
@@ -1123,12 +1131,7 @@ function decide(obs)
   -- By the back door: near the bridge, everyone goes through, fight or not.
   local b = here.bridge
   if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then
-    -- The door takes who steps into it: refused once (a boss was still fighting
-    -- inside, 11:39), eight stood in it for good. Out again and in, every five seconds.
-    if near(obs, b.door, 3) then memory.in_door = (memory.in_door or 0) + 1 else memory.in_door = 0 end
-    if memory.in_door > 20 then memory.step_back = obs.tick end
-    local out = memory.step_back and obs.tick >= memory.step_back and obs.tick - memory.step_back < 20
-    return go(obs, out and b.back or b.door)
+    return through(obs, b.door, b.back)
   end
   if memory.resting then
     if #foes > 0 and not obs.dead then return combat.fight(obs, foes[1]) end

@@ -573,6 +573,15 @@ do
     if m and m[1] > 1110 then far = tick end
   end
   expect(far, "whoever stands in the door steps out to go in again")
+  far = nil
+  for tick = 100, 160 do
+    memory.now = tick / 4 order("ready", "none")
+    did = {}
+    decide(look(tick, 11, { map = 0, x = -7510.7, y = -1036.3, z = 181 }))
+    local m = done("move")
+    if m and m[1] < -7530 then far = tick end
+  end
+  expect(far, "and so at the outer door")
 end
 
 -- Another tank may lead, for a test with one five.
