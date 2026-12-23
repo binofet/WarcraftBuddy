@@ -140,7 +140,7 @@ M.instances = {
           { at = 225, off = 32.7, "gartok", "garsyn", "garbel", "paxtok", "paxsyn", "sevsyn", "garmir" },
           { at = 263, off = 29, "tibbel", "hoxtok", "tibtok", "sevtok", "norbel", "malmir" },
           { at = 206, off = 50, "venmir", "paxmir", "tibmir", "sevmir", "hoxmir" } } },
-        wait = { x = 813.0, y = -853.5, z = -229.0 },
+        wait = { x = 796.5, y = -861.0, z = -229.0 },     -- 51 yards: he goes for whoever is within about 35
         stand = { x = 830.4, y = -840.8, z = -230.0 },   -- where the ground ends, 13 yards from him: a blow reaches (14:47)
         rim = { { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } },
                 { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } } },

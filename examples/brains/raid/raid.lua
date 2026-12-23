@@ -1582,7 +1582,8 @@ local function call_out(obs, stop)
         memory.anchor, memory.behind = stop.wait, stop.wait
         memory.pulling, memory.target = u.guid, u.guid
         say(obs, string.format("%s is here, %.0f yards: his tanks go up", stop.name, u.distance))
-        return set_phase(obs, "pull")
+        set_phase(obs, "pull")
+        return true
       end
     end
     if stop.wait and not near(obs, stop.wait, 4) then set_phase(obs, "walk") go(obs, stop.wait) return true end
@@ -1700,7 +1701,7 @@ local function lead_inside(obs, foes)
   -- Called by us just now: half a minute, and his tanks are to be up by then.
   local c = memory.call
   if stop.talk and c and c.boss == stop.boss and (c.said or c.chosen) and obs.tick >= c.at and obs.tick - c.at < 1200 and
-     near(obs, stop, stop.wait and 70 or 40) and call_out(obs, stop) then return end
+     near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
   if tank.rest(obs) or camp.shield(obs) or camp.loot(obs) or buffs.run(obs) then return end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
@@ -1844,7 +1845,7 @@ local function lead_inside(obs, foes)
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
   end
-  if stop.talk and near(obs, stop, stop.wait and 70 or 40) and call_out(obs, stop) then return end
+  if stop.talk and near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
   if near(obs, stop, 9) and stop.roams and (memory.home_wait or 0) < 720 then   -- out on his round
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
