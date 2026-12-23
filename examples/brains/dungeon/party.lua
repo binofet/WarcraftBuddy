@@ -1191,6 +1191,7 @@ local function tally(obs)
         if stop.boss == unit.entry and not down[unit.entry] then
           down[unit.entry] = true
           count("bosses")
+          memory.run.boss_at = obs.time
           say(obs, "boss down " .. stop.name)
         end
       end
@@ -1796,6 +1797,12 @@ end
 -- at least fifteen yards from the others, sixteen at most.
 local function note_roamers(obs)
   for _, unit in ipairs(obs.units) do
+    -- Any we see on the move walks about: where it stands is no sign of a
+    -- place filling again (see clear).
+    if unit.hostile and not unit.dead and unit.moving then
+      if type(memory.run.walked) ~= "table" then memory.run.walked = {} end
+      memory.run.walked[unit.guid] = true
+    end
     if unit.hostile and not unit.dead then
       for _, stop in ipairs(here.stops) do
         if stop.boss == unit.entry then
@@ -2052,7 +2059,14 @@ local function clear(obs, foes, goal)
   -- A stop with a scripted encounter: its own rules, and nothing in its area is pulled.
   local enc = stop and stop.encounter and here.encounters and here.encounters[stop.encounter]
   if pack and enc and enc.area and (pack[1].x - enc.area.x) ^ 2 + (pack[1].y - enc.area.y) ^ 2 < enc.area.r ^ 2 then pack = nil end
-  if pack and obs.map == here.map and not goal and not enc then
+  -- Only one standing there counts, not one seen walking about, and not in
+  -- the half minute after a boss falls, when his room's walkers come through
+  -- (dga, Stockade run 8, 2026-12-23 15:33:50: a Defias Insurgent walked
+  -- over Hamhock's floor six seconds after his death, and Bazil Thredd's
+  -- stop was given up as lying past a place that fills again).
+  local walked = type(memory.run.walked) == "table" and memory.run.walked or {}
+  local just_fell = type(memory.run.boss_at) == "number" and obs.time - memory.run.boss_at < 30 and obs.time >= memory.run.boss_at
+  if pack and obs.map == here.map and not goal and not enc and not pack[1].moving and not walked[pack[1].guid] and not just_fell then
     local u = pack[1]
     local cell = (memory.run.fell or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))]
     local fights = cell and (memory.run.emptied or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))] or 0
