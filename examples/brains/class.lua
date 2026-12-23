@@ -352,7 +352,41 @@ end
 -- has no cast time (channels). opts.repeating: it keeps firing by itself
 -- (Auto Shot) and never reports a launch. Returns true when it used the tick.
 local press_tag   -- On the presses an adviser asked for, so the press ledger and recordings tell them apart.
+-- What holds us this tick, from our own auras: "stun" (stunned, feared,
+-- confused, charmed: nothing can be cast), "silence" (no spell that costs
+-- mana), or nil. A press then is a refusal the stream hears (108 stunned, 104
+-- silenced: 38 of some 1,300 caster presses on lab3, 22 Dec).
+local HOLD = { [5] = "stun", [6] = "stun", [7] = "stun", [12] = "stun", [60] = "stun", [27] = "silence" }
+-- Made to be pressed while held.
+local FREE = { ["Every Man for Himself"] = true, ["Will of the Forsaken"] = true, ["Ice Block"] = true,
+               ["Divine Shield"] = true, ["Divine Protection"] = true, ["Hand of Protection"] = true,
+               ["Barkskin"] = true, ["Pain Suppression"] = true, ["Dispersion"] = true, ["Berserker Rage"] = true }
+local held_tick, held_now
+local function held()
+  if held_tick == obs.tick then return held_now end
+  held_tick, held_now = obs.tick, nil
+  for _, a in ipairs(auras_of(obs.guid)) do
+    local f = a.harmful ~= false and fact(a.spell)
+    for _, aura in ipairs(f and f.auras or {}) do
+      local h = HOLD[aura]
+      if h == "stun" then held_now = "stun" return held_now end
+      if h then held_now = h end
+    end
+  end
+  return held_now
+end
+
 function c.cast(name, target, opts)
+  if obs.dead or obs.ghost then return false end   -- 23: the dead cast nothing
+  if not FREE[name] then
+    local h = held()
+    if h == "stun" then return false end
+    if h == "silence" then
+      local s = book[name]
+      local f = s and fact(s.id)
+      if f and f.power_type == 0 and (f.cost > 0 or f.cost_percent > 0) then return false end
+    end
+  end
   if AREA[name] and sleeper_near(type(target) == "table" and target or nil) then return false end
   if c.waiting or not c.ready(name) then return false end
   if not c.free and not (opts and opts.off_gcd) then return false end
