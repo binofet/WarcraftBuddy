@@ -197,7 +197,7 @@ for tick = 1, 70 do
   if tick > 50 then o.moving, o.move_remaining = true, 1100 end
   decide(o)
 end
-local long = said_has("long way: 1100 yards to go for a leader 40 yards off")
+local long = said_has("long way: 1100 yards to go for a leader 40 yards off (asked: approach the leader, in view at")
 local last = moves[#moves]
 expect(long and stopped > 0 and last and last.x and last.x > base.x and last.x <= base.x + 40 and math.abs(last.y - base.y) < 1,
        "a walk of 1100 yards to a leader 40 yards off: stopped, and the leader's trail walked instead",
