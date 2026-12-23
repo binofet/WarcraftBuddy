@@ -4,7 +4,8 @@
 -- dungeon characters all reach it:
 --   water.hand(obs)   -- a trade under way, answered every tick; any character
 --   water.keep(obs)   -- a mage conjures its own; the others buy from a vendor
---                        in reach, or ask a mage nearby when dry
+--                        in reach, or ask a mage of ours nearby when dry (a
+--                        person only in our party, once in ten minutes)
 --   water.need(obs)   -- how much to hold: more with a battleground or a
 --                        dungeon ahead than for a walk in the world
 --   water.stock(obs)  -- how much it holds that it can drink
@@ -126,16 +127,35 @@ local function friend(obs, guid)
   end
 end
 
--- A mage to ask: of the party first, then any friendly mage in view.
+-- Whether a player is one of ours (a wb character on this machine) rather
+-- than a person at a keyboard.
+local function ours(guid, name)
+  if not wb.is_ours then return false end
+  name = name or (wb.player_name and wb.player_name(guid))
+  return name ~= nil and wb.is_ours(name) == true
+end
+
+-- Whom we may ask. One of ours, always. A person only when in our party, as
+-- a player would: once in ten minutes, and never again after a no (Joel
+-- streams his own mage among these characters).
+local function askable(obs, guid, name, party)
+  if ours(guid, name) then return true end
+  if not party then return false end
+  local at = (memory.water_people or {})[guid]
+  if at == false then return false end
+  return not (at and obs.tick >= at and obs.tick - at < 2400)
+end
+
+-- A mage to ask: of the party first, then any mage of ours in view.
 local function mage_near(obs)
   for _, m in ipairs(obs.party or {}) do
     local unit = m.unit and obs.units[m.unit]
-    if unit and unit.class == MAGE and m.online ~= false and not m.dead and m.in_view then return unit end
+    if unit and unit.class == MAGE and m.online ~= false and not m.dead and m.in_view and askable(obs, unit.guid, m.name, true) then return unit end
   end
   local best
   for _, u in ipairs(obs.units) do
     if u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= 30 and
-       (not best or u.distance < best.distance) then best = u end
+       (not best or u.distance < best.distance) and askable(obs, u.guid, u.name, false) then best = u end
   end
   return best
 end
@@ -145,8 +165,11 @@ function M.hand(obs)
   if not wb.trade then return false end
   local t = wb.trade()
   if not t then
-    if memory.hand and wb.trade_last and wb.trade_last() == "complete" then
-      if memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+    local h = memory.hand
+    if h and wb.trade_last and wb.trade_last() == "complete" then
+      if h.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+    elseif h and not h.asked and memory.water_people and memory.water_people[h.with] then
+      memory.water_people[h.with] = false   -- a person said no: never ask them again
     end
     memory.hand = nil
     return false
@@ -219,6 +242,9 @@ local function ask(obs)
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
   local mage = mage_near(obs)
   if not mage or mage.distance > 30 then return false end
+  -- In a battleground, only a mage beside us: no walk off an objective or
+  -- away from a flag carrier for water.
+  if BATTLEGROUND[obs.map] and mage.distance > 8 then return false end
   local tries = memory.water_tries or { n = 0, at = -999 }
   memory.water_tries = tries
   if obs.tick < tries.at then tries.at = -999 end
@@ -237,6 +263,10 @@ local function ask(obs)
   tries.n, tries.at, memory.water_walk = tries.n + 1, obs.tick, nil
   if obs.moving then wb.stop() end
   wb.trade_ask(mage.guid)
+  if not ours(mage.guid, mage.name) then
+    memory.water_people = memory.water_people or {}
+    memory.water_people[mage.guid] = obs.tick
+  end
   wb.log("water: asking " .. (mage.name or "a mage"))
   return true
 end

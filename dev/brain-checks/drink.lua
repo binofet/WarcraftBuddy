@@ -33,14 +33,17 @@ local function world(how)
     end,
     buy = function(e, n) did[#did + 1] = "buy " .. e return true end,
     cast = function(id) did[#did + 1] = "cast " .. id return true end,
+    is_ours = function(name) return not (how.people and how.people[name]) end,
+    player_name = function() return nil end,
     log = function() end },
     { __index = function() return function() return nil end end })
   local water = include("water")
   for t = 1, how.ticks or 1 do
     local o = { guid = "me", class = how.class or 5, level = 20, tick = 100 + t, map = how.map or 0, power_type = 0, power = 500, max_power = 600,
                 base_mana = 500, money = how.money or 10000, free_slots = 10, in_combat = false, moving = false, units = how.units or {},
-                party = {}, presses = {}, items = {} }
-    if how.call == "hand" then water.hand(o) else water.keep(o) end
+                party = how.party or {}, presses = {}, items = {} }
+    if how.at and how.at[t] then how.at[t](o) end
+    if how.call == "hand" then water.hand(o) elseif how.call == "both" then if not water.hand(o) then water.keep(o) end else water.keep(o) end
   end
   return table.concat(did, ", "), water
 end
@@ -83,4 +86,27 @@ p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = MAGE_NEAR(
 expect(p == "agree, put 2136, put 2136, accept", "a mage asked by a friend: agrees, two stacks, accepts", p)
 p = world({ class = 8, mage = true, call = "hand", units = { unit("foe", 4, { is_player = true, hostile = true, class = 5 }) }, trade = { with = "foe", stage = "asked" } })
 expect(p == "cancel", "a trade from a hostile player: cancelled", p)
+-- People at a keyboard (Joel streams his own mage among these characters).
+local JOEL = { Joel = true }
+local function joel(d) return { unit("joel", d, { is_player = true, hostile = false, class = 8, name = "Joel" }) } end
+p = world({ units = joel(5), people = JOEL })
+expect(p == "", "a person's mage beside us, not of the party: not asked", p)
+p = world({ units = joel(20), people = JOEL })
+expect(p == "", "a person's mage at 20 yd, not of the party: no walk to it", p)
+local in_party = { { guid = "joel", name = "Joel", unit = 1, in_view = true, online = true, dead = false } }
+p = world({ units = joel(5), people = JOEL, party = in_party, ticks = 300 })
+expect(p == "ask joel", "a person's mage in our party: asked once in ten minutes", p)
+local mem = {}
+local open = { with = "joel", stage = "asking" }
+p = world({ units = joel(5), people = JOEL, party = in_party, memory = mem, call = "both", ticks = 4,
+            at = { [3] = function() end } })
+world({ units = joel(5), people = JOEL, party = in_party, memory = mem, call = "hand", trade = open })
+world({ units = joel(5), people = JOEL, party = in_party, memory = mem, call = "hand" })   -- the window closed without water
+mem.water_tries = nil
+p = world({ units = joel(5), people = JOEL, party = in_party, memory = mem, ticks = 3000 })
+expect(p == "", "a person who said no: never asked again", p:sub(1, 60))
+p = world({ units = MAGE_NEAR(20), map = 489 })
+expect(p == "", "in Warsong, our mage at 20 yd: no walk off for water", p)
+p = world({ units = MAGE_NEAR(5), map = 489 })
+expect(p == "ask mage", "in Warsong, our mage beside us: asked", p)
 if bad > 0 then error("failed: " .. bad) end
