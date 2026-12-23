@@ -574,13 +574,14 @@ local function place(obs, boss, orders)
     go(obs, s.to)
     return true
   end
-  if s.rest and obs.tick < s.rest then return false end
+  local far = not close and boss.distance > 34       -- dragged off: after him at once, to a place of our own
+  if s.rest and obs.tick < s.rest and not far then return false end
   local i, angle, ring = place_in(data.members, me)
   if close then
     if at > 1.75 or boss.distance > 15 then return false end
     angle, ring = front + math.pi + (i % 5 - 2) * 0.35, 4
   else
-    if s.placed and at > 1.1 then return false end
+    if s.placed and at > 1.1 and not far then return false end
     angle, ring = front + math.pi + (i % 20 - 9.5) / 9.5 * 1.6, i % 2 == 0 and 22 or 29
   end
   s.placed, s.at = true, obs.tick
@@ -742,7 +743,20 @@ local function skip(unit)
   return memory.skip and memory.skip[unit.guid] and memory.skip[unit.guid] > (memory.now_tick or 0) or false
 end
 
+-- Where a boss alone is and at whom, every two seconds: to read a fight afterwards.
+local function trace(obs, foes)
+  local boss = alone_with(foes)
+  if not boss or obs.tick % 8 ~= 0 then return end
+  local at, t = "nobody", where(obs, boss.target)
+  for name, guid in pairs(grouped()) do if guid == boss.target then at = name end end
+  if boss.target == obs.guid then at = me end
+  local h = memory.holds and memory.holds[boss.guid]
+  wb.log(string.format("BOSS %.1f hp=%.0f%% at %.0f %.0f on %s %.0f %.0f holder=%s", obs.time, boss.health / math.max(boss.max_health, 1) * 100, boss.x, boss.y,
+    at, t and t.x or 0, t and t.y or 0, h or "none"))
+end
+
 local function lead_fight(obs, foes)
+  trace(obs, foes)
   local r = memory.run
   memory.fought = memory.fought or {}
   for _, u in ipairs(foes) do
@@ -947,6 +961,7 @@ local function lead(obs, foes)
       if #foes > 0 then
         memory.target = kill_order(foes).guid
         assign(obs, foes)
+        trace(obs, foes)
         set_phase(obs, "fight")
       elseif memory.phase == "pull" or memory.phase == "fight" or memory.phase == "walk" then
         memory.target, memory.holds = nil, nil
