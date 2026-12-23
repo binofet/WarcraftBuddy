@@ -2,7 +2,9 @@
 -- Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
 -- where the last ones fell, three lots fifteen yards apart; fight 82 grew to
 -- 12 and wiped the party. Before it, one stood where we had killed in fights
--- 76 and 77: the leader now pulls nothing there and leaves Magmus (stop 10).
+-- 76 and 77: the leader now pulls nothing there and leaves the stop it was
+-- on (here stop 9; Magmus, stop 10, has a scripted encounter, which the rule
+-- yields to: see lyceum.lua).
 local inc = {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -66,7 +68,7 @@ end
 memory.woke, memory.inside, memory.phase = "used", true, "walk"
 memory.run = { n = 1, at = 0, last_fight = 0, pulls = 81, down = {},
                fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } } }
-memory.stop = 10
+memory.stop = 9
 for tick = 1, 30 do
   local o = at_door(tick + 1000)
   o.x, o.y, o.z = 1340, -400, -92
@@ -77,7 +79,7 @@ for tick = 1, 30 do
                  unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
   decide(o)
 end
-expect(memory.stop == 11 and said_has("refilling: Anvilrage Reservist") ~= nil, "a place that fills again is not pulled; Magmus is left",
+expect(memory.stop == 10 and said_has("refilling: Anvilrage Reservist") ~= nil, "a place that fills again is not pulled; its stop is left",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 if bad > 0 then error("failed: " .. bad) end
