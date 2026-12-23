@@ -1901,6 +1901,9 @@ local function settle(obs)
     return false
   end
   if not st.counted then st.counted = true count("settles") end
+  -- Waiting, as stalled() reads it: two minutes settled in place were taken
+  -- for a stall and the stop given up (dga, run 7, 13:53: Targorr the Dread).
+  memory.waited = obs.tick
   set_phase(obs, "ready")
   if not near(obs, st.at, 4) then
     if not st.said then
