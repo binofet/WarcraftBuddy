@@ -74,7 +74,15 @@ local ESCORT_FIGHTERS = 1
 local PARTY = 4              -- how many cross the middle together
 local PATIENCE = 20          -- seconds to wait for them
 local STORM = 5              -- how many go together into a room the enemy holds,
-local STORM_PATIENCE = 50    -- and how long to wait: long enough for the dead to rise and ride up
+local STORM_PATIENCE = 25    -- and how long to wait at most
+-- A post with nothing at it: no enemy player within QUIET_RANGE yards and out of
+-- combat for QUIET seconds. Who holds such a post goes where a teammate fights.
+local QUIET, QUIET_RANGE = 15, 40
+-- The guard who stays when the others go: who lasts longest alone in a room.
+local SENTRY_ORDER = { [2] = 1, [1] = 2, [3] = 3, [11] = 4, [5] = 5, [9] = 6, [7] = 7, [8] = 8, [4] = 9 }
+-- How far a guard may go from our flag room, as a share of the way to theirs:
+-- far enough for midfield, near enough to be back before a thief is out.
+local GUARD_REACH = 0.5
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 
@@ -279,8 +287,8 @@ local function report(obs, carrying)
   local every = carrying and 2 or 6
   if (obs.tick + (tonumber(string.sub(obs.guid, -2), 16) or 0)) % every ~= 0 then return end
   local hp = (obs.dead or obs.ghost) and 0 or obs.health / math.max(obs.max_health, 1)
-  tell_team(string.format("at %s %d %.1f %.1f %.1f %.2f %d", obs.guid, obs.class, obs.x, obs.y, obs.z, hp,
-                              carrying and 1 or 0))
+  tell_team(string.format("at %s %d %.1f %.1f %.1f %.2f %d %d", obs.guid, obs.class, obs.x, obs.y, obs.z, hp,
+                              carrying and 1 or 0, obs.in_combat and 1 or 0))
 end
 
 
@@ -591,6 +599,61 @@ local function attack(obs, field, mine, foes, team)
   end
 end
 
+-- Whether there is nothing at our post: true once QUIET seconds have passed with
+-- no enemy player in reach and out of combat.
+local function quiet(obs, mine)
+  local near = obs.in_combat
+  for _, unit in ipairs(obs.units) do
+    if near then break end
+    near = unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and
+           unit.distance < QUIET_RANGE
+  end
+  if near or not W.quiet_since or obs.time < W.quiet_since then W.quiet_since = obs.time end
+  return obs.time - W.quiet_since >= QUIET
+end
+
+-- The guard who stays in our room whatever happens elsewhere.
+local function sentry(team)
+  local best
+  for _, mate in ipairs(team) do
+    if mate.guard and (not best or (SENTRY_ORDER[mate.class] or 10) < (SENTRY_ORDER[best.class] or 10) or
+                       (SENTRY_ORDER[mate.class] or 10) == (SENTRY_ORDER[best.class] or 10) and mate.guid < best.guid) then
+      best = mate
+    end
+  end
+  return best
+end
+
+-- Where to go from a quiet post: the nearest teammate who says it is
+-- fighting, else our carrier. A guard goes no further than GUARD_REACH.
+local function nearest_fight(obs, team, carrier, mine, guarding)
+  local home, other = BASE[mine].flag, BASE[not mine].flag
+  local span = math.abs(home.x - other.x)
+  local best, least
+  for _, mate in ipairs(team) do
+    local ok = not mate.me and mate.fighting and mate.hp > 0 and obs.time - mate.at < 4
+    if ok and guarding then ok = math.abs(mate.x - home.x) <= span * GUARD_REACH end
+    if ok then
+      local gap = apart(obs.x, obs.y, mate.x, mate.y)
+      if not least or gap < least then best, least = mate, gap end
+    end
+  end
+  if not best and carrier and not (guarding and math.abs(carrier.x - home.x) > span * GUARD_REACH) then best = carrier end
+  return best
+end
+
+-- Goes to a teammate's fight, taking on whoever is there or on the way.
+local function join(obs, mate, foes)
+  local enemy = foes(30)
+  if enemy then fight(obs, enemy) return end
+  if apart(obs.x, obs.y, mate.x, mate.y) > 12 then
+    if hurry(obs, { chasing = true }, mate) then return end
+    go(obs, mate, 8)
+    return
+  end
+  go(obs, combat.spot(obs, mate, 7), 3)
+end
+
 -- Team chatter: where each of us is, sightings of flags and carriers.
 function M.heard(peer, text)
   state()
@@ -600,7 +663,8 @@ function M.heard(peer, text)
   if peer == W.name then return true end
   local names = string.match(text, "^names (.*)")
   if names or string.match(text, "^at %x+ ") or string.match(text, "^friend ") or
-     string.match(text, "^thief ") or string.match(text, "^ours ") or string.match(text, "^theirs ") then
+     string.match(text, "^thief ") or string.match(text, "^ours ") or string.match(text, "^theirs ") or
+     string.match(text, "^raid ") then
     W.peers[peer] = now
   end
   if names then
@@ -610,11 +674,12 @@ function M.heard(peer, text)
     return true
   end
   local guid, class, x, y, z, hp, carry = string.match(text, "^at (%x+) (%d+) (%S+) (%S+) (%S+) (%S+) (%d)")
+  local busy = string.match(text, "^at %x+ %d+ %S+ %S+ %S+ %S+ %d (%d)")    -- missing from older files
   if guid == W.guid and guid then
     W.name, W.peers[peer], W.team[peer] = peer, nil, nil
   elseif guid then
     W.team[peer] = { guid = guid, class = tonumber(class), x = tonumber(x), y = tonumber(y), z = tonumber(z),
-                          hp = tonumber(hp), carry = carry == "1", at = now }
+                          hp = tonumber(hp), carry = carry == "1", fighting = busy == "1", at = now }
   end
   if guid then return true end
   local held_by, fx, fy, fz, fhp = string.match(text, "^friend (%x+) (%S+) (%S+) (%S+) (%S+)")
@@ -625,7 +690,7 @@ function M.heard(peer, text)
   end
   local what
   what, x, y, z = string.match(text, "^(%a+) (%S+) (%S+) (%S+)")
-  if what == "thief" or what == "ours" or what == "theirs" then
+  if what == "thief" or what == "ours" or what == "theirs" or what == "raid" then
     W[what] = { x = tonumber(x), y = tonumber(y), z = tonumber(z), at = now }
     return true
   end
@@ -686,6 +751,11 @@ local function match(obs, field)
            alliance(unit.race) == mine and (flag_aura(unit.auras) or flag_aura(wb.auras(unit.guid))) then
       seen_friend = unit
     end
+    -- An enemy in our flag room calls the guards back.
+    if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and
+       apart(unit.x, unit.y, BASE[mine].flag.x, BASE[mine].flag.y) < 45 then
+      sighted(obs, "raid", unit)
+    end
   end
 
   if flag_work(obs, mine, carrying, theirs) then return end
@@ -715,6 +785,26 @@ local function match(obs, field)
   local duty = duty_of(obs, team, carrier, ours, theirs, mine)
   W.duty = duty
   if obs.in_combat and HEALER[obs.class] and aid(obs, duty == "escort" and units[carrier.guid]) then return end
+  -- A post with nothing at it is left for the nearest fight. One guard always
+  -- stays, and the others come back when an enemy is seen in our room.
+  local idle = quiet(obs, mine)
+  local raid = W.raid and obs.time >= W.raid.at and obs.time - W.raid.at < 6
+  local thief_known = W.thief and obs.time - W.thief.at < 6
+  -- A post is where a duty waits: a guard's room, the enemy's flag room, the
+  -- rally point. Not the road between them.
+  local keeper = sentry(team)
+  local at_post = W.waiting or apart(obs.x, obs.y, BASE[not mine].flag.x, BASE[not mine].flag.y) < 60
+  local free = duty == "attack" and at_post or duty == "hunt" and at_post and not thief_known or
+               duty == "guard" and not raid and keeper and not keeper.me
+  if free and (idle or W.roaming) then
+    local mate = nearest_fight(obs, team, carrier, mine, duty == "guard")
+    if mate then
+      if not W.roaming then wb.log(string.format("quiet %s post: to %s fight", duty, mate.carry and "the carrier's" or "a")) end
+      W.roaming, W.duty = true, duty .. "+join"
+      return join(obs, mate, foes)
+    end
+  end
+  W.roaming = nil
   if duty == "escort" then escort(obs, field, mine, carrier, foes, units)
   elseif duty == "hunt" then hunt(obs, field, mine, thief_unit, foes, team)
   elseif duty == "guard" then guard(obs, field, mine, foes)
