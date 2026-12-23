@@ -700,13 +700,33 @@ function M.explore(obs, go, anchor, limit, once)
   local best, least
   local n = math.ceil(limit / CELL)
   local ax, ay = math.floor(anchor.x / CELL), math.floor(anchor.y / CELL)
+  -- Not among creatures more than two levels above us, seen or known to spawn
+  -- there (Henmir, 2, explored round Dolanaar among level 5-8: five deaths in
+  -- thirty minutes, 23 Dec).
+  local strong = {}
+  for entry, spots in pairs(q.spots or {}) do
+    if spots.level and spots.level > obs.level + 2 then
+      for _, p in ipairs(spots) do
+        if p.map == obs.map and apart(p, anchor) < limit + 100 then strong[#strong + 1] = p end
+      end
+      for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
+        if (p.map == nil or p.map == obs.map) and apart(p, anchor) < limit + 100 then strong[#strong + 1] = p end
+      end
+    end
+  end
+  local function among_strong(p)
+    for _, c in ipairs(strong) do
+      if math.abs(c.x - p.x) < 50 and math.abs(c.y - p.y) < 50 and apart(c, p) < 50 then return true end
+    end
+    return false
+  end
   for i = -n, n do
     for j = -n, n do
       local key = obs.map .. ":" .. (ax + i) .. ":" .. (ay + j)
       if not q.cells[key] then
         local p = { x = (ax + i + 0.5) * CELL, y = (ay + j + 0.5) * CELL }
         local out = apart(p, anchor)
-        if out <= limit and not deadly(obs, p) then
+        if out <= limit and not deadly(obs, p) and not among_strong(p) then
           local score = out + 0.8 * apart(p, obs)
           if not best or score < least then
             best, least = { map = obs.map, x = p.x, y = p.y, z = obs.z, key = key }, score
