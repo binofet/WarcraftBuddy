@@ -1163,6 +1163,37 @@ do
   wb.avoid = nil
 end
 
+-- And the leader sets off only by a way that keeps off them; nobody stands on them.
+do
+  local function walks(points)
+    follower("Maldan", 1, {})
+    local h = include("data")
+    memory.begun, memory.stop, memory.run = true, 11, { n = 1, at = 0, down = {} }
+    members = {}
+    for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+    include("raid/buffs").lacking = function() return 0 end
+    rawset(wb, "path", function() return { points = points, length = 100, partial = false } end)
+    for tick = 1, 60 do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 700 -1100 -119 100 100 0 0 g%d 90", i)) end
+      decide(look(tick, 1, { x = 700, y = -1100, z = -119 }))
+    end
+    rawset(wb, "path", nil)
+    return done("move")
+  end
+  expect(not walks({ { 710, -1150, -119 }, { 764, -1191, -119 } }), "no step towards a way over the coals")
+  expect(walks({ { 737, -1150, -119 }, { 765, -1165, -119 }, { 764, -1191, -119 } }), "off by one round them")
+  follower("Maltok", 8, {})
+  for tick = 1, 30 do
+    memory.now = tick / 4
+    on_message("maldan", "rs walk 409 737 -1157 -119 0 737 -1157 -119 737 -1157 -119 maldan none")
+    decide(look(tick, 8, { x = 690, y = -1140, z = -119 }))
+  end
+  for _, d in ipairs(did) do
+    if d.what == "move" then expect((d[1] - 736.7) ^ 2 + (d[2] + 1176.6) ^ 2 >= 17 ^ 2, "no follower's place is on them", d[1] .. " " .. d[2]) end
+  end
+end
+
 -- The chest: walked up to, opened once when it gives, twice when it does not.
 do
   local function opened(gives)

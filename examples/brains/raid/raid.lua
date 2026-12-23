@@ -79,7 +79,39 @@ local function near(obs, p, yards)
 end
 local function find(list, guid) for _, u in ipairs(list) do if u.guid == guid then return u end end end
 
+-- Never a place inside ground that kills (`avoid`): the nearest one outside it.
+local function off_coals(obs, p)
+  for _, c in ipairs(obs.map == here.map and here.avoid or {}) do
+    local dx, dy = p.x - c[1], p.y - c[2]
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d < c[3] + 1 then
+      if d < 0.5 then dx, dy, d = obs.x - c[1], obs.y - c[2], math.max(1, math.sqrt((obs.x - c[1]) ^ 2 + (obs.y - c[2]) ^ 2)) end
+      p = { x = c[1] + dx / d * (c[3] + 2), y = c[2] + dy / d * (c[3] + 2), z = p.z }
+    end
+  end
+  return p
+end
+-- Does the way there keep off it? true, false, or nil while it is being planned.
+local function way_clear(obs, p)
+  if not wb.path or not here.avoid then return true end
+  local way, why = wb.path(p.x, p.y, p.z)
+  if not way then if why and string.find(why, "planning") then return nil end return false, why or "no way" end
+  local ax, ay = obs.x, obs.y
+  for _, q in ipairs(way.points) do
+    local bx, by = q[1] or q.x, q[2] or q.y
+    for _, c in ipairs(here.avoid) do
+      local sx, sy = bx - ax, by - ay
+      local l2 = sx * sx + sy * sy
+      local t = l2 > 0 and math.max(0, math.min(1, ((c[1] - ax) * sx + (c[2] - ay) * sy) / l2)) or 0
+      local off = math.sqrt((ax + sx * t - c[1]) ^ 2 + (ay + sy * t - c[2]) ^ 2)
+      if off < c[3] - 2 then return false, string.format("it passes %.0f yards from the coals", off) end
+    end
+    ax, ay = bx, by
+  end
+  return true
+end
 local function go(obs, p)
+  p = off_coals(obs, p)
   if obs.moving and memory.going == p.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, p.x
@@ -1893,6 +1925,21 @@ local function lead_inside(obs, foes)
     say(obs, string.format("no %s at its place, going on", stop.name))
     memory.stop = memory.stop + 1
     return
+  end
+  -- To a place beside ground that kills: only by a way that keeps off it.
+  if stop.chest and memory.way ~= "clear" then
+    local ok, why = way_clear(obs, stop)
+    if ok == nil then set_phase(obs, "ready") return stand(obs) end
+    if not ok then
+      if obs.tick - (memory.way_told or -999) > 240 or obs.tick < (memory.way_told or 0) then
+        memory.way_told = obs.tick
+        say(obs, string.format("not going to %s: %s", stop.name, tostring(why)))
+      end
+      set_phase(obs, "ready")
+      return stand(obs)
+    end
+    memory.way = "clear"
+    say(obs, string.format("the way to %s keeps off the coals", stop.name))
   end
   -- A minute standing on the walk: said, so that somebody looks.
   memory.still = obs.moving and 0 or (memory.still or 0) + 1
