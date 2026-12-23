@@ -4,7 +4,7 @@
 -- with no file falls back to playing whatever is on the character's bar.
 --
 --   local combat = include("combat")
---   combat.upkeep(obs)        -- out of a fight: wear better gear, keep buffs up
+--   combat.upkeep(obs)        -- out of a fight: wear better gear, keep buffs and water up
 --   combat.pick(obs, is_enemy, range)  -- whom to fight: the team's target
 --   combat.fight(obs, enemy)  -- close in and press buttons
 --   combat.spot(obs, place, r)  -- this character's own place to stand near `place`
@@ -32,6 +32,7 @@ local SULK_TICKS = 16    -- leave a spell the server just refused alone for 4 s
 local M = {}
 local talents = include("talents")
 local class = include("class")
+local water = include("water")
 
 -- The equipment slots a piece can go in, by its inventory type.
 local SLOTS = {
@@ -346,8 +347,9 @@ end
 function M.upkeep(obs)
   M.rolls(obs)
   if obs.dead or obs.ghost then return false end
+  if water.hand(obs) then return true end   -- a trade of water under way
   if gear_up(obs) or talents.spend(obs) or talents.arm(obs) then return true end
-  if class.known(obs) then return class.rest(obs) end
+  if class.known(obs) then return class.rest(obs) or water.keep(obs) end
   if not may_press(obs) then return false end
   return heal_self(obs) or buff_up(obs)
 end

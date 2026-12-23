@@ -1,0 +1,86 @@
+-- Water for every mana user (water.lua): a mage conjures its own and trades
+-- it to a friend who asks; the others buy from a vendor in reach up to what is
+-- ahead (more after a battleground), or ask a mage near when dry.
+local inc
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
+-- Drinks: entry -> level it is drunk at. 2136 is conjured (level 15).
+local DRINK = { [159] = 1, [1179] = 5, [1205] = 15, [1708] = 25, [2136] = 15 }
+local function world(how)
+  inc, memory = {}, how.memory or {}
+  local did = {}
+  local trade = how.trade
+  local listed = false
+  wb = setmetatable({
+    items = function() return how.items or {} end,
+    item = function(e) if DRINK[e] then return { class = 0, use_spell = 900, required_level = DRINK[e] } end return { class = 4 } end,
+    spell = function(id) if id == 900 then return { auras = { 85, 0, 0 } } end return { cost = 60, cost_percent = 0, auras = { 0, 0, 0 } } end,
+    spell_count = function() return how.mage and 1 or 0 end,
+    spellbook = function() return how.mage and { { id = 5506, name = "Conjure Water", level = 20 } } or {} end,
+    channeling = function() return nil end,
+    trade = function() return trade end, trade_last = function() return nil end,
+    trade_ask = function(g) did[#did + 1] = "ask " .. g return true end,
+    trade_agree = function() did[#did + 1] = "agree" trade.stage = "open" return true end,
+    trade_put = function(id) did[#did + 1] = "put " .. id return true end,
+    trade_accept = function() did[#did + 1] = "accept" trade.we_accepted = true return true end,
+    trade_cancel = function() did[#did + 1] = "cancel" trade = nil return true end,
+    approach = function(g) did[#did + 1] = "approach " .. g return true end,
+    stop = function() return true end,
+    vendor = function(g) did[#did + 1] = "vendor " .. g listed = true return true end,
+    vendor_items = function()
+      if not listed then return nil end
+      return { npc = "shop", items = { { entry = 159, price = 5, stack = 5, available = -1 }, { entry = 1179, price = 25, stack = 5, available = -1 },
+                                        { entry = 1205, price = 100, stack = 5, available = -1 }, { entry = 1708, price = 200, stack = 5, available = -1 } } }
+    end,
+    buy = function(e, n) did[#did + 1] = "buy " .. e return true end,
+    cast = function(id) did[#did + 1] = "cast " .. id return true end,
+    log = function() end },
+    { __index = function() return function() return nil end end })
+  local water = include("water")
+  for t = 1, how.ticks or 1 do
+    local o = { guid = "me", class = how.class or 5, level = 20, tick = 100 + t, map = how.map or 0, power_type = 0, power = 500, max_power = 600,
+                base_mana = 500, money = how.money or 10000, free_slots = 10, in_combat = false, moving = false, units = how.units or {},
+                party = {}, presses = {}, items = {} }
+    if how.call == "hand" then water.hand(o) else water.keep(o) end
+  end
+  return table.concat(did, ", "), water
+end
+local function drinks(n, entry) return { { entry = entry or 1179, count = n, guid = "w" } } end
+local function unit(guid, d, t) t = t or {} t.guid, t.distance, t.x, t.y, t.z, t.dead = guid, d, d, 0, 0, false return t end
+local MAGE_NEAR = function(d) return { unit("mage", d, { is_player = true, hostile = false, class = 8, name = "Mage" }) } end
+local SHOP = function(d) return { unit("shop", d, { vendor = true, hostile = false, is_player = false, name = "Grocer" }) } end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local p = world({ units = MAGE_NEAR(20) })
+expect(p == "approach mage", "a dry priest, a friendly mage at 20 yd: walks up to it", p)
+p = world({ units = MAGE_NEAR(5) })
+expect(p == "ask mage", "a dry priest beside the mage: asks for a trade", p)
+p = world({ items = drinks(30) })
+expect(p == "", "a priest with 30 drinks in the world: nothing", p)
+p = world({ items = drinks(10), units = SHOP(3), ticks = 3 })
+expect(p == "vendor shop, buy 1205, buy 1205", "a priest with 10 drinks by a vendor: the best drink for its level (15, not 25)", p)
+p = world({ items = drinks(10), units = SHOP(20) })
+expect(p == "approach shop", "the vendor at 20 yd: walks up to it", p)
+p = world({ items = drinks(10), units = SHOP(20), ticks = 70 })
+expect(select(2, p:gsub("approach", "")) <= 62 and not p:find("buy", 1, true), "a vendor it cannot reach: given up after fifteen seconds", p:sub(1, 60))
+p = world({ units = MAGE_NEAR(20), ticks = 70 })
+expect(select(2, p:gsub("approach", "")) <= 62, "a mage it cannot reach: given up after fifteen seconds", p:sub(1, 60))
+p = world({ items = drinks(10), units = SHOP(3), money = 30, ticks = 3 })
+expect(p:find("buy 159", 1, true) and not p:find("1205", 1, true), "a thin purse: the cheap drink", p)
+p = world({ items = drinks(25), map = 489 })
+expect(p == "", "a priest with 25 drinks in Warsong: no vendor, nothing", p)
+local mem = {}
+world({ items = drinks(25), map = 489, memory = mem })
+p = world({ items = drinks(25), units = SHOP(3), ticks = 2, memory = mem })
+expect(p == "vendor shop, buy 1205", "after a battleground, 25 drinks is short: it buys for the next", p)
+p = world({ class = 1, units = SHOP(3) })
+expect(p == "", "a warrior: no water", p)
+p = world({ class = 8, mage = true })
+expect(p == "cast 5506", "a mage with no water: conjures", p)
+p = world({ class = 8, mage = true, items = drinks(40, 2136) })
+expect(p == "", "a mage with 40 conjured: nothing", p)
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = MAGE_NEAR(5) and { unit("pal", 4, { is_player = true, hostile = false, class = 5, level = 20, name = "Pal" }) },
+            trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, put 2136, accept", "a mage asked by a friend: agrees, two stacks, accepts", p)
+p = world({ class = 8, mage = true, call = "hand", units = { unit("foe", 4, { is_player = true, hostile = true, class = 5 }) }, trade = { with = "foe", stage = "asked" } })
+expect(p == "cancel", "a trade from a hostile player: cancelled", p)
+if bad > 0 then error("failed: " .. bad) end
