@@ -6,7 +6,7 @@ local inc
 function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
 local HOLDS = { [900] = { 12, 0, 0 }, [901] = { 27, 0, 0 }, [902] = { 7, 0, 0 } }
 local function run(class_id, kit, how)
-  inc, memory = {}, {}
+  inc, memory = {}, how.memory or {}
   local names, book, pressed = {}, {}, {}
   local last
   for i, name in ipairs(kit) do names[100 + i] = name; book[i] = { id = 100 + i, name = name, level = 10 } end
@@ -21,7 +21,7 @@ local function run(class_id, kit, how)
                      effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
     auras = function(g) if g == "me" and how.hold then return { { spell = how.hold, harmful = true } } end return {} end,
-    item = function() return nil end, channeling = function() return false end, attack = function() end, stop = function() pressed[#pressed + 1] = "stop" end, combo_points = function() return 0 end,
+    item = function() return nil end, channeling = function() return false end, attack = function() end, stop = function() pressed[#pressed + 1] = "stop" end, face_unit = function(g) pressed[#pressed + 1] = "face " .. g end, combo_points = function() return 0 end,
     sight = function(g, y, z)
       if z then if how.spot then return how.spot(g, y, z) end return true end
       if how.sight then return how.sight[g] end return true
@@ -41,7 +41,9 @@ local function run(class_id, kit, how)
                   targeting_me = not how.away, target = "me", moving = how.away ~= nil or how.side ~= nil, is_player = not how.creature, level = 60 }
     class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 60, health = 900, max_health = 1000, dead = how.dead or false,
                   power = 500, max_power = 1000, power_type = how.rage and 1 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true, move_remaining = how.route and t <= how.route and 12 or 0,
-                  attack_target = "foe", units = how.friends and { foe, how.friends[1], how.friends[2] } or { foe }, auras = {}, presses = { last }, items = {} }, foe)
+                  attack_target = "foe", units = how.friends and (type(how.friends) == "function" and how.friends(t, foe) or { foe, how.friends[1], how.friends[2] }) or { foe },
+                  auras = {}, presses = { how.under and { id = 1, spell = 100 + how.under, stage = "started" } or last }, casting_spell = how.under and 100 + how.under or nil,
+                  items = {} }, foe)
   end
   AVOIDED = class.avoided({ tick = (how.ticks or 8) + 1 }, "foe")
   return table.concat(pressed, ", ")
@@ -83,4 +85,18 @@ p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 20, side = 0.2, spo
 expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player walking slowly, still in sight at the cast's end: Lightning Bolt", p)
 p = run(8, { "Frostbolt" }, { casts = { Frostbolt = 2.5 }, route = 1, ticks = 3 })
 expect(p:find("stop", 1, true) == 1, "a walk ordered, not started yet: stop before Frostbolt", p)
+-- A teammate riding off at 9 yd/s from 25 yd: by the end of a 2 s heal 43 yd off, past 40.
+local function rider(t, foe)
+  return { foe, { guid = "mate", hostile = false, dead = false, health = 300, max_health = 1000, x = 25 + 2.25 * t, y = 0, z = 0,
+                  distance = 25 + 2.25 * t, bearing = 0, moving = true, is_player = true, level = 60 } }
+end
+p = run(7, { "Healing Wave" }, { casts = { ["Healing Wave"] = 2 }, friends = rider, show_on = true, ticks = 8 })
+expect(not p:find("@mate", 1, true), "a teammate riding off at 9 yd/s from 25 yd: no 2 s heal that lands past reach", p)
+-- Our Frostbolt under way at "other", now at our side; the fight's foe is in front.
+local function flank(t, foe)
+  return { foe, { guid = "other", hostile = true, dead = false, health = 600, max_health = 1000, x = 0, y = 4, z = 0, distance = 4, bearing = 1.6,
+                  moving = true, is_player = true, level = 60 } }
+end
+p = run(8, { "Frostbolt" }, { casts = { Frostbolt = 2.5 }, under = 1, friends = flank, memory = { pressed_on = "other" }, ticks = 1 })
+expect(p == "face other", "our cast at a player come round to our side: face it", p)
 if bad > 0 then error("failed: " .. bad) end

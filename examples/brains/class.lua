@@ -490,6 +490,15 @@ function c.cast(name, target, opts)
     local reach = math.max(f.range, 5) - 0.5
     if was and unit.distance > was + 0.2 and unit.distance + 5 * f.cast_time > reach then return false end
   end
+  -- Where any player on the move will be when the cast ends, at the pace it
+  -- went last tick (wsg, 22 Dec 22:18-22:33: casts and heals pressed at 16-33
+  -- yd were refused at 39-48, the target going 8-10 yd/s, mounted or in a
+  -- form; heals at teammates as well as bolts at enemies).
+  if unit and unit.is_player and unit.moving and f.cast_time > 0 and unit.x then
+    local spot = c.ahead(unit, f.cast_time)
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
+    if spot and (spot[1] - obs.x) ^ 2 + (spot[2] - obs.y) ^ 2 > reach * reach then return false end
+  end
   -- No line of sight to this unit in the last three seconds, and we have not
   -- moved since: nothing else at it either (47: heals went at the same
   -- teammate behind a pillar one spell after another, a global cooldown apart).
@@ -999,8 +1008,21 @@ function M.fight(o, e)
     local x, y = e.x + 2.2 * math.cos(a), e.y + 2.2 * math.sin(a)
     if (x - obs.x) ^ 2 + (y - obs.y) ^ 2 > 2.25 then wb.move_to(x, y, e.z) end
   end
+  -- Our cast under way: keep what it is at in front of us, whoever the fight
+  -- is about now; the server asks again at the end (134, wsg 22 Dec
+  -- 22:18-22:33: 9 casts refused "not facing" after they started, the target
+  -- come round to our side, our facing never moved).
+  local at = c.waiting and memory.pressed_on
+  local aim
+  if at and at ~= obs.guid then
+    for _, u in ipairs(obs.units) do
+      if u.guid == at and u.hostile ~= false and not u.dead then aim = u end
+    end
+  end
+  if aim then
+    if math.abs(aim.bearing or 0) > 1.0 then wb.face_unit(aim.guid) end
   -- Turn only when it has got out of the arc in front of us.
-  if not c.closing and not obs.moving and not backing and math.abs(e.bearing or 1) > 0.3 then wb.face_unit(e.guid) end
+  elseif not c.closing and not obs.moving and not backing and math.abs(e.bearing or 1) > 0.3 then wb.face_unit(e.guid) end
   if is_mounted() then
     -- Ride up to it, then get off: nothing can be pressed from the saddle.
     if not c.closing or e.distance < (cls.ride_to or 14) then wb.dismount() end
