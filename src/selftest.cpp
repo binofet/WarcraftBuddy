@@ -1689,7 +1689,7 @@ static void test_post() {
   const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
-        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 31 &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 32 &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.
