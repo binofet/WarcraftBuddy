@@ -1765,13 +1765,32 @@ local function clear(obs, foes, goal)
       if obs.tick < memory.camp_till and obs.tick > memory.camp_till - 70 and not near(obs, memory.camp, 3) then return go(obs, memory.camp) end
       memory.camp = nil
     end
+    -- One who stays far for two minutes may have no way to us (dgh at the
+    -- Wailing Caverns, 2026-12-23 10:50-11:50: Ragmir 28 yards off, her
+    -- client "cannot get closer", the leader waiting an hour): we go to them.
+    local far = string.match(why, "^(%S+) far$")
+    if far then
+      if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
+      local m = member(obs, far)
+      if obs.tick - memory.far_wait.tick > 480 and m and m.x and not near(obs, m, 6) then
+        if not memory.far_wait.said then
+          memory.far_wait.said = true
+          count("went_to_far")
+          say(obs, string.format("%s has stayed %.0f yards off for two minutes: going to them", far, field.gap(obs, m)))
+        end
+        if not obs.moving then go(obs, { x = m.x, y = m.y, z = m.z }) end
+        return
+      end
+    else
+      memory.far_wait = nil
+    end
     if obs.moving then wb.stop() end
     if camp.consume(obs, boss_near(obs)) then return end
     if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
     if obs.tick - memory.since > 240 and obs.tick % 120 == 0 then say(obs, "waiting: " .. why) end
     return combat.upkeep(obs)
   end
-  memory.camp = nil
+  memory.camp, memory.far_wait = nil, nil
   if door_opened(obs) then return end
   if pack then
     if obs.moving then wb.stop() return end
