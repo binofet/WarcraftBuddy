@@ -1614,9 +1614,31 @@ local function make_room(obs, q)
       if not low or level < low then pick, low = quest, level end
     end
   end
+  -- None of another map: one that M.round never walks to, all its work over
+  -- 1,500 yd off on this map, or grey (Dundan, 24, in the Barrens: eleven
+  -- quests of Stonetalon, Ashenvale, Durotar and dungeons, and nothing taken
+  -- in an hour). Not the one we last worked on.
+  local why = "of another map"
+  if not pick then
+    for _, quest in ipairs(obs.quests) do
+      if not quest.complete and not quest.failed and not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
+        local facts = wb.quest(quest.id)
+        local level = facts and facts.level or 0
+        local grey = level > 0 and level <= obs.level - 6
+        local placed, near = false, false
+        places(obs, quest, function(map, x, y)
+          placed = true
+          if map == obs.map and math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) <= 1500 then near = true end
+        end)
+        local far = grey or (placed and not near) or (not placed and q.vain and q.vain[quest.id])
+        if far and (not low or level < low) then pick, low = quest, level end
+      end
+    end
+    why = "with no work within 1,500 yd"
+  end
   if not pick then return false end
   q.room_at = obs.tick
-  wb.log("dropping quest " .. pick.id .. " of another map: room for work here")
+  wb.log("dropping quest " .. pick.id .. " " .. why .. ": room for work here")
   wb.quest_drop(pick.id)
   q.dropped = q.dropped or {}
   q.dropped[pick.id] = obs.level
