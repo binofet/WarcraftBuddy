@@ -170,6 +170,8 @@ M.instances = {
           at = { x = -7615.0, y = -1027.0, z = 413.9 },
           -- No pets: a hand with one gets no answer. Two take turns, the others stand in.
           hands = { "maltok", "vensyn", "garsyn", "tibbel", "norbel", "ventok", "sevbel", "hoxsyn", "tibsyn" },
+          keepers = { "vendan", "hoxdan", "gardan", "tibdan", "paxdan" },
+          guards = { [12557] = true, [14456] = true },
           eggs = {
             { -7549.5, -1070.0, 408.5 }, { -7554.4, -1061.5, 408.5 }, { -7563.1, -1088.7, 413.4 }, { -7564.9, -1058.9, 408.5 }, { -7566.0, -1045.9, 408.5 },
             { -7568.3, -1097.7, 413.4 }, { -7568.6, -1086.6, 413.4 }, { -7569.4, -1079.7, 413.4 }, { -7572.5, -1095.0, 413.4 }, { -7576.9, -1083.7, 413.4 },

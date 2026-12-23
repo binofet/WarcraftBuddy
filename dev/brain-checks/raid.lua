@@ -1233,19 +1233,39 @@ do
   for tick = 13, 40 do expect(not raze(tick, "ro on maltok " .. string.rep("0", 30)), "he is let be while eggs are whole") end
   expect(used == 0, "nobody but the hand takes the orb", used)
 
+  -- The tank named for him has him while no hand does; with one, he is let be.
+  him, used = nil, 0
+  follower("Vendan", 1, { "Taunt" })
+  local tanked = 0
+  local T, C = include("tank"), include("combat")
+  local raid_was, fight_was = T.raid, C.fight
+  T.raid = function(_, u) if u.entry == 12435 then tanked = tanked + 1 end return true end
+  C.fight = function(_, u) if u and u.entry == 12435 then tanked = tanked + 1 end end
+  raze(13, "ro on maltok " .. string.rep("0", 30) .. " vendan 0")
+  for tick = 14, 40 do raze(tick, "ro on maltok " .. string.rep("0", 30) .. " vendan 0") end
+  expect(tanked > 0, "the tank named for him has him between two turns", tanked)
+  tanked = 0
+  for tick = 41, 60 do raze(tick, "ro on maltok " .. string.rep("0", 30) .. " vendan 1") end
+  expect(tanked == 0, "and lets go while a hand has him", tanked)
+  for tick = 61, 80 do raze(tick, "ro on maltok " .. string.rep("0", 30) .. " hoxdan 0") end
+  expect(tanked == 0, "nobody else touches him", tanked)
+  T.raid, C.fight = raid_was, fight_was
+
   -- The leader: two take turns, a dead one is passed over, the last egg opens the fight.
   local O = include("raid/orb")
-  local room = { hands = { "maltok", "vensyn", "garsyn" }, eggs = { { 0, 0, 0 }, { 9, 0, 0 } } }
-  local up, words = { maltok = true, vensyn = true, garsyn = true }, {}
+  local room = { hands = { "maltok", "vensyn", "garsyn" }, keepers = { "vendan", "hoxdan" }, eggs = { { 0, 0, 0 }, { 9, 0, 0 } } }
+  local up, words = { vendan = true, hoxdan = true, maltok = true, vensyn = true, garsyn = true }, {}
   memory = {}
   local function run(from, to) for tick = from, to do O.lead({ tick = tick }, room, function(n) return up[n] end, function(t) words[#words + 1] = t end, function() end) end end
   local function rg(peer, text, tick) local w = {} for x in string.gmatch(text, "%S+") do w[#w + 1] = x end O.heard_by_leader(peer, w, room, tick, function() end) end
   O.begin({ tick = 1 }, function() end)
-  run(1, 4)
+  O.lead({ tick = 1 }, room, function(n) return up[n] end, function(t) words[#words + 1] = t end, function() end, true)
+  expect(not memory.orb.hand and memory.orb.keeper == "vendan", "with guards at the orb nobody goes to it, and a tank has him")
+  run(2, 4)
   expect(memory.orb.hand == "maltok", "the first hand first", memory.orb.hand)
   rg("maltok", "rg took", 5) rg("maltok", "rg egg 1", 40) rg("maltok", "rg lost", 365)
   run(366, 368)
-  expect(memory.orb.hand == "vensyn" and words[#words] == "ro on vensyn 10", "then the second, who hears what is broken", words[#words])
+  expect(memory.orb.hand == "vensyn" and words[#words] == "ro on vensyn 10 vendan 0", "then the second, who hears what is broken", words[#words])
   rg("vensyn", "rg took", 370) up.vensyn = false
   run(371, 373)
   expect(memory.orb.hand == "garsyn", "a dead one's turn goes on; the first is still tired", memory.orb.hand)

@@ -2018,7 +2018,7 @@ local function lead(obs, foes)
     -- to say it, 23 stood by while one held the enemy (10:18, Molten Core).
     if obs.dead and obs.map == here.map and memory.phase ~= "lost" and memory.phase ~= "wipe" then
       if #foes > 0 then
-        memory.target = kill_order(foes).guid
+        memory.target = (kill_order(foes) or {}).guid
         assign(obs, foes)
         trace(obs, foes)
         set_phase(obs, "fight")
@@ -2160,15 +2160,30 @@ function decide(obs)
   for _, s in ipairs(obs.map == here.map and here.stops or {}) do if s.orb then egg_stop = s end end
   if egg_stop then
     if leading then
+      local guarded = false
+      for _, u in ipairs(obs.units) do
+        if egg_stop.orb.guards[u.entry] and not u.dead and u.hostile then guarded = true end
+        if u.entry == egg_stop.boss and not u.dead and not memory.orb and memory.begun and (u.health < u.max_health or u.target) then orb.begin(obs, say) end
+      end
+      if orb.on() and memory.anchor then              -- fought at the orb, where the hand stands
+        memory.anchor = { x = egg_stop.x, y = egg_stop.y, z = egg_stop.z }
+        memory.behind = memory.anchor
+      end
       orb.lead(obs, egg_stop.orb, function(name)
         local h = memory.heard[name]
         return h ~= nil and obs.time - h.time < FRESH and obs.time >= h.time and h.map == obs.map and not h.dead and not h.ghost
-      end, function(text) for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end end, say)
+      end, function(text) for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end end, say, guarded)
     elseif orb.hand(obs, me, egg_stop.orb, go, function(text) wb.tell(data.leader, text) end) then return end
   end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
   if egg_stop and orb.spared(obs, leading) then
-    for i = #foes, 1, -1 do if foes[i].entry == egg_stop.boss then table.remove(foes, i) end end
+    local him
+    for i = #foes, 1, -1 do if foes[i].entry == egg_stop.boss then him = table.remove(foes, i) end end
+    if not him then for _, u in ipairs(obs.units) do if u.entry == egg_stop.boss and u.hostile and not u.dead and (u.health < u.max_health or u.target) then him = u end end end
+    if him and orb.keeps(obs, me) and not (obs.dead or obs.ghost) then
+      if not tank.raid(obs, him) then combat.fight(obs, him) end
+      return
+    end
     if obs.attacking and #foes == 0 then wb.stop_attack() end
   end
   -- By the back door: near the bridge, everyone goes through, fight or not.

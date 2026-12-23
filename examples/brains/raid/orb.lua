@@ -6,7 +6,11 @@
 -- The leader says whose turn it is and which eggs are gone; the hand tells it
 -- what came of it. All the others fight what comes in meanwhile.
 --
---   leader -> all   ro on <hand | none> <one digit an egg, 1 broken> | ro over | ro off
+-- He wakes with the guards at the orb, not with the orb (15:46, 23 Dec 2026: it
+-- was only to be taken once all was quiet, so nobody had him and 40 died).
+-- So a tank keeps him from the first moment and between two turns.
+--
+--   leader -> all   ro on <hand | none> <one digit an egg, 1 broken> <tank | none> <1: a hand has him> | ro over | ro off
 --   hand -> leader  rg took | rg lost | rg egg <n>
 local M = {}
 local ORB, EGG, BREAK = 177808, 177807, 19873
@@ -31,7 +35,8 @@ end
 function M.on() local o = memory.orb return o ~= nil and not o.over end
 
 -- Every tick, fight or not. `alive(name)`: here and on their feet.
-function M.lead(obs, orb, alive, tell, say)
+-- `guarded`: they who stand at the orb are still up, nobody is sent to it.
+function M.lead(obs, orb, alive, tell, say, guarded)
   local o = memory.orb
   if not o then return end
   if o.over then
@@ -48,7 +53,13 @@ function M.lead(obs, orb, alive, tell, say)
     -- The last egg gone, it answers nobody.
     if count(o.broken) >= all - 5 then o.over = true say(obs, "the orb answers nobody: he is fought now") return end
   end
-  if not h then
+  if not (o.keeper and alive(o.keeper)) then
+    o.keeper = nil
+    for _, name in ipairs(orb.keepers or {}) do if alive(name) then o.keeper = name break end end
+    o.told = nil
+    say(obs, (o.keeper or "nobody") .. " keeps him while no hand does")
+  end
+  if not h and not guarded then
     for _, name in ipairs(orb.hands) do
       local free = o.rest[name]
       if alive(name) and not (free and obs.tick < free and free - obs.tick <= TIRED) then h = name break end
@@ -61,7 +72,7 @@ function M.lead(obs, orb, alive, tell, say)
   end
   if not o.told or obs.tick - o.told >= 8 or obs.tick < o.told then
     o.told = obs.tick
-    tell(string.format("ro on %s %s", o.hand or "none", digits(o.broken, all)))
+    tell(string.format("ro on %s %s %s %d", o.hand or "none", digits(o.broken, all), o.keeper or "none", o.took and 1 or 0))
   end
 end
 
@@ -90,7 +101,7 @@ end
 
 function M.heard(w, tick)
   if w[2] == "off" then memory.orb_word = nil return end
-  local word = { at = tick, over = w[2] == "over", hand = w[3], broken = {} }
+  local word = { at = tick, over = w[2] == "over", hand = w[3], broken = {}, keeper = w[5], had = w[6] == "1" }
   for i = 1, #(w[4] or "") do if string.sub(w[4], i, i) == "1" then word.broken[i] = true end end
   memory.orb_word = word
 end
@@ -99,6 +110,12 @@ function M.spared(obs, leading)
   if leading then return M.on() end
   local w = memory.orb_word
   return w ~= nil and not w.over and obs.tick >= w.at and obs.tick - w.at < 60
+end
+
+-- Is he ours to hold just now? Only the keeper's, and only while no hand has him.
+function M.keeps(obs, me)
+  local w = memory.orb_word
+  return w ~= nil and not w.over and w.keeper == me and not w.had and obs.tick >= w.at and obs.tick - w.at < 60
 end
 
 local function drive(obs, orb, at, tell)
