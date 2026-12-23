@@ -75,5 +75,6 @@ check "watch: a rota per town, posts, patrol, watchers first in a call" "$here/w
 check "kin: deadly quests shared in the small file, one sibling a tick" "$here/kin.lua"
 check "flee: three to one, rally says run, a defender stands" "$here/flee.lua"
 check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
+check "errand deaths: no errand way within 150 yd of one for half an hour" "$here/errand_deaths.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 exit $bad
