@@ -14,10 +14,11 @@ RUN = ROOT + 'local/run/'
 TITLES = {'wsg': 'Warsong Gulch 10v10 (stream, level 20)', 'ab': 'Arathi Basin 15v15', 'av': 'Alterac Valley 40v40 (level 80)',
           'lab1': 'Warsong lab 10v10 (level 30)', 'lab2': 'Warsong lab 10v10 (level 40)', 'lab3': 'Warsong lab 10v10 (level 50)',
           'nn': 'Warsong neural-net group 10v10 (level 60)', 'brawl': 'Residents of Hillsbrad', 'aw': 'Alliance questers (from level 1)',
-          'hw': 'Horde questers (from level 1)', 'dga': 'Alliance dungeon party', 'dgh': 'Horde dungeon party', 'joel': "The owner's party"}
+          'hw': 'Horde questers (from level 1)', 'dga': 'Alliance dungeon party', 'dgh': 'Horde dungeon party', 'joel': "The owner's party",
+          'brawl2': 'New residents of Hillsbrad', 'raid': 'Raid team (Molten Core, 40)', 'born': 'Newcomers (scale test, levels 1-25)'}
 KIND = {'wsg': 'battleground', 'ab': 'battleground', 'av': 'battleground', 'lab1': 'battleground', 'lab2': 'battleground',
         'lab3': 'battleground', 'nn': 'battleground', 'brawl': 'world', 'aw': 'world', 'hw': 'world', 'dga': 'dungeon',
-        'dgh': 'dungeon', 'joel': 'dungeon'}
+        'dgh': 'dungeon', 'joel': 'dungeon', 'brawl2': 'world', 'raid': 'world', 'born': 'world'}
 INSTANCES = {'rfc': 'Ragefire Chasm', 'wc': 'Wailing Caverns', 'dm': 'The Deadmines', 'brd': 'Blackrock Depths',
              'lbrs': 'Lower Blackrock Spire', 'ubrs': 'Upper Blackrock Spire', 'scholo': 'Scholomance', 'strat': 'Stratholme',
              'strat_ud': 'Stratholme (service gate)'}
@@ -27,6 +28,9 @@ def rosters():
     groups = {os.path.basename(f)[7:-5]: json.load(open(f)) for f in glob.glob(ROOT + 'local/roster-*.json')}
     other = {r['name'] for rows in groups.values() for r in rows}
     groups['wsg'] = [r for r in json.load(open(ROOT + 'local/roster.json')) if r['name'] not in other]
+    # The scale-test waves (roster-born<N><a|h>.json) are shown as one group.
+    born = [r for g, rows in groups.items() if g.startswith('born') for r in rows]
+    if born: groups['born'] = born
     return {g: rows for g, rows in groups.items() if g in TITLES}
 
 
@@ -106,7 +110,7 @@ def snapshot():
     c0, rss, procs = load(); t0 = time.time(); time.sleep(5); c1, _, _ = load()
     out = {'generated': time.strftime('%Y-%m-%d %H:%M:%S'), 'groups': [], 'totals': {}}
     total = 0; lat = []
-    for g in ('wsg', 'ab', 'av', 'lab1', 'lab2', 'lab3', 'nn', 'brawl', 'aw', 'hw', 'dga', 'dgh', 'joel'):
+    for g in ('wsg', 'ab', 'av', 'lab1', 'lab2', 'lab3', 'nn', 'brawl', 'brawl2', 'born', 'aw', 'hw', 'dga', 'dgh', 'raid', 'joel'):
         rows = groups.get(g)
         if not rows: continue
         mine = [live[r['name']] for r in rows if r['name'] in live and live[r['name']]['state'] == 'in_world']
