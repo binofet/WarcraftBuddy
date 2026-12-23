@@ -44,6 +44,22 @@ M.side = M.side           -- "horde" or "alliance": set by the policy; unset tak
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
+-- Places to walk by when a tower lies beyond one route (horde.lua: the hubs).
+M.stones = M.stones or {}
+local SPAN = 3000      -- Under six tiles of 533 yd: the longest route the harness plans.
+local function within_span(a, b) return math.abs(a.x - b.x) < SPAN and math.abs(a.y - b.y) < SPAN end
+local function stone_for(obs, to)
+  local best, cost
+  for _, st in ipairs(M.stones) do
+    if st.map == obs.map and within_span(obs, st) and within_span(st, to) then
+      local c = apart(obs, st) + apart(st, to)
+      if not best or c < cost then best, cost = st, c end
+    end
+  end
+  return best
+end
+M.stone_for = stone_for
+
 local function store()
   memory.ride = memory.ride or {}
   return memory.ride
@@ -136,6 +152,13 @@ function M.step(obs, route, walk)
   -- To the tower, then wait beside the master.
   if apart(obs, route.from) > 12 then
     r.stage = "going"
+    -- Beyond one route's reach (six tiles a side), by a stone within reach of
+    -- both: Dundan and Dunhil at Camp Taurajo had "no way" to Frezza's tower.
+    local stone = not within_span(obs, route.from) and stone_for(obs, route.from)
+    if stone then
+      if r.stone ~= stone.name then r.stone = stone.name wb.log("to " .. route.from.at .. " by " .. (stone.name or "a way point")) end
+      if walk(obs, stone, 25) == "going" then return "going" end
+    end
     if walk(obs, route.from, 6) == "going" then return "going" end
     if apart(obs, route.from) > 25 then
       wb.log("no way to " .. route.from.at .. ": not riding for half an hour")

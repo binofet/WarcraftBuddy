@@ -49,6 +49,7 @@ local side = {
 
 -- Our own characters, who share a purse by post (errands.lua): money any of
 -- them earned, mailed to one too poor to mend its gear.
+include("ride").stones = side.hubs     -- way points to a tower beyond one route
 include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
 
 function on_invite(name) include("band").invited(name) end
