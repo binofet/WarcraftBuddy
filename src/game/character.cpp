@@ -1378,6 +1378,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
   };
+  book_view_.friendly = [this](uint32_t theirs) {
+    const Entity* me = world_.find(self_.guid);
+    return me && spells_ && spells_->friendly(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
+  };
   book_view_.pet_spells = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u64(field::UNIT_SUMMON) == pet_guid_ && pet_guid_ ? pet_spells_ : std::vector<std::pair<uint32_t, uint8_t>>{};

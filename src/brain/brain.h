@@ -134,6 +134,7 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.
   std::function<uint64_t(int)> pet;                      // 0: our pet or demon; 1: our companion. 0 when none is out.
   std::function<bool(uint32_t)> unfriendly;
+  std::function<bool(uint32_t)> friendly;   // Faction template friendly to ours.
   std::function<std::vector<std::pair<uint32_t, uint32_t>>()> uses;   // Spell, times it has gone off this run.
   std::function<uint32_t(uint32_t)> button;                // Action-bar slot 0-143: id | type << 24; 0 empty.              // That faction template is an enemy of ours.
   std::function<std::pair<uint32_t, uint32_t>()> xp;     // Experience now, and what the next level takes.

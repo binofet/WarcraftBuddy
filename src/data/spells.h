@@ -74,6 +74,9 @@ class SpellData {
   std::vector<AreaTrigger> area_triggers(uint32_t map) const;
   // Whether a unit of faction template `mine` treats one of `theirs` as an enemy (FactionTemplate.dbc).
   bool hostile(uint32_t mine, uint32_t theirs) const;
+  // Friendly, as the server's IsFriendlyTo: an explicit enemy says no, an explicit
+  // friend says yes, else the friend masks decide. Not the same as "not hostile".
+  bool friendly(uint32_t mine, uint32_t theirs) const;
   // Whether a lock (from an object's template) yields to this kind of opening.
   bool lock_accepts(uint32_t lock_id, uint32_t lock_type) const;
   // The ways a lock opens, from Lock.dbc. kind 1: holding the item `index`; kind 2: the lock type
