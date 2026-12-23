@@ -802,8 +802,8 @@ do
   expect(not against("Maltok", 8, -844, "m1", 30, 60) and struck > 0, "and casts from there", struck)
   against("Maltok", 8, -844, "m7", 61, 70)
   expect(struck == 0, "no blow while he is at one who is no tank", struck)
-  against("Maltok", 8, -844, "m7", 71, 90)
-  expect(struck > 0, "for three seconds at most", struck)
+  against("Maltok", 8, -844, "m7", 71, 100)
+  expect(struck > 0, "for six seconds at most", struck)
   new("Malmir", 5, { "Dispel Magic" })
   auras[boss] = { { spell = 19714, harmful = false, remaining = 20, stacks = 1 } }
   against("Malmir", 5, -847, "m1", 1, 8)

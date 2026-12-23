@@ -366,6 +366,19 @@ local function second(obs, holder)
     if t ~= holder and have[t] and not (u and u.dead) and not (h and h.dead) then return t end
   end
 end
+-- Of the living tanks the one nearest to him (he blinks: it takes him there).
+local function nearest_tank(obs, boss)
+  local with, best, least = grouped(), nil, nil
+  for _, name in ipairs(data.tanks) do
+    local u = name == me and obs or allies.find(obs, with[name] or "")
+    if u and u.x and not u.dead and not u.ghost then
+      local d = (u.x - boss.x) ^ 2 + (u.y - boss.y) ^ 2
+      if not least or d < least then best, least = name, d end
+    end
+  end
+  return best
+end
+
 local function hold(obs, foes, holds, tanks)
   local mine
   local boss, stop = alone_with(foes)
@@ -387,7 +400,9 @@ local function hold(obs, foes, holds, tanks)
     end
     -- He is at one who is no tank, two seconds and more: the second takes him.
     if tanks[boss.target] then memory.stray = nil else memory.stray = memory.stray or obs.tick end
-    local spare = not (memory.stray and obs.tick - memory.stray >= 8 and second(obs, holder) == me)
+    local taker, wait = second(obs, holder), 8
+    if stop.wide then taker, wait = nearest_tank(obs, boss), 2 end
+    local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
     if not tank.raid(obs, boss, spare) then combat.fight(obs, boss) end
     return true
   end
@@ -837,7 +852,18 @@ local function wide(obs, foes, orders)
   if role == "tank" then
     local holder = orders.holds and orders.holds[boss.guid]
     if boss.target == obs.guid or holder == me or not holder or second(obs, holder) == me then return false end
+    if not tank_guids(obs)[boss.target] and nearest_tank(obs, boss) == me then return false end
     waits = true
+    -- The six spread about the ring, so that one is near wherever he lands.
+    local angle = place_in(data.tanks, me) * math.pi / 4
+    local p = { x = boss.x + (s.wide + 2) * math.cos(angle), y = boss.y + (s.wide + 2) * math.sin(angle), z = obs.z }
+    local r = memory.ring_at
+    if not r or obs.tick < r.tick or obs.tick - r.tick > 40 then
+      r = { x = p.x, y = p.y, z = p.z, tick = obs.tick, from = { x = obs.x, y = obs.y } }
+      memory.ring_at = r
+    end
+    local stuck = obs.tick - r.tick > 12 and not obs.moving      -- closed there: any place out of reach will do
+    if not near(obs, r, 6) and not stuck then go(obs, r) return true end
   elseif BLADES[obs.class] or role ~= "healer" and obs.class == 7 then
     local hp = obs.health / math.max(obs.max_health, 1)
     if hp < 0.6 then memory.dip = true elseif hp > 0.9 then memory.dip = nil end
@@ -913,10 +939,10 @@ local function fight(obs, foes, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return true
   end
-  -- He blinked and forgot his tank: no blow until one has him, three seconds at most.
+  -- He blinked and forgot his tank: no blow until one has him, six seconds at most.
   if lone and stop.wide then
     if held then memory.loose = nil else memory.loose = memory.loose or obs.tick end
-    if memory.loose and obs.tick - memory.loose < 12 then stand(obs) return true end
+    if memory.loose and obs.tick - memory.loose < 24 then stand(obs) return true end
   end
   -- It bursts as it dies: those with blades step back and spells finish it.
   if data.apart[target.entry] and (obs.class == 1 or obs.class == 4 or obs.class == 7 and not camp.known("Lightning Bolt")) and
