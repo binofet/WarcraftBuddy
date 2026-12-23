@@ -550,20 +550,26 @@ end
 -- in Silverpine and Tirisfal; the Barrens are full of quests for 17).
 local function worked_out(obs, side, stalled)
   local seen = stalled and {} or memory.life.surveyed or {}
+  local ride = include("ride")
+  -- Across water on this same map: a boat within the map reaches it sooner
+  -- than we would walk (Teldrassil to Auberdine, both Kalimdor; Muradin).
+  local function across(hub)
+    local r = hub.map == obs.map and ride.route(obs, hub)
+    return r and r.from.map == r.to.map
+  end
   for _, hub in ipairs(side.hubs or {}) do
-    if not stalled and hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
+    if not stalled and hub.map == obs.map and not across(hub) and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
   end
   -- Only a map a ride reaches from here (Tranquillien is on map 530: the orb, not a ride).
   -- The town whose levels fit ours best, here or there (the middle of its
   -- range nearest our level): stalled at 17 in Silverpine, Ratchet (15-22)
   -- over the Sepulcher (10-20); a ride only when the best is across the sea,
   -- a tie going to the other side (where we stalled is no better).
-  local ride = include("ride")
   local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) end
   local here_best, there_best, there_hub
   for _, hub in ipairs(side.hubs or {}) do
     if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
-      if hub.map == obs.map then
+      if hub.map == obs.map and not across(hub) then
         if not here_best or fit(hub) < here_best then here_best = fit(hub) end
       elseif ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
         there_best, there_hub = fit(hub), hub

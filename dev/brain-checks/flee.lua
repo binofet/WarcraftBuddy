@@ -77,6 +77,25 @@ memory.life.landed, memory.life.rode_at = nil, nil
 expect(life.ride_away(stalled_at(1000), both) and memory.life.ride and memory.life.ride.to.map == 1, "stalled at 17 in Silverpine: to Kalimdor (Ratchet fits)")
 local o1 = stalled_at(1000) o1.map, o1.x, o1.y = 1, -440, -2640
 expect(not life.ride_away(o1, both) and memory.life.ride == nil, "stalled at 17 in the Barrens: no ride back")
+-- An island and its shore on one map, a boat between: stalled on the island,
+-- the shore town that fits our level better is reached by the boat.
+local ride = include("ride")
+local saved_routes = ride.ROUTES
+ride.ROUTES = { { name = "island boat", a = { map = 1, x = 8534, y = 1018, z = 0, at = "Rut'theran" },
+  b = { map = 1, x = 6594, y = 770, z = 0, at = "Auberdine" } } }
+local isle = { hubs = { { name = "Dolanaar", map = 1, x = 9800, y = 950, z = 0, from = 5, to = 12 },
+  { name = "Auberdine", map = 1, x = 6400, y = 500, z = 0, from = 10, to = 20 } } }
+memory.life.landed, memory.life.rode_at = nil, nil
+memory.ride = nil
+local oi = stalled_at(1000) oi.map, oi.x, oi.y, oi.level = 1, 9800, 950, 12
+memory.life.xp_level = 12
+expect(life.ride_away(oi, isle) and memory.life.ride and memory.life.ride.name == "island boat", "stalled on an island: the boat to the shore town",
+  memory.life.ride and memory.life.ride.name)
+local oa = stalled_at(1000) oa.map, oa.x, oa.y, oa.level = 1, 6400, 500, 12
+memory.life.xp_level = 12
+expect(not life.ride_away(oa, isle) and memory.life.ride == nil, "stalled on the shore at 12: no boat back to the island")
+ride.ROUTES = saved_routes
+memory.ride = nil
 -- Quests taken on the other continent are neither counted nor sought here.
 local quest = include("quest")
 memory.quest = nil

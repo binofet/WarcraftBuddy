@@ -109,7 +109,8 @@ function M.step(obs, route, walk)
     wb.log(string.format("off the %s at %d %.0f %.0f %.0f%s", route.name, obs.map, obs.x, obs.y, obs.z,
       obs.map == route.to.map and apart(obs, route.to) < 40 and "" or " (not at " .. route.to.at .. ")"))
   end
-  if obs.map == route.to.map then
+  -- On the far map is there; on a boat within one map, only off it or by the far dock.
+  if obs.map == route.to.map and (route.from.map ~= route.to.map or r.stage == "off" or apart(obs, route.to) < 80) then
     memory.ride = nil
     return "there"
   end
