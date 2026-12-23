@@ -192,10 +192,26 @@ local function ammunition(obs)
   return f.subclass == 3 and 3 or (f.subclass == 2 or f.subclass == 18) and 2 or nil
 end
 
+-- Everything held: obs.items stops at 64 and hides the rest (wb.items, where
+-- the binary has it), read once a tick.
+local held_tick, held
+local function all_items(obs)
+  if not wb.items then return obs.items end
+  if held_tick ~= obs.tick then held_tick, held = obs.tick, wb.items() or obs.items end
+  return held
+end
+
+-- Drink below our level by more than this restores too little to count as
+-- stock (Ice Cold Milk at 21): it is drunk, but not counted on.
+local DRINK_BELOW = 15
+
 local function stock(obs, kind)
   local n = 0
-  for _, item in ipairs(obs.items) do
-    if carried(item) and provision(item.entry) == kind and (item.required_level or 0) <= obs.level then n = n + item.count end
+  for _, item in ipairs(all_items(obs)) do
+    if carried(item) and provision(item.entry) == kind and (item.required_level or 0) <= obs.level then
+      local f = kind == "drink" and wb.item(item.entry)
+      if not f or (f.item_level or obs.level) >= obs.level - DRINK_BELOW then n = n + item.count end
+    end
   end
   return n
 end
@@ -288,7 +304,7 @@ local function take_stock(obs, npc, list)
         local have = s[kind]
         local better = not have or (kind == "bag" and (item.price or f.buy_price or 0) < have.price)
                        or (kind ~= "bag" and (f.item_level or 0) > have.level)
-        local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name }
+        local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name, stack = item.stack or 1 }
         if better then s[kind] = this end
         if not cheap[kind] or this.price < cheap[kind].price then cheap[kind] = this end
       end
@@ -484,6 +500,23 @@ local function condition(obs)
   return arm, least
 end
 
+-- How many drinks are low and how many are enough: 10 and 20 within 400 yd of
+-- a seller we know, 20 and 30 further out.
+local function drink_marks(obs)
+  local m, near = state(), math.huge
+  for _, npc in pairs(m.npcs or {}) do
+    if npc.map == obs.map and npc.stock and npc.stock.drink then near = math.min(near, travel.distance(obs, npc)) end
+  end
+  local low, full = 10, 20
+  if near > 400 then low, full = 20, 30 end
+  -- life.lua's floor, from how far the next goal lies from a town (Rexxar's):
+  -- the further out we go, the more is low.
+  local floor = tonumber(M.drink_floor) or 0
+  if floor > low then low = floor end
+  if low + 10 > full then full = low + 10 end
+  return low, full
+end
+
 local function needs(obs, keep)
   local m, n = state(), {}
   local _, spoils = junk_item(obs, keep)
@@ -521,13 +554,19 @@ local function needs(obs, keep)
   local spare = purse(obs, m)
   if spare >= 30 then
     if stock(obs, "food") < 4 then n.food = "weak" end
-    if USES_MANA[obs.class] and stock(obs, "drink") < 4 then n.drink = "weak" end
-    if spare >= 150 then n.food, n.drink = n.food and "strong", n.drink and "strong" end
+    if spare >= 150 then n.food = n.food and "strong" end
     -- None at all: every rest waits on the slow mending of sitting still
     -- (Elnbel, a priest with 65 silver and nothing to drink, rested 60% of a
     -- window two fields from Sentinel Hill). Worth a walk to town.
     if spare >= 60 and stock(obs, "food") == 0 then n.food = "urgent" end
-    if spare >= 60 and USES_MANA[obs.class] and stock(obs, "drink") == 0 then n.drink = "urgent" end
+  end
+  -- Casters are never without water (Joel's rule): bought like food, but from
+  -- any purse that can pay for it, topped up near a vendor, sought out when
+  -- low and urgently when gone. Further from the nearest seller, more is kept.
+  if USES_MANA[obs.class] and obs.money >= 20 then
+    local low, full = drink_marks(obs)
+    local have = stock(obs, "drink")
+    n.drink = have == 0 and "urgent" or have < low and "strong" or have < full and "weak" or nil
   end
   local left = shots(obs)
   if left and left < 300 and obs.money >= 10 then n.ammo = left < 30 and "urgent" or left < 100 and "strong" or "weak" end
@@ -730,7 +769,7 @@ local function buy(obs, job, npc)
   end
   local want = { ammo = function() return (shots(obs) or 9999) < 600 end,
                  food = function() return stock(obs, "food") < 10 end,
-                 drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < 15 end,
+                 drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < select(2, drink_marks(obs)) end,
                  bag = function() return bag_wanted(obs) end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
     local item = offer(obs, npc, kind)
@@ -738,8 +777,17 @@ local function buy(obs, job, npc)
     local times = job.bought[kind] or 0
     if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() then
       job.bought[kind] = times + 1
-      wb.log("buying " .. item.name .. " for " .. item.price)
-      wb.buy(item.entry, 1)
+      local count = 1
+      if kind == "drink" then
+        -- Up to enough in one go, as the purse allows (one at a time, three
+        -- buys a visit, left Elnbel with six and Elnmir with three).
+        local stack = item.stack or 1
+        local short = select(2, drink_marks(obs)) - stock(obs, "drink")
+        local afford = math.floor(obs.money * 0.5 / math.max(item.price, 1))
+        count = math.max(1, math.min(math.ceil(short / stack), afford, obs.free_slots))
+      end
+      wb.log(string.format("buying %s x%d for %d", item.name, count, item.price * count))
+      wb.buy(item.entry, count)
       return true
     end
   end
@@ -951,6 +999,30 @@ local function post(obs, m)
   return false
 end
 
+-- A mage makes its own water: Conjure Water, out of a fight, until enough
+-- is held (Elnzin, 19, carried none and bought none).
+local MAGE = 8
+local conjure_id, conjure_count
+local function conjure(obs, m)
+  if obs.class ~= MAGE or obs.in_combat or obs.free_slots < 1 then return false end
+  if wb.spell_count() ~= conjure_count then
+    conjure_count, conjure_id = wb.spell_count(), nil
+    local best
+    for _, s in ipairs(wb.spellbook() or {}) do
+      if s.name == "Conjure Water" and not s.passive and (not best or s.level > best.level) then best = s end
+    end
+    conjure_id = best and best.id
+  end
+  if not conjure_id or stock(obs, "drink") >= select(2, drink_marks(obs)) then return false end
+  if obs.casting_spell or (m.conjured and obs.tick >= m.conjured and obs.tick - m.conjured < 16) then return m.conjured ~= nil and obs.tick - m.conjured < 16 end
+  local f = wb.spell(conjure_id)
+  if f and (f.cost or 0) + (f.cost_percent or 0) * (obs.base_mana or 0) / 100 > obs.power then return false end
+  if obs.moving then wb.stop() return true end
+  m.conjured = obs.tick
+  wb.cast(conjure_id)
+  return true
+end
+
 function M.step(obs, keep, reach)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then return false end
@@ -958,6 +1030,7 @@ function M.step(obs, keep, reach)
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
   local job = m.job
+  if not job and conjure(obs, m) then return true end
   if not job and post(obs, m) then return true end
   if not job then
     if memory.trades and memory.trades.job then return trades.step(obs, reach) end
