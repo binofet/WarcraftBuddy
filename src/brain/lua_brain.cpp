@@ -1634,6 +1634,88 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
+  // wb.roster() -> { in_group=, raid=, subgroup=, loot_method=, leader=, master_looter=, members={...} }.
+  // Every other member, however large the group: name, guid, subgroup (1-8), online, in_view, known
+  // (false until the server has reported on a member out of sight), class (0 out of sight), level,
+  // health, max_health, power, max_power, power_type, dead, zone, x, y (z and distance in view only).
+  static int l_roster(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    lua_newtable(L);
+    if (!book || !book->roster) return 1;
+    BookView::Roster r = book->roster();
+    auto flag = [L](const char* k, bool v) { lua_pushboolean(L, v); lua_setfield(L, -2, k); };
+    auto num = [L](const char* k, double v) { lua_pushnumber(L, v); lua_setfield(L, -2, k); };
+    flag("in_group", r.in_group);
+    flag("raid", r.raid);
+    num("subgroup", r.subgroup + 1);
+    num("loot_method", r.loot_method);
+    set_guid(L, "leader", r.leader);
+    set_guid(L, "master_looter", r.master_looter);
+    lua_createtable(L, static_cast<int>(r.members.size()), 0);
+    int i = 0;
+    for (const BookView::Member& m : r.members) {
+      lua_createtable(L, 0, 20);
+      set_guid(L, "guid", m.guid);
+      lua_pushlstring(L, m.name.data(), m.name.size());
+      lua_setfield(L, -2, "name");
+      flag("online", m.online);
+      flag("in_view", m.in_view);
+      flag("known", m.known);
+      flag("dead", m.dead);
+      flag("assistant", m.flags & 1);
+      flag("main_tank", m.flags & 2);
+      flag("main_assist", m.flags & 4);
+      num("subgroup", m.subgroup + 1);
+      num("class", m.unit_class);
+      num("level", m.level);
+      num("health", m.health);
+      num("max_health", m.max_health);
+      num("power", m.power);
+      num("max_power", m.max_power);
+      num("power_type", m.power_type);
+      num("zone", m.zone);
+      if (m.has_position) {
+        num("x", m.x);
+        num("y", m.y);
+      }
+      if (m.in_view) {
+        num("z", m.z);
+        num("distance", m.distance);
+      }
+      lua_rawseti(L, -2, ++i);
+    }
+    lua_setfield(L, -2, "members");
+    return 1;
+  }
+  // The leader's group management. Each returns true when the request went out; the result shows in wb.roster().
+  static int l_raid_convert(lua_State* L) {   // wb.raid_convert(): the party becomes a raid.
+    LuaBrain* brain = self(L);
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    lua_pushboolean(L, brain->sink_->group_op(1, {}, 0, 0));
+    return 1;
+  }
+  static int l_set_subgroup(lua_State* L) {   // wb.set_subgroup(name, 1-8)
+    LuaBrain* brain = self(L);
+    size_t n = 0;
+    const char* name = luaL_checklstring(L, 1, &n);
+    int group = static_cast<int>(luaL_checknumber(L, 2));
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    lua_pushboolean(L, group >= 1 && group <= 8 && brain->sink_->group_op(2, {name, n}, static_cast<uint32_t>(group - 1), 0));
+    return 1;
+  }
+  // wb.set_loot(method [, master looter's name [, threshold]]): 0 free for all, 1 round robin, 2 master,
+  // 3 group, 4 need before greed; threshold is the item quality that is rolled for (default 2, uncommon).
+  static int l_set_loot(lua_State* L) {
+    LuaBrain* brain = self(L);
+    int method = static_cast<int>(luaL_checknumber(L, 1));
+    size_t n = 0;
+    const char* name = luaL_optlstring(L, 2, "", &n);
+    int threshold = static_cast<int>(luaL_optnumber(L, 3, 2));
+    if (!brain->sink_) return luaL_error(L, "actions are only possible inside a policy callback");
+    lua_pushboolean(L, method >= 0 && method <= 4 && threshold >= 0 && threshold <= 6 &&
+                           brain->sink_->group_op(3, {name, n}, static_cast<uint32_t>(method), static_cast<uint32_t>(threshold)));
+    return 1;
+  }
   static int l_cancel_aura(lua_State* L) {   // wb.cancel_aura(spell id)
     return errand(L, kCancelAura, false, static_cast<uint32_t>(luaL_checknumber(L, 1)), 0);
   }
@@ -2417,6 +2499,7 @@ class LuaBrain final : public Brain {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept},
+        {"roster", l_roster}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
