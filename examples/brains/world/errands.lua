@@ -507,8 +507,14 @@ local function drink_marks(obs)
   for _, npc in pairs(m.npcs or {}) do
     if npc.map == obs.map and npc.stock and npc.stock.drink then near = math.min(near, travel.distance(obs, npc)) end
   end
-  if near > 400 then return 20, 30 end
-  return 10, 20
+  local low, full = 10, 20
+  if near > 400 then low, full = 20, 30 end
+  -- life.lua's floor, from how far the next goal lies from a town (Rexxar's):
+  -- the further out we go, the more is low.
+  local floor = tonumber(M.drink_floor) or 0
+  if floor > low then low = floor end
+  if low + 10 > full then full = low + 10 end
+  return low, full
 end
 
 local function needs(obs, keep)
