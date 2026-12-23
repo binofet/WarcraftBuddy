@@ -554,6 +554,9 @@ local function unready(obs, yards, all, big)
     end
     if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
+      -- Who, and to which bar: the run's end says where the waiting went.
+      memory.mana_why = string.format("%s:%s%.0f", name, full and "boss" or big and "big" or h.role == "healer" and "heal" or "",
+                                      bar * 100)
       return name .. " out of mana"
     end
     if h.busy then return name .. " busy" end
@@ -653,8 +656,23 @@ local function start_run(obs)
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
 end
 
+-- A tick of waiting on someone's mana, by who and to what bar (unready).
+local function mana_by(obs)
+  local why = memory.mana_why
+  if not why then return end
+  local by = memory.run.mana_by or {}
+  memory.run.mana_by = by
+  by[why] = (by[why] or 0) + 1
+end
+
 local function finish_run(obs)
   local r = memory.run
+  local parts = {}
+  for why, n in pairs(r.mana_by or {}) do parts[#parts + 1] = { why = why, s = n / 4 } end
+  table.sort(parts, function(a, b) return a.s > b.s end)
+  local text = {}
+  for i, p in ipairs(parts) do if i <= 8 then text[#text + 1] = string.format("%s=%.0f", p.why, p.s) end end
+  if #text > 0 then say(obs, "mana waits (who:bar%=seconds): " .. table.concat(text, " ")) end
   say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4))
@@ -1292,7 +1310,7 @@ local function clear(obs, foes, goal)
     end
     if obs.moving then wb.stop() end
     if camp.consume(obs, boss_near(obs)) then return end
-    if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
+    if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
     if obs.tick - memory.since > 240 and obs.tick % 120 == 0 then say(obs, "waiting: " .. why) end
     return combat.upkeep(obs)
   end
@@ -1317,7 +1335,7 @@ local function clear(obs, foes, goal)
       local why = unready(obs, 30, false, true)
       if why then
         memory.big_wait = (memory.big_wait or 0) + 1
-        if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
+        if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
         memory.waited = obs.tick 
         if memory.big_wait == 1 then say(obs, string.format("waiting before a pull of %d: %s", expect, why)) end
         if memory.big_wait < 480 then
