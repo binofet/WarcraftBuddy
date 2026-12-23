@@ -1506,6 +1506,61 @@ local function homeward(obs)
   return true
 end
 
+-- Greets somebody and takes the first thing there is to say. True while at it;
+-- `t.chosen` once it is said.
+local function speak(obs, npc, t)
+  if npc.distance > 4 then
+    if not obs.moving then wb.approach(npc.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  local d = wb.dialog and wb.dialog()
+  if t.asked and d and d.npc == npc.guid and not d.closed and d.options and d.options[1] then
+    if t.picked and obs.tick - t.picked < 8 then return true end
+    t.picked = obs.tick
+    wb.gossip_select(npc.guid, d.options[1].index)
+    say(obs, string.format("said to %s: %s", npc.name or npc.entry, d.options[1].text or "yes"))
+    t.asked = nil                                                      -- another menu may follow
+    t.said = true
+    return true
+  end
+  if t.said and d and d.closed then t.chosen = obs.tick return true end
+  if t.hello and obs.tick - t.hello < 12 then return true end
+  if t.tries >= 12 then return false end
+  t.tries, t.hello, t.asked = t.tries + 1, obs.tick, true
+  if not t.said or t.tries < 4 then wb.quest_hello(npc.guid) else t.chosen = obs.tick end
+  return true
+end
+
+-- The leader's client may be from before wb.gossip_select (Maldan's was, 14:38):
+-- then one of us who can is asked, one after another; who cannot says so.
+local function deputy(obs, t)
+  if t.asked_of and obs.tick - t.asked_at < 160 and t.refused ~= t.asked_of then return true end
+  for i = (t.next or 0) + 1, #data.members do
+    local name = data.members[i]
+    local h = memory.heard and memory.heard[name]
+    if name ~= me and h and not h.dead and not h.ghost and h.map == obs.map then
+      t.next, t.asked_of, t.asked_at = i, name, obs.tick
+      wb.tell(name, "rt " .. tostring(here.stops[memory.stop].talk))
+      return true
+    end
+  end
+  return false
+end
+local function speak_for(obs)   -- asked to
+  local t = memory.speaking
+  if not t then return false end
+  if obs.tick < t.at or obs.tick - t.at > 160 or t.chosen then
+    if t.chosen then wb.tell(data.leader, "rd " .. t.npc) end
+    memory.speaking = nil
+    return false
+  end
+  for _, u in ipairs(obs.units) do
+    if u.entry == t.npc and not u.dead and not u.hostile then return speak(obs, u, t) end
+  end
+  return false
+end
+
 -- A boss who comes when somebody is spoken to: by the leader, with all here and
 -- every buff on. True while there is something to say or to wait for.
 local function call_out(obs, stop)
@@ -1540,26 +1595,12 @@ local function call_out(obs, stop)
     if not buffs.run(obs) then combat.upkeep(obs) end
     return true
   end
-  if npc.distance > 4 then
-    if not obs.moving then wb.approach(npc.guid, 3) end
+  if not wb.gossip_select then
+    if deputy(obs, t) then stand(obs) return true end
+    t.tries = 12
     return true
   end
-  if obs.moving then wb.stop() return true end
-  local d = wb.dialog and wb.dialog()
-  if t.asked and d and d.npc == npc.guid and not d.closed and d.options and d.options[1] and wb.gossip_select then
-    if t.picked and obs.tick - t.picked < 8 then return true end
-    t.picked = obs.tick
-    wb.gossip_select(npc.guid, d.options[1].index)
-    say(obs, string.format("said to %s: %s", npc.name or stop.talk, d.options[1].text or "yes"))
-    t.asked = nil                                                      -- another menu may follow
-    t.said = true
-    return true
-  end
-  if t.said and d and d.closed then t.chosen = obs.tick return true end
-  if t.hello and obs.tick - t.hello < 12 then return true end
-  t.tries, t.hello, t.asked = t.tries + 1, obs.tick, true
-  if not t.said or t.tries < 4 then wb.quest_hello(npc.guid) else t.chosen = obs.tick end
-  return true
+  return speak(obs, npc, t)
 end
 
 local function lead_inside(obs, foes)
@@ -1947,6 +1988,7 @@ local function follow(obs, foes)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return
   end
+  if speak_for(obs) then return end
   if tank.rest(obs) or raise.run(obs, place_in(data.members, me)) or dispel.run(obs, place_in(data.members, me)) then return end
   if (o.phase == "ready" or o.phase == "door") and buffs.run(obs, o.phase == "door") then return end
   if o.phase == "door" then
@@ -2012,6 +2054,11 @@ function on_message(peer, text)
     local was = memory.heard[peer]
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(w[2]), x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), hp = tonumber(w[6]),
                            mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), counted = was and was.counted }
+  elseif w[1] == "rt" and peer == data.leader then
+    if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
+    else wb.tell(data.leader, "rn") end
+  elseif (w[1] == "rn" or w[1] == "rd") and leading and memory.call then
+    if w[1] == "rn" then memory.call.refused = peer else memory.call.chosen = memory.now_tick or 0 end
   elseif w[1] == "rs" and peer == data.leader then
     local with = w[16] ~= "none" and w[16] or nil
     local holds = {}
@@ -2044,6 +2091,7 @@ function on_input(text)
   elseif text == "release" then memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
   elseif string.match(text, "^stop %d+$") then
     memory.stop = tonumber(string.match(text, "%d+"))
+    memory.call = nil
     memory.run.down = memory.run.down or {}      -- those before it are dead, in later tries too
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
   else error("unknown input: " .. text) end

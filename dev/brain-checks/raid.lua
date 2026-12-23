@@ -1110,6 +1110,46 @@ do
   expect(m and math.sqrt((m[1] - 847) ^ 2 + (m[2] + 833.8) ^ 2) < 41 and math.sqrt((m[1] - 831.9) ^ 2 + (m[2] + 837.9) ^ 2) < 41, "a healer reaches both his tanks", m and m[1] .. " " .. m[2])
 end
 
+-- A leader whose client cannot choose asks another; one who can does it and says so.
+do
+  local h = include("data")
+  follower("Maldan", 1, {})
+  h = include("data")
+  memory.begun, memory.stop, memory.run = true, 10, { n = 1, at = 0, down = { [12018] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  local g = h.instances.mc.stops[10]
+  rawset(wb, "gossip_select", false)
+  local asked = {}
+  local plain = wb.tell
+  wb.tell = function(n, t) if string.sub(t, 1, 2) == "rt" then asked[#asked + 1] = n if #asked < 3 then on_message(n, "rn") end end return plain(n, t) end
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", g.x, g.y, g.z, i)) end
+    local major = foe(9, nil, 300000, 12018)
+    major.guid, major.hostile, major.distance = "major", false, 3
+    decide(look(tick, 1, { x = g.x, y = g.y, z = g.z, units = { major } }))
+  end
+  expect(#asked == 3 and not memory.call.chosen, "one after another is asked until one can", table.concat(asked, " "))
+  on_message(asked[3], "rd 12018")
+  expect(memory.call.chosen, "and its word is taken")
+  follower("Malsyn", 9, {})
+  local chose, open = 0, false
+  wb.quest_hello = function() open = true return true end
+  wb.dialog = function() return open and { npc = "major", options = { { index = 1, text = "Yes" } } } or chose > 0 and { npc = "major", closed = true, options = {} } or nil end
+  wb.gossip_select = function() chose = chose + 1 open = false return true end
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    if tick == 20 then on_message("maldan", "rt 12018") end
+    order("ready", "0")
+    local major = foe(9, nil, 300000, 12018)
+    major.guid, major.hostile, major.distance = "major", false, 3
+    decide(look(tick, 9, { units = { major } }))
+  end
+  expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
+end
+
 -- With blades at Golemagg: in, out when his splash hurts, out for the quake.
 do
   local function at(hp, n, his, dist)
