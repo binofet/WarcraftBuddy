@@ -556,7 +556,7 @@ local function lead_inside(obs, foes)
   local inside = 1
   for _, h in ipairs(present(obs, obs.map)) do if not h.dead and not h.ghost then inside = inside + 1 end end
   if not memory.begun then
-    if inside < data.need then
+    if inside < data.need or memory.held then
       set_phase(obs, "ready")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
       return camp.consume(obs, true) or combat.upkeep(obs)
@@ -807,8 +807,9 @@ function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true
-  elseif text == "pull" then memory.begun = true
-  elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until all are here
+  elseif text == "pull" then memory.begun, memory.held = true, nil
+  elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
+    memory.held = true
     memory.resting, memory.begun, memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil, nil, nil
     memory.run.at, memory.phase, memory.since, memory.changed = nil, "ready", memory.now_tick or 0, true
   elseif string.match(text, "^guest %a+$") then
