@@ -6,7 +6,7 @@
 //   function on_message(peer, text) end   -- optional; another character's `wb.tell`
 //   function on_input(text) end           -- optional; `wb ctl <name> brain input <text>`
 //   function on_invite(name) end          -- optional; someone invited this character to a group
-//   function on_roll(source, slot, item, mask) end  -- optional; the group rolls for an item (mask: 1 need, 2 greed, 4 disenchant)
+//   function on_roll(source, slot, item, mask) end  -- optional; the group rolls for an item (mask: 1 pass, 2 need, 4 greed, 8 disenchant)
 //
 // and acts by calling wb.* functions, which carry out the action at once and
 // return its result (a press id for a cast, true otherwise; nil plus a
