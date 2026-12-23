@@ -65,6 +65,7 @@ expect(fights[#fights] == "r1", "an enemy player within 30 yd is fought", fights
 local n = #fights
 watch.step(at(1301, g.x, g.y, { units = { { guid = "r2", is_player = true, hostile = true, dead = false, distance = 20, level = 40 } } }), INN, rally)
 expect(#fights == n, "one 3 or more levels above it is not", #fights)
+expect(string.find(said[#said], "an enemy player of 40 near %(we are 32%): not ours to fight") ~= nil, "and it says so, once", said[#said])
 -- Hurt: life.lua's to eat.
 expect(watch.step(at(1302, g.x, g.y, { health = 500 }), INN, rally) == false, "hurt, it lets life.lua eat first", "")
 -- A town with no watch, or a shift it is not ranked for: off, and says how long it stood.
@@ -72,15 +73,24 @@ expect(watch.step(at(1303, g.x, g.y), { name = "Innkeeper Adegwa", map = 0, x = 
        "off watch: the day goes on", "")
 expect(string.find(said[#said], "^watch: off at Innkeeper Shay, %d+ min, answered 0") ~= nil, "and the time on watch is logged", said[#said])
 
+-- No roster read yet (just loaded): nobody stands on watch.
+memory.watch = nil
+local norally = { watching = false, roster = function() return nil end }
+expect(watch.step(at(1400, g.x, g.y), INN, norally) == false and not norally.watching, "with no roster read yet, nobody is on watch", "")
+
 -- rally.lua: a watcher offers past the five-minute rest, marked; the caller counts a watcher in time first.
 memory = {}
 local rmod = assert(loadfile(BRAINS .. "/world/rally.lua"))()
 local told = {}
-wb = setmetatable({ name = "Gorgor", log = function(t) said[#said + 1] = t end, tell = function(p, t) told[#told + 1] = t return true end },
+wb = setmetatable({ name = "Gorgor", log = function(t) said[#said + 1] = t end, tell = function(p, t) told[#told + 1] = t return true end,
+                    kept_list = function() return {} end, kept = function() return {} end },
                   { __index = function() return none end })
 local o = at(5000, 0, 0, { race = 2, map = 0 })
 rmod.defends, rmod.watching = true, true
+rmod.about = { town = "Innkeeper Shay", keen = true }
 rmod.step(o)
+expect(rmod.roster(o) == nil and memory.rally.read_at == 5000 - 2400 + 480,
+       "just loaded: no roster until a pass two minutes on, once everyone has published a town", memory.rally.read_at)
 memory.rally.answered_at = 4990
 rmod.heard("victim", "rally help victim:9 0 50 0 1 30 30")
 expect(told[#told] and string.find(told[#told], "^rally coming victim:9 50 32 %d+ w$"), "a watcher offers again at once, marked w", told[#told])

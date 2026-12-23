@@ -99,7 +99,10 @@ local function scan(obs, s)
   if not (rawget(wb, "kept_list") and rawget(wb, "kept")) then return end
   local p = s.scan
   if not p then
-    local due = not s.read_at or obs.tick - s.read_at > DIRECTORY or obs.tick < s.read_at
+    -- A roster with towns (#208) is read only once everyone has had two minutes to publish
+    -- theirs; until then there is none (watch.lua stands nobody on watch without one).
+    if s.roster_v ~= 2 then s.roster_v, s.roster, s.read_at = 2, nil, obs.tick - DIRECTORY + 480 end
+    local due = obs.tick - s.read_at > DIRECTORY or obs.tick < s.read_at
     if not due then return end
     s.read_at = obs.tick
     p = { names = wb.kept_list() or {}, i = 0, dir = {}, roster = {}, mine = side(obs.race) }
@@ -366,6 +369,7 @@ end
 -- Our faction's characters that published a town, ourselves included (from the last pass of the directory).
 function M.roster(obs)
   local s, list = store(), {}
+  if not s.roster then return nil end            -- Not read yet.
   for _, r in ipairs(s.roster or {}) do list[#list + 1] = r end
   if M.about and M.about.town then
     list[#list + 1] = { name = me(), town = M.about.town, keen = M.about.keen == true, map = obs and obs.map }
