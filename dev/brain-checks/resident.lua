@@ -96,4 +96,37 @@ for tick = 261, 300 do
 end
 expect(#takes == 1 and memory.resident.post.due == false, "an empty inbox ends the visit", memory.resident.post.due)
 
+-- Resurrection Sickness far from the inn: it walks home, not a stand at the graveyard.
+local SICK = { { spell = 15007 } }
+local errand_calls = 0
+inc.errands.step = function() errand_calls = errand_calls + 1 return errand_calls <= 3 end
+moves = {}
+memory.resident.post.due = false
+for tick = 301, 320 do
+  local o = at(tick, INN.x + 500, INN.y + 300)
+  o.auras = SICK
+  decide(o)
+end
+expect(#moves > 0 and memory.resident.sick ~= nil, "sick and far from the inn: it walks home", #moves)
+-- At the inn: its errands, then a wait there.
+for tick = 321, 340 do
+  local o = at(tick, INN.x, INN.y, { keeper })
+  o.z, o.auras = INN.z, SICK
+  decide(o)
+end
+expect(errand_calls >= 4 and memory.resident.sick.arrived ~= nil, "at the inn it sees to its errands", errand_calls)
+expect(memory.resident.sick.told == true, "and then waits at the inn", memory.resident.sick.told)
+-- Attacked on the way: not ours; life.lua fights.
+memory.resident.sick = nil
+local foe = { guid = "f130000000000bad", hostile = true, targeting_me = true, dead = false, is_player = false, x = INN.x + 495,
+              y = INN.y + 300, z = 50, distance = 5, health = 100, max_health = 100, level = 30, npc_flags = 0, unit_flags = 0 }
+local o = at(341, INN.x + 500, INN.y + 300, { foe })
+o.auras = SICK
+decide(o)
+expect(memory.resident.sick == nil, "attacked on the way home: the fight is life.lua's", memory.resident.sick)
+-- Well again: nothing of it left.
+o = at(342, INN.x, INN.y, { keeper })
+decide(o)
+expect(memory.resident.sick == nil, "well again: back to its day", memory.resident.sick)
+
 if bad > 0 then error(bad .. " wrong") end
