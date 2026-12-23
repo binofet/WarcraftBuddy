@@ -1614,7 +1614,7 @@ local function call_out(obs, stop)
   local t = memory.call
   if not t or t.boss ~= stop.boss or obs.tick < t.at then t = { boss = stop.boss, at = obs.tick, tries = 0 } memory.call = t end
   local risen = false
-  for _, u in ipairs(obs.units) do risen = risen or u.entry == stop.boss and not u.dead end
+  for _, u in ipairs(obs.units) do risen = risen or u.entry == stop.boss and not u.dead and (stop.talk ~= stop.boss or u.hostile) end
   if risen or t.said and not npc and not t.chosen then t.chosen = obs.tick end   -- Majordomo is gone the moment it is said
   if t.chosen and obs.tick - t.chosen < 480 then                        -- he comes: two minutes
     -- He is there, though nobody can strike him yet: up to him now, for with

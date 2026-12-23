@@ -182,6 +182,10 @@ M.instances = {
             { -7597.5, -1094.5, 408.5 }, { -7599.0, -1044.8, 408.2 }, { -7601.1, -1077.1, 408.2 }, { -7604.4, -1060.2, 408.2 }, { -7609.9, -1035.1, 408.5 },
             { -7611.6, -1020.3, 413.4 }, { -7618.1, -1069.3, 408.5 }, { -7619.8, -1058.9, 408.5 }, { -7626.7, -1011.7, 413.4 }, { -7628.3, -1044.6, 408.5 },
           } } },
+      -- Lies there at 30% of his health and is spoken to: a minute of speech, then
+      -- he goes for whoever spoke. A race: Burning Adrenaline on one of us every
+      -- 15 seconds, two with mana and then his tank (M.bomb).
+      { boss = 13020, name = "Vaelastrasz the Corrupt", still = true, talk = 13020, x = -7498.0, y = -1016.0, z = 408.7 },
     },
   },
 }
