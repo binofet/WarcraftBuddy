@@ -196,15 +196,20 @@ local function settle()
       if wb.advised then wb.advised(memory.advised_at == memory.pressed_at and "refused" or "rotation_refused") end
       local f, wait = fact(last.spell), 8
       if last.reason == 67 then               -- not ready: wait out what is left of its cooldown, as far as we know it
-        wait = f and f.cooldown > 4 and math.min(f.cooldown, 60) * 4 or 8
+        -- Up to its whole cooldown: Sprint (five minutes) was refused nine
+        -- times in a quarter of an hour on wsg when this stopped at one.
+        wait = f and f.cooldown > 4 and math.min(f.cooldown, 300) * 4 or 8
       elseif last.reason == 22 then           -- its moment has not come (Overpower without a dodge): ask again soon
         wait = 40
       elseif last.reason == 9 then            -- aura bounced: a stronger one is there (Battle Shout, a higher rank)
         wait = 1200
-      elseif last.reason == 29 then           -- no weapon for it: disarmed. Every strike that wanted one waits it out.
-        memory.weapon = memory.weapon or {}
-        memory.weapon[last.spell] = true
-        for id in pairs(memory.weapon) do memory.shy[id] = { at = obs.tick, wait = 40 } end
+      elseif last.reason == 29 then           -- no weapon for it: disarmed. Every strike in arm's reach waits it out,
+        -- not only those already refused: warriors were refused once for each
+        -- of five strikes in turn (wsg, 22 Dec).
+        for _, s in pairs(book) do
+          local g = fact(s.id)
+          if g and g.range > 0 and g.range <= 6 then memory.shy[s.id] = { at = obs.tick, wait = 40 } end
+        end
         wait = 40
       elseif not PASSING[last.reason] then
         local n = math.min((memory.fails[last.spell] or 0) + 1, 7)
