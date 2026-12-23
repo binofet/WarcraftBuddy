@@ -566,8 +566,8 @@ local function needs(obs, keep)
     -- None at all: every rest waits on the slow mending of sitting still
     -- (Elnbel, a priest with 65 silver and nothing to drink, rested 60% of a
     -- window two fields from Sentinel Hill). Worth a walk to town.
-    if spare >= 60 and stock(obs, "food") == 0 then n.food = "urgent" end
   end
+  if obs.money >= 60 and stock(obs, "food") == 0 then n.food = "urgent" end   -- before any reserve, as drink
   -- Casters are never without water (Joel's rule): bought like food, but from
   -- any purse that can pay for it, topped up near a vendor, sought out when
   -- low and urgently when gone. Further from the nearest seller, more is kept.
@@ -595,7 +595,11 @@ end
 local SHARE = { ammo = 0.9, bag = 0.7, food = 0.34, drink = 0.34 }
 local function offer(obs, npc, kind)
   local m = state()
-  local money = (kind == "ammo" and obs.money or purse(obs, m)) * SHARE[kind]
+  -- Drink comes before any reserve (Joel's rule), and food when there is
+  -- none: Dunbel (priest 17, 12 silver, all of it put by for training) had
+  -- a purse of 0, so no trader served it, and rested 70% of twenty minutes.
+  local whole = kind == "ammo" or kind == "drink" or (kind == "food" and stock(obs, "food") == 0)
+  local money = (whole and obs.money or purse(obs, m)) * SHARE[kind]
   for _, item in ipairs({ npc.stock and npc.stock[kind] or false, npc.cheap and npc.cheap[kind] or false }) do
     if item and item.price <= money then return item end
   end
@@ -1111,8 +1115,11 @@ function M.step(obs, keep, reach)
   for need in pairs(job.wanted) do
     if need ~= "sell" and need ~= "repair" then
       m.cool[need] = obs.tick + 480
-      if need == "drink" and stock(obs, "drink") < select(2, drink_marks(obs)) then left[#left + 1] = "drink" end
-      if need == "food" and stock(obs, "food") < 4 then left[#left + 1] = "food" end
+      -- Only when nothing of it was bought: three buys a visit may still leave
+      -- a character a few short of enough.
+      local got = job.bought and job.bought[need]
+      if need == "drink" and not got and stock(obs, "drink") < select(2, drink_marks(obs)) then left[#left + 1] = "drink" end
+      if need == "food" and not got and stock(obs, "food") < 4 then left[#left + 1] = "food" end
     end
   end
   if #left > 0 then wb.log(string.format("errand at %s done without %s", job.name or job.entry, table.concat(left, ", "))) end
