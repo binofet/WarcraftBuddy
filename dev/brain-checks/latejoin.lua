@@ -147,7 +147,7 @@ for tick = 1, 40 do
   decide(o)
 end
 local alone = 0
-for _, t in ipairs(said) do if string.find(t, "alone: rook fighting Druid of the Fang, 50 yards", 1, true) then alone = alone + 1 end end
+for _, t in ipairs(said) do if string.find(t, "alone: rook fighting Druid of the Fang, 50 yards from the tank; rook at 950 -100, tank at 900 -100", 1, true) then alone = alone + 1 end end
 expect(alone == 1 and memory.run.alone_fights == 1, "a member fighting alone 50 yards off: said once, counted",
        tostring(memory.run.alone_fights) .. " | " .. table.concat(said, " | "))
 
@@ -170,7 +170,7 @@ for tick = 1, 44 do
   decide(o)
 end
 local behind
-for _, t in ipairs(said) do if string.find(t, "behind: 50 yards from the leader, walking", 1, true) and string.find(t, "in stealth", 1, true) then behind = t end end
+for _, t in ipairs(said) do if string.find(t, "behind: 50 yards from the leader, walking", 1, true) and string.find(t, "in stealth", 1, true) and string.find(t, "; at ", 1, true) and string.find(t, ", leader at ", 1, true) then behind = t end end
 expect(behind ~= nil, "a member far behind says what keeps it", table.concat(said, " | "))
 
 if bad > 0 then error("failed: " .. bad) end
