@@ -82,4 +82,5 @@ check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
 check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/raid_tank.lua"
+check "the raid: forming, tanks, kill order, curses, a wipe" "$here/raid.lua"
 exit $bad

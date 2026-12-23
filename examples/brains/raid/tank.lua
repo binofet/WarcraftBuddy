@@ -6,7 +6,7 @@
 --   local tank = include("raid/tank")
 --   if tank.fight(obs, target) then return end   -- true: it used the tick
 --   tank.rest(obs)                                -- out of a fight: leave the bear, to drink and mend
-local camp = include("camp")
+local camp = include("dungeon/camp")
 local M = {}
 
 local DRUID, PALADIN = 11, 2
@@ -69,6 +69,29 @@ function M.fight(obs, target)
   if obs.class == DRUID then return as_bear(obs, target) end
   if obs.class == PALADIN then return as_paladin(obs, target) end
   return false
+end
+
+-- A warrior's, for the raid (party.lua has its own): stance, taunt, the
+-- shield up while something hits us, then threat with every point of rage.
+local function as_warrior(obs, target)
+  if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and camp.press(obs, "Defensive Stance") then return true end
+  close_in(obs, target)
+  if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return true end
+  if obs.health < obs.max_health * 0.25 and camp.press(obs, "Shield Wall") then return true end
+  if target.distance > 5 then return true end
+  if target.target == obs.guid and camp.press(obs, "Shield Block") then return true end
+  if camp.press(obs, "Revenge", target.guid) then return true end
+  if close(obs, 8) >= 3 and camp.press(obs, "Thunder Clap") then return true end
+  if not camp.aura(target.guid, "Demoralizing Shout") and camp.press(obs, "Demoralizing Shout") then return true end
+  if camp.press(obs, "Shield Slam", target.guid) or camp.press(obs, "Sunder Armor", target.guid) then return true end
+  if obs.power >= 500 then camp.press(obs, "Heroic Strike", target.guid) end
+  return true
+end
+
+-- For the raid: true when it used the tick, whatever the class.
+function M.raid(obs, target)
+  if obs.class == 1 and camp.known("Defensive Stance") then return as_warrior(obs, target) end
+  return M.fight(obs, target)
 end
 
 function M.rest(obs)

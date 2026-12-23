@@ -1,0 +1,37 @@
+-- Data, not behavior: the raid's people and the raid instances. Positions are
+-- spawn points and area triggers from the game's own tables.
+local instances = include("dungeon/instances")
+local M = {}
+
+-- The raid is the eight fives of dungeon/instances.lua, in the order of
+-- `tanks`: the first tank leads and holds the boss; each tank's five follows.
+M.tanks = { "maldan", "vendan", "hoxdan", "gardan", "tibdan", "sevdan", "nordan", "paxdan" }
+M.leader = M.tanks[1]
+M.need = 35          -- fewer than this and the leader does not go in unless told
+
+M.members, M.role, M.fives = {}, {}, {}
+for i, tank in ipairs(M.tanks) do
+  local five = instances.party_of(tank)
+  M.fives[i] = five
+  for slot, name in ipairs(five or {}) do
+    M.members[#M.members + 1] = name
+    M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
+  end
+end
+M.healers = {}
+for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end
+
+M.instances = {
+  mc = {
+    name = "Molten Core", map = 409,
+    -- Trigger 3529, inside Blackrock Mountain; the way in through Blackrock
+    -- Depths is trigger 2886. Nobody of ours has walked either yet.
+    outside = { map = 0, door = { x = -7512.2, y = -1034.8, z = 177.2 }, meet = { x = -7538.5, y = -1063.5, z = 181.0 } },
+    exit = { x = 1115.2, y = -463.0, z = -95.0 },
+    stops = {
+      { boss = 12118, name = "Lucifron", x = 1037.0, y = -986.3, z = -181.5 },
+      { boss = 11982, name = "Magmadar", x = 1144.6, y = -1020.5, z = -185.7 },
+    },
+  },
+}
+return M
