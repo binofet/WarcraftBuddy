@@ -560,17 +560,17 @@ local function worked_out(obs, side, stalled)
   -- a tie going to the other side (where we stalled is no better).
   local ride = include("ride")
   local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) end
-  local here_best, there_best, there_map
+  local here_best, there_best, there_hub
   for _, hub in ipairs(side.hubs or {}) do
     if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
       if hub.map == obs.map then
         if not here_best or fit(hub) < here_best then here_best = fit(hub) end
-      elseif ride.route(obs, hub.map) and (not there_best or fit(hub) < there_best) then
-        there_best, there_map = fit(hub), hub.map
+      elseif ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
+        there_best, there_hub = fit(hub), hub
       end
     end
   end
-  if there_best and (not here_best or there_best <= here_best) then return there_map end
+  if there_best and (not here_best or there_best <= here_best) then return there_hub end
 end
 local function ride_away(obs, side)
   local ride = include("ride")
@@ -594,8 +594,8 @@ local function ride_away(obs, side)
     -- began before the ride) and rode straight back, then again.
     if s.landed or (s.rode_at and obs.tick >= s.rode_at and obs.tick - s.rode_at < 28800) then return false end
     if not stalled and quest.at_hand(obs) > 0 then return false end
-    local to_map = worked_out(obs, side, stalled)
-    local route = to_map and ride.route(obs, to_map)
+    local to_hub = worked_out(obs, side, stalled)    -- the town; ride.route picks the dock nearest it
+    local route = to_hub and ride.route(obs, to_hub)
     if not route then return false end
     memory.life.ride = route
     wb.log(string.format("%s: to the %s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name))
