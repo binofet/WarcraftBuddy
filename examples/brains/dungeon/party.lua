@@ -444,7 +444,35 @@ local function mana_potion(obs)
   end
   return best
 end
+-- What the server said to the last potion: drunk, it is said; refused as not
+-- ready (reason 67: all potions share one cooldown, held until the fight is
+-- over, and wb.cooldown does not show it) we do not ask again this fight.
+-- (dga, Stockade 12:18-12:19: one drunk at 19%, then a refused press every
+-- three seconds, each said as drunk.)
+local function potion_answer(obs)
+  local p = memory.mana_pot
+  if not p then return end
+  if not obs.in_combat then p.held = nil end
+  if not p.sent then return end
+  for _, press in ipairs(obs.presses) do
+    if press.spell == p.sent and press.id ~= p.before and (press.stage == "launched" or press.stage == "failed") then
+      if press.stage == "launched" then
+        say(obs, string.format("mana potion drunk at %.0f%%", p.share * 100))
+        p.next = obs.tick + 240
+      else
+        p.held = press.reason == 67 or nil
+        p.next = obs.tick + 8
+        say(obs, string.format("mana potion refused at %.0f%% (reason %s)%s", p.share * 100, tostring(press.reason or "?"),
+                               p.held and ": not again this fight" or ""))
+      end
+      p.sent = nil
+      return
+    end
+  end
+  if obs.tick - p.tick > 12 then p.sent = nil end
+end
 local function dry_in_fight(obs)
+  potion_answer(obs)
   if not obs.in_combat or obs.power_type ~= 0 or (obs.max_power or 0) <= 0 then return false end
   local share = obs.power / obs.max_power
   if share < 0.15 and (not memory.oom_said or obs.tick - memory.oom_said > 120) then
@@ -452,20 +480,22 @@ local function dry_in_fight(obs)
     say(obs, string.format("out of mana: %.0f%%", share * 100))
     if party and party[1] then wb.tell(party[1], "oom") end
   end
-  if share >= 0.2 or (memory.mana_pot and obs.tick < memory.mana_pot) then return false end
-  local p = mana_potion(obs)
-  if not p then
+  local p = memory.mana_pot or {}
+  memory.mana_pot = p
+  if share >= 0.2 or p.sent or p.held or (p.next and obs.tick < p.next) then return false end
+  local best = mana_potion(obs)
+  if not best then
     if not memory.no_pot_said or obs.tick - memory.no_pot_said > 2400 then
       memory.no_pot_said = obs.tick
       say(obs, string.format("no mana potion to drink at %.0f%%", share * 100))
     end
-    memory.mana_pot = obs.tick + 40
+    p.next = obs.tick + 40
     return false
   end
-  if wb.cooldown(p.spell) > 0 then memory.mana_pot = obs.tick + 8 return false end
-  memory.mana_pot = obs.tick + 12
-  say(obs, string.format("mana potion at %.0f%%", share * 100))
-  wb.use_item(p.guid)
+  if wb.cooldown(best.spell) > 0 then p.next = obs.tick + 8 return false end
+  p.sent, p.tick, p.share, p.before = best.spell, obs.tick, share, nil
+  for _, press in ipairs(obs.presses) do if press.spell == best.spell then p.before = press.id break end end
+  wb.use_item(best.guid)
   return true
 end
 

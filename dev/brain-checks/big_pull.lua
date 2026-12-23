@@ -89,15 +89,19 @@ expect(sleeper_with(nil) == nil, "an ordinary pull: two in, nobody put to sleep 
 
 -- 3. The healer: a mana potion at 18%, the call at 12%.
 local POT = { guid = "4000000000000099", entry = 3385 }
-local function healer(share)
+local function healer(share, answer, ticks)
   base("Degmir", {
     items = function() return { POT } end,
     item = function(e) return e == 3385 and { class = 0, subclass = 1, use_spell = 437, required_level = 0 } or nil end,
     spell = function(id) return id == 437 and { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 455, 0, 0 } } or nil end,
   })
   local LEAD = "000000000000015B"
-  for tick = 1, 6 do
+  local presses = {}
+  for tick = 1, ticks or 6 do
     local o = obs_of(3000 + tick, "000000000000015C", 5, { power = share * 1500, max_power = 1500 })
+    -- The server's answer to each potion pressed, a tick later.
+    local n = #used
+    o.presses = presses
     o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
                    health = 1400, max_health = 1400, x = 6, y = 0, z = 0, distance = 6, unit_flags = 0, target = LEAD }
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 3, y = 0, z = 0, distance = 3,
@@ -107,13 +111,19 @@ local function healer(share)
     memory.now = o.time
     on_message("Degdan", string.format("st fight 34 3.0 0.0 0.0 %s 3.0 0.0 0.0 none 0 0", o.units[1].guid))
     decide(o)
+    if #used > n then
+      presses = { { id = 100 + tick, spell = 437, stage = answer or "launched", reason = answer == "failed" and 67 or nil, age = 0 } }
+    end
   end
 end
 healer(0.18)
-expect(used[1] == POT.guid and has("mana potion at 18%"), "18% in a fight: a mana potion, said", tostring(used[1]) .. " | " .. table.concat(said, " | "))
+expect(used[1] == POT.guid and has("mana potion drunk at 18%"), "18% in a fight: a mana potion, said when drunk", tostring(used[1]) .. " | " .. table.concat(said, " | "))
 local early = false
 for _, t in ipairs(told) do if string.find(t, "oom", 1, true) then early = true end end
 expect(not early, "18%: no call yet", table.concat(told, " | "))
+healer(0.18, "failed", 60)
+expect(#used == 1 and has("not again this fight"), "refused as not ready (67): not pressed again this fight",
+       #used .. " pressed | " .. table.concat(said, " | "))
 healer(0.12)
 local called = false
 for _, t in ipairs(told) do if t == "degdan: oom" then called = true end end
