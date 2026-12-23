@@ -64,7 +64,7 @@ local PASSING = { [23] = true, [26] = true, [34] = true, [40] = true, [47] = tru
 local c = {}                 -- The helpers; the same table every tick.
 local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
-local classes, aura_cache = {}, {}
+local classes, aura_cache, sight_cache = {}, {}, {}
 local casting_still, holding   -- Defined below M.fight and M.support's callers.
 local pet_fight          -- Defined further down, used by M.fight above it.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
@@ -150,6 +150,31 @@ end
 -- Reads what came of the last press: a refusal puts the spell aside for a
 -- while (twice as long each time in a row, unless the reason was passing), a
 -- launch starts its cooldown. Sets c.free: the global cooldown has run out.
+
+-- No line of sight to `on` from here (the server's refusal, or wb.sight
+-- before the press): close in on it for a few seconds. Still none after
+-- closing in: it is somewhere we cannot get to (another floor, a ledge).
+-- Leave it alone for a minute, and for twice as long each time it happens
+-- again, up to ten. Enemies only: a teammate behind a corner is still ours
+-- to heal, and we keep closing in on them (a healer that gave up on her tank
+-- let him die).
+local function went_blind(on)
+  local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
+  memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = obs.x, y = obs.y }
+  local enemy = false
+  for _, unit in ipairs(obs.units) do
+    if unit.guid == on then enemy = unit.hostile ~= false end
+  end
+  if n >= 2 and not enemy then memory.blind.n = 2 end
+  if n >= 2 and enemy then
+    memory.avoid, memory.avoided = memory.avoid or {}, memory.avoided or {}
+    local times = math.min((memory.avoided[on] or 0) + 1, 4)
+    memory.avoided[on] = times
+    memory.avoid[on] = obs.tick + 120 * 2 ^ times
+    memory.blind = nil
+  end
+end
+
 local function settle()
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
@@ -202,27 +227,7 @@ local function settle()
         memory.avoid = memory.avoid or {}
         memory.avoid[on] = obs.tick + 2400
       end
-      if last.reason == 47 and on then
-        local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
-        memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = obs.x, y = obs.y }
-        -- Still no line of sight after closing in: it is somewhere we cannot
-        -- get to (another floor, a ledge). Leave it alone for a minute, and
-        -- for twice as long each time it happens again, up to ten. Enemies
-        -- only: a teammate behind a corner is still ours to heal, and we keep
-        -- closing in on them (a healer that gave up on her tank let him die).
-        local enemy = false
-        for _, unit in ipairs(obs.units) do
-          if unit.guid == on then enemy = unit.hostile ~= false end
-        end
-        if n >= 2 and not enemy then memory.blind.n = 2 end
-        if n >= 2 and enemy then
-          memory.avoid, memory.avoided = memory.avoid or {}, memory.avoided or {}
-          local times = math.min((memory.avoided[on] or 0) + 1, 4)
-          memory.avoided[on] = times
-          memory.avoid[on] = obs.tick + 120 * 2 ^ times
-          memory.blind = nil
-        end
-      end
+      if last.reason == 47 and on then went_blind(on) end
       -- A refusal costs no global cooldown, but the one from the press before
       -- it still runs: back to that, not to none (wsg, 22 Dec: a priest
       -- refused "not ready" pressed every spell it had into the same global
@@ -250,9 +255,26 @@ local function settle()
   c.free = not memory.pressed or obs.tick - memory.pressed >= GCD_TICKS or obs.tick < memory.pressed
 end
 
+-- Line of sight to a unit by the server's own geometry (wb.sight): true,
+-- false, or nil when there is no map data or the unit is not in view. Asked
+-- once a tick per unit. (wsg, 22 Dec 21:37-21:47: it said blocked at the press
+-- for 18 of 22 sight refusals, and for 18 of some 780 presses that landed.)
+function c.sees(unit)
+  if not wb.sight or not unit or not unit.guid or unit.guid == obs.guid then return nil end
+  local a = sight_cache[unit.guid]
+  if a == nil then
+    a = wb.sight(unit.guid)
+    if a == nil then a = "?" end
+    sight_cache[unit.guid] = a
+  end
+  if a == "?" then return nil end
+  return a
+end
+
 local function begin(o, e)
   obs, enemy = o, e
   for k in pairs(aura_cache) do aura_cache[k] = nil end
+  for k in pairs(sight_cache) do sight_cache[k] = nil end
   refresh()
   c.obs, c.enemy = o, e
   c.hp = o.health / math.max(o.max_health, 1)
@@ -446,6 +468,13 @@ function c.cast(name, target, opts)
   local blind = memory.blind
   if unit and blind and blind.guid == unit.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 12 and
      blind.x and (obs.x - blind.x) ^ 2 + (obs.y - blind.y) ^ 2 < 9 then return false end
+  -- No line of sight now, by the map: not pressed, and treated as the
+  -- server's refusal would be (close in; an enemy we cannot reach is left).
+  if unit and c.sees(unit) == false then
+    local b = memory.blind
+    if not (b and b.guid == unit.guid and obs.tick >= b.tick and obs.tick - b.tick < 12) then went_blind(unit.guid) end
+    return false
+  end
   -- Behind us: the server refuses nearly everything at what we do not face. On
   -- the run it has to wait; standing, turn first and press on the next tick.
   if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
@@ -586,6 +615,7 @@ end
 -- (see c.favour).
 function c.hurt(below, yards)
   local worst, least = nil, below
+  local hidden, hidden_least = nil, below   -- out of sight: only when nobody we can see needs it
   if c.hp < least then worst, least = "self", c.hp end
   for _, unit in ipairs(obs.units) do
     if unit.is_player and unit.hostile == false and not unit.dead and unit.health > 1 and unit.max_health > 0 and
@@ -593,11 +623,13 @@ function c.hurt(below, yards)
       local part = unit.health / unit.max_health
       if part < below then
         part = part - c.favour(unit)
-        if part < least then worst, least = unit, part end
+        if c.sees(unit) == false then
+          if part < hidden_least then hidden, hidden_least = unit, part end
+        elseif part < least then worst, least = unit, part end
       end
     end
   end
-  return worst
+  return worst or hidden
 end
 
 -- Combo points held on a unit.
