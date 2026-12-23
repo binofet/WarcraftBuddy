@@ -458,7 +458,8 @@ local function unready(obs, big)
   if obs.health < obs.max_health * 0.85 then low[#low + 1] = me end
   for _, h in ipairs(present(obs)) do
     if h.map ~= obs.map then far[#far + 1] = h.name
-    elseif h.dead or h.ghost then down[#down + 1] = h.name
+    elseif h.dead or h.ghost then   -- one out of the healers' reach is raised when we get there
+      if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 80 ^ 2 then down[#down + 1] = h.name end
     elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 45 ^ 2 then far[#far + 1] = h.name
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
