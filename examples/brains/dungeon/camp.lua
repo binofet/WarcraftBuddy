@@ -601,6 +601,12 @@ function M.draw(obs)
   end
   t.n = t.n + 1
   if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  -- Six buys that add nothing: the seller refuses us (Paxdan's five, 09:26 to
+  -- 09:43: a drink dearer than their purse, asked for again without end).
+  local have = t.need.have(obs)
+  if have ~= t.held then t.held, t.vain = have, 0 end
+  t.vain = t.vain + 1
+  if t.vain > 6 then t.failed = true return done() end
   wb.buy(t.item, 1)
   return true
 end
