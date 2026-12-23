@@ -372,11 +372,10 @@ function decide(obs)
     days.step(obs, fields, fit(obs))
     return
   end
-  -- Ganked: a call to our own. Soldiers and duelists answer such calls.
-  if not s.rally_set and obs.guid then
-    local t = days.temperament(obs.guid)
-    rally.defends, s.rally_set = t.name == "soldier" or t.name == "duelist", true
-  end
+  -- Ganked: a call to our own, and every one of us answers when free (rally.lua
+  -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
+  rally.defends = true
+  rally.refuge = rally.refuge or function(o) return town(o) end
   if rally.step(obs) then return end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   local inn = town(obs)

@@ -130,17 +130,20 @@ victim.x = 0
 for t = 13, 120 do tick = t step(nearer) end
 deliver()
 expect(nearer.memory.rally.answer == nil and nearer.memory.rally.defending == nil, "with the place quiet the answer ends", "")
-local told = false
-for _, l in ipairs(said) do if string.find(l, "victim: rally: call victim:1: 1 arrived, won, we lived", 1, true) then told = true end end
-expect(told, "the caller logs who came and how it ended", said[#said])
+for t = 100, 185 do tick = t step(victim) end      -- Nobody on the caller for twenty seconds: its call is over.
+local told = 0
+for _, l in ipairs(said) do
+  if string.find(l, "victim: rally: outcome victim:1 plan=fight attackers=2 coming=2 arrived=1 defenders_dead=0 caller=lived", 1, true) then told = told + 1 end
+end
+expect(told == 1, "the caller logs one outcome for the call: plan, who came, who arrived, defenders dead, lived", said[#said])
 -- A defender answers at most once in five minutes.
-tick = 130
+tick = 200
 step(victim, { units = gankers, in_combat = true })
 local asked = 0
 for _, m in ipairs(queue) do if string.find(m.text, "^rally help") then asked = asked + 1 end end
 expect(asked == 0, "the caller calls at most once a minute", asked)
 queue = {}
-tick = 400
+tick = 500
 step(victim, { units = gankers, in_combat = true })
 for _, c in pairs(chars) do if c ~= victim then step(c) end end
 deliver()
@@ -157,5 +160,53 @@ deliver()
 local from_bg = false
 for _, o in ipairs(victim.memory.rally.call.offers) do if o.name == "nearer" then from_bg = true end end
 expect(not from_bg, "never from inside a battleground", "")
+
+-- Outmatched even with help: the caller runs to its refuge and the defender meets it there.
+local function fresh(c) c.memory.rally.answer, c.memory.rally.answered_at, c.memory.rally.offer = nil, nil, nil end
+for _, c in pairs(chars) do fresh(c) end
+victim.memory.rally.call, victim.memory.rally.called_at = nil, nil
+victim.rally.refuge = function() return { x = -300, y = 0, name = "the inn" } end
+local strong = { { guid = "h1", is_player = true, hostile = true, targeting_me = true, dead = false, level = 32, x = 2, y = 0, distance = 2 },
+                 { guid = "h2", is_player = true, hostile = true, targeting_me = true, dead = false, level = 32, x = 3, y = 0, distance = 3 },
+                 { guid = "h3", is_player = true, hostile = true, targeting_me = true, dead = false, level = 33, x = 4, y = 0, distance = 4 } }
+tick = 3000
+queue = {}
+step(victim, { units = strong, in_combat = true })
+-- Only "nearer" is free (the others are hurt): one defender and the caller against three.
+for _, c in pairs(chars) do if c ~= victim then step(c, c ~= nearer and { health = 300 } or nil) end end
+deliver()
+for t = 3001, 3010 do tick = t step(victim, { units = strong, in_combat = true }) end
+local meets = 0
+for _, m in ipairs(queue) do if string.find(m.text, "^rally meet victim:%d+ 0 %-300 0") then meets = meets + 1 end end
+expect(meets == 1 and victim.memory.rally.call.plan == "run", "outmatched even with help: plan run, the defender told to meet it at its refuge",
+       victim.memory.rally.call.plan)
+expect(victim.memory.rally.run and victim.memory.rally.run.x == -300, "and memory.rally.run names the refuge, for life.lua's flee", "")
+deliver()
+nearer.x = -300
+tick = 3011
+expect(step(nearer) == true and nearer.memory.rally.answer.hold, "the defender waits at the refuge", "")
+-- The caller dies: one outcome, died; the run is over; the defender is let go.
+tick = 3020
+step(victim, { dead = true })
+local died = false
+for _, l in ipairs(said) do if string.find(l, "plan=run attackers=3 coming=1 arrived=0 defenders_dead=0 caller=died", 1, true) then died = true end end
+expect(died and victim.memory.rally.run == nil, "the caller dies: outcome died, run cleared", said[#said])
+deliver()
+tick = 3021
+step(nearer)
+expect(nearer.memory.rally.answer == nil, "and the defender waiting for it is let go", "")
+
+-- Level floor: never against an attacker 3 or more levels above the defender; and not while sick.
+for _, c in pairs(chars) do fresh(c) end
+victim.memory.rally.call, victim.memory.rally.called_at = nil, nil
+local high = { { guid = "k1", is_player = true, hostile = true, targeting_me = true, dead = false, level = 34, x = 2, y = 0, distance = 2 } }
+tick = 4000
+queue = {}
+step(victim, { units = high, in_combat = true })
+nearer.level, near.level = 31, 32
+step(nearer)
+step(near, { auras = { { spell = 15007 } } })
+deliver()
+expect(#victim.memory.rally.call.offers == 0, "no offer against an attacker 3 levels over, nor while sick", #victim.memory.rally.call.offers)
 
 if bad > 0 then error(bad .. " wrong") end
