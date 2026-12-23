@@ -1052,7 +1052,7 @@ do
   local open, d = false, nil
   wb.quest_hello = function() hello = hello + 1 open = true return true end
   wb.dialog = function() return open and { npc = "major", options = { { index = 1, text = "Yes" } } } or chose > 0 and { npc = "major", closed = true, options = {} } or nil end
-  wb.gossip_select = function() chose = chose + 1 open = false return true end
+  wb.gossip_select = function() chose = chose + 1 open = chose < 3 return true end      -- three menus, one after another
   for tick = 1, 120 do
     memory.now = tick / 4
     for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", g.x, g.y, g.z, i)) end
@@ -1060,7 +1060,7 @@ do
     major.guid, major.hostile, major.distance = "major", false, 3
     decide(look(tick, 1, { x = g.x, y = g.y, z = g.z, units = { major } }))
   end
-  expect(hello == 1 and chose == 1 and memory.call and memory.call.chosen and memory.stop == 10, "Majordomo is spoken to once and Ragnaros waited for", hello .. " " .. chose .. " " .. tostring(memory.stop))
+  expect(hello == 1 and chose == 3 and memory.call and memory.call.chosen and memory.stop == 10, "Majordomo is spoken to once and Ragnaros waited for", hello .. " " .. chose .. " " .. tostring(memory.stop))
 end
 
 -- Ragnaros: his tank goes to the ground nearest him and strikes from there; a mage stays out.

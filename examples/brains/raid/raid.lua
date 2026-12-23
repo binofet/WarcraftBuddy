@@ -1520,15 +1520,14 @@ local function speak(obs, npc, t)
     t.picked = obs.tick
     wb.gossip_select(npc.guid, d.options[1].index)
     say(obs, string.format("said to %s: %s", npc.name or npc.entry, d.options[1].text or "yes"))
-    t.asked = nil                                                      -- another menu may follow
-    t.said = true
+    t.said, t.hello = true, obs.tick                                   -- another menu may follow: answered, not greeted anew
     return true
   end
   if t.said and d and d.closed then t.chosen = obs.tick return true end
   if t.hello and obs.tick - t.hello < 12 then return true end
   if t.tries >= 12 then return false end
   t.tries, t.hello, t.asked = t.tries + 1, obs.tick, true
-  if not t.said or t.tries < 4 then wb.quest_hello(npc.guid) else t.chosen = obs.tick end
+  wb.quest_hello(npc.guid)
   return true
 end
 
