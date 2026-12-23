@@ -28,6 +28,9 @@ expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 5 and rf
        "Razorfen Kraul: map 47, door in Kalimdor, five bosses ending with Charlga Razorflank", rfk and #rfk.stops)
 expect(stocks and stocks.map == 34 and stocks.outside.map == 0 and #stocks.stops == 5 and stocks.stops[1].boss == 1696,
        "the Stockade: map 34, door in Stormwind, five bosses from Targorr the Dread", stocks and #stocks.stops)
+local sfk = data.instances.sfk
+expect(sfk and sfk.map == 33 and sfk.outside.map == 0 and #sfk.stops == 9 and sfk.stops[2].talk == 3849 and sfk.stops[2].opens == 18895,
+       "Shadowfang Keep: map 33, Rethilgore, then Adamant opens the courtyard, eight bosses", sfk and #sfk.stops)
 -- The parties keep their instance until told: a reload mid-run must not
 -- send a group in Wailing Caverns or the Deadmines somewhere else.
 local by = {}
