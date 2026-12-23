@@ -14,6 +14,7 @@
 
 local travel = include("travel")
 local class = include("class")
+local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local trades = include("trades")
 local M = {}
 
@@ -206,6 +207,7 @@ end
 local DRINK_BELOW = 15
 
 local function stock(obs, kind)
+  if kind == "drink" and water.stock then return water.stock(obs) end
   local n = 0
   for _, item in ipairs(all_items(obs)) do
     if carried(item) and provision(item.entry) == kind and (item.required_level or 0) <= obs.level then
@@ -500,21 +502,22 @@ local function condition(obs)
   return arm, least
 end
 
--- How many drinks are low and how many are enough: 10 and 20 within 400 yd of
--- a seller we know, 20 and 30 further out.
+-- How many drinks are low and how many are enough. "Enough" is water.lua's
+-- need; errands raises it through memory.water_ahead, a number, when the
+-- nearest seller we know is over 400 yd away (30) or life.lua's drink_floor
+-- (Rexxar's, from how far the next goal is from a town) asks more. A name
+-- set there by others (a battleground, a dungeon) is left alone.
 local function drink_marks(obs)
   local m, near = state(), math.huge
   for _, npc in pairs(m.npcs or {}) do
     if npc.map == obs.map and npc.stock and npc.stock.drink then near = math.min(near, travel.distance(obs, npc)) end
   end
-  local low, full = 10, 20
-  if near > 400 then low, full = 20, 30 end
-  -- life.lua's floor, from how far the next goal lies from a town (Rexxar's):
-  -- the further out we go, the more is low.
+  local ahead = near > 400 and 30 or nil
   local floor = tonumber(M.drink_floor) or 0
-  if floor > low then low = floor end
-  if low + 10 > full then full = low + 10 end
-  return low, full
+  if floor > 0 and floor + 10 > (ahead or 0) then ahead = floor + 10 end
+  if type(memory.water_ahead) ~= "string" then memory.water_ahead = ahead end
+  local full = water.need and water.need(obs) or 20
+  return math.max(1, math.floor(full / 2)), full, near
 end
 
 local function needs(obs, keep)
@@ -564,9 +567,10 @@ local function needs(obs, keep)
   -- any purse that can pay for it, topped up near a vendor, sought out when
   -- low and urgently when gone. Further from the nearest seller, more is kept.
   if USES_MANA[obs.class] and obs.money >= 20 then
-    local low, full = drink_marks(obs)
+    local low, full, near = drink_marks(obs)
     local have = stock(obs, "drink")
     n.drink = have == 0 and "urgent" or have < low and "strong" or have < full and "weak" or nil
+    if near <= 40 then n.drink = nil end              -- water.lua buys from a seller this near.
   end
   local left = shots(obs)
   if left and left < 300 and obs.money >= 10 then n.ammo = left < 30 and "urgent" or left < 100 and "strong" or "weak" end
@@ -1002,30 +1006,6 @@ local function post(obs, m)
   return false
 end
 
--- A mage makes its own water: Conjure Water, out of a fight, until enough
--- is held (Elnzin, 19, carried none and bought none).
-local MAGE = 8
-local conjure_id, conjure_count
-local function conjure(obs, m)
-  if obs.class ~= MAGE or obs.in_combat or obs.free_slots < 1 then return false end
-  if wb.spell_count() ~= conjure_count then
-    conjure_count, conjure_id = wb.spell_count(), nil
-    local best
-    for _, s in ipairs(wb.spellbook() or {}) do
-      if s.name == "Conjure Water" and not s.passive and (not best or s.level > best.level) then best = s end
-    end
-    conjure_id = best and best.id
-  end
-  if not conjure_id or stock(obs, "drink") >= select(2, drink_marks(obs)) then return false end
-  if obs.casting_spell or (m.conjured and obs.tick >= m.conjured and obs.tick - m.conjured < 16) then return m.conjured ~= nil and obs.tick - m.conjured < 16 end
-  local f = wb.spell(conjure_id)
-  if f and (f.cost or 0) + (f.cost_percent or 0) * (obs.base_mana or 0) / 100 > obs.power then return false end
-  if obs.moving then wb.stop() return true end
-  m.conjured = obs.tick
-  wb.cast(conjure_id)
-  return true
-end
-
 function M.step(obs, keep, reach)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then return false end
@@ -1033,7 +1013,6 @@ function M.step(obs, keep, reach)
   if waiting(obs) then return m.job ~= nil end
   if wear(obs) then return true end
   local job = m.job
-  if not job and conjure(obs, m) then return true end
   if not job and post(obs, m) then return true end
   if not job then
     if memory.trades and memory.trades.job then return trades.step(obs, reach) end
