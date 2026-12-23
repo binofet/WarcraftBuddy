@@ -6,8 +6,12 @@
 
 memory = memory or {}
 local life = include("life")
--- The first transport rides are watched: Dunbel alone (Thrall, 22 Dec).
-include("ride").allow = { Dunbel = true }
+-- Every one of us may ride, under the stall rule (life.lua), now that Dunbel
+-- has ridden the Undercity-Orgrimmar zeppelin both ways and earned 3,818 xp/h
+-- at the Crossroads against 1,300 in Silverpine (Thrall, 23 Dec). That is the
+-- only route in ride.ROUTES: Grom'gol and the boats get one watched ride each
+-- before they go in.
+include("ride").allow = true
 local quest = include("quest")
 local travel = include("travel")
 
