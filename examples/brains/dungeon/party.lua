@@ -315,13 +315,21 @@ local function choose_sleeper(obs, foes)
   return best and best.guid
 end
 
--- A blow at everything around wakes the one we put to sleep.
+-- A blow at everything around wakes the one we put to sleep: within fifteen
+-- yards of the sheep none of these, whoever we are. A sheep has no target and
+-- is not among the foes, so it is looked for among all units. (dga, Stockade
+-- 2026-12-23 10:03: Degzan's Frost Nova a second after its own Polymorph woke
+-- the sheep, which joined again, and the tank died under three.)
+local WIDE = { "Thunder Clap", "Frost Nova", "Arcane Explosion", "Blast Wave", "Cone of Cold", "Holy Nova",
+               "Consecration", "Multi-Shot", "Volley", "Cleave", "Whirlwind", "Blade Flurry", "Swipe",
+               "Hellfire", "Rain of Fire", "Demoralizing Roar", "Explosive Trap", "Flamestrike", "Blizzard" }
 local function gently(obs, foes, guid)
-  local id = camp.known("Thunder Clap")
-  local unit = id and find(foes, guid)
-  if unit and unit.distance < 12 then
-    memory.shy = memory.shy or {}
-    memory.shy[id] = { at = obs.tick, wait = 8 }
+  local unit = guid and find(obs.units, guid)
+  if not unit or unit.dead or unit.distance >= 15 then return end
+  memory.shy = memory.shy or {}
+  for _, name in ipairs(WIDE) do
+    local id = camp.known(name)
+    if id then memory.shy[id] = { at = obs.tick, wait = 8 } end
   end
 end
 
@@ -364,6 +372,7 @@ local function running_away(unit)
 end
 
 local function member_fight(obs, foes, role, orders)
+  gently(obs, foes, orders.sleeper)
   if put_to_sleep(obs, foes, orders.sleeper) then return end
   foes = awake(foes, orders.sleeper)
   local on_me
