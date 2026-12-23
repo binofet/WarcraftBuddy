@@ -27,6 +27,10 @@ end
 
 local function living(unit)
   if unit.is_player or unit.dead or unit.health <= 1 then return false end
+  -- A designer's marker, never a creature to fight or fear: twenty level 83
+  -- "[DND] Valentine Boss - Vial Bunny" stood hostile in Shadowfang Keep's
+  -- courtyard (dgh, 2026-12-23 13:40).
+  if string.sub(unit.name or "", 1, 5) == "[DND]" then return false end
   for _, bit in ipairs(UNTOUCHABLE) do
     if flag(unit.unit_flags, bit) then return false end
   end
