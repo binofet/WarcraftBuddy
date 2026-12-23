@@ -46,6 +46,14 @@ obs = look(160, 11, ME)
 obs.in_combat = false
 expect(t.rest(obs) and cancelled == "Dire Bear Form", "out of a fight it leaves the bear", cancelled)
 
+t = setup({ "Dire Bear Form", "Moonkin Form" })
+auras = { { spell = 2 } }
+obs, foe = look(100, 11, ME)
+expect(t.fight(obs, foe) and cancelled == "Moonkin Form" and cast == nil, "from another form it leaves that first", tostring(cancelled) .. " " .. tostring(cast))
+auras = {}
+obs, foe = look(101, 11, ME)
+expect(t.fight(obs, foe) and cast == "Dire Bear Form", "and takes the bear on the next tick", cast)
+
 t = setup({ "Wrath" })
 obs, foe = look(100, 11, ME)
 expect(not t.fight(obs, foe), "no bear form known: the class file fights", cast)

@@ -1422,7 +1422,7 @@ local function clear(obs, foes, goal)
       skip(obs, unit)
       return set_phase(obs, "ready")
     end
-    if unit.distance < 6 then return combat.fight(obs, unit) end
+    if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
       if not ok and why and not string.find(why, "planning") then skip(obs, unit) return set_phase(obs, "ready") end

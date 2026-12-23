@@ -37,7 +37,21 @@ local function close_in(obs, target)
   end
 end
 
+-- The server refuses the bear from inside another form (reason 68: Sevdan,
+-- 08:52, 34 refusals in Moonkin Form, and the healer and she died): the other
+-- form goes first, the bear on the next tick.
+local OTHERS = { "Moonkin Form", "Travel Form", "Cat Form", "Aquatic Form" }
 local function as_bear(obs, target)
+  if not bear(obs) and (camp.known(BEARS[1]) or camp.known(BEARS[2])) then
+    for _, name in ipairs(OTHERS) do
+      local a = camp.aura(obs.guid, name)
+      if a and wb.cancel_aura then
+        wb.cancel_aura(a.spell)
+        close_in(obs, target)
+        return true
+      end
+    end
+  end
   if not bear(obs) then
     for _, name in ipairs(BEARS) do
       if camp.known(name) then
