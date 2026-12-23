@@ -276,7 +276,7 @@ function M.care(obs, role)
       end
     end
     if worst then
-      for _, name in ipairs({ "Heal", "Lesser Heal", "Holy Light" }) do
+      for _, name in ipairs({ "Heal", "Lesser Heal", "Holy Light", "Healing Touch" }) do
         if M.press(obs, name, worst.guid) then return true end
       end
     end

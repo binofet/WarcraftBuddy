@@ -30,6 +30,7 @@ local combat = include("combat")
 local class = include("class")
 local tank = include("raid/tank")
 local raise = include("raid/raise")
+local mend = include("raid/mend")
 
 local me = string.lower(wb.name)
 local party = data.party_of(me)
@@ -373,7 +374,9 @@ local function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, 6) end
       return
     end
-    if combat.support(obs) then return end
+    if obs.class == 11 then
+      if mend.shape(obs) or mend.run(obs, lead and lead.guid) then return end
+    elseif combat.support(obs) then return end
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
     if lead and lead.distance < 36 and not on_me and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
@@ -381,7 +384,7 @@ local function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
     end
-    if lead and (on_me or obs.power < obs.max_power * 0.7) then return end
+    if lead and (on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
   end
   local target = find(foes, orders.target)
   if phase == "shoot" then
@@ -1958,7 +1961,8 @@ local function follow(obs, foes, role)
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
   end
-  if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and combat.support(obs) then return end
+  if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
+     (mend.shape(obs) or mend.run(obs, leader and leader.guid) or obs.class ~= 11 and combat.support(obs)) then return end
   local together = st and st.map == obs.map
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back

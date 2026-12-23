@@ -27,6 +27,7 @@ local camp = include("dungeon/camp")
 local combat = include("combat")
 local tank = include("tank")
 local dispel = include("dispel")
+local druid = include("raid/mend")
 local raise = include("raise")
 
 local me = string.lower(wb.name)
@@ -260,6 +261,7 @@ end
 -- A healer's part. Healers 1 to 3 look after the first tank, each other one
 -- after the tank of its own number; then what can be taken off; then anyone.
 local function mend(obs, orders)
+  if druid.shape(obs) then return true end
   local have = grouped()
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
