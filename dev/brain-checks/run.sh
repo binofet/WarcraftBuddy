@@ -103,5 +103,6 @@ check "a refused purchase is given up" "$here/refused_buy.lua"
 check "a big pull: a corner, an early sheep, the healer's potion and call, wipes counted whole" "$here/big_pull.lua"
 check "after a crowd fight: back, rest, quiet; a retreat fight with the healer under half" "$here/retreat.lua"
 check "one not reached three times is left alone ten minutes, said" "$here/skip_stick.lua"
+check "ten minutes with no pull, kill or stop: an alarm; no spare bag without a slot; [DND] markers are no foes" "$here/progress.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad

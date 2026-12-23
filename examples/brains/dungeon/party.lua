@@ -1934,6 +1934,12 @@ local function settle(obs)
   return false
 end
 
+-- Which camp chore took the tick, for the no-progress alarm.
+local function busy(obs, name, done)
+  if done then memory.busy_with, memory.busy_at = name, obs.tick end
+  return done
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
@@ -1996,7 +2002,8 @@ local function clear(obs, foes, goal)
     set_phase(obs, "walk")
     return through(obs, here.exit, here.stops[1])
   end
-  if not memory.camp and (camp.shield(obs) or camp.dress(obs) or camp.room(obs) or camp.loot(obs) or
+  if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
+     busy(obs, "loot", camp.loot(obs)) or
      field.crowd(obs, 26) == 0 and camp.consume(obs, boss_near(obs))) then memory.waited = obs.tick return set_phase(obs, "ready") end
   form(obs)
   local stop = goal or here.stops[memory.stop]
@@ -2299,8 +2306,60 @@ local function stalled(obs)
   return true
 end
 
+-- Companions never stop, and a leader that paces is no better than one that
+-- stands. Progress is a pull, a kill, a boss, a stop passed or given up, a
+-- run begun, a map changed or the shopping moved on; ten minutes inside (and
+-- twenty outside) without any is said with what we are about, and then
+-- dealt with as a stall: goals dropped, what we were going for left ten
+-- minutes, and the second time the stop given up. (dgh in Shadowfang Keep,
+-- 2026-12-23 12:36-13:40: an hour pacing eleven yards, not a line, the
+-- stall check fooled by the walking.)
+local function no_progress(obs)
+  if obs.dead or obs.ghost or memory.resting_order then memory.progress = nil return false end
+  local r = memory.run or {}
+  local sig = string.format("%s:%s:%s:%s:%s:%s:%s", tostring(r.pulls or 0), tostring(r.kills or 0), tostring(memory.stop or 0), tostring(obs.map),
+                            tostring(r.n or 0), tostring(memory.phase == "leave"), tostring(memory.shop))
+  local p = memory.progress
+  if type(p) ~= "table" or p.sig ~= sig or type(p.time) ~= "number" or obs.time < p.time then
+    memory.progress = { sig = sig, time = obs.time, n = type(p) == "table" and p.sig == sig and tonumber(p.n) or 0 }
+    return false
+  end
+  local limit = obs.map == here.map and 600 or 1200
+  if obs.time - p.time < limit then return false end
+  p.time, p.n = obs.time, (p.n or 0) + 1
+  count("alarms")
+  local stop = here.stops[memory.stop]
+  local going = memory.pulling and find(obs.units, memory.pulling)
+  say(obs, string.format("no progress for %d min (%d time%s): phase=%s stop=%s%s pulling=%s plan=%s waiting=%s busy=%s%s moving=%s%s",
+                         limit / 60, p.n, p.n == 1 and "" or "s", memory.phase or "none", tostring(memory.stop),
+                         stop and string.format(" (%s, %.0f yd)", stop.name or "?", field.gap(obs, stop)) or "",
+                         going and string.format("%s %.0f yd", going.name or going.entry, going.distance) or "none", memory.plan or "none",
+                         memory.tick_kind or "none", memory.busy_with or "none",
+                         memory.busy_at and string.format(" %.0f s ago", (obs.tick - memory.busy_at) / 4) or "",
+                         tostring(obs.moving), obs.moving and string.format(" %.0f yd left", obs.move_remaining or 0) or ""))
+  if obs.in_combat then return false end
+  if obs.moving then wb.stop() end
+  if going then
+    memory.skip = memory.skip or {}
+    memory.skip[going.guid] = { tick = obs.tick, distance = going.distance, n = 3, long = true }
+  end
+  memory.going, memory.gone, memory.pulling, memory.seek, memory.await, memory.camp, memory.settle = nil, nil, nil, nil, nil, nil, nil
+  if p.n >= 2 then
+    if obs.map == here.map and stop then
+      say(obs, "giving up " .. (stop.name or "the stop"))
+      memory.stop = memory.stop + 1
+    elseif obs.map ~= here.map and memory.shop then
+      say(obs, "giving up the shopping")
+      memory.shop = false
+    end
+  end
+  set_phase(obs, "ready")
+  return true
+end
+
 local function lead(obs, foes)
   if stalled(obs) then return end
+  if no_progress(obs) then return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
     wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
