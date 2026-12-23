@@ -89,15 +89,20 @@ expect(sleeper_with(nil) == nil, "an ordinary pull: two in, nobody put to sleep 
 
 -- 3. The healer: a mana potion at 18%, the call at 12%.
 local POT = { guid = "4000000000000099", entry = 3385 }
-local function healer(share)
+local function healer(share, answer, ticks, left)
   base("Degmir", {
     items = function() return { POT } end,
     item = function(e) return e == 3385 and { class = 0, subclass = 1, use_spell = 437, required_level = 0 } or nil end,
     spell = function(id) return id == 437 and { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 455, 0, 0 } } or nil end,
   })
+  memory.mana_pot = left
   local LEAD = "000000000000015B"
-  for tick = 1, 6 do
+  local presses = {}
+  for tick = 1, ticks or 6 do
     local o = obs_of(3000 + tick, "000000000000015C", 5, { power = share * 1500, max_power = 1500 })
+    -- The server's answer to each potion pressed, a tick later.
+    local n = #used
+    o.presses = presses
     o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
                    health = 1400, max_health = 1400, x = 6, y = 0, z = 0, distance = 6, unit_flags = 0, target = LEAD }
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 3, y = 0, z = 0, distance = 3,
@@ -107,17 +112,27 @@ local function healer(share)
     memory.now = o.time
     on_message("Degdan", string.format("st fight 34 3.0 0.0 0.0 %s 3.0 0.0 0.0 none 0 0", o.units[1].guid))
     decide(o)
+    if #used > n then
+      presses = { { id = 100 + tick, spell = 437, stage = answer or "launched", reason = answer == "failed" and 67 or nil, age = 0 } }
+    end
   end
 end
-healer(0.18)
-expect(used[1] == POT.guid and has("mana potion at 18%"), "18% in a fight: a mana potion, said", tostring(used[1]) .. " | " .. table.concat(said, " | "))
+-- A reload from #279 leaves a tick number where the potion's table goes.
+-- A reload from #279 leaves a tick number where the potion's table goes.
+local ok, err = pcall(healer, 0.30, nil, 6, 1234)
+expect(ok and used[1] == POT.guid, "a number left in memory.mana_pot by #279 does not break the healer", err)
+healer(0.40)
 local early = false
 for _, t in ipairs(told) do if string.find(t, "oom", 1, true) then early = true end end
-expect(not early, "18%: no call yet", table.concat(told, " | "))
-healer(0.12)
+expect(#used == 0 and not early, "40% in a fight: no potion, no call", #used .. " | " .. table.concat(told, " | "))
+healer(0.30)
+expect(used[1] == POT.guid and has("mana potion drunk at 30%"), "30%: a mana potion, said when drunk", tostring(used[1]) .. " | " .. table.concat(said, " | "))
 local called = false
 for _, t in ipairs(told) do if t == "degdan: oom" then called = true end end
-expect(called and has("out of mana: 12%"), "12%: the tank is told, and it is said", table.concat(told, " | ") .. " | " .. table.concat(said, " | "))
+expect(called and has("low on mana: 30%"), "30%: the tank is told, and it is said", table.concat(told, " | ") .. " | " .. table.concat(said, " | "))
+healer(0.30, "failed", 60)
+expect(#used == 1 and has("not again this fight"), "refused as not ready (67): not pressed again this fight",
+       #used .. " pressed | " .. table.concat(said, " | "))
 
 -- 4. The tank told "oom" in a fight presses what he keeps for the worst.
 base("Degdan", { spellbook = function() return { { id = 12975, name = "Last Stand", level = 20 } } end, spell_count = function() return 1 end })
@@ -156,4 +171,72 @@ expect((memory.run.tank_deaths or 0) == 1 and (memory.run.wipes or 0) == 0, "the
        (memory.run.tank_deaths or 0) .. " tank deaths, " .. (memory.run.wipes or 0) .. " wipes")
 for tick = 9, 16 do dead_tick(tick, true) end
 expect((memory.run.wipes or 0) == 1 and has("wipe: all five down"), "then all five down: one wipe", (memory.run.wipes or 0) .. " wipes")
+
+-- 6. Netted short of the anchor in sight of what is not pulled: he fights
+-- there while held, and walks on to the anchor when free; never "we fight here".
+local moved = {}
+base("Degdan", { sight = function(g) return g == "F130000600000077" end,
+                 move_to = function(x, y, z) moved[#moved + 1] = { x = x, y = y } return true end })
+memory.phase, memory.run = "pull", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since, memory.plan, memory.big = 2, 6000, "far", true
+memory.anchor = { x = -13, y = 0, z = 0 }
+for tick = 1, 40 do
+  -- Free from tick 25, walking a yard a tick toward the anchor when asked.
+  local o = obs_of(6000 + tick, "0000000000000300", 1, { rooted = tick <= 24, x = #moved > 0 and tick > 24 and math.max(-13, 24 - tick) or 0 })
+  memory.fighting = memory.fighting or o.time - 3
+  o.units[1] = { guid = "F130000600000001", entry = 1701, name = "Defias Convict", hostile = true, dead = false, is_player = false, health = 1500,
+                 max_health = 1500, x = 2, y = 0, z = 0, distance = 2, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0,
+                 target = o.guid }
+  o.units[2] = { guid = "F130000600000077", entry = 1666, name = "Kam Deepfury", hostile = true, dead = false, is_player = false, health = 1500,
+                 max_health = 1500, x = 20, y = 5, z = 0, distance = 21, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0 }
+  memory.now = o.time
+  decide(o)
+end
+local went = false
+for _, m in ipairs(moved) do if m.x == -13 then went = true end end
+expect(has("in sight of 1 not yet pulled: on to it when free") and not has("we fight here") and went,
+       "held short in sight of Kam: fights there, then on to the anchor", tostring(went) .. " | " .. table.concat(said, " | "))
+
+-- 7. The healer with no sight of the tank steps up from the fight's start.
+local toward = {}
+base("Degmir", { sight = function() return false end, approach = function(g) toward[#toward + 1] = g return true end })
+for tick = 1, 8 do
+  local LEAD = "000000000000015B"
+  local o = obs_of(7000 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500 })
+  o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
+                 health = 1400, max_health = 1400, x = 16, y = 0, z = 0, distance = 16, unit_flags = 0, target = LEAD }
+  o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 14, y = 0, z = 0, distance = 14,
+                 health = 800, max_health = 900 }
+  o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 14, x = 14, y = 0, z = 0,
+                 health = 800, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+  memory.now = o.time
+  on_message("Degdan", string.format("st fight 34 14.0 0.0 0.0 %s 14.0 0.0 0.0 none 0 0", o.units[1].guid))
+  decide(o)
+end
+expect(has("no sight of the tank, 14 yards: stepping up") and toward[1] == "000000000000015B", "no sight of the tank: she steps up before any heal fails",
+       table.concat(said, " | "))
+
+-- 8. A sleeper marked before the pull is kept until it comes, with one foe in.
+base("Degdan")
+memory.phase, memory.run = "fight", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since, memory.big = 2, 1000, true
+memory.sleeper, memory.slept_at = "F130000600000009", 8001
+for tick = 1, 60 do
+  local o = obs_of(8000 + tick, "0000000000000300", 1)
+  memory.fighting = memory.fighting or o.time - 3
+  memory.anchor = memory.anchor or { x = 0, y = 0, z = 0 }
+  o.units[1] = { guid = "F130000600000001", entry = 1701, name = "Defias Convict", hostile = true, dead = false, is_player = false, health = 1500,
+                 max_health = 1500, x = 2, y = 0, z = 0, distance = 2, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0,
+                 target = o.guid }
+  o.units[2] = { guid = "F130000600000009", entry = 1709, name = "Defias Insurgent", hostile = true, dead = false, is_player = false, health = 1500,
+                 max_health = 1500, x = 25, y = 0, z = 0, distance = 25, moving = false, power_type = 0, max_power = 500, power = 500, unit_flags = 0 }
+  for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 5,
+                   x = -5, y = 0, z = 0, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 25, dead = false }
+    memory.now = o.time
+    on_message(n, string.format("hi 34 %s 0 0 %d 1 0 0 - 0", n == "Degmir" and "healer" or "dps", n == "Degzan" and 1 or 0))
+  end
+  decide(o)
+end
+expect(memory.sleeper == "F130000600000009", "the marked sleeper is kept while it has not come", tostring(memory.sleeper))
 if bad > 0 then error("failed: " .. bad) end

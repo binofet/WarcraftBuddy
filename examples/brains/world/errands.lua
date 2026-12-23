@@ -266,13 +266,29 @@ local function junk(obs, item, keep)
   return true
 end
 
--- The first thing to sell, and how many there are.
+-- The first thing to sell, and how many there are. Spare quest items go only
+-- when the bags are nearly full (two slots or fewer), and then only until six
+-- are free, the cheapest stack first: Okra and Rethban Ore drop before their
+-- quests are taken (Elndan sold nine ore and Okra for Westfall Stew, 23 Dec),
+-- and a character merely short of room keeps the dearest of them.
 local function junk_item(obs, keep)
-  local first, n = nil, 0
+  local m = state()
+  local free = obs.free_slots or 0
+  if free <= 2 then m.clearing = true elseif free >= 6 then m.clearing = nil end
+  local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
-    if junk(obs, item, keep) then first, n = first or item, n + 1 end
+    if junk(obs, item, keep) then
+      local f = wb.item(item.entry)
+      if f and f.class == 12 then
+        if m.clearing then
+          n = n + 1
+          local w = (item.sell_price or 0) * (item.count or 1)
+          if w < worth then spare, worth = item, w end
+        end
+      else first, n = first or item, n + 1 end
+    end
   end
-  return first, n
+  return first or spare, n
 end
 
 -- Puts on what is better and hangs up spare bags, one piece a call.

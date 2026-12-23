@@ -97,8 +97,12 @@ uint64_t Looter::expect(uint64_t guid, uint64_t now_ms, uint64_t within_ms) {
 
 void Looter::release_if_empty(LootAttempt& a, uint64_t now_ms) {
   if (a.gold && !a.gold_taken) return;
+  // Each refusal from the bags (full, unique, not ours) accounts for one item that will never be taken:
+  // waiting for it would hold the attempt until the timeout.
+  size_t waiting = 0;
   for (const LootItem& item : a.items)
-    if (!item.taken && item.takeable()) return;
+    if (!item.taken && item.takeable()) ++waiting;
+  if (waiting > a.inventory_errors) return;
   Writer w(8);
   w.u64(a.guid);
   send_(op::CMSG_LOOT_RELEASE, w);
@@ -171,7 +175,10 @@ bool Looter::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       return true;
     case op::SMSG_INVENTORY_CHANGE_FAILURE:
       if (LootAttempt* a = active(); a && a->stage == LootAttempt::Stage::taking && r.u8() != 0)
+      {
         ++a->inventory_errors;
+        release_if_empty(*a, now_ms);
+      }
       return true;
     default:
       return false;

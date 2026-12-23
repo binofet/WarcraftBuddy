@@ -1,0 +1,53 @@
+-- The leader waiting on one who stays far goes to them after two minutes:
+-- they may have no way to us (dgh at the Wailing Caverns, 2026-12-23
+-- 10:50-11:50: Ragmir 28 yards off, "cannot get closer", an hour of waiting).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, moves = {}, nil, {}
+local none = function() end
+wb = setmetatable({
+  name = "Degdan",
+  log = function(t) said[#said + 1] = t end,
+  keep = function(t) kept = t return true end, kept = function() return kept end,
+  spellbook = function() return {} end, spell_count = function() return 0 end,
+  services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+  combo_points = function() return 0 end, cooldown = function() return 0 end,
+  move_to = function(x, y, z) moves[#moves + 1] = { tick = memory.now, x = x, y = y } return true end,
+  approach = function() return true end,
+  path = function(x, y, z) return { length = 10, partial = false, points = {} } end,
+}, { __index = function() return none end })
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+on_input("instance stocks")
+memory.woke, memory.inside, memory.phase = "used", true, "ready"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since = 2, 1000
+local first
+for tick = 1, 560 do
+  local t = tick + 8000
+  local o = { tick = t, time = t / 4, guid = "0000000000000300", map = 34, x = 0, y = 0, z = 0, facing = 0,
+              health = 900, max_health = 900, power = 0, max_power = 1000, power_type = 1, level = 25, class = 1,
+              money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
+              in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+    local far = n == "Degmir"
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = not far, online = true, distance = far and 45 or 3,
+                   x = far and 30 or -3, y = far and 33 or 0, z = 0, health = 900, max_health = 900, power = 900, max_power = 900,
+                   power_type = 0, level = 25, dead = false }
+    memory.now = o.time
+    on_message(n, string.format("hi 34 %s 0 0 0 1 0 0 - 0", n == "Degmir" and "healer" or "dps"))
+  end
+  local before = #moves
+  decide(o)
+  if not first and #moves > before and moves[#moves].x == 30 then first = tick end
+end
+local line
+for _, t in ipairs(said) do if string.find(t, "degmir has stayed", 1, true) then line = t end end
+expect(first and first > 400, "two minutes of waiting, then the leader walks to her", tostring(first))
+expect(line ~= nil, "said", table.concat(said, " | "))
+if bad > 0 then error("failed: " .. bad) end
