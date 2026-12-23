@@ -993,8 +993,36 @@ local function uncurse(obs, foes)
   return dispel.beside(obs, boss, place_in(data.members, me), 35)
 end
 
+-- A cast that must not end (data.broken) is broken by whoever is in reach, one
+-- after another a quarter of a second apart: a break that misses has a next.
+local function break_cast(obs, foes)
+  local ways = data.breaks[obs.class]
+  if not ways then return false end
+  for _, u in ipairs(foes) do
+    local s = (u.casting_spell or 0) ~= 0 and wb.spell(u.casting_spell)
+    if s and data.broken[s.name or ""] then
+      local c = memory.breaking
+      if not c or c.guid ~= u.guid or obs.tick < c.seen or obs.tick - c.seen > 2 then c = { guid = u.guid, at = obs.tick } memory.breaking = c end
+      c.seen = obs.tick
+      if obs.tick - c.at >= place_in(data.members, me) % 5 then
+        for _, w in ipairs(ways) do
+          if u.distance <= w[2] and camp.known(w[1]) and (wb.cooldown(camp.known(w[1])) or 0) == 0 then
+            if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
+            if camp.press(obs, w[1], u.guid) then
+              say(obs, string.format("%s at %s, who casts %s", w[1], u.name or u.entry, s.name))
+              return true
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
 local function fight(obs, foes, orders)
   caught(obs, foes)
+  if break_cast(obs, foes) then return true end
   if clear_off(obs, foes) then return true end
   if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)

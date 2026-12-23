@@ -51,6 +51,12 @@ M.burst = { [19695] = 24, [20478] = 30 }
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 M.calmed = { [19451] = true }
 
+-- Casts that are always broken, whoever is fought: the priests about Sulfuron
+-- heal each other. And who breaks one: spell, from how far.
+M.broken = { ["Dark Mending"] = true }
+M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
+             [8] = { { "Counterspell", 29 } } }
+
 -- Held by a tank and let be while their master lives (Core Rager).
 M.leave = { [11672] = true }
 

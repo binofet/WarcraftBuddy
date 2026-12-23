@@ -962,6 +962,22 @@ for _, scene in ipairs({ { 65, false }, { 40, true } }) do
   else expect(not string.find(all, "pulling", 1, true), "no trash while he is near", all) end
 end
 
+-- A priest's healing is broken by a mage in reach, whoever is being fought.
+for _, case in ipairs({ { 901, true }, { 902, false } }) do
+  follower("Maltok", 8, { "Counterspell", "Frostbolt" })
+  NAMES[901], NAMES[902] = "Dark Mending", "Shadow Bolt"
+  include("combat").fight = function() end
+  for tick = 1, 8 do
+    memory.now = tick / 4
+    order("fight", "f130000000000001")
+    local one, two = foe(1, "m1", 60000, 11662), foe(2, "m6", 60000, 11662)
+    one.distance, two.distance, two.casting_spell = 20, 25, case[1]
+    decide(look(tick, 8, { in_combat = true, units = { one, two } }))
+  end
+  local c = done("cast", "Counterspell")
+  expect((c and c[2] == "f130000000000002" or false) == case[2], case[2] and "a priest's healing is broken" or "another cast is not", c and tostring(c[2]))
+end
+
 -- Golemagg before his Core Ragers, which grow whole again while he lives.
 follower("Maldan", 1, {})
 do
