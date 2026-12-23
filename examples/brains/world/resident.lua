@@ -68,14 +68,44 @@ end
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
--- The town: the nearest friendly innkeeper on this map, chosen once.
+-- Whether an innkeeper is of our own side. wb.services leaves out only NPCs whose
+-- faction template is hostile, and a town's innkeeper is not: after the 00:12
+-- restart three residents took the enemy's inn as home. With wb.friendly (asked
+-- of the harness) its word; until then the brawl's two inns by name; else yes.
+local ALLIANCE_RACE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local function ours(obs, faction, name)
+  if rawget(wb, "friendly") and faction then return wb.friendly(faction) and true or false end
+  local owner = watch.OWNER[name]
+  if owner then return owner == (ALLIANCE_RACE[obs.race] and "alliance" or "horde") end
+  return true
+end
+
+local function inn_name(entry)
+  return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or tostring(entry)
+end
+
+-- The town: the nearest innkeeper of our own side on this map, chosen once. A
+-- home chosen before the check is looked at once more: the enemy's is given up,
+-- and with it the bind and homecoming, so the resident goes to one of its own.
 local function town(obs)
   local s = store()
+  if s.inn and not s.inn_checked and obs.race then
+    s.inn_checked = true
+    if not ours(obs, s.inn.faction, s.inn.name) then
+      wb.log(string.format("resident: %s is the other side's inn: a home on our own side instead", s.inn.name))
+      s.inn, s.home_done, s.bound = nil, nil, nil
+      if rally then rally.about = nil end
+    end
+  end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
-  local n = (wb.services(INNKEEPER, 0, 1) or {})[1]
-  if not n or n.distance > TOWN then return nil end
-  s.inn = { entry = n.entry, map = obs.map, x = n.x, y = n.y, z = n.z, name = (wb.creature and wb.creature(n.entry) or {}).name or wb.creature_name(n.entry) or tostring(n.entry) }
+  local n
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+    if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
+  end
+  if not n then return nil end
+  s.inn = { entry = n.entry, map = obs.map, x = n.x, y = n.y, z = n.z, name = inn_name(n.entry), faction = n.faction }
+  s.inn_checked = true
   wb.log(string.format("resident: my town's inn is %s at %d %.0f %.0f %.0f", s.inn.name, s.inn.map, s.inn.x, s.inn.y, s.inn.z))
   return s.inn
 end
@@ -463,6 +493,7 @@ end
 function on_invite(name) include("band").invited(name) end
 function on_message(peer, text)
   if rally.heard(peer, text) then return end
+  if watch.heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end

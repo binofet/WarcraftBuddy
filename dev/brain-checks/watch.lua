@@ -86,6 +86,30 @@ expect(ons2 == ons + 1 and memory.watch.on, "dead on watch and risen: one shift,
 memory.watch = nil
 expect(watch.step(at(1600, g.x, g.y, { race = 1 }), INN, rally) == false, "no watch at the other side's inn", "")
 
+-- An empty post: the fourth in rank steps up when only two ahead of it have been heard from in the last minute.
+local four
+for shift4 = 1, 400 do if watch.rank(roster, "gorgor", INN.name, shift4) == 4 then four = shift4 break end end
+local function at4(t, extra) local o = at(t, g.x, g.y, extra) o.time = four * 1200 + t return o end
+memory.watch = nil
+local order = watch.order(roster, INN.name, four)
+watch.step(at4(10), INN, rally)
+expect(memory.watch.on == nil, "fourth in rank, nothing heard, but the shift's first 75 s: no stepping up yet", "")
+watch.heard(order[2].name, "watch here " .. four .. " 2")
+watch.heard(order[3].name, "watch here " .. four .. " 3")
+local told4 = {}
+local real_tell = wb.tell
+wb.tell = function(p, t) told4[#told4 + 1] = p .. " " .. t return true end
+watch.step(at4(100), INN, rally)
+expect(memory.watch.on and string.find(said[#said], "stepping up for an empty post, rank 4", 1, true),
+       "rank 1 unheard for a minute: the fourth steps up", said[#said])
+expect(#told4 >= 1 and string.find(told4[1], "watch here " .. four .. " 4", 1, true), "and tells those after it that it is on watch", told4[1])
+watch.heard(order[1].name, "watch here " .. four .. " 1")
+watch.heard(order[2].name, "watch here " .. four .. " 2")
+watch.heard(order[3].name, "watch here " .. four .. " 3")
+watch.step(at4(110), INN, rally)
+expect(memory.watch.on == nil, "rank 1 back: the fourth steps down", "")
+wb.tell = real_tell
+
 -- No roster read yet (just loaded): nobody stands on watch.
 memory.watch = nil
 local norally = { watching = false, roster = function() return nil end }
