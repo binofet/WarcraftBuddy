@@ -386,6 +386,13 @@ function M.see(obs)
   -- again at this level (Dunbel, 16, died twice walking 900 yd to one).
   if (obs.dead or obs.ghost) and m.job and not m.job.fell then
     m.job.fell = true
+    -- Where an errand walk ended in death: no errand's way passes within 150 yd
+    -- of it for half an hour, whichever the trader (Dunbel, 18, died four times in the
+    -- Sludge Fen in twenty minutes, each walk to a different trader, the deaths
+    -- 60-130 yd apart: none was a place of two deaths to quest.lua).
+    m.way_deaths = type(m.way_deaths) == "table" and m.way_deaths or {}
+    table.insert(m.way_deaths, { map = obs.map, x = obs.x, y = obs.y, tick = obs.tick })
+    if #m.way_deaths > 8 then table.remove(m.way_deaths, 1) end
     local npc = m.npcs[m.job.entry]
     if npc and npc.map == obs.map and travel.distance(obs, npc) > 60 then
       npc.killed_on_way = obs.level
@@ -1015,6 +1022,20 @@ local function post(obs, m)
   return false
 end
 
+-- Thrall's rule (24 Dec): after a death on an errand walk, no errand's way
+-- passes within 150 yd of the place for 30 minutes, whichever the trader.
+local ERRAND_DEATH_FOR, ERRAND_DEATH_NEAR = 7200, 150  -- half an hour of ticks; yards from the way
+
+-- The place of an errand walk's death that a way (route points from here)
+-- passes near, within the half hour; or nil.
+function M.way_past_death(obs, points)
+  for _, d in ipairs(state().way_deaths or {}) do
+    if d.map == obs.map and obs.tick - d.tick < ERRAND_DEATH_FOR and travel.passes(obs, points, d.x, d.y, ERRAND_DEATH_NEAR) then
+      return d
+    end
+  end
+end
+
 function M.step(obs, keep, reach)
   local m = state()
   if obs.in_combat or obs.dead or obs.ghost then return false end
@@ -1077,6 +1098,19 @@ function M.step(obs, keep, reach)
       -- and it died on the way there.
       local urgent = false
       for _, how in pairs(job.wanted) do if how == "urgent" then urgent = true end end
+      local d = route and M.way_past_death(obs, route.points)
+      if d then
+        wb.log(string.format("errand to %s dropped: the way passes where an errand walk died %.0f min ago, %.0f %.0f",
+                             job.name or job.entry, (obs.tick - d.tick) / 240, d.x, d.y))
+        finish(obs, job, 2400)
+        -- The next trader is tried; the errand waits once a second is refused
+        -- the same way. An urgent one then goes home by hearthstone, to the
+        -- town it is bound to.
+        d.refused = (d.refused or 0) + 1
+        if urgent and d.refused >= 2 and
+           travel.home(obs, "no safe way to a trader from " .. string.format("%.0f %.0f", obs.x, obs.y)) then return true end
+        return homeward(obs, job)
+      end
       local fall = route and travel.past_falls and travel.past_falls(obs, route.points, urgent and 2 or 1)
       if fall then
         wb.log(string.format("errand to %s dropped: the way passes where we died, %.0f %.0f", job.name or job.entry, fall.x, fall.y))
