@@ -66,21 +66,34 @@ local function attackers(obs)
   return list
 end
 
--- Who of ours is of our faction, and whether it defends: from the kept tables, now and then.
+-- Who of ours is of our faction, and whether it defends: from the kept tables.
+-- A kept file is about 26 KB; all 120 of them at once cost 78 ms of a tick
+-- (measured 2026-12-22), so they are read one a tick, a pass every ten minutes.
 local function directory(obs, s)
-  local due = not s.read_at or obs.tick - s.read_at > DIRECTORY or obs.tick < s.read_at
-  if not due or not (rawget(wb, "kept_list") and rawget(wb, "kept")) then return s.dir or {} end
-  s.read_at = obs.tick
-  local dir, mine = {}, side(obs.race)
-  for _, name in ipairs(wb.kept_list() or {}) do
-    if name ~= me() then
-      local k = wb.kept(name)
-      local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
-      if r and r.faction == mine and r.defends then dir[#dir + 1] = name end
-    end
+  return s.dir or {}
+end
+
+local function scan(obs, s)
+  if not (rawget(wb, "kept_list") and rawget(wb, "kept")) then return end
+  local p = s.scan
+  if not p then
+    local due = not s.read_at or obs.tick - s.read_at > DIRECTORY or obs.tick < s.read_at
+    if not due then return end
+    s.read_at = obs.tick
+    p = { names = wb.kept_list() or {}, i = 0, dir = {}, mine = side(obs.race) }
+    s.scan = p
   end
-  s.dir = dir
-  return dir
+  p.i = p.i + 1
+  local name = p.names[p.i]
+  if name == nil then
+    s.dir, s.scan = p.dir, nil
+    return
+  end
+  if name ~= me() then
+    local k = wb.kept(name)
+    local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
+    if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
+  end
 end
 
 -- Our own entry in the directory, kept with the others' keys left alone.
@@ -228,6 +241,7 @@ function M.step(obs)
   local s = store()
   last = obs
   publish(obs, s)
+  scan(obs, s)
   call(obs, s)
   if s.offer and obs.tick - s.offer.at > 40 then s.offer = nil end   -- Not chosen.
   return answer(obs, s)

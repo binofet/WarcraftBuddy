@@ -59,9 +59,24 @@ local nearer = make("nearer", 6, 32, 100, 0, true)          -- tauren, 100 yd
 local far = make("far", 8, 30, 2000, 0, true)               -- troll, too far
 local busy = make("busy", 10, 30, 50, 0, true)              -- blood elf, in a fight
 local other = make("other", 1, 30, 20, 0, true)             -- human: the other side
--- A first tick each: everyone publishes itself.
-for _, c in pairs(chars) do step(c) end
+-- Ten ticks each before anything: everyone publishes itself and reads the others,
+-- one kept table a tick (all at once cost 78 ms of a tick).
+tick = -3000
+for _, c in pairs(chars) do step(c) end           -- Everyone's kept table is there.
+local reads, most = 0, 0
+for t = -10, -1 do
+  tick = t
+  for _, c in pairs(chars) do
+    enter(c)
+    local real = wb.kept
+    rawset(wb, "kept", function(n) if n then reads = reads + 1 end return real(n) end)
+    reads = 0
+    c.rally.step(obs(c))
+    if reads > most then most = reads end
+  end
+end
 deliver()
+expect(most == 1, "the others' kept tables are read one a tick", most)
 
 -- Two enemy players on the victim: it calls.
 local gankers = { { guid = "g1", is_player = true, hostile = true, targeting_me = true, dead = false, level = 31, x = 2, y = 0, distance = 2 },
