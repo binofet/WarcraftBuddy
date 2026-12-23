@@ -662,7 +662,11 @@ local function lead_inside(obs, foes)
   local inside = 1
   for _, h in ipairs(present(obs, obs.map)) do if not h.dead and not h.ghost then inside = inside + 1 end end
   if not memory.begun then
-    if inside < data.need or memory.held then
+    -- All of us, or enough of us and nobody new for fifteen seconds.
+    local all = 1
+    for name in pairs(grouped()) do if name ~= me and data.role[name] then all = all + 1 end end
+    if inside ~= memory.inside or obs.tick < (memory.inside_at or 0) then memory.inside, memory.inside_at = inside, obs.tick end
+    if inside < data.need or memory.held or inside < all and obs.tick - memory.inside_at < 60 then
       set_phase(obs, "ready")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
       return camp.consume(obs, true) or combat.upkeep(obs)

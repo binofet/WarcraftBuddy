@@ -168,11 +168,26 @@ do
   memory.heard, memory.fighting = {}, nil
   for tick = 215, 260 do inside(tick, {}) end
   expect(memory.phase == "ready" and not memory.begun, "with five inside it waits for the others", memory.phase)
+  -- Nearly all: a short wait for the last ones, then on without a word from anyone.
+  members = {}
+  for i = 1, #all - 1 do members[i] = all[i] end
+  local group = wb.group
+  wb.group = function() return all end
+  all[#all].in_view = false
+  local map = all[#all].map
+  all[#all].map = 0
+  memory.heard, memory.inside, memory.inside_at = {}, nil, nil
+  for tick = 261, 300 do inside(tick, {}) end
+  expect(not memory.begun, "one still outside: wait a little")
+  for tick = 301, 330 do inside(tick, {}) end
+  expect(memory.begun, "then begin without a word from anyone")
+  all[#all].map, all[#all].in_view = map, true
+  wb.group = group
   members, memory.begun = all, was
 end
 
 -- All healers dead and hardly anyone up: the raid is told to release.
-for tick = 261, 270 do
+for tick = 331, 340 do
   memory.now = tick / 4
   for i, m in ipairs(members) do hear(m.name, 409, 1000, -900, -180, i > 2 and "0 0 1 0" or nil) end
   local o = look(tick, 1, { in_combat = true })
