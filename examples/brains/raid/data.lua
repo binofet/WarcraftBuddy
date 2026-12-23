@@ -168,6 +168,8 @@ M.instances = {
       -- while mages, warriors and dragonkin come in from eight places; then he.
       { boss = 12435, name = "Razorgore the Untamed", still = true, x = -7613.1, y = -1026.5, z = 413.9, orb = {
           at = { x = -7615.0, y = -1027.0, z = 413.9 },
+          -- The eggs gone, he is held down in the hall, thirty yards from those who heal and shoot (his stomp).
+          tank = { x = -7590.0, y = -1052.0, z = 408.7 }, back = { x = -7613.1, y = -1026.5, z = 413.9 },
           -- No pets: a hand with one gets no answer. Two take turns, the others stand in.
           hands = { "maltok", "vensyn", "garsyn", "tibbel", "norbel", "ventok", "sevbel", "hoxsyn", "tibsyn" },
           keepers = { "vendan", "hoxdan", "gardan", "tibdan", "paxdan" },

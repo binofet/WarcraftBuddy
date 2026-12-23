@@ -93,7 +93,11 @@ function M.heard_by_leader(peer, w, orb, tick, say)
   elseif w[2] == "lost" and peer == o.hand then
     say(string.format("%s lost him after %.0f s, %d of %d eggs broken", peer, (tick - (o.took or tick)) / 4, count(o.broken), #orb.eggs))
     o.rest[peer], o.hand, o.took = tick + TIRED, nil, nil
-    if count(o.broken) >= #orb.eggs then o.over = true say("all eggs broken: he is fought now") end
+    -- Taken from a living hand before its ninety seconds are up: the last egg is gone.
+    -- Told broken, but he ran his time: one of them is whole.
+    local held = tonumber(w[3] or "") or tick - (o.took or tick)
+    if count(o.broken) >= #orb.eggs * 0.93 and held < 350 then o.over = true say("all eggs broken: he is fought now")
+    elseif count(o.broken) >= #orb.eggs then say("all told broken, but one is whole still: once more round") end
   end
 end
 
@@ -123,22 +127,35 @@ local function drive(obs, orb, at, tell)
   local word = memory.orb_word or { broken = {} }
   if s.cast then
     if obs.tick - s.cast < CAST and obs.tick >= s.cast then return end      -- three seconds, standing
-    s.broken[s.egg], s.done = true, s.done + 1
-    s.tries[s.egg] = (s.tries[s.egg] or 0) + 1
-    tell("rg egg " .. s.egg)
-    s.cast = nil
   end
-  local seen = {}
-  for _, g in ipairs(obs.objects or {}) do
-    if g.entry == EGG then
+  -- What is to be seen of them from where our own body stands: the sixteen
+  -- nearest things within 80 yards. One not seen there is gone; of those
+  -- farther off we know nothing (one was counted broken and was not, 15:58).
+  local seen, edge, things = {}, 78, obs.objects or {}
+  if #things >= 16 then edge = math.min(edge, (things[#things].distance or 0) - 1) end
+  for _, g in ipairs(things) do
+    if g.entry == EGG and g.ready ~= false then
       for i, e in ipairs(orb.eggs) do if (g.x - e[1]) ^ 2 + (g.y - e[2]) ^ 2 < 9 then seen[i] = true end end
     end
+  end
+  local function known(i) local e = orb.eggs[i] return (e[1] - obs.x) ^ 2 + (e[2] - obs.y) ^ 2 < edge * edge end
+  if s.cast then
+    s.tries[s.egg] = (s.tries[s.egg] or 0) + 1
+    if seen[s.egg] and s.tries[s.egg] < 4 then
+      wb.log(string.format("ORB egg %d is still whole after try %d", s.egg, s.tries[s.egg]))
+    else
+      s.broken[s.egg] = true
+      tell("rg egg " .. s.egg)
+    end
+    s.cast = nil
   end
   local best, how
   for pass = 1, 2 do
     for i, e in ipairs(orb.eggs) do
-      -- Second pass: all told broken and he is still ours: what is still to be seen, once more.
-      local open = pass == 1 and not s.broken[i] and not word.broken[i] or pass == 2 and seen[i] and (s.tries[i] or 0) < 2
+      -- Second pass: all told broken and he is still ours: what is still to be
+      -- seen, and what is too far off to be, once more.
+      local open = pass == 1 and not s.broken[i] and not word.broken[i] or
+                   pass == 2 and (seen[i] or not known(i)) and (s.again[i] or 0) < 2
       if open and not (s.shut[i] and obs.tick < s.shut[i]) then
         local d = math.sqrt((e[1] - at.x) ^ 2 + (e[2] - at.y) ^ 2 + ((e[3] - at.z) * 2) ^ 2)
         if not best or d < how then best, how = i, d end
@@ -151,7 +168,8 @@ local function drive(obs, orb, at, tell)
     return
   end
   local e = orb.eggs[best]
-  if how > 7 then
+  -- Close up to it: the nearest egg to him is the one that breaks. As near as he gets, if within reach.
+  if how > 3.5 and not (how < 8 and s.to == best and s.asked and obs.tick - s.asked >= 8 and not at.moving) then
     if s.to ~= best or not at.moving and (not s.asked or obs.tick - s.asked >= 4 or obs.tick < s.asked) then
       local ok, why = wb.puppet_move(e[1], e[2], e[3])
       s.to, s.asked = best, obs.tick
@@ -169,6 +187,7 @@ local function drive(obs, orb, at, tell)
     if obs.tick % 8 == 0 then wb.log("ORB Destroy Egg not sent: " .. tostring(why)) end
     return
   end
+  if s.broken[best] or word.broken[best] then s.again[best] = (s.again[best] or 0) + 1 end
   s.cast, s.last, s.egg, s.to = obs.tick, obs.tick, best, nil
 end
 
@@ -178,7 +197,7 @@ function M.hand(obs, me, orb, go, tell)
   local guid, x, y, z, moving = wb.puppet()
   if guid then
     if not memory.driving then
-      memory.driving = { broken = {}, tries = {}, shut = {}, done = 0, at = obs.tick }
+      memory.driving = { broken = {}, tries = {}, again = {}, shut = {}, at = obs.tick }
       tell("rg took")
       local bar = {}                                         -- what he can do, for the log (a heal?)
       for _, b in ipairs(wb.pet_spells and wb.pet_spells() or {}) do
@@ -196,7 +215,7 @@ function M.hand(obs, me, orb, go, tell)
     local s = memory.driving
     if s.cast and obs.tick - s.cast >= 11 then tell("rg egg " .. s.egg) end
     memory.driving = nil
-    tell("rg lost")
+    tell("rg lost " .. obs.tick - s.at)
     memory.clicked = obs.tick
   end
   local w = memory.orb_word

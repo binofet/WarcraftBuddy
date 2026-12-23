@@ -2168,6 +2168,8 @@ function decide(obs)
       if orb.on() and memory.anchor then              -- fought at the orb, where the hand stands
         memory.anchor = { x = egg_stop.x, y = egg_stop.y, z = egg_stop.z }
         memory.behind = memory.anchor
+      elseif memory.orb and memory.anchor then
+        memory.anchor, memory.behind = egg_stop.orb.tank, egg_stop.orb.back
       end
       orb.lead(obs, egg_stop.orb, function(name)
         local h = memory.heard[name]

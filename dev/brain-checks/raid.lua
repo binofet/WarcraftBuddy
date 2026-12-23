@@ -1175,9 +1175,9 @@ do
     return true
   end)
   local function left() local n = 0 for _ in pairs(whole) do n = n + 1 end return n end
-  local broken = {}
+  local broken, failed = {}, {}
   local ended
-  for tick = 1, 2400 do
+  for tick = 1, 3000 do
     memory.now = tick / 4
     if tick % 8 == 1 then
       local d = {}
@@ -1185,7 +1185,12 @@ do
       on_message("maldan", "ro on maltok " .. table.concat(d))
     end
     local things = { { guid = "o1", entry = 177808, type = 10, x = -7615, y = -1027, z = 413.9, distance = 2 } }
-    for i in pairs(whole) do things[#things + 1] = { guid = "e" .. i, entry = 177807, type = 0, x = eggs[i][1], y = eggs[i][2], z = eggs[i][3], distance = 50 } end
+    for i in pairs(whole) do
+      local d = math.sqrt((eggs[i][1] + 7613) ^ 2 + (eggs[i][2] + 1026) ^ 2)
+      if d < 80 then things[#things + 1] = { guid = "e" .. i, entry = 177807, type = 0, ready = true, x = eggs[i][1], y = eggs[i][2], z = eggs[i][3], distance = d } end
+    end
+    table.sort(things, function(a, b) return a.distance < b.distance end)
+    while #things > 16 do table.remove(things) end
     decide(look(tick, 8, { map = 469, x = -7613, y = -1026, z = 413.9, objects = things }))
     if him and him.to then                                 -- two yards a tick
       local dx, dy = him.to[1] - him.x, him.to[2] - him.y
@@ -1199,6 +1204,8 @@ do
         local d = math.sqrt((eggs[i][1] - him.x) ^ 2 + (eggs[i][2] - him.y) ^ 2)
         if d < 10 and (not how or d < how) then near_one, how = i, d end
       end
+      -- Two of his casts come to nothing: one at an egg nobody sees from the orb, one at a near one.
+      if (near_one == 3 or near_one == 30) and not failed[near_one] then failed[near_one] = true near_one = nil end
       if near_one then whole[near_one] = nil end
       if left() == 0 then him = nil end
     end
@@ -1209,11 +1216,11 @@ do
   local n = 0 for _ in pairs(tolds) do n = n + 1 end
   expect(used == 1, "the orb is taken once", used)
   expect(left() == 0, "every egg is broken", left() .. " left")
-  expect(ended and ended / 4 < 330, "in five and a half minutes at most", ended and ended / 4)
+  expect(ended and ended / 4 < 420, "in seven minutes at most, two casts lost", ended and ended / 4)
   expect(early == 0, "no press before he can again", early)
   expect(n == 30, "and the leader is told of each", n)
   local last for _, t in ipairs(told) do if string.sub(t, 1, 2) == "rg" then last = t end end
-  expect(last == "rg lost", "and that it is over", last)
+  expect(string.sub(last or "", 1, 7) == "rg lost", "and that it is over", last)
 
   -- Not our turn: nothing of it. And he is nobody's enemy while an egg is whole.
   him, used = nil, 0
@@ -1269,7 +1276,10 @@ do
   rg("vensyn", "rg took", 370) up.vensyn = false
   run(371, 373)
   expect(memory.orb.hand == "garsyn", "a dead one's turn goes on; the first is still tired", memory.orb.hand)
-  rg("garsyn", "rg took", 375) rg("garsyn", "rg egg 2", 400) rg("garsyn", "rg lost", 400)
+  rg("garsyn", "rg took", 375) rg("garsyn", "rg egg 2", 400) rg("garsyn", "rg lost 361", 736)
+  expect(not memory.orb.over, "all told broken but he ran his ninety seconds: one is whole")
+  run(737, 739)
+  rg(memory.orb.hand, "rg took", 740) rg(memory.orb.hand, "rg lost 60", 800)
   expect(memory.orb.over and not O.on(), "no egg left: he is fought")
   rawset(wb, "tell", tell) rawset(wb, "puppet", puppet)
   for _, k in ipairs({ "puppet_move", "puppet_stop", "pet_cast", "use_object" }) do rawset(wb, k, nil) end
