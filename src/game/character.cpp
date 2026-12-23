@@ -481,7 +481,15 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       } else if (status == 7) {
         trade_they_ = trade_we_ = false;
       } else {                           // complete (8), cancelled (3), busy, too far, wrong faction...
-        if (trade_stage_) WB_INFO(name(), "trade ended: status %u", status);
+        // Status 12 (the server closed the window) carries why: an inventory result, whether
+        // it is the other side's, and an item-limit category.
+        if (trade_stage_ && status == 12 && body.size() >= 9) {
+          uint32_t result = r.u32();
+          uint8_t theirs = r.u8();
+          WB_INFO(name(), "trade ended: status 12, inventory result %u on %s side", result, theirs ? "their" : "our");
+        } else if (trade_stage_) {
+          WB_INFO(name(), "trade ended: status %u", status);
+        }
         trade_last_ = static_cast<int>(status);
         trade_with_ = 0, trade_stage_ = 0, trade_they_ = trade_we_ = false, trade_slots_ = 0;
       }
