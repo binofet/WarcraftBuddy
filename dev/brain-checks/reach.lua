@@ -26,7 +26,7 @@ local function run(class_id, kit, how)
     group = function() return {} end, is_ours = function() return false end, advice = function() return nil end,
     cast = function(id, guid)
       pressed[#pressed + 1] = names[id] .. (how.show_on and ("@" .. tostring(guid)) or "")
-      last = how.answer and { id = #pressed, spell = id, stage = "failed", reason = how.answer } or nil
+      last = how.answer and { id = #pressed, spell = id, stage = "failed", reason = how.answer, interrupted = how.late or false } or nil
       if how.answer and how.once then how.answer = nil end
       return #pressed
     end },
@@ -35,11 +35,12 @@ local function run(class_id, kit, how)
   for t = 1, how.ticks or 8 do
     local d = (how.d or 15) + (how.away or 0) * t
     local foe = { guid = "foe", hostile = true, dead = false, health = 600, max_health = 1000, x = d, y = 0, z = 0, distance = d, bearing = 0,
-                  targeting_me = not how.away, target = "me", moving = how.away ~= nil, is_player = true, level = 60 }
+                  targeting_me = not how.away, target = "me", moving = how.away ~= nil, is_player = not how.creature, level = 60 }
     class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 60, health = 900, max_health = 1000, dead = how.dead or false,
                   power = 500, max_power = 1000, power_type = how.rage and 1 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true,
                   attack_target = "foe", units = how.friends and { foe, how.friends[1], how.friends[2] } or { foe }, auras = {}, presses = { last }, items = {} }, foe)
   end
+  AVOIDED = class.avoided({ tick = (how.ticks or 8) + 1 }, "foe")
   return table.concat(pressed, ", ")
 end
 local bad = 0
@@ -65,4 +66,10 @@ expect(p:find("Lesser Healing Wave@seen", 1, true) and not p:find("@hidden", 1, 
 p = run(7, { "Lesser Healing Wave" }, { sight = { foe = true, hidden = false }, show_on = true,
         friends = { mate("hidden", 200) }, ticks = 12 })
 expect(not p:find("@hidden", 1, true), "the only hurt teammate behind a wall: no heal pressed at them", p)
+p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 12, once = true, late = true, ticks = 16 })
+expect(not AVOIDED and select(2, p:gsub(",", "")) >= 1, "a player gone bad mid-cast (an Ice Block): a pause, not left for ten minutes", p)
+p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 12, once = true, ticks = 4 })
+expect(p == "Frostbolt", "a player refused as no target: nothing more at it for two seconds", p)
+p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 12, once = true, creature = true, ticks = 4 })
+expect(AVOIDED, "a creature refused as no target at the press: still left alone", tostring(AVOIDED))
 if bad > 0 then error("failed: " .. bad) end
