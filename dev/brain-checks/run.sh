@@ -58,6 +58,7 @@ check "a heal out of sight: four seconds of walking up to the tank" "$here/heal_
 check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
+check "warsong: an escort behind a carrier on the move runs for where it will be" "$here/warsong.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
