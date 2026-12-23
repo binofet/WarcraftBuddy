@@ -6,6 +6,8 @@
 
 memory = memory or {}
 local life = include("life")
+-- The first transport rides are watched: Dunbel alone (Thrall, 22 Dec).
+include("ride").allow = { Dunbel = true }
 local quest = include("quest")
 local travel = include("travel")
 

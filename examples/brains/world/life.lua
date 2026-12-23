@@ -505,7 +505,11 @@ local function flee(obs, side)
     end
   end
   local s = memory.life
-  if foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends) then
+  -- rally.lua's plan says run (Tirion, #190: defenders too few to win): to its
+  -- refuge, or a guard on the way, whatever the odds we see ourselves.
+  local run = memory.rally and memory.rally.run
+  if run and run.map ~= obs.map then run = nil end
+  if not run and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
     if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
     return false
   end
@@ -513,6 +517,10 @@ local function flee(obs, side)
   for _, u in ipairs(obs.units) do      -- Guards stand far above any quester: 55 and up.
     if not u.is_player and not u.dead and u.hostile == false and u.distance < 300 and
        (u.level >= 55 or math.floor((u.npc_flags or 0) / 65536) % 2 == 1) and (not to or u.distance < to.distance) then to = u end
+  end
+  if not to and run then
+    to = { x = run.x, y = run.y, z = run.z, map = run.map, name = run.name or "the refuge",
+           distance = math.sqrt((run.x - obs.x) ^ 2 + (run.y - obs.y) ^ 2) }
   end
   if not to then
     for _, hub in ipairs(side.hubs or {}) do
@@ -525,7 +533,8 @@ local function flee(obs, side)
   if not to then return false end
   if not s.fleeing or obs.tick - s.fleeing > 80 then
     s.fleeing = obs.tick
-    wb.log(string.format("outnumbered by %d players (levels %d): running to %s, %.0f yd", foes, levels, to.name or "?", to.distance))
+    wb.log(string.format("%s by %d players (levels %d): running to %s, %.0f yd", run and "rally says run" or "outnumbered",
+      foes, levels, to.name or "?", to.distance))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
   if to.guid then
@@ -539,30 +548,45 @@ end
 -- to do, while another map, reached by a transport (ride.lua), has a town of
 -- our level not yet looked round: ride there (Dunbel, 17, three windows at 0 xp
 -- in Silverpine and Tirisfal; the Barrens are full of quests for 17).
-local function worked_out(obs, side)
-  local seen = memory.life.surveyed or {}
+local function worked_out(obs, side, stalled)
+  local seen = stalled and {} or memory.life.surveyed or {}
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
+    if not stalled and hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
   end
+  -- Only a map a ride reaches from here (Tranquillien is on map 530: the orb, not a ride).
+  local ride = include("ride")
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map ~= obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return hub.map end
+    if hub.map ~= obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 and
+       ride.route(obs, hub.map) then return hub.map end
   end
 end
 local function ride_away(obs, side)
   local ride = include("ride")
   if not ride.allowed() or obs.in_combat then return false end
+  -- Under a twentieth of a level in forty minutes is stalled, whatever quests
+  -- are held (Dunbel, 17, held quest 369 and skinned for an hour: 88 xp).
+  local s = memory.life
+  local have, need = 0, 1
+  if wb.xp then have, need = wb.xp() end
+  have, need = have or 0, need or 1
+  if not s.xp_at or obs.level ~= s.xp_level or have < (s.xp_seen or 0) then s.xp_seen, s.xp_at, s.xp_level = have, obs.tick, obs.level end
+  if obs.tick - s.xp_at > 9600 then
+    s.stalled = have - s.xp_seen < need / 20
+    s.xp_seen, s.xp_at = have, obs.tick
+  end
+  local stalled = s.stalled
   if not memory.ride then
-    if quest.at_hand(obs) > 0 then return false end
-    local to_map = worked_out(obs, side)
+    if not stalled and quest.at_hand(obs) > 0 then return false end
+    local to_map = worked_out(obs, side, stalled)
     local route = to_map and ride.route(obs, to_map)
     if not route then return false end
     memory.life.ride = route
-    wb.log(string.format("nothing left here for us: to the %s", route.name))
+    wb.log(string.format("%s: to the %s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name))
   end
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
   local state = ride.step(obs, route, walk)
-  if state == "there" or state == "failed" then memory.life.ride = nil return false end
+  if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
   return true
 end
 
@@ -984,4 +1008,5 @@ function M.decide(obs, side)
   end
 end
 
+M.flee = flee      -- for the brain checks
 return M
