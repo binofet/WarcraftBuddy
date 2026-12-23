@@ -85,6 +85,11 @@ obs, foe = look(120, 1, ME)
 obs.health = 30
 expect(t.raid(obs, foe) and cast == "Last Stand", "and near death makes a last stand", cast)
 
+obs, foe = look(140, 1, ME)
+wb.cooldown = function(id) return NAMES[id] == "Shield Slam" and 4 or 0 end
+expect(t.raid(obs, foe) and cast == "Devastate", "what is cooling down is passed over", cast)
+wb.cooldown = nil
+
 local data = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))()
 local seen, raid, wrong = {}, 0, {}
 local RAID = { maldan = 1, vendan = 1, hoxdan = 1, gardan = 1, tibdan = 1, sevdan = 1, nordan = 1, paxdan = 1 }

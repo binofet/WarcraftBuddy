@@ -12,6 +12,19 @@ local M = {}
 local DRUID, PALADIN = 11, 2
 local BEARS = { "Dire Bear Form", "Bear Form" }
 
+-- A press by name, unless the client knows it is still cooling down: half of a
+-- warrior's presses came back "not ready" (Maldan, 09:22), each a lost tick.
+local function press(obs, name, guid)
+  local id = camp.known(name)
+  if not id or (wb.cooldown and wb.cooldown(id) or 0) > 0 then return false end
+  -- The server does not always say; our own last press of it tells too.
+  local wait = (wb.spell(id) or {}).cooldown or 0
+  for _, p in ipairs(wait > 1.5 and obs.presses or {}) do
+    if p.spell == id and p.stage == "launched" and p.age < wait then return false end
+  end
+  return camp.press(obs, name, guid)
+end
+
 local function bear(obs)
   for _, name in ipairs(BEARS) do
     local a = camp.aura(obs.guid, name)
@@ -55,7 +68,7 @@ local function as_bear(obs, target)
   if not bear(obs) then
     for _, name in ipairs(BEARS) do
       if camp.known(name) then
-        camp.press(obs, name)
+        press(obs, name)
         close_in(obs, target)
         return true
       end
@@ -63,23 +76,23 @@ local function as_bear(obs, target)
     return false
   end
   close_in(obs, target)
-  if target.target ~= obs.guid and target.distance < 28 and camp.press(obs, "Growl", target.guid) then return true end
-  if target.target ~= obs.guid and camp.press(obs, "Faerie Fire (Feral)", target.guid) then return true end
-  if obs.health < obs.max_health * 0.35 and (camp.press(obs, "Survival Instincts") or camp.press(obs, "Barkskin") or camp.press(obs, "Frenzied Regeneration")) then return true end
+  if target.target ~= obs.guid and target.distance < 28 and press(obs, "Growl", target.guid) then return true end
+  if target.target ~= obs.guid and press(obs, "Faerie Fire (Feral)", target.guid) then return true end
+  if obs.health < obs.max_health * 0.35 and (press(obs, "Survival Instincts") or press(obs, "Barkskin") or press(obs, "Frenzied Regeneration")) then return true end
   if target.distance > 5 then return true end
-  if close(obs, 8) >= 2 and (camp.press(obs, "Demoralizing Roar") or camp.press(obs, "Swipe (Bear)") or camp.press(obs, "Swipe")) then return true end
-  if camp.press(obs, "Mangle (Bear)", target.guid) or camp.press(obs, "Maul", target.guid) or camp.press(obs, "Swipe (Bear)") then return true end
+  if close(obs, 8) >= 2 and (press(obs, "Demoralizing Roar") or press(obs, "Swipe (Bear)") or press(obs, "Swipe")) then return true end
+  if press(obs, "Mangle (Bear)", target.guid) or press(obs, "Maul", target.guid) or press(obs, "Swipe (Bear)") then return true end
   return true
 end
 
 local function as_paladin(obs, target)
-  if camp.known("Righteous Fury") and not camp.aura(obs.guid, "Righteous Fury") and camp.press(obs, "Righteous Fury") then return true end
-  if target.target ~= obs.guid and target.distance < 28 and camp.press(obs, "Hand of Reckoning", target.guid) then return true end
-  if target.distance > 6 and target.distance < 28 and camp.press(obs, "Avenger's Shield", target.guid) then return true end
-  if obs.health < obs.max_health * 0.3 and camp.press(obs, "Divine Protection") then return true end
-  if target.target == obs.guid and target.distance < 8 and not camp.aura(obs.guid, "Holy Shield") and camp.press(obs, "Holy Shield") then return true end
-  if target.distance < 5 and camp.press(obs, "Hammer of the Righteous", target.guid) then return true end
-  if close(obs, 8) >= 2 and obs.power > obs.max_power * 0.3 and camp.press(obs, "Consecration") then return true end
+  if camp.known("Righteous Fury") and not camp.aura(obs.guid, "Righteous Fury") and press(obs, "Righteous Fury") then return true end
+  if target.target ~= obs.guid and target.distance < 28 and press(obs, "Hand of Reckoning", target.guid) then return true end
+  if target.distance > 6 and target.distance < 28 and press(obs, "Avenger's Shield", target.guid) then return true end
+  if obs.health < obs.max_health * 0.3 and press(obs, "Divine Protection") then return true end
+  if target.target == obs.guid and target.distance < 8 and not camp.aura(obs.guid, "Holy Shield") and press(obs, "Holy Shield") then return true end
+  if target.distance < 5 and press(obs, "Hammer of the Righteous", target.guid) then return true end
+  if close(obs, 8) >= 2 and obs.power > obs.max_power * 0.3 and press(obs, "Consecration") then return true end
   return false   -- the rest is the class file's
 end
 
@@ -92,19 +105,19 @@ end
 -- A warrior's, for the raid (party.lua has its own): stance, taunt, the
 -- shield up while something hits us, then threat with every point of rage.
 local function as_warrior(obs, target)
-  if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and camp.press(obs, "Defensive Stance") then return true end
+  if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and press(obs, "Defensive Stance") then return true end
   close_in(obs, target)
-  if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return true end
-  if obs.health < obs.max_health * 0.35 and camp.press(obs, "Last Stand") then return true end
-  if obs.health < obs.max_health * 0.25 and camp.press(obs, "Shield Wall") then return true end
+  if target.target ~= obs.guid and target.distance < 5 and press(obs, "Taunt", target.guid) then return true end
+  if obs.health < obs.max_health * 0.35 and press(obs, "Last Stand") then return true end
+  if obs.health < obs.max_health * 0.25 and press(obs, "Shield Wall") then return true end
   if target.distance > 5 then return true end
-  if target.target == obs.guid and camp.press(obs, "Shield Block") then return true end
-  if close(obs, 8) >= 2 and camp.press(obs, "Shockwave", target.guid) then return true end
-  if camp.press(obs, "Shield Slam", target.guid) or camp.press(obs, "Revenge", target.guid) then return true end
-  if close(obs, 8) >= 3 and camp.press(obs, "Thunder Clap") then return true end
-  if not camp.aura(target.guid, "Demoralizing Shout") and camp.press(obs, "Demoralizing Shout") then return true end
-  if camp.press(obs, "Concussion Blow", target.guid) or camp.press(obs, "Devastate", target.guid) or camp.press(obs, "Sunder Armor", target.guid) then return true end
-  if obs.power >= 500 then camp.press(obs, "Heroic Strike", target.guid) end
+  if target.target == obs.guid and press(obs, "Shield Block") then return true end
+  if close(obs, 8) >= 2 and press(obs, "Shockwave", target.guid) then return true end
+  if press(obs, "Shield Slam", target.guid) or press(obs, "Revenge", target.guid) then return true end
+  if close(obs, 8) >= 3 and press(obs, "Thunder Clap") then return true end
+  if not camp.aura(target.guid, "Demoralizing Shout") and press(obs, "Demoralizing Shout") then return true end
+  if press(obs, "Concussion Blow", target.guid) or press(obs, "Devastate", target.guid) or press(obs, "Sunder Armor", target.guid) then return true end
+  if obs.power >= 500 then press(obs, "Heroic Strike", target.guid) end
   return true
 end
 
