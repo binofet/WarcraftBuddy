@@ -91,4 +91,34 @@ local parts = {} for k, v in pairs(b) do parts[#parts + 1] = k .. "=" .. v end
 expect((b["wait mana"] or 0) >= 15 and math.abs(total - 79 / 4) < 1, "the time budget keeps those 20 s as waiting on mana",
        string.format("%.1f %s", total, table.concat(parts, " ")))
 
+-- A mage drinking at 80% (asked for 35%) is not waited for; a priest drinking
+-- at 50% (asked for 70%) is.
+local function drinking_scene(who, power)
+  fresh("Joel") kept = {}
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  local guid
+  wb.spell = function(id) if id == 430 then return { name = "Drink", auras = {} } end return nil end
+  wb.auras = function(g) if g == guid then return { { spell = 430 } } end return {} end
+  memory.woke, memory.inside, memory.phase = "used", true, "ready"
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  memory.stop, memory.since = 2, 1000
+  for tick = 1, 60 do
+    local o = at_door(tick + 1000)
+    o.x, o.y, o.z = 900, -100, -60
+    for i, m in ipairs(o.party) do
+      m.x, m.y, m.z = 902, -100, -60 o.units[i].x, o.units[i].y, o.units[i].z = 902, -100, -60
+      if m.name == who then m.power, guid = power, m.guid end
+    end
+    o.objects = {}
+    decide(o)
+  end
+  return (memory.run.budget or {})["wait busy"] or 0
+end
+local mage = drinking_scene("Mira", 720)
+expect(mage == 0, "a mage drinking at 80%: not waited for", mage)
+local priest = drinking_scene("Arlen", 450)
+local b = memory.run.budget or {}
+expect((b["wait mana"] or 0) + (b["wait busy"] or 0) > 10, "a priest drinking at 50%: waited for", (b["wait mana"] or 0) .. " " .. priest)
+
 if bad > 0 then error("failed: " .. bad) end
