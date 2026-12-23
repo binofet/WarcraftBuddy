@@ -1908,6 +1908,17 @@ local function follow(obs, foes, role)
     if obs.moving and memory.asked then where = where .. "; asked: " .. memory.asked end
     wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)%s", leader.distance, doing, tostring(orders.phase), where))
   end
+  -- In a copy of our own: inside, in no group, and the leader inside too but
+  -- nowhere in sight. The server refuses an invitation from one copy to another
+  -- (result 3; raid team 08:47, two fives short after ungrouped members went
+  -- in). Fifteen seconds of that and we go out, to be invited there.
+  if st and here and st.map == here.map and obs.map == here.map and #obs.party == 0 and #foes == 0 and not leader then
+    memory.astray = (memory.astray or 0) + 1
+    if memory.astray == 60 then say(obs, "in no group and in another copy than the leader: going out to be invited") end
+    if memory.astray >= 60 then return through(obs, here.exit, here.stops[1]) end
+  else
+    memory.astray = nil
+  end
   memory.branch = "trail"
   if trail_guard(obs, foes, st, leader, orders) then return end
   memory.branch = "fight"
@@ -1968,6 +1979,11 @@ local function follow(obs, foes, role)
     -- door both ways for twenty seconds, and two of them came out broken.
     if st.map == here.map and obs.map == here.outside.map and st.phase == "leave" then
       if obs.moving and memory.going then memory.going = nil wb.stop() end
+      return
+    end
+    -- Never in without a group: that opens a copy of our own.
+    if st.map == here.map and obs.map == here.outside.map and #obs.party == 0 and near(obs, here.outside.door, 60) then
+      if near(obs, here.outside.door, 4) then go(obs, here.outside.meet) elseif obs.moving and memory.going == here.outside.door.x then memory.going = nil wb.stop() end
       return
     end
     if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
