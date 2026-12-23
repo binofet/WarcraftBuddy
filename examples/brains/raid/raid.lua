@@ -360,6 +360,7 @@ local function mend(obs, orders)
       return true
     end
     if orders and orders.phase == "pull" and hp > 0.8 then return false end   -- not for a scratch: healing brings the pack to us
+    if hp > 0.5 and dispel.run(obs, HEALER, tank_guids(obs), data.deadly) then return true end
     if hp < 0.7 then return press_one(obs, BIG[obs.class], unit.guid) or true end
     local first = tank_guids(obs)
     -- The third healer looks after the guest while the first tank is well.
@@ -379,6 +380,12 @@ local function specials(obs, foes)
   local calmer = obs.class == 3 and camp.known("Tranquilizing Shot")
   for _, u in ipairs(calmer and foes or {}) do
     if camp.aura(u.guid, "Frenzy") and u.distance < 34 and camp.press(obs, "Tranquilizing Shot", u.guid) then return true end
+  end
+  if obs.class == 7 and camp.known("Tremor Totem") and not (memory.tremor and obs.tick >= memory.tremor and obs.tick - memory.tremor < 240) then
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.fears and u.distance < 40 and camp.press(obs, "Tremor Totem") then memory.tremor = obs.tick return true end
+    end
   end
   if obs.class == 5 and camp.known("Fear Ward") then
     local guid = grouped()[data.leader]

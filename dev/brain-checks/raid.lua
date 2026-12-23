@@ -343,6 +343,27 @@ do
   expect(done("approach", "m1") ~= nil, "and walked up to when out of sight")
 end
 
+-- What kills when it runs out is taken off before a hurt tank is healed; a
+-- shaman answers a boss that frightens with its totem.
+follower("Venmir", 5, { "Dispel Magic", "Greater Heal" })
+do
+  local hurt = { guid = "m1", name = "Maldan", online = true, in_view = true, dead = false, health = 3000, max_health = 5000, distance = 14, x = 1005, y = -900, z = -180, class = 1 }
+  local doomed = { guid = "m7", name = "Maltok", online = true, in_view = true, dead = false, health = 3000, max_health = 3000, distance = 14, x = 1005, y = -900, z = -180, class = 8 }
+  members = { hurt, doomed }
+  wb.roster = function() return { raid = true, members = members } end
+  local spell = wb.spell
+  wb.spell = function(id) if id == 19702 then return { name = "Impending Doom", dispel = 1, auras = {}, effects = {}, targets = {} } end return spell(id) end
+  auras.m7 = { { spell = 19702, harmful = true, remaining = 9, stacks = 1 } }
+  did = {}
+  for tick = 1, 3 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 5, { in_combat = true, units = { foe(3, "m1", 60000) } })) end
+  local d = done("cast")
+  expect(d and NAMES[d[1]] == "Dispel Magic" and d[2] == "m7", "doom is taken off before the tank is topped up", d and NAMES[d[1]])
+end
+follower("Gartok", 7, { "Tremor Totem" })
+did = {}
+for tick = 1, 8 do memory.now = tick / 4 order("fight", "f130000000000001") decide(look(tick, 7, { in_combat = true, units = { foe(1, "m1", 900000, 11982) } })) end
+expect(done("cast", "Tremor Totem") ~= nil, "a totem against fear for Magmadar")
+
 -- Another tank may lead, for a test with one five.
 follower("Paxdan", 1)
 on_input("leader paxdan")

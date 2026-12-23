@@ -13,9 +13,9 @@ local CURES = {
 }
 
 -- What is on this one that `cures` takes off: the spell to press, or nil.
-local function cure(guid, cures)
+local function cure(guid, cures, only)
   for _, a in ipairs(wb.auras(guid) or {}) do
-    if a.harmful then
+    if a.harmful and (not only or only[a.spell]) then
       local f = wb.spell(a.spell)
       for _, c in ipairs(cures) do
         if f and c[2][f.dispel] and camp.known(c[1]) then return c[1] end
@@ -27,7 +27,7 @@ end
 -- `rank`: this one's place among those who can; each starts looking at a
 -- different member, so eight do not take off the same curse. `first`: guids
 -- looked at before anyone (the tanks). True when it pressed.
-function M.run(obs, rank, first)
+function M.run(obs, rank, first, only)   -- `only`: these spells and no other
   local cures = CURES[obs.class]
   if not cures then return false end
   local list = {}
@@ -40,7 +40,7 @@ function M.run(obs, rank, first)
   local n = #list
   for i = 0, n - 1 do
     local guid = list[(i + (rank or 0) * 5) % n + 1]
-    local spell = cure(guid, cures)
+    local spell = cure(guid, cures, only)
     if spell and camp.press(obs, spell, guid) then return true end
   end
   return false

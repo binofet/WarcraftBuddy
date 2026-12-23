@@ -25,6 +25,10 @@ for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#
 -- seconds: worn down evenly, the healthiest first (Core Hound, five a pack).
 M.together = { [11671] = true }
 
+-- Taken off before any healing: Impending Doom, two thousand after ten seconds
+-- (five fell to it together ten seconds after Lucifron was dead).
+M.deadly = { [19702] = true }
+
 -- Fire does nothing to these (Flame Imp).
 M.fireproof = { [11669] = true }
 
@@ -49,7 +53,7 @@ M.instances = {
     exit = { x = 1115.2, y = -463.0, z = -95.0 },
     stops = {
       { boss = 12118, name = "Lucifron", x = 1037.0, y = -986.3, z = -181.5 },
-      { boss = 11982, name = "Magmadar", fire = true, x = 1144.6, y = -1020.5, z = -185.7 },
+      { boss = 11982, name = "Magmadar", fire = true, fears = true, x = 1144.6, y = -1020.5, z = -185.7 },
     },
   },
 }
