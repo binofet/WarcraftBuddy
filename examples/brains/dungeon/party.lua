@@ -830,7 +830,9 @@ local function lead_fight(obs, foes)
         if not memory.alone[key] then
           memory.alone[key] = true
           count("alone_fights")
-          say(obs, string.format("alone: %s fighting %s, %.0f yards from the tank", string.lower(m.name or "?"), unit.name or unit.entry, m.distance))
+          say(obs, string.format("alone: %s fighting %s, %.0f yards from the tank; %s at %.0f %.0f, tank at %.0f %.0f",
+                                 string.lower(m.name or "?"), unit.name or unit.entry, m.distance, string.lower(m.name or "?"),
+                                 m.x or 0, m.y or 0, obs.x, obs.y))
         end
       end
     end
@@ -1771,7 +1773,10 @@ local function follow(obs, foes, role)
     elseif obs.moving then doing = string.format("walking, %.0f yards to go", obs.move_remaining or 0)
     else doing = "standing" end
     if camp.aura(obs.guid, "Stealth") then doing = doing .. ", in stealth" end
-    wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)", leader.distance, doing, tostring(orders.phase)))
+    -- Where both stand: a path many times the gap to the leader goes round,
+    -- not to it (dgh 04:28: all four, 45 yards back, 1340 yards to go).
+    local where = string.format("; at %.0f %.0f, leader at %.0f %.0f", obs.x, obs.y, leader.x or 0, leader.y or 0)
+    wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)%s", leader.distance, doing, tostring(orders.phase), where))
   end
   if #foes > 0 then
     memory.resting = nil
