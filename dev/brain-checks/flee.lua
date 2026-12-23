@@ -78,6 +78,25 @@ do
   expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run"), "no way at all: fights here")
   refuse = nil
 end
+-- Dazed or slowed in flight: on the run line, and on the death line.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local o = obs_with({ foe(1) })
+  o.auras, o.run_speed = { { spell = 1604 } }, 3.5
+  flee(o, side)
+  expect(has("(dazed, slowed)"), "dazed and slowed on the run line", said[1])
+  memory.stats = { deaths = 0 }
+  o.tick, o.dead, o.ghost, o.errands, o.party = 110, true, false, {}, {}
+  life.recover(o)
+  expect(has("in flight (dazed, slowed)"), "and on the death line")
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local p = obs_with({ foe(1) }) p.run_speed = 7
+  flee(p, side)
+  expect(not has("slowed") and not has("dazed"), "at full speed: no mark")
+end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()
 local o = obs_with({})
