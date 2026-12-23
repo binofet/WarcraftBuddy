@@ -254,6 +254,14 @@ end
 -- One at a time: the smallest first, a boss last; the one under way until it is dead.
 local function kill_order(foes)
   local now = find(foes, memory.target)
+  local most
+  for _, u in ipairs(foes) do
+    if data.together[u.entry] and (not most or u.health > most.health or u.health == most.health and u.guid < most.guid) then most = u end
+  end
+  if most then
+    if now and data.together[now.entry] and now.health > most.health - most.max_health * 0.08 then return now end
+    return most
+  end
   if now and not (is_boss(now.entry) and #foes > 1) then return now end
   local best
   for _, u in ipairs(foes) do

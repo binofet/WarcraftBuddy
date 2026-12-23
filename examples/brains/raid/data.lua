@@ -21,6 +21,10 @@ end
 M.healers = {}
 for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end
 
+-- Those that stand up again unless the whole pack falls within about ten
+-- seconds: worn down evenly, the healthiest first (Core Hound, five a pack).
+M.together = { [11671] = true }
+
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,

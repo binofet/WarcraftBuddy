@@ -47,7 +47,7 @@ local function look(tick, class, more)
   return o
 end
 local function foe(n, target, max, entry)
-  return { guid = "f13000000000000" .. n, entry = entry or 11671, name = "foe" .. n, hostile = true, dead = false, health = max, max_health = max, distance = 4, bearing = 0,
+  return { guid = "f13000000000000" .. n, entry = entry or 11669, name = "foe" .. n, hostile = true, dead = false, health = max, max_health = max, distance = 4, bearing = 0,
            x = 1003, y = -900, z = -180, unit_flags = 0x80000, power_type = 1, max_power = 0, power = 0, target = target, level = 61, class = 0, moving = false }
 end
 local data = nil
@@ -98,11 +98,25 @@ expect(memory.target == b.guid, "the smallest is killed first, the boss last", m
 local orders = told.malmir
 expect(orders and string.find(orders, "maldan=" .. boss.guid, 1, true), "and the others are told", orders)
 
+-- Core hounds stand up again unless they fall together: worn down evenly.
+memory.target = nil
+local one, two = foe(4, ME, 90000, 11671), foe(5, "m2", 90000, 11671)
+one.health = 60000
+for tick = 101, 104 do inside(tick, { one, two }, { in_combat = true }) end
+expect(memory.target == two.guid, "of a pack that rises again the healthiest is hit", memory.target)
+two.health = 57000
+for tick = 105, 106 do inside(tick, { one, two }, { in_combat = true }) end
+expect(memory.target == two.guid, "until it is well below the next", memory.target)
+two.health = 50000
+for tick = 107, 108 do inside(tick, { one, two }, { in_combat = true }) end
+expect(memory.target == one.guid, "then the next", memory.target)
+for tick = 109, 112 do inside(tick, {}, {}) end
+
 -- A person plays along: invited, what it holds is left to it, and taken off it when it is nearly dead.
 did = {}
 on_input("guest visitor")
 wb.roster = function() return { raid = true, members = members } end
-for tick = 101, 125 do inside(tick, { boss, a, b }, { in_combat = true }) end
+for tick = 113, 125 do inside(tick, { boss, a, b }, { in_combat = true }) end
 local invited = false
 for tick = 126, 200 do inside(tick, {}, {}) invited = invited or done("invite", "Visitor") ~= nil end
 expect(invited, "the guest is invited")
