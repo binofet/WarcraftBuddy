@@ -1093,6 +1093,17 @@ do
   n, m = at("Vendan", 1, g.stand.x, g.stand.y, "vendan")
   look = was
   expect(m and (m[1] == g.rim[1][2].x and m[2] == g.rim[1][2].y or m[1] == g.rim[1][3].x), "refused for range, on along the rim", m and m[1])
+  -- Before he can be struck the second tank is on its way up already.
+  follower("Vendan", 1, {})
+  for tick = 1, 30 do
+    memory.now = tick / 4
+    local b = foe(3, nil, 1000000, 11502)
+    b.x, b.y, b.z, b.distance, b.hostile = 838.3, -831.5, -232.2, 33, false
+    on_message("maldan", "rs pull 409 838.3 -864.5 -229 " .. b.guid .. " 838.3 -864.5 -229 838.3 -864.5 -229 m1 none")
+    decide(look(tick, 1, { x = 838, y = -864, z = -229, units = { b } }))
+  end
+  m = done("move")
+  expect(m and m[1] == g.rim[2][1].x, "the second tank goes to its side before he wakes", m and m[1])
   n, m = at("Maltok", 8, 840, -815, "vendan")
   expect(m and math.sqrt((m[1] - 838.3) ^ 2 + (m[2] + 831.5) ^ 2) > 30 and m[2] < -831.5 + 1, "a mage goes out of his wrath, to where there is ground", m and m[1] .. " " .. m[2])
   n, m = at("Malmir", 5, 840, -815, "vendan")

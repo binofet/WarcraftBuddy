@@ -1514,6 +1514,16 @@ local function call_out(obs, stop)
   local t = memory.call
   if not t or t.boss ~= stop.boss or obs.tick < t.at then t = { boss = stop.boss, at = obs.tick, tries = 0 } memory.call = t end
   if t.chosen and obs.tick - t.chosen < 480 then                        -- he comes: two minutes
+    -- He is there, though nobody can strike him yet: up to him now, for with
+    -- nobody at him his first blow is 6,000.
+    for _, u in ipairs(obs.units) do
+      if u.entry == stop.boss and not u.dead and stop.rooted then
+        memory.anchor, memory.behind = stop.wait, stop.wait
+        memory.pulling, memory.target = u.guid, u.guid
+        say(obs, string.format("%s is here, %.0f yards: his tanks go up", stop.name, u.distance))
+        return set_phase(obs, "pull")
+      end
+    end
     if stop.wait and not near(obs, stop.wait, 4) then set_phase(obs, "walk") go(obs, stop.wait) return true end
     set_phase(obs, "ready")
     if obs.moving then stand(obs) end
@@ -1923,6 +1933,15 @@ local function follow(obs, foes)
   end
   if o.phase == "pull" or o.phase == "fight" then
     if o.phase == "pull" and specials(obs, foes) then return end
+    if o.phase == "pull" and role == "tank" and second(obs, data.leader) == me then
+      for _, u in ipairs(obs.units) do
+        local s = is_boss(u.entry)
+        if s and s.rooted and not u.dead then
+          if not go_up(obs, u, s, true) and u.hostile then wb.attack(u.guid) end
+          return
+        end
+      end
+    end
     if role == "healer" and mend(obs, o) then return end
     local p = post(obs, o)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
