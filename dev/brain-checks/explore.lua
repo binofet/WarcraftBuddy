@@ -45,4 +45,10 @@ for i = 1, 60 do
   end
 end
 expect(among > 0, "at level 5 they are fair ground", among)
+-- "Going" without a step: after two seconds that cell is given up, another chosen.
+obs.level, q.cells, q.look = 2, {}, nil
+quest.explore(obs, function() return "going" end, { x = 0, y = 0 }, 200)
+local first = q.look and q.look.key
+for t = 1, 10 do obs.tick = obs.tick + 1 quest.explore(obs, function() return "going" end, { x = 0, y = 0 }, 200) end
+expect(first and q.cells[first] and q.look and q.look.key ~= first, "standing while 'going': the cell given up, another chosen", first)
 if bad > 0 then error(bad .. " wrong") end

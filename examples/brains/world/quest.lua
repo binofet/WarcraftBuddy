@@ -319,6 +319,8 @@ local function accept(obs, npc, id)
   wb.log("taking quest " .. id)
   wb.quest_accept(npc, id)
   q.from[id] = here(obs)
+  q.taken = q.taken or {}
+  q.taken[id] = obs.tick
   q.asked = q.asked or {}
   q.asked[id] = (q.asked[id] or 0) + 1
 end
@@ -370,7 +372,15 @@ local function acceptable(obs, id, level)
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
   if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
   if level and level > 0 and level <= obs.level - 6 then return false end     -- Grey: next to nothing.
-  return not level or level <= obs.level + 3
+  if level and level > obs.level + 3 then return false end
+  -- Work all over 1,500 yd off: make_room would drop it within the minute
+  -- (eighteen taken and dropped in hw's hour to 14:07, 23 Dec).
+  if M.work_far and M.work_far(obs, id) then
+    q.far_said = q.far_said or {}
+    if not q.far_said[id] then q.far_said[id] = true wb.log("not taking quest " .. id .. ": its work lies over 1,500 yd off") end
+    return false
+  end
+  return true
 end
 
 -- One quest giver, one step a tick: walk up, greet, do one thing, greet again.
@@ -699,6 +709,10 @@ function M.explore(obs, go, anchor, limit, once)
       wb.stop()
       state = "stuck"
     end
+    -- "Going" without a step for two seconds: no way there from here (Duntok,
+    -- 27, stood two minutes on a ledge by Sun Rock searching for quest 1221).
+    goal.still = state == "going" and not obs.moving and (goal.still or 0) + 1 or 0
+    if goal.still > 8 then state = "stuck" end
     if state == "going" then return true end
     if state == "stuck" then q.cells[key] = obs.tick end
     -- Refused at once, several in a row: the ground here is closed (see M.step).
@@ -856,6 +870,23 @@ local function places(obs, quest, add)
     end
   end
   if not known then marked(quest, false, add) end
+end
+
+-- An offered quest whose work, as far as we know it, all lies over 1,500 yd
+-- off on this map (or on another). Unknown work is not far.
+function M.work_far(obs, id)
+  local facts = wb.quest(id)
+  if not facts or not facts.needs or #facts.needs == 0 then return false end
+  local pseudo = { id = id, objectives = {} }
+  for _, n in ipairs(facts.needs) do
+    pseudo.objectives[#pseudo.objectives + 1] = { kind = n.kind == "object" and "gameobject" or n.kind, id = n.target, done = false }
+  end
+  local placed, near = false, false
+  places(obs, pseudo, function(map, x, y)
+    placed = true
+    if map == obs.map and math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) <= 1500 then near = true end
+  end)
+  return placed and not near
 end
 
 -- A quest that has gone nowhere for twenty minutes is put aside for an hour.
@@ -1651,7 +1682,8 @@ local function make_room(obs, q)
   local why = "of another map"
   if not pick then
     for _, quest in ipairs(obs.quests) do
-      if not quest.complete and not quest.failed and not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
+      local fresh = q.taken and q.taken[quest.id] and obs.tick >= q.taken[quest.id] and obs.tick - q.taken[quest.id] < 3600
+      if not quest.complete and not quest.failed and not fresh and not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
         local facts = wb.quest(quest.id)
         local level = facts and facts.level or 0
         local grey = level > 0 and level <= obs.level - 6
