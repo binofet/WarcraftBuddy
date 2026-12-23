@@ -802,26 +802,35 @@ end
 
 -- A quest that has gone nowhere for twenty minutes is put aside for an hour.
 -- What killed our own other characters, from their kept files (wb.kept(name)):
--- quest id to the highest level at which one died there twice. Read again
--- every five minutes.
+-- quest id to the highest level at which one died there twice. One sibling's
+-- file a tick at most, each again after five minutes (a parse costs about
+-- 0.6 ms; all nine in one tick was the cost Tirion measured).
 local function kin_fatal(obs)
   local q = store()
-  if q.kin and q.kin.dread and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
-  local fatal, dread, many = {}, {}, {}
+  q.kin_of = q.kin_of or {}
   local family = include("errands").family or {}
-  if wb.kept then
+  if wb.kept and (not q.kin or obs.tick ~= q.kin.at) then
     for _, name in ipairs(family) do
-      if name ~= wb.name then
+      local seen = q.kin_of[name]
+      if name ~= wb.name and (not seen or obs.tick - seen.at >= 1200) then
         local k = wb.kept(name)
-        for id, f in pairs(k and k.quest and k.quest.fatal or {}) do
-          if (f.times or 0) >= 2 then
-            if not fatal[id] or f.level > fatal[id] then fatal[id] = f.level end
-            many[id] = (many[id] or 0) + 1
-          end
-        end
-        for entry, d in pairs(k and k.quest and k.quest.dread or {}) do dread[entry] = d end
+        local quest = k and k.quest or {}
+        q.kin_of[name] = { at = obs.tick, fatal = quest.fatal or {}, dread = quest.dread or {} }
+        q.kin = nil
+        break
       end
     end
+  end
+  if q.kin and q.kin.dread then return q.kin.fatal, q.kin.dread end
+  local fatal, dread, many = {}, {}, {}
+  for name, seen in pairs(q.kin_of) do
+    for id, f in pairs(seen.fatal) do
+      if (f.times or 0) >= 2 then
+        if not fatal[id] or f.level > fatal[id] then fatal[id] = f.level end
+        many[id] = (many[id] or 0) + 1
+      end
+    end
+    for entry, d in pairs(seen.dread) do dread[entry] = d end
   end
   -- Two of us or more: four levels more for the rest (Northwatch, quest 891,
   -- killed Dundan and Dunfay at 19 and 20, then Duntok, Dunhil and Dundan at 22).
@@ -1491,12 +1500,16 @@ function M.save(obs)
   -- At most four places a creature, rounded: the kept file holds 256 KB.
   local spots = {}
   for entry, list in pairs(q.spots) do
+    -- Not what has gone grey for us: it is worth nothing now (the spots were
+    -- most of each kept file).
+    if (list.level or 0) > obs.level - 5 - math.floor(obs.level / 10) then
     local few = { name = list.name, level = list.level }
     for i = 1, math.min(4, #list) do
       local p = list[i]
       few[i] = { map = p.map, x = math.floor(p.x), y = math.floor(p.y), z = math.floor(p.z or 0) }
     end
     spots[entry] = few
+    end
   end
   -- Falls as ours: travel.lua's old refused, refused_at and pass stay out.
   local falls = {}
