@@ -581,7 +581,11 @@ local function choose(obs, kinds, room)
       if unit.dynamic_flags % 16 >= TAPPED_BY_OTHER and unit.dynamic_flags % 16 < 8 then score = score + 60 end
       local load = weight(obs, unit)
       for _, other in ipairs(obs.units) do
-        if other.hostile and not other.dead and other.guid ~= unit.guid and not other.is_player and
+        -- Its own faction comes to its help hostile to us or not (Dunbel, 18,
+        -- pulled one Grimtotem Mercenary at 27 yd and three more of its camp,
+        -- 7 and 8 yd from it, came within 11 s: dead twice in five minutes).
+        local kin = other.faction ~= nil and other.faction == unit.faction
+        if (other.hostile or kin) and not other.dead and other.guid ~= unit.guid and not other.is_player and
            apart(other, unit) < (room or 25) then
           score = score + 30                   -- Two at once is what kills at these levels.
           -- Within 12 yards it comes along (all ten aw deaths 19:52 to 20:12 were
