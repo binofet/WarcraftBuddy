@@ -479,6 +479,8 @@ end
 -- (dga, Stockade 12:18-12:19: one drunk at 19%, then a refused press every
 -- three seconds, each said as drunk.)
 local function potion_answer(obs)
+  -- Memory outlives a reload: #279 kept a tick number here, this keeps a table.
+  if type(memory.mana_pot) ~= "table" then memory.mana_pot = nil end
   local p = memory.mana_pot
   if not p then return end
   if not obs.in_combat then p.held = nil end
