@@ -65,6 +65,8 @@ local WORLD = { [0] = true, [1] = true, [530] = true, [571] = true }
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 M.defends = false
+M.about = nil                   -- Published beside our entry, e.g. { town = "Innkeeper Shay", keen = true } (watch.lua reads it)
+M.watching = false              -- On watch (watch.lua): offers past the five-minute rest, and counts as nearest
 local last                      -- The latest observation, for messages between ticks.
 
 local function store()
@@ -97,16 +99,19 @@ local function scan(obs, s)
   if not (rawget(wb, "kept_list") and rawget(wb, "kept")) then return end
   local p = s.scan
   if not p then
-    local due = not s.read_at or obs.tick - s.read_at > DIRECTORY or obs.tick < s.read_at
+    -- A roster with towns (#208) is read only once everyone has had two minutes to publish
+    -- theirs; until then there is none (watch.lua stands nobody on watch without one).
+    if s.roster_v ~= 2 then s.roster_v, s.roster, s.read_at = 2, nil, obs.tick - DIRECTORY + 480 end
+    local due = obs.tick - s.read_at > DIRECTORY or obs.tick < s.read_at
     if not due then return end
     s.read_at = obs.tick
-    p = { names = wb.kept_list() or {}, i = 0, dir = {}, mine = side(obs.race) }
+    p = { names = wb.kept_list() or {}, i = 0, dir = {}, roster = {}, mine = side(obs.race) }
     s.scan = p
   end
   p.i = p.i + 1
   local name = p.names[p.i]
   if name == nil then
-    s.dir, s.scan = p.dir, nil
+    s.dir, s.roster, s.scan = p.dir, p.roster, nil
     return
   end
   if name ~= me() then
@@ -116,6 +121,9 @@ local function scan(obs, s)
     if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
     local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
     if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
+    if r and r.faction == p.mine and r.town then
+      p.roster[#p.roster + 1] = { name = name, town = r.town, keen = r.keen == true, map = r.map }
+    end
   end
 end
 
@@ -125,6 +133,7 @@ local function publish(obs, s)
   if s.published and obs.tick - s.published < 240 and obs.tick >= s.published then return end
   s.published = obs.tick
   local entry = { faction = side(obs.race), level = obs.level, map = obs.map, defends = M.defends == true }
+  for k, v in pairs(M.about or {}) do entry[k] = v end
   if rawget(wb, "keep_shared") and rawget(wb, "kept_shared") then   -- What others read: the small file.
     local shared = wb.kept_shared() or {}
     shared.rally = entry
@@ -158,7 +167,10 @@ local function call(obs, s)
   local c = s.call
   local rate, left = losing(obs, s)
   if c and c.picking and obs.tick - c.sent >= OFFERS then
-    table.sort(c.offers, function(a, b) return a.yards < b.yards end)
+    -- Who can be there in time comes first, a watcher before others; then the nearest.
+    local function timely(o) return left < math.huge and (o.seconds or o.yards / 7) <= left or left == math.huge and o.yards <= NEAR_ENOUGH end
+    local function rank(o) return timely(o) and (o.watch and 0 or 1) or 2 end
+    table.sort(c.offers, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end return a.yards < b.yards end)
     c.chosen = {}
     local count, levels = 1, obs.level              -- The caller counts on its own side.
     for i = 1, math.min(c.need, #c.offers) do
@@ -168,8 +180,7 @@ local function call(obs, s)
     local refuge = M.refuge and M.refuge(obs)
     -- In time? The nearest against the time the caller has left (measured), else against 150 yd.
     local first = c.offers[1]
-    local in_time = first and (left < math.huge and (first.seconds or first.yards / 7) <= left
-                               or left == math.huge and first.yards <= NEAR_ENOUGH)
+    local in_time = first and timely(first)
     c.why = string.format("nearest %s, %s left", first and string.format("%.0f yd/%.0f s", first.yards, first.seconds or first.yards / 7) or "none",
       left < math.huge and string.format("%.0f s", left) or "no loss")
     if #c.chosen > 0 and count >= c.foes and levels >= c.total and in_time then
@@ -241,7 +252,8 @@ local function free(obs, s)
   if not M.defends or obs.dead or obs.ghost or obs.in_combat or not WORLD[obs.map] then return false end
   if obs.health < 0.6 * obs.max_health then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- Resurrection Sickness
-  if s.answer or (s.answered_at and obs.tick - s.answered_at < ANSWER_EVERY and obs.tick >= s.answered_at) then return false end
+  if s.answer then return false end
+  if not M.watching and s.answered_at and obs.tick - s.answered_at < ANSWER_EVERY and obs.tick >= s.answered_at then return false end
   for _, m in ipairs(obs.party or {}) do
     if m.name and wb.is_ours and not wb.is_ours(m.name) then return false end    -- a person's party: theirs
   end
@@ -263,13 +275,13 @@ function M.heard(peer, text)
     s.offer = { id = id, peer = peer, map = map, x = x, y = y, at = obs.tick }
     s.stat.offered = s.stat.offered + 1
     local speed = math.max(obs.run_speed or 7, 7)
-    wb.tell(peer, string.format("rally coming %s %.0f %d %.0f", id, yards, obs.level, yards / speed + 2))
+    wb.tell(peer, string.format("rally coming %s %.0f %d %.0f%s", id, yards, obs.level, yards / speed + 2, M.watching and " w" or ""))
   elseif word == "coming" then
     local c = s.call
     if c and c.id == id and c.picking then
-      local yards, level, seconds = string.match(text, "^rally coming %S+ (%S+) ?(%d*) ?(%S*)")
+      local yards, level, seconds = string.match(text, "^rally coming %S+ (%S+) ?(%d*) ?([%d.]*)")
       c.offers[#c.offers + 1] = { name = peer, yards = tonumber(yards) or REACH, level = tonumber(level) or 0,
-                                  seconds = tonumber(seconds) }
+                                  seconds = tonumber(seconds), watch = string.match(text, " w$") ~= nil }
     end
   elseif (word == "you" or word == "meet") and obs then
     local o = s.offer
@@ -352,6 +364,17 @@ local function answer(obs, s)
   a.quiet = a.quiet or obs.tick
   if obs.tick - a.quiet > QUIET then finish("won") end
   return false
+end
+
+-- Our faction's characters that published a town, ourselves included (from the last pass of the directory).
+function M.roster(obs)
+  local s, list = store(), {}
+  if not s.roster then return nil end            -- Not read yet.
+  for _, r in ipairs(s.roster or {}) do list[#list + 1] = r end
+  if M.about and M.about.town then
+    list[#list + 1] = { name = me(), town = M.about.town, keen = M.about.keen == true, map = obs and obs.map }
+  end
+  return list
 end
 
 function M.step(obs)

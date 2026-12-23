@@ -1,0 +1,107 @@
+-- The watch (world/watch.lua) and what rally.lua gives it: a rota of 20-minute
+-- shifts per town, the keen ahead; posts toward the enemy; a patrol after five
+-- quiet minutes; enemy players near fought; the hurt let go to eat; watchers'
+-- offers counted first and past the five-minute rest.
+local inc = {}
+local fights, goes = {}, {}
+inc.combat = { fight = function(obs, enemy) fights[#fights + 1] = enemy.guid end }
+inc.travel = { to = function(obs, place) goes[#goes + 1] = place return "going" end }
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said = {}
+local none = function() end
+wb = setmetatable({ name = "Gorgor", log = function(t) said[#said + 1] = t end }, { __index = function() return none end })
+memory = {}
+local watch = include("watch")
+
+-- The rota: three of a town's six on watch each shift, the same three whoever ranks; it turns over.
+local roster = {}
+for i, n in ipairs({ "gorgor", "raktok", "zagdan", "fennus", "barzin", "tarsyn" }) do
+  roster[i] = { name = n, town = "Innkeeper Shay", keen = i <= 2 }
+end
+roster[#roster + 1] = { name = "sordan", town = "Innkeeper Anderson", keen = true }
+local function on(shift) local l = {} for _, r in ipairs(roster) do local k = watch.rank(roster, r.name, r.town, shift) if r.town == "Innkeeper Shay" and k <= 3 then l[#l + 1] = r.name end end return l end
+expect(#on(100) == 3, "three of Tarren Mill's on watch in a shift", #on(100))
+local sets, keen, plain = {}, 0, 0
+for shift = 1, 200 do
+  local l = on(shift)
+  sets[table.concat(l, ",")] = true
+  for _, n in ipairs(l) do if n == "gorgor" or n == "raktok" then keen = keen + 1 else plain = plain + 1 end end
+end
+local kinds = 0 for _ in pairs(sets) do kinds = kinds + 1 end
+expect(kinds >= 5, "the watch turns over from shift to shift", kinds)
+expect(keen / 2 > plain / 4, "soldiers and duelists stand more often than the others", keen .. " vs " .. plain)
+
+-- On watch: to the door post, toward the enemy town.
+local INN = { name = "Innkeeper Shay", map = 0, x = -6, y = -942, z = 57 }
+local rally = { watching = false, roster = function() return roster end }
+local shift = 0
+while watch.rank(roster, "gorgor", INN.name, shift) > 1 do shift = shift + 1 end
+local function at(tick, x, y, extra)
+  local o = { tick = tick, time = shift * 1200 + tick / 4, map = 0, x = x, y = y, z = 57, level = 32, health = 1000, max_health = 1000,
+              power = 100, max_power = 100, power_type = 1, units = {}, dead = false, ghost = false, in_combat = false, moving = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+expect(watch.step(at(1, 300, -800), INN, rally) == true and rally.watching, "the first on watch takes the tick and is marked watching", "")
+local g = goes[#goes]
+local d = math.sqrt((g.x - INN.x) ^ 2 + (g.y - INN.y) ^ 2)
+expect(g and d > 14 and d < 16 and g.x < INN.x, "its post is the door, 15 yd from the innkeeper toward the enemy", g and string.format("%.0f %.0f", g.x, g.y))
+expect(said[#said] == "watch: on at Innkeeper Shay, post 1", "and says so", said[#said])
+-- At the post: it stands; after five quiet minutes it walks the roads round the inn.
+goes = {}
+expect(watch.step(at(2, g.x, g.y), INN, rally) == true and #goes == 0, "at its post it stands", #goes)
+watch.step(at(1 + 1200 + 1, g.x, g.y), INN, rally)
+local p = goes[#goes]
+expect(p and math.sqrt((p.x - INN.x) ^ 2 + (p.y - INN.y) ^ 2) <= 150, "after five quiet minutes it walks the roads within 150 yd", p and p.x)
+-- An enemy player near is fought; one far above it is not.
+local raider = { guid = "r1", is_player = true, hostile = true, dead = false, distance = 20, level = 33 }
+watch.step(at(1300, g.x, g.y, { units = { raider } }), INN, rally)
+expect(fights[#fights] == "r1", "an enemy player within 30 yd is fought", fights[#fights])
+local n = #fights
+watch.step(at(1301, g.x, g.y, { units = { { guid = "r2", is_player = true, hostile = true, dead = false, distance = 20, level = 40 } } }), INN, rally)
+expect(#fights == n, "one 3 or more levels above it is not", #fights)
+expect(string.find(said[#said], "an enemy player of 40 near %(we are 32%): not ours to fight") ~= nil, "and it says so, once", said[#said])
+-- Hurt: life.lua's to eat.
+expect(watch.step(at(1302, g.x, g.y, { health = 500 }), INN, rally) == false, "hurt, it lets life.lua eat first", "")
+-- A town with no watch, or a shift it is not ranked for: off, and says how long it stood.
+expect(watch.step(at(1303, g.x, g.y), { name = "Innkeeper Adegwa", map = 0, x = 0, y = 0, z = 0 }, rally) == false and not rally.watching,
+       "off watch: the day goes on", "")
+expect(string.find(said[#said], "^watch: off at Innkeeper Shay, %d+ min, answered 0") ~= nil, "and the time on watch is logged", said[#said])
+
+-- No roster read yet (just loaded): nobody stands on watch.
+memory.watch = nil
+local norally = { watching = false, roster = function() return nil end }
+expect(watch.step(at(1400, g.x, g.y), INN, norally) == false and not norally.watching, "with no roster read yet, nobody is on watch", "")
+
+-- rally.lua: a watcher offers past the five-minute rest, marked; the caller counts a watcher in time first.
+memory = {}
+local rmod = assert(loadfile(BRAINS .. "/world/rally.lua"))()
+local told = {}
+wb = setmetatable({ name = "Gorgor", log = function(t) said[#said + 1] = t end, tell = function(p, t) told[#told + 1] = t return true end,
+                    kept_list = function() return {} end, kept = function() return {} end },
+                  { __index = function() return none end })
+local o = at(5000, 0, 0, { race = 2, map = 0 })
+rmod.defends, rmod.watching = true, true
+rmod.about = { town = "Innkeeper Shay", keen = true }
+rmod.step(o)
+expect(rmod.roster(o) == nil and memory.rally.read_at == 5000 - 2400 + 480,
+       "just loaded: no roster until a pass two minutes on, once everyone has published a town", memory.rally.read_at)
+memory.rally.answered_at = 4990
+rmod.heard("victim", "rally help victim:9 0 50 0 1 30 30")
+expect(told[#told] and string.find(told[#told], "^rally coming victim:9 50 32 %d+ w$"), "a watcher offers again at once, marked w", told[#told])
+memory.rally = nil
+rmod.watching = false
+rmod.step(o)
+memory.rally.call = { id = "me:1", sent = 4990, need = 1, foes = 1, total = 30, offers = {}, picking = true, arrived = 0 }
+rmod.heard("near", "rally coming me:1 40 32 8")
+rmod.heard("watcher", "rally coming me:1 90 32 15 w")
+told = {}
+rmod.step(at(5000, 0, 0, { race = 2, map = 0, level = 32 }))
+expect(memory.rally.call.chosen and memory.rally.call.chosen[1] == "watcher", "the watcher in time is chosen before a nearer other", memory.rally.call.chosen and memory.rally.call.chosen[1])
+
+if bad > 0 then error(bad .. " wrong") end
