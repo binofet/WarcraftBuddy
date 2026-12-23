@@ -282,7 +282,16 @@ local function choose_sleeper(obs, foes)
   local someone = false
   for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
   if not someone or #foes < 2 then return nil end
+  -- A sheep has no target, so it drops out of the fight's list the moment it
+  -- lands: kept while it stands alive in view. Lost from the list, a new one
+  -- was chosen, and the mage's next Polymorph woke the first: Degzan in the
+  -- Stockade (2026-12-23 09:27) turned two Defias back and forth eight times
+  -- until the party died.
   local now = find(foes, memory.sleeper)
+  if not now and memory.sleeper then
+    local u = find(obs.units, memory.sleeper)
+    if u and not u.dead and u.health > 1 then now = u end
+  end
   if now then
     -- Not asleep after eight seconds: it cannot be done to this one.
     local spelled = false
@@ -830,11 +839,11 @@ local function finish_run(obs)
   local out = {}
   for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
   if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0,
                          r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0),
-                         r.short_rests or 0, r.short_rest_deaths or 0))
+                         r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0))
 end
 
 local function tally(obs)
@@ -981,7 +990,9 @@ local function lead_fight(obs, foes)
       return
     end
   end
-  local target = kill_order(obs, foes)
+  -- Never the sheep: a caster beside the tank scored highest, and a kill
+  -- target that is the sleeper makes the leader choose another one.
+  local target = kill_order(obs, awake(foes, memory.sleeper))
   if target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Coming back with them: walk until we stand where the party waits.
   if memory.phase == "pull" and memory.plan ~= "hold" and memory.anchor and
@@ -990,7 +1001,14 @@ local function lead_fight(obs, foes)
   end
   set_phase(obs, "fight")
   local sleeper = choose_sleeper(obs, foes)
-  if sleeper ~= memory.sleeper then memory.sleeper, memory.changed = sleeper, true end
+  if sleeper ~= memory.sleeper then
+    memory.sleeper, memory.changed = sleeper, true
+    if sleeper then
+      local u = find(obs.units, sleeper)
+      count("sleepers")
+      say(obs, "to sleep: " .. tostring(u and (u.name or u.entry) or sleeper))
+    end
+  end
   gently(obs, foes, sleeper)
   tank_fight(obs, awake(foes, sleeper))
 end
