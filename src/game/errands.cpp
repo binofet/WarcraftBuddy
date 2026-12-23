@@ -52,7 +52,7 @@ const char* errand_kind_name(Errand::Kind kind) {
                                       "bg_join", "bg_enter", "bg_leave", "spirit_queue", "bind",
                                       "mail_list", "mail_send", "mail_take", "mail_delete", "mail_return",
                                       "auction_hello", "auction_list", "auction_mine", "auction_bids",
-                                      "auction_sell", "auction_bid", "auction_cancel"};
+                                      "auction_sell", "auction_bid", "auction_cancel", "gossip_select"};
   static_assert(sizeof(names) / sizeof(names[0]) == kErrandKinds);
   return names[kind < Errand::Kind::count_ ? static_cast<int>(kind) : 0];
 }
@@ -264,6 +264,18 @@ uint64_t Errands::quest_hello(uint64_t npc, uint64_t now_ms) {
   Writer w(8);
   w.u64(npc);
   return post(e, op::CMSG_QUESTGIVER_HELLO, w);
+}
+
+uint64_t Errands::gossip_select(uint64_t npc, uint32_t index, uint64_t now_ms) {
+  Errand& e = begin(Errand::Kind::gossip_select, npc, 0, index, now_ms);
+  if (dialog_.npc != npc || dialog_.closed) {
+    e.note = "no open menu from this creature (quest_hello first)";
+    settle(e, Errand::Stage::failed, now_ms);
+    return e.id;
+  }
+  Writer w(16);
+  w.u64(npc).u32(dialog_.menu).u32(index);
+  return post(e, op::CMSG_GOSSIP_SELECT_OPTION, w);
 }
 
 uint64_t Errands::quest_accept(uint64_t npc, uint32_t quest, uint64_t now_ms) {
@@ -506,17 +518,31 @@ bool Errands::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       Dialog d;
       d.npc = r.u64();
       d.at_ms = now_ms;
-      r.u32(), r.u32();  // Menu and text ids.
+      d.menu = r.u32();
+      r.u32();  // Text id.
       uint32_t options = r.u32();
       if (options > 64) return true;
       for (uint32_t i = 0; i < options; ++i) {
-        r.u32(), r.u8(), r.u8(), r.u32();
-        r.cstr(), r.cstr();
+        GossipOption o;
+        o.index = r.u32();
+        o.icon = r.u8();
+        o.coded = r.u8() != 0;
+        r.u32();  // Money asked for.
+        o.text = std::string(r.cstr());
+        r.cstr();  // Confirmation text.
+        d.options.push_back(std::move(o));
       }
       if (!read_quests(r, r.u32(), &d.quests)) return true;
       Errand* e = pending(Errand::Kind::quest_hello, d.npc);
+      Errand* chosen = pending(Errand::Kind::gossip_select, d.npc);
       dialog_ = std::move(d);
       if (e) e->count = static_cast<uint32_t>(dialog_.quests.size()), settle(*e, Errand::Stage::done, now_ms);
+      if (chosen) chosen->note = "next menu shown", settle(*chosen, Errand::Stage::done, now_ms);
+      return true;
+    }
+    case op::SMSG_GOSSIP_COMPLETE: {
+      dialog_.closed = true;
+      if (Errand* chosen = pending(Errand::Kind::gossip_select)) chosen->note = "menu closed", settle(*chosen, Errand::Stage::done, now_ms);
       return true;
     }
     case op::SMSG_QUESTGIVER_QUEST_LIST: {

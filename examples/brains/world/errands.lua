@@ -228,11 +228,27 @@ local function shots(obs)
   return n
 end
 
+-- A quest item no quest in our log asks for, that a trader buys: Small Furry
+-- Paw and Blood Shard drop for anyone. Dunfay (priest 23) carried 40 paws and
+-- 90 shards, 17 of 24 slots, and walked to a trader every minute or two to sell
+-- one new grey; the caller's keep holds every quest item, so it is passed over.
+local function spare_quest_item(obs, item, f)
+  if f.class ~= 12 or (f.sell_price or 0) == 0 then return false end
+  for _, q in ipairs(obs.quests or {}) do
+    for _, o in ipairs(q.objectives or {}) do
+      if o.kind == "item" and o.id == item.entry then return false end
+    end
+  end
+  return true
+end
+
 local function junk(obs, item, keep)
-  if not carried(item) or (item.sell_price or 0) == 0 or (keep and keep[item.entry]) then return false end
+  if not carried(item) or (item.sell_price or 0) == 0 then return false end
   if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
   local f = wb.item(item.entry)
-  if not f or not f.sell_price or f.class == 12 or f.class == 13 or item.quality >= 3 then return false end
+  if not f or not f.sell_price or f.class == 13 or item.quality >= 3 then return false end
+  if f.class == 12 then return spare_quest_item(obs, item, f) end
+  if keep and keep[item.entry] then return false end
   -- Shirts and tabards are for looks and may be a present: never money for us.
   if f.inventory_type == 4 or f.inventory_type == 19 then return false end
   if item.quality == 0 then return true end
@@ -883,6 +899,12 @@ local function trade(obs, job, npc, unit, keep)
       if job.again % 4 ~= 0 then return true end
     else job.again = 0 end
     job.selling, job.sold = item.guid, (job.sold or 0) + 1
+    -- Said, so a sale just before taking the quest that wants it shows in the log.
+    local f = wb.item(item.entry)
+    if f and f.class == 12 then
+      wb.log(string.format("selling quest item %s x%d (item %d): no quest in the log asks for it",
+                           f.name or "?", item.count or 1, item.entry))
+    end
     wb.sell(item.guid)
     return true
   end

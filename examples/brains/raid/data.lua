@@ -1,0 +1,64 @@
+-- Data, not behavior: the raid's people and the raid instances. Positions are
+-- spawn points and area triggers from the game's own tables.
+local instances = include("dungeon/instances")
+local M = {}
+
+-- The raid is the eight fives of dungeon/instances.lua, in the order of
+-- `tanks`: the first tank leads and holds the boss; each tank's five follows.
+M.tanks = { "maldan", "vendan", "hoxdan", "gardan", "tibdan", "sevdan", "nordan", "paxdan" }
+M.leader = M.tanks[1]
+M.need = 35          -- fewer than this and the leader does not go in unless told
+
+M.members, M.role, M.fives = {}, {}, {}
+for i, tank in ipairs(M.tanks) do
+  local five = instances.party_of(tank)
+  M.fives[i] = five
+  for slot, name in ipairs(five or {}) do
+    M.members[#M.members + 1] = name
+    M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
+  end
+end
+M.healers = {}
+for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end
+
+-- Those that stand up again unless the whole pack falls within about ten
+-- seconds: worn down evenly, the healthiest first (Core Hound, five a pack).
+M.together = { [11671] = true }
+
+-- Taken off before any healing: Impending Doom, two thousand after ten seconds
+-- (five fell to it together ten seconds after Lucifron was dead).
+M.deadly = { [19702] = true }
+
+-- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
+-- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
+M.calmed = { [19451] = true }
+
+-- Fire does nothing to these (Flame Imp).
+M.fireproof = { [11669] = true }
+
+-- Worn against fire by whoever carries them: item, slot. And the potion drunk
+-- when a big fire pack or a fire boss is on us.
+M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
+M.fire_potion = 13457
+
+M.instances = {
+  mc = {
+    name = "Molten Core", map = 409,
+    -- Nearly all that hurts here is fire (Fire Nova, 500 to everyone near an
+    -- imp): this one keeps the raid's fire resistance up.
+    aura = { hoxmir = "Fire Resistance Aura" },
+    -- Trigger 3529, the window beside Lothos Riftwaker inside Blackrock
+    -- Mountain. We cannot take it: the walkable ground ends 22 yards short and
+    -- the last step is a jump (five stood there, 23 Dec 2026 09:08).
+    outside = { map = 0, door = { x = -7512.2, y = -1034.8, z = 177.2 }, meet = { x = -7538.5, y = -1063.5, z = 181.0 } },
+    -- Trigger 2886, the Molten Bridge at the far end of Blackrock Depths,
+    -- twenty yards across: whoever is near it walks in.
+    bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 } },
+    exit = { x = 1115.2, y = -463.0, z = -95.0 },
+    stops = {
+      { boss = 12118, name = "Lucifron", x = 1037.0, y = -986.3, z = -181.5 },
+      { boss = 11982, name = "Magmadar", fire = true, fears = true, x = 1144.6, y = -1020.5, z = -185.7 },
+    },
+  },
+}
+return M

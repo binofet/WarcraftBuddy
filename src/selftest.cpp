@@ -592,7 +592,7 @@ static void test_auras_and_combat() {
         !world.find(wolf)->aura(3333) && world.stats().decode_errors == errors_before + 1);
 
   Writer swing;
-  swing.u32(2);
+  swing.u32(0x202);
   packed(swing, 7);
   packed(swing, wolf);
   swing.u32(13).u32(0xffffffff).u8(1);
@@ -600,14 +600,14 @@ static void test_auras_and_combat() {
   Writer heal;
   packed(heal, 7);
   packed(heal, 9);
-  heal.u32(635).u32(50).u32(20).u32(0).u8(0).u8(0);
+  heal.u32(635).u32(50).u32(20).u32(0).u8(1).u8(0);
   CHECK(world.apply_combat(op::SMSG_SPELLHEALLOG, heal, 4100));
   {
     Writer dot, hot, mana;   // A damage tick, a heal tick, and a mana gain that is neither.
     packed(dot, wolf), packed(dot, 9);
     dot.u32(172).u32(1).u32(3).u32(40).u32(0xffffffff).u32(32).u32(0).u32(0).u8(0);
     packed(hot, 7), packed(hot, 9);
-    hot.u32(139).u32(1).u32(8).u32(30).u32(12).u32(0).u8(0);
+    hot.u32(139).u32(1).u32(8).u32(30).u32(12).u32(0).u8(1);
     packed(mana, 7), packed(mana, 9);
     mana.u32(1454).u32(1).u32(24).u32(0).u32(55);
     World periodic;
@@ -617,13 +617,23 @@ static void test_auras_and_combat() {
     const auto& ticks = periodic.combat_log();
     CHECK(ticks.size() == 2 && ticks[0].kind == CombatEvent::spell_damage && ticks[0].source == 9 &&
           ticks[0].target == wolf && ticks[0].spell == 172 && ticks[0].amount == 40 && ticks[0].over == 0);
+    CHECK(!ticks[0].critical && ticks[1].critical);
     CHECK(ticks[1].kind == CombatEvent::heal && ticks[1].target == 7 && ticks[1].amount == 30 && ticks[1].over == 12);
   }
   const auto& log = world.combat_log();
   CHECK(log.size() == 2 && log[0].kind == CombatEvent::melee && log[0].source == 7 &&
         log[0].target == wolf && log[0].amount == 13 && log[0].over == 0);
+  CHECK(log[0].critical && log[1].critical);
   CHECK(log[1].kind == CombatEvent::heal && log[1].source == 9 && log[1].target == 7 &&
         log[1].spell == 635 && log[1].amount == 50 && log[1].over == 20);
+  for (uint32_t flags : {0u, 2u}) {
+    Writer spell;
+    packed(spell, wolf);
+    packed(spell, 7);
+    spell.u32(172).u32(40).u32(0).u8(32).u32(0).u32(0).u8(0).u8(0).u32(0).u32(flags).u8(0);
+    CHECK(world.apply_combat(op::SMSG_SPELLNONMELEEDAMAGELOG, spell, 4400));
+    CHECK(world.combat_log().back().critical == (flags != 0));
+  }
 }
 
 static void test_brain() {
@@ -1420,6 +1430,14 @@ static void test_items_and_quests() {
   CHECK(errands.handle(op::SMSG_GOSSIP_MESSAGE, menu, 10050) && last().stage == Stage::done && last().count == 2);
   CHECK(errands.dialog().npc == npc && errands.dialog().quests.size() == 2 &&
         errands.dialog().quests[0].id == 783 && errands.dialog().quests[0].icon == 2);
+  // The menu's talk option: chosen by index with the menu id echoed, done when the server closes the menu.
+  CHECK(errands.dialog().menu == 0 && errands.dialog().options.size() == 1 && errands.dialog().options[0].text == "Let me browse.");
+  errands.gossip_select(npc, 0, 10060);
+  CHECK(sent.back().opcode == op::CMSG_GOSSIP_SELECT_OPTION && sent.back().body.size() == 16 && last().pending());
+  CHECK(errands.handle(op::SMSG_GOSSIP_COMPLETE, Writer(), 10070) && last().stage == Stage::done && last().note == "menu closed");
+  errands.gossip_select(npc, 0, 10080);
+  CHECK(last().stage == Stage::failed);  // The menu is closed: nothing is sent.
+  CHECK(sent.back().opcode == op::CMSG_GOSSIP_SELECT_OPTION);
   errands.quest_accept(npc, 783, 10100);
   CHECK(sent.back().opcode == op::CMSG_QUESTGIVER_ACCEPT_QUEST && sent.back().body.size() == 16 && last().pending());
   CHECK(change_object(world, me, {{static_cast<uint16_t>(field::PLAYER_QUEST_LOG + 5), 783}}));
@@ -1681,7 +1699,7 @@ static void test_post() {
   const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
-        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 31 &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 32 &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.

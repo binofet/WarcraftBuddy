@@ -5,12 +5,15 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "base/log.h"
@@ -149,37 +152,51 @@ std::string field(const std::string& status, const std::string& key) {
   return status.substr(at, status.find('\n', at) - at);
 }
 
-int ps() {
+// Every running character's reply to one command, asked 32 at a time: one
+// after another took over a minute with 2,000 characters on a busy machine.
+std::vector<std::string> ask_all(const std::string& command) {
   std::string dir_path = bus::default_runtime_dir();
-  DIR* dir = opendir(dir_path.c_str());
-  if (!dir) return 0;
+  std::vector<std::string> names;
+  if (DIR* dir = opendir(dir_path.c_str())) {
+    while (dirent* entry = readdir(dir)) {
+      std::string name = entry->d_name;
+      if (name.size() > 5 && name.compare(name.size() - 5, 5, ".sock") == 0) names.push_back(name);
+    }
+    closedir(dir);
+  }
+  std::vector<std::string> replies(names.size());
+  std::atomic<size_t> next{0};
+  std::vector<std::thread> workers;
+  for (size_t w = 0; w < std::min<size_t>(32, names.size()); ++w)
+    workers.emplace_back([&] {
+      for (size_t i = next++; i < names.size(); i = next++) {
+        std::string reply, error;
+        if (bus_ctl(dir_path + "/" + names[i], command, 1000, &reply, &error)) replies[i] = std::move(reply);
+      }
+    });
+  for (std::thread& t : workers) t.join();
+  return replies;
+}
+
+int ps() {
   printf("%-14s %-15s %-5s %-13s %-6s %-8s %s\n", "CHARACTER", "STATE", "LEVEL", "CLASS", "MAP",
          "RSS_KB", "LATENCY_MS");
-  while (dirent* entry = readdir(dir)) {
-    std::string name = entry->d_name;
-    if (name.size() <= 5 || name.compare(name.size() - 5, 5, ".sock") != 0) continue;
-    std::string reply, error;
-    if (!bus_ctl(dir_path + "/" + name, "status", 1000, &reply, &error)) continue;
+  for (const std::string& reply : ask_all("status")) {
+    if (reply.empty()) continue;
     printf("%-14s %-15s %-5s %-13s %-6s %-8s %s\n", field(reply, "character").c_str(),
            field(reply, "state").c_str(), field(reply, "level").c_str(),
            field(reply, "class").c_str(), field(reply, "map").c_str(),
            field(reply, "rss_kb").c_str(), field(reply, "latency_ms").c_str());
   }
-  closedir(dir);
   return 0;
 }
 
 // One JSON object per running character, a line each: what a spectator
 // director needs to pick cameras. Numbers stay numbers; the rest are strings.
 int discover() {
-  std::string dir_path = bus::default_runtime_dir();
-  DIR* dir = opendir(dir_path.c_str());
-  if (!dir) return 0;
-  while (dirent* entry = readdir(dir)) {
-    std::string name = entry->d_name;
-    if (name.size() <= 5 || name.compare(name.size() - 5, 5, ".sock") != 0) continue;
-    std::string reply, error;
-    if (!bus_ctl(dir_path + "/" + name, "discover", 1000, &reply, &error)) continue;
+  std::vector<std::string> replies = ask_all("discover");
+  for (const std::string& reply : replies) {
+    if (reply.empty()) continue;
     std::string out = "{";
     size_t at = 0;
     while (at < reply.size()) {
@@ -207,7 +224,6 @@ int discover() {
     }
     printf("%s}\n", out.c_str());
   }
-  closedir(dir);
   return 0;
 }
 

@@ -2042,6 +2042,7 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return 1;
     }
     case brain::kQuestHello: return errands_.quest_hello(a.guid, Loop::clock_ms());
+    case brain::kGossipSelect: return errands_.gossip_select(a.guid, a.spell, Loop::clock_ms());
     case brain::kQuestAccept: return errands_.quest_accept(a.guid, a.spell, Loop::clock_ms());
     case brain::kQuestTurnIn:
       return errands_.quest_turn_in(a.guid, a.spell, static_cast<uint32_t>(a.param > 0 ? a.param : 0), Loop::clock_ms());
@@ -2615,6 +2616,9 @@ std::string Character::dialog_text() {
   const Dialog& d = errands_.dialog();
   if (!d.npc) return "no quest giver has answered yet (quest hello <guid>)\n";
   std::string out = strf("quest giver %llx\n", static_cast<unsigned long long>(d.npc));
+  for (const GossipOption& o : d.options)
+    out += strf("  option %u: %s%s\n", o.index, o.text.c_str(), o.coded ? " (wants typed text)" : "");
+  if (d.closed) out += "  menu closed\n";
   for (const DialogQuest& q : d.quests)
     out += strf("  quest %u %s (level %d)%s\n", q.id, q.title.c_str(), q.level, q.icon == 2 ? " on offer" : "");
   if (d.detail_quest) out += strf("  offers quest %u %s: %s\n", d.detail_quest, d.detail_title.c_str(), d.detail_objectives.c_str());
@@ -2941,11 +2945,11 @@ std::string Character::combat_text(size_t count) {
   std::string out;
   for (size_t i = log.size() > count ? log.size() - count : 0; i < log.size(); ++i) {
     const CombatEvent& e = log[i];
-    out += strf("%5.1f s ago  %-5s %llx -> %llx  %s%samount %u%s\n",
+    out += strf("%5.1f s ago  %-5s %llx -> %llx  %s%samount %u%s%s\n",
                 static_cast<double>(now - e.at_ms) / 1000.0, kinds[e.kind],
                 static_cast<unsigned long long>(e.source), static_cast<unsigned long long>(e.target),
                 e.spell ? spell_label(e.spell).c_str() : "", e.spell ? "  " : "", e.amount,
-                e.over ? strf(" (over %u)", e.over).c_str() : "");
+                e.over ? strf(" (over %u)", e.over).c_str() : "", e.critical ? " critical" : "");
   }
   return out.empty() ? "no combat yet\n" : out;
 }
@@ -3430,11 +3434,12 @@ std::string Character::ctl(std::string_view command) {
     uint64_t guid = 0;
     std::string_view w(what);
     bool ok = n >= 2 && parse_guid(guid_text, &guid) &&
-              (w == "hello" || ((w == "accept" || w == "turnin") && n >= 3));
-    if (!ok) return "usage: quest hello <guid> | quest accept <guid> <quest id> | quest turnin <guid> <quest id> [reward]\n";
+              (w == "hello" || ((w == "accept" || w == "turnin" || w == "option") && n >= 3));
+    if (!ok) return "usage: quest hello <guid> | quest accept <guid> <quest id> | quest turnin <guid> <quest id> [reward] | quest option <guid> <index>\n";
     if (state_ != State::in_world) return "not in world\n";
     uint64_t now = Loop::clock_ms();
     uint64_t id = w == "hello" ? errands_.quest_hello(guid, now)
+                  : w == "option" ? errands_.gossip_select(guid, quest, now)
                   : w == "accept" ? errands_.quest_accept(guid, quest, now)
                                   : errands_.quest_turn_in(guid, quest, choice, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));

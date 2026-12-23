@@ -228,6 +228,23 @@ expect(victim.memory.rally.call.plan == "run", "help that cannot get there befor
 local why = false
 for _, l in ipairs(said) do if string.find(l, "plan run (nearest 300 yd/45 s, ", 1, true) then why = true end end
 expect(why, "and the call's line says why: the nearest's distance and time, the time left", said[#said])
+-- Help 70 yd away (10 s), the caller with about 12 s left: in time by the raw estimate, but
+-- not within 0.6 of it (callers fall at a median 0.67-0.78 of the estimate): run.
+local function again(yards, t0)
+  victim.memory.rally.call = nil
+  nearer.x, near.x = yards, 2000
+  queue = {}
+  for t = t0, t0 + 8 do tick = t step(victim, { units = one, in_combat = true, health = 1000 - (t - t0) * 15 }) end
+  for _, c in pairs(chars) do if c ~= victim then step(c, c ~= nearer and { health = 300 } or nil) end end
+  deliver()
+  for t = t0 + 9, t0 + 18 do tick = t step(victim, { units = one, in_combat = true, health = 1000 - (t - t0) * 15 }) end
+  return victim.memory.rally.call and victim.memory.rally.call.plan
+end
+local p70 = again(70, 6400)
+expect(p70 == "run", "help due in 10 s of about 12 s left: not within the 0.6 margin, run", p70)
+for _, c in pairs(chars) do if c.memory.rally then c.memory.rally.answer = nil c.memory.rally.answered = nil end end
+local p20 = again(20, 6800)
+expect(p20 == "fight", "help due in 3 s of about 12 s left: within the margin, fight", p20)
 
 -- A call made by the code before #190 (memory survives a reload): it ends without an error.
 victim.memory.rally.call = { id = "victim:old", sent = 4000, need = 2, offers = {}, arrived = 0, chosen = { "near" } }

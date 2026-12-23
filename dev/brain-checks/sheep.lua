@@ -21,9 +21,13 @@ wb = setmetatable({
   spellbook = function() return {} end, spell_count = function() return 0 end,
   services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
   creature = function() return { type = 7, rank = 1 } end,   -- elite humanoids
-  combo_points = function() return 0 end,
+  combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
   auras = function(guid) return sheep[guid] and { { spell = 118 } } or {} end,
-  spell = function(id) return id == 118 and { name = "Polymorph" } or nil end,
+  spell = function(id)
+    local names = { [118] = "Polymorph", [122] = "Frost Nova", [1449] = "Arcane Explosion", [837] = "Frostbolt" }
+    return names[id] and { name = names[id], cost = 25, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 1500, range = 30, range_min = 0,
+                           range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+  end,
   move_to = function() return true end, approach = function() return true end,
 }, { __index = function() return none end })
 memory = {}
@@ -75,5 +79,46 @@ expect(kept_ticks > 100, "the sheep stays a sheep", kept_ticks)
 local line
 for _, t in ipairs(said) do if string.find(t, "to sleep: ", 1, true) then line = t end end
 expect(line ~= nil and string.find(line, "Defias", 1, true) ~= nil, "the choice is said: to sleep: <name>", line or table.concat(said, " | "))
+
+-- The mage beside the sheep: no Frost Nova, nor any other blow at all around,
+-- within fifteen yards of it; farther off, nothing held back. (dga, the
+-- Stockade, 10:03: a Frost Nova a second after the Polymorph woke the sheep.)
+local function mage_beside(sheep_yards)
+  said, kept, sheep = {}, nil, {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Degzan"
+  wb.spellbook = function() return { { id = 122, name = "Frost Nova", level = 10 }, { id = 1449, name = "Arcane Explosion", level = 14 },
+                                     { id = 118, name = "Polymorph", level = 8 }, { id = 837, name = "Frostbolt", level = 14 } } end
+  wb.spell_count = function() return 4 end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  memory.woke, memory.inside = "used", true
+  local SHEEP, FOE, LEAD = "F130000600000011", "F130000600000012", "0000000000000401"
+  sheep[SHEEP] = true
+  for tick = 1, 12 do
+    local t = tick + 2000
+    local o = { tick = t, time = t / 4, guid = "0000000000000402", map = 36, x = 0, y = 0, z = 0, facing = 0,
+                health = 700, max_health = 700, power = 600, max_power = 800, power_type = 0, base_mana = 400, level = 25, class = 8,
+                money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
+                in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+    o.units[1] = { guid = SHEEP, entry = 1708, name = "Defias Captive", hostile = true, dead = false, is_player = false, health = 1400, max_health = 1400,
+                   x = sheep_yards, y = 0, z = 0, distance = sheep_yards, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0 }
+    o.units[2] = { guid = FOE, entry = 1707, name = "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 1400, max_health = 1400,
+                   x = 20, y = 0, z = 0, distance = 20, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, target = LEAD }
+    o.units[3] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 20, y = 1, z = 0, distance = 20,
+                   health = 900, max_health = 900 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 3, in_view = true, online = true, distance = 20, x = 20, y = 1, z = 0,
+                   health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st fight 36 20.0 1.0 0.0 %s 20.0 0.0 0.0 %s 0 0", FOE, SHEEP))
+    decide(o)
+  end
+  local shy = memory.shy or {}
+  return shy[122] ~= nil, shy[1449] ~= nil
+end
+local nova, blast = mage_beside(6)
+expect(nova and blast, "the sheep 6 yards off: Frost Nova and Arcane Explosion held back", tostring(nova) .. " " .. tostring(blast))
+nova, blast = mage_beside(25)
+expect(not nova and not blast, "the sheep 25 yards off: nothing held back", tostring(nova) .. " " .. tostring(blast))
 
 if bad > 0 then error("failed: " .. bad) end

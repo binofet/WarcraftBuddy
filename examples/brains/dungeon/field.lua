@@ -207,6 +207,25 @@ function M.shooter(obs, foes, ours)
   end
 end
 
+-- A corner on the way we came: the first crumb between `from` and `to` yards
+-- back that we cannot see from here by the server's own geometry (wb.sight
+-- on a spot). What we pull must come round it to reach us, and close: the
+-- casters among them cannot cast from where they stand. Nil when there is
+-- none, or no geometry to ask.
+function M.corner(obs, from, to)
+  if not wb.sight then return nil end
+  local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(at, trail[i])
+    at = trail[i]
+    if walked > to or asked >= 10 then return nil end
+    if walked >= from then
+      asked = asked + 1
+      if wb.sight(at.x, at.y, at.z) == false then return at end
+    end
+  end
+end
+
 -- A place about `yards` back along our trail, or nil.
 function M.back(obs, yards)
   local trail, from, walked = memory.trail or {}, obs, 0

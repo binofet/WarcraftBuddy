@@ -935,6 +935,11 @@ class LuaBrain final : public Brain {
     return finish(L, a);
   }
   static int l_quest_hello(lua_State* L) { return errand(L, kQuestHello, true, 0, 0); }
+  // wb.gossip_select(npc, index): one of wb.dialog().options, by its index. An errand: done with
+  // note "menu closed" or "next menu shown"; what the choice does is then seen in the world.
+  static int l_gossip_select(lua_State* L) {
+    return errand(L, kGossipSelect, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
+  }
   static int l_quest_accept(lua_State* L) {
     return errand(L, kQuestAccept, true, static_cast<uint32_t>(luaL_checknumber(L, 2)), 0);
   }
@@ -2091,6 +2096,17 @@ class LuaBrain final : public Brain {
       lua_rawseti(L, -2, ++n);
     }
     lua_setfield(L, -2, "quests");
+    lua_createtable(L, static_cast<int>(d.options.size()), 0);
+    n = 0;
+    for (const GossipOption& o : d.options) {
+      lua_createtable(L, 0, 3);
+      set(L, "index", static_cast<double>(o.index));
+      set(L, "text", o.text.c_str());
+      set(L, "coded", o.coded);
+      lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "options");
+    set(L, "closed", d.closed);
     return 1;
   }
   static int l_item(lua_State* L) {  // wb.item(entry) -> facts once the server has described it.
@@ -2538,7 +2554,7 @@ class LuaBrain final : public Brain {
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
         {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
-        {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello},
+        {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},
         {"vendor_items", l_vendor_items}, {"release", l_release}, {"reclaim", l_reclaim},
         {"spirit_healer", l_spirit_healer}, {"spirit_queue", l_spirit_queue}, {"bg_join", l_bg_join},
