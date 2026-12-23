@@ -4,10 +4,11 @@ local N={"Mark of the Wild","Thorns","Moonkin Form","Travel Form","Cat Form","Da
 local ID={} for i,n in ipairs(N) do ID[n]=i end
 local cast={["Ghost Wolf"]=2,Wrath=2,["Lightning Bolt"]=2.5,["Healing Touch"]=3,Regrowth=2,["Lesser Healing Wave"]=1.5,Starfire=3,["Swift Brown Wolf"]=1.5}
 local known,auras,log
+local sky   -- wb.outdoors(): true under the sky, false under a roof, nil when the build or the realm cannot tell
 wb=setmetatable({spell_count=function() return #known end,
  spellbook=function() local t={} for i,n in ipairs(known) do t[i]={id=ID[n],name=n,level=1,passive=false} end return t end,
  spell=function(i) local n=N[i] local m=n=="Swift Brown Wolf" return {name=n,cost=0,cost_percent=1,power_type=0,cast_time=cast[n] or 0,cooldown=n=="Dash" and 180 or 0,range_min=0,range=30,range_friend=40,points={0,m and 100 or 0,0},auras={m and 78 or 0,m and 32 or 0,0},effects={0,0,0},targets={0,0,0}} end,
- cooldown=function(i) return N[i]=="Dash" and auras.Dash and 170 or 0 end, mounted=function() return false end, combo_points=function() return 0 end, uses=function() return {} end,
+ cooldown=function(i) return N[i]=="Dash" and auras.Dash and 170 or 0 end, mounted=function() return false end, outdoors=function() return sky end, combo_points=function() return 0 end, uses=function() return {} end,
  auras=function(g) if g~="me" then return {} end local t={} for n in pairs(auras) do t[#t+1]={spell=ID[n],mine=true,harmful=false} end return t end,
  cast=function(i) log[#log+1]=N[i] end, cancel_aura=function(i) log[#log+1]="cancel "..N[i] auras[N[i]]=nil end, stop=function() log[#log+1]="stop" end,
  log=function(m) print("LOG",m) end},{__index=function() return function() end end})
@@ -18,7 +19,7 @@ local sham={"Ghost Wolf","Water Shield","Lightning Bolt","Lesser Healing Wave","
 local function foe(d) return {guid="foe",hostile=true,is_player=true,health=900,max_health=1000,distance=d,x=d,y=0,z=0,bearing=0} end
 local function mate(p) return {guid="mate",hostile=false,is_player=true,health=1000*p,max_health=1000,distance=20,x=20,y=0,z=0,bearing=0} end
 local function T(title,want,s)
-  inc={} memory=s.memory or {} known=s.known auras={} log={} for _,a in ipairs(s.auras or {}) do auras[a]=true end
+  inc={} memory=s.memory or {} known=s.known auras={} log={} sky=s.sky for _,a in ipairs(s.auras or {}) do auras[a]=true end
   auras["Mark of the Wild"]=true auras["Thorns"]=true auras["Water Shield"]=true
   if s.class==7 then auras["Mark of the Wild"]=nil auras["Thorns"]=nil end
   local class=include("class")
@@ -75,5 +76,13 @@ T("wolf meets an enemy","cancel Ghost Wolf",{class=7,known=sham,auras={"Ghost Wo
 T("wolf arrives","cancel Ghost Wolf",{class=7,known=sham,auras={"Ghost Wolf"},call="rest",moving=false,memory={wolf_since=980}})
 T("wolf just cast, the walk not yet picked up","",{class=7,known={"Ghost Wolf","Lightning Bolt"},auras={"Ghost Wolf"},call="rest",moving=false,far=1900,level=17})
 T("wolf just cast, the route stopped for the cast","",{class=7,known={"Ghost Wolf","Lightning Bolt"},auras={"Ghost Wolf"},call="rest",moving=false,far=0,level=17})
+-- wb.outdoors: the server's own inside/outside answer, known before the press. No refusal is needed to learn of the roof.
+T("the server says roof: no Travel Form, no Dash","",{known=druid,how={carrying=true,remaining=200},sky=false})
+T("the server says roof, Dash known: Cat Form","Cat Form",{known=both,how={carrying=true,remaining=200},sky=false})
+T("the server says sky: Travel Form","Travel Form",{known=druid,how={carrying=true,remaining=200},sky=true})
+T("the server says sky, but it refused a moment ago: its refusal stands","",{known=druid,how={carrying=true,remaining=200},sky=true,memory={roofed=990}})
+T("shaman carrier, the server says roof: no stop, no Ghost Wolf","",{class=7,known=sham,how={carrying=true,remaining=150},sky=false,next=function(o) o.moving=false end})
+T("shaman carrier, the server says sky","stop, Ghost Wolf",{class=7,known=sham,how={carrying=true,remaining=150},sky=true,next=function(o) o.moving=false end})
+T("shaman at 20 under a roof: walks on","",{class=7,known={"Ghost Wolf","Lightning Bolt"},level=20,call="rest",far=150,sky=false,next=function(o) o.moving=false end})
 print("wrong",bad)
 if bad > 0 then error("failed: " .. bad .. " wrong") end

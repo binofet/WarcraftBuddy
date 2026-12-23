@@ -58,6 +58,7 @@ add_library(wbcore STATIC
   src/spectator/spectator.cpp
   src/nav/nav.cpp
   src/nav/terrain.cpp
+  src/nav/vmap.cpp
 )
 target_include_directories(wbcore PUBLIC src)
 target_link_libraries(wbcore PUBLIC OpenSSL::Crypto ZLIB::ZLIB Threads::Threads detour lua51)
