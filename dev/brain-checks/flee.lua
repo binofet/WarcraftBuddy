@@ -17,11 +17,7 @@ local function setup()
   inc, memory, said, approached, moved = {}, { life = {} }, {}, nil, {}
   wb = setmetatable({ name = "Dunbel", log = function(t) said[#said + 1] = t end,
     approach = function(g) approached = g return true end,
-    move_to = function(x, y, z)
-      moved[#moved + 1] = { x = x, y = y }
-      if refuse and refuse(x, y) then return nil, refuse(x, y) == "plan" and "planning: the route is being worked out off the loop; moving when it is ready\n" or "no path: far\n" end
-      return true
-    end },
+    move_to = function(x, y, z) moved[#moved + 1] = { x = x, y = y } return refuse == nil or not refuse(x, y) end },
     { __index = function() return function() end end })
   return include("life")
 end
@@ -64,25 +60,15 @@ do
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
   local o = obs_with({ foe(1) })
   expect(flee(o, side) == true and moved[1] and moved[1].x == 300, "rally says run: moving to the refuge", moved[1] and moved[1].x)
-  o.tick, o.moving = 140, true
+  o.tick, o.moving = 104, true
   flee(o, side)
   expect(#moved == 1, "not asked again while moving", #moved)
+  o.tick = 160
+  flee(o, side)
+  expect(#moved == 1, "nor a minute on, still moving (an ask cancels the route)", #moved)
   o.moving = false
   flee(o, side)
   expect(#moved == 2, "asked again once standing", #moved)
-  -- "planning" is a yes: no step away, no ask again for three seconds.
-  life = setup() flee = life.flee
-  refuse = function(x) return x == 300 and "plan" end
-  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
-  local pl = obs_with({ foe(1) })
-  expect(flee(pl, side) == true and #moved == 1 and has("running to the inn"), "planning: taken as running to the refuge", #moved)
-  pl.tick = 105
-  flee(pl, side)
-  expect(#moved == 1, "the route being planned is not cancelled by a new ask", #moved)
-  pl.tick = 115 flee(pl, side)
-  pl.tick = 130 flee(pl, side)
-  expect(#moved == 3 and moved[3].x > 0 and moved[3].x < 100 and has("running away from them"), "two yeses without a step: away from them", #moved)
-  refuse = nil
   -- No way to the refuge: forty yards away from them (they stand west of us).
   life = setup() flee = life.flee
   refuse = function(x) return x == 300 end
@@ -92,7 +78,7 @@ do
   life = setup() flee = life.flee
   refuse = function() return true end
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
-  expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run") and has("no path: far"), "no way at all: fights here, saying why")
+  expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run"), "no way at all: fights here")
   refuse = nil
   -- A route planned off the loop: nil, "planning: ..." is a yes, not "no way" (Thrall, 23 Dec:
   -- 2,366 of these read as refusals in 15:33-16:13). Not asked again while it is worked out.
@@ -105,6 +91,12 @@ do
   p.tick = p.tick + 6
   flee(p, side)
   expect(asked == 1, "not asked again while the route is worked out (under two seconds)", asked)
+  -- Two planned yeses that never set us moving: the plan failed; the step away.
+  local where = {}
+  wb.move_to = function(x) asked = asked + 1 where[#where + 1] = x return nil, "planning: the route is being worked out off the loop; moving when it is ready" end
+  p.tick = p.tick + 4 flee(p, side)     -- the second ask to the inn
+  p.tick = p.tick + 10 flee(p, side)    -- still standing: away
+  expect(where[#where] and where[#where] > 0 and where[#where] < 100 and has("running away from them"), "two planned yeses without a step: away from them", where[#where])
   -- The client after 1efbb17: true, 2 while planning.
   life = setup() flee = life.flee
   wb.move_to = function() return true, 2 end
@@ -114,7 +106,7 @@ do
   life = setup() flee = life.flee
   wb.move_to = function() return nil, "no path: off the mesh" end
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
-  expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run away from them (no path: off the mesh; away: no path: off the mesh): fighting here"), "a real refusal (to the inn, then away) says why", said[#said])
+  expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run away from them: no path: off the mesh: fighting here"), "a real refusal (to the inn, then away) says why", said[#said])
 end
 -- Dazed or slowed in flight: on the run line, and on the death line.
 do
