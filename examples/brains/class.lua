@@ -223,7 +223,17 @@ local function settle()
       -- No target of ours at all, says the server (a mount on show at a vendor,
       -- a creature that cannot be attacked): class.avoided reports it to the
       -- policy for ten minutes.
-      if last.reason == 12 and on and on ~= obs.guid then
+      -- Not a player, and refused at the press: a player is a bad target for
+      -- a moment (an Ice Block, a Divine Shield, dead mid-cast), and a refusal
+      -- after the cast started says the target changed, not what it is (wsg,
+      -- 22 Dec: 12s were mostly "after it started", and the player was then
+      -- left alone for the rest of the match).
+      local player = false
+      for _, unit in ipairs(obs.units) do
+        if unit.guid == on then player = unit.is_player == true end
+      end
+      if last.reason == 12 and on and on ~= obs.guid then memory.untargetable = { guid = on, tick = obs.tick } end
+      if last.reason == 12 and on and on ~= obs.guid and not player and not last.interrupted then
         memory.avoid = memory.avoid or {}
         memory.avoid[on] = obs.tick + 2400
       end
@@ -468,6 +478,10 @@ function c.cast(name, target, opts)
   local blind = memory.blind
   if unit and blind and blind.guid == unit.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 12 and
      blind.x and (obs.x - blind.x) ^ 2 + (obs.y - blind.y) ^ 2 < 9 then return false end
+  -- The server called it no target of ours a moment ago (an Ice Block, a
+  -- Divine Shield, dead): nothing more at it for two seconds.
+  local bad = memory.untargetable
+  if unit and bad and bad.guid == unit.guid and obs.tick >= bad.tick and obs.tick - bad.tick < 8 then return false end
   -- No line of sight now, by the map: not pressed, and treated as the
   -- server's refusal would be (close in; an enemy we cannot reach is left).
   if unit and c.sees(unit) == false then
