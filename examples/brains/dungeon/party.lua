@@ -1122,7 +1122,9 @@ local function shopping(obs)
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
   local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end
-  if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 300, "d")) end
+  -- Drink within 600 yards of the smith: at Sentinel Hill the innkeeper is 448 off, and the
+  -- Deadmines party bought none from 300 (20:29, Degmir and Degvar short of a run's worth).
+  if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 600, "d")) end
   if string.find(kinds, "a", 1, true) then add(camp.shop_for(obs, place, 300, "a")) add(camp.shop_for_shot(obs, place, 300)) end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
   memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1] }

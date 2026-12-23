@@ -17,6 +17,7 @@ local travel = include("travel")
 local class = include("class")
 local days = include("days")
 local lineage = include("lineage")
+local errands = include("errands")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
 -- The battlegrounds of the 30s, each a module of its lead's (Cairne's
 -- arathi_play.lua, Saurfang's warsong_play.lua); one this tree lacks is left out.
@@ -271,6 +272,49 @@ local function guard_hearth()
 end
 
 -- Fit for a battleground: alive, whole gear, room in the bags.
+-- Resurrection Sickness: three-quarters of our strength gone for up to ten
+-- minutes. life.lua sits it out where it stands, which on Joel's stream looked
+-- like a character stuck at the graveyard. A person walks back to town and
+-- sees to things: so to the inn, the errands there (sell, mend, drink), and
+-- then a wait at the inn. Whatever attacks us on the way is life.lua's to fight.
+local SICKNESS = 15007
+local function sick(obs)
+  for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return true end end
+  return false
+end
+
+local function convalesce(obs, inn)
+  local s = store()
+  if not sick(obs) then s.sick = nil return false end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  for _, unit in ipairs(obs.units) do
+    if unit.targeting_me and unit.hostile and not unit.dead then return false end
+  end
+  if not s.sick then
+    s.sick = { at = obs.tick }
+    wb.log(string.format("resident: sick: home to %s to wait it out, %.0f yd", inn.name or "the inn", apart(obs, inn)))
+  end
+  local c = s.sick
+  if c.no_way then return false end              -- life.lua sits it out where it is, as before.
+  if not c.arrived then
+    local state = travel.to(obs, inn, 25)
+    if state == "going" then return true end
+    if state ~= "there" then
+      c.no_way = true
+      wb.log("resident: sick, and no way home (" .. tostring(state) .. "): waiting here")
+      return false
+    end
+    c.arrived = obs.tick
+  end
+  if errands.step(obs, quest.keep(obs), 900) then return true end
+  if obs.moving then wb.stop() end
+  if not c.told then
+    c.told = true
+    wb.log(string.format("resident: at the inn till the sickness passes (%.0f s on the way)", (obs.tick - c.at) / 4))
+  end
+  return true
+end
+
 local function fit(obs)
   local e = memory.errands
   return not (obs.dead or obs.ghost or memory.bags_full or (e and (e.broken or e.ragged)))
@@ -311,6 +355,7 @@ function decide(obs)
   local inn = town(obs)
   if inn and settle(obs, inn) then return end
   if inn and post(obs, inn) then return end
+  if inn and convalesce(obs, inn) then return end
   if inn and not store().home_done then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return end

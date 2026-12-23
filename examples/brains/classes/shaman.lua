@@ -76,6 +76,7 @@ local function wolf(c)
   if (o.in_combat and not flagged(c)) or c.has("Ghost Wolf") or not c.known("Ghost Wolf") then return false end   -- a carrier is hardly ever out of combat
   local last = o.presses[1]
   if last and last.stage == "failed" and last.reason == 93 and last.spell == c.known("Ghost Wolf") then memory.wolf = nil end   -- under a roof
+  if c.indoors() then memory.wolf = nil return false end   -- the server would refuse it: no press, no standing still for one
   local at = memory.wolf
   if not (at and o.tick >= at and o.tick - at < 16) then
     local rides = c.mount or (c.mount == nil and o.level >= 40)

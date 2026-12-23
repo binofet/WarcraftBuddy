@@ -11,14 +11,14 @@ local function world(pet)
   local names = { [101] = "Call Pet", [102] = "Revive Pet", [103] = "Mend Pet", [104] = "Brown Wolf", [105] = "Auto Shot", [106] = "Tame Beast", [433] = "Food" }
   local book = {}
   for id = 101, 106 do book[#book + 1] = { id = id, name = names[id], level = 10 } end
-  local log, mounted = {}, true
+  local log, mounted, sky = {}, true, nil   -- sky: wb.outdoors(); nil is a build or a realm that cannot tell
   local none = function() return nil end
   wb = setmetatable({
     spell_count = function() return #book end, spellbook = function() return book end,
     spell = function(i) return names[i] and { name = names[i], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = i == 104 and 1500 or 0,
                                               range = i == 105 and 35 or 0, range_friend = 40, range_min = 0,
                                               effects = { 0, 0, 0 }, points = { 0, i == 104 and 60 or 0, 0 }, auras = { i == 104 and 78 or 0, i == 104 and 32 or 0, 0 }, targets = { 0, 0, 0 } } end,
-    cooldown = function() return 0 end, mounted = function() return mounted end, auras = function() return {} end, combo_points = function() return 0 end,
+    cooldown = function() return 0 end, mounted = function() return mounted end, outdoors = function() return sky end, auras = function() return {} end, combo_points = function() return 0 end,
     pet = function() if pet == "stowed" then return (not mounted) and "wolf" or nil end return pet end, companion = function() return nil end, item = function() return nil end,
     dismount = function() log[#log + 1] = "dismount"; mounted = false end,
     cast = function(id) log[#log + 1] = names[id]; if names[id] == "Brown Wolf" then mounted = true end return #log end }, { __index = function() return none end })
@@ -30,7 +30,7 @@ local function world(pet)
              x = 0, y = 0, z = 0, in_combat = false, moving = false, move_remaining = 200, units = {}, items = {}, auras = auras, presses = presses }
   end
   wb.auras = function() return auras end
-  return class, o, log, presses, function(m) mounted = m end, auras
+  return class, o, log, presses, function(m) mounted = m end, auras, function(v) sky = v end
 end
 
 do
@@ -77,5 +77,31 @@ do
   auras[1] = { spell = 433, name = "Food", remaining = 20 }
   for t = 1, 40 do class.rest(o(t, 1)) end
   expect(not table.concat(log, ","):find("Brown Wolf", 1, true), "eating: no mounting until it is done", table.concat(log, ","))
+end
+do
+  -- wb.outdoors is the server's own inside/outside rule: under a roof the mount is not pressed at
+  -- all, so there is no refusal (93) to hear; out from under it the mount is pressed at once,
+  -- with no 30 yards or five minutes to wait out.
+  local class, o, log, _, set, _, weather = world("wolf")
+  set(false)
+  weather(false)
+  for t = 1, 40 do class.rest(o(t, 1)) end
+  expect(#log == 0, "under a roof by the server's word: the mount is not pressed", table.concat(log, ","))
+  weather(true)
+  class.rest(o(41, 1))
+  class.rest(o(42, 1))
+  expect(table.concat(log, ","):find("Brown Wolf", 1, true) ~= nil, "under the sky again: mounts at once", table.concat(log, ","))
+end
+do
+  -- Where the server says sky and still refuses (93), the old memory holds: not asked again on the spot.
+  local class, o, log, presses, set, _, weather = world("wolf")
+  set(false)
+  weather(true)
+  class.rest(o(1, 1))
+  class.rest(o(2, 1))
+  local first = #log
+  presses[1] = { id = first, spell = 104, stage = "failed", reason = 93, age = 0 }
+  for t = 3, 60 do class.rest(o(t, 1)) end
+  expect(first >= 1 and #log == first, "refused all the same (93): not pressed again where it stands", table.concat(log, ","))
 end
 if bad > 0 then error("failed: " .. bad) end

@@ -8,6 +8,7 @@ local HOLDS = { [900] = { 12, 0, 0 }, [901] = { 27, 0, 0 }, [902] = { 7, 0, 0 } 
 local function run(class_id, kit, how)
   inc, memory = {}, {}
   local names, book, pressed = {}, {}, {}
+  local last
   for i, name in ipairs(kit) do names[100 + i] = name; book[i] = { id = 100 + i, name = name, level = 10 } end
   local none = function() return true end
   wb = setmetatable({
@@ -21,7 +22,11 @@ local function run(class_id, kit, how)
     cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
     auras = function(g) if g == "me" and how.hold then return { { spell = how.hold, harmful = true } } end return {} end,
     item = function() return nil end, channeling = function() return false end, attack = function() end, combo_points = function() return 0 end,
-    cast = function(id) pressed[#pressed + 1] = names[id] return #pressed end },
+    cast = function(id)
+      pressed[#pressed + 1] = names[id]
+      last = how.answer and { id = #pressed, spell = id, stage = "failed", reason = how.answer } or nil
+      return #pressed
+    end },
     { __index = function() return none end })
   local class = include("class")
   for t = 1, 8 do
@@ -29,7 +34,7 @@ local function run(class_id, kit, how)
                   targeting_me = true, target = "me", moving = false, is_player = true, level = 60 }
     class.fight({ guid = "me", class = class_id, tick = t, time = t / 4, level = 60, health = 900, max_health = 1000, dead = how.dead or false,
                   power = 500, max_power = 1000, power_type = how.rage and 1 or 0, base_mana = 1000, x = 0, y = 0, z = 0, in_combat = true,
-                  attack_target = "foe", units = { foe }, auras = {}, presses = {}, items = {} }, foe)
+                  attack_target = "foe", units = { foe }, auras = {}, presses = { last }, items = {} }, foe)
   end
   return table.concat(pressed, ", ")
 end
@@ -46,4 +51,7 @@ p = run(8, { "Frostbolt" }, { hold = 901 })
 expect(p == "", "a silenced mage: no Frostbolt", p)
 p = run(8, { "Frostbolt" }, { dead = true })
 expect(p == "", "a dead mage: no press", p)
+-- Locked out of the school (a Kick): every spell answers "not ready" (67).
+p = run(5, { "Smite", "Mind Blast", "Holy Fire" }, { answer = 67 })
+expect(select(2, p:gsub(",", "")) <= 1, "a priest locked out: at most two presses in two seconds, not one a tick", p)
 if bad > 0 then error("failed: " .. bad) end

@@ -39,6 +39,7 @@ extern "C" {
 #include "spectator/spectator.h"
 #include "nav/nav.h"
 #include "nav/terrain.h"
+#include "nav/vmap.h"
 #include "net/tcp.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -2498,6 +2499,112 @@ static void test_nav() {
 // WB_BENCH=1 build/wb_selftest: what one brain tick costs with a busy view.
 // Writes a small recording whose every value is known, and reads it back. With `keep` the file
 // stays there, for tools/record/check.py to hold the Python reader to the same values.
+// The server's inside/outside rule over its own vmaps. Needs the realm's data: vmaps/ and
+// maps/ beside the mmaps WB_NAV_DIR names, and WB_DBC_DIR.
+static void test_outdoors() {
+  using namespace brain;
+  const char* nav = getenv("WB_NAV_DIR");
+  const char* dbc = getenv("WB_DBC_DIR");
+  struct stat st {};
+  if (!nav || !*nav || !dbc || stat((std::string(nav) + "/../vmaps/000.vmtree").c_str(), &st) != 0) {
+    printf("outdoors: skipped (set WB_NAV_DIR and WB_DBC_DIR; vmaps/ and maps/ sit beside the mmaps)\n");
+    return;
+  }
+  std::string data = std::string(nav) + "/..";
+  using Clock = std::chrono::steady_clock;
+  auto micros = [](Clock::time_point since) {
+    return static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - since).count()) / 1000.0;
+  };
+  auto resident_kb = [] {   // In all, and the part that is file pages shared with every other process.
+    long pages = 0, shared = 0, ignore = 0;
+    FILE* f = fopen("/proc/self/statm", "r");
+    if (f && fscanf(f, "%ld %ld %ld", &ignore, &pages, &shared) != 3) pages = shared = 0;
+    if (f) fclose(f);
+    long kb = sysconf(_SC_PAGESIZE) / 1024;
+    return std::pair<long, long>{pages * kb, shared * kb};
+  };
+  struct Spot {
+    const char* what;
+    uint32_t map;
+    float x, y, z;
+    bool outdoors;
+  };
+  const Spot spots[] = {
+      {"Warsong Gulch midfield", 489, 1227, 1476, 307.5f, true},
+      // The flag stands on a dais 0.6 yd above the room's floor: a yard above it is in the room.
+      {"Alliance flag room", 489, 1540, 1481, 353, false},
+      {"Horde flag room", 489, 916, 1434, 346, false},
+      {"Blackrock Depths", 230, 592, 25, -72, false},
+      {"Elwynn Forest", 0, -9449, 64, 56.1f, true},
+      {"Stormwind trade district", 0, -8833, 628, 94, true},
+      {"Stormwind auction house", 0, -8816, 660, 98.5f, false},
+      {"Lion's Pride Inn, Goldshire", 0, -9462.66f, 16.19f, 57.2f, false},
+      // Every room of Ironforge, the Undercity and Orgrimmar's Drag is marked outside in
+      // WMOAreaTable.dbc: a mount works there, as it does in the game.
+      {"Ironforge", 0, -4918, -940, 502, true},
+      {"Undercity", 0, 1586, 240, -52, true},
+      {"Orgrimmar", 1, 1629, -4373, 31.5f, true},
+      {"Dalaran streets", 571, 5804, 624, 648, true},
+  };
+  uint32_t last_map = ~0u;
+  for (const Spot& spot : spots) {
+    auto before = resident_kb();
+    auto start = Clock::now();
+    bool known = false;
+    OutdoorsInfo info;
+    bool out = outdoors(data, dbc, spot.map, spot.x, spot.y, spot.z, &known, &info);
+    double first = micros(start);
+    auto after = resident_kb();
+    start = Clock::now();
+    for (int i = 0; i < 1000; ++i) outdoors(data, dbc, spot.map, spot.x, spot.y, spot.z, nullptr);
+    double again = micros(start) / 1000.0;
+    CHECK(known && out == spot.outdoors);
+    printf("outdoors: %-28s %s%s\n          first %.0f us%s, then %.2f us; +%ld kB resident, %ld kB of it shared file pages\n", spot.what,
+           outdoors_text(info).c_str(), known && out == spot.outdoors ? "" : "   <-- NOT AS EXPECTED", first,
+           spot.map != last_map ? " (opens the map)" : "", again, after.first - before.first, after.second - before.second);
+    last_map = spot.map;
+  }
+  bool known = true;
+  // Under the floor of the flag room there is no room: the terrain's area decides, as on the server.
+  CHECK(outdoors(data, dbc, 489, 1540, 1481, 345, &known) && known);
+  // High above a roof is still that building's room below; far above everything is open sky.
+  CHECK(outdoors(data, dbc, 0, -9449, 64, 5000, &known) && known);
+  // A map the realm has no data for at all, and data that is not there: not known, never a guess.
+  CHECK(outdoors(data, dbc, 99999, 0, 0, 0, &known) && known);   // No tree, no terrain: nothing to be inside of.
+  CHECK(outdoors("/nonexistent", dbc, 0, -9449, 64, 56, &known) && !known);
+  CHECK(outdoors(data, "/nonexistent", 0, -9449, 64, 56, &known) && !known);
+  CHECK(outdoors(data, dbc, 0, std::nanf(""), 64, 56, &known) && !known);
+
+  // Through a policy: our own spot, a given one, and nil when the data is missing.
+  std::string dir = "/tmp/wb-selftest-outdoors-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) assert(wb.outdoors() == false) assert(wb.outdoors(-9449, 64, 56.1) == true) "
+             "assert(wb.outdoors(1, 2) == false) assert(wb.outdoors(0, 0, -7777) == nil) wb.cast(116, 'f130000123000001', 1) end");
+  BookView book;
+  book.outdoors = [&](const Vec3* at) {
+    Vec3 p = at ? *at : Vec3{-8816, 660, 98.5f};   // We stand in the auction house.
+    if (p.z == -7777) return -1;
+    bool sure = false;
+    bool out = outdoors(data, dbc, 0, p.x, p.y, p.z, &sure);
+    return sure ? (out ? 1 : 0) : -1;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o;
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 static void test_recorder(const char* keep = nullptr) {
   using namespace brain;
   const uint64_t me = 7, wolf = 0xF130000123000001ull, pet = 0xF140000123000009ull;
@@ -2879,6 +2986,7 @@ int main() {
   test_recorder();
   test_advice();
   test_nav();
+  test_outdoors();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;

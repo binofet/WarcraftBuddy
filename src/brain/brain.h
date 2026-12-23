@@ -105,6 +105,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::vector<uint32_t>()> known;
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
+  // Would the server call that spot on our map (null: where we stand) outdoors: 1 yes, 0 no,
+  // -1 when the realm's vmaps are not at hand. Mounts and travel forms are refused indoors.
+  std::function<int(const Vec3*)> outdoors;
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
   std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
   std::function<std::vector<TransportView>()> transports;
