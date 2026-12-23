@@ -19,6 +19,7 @@ local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
 local rally = include("rally")
+local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
 -- The battlegrounds of the 30s, each a module of its lead's (Cairne's
 -- arathi_play.lua, Saurfang's warsong_play.lua); one this tree lacks is left out.
@@ -398,9 +399,13 @@ function decide(obs)
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
   rally.defends = true
   rally.refuge = rally.refuge or function(o) return town(o) end
+  local inn = town(obs)
+  if inn and not (rally.about and rally.about.town == inn.name) then   -- For the watch's rota (watch.lua).
+    local t = days.temperament(obs.guid)
+    rally.about = { town = inn.name, keen = t.name == "soldier" or t.name == "duelist" }
+  end
   if rally.step(obs) then return end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
-  local inn = town(obs)
   if inn and settle(obs, inn) then return end
   if inn and post(obs, inn) then return end
   if inn and convalesce(obs, inn) then return end
@@ -408,6 +413,8 @@ function decide(obs)
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return end
   end
+  -- On watch this shift: at the inn door or on the road, answering calls first.
+  if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return end
   if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
 end
