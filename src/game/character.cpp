@@ -18,6 +18,7 @@
 #include "base/log.h"
 #include "nav/nav.h"
 #include "nav/terrain.h"
+#include "nav/vmap.h"
 #include "net/opcodes.h"
 
 namespace wb {
@@ -1461,6 +1462,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
+  };
+  book_view_.outdoors = [this](const Vec3* at) {
+    if (config_.nav_dir.empty() || (!at && !mover_.placed())) return -1;
+    Vec3 p = at ? *at : mover_.position();
+    bool known = false;
+    bool out = outdoors(config_.nav_dir + "/..", config_.dbc_dir, self_.map, p.x, p.y, p.z, &known);
+    return known ? (out ? 1 : 0) : -1;
   };
   book_view_.channel = [this](uint64_t guid) {
     const Entity* e = world_.find(guid ? guid : self_.guid);
@@ -2971,6 +2979,16 @@ std::string Character::ctl(std::string_view command) {
       out += path.substr(slash + 1, path.size() - slash - 6) + "\n";
     }
     return out.empty() ? "no peers\n" : out;
+  }
+  if (verb == "outdoors") {   // outdoors [x y z]: would the server let us mount there (here, with no point)?
+    Vec3 p = mover_.position();
+    int given = sscanf(std::string(rest).c_str(), "%f %f %f", &p.x, &p.y, &p.z);
+    if (given != 3 && !rest.empty()) return "usage: outdoors [<x> <y> <z>]\n";
+    if (given != 3 && !mover_.placed()) return "not in the world\n";
+    if (config_.nav_dir.empty()) return "no navigation data (set nav_dir)\n";
+    OutdoorsInfo info;
+    outdoors(config_.nav_dir + "/..", config_.dbc_dir, self_.map, p.x, p.y, p.z, nullptr, &info);
+    return strf("map %u (%.2f, %.2f, %.2f): ", self_.map, p.x, p.y, p.z) + outdoors_text(info) + "\n";
   }
   if (verb == "goto" || verb == "path") {
     Vec3 goal;

@@ -71,6 +71,11 @@ local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
 -- A build from before mounts has neither call; such a character never rides.
 local is_mounted = wb.mounted or function() return false end
+-- Under a roof by the server's own reckoning: wb.outdoors reads the realm's vmaps with the
+-- rule the server applies to every outdoors-only spell, so a mount or a travel form asked for
+-- here would be refused (reason 93). False where that is not known: a build without
+-- wb.outdoors, or vmaps not at hand. Then the refusal itself is the only teacher, in settle().
+local function roofed() return wb.outdoors ~= nil and wb.outdoors() == false end
 
 -- Down from the saddle, and no mounting again for thirty seconds: time to
 -- eat, drink or call the pet before the next ride.
@@ -174,9 +179,12 @@ local function settle()
         memory.fails[last.spell] = n
         wait = math.min(8 * 2 ^ n, 1200)
       end
-      -- Only outdoors (93): a mount or a travel form under a roof. Asking again
-      -- every two seconds is the refusal a watcher hears over and over. Not
-      -- again until we are 30 yards from here, or five minutes have gone.
+      -- Only outdoors (93): a mount or a travel form under a roof. roofed() keeps
+      -- those presses from being made at all; this is what is left for a build
+      -- or a realm where it cannot tell, and for a spot where the server knows
+      -- better (a building that is a game object). Asking again every two
+      -- seconds is the refusal a watcher hears over and over: not again until
+      -- we are 30 yards from here, or five minutes have gone.
       if last.reason == 93 then
         wait = 1200
         memory.roof = memory.roof or { spells = {} }
@@ -238,6 +246,7 @@ local function begin(o, e)
   c.dist = e and e.distance or 999
   c.moving = o.moving
   c.mount = mount or false   -- the riding spell this character knows, if any
+  c.indoors = roofed         -- c.indoors(): the server would refuse an outdoors-only spell here
   settle()
 end
 
@@ -899,6 +908,8 @@ local function mount_up()
   if memory.unsaddled and obs.tick >= memory.unsaddled and obs.tick - memory.unsaddled < 120 then return false end
   -- Mounting drops a battleground flag.
   if c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
+  -- Under a roof the server refuses it: no press, and no stopping for one.
+  if roofed() then memory.mounting = nil return false end
   local wanted = memory.mounting and obs.tick >= memory.mounting and obs.tick - memory.mounting < 16
   if not wanted then
     if (obs.move_remaining or 0) < 70 or c.enemies(45) > 0 then return false end

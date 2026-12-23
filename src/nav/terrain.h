@@ -17,4 +17,10 @@ namespace wb {
 // buildings, bridges and caves lie above or below it.
 bool terrain_height(const std::string& maps_dir, uint32_t map, float x, float y, float* z);
 
+// What the server's own grid holds at (x, y): the height it would answer, kNoTerrain in a
+// hole cut for a cave mouth or where the grid has no heights, and the area id painted there
+// (0 when none). False where there is no grid file at all.
+constexpr float kNoTerrain = -100000.0f;
+bool terrain_cell(const std::string& maps_dir, uint32_t map, float x, float y, float* height, uint16_t* area);
+
 }  // namespace wb

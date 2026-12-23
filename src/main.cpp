@@ -5,6 +5,7 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +20,7 @@
 #include "game/config.h"
 #include "data/transports.h"
 #include "nav/nav.h"
+#include "nav/vmap.h"
 #include "spectator/spectator.h"
 
 using namespace wb;
@@ -37,12 +39,13 @@ int usage() {
         "                            print the character's spectator stream as text\n"
         "  wb dump <recording> [-q]  print a spectator recording, or just its summary\n"
          "  wb route <map> <x y z> <x y z>\n                            an offline route between two points (needs WB_NAV_DIR)\n"
+        "  wb outdoors <map> <x y z>  would the server call that spot outdoors? (needs WB_NAV_DIR, WB_DBC_DIR)\n"
         "  wb transport <entry> [path_ms]\n"
         "                            a boat or zeppelin's loop, its stops and where it is at a time\n"
         "                            (needs WB_DBC_DIR and the tools/transports.py index)\n"
         "  wb ctl <character> <command...>\n"
-        "                            status | world | near | goto | path | approach | stop | face |\n"
-        "                            cast | presses | spells | auras | combat | attack | peers |\n"
+        "                            status | world | near | outdoors | goto | path | approach | stop |\n"
+        "                            face | cast | presses | spells | auras | combat | attack | peers |\n"
         "                            say | party | whisper | tell | quit\n"
         "options: -v (debug log)   environment: WB_RUNTIME_DIR\n",
         stderr);
@@ -328,6 +331,28 @@ int main(int argc, char** argv) {
            path.length, path.points.size(), end.x, end.y, end.z,
            std::sqrt((end.x - to.x) * (end.x - to.x) + (end.y - to.y) * (end.y - to.y) + (end.z - to.z) * (end.z - to.z)));
     return 0;
+  }
+  if (verb == "outdoors" && args.size() == 4) {
+    // outdoors <map> <x y z>: the server's inside/outside answer for a spot, from its own vmaps; no character needed.
+    const char* dir = getenv("WB_NAV_DIR");
+    const char* dbc = getenv("WB_DBC_DIR");
+    if (!dir) { fprintf(stderr, "set WB_NAV_DIR to the mmaps directory\n"); return 1; }
+    auto f = [&](size_t i) { return static_cast<float>(atof(args[i].c_str())); };
+    wb::OutdoorsInfo info;
+    using Clock = std::chrono::steady_clock;
+    auto micros = [](Clock::time_point a, Clock::time_point b) {
+      return static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count()) / 1000.0;
+    };
+    auto t0 = Clock::now();
+    wb::outdoors(std::string(dir) + "/..", dbc ? dbc : std::string(dir) + "/../dbc", static_cast<uint32_t>(atoi(args[0].c_str())),
+                 f(1), f(2), f(3), nullptr, &info);
+    auto t1 = Clock::now();
+    for (int i = 0; i < 1000; ++i)
+      wb::outdoors(std::string(dir) + "/..", dbc ? dbc : std::string(dir) + "/../dbc", static_cast<uint32_t>(atoi(args[0].c_str())),
+                   f(1), f(2), f(3), nullptr, nullptr);
+    auto t2 = Clock::now();
+    printf("%s\n(first query %.0f us, then %.2f us each)\n", wb::outdoors_text(info).c_str(), micros(t0, t1), micros(t1, t2) / 1000.0);
+    return info.known ? 0 : 2;
   }
   if (verb == "transport" && (args.size() == 1 || args.size() == 2)) {
     // transport <entry> [path_ms]: a scheduled transport's loop from the client's own files, no character needed.
