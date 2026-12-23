@@ -203,12 +203,14 @@ do
 end
 
 -- All healers dead and hardly anyone up: the raid is told to release.
-for tick = 346, 355 do
+-- The word goes out only once no enemy fights the last of us.
+for tick = 346, 365 do
   memory.now = tick / 4
+  if tick == 356 then expect(memory.phase ~= "lost" and (memory.run.wipes or 0) == 0, "no wipe is told while an enemy still fights the last of us", memory.phase) end
   for i, m in ipairs(members) do hear(m.name, 409, 1000, -900, -180, i > 2 and "0 0 1 0" or nil) end
   local o = look(tick, 1, { in_combat = true })
   if data.role[members[1].name] == "healer" then hear(members[1].name, 409, 1000, -900, -180, "0 0 1 0") end
-  o.units = { boss }
+  o.units = tick < 356 and { boss } or {}
   decide(o)
 end
 expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
@@ -1294,6 +1296,18 @@ do
   run(737, 739)
   rg(memory.orb.hand, "rg took", 740) rg(memory.orb.hand, "rg lost 60", 800)
   expect(memory.orb.over and not O.on(), "no egg left: he is fought")
+  -- Dead already: no eggs, nobody there, and the orb refuses three hands.
+  room.at = { x = 0, y = 0, z = 0 }
+  local egg, him = { guid = "e", entry = 177807, x = 0, y = 0, z = 0, ready = true }, { guid = "raz", entry = 12435, dead = false }
+  local function vain(misses, broken, units, objects, x)
+    memory.orb = { misses = misses, broken = broken }
+    return O.vain({ x = x or 0, y = 0, units = units, objects = objects }, room, 12435)
+  end
+  expect(vain(3, {}, {}, {}), "three hands refused, no egg and nobody there: he is dead already")
+  expect(not vain(2, {}, {}, {}), "not after two")
+  expect(not vain(3, {}, { him }, {}), "not while he is there")
+  expect(not vain(3, {}, {}, { egg }), "not while an egg is there")
+  expect(not vain(3, {}, {}, {}, 50), "not from afar")
   rawset(wb, "tell", tell) rawset(wb, "puppet", puppet)
   for _, k in ipairs({ "puppet_move", "puppet_stop", "pet_cast", "use_object" }) do rawset(wb, k, nil) end
 end

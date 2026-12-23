@@ -76,6 +76,17 @@ function M.lead(obs, orb, alive, tell, say, guarded)
   end
 end
 
+-- Three hands refused, not an egg broken, and he is nowhere to be seen: he is
+-- dead already (killed while the leader lay dead, 16:10; we stood 15 minutes).
+function M.vain(obs, orb, boss)
+  local o = memory.orb
+  if not o or o.over or o.took or o.misses < 3 or count(o.broken) > 0 then return false end
+  if (obs.x - orb.at.x) ^ 2 + (obs.y - orb.at.y) ^ 2 > 400 then return false end
+  for _, u in ipairs(obs.units) do if u.entry == boss and not u.dead then return false end end
+  for _, g in ipairs(obs.objects or {}) do if g.entry == EGG and g.ready ~= false then return false end end
+  return true
+end
+
 function M.heard_by_leader(peer, w, orb, tick, say)
   local o = memory.orb
   if not o or o.over then return end

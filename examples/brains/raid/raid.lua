@@ -1748,7 +1748,7 @@ local function lead_inside(obs, foes)
     if obs.moving then stand(obs) end
     return camp.shield(obs) or camp.consume(obs, true) or combat.upkeep(obs)
   end
-  if stop and r.down and r.down[stop.boss] then memory.stop = memory.stop + 1 return end
+  if stop and (r.down and r.down[stop.boss] or stop.orb and memory.orb_done) then memory.stop = memory.stop + 1 return end
   if not stop then
     if not r.done then r.done = true finish(obs, "route done") end
     set_phase(obs, "ready")
@@ -2000,7 +2000,14 @@ local function lead(obs, foes)
   end
   -- Only a try that has begun can be lost: raised one by one afterwards, the
   -- few on their feet are no second wipe (11:37, three told for one).
-  if (memory.begun or memory.fighting) and lost(obs) and memory.phase ~= "wipe" and memory.phase ~= "lost" then
+  -- And not while an enemy still fights the last of us, two minutes at most:
+  -- the word fetches help from outside, which raised us in front of a living
+  -- boss (16:09), and he died to people who had no business being up.
+  local gone = (memory.begun or memory.fighting) and lost(obs) and memory.phase ~= "wipe" and memory.phase ~= "lost"
+  if not gone then memory.lost_at = nil
+  elseif not memory.lost_at or obs.tick < memory.lost_at then memory.lost_at = obs.tick end
+  if gone and (#foes == 0 or obs.tick - memory.lost_at > 480) then
+    memory.lost_at = nil
     count("wipes")
     set_phase(obs, "lost")
     memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil
@@ -2176,6 +2183,14 @@ function decide(obs)
         return h ~= nil and obs.time - h.time < FRESH and obs.time >= h.time and h.map == obs.map and not h.dead and not h.ghost
       end, function(text) for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end end, say, guarded)
     elseif orb.hand(obs, me, egg_stop.orb, go, function(text) wb.tell(data.leader, text) end) then return end
+  end
+  if egg_stop and leading then
+    for _, u in ipairs(obs.units) do if u.entry == egg_stop.boss and not u.dead and u.health > 0 then memory.orb_done = nil end end
+    if orb.vain(obs, egg_stop.orb, egg_stop.boss) then
+      memory.orb, memory.orb_done, memory.anchor, memory.behind = nil, true, nil, nil
+      for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, "ro off") end end
+      say(obs, string.format("%s is gone and so are his eggs: going on", egg_stop.name))
+    end
   end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
   -- Taken from the hand he showed no enemy of ours for 74 seconds, and nobody
