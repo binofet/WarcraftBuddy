@@ -80,6 +80,7 @@ check "skip: a battleground left alone for a while, a match under way played out
 check "watch: a rota per town, posts, patrol, watchers first in a call" "$here/watch.lua"
 check "kin: deadly quests shared in the small file, one sibling a tick" "$here/kin.lua"
 check "flee: three to one, rally says run, a defender stands" "$here/flee.lua"
+check "revive: the healer with three by the body; a spot closed after a death among three" "$here/revive.lua"
 check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
 check "errand deaths: no errand way within 150 yd of one for half an hour" "$here/errand_deaths.lua"
 check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
