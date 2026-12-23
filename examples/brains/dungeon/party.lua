@@ -1765,7 +1765,11 @@ local function lead(obs, foes)
     shop = nil
   end
   -- The tunnels before some doors are as crowded as what lies behind them.
-  if memory.phase ~= "leave" and not memory.reset and (shop or not near(obs, here.outside.meet, 6)) and
+  -- Once all are met and going in, the way from the meeting place to the door
+  -- is walked to its end: Stratholme's is 48 yards, and turning back at six had
+  -- four parties running to and fro before the gate (08:59-09:02).
+  local going_in = memory.phase == "enter" and #foes == 0 and #obs.party > 0 and field.gap(obs, here.outside.meet) < 60
+  if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and
      field.gap(obs, here.outside.meet) < 350 then
     if memory.phase == "travel" or memory.phase == "enter" or memory.phase == "shop" or not memory.phase then set_phase(obs, "ready") end
     return clear(obs, foes, shop or here.outside.meet)

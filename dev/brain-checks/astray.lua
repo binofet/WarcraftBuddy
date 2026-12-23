@@ -33,4 +33,19 @@ expect(not went(brd.outside.door.x), "outside with no group it stays out")
 local lead = { { name = "Hoxdan", guid = "0000000000000685", is_leader = true, online = true, in_view = false, health = 1, max_health = 1, power = 0, max_power = 0, power_type = 1, dead = false } }
 for tick = 171, 200 do step(tick, 0, brd.outside.meet, lead) end
 expect(went(brd.outside.door.x), "and goes in once it is grouped")
+-- The leader on its way from the meeting place to a gate farther than six
+-- yards keeps on to the gate.
+wb.name = "Nordan"
+memory = { shop = false, phase = "enter", since = 200, run = { n = 1 }, heard = {} }
+for k in pairs(inc) do inc[k] = nil end
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+local gate = include("instances").instances.strat.outside
+local four = {}
+for i, n in ipairs({ "Normir", "Nortok", "Norsyn", "Norbel" }) do
+  four[i] = { name = n, guid = "000000000000070" .. i, online = true, in_view = true, health = 900, max_health = 900, power = 100, max_power = 100, power_type = 3, dead = false,
+    distance = 5, x = gate.meet.x, y = gate.meet.y, z = gate.meet.z }
+end
+moves = {}
+for tick = 201, 230 do step(tick, 0, { x = gate.meet.x - 2, y = gate.meet.y - 14, z = gate.meet.z }, four) end
+expect(went(gate.door.x) and not went(gate.meet.x) and memory.phase == "enter", "past the meeting place the leader goes on to the gate", memory.phase)
 if bad > 0 then error("failed: " .. bad) end
