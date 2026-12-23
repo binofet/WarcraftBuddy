@@ -2602,7 +2602,7 @@ static void test_outdoors() {
   std::string error;
   std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
   CHECK(lua != nullptr);
-  Observation o;
+  Observation o{};   // Zeroed: a policy reads its counts.
   if (lua) lua->decide(o, sink);
   CHECK(sink.said == 1);
   unlink((dir + "/policy.lua").c_str());
@@ -2738,7 +2738,7 @@ static void test_sight() {
   std::string error;
   std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
   CHECK(lua != nullptr);
-  Observation o;
+  Observation o{};   // Zeroed: a policy reads its counts.
   if (lua) lua->decide(o, sink);
   CHECK(sink.said == 1);
   unlink((dir + "/policy.lua").c_str());
