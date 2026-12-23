@@ -18,6 +18,7 @@
 --   2. a defender:   "rally coming <id> <yards>"                                     if it may and can
 --   3. the caller:   "rally you <id>" to the nearest few, after two seconds of offers
 --   4. a chosen one rides there, fights the enemy players round the place, and:
+--                    "rally where <id> <map> <x> <y>" from the caller every 20 s while still attacked (it may be running)
 --                    "rally there <id>" on arrival, "rally done <id> <won|left|dead>" at the end
 --
 -- Caps, so the world does not empty and nothing is abandoned:
@@ -40,6 +41,7 @@ local REACH = 800               -- yards a defender rides to a call
 local ANSWER_EVERY = 1200       -- ticks between answers from one defender
 local LEASH = 150               -- yards from the place a defender fights within
 local LONGEST = 720             -- ticks (three minutes) an answer lasts
+local MOVED = 80                -- ticks between "where" from a caller still attacked (20 s)
 local QUIET = 80                -- ticks with no enemy player near the place: done
 local DIRECTORY = 2400          -- ticks between readings of the directory
 local WORLD = { [0] = true, [1] = true, [530] = true, [571] = true }
@@ -123,6 +125,12 @@ local function call(obs, s)
     c.picking = nil
     wb.log(string.format("rally: call %s, %d offered, %d coming: %s", c.id, #c.offers, #c.chosen, table.concat(c.chosen, ", ")))
   end
+  -- Running (life.lua flees toward the guards): where we are now, every 20 s while attacked.
+  if c and c.chosen and #c.chosen > 0 and not obs.dead and not obs.ghost and obs.tick - (c.moved or c.sent) >= MOVED
+     and obs.tick - c.sent < LONGEST and #attackers(obs) > 0 then
+    c.moved = obs.tick
+    tell_all(c.chosen, string.format("rally where %s %d %.0f %.0f", c.id, obs.map, obs.x, obs.y))
+  end
   if c and not c.picking and obs.tick - c.sent > LONGEST + 240 then
     s.call = nil                                   -- Long over: its outcome was told.
   end
@@ -182,6 +190,14 @@ function M.heard(peer, text)
       s.stat.answered = s.stat.answered + 1
       wb.log(string.format("rally: answering %s's call, %.0f yd", o.peer, apart(obs, o)))
     end
+  elseif word == "where" then
+    local a = s.answer
+    local map, x, y = string.match(text, "^rally where %S+ (%d+) (%S+) (%S+)")
+    if a and a.id == id and tonumber(map) == a.map and tonumber(x) and tonumber(y) then
+      local moved = math.sqrt((a.x - tonumber(x)) ^ 2 + (a.y - tonumber(y)) ^ 2)
+      a.x, a.y = tonumber(x), tonumber(y)
+      if moved > 30 then a.arrived = nil end       -- It ran: after it.
+    end
   elseif word == "there" then
     local c = s.call
     if c and c.id == id then c.arrived = c.arrived + 1 end
@@ -224,7 +240,7 @@ local function answer(obs, s)
   end
   if not a.arrived then
     a.arrived = obs.tick
-    wb.tell(a.peer, "rally there " .. a.id)
+    if not a.told_there then a.told_there = true wb.tell(a.peer, "rally there " .. a.id) end
   end
   if enemy then
     a.quiet = nil
@@ -239,12 +255,15 @@ end
 
 function M.step(obs)
   local s = store()
+  s.defending = s.answer ~= nil and true or nil   -- Read by life.lua: a defender on a call does not flee.
   last = obs
   publish(obs, s)
   scan(obs, s)
   call(obs, s)
   if s.offer and obs.tick - s.offer.at > 40 then s.offer = nil end   -- Not chosen.
-  return answer(obs, s)
+  local busy = answer(obs, s)
+  s.defending = s.answer ~= nil and true or nil
+  return busy
 end
 
 function M.report()
