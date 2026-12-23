@@ -975,6 +975,19 @@ local function lead(obs, foes)
     if h.dead and not h.counted then h.counted = true count("deaths") say(obs, h.name .. " is dead")
     elseif not h.dead and not h.ghost then h.counted = nil end
   end
+  -- Down without a try (11:53, between two): no wipe, but a word for whoever
+  -- fetches us: fifteen dead for twenty seconds, told every three minutes.
+  local down = (obs.dead or obs.ghost) and 1 or 0
+  for _, h in ipairs(present(obs)) do if h.dead or h.ghost then down = down + 1 end end
+  if memory.begun or memory.fighting or down < 15 then memory.down_since = nil
+  else
+    memory.down_since = memory.down_since and obs.tick >= memory.down_since and memory.down_since or obs.tick
+    local told = memory.down_told
+    if obs.tick - memory.down_since > 80 and not (told and obs.tick >= told and obs.tick - told < 720) then
+      memory.down_told = obs.tick
+      say(obs, string.format("regroup needed: %d dead, no try begun", down))
+    end
+  end
   -- Only a try that has begun can be lost: raised one by one afterwards, the
   -- few on their feet are no second wipe (11:37, three told for one).
   if (memory.begun or memory.fighting) and lost(obs) and memory.phase ~= "wipe" and memory.phase ~= "lost" then

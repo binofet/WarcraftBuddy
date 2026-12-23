@@ -543,6 +543,24 @@ do
   expect(m and m[1] == 1000, "then he is walked back to his spot", m and m[1])
 end
 
+-- Fifteen dead without a try: said once, and not as a wipe.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  said = {}
+  for tick = 1, 200 do
+    memory.now = tick / 4
+    for i = 2, 22 do on_message(h.members[i], string.format("rh 409 1000 -900 -180 %s %s", i < 20 and "0 0 1 0" or "100 100 0 0", "000000000000000" .. i)) end
+    decide(look(tick, 1))
+  end
+  local n, wipes = 0, 0
+  for _, t in ipairs(said) do
+    if string.find(t, "regroup needed: 18 dead", 1, true) then n = n + 1 end
+    if string.find(t, "wipe", 1, true) then wipes = wipes + 1 end
+  end
+  expect(n == 1 and wipes == 0, "a raid that lies dead before a try asks to be fetched", n .. " " .. wipes)
+end
+
 -- The bridge refuses once: out of the door and in again.
 follower("Malmir", 11, {})
 do
