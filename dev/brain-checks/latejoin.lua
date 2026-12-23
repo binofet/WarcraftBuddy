@@ -92,4 +92,35 @@ expect(joined and string.find(joined, "on arlen", 1, true) and string.find(joine
 expect(memory.run.late_joins == 1 and memory.run.late_fights == 1, "one late joiner, one fight with any",
        tostring(memory.run.late_joins) .. " " .. tostring(memory.run.late_fights) .. " | " .. table.concat(said, " | "))
 
+-- Running: a goblin at 20% going away from all of us is said; one at 20%
+-- chasing a member 57 yards off is not.
+local function chase(away)
+  fresh("Joel") kept = {}
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  local cb = include("combat")
+  cb.fight, cb.upkeep = function() return true end, function() return false end
+  memory.woke, memory.inside, memory.phase = "used", true, "ready"
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  memory.stop, memory.since = 2, 1000
+  for tick = 1, 40 do
+    local o = at_door(tick + 1000)
+    o.x, o.y, o.z, o.in_combat = 900, -100, -60, true
+    for i, m in ipairs(o.party) do
+      m.x, m.y, m.z = 902, -100, -60 o.units[i].x, o.units[i].y, o.units[i].z = 902, -100, -60
+      if m.name == "Rook" and not away then m.x = 955 + tick * 0.5 o.units[i].x = m.x end
+    end
+    o.objects = {}
+    local x = away and (910 + tick) or (957 + tick * 0.5)
+    local g = goblin("F130000000000A03", "Goblin Engineer", x, o.guid, 300)
+    g.moving = true
+    o.units[5] = g
+    decide(o)
+  end
+  for _, t in ipairs(said) do if string.find(t, "running: Goblin Engineer", 1, true) then return true end end
+  return false
+end
+expect(chase(true), "a goblin at 20% going away from all of us: running", "")
+expect(not chase(false), "a goblin at 20% chasing a member far off: not running", "")
+
 if bad > 0 then error("failed: " .. bad) end

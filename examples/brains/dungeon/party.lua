@@ -818,9 +818,19 @@ local function lead_fight(obs, foes)
     end
     memory.fought[unit.guid] = true
     -- One of ours running off at low health may be fetching help: said once.
+    -- Running is going away from all of us: its distance to the nearest of us
+    -- grows by five yards over two seconds (not one chasing a straggler, dgh
+    -- 02:53, a Shambler on Ragbol 57 yards off).
     memory.ran = memory.ran or {}
-    if memory.fighting and unit.moving and unit.max_health > 0 and unit.health < unit.max_health * 0.3 and
-       unit.distance > 12 and not memory.ran[unit.guid] then
+    local nearest = unit.distance
+    for _, m in ipairs(obs.party) do
+      if m.x and not m.dead then nearest = math.min(nearest, field.gap(m, unit)) end
+    end
+    memory.ran_from = memory.ran_from or {}
+    local was = memory.ran_from[unit.guid]
+    if not was or obs.tick - was.tick > 8 then memory.ran_from[unit.guid] = { d = nearest, tick = obs.tick } was = nil end
+    if memory.fighting and was and nearest - was.d >= 5 and unit.max_health > 0 and unit.health < unit.max_health * 0.3 and
+       not memory.ran[unit.guid] then
       memory.ran[unit.guid] = true
       say(obs, string.format("running: %s at %.0f%% health, %.0f yards off, after %.0f s", unit.name or unit.entry,
                              100 * unit.health / unit.max_health, unit.distance, obs.time - memory.fighting))
