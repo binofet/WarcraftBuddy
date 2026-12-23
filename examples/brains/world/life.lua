@@ -87,7 +87,15 @@ local function recover(obs)
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
       if #s.graves > 6 then table.remove(s.graves, 1) end
       -- No combat flag here: the dead are never in combat, so it says nothing.
-      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f", obs.level, obs.map, obs.x, obs.y, obs.z))
+      local fl = s.flight_hurt
+      local flight = ""
+      if fl and obs.tick - fl.at < 40 then
+        local h = {}
+        if fl.dazed then h[#h + 1] = "dazed" end
+        if fl.slowed then h[#h + 1] = "slowed" end
+        flight = " in flight" .. (#h > 0 and (" (" .. table.concat(h, ", ") .. ")") or "")
+      end
+      wb.log(string.format("died at level %d at %d %.0f %.0f %.0f%s", obs.level, obs.map, obs.x, obs.y, obs.z, flight))
     end
     wb.release()
     return
@@ -565,9 +573,20 @@ local function flee(obs, side)
     end
   end
   if not to then return false end
-  if not s.fleeing or obs.tick - s.fleeing > 80 then
-    s.fleeing = obs.tick
-    wb.log(string.format("%s: running to %s, %.0f yd", run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
+  -- Dazed (1604) or slowed below a walker's run speed, for Tirion's join:
+  -- on the run line, and on the death line if we fall in flight.
+  local hurt = {}
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 1604 then hurt[#hurt + 1] = "dazed" break end
+  end
+  if obs.run_speed and obs.run_speed > 0 and obs.run_speed < 6.6 then hurt[#hurt + 1] = "slowed" end
+  local tag = #hurt > 0 and (" (" .. table.concat(hurt, ", ") .. ")") or ""
+  s.flight_hurt = s.flight_hurt and obs.tick - (s.flight_hurt.at or 0) < 120 and s.flight_hurt or { at = obs.tick }
+  for _, h in ipairs(hurt) do s.flight_hurt[h] = true end
+  s.flight_hurt.at = obs.tick
+  if not s.fleeing or obs.tick - s.fleeing > 80 or (tag ~= "" and tag ~= s.flight_tag) then
+    s.fleeing, s.flight_tag = obs.tick, tag
+    wb.log(string.format("%s: running to %s, %.0f yd" .. tag, run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
       or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
