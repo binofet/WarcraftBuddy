@@ -652,6 +652,23 @@ do
   expect(memory.stop == 3 and m and not memory.run.done, "a longer route is walked on", tostring(m and m[1]))
 end
 
+-- A Firesworn near its end: the warrior steps back, the mage finishes it.
+for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
+  for _, part in ipairs({ 0.5, 0.08 }) do
+    follower(who, class, { "Frostbolt" })
+    local struck = 0
+    include("combat").fight = function() struck = struck + 1 end
+    for tick = 1, 12 do
+      memory.now = tick / 4 order("fight", "f130000000000001")
+      local u, v = foe(1, "m1", 40000, 12099), foe(2, "m1", 800000, 12057)
+      u.health = 40000 * part
+      decide(look(tick, class, { in_combat = true, units = { u, v } }))
+    end
+    if class == 1 and part < 0.1 then expect(struck == 0, "a blade leaves what is about to burst", struck)
+    else expect(struck > 0, who .. " strikes it at " .. part, struck) end
+  end
+end
+
 -- A boss in the very pack to be pulled is not waited for (Gehennas, 12:41).
 for _, own in ipairs({ true, false }) do
   follower("Maldan", 1, {})

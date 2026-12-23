@@ -753,6 +753,13 @@ local function fight(obs, foes, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return true
   end
+  -- It bursts as it dies: those with blades step back and spells finish it.
+  if data.apart[target.entry] and (obs.class == 1 or obs.class == 4 or obs.class == 7 and not camp.known("Lightning Bolt")) and
+     target.health < target.max_health * 0.12 then
+    local p = combat.spot(obs, orders.behind, 7)
+    if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+    return true
+  end
   if memory.going then stand(obs) end
   combat.fight(obs, target)
   return true
