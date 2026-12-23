@@ -57,6 +57,19 @@ local function near(obs, place, yards)
   return dx * dx + dy * dy <= yards * yards and math.abs((place.z or obs.z) - obs.z) < 12
 end
 
+-- What we last asked to walk to, whoever asked: a long walk can then say
+-- what it was (dgh 04:33: four members on 1100-yard walks, away from a
+-- leader 90 yards off by path, and nothing said why).
+if not rawget(wb, "raw_move_to") then wb.raw_move_to, wb.raw_approach = wb.move_to, wb.approach end
+wb.move_to = function(x, y, z)
+  memory.asked = string.format("go to %.0f %.0f", x or 0, y or 0)
+  return wb.raw_move_to(x, y, z)
+end
+wb.approach = function(guid, yards)
+  memory.asked = "approach " .. tostring(guid)
+  return wb.raw_approach(guid, yards)
+end
+
 -- Walks to a place. A refusal is reported, at most every ten seconds.
 local function go(obs, place)
   if obs.moving and memory.going == place.x then return end
@@ -1754,6 +1767,68 @@ end
 
 -- ------------------------------------------------------------- following
 
+-- The leader's own way, as we saw it walk: a crumb every four yards.
+local function lead_crumb(obs, leader)
+  local t = memory.lead_trail
+  if not t or t.map ~= obs.map then t = { map = obs.map } memory.lead_trail = t end
+  if not leader or not leader.x then return end
+  local last = t[#t]
+  if not last or (last.x - leader.x) ^ 2 + (last.y - leader.y) ^ 2 >= 16 then
+    t[#t + 1] = { x = leader.x, y = leader.y, z = leader.z }
+    if #t > 80 then table.remove(t, 1) end
+  end
+end
+
+-- The next crumb of the leader's trail to make for: a few past the one
+-- nearest us. Nil when no crumb is within 40 yards.
+local function trail_step(obs)
+  local t = memory.lead_trail or {}
+  local best, bd
+  for i = 1, #t do
+    local d = (t[i].x - obs.x) ^ 2 + (t[i].y - obs.y) ^ 2
+    if not bd or d < bd then best, bd = i, d end
+  end
+  if not best or bd > 1600 then return nil end
+  local j = math.min(best + 3, #t)
+  if near(obs, t[j], 3) and j < #t then j = j + 1 end
+  return t[j]
+end
+
+-- A walk many times longer than the way to the leader goes round, not to
+-- it: stop, and walk the leader's own trail until we are with it (dgh
+-- 04:27-04:34, after Skum: members 36-50 yards off with 1100-1350 yards to
+-- go, out into packs). True while that walk is ours.
+local function trail_guard(obs, foes, st, leader, orders)
+  lead_crumb(obs, leader)
+  local p = orders.phase
+  local free = leader and st and st.map == obs.map and here and obs.map == here.map and #foes == 0 and
+               p ~= "leave" and p ~= "enter" and p ~= "shop" and p ~= "fight" and p ~= "pull" and p ~= "shoot" and p ~= "sap"
+  local t = memory.trailing
+  if t and (not free or leader.distance < 12 or obs.tick - t.since > 160 or obs.tick < t.since) then
+    memory.trailing, t = nil, nil
+  end
+  if not t then
+    local left = obs.move_remaining or 0
+    if not (free and obs.moving and leader.distance > 15 and left > 30 and left > 3 * leader.distance) then return false end
+    if memory.trail_failed and obs.tick >= memory.trail_failed and obs.tick - memory.trail_failed < 40 then return false end
+    local asked = memory.asked or "?"
+    if leader.guid and string.find(asked, leader.guid, 1, true) then asked = "approach the leader" end
+    wb.log(string.format("long way: %.0f yards to go for a leader %.0f yards off (asked: %s); walking the leader's trail",
+                         left, leader.distance, asked))
+    wb.stop()
+    t = { since = obs.tick }
+    memory.trailing = t
+  end
+  local step = trail_step(obs)
+  if not step then
+    wb.log("long way: no crumb of the leader's trail within 40 yards; left to the usual way")
+    memory.trailing, memory.trail_failed = nil, obs.tick
+    return false
+  end
+  go(obs, step)
+  return true
+end
+
 local function follow(obs, foes, role)
   local st = memory.orders
   if st and (obs.time - st.time > 6 or obs.time < st.time) then st = nil end
@@ -1778,6 +1853,7 @@ local function follow(obs, foes, role)
     local where = string.format("; at %.0f %.0f, leader at %.0f %.0f", obs.x, obs.y, leader.x or 0, leader.y or 0)
     wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)%s", leader.distance, doing, tostring(orders.phase), where))
   end
+  if trail_guard(obs, foes, st, leader, orders) then return end
   if #foes > 0 then
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
