@@ -448,9 +448,15 @@ local function hear_frames(obs)
     local unit = m.unit and obs.units[m.unit]
     if m.online and name ~= "" then
       if leading and not h.dead and m.dead and h.map == here.map then count("deaths") end
+      -- Their bags are not ours to see: one short of mana who has not drunk
+      -- for a minute counts as having no water (Arlen in Blackrock Depths).
+      local drinking = m.guid and camp.aura(m.guid, "Drink") and true or false
+      local short = (m.max_power or 0) > 0 and m.power_type == 0 and m.power < m.max_power * 0.9
+      local thirst = (not drinking and short) and (h.thirst or 0) + 1 or 0
       memory.heard[name] = { time = obs.time, map = (m.in_view or not h.map) and obs.map or h.map,
                              role = unit and unit.class and (data.roles[unit.class] == "tank" and "damage" or data.roles[unit.class]) or h.role or "damage",
-                             dead = m.dead, busy = m.guid and camp.aura(m.guid, "Drink") and true or false, close = true, frames = true }
+                             dead = m.dead, busy = drinking, close = true, frames = true, thirst = thirst,
+                             dry = thirst > 240 or (h.dry and short and not drinking) or false }
     end
   end
 end
@@ -505,7 +511,9 @@ local function unready(obs, yards, all, big)
     local covered = memory.guest and h.role == "healer" and member(obs, memory.guest)
     -- Before a big pull everyone's mana is waited for (within the big wait's
     -- two minutes), save a caster with no water at all, which is said.
-    local low = m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * (full and 0.9 or h.role == "healer" and 0.7 or 0.35)
+    -- A healer with no water waits on bare regeneration: before a boss, 80%.
+    local bar = full and (h.role == "healer" and h.dry and 0.8 or 0.9) or h.role == "healer" and 0.7 or 0.35
+    local low = m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * bar
     if low and big and h.role ~= "healer" and h.dry then
       memory.dry_said = memory.dry_said or {}
       if memory.dry_said[name] ~= memory.big_said then
@@ -572,9 +580,9 @@ end
 
 local function finish_run(obs)
   local r = memory.run
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
-                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0))
+                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4))
 end
 
 local function tally(obs)
@@ -930,6 +938,7 @@ local function clear(obs, foes, goal)
     end
     if obs.moving then wb.stop() end
     if camp.consume(obs, boss_near(obs)) then return end
+    if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
     if obs.tick - memory.since > 240 and obs.tick % 120 == 0 then say(obs, "waiting: " .. why) end
     return combat.upkeep(obs)
   end
@@ -954,6 +963,7 @@ local function clear(obs, foes, goal)
       local why = unready(obs, 30, false, true)
       if why then
         memory.big_wait = (memory.big_wait or 0) + 1
+        if string.find(why, "out of mana", 1, true) then count("mana_ticks") end
         memory.waited = obs.tick 
         if memory.big_wait == 1 then say(obs, string.format("waiting before a pull of %d: %s", expect, why)) end
         if memory.big_wait < 480 then
@@ -1014,7 +1024,7 @@ local function clear(obs, foes, goal)
     end
     memory.await = nil
     if stop.boss and not (memory.run.down and memory.run.down[stop.boss]) then return start_seek(obs, stop) end
-    say(obs, string.format("stop %d reached: %s", memory.stop, stop.name))
+    say(obs, string.format("stop %d reached: %s; %.1f minutes waited for mana so far", memory.stop, stop.name, (memory.run.mana_ticks or 0) / 240))
     memory.stop = memory.stop + 1
     return
   end

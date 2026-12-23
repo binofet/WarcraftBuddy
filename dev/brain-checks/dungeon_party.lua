@@ -113,7 +113,7 @@ expect(#told == 1 and told[1] == "ragdan down 3674", "a member who sees a boss d
 -- Joel's warrior leading his four on dungeon/escort.lua in Blackrock Depths:
 -- they say nothing over the bus, so their party frames decide. A pack 25
 -- yards off is pulled only with the healer's mana up and nobody dead.
-local function joel(power, dead, ticks)
+local function joel(power, dead, ticks, boss)
   said, moves = {}, {}
   memory = { shop = false }
   for k in pairs(inc) do inc[k] = nil end
@@ -128,6 +128,10 @@ local function joel(power, dead, ticks)
                   x = 588, y = 25, z = -72, distance = 4, health = 3000, max_health = 3000, unit_flags = 0, auras = {} },
                 { guid = "f130000000000c01", entry = 8891, hostile = true, x = 617, y = 25, z = -72, distance = 25,
                   health = 4000, max_health = 4000, level = 52, unit_flags = 0, auras = {} } }
+    if boss then   -- Houndmaster Grebmar, sixty yards on: a boss near, so rest to the full first
+      o.units[3] = { guid = "f130000000000c02", entry = 9319, hostile = true, x = 652, y = 25, z = -72, distance = 60,
+                     health = 9000, max_health = 9000, level = 52, unit_flags = 0, auras = {} }
+    end
     o.party = { { name = "Arlen", guid = "0000000000000a10", online = true, in_view = true, distance = 4, x = 588, y = 25, z = -72,
                   health = dead and 0 or 3000, max_health = 3000, power = power, max_power = 4000, power_type = 0, dead = dead, unit = 1 } }
     decide(o)
@@ -138,6 +142,17 @@ end
 expect(not joel(1200).pull, "the healer at 30% mana: no pull", "pulled")
 expect(joel(4000).pull, "the healer full: the pack is pulled", "no pull")
 expect(not joel(4000, true).pull, "the healer dead: no pull", "pulled")
+
+-- Before a boss the healer's mana is waited for to 90%; one who has not
+-- drunk for a minute has no water (Arlen in Blackrock Depths, 21 waits on
+-- bare regeneration), and 80% is enough. Drinking, 90% stands.
+expect(not joel(3400, false, 200, true).pull, "a boss near, the healer at 85%: no pull at first", "pulled")
+expect(joel(3400, false, 320, true).pull, "a minute without drinking: 80% will do", "no pull")
+expect(not joel(3000, false, 320, true).pull, "but not under 80%", "pulled")
+wb.auras = function(g) return g == "0000000000000a10" and { { spell = 430 } } or {} end
+wb.spell = function(i) return i == 430 and { name = "Drink", auras = { 0, 0, 0 } } or nil end
+expect(not joel(3400, false, 320, true).pull, "drinking: 90% stands", "pulled")
+wb.auras, wb.spell = nil, nil
 
 -- Sent on by hand: "instance lbrs" makes Lower Blackrock Spire the next run,
 -- and so it stays across a reload.
