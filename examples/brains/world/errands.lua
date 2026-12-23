@@ -516,7 +516,12 @@ local function drink_marks(obs)
   local floor = tonumber(M.drink_floor) or 0
   if floor > 0 and floor + 10 > (ahead or 0) then ahead = floor + 10 end
   if type(memory.water_ahead) ~= "string" then memory.water_ahead = ahead end
-  local full = water.need and water.need(obs) or 20
+  -- water.lua counts no need for a hunter, nor for a druid in a form (power
+  -- not mana): ours still drink, so 20 here, or the floor asked for. Without
+  -- this, needs() said "urgent" and the counter said "enough": Duntok (hunter
+  -- 22) walked to Innkeeper Wiley every few minutes and bought no drink.
+  local full = water.need and water.need(obs) or 0
+  if full == 0 and USES_MANA[obs.class] then full = math.max(20, ahead or 0) end
   return math.max(1, math.floor(full / 2)), full, near
 end
 
@@ -1063,7 +1068,12 @@ function M.step(obs, keep, reach)
         if how ~= "weak" then worth = math.max(worth, REACH[need]) end
       end
       -- A way past where we died at this level is not taken for an errand.
-      local fall = route and travel.past_falls and travel.past_falls(obs, route.points)
+      -- An urgent errand goes past a place of one death all the same: dropping
+      -- the near trader sent Elnbel (18, no food, bags full) to a farther one,
+      -- and it died on the way there.
+      local urgent = false
+      for _, how in pairs(job.wanted) do if how == "urgent" then urgent = true end end
+      local fall = route and travel.past_falls and travel.past_falls(obs, route.points, urgent and 2 or 1)
       if fall then
         wb.log(string.format("errand to %s dropped: the way passes where we died, %.0f %.0f", job.name or job.entry, fall.x, fall.y))
         finish(obs, job, 2400)
@@ -1097,9 +1107,15 @@ function M.step(obs, keep, reach)
   if npc.teaches and job.wanted.train then return take_lesson(obs, job, unit) end
   if (npc.sells or npc.mends) and trade(obs, job, npc, unit, keep) then return true end
   -- Done here. What this one could not give is not asked for again at once.
+  local left = {}
   for need in pairs(job.wanted) do
-    if need ~= "sell" and need ~= "repair" then m.cool[need] = obs.tick + 480 end
+    if need ~= "sell" and need ~= "repair" then
+      m.cool[need] = obs.tick + 480
+      if need == "drink" and stock(obs, "drink") < select(2, drink_marks(obs)) then left[#left + 1] = "drink" end
+      if need == "food" and stock(obs, "food") < 4 then left[#left + 1] = "food" end
+    end
   end
+  if #left > 0 then wb.log(string.format("errand at %s done without %s", job.name or job.entry, table.concat(left, ", "))) end
   return finish(obs, job)
 end
 

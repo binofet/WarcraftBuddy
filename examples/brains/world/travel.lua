@@ -165,9 +165,9 @@ end
 -- Where we died at this level (once or more) that a route passes near: for
 -- errands, which need not walk past it (Dunbel, 16, died twice on a 900 yd
 -- walk to a trader through pairs of creatures).
-function M.past_falls(obs, points)
+function M.past_falls(obs, points, times)
   for _, f in ipairs(memory.quest and memory.quest.falls or {}) do
-    if (f.times or 0) >= 1 and obs.level <= f.level and f.map == obs.map and
+    if (f.times or 0) >= (times or 1) and obs.level <= f.level and f.map == obs.map and
        flat(obs.x, obs.y, f.x, f.y) > TOO_NEAR and passes(obs, points, f.x, f.y, TOO_NEAR) then
       return f
     end
