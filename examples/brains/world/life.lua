@@ -682,10 +682,12 @@ local function settle(obs, side)
   if obs.in_combat then return false end
   local m, hx, hy = wb.home()
   if not m then return false end
-  -- Home already a town of our level: keep it (Dunmir made Ratchet home, then
-  -- the Crossroads again four minutes later).
+  -- Home already a town of our level on this map: keep it (Dunmir made Ratchet
+  -- home, then the Crossroads again four minutes later). Across the sea it is
+  -- no home: Dunbel, three hours in the Barrens still bound to the Sepulcher,
+  -- hearthed out of the Sludge Fen back to Silverpine.
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map == m and obs.level >= hub.from and obs.level <= hub.to and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300 then return false end
+    if hub.map == m and m == obs.map and obs.level >= hub.from and obs.level <= hub.to and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300 then return false end
   end
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to
@@ -1079,4 +1081,5 @@ end
 
 M.flee = flee      -- for the brain checks
 M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
+M.settle = settle
 return M
