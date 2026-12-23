@@ -483,6 +483,19 @@ local function member_fight(obs, foes, role, orders)
     if lead.distance > 6 and not obs.moving then wb.approach(lead.guid, 4) end
     return
   end
+  -- A hunter's or warlock's pet goes where its master's target is, and chases
+  -- a runner the same way: nothing more than 25 yards from the tank is opened
+  -- on by them, and the pet is called back to us.
+  -- One hitting us at arm's length is fought where it stands.
+  if (obs.class == 3 or obs.class == 9) and lead and lead.x and target.x and target.distance > 8 and field.gap(target, lead) > 25 then
+    if wb.pet and wb.pet() and memory.pet_on then wb.pet_follow() memory.pet_on = nil end
+    if lead.distance > 12 and not obs.moving then wb.approach(lead.guid, 8) end
+    if not memory.leashed or obs.tick - memory.leashed > 40 then
+      say(obs, string.format("not after %s: %.0f yards from the tank; the pet comes back", target.name or target.entry, field.gap(target, lead)))
+    end
+    memory.leashed = obs.tick
+    return
+  end
   engage(obs, target)
 end
 

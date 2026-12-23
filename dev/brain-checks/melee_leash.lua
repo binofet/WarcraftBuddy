@@ -50,4 +50,47 @@ expect(said_has("not following Defias Prisoner") and toward[1] == LEAD, "32 yard
        table.concat(said, " | ") .. " | toward " .. tostring(toward[1]))
 scene(10)
 expect(not said_has("not following"), "10 yards from the tank: fights it", table.concat(said, " | "))
+
+-- A hunter with its pet on a Prisoner 32 yards from the tank: the pet is
+-- called back, the hunter does not open on it, said.
+local follows = 0
+local function hunter(foe_x)
+  said, kept, toward, follows = {}, nil, {}, 0
+  for k in pairs(inc) do inc[k] = nil end
+  wb = setmetatable({
+    name = "Degvar",
+    log = function(t) said[#said + 1] = t end,
+    keep = function(t) kept = t return true end, kept = function() return kept end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end,
+    approach = function(g) toward[#toward + 1] = g return true end, move_to = function() return true end,
+    pet = function() return { guid = "F140000000000777", health = 500, max_health = 500 } end,
+    pet_follow = function() follows = follows + 1 end,
+  }, { __index = function() return none end })
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  memory.woke, memory.inside, memory.pet_on = "used", true, FOE
+  for tick = 1, 30 do
+    local t = tick + 7000
+    local o = { tick = t, time = t / 4, guid = "0000000000000163", map = 36, x = -5, y = 0, z = 0, facing = 0,
+                health = 800, max_health = 800, power = 600, max_power = 700, power_type = 0, base_mana = 300, level = 25, class = 3,
+                money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
+                in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+    o.units[1] = { guid = FOE, entry = 1707, name = "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 1000, max_health = 1400,
+                   x = foe_x, y = 0, z = 0, distance = foe_x + 5, unit_flags = 0, target = "0000000000000163", targeting_me = true, moving = true }
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 0, y = 0, z = 0, distance = 5,
+                   health = 900, max_health = 900 }
+    o.units[3] = { guid = "F140000000000777", name = "Cat", hostile = false, dead = false, is_player = false, x = foe_x - 1, y = 0, z = 0,
+                   distance = foe_x + 4, health = 500, max_health = 500, unit_flags = 0 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 5, x = 0, y = 0, z = 0,
+                   health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st fight 36 0.0 0.0 0.0 %s 0.0 0.0 0.0 none 0 0", FOE))
+    decide(o)
+  end
+end
+hunter(32)
+expect(follows >= 1 and said_has("not after Defias Prisoner"), "a pet after a Prisoner 32 yards from the tank is called back, said",
+       follows .. " follow | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
