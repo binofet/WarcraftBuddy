@@ -28,6 +28,9 @@ M.together = { [11671] = true }
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
+    -- Nearly all that hurts here is fire (Fire Nova, 500 to everyone near an
+    -- imp): this one keeps the raid's fire resistance up.
+    aura = { hoxmir = "Fire Resistance Aura" },
     -- Trigger 3529, the window beside Lothos Riftwaker inside Blackrock
     -- Mountain. We cannot take it: the walkable ground ends 22 yards short and
     -- the last step is a jump (five stood there, 23 Dec 2026 09:08).

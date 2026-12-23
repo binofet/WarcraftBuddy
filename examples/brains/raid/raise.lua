@@ -14,7 +14,7 @@ function M.run(obs, own)
   local spell = SPELL[obs.class]
   if not spell or obs.in_combat or not camp.known(spell) then return false end
   local dead = {}
-  for _, u in ipairs(allies.list(obs, 60)) do if u.dead then dead[#dead + 1] = u end end
+  for _, u in ipairs(allies.list(obs, M.reach or 60)) do if u.dead then dead[#dead + 1] = u end end
   if #dead == 0 then return false end
   table.sort(dead, function(a, b) return a.guid < b.guid end)
   memory.raised = memory.raised or {}

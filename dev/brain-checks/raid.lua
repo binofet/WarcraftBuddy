@@ -202,6 +202,31 @@ include("combat").fight = function() fought = fought + 1 end
 for tick = 1, 12 do memory.now = tick / 4 order("ready", "none") local o = look(tick, 8, { in_combat = true }) o.units = { foe(3, "m9", 60000) } decide(o) end
 expect(fought > 0, "a friend attacked out of the leader's sight is helped", fought)
 
+-- Many that burn all near them: a rogue keeps back; and a refused rain for
+-- want of sight sends the mage closer. The raid's fire resistance is kept up.
+follower("Hoxsyn", 4, { "Sinister Strike" })
+include("combat").fight = function() fought = fought + 1 end
+fought, did = 0, {}
+local function many(tick, class, on, more)
+  memory.now = tick / 4
+  order("fight", "f130000000000001")
+  local o = look(tick, class, { in_combat = true })
+  for i = 1, 9 do o.units[i] = foe(i, on, 9000) o.units[i].distance = 20 end
+  for k, v in pairs(more or {}) do o[k] = v end
+  decide(o)
+end
+for tick = 1, 8 do many(tick, 4, "m1") end
+expect(fought == 0, "a rogue keeps out of nine", fought)
+follower("Maltok", 8, { "Frostbolt", "Blizzard" })
+wb.cast_at = function() return true end
+did = {}
+many(20, 8, "m1", { presses = { { spell = 2, stage = "failed", reason = 47, age = 0.5 } } })
+expect(done("approach") ~= nil, "no sight of the spot: the mage goes closer")
+follower("Hoxmir", 2, { "Fire Resistance Aura", "Holy Light" })
+did = {}
+many(20, 2, "m1")
+expect(done("cast", "Fire Resistance Aura") ~= nil, "the raid's fire resistance is put up")
+
 -- A crowd on the tanks is rained on, where most of it stands; one enemy is not,
 -- nor a crowd that is on the others.
 local function rain(n, on)

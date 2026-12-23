@@ -62,6 +62,7 @@ local function place_in(list, name)
   return 0
 end
 local HEALER = place_in(data.healers, me)
+raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
 local function near(obs, p, yards)
   local dx, dy = p.x - obs.x, p.y - obs.y
@@ -379,7 +380,13 @@ end
 -- is blows): whoever can hits all of them, where most of them stand, once
 -- most are on a tank. Mana below a fifth: one at a time again.
 local CROWD = 5
-local RAIN = { [3] = { "Volley" }, [8] = { "Blizzard", "Flamestrike" }, [9] = { "Rain of Fire" } }
+local MANY = 8     -- so many burn everyone near them: tanks only, the others stay back
+local function refused(obs, id)   -- the last press of it: no line of sight to the spot
+  local last
+  for _, p in ipairs(obs.presses) do if p.spell == id and p.age < 3 and (not last or p.age < last.age) then last = p end end
+  return last and last.stage == "failed" and last.reason == 47
+end
+local RAIN = { [3] = { "Volley" }, [8] = { "Blizzard" }, [9] = { "Rain of Fire" } }
 local function crowd(obs, foes, tanks)
   local names = RAIN[obs.class]
   if not names or #foes < CROWD or not wb.cast_at then return false end
@@ -401,6 +408,10 @@ local function crowd(obs, foes, tanks)
   end
   for _, name in ipairs(names) do
     local id = camp.known(name)
+    if id and refused(obs, id) and best.distance > 14 then
+      if not obs.moving then wb.approach(best.guid, math.max(12, best.distance - 6)) end
+      return true
+    end
     if id and (memory.rained or -9) + 6 <= obs.tick then
       if obs.moving then stand(obs) return true end
       memory.rained = obs.tick
@@ -423,6 +434,11 @@ local function fight(obs, foes, orders)
   end
   if dispel.cures[obs.class] and dispel.run(obs, place_in(data.members, me)) then return true end
   if orders.phase == "fight" and crowd(obs, foes, tanks) then return true end
+  if #foes >= MANY and (obs.class == 1 or obs.class == 4) and not (mine and mine.distance < 8) then
+    local p = combat.spot(obs, orders.behind, 7)
+    if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+    return true
+  end
   local target = find(foes, orders.target)
   -- Somebody is attacked where the leader does not see it, or its target is
   -- out of our sight: help with what is here rather than stand by.
@@ -459,7 +475,7 @@ local function unready(obs, big)
   for _, h in ipairs(present(obs)) do
     if h.map ~= obs.map then far[#far + 1] = h.name
     elseif h.dead or h.ghost then   -- one out of the healers' reach is raised when we get there
-      if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 80 ^ 2 then down[#down + 1] = h.name end
+      if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 40 ^ 2 then down[#down + 1] = h.name end
     elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 45 ^ 2 then far[#far + 1] = h.name
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
@@ -615,6 +631,13 @@ local function lead_inside(obs, foes)
     stand(obs)
     if obs.tick % 80 == 0 then say(obs, string.format("waiting: %s: %s", why, table.concat(who, " "))) end
     return camp.consume(obs, true) or combat.upkeep(obs)
+  end
+  -- A big pack from close by: brought 45 yards, eighteen imps had the first
+  -- tank to themselves for twelve seconds and killed it (10:33).
+  if pack and #pack >= MANY and pack[1].distance > 29 then
+    set_phase(obs, "walk")
+    if not obs.moving then wb.approach(pack[1].guid, 27) end
+    return
   end
   if pack then
     stand(obs)
@@ -773,6 +796,8 @@ function decide(obs)
   memory.now, memory.now_tick = obs.time, obs.tick
   if combat.rolls then combat.rolls(obs) end
   hello(obs)
+  memory.aura = obs.map == here.map and (here.aura or {})[me] or nil
+  if memory.aura and not (obs.dead or obs.ghost) and not camp.aura(obs.guid, memory.aura) and camp.press(obs, memory.aura) then return end
   if leading then broadcast(obs) end
   if memory.on_map ~= obs.map then
     memory.on_map, memory.arrived = obs.map, obs.tick
