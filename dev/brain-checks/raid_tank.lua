@@ -67,6 +67,24 @@ expect(t.fight(obs, foe) and cast == "Hand of Reckoning", "then takes what is on
 obs, foe = look(140, 1, ME)
 expect(not t.fight(obs, foe), "a warrior is left to party.lua")
 
+-- What the tank talents teach is pressed.
+t = setup({ "Righteous Fury", "Holy Shield", "Hammer of the Righteous" })
+auras = { { spell = 1 } }
+obs, foe = look(100, 2, ME)
+expect(t.fight(obs, foe) and cast == "Holy Shield", "hit, a paladin puts up Holy Shield", cast)
+auras = { { spell = 1 }, { spell = 2 } }
+obs, foe = look(120, 2, ME)
+expect(t.fight(obs, foe) and cast == "Hammer of the Righteous", "and hammers", cast)
+t = setup({ "Defensive Stance", "Shield Slam", "Devastate", "Last Stand" })
+auras = { { spell = 1 } }
+obs, foe = look(100, 1, ME)
+expect(t.raid(obs, foe) and cast == "Shield Slam", "a raid's warrior slams with the shield", cast)
+obs, foe = look(102, 1, ME)
+expect(t.raid(obs, foe) and cast == "Devastate", "then devastates", cast)
+obs, foe = look(120, 1, ME)
+obs.health = 30
+expect(t.raid(obs, foe) and cast == "Last Stand", "and near death makes a last stand", cast)
+
 local data = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))()
 local seen, raid, wrong = {}, 0, {}
 local RAID = { maldan = 1, vendan = 1, hoxdan = 1, gardan = 1, tibdan = 1, sevdan = 1, nordan = 1, paxdan = 1 }
