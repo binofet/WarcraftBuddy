@@ -177,6 +177,7 @@ end
 -- stays in the bags was refused: it is tried again after a minute, then four
 -- minutes, then sixteen, and so on.
 local function gear_up(obs)
+  if memory.gear_kept then return false end      -- a policy dresses us itself (raid/raid.lua)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
   for _, item in ipairs(holdings(obs)) do
