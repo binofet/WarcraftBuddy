@@ -109,10 +109,22 @@ expect(step(nearer, { units = there }) == true and fights[#fights].who == "neare
        "arrived: it fights the enemy player at the place", fights[#fights] and fights[#fights].enemy)
 deliver()
 expect(victim.memory.rally.call.arrived == 1, "and the caller hears it arrived", victim.memory.rally.call.arrived)
+-- The caller runs (life.lua's flee): every 20 s while attacked it says where it is,
+-- and a defender on its way follows; one there and the flag for life.lua stays.
+victim.x = 200
+for t = 13, 92 do tick = t step(victim, { units = gankers, in_combat = true }) end
+local wheres = 0
+for _, m in ipairs(queue) do if string.find(m.text, "^rally where victim:1 0 200 0") then wheres = wheres + 1 end end
+expect(wheres >= 1, "a caller still attacked says where it is now", wheres)
+deliver()
+expect(near.memory.rally.answer.x == 200, "and the defender on its way heads there", near.memory.rally.answer.x)
+expect(near.memory.rally.defending == true, "a defender on a call is marked defending, for life.lua not to flee", near.memory.rally.defending)
+nearer.memory.rally.answer.x, nearer.memory.rally.answer.arrived = 0, 12
+victim.x = 0
 -- The enemy gone for twenty seconds: done, won; the caller logs the outcome.
 for t = 13, 120 do tick = t step(nearer) end
 deliver()
-expect(nearer.memory.rally.answer == nil, "with the place quiet the answer ends", "")
+expect(nearer.memory.rally.answer == nil and nearer.memory.rally.defending == nil, "with the place quiet the answer ends", "")
 local told = false
 for _, l in ipairs(said) do if string.find(l, "victim: rally: call victim:1: 1 arrived, won, we lived", 1, true) then told = true end end
 expect(told, "the caller logs who came and how it ended", said[#said])
