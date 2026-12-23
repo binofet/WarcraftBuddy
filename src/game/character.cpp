@@ -1545,6 +1545,90 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* e = world_.find(guid ? guid : self_.guid);
     return e ? e->u32(field::UNIT_CHANNEL_SPELL) : 0u;
   };
+  book_view_.foes = [this](float range) {
+    std::vector<BookView::Foe> out;
+    const Entity* me_entity = world_.find(self_.guid);
+    uint32_t mine = me_entity ? me_entity->u32(field::UNIT_FACTION_TEMPLATE) : 0;
+    uint64_t now = Loop::clock_ms();
+    Vec3 me = mover_.position();
+    for (const Entity* e : world_.units_near(me, std::clamp(range, 1.0f, 200.0f), now)) {
+      if (e->guid == self_.guid || party_.find(e->guid)) continue;
+      uint64_t target = e->target();
+      bool on_group = target && (target == self_.guid || party_.find(target));
+      uint32_t flags = e->u32(field::UNIT_FLAGS);
+      bool player = e->type == ObjectType::player;
+      bool hostile = spells_ && spells_->hostile(mine, e->u32(field::UNIT_FACTION_TEMPLATE)) &&
+                     (player || (flags & (0x2u | 0x80u | 0x100u | 0x2000000u)) == 0);
+      if (!hostile && !on_group) continue;
+      BookView::Foe f;
+      Vec3 at = e->position_at(now);
+      f.guid = e->guid;
+      f.target = target;
+      f.entry = player ? 0 : e->entry();
+      f.health = e->health();
+      f.max_health = e->max_health();
+      f.level = e->level();
+      if (e->casting_spell && e->casting_until_ms > now) {
+        f.casting_spell = e->casting_spell;
+        f.cast_remaining_s = static_cast<float>(e->casting_until_ms - now) / 1000.0f;
+      }
+      f.x = at.x; f.y = at.y; f.z = at.z;
+      f.distance = distance(me, at);
+      f.is_player = player;
+      f.dead = e->dead();
+      f.in_combat = e->in_combat();
+      f.on_group = on_group;
+      f.hostile = hostile;
+      out.push_back(f);
+    }
+    return out;
+  };
+  book_view_.roster = [this] {
+    BookView::Roster out;
+    out.in_group = party_.in_group;
+    out.raid = party_.raid;
+    out.subgroup = party_.subgroup;
+    out.loot_method = party_.loot_method;
+    out.leader = party_.leader;
+    out.master_looter = party_.master_looter;
+    Vec3 me = mover_.position();
+    for (const PartyMember& m : party_.members) {
+      BookView::Member o;
+      o.guid = m.guid;
+      o.name = m.name;
+      o.online = m.online;
+      o.subgroup = m.subgroup;
+      o.flags = m.flags;
+      o.zone = m.zone;
+      if (const Entity* e = world_.find(m.guid)) {
+        Vec3 at = e->position_at(Loop::clock_ms());
+        o.in_view = o.known = o.has_position = true;
+        o.unit_class = static_cast<uint8_t>(e->unit_class());
+        o.power_type = e->power_type();
+        o.health = e->health();
+        o.max_health = e->max_health();
+        o.power = e->power(o.power_type);
+        o.max_power = e->max_power(o.power_type);
+        o.level = e->level();
+        o.dead = e->dead();
+        o.x = at.x; o.y = at.y; o.z = at.z;
+        o.distance = distance(me, at);
+      } else if (m.has_stats) {
+        o.known = true;
+        o.power_type = m.power_type;
+        o.health = m.health;
+        o.max_health = m.max_health;
+        o.power = m.power;
+        o.max_power = m.max_power;
+        o.level = m.level;
+        o.dead = m.online && m.health == 0;
+        o.has_position = m.has_position;
+        o.x = m.x; o.y = m.y;
+      }
+      out.members.push_back(std::move(o));
+    }
+    return out;
+  };
   book_view_.group = [this] {
     std::vector<std::pair<uint64_t, std::string>> out;
     for (const PartyMember& m : party_.members) out.emplace_back(m.guid, m.name);
@@ -2552,6 +2636,34 @@ bool Character::invite(std::string_view name) {
   return conn_->send(op::CMSG_GROUP_INVITE, w);
 }
 
+bool Character::group_op(int op, std::string_view name, uint32_t a, uint32_t b) {
+  if (state_ != State::in_world || !conn_ || !party_.in_group || name.size() > 48) return false;
+  if (op == 1) {
+    Writer w(1);
+    return conn_->send(op::CMSG_GROUP_RAID_CONVERT, w);
+  }
+  if (op == 2) {
+    if (name.empty() || a > 7) return false;
+    Writer w(name.size() + 2);
+    w.cstr(name).u8(static_cast<uint8_t>(a));
+    return conn_->send(op::CMSG_GROUP_CHANGE_SUB_GROUP, w);
+  }
+  if (op == 3) {
+    if (a > 4 || b > 6) return false;
+    uint64_t master = 0;
+    if (!name.empty()) {
+      if (name == self_.name) master = self_.guid;
+      for (const PartyMember& m : party_.members)
+        if (m.name == name) master = m.guid;
+      if (!master) return false;
+    }
+    Writer w(16);
+    w.u32(a).u64(master).u32(b);
+    return conn_->send(op::CMSG_LOOT_METHOD, w);
+  }
+  return false;
+}
+
 bool Character::on_party_packet(uint16_t opcode, ByteView body) {
   switch (opcode) {
     case op::SMSG_GROUP_INVITE:
@@ -2611,6 +2723,8 @@ std::string Character::group_text() {
   if (!party_.in_group) return out + "not in a group\n";
   out += strf("leader=%llx%s\n", static_cast<unsigned long long>(party_.leader),
               party_.leader == self_.guid ? " (me)" : "");
+  out += strf("kind=%s subgroup=%u loot_method=%u\n", party_.raid ? "raid" : "party", static_cast<unsigned>(party_.subgroup) + 1,
+              static_cast<unsigned>(party_.loot_method));
   for (const PartyMember& m : party_.members) {
     out += strf("member %s %llx %s", m.name.c_str(), static_cast<unsigned long long>(m.guid),
                 m.online ? "online" : "offline");
@@ -3348,6 +3462,7 @@ std::string Character::ctl(std::string_view command) {
     return out;
   }
   if (verb == "invite") return rest.empty() ? "usage: invite <name>\n" : sent(invite(rest));
+  if (verb == "raid") return sent(group_op(1, {}, 0, 0));
   if (verb == "accept" || verb == "decline" || verb == "leave") {
     brain::Action action{};
     action.kind = verb == "accept" ? brain::kAcceptInvite : verb == "decline" ? brain::kDeclineInvite : brain::kLeaveParty;

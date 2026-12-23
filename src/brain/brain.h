@@ -35,6 +35,10 @@ class ActionSink {
   virtual uint64_t act(const brain::Action& action, std::string* why = nullptr) = 0;
   // Invites a player to the group by name. Names do not fit the fixed Action.
   virtual bool invite(std::string_view /*name*/) { return false; }
+  // Group management by its leader: 1 make the party a raid; 2 move the named member to subgroup a (0-7);
+  // 3 set the loot rule a (0 free for all, 1 round robin, 2 master, 3 group, 4 need before greed) with the
+  // named master looter (or empty) and quality threshold b. True when the request went out.
+  virtual bool group_op(int /*op*/, std::string_view /*name*/, uint32_t /*a*/, uint32_t /*b*/) { return false; }
   // The post and the auction house, where a request carries text or more
   // numbers than an Action holds. Each returns the errand's id, or 0 and why.
   struct Letter {
@@ -144,6 +148,32 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
+  // The same members with what is known of each: from sight when in view, else from the
+  // server's member reports (no height, and nothing until the first report).
+  struct Member {
+    uint64_t guid = 0;
+    std::string name;
+    bool online = false, in_view = false, known = false, dead = false, has_position = false;
+    uint8_t subgroup = 0, flags = 0, unit_class = 0, power_type = 0;
+    uint32_t health = 0, max_health = 0, power = 0, max_power = 0, level = 0, zone = 0;
+    float x = 0, y = 0, z = 0, distance = -1;
+  };
+  struct Roster {
+    bool in_group = false, raid = false;
+    uint8_t subgroup = 0, loot_method = 0;
+    uint64_t leader = 0, master_looter = 0;
+    std::vector<Member> members;
+  };
+  std::function<Roster()> roster;
+  // Every unit in sight that is hostile and can be attacked, or is targeting this character or one
+  // of its group: no slot limit, nearest first. For a raid, where the observation's slots are few.
+  struct Foe {
+    uint64_t guid = 0, target = 0;
+    uint32_t entry = 0, health = 0, max_health = 0, casting_spell = 0, level = 0;
+    float x = 0, y = 0, z = 0, distance = 0, cast_remaining_s = 0;
+    bool is_player = false, dead = false, in_combat = false, on_group = false, hostile = false;
+  };
+  std::function<std::vector<Foe>(float)> foes;
   std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
   std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.

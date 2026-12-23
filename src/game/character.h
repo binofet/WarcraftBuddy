@@ -135,6 +135,7 @@ class Character : public ActionSink {
   // ActionSink: carries out one action exactly as asked.
   uint64_t act(const brain::Action& action, std::string* why = nullptr) override;
   bool invite(std::string_view name) override;
+  bool group_op(int op, std::string_view name, uint32_t a, uint32_t b) override;
   uint64_t mail_send(const Letter& letter, std::string* why = nullptr) override;
   uint64_t auction_search(uint64_t npc, const AuctionQuery& query, std::string* why = nullptr) override;
   uint64_t auction_sell(uint64_t npc, uint64_t item, uint32_t count, uint32_t bid, uint32_t buyout, uint32_t minutes,
