@@ -62,8 +62,10 @@ local function at_door(tick)
 end
 
 local function said_n(text) local n = 0 for _, t in ipairs(said) do if string.find(t, text, 1, true) then n = n + 1 end end return n end
+local with_lock
 local function scene(entry, name, held)
   fresh("Joel") kept = {}
+  if with_lock then wb.lock = function(e) return with_lock[e] end end
   memory = {}
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   wb.items = function() return held and { { entry = held, count = 1, guid = "4000000000000ABC" } } or {} end
@@ -100,5 +102,20 @@ expect(#used >= 1 and said_n("is locked") == 0, "the Lyceum with the Shadowforge
 -- 4. A door that wants nothing (Doodad_BlackRockDoors03, lock 85): used.
 scene(170577, "Doodad_BlackRockDoors03")
 expect(#used >= 1, "a door that wants nothing is used", #used)
+
+-- 5. Where the build has wb.lock, its answer rules, for any object; a lock
+-- with no key or Lockpicking way (85: a script's door) is not used.
+with_lock = { [170558] = { id = 680, ways = { { item = 11000 }, { lock_type = 1, skill = 250 }, { lock_type = 10, skill = 0 } } },
+              [170577] = { id = 85, ways = {} },
+              [180000] = { id = 0, ways = {} } }
+scene(170558, "The Lyceum")
+expect(#used == 0 and said_n("it wants item 11000 or Lockpicking 250") == 1, "wb.lock: the Lyceum keyless, not used", #used .. " " .. table.concat(said, " | "))
+scene(170558, "The Lyceum", 11000)
+expect(#used >= 1, "wb.lock: with the key, used", #used)
+scene(170577, "Doodad_BlackRockDoors03")
+expect(#used == 0 and said_n("what a script does (lock 85)") == 1, "wb.lock: a lock with no way a player has, not used", #used .. " " .. table.concat(said, " | "))
+scene(180000, "A plain door")
+expect(#used >= 1, "wb.lock: no lock, used", #used)
+with_lock = nil
 
 if bad > 0 then error("failed: " .. bad) end
