@@ -1167,6 +1167,19 @@ local function lead_inside(obs, foes)
   if stop.clear and memory.cleared == stop.boss then   -- cleared before him: he and his, and nothing else
     pack, others = field.pack(obs, 45, function(u) return u.entry ~= stop.boss end)
   end
+  local walker                                         -- one who walks about: where he is, every five seconds
+  for _, u in ipairs(obs.units) do
+    local s = is_boss(u.entry)
+    if s and s.roams and u.hostile and not u.dead then
+      walker = u
+      if obs.tick - (memory.walker_told or -20) >= 20 or obs.tick < (memory.walker_told or 0) then
+        memory.walker_told = obs.tick
+        say(obs, string.format("%s at %.0f %.0f, %.0f yards%s", s.name, u.x, u.y, u.distance, u.moving and ", walking" or ""))
+      end
+      -- In reach: he is taken now, whatever else stands about.
+      if u.distance <= 45 then pack, others = field.pack(obs, 45, function(v) return v.guid ~= u.guid end) end
+    end
+  end
   local with_him = false
   for _, u in ipairs(pack or {}) do with_him = with_him or is_boss(u.entry) end
   -- Garr's nine came into a fight with a core hound 45 yards from him, and five
@@ -1180,7 +1193,7 @@ local function lead_inside(obs, foes)
     local function his(u) return is_boss(u.entry) or (u.x - stop.x) ^ 2 + (u.y - stop.y) ^ 2 < (stop.own or 40) ^ 2 end
     local far, rest = field.pack(obs, 85, function(u) return skip(u) or his(u) end)
     for _, u in ipairs(far or {}) do if his(u) then far = nil break end end
-    pack, others, with_him = far, rest, false
+    if not (walker and with_him) then pack, others, with_him = far, rest, false else far = nil end
     fetching = far ~= nil
     local c = memory.clearing
     if not c or c.boss ~= stop.boss or obs.tick < c.at then
@@ -1188,7 +1201,8 @@ local function lead_inside(obs, foes)
       memory.clearing = c
       say(obs, string.format("%d yards short of %s: what walks about comes first", stop.clear, stop.name))
     end
-    if pack then
+    if with_him then c.quiet, c.at = obs.tick, obs.tick
+    elseif pack then
       c.quiet, c.at = obs.tick, obs.tick        -- pulled below, to where we stand
     elseif obs.tick - c.quiet > 160 or obs.tick - c.at > 720 then
       memory.cleared, memory.clearing = stop.boss, nil
@@ -1199,9 +1213,9 @@ local function lead_inside(obs, foes)
       return camp.consume(obs, true) or combat.upkeep(obs)
     end
   end
-  if pack and not with_him and not fetching and (memory.boss_wait or 0) < 720 then
+  if pack and not with_him and (not fetching or walker) and (memory.boss_wait or 0) < 720 then
     for _, u in ipairs(obs.units) do
-      if is_boss(u.entry) and u.hostile and not u.dead and (u.distance < 70 or field.gap(u, pack[1]) < 70) then
+      if is_boss(u.entry) and u.hostile and not u.dead and (u.distance < 80 or field.gap(u, pack[1]) < 80) then
         memory.boss_wait = (memory.boss_wait or 0) + 1
         if memory.boss_wait % 80 == 1 then say(obs, string.format("%s is %.0f yards off: the next pack waits", u.name or "a boss", u.distance)) end
         stand(obs)
@@ -1248,7 +1262,15 @@ local function lead_inside(obs, foes)
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
   end
+  if near(obs, stop, 9) and stop.roams and (memory.home_wait or 0) < 720 then   -- out on his round
+    memory.home_wait = (memory.home_wait or 0) + 1
+    if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
+    stand(obs)
+    set_phase(obs, "ready")
+    return camp.consume(obs, true) or combat.upkeep(obs)
+  end
   if near(obs, stop, 9) then
+    memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))
     memory.stop = memory.stop + 1
     return

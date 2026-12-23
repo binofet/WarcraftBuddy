@@ -811,6 +811,30 @@ do
   auras[boss] = nil
 end
 
+-- Geddon walks about: told where, no trash while he is near, taken when he comes by.
+for _, scene in ipairs({ { 65, false }, { 40, true } }) do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.stop, memory.run = true, 5, { n = 1, at = 0 }
+  expect(h.instances.mc.stops[5].name == "Baron Geddon", "Geddon comes before Shazzrah")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  said = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local trash, him = foe(1, nil, 50000, 11666), foe(2, nil, 800000, 12056)
+    trash.x, trash.y, trash.distance = 1000, -870, 30
+    him.x, him.y, him.distance = 1000 + scene[1], -900, scene[1]
+    decide(look(tick, 1, { units = { trash, him } }))
+  end
+  local all = table.concat(said, "|")
+  expect(string.find(all, "Baron Geddon at " .. 1000 + scene[1], 1, true), "where he is is told")
+  if scene[2] then expect(string.find(all, "pulling foe2", 1, true), "in reach he is taken", all)
+  else expect(not string.find(all, "pulling", 1, true), "no trash while he is near", all) end
+end
+
 -- A Firesworn near its end: the warrior steps back, the mage finishes it.
 for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
   for _, part in ipairs({ 0.5, 0.08 }) do

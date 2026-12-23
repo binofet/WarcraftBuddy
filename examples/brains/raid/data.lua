@@ -64,7 +64,8 @@ M.fire_potion = 13457
 
 -- A stop's marks: `clear`, so many yards short of him we stand and kill what
 -- walks by or stands about before going in, but what is within `own` yards of
--- him (40 unless told), which comes with him; `wide`, spells
+-- him (40 unless told), which comes with him; `roams`, he walks about: taken
+-- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
 M.instances = {
@@ -89,10 +90,10 @@ M.instances = {
       { boss = 12259, name = "Gehennas", fire = true, still = true, x = 898.1, y = -545.9, z = -203.4 },
       -- Eight Firesworn with him; each bursts where it dies.
       { boss = 12057, name = "Garr", still = true, clear = 90, x = 691.0, y = -498.4, z = -214.3 },
+      -- Walks about. Living Bomb on one of us, Inferno about himself.
+      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, roams = true, hot = true, burst = 24, x = 747.5, y = -981.7, z = -178.4 },
       -- Alone. Blinks into the raid and bursts there; his tank fetches him.
       { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, wide = 31, x = 587.3, y = -802.0, z = -205.2 },
-      -- Walks about. Living Bomb on one of us, Inferno about himself.
-      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, hot = true, burst = 24, x = 747.5, y = -981.7, z = -178.4 },
     },
   },
 }
