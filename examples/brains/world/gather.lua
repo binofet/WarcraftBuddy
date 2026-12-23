@@ -22,11 +22,12 @@ local function skin(obs)
   local g = store()
   local last = obs.presses[1]
   if g.at and obs.tick - g.at < 24 and last and last.spell == SKINNING then
-    if last.stage == "sent" or last.stage == "started" then return true end
+    if last.stage == "sent" or last.stage == "started" then g.why = "cast-" .. last.stage return true end
     if g.press ~= last.id and last.stage ~= "failed" then
       g.press, g.skinned = last.id, g.skinned + 1
       wb.log("skinned one, " .. g.skinned .. " so far")
       if g.hide then                    -- The hide is a second loot on the same corpse.
+        g.why = "hide"
         wb.loot(g.hide)
         return true
       end
@@ -43,6 +44,7 @@ local function skin(obs)
         if obs.moving then wb.stop() end
         return false
       end
+      g.why = unit.distance > 4 and "walk" or "cast"
       if unit.distance > 4 then
         if not obs.moving then
           g.tried[unit.guid] = (g.tried[unit.guid] or 0) + 0.5

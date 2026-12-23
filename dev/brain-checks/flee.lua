@@ -41,6 +41,42 @@ if flee then
   memory.rally = { run = { map = 1, x = 50, y = 0, z = 0, name = "elsewhere" } }
   expect(flee(obs_with({ foe(1) }), side) == false, "a refuge on another map: our own rule only")
 end
+-- One on us when rally says run: an arm by name, once per call; a stand
+-- under 25% health runs (Tirion's split, 23 Dec).
+local function arm_for(name)
+  life = setup() flee = life.flee
+  wb.name = name
+  memory.rally = { run = { map = 0, x = 50, y = 0, z = 0, name = "the inn" }, call = { id = "c1" } }
+  local o = obs_with({ foe(1) }) o.health, o.max_health = 80, 100
+  return flee(o, side), memory.life.arm and memory.life.arm.arm, o
+end
+local side = { hubs = {} }
+local arms = {}
+for _, n in ipairs({ "Ann", "Bob", "Cid", "Dee", "Eve", "Fay", "Gus", "Hal" }) do
+  local fled, arm = arm_for(n)
+  arms[arm] = (arms[arm] or 0) + 1
+  if arm == "stand" then expect(fled == false, n .. ": the stand arm stands") end
+  if arm == "run" then expect(fled ~= false, n .. ": the run arm runs") end
+end
+expect((arms.stand or 0) > 0 and (arms.run or 0) > 0 and not arms.none, "both arms drawn among eight names", tostring(arms.stand) .. "/" .. tostring(arms.run))
+expect(has("arm ") and has("call c1"), "the arm and the call in the log")
+-- Once per call: a stander stays a stander at lower health, until 25%.
+local stander
+for _, n in ipairs({ "Ann", "Bob", "Cid", "Dee", "Eve", "Fay", "Gus", "Hal" }) do
+  local _, arm = arm_for(n)
+  if arm == "stand" then stander = n break end
+end
+local _, _, o = arm_for(stander)
+o.health = 40
+expect(flee(o, side) == false and memory.life.arm.arm == "stand", "kept for the call at 40% health")
+o.health = 20
+expect(flee(o, side) ~= false and has("under 25%"), "under 25%: runs")
+-- Above us by three, or under half health: no arm, runs.
+life = setup() flee = life.flee
+memory.rally = { run = { map = 0, x = 50, y = 0, z = 0, name = "the inn" }, call = { id = "c2" } }
+local high = foe(1) high.level = 23
+local oh = obs_with({ high }) oh.health, oh.max_health = 90, 100
+expect(flee(oh, side) ~= false and memory.life.arm.arm == "none", "one three above us: no arm, runs")
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()
 local o = obs_with({})

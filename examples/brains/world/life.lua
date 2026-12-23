@@ -360,7 +360,10 @@ end
 
 local function loot(obs)
   local s = store()
-  if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") and obs.loot.age < 5 then return true end
+  if obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") and obs.loot.age < 5 then
+    s.loot_why = "window-" .. obs.loot.stage
+    return true
+  end
   s.looted = s.looted or {}
   -- The corpse keeps its sparkle for a moment after it has been emptied (or
   -- another's claim refused): once answered, leave it be.
@@ -392,6 +395,7 @@ local function loot(obs)
     end
     if unit.lootable and unit.distance < 30 and (s.looted[unit.guid] or 0) < 3 then
       if unit.distance > 4 then
+        s.loot_why = "walk"
         if not obs.moving then
           s.looted[unit.guid] = (s.looted[unit.guid] or 0) + 0.5
           wb.approach(unit.guid, 3)
@@ -399,6 +403,7 @@ local function loot(obs)
       elseif obs.moving then
         wb.stop()
       else
+        s.loot_why = "ask"
         s.looted[unit.guid] = (s.looted[unit.guid] or 0) + 1
         wb.loot(unit.guid)
       end
@@ -509,6 +514,39 @@ local function flee(obs, side)
   -- refuge, or a guard on the way, whatever the odds we see ourselves.
   local run = memory.rally and memory.rally.run
   if run and run.map ~= obs.map then run = nil end
+  -- One on us when rally says run: by name, half stand and fight, half run, to
+  -- measure (Tirion's data, 23 Dec: 40% of one-attacker runs died, most within
+  -- seconds of the call). Decided once per call; a stand under 25% health runs.
+  if run then
+    local call = memory.rally.call
+    local id = call and call.id or string.format("%.0f:%.0f", run.x, run.y)
+    if not s.arm or s.arm.call ~= id then
+      local one
+      if foes == 1 then
+        for _, u in ipairs(obs.units) do
+          if u.is_player and not u.dead and u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat)) then one = u end
+        end
+      end
+      local arm, why = "none", foes == 1 and "" or string.format(" (%d on us)", foes)
+      if one and one.level <= obs.level + 2 and (obs.health or 0) > 0.5 * (obs.max_health or 1) then
+        local h = 0
+        for i = 1, #(wb.name or "") do h = (h * 31 + string.byte(wb.name, i)) % 1000003 end
+        arm = h % 2 == 0 and "stand" or "run"
+      elseif one then
+        why = one.level > obs.level + 2 and " (it is above us)" or " (under half health)"
+      end
+      s.arm = { call = id, arm = arm }
+      wb.log(string.format("rally says run, %s: %s (arm %s, call %s)%s", one and "one on us" or "not one on us",
+        arm == "stand" and "standing" or "running", arm, id, why))
+    end
+    if s.arm.arm == "stand" then
+      if (obs.health or 0) < 0.25 * (obs.max_health or 1) and not s.arm.broke then
+        s.arm.broke = true
+        wb.log(string.format("standing under 25%% health: running (arm stand, call %s)", s.arm.call))
+      end
+      if not s.arm.broke then return false end
+    end
+  end
   if not run and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
     if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
     return false
@@ -533,8 +571,8 @@ local function flee(obs, side)
   if not to then return false end
   if not s.fleeing or obs.tick - s.fleeing > 80 then
     s.fleeing = obs.tick
-    wb.log(string.format("%s by %d players (levels %d): running to %s, %.0f yd", run and "rally says run" or "outnumbered",
-      foes, levels, to.name or "?", to.distance))
+    wb.log(string.format("%s: running to %s, %.0f yd", run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
+      or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
   if to.guid then
@@ -852,7 +890,7 @@ local function live(obs, side)
   local fresh = s.revived and obs.tick - s.revived < 480 and obs.health < 0.9 * obs.max_health
   if fresh and away(obs) then return "rest" end
   if not fresh and loot(obs) then return "loot" end
-  if gather.step(obs) then return "loot" end
+  if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
   -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
@@ -1099,8 +1137,8 @@ function M.decide(obs, side)
       n.idle = n.idle + 1
       -- What the standing waits on, for the stat line (Thrall: Dungor, Dunsyn,
       -- Dunnus and Dunzin stood 450-500 ticks an hour on 23 Dec).
-      local busy = doing == "quest" and memory.quest and memory.quest.busy or nil
-      local why = busy and ("quest/" .. busy) or doing
+      local busy = doing == "quest" and memory.quest and memory.quest.busy or doing == "loot" and s.loot_why or nil
+      local why = busy and (doing .. "/" .. busy) or doing
       n.idle_on = n.idle_on or {}
       n.idle_on[why] = (n.idle_on[why] or 0) + 1
     end
