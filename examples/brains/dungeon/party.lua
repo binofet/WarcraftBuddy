@@ -62,11 +62,15 @@ end
 -- leader 90 yards off by path, and nothing said why).
 if not rawget(wb, "raw_move_to") then wb.raw_move_to, wb.raw_approach = wb.move_to, wb.approach end
 wb.move_to = function(x, y, z)
-  memory.asked = string.format("go to %.0f %.0f", x or 0, y or 0)
+  memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
   return wb.raw_move_to(x, y, z)
 end
 wb.approach = function(guid, yards)
-  memory.asked = "approach " .. tostring(guid)
+  local seen
+  for _, u in ipairs(memory.seen_units or {}) do if u.guid == guid then seen = u end end
+  local who = memory.leader_guid == guid and "the leader" or tostring(guid)
+  memory.asked = seen and string.format("approach %s, in view at %.0f %.0f, by %s", who, seen.x or 0, seen.y or 0, memory.branch or "?")
+                 or string.format("approach %s, not in view, by %s", who, memory.branch or "?")
   return wb.raw_approach(guid, yards)
 end
 
@@ -1809,10 +1813,9 @@ local function trail_guard(obs, foes, st, leader, orders)
   end
   if not t then
     local left = obs.move_remaining or 0
-    if not (free and obs.moving and leader.distance > 15 and left > 30 and left > 3 * leader.distance) then return false end
+    if not (free and obs.moving and leader.distance > 15 and left > math.max(3 * leader.distance, 60)) then return false end
     if memory.trail_failed and obs.tick >= memory.trail_failed and obs.tick - memory.trail_failed < 40 then return false end
     local asked = memory.asked or "?"
-    if leader.guid and string.find(asked, leader.guid, 1, true) then asked = "approach the leader" end
     wb.log(string.format("long way: %.0f yards to go for a leader %.0f yards off (asked: %s); walking the leader's trail",
                          left, leader.distance, asked))
     wb.stop()
@@ -1836,6 +1839,7 @@ local function follow(obs, foes, role)
   for _, m in ipairs(obs.party) do
     if string.lower(m.name) == party[1] and m.in_view then leader = m end
   end
+  memory.seen_units, memory.leader_guid, memory.branch = obs.units, leader and leader.guid, "follow"
   local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper,
                    full = st and st.full }
   -- Far behind the leader: say what keeps us, every ten seconds (dgh 02:49:
@@ -1851,15 +1855,19 @@ local function follow(obs, foes, role)
     -- Where both stand: a path many times the gap to the leader goes round,
     -- not to it (dgh 04:28: all four, 45 yards back, 1340 yards to go).
     local where = string.format("; at %.0f %.0f, leader at %.0f %.0f", obs.x, obs.y, leader.x or 0, leader.y or 0)
+    if obs.moving and memory.asked then where = where .. "; asked: " .. memory.asked end
     wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)%s", leader.distance, doing, tostring(orders.phase), where))
   end
+  memory.branch = "trail"
   if trail_guard(obs, foes, st, leader, orders) then return end
+  memory.branch = "fight"
   if #foes > 0 then
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
   end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and combat.support(obs) then return end
   local together = st and st.map == obs.map
+  memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
     if obs.moving and memory.going then memory.going = nil wb.stop() end
     if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
@@ -1878,21 +1886,28 @@ local function follow(obs, foes, role)
     return
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
+    memory.branch = "dress, bags or loot"
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
+    memory.branch = "rest by the leader"
     -- Rest where the leader rests, not beside the next lot of enemies.
     if leader and leader.distance > 9 and field.crowd(obs, 26) > 0 then
       if not obs.moving then wb.approach(leader.guid, 5) end
       return
     end
     -- Before a big pull the leader asks for everything full.
+    memory.branch = "drink, care or upkeep"
     if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
+  memory.branch = "trade or buy"
   if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs)) then return end
+  memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "shop" and together then
     if field.gap(obs, st) > 12 and not obs.moving then go(obs, combat.spot(obs, st, 4)) end
     return
   end
+  memory.branch = "errand"
   if camp.busy(obs) then return end
+  memory.branch = "meet, doors or follow"
   if not st then   -- no word from the leader: make for the meeting place
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
@@ -2077,6 +2092,7 @@ end
 local think = decide
 function decide(obs)
   memory.now = obs.time
+  memory.branch = "before following"   -- the steps of follow() name themselves
   -- Where a fresh process woke: inside, a run may be taken up (resume).
   -- A run already in memory (a reload, not a restart) is not one to take up:
   -- dga, 00:02, took up a run finished an hour before, and ended its own.
