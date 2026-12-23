@@ -57,6 +57,7 @@ world()
 local ride = include("ride")
 expect(ride.allowed() == false, "off unless allowed", ride.allowed())
 ride.allow = { Dunbel = true }
+ride.side = "horde"
 expect(ride.allowed() == true, "on for a character named in allow")
 
 local route = ride.route(obs_at(1, 0, 0, 0, 0), 1)
@@ -94,6 +95,7 @@ expect(has("off the"), "says where it got off")
 world(true)
 ride = include("ride")
 ride.allow = { Dunbel = true }
+ride.side = "horde"
 route = ride.route(obs_at(1, 0, 0, 0, 0), 1)
 w.transports[2].waiting = true
 local state
@@ -105,9 +107,9 @@ expect(ride.step(obs_at(1000, 0, 2064, 289, 97), route, walk) == "failed" and w.
 -- dock to docks on one map, chosen by the far dock nearest the place.
 local saved = ride.ROUTES
 ride.ROUTES = {
-  { name = "island boat", proven = true, a = { map = 1, x = 0, y = 0, z = 0, at = "the island" }, b = { map = 1, x = 0, y = 2000, z = 0, at = "the shore" } },
-  { name = "north boat", proven = true, a = { map = 0, x = 5000, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = 2100, z = 0, at = "the north dock" } },
-  { name = "south boat", proven = true, a = { map = 0, x = 5010, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = -4000, z = 0, at = "the south dock" } },
+  { name = "island boat", proven = true, side = "both", a = { map = 1, x = 0, y = 0, z = 0, at = "the island" }, b = { map = 1, x = 0, y = 2000, z = 0, at = "the shore" } },
+  { name = "north boat", proven = true, side = "both", a = { map = 0, x = 5000, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = 2100, z = 0, at = "the north dock" } },
+  { name = "south boat", proven = true, side = "both", a = { map = 0, x = 5010, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = -4000, z = 0, at = "the south dock" } },
 }
 local isle = ride.route(obs_at(1, 1, 10, 10, 0), { map = 1, x = 0, y = 2500 })
 expect(isle and isle.name == "island boat" and isle.to.at == "the shore", "an island boat on one map, to a place across the water", isle and isle.name)
@@ -124,9 +126,38 @@ ride.ROUTES = saved
 -- The real list: only the zeppelin is taken unprompted; the Menethil boat by order only.
 world()
 ride = include("ride")
-ride.allow = true
+ride.allow, ride.side = true, "horde"
 local m = ride.route(obs_at(1, 0, -3800, -600, 5), 1)
-expect(m and m.name == "Undercity-Orgrimmar zeppelin", "from Menethil, unprompted: not the unproven boat", m and m.name)
-local mo = ride.route(obs_at(1, 0, -3800, -600, 5), { map = 1, x = -3900, y = -4500 }, true)
-expect(mo and mo.name == "Menethil-Theramore boat", "by order toward Theramore: the boat", mo and mo.name)
+expect(m and m.name == "Undercity-Orgrimmar zeppelin", "Horde at Menethil: not the Alliance boat", m and m.name)
+local mh = ride.route(obs_at(1, 0, -3800, -600, 5), { map = 1, x = -3900, y = -4500 }, true)
+expect(not mh or mh.name ~= "Menethil-Theramore boat", "Horde, even by order: never the Menethil boat")
+local th = ride.route(obs_at(1, 1, -4000, -4700, 5), 0, true)
+expect(not th or th.name ~= "Menethil-Theramore boat", "Horde at Theramore, by order: never the Menethil boat")
+ride.side = "alliance"
+for _, o in ipairs({ obs_at(1, 0, 2064, 289, 97), obs_at(1, 1, 1331, -4649, 54) }) do
+  for _, trial in ipairs({ false, true }) do
+    local z = ride.route(o, o.map == 0 and 1 or 0, trial)
+    expect(not z or z.name ~= "Undercity-Orgrimmar zeppelin", "Alliance on a zeppelin tower" .. (trial and ", by order" or "") .. ": never the zeppelin", z and z.name)
+  end
+end
+local back = ride.route(obs_at(1, 1, -4000, -4700, 5), 0)
+expect(back and back.name == "Menethil-Theramore boat", "Alliance at Theramore: the boat (that way proven)", back and back.name)
+local there = ride.route(obs_at(1, 0, -3800, -600, 5), 1)
+expect(there and there.name == "Menethil-Theramore boat", "Alliance at Menethil: the boat")
+-- A route proven one way only ("b": leaving its b end).
+ride.ROUTES[2].proven = "b"
+expect(ride.route(obs_at(1, 0, -3800, -600, 5), 1) == nil, "proven from b only: not from a unprompted")
+expect(ride.route(obs_at(1, 0, -3800, -600, 5), 1, true), "proven from b only: from a by order")
+expect(ride.route(obs_at(1, 1, -4000, -4700, 5), 0), "proven from b only: from b unprompted")
+ride.ROUTES[2].proven = true
+-- A neutral boat: both sides; a route with no side: nobody.
+ride.ROUTES = { { name = "neutral boat", proven = true, side = "both", a = { map = 1, x = 0, y = 0, z = 0, at = "Ratchet" }, b = { map = 0, x = 0, y = 0, z = 0, at = "Booty Bay" } },
+  { name = "sideless boat", proven = true, a = { map = 1, x = 10, y = 0, z = 0, at = "x" }, b = { map = 0, x = 10, y = 0, z = 0, at = "y" } } }
+for _, sd in ipairs({ "horde", "alliance" }) do
+  ride.side = sd
+  local nb = ride.route(obs_at(1, 1, 10, 0, 0), 0, true)
+  expect(nb and nb.name == "neutral boat", sd .. ": the neutral boat, never one with no side", nb and nb.name)
+end
+ride.side = nil
+expect(ride.route(obs_at(1, 0, 2000, 300, 90), 1) and ride.route(obs_at(1, 0, 2000, 300, 90), 1).name == "neutral boat", "no side set: only a neutral route")
 if bad > 0 then error(bad .. " wrong") end

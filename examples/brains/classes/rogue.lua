@@ -156,6 +156,14 @@ local function hexed(c)
   return false
 end
 
+-- With another player of our group in sight and alive.
+local function grouped(o)
+  for _, m in ipairs(o.party or {}) do
+    if m.in_view and not m.dead and m.guid ~= o.guid then return true end
+  end
+  return false
+end
+
 -- Somebody else within reach who has not joined the fight, seen from stealth.
 local function bystander(c, e)
   for _, unit in ipairs(c.obs.units) do
@@ -180,8 +188,12 @@ function M.fight(c)
     return open(c, e)
   end
   local left = e.health / math.max(e.max_health, 1)
+  -- In a group, a creature nobody is fighting yet is the tank's to pull: no
+  -- creeping or sprinting off to open on it alone (dgh Wailing Caverns, 23 Dec:
+  -- Ragbol in stealth 90 yards from his leader, on a Deviate Shambler).
+  local alone = not e.is_player and not fighting(e) and grouped(o)
   -- Creeping up is slow: only on somebody fresh and far enough off to be worth it.
-  if shown and not o.in_combat and c.dist > 12 and left > 0.6 and not carrying(c) and c.cast("Stealth", nil, NOW) then return true end
+  if shown and not alone and not o.in_combat and c.dist > 12 and left > 0.6 and not carrying(c) and c.cast("Stealth", nil, NOW) then return true end
 
   local close = c.dist <= 5
   local points = c.combo(e)
@@ -200,7 +212,7 @@ function M.fight(c)
       or (add and c.cast("Evasion", nil, NOW))
       or (second and c.cast("Blind", second))
       or (add and not out_of_it(add) and c.cast("Gouge", add))
-      or (c.dist > 10 and c.cast("Sprint", nil, NOW))
+      or (c.dist > 10 and not alone and c.cast("Sprint", nil, NOW))
       or (e.is_player and points >= 4 and left > 0.5 and not it.stun and not it.lost and c.cast("Kidney Shot", e))
       or (e.is_player and MELEE[e.class] and e.targeting_me and not it.stun and c.cast("Dismantle", e))
       or (close and left > 0.4 and

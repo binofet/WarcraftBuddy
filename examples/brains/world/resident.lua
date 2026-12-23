@@ -1,6 +1,7 @@
 -- A resident: a grown character (the 100 of the brawl group, level 30 in
--- Hillsbrad) that lives in the world like a player. Its town is the nearest
--- friendly inn when it first wakes, and it makes that inn its home. Its days
+-- Hillsbrad) that lives in the world like a player. Its town is its own side's
+-- inn in Hillsbrad (else the nearest friendly one where it first wakes), kept
+-- across restarts, and it makes that inn its home. Its days
 -- are life.lua's: quests, errands, enemy players met on the way, death and
 -- the corpse run. This file adds only the town, the home and the flag.
 --
@@ -84,28 +85,71 @@ local function inn_name(entry)
   return (wb.creature and wb.creature(entry) or {}).name or wb.creature_name(entry) or tostring(entry)
 end
 
--- The town: the nearest innkeeper of our own side on this map, chosen once. A
--- home chosen before the check is looked at once more: the enemy's is given up,
--- and with it the bind and homecoming, so the resident goes to one of its own.
+-- The town: chosen once in a life, kept across restarts (wb.keep, k.resident.inn),
+-- so a restart in another zone does not move it. The choice: the residents' town
+-- of our own side on this map (watch.OWNER: the inns of the zone the residents
+-- work in), however far; failing that, the nearest friendly inn within TOWN.
+-- A home chosen by an older rule is looked at once more: the enemy's, or another
+-- inn while a residents' town of ours is on the map, is given up, and with it
+-- the bind and homecoming, so the resident goes to the right one.
+local CHECK = 2
+
+local function residents_town(obs)
+  local best
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 64) or {}) do
+    local name = inn_name(c.entry)
+    if watch.OWNER[name] and ours(obs, c.faction, name) and (not best or c.distance < best.distance) then best = c end
+  end
+  return best
+end
+
+local function keep_inn(inn)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept() or {}
+  k.resident = type(k.resident) == "table" and k.resident or {}
+  k.resident.inn = inn and { entry = inn.entry, map = inn.map, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = inn.faction } or nil
+  wb.keep(k)
+end
+
 local function town(obs)
   local s = store()
-  if s.inn and not s.inn_checked and obs.race then
-    s.inn_checked = true
+  if not s.inn and not s.kept_read then
+    s.kept_read = true
+    local k = wb.kept and wb.kept() or {}
+    local i = type(k.resident) == "table" and k.resident.inn
+    if type(i) == "table" and i.entry and i.map and i.x and i.y and i.z then
+      s.inn = { entry = i.entry, map = i.map, x = i.x, y = i.y, z = i.z, name = i.name or inn_name(i.entry), faction = i.faction }
+      s.inn_checked = nil
+    end
+  end
+  if s.inn and s.inn_checked ~= CHECK and obs.race and not obs.dead and not obs.ghost and obs.map == s.inn.map then
+    s.inn_checked = CHECK
+    local why
     if not ours(obs, s.inn.faction, s.inn.name) then
-      wb.log(string.format("resident: %s is the other side's inn: a home on our own side instead", s.inn.name))
+      why = "is the other side's inn"
+    elseif not watch.OWNER[s.inn.name] then
+      local r = residents_town(obs)
+      if r then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
+    end
+    if why then
+      wb.log(string.format("resident: %s %s: a home there instead", s.inn.name, why))
       s.inn, s.home_done, s.bound = nil, nil, nil
+      keep_inn(nil)
       if rally then rally.about = nil end
     end
   end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
-  local n
-  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
-    if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
+  local n = residents_town(obs)
+  if not n then
+    for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+      if c.distance <= TOWN and ours(obs, c.faction, inn_name(c.entry)) then n = c break end
+    end
   end
   if not n then return nil end
   s.inn = { entry = n.entry, map = obs.map, x = n.x, y = n.y, z = n.z, name = inn_name(n.entry), faction = n.faction }
-  s.inn_checked = true
+  s.inn_checked = CHECK
+  keep_inn(s.inn)
   wb.log(string.format("resident: my town's inn is %s at %d %.0f %.0f %.0f", s.inn.name, s.inn.map, s.inn.x, s.inn.y, s.inn.z))
   return s.inn
 end

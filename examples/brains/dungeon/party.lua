@@ -508,17 +508,21 @@ end
 -- Why the party cannot move on, or nil. `yards`: how close all must be.
 -- Whether the next fight may be a hard one: a boss near enough to walk into
 -- it, or a room full of enemies.
-local function boss_near(obs)
-  if obs.map == here.map and field.crowd(obs, 45) >= 5 then return true end
+-- Why we rest to full here: a boss within 70 yards, or a crowd (five or
+-- more within 45 yards) inside; nil if neither.
+local function full_why(obs)
   for _, unit in ipairs(obs.units) do
     if not unit.dead and unit.hostile and unit.distance < 70 then
       for _, stop in ipairs(here.stops) do
-        if stop.boss == unit.entry then return true end
+        if stop.boss == unit.entry then return "boss" end
       end
     end
   end
-  return false
+  if obs.map == here.map and field.crowd(obs, 45) >= 5 then return "crowd" end
+  return nil
 end
+
+local function boss_near(obs) return full_why(obs) ~= nil end
 
 local function unready(obs, yards, all, big)
   local full = big or boss_near(obs)   -- then rest until there is nothing left to gain
@@ -555,7 +559,7 @@ local function unready(obs, yards, all, big)
     if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       -- Who, and to which bar: the run's end says where the waiting went.
-      memory.mana_why = string.format("%s:%s%.0f", name, big and "big" or full and "boss" or h.role == "healer" and "heal" or "",
+      memory.mana_why = string.format("%s:%s%.0f", name, big and "big" or full and (full_why(obs) or "boss") or h.role == "healer" and "heal" or "",
                                       bar * 100)
       return name .. " out of mana"
     end
@@ -826,7 +830,9 @@ local function lead_fight(obs, foes)
         if not memory.alone[key] then
           memory.alone[key] = true
           count("alone_fights")
-          say(obs, string.format("alone: %s fighting %s, %.0f yards from the tank", string.lower(m.name or "?"), unit.name or unit.entry, m.distance))
+          say(obs, string.format("alone: %s fighting %s, %.0f yards from the tank; %s at %.0f %.0f, tank at %.0f %.0f",
+                                 string.lower(m.name or "?"), unit.name or unit.entry, m.distance, string.lower(m.name or "?"),
+                                 m.x or 0, m.y or 0, obs.x, obs.y))
         end
       end
     end
@@ -1767,7 +1773,10 @@ local function follow(obs, foes, role)
     elseif obs.moving then doing = string.format("walking, %.0f yards to go", obs.move_remaining or 0)
     else doing = "standing" end
     if camp.aura(obs.guid, "Stealth") then doing = doing .. ", in stealth" end
-    wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)", leader.distance, doing, tostring(orders.phase)))
+    -- Where both stand: a path many times the gap to the leader goes round,
+    -- not to it (dgh 04:28: all four, 45 yards back, 1340 yards to go).
+    local where = string.format("; at %.0f %.0f, leader at %.0f %.0f", obs.x, obs.y, leader.x or 0, leader.y or 0)
+    wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)%s", leader.distance, doing, tostring(orders.phase), where))
   end
   if #foes > 0 then
     memory.resting = nil

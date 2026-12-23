@@ -161,6 +161,36 @@ do
   decide(at(9010, -6, -900))
   expect(memory.resident.inn and memory.resident.inn.name == "Innkeeper Anderson" and not memory.resident.home_done,
          "a stored home at the enemy's inn is given up, and a new one taken on our side", memory.resident.inn and memory.resident.inn.name)
+  -- A Horde resident waking in Silverpine, 2400 yd from Tarren Mill and 340 from
+  -- the Sepulcher's inn, takes Tarren Mill: the residents' town, not the nearest.
+  local SEPULCHER = { entry = 6739, x = 511, y = 1636, z = 126, distance = 340 }
+  local SHAY_FAR = { entry = 2388, x = -6, y = -942, z = 57, distance = 2400 }
+  wb.services = function() return { SEPULCHER, SHAY_FAR } end
+  wb.creature = function(e) return { name = e == 2388 and "Innkeeper Shay" or e == 2352 and "Innkeeper Anderson" or "Innkeeper Bates" } end
+  local kept = {}
+  local real_keep, real_kept = wb.keep, wb.kept
+  wb.keep = function(k) kept = k return true end
+  wb.kept = function() return kept end
+  local orc = at(9020, 257, 1414) orc.race = 2
+  memory.resident = {}
+  decide(orc)
+  expect(memory.resident.inn and memory.resident.inn.name == "Innkeeper Shay", "a resident waking in another zone takes the residents' town of its side",
+         memory.resident.inn and memory.resident.inn.name)
+  expect(kept.resident and kept.resident.inn and kept.resident.inn.name == "Innkeeper Shay", "and keeps it across restarts", "")
+  -- A restart: memory gone, the kept home comes back, wherever it wakes.
+  memory.resident = {}
+  wb.services = function() return { SEPULCHER } end
+  decide(orc)
+  expect(memory.resident.inn and memory.resident.inn.name == "Innkeeper Shay", "after a restart the kept home is the home, not the inn nearest the wake",
+         memory.resident.inn and memory.resident.inn.name)
+  -- A home taken by the older rule at the Sepulcher is given up for Tarren Mill.
+  wb.services = function() return { SEPULCHER, SHAY_FAR } end
+  kept = {}
+  memory.resident = { inn = { entry = 6739, map = 0, x = 511, y = 1636, z = 126, name = "Innkeeper Bates" }, inn_checked = true, home_done = true }
+  decide(orc)
+  expect(memory.resident.inn and memory.resident.inn.name == "Innkeeper Shay" and not memory.resident.home_done,
+         "a home outside the residents' town is given up for it", memory.resident.inn and memory.resident.inn.name)
+  wb.keep, wb.kept = real_keep, real_kept
   wb.services, wb.creature = real_services, real_creature
 end
 
