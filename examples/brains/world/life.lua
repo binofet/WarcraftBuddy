@@ -54,6 +54,19 @@ local function recover(obs)
       s.died = true
       -- Dead again so soon: whatever did it stands around the body.
       s.again = s.died_at ~= nil and obs.tick - s.died_at < 1200
+      -- Dunnus, 21, died nine times by Syndicate Spies, unseen in their
+      -- stealth, getting up by its body each time.
+      local spot, near = { x = obs.x, y = obs.y, map = obs.map, at = obs.tick }, 0
+      s.spots = s.spots or {}
+      for _, p in ipairs(s.spots) do
+        if p.map == spot.map and obs.tick - p.at < 2400 and math.abs(p.x - spot.x) + math.abs(p.y - spot.y) < 100 then near = near + 1 end
+      end
+      table.insert(s.spots, spot)
+      if #s.spots > 6 then table.remove(s.spots, 1) end
+      -- Twice within a hundred yards in ten minutes: the body lies in their
+      -- camp, so the healer, at any level (Tirion's residents: a third of all
+      -- deaths were such repeats).
+      s.again3 = near >= 1
       s.died_at = obs.tick
       s.falls = s.falls or {}
       table.insert(s.falls, obs.tick)
@@ -79,7 +92,7 @@ local function recover(obs)
   if s.far == nil and corpse then s.far = corpse.distance > 400 end
   -- Dead again soon after: whatever did it stands by the body. Up to level 20 the
   -- healer's sickness lasts minutes, cheaper than a third death there.
-  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.crowded or
+  local long = obs.tick - s.ghost_at > 1600 or (obs.level <= 20 and s.again) or s.again3 or s.crowded or
                (obs.level <= 10 and (s.far or (memory.errands and memory.errands.broken)))
   s.seeking = long and (s.seeking or obs.tick) or nil
   -- A minute after the healer without reaching it: walk to the body, then try once more.
@@ -140,6 +153,13 @@ local function recover(obs)
     return
   end
   if corpse.wait > 0 then return end
+  -- No healer to be had, or ten minutes a ghost: up by the body whatever
+  -- stands there (Duntok, 22, a ghost for fifty minutes between the two).
+  local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > 2400
+  if only_body and not s.body_said then
+    s.body_said = true
+    wb.log("no spirit healer to be had: up by the body")
+  end
   -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
   local function clear(x, y)
     local least = 99
@@ -150,7 +170,9 @@ local function recover(obs)
     end
     return least
   end
-  if not s.spot and clear(obs.x, obs.y) < 25 then
+  -- Up by the body after all where we died twice: at the edge of the reach,
+  -- the side with the most room, not in their camp again.
+  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3)) then
     local around = {}
     for i = 0, 11 do
       local x, y = corpse.x + 32 * math.cos(i * math.pi / 6), corpse.y + 32 * math.sin(i * math.pi / 6)
@@ -164,6 +186,17 @@ local function recover(obs)
     return
   end
   if s.spot and obs.moving and obs.tick - s.spot.at < 80 then return end
+  -- The ground round the body far above us (wb.ground_levels, from the spawn
+  -- data, sees the stealthed too: Dunnus by Syndicate Spies of 36): the healer.
+  if not only_body and not s.ground_said and wb.ground_levels then
+    local _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, M.side and M.side.faction or "horde")
+    if top and top > obs.level + 4 then
+      s.ground_said = true
+      wb.log(string.format("the body lies among creatures of level %d: to the spirit healer", top))
+      s.crowded = true
+      return
+    end
+  end
   if s.spot and obs.level <= 10 and clear(obs.x, obs.y) < 12 then      -- No room anywhere: the healer after all.
     s.again = true
     return
@@ -171,7 +204,7 @@ local function recover(obs)
   -- Older, still among them: a minute for them to wander off, then the
   -- healer. Dunnus (21) got up in Masophet's pack at half health and died
   -- again within half a minute.
-  if s.spot and obs.level > 10 and clear(obs.x, obs.y) < 15 then
+  if not only_body and s.spot and obs.level > 10 and clear(obs.x, obs.y) < 15 then
     s.spot.crowd = s.spot.crowd or obs.tick
     if obs.tick - s.spot.crowd < 240 then
       if obs.moving then wb.stop() end
@@ -373,6 +406,84 @@ end
 
 -- ---------------------------------------------------------------- one tick
 
+-- Out of Quel'Thalas when no town on it is for us any more: the orb of
+-- translocation in Silvermoon to the Undercity's ruins (Dunnus, 21, at 733 xp an
+-- hour in the Ghostlands).
+-- Dunnus's trip, watched with Thrall: map 530 to 0 in two seconds (13:22).
+local ORB = { entry = 184502, map = 530, x = 10032, y = -7000, z = 61 }
+local function outgrown(obs, side)
+  if obs.map ~= ORB.map then return false end
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and obs.level <= hub.to then return false end
+  end
+  return true
+end
+local function leave_by_orb(obs, side, walk)
+  local s = memory.life
+  if obs.map ~= ORB.map then s.orb_at, s.orb_failed, s.orb_said = nil, nil, nil end    -- Each trip afresh (Dunnus, hearthed back).
+  if s.orb_failed or obs.in_combat or not outgrown(obs, side) then return false end
+  if not s.orb_said then s.orb_said = true wb.log("no town here for us: to the orb in Silvermoon") end
+  local d = math.sqrt((ORB.x - obs.x) ^ 2 + (ORB.y - obs.y) ^ 2)
+  if d > 6 then return walk(obs, ORB, 4) == "going" end
+  for _, o in ipairs(obs.objects or {}) do
+    if o.entry == ORB.entry then
+      if obs.moving then wb.stop() return true end
+      -- Once only: nothing within twenty seconds, and we walk off and say so.
+      if not s.orb_at then
+        s.orb_at = obs.tick
+        local ok, id = wb.use_object(o.guid)
+        wb.log("using the orb to the Undercity (errand " .. tostring(id or ok) .. ")")
+      elseif obs.tick - s.orb_at > 80 then
+        local said = ""
+        for _, e in ipairs(obs.errands or {}) do
+          if e.guid == o.guid then said = string.format(" (errand %s %s code %s)", tostring(e.id), tostring(e.stage), tostring(e.code)) end
+        end
+        wb.log("the orb did nothing in twenty seconds" .. said .. ": not again")
+        s.orb_failed = true
+        return false
+      end
+      return true
+    end
+  end
+  return false
+end
+
+-- To a town by its way point, when it has one and we are not yet near it:
+-- passed once, straight on from there.
+local function to_town(obs, hub)
+  local s = memory.life
+  s.via = s.via or {}
+  local v = hub.via
+  local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+  if v and v.map == obs.map and d > 1000 and s.via[hub.name] ~= obs.map then
+    if walk(obs, v, 25) == "going" then return "going" end
+    s.via[hub.name] = obs.map      -- There, or no way to it: straight on.
+  end
+  return walk(obs, hub, 25)
+end
+
+-- Never without water (Joel): how much drink a mana user should carry, more
+-- the farther its next goal lies from the nearest town (a vendor), and the
+-- floor handed to errands.lua (errands.drink_floor) to buy up to.
+local MANA = { [2] = true, [3] = true, [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
+local function drink_floor(obs, side)
+  if not MANA[obs.class] then return 0 end
+  local q = memory.quest or {}
+  local goal = q.goal or q.graze
+  local far = 0
+  if goal and goal.map == obs.map then
+    local least
+    for _, hub in ipairs(side.hubs or {}) do
+      if hub.map == obs.map then
+        local d = math.sqrt((hub.x - goal.x) ^ 2 + (hub.y - goal.y) ^ 2)
+        if not least or d < least then least = d end
+      end
+    end
+    far = least or 0
+  end
+  return math.min(6 + math.floor(far / 100), 20)
+end
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -512,7 +623,7 @@ local function live(obs, side)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
-  s.crowded = nil
+  s.crowded, s.ground_said, s.body_said = nil, nil, nil
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
@@ -577,9 +688,10 @@ local function live(obs, side)
   if settle(obs, side) then return "errand" end
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
+  if leave_by_orb(obs, side, walk) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
   if town then
-    local state = walk(obs, town, 25)
+    local state = to_town(obs, town)
     if state == "going" then return "travel" end
     s.hubs = s.hubs or {}
     s.hubs[town.name] = obs.tick + 2400
@@ -590,10 +702,27 @@ local function live(obs, side)
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
   if hub then
-    local state = walk(obs, hub, 25)
+    local state = to_town(obs, hub)
     if state == "going" then return "travel" end
     s.hubs = s.hubs or {}
     s.hubs[hub.name] = obs.tick + 2400
+  end
+  -- No way to creatures of our level twice in ten minutes: walled in where we
+  -- stand (Dunsyn, 15, by Pyrewood: every spot behind a closed place, 24 times
+  -- stuck in twenty minutes). Back to a town of our level, and afresh from there.
+  local nw = memory.quest and memory.quest.no_way
+  if nw and nw.prev and nw.last - nw.prev < 2400 and not s.retreat then
+    nw.prev = nil
+    local hub = next_hub(obs, side)
+    if hub then
+      s.retreat = { hub = hub, till = obs.tick + 2400 }
+      wb.log("walled in twice: back to " .. hub.name)
+    end
+  end
+  if s.retreat then
+    if obs.tick < s.retreat.till and walk(obs, s.retreat.hub, 25) == "going" then return "travel" end
+    s.retreat = nil
+    quest.fresh(obs)
   end
   local game = quest.game(obs)
   if game and engage(obs, game) then return "fight" end
@@ -728,6 +857,7 @@ end
 function M.decide(obs, side)
   local s = store()
   M.side = side
+  include("errands").drink_floor = drink_floor(obs, side)
   quest.home = side.home
   if not s.wear then                             -- Nothing known of the gear yet: have it seen to.
     s.wear = true

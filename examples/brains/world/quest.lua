@@ -807,18 +807,26 @@ end
 local function kin_fatal(obs)
   local q = store()
   if q.kin and q.kin.dread and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
-  local fatal, dread = {}, {}
+  local fatal, dread, many = {}, {}, {}
   local family = include("errands").family or {}
   if wb.kept then
     for _, name in ipairs(family) do
       if name ~= wb.name then
         local k = wb.kept(name)
         for id, f in pairs(k and k.quest and k.quest.fatal or {}) do
-          if (f.times or 0) >= 2 and (not fatal[id] or f.level > fatal[id]) then fatal[id] = f.level end
+          if (f.times or 0) >= 2 then
+            if not fatal[id] or f.level > fatal[id] then fatal[id] = f.level end
+            many[id] = (many[id] or 0) + 1
+          end
         end
         for entry, d in pairs(k and k.quest and k.quest.dread or {}) do dread[entry] = d end
       end
     end
+  end
+  -- Two of us or more: four levels more for the rest (Northwatch, quest 891,
+  -- killed Dundan and Dunfay at 19 and 20, then Duntok, Dunhil and Dundan at 22).
+  for id, n in pairs(many) do
+    if n >= 2 then fatal[id] = fatal[id] + 4 end
   end
   for entry, d in pairs(q.dread or {}) do dread[entry] = d end
   q.kin = { at = obs.tick, fatal = fatal, dread = dread }
@@ -1374,6 +1382,13 @@ function M.deliver(obs, go)
   return false
 end
 
+-- Start afresh from a town: the places we turned back from and the crowds we
+-- met are forgotten.
+function M.fresh(obs)
+  local q = store()
+  q.been, q.crowds, q.graze, q.graze_off, q.no_way = {}, {}, nil, nil, nil
+end
+
 -- No quest to work on just now: to where creatures of about our level live, of
 -- all those we have seen, the nearest place first. With `easy`, to weaker ones.
 function M.graze(obs, go, easy)
@@ -1425,6 +1440,7 @@ function M.graze(obs, go, easy)
   if q.graze_refused >= 4 then
     q.graze_off, q.graze_refused = obs.tick + 480, 0
     wb.log("no way to creatures of our level from here")
+    q.no_way = { prev = q.no_way and q.no_way.last, last = obs.tick }
     return false
   end
   return true
@@ -1482,7 +1498,12 @@ function M.save(obs)
     end
     spots[entry] = few
   end
-  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = q.falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
+  -- Falls as ours: travel.lua's old refused, refused_at and pass stay out.
+  local falls = {}
+  for i, f in ipairs(q.falls or {}) do
+    falls[i] = { map = f.map, x = f.x, y = f.y, z = f.z, level = f.level, times = f.times, quest = f.quest }
+  end
+  k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
   wb.keep(k)
 end
 
