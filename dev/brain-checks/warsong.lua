@@ -1,7 +1,8 @@
 -- warsong_play.lua against a stand-in for the harness, while both flags are
 -- out: our carrier waits by the tunnel rather than in the open room (unless
 -- it cannot walk there, or the enemy comes from that side), it keeps one
--- healer (else one fighter), and the hunters who storm the enemy's room wait
+-- healer (else one fighter) there and a healer and two fighters on the way
+-- home, and the hunters who storm the enemy's room wait
 -- for each other but not for teammates on another errand.
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
@@ -63,6 +64,21 @@ memory = { warsong = { now = 100, queued_at = -100, deaths = 0, told_end = false
 team({ home, { 1, 1505, 1478, false, "h" } })
 tick(obs{ class = 4, x = 1515, y = 1478 })
 expect(memory.warsong.duty == "escort", "with no healer near, the nearest fighter stays", memory.warsong.duty)
+
+-- On the way home (midfield, both flags out) it keeps a healer and two fighters.
+local way = { 1, 1250, 1470, true, "c" }
+local function duty_on_way(me, others)
+  memory = { warsong = { now = 100, queued_at = -100, deaths = 0, told_end = false } }
+  team(others)
+  tick(obs(me))
+  return memory.warsong.duty
+end
+local mates = { way, { 1, 1255, 1470, false, "e" }, { 4, 1265, 1470, false, "e" }, { 5, 1258, 1470, false, "e" },
+                { 5, 1262, 1470, false, "h" }, { 8, 1300, 1470, false, "h" } }
+expect(duty_on_way({ class = 3, x = 1260, y = 1472 }, mates) == "escort", "on the way home the second-nearest fighter runs with it")
+expect(duty_on_way({ class = 3, x = 1280, y = 1472 }, mates) == "hunt", "the third-nearest goes after our flag")
+expect(duty_on_way({ class = 7, x = 1252, y = 1472 }, mates) == "escort", "the nearest healer runs with it")
+expect(duty_on_way({ class = 7, x = 1268, y = 1472 }, mates) == "hunt", "a second healer does not")
 
 -- The carrier waits by the tunnel.
 local flag = { { spell = 23335 } }

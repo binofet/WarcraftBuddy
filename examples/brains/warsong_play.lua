@@ -75,6 +75,7 @@ local GUARD_ORDER = { [3] = 1, [9] = 2, [5] = 3, [8] = 4, [7] = 5, [1] = 6, [2] 
 local GUARDS = 0.3           -- of the team
 -- A carrier waiting at home for its own flag keeps one healer, or one fighter
 -- when no healer is near; everyone else goes after the flag.
+local ON_WAY_FIGHTERS = 2    -- and on its way home, two fighters as well
 local PARTY = 4              -- how many cross the middle together
 local PATIENCE = 20          -- seconds to wait for them
 local STORM = 5              -- how many go together into a room the enemy holds,
@@ -351,12 +352,22 @@ local function duty_of(obs, team, carrier, ours, theirs, mine)
       if da ~= db then return da < db end
       return a.guid < b.guid
     end)
-    local kept
+    -- At home it waits with one healer (or one fighter). On the way home it
+    -- is the one everybody hunts: the nearest healer and two fighters run
+    -- with it.
+    local at_home = apart(carrier.x, carrier.y, BASE[mine].flag.x, BASE[mine].flag.y) < 75
+    local healers, fighters = 1, at_home and 0 or ON_WAY_FIGHTERS
+    local h, f, any = 0, 0, false
     for _, mate in ipairs(close) do
-      if HEALER[mate.class] then kept = mate break end
+      if HEALER[mate.class] then any = true break end
     end
-    kept = kept or close[1]
-    return kept and kept.me and "escort" or "hunt"
+    for _, mate in ipairs(close) do
+      local kept
+      if HEALER[mate.class] and h < healers then h, kept = h + 1, true
+      elseif not HEALER[mate.class] and f < fighters + (any and 0 or 1) then f, kept = f + 1, true end
+      if kept and mate.me then return "escort" end
+    end
+    return "hunt"
   end
   if ours == CARRIED or ours == GROUND then
     -- The guards go after it, and so does whoever is on our half already.
