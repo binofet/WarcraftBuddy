@@ -1063,7 +1063,12 @@ function M.step(obs, keep, reach)
         if how ~= "weak" then worth = math.max(worth, REACH[need]) end
       end
       -- A way past where we died at this level is not taken for an errand.
-      local fall = route and travel.past_falls and travel.past_falls(obs, route.points)
+      -- An urgent errand goes past a place of one death all the same: dropping
+      -- the near trader sent Elnbel (18, no food, bags full) to a farther one,
+      -- and it died on the way there.
+      local urgent = false
+      for _, how in pairs(job.wanted) do if how == "urgent" then urgent = true end end
+      local fall = route and travel.past_falls and travel.past_falls(obs, route.points, urgent and 2 or 1)
       if fall then
         wb.log(string.format("errand to %s dropped: the way passes where we died, %.0f %.0f", job.name or job.entry, fall.x, fall.y))
         finish(obs, job, 2400)
