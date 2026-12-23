@@ -762,6 +762,17 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   expect(a and (a[1] - 1002) ^ 2 + (a[2] + 871) ^ 2 > 28 ^ 2, who .. " carries the bomb away", a and a[1] .. " " .. a[2])
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
+  -- Looking at nobody, as he does in it: he is still at us, and it is left all the same.
+  go_from(4, 1001, -868, 1, "nobody")
+  did = {}
+  for tick = 5, 12 do
+    memory.now = tick / 4 order("ready", "none")
+    local u = foe(1, nil, 800000, 12056)
+    u.x, u.y, u.distance, u.health = 1000, -876, 6, 700000
+    decide(look(tick, class, { in_combat = true, x = 1001, y = -868, units = { u } }))
+  end
+  b = done("move")
+  expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves it though he looks at nobody", b and b[1] .. " " .. b[2])
 end
 
 -- Shazzrah: spells from beyond his bursts, no blow while he is at one who is no tank, his magic taken off.

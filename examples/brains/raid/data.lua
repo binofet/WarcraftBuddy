@@ -92,7 +92,7 @@ M.instances = {
       -- Alone. Blinks into the raid and bursts there; his tank fetches him.
       { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, wide = 31, x = 587.3, y = -802.0, z = -205.2 },
       -- Walks about. Living Bomb on one of us, Inferno about himself.
-      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, hot = true, x = 747.5, y = -981.7, z = -178.4 },
+      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, hot = true, burst = 24, x = 747.5, y = -981.7, z = -178.4 },
     },
   },
 }

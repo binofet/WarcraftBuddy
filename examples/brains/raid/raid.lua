@@ -739,13 +739,34 @@ local function burning(obs, foes)
   return true
 end
 
+-- A boss that looks at nobody for a while is still at us: Geddon's Inferno is
+-- eight seconds without a target, the fight was called over, all gathered at
+-- the leader beside him, and thirty-six died in three seconds (13:20).
+local function still_on(obs, foes)
+  local on = {}
+  for _, u in ipairs(foes) do on[u.guid] = true end
+  for _, u in ipairs(obs.units) do
+    if is_boss(u.entry) then
+      memory.boss_on = memory.boss_on or {}
+      local was = memory.boss_on[u.guid]
+      if u.dead then memory.boss_on[u.guid] = nil
+      elseif on[u.guid] then memory.boss_on[u.guid] = obs.tick
+      elseif was and obs.tick >= was and obs.tick - was < 60 and u.health < u.max_health and u.distance < 80 then foes[#foes + 1] = u end
+    end
+  end
+  return foes
+end
+
 -- Out of a boss's burst, and with a bomb on us away from everybody: before
 -- anything else, tank or healer. A way that is closed: another after two seconds.
 local function clear_off(obs, foes)
   local from, yards
   for _, u in ipairs(foes) do
-    if is_boss(u.entry) then
+    local s = is_boss(u.entry)
+    if s then
       local far = data.burst[u.casting_spell or 0]
+      -- Or he looks at nobody: that is how his Inferno shows if nothing else does.
+      if not far and s.burst and (not u.target or not string.find(u.target, "[1-9a-f]")) then far = s.burst end
       if not far then for _, a in ipairs(wb.auras(u.guid) or {}) do far = far or data.burst[a.spell] end end
       if far and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < far * far then from, yards = u, far + 3 end
     end
@@ -1406,7 +1427,7 @@ function decide(obs)
     stand(obs)
   end
   if obs.tick >= memory.arrived and obs.tick - memory.arrived < 12 and not obs.in_combat then return end
-  local foes = field.engaged(obs, ours(obs))
+  local foes = still_on(obs, field.engaged(obs, ours(obs)))
   -- By the back door: near the bridge, everyone goes through, fight or not.
   local b = here.bridge
   if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then
