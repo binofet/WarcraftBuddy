@@ -1023,11 +1023,21 @@ end
 -- stop to cast it and the run it was made for is then no longer under way.
 local upkeep_due   -- below, with the pets
 
+local FORMS = { "Ghost Wolf", "Travel Form", "Cat Form", "Bear Form", "Dire Bear Form", "Aquatic Form", "Moonkin Form",
+                "Tree of Life", "Flight Form", "Swift Flight Form" }
 local function mount_up()
   if not mount or obs.in_combat or is_mounted() or upkeep_due() then return false end
   -- Eating or drinking, or just got down to: mounting would end it.
   if c.has("Food") or c.has("Drink") then return false end
   if memory.unsaddled and obs.tick >= memory.unsaddled and obs.tick - memory.unsaddled < 120 then return false end
+  -- In a form the server refuses a mount (68, wsg 22 Dec 22:18-22:33: 11
+  -- Brown Wolf and Hawkstrider presses from a druid and a shaman in form).
+  -- Pressed a moment ago, its aura not shown yet, counts too.
+  local just = memory.pressed_spell and memory.pressed_at and obs.tick >= memory.pressed_at and obs.tick - memory.pressed_at < 8 and
+               fact(memory.pressed_spell)
+  for _, form in ipairs(FORMS) do
+    if c.has(form) or (just and just.name == form) then return false end
+  end
   -- Mounting drops a battleground flag.
   if c.has("Warsong Flag") or c.has("Silverwing Flag") or c.has("Netherstorm Flag") then return false end
   -- Under a roof the server refuses it: no press, and no stopping for one.
