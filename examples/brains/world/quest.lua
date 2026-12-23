@@ -813,7 +813,9 @@ local function kin_fatal(obs)
     for _, name in ipairs(family) do
       local seen = q.kin_of[name]
       if name ~= wb.name and (not seen or obs.tick - seen.at >= 1200) then
-        local k = wb.kept(name)
+        -- The small shared file first; the whole kept file from builds without it.
+        local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
+        if not (k and k.quest) then k = wb.kept(name) end
         local quest = k and k.quest or {}
         q.kin_of[name] = { at = obs.tick, fatal = quest.fatal or {}, dread = quest.dread or {} }
         q.kin = nil
@@ -1518,6 +1520,14 @@ function M.save(obs)
   end
   k.quest = { spots = spots, givers = q.givers, drops = q.drops, falls = falls, fatal = q.fatal, finished = q.finished, beaten = q.beaten, dread = q.dread }
   wb.keep(k)
+  -- What our siblings read, in the small shared file (8 KB at most; rally.lua
+  -- has its own key there): only on builds that have it.
+  if rawget(wb, "keep_shared") then
+    local shared = (rawget(wb, "kept_shared") and wb.kept_shared()) or {}
+    shared.quest = { fatal = q.fatal, dread = q.dread }
+    local ok, err = pcall(wb.keep_shared, shared)
+    if not ok and not q.shared_said then q.shared_said = true wb.log("shared kept file refused: " .. tostring(err)) end
+  end
 end
 
 function M.step(obs, go)
