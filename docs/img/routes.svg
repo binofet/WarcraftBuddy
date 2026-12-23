@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" role="img" aria-labelledby="routes-t routes-d">
+<title id="routes-t">How a route is shaped for one character</title>
+<desc id="routes-d">Left: characters given different lanes keep different distances from the same corner. Right: a route bends round an avoided circle.</desc>
+<defs><marker id="routes-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="500" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="18" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Lanes: a crowd does not run one line</text>
+<text x="630" y="42" font-size="18" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">wb.avoid: routes go round a circle</text>
+<path d="M600 20 V480" fill="none" stroke="#3b4639" stroke-width="1"/>
+<rect x="30" y="66" width="540" height="350" rx="6" fill="#1c261e" stroke="#3b4639" />
+<rect x="30" y="230" width="300" height="186" rx="0" fill="#3a4138" stroke="#5f755f" />
+<text x="180" y="330" font-size="15" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">wall</text>
+<path d="M60 200 L334 226 L360 400" fill="none" stroke="#c9cdbb" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#routes-a)"/>
+<path d="M60 181.3 L368 198.8 L394 400" fill="none" stroke="#efc379" stroke-width="2.5" marker-end="url(#routes-a)"/>
+<path d="M60 157.1 L412 163.6 L438 400" fill="none" stroke="#4a8fd0" stroke-width="2.5" marker-end="url(#routes-a)"/>
+<circle cx="330" cy="230" r="5" fill="#d2604f" stroke="none" />
+<text x="318" y="254" font-size="12" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">mesh corner</text>
+<path d="M44 88 H70" fill="none" stroke="#c9cdbb" stroke-width="3" stroke-dasharray="6 5"/>
+<text x="80" y="93" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">lane 0: the tight route</text>
+<path d="M44 107 H70" fill="none" stroke="#efc379" stroke-width="3"/>
+<text x="80" y="112" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">a narrow lane</text>
+<path d="M44 126 H70" fill="none" stroke="#4a8fd0" stroke-width="3"/>
+<text x="80" y="131" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">a wide lane</text>
+<text x="30" y="444" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Each character has its own lane, 0.4 to 2.5 yards, taken from its guid.</text>
+<text x="30" y="466" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">A moved corner is kept only if both legs stay clear on the mesh.</text>
+<rect x="630" y="66" width="540" height="350" rx="6" fill="#1c261e" stroke="#3b4639" />
+<circle cx="900" cy="250" r="82" fill="#4a2a25" stroke="#d2604f" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="900" y="225" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">{x, y, radius}</text>
+<text x="900" y="246" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 times the cost</text>
+<path d="M660 270 H1140" fill="none" stroke="#c9cdbb" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#routes-a)"/>
+<text x="660" y="295" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">straight</text>
+<path d="M660 262 L826 156 L900 153 L974 156 L1140 262" fill="none" stroke="#efc379" stroke-width="3" marker-end="url(#routes-a)"/>
+<circle cx="826" cy="156" r="5" fill="#efc379" stroke="none" />
+<circle cx="900" cy="153" r="5" fill="#efc379" stroke="none" />
+<circle cx="974" cy="156" r="5" fill="#efc379" stroke="none" />
+<text x="900" y="136" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">three points on the nearer clear side</text>
+<text x="630" y="444" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">At most 32 circles. If no way round exists, the route goes through:</text>
+<text x="630" y="466" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">the cost is higher, the ground is not forbidden.</text>
+</svg>

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" role="img" aria-labelledby="observation-layout-t observation-layout-d">
+<title id="observation-layout-t">The 8400-byte Observation, drawn to scale</title>
+<desc id="observation-layout-d">Byte strip of the observation: units take 3648 bytes, items 2048, quests 960, objects 512, bar 336, party 256, auras 192, and the smaller parts the rest.</desc>
+<defs><marker id="observation-layout-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="430" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Observation: 8400 bytes, drawn to scale</text>
+<text x="1170" y="42" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">contract version 8</text>
+<rect x="30" y="70" width="15.3714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="47.3714" y="70" width="43.6" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="92.9714" y="70" width="11.0286" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="106" y="70" width="1.25714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="109.257" y="70" width="1.25714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="112.514" y="70" width="4.51429" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="119.029" y="70" width="15.3714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="136.4" y="70" width="128.286" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<text x="201.543" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">quests[12]</text>
+<text x="201.543" y="134" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">960 B</text>
+<rect x="266.686" y="70" width="275.943" height="90" rx="2" fill="#3c5542" stroke="none" />
+<text x="405.657" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">items[64]</text>
+<text x="405.657" y="134" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2048 B</text>
+<rect x="544.629" y="70" width="67.4857" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="614.114" y="70" width="24.0571" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="640.171" y="70" width="32.7429" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="674.914" y="70" width="493.086" height="90" rx="2" fill="#3c5542" stroke="none" />
+<text x="922.457" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">units[24]</text>
+<text x="922.457" y="134" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">3648 B</text>
+<text x="30" y="184" font-size="12" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">byte 0</text>
+<text x="1170" y="184" font-size="12" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">byte 8400</text>
+<text x="30" y="222" font-size="14" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Every part, in order</text>
+<text x="30" y="250" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">   0</text>
+<text x="90" y="250" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">header</text>
+<text x="320" y="250" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">128 B</text>
+<text x="30" y="274" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 128</text>
+<text x="90" y="274" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">bar[12]</text>
+<text x="320" y="274" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">336 B</text>
+<text x="30" y="298" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 464</text>
+<text x="90" y="298" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">presses[4]</text>
+<text x="320" y="298" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">96 B</text>
+<text x="30" y="322" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 560</text>
+<text x="90" y="322" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">loot</text>
+<text x="320" y="322" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">24 B</text>
+<text x="30" y="346" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 584</text>
+<text x="90" y="346" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">corpse</text>
+<text x="320" y="346" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">24 B</text>
+<text x="415" y="250" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 608</text>
+<text x="475" y="250" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">battlefields[3]</text>
+<text x="705" y="250" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">48 B</text>
+<text x="415" y="274" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 656</text>
+<text x="475" y="274" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">errands[4]</text>
+<text x="705" y="274" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">128 B</text>
+<text x="415" y="298" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 784</text>
+<text x="475" y="298" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">quests[12]</text>
+<text x="705" y="298" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">960 B</text>
+<text x="415" y="322" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">1744</text>
+<text x="475" y="322" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">items[64]</text>
+<text x="705" y="322" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">2048 B</text>
+<text x="415" y="346" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">3792</text>
+<text x="475" y="346" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">objects[16]</text>
+<text x="705" y="346" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">512 B</text>
+<text x="800" y="250" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">4304</text>
+<text x="860" y="250" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">auras[16]</text>
+<text x="1090" y="250" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">192 B</text>
+<text x="800" y="274" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">4496</text>
+<text x="860" y="274" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">party[4]</text>
+<text x="1090" y="274" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">256 B</text>
+<text x="800" y="298" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">4752</text>
+<text x="860" y="298" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">units[24]</text>
+<text x="1090" y="298" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">3648 B</text>
+<text x="30" y="396" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Fixed slots with a count, no pointers, little-endian. The same bytes are a C++ struct, a datagram, a recording row and a tensor.</text>
+</svg>

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="spectator-batch-t spectator-batch-d">
+<title id="spectator-batch-t">An SPC1 batch and how a gap is noticed</title>
+<desc id="spectator-batch-d">Byte layout of the 40-byte batch header and the 24-byte record header, then a run of batches in which number 9 is lost and the consumer subscribes again.</desc>
+<defs><marker id="spectator-batch-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="470" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">One batch: a 40-byte header, then records</text>
+<rect x="30" y="62" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="85" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">SPC1</text>
+<text x="85" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="142" y="62" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="169" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">ver</text>
+<text x="169" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="198" y="62" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="225" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">flag</text>
+<text x="225" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="254" y="62" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="309" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">seq</text>
+<text x="309" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="366" y="62" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="421" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">map</text>
+<text x="421" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="478" y="62" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="589" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">observer guid</text>
+<text x="589" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="702" y="62" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="813" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">mono ms</text>
+<text x="813" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="926" y="62" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="1037" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">wall ms</text>
+<text x="1037" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<text x="30" y="144" font-size="15" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Each record: a 24-byte header, then its payload</text>
+<rect x="30" y="158" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="57" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">type</text>
+<text x="57" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="86" y="158" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="113" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">0</text>
+<text x="113" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="142" y="158" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="197" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">size</text>
+<text x="197" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="254" y="158" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="365" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">time ms</text>
+<text x="365" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="478" y="158" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="589" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">guid</text>
+<text x="589" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="702" y="158" width="448" height="48" rx="3" fill="#1c261e" stroke="#7e967e" stroke-dasharray="5 4"/>
+<text x="926" y="187" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">payload: entity, move, values, auras, cast, combat...</text>
+<text x="30" y="262" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Following a character</text>
+<rect x="30" y="284" width="150" height="48" rx="4" fill="#efc379" stroke="none" />
+<text x="105" y="313" font-size="14" fill="#101612" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">snapshot</text>
+<rect x="193" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="268" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 7</text>
+<rect x="356" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="431" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 8</text>
+<rect x="519" y="284" width="150" height="48" rx="4" fill="none" stroke="#d2604f" stroke-dasharray="6 5" stroke-width="2"/>
+<text x="594" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">seq 9 lost</text>
+<rect x="682" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="757" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 10</text>
+<rect x="845" y="284" width="150" height="48" rx="4" fill="#efc379" stroke="none" />
+<text x="920" y="313" font-size="14" fill="#101612" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">snapshot</text>
+<rect x="1008" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="1083" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 11</text>
+<path d="M758 336 V372 H846 V338" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#spectator-batch-a)"/>
+<text x="740" y="394" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8, then 10: a gap, so subscribe again</text>
+<text x="30" y="430" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">A snapshot carries the number of the live batch that follows it. The character never waits for a slow consumer.</text>
+</svg>

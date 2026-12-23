@@ -1,0 +1,998 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How WarcraftBuddy works: what a character sees, how it decides, and what happens to every button it presses.">
+  <title>Engineering the party | The Unsupervised</title>
+  <style>
+:root { --forest: #151b16; --forest-deep: #101612; --cream: #f7f0dc; --mist: #dfdfce; --gold: #efc379; --paper: #ede8d9; --ink: #202820; --subtle-ink: #4e5548; --link: #24534a; --line: #bdbdad; --serif: Georgia, "Times New Roman", serif; --sans: system-ui, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--forest); color: var(--cream); font: 1rem/1.65 var(--sans); }
+h1, h2, h3, p, blockquote, figure, dl, dd { margin: 0; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: .22em; }
+a:hover { text-decoration-thickness: .14em; }
+:focus-visible { outline: .16rem solid currentColor; outline-offset: .3rem; }
+[id] { scroll-margin-top: 1rem; }
+.shell { width: min(75rem, calc(100% - 2 * clamp(1rem, 5vw, 4.5rem))); margin-inline: auto; }
+.skip-link { position: absolute; inset: .5rem auto auto .5rem; z-index: 2; padding: .55rem .85rem; transform: translateY(calc(-100% - 1rem)); background: var(--forest-deep); color: var(--cream); }
+.skip-link:focus { transform: none; }
+.masthead { background: var(--forest-deep); border-bottom: 1px solid #3b4639; }
+.masthead-inner, .footer-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .2rem 1.5rem; }
+.masthead-inner { min-height: 4.3rem; padding-block: .3rem; }
+.wordmark { font: 800 1.15rem/1 var(--mono); letter-spacing: -.045em; text-decoration: none; text-transform: none; }
+.wordmark:hover, .footer-title:hover { color: var(--gold); }
+.masthead nav { display: flex; flex-wrap: wrap; column-gap: clamp(.85rem, 4vw, 2.35rem); }
+.masthead nav a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--mist); font: .9rem/1.2 var(--mono); text-decoration: none; }
+.masthead nav a:hover, .masthead nav [aria-current] { color: var(--gold); text-decoration: underline; text-underline-offset: .45rem; }
+.kicker { color: var(--gold); font: 650 .875rem/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.paper { background: var(--paper); color: var(--ink); }
+.paper a { color: var(--link); }
+.paper .kicker { color: var(--link); }
+.detail-head { padding-block: clamp(2rem, 6vw, 4.15rem); background: radial-gradient(ellipse at 75% 80%, #2d3b2d, transparent 65%), var(--forest); }
+.detail-inner { max-width: 62rem; }
+.detail-head h1 { max-width: 19ch; margin-top: .7rem; font: 700 clamp(2.7rem, 7vw, 6.25rem)/.98 var(--serif); letter-spacing: -.062em; text-wrap: balance; overflow-wrap: anywhere; }
+.detail-deck { max-width: 37rem; margin-top: 1rem; color: var(--mist); font-size: clamp(1.075rem, 2.1vw, 1.3rem); line-height: 1.55; }
+.prose { max-width: 62rem; padding-block: clamp(1.7rem, 5vw, 3.6rem) clamp(2.75rem, 7vw, 5rem); font-size: clamp(1.025rem, 1.6vw, 1.15rem); }
+.prose p, .prose ol { max-width: 68ch; }
+.prose > * + *, .prose section > * + * { margin-top: 1rem; }
+.prose section + section { margin-top: 2.3rem; }
+.prose h2, .prose h3 { font: 700 clamp(1.7rem, 3.5vw, 2.4rem)/1.1 var(--serif); letter-spacing: -.04em; }
+.prose h3 { font-size: 1.4rem; }
+.prose ol { padding-inline-start: 1.5rem; }
+.prose li + li { margin-top: .55rem; }
+.prose code { font-family: var(--mono); }
+.prose :not(pre) > code { padding: .07em .17em; border-radius: .15rem; background: #dcded0; font-size: .85em; overflow-wrap: anywhere; }
+.prose pre { max-width: 70ch; padding: .9rem 1.1rem; background: var(--forest); color: var(--cream); font-size: .9rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.measurement-table { width: 100%; max-width: 47rem; border-collapse: collapse; color: var(--ink); font-size: .95rem; line-height: 1.45; }
+.measurement-table caption { margin-bottom: .5rem; color: var(--subtle-ink); font-weight: 650; text-align: left; }
+.measurement-table th, .measurement-table td { padding: .55rem clamp(.25rem, 1.2vw, .75rem); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.measurement-table thead th { background: #e1e3d5; color: var(--link); }
+figcaption { margin-top: .65rem; color: var(--subtle-ink); font-size: .925rem; }
+.post-measurements { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--line); background: var(--line); }
+.post-measurements > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: .45rem; padding: clamp(.75rem, 2vw, 1.25rem); background: #e1e3d5; }
+.post-measurements dd { color: var(--link); font: 700 clamp(1.3rem, 3vw, 2rem)/1.1 var(--serif); }
+.post-measurements dt { color: var(--subtle-ink); font-size: .9rem; }
+.site-footer { padding-block: 1.2rem; background: var(--forest-deep); border-top: 1px solid #3b4639; color: var(--mist); font: .875rem/1.4 var(--mono); }
+.footer-title { color: var(--cream); font-weight: 700; text-decoration: none; }
+@media (max-width: 36rem) {
+  .post-measurements { grid-template-columns: 1fr; }
+}
+@media (max-width: 23rem) {
+  .masthead-inner { column-gap: .6rem; }
+  .masthead nav { column-gap: .7rem; }
+}
+.tech-index { display:flex; flex-wrap:wrap; gap:.6rem 1.4rem; padding-block:1rem 1.5rem; border-bottom:1px solid var(--line); font: .9rem/1.5 var(--mono); }
+.prose section > .kicker { color:var(--link); margin-bottom:.5rem; }
+.architecture { padding:1.6rem; background:var(--forest-deep); color:var(--cream); border:1px solid #405345; }
+.architecture figcaption { color:var(--mist); }
+.masthead nav .github-link { color:var(--gold); font-weight:750; text-decoration:underline; text-underline-offset:.25em; }
+
+/* New on this page; add to journal.css when the page is adopted. */
+.diagram { padding:0; background:none; border:0; }
+.diagram > div { overflow-x:auto; }
+.diagram svg { display:block; width:100%; min-width:46rem; height:auto; }
+.diagram figcaption { color:var(--subtle-ink); }
+.prose pre { max-width:none; white-space:pre; overflow-x:auto; overflow-wrap:normal; }
+.prose pre i { color:#aab59f; font-style:normal; }
+.prose pre b { color:var(--gold); font-weight:600; }
+.prose pre s { color:#b9d3a8; text-decoration:none; }
+.source { margin-top:.4rem; color:var(--subtle-ink); font:.85rem/1.5 var(--mono); }
+.prose ul { max-width:68ch; margin-bottom:0; padding-inline-start:1.3rem; }
+.table-wrap { overflow-x:auto; }
+@media(max-width:47rem) { .diagram figcaption::before { content:"Scroll sideways to see it all. "; } }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="wordmark" href="../index.html">goobwerx</a>
+      <nav aria-label="Warcraft journal">
+        <a href="index.html">Blog</a> <a href="live.html">Watch</a> <a href="technical.html" aria-current="page">Technical</a> <a href="about.html">About</a> <a href="subscribe.html">Subscribe</a> <a class="github-link" href="https://github.com/binofet/WarcraftBuddy">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <article class="detail">
+      <header class="detail-head">
+        <div class="shell detail-inner">
+          <p class="kicker">Technical</p>
+          <h1>Engineering the party</h1>
+          <p class="detail-deck">What a character sees, how it decides, and what happens to every button it presses.</p>
+        </div>
+      </header>
+      <div class="paper">
+        <div class="shell prose">
+<!-- BEGIN page body: this part replaces the site's "technical" entry fragment -->
+<nav class="tech-index" aria-label="Engineering topics">
+<a href="#overview">Overview</a><a href="#architecture">Architecture</a><a href="#observation">Observation</a><a href="#presses">Presses</a><a href="#lua">Lua</a><a href="#movement">Movement</a><a href="#neural">Neural nets</a><a href="#spectator">Spectator stream</a><a href="#evidence">Evidence</a><a href="#source">Source</a>
+</nav>
+<section id="overview">
+<p class="kicker">Overview</p>
+<h2>A game client without the game window</h2>
+<p>WarcraftBuddy plays characters on a WoW 3.3.5a private server (AzerothCore). It has no graphics. A C++ program called <code>wb</code> logs in, reads what the server says about the world, asks a policy what to do and sends the button presses. The policies are Lua files that can be edited while a character plays.</p>
+<dl class="post-measurements"><div><dt>characters online, in 22 processes</dt><dd>344</dd></div><div><dt>processor cores for all of them</dt><dd>2.03</dd></div><div><dt>median latency to the realm</dt><dd>89 ms</dd></div></dl>
+<p>That is one desktop computer on 23 December 2026. It covers the clients only, not the game server, the video system or model inference. <a href="https://goobwerx.com/warcraft/stats/">Current statistics</a> are updated on their own page.</p>
+<figure class="architecture diagram"><div tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" role="img" aria-labelledby="population-t population-d">
+<title id="population-t">344 characters by group</title>
+<desc id="population-d">One dot per character in a snapshot from 23 December 2026: Warsong 100, residents 100, Alterac 80, Arathi 30, questers 20, dungeon parties 14.</desc>
+<defs><marker id="population-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="430" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">344 characters, one dot each</text>
+<circle cx="850" cy="36" r="6" fill="#4a8fd0" stroke="none" />
+<text x="864" y="41" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Alliance (174)</text>
+<circle cx="1010" cy="36" r="6" fill="#d2604f" stroke="none" />
+<text x="1024" y="41" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Horde (170)</text>
+<text x="30" y="96" font-size="15" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Residents of one zone</text>
+<text x="330" y="96" font-size="15" fill="#efc379" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">100</text>
+<circle cx="362" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="517" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="532.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="548" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="563.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="579" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="594.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="610" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="625.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="641" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="656.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="672" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="687.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="703" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="718.5" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="734" cy="82" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="362" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="517" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="532.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="548" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="563.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="579" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="594.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="610" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="625.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="641" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="656.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="672" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="687.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="703" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="718.5" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="734" cy="98" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="772" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="927" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="942.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="958" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="973.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="989" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1004.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1020" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1035.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1051" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1066.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1082" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1097.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1113" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1128.5" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1144" cy="82" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="772" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="927" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="942.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="958" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="973.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="989" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1004.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1020" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1035.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1051" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1066.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1082" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1097.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1113" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1128.5" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1144" cy="98" r="5.5" fill="#d2604f" stroke="none" />
+<text x="30" y="150" font-size="15" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Warsong Gulch, five 10v10 groups</text>
+<text x="330" y="150" font-size="15" fill="#efc379" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">100</text>
+<circle cx="362" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="517" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="532.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="548" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="563.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="579" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="594.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="610" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="625.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="641" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="656.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="672" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="687.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="703" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="718.5" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="734" cy="136" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="362" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="517" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="532.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="548" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="563.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="579" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="594.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="610" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="625.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="641" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="656.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="672" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="687.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="703" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="718.5" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="734" cy="152" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="772" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="927" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="942.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="958" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="973.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="989" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1004.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1020" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1035.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1051" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1066.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1082" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1097.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1113" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1128.5" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1144" cy="136" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="772" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="927" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="942.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="958" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="973.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="989" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1004.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1020" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1035.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1051" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1066.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1082" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1097.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1113" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1128.5" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1144" cy="152" r="5.5" fill="#d2604f" stroke="none" />
+<text x="30" y="204" font-size="15" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Alterac Valley, 40v40</text>
+<text x="330" y="204" font-size="15" fill="#efc379" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">80</text>
+<circle cx="362" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="517" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="532.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="548" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="563.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="579" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="594.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="610" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="625.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="641" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="656.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="672" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="687.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="703" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="718.5" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="734" cy="190" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="362" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="517" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="532.5" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="548" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="563.5" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="579" cy="206" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="772" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="927" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="942.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="958" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="973.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="989" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1004.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1020" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1035.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1051" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1066.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1082" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1097.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1113" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1128.5" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="1144" cy="190" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="772" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="927" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="942.5" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="958" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="973.5" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="989" cy="206" r="5.5" fill="#d2604f" stroke="none" />
+<text x="30" y="258" font-size="15" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Arathi Basin, 15v15</text>
+<text x="330" y="258" font-size="15" fill="#efc379" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">30</text>
+<circle cx="362" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="517" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="532.5" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="548" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="563.5" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="579" cy="244" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="772" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="927" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="942.5" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="958" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="973.5" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="989" cy="244" r="5.5" fill="#d2604f" stroke="none" />
+<text x="30" y="312" font-size="15" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Questers</text>
+<text x="330" y="312" font-size="15" fill="#efc379" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">20</text>
+<circle cx="362" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="501.5" cy="298" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="772" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="849.5" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="865" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="880.5" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="896" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="911.5" cy="298" r="5.5" fill="#d2604f" stroke="none" />
+<text x="30" y="366" font-size="15" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Dungeon parties</text>
+<text x="330" y="366" font-size="15" fill="#efc379" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">14</text>
+<circle cx="362" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="377.5" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="393" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="408.5" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="424" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="439.5" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="455" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="470.5" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="486" cy="352" r="5.5" fill="#4a8fd0" stroke="none" />
+<circle cx="772" cy="352" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="787.5" cy="352" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="803" cy="352" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="818.5" cy="352" r="5.5" fill="#d2604f" stroke="none" />
+<circle cx="834" cy="352" r="5.5" fill="#d2604f" stroke="none" />
+<text x="30" y="414" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Snapshot from the public statistics, 23 December 2026, 06:40 local time. Dungeon parties include one that follows a human player.</text>
+</svg>
+</div><figcaption>Who was playing in that snapshot. Two factions, 50 residents each, share one zone; the battleground groups queue for match after match.</figcaption></figure>
+</section>
+<section id="architecture">
+<p class="kicker">Architecture</p>
+<h2>One process, one loop, many characters</h2>
+<figure class="architecture diagram"><div tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 690" role="img" aria-labelledby="overview-t overview-d">
+<title id="overview-t">WarcraftBuddy overview</title>
+<desc id="overview-d">A realm on the left sends packets to a wb process. Each character decodes them into a world model, builds an observation for a brain, and turns the actions into packets. Unix sockets connect tools, other characters, an inference service and spectators. Read-only game data is memory mapped below.</desc>
+<defs><marker id="overview-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="690" rx="10" fill="#151b16"/>
+<rect x="30" y="130" width="190" height="84" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="125" y="154" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">authserver</text>
+<text x="125" y="175" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">SRP6 login</text>
+<text x="125" y="193" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">realm list</text>
+<rect x="30" y="300" width="190" height="104" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="125" y="324" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">worldserver</text>
+<text x="125" y="345" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">AzerothCore 3.3.5a</text>
+<text x="125" y="363" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">decides every outcome</text>
+<rect x="290" y="40" width="610" height="450" rx="10" fill="#101612" stroke="#efc379" />
+<text x="310" y="68" font-size="17" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">one wb process</text>
+<text x="880" y="68" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">one epoll loop</text>
+<rect x="326" y="96" width="554" height="340" rx="8" fill="#1a231c" stroke="#4c5f4e" />
+<rect x="316" y="88" width="554" height="340" rx="8" fill="#1c261e" stroke="#5f755f" />
+<text x="334" y="112" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Character (one of many on this loop)</text>
+<rect x="336" y="130" width="200" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="436" y="154" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">WorldSocket</text>
+<text x="436" y="175" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">opened after AuthClient login</text>
+<rect x="336" y="250" width="200" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="436" y="274" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">World</text>
+<text x="436" y="295" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">entities, fields, auras</text>
+<rect x="336" y="350" width="200" height="62" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="436" y="374" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Spectator</text>
+<text x="436" y="395" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">encodes only if watched</text>
+<rect x="640" y="250" width="210" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="745" y="274" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Observation</text>
+<text x="745" y="295" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8400 bytes, 4 times a second</text>
+<rect x="640" y="350" width="210" height="62" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="745" y="374" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Brain</text>
+<text x="745" y="395" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Lua, external, or none</text>
+<rect x="640" y="130" width="210" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="745" y="154" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Caster, Mover, ...</text>
+<text x="745" y="175" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Looter, Errands</text>
+<path d="M220 172 H272 V158 H334" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<path d="M220 345 H290 V178 H334" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<path d="M436 204 V248" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<text x="446" y="231" font-size="12" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">packets, decoded once</text>
+<path d="M536 287 H638" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<path d="M436 324 V348" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<path d="M745 324 V348" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<path d="M850 381 H863 V167 H852" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<text x="745" y="231" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">actions come back up</text>
+<path d="M640 157 H538" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<text x="589" y="148" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">opcodes</text>
+<text x="310" y="462" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Router: one worker thread plans routes and posts the answer back to the loop</text>
+<text x="965" y="68" font-size="14" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Unix datagram sockets</text>
+<rect x="960" y="88" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">wb ctl</text>
+<text x="1065" y="133" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">inspect and steer by hand</text>
+<path d="M902 124 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<rect x="960" y="186" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="210" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">other characters</text>
+<text x="1065" y="231" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">wb.tell, wb.tell_party</text>
+<path d="M902 222 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<rect x="960" y="284" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="308" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">inference service</text>
+<text x="1065" y="329" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">observations out, advice in</text>
+<path d="M902 320 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<rect x="960" y="382" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="406" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">spectators</text>
+<text x="1065" y="427" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">SPC1 batches</text>
+<path d="M902 418 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<rect x="290" y="530" width="880" height="130" rx="8" fill="#1a231c" stroke="#5f755f" />
+<text x="310" y="558" font-size="15" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Read-only files, memory mapped and shared by every wb process</text>
+<rect x="308" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="388" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">mmaps/</text>
+<text x="388" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">navigation mesh</text>
+<rect x="478" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="558" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">maps/</text>
+<text x="558" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">terrain and water</text>
+<rect x="648" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="728" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">vmaps/</text>
+<text x="728" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">buildings</text>
+<rect x="818" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="898" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">dbc/</text>
+<text x="898" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">spells, talents</text>
+<rect x="988" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1068" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">*.bin</text>
+<text x="1068" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">spawns, vendors, loot</text>
+<path d="M595 528 V494" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+</svg>
+</div><figcaption>The path from the realm, through one character, and back. Everything outside the gold frame is another process or a file.</figcaption></figure>
+<p>Every character has its own connection, world model, body and brain. Many characters can share a process, where one event loop serves them all in turn. Character state therefore needs no locks.</p>
+<p>Packets do not trigger decisions. They update the world model. Four times a second a timer builds an observation from that model and calls the brain.</p>
+<p>Two jobs could hold up the loop, so they run elsewhere. Route planning has a worker thread. Neural inference is a separate process, and a character never waits for its answer.</p>
+<h3>Processes talk through sockets</h3>
+<p>Each character binds a Unix datagram socket named after it. Listing the directory finds everyone, and one system call delivers a message. There is no broker. A 20-byte header says what kind of message follows.</p>
+<pre tabindex="0"><code>u32 magic 'WBB1' | u16 kind | u16 flags | u32 seq | u64 sender_guid | body</code></pre>
+<p class="source"><a href="https://github.com/binofet/WarcraftBuddy/blob/main/src/bus/bus.h">src/bus/bus.h</a></p>
+<h3>Read-only data is shared</h3>
+<p>Navigation meshes, terrain, buildings and spell data are memory mapped from the files the server and client already use. The operating system keeps one copy of those pages for every process.</p>
+</section>
+<section id="observation">
+<p class="kicker">Observation</p>
+<h2>What a brain sees</h2>
+<p>The observation is one fixed block of 8400 bytes. It holds the character, its watched spells, recent presses, quests, items, nearby objects, party and the 24 most relevant units within 60 yards.</p>
+<figure class="architecture diagram"><div tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" role="img" aria-labelledby="observation-layout-t observation-layout-d">
+<title id="observation-layout-t">The 8400-byte Observation, drawn to scale</title>
+<desc id="observation-layout-d">Byte strip of the observation: units take 3648 bytes, items 2048, quests 960, objects 512, bar 336, party 256, auras 192, and the smaller parts the rest.</desc>
+<defs><marker id="observation-layout-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="430" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Observation: 8400 bytes, drawn to scale</text>
+<text x="1170" y="42" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">contract version 8</text>
+<rect x="30" y="70" width="15.3714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="47.3714" y="70" width="43.6" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="92.9714" y="70" width="11.0286" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="106" y="70" width="1.25714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="109.257" y="70" width="1.25714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="112.514" y="70" width="4.51429" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="119.029" y="70" width="15.3714" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="136.4" y="70" width="128.286" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<text x="201.543" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">quests[12]</text>
+<text x="201.543" y="134" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">960 B</text>
+<rect x="266.686" y="70" width="275.943" height="90" rx="2" fill="#3c5542" stroke="none" />
+<text x="405.657" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">items[64]</text>
+<text x="405.657" y="134" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2048 B</text>
+<rect x="544.629" y="70" width="67.4857" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="614.114" y="70" width="24.0571" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="640.171" y="70" width="32.7429" height="90" rx="2" fill="#2c3f31" stroke="none" />
+<rect x="674.914" y="70" width="493.086" height="90" rx="2" fill="#3c5542" stroke="none" />
+<text x="922.457" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">units[24]</text>
+<text x="922.457" y="134" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">3648 B</text>
+<text x="30" y="184" font-size="12" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">byte 0</text>
+<text x="1170" y="184" font-size="12" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">byte 8400</text>
+<text x="30" y="222" font-size="14" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Every part, in order</text>
+<text x="30" y="250" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">   0</text>
+<text x="90" y="250" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">header</text>
+<text x="320" y="250" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">128 B</text>
+<text x="30" y="274" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 128</text>
+<text x="90" y="274" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">bar[12]</text>
+<text x="320" y="274" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">336 B</text>
+<text x="30" y="298" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 464</text>
+<text x="90" y="298" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">presses[4]</text>
+<text x="320" y="298" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">96 B</text>
+<text x="30" y="322" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 560</text>
+<text x="90" y="322" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">loot</text>
+<text x="320" y="322" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">24 B</text>
+<text x="30" y="346" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 584</text>
+<text x="90" y="346" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">corpse</text>
+<text x="320" y="346" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">24 B</text>
+<text x="415" y="250" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 608</text>
+<text x="475" y="250" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">battlefields[3]</text>
+<text x="705" y="250" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">48 B</text>
+<text x="415" y="274" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 656</text>
+<text x="475" y="274" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">errands[4]</text>
+<text x="705" y="274" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">128 B</text>
+<text x="415" y="298" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400"> 784</text>
+<text x="475" y="298" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">quests[12]</text>
+<text x="705" y="298" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">960 B</text>
+<text x="415" y="322" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">1744</text>
+<text x="475" y="322" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">items[64]</text>
+<text x="705" y="322" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">2048 B</text>
+<text x="415" y="346" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">3792</text>
+<text x="475" y="346" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">objects[16]</text>
+<text x="705" y="346" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">512 B</text>
+<text x="800" y="250" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">4304</text>
+<text x="860" y="250" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">auras[16]</text>
+<text x="1090" y="250" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">192 B</text>
+<text x="800" y="274" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">4496</text>
+<text x="860" y="274" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">party[4]</text>
+<text x="1090" y="274" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">256 B</text>
+<text x="800" y="298" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">4752</text>
+<text x="860" y="298" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">units[24]</text>
+<text x="1090" y="298" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">3648 B</text>
+<text x="30" y="396" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Fixed slots with a count, no pointers, little-endian. The same bytes are a C++ struct, a datagram, a recording row and a tensor.</text>
+</svg>
+</div><figcaption>Drawn to scale. The largest part is the units: 24 slots of 152 bytes, each with position, health, target, active cast and four auras.</figcaption></figure>
+<p>It states facts from the server and leaves judgement to the brain. Lua sees it as a table. An inference service gets the same bytes in a datagram, and the training recorder writes them to disk.</p>
+<p>A crowd has more than 24 units. Enemies and whoever is targeting us get the first 16 slots, then our own group, then creatures that offer a service, then everyone else.</p>
+<pre tabindex="0"><code><b>def</b> parse(body):
+    h = HEAD.unpack_from(body, 0)
+    <b>if</b> h[0] != OBS_MAGIC <b>or</b> h[1] != VERSION <b>or</b> h[3] != OBS_SIZE <b>or</b> len(body) &lt; OBS_SIZE:
+        <b>return</b> <b>None</b></code></pre>
+<p class="source">From <a href="https://github.com/binofet/WarcraftBuddy/blob/main/examples/brains/hunter.py">examples/brains/hunter.py</a>, a complete brain in another process</p>
+</section>
+<section id="presses">
+<p class="kicker">Presses</p>
+<h2>A press is a command, and it has an outcome</h2>
+<p>When a brain presses a spell, the client sends it. The client does not refuse because of a cooldown, range, mana or movement. The server judges those, and the brain reacts to what the server said.</p>
+<figure class="architecture diagram"><div tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="press-timeline-t press-timeline-d">
+<title id="press-timeline-t">Two presses of the same spell, each with its own outcome</title>
+<desc id="press-timeline-d">Press 41 is sent, started and launched. Press 42 is sent while 41 is still casting and is refused by the server. Neither changes the other.</desc>
+<defs><marker id="press-timeline-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="470" rx="10" fill="#151b16"/>
+<text x="30" y="40" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Two presses, two identities, two outcomes</text>
+<text x="1170" y="40" font-size="13" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">illustration; ids are examples</text>
+<text x="30" y="106" font-size="16" fill="#efc379" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">brain</text>
+<text x="30" y="125" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">wb.cast()</text>
+<path d="M150 110 H1170" fill="none" stroke="#4c5f4e" stroke-width="1.5"/>
+<text x="30" y="206" font-size="16" fill="#efc379" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Caster</text>
+<text x="30" y="225" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">the ledger</text>
+<path d="M150 210 H1170" fill="none" stroke="#4c5f4e" stroke-width="1.5"/>
+<text x="30" y="346" font-size="16" fill="#efc379" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">server</text>
+<text x="30" y="365" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">decides</text>
+<path d="M150 350 H1170" fill="none" stroke="#4c5f4e" stroke-width="1.5"/>
+<circle cx="200" cy="110" r="8" fill="#f7f0dc" stroke="none" />
+<text x="214" y="98" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">press 41</text>
+<path d="M200 118 V206" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#press-timeline-a)"/>
+<path d="M202 212 L250 346" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#press-timeline-a)"/>
+<path d="M290 346 L330 216" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#press-timeline-a)"/>
+<text x="300" y="376" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">SMSG_SPELL_START</text>
+<path d="M860 346 L900 216" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#press-timeline-a)"/>
+<text x="860" y="376" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">SMSG_SPELL_GO</text>
+<circle cx="520" cy="110" r="8" fill="#f7f0dc" stroke="none" />
+<text x="534" y="98" font-size="14" fill="#f7f0dc" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">press 42, while 41 is casting</text>
+<path d="M520 118 V246" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#press-timeline-a)"/>
+<path d="M522 252 L560 346" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#press-timeline-a)"/>
+<path d="M600 346 L640 256" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#press-timeline-a)"/>
+<text x="600" y="376" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">SMSG_CAST_FAILED</text>
+<rect x="200" y="198" width="130" height="24" rx="6" fill="#33463a" stroke="#7e967e" />
+<text x="265" y="215" font-size="13" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">sent</text>
+<rect x="332" y="198" width="566" height="24" rx="6" fill="#4b6650" stroke="#7e967e" />
+<text x="615" y="215" font-size="13" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">started</text>
+<rect x="900" y="198" width="250" height="24" rx="6" fill="#efc379" stroke="#efc379" />
+<text x="1025" y="215" font-size="13" fill="#101612" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">launched</text>
+<rect x="520" y="238" width="120" height="24" rx="6" fill="#33463a" stroke="#7e967e" />
+<text x="580" y="255" font-size="13" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">sent</text>
+<rect x="642" y="238" width="250" height="24" rx="6" fill="#d2604f" stroke="#d2604f" />
+<text x="767" y="255" font-size="13" fill="#ffffff" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">failed: not ready</text>
+<text x="30" y="416" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">The client sends both. The one-byte cast counter in each packet ties a reply to its press.</text>
+<text x="30" y="440" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">No reply within 15 s (plus the cast time once started) becomes &quot;unknown&quot;. A reused counter also becomes &quot;unknown&quot;, never a guess.</text>
+</svg>
+</div><figcaption>Each press keeps its own record. The refusal of the second does not disturb the first.</figcaption></figure>
+<div class="table-wrap"><table class="measurement-table"><thead><tr><th scope="col">Stage</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td><code>not_sent</code></td><td>There was no connection</td></tr>
+<tr><td><code>sent</code></td><td>On its way, no answer yet</td></tr>
+<tr><td><code>started</code></td><td>The server began the cast</td></tr>
+<tr><td><code>launched</code></td><td>The spell went off; its effect is read from the combat log</td></tr>
+<tr><td><code>failed</code></td><td>Refused or interrupted, with the server's reason</td></tr>
+<tr><td><code>unknown</code></td><td>No answer came, or the answer could belong to another press</td></tr>
+</tbody></table></div>
+<p>The last row matters most. Silence is never counted as success. Looting, selling, mail and quest steps follow the same rule.</p>
+</section>
+<section id="lua">
+<p class="kicker">Lua</p>
+<h2>Policies that change while the character plays</h2>
+<p>A policy defines <code>decide(obs)</code>. It never waits: each call looks at what is true now and takes the next step.</p>
+<pre tabindex="0"><code>memory = memory <b>or</b> { prey = { [299] = <b>true</b> } }    <i>-- survives a reload</i>
+
+<b>function</b> decide(obs)
+  <b>if</b> obs.dead <b>then</b> <b>return</b> <b>end</b>
+  <b>for</b> _, unit <b>in</b> ipairs(obs.units) <b>do</b>             <i>-- nearest first</i>
+    <b>if</b> memory.prey[unit.entry] <b>and</b> <b>not</b> unit.dead <b>then</b>
+      <b>if</b> unit.distance &gt; 4 <b>then</b>
+        <b>if</b> <b>not</b> obs.moving <b>then</b> wb.approach(unit.guid, 2.5) <b>end</b>
+      <b>elseif</b> <b>not</b> obs.attacking <b>then</b>
+        wb.face_unit(unit.guid)
+        wb.attack(unit.guid)
+      <b>end</b>
+      <b>return</b>
+    <b>end</b>
+  <b>end</b>
+<b>end</b></code></pre>
+<p class="source">Shortened from <a href="https://github.com/binofet/WarcraftBuddy/blob/main/examples/brains/hunter.lua">examples/brains/hunter.lua</a></p>
+<p>Save the file, reload it, and the character carries on with the new code and its old memory. A file that does not compile changes nothing.</p>
+<pre tabindex="0"><code>$ wb ctl thrall brain reload
+$ wb ctl thrall presses        <i># what the server said about each press</i>
+$ wb ctl thrall brain          <i># script hash, errors, time per decision</i></code></pre>
+<p>A policy runs in a sandbox with no access to files or programs. One call may run five million instructions, and the state may hold 64 MB. An error costs that tick only.</p>
+<h3>A rotation is a priority list</h3>
+<p>A shared class library handles range, standing still, line of sight, cooldowns and interrupts. Each class file only orders the buttons. Every helper returns true when it used the tick, so the first line that applies wins.</p>
+<pre tabindex="0"><code><b>return</b> c.interrupt(<s>"Counterspell"</s>)
+    <b>or</b> (c.obs.in_combat <b>and</b> c.buff(<s>"Ice Barrier"</s>))
+    <b>or</b> (melee <b>and</b> c.cast(<s>"Frost Nova"</s>))
+    <b>or</b> (frozen <b>and</b> c.dist &lt; 10 <b>and</b> c.back_off(15))
+    <b>or</b> (dying <b>and</b> c.cast(<s>"Fire Blast"</s>, e))
+    <i>-- several lines left out</i>
+    <b>or</b> c.cast(M.nuke, e)</code></pre>
+<p class="source">From <a href="https://github.com/binofet/WarcraftBuddy/blob/main/examples/brains/classes/mage.lua">examples/brains/classes/mage.lua</a></p>
+<h3>Teammates talk to each other</h3>
+<p>Policies send each other short texts over the local sockets, not through game chat. The client gives the text no meaning. Here a fighter names its target and the others follow.</p>
+<pre tabindex="0"><code>wb.tell_party(<s>"target "</s> .. (guid <b>or</b> <s>"none"</s>))      <i>-- the fighter</i>
+
+<b>function</b> on_message(peer, text)                   <i>-- everyone else</i>
+  <b>local</b> guid = string.match(text, <s>"^target (%x+)$"</s>)
+  <b>if</b> guid <b>then</b> memory.assist = guid
+  <b>elseif</b> text == <s>"target none"</s> <b>then</b> memory.assist = <b>nil</b> <b>end</b>
+<b>end</b></code></pre>
+<p class="source">From <a href="https://github.com/binofet/WarcraftBuddy/blob/main/examples/brains/party.lua">examples/brains/party.lua</a></p>
+</section>
+<section id="movement">
+<p class="kicker">Movement</p>
+<h2>Finding a way and walking it</h2>
+<p>In this protocol the client reports where its character is. The program plans routes over the server's own navigation meshes, then walks them at the speed the server allows.</p>
+<figure class="architecture diagram"><div tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" role="img" aria-labelledby="routes-t routes-d">
+<title id="routes-t">How a route is shaped for one character</title>
+<desc id="routes-d">Left: characters given different lanes keep different distances from the same corner. Right: a route bends round an avoided circle.</desc>
+<defs><marker id="routes-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="500" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="18" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Lanes: a crowd does not run one line</text>
+<text x="630" y="42" font-size="18" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">wb.avoid: routes go round a circle</text>
+<path d="M600 20 V480" fill="none" stroke="#3b4639" stroke-width="1"/>
+<rect x="30" y="66" width="540" height="350" rx="6" fill="#1c261e" stroke="#3b4639" />
+<rect x="30" y="230" width="300" height="186" rx="0" fill="#3a4138" stroke="#5f755f" />
+<text x="180" y="330" font-size="15" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">wall</text>
+<path d="M60 200 L334 226 L360 400" fill="none" stroke="#c9cdbb" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#routes-a)"/>
+<path d="M60 181.3 L368 198.8 L394 400" fill="none" stroke="#efc379" stroke-width="2.5" marker-end="url(#routes-a)"/>
+<path d="M60 157.1 L412 163.6 L438 400" fill="none" stroke="#4a8fd0" stroke-width="2.5" marker-end="url(#routes-a)"/>
+<circle cx="330" cy="230" r="5" fill="#d2604f" stroke="none" />
+<text x="318" y="254" font-size="12" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">mesh corner</text>
+<path d="M44 88 H70" fill="none" stroke="#c9cdbb" stroke-width="3" stroke-dasharray="6 5"/>
+<text x="80" y="93" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">lane 0: the tight route</text>
+<path d="M44 107 H70" fill="none" stroke="#efc379" stroke-width="3"/>
+<text x="80" y="112" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">a narrow lane</text>
+<path d="M44 126 H70" fill="none" stroke="#4a8fd0" stroke-width="3"/>
+<text x="80" y="131" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">a wide lane</text>
+<text x="30" y="444" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Each character has its own lane, 0.4 to 2.5 yards, taken from its guid.</text>
+<text x="30" y="466" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">A moved corner is kept only if both legs stay clear on the mesh.</text>
+<rect x="630" y="66" width="540" height="350" rx="6" fill="#1c261e" stroke="#3b4639" />
+<circle cx="900" cy="250" r="82" fill="#4a2a25" stroke="#d2604f" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="900" y="225" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">{x, y, radius}</text>
+<text x="900" y="246" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 times the cost</text>
+<path d="M660 270 H1140" fill="none" stroke="#c9cdbb" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#routes-a)"/>
+<text x="660" y="295" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">straight</text>
+<path d="M660 262 L826 156 L900 153 L974 156 L1140 262" fill="none" stroke="#efc379" stroke-width="3" marker-end="url(#routes-a)"/>
+<circle cx="826" cy="156" r="5" fill="#efc379" stroke="none" />
+<circle cx="900" cy="153" r="5" fill="#efc379" stroke="none" />
+<circle cx="974" cy="156" r="5" fill="#efc379" stroke="none" />
+<text x="900" y="136" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">three points on the nearer clear side</text>
+<text x="630" y="444" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">At most 32 circles. If no way round exists, the route goes through:</text>
+<text x="630" y="466" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">the cost is higher, the ground is not forbidden.</text>
+</svg>
+</div><figcaption>Left: one corner, three characters. Right: a policy marks a place to keep away from, and later routes go round it.</figcaption></figure>
+<p>The mesh only approximates the ground. Reported as it is, a character would hitch or float for anyone watching. The height is corrected against the terrain and water files.</p>
+<figure class="architecture diagram"><div tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="heights-t heights-d">
+<title id="heights-t">Choosing the height to report</title>
+<desc id="heights-d">Side view: where the navigation mesh is within a yard of the terrain grid the terrain height is used, otherwise the mesh. In water shallower than 1.4 yards the body stands on the bottom, in deeper water it swims 1.2 yards under the surface.</desc>
+<defs><marker id="heights-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="470" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Which height does the character report?</text>
+<text x="1170" y="42" font-size="13" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">side view, not to scale</text>
+<path d="M640 306 H1170 V410 H640Z" fill="#2b5f7a" opacity=".75"/>
+<path d="M30 300 C120 270 220 290 330 296 L560 300 C650 304 690 330 740 345 C800 370 900 402 1170 404 V420 H30Z" fill="#3a4a35"/>
+<path d="M30 300 C120 270 220 290 330 296 L560 300 C650 304 690 330 740 345 C800 370 900 402 1170 404" fill="none" stroke="#f7f0dc" stroke-width="2"/>
+<path d="M30 288 L150 272 L330 288 L540 292" fill="none" stroke="#efc379" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="370" y="200" width="160" height="12" rx="0" fill="#6b6f5e" stroke="#9a9d8a" />
+<path d="M370 196 H530" fill="none" stroke="#efc379" stroke-width="2" stroke-dasharray="7 5"/>
+<path d="M385 212 V298 M515 212 V298" fill="none" stroke="#9a9d8a" stroke-width="5"/>
+<circle cx="170" cy="238" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M170 246 V268 M170 268 L162 284 M170 268 L178 284 M160 256 H180" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<circle cx="450" cy="150" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M450 158 V180 M450 180 L442 196 M450 180 L458 196 M440 168 H460" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<circle cx="715" cy="290" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M715 298 V320 M715 320 L707 336 M715 320 L723 336 M705 308 H725" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<circle cx="960" cy="322" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M968 326 L1012 336 M985 330 L972 345" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<path d="M1050 306 V404" fill="none" stroke="#f7f0dc" stroke-width="1.5" marker-end="url(#heights-a)" marker-start="url(#heights-a)"/>
+<text x="1060" y="360" font-size="13" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">1.4 yd or more</text>
+<text x="170" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">open ground</text>
+<text x="170" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">mesh within 1 yd: use terrain</text>
+<text x="450" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">bridge or floor</text>
+<text x="450" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">further apart: keep the mesh</text>
+<text x="715" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">shallow water</text>
+<text x="715" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">stand on the bottom</text>
+<text x="985" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">deep water</text>
+<text x="985" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">swim 1.2 yd under the surface</text>
+<path d="M30 445 H70" fill="none" stroke="#efc379" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="80" y="450" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">navigation mesh (mmaps/)</text>
+<path d="M300 445 H340" fill="none" stroke="#f7f0dc" stroke-width="2"/>
+<text x="350" y="450" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">terrain grid (maps/)</text>
+<rect x="540" y="437" width="40" height="14" rx="2" fill="#2b5f7a" stroke="none" />
+<text x="590" y="450" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">liquid grid (maps/)</text>
+</svg>
+</div><figcaption>A bridge stays a bridge because the mesh and the terrain disagree by more than a yard there.</figcaption></figure>
+<pre tabindex="0"><code><b>float</b> exact;
+<b>if</b> (terrain_height(config_.nav_dir + <s>"/../maps"</s>, self_.map, p-&gt;x, p-&gt;y, &amp;exact) &amp;&amp;
+    std::fabs(exact - p-&gt;z) &lt; 1.0f)
+  p-&gt;z = exact;</code></pre>
+<p class="source">From <a href="https://github.com/binofet/WarcraftBuddy/blob/main/src/game/character.cpp">src/game/character.cpp</a></p>
+<h3>Reporting less in a crowd</h3>
+<p>A moving character reports its position every 100 ms. The server repeats each report to every player in view, so the cost climbs quickly in a crowd. In an 80-player match on 21 December 2026, 63 connections were lost at 100 ms and none at 400 ms. The interval now grows with the crowd.</p>
+<div class="table-wrap"><table class="measurement-table"><thead><tr><th scope="col">Players in view</th><th scope="col">Time between reports</th></tr></thead><tbody>
+<tr><td>up to 12</td><td>100 ms</td></tr>
+<tr><td>13 to 25</td><td>200 ms</td></tr>
+<tr><td>more than 25</td><td>400 ms</td></tr>
+</tbody></table></div>
+</section>
+<section id="neural">
+<p class="kicker">Neural nets</p>
+<h2>A net that advises</h2>
+<p>A neural net can take part as a separate service. It receives the observations of many characters, answers them in one batch and suggests a spell and a target. Lua still moves the character and decides when to press.</p>
+<pre tabindex="0"><code><b>local</b> a = c.free <b>and</b> wb.advice <b>and</b> wb.advice()
+<b>if</b> type(a) ~= <s>"table"</s> <b>or</b> a.age_ticks &gt;= FRESH_TICKS <b>then</b> <b>return</b> <b>false</b> <b>end</b>   <i>-- FRESH_TICKS = 4</i></code></pre>
+<p class="source">From <a href="https://github.com/binofet/WarcraftBuddy/blob/main/examples/brains/class.lua">examples/brains/class.lua</a></p>
+<p>Old, unusable or missing advice leaves the decision to the class file. Advised presses are tagged, so their results can be compared with Lua's.</p>
+<p>The current model has about 720,000 parameters and learned by copying Lua. It picks Lua's spell 76% of the time on matches it had not seen; the version that was served live managed 63%. In two live runs on four mages its damage was 24% lower in one and 2% higher in the other. Neither difference is beyond chance, so it has not been shown to play better.</p>
+</section>
+<section id="spectator">
+<p class="kicker">Spectator stream</p>
+<h2>Watching without joining</h2>
+<p>Any character can stream what it knows to another program: who is in view, how they move, their casts, auras and combat. A separate video system draws from this stream. The watcher needs no game connection.</p>
+<figure class="architecture diagram"><div tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="spectator-batch-t spectator-batch-d">
+<title id="spectator-batch-t">An SPC1 batch and how a gap is noticed</title>
+<desc id="spectator-batch-d">Byte layout of the 40-byte batch header and the 24-byte record header, then a run of batches in which number 9 is lost and the consumer subscribes again.</desc>
+<defs><marker id="spectator-batch-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="470" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">One batch: a 40-byte header, then records</text>
+<rect x="30" y="62" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="85" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">SPC1</text>
+<text x="85" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="142" y="62" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="169" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">ver</text>
+<text x="169" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="198" y="62" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="225" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">flag</text>
+<text x="225" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="254" y="62" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="309" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">seq</text>
+<text x="309" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="366" y="62" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="421" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">map</text>
+<text x="421" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="478" y="62" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="589" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">observer guid</text>
+<text x="589" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="702" y="62" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="813" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">mono ms</text>
+<text x="813" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="926" y="62" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="1037" y="83" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">wall ms</text>
+<text x="1037" y="101" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<text x="30" y="144" font-size="15" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Each record: a 24-byte header, then its payload</text>
+<rect x="30" y="158" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="57" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">type</text>
+<text x="57" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="86" y="158" width="53" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="113" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">0</text>
+<text x="113" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">2 B</text>
+<rect x="142" y="158" width="109" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="197" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">size</text>
+<text x="197" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">4 B</text>
+<rect x="254" y="158" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="365" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">time ms</text>
+<text x="365" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="478" y="158" width="221" height="48" rx="3" fill="#223026" stroke="#7e967e" />
+<text x="589" y="179" font-size="12.5" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">guid</text>
+<text x="589" y="197" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8 B</text>
+<rect x="702" y="158" width="448" height="48" rx="3" fill="#1c261e" stroke="#7e967e" stroke-dasharray="5 4"/>
+<text x="926" y="187" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">payload: entity, move, values, auras, cast, combat...</text>
+<text x="30" y="262" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Following a character</text>
+<rect x="30" y="284" width="150" height="48" rx="4" fill="#efc379" stroke="none" />
+<text x="105" y="313" font-size="14" fill="#101612" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">snapshot</text>
+<rect x="193" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="268" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 7</text>
+<rect x="356" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="431" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 8</text>
+<rect x="519" y="284" width="150" height="48" rx="4" fill="none" stroke="#d2604f" stroke-dasharray="6 5" stroke-width="2"/>
+<text x="594" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="400">seq 9 lost</text>
+<rect x="682" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="757" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 10</text>
+<rect x="845" y="284" width="150" height="48" rx="4" fill="#efc379" stroke="none" />
+<text x="920" y="313" font-size="14" fill="#101612" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">snapshot</text>
+<rect x="1008" y="284" width="150" height="48" rx="4" fill="#4b6650" stroke="none" />
+<text x="1083" y="313" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">seq 11</text>
+<path d="M758 336 V372 H846 V338" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#spectator-batch-a)"/>
+<text x="740" y="394" font-size="14" fill="#f7f0dc" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8, then 10: a gap, so subscribe again</text>
+<text x="30" y="430" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">A snapshot carries the number of the live batch that follows it. The character never waits for a slow consumer.</text>
+</svg>
+</div><figcaption>Batches are numbered. A missing number tells the watcher to ask for a fresh snapshot, and play never waits.</figcaption></figure>
+<p>Nothing is encoded when nobody watches. A second command, <code>wb discover</code>, prints one line per character with counters for combat, deaths and objectives, so a director can choose where to point the camera.</p>
+</section>
+<section id="evidence">
+<p class="kicker">Evidence</p>
+<h2>What has been measured, and what has not</h2>
+<div class="table-wrap"><table class="measurement-table"><thead><tr><th scope="col">Measured</th><th scope="col">Result</th></tr></thead><tbody>
+<tr><td>130 characters in three battlegrounds</td><td>About 116 ms of processor time per second</td></tr>
+<tr><td>Private memory, one character walking about</td><td>About 1.5 MB</td></tr>
+<tr><td>One Lua decision in a tight loop</td><td>0.06 ms; about 2.5 ms with cold caches</td></tr>
+<tr><td>A route over ground already loaded</td><td>About 0.15 ms</td></tr>
+<tr><td>The first route in an area</td><td>30 to 116 ms</td></tr>
+</tbody></table></div>
+<p>The battleground row is from 20 December 2026, with simpler policies than today's.</p>
+<h3>Not built, or not checked</h3>
+<ul><li>Jumping, and falling other than from a knockback.</li><li>Closed doors and gates as obstacles to sight.</li><li>Water inside buildings and caves.</li><li>A rotation for death knights.</li><li>The in-game addon has not been tested in a game client.</li></ul>
+<p>The full list, with dates, is in <a href="https://github.com/binofet/WarcraftBuddy/blob/main/docs/verification.md">the verification notes</a>.</p>
+</section>
+<section id="source">
+<p class="kicker">Source</p>
+<h2>Read further</h2>
+<p>The code is on <a href="https://github.com/binofet/WarcraftBuddy">GitHub</a>. You supply the realm, an account and the game data.</p>
+<ul><li><a href="https://github.com/binofet/WarcraftBuddy/blob/main/docs/architecture.md">Architecture</a></li><li><a href="https://github.com/binofet/WarcraftBuddy/blob/main/docs/observation-and-actions.md">Observation and actions</a></li><li><a href="https://github.com/binofet/WarcraftBuddy/blob/main/docs/brains.md">Brains, with every Lua function</a></li><li><a href="https://github.com/binofet/WarcraftBuddy/blob/main/docs/navigation-and-movement.md">Navigation and movement</a></li><li><a href="https://github.com/binofet/WarcraftBuddy/blob/main/docs/spectator.md">Spectator stream</a></li><li><a href="https://github.com/binofet/WarcraftBuddy/blob/main/docs/operations.md">Running it</a></li></ul>
+<p>An earlier client was built on <a href="https://agent-wow.sh/">the upstream agent-wow project</a>. This one replaces it.</p>
+</section>
+<!-- END page body -->
+        </div>
+      </div>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="footer-title" href="index.html">The Unsupervised</a>
+      <a href="subscribe.html">Subscribe</a>
+      <a href="../index.html">goobwerx home</a>
+    </div>
+  </footer>
+</body>
+</html>
