@@ -1047,6 +1047,17 @@ local function blocked(obs, goal, why)
   end
 end
 
+-- How near a quest is to done, 0 to 1: finished is 1.
+local HOP = 0.5
+local function progress(quest)
+  if quest.complete then return 1 end
+  local have, need = 0, 0
+  for _, o in ipairs(quest.objectives or {}) do
+    if o.need and o.need > 0 then have, need = have + math.min(o.have or 0, o.need), need + o.need end
+  end
+  return need > 0 and have / need or 0
+end
+
 local function round(obs, go)
   local q = store()
   q.been = q.been or {}
@@ -1070,6 +1081,12 @@ local function round(obs, go)
         if quest.complete then q.ready[quest.id] = math.min(q.ready[quest.id] or obs.tick, obs.tick) else q.ready[quest.id] = nil end
         local vain = q.vain and q.vain[quest.id]        -- Nobody took it where we went: no hurry then.
         local bias = quest.complete and (vain and 0 or -200 - (obs.tick - q.ready[quest.id]) / 4) or facts and math.max(facts.level - obs.level, 0) * 60 or 0
+        -- Hub first: a goal far from the last one costs half a yard more per
+        -- yard between them, less the nearer the quest is to done (Dungor, 22,
+        -- crossed Taurajo, Ratchet, the Crossroads and Mulgore every six
+        -- minutes for 617 xp in an hour, 23 Dec). A cost, not a rule: a
+        -- nearly done or long finished one far off still wins in time.
+        local hop = HOP * (1 - 0.6 * progress(quest))
         places(obs, quest, function(map, x, y, z)
           q.placed = q.placed or {}
           q.placed[quest.id] = true
@@ -1091,6 +1108,10 @@ local function round(obs, go)
           -- (Elndan walked 3,071 yards past Duskwood's level-25 skeletons).
           if quest.complete and d > 2000 then return end
           d = d + bias
+          local base = q.base
+          if base and base.map == map and obs.tick - base.tick < 4800 then
+            d = d + hop * math.sqrt((x - base.x) ^ 2 + (y - base.y) ^ 2)
+          end
           if not least or d < least then
             least = d
             goal = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = quest.complete }
@@ -1101,6 +1122,7 @@ local function round(obs, go)
     q.goal = goal
   end
   if not goal then return false end
+  q.base = { map = goal.map, x = goal.x, y = goal.y, tick = obs.tick }
   if not goal.complete then q.toil = { quest = goal.quest, map = goal.map, x = goal.x, y = goal.y, tick = obs.tick } end
   local them = obs.moving and crowd(obs)
   if them then
@@ -1645,6 +1667,7 @@ local function make_room(obs, q)
   return true
 end
 M.make_room = make_room
+M.round = round      -- for dev/brain-checks/round.lua
 
 function M.step(obs, go)
   local q = store()

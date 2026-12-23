@@ -89,6 +89,7 @@ check "spare quest items: paws and shards no quest asks for are sold" "$here/spa
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "explore: no look among creatures far above us" "$here/explore.lua"
+check "round: hub first, a cost not a rule" "$here/round.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
 check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/raid_tank.lua"
 check "the raid: forming, tanks, kill order, curses, a wipe" "$here/raid.lua"
