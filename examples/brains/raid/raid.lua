@@ -635,6 +635,21 @@ local function lead_inside(obs, foes)
     if obs.tick % 80 == 0 then say(obs, string.format("waiting: %s: %s", why, table.concat(who, " "))) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  -- A boss that walks about is not let into another fight: Lucifron and his
+  -- two guards came into the first pack of core hounds and it was over (10:44).
+  -- He passes, or comes within reach and is taken by himself. Three minutes.
+  if pack and not is_boss(pack[1].entry) and (memory.boss_wait or 0) < 720 then
+    for _, u in ipairs(obs.units) do
+      if is_boss(u.entry) and u.hostile and not u.dead and (u.distance < 70 or field.gap(u, pack[1]) < 70) then
+        memory.boss_wait = (memory.boss_wait or 0) + 1
+        if memory.boss_wait % 80 == 1 then say(obs, string.format("%s is %.0f yards off: the next pack waits", u.name or "a boss", u.distance)) end
+        stand(obs)
+        set_phase(obs, "ready")
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+    end
+  end
+  if pack then memory.boss_wait = nil end
   -- A big pack from close by: brought 45 yards, eighteen imps had the first
   -- tank to themselves for twelve seconds and killed it (10:33).
   if pack and #pack >= MANY and pack[1].distance > 29 then

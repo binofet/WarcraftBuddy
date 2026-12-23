@@ -123,6 +123,19 @@ do
   members = all
 end
 
+-- A boss on the walk near the next pack: that pack is not pulled; with him gone it is.
+do
+  local hound, walker = foe(6, "0", 47000, 11671), foe(7, "0", 800000, 12118)
+  hound.x, hound.distance, walker.x, walker.distance = 1040, 40, 1060, 60
+  memory.phase, memory.begun, memory.held, memory.stop, memory.anchor = "ready", true, nil, 1, nil
+  for tick = 109, 110 do inside(tick, { hound, walker }) end
+  expect(memory.phase == "ready", "a pack beside a walking boss waits", memory.phase)
+  for tick = 111, 112 do inside(tick, { hound }) end
+  expect(memory.phase == "pull", "and is pulled when the boss is gone", memory.phase)
+  memory.pulling, memory.anchor = nil, nil
+  for tick = 109, 110 do inside(tick, {}) end
+end
+
 -- The leader falls: it still names what to hit, and says when it is over.
 memory.phase, memory.target = "pull", nil
 for tick = 109, 110 do inside(tick, { a }, { dead = true, health = 0 }) end
