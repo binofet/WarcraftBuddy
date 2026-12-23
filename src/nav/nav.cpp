@@ -156,10 +156,23 @@ bool NavMap::ground(Vec3* p, float reach) {
   if (!reading) return false;
   float center[3], nearest[3];
   to_detour(*p, center);
-  const float extents[3] = {0.5f, reach, 0.5f};
+  // Not simply the nearest polygon: Detour prefers one straight below us however far down, and under a
+  // building's floor that is the terrain beneath it. Height counts double against a step sideways.
+  const float extents[3] = {1.5f, reach, 1.5f};
+  dtPolyRef around[16];
+  int found = 0;
+  ground_query_->queryPolygons(center, extents, filter_, around, &found, 16);
   dtPolyRef poly = 0;
-  if (dtStatusFailed(ground_query_->findNearestPoly(center, extents, filter_, &poly, nearest)) || !poly)
-    return false;
+  float best = 1e9f;
+  for (int i = 0; i < found; ++i) {
+    float at[3];
+    if (dtStatusFailed(ground_query_->closestPointOnPoly(around[i], center, at, nullptr))) continue;
+    float side = std::hypot(at[0] - center[0], at[2] - center[2]), up = std::fabs(at[1] - center[1]);
+    if (up > reach) continue;
+    float cost = side + 2.0f * up;
+    if (cost < best) best = cost, poly = around[i], dtVcopy(nearest, at);
+  }
+  if (!poly) return false;
   float height = 0;
   if (dtStatusSucceed(ground_query_->getPolyHeight(poly, center, &height))) {
     p->z = height;
@@ -271,8 +284,13 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
     dtPolyRef in_liquid = 0;
     float liquid_at[3];
     query_->findNearestPoly(start, over, &liquid, &in_liquid, liquid_at);
-    if (in_liquid) {
-      const float around[3] = {45.0f, 20.0f, 45.0f};
+    // The same with a second floor under ours (Shadowfang Keep's courtyard, 23 Dec 2026: the terrain under the
+    // keep's own floor is in the mesh and joins nothing; a body a yard off the floor's edge was started on it and
+    // paced between two routes for ten minutes). There the right ground is within a few yards.
+    {
+      const float wide[3] = {45.0f, 20.0f, 45.0f}, narrow[3] = {4.0f, 6.0f, 4.0f};
+      const float* around = in_liquid ? wide : narrow;
+      const float apart = in_liquid ? 6.0f : 0.5f;
       dtPolyRef near[512];
       int found = 0;
       query_->queryPolygons(start, around, filter_, near, &found, 512);
@@ -288,10 +306,10 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
       std::vector<const Shore*> tried;
       std::vector<dtPolyRef> other(kMaxPathPolys);
       for (const Shore& c : shores) {
-        if (tried.size() >= 12) break;
+        if (tried.size() >= (in_liquid ? 12u : 3u)) break;   // Few when dry: a far goal is often only partly reachable.
         bool close = false;   // Ground beside a start that already failed is the same dead end.
-        for (const Shore* t : tried) close = close || dtVdist(t->at, c.at) < 6.0f;
-        if (close || dtVdist(c.at, start_on) < 6.0f) continue;
+        for (const Shore* t : tried) close = close || dtVdist(t->at, c.at) < apart;
+        if (close || c.poly == start_poly || dtVdist(c.at, start_on) < apart) continue;
         tried.push_back(&c);
         int n = 0;
         dtStatus got = query_->findPath(c.poly, end_poly, c.at, end_on, costs, other.data(), &n, kMaxPathPolys);
