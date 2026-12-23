@@ -699,6 +699,10 @@ do
   memory.run.over = true
   stand_at(311, 312)
   expect(memory.run.n == 2 and memory.run.down[11982] and not memory.cleared, "a new try knows who is dead")
+  on_input("stop 4")
+  memory.run.over = true
+  stand_at(313, 316)
+  expect(memory.stop == 4 and memory.run.down[12118] and memory.run.down[12259], "told to go to the fourth, later tries go there too", memory.stop)
 end
 
 -- A hunter puts on the better bow handed to it, not a wand, and only out of combat.

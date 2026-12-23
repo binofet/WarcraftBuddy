@@ -1370,6 +1370,9 @@ function on_input(text)
     memory.leader, memory.orders = string.match(text, "^leader (%a+)$"), nil
     follow_leader(memory.leader)
   elseif text == "release" then memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
-  elseif string.match(text, "^stop %d+$") then memory.stop = tonumber(string.match(text, "%d+"))
+  elseif string.match(text, "^stop %d+$") then
+    memory.stop = tonumber(string.match(text, "%d+"))
+    memory.run.down = memory.run.down or {}      -- those before it are dead, in later tries too
+    for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
   else error("unknown input: " .. text) end
 end
