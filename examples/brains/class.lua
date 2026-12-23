@@ -204,7 +204,7 @@ local function settle()
       end
       if last.reason == 47 and on then
         local n = memory.blind and memory.blind.guid == on and memory.blind.n or 0
-        memory.blind = { guid = on, tick = obs.tick, n = n + 1 }
+        memory.blind = { guid = on, tick = obs.tick, n = n + 1, x = obs.x, y = obs.y }
         -- Still no line of sight after closing in: it is somewhere we cannot
         -- get to (another floor, a ledge). Leave it alone for a minute, and
         -- for twice as long each time it happens again, up to ten. Enemies
@@ -262,6 +262,13 @@ local function begin(o, e)
   c.moving = o.moving
   c.mount = mount or false   -- the riding spell this character knows, if any
   c.indoors = roofed         -- c.indoors(): the server would refuse an outdoors-only spell here
+  -- Hostile players' distances last tick, to tell who is running away.
+  if memory.dist_tick ~= o.tick then
+    memory.dist_was, memory.dist_now, memory.dist_tick = memory.dist_tick == o.tick - 1 and memory.dist_now or {}, {}, o.tick
+    for _, u in ipairs(o.units) do
+      if u.is_player and u.hostile then memory.dist_now[u.guid] = u.distance end
+    end
+  end
   settle()
 end
 
@@ -425,6 +432,20 @@ function c.cast(name, target, opts)
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
     if unit.distance > reach or (f.range_min > 0 and unit.distance < f.range_min) then return false end
   end
+  -- A player running away: a cast that takes time lands out of range (97: on
+  -- wsg, 22 Dec, Lightning Bolt, Immolate, Starfire and Frostbolt pressed at
+  -- 18-25 yards were refused at 40). Leave it to what is instant.
+  if unit and unit.hostile and unit.is_player and unit.moving and f.cast_time > 0 then
+    local was = memory.dist_was and memory.dist_was[unit.guid]
+    local reach = math.max(f.range, 5) - 0.5
+    if was and unit.distance > was + 0.2 and unit.distance + 5 * f.cast_time > reach then return false end
+  end
+  -- No line of sight to this unit in the last three seconds, and we have not
+  -- moved since: nothing else at it either (47: heals went at the same
+  -- teammate behind a pillar one spell after another, a global cooldown apart).
+  local blind = memory.blind
+  if unit and blind and blind.guid == unit.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 12 and
+     blind.x and (obs.x - blind.x) ^ 2 + (obs.y - blind.y) ^ 2 < 9 then return false end
   -- Behind us: the server refuses nearly everything at what we do not face. On
   -- the run it has to wait; standing, turn first and press on the next tick.
   if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
@@ -463,7 +484,9 @@ function c.buff(name)
   memory.buffed = memory.buffed or {}
   local at = memory.buffed[s.id]
   if at and obs.tick >= at and obs.tick - at < 120 then return false end
-  if not c.cast(name) then return false end
+  -- On ourselves by name: with no target the server takes whatever is
+  -- selected, a teammate out of range or behind a wall (97 and 47 on wsg).
+  if not c.cast(name, "self") then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then memory.buffed[s.id] = obs.tick end
   return true
 end
