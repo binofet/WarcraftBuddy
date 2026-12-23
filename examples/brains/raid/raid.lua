@@ -574,7 +574,7 @@ end
 
 -- A hunter's bow or gun: the better one in the bags goes on, and what fits it
 -- is loaded at once. (Until 13:00, 23 Dec 2026, four of five shot with a
--- weapon of the first level.) One it cannot use is tried twice.
+-- weapon of the first level.) One it cannot use is tried six times.
 local function arm(obs)
   if obs.class ~= 3 or not data.role[me] or obs.in_combat or obs.tick % 8 ~= 1 then return false end
   local on, best, most
@@ -587,12 +587,20 @@ local function arm(obs)
   for _, item in ipairs(camp.holdings(obs)) do
     local kind = item.inventory_type
     if not item.worn and (kind == 15 or kind == 26) and (item.required_level or 0) <= obs.level and
-       ((item.max_durability or 0) == 0 or item.durability > 0) and (memory.armed_try[item.guid] or 0) < 2 then
+       ((item.max_durability or 0) == 0 or item.durability > 0) and (memory.armed_try[item.guid] or 0) < 6 then
       local facts = wb.item(item.entry)
       if facts and facts.class == 2 and facts.subclass ~= 19 and (facts.dps or 0) > most * 1.03 then best, most = item, facts.dps end   -- 19: a wand
     end
   end
   if not best then return false end
+  -- Refused (39, not right now) with nothing else going on: an Auto Shot
+  -- without a fitting arrow repeats for good. Ended first, two seconds before.
+  if not memory.shot_ended or obs.tick < memory.shot_ended or obs.tick - memory.shot_ended > 12 then
+    memory.shot_ended = obs.tick
+    wb.stop_attack()
+    wb.cancel(75)
+    return true
+  end
   memory.armed_try[best.guid] = (memory.armed_try[best.guid] or 0) + 1
   wb.equip(best.guid, 17)
   return true

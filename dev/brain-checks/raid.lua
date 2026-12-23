@@ -694,6 +694,8 @@ do
   local put, worn = {}, "g1"
   local kinds = { [2504] = { class = 2, subclass = 2, dps = 3.3 }, [11628] = { class = 2, subclass = 2, dps = 34 }, [5069] = { class = 2, subclass = 19, dps = 80 } }
   local item, items = wb.item, wb.items
+  local ended
+  wb.cancel = function(id) ended = id return true end
   wb.item = function(e) return kinds[e] or item(e) end
   wb.items = function()
     local t = {}
@@ -707,6 +709,7 @@ do
   for tick = 1, 20 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 3, { in_combat = true })) end
   expect(#put == 0, "no change of weapon in a fight", #put)
   for tick = 21, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 3, {})) end
+  expect(ended == 75, "Auto Shot is ended first")
   expect(#put == 1 and put[1] == "g2", "the better bow goes on, once", table.concat(put, " "))
   wb.item, wb.items = item, items
 end
