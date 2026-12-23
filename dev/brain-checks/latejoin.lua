@@ -123,4 +123,53 @@ end
 expect(chase(true), "a goblin at 20% going away from all of us: running", "")
 expect(not chase(false), "a goblin at 20% chasing a member far off: not running", "")
 
+-- A straggler's fight: a foe on Rook, fifty yards from the tank, counted once
+-- and said.
+fresh("Joel") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+cb = include("combat")
+cb.fight, cb.upkeep = function() return true end, function() return false end
+memory.woke, memory.inside, memory.phase = "used", true, "ready"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since = 2, 1000
+for tick = 1, 40 do
+  local o = at_door(tick + 1000)
+  o.x, o.y, o.z, o.in_combat = 900, -100, -60, true
+  local rook
+  for i, m in ipairs(o.party) do
+    m.x, m.y, m.z = 902, -100, -60 o.units[i].x, o.units[i].y, o.units[i].z = 902, -100, -60
+    if m.name == "Rook" then m.x, m.distance, rook = 950, 50, m.guid o.units[i].x, o.units[i].distance = 950, 50 end
+  end
+  o.objects = {}
+  o.units[5] = goblin("F130000000000A01", "Goblin Engineer", 903, o.guid)
+  o.units[6] = goblin("F130000000000A04", "Druid of the Fang", 953, rook)
+  decide(o)
+end
+local alone = 0
+for _, t in ipairs(said) do if string.find(t, "alone: rook fighting Druid of the Fang, 50 yards", 1, true) then alone = alone + 1 end end
+expect(alone == 1 and memory.run.alone_fights == 1, "a member fighting alone 50 yards off: said once, counted",
+       tostring(memory.run.alone_fights) .. " | " .. table.concat(said, " | "))
+
+-- The straggler says what keeps it: Rook, fifty yards behind, in stealth.
+fresh("Rook") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+local myguid
+wb.spell = function(id) if id == 1784 then return { name = "Stealth", auras = {} } end return nil end
+wb.auras = function(g) if g == myguid then return { { spell = 1784 } } end return {} end
+for tick = 1, 44 do
+  local o = at_door(tick + 1000)
+  myguid = o.guid
+  o.party = { { name = "Joel", guid = "0000000000000999", unit = 1, in_view = true, online = true, distance = 50,
+                x = o.x + 50, y = o.y, z = o.z, health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 56, dead = false } }
+  o.units = { { guid = "0000000000000999", name = "Joel", class = 1, is_player = true, hostile = false, dead = false,
+                x = o.x + 50, y = o.y, z = o.z, distance = 50, health = 900, max_health = 900 } }
+  o.moving, o.move_remaining = true, 48
+  decide(o)
+end
+local behind
+for _, t in ipairs(said) do if string.find(t, "behind: 50 yards from the leader, walking", 1, true) and string.find(t, "in stealth", 1, true) then behind = t end end
+expect(behind ~= nil, "a member far behind says what keeps it", table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

@@ -771,9 +771,10 @@ local function finish_run(obs)
   local out = {}
   for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
   if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
-                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0))
+                         (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0,
+                         r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0)))
 end
 
 local function tally(obs)
@@ -817,6 +818,18 @@ local function lead_fight(obs, foes)
                              unit.name or unit.entry, unit.x, unit.y, unit.distance, obs.time - memory.fighting, on, field.gap(obs, a), a.x, a.y))
     end
     memory.fought[unit.guid] = true
+    -- One of us fighting it alone, far from the tank: a straggler's fight.
+    for _, m in ipairs(obs.party) do
+      if memory.fighting and unit.target == m.guid and (m.distance or 0) > 30 then
+        memory.alone = memory.alone or {}
+        local key = (memory.run.pulls or 0) .. ":" .. m.guid
+        if not memory.alone[key] then
+          memory.alone[key] = true
+          count("alone_fights")
+          say(obs, string.format("alone: %s fighting %s, %.0f yards from the tank", string.lower(m.name or "?"), unit.name or unit.entry, m.distance))
+        end
+      end
+    end
     -- One of ours running off at low health may be fetching help: said once.
     -- Running is going away from all of us: its distance to the nearest of us
     -- grows by five yards over two seconds (not one chasing a straggler, dgh
@@ -1744,6 +1757,18 @@ local function follow(obs, foes, role)
   end
   local orders = { phase = st and st.phase, target = st and st.target, anchor = st and st.anchor, unit = leader, sleeper = st and st.sleeper,
                    full = st and st.full }
+  -- Far behind the leader: say what keeps us, every ten seconds (dgh 02:49:
+  -- Ragbol 56 yards back and fighting alone, and nobody could say why).
+  if leader and leader.distance > 30 and obs.tick % 40 == 0 then
+    local doing
+    if #foes > 0 then doing = "fighting " .. (foes[1].name or tostring(foes[1].entry))
+    elseif obs.loot and obs.loot.stage then doing = "looting"
+    elseif camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") then doing = "drinking or eating"
+    elseif obs.moving then doing = string.format("walking, %.0f yards to go", obs.move_remaining or 0)
+    else doing = "standing" end
+    if camp.aura(obs.guid, "Stealth") then doing = doing .. ", in stealth" end
+    wb.log(string.format("behind: %.0f yards from the leader, %s (orders %s)", leader.distance, doing, tostring(orders.phase)))
+  end
   if #foes > 0 then
     memory.resting = nil
     if not member_fight(obs, foes, role, orders) then return end
