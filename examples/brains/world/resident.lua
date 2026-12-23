@@ -18,6 +18,7 @@ local class = include("class")
 local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
+local rally = include("rally")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
 -- The battlegrounds of the 30s, each a module of its lead's (Cairne's
 -- arathi_play.lua, Saurfang's warsong_play.lua); one this tree lacks is left out.
@@ -371,6 +372,12 @@ function decide(obs)
     days.step(obs, fields, fit(obs))
     return
   end
+  -- Ganked: a call to our own. Soldiers and duelists answer such calls.
+  if not s.rally_set and obs.guid then
+    local t = days.temperament(obs.guid)
+    rally.defends, s.rally_set = t.name == "soldier" or t.name == "duelist", true
+  end
+  if rally.step(obs) then return end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   local inn = town(obs)
   if inn and settle(obs, inn) then return end
@@ -414,6 +421,7 @@ end
 
 function on_invite(name) include("band").invited(name) end
 function on_message(peer, text)
+  if rally.heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end
