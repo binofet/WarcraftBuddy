@@ -11,26 +11,17 @@ memory they write to. They talk over Unix datagram sockets.
 ## From a packet to a decision and back
 
 ```mermaid
-flowchart LR
-  S[worldserver] -->|TCP, encrypted headers| WS[WorldSocket]
+flowchart TB
+  S[worldserver] -->|encrypted packets| WS[WorldSocket]
   WS -->|opcode, body| OP["Character::on_packet"]
   OP -->|objects, moves, auras, combat| W[World]
-  OP -->|cast replies| C[Caster]
-  OP -->|speed, root, knockback| M[Mover]
-  OP -->|vendors, quests, mail| E[Errands]
+  OP -->|replies, speeds, vendor lists| P["Caster, Mover, Looter, Errands"]
   W --> BO[build_observation]
-  C --> BO
-  M --> BO
-  E --> BO
+  P --> BO
   BO -->|Observation| B[Brain]
   B -->|Action| ACT["Character::act"]
-  ACT --> C
-  ACT --> M
-  ACT --> E
-  C -->|opcodes| WS
-  M -->|opcodes| WS
-  E -->|opcodes| WS
-  WS --> S
+  ACT -->|calls| P
+  P -->|opcodes| WS
 ```
 
 1. `WorldSocket` ([`src/net/world_socket.h`](../src/net/world_socket.h)) splits
