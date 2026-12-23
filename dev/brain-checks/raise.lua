@@ -44,9 +44,10 @@ offer = "h1"
 decide(look(101, { class = 1, power_type = 1, dead = true, health = 0, party = { healer } }))
 expect(taken == 1, "the offer is taken", taken)
 
--- Netted 45 yards from the anchor with a pull behind it.
+-- Netted 45 yards from the anchor with a pull behind it; the anchor carries
+-- no height, as most planned ones do (08:58: the leader threw on every tick).
 SPELLS, offer, said = {}, nil, {}
-memory = { shop = false, phase = "pull", since = 1, plan = "far", anchor = { x = 500, y = -5, z = -62 }, run = { n = 1, at = 1, down = {}, pulls = 1 }, fighting = 1, inside = true, woke = "used" }
+memory = { shop = false, phase = "pull", since = 1, plan = "far", anchor = { x = 500, y = -5 }, run = { n = 1, at = 1, down = {}, pulls = 1 }, fighting = 1, inside = true, woke = "used" }
 for k in pairs(inc) do inc[k] = nil end
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 local foe = { guid = "f130000000000001", entry = 8890, name = "Anvilrage Warden", hostile = true, dead = false, health = 9000, max_health = 9000, distance = 4, bearing = 0, x = 503, y = -50, z = -62,
