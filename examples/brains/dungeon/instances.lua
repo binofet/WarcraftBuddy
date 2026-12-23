@@ -196,6 +196,8 @@ M.instances.scholo = {
 -- it lands at 3593 -3646 before the locked Service Entrance Gate.) No way out
 -- is known on this side; the one listed, 2221, is behind the service gate. Left out: Malor the Zealous (quest event), Hearthsinger
 -- Forresten, Skul and Stonespine (rare), Balzaphon (event).
+-- No way out of the living side is known: `exit` below is the service gate's
+-- (trigger 2221), so a finished run may stall on its way there.
 M.instances.strat = {
   name = "Stratholme", map = 329,
   outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
