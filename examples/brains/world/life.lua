@@ -554,11 +554,23 @@ local function worked_out(obs, side, stalled)
     if not stalled and hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then return nil end
   end
   -- Only a map a ride reaches from here (Tranquillien is on map 530: the orb, not a ride).
+  -- The town whose levels fit ours best, here or there (the middle of its
+  -- range nearest our level): stalled at 17 in Silverpine, Ratchet (15-22)
+  -- over the Sepulcher (10-20); a ride only when the best is across the sea,
+  -- a tie going to the other side (where we stalled is no better).
   local ride = include("ride")
+  local function fit(hub) return math.abs((hub.from + hub.to) / 2 - obs.level) end
+  local here_best, there_best, there_map
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map ~= obs.map and obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 and
-       ride.route(obs, hub.map) then return hub.map end
+    if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
+      if hub.map == obs.map then
+        if not here_best or fit(hub) < here_best then here_best = fit(hub) end
+      elseif ride.route(obs, hub.map) and (not there_best or fit(hub) < there_best) then
+        there_best, there_map = fit(hub), hub.map
+      end
+    end
   end
+  if there_best and (not here_best or there_best <= here_best) then return there_map end
 end
 local function ride_away(obs, side)
   local ride = include("ride")
