@@ -28,6 +28,7 @@ local field = include("field")
 local camp = include("camp")
 local combat = include("combat")
 local class = include("class")
+local tank = include("raid/tank")
 
 local me = string.lower(wb.name)
 local party = data.party_of(me)
@@ -48,6 +49,7 @@ end
 
 local function role_of(obs)
   if leading then return "tank" end
+  if party and party.healer == me then return "healer" end   -- by name, where the class says otherwise (a druid)
   local role = data.roles[obs.class]
   return role == "tank" and "damage" or role or "damage"
 end
@@ -325,6 +327,7 @@ local function tank_fight(obs, foes)
   -- Rage is threat: it is never saved while something is hitting us.
   if target.distance < 5 and obs.power >= 250 and
      (camp.press(obs, "Sunder Armor", target.guid) or camp.press(obs, "Heroic Strike", target.guid)) then return end
+  if tank.fight(obs, target) then memory.going = nil return end
   engage(obs, target)
 end
 
@@ -1469,6 +1472,7 @@ local function clear(obs, foes, goal)
     end
   end
   -- The rogue on its way to sap somebody is not a straggler.
+  if tank.rest(obs) then return end
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   -- The route done, everyone makes for the same exit: one far off is on the
   -- way out too, not to be waited for. Waiting set "ready", which called the

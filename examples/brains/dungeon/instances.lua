@@ -230,6 +230,16 @@ M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
+  -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
+  -- name, where the class table says damage.
+  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd" },
+  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "lbrs" },
+  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd" },
+  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", healer = "garmir" },
+  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "lbrs" },
+  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd" },
+  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat" },
+  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "lbrs", healer = "paxmir" },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage
