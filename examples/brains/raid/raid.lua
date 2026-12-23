@@ -304,8 +304,19 @@ end
 local BIG = { [2] = { "Holy Light", "Flash of Light" }, [5] = { "Greater Heal", "Flash Heal", "Heal" }, [11] = { "Healing Touch", "Regrowth" } }
 local SMALL = { [2] = { "Flash of Light" }, [5] = { "Renew", "Flash Heal" }, [11] = { "Rejuvenation", "Regrowth" } }
 local function press_one(obs, names, guid)
-  for _, n in ipairs(names or {}) do if camp.press(obs, n, guid) then return true end end
+  for _, n in ipairs(names or {}) do if camp.press(obs, n, guid) then memory.mending = guid return true end end
   return false
+end
+-- A heal refused for want of sight: go to where we see who it was for.
+local function see(obs)
+  local guid = memory.mending
+  if guid and raise.unseen(obs) then memory.seeking, memory.mending = { guid = guid, tick = obs.tick }, nil end
+  local s = memory.seeking
+  if not s or obs.tick < s.tick or obs.tick - s.tick > 8 then memory.seeking = nil return false end
+  local u = allies.find(obs, s.guid)
+  if not u or u.dead or u.distance < 6 then memory.seeking = nil return false end
+  if not obs.moving then wb.approach(s.guid, math.max(5, u.distance - 8)) end
+  return true
 end
 
 local function tank_guids(obs)
@@ -337,6 +348,7 @@ end
 -- after the tank of its own number; then what can be taken off; then anyone.
 local function mend(obs, orders)
   if druid.shape(obs) then return true end
+  if see(obs) then return true end
   local have = grouped()
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]

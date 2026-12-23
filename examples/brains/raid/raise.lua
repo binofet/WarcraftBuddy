@@ -10,6 +10,15 @@ local SPELL = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spiri
 
 function M.can(class) return SPELL[class] ~= nil end
 
+-- The newest press of that spell (of any, with none named) was refused for want of sight.
+function M.unseen(obs, spell)
+  local last
+  for _, p in ipairs(obs.presses or {}) do
+    if (not spell or p.spell == spell) and p.age and p.age < 2 and (not last or p.age < last.age) then last = p end
+  end
+  return last ~= nil and last.stage == "failed" and last.reason == 47
+end
+
 function M.run(obs, own)
   local spell = SPELL[obs.class]
   if not spell or obs.in_combat or not camp.known(spell) then return false end
@@ -17,7 +26,11 @@ function M.run(obs, own)
   for _, u in ipairs(allies.list(obs, M.reach or 60)) do if u.dead then dead[#dead + 1] = u end end
   if #dead == 0 then return false end
   table.sort(dead, function(a, b) return a.guid < b.guid end)
-  memory.raised = memory.raised or {}
+  memory.raised, memory.hidden = memory.raised or {}, memory.hidden or {}
+  -- Near, but behind a wall (Degmir, the Stockade, 23 Dec 2026 10:44: fourteen
+  -- yards off, refused for want of sight again and again): step up to that one.
+  local hidden, one = memory.hidden, memory.raising
+  if one and M.unseen(obs, camp.known(spell)) then hidden[one], memory.raised[one], memory.raising = obs.tick, nil, nil end
   for i = 0, #dead - 1 do
     local u = dead[((own or 0) + i) % #dead + 1]
     local at = memory.raised[u.guid]
@@ -26,13 +39,7 @@ function M.run(obs, own)
         if not obs.moving then wb.approach(u.guid, 24) end
         return true
       end
-      -- Near, but behind a wall (Degmir, the Stockade, 23 Dec 2026 10:44:
-      -- fourteen yards off, refused for want of sight again and again): step up.
-      local last
-      for _, p in ipairs(obs.presses or {}) do
-        if p.guid == u.guid and p.age and p.age < 3 and (not last or p.age < last.age) then last = p end
-      end
-      if last and last.stage == "failed" and last.reason == 47 and u.distance > 5 then
+      if hidden[u.guid] and obs.tick >= hidden[u.guid] and obs.tick - hidden[u.guid] < 240 and u.distance > 5 then
         if not obs.moving then wb.approach(u.guid, 4) end
         return true
       end
@@ -40,7 +47,7 @@ function M.run(obs, own)
       if obs.power < obs.max_power * 0.3 and camp.consume(obs, true) then return true end
       local moving = obs.moving
       if camp.press(obs, spell, u.guid) then
-        if not moving then memory.raised[u.guid] = obs.tick end
+        if not moving then memory.raised[u.guid], memory.raising = obs.tick, u.guid end
         return true
       end
       return obs.casting_spell ~= nil

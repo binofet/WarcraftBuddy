@@ -322,6 +322,27 @@ include("combat").fight = function() fought = fought + 1 end
 for tick = 1, 12 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 1, { in_combat = true, units = { foe(3, "m1", 60000) } })) end
 expect(fought > 0 and memory.gear_kept, "a visitor fights beside us", fought)
 
+-- Out of sight behind a wall, near as it is: the healer steps up, to raise and to mend.
+follower("Venmir", 5, { "Resurrection", "Greater Heal" })
+do
+  local body = { guid = "m1", name = "Maldan", online = true, in_view = true, dead = true, health = 0, max_health = 5000, distance = 14, x = 1005, y = -900, z = -180, class = 1 }
+  members = { body }
+  wb.roster = function() return { raid = true, members = members } end
+  local function go_on(from, phase, presses, fighting)
+    did = {}
+    for tick = from, from + 3 do memory.now = tick / 4 order(phase, "none") decide(look(tick, 5, { presses = presses, in_combat = fighting, units = fighting and { foe(3, "m1", 60000) } or {} })) end
+  end
+  for tick = 1, 14 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 5)) end
+  expect(done("cast", "Resurrection") and not done("approach"), "a body near by is raised from where we stand")
+  go_on(16, "ready", { { spell = 1, stage = "failed", reason = 47, age = 0.4 } })
+  expect(done("approach", "m1") ~= nil, "one we cannot see is walked up to")
+  body.dead, body.health = false, 1000
+  go_on(40, "fight", {}, true)
+  expect(done("cast", "Greater Heal") ~= nil, "a hurt tank is healed")
+  go_on(44, "fight", { { spell = 2, stage = "failed", reason = 47, age = 0.4 } }, true)
+  expect(done("approach", "m1") ~= nil, "and walked up to when out of sight")
+end
+
 -- Another tank may lead, for a test with one five.
 follower("Paxdan", 1)
 on_input("leader paxdan")
