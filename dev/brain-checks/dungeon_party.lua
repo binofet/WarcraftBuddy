@@ -210,7 +210,11 @@ expect(#camp.short({ power_type = 0, money = 100000, level = 56, items = {} }) =
 
 -- Sent on by hand: "instance lbrs" makes Lower Blackrock Spire the next run,
 -- and so it stays across a reload.
+-- A shop picked for the old place is dropped with it (dga, the Stockade,
+-- 2026-12-23: it walked back to Westfall for a drink seller).
+memory.shop = { x = -10650, y = 1100, z = 30, after = { x = -10600, y = 1050, z = 30 } }
 on_input("instance lbrs")
+expect(memory.shop == nil, "instance: a shop picked for the old place is dropped", memory.shop)
 for k in pairs(inc) do inc[k] = nil end
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 said, moves = {}, {}
