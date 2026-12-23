@@ -234,14 +234,14 @@ M.parties = {
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.
-  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd" },
-  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "lbrs" },
-  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd" },
-  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", healer = "garmir" },
-  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "lbrs" },
-  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd" },
-  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat" },
-  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "lbrs", healer = "paxmir" },
+  { "maldan", "malmir", "maltok", "malsyn", "malbel", instance = "brd", raid = true },
+  { "vendan", "venmir", "ventok", "vensyn", "venbel", instance = "lbrs", raid = true },
+  { "hoxdan", "hoxmir", "hoxtok", "hoxsyn", "hoxbel", instance = "brd", raid = true },
+  { "gardan", "garmir", "gartok", "garsyn", "garbel", instance = "strat", raid = true, healer = "garmir" },
+  { "tibdan", "tibmir", "tibtok", "tibsyn", "tibbel", instance = "lbrs", raid = true },
+  { "sevdan", "sevmir", "sevtok", "sevsyn", "sevbel", instance = "brd", raid = true },
+  { "nordan", "normir", "nortok", "norsyn", "norbel", instance = "strat", raid = true },
+  { "paxdan", "paxmir", "paxtok", "paxsyn", "paxbel", instance = "lbrs", raid = true, healer = "paxmir" },
 }
 
 M.roles = { [1] = "tank", [2] = "healer", [5] = "healer" }   -- by class; anyone else deals damage

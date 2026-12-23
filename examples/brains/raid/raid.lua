@@ -27,6 +27,7 @@ local camp = include("dungeon/camp")
 local combat = include("combat")
 local tank = include("tank")
 local dispel = include("dispel")
+local raise = include("raise")
 
 local me = string.lower(wb.name)
 local leading = me == data.leader
@@ -151,38 +152,6 @@ end
 
 -- ------------------------------------------------------------- the dead
 
-local REVIVE = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit", [11] = "Revive" }
-
--- Out of a fight: each who can raises a different one of the dead in view.
-local function raise(obs)
-  local spell = REVIVE[obs.class]
-  if not spell or obs.in_combat or not camp.known(spell) then return false end
-  local dead = {}
-  for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile == false and u.dead and u.distance < 60 then dead[#dead + 1] = u end
-  end
-  if #dead == 0 then return false end
-  table.sort(dead, function(a, b) return a.guid < b.guid end)
-  local own = place_in(data.members, me)
-  memory.raised = memory.raised or {}
-  for i = 0, #dead - 1 do
-    local u = dead[(own + i) % #dead + 1]
-    local at = memory.raised[u.guid]
-    if not (at and obs.tick >= at and obs.tick - at < 60) then
-      if u.distance > 28 then
-        if not obs.moving then wb.approach(u.guid, 24) end
-        return true
-      end
-      if camp.press(obs, spell, u.guid) then
-        if not obs.moving then memory.raised[u.guid] = obs.tick end
-        return true
-      end
-      return false
-    end
-  end
-  return false
-end
-
 -- Dead: lie still until raised. Release only when the leader says so, or
 -- nobody has been heard from for five minutes.
 local function dead(obs, orders)
@@ -191,14 +160,7 @@ local function dead(obs, orders)
     say(obs, "died")
   end
   local d = memory.died
-  local guid, who = nil, nil
-  if wb.resurrect_offer then guid, who = wb.resurrect_offer() end
-  if guid then
-    if not d.offer then say(obs, "raised by " .. tostring(who)) end
-    d.offer = guid
-    wb.accept_resurrect()
-    return
-  end
+  if raise.offered(obs) then return end
   if not obs.ghost then
     local told = orders and orders.phase == "wipe" or leading and memory.phase == "wipe"
     if (told or (not orders and not leading and obs.tick - d.tick > 1200)) and obs.tick % 8 == 0 then wb.release() end
@@ -643,7 +605,7 @@ local function follow(obs, foes)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return
   end
-  if tank.rest(obs) or raise(obs) or dispel.run(obs, place_in(data.members, me)) then return end
+  if tank.rest(obs) or raise.run(obs, place_in(data.members, me)) or dispel.run(obs, place_in(data.members, me)) then return end
   if o.phase == "ready" then
     if camp.shield(obs) or camp.loot(obs) then return end
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end

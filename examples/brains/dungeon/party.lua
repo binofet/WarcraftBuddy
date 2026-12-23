@@ -29,6 +29,7 @@ local camp = include("camp")
 local combat = include("combat")
 local class = include("class")
 local tank = include("raid/tank")
+local raise = include("raid/raise")
 
 local me = string.lower(wb.name)
 local party = data.party_of(me)
@@ -134,7 +135,19 @@ local function recover(obs)
       if m.in_view and not m.dead then standing = true end
     end
     if standing then fighting = #field.engaged(obs, field.ours(obs)) > 0 end
+    if raise.offered(obs) then return end
     local waited = obs.tick - memory.died.tick
+    -- One of ours who can raise stands: we wait for that, two minutes once it
+    -- is quiet. No release while a living healer can bring us back (owner's
+    -- rule), and from Blackrock Depths there is no walking back at all.
+    local raiser = false
+    for _, m in ipairs(obs.party) do
+      local unit = m.unit and obs.units[m.unit]
+      local h = memory.heard[string.lower(m.name or "")]
+      if m.online ~= false and not m.dead and not (h and h.dead) and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
+    end
+    if fighting then memory.died.quiet = nil else memory.died.quiet = memory.died.quiet or obs.tick end
+    if raiser and obs.tick - (memory.died.quiet or obs.tick) < 480 and waited < 960 then return end
     if (not fighting and waited > 12) or waited > 240 then wb.release() end
     return
   end
@@ -324,6 +337,9 @@ local function tank_fight(obs, foes)
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
   if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
+  -- A level-60 warrior tank has a kit of its own: the class file fights in
+  -- Battle Stance, for damage.
+  if party.raid and tank.raid(obs, target) then memory.going = nil return end
   -- Rage is threat: it is never saved while something is hitting us.
   if target.distance < 5 and obs.power >= 250 and
      (camp.press(obs, "Sunder Armor", target.guid) or camp.press(obs, "Heroic Strike", target.guid)) then return end
@@ -890,6 +906,22 @@ local function lead_fight(obs, foes)
     end
   end
   local r = memory.run
+  -- Held on the way back with a pull (an Anvilrage Warden's Hooked Net, 08:52
+  -- and 08:53: two tanks died netted 45 yards out while the party kept to the
+  -- anchor): this is where we fight, and the others come here.
+  if memory.phase == "pull" and memory.anchor and memory.fighting and not near(obs, memory.anchor, 8) then
+    local s = memory.stuck
+    if not s or (s.x - obs.x) ^ 2 + (s.y - obs.y) ^ 2 > 9 then s = { x = obs.x, y = obs.y, tick = obs.tick } memory.stuck = s end
+    if obs.rooted or obs.tick - s.tick > 12 then
+      say(obs, string.format("%s %.0f yards from the anchor: we fight here", obs.rooted and "held" or "stuck", field.gap(obs, memory.anchor)))
+      memory.anchor, memory.plan, memory.stuck, memory.going = { x = obs.x, y = obs.y, z = obs.z }, "hold", nil, nil
+      memory.leash = { ticks = 9999 }
+      memory.changed = true
+      set_phase(obs, "fight")
+    end
+  else
+    memory.stuck = nil
+  end
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
     sap_spoiled(obs, foes)
@@ -1930,6 +1962,7 @@ local function follow(obs, foes, role)
   local together = st and st.map == obs.map
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
+    if raise.run(obs) then return end
     if obs.moving and memory.going then memory.going = nil wb.stop() end
     if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
     return
@@ -1947,6 +1980,8 @@ local function follow(obs, foes, role)
     return
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
+    memory.branch = "raising the dead"
+    if raise.run(obs) then return end
     memory.branch = "dress, bags or loot"
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
     memory.branch = "rest by the leader"
