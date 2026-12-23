@@ -1049,6 +1049,17 @@ local function witness(obs)
   if #by > f.n then f.n, f.most = #by, #by .. ": " .. table.concat(by, ", ") end
 end
 
+-- " idle_on=quest/round:120,errand:40", most first; empty with none yet.
+local function idle_on(n)
+  local list = {}
+  for why, t in pairs(n.idle_on or {}) do list[#list + 1] = { why, t } end
+  if #list == 0 then return "" end
+  table.sort(list, function(a, b) return a[2] > b[2] end)
+  local out = {}
+  for i = 1, math.min(#list, 6) do out[i] = list[i][1] .. ":" .. list[i][2] end
+  return " idle_on=" .. table.concat(out, ",")
+end
+
 function M.decide(obs, side)
   local s = store()
   M.side = side
@@ -1084,14 +1095,22 @@ function M.decide(obs, side)
     s.still = 0
   else
     s.still = (s.still or 0) + 1
-    if s.still > ((doing == "errand" or doing == "loot") and 20 or 8) then n.idle = n.idle + 1 end
+    if s.still > ((doing == "errand" or doing == "loot") and 20 or 8) then
+      n.idle = n.idle + 1
+      -- What the standing waits on, for the stat line (Thrall: Dungor, Dunsyn,
+      -- Dunnus and Dunzin stood 450-500 ticks an hour on 23 Dec).
+      local busy = doing == "quest" and memory.quest and memory.quest.busy or nil
+      local why = busy and ("quest/" .. busy) or doing
+      n.idle_on = n.idle_on or {}
+      n.idle_on[why] = (n.idle_on[why] or 0) + 1
+    end
   end
   if doing ~= s.doing then s.doing = doing end
   if obs.tick % 240 == 0 then                    -- A line a minute, for whoever is measuring.
     wb.log(string.format("stat level=%d xp=%d quests=%d deaths=%d money=%d ticks=%d idle=%d rest=%d fight=%d quest=%d errand=%d loot=%d explore=%d travel=%d dead=%d stuck=%d log=%d doing=%s at=%d:%.0f,%.0f,%.0f",
       obs.level, n.xp or 0, memory.quest.done, n.deaths, obs.money, n.ticks, n.idle, n.rest or 0, n.fight or 0, n.quest or 0,
       n.errand or 0, n.loot or 0, n.explore or 0, n.travel or 0, n.dead or 0, n.stuck, #obs.quests, doing,
-      obs.map, obs.x, obs.y, obs.z))
+      obs.map, obs.x, obs.y, obs.z) .. idle_on(n))
   end
 end
 
