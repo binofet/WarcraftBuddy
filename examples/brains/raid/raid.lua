@@ -467,13 +467,32 @@ end
 -- One who stands in the lava (Ragnaros): those who strike him go to the ground
 -- nearest him. His body reaches there, so from there he counts as close, or
 -- they would walk on into him; the server says whether a blow lands.
-local function go_up(obs, u, s)
-  if near(obs, s.stand, 3) or u.distance < 11 and not obs.moving then
+local function go_up(obs, u, s, second_side)
+  local r = memory.rim
+  if not r or r.guid ~= u.guid or obs.tick < r.seen or obs.tick - r.seen > 80 then
+    r = { guid = u.guid, side = second_side and 2 or 1, i = 1, at = -9 }
+    memory.rim = r
+  end
+  r.seen = obs.tick
+  local spots = s.rim and s.rim[r.side] or { s.stand }
+  local spot = spots[r.i]
+  -- Refused for range from there: the next spot along the rim.
+  if near(obs, spot, 3) and (obs.tick - r.at >= 8 or obs.tick < r.at) then
+    for _, p in ipairs(obs.presses or {}) do
+      if p.stage == "failed" and p.reason == 97 and (p.age or 9) < 0.6 then
+        r.i, r.at = r.i % #spots + 1, obs.tick
+        say(obs, string.format("out of reach of %s from %.0f %.0f, on to %.0f %.0f", s.name, obs.x, obs.y, spots[r.i].x, spots[r.i].y))
+        spot = spots[r.i]
+        break
+      end
+    end
+  end
+  if near(obs, spot, 1.5) or near(obs, spot, 3) and not obs.moving then
     if obs.moving then stand(obs) end
     u.distance = math.min(u.distance, 3)
     return false
   end
-  go(obs, s.stand)
+  go(obs, spot)
   return true
 end
 
@@ -482,7 +501,7 @@ local function hold(obs, foes, holds, tanks)
   local mine
   local boss, stop = alone_with(foes)
   local holder = boss and holds and holds[boss.guid]
-  if boss and stop.rooted and go_up(obs, boss, stop) then return true end
+  if boss and stop.rooted and go_up(obs, boss, stop, holder ~= me) then return true end
   -- One who blinks is led home by whichever tank he is at: by blinks and taunts
   -- Shazzrah came 60 yards east, where three more joined at 20% (13:44).
   if boss and stop.wide and not stop.rooted and boss.target == obs.guid then
@@ -1088,6 +1107,10 @@ local function step_out(obs, foes, orders)
   local hp = obs.health / math.max(obs.max_health, 1)
   local n = pile(obs.guid)
   if n > 0 and hp < 0.55 then memory.out = true elseif n == 0 and hp > 0.85 or n > 0 and hp > 0.95 then memory.out = nil end
+  for _, u in ipairs(foes) do                              -- one with a Core Rager has its own work
+    if data.leave[u.entry] and orders.holds and orders.holds[u.guid] == me then return false end
+  end
+  if role == "tank" then memory.out = true end             -- clean until it is its turn (Nordan, 14:25: nobody was left to relieve it)
   if not shakes and not memory.out then return false end
   local reach = shakes and s.quake_reach or 8
   if boss.distance >= reach then

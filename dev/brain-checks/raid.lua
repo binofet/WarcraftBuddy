@@ -1086,8 +1086,13 @@ do
   local n, m = at("Vendan", 1, 848, -800, "vendan")
   expect(m and m[1] == g.stand.x and m[2] == g.stand.y, "his tank goes up to him", m and m[1])
   local d
-  n, m, d = at("Vendan", 1, 840, -822, "vendan")
+  n, m, d = at("Vendan", 1, g.stand.x, g.stand.y, "vendan")
   expect(n > 0 and not m and d <= 3, "and strikes from there, not walking on", tostring(n) .. " " .. tostring(d))
+  local was = look
+  look = function(t, c, more) more.presses = { { spell = 1, stage = "failed", reason = 97, age = 0.2 } } return was(t, c, more) end
+  n, m = at("Vendan", 1, g.stand.x, g.stand.y, "vendan")
+  look = was
+  expect(m and m[1] == g.rim[1][2].x, "refused for range, on along the rim", m and m[1])
   n, m = at("Maltok", 8, 840, -815, "vendan")
   expect(m and math.sqrt((m[1] - 838.3) ^ 2 + (m[2] + 831.5) ^ 2) > 30, "a mage goes out of his wrath", m and m[1])
 end

@@ -128,7 +128,11 @@ M.instances = {
       { boss = 11502, name = "Ragnaros", still = true, rooted = true, talk = 12018, hot = true, wide = 31,
         -- Wrath: 1,000 and a throw within 25 yards; with nobody at him, 6,000 on
         -- his tank every four seconds: two tanks stay up, at the nearest ground.
-        stand = { x = 840.0, y = -822.0, z = -230.0 },
+        -- 8 to 10 yards from him, one tank to the east and one to the north-west,
+        -- so that a throw does not send both the same way.
+        stand = { x = 845.2, y = -827.5, z = -230.0 },
+        rim = { { { x = 845.2, y = -827.5, z = -230.0 }, { x = 846.3, y = -831.5, z = -230.0 }, { x = 842.3, y = -824.6, z = -230.0 } },
+                { { x = 833.3, y = -822.8, z = -230.0 }, { x = 838.3, y = -821.5, z = -230.0 }, { x = 842.3, y = -824.6, z = -230.0 } } },
         x = 848.9, y = -812.9, z = -229.6 },
     },
   },
