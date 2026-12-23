@@ -38,8 +38,11 @@ M.ground = { ["Rain of Fire"] = true }
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 M.calmed = { [19451] = true }
 
--- Fire does nothing to these (Flame Imp).
-M.fireproof = { [11669] = true }
+-- These burst as they die (Firesworn): one at a time, no rain on them all.
+M.apart = { [12099] = true }
+
+-- Fire does nothing to these (Flame Imp, Firesworn).
+M.fireproof = { [11669] = true, [12099] = true }
 
 -- Worn against fire by whoever carries them: item, slot. And the potion drunk
 -- when a big fire pack or a fire boss is on us.
@@ -68,6 +71,8 @@ M.instances = {
       { boss = 11982, name = "Magmadar", fire = true, fears = true, x = 1144.6, y = -1020.5, z = -185.7 },
       -- Two Flamewakers with him, and he rains fire on where people stand.
       { boss = 12259, name = "Gehennas", fire = true, still = true, x = 898.1, y = -545.9, z = -203.4 },
+      -- Eight Firesworn with him; each bursts where it dies.
+      { boss = 12057, name = "Garr", still = true, x = 691.0, y = -498.4, z = -214.3 },
     },
   },
 }

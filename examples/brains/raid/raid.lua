@@ -537,6 +537,7 @@ local RAIN = { [3] = { "Volley" }, [8] = { "Blizzard" }, [9] = { "Rain of Fire" 
 local function crowd(obs, foes, tanks)
   local names = RAIN[obs.class]
   if not names or #foes < CROWD or not wb.cast_at then return false end
+  for _, u in ipairs(foes) do if data.apart[u.entry] then return false end end
   if obs.casting_spell or rawget(wb, "channeling") and wb.channeling() then return true end
   if obs.power < obs.max_power * 0.2 then return false end
   local held = 0
@@ -1007,7 +1008,11 @@ local function lead_inside(obs, foes)
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).
   -- He passes, or comes within reach and is taken by himself. Three minutes.
-  if pack and not is_boss(pack[1].entry) and (memory.boss_wait or 0) < 720 then
+  -- Not when he stands in this very pack: before Gehennas and his two we stood
+  -- the whole three minutes (12:41 to 12:44).
+  local with_him = false
+  for _, u in ipairs(pack or {}) do with_him = with_him or is_boss(u.entry) end
+  if pack and not with_him and (memory.boss_wait or 0) < 720 then
     for _, u in ipairs(obs.units) do
       if is_boss(u.entry) and u.hostile and not u.dead and (u.distance < 70 or field.gap(u, pack[1]) < 70) then
         memory.boss_wait = (memory.boss_wait or 0) + 1

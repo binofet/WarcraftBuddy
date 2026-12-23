@@ -311,6 +311,13 @@ local function rain(n, on)
 end
 expect(rain(8, "m1") == "Blizzard", "a mage rains on a crowd the tanks hold", rain(8, "m1"))
 expect(rain(2, "m1") == nil, "but not on two", rain(2, "m1"))
+include("data").apart[11669] = true
+do
+  local was = follower
+  follower = function(...) was(...) include("data").apart[11669] = true end
+  expect(rain(8, "m1") == nil, "nor on those that burst as they die")
+  follower = was
+end
 members[3] = { guid = "m9", name = "Malbel" }
 expect(rain(8, "m9") == nil, "nor on what no tank holds", rain(8, "m9"))
 
@@ -643,6 +650,31 @@ do
   end
   local m = done("move")
   expect(memory.stop == 3 and m and not memory.run.done, "a longer route is walked on", tostring(m and m[1]))
+end
+
+-- A boss in the very pack to be pulled is not waited for (Gehennas, 12:41).
+for _, own in ipairs({ true, false }) do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  said = {}
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local guard, boss = foe(1, nil, 50000, 11661), foe(2, nil, 800000, 12259)
+    guard.x, guard.y, guard.distance = 1000, -858, 42
+    boss.x, boss.y, boss.distance = 1000, own and -852 or -835, own and 48 or 65
+    decide(look(tick, 1, { units = { guard, boss } }))
+  end
+  local waits, pulls = false, false
+  for _, x in ipairs(said) do
+    if string.find(x, "the next pack waits", 1, true) then waits = true end
+    if string.find(x, "pulling", 1, true) then pulls = true end
+  end
+  if own then expect(pulls and not waits, "a boss with his guards is pulled with them", tostring(waits) .. " " .. table.concat(said, "|"))
+  else expect(waits and not pulls, "a boss near the next pack is waited for", tostring(waits) .. " " .. table.concat(said, "|")) end
 end
 
 -- The bridge refuses once: out of the door and in again.
