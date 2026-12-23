@@ -1114,6 +1114,13 @@ local function shopping(obs)
   local need = camp.needs(obs) or camp.thirsty(obs)
   local kinds = camp.short_kinds(obs)
   local who = {}
+  -- A mana user in the frames: the trip takes in the drink seller whether or
+  -- not anyone has said so. At Sentinel Hill (21:00, 21:03) the leader heard
+  -- no one short with Degmir at 28 and Degvar at 48 of a run's 100, and went
+  -- to the smith alone. Each buys only what it lacks there.
+  for _, m in ipairs(obs.party or {}) do
+    if m.power_type == 0 and (m.max_power or 0) > 0 then need = true kinds = kinds .. "d" who[#who + 1] = "(" .. string.lower(m.name or "?") .. " casts)" break end
+  end
   for peer, h in pairs(memory.heard) do
     if h.needs and obs.time - h.time < 15 then need = true kinds = kinds .. (h.short or "") who[#who + 1] = peer .. ":" .. (h.short or "?") end
   end
