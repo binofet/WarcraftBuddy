@@ -112,6 +112,13 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // An offer standing before us: kind 0 a resurrection, 1 a summons. Who offers (guid, and the name
   // when the server gave one) and, for a summons, the seconds left to answer. False when none stands.
   std::function<bool(int, uint64_t*, std::string*, uint32_t*)> offer;
+  // A trade with another player. trade_state: who with, the stage (1 they ask us, 2 we ask them,
+  // 3 the window is open), whether each side has accepted, and how the last trade ended (the
+  // server's status: 8 complete, 3 cancelled, 10 too far, 0 none yet). trade_do: verb 0 ask `arg`
+  // (a player guid), 1 agree to open, 2 put the held item `arg` (guid or item id) in the next
+  // slot, 3 accept, 4 cancel; false when it does not apply or was not sent.
+  std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
+  std::function<bool(int, uint64_t)> trade_do;
   std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.
   std::function<uint32_t(uint32_t)> self_field;          // One of our own update fields; 0 when not known.
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.

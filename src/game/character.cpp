@@ -460,6 +460,25 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_SUMMON_CANCEL:
       summon_from_ = 0;
       return;
+    case op::SMSG_TRADE_STATUS: {        // u32 status; with 1 (they ask to trade): their guid
+      if (body.size() < 4) return;
+      Reader r(body);
+      uint32_t status = r.u32();
+      if (status == 1 && body.size() >= 12) {
+        trade_with_ = r.u64(), trade_stage_ = 1, trade_they_ = trade_we_ = false, trade_slots_ = 0;
+      } else if (status == 2) {
+        trade_stage_ = 3, trade_they_ = trade_we_ = false, trade_slots_ = 0;
+      } else if (status == 4) {
+        trade_they_ = true;
+      } else if (status == 7) {
+        trade_they_ = trade_we_ = false;
+      } else {                           // complete (8), cancelled (3), busy, too far, wrong faction...
+        if (trade_stage_) WB_INFO(name(), "trade ended: status %u", status);
+        trade_last_ = static_cast<int>(status);
+        trade_with_ = 0, trade_stage_ = 0, trade_they_ = trade_we_ = false, trade_slots_ = 0;
+      }
+      return;
+    }
     case op::SMSG_PLAYED_TIME: {
       if (body.size() < 8) return;
       Reader r(body);
@@ -1353,6 +1372,54 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     if (!summon_from_ || now >= summon_until_ms_) return false;
     *from = summon_from_, who->clear(), *seconds = static_cast<uint32_t>((summon_until_ms_ - now) / 1000);
     return true;
+  };
+  book_view_.trade_state = [this](uint64_t* with, int* stage, bool* they, bool* we, int* last) {
+    *with = trade_with_, *stage = trade_stage_, *they = trade_they_, *we = trade_we_, *last = trade_last_;
+    return trade_stage_ != 0;
+  };
+  book_view_.trade_do = [this](int verb, uint64_t arg) {
+    if (!conn_ || state_ != State::in_world) return false;
+    if (verb == 0) {                     // Ask a player to trade.
+      if (trade_stage_ || !arg) return false;
+      Writer w(8);
+      w.u64(arg);
+      if (!conn_->send(op::CMSG_INITIATE_TRADE, w)) return false;
+      trade_with_ = arg, trade_stage_ = 2, trade_they_ = trade_we_ = false, trade_slots_ = 0;
+      return true;
+    }
+    if (verb == 1) return trade_stage_ == 1 && conn_->send(op::CMSG_BEGIN_TRADE, Writer(0));
+    if (verb == 2) {                     // The next slot of six takes one stack we hold.
+      if (trade_stage_ != 3 || trade_slots_ >= 6) return false;
+      Holdings held = holdings(world_, self_.guid);
+      for (const HeldItem& h : held.items) {
+        if (h.guid != arg && h.entry != arg) continue;
+        bool placed = false;
+        for (int i = 0; i < trade_slots_; ++i) placed = placed || trade_put_[i] == h.guid;
+        if (placed) continue;
+        Writer w(3);
+        w.u8(static_cast<uint8_t>(trade_slots_)).u8(h.bag).u8(h.slot);
+        if (!conn_->send(op::CMSG_SET_TRADE_ITEM, w)) return false;
+        trade_put_[trade_slots_++] = h.guid;
+        trade_we_ = false;
+        return true;
+      }
+      return false;
+    }
+    if (verb == 3) {
+      if (trade_stage_ != 3) return false;
+      Writer w(4);
+      w.u32(0);
+      if (!conn_->send(op::CMSG_ACCEPT_TRADE, w)) return false;
+      trade_we_ = true;
+      return true;
+    }
+    if (verb == 4) {
+      if (!trade_stage_) return false;
+      conn_->send(op::CMSG_CANCEL_TRADE, Writer(0));
+      trade_with_ = 0, trade_stage_ = 0, trade_they_ = trade_we_ = false, trade_slots_ = 0;
+      return true;
+    }
+    return false;
   };
   book_view_.answer_offer = [this](int kind, bool accept) {
     uint64_t& from = kind == 0 ? rez_from_ : summon_from_;
@@ -2726,6 +2793,20 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
+  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | accept | cancel]: the trade window.
+    std::string text(rest);
+    size_t space = text.find(' ');
+    std::string what = text.substr(0, space), arg = space == std::string::npos ? "" : text.substr(space + 1);
+    if (what.empty()) {
+      return strf("with %016llx stage %d they_accepted %d we_accepted %d slots %d last %d\n",
+                  static_cast<unsigned long long>(trade_with_), trade_stage_, trade_they_, trade_we_, trade_slots_, trade_last_);
+    }
+    int v = what == "ask" ? 0 : what == "agree" ? 1 : what == "put" ? 2 : what == "accept" ? 3 : what == "cancel" ? 4 : -1;
+    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | accept | cancel]\n";
+    uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
+    if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
+    return book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
+  }
   if (verb == "destroy") {   // destroy <item guid> [count]: throw an item away for good.
     brain::Action act{};
     act.kind = brain::kDestroyItem;

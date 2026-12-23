@@ -1256,6 +1256,53 @@ class LuaBrain final : public Brain {
     lua_pushboolean(L, book && book->answer_offer && book->answer_offer(kind, accept));
     return 1;
   }
+  // Trading with another player, within about ten yards. wb.trade() -> nil, or { with = guid,
+  // stage = "asked" (they ask us) | "asking" (we ask them) | "open", they_accepted =, we_accepted = }.
+  // wb.trade_ask(guid) asks; wb.trade_agree() opens a trade we were asked for; wb.trade_put(item guid
+  // or item id) puts one held stack in the next of six slots; wb.trade_accept() accepts what stands
+  // (putting an item afterwards withdraws both acceptances); wb.trade_cancel(). Each returns true
+  // when sent. wb.trade_last() -> how the last trade ended: "complete", "cancelled", "too far",
+  // "busy", "wrong faction", or the server's status number; nil before any.
+  static int l_trade(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint64_t with = 0;
+    int stage = 0, last = 0;
+    bool they = false, we = false;
+    if (!book || !book->trade_state || !book->trade_state(&with, &stage, &they, &we, &last)) return 0;
+    lua_newtable(L);
+    char text[17];
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(with));
+    lua_pushstring(L, text), lua_setfield(L, -2, "with");
+    lua_pushstring(L, stage == 1 ? "asked" : stage == 2 ? "asking" : "open"), lua_setfield(L, -2, "stage");
+    lua_pushboolean(L, they), lua_setfield(L, -2, "they_accepted");
+    lua_pushboolean(L, we), lua_setfield(L, -2, "we_accepted");
+    return 1;
+  }
+  static int l_trade_last(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    uint64_t with = 0;
+    int stage = 0, last = 0;
+    bool they = false, we = false;
+    if (!book || !book->trade_state) return 0;
+    book->trade_state(&with, &stage, &they, &we, &last);
+    if (!last) return 0;
+    const char* text = last == 8 ? "complete" : last == 3 ? "cancelled" : last == 10 ? "too far" : last == 11 ? "wrong faction"
+                     : (last == 0 || last == 5) ? "busy" : nullptr;
+    if (text) lua_pushstring(L, text); else lua_pushnumber(L, last);
+    return 1;
+  }
+  static int trade_do(lua_State* L, int verb, uint64_t arg) {
+    const BookView* book = self(L)->context_.book;
+    lua_pushboolean(L, book && book->trade_do && book->trade_do(verb, arg));
+    return 1;
+  }
+  static int l_trade_ask(lua_State* L) { return trade_do(L, 0, check_guid(L, 1)); }
+  static int l_trade_agree(lua_State* L) { return trade_do(L, 1, 0); }
+  static int l_trade_put(lua_State* L) {
+    return trade_do(L, 2, lua_type(L, 1) == LUA_TNUMBER ? static_cast<uint64_t>(lua_tonumber(L, 1)) : check_guid(L, 1));
+  }
+  static int l_trade_accept(lua_State* L) { return trade_do(L, 3, 0); }
+  static int l_trade_cancel(lua_State* L) { return trade_do(L, 4, 0); }
   static int l_resurrect_offer(lua_State* L) { return offer(L, 0); }
   static int l_summon_offer(lua_State* L) { return offer(L, 1); }
   static int l_accept_resurrect(lua_State* L) { return answer(L, 0, true); }
@@ -2260,7 +2307,7 @@ class LuaBrain final : public Brain {
         {"auction_sell", l_auction_sell}, {"auction_bid", l_auction_bid}, {"auction_mine", l_auction_mine},
         {"auction_bids", l_auction_bids}, {"auction_cancel", l_auction_cancel}, {"auction_hello", l_auction_hello},
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
-        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
+        {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
         {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"destroy", l_destroy}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
