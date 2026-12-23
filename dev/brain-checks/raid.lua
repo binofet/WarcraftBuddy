@@ -1150,6 +1150,31 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- The chest: walked up to, opened once when it gives, twice when it does not.
+do
+  local function opened(gives)
+    follower("Maldan", 1, {})
+    local h = include("data")
+    local g = h.instances.mc.stops[11]
+    memory.begun, memory.stop, memory.run = true, 11, { n = 1, at = 0, down = {} }
+    members = {}
+    for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+    include("raid/buffs").lacking = function() return 0 end
+    local uses, loot = 0, nil
+    wb.use_object = function() uses = uses + 1 if gives then loot = { stage = "done", age = 0 } end return true end
+    for tick = 1, 200 do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", g.x, g.y, g.z, i)) end
+      decide(look(tick, 1, { x = g.x + 3, y = g.y, z = g.z, loot = loot, objects = { { guid = "box", entry = 179703, type = 3, x = g.x, y = g.y, z = g.z, distance = 3, ready = true } } }))
+    end
+    return uses, memory.stop
+  end
+  local n, at = opened(true)
+  expect(n == 1 and at == 12, "a chest that gives is opened once, and on", n .. " " .. at)
+  n, at = opened(false)
+  expect(n == 2 and at == 12, "one that does not, twice and no more", n .. " " .. at)
+end
+
 -- Every one who stands off from Ragnaros has a clump, and one only.
 do
   local h = include("data")

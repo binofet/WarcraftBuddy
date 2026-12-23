@@ -1610,6 +1610,40 @@ local function call_out(obs, stop)
   return speak(obs, npc, t)
 end
 
+-- A chest: walked up to and opened, twice at most; what the server says is told.
+local function chest(obs, stop)
+  local c = memory.chest
+  if not c or obs.tick < c.at then c = { at = obs.tick, tries = 0 } memory.chest = c end
+  if c.used then                                   -- opening: what came of it
+    local l = obs.loot
+    if l and l.stage ~= c.stage and l.stage ~= "opening" and l.stage ~= "taking" then
+      c.stage = l.stage
+      say(obs, string.format("%s: %s%s", stop.name, tostring(l.stage), l.error and ", error " .. tostring(l.error) or ""))
+    end
+    if c.stage == "done" then c.over = true end
+    if obs.tick - c.used < 40 and not c.over then return true end
+    if not c.stage then say(obs, stop.name .. ": no answer in ten seconds") end
+    c.used, c.stage = nil, nil
+  end
+  if c.over or c.tries >= 2 then return false end
+  local best
+  for _, o in ipairs(obs.objects or {}) do
+    if o.type == 3 and (o.x - stop.x) ^ 2 + (o.y - stop.y) ^ 2 < 40 ^ 2 and (not best or o.distance < best.distance) then best = o end
+  end
+  if not best then return false end
+  if best.distance > 4 then
+    if memory.phase ~= "walk" then set_phase(obs, "walk") end
+    if not obs.moving then wb.approach(best.guid, 3) end
+    c.near = (c.near or 0) + 1
+    return c.near < 240
+  end
+  if obs.moving then wb.stop() return true end
+  c.tries, c.used = c.tries + 1, obs.tick
+  say(obs, string.format("opening %s (object %s)", best.name or stop.name, tostring(best.entry)))
+  wb.use_object(best.guid)
+  return true
+end
+
 local function lead_inside(obs, foes)
   local r = memory.run
   if not r.at or r.over then
@@ -1853,6 +1887,7 @@ local function lead_inside(obs, foes)
     set_phase(obs, "ready")
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  if stop.chest and near(obs, stop, 60) and chest(obs, stop) then return end
   if near(obs, stop, 9) then
     memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))

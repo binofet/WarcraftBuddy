@@ -145,6 +145,8 @@ M.instances = {
         rim = { { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } },
                 { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } } },
         x = 848.9, y = -812.9, z = -229.6 },
+      -- What Majordomo leaves, where he was fought: opened by the leader, rolled for as any loot.
+      { boss = -1, chest = true, name = "the Cache of the Firelord", x = 720, y = -1160, z = -119 },
     },
   },
 }
