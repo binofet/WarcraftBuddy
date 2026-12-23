@@ -587,8 +587,17 @@ end
 
 -- Units not to be pulled now: behind a shut door, or not to be walked to in a
 -- sensible distance (another floor, a wall).
+-- Places that fill again as fast as we empty them: not pulled within 40 yards.
+local function refilled(unit)
+  for _, c in ipairs(memory.run and memory.run.refill or {}) do
+    if (unit.x - c.x) ^ 2 + (unit.y - c.y) ^ 2 < 1600 then return true end
+  end
+  return false
+end
+
 local function skipped(obs)
   return function(unit)
+    if refilled(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
@@ -659,6 +668,12 @@ local function tally(obs)
       if memory.fought and memory.fought[unit.guid] then
         memory.fought[unit.guid] = nil
         count("kills")
+        -- Where it fell, and in which fight: a place that fills again (refills()).
+        local key = string.format("%d:%d", math.floor(unit.x / 5), math.floor(unit.y / 5))
+        local fell = memory.run.fell or {}
+        memory.run.fell = fell
+        fell[key] = fell[key] or {}
+        fell[key][memory.run.pulls or 0] = true
       end
       for _, stop in ipairs(here.stops) do
         if stop.boss == unit.entry and not down[unit.entry] then
@@ -1118,6 +1133,33 @@ local function clear(obs, foes, goal)
   -- Only what would notice us walking by. Outside, where the dead come back
   -- and we outlevel most of it, that is a little less.
   local pack, others = field.pack(obs, goal and 23 or 30, skipped(obs))
+  -- One standing where we killed in two fights before: the place fills again
+  -- (Blackrock Depths, 22:50-22:55: Anvilrage Reservists stood again and again
+  -- where the last ones fell, three lots fifteen yards apart; a pull grew to 12
+  -- and wiped us). We pull nothing there, and leave the stops beyond it.
+  if pack and obs.map == here.map and not goal then
+    local u = pack[1]
+    local cell = (memory.run.fell or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))]
+    local fights = 0
+    for _ in pairs(cell or {}) do fights = fights + 1 end
+    if fights >= 2 then
+      memory.run.refill = memory.run.refill or {}
+      table.insert(memory.run.refill, { x = u.x, y = u.y })
+      local at = here.stops[memory.stop]
+      say(obs, string.format("refilling: %s stands where we killed in %d fights (%.0f %.0f); not pulling there, going on past stop %d%s",
+                             u.name or tostring(u.entry), fights, u.x, u.y, memory.stop, at and (": " .. at.name) or ""))
+      memory.stop = memory.stop + 1
+      return
+    end
+  end
+  local beyond_refill = stop and not goal and obs.map == here.map
+  for _, c in ipairs(beyond_refill and memory.run.refill or {}) do
+    if beyond(obs, c, stop) then
+      say(obs, string.format("stop %d (%s) lies past a place that fills again; going on", memory.stop, stop.name))
+      memory.stop = memory.stop + 1
+      return
+    end
+  end
   -- The rogue on its way to sap somebody is not a straggler.
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   if why then
