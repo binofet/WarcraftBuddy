@@ -505,7 +505,11 @@ local function flee(obs, side)
     end
   end
   local s = memory.life
-  if foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends) then
+  -- rally.lua's plan says run (Tirion, #190: defenders too few to win): to its
+  -- refuge, or a guard on the way, whatever the odds we see ourselves.
+  local run = memory.rally and memory.rally.run
+  if run and run.map ~= obs.map then run = nil end
+  if not run and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
     if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
     return false
   end
@@ -513,6 +517,10 @@ local function flee(obs, side)
   for _, u in ipairs(obs.units) do      -- Guards stand far above any quester: 55 and up.
     if not u.is_player and not u.dead and u.hostile == false and u.distance < 300 and
        (u.level >= 55 or math.floor((u.npc_flags or 0) / 65536) % 2 == 1) and (not to or u.distance < to.distance) then to = u end
+  end
+  if not to and run then
+    to = { x = run.x, y = run.y, z = run.z, map = run.map, name = run.name or "the refuge",
+           distance = math.sqrt((run.x - obs.x) ^ 2 + (run.y - obs.y) ^ 2) }
   end
   if not to then
     for _, hub in ipairs(side.hubs or {}) do
@@ -525,7 +533,8 @@ local function flee(obs, side)
   if not to then return false end
   if not s.fleeing or obs.tick - s.fleeing > 80 then
     s.fleeing = obs.tick
-    wb.log(string.format("outnumbered by %d players (levels %d): running to %s, %.0f yd", foes, levels, to.name or "?", to.distance))
+    wb.log(string.format("%s by %d players (levels %d): running to %s, %.0f yd", run and "rally says run" or "outnumbered",
+      foes, levels, to.name or "?", to.distance))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
   if to.guid then
@@ -999,4 +1008,5 @@ function M.decide(obs, side)
   end
 end
 
+M.flee = flee      -- for the brain checks
 return M
