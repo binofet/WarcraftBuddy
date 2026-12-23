@@ -565,6 +565,53 @@ do
   expect(n == 1 and wipes == 0, "a raid that lies dead before a try asks to be fetched", n .. " " .. wipes)
 end
 
+-- Gear worn to nothing: in a city a smith mends it; those inside stay inside
+-- while the leader is away; nobody begins in rags.
+follower("Maltok", 8, {})
+do
+  local left, mended = 0, nil
+  wb.items = function() return { { entry = 1, guid = "g1", worn = true, slot = 4, durability = left, max_durability = 80, count = 1 } } end
+  wb.services = function() return { { entry = 77 } } end
+  wb.repair = function(g) mended = g left = 80 return true end
+  local smith = foe(7, nil, 5000, 77)
+  smith.hostile, smith.guid, smith.distance = false, "smith", 20
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    if tick == 30 then smith.distance = 3 end
+    decide(look(tick, 8, { map = 0, x = -4988, y = -874, z = 497, units = { smith } }))
+  end
+  expect(done("approach", "smith") and mended == "smith" and not done("move"), "a raider brought to a city has its gear mended and stays", mended)
+  did = {}
+  for tick = 61, 80 do
+    memory.now = tick / 4
+    on_message("maldan", "rs door 0 1000 -900 -180 none 1000 -900 -180 1000 -900 -180 m1 none")
+    decide(look(tick, 8, {}))
+  end
+  expect(not done("move"), "inside we stay while the leader is away")
+end
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  h.instances.mc.arrive = { x = 1000, y = -900, z = -180 }
+  include("raid/buffs").lacking = function() return 0 end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  said = {}
+  local function door(from, to, gear)
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " " .. gear) end
+      decide(look(tick, 1))
+    end
+  end
+  door(1, 100, 0)
+  local asked = 0
+  for _, x in ipairs(said) do if string.find(x, "repair needed: 39 below 20%", 1, true) then asked = asked + 1 end end
+  expect(not memory.begun and asked == 1, "in rags nobody begins, and it is said once", asked)
+  door(101, 140, 90)
+  expect(memory.begun, "mended, they begin")
+end
+
 -- The bridge refuses once: out of the door and in again.
 follower("Malmir", 11, {})
 do

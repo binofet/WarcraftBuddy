@@ -131,9 +131,48 @@ end
 -- Everyone to the leader, once a second.
 local function hello(obs)
   if leading or obs.tick % 4 ~= 0 then return end
-  wb.tell(data.leader, string.format("rh %d %.0f %.0f %.0f %d %d %d %d %s", obs.map, obs.x, obs.y, obs.z,
+  wb.tell(data.leader, string.format("rh %d %.0f %.0f %.0f %d %d %d %d %s %.0f", obs.map, obs.x, obs.y, obs.z,
     100 * obs.health / math.max(obs.max_health, 1), obs.power_type == 0 and 100 * obs.power / math.max(obs.max_power, 1) or 100,
-    obs.dead and 1 or 0, obs.ghost and 1 or 0, obs.guid))
+    obs.dead and 1 or 0, obs.ghost and 1 or 0, obs.guid, 100 * camp.wear(obs)))
+end
+
+-- Gear at nothing is no gear: from the third try to the fifth the raid grew
+-- weaker each time, and the first tank had 3,259 health with every buff on
+-- (12:08, 23 Dec 2026). Below this much left of what is worn nobody begins.
+local WORN = 20
+local SMITH = 4096
+-- In a city, brought there: stay, and have all mended by a smith at hand.
+-- Nothing is sold. True always: what else there is to do can wait.
+local function town(obs)
+  if obs.in_combat then return combat.upkeep(obs) end
+  local worst = 1
+  for _, item in ipairs(camp.holdings(obs)) do
+    if item.worn and (item.max_durability or 0) > 0 then worst = math.min(worst, item.durability / item.max_durability) end
+  end
+  if worst > 0.9 then
+    if memory.mending_gear then memory.mending_gear = nil say(obs, "gear mended") end
+    return stand(obs)
+  end
+  if not memory.smiths or memory.smiths.map ~= obs.map or obs.tick % 40 == 0 then
+    memory.smiths = { map = obs.map }
+    for _, p in ipairs(wb.services and wb.services(SMITH, 0, 12) or {}) do memory.smiths[p.entry] = true end
+  end
+  local smith
+  for _, u in ipairs(obs.units) do
+    if memory.smiths[u.entry] and not u.hostile and not u.dead and u.distance < 50 and (not smith or u.distance < smith.distance) then smith = u end
+  end
+  if not smith then return stand(obs) end
+  if smith.distance > 4 then if not obs.moving then wb.approach(smith.guid, 3) end return end
+  if obs.moving then return stand(obs) end
+  local at = memory.mended_at
+  if at and obs.tick >= at and obs.tick - at < 20 then return end
+  memory.mended_at, memory.mending_gear = obs.tick, true
+  wb.repair(smith.guid)
+end
+local function in_town(obs)   -- far from the way in, on a map that is not on it
+  if obs.map == here.map or here.bridge and obs.map == here.bridge.map then return false end
+  local d = here.outside.door
+  return obs.map ~= here.outside.map or (obs.x - d.x) ^ 2 + (obs.y - d.y) ^ 2 > 1500 ^ 2
 end
 
 -- The leader to everyone: to each by name, for those not grouped yet hear it too.
@@ -831,6 +870,25 @@ local function fight_over(obs)
   set_phase(obs, "ready")
 end
 
+-- Who wears gear that is as good as gone; told every three minutes while so.
+local function worn_out(obs)
+  local n, worst, name = 0, 101, "nobody"
+  local own = 100 * camp.wear(obs)
+  if own < WORN then n = 1 end
+  if own < worst then worst, name = own, me end
+  for _, h in ipairs(present(obs)) do
+    if h.gear and h.gear < WORN then n = n + 1 end
+    if h.gear and h.gear < worst then worst, name = h.gear, h.name end
+  end
+  local bad = n >= 3 or own < WORN
+  local told = memory.worn_told
+  if bad and not (told and obs.tick >= told and obs.tick - told < 720) then
+    memory.worn_told = obs.tick
+    say(obs, string.format("repair needed: %d below %d%%, worst %s %.0f%%", n, WORN, name, worst))
+  end
+  return bad, worst, name
+end
+
 -- To the way in. From far off only after two minutes: alone it is a way
 -- through what has come back, and somebody may fetch us.
 local function homeward(obs)
@@ -882,6 +940,9 @@ local function lead_inside(obs, foes)
     for name in pairs(grouped()) do if name ~= me and data.role[name] then all = all + 1 end end
     if inside ~= memory.inside or obs.tick < (memory.inside_at or 0) then memory.inside, memory.inside_at = inside, obs.tick end
     local few = inside < data.need or memory.held or inside < all and obs.tick - memory.inside_at < 60
+    local bad, worst, name = worn_out(obs)
+    if not few and home and not r.gear_told then r.gear_told = true say(obs, string.format("gear: worst %s %.0f%%", name, worst)) end
+    few = few or bad
     if few or not home then r.buffing = nil else r.buffing = r.buffing or obs.tick end
     -- Buffed too, but a minute at most.
     if few or not home or obs.tick - r.buffing < 240 and (obs.tick - r.buffing < 12 or buffs.lacking(obs) > 0.1) then
@@ -1095,7 +1156,11 @@ local function follow(obs, foes)
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
   if #foes > 0 then return fight(obs, foes, o) end
-  if o.map ~= obs.map then
+  -- Our leader away (at the smith's, say): inside we stay inside.
+  if o.phase == "door" and o.map ~= obs.map then
+    if obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
+    if obs.map ~= here.map then return combat.upkeep(obs) end
+  elseif o.map ~= obs.map then
     if o.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
     if obs.map == here.map then return go(obs, here.exit) end
     return combat.upkeep(obs)
@@ -1158,6 +1223,10 @@ function decide(obs)
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
   if not (obs.dead or obs.ghost) and (dress(obs) or drink_fire(obs, foes)) then return end
+  if in_town(obs) and not (obs.dead or obs.ghost) then
+    if leading then set_phase(obs, "door") memory.begun = nil end
+    return town(obs)
+  end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
     return lead(obs, foes)
@@ -1172,7 +1241,7 @@ function on_message(peer, text)
   if w[1] == "rh" and leading and data.role[peer] then
     local was = memory.heard[peer]
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(w[2]), x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), hp = tonumber(w[6]),
-                           mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], counted = was and was.counted }
+                           mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), counted = was and was.counted }
   elseif w[1] == "rs" and peer == data.leader then
     local with = w[16] ~= "none" and w[16] or nil
     local holds = {}

@@ -411,6 +411,8 @@ local function wear(obs)
   return full > 0 and have / full or 1
 end
 
+M.wear = wear      -- what is left of what we wear, 0 .. 1
+
 -- Whether a visit to a smith is due: worn gear, or bags nearly full.
 function M.needs(obs)
   local at = memory.traded
