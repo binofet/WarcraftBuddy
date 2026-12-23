@@ -180,6 +180,11 @@ memory = {}
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 local stopped = 0
 wb.stop = function() stopped = stopped + 1 end
+local here_now
+wb.path = function(x, y, z)
+  local d = here_now and math.sqrt((x - here_now.x) ^ 2 + (y - here_now.y) ^ 2) or 0
+  return { points = {}, length = d * 1.1 }
+end
 local base
 for tick = 1, 70 do
   local o = at_door(tick + 2000)
@@ -195,6 +200,7 @@ for tick = 1, 70 do
   memory.now = o.time
   on_message("Joel", string.format("st ready %d %.1f %.1f %.1f none %.1f %.1f %.1f none 0 0", o.map, lx, base.y, o.z, lx, base.y, o.z))
   if tick > 50 then o.moving, o.move_remaining = true, 1100 end
+  here_now = o
   decide(o)
 end
 local long = said_has("long way: 1100 yards to go for a leader 40 yards off (asked: approach the leader, in view at")
@@ -220,5 +226,32 @@ for tick = 1, 60 do
   decide(o)
 end
 expect(not said_has("long way"), "a walk of 55 yards to a leader 40 yards off: left alone", table.concat(said, " | "))
+
+-- No short way onto the leader's trail (the ship after VanCleef): stand, and
+-- say so, rather than walk the long way.
+fresh("Rook") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+local stops = 0
+wb.stop = function() stops = stops + 1 end
+wb.path = function() return { points = {}, length = 900 } end
+local base2
+for tick = 1, 70 do
+  local o = at_door(tick + 4000)
+  base2 = base2 or { x = o.x, y = o.y }
+  o.x, o.y = base2.x, base2.y
+  local lx = base2.x + math.min(tick, 40)
+  o.party = { { name = "Joel", guid = "0000000000000999", unit = 1, in_view = true, online = true, distance = lx - base2.x,
+                x = lx, y = base2.y, z = o.z, health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 56, dead = false } }
+  o.units = { { guid = "0000000000000999", name = "Joel", class = 1, is_player = true, hostile = false, dead = false,
+                x = lx, y = base2.y, z = o.z, distance = lx - base2.x, health = 900, max_health = 900 } }
+  o.loot = { stage = "done" }
+  memory.now = o.time
+  on_message("Joel", string.format("st ready %d %.1f %.1f %.1f none %.1f %.1f %.1f none 0 0", o.map, lx, base2.y, o.z, lx, base2.y, o.z))
+  if tick > 50 then o.moving, o.move_remaining = true, 1100 end
+  decide(o)
+end
+expect(said_has("long way: no short way onto the leader's trail; standing until the leader is near") and stops > 0,
+       "no short way onto the leader's trail: stands and says so", "stops " .. stops .. " | " .. table.concat(said, " | "))
 
 if bad > 0 then error("failed: " .. bad) end

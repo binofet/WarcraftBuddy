@@ -3,7 +3,7 @@
 Python tools for neural brains. They need Python 3 with numpy and torch; the system `python3` has neither. On this machine, start with:
 
 ```bash
-source /home/jmax/dev/media-production/.runtime/venv-gpu/bin/activate
+source <your-python-venv>/bin/activate   # any venv with PyTorch
 ```
 
 On a machine with two GPUs, train and serve on GPU 0, the RTX 4090. Prefix commands with `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0`, and run them under `nice`.

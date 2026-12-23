@@ -148,4 +148,33 @@ local crowd = (memory.run.mana_by or {})["arlen:crowd90"]
 local keys = {} for k in pairs(memory.run.mana_by or {}) do keys[#keys + 1] = k end
 expect(crowd and crowd > 0, "resting to full beside a crowd is kept as crowd90", table.concat(keys, " "))
 
+-- Beside a crowd only the healer rests to 90: a mage at 50% (above the
+-- everyday 35%) is not waited for, and the cut rest is noted for the pull.
+fresh("Joel") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke, memory.inside, memory.phase = "used", true, "ready"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since = 2, 1000
+local cut
+for tick = 1, 40 do
+  local o = at_door(tick + 1000)
+  o.x, o.y, o.z = 900, -100, -60
+  for i, m in ipairs(o.party) do
+    m.x, m.y, m.z = 902, -100, -60 o.units[i].x, o.units[i].y, o.units[i].z = 902, -100, -60
+    if m.name == "Mira" then m.power = 450 end   -- 50%: above 35, short of 90
+  end
+  for k = 1, 5 do
+    o.units[4 + k] = { guid = string.format("F1300000000B%04X", k), entry = 1727, name = "Defias Worker", hostile = true, dead = false, is_player = false,
+                       x = 935 + k, y = -100, z = -60, distance = 35 + k, health = 900, max_health = 900, level = 18,
+                       unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
+  end
+  o.objects = {}
+  decide(o)
+  cut = cut or memory.rest_cut
+end
+local mira = {} for k in pairs(memory.run.mana_by or {}) do if string.find(k, "mira", 1, true) then mira[#mira + 1] = k end end
+expect(#mira == 0 and cut, "beside a crowd a mage at 50% is not waited for; the cut rest is noted",
+       table.concat(mira, " ") .. " cut " .. tostring(cut))
+
 if bad > 0 then error("failed: " .. bad) end

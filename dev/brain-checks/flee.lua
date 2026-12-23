@@ -133,4 +133,36 @@ expect(quest.make_room(six, memory.quest) and #dropped == 2, "six quests: still 
 full.map, full.tick = 489, full.tick + 100000
 memory.quest.on_map = { map = 489, since = 0 }
 expect(not quest.make_room(full, memory.quest) and #dropped == 2, "in a battleground: nothing dropped")
+-- A camp neutral to us: one pulled brings its own faction, hostile flag or not.
+local function merc(guid, x, faction)
+  return { guid = guid, entry = 9524, name = "Grimtotem Mercenary", level = 14, hostile = false, faction = faction, dead = false,
+    is_player = false, x = x, y = 0, z = 0, distance = x, health = 300, max_health = 300, dynamic_flags = 0, unit_flags = 0,
+    npc_flags = 0, targeting_me = false, auras = {} }
+end
+local camp = { tick = 50000, map = 1, x = 0, y = 0, z = 0, level = 18, class = 5, health = 400, max_health = 400, power = 500, max_power = 500,
+  power_type = 0, in_combat = false, moving = false, party = {}, auras = {}, quests = {}, objects = {},
+  units = { merc("m1", 27, 1), merc("m2", 34, 1), merc("m3", 35, 1), merc("m4", 33, 1) } }
+local g = quest.game(camp)
+expect(g == nil, "a neutral camp of four: none pulled", g and g.guid)
+camp.units = { merc("m1", 27, 1), merc("m2", 34, 2), merc("m3", 35, 2), merc("m4", 33, 2) }
+for _, u in ipairs(camp.units) do if u.guid ~= "m1" then u.x, u.distance = u.x + 40, u.x + 40 end end
+local alone = quest.game(camp)
+expect(alone and alone.guid == "m1", "one of them standing alone: pulled", alone and alone.guid)
+-- Home across the sea is no home: at the Crossroads, bound to the Sepulcher,
+-- bind here; bound to Ratchet (this map, our level), keep it.
+local bound
+wb.bind = function(g) bound = g return true end
+local hubs = { hubs = { { name = "The Sepulcher", map = 0, x = 500, y = 1610, z = 126, from = 10, to = 20 },
+  { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 },
+  { name = "Ratchet", map = 1, x = -1050, y = -3665, z = 24, from = 15, to = 22 } } }
+local inn = { guid = "inn", name = "Innkeeper Boorand", is_player = false, dead = false, npc_flags = 65536, distance = 2, x = -440, y = -2640, z = 96 }
+local at = { tick = 90000, map = 1, x = -440, y = -2640, z = 96, level = 18, in_combat = false, moving = false, units = { inn }, errands = {}, objects = {} }
+memory.life.settling, memory.life.settled = nil, nil
+wb.home = function() return 0, 500, 1610 end
+life.settle(at, hubs)
+expect(bound == "inn", "bound across the sea: home made here", bound)
+bound, memory.life.settling = nil, nil
+wb.home = function() return 1, -1050, -3665 end
+life.settle(at, hubs)
+expect(bound == nil, "bound on this map, a town of our level: kept")
 if bad > 0 then error(bad .. " wrong") end

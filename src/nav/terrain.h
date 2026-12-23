@@ -23,4 +23,9 @@ bool terrain_height(const std::string& maps_dir, uint32_t map, float x, float y,
 constexpr float kNoTerrain = -100000.0f;
 bool terrain_cell(const std::string& maps_dir, uint32_t map, float x, float y, float* height, uint16_t* area);
 
+// Open water at (x, y), by the server's own liquid grid and rule: `level` is the surface and
+// `floor` the terrain under it. False where the grid has no liquid there or the ground stands
+// above it. Lakes, rivers and the sea only: water inside buildings and caves is in other files.
+bool terrain_liquid(const std::string& maps_dir, uint32_t map, float x, float y, float* level, float* floor);
+
 }  // namespace wb

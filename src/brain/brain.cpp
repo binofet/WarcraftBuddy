@@ -355,13 +355,28 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     };
     std::vector<const Entity*> kept, later;
     const size_t slots = static_cast<size_t>(kUnitSlots), enemy_share = slots * 2 / 3;
+    // Two slots are held for creatures that offer a service, spirit healers and
+    // guides first: a ghost in a forty-strong raid beside a fight must still
+    // see the guide that can raise it. `near` is nearest first.
+    constexpr uint32_t kSpiritFlags = 0x4000 | 0x8000;
+    constexpr size_t kServiceSlots = 2;
+    for (int pass = 0; pass < 2; ++pass)
+      for (const Entity* e : near) {
+        if (kept.size() >= kServiceSlots) break;
+        if (rank(e) != 2 || std::find(kept.begin(), kept.end(), e) != kept.end()) continue;
+        if (pass == 0 && !(e->u32(field::UNIT_NPC_FLAGS) & kSpiritFlags)) continue;
+        kept.push_back(e);
+      }
+    const size_t held = kept.size();
     for (const Entity* e : near) {
       if (rank(e) != 0) continue;
-      (kept.size() < enemy_share ? kept : later).push_back(e);
+      (kept.size() < enemy_share + held ? kept : later).push_back(e);
     }
     for (int wanted = 1; wanted <= 3; ++wanted) {
       for (const Entity* e : near)
-        if (rank(e) == wanted && kept.size() < slots) kept.push_back(e);
+        if (rank(e) == wanted && kept.size() < slots &&
+            std::find(kept.begin(), kept.end(), e) == kept.end())
+          kept.push_back(e);
       if (wanted == 2)
         for (const Entity* e : later)
           if (kept.size() < slots) kept.push_back(e);

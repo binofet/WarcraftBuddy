@@ -217,6 +217,9 @@ class Character : public ActionSink {
   // The server's line of sight from us to a unit in view (`at` null) or to a spot on the ground:
   // 1 clear, 0 blocked, -1 not known; `info` says what was tested and what blocks.
   int sight_to(uint64_t guid, const Vec3* at, SightInfo* info);
+  // Water a player cannot stand in is swum, a little under the surface; shallower is waded.
+  static constexpr float kWadeYards = 1.4f, kSwimDepthYards = 1.2f;
+  bool in_water(const Vec3& p) const;
   BookView book_view_;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;

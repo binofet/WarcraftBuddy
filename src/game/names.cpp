@@ -1,3 +1,4 @@
+#include "game/items.h"
 #include "game/names.h"
 
 namespace wb {
@@ -251,6 +252,7 @@ bool Names::apply_item(ByteView body) {
     plain.quality = item.quality;
     item = std::move(plain);
   }
+  if (item.item_class == 11 || (item.item_class == 1 && item.subclass != 0)) note_special_bag(entry);
   items_[entry] = std::move(item);
   item_state_.erase(entry);
   return true;

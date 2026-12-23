@@ -17,7 +17,7 @@ local function world(how)
     spell_count = function() return how.mage and 1 or 0 end,
     spellbook = function() return how.mage and { { id = 5506, name = "Conjure Water", level = 20 } } or {} end,
     channeling = function() return nil end,
-    trade = function() return trade end, trade_last = function() return nil end,
+    trade = function() return trade end, trade_last = function() return how.last end,
     trade_ask = function(g) did[#did + 1] = "ask " .. g return true end,
     trade_agree = function() did[#did + 1] = "agree" trade.stage = "open" return true end,
     trade_put = function(id) did[#did + 1] = "put " .. id return true end,
@@ -43,7 +43,7 @@ local function world(how)
   local water = include("water")
   for t = 1, how.ticks or 1 do
     local o = { guid = "me", class = how.class or 5, level = 20, tick = 100 + t, map = how.map or 0, power_type = how.power_type or 0, power = 500, max_power = 600,
-                base_mana = 500, money = how.money or 10000, free_slots = 10, in_combat = false, moving = false, units = how.units or {},
+                base_mana = 500, money = how.money or 10000, free_slots = how.free or 10, in_combat = false, moving = false, units = how.units or {},
                 party = how.party or {}, presses = how.presses or {}, items = {}, casting_spell = how.casting }
     if how.at and how.at[t] then how.at[t](o) end
     if how.call == "hand" then water.hand(o) elseif how.call == "both" then if not water.hand(o) then water.keep(o) end else water.keep(o) end
@@ -112,6 +112,16 @@ world({ units = joel(5), people = JOEL, party = in_party, memory = mem, call = "
 mem.water_tries = nil
 p = world({ units = joel(5), people = JOEL, party = in_party, memory = mem, ticks = 3000 })
 expect(p == "", "a person who said no: never asked again", p:sub(1, 60))
+-- The mage put water and accepted, and the trade still ended (status 12):
+-- no room for it. No more asks until more slots are free.
+local full = {}
+world({ class = 3, units = MAGE_NEAR(5), memory = full, call = "hand", trade = { with = "mage", stage = "open", they_accepted = true } })
+world({ class = 3, units = MAGE_NEAR(5), memory = full, call = "hand", last = 12 })
+full.water_tries = nil
+p = world({ class = 3, units = MAGE_NEAR(5), memory = full, ticks = 300 })
+expect(p == "", "water offered and no room for it: not asked again with the same free slots", p:sub(1, 60))
+p = world({ class = 3, units = MAGE_NEAR(5), memory = full, free = 11 })
+expect(p == "ask mage", "a slot freed since: asked again", p)
 p = world({ units = MAGE_NEAR(20), map = 489 })
 expect(p == "", "in Warsong, our mage at 20 yd: no walk off for water", p)
 p = world({ units = MAGE_NEAR(5), map = 489 })

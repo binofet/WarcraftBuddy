@@ -393,11 +393,32 @@ local function go(obs, place, near)
   return false
 end
 
+-- In a crowd our own raid takes the observation slots ahead of the spirit
+-- guide: thirty of us dead at one graveyard and none of them sees him. So
+-- every guide anyone sees is remembered (a guide's guid stays good while his
+-- graveyard is ours), and a ghost asks the nearest one it remembers.
+local GUIDE_KEPT = 600      -- seconds a guide seen is remembered
+local UNGUIDED_WAIT = 20    -- seconds a ghost in a battleground waits for an unseen guide
+local function remember_guides(obs, mine)
+  local want = mine and "Alliance Spirit Guide" or "Horde Spirit Guide"
+  memory.guides = memory.guides or {}
+  for _, unit in ipairs(obs.units) do
+    if unit.name == want then memory.guides[unit.guid] = { x = unit.x, y = unit.y, at = obs.time } end
+  end
+end
+
 local function find_guide(obs, mine)
   local want = mine and "Alliance Spirit Guide" or "Horde Spirit Guide"
   for _, unit in ipairs(obs.units) do
     if unit.name == want and unit.distance < 40 then return unit end
   end
+  local best, least
+  for guid, seen in pairs(memory.guides or {}) do
+    local d = math.sqrt(distance2(obs, seen))
+    if obs.time - seen.at > GUIDE_KEPT or seen.at > obs.time then memory.guides[guid] = nil
+    elseif d < 40 and (not best or d < least) then best, least = guid, d end
+  end
+  return best and { guid = best }
 end
 
 -- A request sent the moment we turn ghost is often lost, so ask a second
@@ -427,8 +448,15 @@ local function dead(obs, mine)
   if guide then
     if obs.time - memory.ghost_since < 1 then return true end
     local since = obs.time - (memory.asked or 0)
+    local first = obs.time - (memory.first_ask or obs.time)
+    if not guide.name and memory.at_guide == guide.guid and first > 6 and not waiting(obs) then
+      -- A remembered guide that does not answer is gone (his graveyard was lost).
+      memory.guides[guide.guid], memory.at_guide = nil, nil
+      return true
+    end
     if memory.at_guide ~= guide.guid or since > 33 or since < 0 or (since > 2 and not waiting(obs)) then
       if not memory.at_guide then memory.deaths = memory.deaths + 1 end
+      if memory.at_guide ~= guide.guid then memory.first_ask = obs.time end
       memory.at_guide, memory.asked = guide.guid, obs.time
       wb.spirit_queue(guide.guid)
     end
@@ -438,6 +466,11 @@ local function dead(obs, mine)
   -- Just moved to another graveyard: its guide takes a moment to show.
   memory.unguided = memory.unguided or obs.time
   if obs.time - memory.unguided < 5 then return true end
+  -- In a battleground the run back to the body is a run into the enemy's base,
+  -- to get up among his guards and die again: so first wait where the server
+  -- put us for a guide to show. But a guide hidden by the crowd may never show,
+  -- and a ghost waiting for ever is worse (all eighty stood a night like that).
+  if obs.map == 30 and obs.time - memory.unguided < UNGUIDED_WAIT then return true end
   if obs.corpse and obs.corpse.same_map and obs.tick % 12 == 0 then
     -- A ghost with no guide in sight (it logged in dead, say) takes its body back.
     if obs.corpse.distance > 30 then
@@ -573,6 +606,7 @@ function decide(obs)
   local field = queue(obs, hold)
   if not field or obs.map ~= field.map then
     memory.balinda_dead, memory.galvangar_dead, memory.pushing, memory.waiting = false, false, false, nil
+    memory.guides = nil
     memory.order, memory.left, memory.since, memory.reports, memory.jobs, memory.tried = nil, nil, nil, {}, {}, {}
     return
   end
@@ -593,6 +627,7 @@ function decide(obs)
   local me = field.alliance and "alliance" or "horde"
   local them = field.alliance and "horde" or "alliance"
   watch(obs)
+  remember_guides(obs, field.alliance)
   local order = command(obs, me, them, not obs.dead and not obs.ghost)
   if dead(obs, field.alliance) then return end
   if obs.casting_spell and obs.casting_spell ~= memory.repeating then return end   -- Taking a banner, or mid-spell.

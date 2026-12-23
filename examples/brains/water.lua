@@ -177,8 +177,15 @@ function M.hand(obs)
   local t = wb.trade()
   if not t then
     local h = memory.hand
-    if h and wb.trade_last and wb.trade_last() == "complete" then
+    local last = h and wb.trade_last and wb.trade_last()
+    if h and last == "complete" then
       if h.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+    elseif h and not h.asked and h.they then
+      -- The mage put water and accepted, and still no water came: the server
+      -- found no room for it (a hunter's free slots may all be in its quiver).
+      -- No more asking until we have more free slots than now.
+      memory.water_full = { free = obs.free_slots or 0, at = obs.tick }
+      wb.log(string.format("water: the trade ended (%s) after the mage accepted: no room for water, %d free slots", tostring(last), obs.free_slots or 0))
     elseif h and not h.asked and memory.water_people and memory.water_people[h.with] then
       memory.water_people[h.with] = false   -- a person said no: never ask them again
     end
@@ -225,6 +232,7 @@ function M.hand(obs)
     return true
   end
   -- Ours to take: we put nothing, and accept once they have.
+  if t.they_accepted then h.they = true end
   if t.they_accepted and not t.we_accepted and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
   return true
 end
@@ -263,6 +271,9 @@ local function ask(obs)
   if not wb.trade_ask or M.stock(obs) >= 5 then memory.water_tries = nil return false end
   -- Water came by trade lately: not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
+  -- Water offered and no room for it: wait for more free slots, or ten minutes.
+  local full = memory.water_full
+  if full and (obs.free_slots or 0) <= full.free and obs.tick >= full.at and obs.tick - full.at < 2400 then return false end
   local mage = mage_near(obs)
   if not mage or mage.distance > 30 then return false end
   -- In a battleground, only a mage beside us: no walk off an objective or
