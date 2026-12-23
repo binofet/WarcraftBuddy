@@ -151,6 +151,13 @@ local function recover(obs)
     return
   end
   if corpse.wait > 0 then return end
+  -- No healer to be had, or ten minutes a ghost: up by the body whatever
+  -- stands there (Duntok, 22, a ghost for fifty minutes between the two).
+  local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > 2400
+  if only_body and not s.body_said then
+    s.body_said = true
+    wb.log("no spirit healer to be had: up by the body")
+  end
   -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
   local function clear(x, y)
     local least = 99
@@ -177,7 +184,7 @@ local function recover(obs)
   if s.spot and obs.moving and obs.tick - s.spot.at < 80 then return end
   -- The ground round the body far above us (wb.ground_levels, from the spawn
   -- data, sees the stealthed too: Dunnus by Syndicate Spies of 36): the healer.
-  if not s.ground_said and wb.ground_levels then
+  if not only_body and not s.ground_said and wb.ground_levels then
     local _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, M.side and M.side.faction or "horde")
     if top and top > obs.level + 4 then
       s.ground_said = true
@@ -193,7 +200,7 @@ local function recover(obs)
   -- Older, still among them: a minute for them to wander off, then the
   -- healer. Dunnus (21) got up in Masophet's pack at half health and died
   -- again within half a minute.
-  if s.spot and obs.level > 10 and clear(obs.x, obs.y) < 15 then
+  if not only_body and s.spot and obs.level > 10 and clear(obs.x, obs.y) < 15 then
     s.spot.crowd = s.spot.crowd or obs.tick
     if obs.tick - s.spot.crowd < 240 then
       if obs.moving then wb.stop() end
@@ -612,7 +619,7 @@ local function live(obs, side)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
-  s.crowded, s.ground_said = nil, nil
+  s.crowded, s.ground_said, s.body_said = nil, nil, nil
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
