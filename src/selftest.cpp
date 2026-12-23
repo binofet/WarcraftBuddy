@@ -2075,6 +2075,13 @@ static void test_spell_data() {
     CHECK(key && pick);
     CHECK(spells->lock_ways(799, ways, &n) && n == 1 && ways[0].kind == 1 && ways[0].index == 11885);
     CHECK(!spells->lock_ways(4000000, ways, &n) && n == 0);
+    // Friendly is not "not hostile": a human (template 1) is friendly to Stormwind
+    // (12) and not to Undercity (68), which an orc (2) is friendly to.
+    CHECK(spells->friendly(1, 12));
+    CHECK(!spells->friendly(1, 68));
+    CHECK(spells->friendly(2, 68));
+    CHECK(!spells->friendly(2, 12));
+    CHECK(!spells->friendly(1, 4000000));
   }
   {  // Talents: three trees a class, rows that start at 0, prerequisites inside the class.
     for (uint32_t cls : {1u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 11u}) {

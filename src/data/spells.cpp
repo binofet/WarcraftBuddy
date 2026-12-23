@@ -161,6 +161,21 @@ bool SpellData::hostile(uint32_t mine, uint32_t theirs) const {
   return (u32_at(a, 5) & u32_at(b, 3)) != 0;
 }
 
+bool SpellData::friendly(uint32_t mine, uint32_t theirs) const {
+  if (!factions_.records || !mine || !theirs) return false;
+  const uint8_t* a = factions_.find(mine);
+  const uint8_t* b = factions_.find(theirs);
+  if (!a || !b) return false;
+  uint32_t their_faction = u32_at(b, 1);
+  if (their_faction) {
+    for (uint32_t i = 0; i < 4; ++i)
+      if (u32_at(a, 6 + i) == their_faction) return false;
+    for (uint32_t i = 0; i < 4; ++i)
+      if (u32_at(a, 10 + i) == their_faction) return true;
+  }
+  return (u32_at(a, 4) & u32_at(b, 3)) != 0 || (u32_at(a, 3) & u32_at(b, 4)) != 0;
+}
+
 bool AreaTrigger::contains(float px, float py, float pz) const {
   float dx = px - x, dy = py - y, dz = pz - z;
   if (radius > 0) return dx * dx + dy * dy + dz * dz <= radius * radius;
