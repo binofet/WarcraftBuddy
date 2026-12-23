@@ -41,4 +41,14 @@ if flee then
   memory.rally = { run = { map = 1, x = 50, y = 0, z = 0, name = "elsewhere" } }
   expect(flee(obs_with({ foe(1) }), side) == false, "a refuge on another map: our own rule only")
 end
+-- The "ride" input: a watched ride now, only when allowed.
+life = setup()
+local o = obs_with({})
+o.in_combat = false
+expect(life.ride_now(o) == "not allowed to ride" and memory.life.ride == nil, "ride input: not allowed, nothing set")
+wb.transports, wb.board, wb.alight, wb.riding = function() return {} end, function() return true end, function() return true end, function() return nil end
+include("ride").allow = { Dunbel = true }
+local said_back = life.ride_now(o)
+expect(memory.life.ride and memory.life.ride.to.map == 1, "ride input: from map 0 to map 1", said_back)
+expect(life.ride_now(o, 530):find("no route", 1, true), "ride input: no route to 530")
 if bad > 0 then error(bad .. " wrong") end

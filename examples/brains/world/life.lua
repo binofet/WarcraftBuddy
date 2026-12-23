@@ -575,7 +575,7 @@ local function ride_away(obs, side)
     s.xp_seen, s.xp_at = have, obs.tick
   end
   local stalled = s.stalled
-  if not memory.ride then
+  if not memory.life.ride then
     if not stalled and quest.at_hand(obs) > 0 then return false end
     local to_map = worked_out(obs, side, stalled)
     local route = to_map and ride.route(obs, to_map)
@@ -588,6 +588,25 @@ local function ride_away(obs, side)
   local state = ride.step(obs, route, walk)
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
   return true
+end
+
+-- The "ride [map]" input: a ride now, to that map (default: the other end of
+-- the first route from here), for a watched first ride. Returns what it did.
+function M.ride_now(obs, to_map)
+  local ride = include("ride")
+  if not obs then return "no observation yet" end
+  if not ride.allowed() then return "not allowed to ride" end
+  if not to_map then
+    for _, r in ipairs(ride.ROUTES) do
+      if r.a.map == obs.map then to_map = r.b.map break end
+      if r.b.map == obs.map then to_map = r.a.map break end
+    end
+  end
+  local route = to_map and ride.route(obs, to_map)
+  if not route then return "no route from map " .. tostring(obs.map) .. " to " .. tostring(to_map) end
+  memory.ride, memory.life.ride = nil, route
+  wb.log("asked to ride: to the " .. route.name .. ", from " .. route.from.at)
+  return "riding the " .. route.name
 end
 
 local function next_hub(obs, side, new)
