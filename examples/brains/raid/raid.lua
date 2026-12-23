@@ -378,8 +378,18 @@ end
 -- first tank is kept from fear.
 local function specials(obs, foes)
   local calmer = obs.class == 3 and camp.known("Tranquilizing Shot")
+  local raging
   for _, u in ipairs(calmer and foes or {}) do
-    if camp.aura(u.guid, "Frenzy") and u.distance < 34 and camp.press(obs, "Tranquilizing Shot", u.guid) then return true end
+    for _, a in ipairs(wb.auras(u.guid) or {}) do if data.calmed[a.spell] then raging = u end end
+  end
+  -- One hunter after another, half a second apart, while it still rages: the
+  -- first shot may miss, and the next rage finds the others' shots ready.
+  if not raging then memory.raging = nil
+  else
+    memory.raging = memory.raging or obs.tick
+    local turn = 0
+    for i, name in ipairs(data.members) do if name == me then turn = math.floor((i - 1) / 5) end end   -- no five has two hunters
+    if obs.tick - memory.raging >= turn * 2 and raging.distance < 34 and camp.press(obs, "Tranquilizing Shot", raging.guid) then return true end
   end
   if obs.class == 7 and camp.known("Tremor Totem") and not (memory.tremor and obs.tick >= memory.tremor and obs.tick - memory.tremor < 240) then
     for _, u in ipairs(foes) do

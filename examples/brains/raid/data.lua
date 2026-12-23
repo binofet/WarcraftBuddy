@@ -29,6 +29,10 @@ M.together = { [11671] = true }
 -- (five fell to it together ten seconds after Lucifron was dead).
 M.deadly = { [19702] = true }
 
+-- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
+-- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
+M.calmed = { [19451] = true }
+
 -- Fire does nothing to these (Flame Imp).
 M.fireproof = { [11669] = true }
 

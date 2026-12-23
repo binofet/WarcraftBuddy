@@ -364,6 +364,24 @@ did = {}
 for tick = 1, 8 do memory.now = tick / 4 order("fight", "f130000000000001") decide(look(tick, 7, { in_combat = true, units = { foe(1, "m1", 900000, 11982) } })) end
 expect(done("cast", "Tremor Totem") ~= nil, "a totem against fear for Magmadar")
 
+-- Magmadar's rage is calmed by the hunters, one after another.
+for who, when in pairs({ Malbel = 1, Hoxtok = 2 }) do
+  follower(who, 3, { "Tranquilizing Shot" })
+  local enemy, first = "f130000000000001", nil
+  auras[enemy] = {}
+  did = {}
+  for tick = 1, 4 do memory.now = tick / 4 order("fight", enemy) decide(look(tick, 3, { in_combat = true, units = { foe(1, "m1", 900000, 11982) } })) end
+  expect(not done("cast", "Tranquilizing Shot"), who .. " keeps the shot while he is calm")
+  auras[enemy] = { { spell = 19451, harmful = false, remaining = 8, stacks = 1 } }
+  for tick = 5, 24 do
+    memory.now = tick / 4 order("fight", enemy)
+    decide(look(tick, 3, { in_combat = true, units = { foe(1, "m1", 900000, 11982) } }))
+    if not first and done("cast", "Tranquilizing Shot") then first = tick - 5 end
+  end
+  expect(first and (when == 1 and first == 0 or when == 2 and first > 0), who .. " shoots in turn when he rages", first)
+  auras[enemy] = nil
+end
+
 -- Another tank may lead, for a test with one five.
 follower("Paxdan", 1)
 on_input("leader paxdan")
