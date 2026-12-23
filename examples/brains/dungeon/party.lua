@@ -1762,7 +1762,7 @@ local function follow(obs, foes, role)
   if leader and leader.distance > 30 and obs.tick % 40 == 0 then
     local doing
     if #foes > 0 then doing = "fighting " .. (foes[1].name or tostring(foes[1].entry))
-    elseif obs.loot and obs.loot.stage then doing = "looting"
+    elseif obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then doing = "looting"
     elseif camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") then doing = "drinking or eating"
     elseif obs.moving then doing = string.format("walking, %.0f yards to go", obs.move_remaining or 0)
     else doing = "standing" end
