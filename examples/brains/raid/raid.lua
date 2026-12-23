@@ -405,12 +405,7 @@ local function unready(obs, big)
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
   end
-  local g = guest()
-  if g and g.online then
-    if g.dead then down[#down + 1] = "guest"
-    elseif not g.in_view or g.distance > 45 then far[#far + 1] = "guest"
-    elseif g.health < g.max_health * 0.8 then low[#low + 1] = "guest" end
-  end
+  -- The guest is a person: never waited for.
   local waited = (obs.tick - (memory.since or obs.tick)) / 4
   -- Each kind is waited for only so long: the dead longest, the far least.
   if #down > 0 and waited < 240 then return "dead", down end

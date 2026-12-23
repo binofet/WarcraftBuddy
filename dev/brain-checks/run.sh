@@ -88,4 +88,5 @@ check "another copy: out to be invited, never in without a group" "$here/astray.
 check "raising the dead, waiting for it; a netted tank fights where it stands" "$here/raise.lua"
 check "a druid as the healer" "$here/mend.lua"
 check "talents by part: tank, healer, damage" "$here/talents.lua"
+check "a druid healer is waited for" "$here/druid_healer.lua"
 exit $bad
