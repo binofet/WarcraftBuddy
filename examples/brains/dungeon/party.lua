@@ -555,7 +555,7 @@ local function unready(obs, yards, all, big)
     if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       -- Who, and to which bar: the run's end says where the waiting went.
-      memory.mana_why = string.format("%s:%s%.0f", name, full and "boss" or big and "big" or h.role == "healer" and "heal" or "",
+      memory.mana_why = string.format("%s:%s%.0f", name, big and "big" or full and "boss" or h.role == "healer" and "heal" or "",
                                       bar * 100)
       return name .. " out of mana"
     end
