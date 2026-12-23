@@ -125,6 +125,25 @@ expect(back and has("after a fight with more about: back"), "a fight over with m
 expect(has("settling: Defias Prisoner came into sight"), "one new in sight is said", table.concat(said, " | "))
 expect(settled_at and settled_at >= newcomer_at + 80, "settled only twenty seconds after the last new one", tostring(settled_at))
 
+-- 2b. Settling three minutes in place (the healer slow to fill): waiting,
+-- not a stall; the stop is kept (dga, run 7, 13:53: Targorr given up).
+base("Degdan")
+memory.phase, memory.run = "ready", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since = 2, 1000
+memory.settle = { at = { x = 0, y = 0, z = 0 }, since = 12000 }
+for tick = 1, 720 do
+  local o = obs_of(12000 + tick, "0000000000000300", 1, { in_combat = false })
+  for i = 1, 3 do
+    o.units[#o.units + 1] = { guid = "F13000060000004" .. i, entry = 1701, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
+                              health = 1500, max_health = 1500, x = 30 + i, y = 10, z = 0, distance = 32, moving = false, power_type = 1,
+                              max_power = 0, power = 0, unit_flags = 0 }
+  end
+  party_of(o, 0.40 + tick / 2000)
+  decide(o)
+end
+expect(not has("stalled") and not has("giving up") and memory.stop == 2, "three minutes settling is waiting, not a stall: the stop kept",
+       has("stalled") or tostring(memory.stop))
+
 -- 3. The mage in a retreat fight with two on it: Frost Nova.
 base("Degzan", { spellbook = function() return { { id = 122, name = "Frost Nova", level = 10 } } end, spell_count = function() return 1 end })
 for tick = 1, 4 do
