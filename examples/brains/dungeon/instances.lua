@@ -61,6 +61,10 @@ M.instances.dm = {
 -- door is area trigger 1466 as walked through on 2026-12-22.
 M.instances.brd = {
   name = "Blackrock Depths", map = 230,
+    -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
+    -- Lock, 112 yards off: Lock.dbc 680 takes the Shadowforge Key or Lockpicking 250.
+    locks = { [157923] = { entry = 161460, name = "The Shadowforge Lock", x = 615.6, y = -49.8, z = -60.1,
+                           key = 11000, key_name = "the Shadowforge Key", pick = 250 } },
   outside = { map = 0, door = { x = -7176.6, y = -937.7, z = 170 }, meet = { x = -7190, y = -931, z = 168 } },
   exit = { x = 456.9, y = 34.1, z = -68.1 },
   stops = {

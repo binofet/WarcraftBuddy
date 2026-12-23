@@ -374,6 +374,7 @@ function decide(obs)
   end
   combat.rolls(obs)
   if camp.hand(obs) then return end   -- a trade of water under way
+  if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   local leader = leader_of(obs)
   local foes = field.engaged(obs, field.ours(obs))
   if obs.dead or obs.ghost then return recover(obs, foes) end
@@ -428,6 +429,11 @@ function decide(obs)
     if camp.consume(obs) or camp.care(obs, healer and "healer" or "damage") or combat.upkeep(obs) then return end
   end
   keep_up(obs, leader)
+end
+
+-- The leader's requests over the peer bus (a lock to pick).
+function on_message(peer, text)
+  camp.heard(peer, text)
 end
 
 function on_invite(name)
