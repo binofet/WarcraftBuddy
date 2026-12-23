@@ -375,6 +375,41 @@ local function post(obs, orders)
   return combat.spot(obs, back and orders.behind or orders.anchor, back and 7 or 4)
 end
 
+-- A crowd (imps come fourteen at once, and all but one tenth of what they do
+-- is blows): whoever can hits all of them, where most of them stand, once
+-- most are on a tank. Mana below a fifth: one at a time again.
+local CROWD = 5
+local RAIN = { [3] = { "Volley" }, [8] = { "Blizzard", "Flamestrike" }, [9] = { "Rain of Fire" } }
+local function crowd(obs, foes, tanks)
+  local names = RAIN[obs.class]
+  if not names or #foes < CROWD or not wb.cast_at then return false end
+  if obs.casting_spell or rawget(wb, "channeling") and wb.channeling() then return true end
+  if obs.power < obs.max_power * 0.2 then return false end
+  local held = 0
+  for _, u in ipairs(foes) do if tanks[u.target] then held = held + 1 end end
+  if held < #foes * 0.6 then return false end
+  local best, most
+  for _, u in ipairs(foes) do
+    local n = 0
+    for _, v in ipairs(foes) do if (u.x - v.x) ^ 2 + (u.y - v.y) ^ 2 < 64 then n = n + 1 end end
+    if not most or n > most or n == most and u.distance < best.distance then best, most = u, n end
+  end
+  if most < 3 then return false end
+  if best.distance > 28 then
+    if not obs.moving then wb.approach(best.guid, 25) end
+    return true
+  end
+  for _, name in ipairs(names) do
+    local id = camp.known(name)
+    if id and (memory.rained or -9) + 6 <= obs.tick then
+      if obs.moving then stand(obs) return true end
+      memory.rained = obs.tick
+      if wb.cast_at(id, best.x, best.y, best.z) then return true end
+    end
+  end
+  return true
+end
+
 local function fight(obs, foes, orders)
   local tanks = tank_guids(obs)
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
@@ -387,6 +422,7 @@ local function fight(obs, foes, orders)
     return true
   end
   if dispel.cures[obs.class] and dispel.run(obs, place_in(data.members, me)) then return true end
+  if orders.phase == "fight" and crowd(obs, foes, tanks) then return true end
   local target = find(foes, orders.target)
   local held = target and tanks[target.target]
   -- The tank has it first: no blow until it looks at a tank and is a little hurt.
@@ -517,7 +553,8 @@ local function lead_inside(obs, foes)
   end
   field.crumb(obs)
   -- Everyone in first: they come through the door a few at a time.
-  local inside = #present(obs, obs.map) + 1
+  local inside = 1
+  for _, h in ipairs(present(obs, obs.map)) do if not h.dead and not h.ghost then inside = inside + 1 end end
   if not memory.begun then
     if inside < data.need then
       set_phase(obs, "ready")
@@ -615,6 +652,7 @@ local function lead(obs, foes)
     set_phase(obs, "lost")
     memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil
     finish(obs, "wipe")
+    memory.begun, memory.fought = nil, nil   -- the next try waits for everyone at the door again
   end
   if memory.phase == "lost" then
     if not lost(obs) then set_phase(obs, "ready")
@@ -658,6 +696,7 @@ local function lead(obs, foes)
     return hold(obs, foes, memory.holds, tank_guids(obs))
   end
   memory.target, memory.holds = nil, nil
+  if obs.map ~= here.map and memory.run.at and not memory.begun then memory.run.at = nil end
   if obs.map ~= here.outside.map then return combat.upkeep(obs) end
   if memory.phase == "enter" then return go(obs, here.outside.door) end
   set_phase(obs, "gather")

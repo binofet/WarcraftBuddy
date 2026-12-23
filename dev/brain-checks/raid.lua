@@ -182,6 +182,27 @@ local friend = { guid = "m6", is_player = true, hostile = false, dead = false, h
 for tick = 41, 60 do memory.now = tick / 4 order("fight", b.guid) local o = look(tick, 8, { in_combat = true }) o.units = { foe(3, "m1", 60000), friend } decide(o) end
 expect(done("cast", "Remove Curse") and done("cast", "Remove Curse")[2] == "m6", "it takes a curse off a tank")
 
+-- A crowd on the tanks is rained on, where most of it stands; one enemy is not,
+-- nor a crowd that is on the others.
+local function rain(n, on)
+  follower("Maltok", 8, { "Frostbolt", "Blizzard" })
+  include("combat").fight = function() end
+  local at
+  wb.cast_at = function(id, x) at = NAMES[id] return true end
+  for tick = 1, 12 do
+    memory.now = tick / 4
+    order("fight", "f130000000000001")
+    local o = look(tick, 8, { in_combat = true })
+    for i = 1, n do o.units[i] = foe(i, on, 9000) end
+    decide(o)
+  end
+  return at
+end
+expect(rain(8, "m1") == "Blizzard", "a mage rains on a crowd the tanks hold", rain(8, "m1"))
+expect(rain(2, "m1") == nil, "but not on two", rain(2, "m1"))
+members[3] = { guid = "m9", name = "Malbel" }
+expect(rain(8, "m9") == nil, "nor on what no tank holds", rain(8, "m9"))
+
 -- A healer finds its tank by the roster when no unit slot is left for it, and
 -- turns to the worst hurt when the tank is well.
 follower("Malmir", 5, { "Greater Heal", "Renew", "Flash Heal" })
