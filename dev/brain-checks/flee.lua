@@ -51,4 +51,21 @@ include("ride").allow = { Dunbel = true }
 local said_back = life.ride_now(o)
 expect(memory.life.ride and memory.life.ride.to.map == 1, "ride input: from map 0 to map 1", said_back)
 expect(life.ride_now(o, 530):find("no route", 1, true), "ride input: no route to 530")
+-- A stalled character rides, but not again within two hours of a ride, nor
+-- while still walking to town from one (Dunbel rode Silverpine-Orgrimmar-
+-- Silverpine-... at 17).
+local kal = { hubs = { { name = "The Crossroads", map = 1, x = -440, y = -2640, z = 96, from = 10, to = 20 } } }
+local function stalled_at(tick)
+  memory.life.ride = nil
+  memory.life.stalled, memory.life.xp_at, memory.life.xp_level, memory.life.xp_seen = true, tick, 17, 0
+  local s = obs_with({}) s.in_combat, s.level, s.tick = false, 17, tick
+  return s
+end
+memory.quest = nil
+expect(life.ride_away(stalled_at(1000), kal) and memory.life.ride and memory.life.ride.to.map == 1, "stalled: rides to the Barrens")
+memory.life.rode_at = 1000
+expect(not life.ride_away(stalled_at(5000), kal) and memory.life.ride == nil, "stalled an hour after a ride: stays")
+expect(life.ride_away(stalled_at(1000 + 28801), kal) and memory.life.ride, "stalled two hours after a ride: rides")
+memory.life.landed = 30000
+expect(not life.ride_away(stalled_at(40000), kal) and memory.life.ride == nil, "walking to town off a ride: stays")
 if bad > 0 then error(bad .. " wrong") end

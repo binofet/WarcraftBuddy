@@ -576,6 +576,11 @@ local function ride_away(obs, side)
   end
   local stalled = s.stalled
   if not memory.life.ride then
+    -- Two hours on a map after a ride, and the walk to town done, before the
+    -- next: Dunbel, stalled in Silverpine at 17, rode to Orgrimmar, was
+    -- called stalled again on the walk to the Crossroads (the forty minutes
+    -- began before the ride) and rode straight back, then again.
+    if s.landed or (s.rode_at and obs.tick >= s.rode_at and obs.tick - s.rode_at < 28800) then return false end
     if not stalled and quest.at_hand(obs) > 0 then return false end
     local to_map = worked_out(obs, side, stalled)
     local route = to_map and ride.route(obs, to_map)
@@ -586,7 +591,10 @@ local function ride_away(obs, side)
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
   local state = ride.step(obs, route, walk)
-  if state == "there" then s.landed = obs.tick end
+  if state == "there" then
+    s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
+    s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
+  end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
   return true
 end
@@ -792,8 +800,14 @@ local function live(obs, side)
       s.landed = nil
     else
       if not s.landed_said then s.landed_said = true wb.log("off the ride: to " .. hub.name) end
-      if to_town(obs, hub) == "going" then return "travel" end
-      s.landed = nil
+      -- Only there, or long stuck, ends it: one "stuck" (a bend, a wall)
+      -- dropped Dunbel's walk to the Crossroads after six minutes.
+      local state = to_town(obs, hub)
+      if state ~= "there" and (state ~= "stuck" or (s.landed_stuck or 0) < 120) then
+        if state == "stuck" then s.landed_stuck = (s.landed_stuck or 0) + 1 end
+        return "travel"
+      end
+      s.landed, s.landed_stuck = nil, nil
     end
   end
   -- Just back on our feet by the body, half healed: those that killed us
@@ -1046,4 +1060,5 @@ function M.decide(obs, side)
 end
 
 M.flee = flee      -- for the brain checks
+M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
 return M
