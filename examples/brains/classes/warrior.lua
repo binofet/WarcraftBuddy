@@ -170,9 +170,9 @@ end
 function M.spare(c, e, crowd)
   local o = c.obs
   if c.power < 600 or c.dist > 5 then return false end
-  -- The swing it waits for never comes if we are moving or it is running:
-  -- Heroic Strike was interrupted sixteen times in a quarter of an hour (wsg, 22 Dec).
-  if o.moving or (e.moving and e.is_player) then return false end
+  -- Queued even at a target on the move: if the swing never comes, the strike
+  -- is interrupted at no cost (no rage, no global cooldown), and holding it
+  -- back cost landed strikes (wsg and lab2, 22 Dec).
   if memory.swung and o.tick >= memory.swung and o.tick - memory.swung < 12 then return false end
   if (crowd and c.cast("Cleave", e, NEXT_SWING)) or c.cast("Heroic Strike", e, NEXT_SWING) then
     memory.swung = o.tick
