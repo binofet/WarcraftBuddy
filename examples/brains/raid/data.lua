@@ -18,6 +18,7 @@ for i, tank in ipairs(M.tanks) do
     M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
   end
 end
+M.paladins = { "hoxmir", "normir", "paxdan" }   -- Kings on all; Might; Wisdom (raid/buffs.lua)
 M.healers = {}
 for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end
 
@@ -27,20 +28,65 @@ M.together = { [11671] = true }
 
 -- Taken off before any healing: Impending Doom, two thousand after ten seconds
 -- (five fell to it together ten seconds after Lucifron was dead).
-M.deadly = { [19702] = true }
+-- And Gehennas' Curse: three quarters less healing.
+-- Shazzrah's: twice the magic damage taken. Geddon's Ignite Mana: the mana
+-- burns away and the health with it.
+M.deadly = { [19702] = true, [19716] = true, [19713] = true, [19659] = true }
+
+-- A boss's own magic that priests and shamans take off him (Shazzrah's Magic
+-- Grounding: less magic damage taken).
+M.strip = { [19714] = true }
+
+-- On us while we stand where it burns: out at once, no second look.
+M.ground = { ["Rain of Fire"] = true }
+
+-- On one of us, and it bursts among all near (Living Bomb): away from the rest.
+M.bomb = { [20475] = true }
+
+-- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
+-- nobody within so many yards.
+M.burst = { [19695] = 24, [20478] = 30 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 M.calmed = { [19451] = true }
 
--- Fire does nothing to these (Flame Imp).
-M.fireproof = { [11669] = true }
+-- Killed before the others with them (Flamewaker Healer). And no rain of fire
+-- or ice on those who turn it back, and who is it that stops at which shield.
+M.first = { [11663] = true }
+M.guarded = { [11663] = true, [11664] = true }
+M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
+
+-- Casts that are always broken, whoever is fought: the priests about Sulfuron
+-- heal each other. And who breaks one: spell, from how far.
+M.broken = { ["Dark Mending"] = true }
+M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
+             [8] = { { "Counterspell", 29 } } }
+
+-- Held by a tank and let be while their master lives (Core Rager).
+-- `aside`: how far from where their master is fought they are held.
+M.aside = 40      -- his Trust reaches 30 (20553)
+-- What piles up on a boss's tank, and at how many another takes him.
+M.swap = { ["Magma Splash"] = 5 }
+M.leave = { [11672] = true }
+
+-- These burst as they die (Firesworn): one at a time, no rain on them all.
+M.apart = { [12099] = true }
+
+-- Fire does nothing to these (Flame Imp, Firesworn).
+M.fireproof = { [12143] = true, [11669] = true, [12099] = true }
 
 -- Worn against fire by whoever carries them: item, slot. And the potion drunk
 -- when a big fire pack or a fire boss is on us.
 M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
 M.fire_potion = 13457
 
+-- A stop's marks: `clear`, so many yards short of him we stand and kill what
+-- walks by or stands about before going in, but what is within `own` yards of
+-- him (40 unless told), which comes with him; `roams`, he walks about: taken
+-- where he comes by, and waited for at his place; `wide`, spells
+-- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
+-- is fought as he stands, nobody goes round behind him.
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -53,11 +99,52 @@ M.instances = {
     outside = { map = 0, door = { x = -7512.2, y = -1034.8, z = 177.2 }, meet = { x = -7538.5, y = -1063.5, z = 181.0 } },
     -- Trigger 2886, the Molten Bridge at the far end of Blackrock Depths,
     -- twenty yards across: whoever is near it walks in.
-    bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 } },
+    bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 }, back = { x = 1118.0, y = -461.5, z = -102.8 } },
+    arrive = { x = 1091.9, y = -467.0, z = -105.1 },
     exit = { x = 1115.2, y = -463.0, z = -95.0 },
     stops = {
-      { boss = 12118, name = "Lucifron", x = 1037.0, y = -986.3, z = -181.5 },
+      { boss = 12118, name = "Lucifron", still = true, x = 1037.0, y = -986.3, z = -181.5 },
       { boss = 11982, name = "Magmadar", fire = true, fears = true, x = 1144.6, y = -1020.5, z = -185.7 },
+      -- Two Flamewakers with him, and he rains fire on where people stand.
+      { boss = 12259, name = "Gehennas", fire = true, still = true, x = 898.1, y = -545.9, z = -203.4 },
+      -- Eight Firesworn with him; each bursts where it dies.
+      { boss = 12057, name = "Garr", still = true, clear = 90, x = 691.0, y = -498.4, z = -214.3 },
+      -- Walks about. Living Bomb on one of us, Inferno about himself.
+      { boss = 12056, name = "Baron Geddon", still = true, clear = 90, own = 20, roams = true, hot = true, burst = 24, x = 747.5, y = -981.7, z = -178.4 },
+      -- Alone. Blinks into the raid and bursts there, 30 yards about him and
+      -- the body of whoever is hit (19712); his tank fetches him.
+      { boss = 12264, name = "Shazzrah", still = true, clear = 90, own = 20, wide = 35, sweep = { x = 655, y = -812, z = -208 }, x = 587.3, y = -802.0, z = -205.2 },
+      -- Four priests with him, who heal: they first.
+      { boss = 12098, name = "Sulfuron Harbinger", still = true, clear = 90, own = 25, x = 601.1, y = -1179.1, z = -195.9 },
+      -- Two Core Ragers with him, whole again at half: held, not killed; they die with him.
+      { boss = 11988, name = "Golemagg", still = true, clear = 90, own = 27, quake = 0.11, quake_reach = 21, x = 793.2, y = -998.3, z = -206.8 },
+      -- There once the seven are dead. He is not killed: he gives up when his
+      -- eight are, four who heal (first) and four Elites.
+      { boss = 12018, name = "Majordomo Executus", still = true, clear = 90, own = 40, yields = { [11663] = true, [11664] = true }, eight = 8,
+        x = 759.5, y = -1173.4, z = -119.0 },
+      -- Majordomo, beaten, waits by the lava: spoken to, he calls Ragnaros, who
+      -- can be struck half a minute later. He stands in the lava and stays there:
+      -- the raid goes to him.
+      { boss = 11502, name = "Ragnaros", still = true, rooted = true, talk = 12018, hot = true, wide = 31,
+        -- Wrath: 1,000 and a throw within 25 yards; with nobody at him, 6,000 on
+        -- his tank every four seconds: two tanks stay up, at the nearest ground.
+        -- His blows throw people 10 to 40 yards, and round most of him that is
+        -- into the lava, from which no way leads back (14:56: Maldan, both to
+        -- the east and the south of him). To the west and south-west (185 to 250
+        -- degrees) the ground goes back 60 yards: everybody is there.
+        body = { x = 838.3, y = -831.5 }, arc = { z = -229.0, clumps = {
+          -- His Might: 2,000 to all within 20 yards of one with mana, whom he
+          -- picks. Four clumps that far from one another and from the tanks;
+          -- the last, behind, healers only.
+          { at = 187, off = 31, "maltok", "malsyn", "vensyn", "venbel", "malbel", "norsyn", "normir" },
+          { at = 225, off = 32.7, "gartok", "garsyn", "garbel", "paxtok", "paxsyn", "sevsyn", "garmir" },
+          { at = 263, off = 29, "tibbel", "hoxtok", "tibtok", "sevtok", "norbel", "malmir" },
+          { at = 206, off = 50, "venmir", "paxmir", "tibmir", "sevmir", "hoxmir" } } },
+        wait = { x = 796.5, y = -861.0, z = -229.0 },     -- 51 yards: he goes for whoever is within about 35
+        stand = { x = 830.4, y = -840.8, z = -230.0 },   -- where the ground ends, 13 yards from him: a blow reaches (14:47)
+        rim = { { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } },
+                { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } } },
+        x = 848.9, y = -812.9, z = -229.6 },
     },
   },
 }

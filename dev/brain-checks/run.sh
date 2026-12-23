@@ -58,6 +58,7 @@ check "a heal out of sight: four seconds of walking up to the tank" "$here/heal_
 check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
+check "warsong: an escort behind a carrier on the move runs for where it will be" "$here/warsong.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
@@ -105,5 +106,6 @@ check "a big pull: a corner, an early sheep, the healer's potion and call, wipes
 check "after a crowd fight: back, rest, quiet; a retreat fight with the healer under half" "$here/retreat.lua"
 check "one not reached three times is left alone ten minutes, said" "$here/skip_stick.lua"
 check "ten minutes with no pull, kill or stop: an alarm; no spare bag without a slot; [DND] markers are no foes" "$here/progress.lua"
+check "a door opened by a death is no reason to give up a stop; a shut door counts only with the stop beyond it" "$here/event_doors.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad

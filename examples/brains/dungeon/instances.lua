@@ -105,6 +105,11 @@ M.instances.sfk = {
     { boss = 3927, name = "Wolf Master Nandos", x = -120.7, y = 2162.0, z = 155.8 },
     { boss = 4275, name = "Archmage Arugal", x = -76.8, y = 2152.4, z = 155.8 },
   },
+  -- Doors the instance opens on a death: door (its entry, or its name where
+  -- the entry is not yet known) to the creature whose death opens it. Until
+  -- then the door is no reason to give up a stop. (dgh, 2026-12-23 14:57:
+  -- Arugal's Lair, shut until Nandos falls, cost Fenrus, Nandos and Arugal.)
+  opened_by = { ["Arugal's Lair"] = 3927 },
 }
 
 M.instances.stocks = {
