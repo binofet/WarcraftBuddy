@@ -495,8 +495,46 @@ local function drink_fire(obs, foes)
   return false
 end
 
+-- The ground burns (Magmadar's Lava Bomb: five hundred every two seconds to all
+-- who stand in it, and nothing in the log): we lose health and nobody is at us.
+-- Round the boss to one side, each its own way, so that the raid comes apart too.
+local function burning(obs, foes)
+  local before = memory.hp_was
+  memory.hp_was = obs.health
+  local boss
+  for _, u in ipairs(foes) do
+    if u.target == obs.guid then memory.off_fire = nil return false end
+    local s = is_boss(u.entry)
+    if s and s.fire then boss = u end
+  end
+  if not boss then memory.off_fire = nil return false end
+  local out = memory.off_fire
+  if not out and before and before - obs.health > obs.max_health * 0.06 then
+    local i = place_in(data.members, me)
+    local dx, dy = obs.x - boss.x, obs.y - boss.y
+    local r = math.sqrt(dx * dx + dy * dy)
+    local ring = r < 10 and math.max(r, 4) or math.min(math.max(r, 20), 28)
+    local turn = math.min((13 + i % 3 * 5) / ring, 2.2) * (i % 2 == 0 and 1 or -1) * (memory.other_way and -1 or 1)
+    local angle = math.atan2(dy, dx) + turn
+    out = { x = boss.x + ring * math.cos(angle), y = boss.y + ring * math.sin(angle), z = obs.z, at = obs.tick }
+    memory.off_fire = out
+    count("burned")
+  end
+  if not out then return false end
+  local late = obs.tick < out.at or obs.tick - out.at > 14
+  if late or near(obs, out, 3) then
+    if late then memory.other_way = not memory.other_way end   -- a wall that way: the other side next
+    memory.off_fire = nil
+    stand(obs)
+    return false
+  end
+  go(obs, out)
+  return true
+end
+
 local function fight(obs, foes, orders)
   local tanks = tank_guids(obs)
+  if burning(obs, foes) then return true end
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
   if specials(obs, foes) then return true end
   local mine                                   -- on us: bring it to a tank, not away from one
@@ -649,7 +687,7 @@ end
 
 local function lead_inside(obs, foes)
   local r = memory.run
-  if not r.at then
+  if not r.at or r.over then
     memory.run = { n = (r.n or 0) + 1, at = obs.time, down = {} }
     memory.stop, r = 1, memory.run
     say(obs, string.format("run %d start %s with %d", r.n, here.name, #present(obs, obs.map) + 1))
@@ -785,12 +823,15 @@ local function lead(obs, foes)
     if h.dead and not h.counted then h.counted = true count("deaths") say(obs, h.name .. " is dead")
     elseif not h.dead and not h.ghost then h.counted = nil end
   end
-  if lost(obs) and memory.phase ~= "wipe" and memory.phase ~= "lost" then
+  -- Only a try that has begun can be lost: raised one by one afterwards, the
+  -- few on their feet are no second wipe (11:37, three told for one).
+  if (memory.begun or memory.fighting) and lost(obs) and memory.phase ~= "wipe" and memory.phase ~= "lost" then
     count("wipes")
     set_phase(obs, "lost")
     memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil
     finish(obs, "wipe")
     memory.begun, memory.fought = nil, nil   -- the next try waits for everyone at the door again
+    memory.run.over = true                   -- and is a run of its own
   end
   if memory.phase == "lost" then
     if not lost(obs) then set_phase(obs, "ready")

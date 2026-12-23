@@ -208,6 +208,7 @@ for tick = 331, 340 do
   decide(o)
 end
 expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
+expect(memory.run.over and not memory.begun, "the next try is a run of its own")
 on_input("release")
 expect(memory.phase == "wipe", "until told to", memory.phase)
 
@@ -407,6 +408,34 @@ for who, when in pairs({ Malbel = 1, Hoxtok = 2 }) do
   end
   expect(first and (when == 1 and first == 0 or when == 2 and first > 0), who .. " shoots in turn when he rages", first)
   auras[enemy] = nil
+end
+
+-- Burning ground at Magmadar: whoever loses health with nobody at it walks out,
+-- neighbours to different sides; the tank he is on stays.
+do
+  local ways = {}
+  for who, class in pairs({ Maltok = 8, Malsyn = 8, Vendan = 1 }) do
+    follower(who, class, { "Frostbolt" })
+    include("combat").fight = function() end
+    local enemy = "f130000000000001"
+    local on = who == "Vendan" and "0000000000000001" or "m1"
+    local function tick_at(tick, hp)
+      memory.now = tick / 4 order("fight", enemy)
+      local u = foe(1, on, 800000, 11982)
+      u.x, u.y, u.distance = 1000, -876, 24
+      decide(look(tick, class, { in_combat = true, health = hp, units = { u } }))
+    end
+    did = {}
+    for tick = 1, 4 do tick_at(tick, 4000) end
+    local early = done("move")
+    did = {}
+    tick_at(5, 3450)
+    tick_at(6, 3450)
+    ways[who] = done("move")
+    if who ~= "Vendan" then expect(not early and ways[who], who .. " steps out of the fire") else expect(not ways[who], "the tank stays") end
+  end
+  local a, b = ways.Maltok, ways.Malsyn
+  expect(a and b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 20 ^ 2, "each to its own side")
 end
 
 -- Another tank may lead, for a test with one five.
