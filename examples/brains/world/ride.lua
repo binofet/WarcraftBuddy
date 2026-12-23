@@ -3,7 +3,8 @@
 -- stops at the far dock, step aboard, ride, step off at the far dock.
 --
 --   local ride = include("ride")
---   local route = ride.route(obs, to)          -- to a map number or a place {map,x,y}; or nil
+--   local route = ride.route(obs, to[, trial]) -- to a map number or a place {map,x,y}; or nil
+--                                              (trial: unproven routes too, for an ordered ride)
 --   ride.step(obs, route, walk)                -- "going", "waiting", "riding", "there" or "failed"
 --
 -- Routes are data (ride.ROUTES): two docks, each where one waits on the tower,
@@ -17,7 +18,9 @@
 local M = {}
 
 M.ROUTES = {
-  { name = "Undercity-Orgrimmar zeppelin",
+  -- proven: ridden once by order and watched (Thrall); only proven routes are
+  -- taken of a character's own accord, the rest only by the "ride" input.
+  { name = "Undercity-Orgrimmar zeppelin", proven = true,
     a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal" },
     b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar" } },
 }
@@ -41,13 +44,13 @@ end
 -- Kalimdor): to a place, taken only when the ride brings us nearer it than we
 -- stand; to a map number, never. Several routes may join two maps (Menethil
 -- sails to Theramore and to Auberdine): the far dock nearest the place wins.
-function M.route(obs, to)
+function M.route(obs, to, trial)
   if not (wb.transports and wb.board and wb.alight and wb.riding) then return nil end
   local place = type(to) == "table" and to or nil
   local to_map = place and place.map or to
   local best, least
   for _, r in ipairs(M.ROUTES) do
-    for _, way in ipairs({ { r.a, r.b }, { r.b, r.a } }) do
+    for _, way in ipairs((r.proven or trial) and { { r.a, r.b }, { r.b, r.a } } or {}) do
       local from, far = way[1], way[2]
       if from.map == obs.map and far.map == to_map then
         local cost = apart(obs, from) + (place and apart(far, place) or 0)
@@ -109,7 +112,8 @@ function M.step(obs, route, walk)
     wb.log(string.format("off the %s at %d %.0f %.0f %.0f%s", route.name, obs.map, obs.x, obs.y, obs.z,
       obs.map == route.to.map and apart(obs, route.to) < 40 and "" or " (not at " .. route.to.at .. ")"))
   end
-  if obs.map == route.to.map then
+  -- On the far map is there; on a boat within one map, only off it or by the far dock.
+  if obs.map == route.to.map and (route.from.map ~= route.to.map or r.stage == "off" or apart(obs, route.to) < 80) then
     memory.ride = nil
     return "there"
   end

@@ -105,9 +105,9 @@ expect(ride.step(obs_at(1000, 0, 2064, 289, 97), route, walk) == "failed" and w.
 -- dock to docks on one map, chosen by the far dock nearest the place.
 local saved = ride.ROUTES
 ride.ROUTES = {
-  { name = "island boat", a = { map = 1, x = 0, y = 0, z = 0, at = "the island" }, b = { map = 1, x = 0, y = 2000, z = 0, at = "the shore" } },
-  { name = "north boat", a = { map = 0, x = 5000, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = 2100, z = 0, at = "the north dock" } },
-  { name = "south boat", a = { map = 0, x = 5010, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = -4000, z = 0, at = "the south dock" } },
+  { name = "island boat", proven = true, a = { map = 1, x = 0, y = 0, z = 0, at = "the island" }, b = { map = 1, x = 0, y = 2000, z = 0, at = "the shore" } },
+  { name = "north boat", proven = true, a = { map = 0, x = 5000, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = 2100, z = 0, at = "the north dock" } },
+  { name = "south boat", proven = true, a = { map = 0, x = 5010, y = 0, z = 0, at = "the port" }, b = { map = 1, x = 0, y = -4000, z = 0, at = "the south dock" } },
 }
 local isle = ride.route(obs_at(1, 1, 10, 10, 0), { map = 1, x = 0, y = 2500 })
 expect(isle and isle.name == "island boat" and isle.to.at == "the shore", "an island boat on one map, to a place across the water", isle and isle.name)
@@ -117,5 +117,8 @@ local s = ride.route(obs_at(1, 0, 5000, 0, 0), { map = 1, x = 0, y = -3800 })
 expect(s and s.name == "south boat", "two docks on one map: the one nearest the place", s and s.name)
 local n = ride.route(obs_at(1, 0, 5000, 0, 0), 1)
 expect(n and n.name == "north boat", "to a map number: the nearest dock here", n and n.name)
+ride.ROUTES[1].proven = nil
+expect(ride.route(obs_at(1, 1, 10, 10, 0), { map = 1, x = 0, y = 2500 }) == nil, "an unproven route: not of our own accord")
+expect(ride.route(obs_at(1, 1, 10, 10, 0), { map = 1, x = 0, y = 2500 }, true), "an unproven route: by order")
 ride.ROUTES = saved
 if bad > 0 then error(bad .. " wrong") end
