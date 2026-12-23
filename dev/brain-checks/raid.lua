@@ -814,6 +814,11 @@ do
   members[#members + 1] = { guid = "m6", name = "Vendan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1002, y = -874, z = -180 }
   m = against("Paxdan", 2, -872, "m1", 1, 6)
   expect(m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 31 ^ 2, "a tank too many keeps out of his bursts", m and m[1] .. " " .. m[2])
+  -- At a tank and far from his place: led home, not fought where he landed.
+  against("Paxdan", 2, -872, ME, 7, 12)
+  local last
+  for _, d in ipairs(did) do if d.what == "move" then last = d end end
+  expect(last and math.abs(last[1] - 587.3) < 1 and math.abs(last[2] + 802) < 1, "the tank he is at leads him home", last and last[1] .. " " .. last[2])
   new("Malbel", 1, {})
   local hp = 4000
   local was = look

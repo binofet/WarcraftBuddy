@@ -383,6 +383,19 @@ local function hold(obs, foes, holds, tanks)
   local mine
   local boss, stop = alone_with(foes)
   local holder = boss and holds and holds[boss.guid]
+  -- One who blinks is led home by whichever tank he is at: by blinks and taunts
+  -- Shazzrah came 60 yards east, where three more joined at 20% (13:44).
+  if boss and stop.wide and stop.x and boss.target == obs.guid then
+    local off = (boss.x - stop.x) ^ 2 + (boss.y - stop.y) ^ 2
+    if off > 20 ^ 2 then memory.home = true elseif off < 8 ^ 2 then memory.home = nil end
+    if memory.home and not near(obs, stop, 4) then
+      tank.raid(obs, boss)
+      go(obs, stop)
+      return true
+    end
+  else
+    memory.home = nil
+  end
   if boss and holder and data.role[holder] == "tank" then
     if holder == me then
       -- He is held where he was brought: the raid goes round him, not he round
