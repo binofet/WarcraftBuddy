@@ -121,4 +121,12 @@ ride.ROUTES[1].proven = nil
 expect(ride.route(obs_at(1, 1, 10, 10, 0), { map = 1, x = 0, y = 2500 }) == nil, "an unproven route: not of our own accord")
 expect(ride.route(obs_at(1, 1, 10, 10, 0), { map = 1, x = 0, y = 2500 }, true), "an unproven route: by order")
 ride.ROUTES = saved
+-- The real list: only the zeppelin is taken unprompted; the Menethil boat by order only.
+world()
+ride = include("ride")
+ride.allow = true
+local m = ride.route(obs_at(1, 0, -3800, -600, 5), 1)
+expect(m and m.name == "Undercity-Orgrimmar zeppelin", "from Menethil, unprompted: not the unproven boat", m and m.name)
+local mo = ride.route(obs_at(1, 0, -3800, -600, 5), { map = 1, x = -3900, y = -4500 }, true)
+expect(mo and mo.name == "Menethil-Theramore boat", "by order toward Theramore: the boat", mo and mo.name)
 if bad > 0 then error(bad .. " wrong") end
