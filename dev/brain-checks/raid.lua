@@ -441,6 +441,23 @@ do
     ways[who] = done("move")
     if who ~= "Vendan" then expect(not early and ways[who], who .. " steps out of the fire") else expect(not ways[who], "the tank stays") end
   end
+  -- Gehennas rains: out at the first drop, no second blow waited for.
+  follower("Maltok", 8, { "Frostbolt" })
+  include("combat").fight = function() end
+  local spell = wb.spell
+  wb.spell = function(id) return id == 19717 and { id = id, name = "Rain of Fire" } or spell(id) end
+  did = {}
+  for tick = 1, 6 do
+    memory.now = tick / 4 order("fight", "f130000000000001")
+    auras["0000000000000001"] = tick > 4 and { { spell = 19717, harmful = true, remaining = 2, stacks = 1 } } or {}
+    local u = foe(1, "m1", 800000, 12259)
+    u.x, u.y, u.distance = 1000, -876, 24
+    decide(look(tick, 8, { in_combat = true, health = 4000, units = { u } }))
+    if tick == 4 then expect(not done("move"), "no rain, no step") end
+  end
+  expect(done("move"), "out of Gehennas' rain at once")
+  auras["0000000000000001"] = nil
+  wb.spell = spell
   local a, b = ways.Maltok, ways.Malsyn
   expect(a and b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 15 ^ 2, "each to its own side")
 end

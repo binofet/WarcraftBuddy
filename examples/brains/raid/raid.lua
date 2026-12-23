@@ -655,6 +655,13 @@ end
 -- The ground burns (Magmadar's Lava Bomb: five hundred every two seconds to all
 -- who stand in it, and nothing in the log): we lose health and nobody is at us.
 -- Round the boss to one side, each its own way, so that the raid comes apart too.
+local function in_rain(obs)
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do
+    local s = a.harmful and wb.spell(a.spell)
+    if s and data.ground[s.name or ""] then return true end
+  end
+  return false
+end
 local function burning(obs, foes)
   local before = memory.hp_was
   memory.hp_was = obs.health
@@ -670,7 +677,7 @@ local function burning(obs, foes)
   local first = memory.burnt
   if hurt then memory.burnt = obs.tick end
   -- The second time within three seconds: one blow of heat is not worth a spell.
-  if not out and hurt and first and obs.tick > first and obs.tick - first <= 12 then
+  if not out and (hurt and first and obs.tick > first and obs.tick - first <= 12 or in_rain(obs)) then
     local i = place_in(data.members, me)
     local dx, dy = obs.x - boss.x, obs.y - boss.y
     local r = math.sqrt(dx * dx + dy * dy)
@@ -959,6 +966,11 @@ local function lead_inside(obs, foes)
     if not r.done then r.done = true finish(obs, "route done") end
     set_phase(obs, "ready")
     return camp.loot(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+  end
+  if memory.gear_stop ~= memory.stop then   -- told on setting out, while there is time to mend
+    memory.gear_stop = memory.stop
+    local _, worst, name = worn_out(obs)
+    say(obs, string.format("next %s; gear: worst %s %.0f%%; %.0f%% lack a buff", stop.name, name, worst, buffs.lacking(obs) * 100))
   end
   r.done = nil                       -- a stop more than there was (a policy loaded anew)
   if memory.phase == "pull" then
