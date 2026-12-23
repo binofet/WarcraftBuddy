@@ -71,6 +71,7 @@ local GUARD_ORDER = { [3] = 1, [9] = 2, [5] = 3, [8] = 4, [7] = 5, [1] = 6, [2] 
 local GUARDS = 0.3           -- of the team
 local ESCORT_HEALERS = 2     -- stay with a carrier who has to wait at home
 local ESCORT_FIGHTERS = 1
+local ON_WAY_FIGHTERS = 3    -- with a carrier still on its way home, where carriers die
 local PARTY = 4              -- how many cross the middle together
 local PATIENCE = 20          -- seconds to wait for them
 local STORM = 5              -- how many go together into a room the enemy holds,
@@ -346,9 +347,11 @@ local function duty_of(obs, team, carrier, ours, theirs, mine)
       return a.guid < b.guid
     end)
     local h, f = 0, 0
+    local home = apart(carrier.x, carrier.y, BASE[mine].flag.x, BASE[mine].flag.y) < 75
+    local fighters = home and ESCORT_FIGHTERS or ON_WAY_FIGHTERS
     for _, mate in ipairs(close) do
       local healer = mate.class == 5 or mate.class == 7
-      local kept = healer and h < ESCORT_HEALERS or not healer and f < ESCORT_FIGHTERS
+      local kept = healer and h < ESCORT_HEALERS or not healer and f < fighters
       if kept then
         if healer then h = h + 1 else f = f + 1 end
         if mate.me then return "escort" end
