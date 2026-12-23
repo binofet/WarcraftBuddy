@@ -67,7 +67,8 @@ local function at_door(tick)
 end
 memory.woke, memory.inside, memory.phase = "used", true, "walk"
 memory.run = { n = 1, at = 0, last_fight = 0, pulls = 81, down = {},
-               fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } } }
+               fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } },
+               emptied = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = 2 } }
 memory.stop = 9
 for tick = 1, 30 do
   local o = at_door(tick + 1000)
@@ -80,6 +81,30 @@ for tick = 1, 30 do
   decide(o)
 end
 expect(memory.stop == 10 and said_has("refilling: Anvilrage Reservist") ~= nil, "a place that fills again is not pulled; its stop is left",
+       tostring(memory.stop) .. " " .. table.concat(said, " | "))
+
+-- A pack pulled one at a time (dga, Deadmines 01:09: Defias Miners, 2 of 11,
+-- 1 of 2, 1 of 3 at one spot): kills in two fights there, but its others still
+-- stood there when each ended. Not a place that fills again; the stop stays.
+fresh("Joel") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke, memory.inside, memory.phase = "used", true, "walk"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 81, down = {},
+               fell = { [string.format("%d:%d", math.floor(1326 / 5), math.floor(-394 / 5))] = { [76] = true, [77] = true } },
+               refill = { { x = 1500, y = -900 } } }   -- an old-rule mark: ignored
+memory.stop = 9
+for tick = 1, 30 do
+  local o = at_door(tick + 1000)
+  o.x, o.y, o.z = 1340, -400, -92
+  for i, m in ipairs(o.party) do m.x, m.y, m.z = 1342, -400, -92 o.units[i].x, o.units[i].y, o.units[i].z = 1342, -400, -92 end
+  o.objects = {}
+  o.units[5] = { guid = "F130000000002ECD", entry = 8901, name = "Anvilrage Reservist", hostile = true, dead = false, is_player = false,
+                 x = 1326, y = -394, z = -92, distance = 15, health = 3000, max_health = 3000, level = 53,
+                 unit_flags = 0, npc_flags = 0, target = "0000000000000000", in_combat = false, moving = false, speed = 0, facing = 0 }
+  decide(o)
+end
+expect(memory.stop == 9 and said_has("refilling") == nil, "a pack pulled one at a time is not a place that fills again",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
 if bad > 0 then error("failed: " .. bad) end
