@@ -425,10 +425,17 @@ local function member_fight(obs, foes, role, orders)
     if obs.moving then wb.stop() end
   end
   if role == "healer" then
-    -- The tank is out of sight: step up to him.
+    -- The tank is out of sight: step up to him, four seconds of it before the
+    -- next heal. A window of one and a half seconds let the next heal stop the
+    -- walk and fail again: Degmir in the Stockade (2026-12-23 10:43), four
+    -- heals into a cell wall, and the tank died alone.
     local last = obs.presses[1]
-    if last and last.stage == "failed" and last.reason == 47 and last.age < 1.5 and lead and lead.distance > 8 then
-      if not obs.moving then wb.approach(lead.guid, 6) end
+    if last and last.stage == "failed" and last.reason == 47 and last.age < 1.5 and lead then
+      if not (memory.sight_until and obs.tick < memory.sight_until) then say(obs, string.format("out of sight of the tank, %.0f yards: stepping up", lead.distance)) end
+      memory.sight_at, memory.sight_until = obs.tick, obs.tick + 16
+    end
+    if memory.sight_until and obs.tick < memory.sight_until and lead and lead.distance > 5 then
+      if not obs.moving then wb.approach(lead.guid, 4) end
       return
     end
     if obs.class == 11 then
