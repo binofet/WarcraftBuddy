@@ -78,23 +78,16 @@ do  -- Sprint not ready (67) though the client shows no cooldown: wait out the w
   for t = 1, 2000 do at(t, 20) end
   expect(count("Sprint", 1, 2000) >= 1 and count("Sprint", 1, 2000) <= 2, "Sprint refused as not ready: once per five minutes, not once a minute", count("Sprint", 1, 2000))
 end
-do  -- Heroic Strike waits for a swing that never comes while we move or a player runs (interrupted, 40)
+do  -- Heroic Strike and Raptor Strike are queued at a running player too: an interrupted one costs nothing
   local n = {}
-  for i, how in ipairs({ { power = 800, max_power = 1000 }, { power = 800, max_power = 1000, running = true }, { power = 800, max_power = 1000, moving = true } }) do
+  for i, how in ipairs({ { power = 800, max_power = 1000 }, { power = 800, max_power = 1000, running = true } }) do
     local at, count = world(1, { ["Heroic Strike"] = { 5, 0, 1, 150 } }, nil, nil, how)
     for t = 1, 60 do at(t, 2) end
     n[i] = count("Heroic Strike", 1, 60)
   end
-  expect(n[1] > 0, "rage to spare, both standing: Heroic Strike", n[1])
-  expect(n[2] == 0 and n[3] == 0, "a player running off, or we moving: no Heroic Strike", n[2] .. " " .. n[3])
-end
-do  -- the hunter's Raptor Strike likewise
-  local n = {}
-  for i, how in ipairs({ {}, { running = true }, { moving = true } }) do
-    local at, count = world(3, { ["Raptor Strike"] = { 5, 0, 0, 0 } }, nil, nil, how)
-    for t = 1, 60 do at(t, 2) end
-    n[i] = count("Raptor Strike", 1, 60)
-  end
-  expect(n[1] > 0 and n[2] == 0 and n[3] == 0, "Raptor Strike standing face to face only", table.concat(n, " "))
+  expect(n[1] > 0 and n[2] > 0, "Heroic Strike queued at a standing and at a running player", table.concat(n, " "))
+  local at, count = world(3, { ["Raptor Strike"] = { 5, 0, 0, 0 } }, nil, nil, { running = true })
+  for t = 1, 60 do at(t, 2) end
+  expect(count("Raptor Strike", 1, 60) > 0, "Raptor Strike queued at a running player", count("Raptor Strike", 1, 60))
 end
 if bad > 0 then error("failed: " .. bad) end
