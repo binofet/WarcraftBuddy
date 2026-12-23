@@ -42,7 +42,7 @@ local function world(how)
   for t = 1, how.ticks or 1 do
     local o = { guid = "me", class = how.class or 5, level = 20, tick = 100 + t, map = how.map or 0, power_type = 0, power = 500, max_power = 600,
                 base_mana = 500, money = how.money or 10000, free_slots = 10, in_combat = false, moving = false, units = how.units or {},
-                party = how.party or {}, presses = {}, items = {} }
+                party = how.party or {}, presses = how.presses or {}, items = {}, casting_spell = how.casting }
     if how.at and how.at[t] then how.at[t](o) end
     if how.call == "hand" then water.hand(o) elseif how.call == "both" then if not water.hand(o) then water.keep(o) end else water.keep(o) end
   end
@@ -127,4 +127,12 @@ p = world({ class = 8, mage = true, memory = { pressed = 99 } })
 expect(p == "", "a mage two ticks after a press: no Conjure Water inside the global cooldown", p)
 p = world({ class = 8, mage = true, mounted = true })
 expect(p == "", "a mage in the saddle: no Conjure Water", p)
+local _, w2 = world({ class = 8, mage = true, casting = 5506 })
+local o2 = { guid = "me", class = 8, level = 20, tick = 200, map = 0, power_type = 0, power = 500, max_power = 600, base_mana = 500, money = 0,
+             free_slots = 10, in_combat = false, moving = false, units = {}, party = {}, presses = {}, items = {}, casting_spell = 5506 }
+expect(w2.keep(o2) == true, "a mage conjuring: holds still until the water is made", "false")
+p = world({ class = 8, mage = true, items = drinks(12, 2136), map = 489 })
+expect(p == "", "a mage in Warsong with 12 conjured: no conjuring in the match", p)
+p = world({ class = 8, mage = true, items = drinks(5, 2136), map = 489 })
+expect(p == "cast 5506", "a mage in Warsong with 5 conjured: conjures", p)
 if bad > 0 then error("failed: " .. bad) end
