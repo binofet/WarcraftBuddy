@@ -275,6 +275,33 @@ local function awake(foes, sleeper)
   return list
 end
 
+-- Before a big pull, the one to put to sleep: among the pack (not the one we
+-- pull) and those near it, a kind the spell works on, never a boss; a caster
+-- first, else the one furthest from us. Nil without a controller among us.
+local SLEEP_KINDS = { [1] = true, [7] = true, [8] = true }
+local function mark_sleeper(obs, pack, others)
+  local someone = false
+  for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
+  if not someone then return nil end
+  local best
+  local function consider(unit)
+    if unit.guid == pack[1].guid or unit.dead or (memory.sleepless and memory.sleepless[unit.guid]) then return end
+    local kind = wb.creature(unit.entry)
+    if not kind or not SLEEP_KINDS[kind.type] or (kind.rank or 0) >= 3 or unit.max_health >= obs.max_health * 4 then return end
+    for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then return end end
+    local caster = unit.power_type == 0 and (unit.max_power or 0) > 0
+    local was = best and best.power_type == 0 and (best.max_power or 0) > 0
+    if not best or (caster and not was) or (caster == was and unit.distance > best.distance) then best = unit end
+  end
+  for i = 2, #pack do consider(pack[i]) end
+  for _, unit in ipairs(others) do
+    for _, p in ipairs(pack) do
+      if field.gap(unit, p) <= field.ASSIST then consider(unit) break end
+    end
+  end
+  return best
+end
+
 -- Late joiners came in on a pull here, or next to here, before.
 local function late_here(obs, unit)
   local spots = memory.late_spots
@@ -294,7 +321,7 @@ local SLEEPS = { [1] = true, [7] = true, [8] = true }   -- beast, humanoid, crit
 local function choose_sleeper(obs, foes)
   local someone = false
   for _, h in pairs(memory.heard) do if h.control and obs.time - h.time < 15 and not h.dead then someone = true end end
-  if not someone or #foes < 2 then return nil end
+  if not someone then return nil end
   -- A sheep has no target, so it drops out of the fight's list the moment it
   -- lands: kept while it stands alive in view. Lost from the list, a new one
   -- was chosen, and the mage's next Polymorph woke the first: Degzan in the
@@ -310,10 +337,12 @@ local function choose_sleeper(obs, foes)
     local spelled = false
     for _, spell in pairs(CONTROL) do if camp.aura(now.guid, spell) then spelled = true end end
     memory.sleepless = memory.sleepless or {}
-    if spelled then memory.slept_at = obs.tick
+    -- Marked before the pull and not come yet: the eight seconds start when it does.
+    if spelled or not find(foes, now.guid) then memory.slept_at = obs.tick
     elseif obs.tick - (memory.slept_at or obs.tick) > 32 then memory.sleepless[now.guid] = true now = nil end
   end
   if now and memory.sleeper ~= memory.target then return memory.sleeper end
+  if #foes < 2 then return nil end
   -- On a big pull the second to arrive is put to sleep: waiting for a third let
   -- the joiners in first (dga, Kam Deepfury's block, 2026-12-23 11:26: one of
   -- five pulled, four more over forty seconds, the healer dry, a wipe).
@@ -425,8 +454,8 @@ local function running_away(unit)
   return unit.moving and unit.health < unit.max_health * 0.3 and unit.distance > 12
 end
 
--- The healer running dry in a fight: at 20% a mana potion if she carries one,
--- at 15% she says so, and the tank is told ("oom"): he uses what he keeps for
+-- The healer running low in a fight: at 35% a mana potion if she carries one,
+-- and she says so and the tank is told ("oom"): he uses what he keeps for
 -- the worst. (dga, Kam Deepfury's block, 2026-12-23 11:27: Degmir at 15 of
 -- 1537 mana, the tank dead a moment later, then all five.) True when it used
 -- the tick.
@@ -475,14 +504,16 @@ local function dry_in_fight(obs)
   potion_answer(obs)
   if not obs.in_combat or obs.power_type ~= 0 or (obs.max_power or 0) <= 0 then return false end
   local share = obs.power / obs.max_power
-  if share < 0.15 and (not memory.oom_said or obs.tick - memory.oom_said > 120) then
+  -- At 35%, both: a tank under three dies in thirty seconds, and at 15% the
+  -- call came after he was dead (Kam's block, 12:18). One potion a fight anyway.
+  if share < 0.35 and (not memory.oom_said or obs.tick - memory.oom_said > 120) then
     memory.oom_said = obs.tick
-    say(obs, string.format("out of mana: %.0f%%", share * 100))
+    say(obs, string.format("low on mana: %.0f%%", share * 100))
     if party and party[1] then wb.tell(party[1], "oom") end
   end
   local p = memory.mana_pot or {}
   memory.mana_pot = p
-  if share >= 0.2 or p.sent or p.held or (p.next and obs.tick < p.next) then return false end
+  if share >= 0.35 or p.sent or p.held or (p.next and obs.tick < p.next) then return false end
   local best = mana_potion(obs)
   if not best then
     if not memory.no_pot_said or obs.tick - memory.no_pot_said > 2400 then
@@ -523,6 +554,14 @@ local function member_fight(obs, foes, role, orders)
     if last and last.stage == "failed" and last.reason == 47 and last.age < 1.5 and lead then
       if not (memory.sight_until and obs.tick < memory.sight_until) then say(obs, string.format("out of sight of the tank, %.0f yards: stepping up", lead.distance)) end
       memory.sight_at, memory.sight_until = obs.tick, obs.tick + 16
+    end
+    -- From the fight's first second, not after two heals into a wall: no
+    -- sight of the tank by the server's geometry and we step up the same way
+    -- (dga, Kam's block, 12:18: "out of sight" twice, the tank dead 30 s on).
+    if lead and phase == "fight" and obs.tick % 4 == 0 and wb.sight and lead.distance > 5 and
+       not (memory.sight_until and obs.tick < memory.sight_until) and wb.sight(lead.guid) == false then
+      say(obs, string.format("no sight of the tank, %.0f yards: stepping up", lead.distance))
+      memory.sight_until = obs.tick + 16
     end
     if memory.sight_until and obs.tick < memory.sight_until and lead and lead.distance > 5 then
       if not obs.moving then wb.approach(lead.guid, 4) end
@@ -1053,6 +1092,22 @@ local function tally(obs)
 end
 
 -- Any stance (Retaliation wants Battle Stance, which a tank is not in).
+-- How many we have not pulled yet see us from here, by the server's own
+-- geometry: living hostiles within 45 yards that are not on one of us.
+local function in_sight_of_unpulled(obs)
+  if not wb.sight then return 0 end
+  local ours, n, asked = field.ours(obs), 0, 0
+  for _, unit in ipairs(obs.units) do
+    if asked >= 8 then break end
+    if unit.hostile and not unit.dead and not unit.is_player and unit.health > 1 and unit.distance < 45 and
+       not (unit.target and ours[unit.target]) then
+      asked = asked + 1
+      if wb.sight(unit.guid) == true then n = n + 1 end
+    end
+  end
+  return n
+end
+
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 local function lead_fight(obs, foes)
   memory.fought = memory.fought or {}
@@ -1125,7 +1180,19 @@ local function lead_fight(obs, foes)
   if memory.phase == "pull" and memory.anchor and memory.fighting and not near(obs, memory.anchor, 8) then
     local s = memory.stuck
     if not s or (s.x - obs.x) ^ 2 + (s.y - obs.y) ^ 2 > 9 then s = { x = obs.x, y = obs.y, tick = obs.tick } memory.stuck = s end
-    if obs.rooted or obs.tick - s.tick > 12 then
+    -- Held short in sight of what we have not pulled yet, fighting there
+    -- brings them in (dga, Kam Deepfury's block, 2026-12-23 12:18: netted 13
+    -- yards short of the corner, "we fight here", three more at once, the
+    -- tank dead): he fights where he stands while the net holds and walks on
+    -- to the anchor when it drops. Out of their sight, here is as good.
+    local seen = obs.rooted and in_sight_of_unpulled(obs) or 0
+    if seen > 0 then
+      if not memory.held_said then
+        memory.held_said = true
+        say(obs, string.format("held %.0f yards short of the anchor, in sight of %d not yet pulled: on to it when free", field.gap(obs, memory.anchor), seen))
+      end
+      memory.stuck, memory.walk_on = nil, true
+    elseif obs.rooted or obs.tick - s.tick > 12 then
       say(obs, string.format("%s %.0f yards from the anchor: we fight here", obs.rooted and "held" or "stuck", field.gap(obs, memory.anchor)))
       memory.anchor, memory.plan, memory.stuck, memory.going = { x = obs.x, y = obs.y, z = obs.z }, "hold", nil, nil
       memory.leash = { ticks = 9999 }
@@ -1135,6 +1202,7 @@ local function lead_fight(obs, foes)
   else
     memory.stuck = nil
   end
+  if not obs.rooted then memory.held_said = nil end
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
     sap_spoiled(obs, foes)
@@ -1193,8 +1261,12 @@ local function lead_fight(obs, foes)
   local target = kill_order(obs, awake(foes, memory.sleeper))
   if target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Coming back with them: walk until we stand where the party waits.
-  if memory.phase == "pull" and memory.plan ~= "hold" and memory.anchor and
-     not near(obs, memory.anchor, 4) and obs.tick - memory.since < (memory.plan == "far" and 140 or 80) then
+  -- Held short in sight of the rest, we fight while the net holds and walk on
+  -- the moment it drops, however long that took.
+  if memory.walk_on and near(obs, memory.anchor or obs, 4) then memory.walk_on = nil end
+  if (memory.phase == "pull" or memory.walk_on) and memory.plan ~= "hold" and memory.anchor and not obs.rooted and
+     not near(obs, memory.anchor, 4) and (memory.walk_on or obs.tick - memory.since < (memory.plan == "far" and 140 or 80)) then
+    if memory.walk_on and memory.phase ~= "pull" then memory.changed = true set_phase(obs, "pull") end
     return go(obs, memory.anchor)
   end
   set_phase(obs, "fight")
@@ -1707,7 +1779,7 @@ local function clear(obs, foes, goal)
       memory.pull_spot = nil
     end
     memory.run.most = 0
-    memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big = nil, nil, nil, nil, nil, nil
+    memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
     memory.run.last_fight = obs.time
     set_phase(obs, "ready")
   end
@@ -1865,6 +1937,15 @@ local function clear(obs, foes, goal)
       local far = corner or (obs.map == here.map and field.back(obs, 25))
       if far then plan, anchor = "far", far end
       memory.big = true
+      -- The sheep is chosen before the pull and cast as it comes into reach:
+      -- three came at once at Kam's block (12:18) and the sheep went on the
+      -- third, after the tank was netted.
+      local mark = mark_sleeper(obs, pack, others)
+      if mark and mark.guid ~= memory.sleeper then
+        memory.sleeper, memory.slept_at, memory.changed = mark.guid, obs.tick, true
+        count("sleepers")
+        say(obs, string.format("to sleep on the pull: %s, %.0f yards off", mark.name or mark.entry, mark.distance))
+      end
       if memory.big_said ~= pack[1].guid then
         memory.big_said = pack[1].guid
         say(obs, string.format("big pull: %d (pack %d, %d near it, %d seen here before%s), plan=%s%s", expect, own, near_by, seen,
