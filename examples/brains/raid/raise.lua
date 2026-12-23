@@ -26,6 +26,16 @@ function M.run(obs, own)
         if not obs.moving then wb.approach(u.guid, 24) end
         return true
       end
+      -- Near, but behind a wall (Degmir, the Stockade, 23 Dec 2026 10:44:
+      -- fourteen yards off, refused for want of sight again and again): step up.
+      local last
+      for _, p in ipairs(obs.presses or {}) do
+        if p.guid == u.guid and p.age and p.age < 3 and (not last or p.age < last.age) then last = p end
+      end
+      if last and last.stage == "failed" and last.reason == 47 and u.distance > 5 then
+        if not obs.moving then wb.approach(u.guid, 4) end
+        return true
+      end
       -- Too little mana for it: drink, and come back to it.
       if obs.power < obs.max_power * 0.3 and camp.consume(obs, true) then return true end
       local moving = obs.moving

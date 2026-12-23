@@ -46,9 +46,16 @@ local function follow_leader(name)   -- the one who leads is also the first tank
   leading = me == data.leader
 end
 follow_leader(memory.leader or data.leader)
-local role = data.role[me]
+-- Not one of the forty: a person's own character run by this policy while they
+-- watch. It does damage, and its gear, bags and talents are left as they are.
+local visitor = data.role[me] == nil
+local role = data.role[me] or "damage"
 local here = data.instances[memory.instance or "mc"]
-talents.role = role
+if visitor then
+  talents.spend, talents.arm = function() return false end, function() return false end
+else
+  talents.role = role
+end
 local FRESH = 10          -- seconds a word from someone holds
 local RANGED_BACK = 14    -- yards behind the anchor where healers and casters stand
 
@@ -130,6 +137,7 @@ local function broadcast(obs)
   local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s", memory.phase or "gather", obs.map, obs.x, obs.y, obs.z,
     memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none", g and g.guid or "none")
   for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end
+  if memory.guest then wb.tell(memory.guest, text) end   -- heard only while this policy runs it
 end
 
 local function set_phase(obs, phase)
@@ -422,6 +430,40 @@ local function crowd(obs, foes, tanks)
     end
   end
   return true
+end
+
+-- Fire resistance, worn and drunk (data.fire_gear, data.fire_potion).
+local function dress(obs)
+  if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
+  memory.fire_tried = memory.fire_tried or {}
+  for _, want in ipairs(data.fire_gear) do
+    for _, item in ipairs(camp.holdings(obs)) do
+      local n = memory.fire_tried[item.guid] or 0
+      if item.entry == want[1] and not item.worn and n < 3 then
+        memory.fire_tried[item.guid] = n + 1
+        wb.equip(item.guid, want[2])
+        return true
+      end
+    end
+  end
+  return false
+end
+local function drink_fire(obs, foes)
+  if memory.drank_fire and obs.tick >= memory.drank_fire and obs.tick - memory.drank_fire < 490 then return false end
+  local hot = 0
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.fire then hot = MANY elseif data.fireproof[u.entry] then hot = hot + 1 end
+  end
+  if hot < MANY or obs.casting_spell or camp.aura(obs.guid, "Fire Protection") then return false end
+  for _, item in ipairs(camp.holdings(obs)) do
+    if item.entry == data.fire_potion then
+      memory.drank_fire = obs.tick
+      wb.use_item(item.guid)
+      return true
+    end
+  end
+  return false
 end
 
 local function fight(obs, foes, orders)
@@ -831,6 +873,8 @@ function decide(obs)
     return
   end
   calm(obs)
+  memory.gear_kept = visitor or obs.map == here.map
+  if not (obs.dead or obs.ghost) and (dress(obs) or drink_fire(obs, foes)) then return end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
     return lead(obs, foes)

@@ -28,6 +28,11 @@ M.together = { [11671] = true }
 -- Fire does nothing to these (Flame Imp).
 M.fireproof = { [11669] = true }
 
+-- Worn against fire by whoever carries them: item, slot. And the potion drunk
+-- when a big fire pack or a fire boss is on us.
+M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
+M.fire_potion = 13457
+
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -44,7 +49,7 @@ M.instances = {
     exit = { x = 1115.2, y = -463.0, z = -95.0 },
     stops = {
       { boss = 12118, name = "Lucifron", x = 1037.0, y = -986.3, z = -181.5 },
-      { boss = 11982, name = "Magmadar", x = 1144.6, y = -1020.5, z = -185.7 },
+      { boss = 11982, name = "Magmadar", fire = true, x = 1144.6, y = -1020.5, z = -185.7 },
     },
   },
 }

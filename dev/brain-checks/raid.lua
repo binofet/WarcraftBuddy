@@ -296,6 +296,32 @@ hurt.health, did = 5000, {}
 for tick = 41, 52 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 5, { in_combat = true, units = { foe(3, "m1", 60000) } })) end
 expect(done("cast", "Greater Heal") and done("cast", "Greater Heal")[2] == "m7", "and then whoever is worst off")
 
+-- Fire: the gear is put on out of a fight, the potion drunk against many imps.
+follower("Vendan", 1, { "Defensive Stance" })
+do
+  local worn, drunk = {}, 0
+  wb.items = function() return { { entry = 16309, guid = "i1", count = 1, slot = 23, bag = 255 }, { entry = 13457, guid = "i2", count = 5, slot = 24, bag = 255 } } end
+  wb.equip = function(g, slot) worn[g] = slot return true end
+  wb.use_item = function(g) if g == "i2" then drunk = drunk + 1 end return true end
+  for tick = 1, 30 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 1)) end
+  expect(worn.i1 == 1 and drunk == 0, "a tank puts on what keeps fire off", worn.i1)
+  for tick = 31, 60 do
+    memory.now = tick / 4
+    order("fight", "f130000000000001")
+    local o = look(tick, 1, { in_combat = true })
+    for i = 1, 9 do o.units[i] = foe(i, "m1", 9000, 11669) end
+    decide(o)
+  end
+  expect(drunk == 1, "and drinks once against nine imps", drunk)
+end
+
+-- A visitor's own character: does damage by the leader's word, its gear is let be.
+follower("Visitor", 1, { "Mortal Strike" })
+fought = 0
+include("combat").fight = function() fought = fought + 1 end
+for tick = 1, 12 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 1, { in_combat = true, units = { foe(3, "m1", 60000) } })) end
+expect(fought > 0 and memory.gear_kept, "a visitor fights beside us", fought)
+
 -- Another tank may lead, for a test with one five.
 follower("Paxdan", 1)
 on_input("leader paxdan")
