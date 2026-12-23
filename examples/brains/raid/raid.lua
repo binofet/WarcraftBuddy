@@ -1059,6 +1059,29 @@ band = function(obs, boss, d, angle)
   return true
 end
 
+-- With blades at Golemagg: what he splashes on whoever strikes him (50 each three
+-- seconds, thirty seconds long) is let run out when it hurts, and the earth
+-- shakes about him in his last tenth (1,388 within 18 yards): out until he is dead.
+local function step_out(obs, foes, orders)
+  local boss, s = alone_with(foes)
+  if not boss or not s.quake or role == "healer" then memory.out = nil return false end
+  if orders.holds and orders.holds[boss.guid] == me or boss.target == obs.guid then return false end
+  if not (role == "tank" or MELEE[obs.class] or obs.class == 7 and not camp.known("Lightning Bolt")) then return false end
+  local shakes = boss.health < boss.max_health * s.quake
+  local hp = obs.health / math.max(obs.max_health, 1)
+  local n = pile(obs.guid)
+  if n > 0 and hp < 0.55 then memory.out = true elseif n == 0 and hp > 0.85 or n > 0 and hp > 0.95 then memory.out = nil end
+  if not shakes and not memory.out then return false end
+  local reach = shakes and s.quake_reach or 8
+  if boss.distance >= reach then
+    if obs.moving then stand(obs) end
+    return true
+  end
+  local angle = math.atan2(obs.y - boss.y, obs.x - boss.x)
+  go(obs, { x = boss.x + (reach + 2) * math.cos(angle), y = boss.y + (reach + 2) * math.sin(angle), z = obs.z })
+  return true
+end
+
 -- How far from him one is when his burst comes: nobody has told us his reach.
 local function caught(obs, foes)
   local boss, s = alone_with(foes)
@@ -1107,7 +1130,7 @@ local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
   if clear_off(obs, foes) then return true end
-  if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or wide(obs, foes, orders)) then return true end
+  if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
@@ -1259,8 +1282,8 @@ local function trace(obs, foes)
   for name, guid in pairs(grouped()) do if guid == boss.target then at = name end end
   if boss.target == obs.guid then at = me end
   local h = memory.holds and memory.holds[boss.guid]
-  wb.log(string.format("BOSS %.1f hp=%.0f%% at %.0f %.0f on %s %.0f %.0f holder=%s", obs.time, boss.health / math.max(boss.max_health, 1) * 100, boss.x, boss.y,
-    at, t and t.x or 0, t and t.y or 0, h or "none"))
+  wb.log(string.format("BOSS %.1f hp=%.0f%% at %.0f %.0f on %s %.0f %.0f holder=%s pile=%d", obs.time, boss.health / math.max(boss.max_health, 1) * 100, boss.x, boss.y,
+    at, t and t.x or 0, t and t.y or 0, h or "none", (pile(boss.target))))
 end
 
 local function lead_fight(obs, foes)

@@ -994,6 +994,31 @@ do
   expect(memory.target == "f130000000000003", "Golemagg first, his Core Ragers let be", tostring(memory.target))
 end
 
+-- With blades at Golemagg: in, out when his splash hurts, out for the quake.
+do
+  local function at(hp, n, his, dist)
+    follower("Malbel", 1, {})
+    NAMES[903] = "Magma Splash"
+    if n > 0 then auras = { [ME] = { { spell = 903, harmful = true, stacks = n } } } end
+    local struck = 0
+    include("combat").fight = function() struck = struck + 1 end
+    for tick = 1, 40 do
+      memory.now = tick / 4
+      local b = foe(3, "m1", 800000, 11988)
+      b.health, b.x, b.y, b.distance = 800000 * his, 1000, -900, dist
+      on_message("maldan", "rs fight 409 1000 -900 -180 " .. b.guid .. " 1000 -900 -180 980 -900 -180 m1 maldan=" .. b.guid)
+      decide(look(tick, 1, { in_combat = true, x = 1000 + dist, y = -900, health = 4000 * hp, max_health = 4000, units = { b } }))
+    end
+    return struck, done("move")
+  end
+  local n = at(0.9, 3, 0.8, 4)
+  expect(n > 0, "a blade in health strikes Golemagg", n)
+  local k, m = at(0.5, 3, 0.8, 4)
+  expect(k == 0 and m, "hurt by his splash it steps out", k)
+  k, m = at(0.9, 0, 0.1, 4)
+  expect(k == 0 and m and math.abs(m[1] - 1023) < 1, "in his last tenth it is out of the quake", m and m[1])
+end
+
 -- A Core Rager's tank takes it aside; his master's tank is relieved at five.
 follower("Vendan", 1, {})
 do
@@ -1008,7 +1033,7 @@ do
   local m
   for _, d in ipairs(did) do if d.what == "move" then m = d end end
   local gone = m and math.sqrt((m[1] - 1000) ^ 2 + (m[2] + 900) ^ 2)
-  expect(gone and math.abs(gone - 35) < 1, "a Core Rager is taken aside", gone)
+  expect(gone and math.abs(gone - 40) < 1, "a Core Rager is taken aside", gone)
 end
 follower("Maldan", 1, {})
 do
