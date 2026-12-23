@@ -77,6 +77,7 @@ check "kin: deadly quests shared in the small file, one sibling a tick" "$here/k
 check "flee: three to one, rally says run, a defender stands" "$here/flee.lua"
 check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
 check "errand deaths: no errand way within 150 yd of one for half an hour" "$here/errand_deaths.lua"
+check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
 exit $bad
