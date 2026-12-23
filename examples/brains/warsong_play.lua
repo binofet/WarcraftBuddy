@@ -47,16 +47,12 @@ local WARSONG = 2
 local BASE = {
   [true] = {    -- Alliance
     flag = { x = 1539.9, y = 1481.4, z = 352.7 }, hold = { x = 1530.0, y = 1478.1, z = 352.0 },
-    -- Down the stairs toward the tunnel, out of the open room: where a carrier
-    -- waits for its own flag to come back.
-    hide = { x = 1491.0, y = 1475.0, z = 344.0 },
     graveyard = { x = 1415.3, y = 1554.8, z = 343.2 },
     tunnel = { x = 1377.1, y = 1459.6, z = 325.3 }, ramp = { x = 1337.7, y = 1535.1, z = 313.4 },
     rally = { x = 1300.0, y = 1478.0, z = 316.0 },
   },
   [false] = {   -- Horde
     flag = { x = 918.5, y = 1434.0, z = 346.1 }, hold = { x = 928.5, y = 1437.0, z = 345.8 },
-    hide = { x = 962.0, y = 1442.0, z = 338.0 },
     graveyard = { x = 1029.1, y = 1387.5, z = 340.8 },
     tunnel = { x = 1064.3, y = 1461.2, z = 320.0 }, ramp = { x = 1085.1, y = 1366.2, z = 319.8 },
     rally = { x = 1134.0, y = 1462.5, z = 314.0 },
@@ -73,14 +69,12 @@ local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 -- Who guards first: classes that hold a room from a distance. Runners last.
 local GUARD_ORDER = { [3] = 1, [9] = 2, [5] = 3, [8] = 4, [7] = 5, [1] = 6, [2] = 7, [11] = 8, [4] = 9 }
 local GUARDS = 0.3           -- of the team
--- A carrier waiting at home for its own flag keeps one healer, or one fighter
--- when no healer is near; everyone else goes after the flag.
+local ESCORT_HEALERS = 2     -- stay with a carrier who has to wait at home
+local ESCORT_FIGHTERS = 1
 local PARTY = 4              -- how many cross the middle together
 local PATIENCE = 20          -- seconds to wait for them
 local STORM = 5              -- how many go together into a room the enemy holds,
 local STORM_PATIENCE = 50    -- and how long to wait: long enough for the dead to rise and ride up
-
-local ROLE = { c = "carry", e = "escort", h = "hunt", g = "guard", a = "attack" }
 
 local function alliance(race) return ALLIANCE_RACES[race] == true end
 
@@ -285,8 +279,8 @@ local function report(obs, carrying)
   local every = carrying and 2 or 6
   if (obs.tick + (tonumber(string.sub(obs.guid, -2), 16) or 0)) % every ~= 0 then return end
   local hp = (obs.dead or obs.ghost) and 0 or obs.health / math.max(obs.max_health, 1)
-  tell_team(string.format("at %s %d %.1f %.1f %.1f %.2f %d %s", obs.guid, obs.class, obs.x, obs.y, obs.z, hp,
-                              carrying and 1 or 0, string.sub(W.duty or "-", 1, 1)))
+  tell_team(string.format("at %s %d %.1f %.1f %.1f %.2f %d", obs.guid, obs.class, obs.x, obs.y, obs.z, hp,
+                              carrying and 1 or 0))
 end
 
 
@@ -351,12 +345,16 @@ local function duty_of(obs, team, carrier, ours, theirs, mine)
       if da ~= db then return da < db end
       return a.guid < b.guid
     end)
-    local kept
+    local h, f = 0, 0
     for _, mate in ipairs(close) do
-      if HEALER[mate.class] then kept = mate break end
+      local healer = mate.class == 5 or mate.class == 7
+      local kept = healer and h < ESCORT_HEALERS or not healer and f < ESCORT_FIGHTERS
+      if kept then
+        if healer then h = h + 1 else f = f + 1 end
+        if mate.me then return "escort" end
+      end
     end
-    kept = kept or close[1]
-    return kept and kept.me and "escort" or "hunt"
+    return "hunt"
   end
   if ours == CARRIED or ours == GROUND then
     -- The guards go after it, and so does whoever is on our half already.
@@ -402,9 +400,7 @@ local function rally(obs, team, mine, storm)
   if past > 25 or W.rallied then W.rallied = W.rallied or obs.time return false end
   local here, coming = 1, 0
   for _, mate in ipairs(team) do
-    -- Those who say they have another errand (an escort, a guard) are not coming.
-    local errand = mate.duty == nil or mate.duty == (storm and "hunt" or "attack")
-    if not mate.me and not mate.carry and errand and (storm or mate.hp > 0 and not mate.guard) then
+    if not mate.me and not mate.carry and (storm or mate.hp > 0 and not mate.guard) then
       local gap = apart(mate.x, mate.y, obs.x, obs.y)
       if gap < 40 and mate.hp > 0 then here = here + 1
       elseif (mate.x - place.x) * way < 0 then coming = coming + 1 end
@@ -499,25 +495,6 @@ end
 
 -- ------------------------------------------------------------------ duties
 
--- Where a carrier waits: the hide, if it can be walked to and no enemy is
--- nearer to it than to the hold.
-local function hideout(obs, mine)
-  local base = BASE[mine]
-  if W.hide_ok == nil and wb.path then
-    local route, why = wb.path(base.hide.x, base.hide.y, base.hide.z)
-    if route then W.hide_ok = not route.partial
-    elseif not (why and string.find(why, "planning", 1, true)) then W.hide_ok = false end
-  end
-  if W.hide_ok == false then return base.hold end
-  for _, unit in ipairs(obs.units) do
-    if unit.is_player and not unit.dead and unit.health > 1 and alliance(unit.race) ~= mine and unit.distance < 60 and
-       apart(unit.x, unit.y, base.hide.x, base.hide.y) < apart(unit.x, unit.y, base.hold.x, base.hold.y) then
-      return base.hold
-    end
-  end
-  return base.hide
-end
-
 local function carry(obs, field, mine, ours, foes)
   local base = BASE[mine]
   local home = apart(obs.x, obs.y, base.flag.x, base.flag.y)
@@ -539,12 +516,11 @@ local function carry(obs, field, mine, ours, foes)
   W.stood, W.out = nil, nil
   if home > 60 and rune(obs, hp < 0.5) then return end
   if home > 25 then run_to(obs, mine, W.way or "tunnel", route(obs, field, 1), base.hold, 3) return end
-  -- Waiting for our flag to come back: out of the open room, down by the
-  -- tunnel, unless the enemy is coming up that way.
+  -- Waiting for our flag to come back: hold the room, and stay in it.
   local enemy = foes(28)
   if enemy then fight(obs, enemy) return end
   if not obs.in_combat and combat.upkeep(obs) then return end
-  go(obs, hideout(obs, mine), 3)
+  go(obs, base.hold, 3)
 end
 
 local function escort(obs, field, mine, carrier, foes, units)
@@ -634,12 +610,11 @@ function M.heard(peer, text)
     return true
   end
   local guid, class, x, y, z, hp, carry = string.match(text, "^at (%x+) (%d+) (%S+) (%S+) (%S+) (%S+) (%d)")
-  local role = ROLE[string.match(text, "^at %x+ %d+ %S+ %S+ %S+ %S+ %d (%a)") or ""]    -- not in older files
   if guid == W.guid and guid then
     W.name, W.peers[peer], W.team[peer] = peer, nil, nil
   elseif guid then
     W.team[peer] = { guid = guid, class = tonumber(class), x = tonumber(x), y = tonumber(y), z = tonumber(z),
-                          hp = tonumber(hp), carry = carry == "1", duty = role, at = now }
+                          hp = tonumber(hp), carry = carry == "1", at = now }
   end
   if guid then return true end
   local held_by, fx, fy, fz, fhp = string.match(text, "^friend (%x+) (%S+) (%S+) (%S+) (%S+)")
@@ -667,7 +642,7 @@ local function match(obs, field)
       wb.bg_leave(field.type)
       W.told_end = obs.time
     end
-    W.thief, W.ours, W.theirs, W.hide_ok = nil, nil, nil, nil
+    W.thief, W.ours, W.theirs = nil, nil, nil
     return
   end
   W.told_end = false
