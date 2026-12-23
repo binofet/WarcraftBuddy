@@ -1626,25 +1626,37 @@ local function past(obs, d, text)
   return true
 end
 
+-- A door the instance opens on a death (instances.lua `opened_by`) whose
+-- creature still lives: shut by design, not a way that stays shut.
+local function opens_later(o)
+  local by = here.opened_by
+  local entry = by and (by[o.entry] or by[o.name or ""])
+  return entry ~= nil and not (memory.run.down and memory.run.down[entry])
+end
+
 local function doors(obs)
   local d = memory.door
   if not d then
     if not obs.moving then return false end
     for _, o in ipairs(obs.objects) do
       local off = math.atan2(o.y - obs.y, o.x - obs.x) - obs.facing
-      if o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 and memory.shut and memory.shut[o.guid] then
+      if o.type == DOOR and opens_later(o) then   -- nothing to do at it yet
+      elseif o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 and memory.shut and memory.shut[o.guid] then
         -- Known shut: skip the stop only if it lies beyond the door. Walking past
         -- it on the way elsewhere is no reason (22:06: Angerforge, Argelmach,
         -- Flamelash and Magmus were skipped in two seconds, standing at the door).
         if beyond(obs, o, here.stops[memory.stop]) then
           return past(obs, { guid = o.guid }, "shut door again: " .. (o.name or tostring(o.entry)))
         end
-      elseif o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 then
+      -- A shut door is ours to open only if the stop lies beyond it: walking
+      -- by one on the way elsewhere gave up Fenrus, who stood this side of
+      -- Arugal's Lair (dgh, 2026-12-23 14:57).
+      elseif o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 and beyond(obs, o, here.stops[memory.stop]) then
         d = { guid = o.guid, entry = o.entry, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z,
               back = field.back(obs, 20) }
         memory.door = d
         wb.stop()
-        say(obs, "shut door: " .. d.name)
+        say(obs, string.format("shut door: %s (%s)", d.name, tostring(o.entry)))
         return true
       end
     end
