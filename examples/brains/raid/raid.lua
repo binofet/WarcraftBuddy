@@ -1351,6 +1351,19 @@ local function lead_fight(obs, foes)
   relieve(obs, foes)
   local target = kill_order(foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
+  -- One who stays where he is: the tank goes up to him and the raid stands
+  -- about that spot, spells and healing well back of it.
+  local rooted
+  for _, u in ipairs(foes) do local s = is_boss(u.entry) if s and s.rooted then rooted = u end end
+  if rooted and memory.phase == "pull" then
+    if rooted.distance > 6 and obs.tick - memory.since < 60 then
+      if not obs.moving then wb.approach(rooted.guid, 3) end
+      return
+    end
+    memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
+    memory.behind = field.back(obs, 26) or memory.anchor
+    set_phase(obs, "fight")
+  end
   -- Coming back with them: to where the raid waits, fifteen seconds at most.
   if memory.phase == "pull" and memory.anchor and not near(obs, memory.anchor, 4) and obs.tick - memory.since < 100 then
     return go(obs, memory.anchor)
@@ -1401,6 +1414,51 @@ local function homeward(obs)
     if obs.tick - memory.stranded < 480 then return false end
   end
   go(obs, combat.spot(obs, here.arrive, 10))
+  return true
+end
+
+-- A boss who comes when somebody is spoken to: by the leader, with all here and
+-- every buff on. True while there is something to say or to wait for.
+local function call_out(obs, stop)
+  local npc
+  for _, u in ipairs(obs.units) do if u.entry == stop.talk and not u.dead and not u.hostile then npc = u end end
+  local t = memory.call
+  if not t or t.boss ~= stop.boss or obs.tick < t.at then t = { boss = stop.boss, at = obs.tick, tries = 0 } memory.call = t end
+  if t.chosen and obs.tick - t.chosen < 480 then                        -- he comes: two minutes
+    set_phase(obs, "ready")
+    if obs.moving then stand(obs) end
+    return true
+  end
+  if not npc or t.tries >= 12 then
+    if not t.told then t.told = true say(obs, string.format("cannot call %s: %s", stop.name, npc and "no answer" or "nobody there to talk to")) end
+    return false
+  end
+  local lack = buffs.lacking(obs)
+  if lack > 0 and (t.lack or 0) < 120 then
+    t.lack = (t.lack or 0) + 1
+    set_phase(obs, "ready")
+    if not buffs.run(obs) then combat.upkeep(obs) end
+    return true
+  end
+  if npc.distance > 4 then
+    if not obs.moving then wb.approach(npc.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  local d = wb.dialog and wb.dialog()
+  if t.asked and d and d.npc == npc.guid and not d.closed and d.options and d.options[1] and wb.gossip_select then
+    if t.picked and obs.tick - t.picked < 8 then return true end
+    t.picked = obs.tick
+    wb.gossip_select(npc.guid, d.options[1].index)
+    say(obs, string.format("said to %s: %s", npc.name or stop.talk, d.options[1].text or "yes"))
+    t.asked = nil                                                      -- another menu may follow
+    t.said = true
+    return true
+  end
+  if t.said and d and d.closed then t.chosen = obs.tick return true end
+  if t.hello and obs.tick - t.hello < 12 then return true end
+  t.tries, t.hello, t.asked = t.tries + 1, obs.tick, true
+  if not t.said or t.tries < 4 then wb.quest_hello(npc.guid) else t.chosen = obs.tick end
   return true
 end
 
@@ -1616,6 +1674,7 @@ local function lead_inside(obs, foes)
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
   end
+  if stop.talk and near(obs, stop, 40) and call_out(obs, stop) then return end
   if near(obs, stop, 9) and stop.roams and (memory.home_wait or 0) < 720 then   -- out on his round
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end

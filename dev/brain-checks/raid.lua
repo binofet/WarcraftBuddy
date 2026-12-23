@@ -1040,6 +1040,29 @@ do
   expect(string.find(table.concat(said, "|"), "boss down Majordomo", 1, true), "with his eight dead he is beaten", table.concat(said, "|"))
 end
 
+-- Ragnaros is called by speaking to Majordomo, once all are buffed.
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 10, { n = 1, at = 0, down = { [12018] = true } }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  local g, hello, chose = h.instances.mc.stops[10], 0, 0
+  local open, d = false, nil
+  wb.quest_hello = function() hello = hello + 1 open = true return true end
+  wb.dialog = function() return open and { npc = "major", options = { { index = 1, text = "Yes" } } } or chose > 0 and { npc = "major", closed = true, options = {} } or nil end
+  wb.gossip_select = function() chose = chose + 1 open = false return true end
+  for tick = 1, 120 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %.0f %.0f %.0f 100 100 0 0 g%d 90", g.x, g.y, g.z, i)) end
+    local major = foe(9, nil, 300000, 12018)
+    major.guid, major.hostile, major.distance = "major", false, 3
+    decide(look(tick, 1, { x = g.x, y = g.y, z = g.z, units = { major } }))
+  end
+  expect(hello == 1 and chose == 1 and memory.call and memory.call.chosen and memory.stop == 10, "Majordomo is spoken to once and Ragnaros waited for", hello .. " " .. chose .. " " .. tostring(memory.stop))
+end
+
 -- With blades at Golemagg: in, out when his splash hurts, out for the quake.
 do
   local function at(hp, n, his, dist)

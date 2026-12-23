@@ -122,6 +122,10 @@ M.instances = {
       -- eight are, four who heal (first) and four Elites.
       { boss = 12018, name = "Majordomo Executus", still = true, clear = 90, own = 40, yields = { [11663] = true, [11664] = true }, eight = 8,
         x = 759.5, y = -1173.4, z = -119.0 },
+      -- Majordomo, beaten, waits by the lava: spoken to, he calls Ragnaros, who
+      -- can be struck half a minute later. He stands in the lava and stays there:
+      -- the raid goes to him.
+      { boss = 11502, name = "Ragnaros", still = true, rooted = true, talk = 12018, x = 848.9, y = -812.9, z = -229.6 },
     },
   },
 }
