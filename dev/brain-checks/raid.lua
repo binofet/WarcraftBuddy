@@ -994,6 +994,47 @@ do
   expect(memory.target == "f130000000000003", "Golemagg first, his Core Ragers let be", tostring(memory.target))
 end
 
+-- A Core Rager's tank takes it aside; his master's tank is relieved at five.
+follower("Vendan", 1, {})
+do
+  local a = foe(1, ME, 80000, 11672)
+  local b = foe(3, "m1", 800000, 11988)
+  a.distance, b.distance = 3, 20
+  for tick = 1, 6 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 409 1000 -900 -180 " .. b.guid .. " 1000 -900 -180 980 -900 -180 m1 vendan=" .. a.guid .. ",maldan=" .. b.guid)
+    decide(look(tick, 1, { in_combat = true, x = 1000, y = -900, units = { a, b } }))
+  end
+  local m
+  for _, d in ipairs(did) do if d.what == "move" then m = d end end
+  local gone = m and math.sqrt((m[1] - 1000) ^ 2 + (m[2] + 900) ^ 2)
+  expect(gone and math.abs(gone - 35) < 1, "a Core Rager is taken aside", gone)
+end
+follower("Maldan", 1, {})
+do
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 8, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i], online = true, in_view = true, health = 4000, max_health = 4000, distance = 10, x = 1000, y = -890, z = -180 } end
+  wb.roster = function() return { raid = true, members = members } end
+  NAMES[903] = "Magma Splash"
+  local function pass(from, to, n)
+    auras = { [ME] = { { spell = 903, harmful = true, stacks = n } } }
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+      local boss = foe(3, ME, 800000, 11988)
+      decide(look(tick, 1, { in_combat = true, units = { boss } }))
+    end
+    return memory.holds and memory.holds["f130000000000003"]
+  end
+  local first = pass(1, 30, 4)
+  expect(first == "maldan" or first == "Maldan", "with four on it the first tank keeps him", tostring(first))
+  local then_ = pass(31, 34, 5)
+  expect(then_ and then_ ~= first, "with five another takes him", tostring(then_))
+  auras = {}
+end
+
 -- A Firesworn near its end: the warrior steps back, the mage finishes it.
 for who, class in pairs({ Malbel = 1, Maltok = 8 }) do
   for _, part in ipairs({ 0.5, 0.08 }) do

@@ -280,6 +280,26 @@ local function calm(obs)   -- what sends enemies running brings the next pack
   end
 end
 
+-- A boss alone: one tank has him, the one the leader named, and nobody else
+-- taunts. (Magmadar, 11:34: eight taunted in turn, and he turned to each.)
+-- Those held aside and let be (data.leave) do not count.
+local function alone_with(foes)
+  local one
+  for _, u in ipairs(foes) do
+    if not data.leave[u.entry] then if one then return end one = u end
+  end
+  local s = one and is_boss(one.entry)
+  if s then return one, s end
+end
+local function pile(guid)   -- how many of what a tank is relieved for (data.swap); and is it enough
+  for _, a in ipairs(guid and wb.auras(guid) or {}) do
+    local s = a.harmful and wb.spell(a.spell)
+    local most = s and data.swap[s.name or ""]
+    if most then return a.stacks or 1, (a.stacks or 1) >= most end
+  end
+  return 0, false
+end
+
 -- The leader: which tank holds which enemy. The biggest is the first tank's;
 -- every other goes to a living tank, the least burdened first, and stays its.
 local function assign(obs, foes)
@@ -314,6 +334,29 @@ local function assign(obs, foes)
   memory.holds = holds
 end
 
+-- His tank carries too much of what he piles up: the tank with the least takes
+-- him, one that holds nothing else.
+local function relieve(obs, foes)
+  local boss = alone_with(foes)
+  local holder = boss and memory.holds and memory.holds[boss.guid]
+  local have = grouped()
+  have[me] = obs.guid
+  if not holder or not have[holder] or not select(2, pile(have[holder])) then return end
+  if memory.relieved and obs.tick >= memory.relieved and obs.tick - memory.relieved < 40 then return end
+  local busy, best, least = {}, nil, 3
+  for _, name in pairs(memory.holds) do busy[name] = true end
+  for _, name in ipairs(data.tanks) do
+    local u = have[name] and (name == me and obs or allies.find(obs, have[name]))
+    if u and not busy[name] and not u.dead and not u.ghost and u.health > u.max_health * 0.6 then
+      local n = pile(have[name])
+      if n < least then best, least = name, n end
+    end
+  end
+  if not best then return end
+  say(obs, string.format("%s has %d on it, %s takes him", holder, (pile(have[holder])), best))
+  memory.holds[boss.guid], memory.changed, memory.relieved = best, true, obs.tick
+end
+
 -- One at a time: the smallest first, a boss last; the one under way until it is dead.
 local function kill_order(foes)
   local master, let
@@ -345,12 +388,6 @@ local function kill_order(foes)
 end
 
 -- A tank's part: the enemy it was given, else one that is on somebody who is no tank.
--- A boss alone: one tank has him, the one the leader named, and nobody else
--- taunts. (Magmadar, 11:34: eight taunted in turn, and he turned to each.)
-local function alone_with(foes)
-  local s = #foes == 1 and is_boss(foes[1].entry)
-  if s then return foes[1], s end
-end
 local function where(obs, guid)
   if guid == obs.guid then return obs end
   local u = guid and allies.find(obs, guid)
@@ -363,7 +400,9 @@ local function second(obs, holder)
   for _, t in ipairs(data.tanks) do
     local h = memory.heard and memory.heard[t]
     local u = have[t] and t ~= me and allies.find(obs, have[t])
-    if t ~= holder and have[t] and not (u and u.dead) and not (h and h.dead) then return t end
+    local aside = false                                    -- one with a Core Rager has its hands full
+    for guid, name in pairs(memory.asides or {}) do aside = aside or name == t end
+    if t ~= holder and not aside and have[t] and not (u and u.dead) and not (h and h.dead) then return t end
   end
 end
 -- Of the living tanks the one nearest to him (he blinks: it takes him there).
@@ -379,7 +418,51 @@ local function nearest_tank(obs, boss)
   return best
 end
 
+-- One that is let be is held aside, out of its master's reach (Golemagg makes
+-- his Core Ragers stronger) and not beside the raid: a tank to each side.
+local function hold_aside(obs, foes, holds)
+  memory.asides = {}
+  local mine, master
+  for _, u in ipairs(foes) do
+    if data.leave[u.entry] then
+      memory.asides[u.guid] = holds and holds[u.guid]
+      if holds and holds[u.guid] == me then mine = u end
+    elseif is_boss(u.entry) then master = u end
+  end
+  if not mine or not master then memory.aside = nil return false end
+  local anchor = leading and memory.anchor or memory.orders and memory.orders.anchor
+  local behind = leading and memory.behind or memory.orders and memory.orders.behind
+  if mine.target == obs.guid and anchor and behind then
+    local a = memory.aside
+    if not a or a.guid ~= mine.guid or obs.tick < a.tick then
+      local others = {}
+      for guid in pairs(memory.asides) do others[#others + 1] = guid end
+      table.sort(others)
+      a = { guid = mine.guid, tick = obs.tick, side = others[1] == mine.guid and 1 or -1, tries = 0 }
+      memory.aside = a
+    end
+    if not a.x then
+      local back = math.atan2(behind.y - anchor.y, behind.x - anchor.x) + a.side * math.pi / 3
+      a.x, a.y, a.z = anchor.x + data.aside * math.cos(back), anchor.y + data.aside * math.sin(back), anchor.z
+      a.tick, a.there = obs.tick, false
+    end
+    if near(obs, a, 6) then a.there = true end
+    if not a.there and obs.tick - a.tick > 16 and not obs.moving then    -- closed that way: the other side, then here
+      a.tries = a.tries + 1
+      if a.tries < 2 then a.side, a.x = -a.side, nil else a.there = true end
+    end
+    if not a.there and a.x then
+      tank.raid(obs, mine)
+      go(obs, a)
+      return true
+    end
+  end
+  if not tank.raid(obs, mine) then combat.fight(obs, mine) end
+  return true
+end
+
 local function hold(obs, foes, holds, tanks)
+  if hold_aside(obs, foes, holds) then return true end
   local mine
   local boss, stop = alone_with(foes)
   local holder = boss and holds and holds[boss.guid]
@@ -1163,6 +1246,7 @@ local function finish(obs, text)
 end
 
 local function skip(unit)
+  if data.leave[unit.entry] then return true end          -- they come with their master, and do not die before him
   return memory.skip and memory.skip[unit.guid] and memory.skip[unit.guid] > (memory.now_tick or 0) or false
 end
 
@@ -1204,6 +1288,7 @@ local function lead_fight(obs, foes)
   memory.fight_most = math.max(memory.fight_most or 0, #foes)
   r.most = math.max(r.most or 0, #foes)
   assign(obs, foes)
+  relieve(obs, foes)
   local target = kill_order(foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Coming back with them: to where the raid waits, fifteen seconds at most.
@@ -1423,7 +1508,8 @@ local function lead_inside(obs, foes)
   end
   if pack and not with_him and (not fetching or walker) and (memory.boss_wait or 0) < 720 then
     for _, u in ipairs(obs.units) do
-      if is_boss(u.entry) and u.hostile and not u.dead and (u.distance < 80 or field.gap(u, pack[1]) < 80) then
+      -- One a floor below or above is no matter (Golemagg, 25 yards under the way to Sulfuron).
+      if is_boss(u.entry) and u.hostile and not u.dead and math.abs((u.z or obs.z) - obs.z) < 18 and (u.distance < 80 or field.gap(u, pack[1]) < 80) then
         memory.boss_wait = (memory.boss_wait or 0) + 1
         if memory.boss_wait % 80 == 1 then say(obs, string.format("%s is %.0f yards off: the next pack waits", u.name or "a boss", u.distance)) end
         stand(obs)
