@@ -99,4 +99,9 @@ local function flank(t, foe)
 end
 p = run(8, { "Frostbolt" }, { casts = { Frostbolt = 2.5 }, under = 1, friends = flank, memory = { pressed_on = "other" }, ticks = 1 })
 expect(p == "face other", "our cast at a player come round to our side: face it", p)
+-- Near the edge of a 30 yd reach (past 24), on the move: a long cast only if it is coming at us.
+p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 26, side = 0.3, ticks = 8 })
+expect(not p:find("Lightning Bolt", 1, true) and p:find("Shock", 1, true), "a player at 26 of 30 yd moving across: shocks, no Lightning Bolt", p)
+p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 28, away = -0.5, ticks = 8 })
+expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player at 28 yd coming at us: Lightning Bolt", p)
 if bad > 0 then error("failed: " .. bad) end

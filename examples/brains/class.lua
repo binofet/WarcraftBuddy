@@ -317,7 +317,7 @@ local function begin(o, e)
   if memory.dist_tick ~= o.tick then
     memory.dist_was, memory.dist_now, memory.dist_tick = memory.dist_tick == o.tick - 1 and memory.dist_now or {}, {}, o.tick
     for _, u in ipairs(o.units) do
-      if u.is_player and u.hostile then memory.dist_now[u.guid] = u.distance end
+      if u.is_player then memory.dist_now[u.guid] = u.distance end
     end
     -- Where every moving player was last tick, to tell where it will be.
     memory.pos_was, memory.pos_now = memory.pos_tick == o.tick - 1 and memory.pos_now or {}, {}
@@ -499,6 +499,15 @@ function c.cast(name, target, opts)
     local was = memory.dist_was and memory.dist_was[unit.guid]
     local reach = math.max(f.range, 5) - 0.5
     if was and unit.distance > was + 0.2 and unit.distance + 5 * f.cast_time > reach then return false end
+  end
+  -- A long cast at a player on the move near the edge of reach and not
+  -- coming our way: a step or two more and it lands out of range (wsg, 22
+  -- Dec 22:46-23:01: 11 casts refused 97 after they started, most at targets
+  -- that began to run after the press).
+  if unit and unit.is_player and unit.moving and f.cast_time >= 1.5 then
+    local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5)
+    local was = memory.dist_was and memory.dist_was[unit.guid]
+    if unit.distance > 0.8 * reach and not (was and unit.distance < was - 0.1) then return false end
   end
   -- Where any player on the move will be when the cast ends, at the pace it
   -- went last tick (wsg, 22 Dec 22:18-22:33: casts and heals pressed at 16-33
