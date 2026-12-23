@@ -451,6 +451,28 @@ local function to_town(obs, hub)
   return walk(obs, hub, 25)
 end
 
+-- Never without water (Joel): how much drink a mana user should carry, more
+-- the farther its next goal lies from the nearest town (a vendor), and the
+-- floor handed to errands.lua (errands.drink_floor) to buy up to.
+local MANA = { [2] = true, [3] = true, [5] = true, [7] = true, [8] = true, [9] = true, [11] = true }
+local function drink_floor(obs, side)
+  if not MANA[obs.class] then return 0 end
+  local q = memory.quest or {}
+  local goal = q.goal or q.graze
+  local far = 0
+  if goal and goal.map == obs.map then
+    local least
+    for _, hub in ipairs(side.hubs or {}) do
+      if hub.map == obs.map then
+        local d = math.sqrt((hub.x - goal.x) ^ 2 + (hub.y - goal.y) ^ 2)
+        if not least or d < least then least = d end
+      end
+    end
+    far = least or 0
+  end
+  return math.min(6 + math.floor(far / 100), 20)
+end
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -824,6 +846,7 @@ end
 function M.decide(obs, side)
   local s = store()
   M.side = side
+  include("errands").drink_floor = drink_floor(obs, side)
   quest.home = side.home
   if not s.wear then                             -- Nothing known of the gear yet: have it seen to.
     s.wear = true
