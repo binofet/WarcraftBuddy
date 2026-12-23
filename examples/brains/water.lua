@@ -230,9 +230,21 @@ end
 -- someone was turned away lately.
 local function conjure(obs)
   local id = known("Conjure Water")
-  if not id or obs.free_slots <= 2 or pending(obs) then return false end
+  if not id then return false end
+  -- Our own conjuring under way: hold still until it lands, or the next walk
+  -- breaks it (wsg, 22 Dec: 13 of 57 interrupted casts were Conjure Water).
+  local last = obs.presses[1]
+  if (obs.casting_spell and obs.casting_spell == id) or
+     (last and last.spell == id and (last.stage == "sent" or last.stage == "started") and (last.age or 0) < 4) then return true end
+  if obs.free_slots <= 2 or pending(obs) then return false end
+  -- Not from the saddle (64), and not inside the global cooldown of the
+  -- class's last press (67): both refused on wsg, 22 Dec.
+  if wb.mounted and wb.mounted() then return false end
+  if memory.pressed and obs.tick >= memory.pressed and obs.tick - memory.pressed < 7 then return false end
   local wanted = memory.water_wanted and obs.tick >= memory.water_wanted and obs.tick - memory.water_wanted < 1200
-  if conjured(obs) >= M.need(obs) * (wanted and 1.5 or 1) then return false end
+  local enough = M.need(obs) * (wanted and 1.5 or 1)
+  if BATTLEGROUND[obs.map] then enough = 10 end   -- in a match, only when nearly out: three seconds standing is dear there
+  if conjured(obs) >= enough then return false end
   local at = memory.conjured_at
   if at and obs.tick >= at and obs.tick - at < 8 then return false end
   local f = wb.spell(id)
