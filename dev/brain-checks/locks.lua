@@ -127,4 +127,23 @@ expect(memory.stop == 6 and memory.run.down[9319] == true, "after a restart insi
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 expect(said_has("taken up after a restart at stop 6") ~= nil, "and it says so", table.concat(said, " | "))
 
+
+-- 4. The warrior's ghost above Blackrock Mountain's portal, the way down ending
+-- where it stands (22:55): after three minutes no nearer, the spirit healer.
+fresh("Joel") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke = "used"
+local healer_walk = 0
+wb.spawns = function(e) if e == 6491 then return { { x = -6863, y = -1537, z = 242 } } end return {} end
+wb.move_to = function(x, y) if x == -6863 then healer_walk = healer_walk + 1 end moves[#moves + 1] = { x = x, y = y } return true end
+for tick = 1, 800 do
+  local o = body(tick, -7189.3, -960.0, 0)
+  o.z, o.class, o.ghost, o.dead = 251.3, 1, true, true
+  o.corpse = { x = -7178.8, y = -970.0, z = 246.6, same_map = true, distance = 15, wait = 0 }
+  decide(o)
+end
+expect(said_has("to the spirit healer") ~= nil and healer_walk > 0, "a ghost three minutes no nearer goes to the spirit healer",
+       table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

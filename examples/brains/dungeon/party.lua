@@ -118,6 +118,34 @@ local function recover(obs)
     if (not fighting and waited > 12) or waited > 240 then wb.release() end
     return
   end
+  -- The way to the body ends short (Blackrock Depths, 22:55: the ground maps
+  -- do not join Blackrock Mountain's upper floor to the portal below, and the
+  -- ghost stood 32 yards off and 76 above it, for good): the spirit healer.
+  local died = memory.died
+  if died.healer then
+    for _, unit in ipairs(obs.units) do
+      if unit.spirit_healer then
+        if unit.distance > 4 then
+          if not obs.moving then wb.approach(unit.guid, 3) end
+        elseif obs.tick - (died.asked or -99) > 20 then
+          died.asked = obs.tick
+          wb.spirit_healer(unit.guid)
+        end
+        return
+      end
+    end
+    local spot = wb.spawns and (wb.spawns(6491, 1) or {})[1]   -- a spirit healer
+    if spot and not obs.moving then wb.move_to(spot.x, spot.y, spot.z) end
+    return
+  end
+  local aim = obs.corpse and obs.corpse.same_map and obs.corpse or here.outside.door
+  local gap = field.gap(obs, aim)
+  if not died.best or gap < died.best - 2 or obs.tick < (died.best_at or 0) then died.best, died.best_at = gap, obs.tick end
+  if obs.tick - died.best_at > 720 then
+    died.healer = obs.tick
+    say(obs, string.format("no nearer the body in three minutes (%.0f yards): to the spirit healer", gap))
+    return
+  end
   -- A body inside is shown to us as lying at the door, sometimes on the ground
   -- above it. If one there cannot be taken back, it is inside.
   local tries = memory.died.tries or 0
