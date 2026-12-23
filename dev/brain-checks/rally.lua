@@ -14,7 +14,8 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
 -- Each character: its own memory, kept table and name; one rally module each (as in separate processes).
-local kept, chars, queue, said = {}, {}, {}, {}
+local kept, shared, chars, queue, said = {}, {}, {}, {}, {}
+local big_reads = 0
 local none = function() end
 local function make(name, race, level, x, y, defends)
   local c = { name = name, memory = {}, race = race, level = level, x = x, y = y }
@@ -32,7 +33,9 @@ local function enter(c)
     log = function(t) said[#said + 1] = c.name .. ": " .. t end,
     tell = function(peer, text) queue[#queue + 1] = { from = c.name, to = peer, text = text } return true end,
     keep = function(t) kept[c.name] = t return true end,
-    kept = function(n) local t = kept[n or c.name] or {} local copy = {} for k, v in pairs(t) do copy[k] = v end return copy end,
+    kept = function(n) if n then big_reads = big_reads + 1 end local t = kept[n or c.name] or {} local copy = {} for k, v in pairs(t) do copy[k] = v end return copy end,
+    keep_shared = function(t) shared[c.name] = t return true end,
+    kept_shared = function(n) local t = shared[n or c.name] or {} local copy = {} for k, v in pairs(t) do copy[k] = v end return copy end,
     kept_list = function() local l = {} for n in pairs(kept) do l[#l + 1] = n end return l end,
     is_ours = function() return true end,
   }, { __index = function() return none end })
@@ -76,7 +79,9 @@ for t = -10, -1 do
   end
 end
 deliver()
-expect(most == 1, "the others' kept tables are read one a tick", most)
+expect(most <= 1, "the others' kept tables are read one a tick", most)
+expect(big_reads == 0 and shared.victim and shared.victim.rally and kept.victim.rally,
+       "published in the small shared file (and the big one); read from the small one", big_reads)
 
 -- Two enemy players on the victim: it calls.
 local gankers = { { guid = "g1", is_player = true, hostile = true, targeting_me = true, dead = false, level = 31, x = 2, y = 0, distance = 2 },
