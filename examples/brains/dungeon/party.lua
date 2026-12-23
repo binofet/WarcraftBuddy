@@ -1017,13 +1017,24 @@ local function skipped(obs)
     local s = memory.skip and memory.skip[unit.guid]
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
-    return s ~= nil and obs.tick >= s.tick and obs.tick - s.tick < 120 and unit.distance > s.distance * 0.6 or behind_door(obs, unit)
+    if type(s) == "table" and s.long and obs.tick >= s.tick and obs.tick - s.tick < 2400 then return true end
+    return type(s) == "table" and obs.tick >= s.tick and obs.tick - s.tick < 120 and unit.distance > s.distance * 0.6 or behind_door(obs, unit)
   end
 end
 
-local function skip(obs, unit)
+-- One we set out to pull and could not reach is left half a minute; the
+-- third time, ten minutes, and each time it is said. (dgh in Shadowfang Keep,
+-- 2026-12-23 12:36-13:30: two Shadowfang Moonwalkers in turn, 25 seconds'
+-- walk at each, 30 seconds left alone, for fifty-four minutes, not a line.)
+-- An entry kept before this (no count) counts as none.
+local function skip(obs, unit, why)
   memory.skip = memory.skip or {}
-  memory.skip[unit.guid] = { tick = obs.tick, distance = unit.distance }
+  local was = memory.skip[unit.guid]
+  local n = (type(was) == "table" and tonumber(was.n) or 0) + 1
+  memory.skip[unit.guid] = { tick = obs.tick, distance = unit.distance, n = n, long = n >= 3 }
+  count("skips")
+  say(obs, string.format("not pulling %s (%s), %d time%s%s", unit.name or unit.entry, why or "?", n, n == 1 and "" or "s",
+                         n >= 3 and ": left alone ten minutes" or ""))
 end
 
 -- Kept across a restart, which `memory` is not: the stop we are at and the
@@ -1964,18 +1975,18 @@ local function clear(obs, foes, goal)
   if memory.phase == "pull" then
     local unit = find(obs.units, memory.pulling)
     if not unit or unit.dead or obs.tick - memory.since > 100 then
-      if unit then skip(obs, unit) end
+      if unit and not unit.dead then skip(obs, unit, "not reached in 25 s") end
       return set_phase(obs, "ready")
     end
     if behind_door(obs, unit) or obs.moving and obs.move_remaining > unit.distance * 1.8 + 20 then   -- the long way round: not this one
       wb.stop()
-      skip(obs, unit)
+      skip(obs, unit, behind_door(obs, unit) and "behind a door" or "the long way round")
       return set_phase(obs, "ready")
     end
     if unit.distance < 6 then return tank.fight(obs, unit) or combat.fight(obs, unit) end
     if not obs.moving then
       local ok, why = wb.approach(unit.guid, 3)
-      if not ok and why and not string.find(why, "planning") then skip(obs, unit) return set_phase(obs, "ready") end
+      if not ok and why and not string.find(why, "planning") then skip(obs, unit, why) return set_phase(obs, "ready") end
     end
     return
   end
