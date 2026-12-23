@@ -809,6 +809,26 @@ do
   against("Malmir", 5, -847, "m1", 1, 8)
   expect(done("cast", "Dispel Magic"), "a priest takes his magic off him")
   auras[boss] = nil
+  -- One of the other tanks keeps out; a blade goes out hurt and in again healed.
+  new("Paxdan", 2, {})
+  members[#members + 1] = { guid = "m6", name = "Vendan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1002, y = -874, z = -180 }
+  m = against("Paxdan", 2, -872, "m1", 1, 6)
+  expect(m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 31 ^ 2, "a tank too many keeps out of his bursts", m and m[1] .. " " .. m[2])
+  new("Malbel", 1, {})
+  local hp = 4000
+  local was = look
+  look = function(t, c, more) more.health = hp more.max_health = 4000 return was(t, c, more) end
+  expect(not against("Malbel", 1, -872, "m1", 1, 6) and struck > 0, "a blade in health strikes him", struck)
+  hp = 2000
+  expect(against("Malbel", 1, -872, "m1", 7, 12) and struck == 0, "hurt, it goes out", struck)
+  hp = 3000
+  against("Malbel", 1, -842, "m1", 40, 46)
+  expect(struck == 0, "and stays out until healed", struck)
+  hp = 3900
+  against("Malbel", 1, -842, "m1", 47, 52)
+  expect(struck > 0, "then in again", struck)
+  look = was
+  auras[boss] = nil
 end
 
 -- Geddon walks about: told where, no trash while he is near, taken when he comes by.

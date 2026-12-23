@@ -827,16 +827,30 @@ local function strip(obs, foes)
 end
 -- One whose bursts reach far (Shazzrah): spells and healing from beyond them.
 local BLADES = { [1] = true, [4] = true }
-local function wide(obs, foes, tanks)
+-- (13:32: 800 to 1,700 to each near him every 4.6 seconds, on eight tanks and
+-- all the blades.) His tank and the second stay; the other tanks keep out; blades
+-- go out at six tenths of their health and in again at nine.
+local function wide(obs, foes, orders)
   local boss, s = alone_with(foes)
-  if not boss or not s.wide or role == "tank" or BLADES[obs.class] or role ~= "healer" and obs.class == 7 then return false end
+  if not boss or not s.wide then return false end
+  local waits = false
+  if role == "tank" then
+    local holder = orders.holds and orders.holds[boss.guid]
+    if boss.target == obs.guid or holder == me or not holder or second(obs, holder) == me then return false end
+    waits = true
+  elseif BLADES[obs.class] or role ~= "healer" and obs.class == 7 then
+    local hp = obs.health / math.max(obs.max_health, 1)
+    if hp < 0.6 then memory.dip = true elseif hp > 0.9 then memory.dip = nil end
+    if not memory.dip then return false end
+    waits = true
+  end
   local dx, dy = obs.x - boss.x, obs.y - boss.y
   local d = math.sqrt(dx * dx + dy * dy)
   local w = memory.wide
   if w and (obs.tick < w.tick or obs.tick - w.tick > 24) then w = nil memory.wide = nil end
-  if w and (near(obs, w, 3) or d > s.wide + 1) then memory.wide = nil stand(obs) return false end
+  if w and (near(obs, w, 3) or d > s.wide + 1) then memory.wide = nil stand(obs) return waits end
   if not w then
-    if d >= s.wide - 1 then return false end
+    if d >= s.wide - 1 then return waits end
     local angle = d < 1 and place_in(data.members, me) or math.atan2(dy, dx) + (place_in(data.members, me) % 3 - 1) * 0.35
     w = { x = boss.x + (s.wide + 2) * math.cos(angle), y = boss.y + (s.wide + 2) * math.sin(angle), z = obs.z, tick = obs.tick }
     memory.wide = w
@@ -849,7 +863,7 @@ end
 
 local function fight(obs, foes, orders)
   if clear_off(obs, foes) then return true end
-  if orders.phase == "fight" and (strip(obs, foes) or wide(obs, foes)) then return true end
+  if orders.phase == "fight" and (strip(obs, foes) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
