@@ -796,11 +796,15 @@ static void test_lua_brain() {
       function on_input(text)
         if text == "keep" then
           wb.keep({deaths = 3, danger = {["12:34"] = 1.5, [7] = "a \"quoted\"\n line"}, alive = true, skip = function() end})
+          wb.keep_shared({role = "soldier", at = {1, 2}})
+          assert(not pcall(wb.keep_shared, {big = string.rep("x", 9000)}))   -- Small on purpose.
         elseif text == "check" then
           local k = wb.kept()
           assert(k.deaths == 3 and k.danger["12:34"] == 1.5 and k.danger[7] == "a \"quoted\"\n line" and k.alive == true and k.skip == nil)
           assert(next(wb.kept("Nobody")) == nil and next(wb.kept("../x")) == nil)
           assert(wb.kept("Keeper").deaths == 3 and wb.played() == nil)
+          assert(wb.kept_shared().role == "soldier" and wb.kept_shared("Keeper").at[2] == 2 and wb.kept_shared("Keeper").deaths == nil)
+          assert(next(wb.kept_shared("Nobody")) == nil and wb.kept().role == nil)
           local bolt = wb.recipe(3915)   -- Tailoring: Brown Linen Shirt, from linen cloth and thread.
           if bolt then assert(bolt.skill == 197 and bolt.makes == 4344 and #bolt.reagents == 2 and bolt.reagents[1].item == 2996 and bolt.colour == nil) end
           assert(wb.recipe(133) == nil)
