@@ -88,4 +88,23 @@ memory.stats.idle, memory.quest = 0, {}
 o.tick = 5000 life.escape(o)
 o.tick, memory.stats.idle = 5000 + 2401, 300
 expect(life.escape(o) == false and not used, "on one spot but busy: stays")
+-- Not on watch, answering a call, resting at the inn, or by the hearth's home.
+local function idle_ten(prep)
+  life = setup()
+  used = nil
+  wb.use_item = function(g) used = g end
+  wb.cooldown = function() return 0 end
+  memory.stats.idle, memory.quest = 0, {}
+  prep()
+  local q = { tick = 9000, map = 1, x = 2427, y = -2955, z = 123, items = { { entry = 6948, guid = "hs" } }, in_combat = false, moving = false }
+  life.escape(q)
+  q.tick, memory.stats.idle = 9000 + 2401, 2000
+  life.escape(q)
+  return used
+end
+expect(not idle_ten(function() memory.rally = {} include("rally").watching = true end), "on watch: stays")
+expect(not idle_ten(function() memory.rally = { defending = true } end), "answering a call: stays")
+expect(not idle_ten(function() memory.resting = true end), "resting at the inn: stays")
+expect(not idle_ten(function() wb.home = function() return 1, 2450, -2950 end end), "by the hearth's home: stays")
+expect(idle_ten(function() wb.home = function() return 1, 0, 0 end end) == "hs", "home far off: the hearthstone")
 if bad > 0 then error(bad .. " wrong") end
