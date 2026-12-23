@@ -89,12 +89,13 @@ expect(sleeper_with(nil) == nil, "an ordinary pull: two in, nobody put to sleep 
 
 -- 3. The healer: a mana potion at 18%, the call at 12%.
 local POT = { guid = "4000000000000099", entry = 3385 }
-local function healer(share, answer, ticks)
+local function healer(share, answer, ticks, left)
   base("Degmir", {
     items = function() return { POT } end,
     item = function(e) return e == 3385 and { class = 0, subclass = 1, use_spell = 437, required_level = 0 } or nil end,
     spell = function(id) return id == 437 and { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 455, 0, 0 } } or nil end,
   })
+  memory.mana_pot = left
   local LEAD = "000000000000015B"
   local presses = {}
   for tick = 1, ticks or 6 do
@@ -116,6 +117,10 @@ local function healer(share, answer, ticks)
     end
   end
 end
+-- A reload from #279 leaves a tick number where the potion's table goes.
+-- A reload from #279 leaves a tick number where the potion's table goes.
+local ok, err = pcall(healer, 0.30, nil, 6, 1234)
+expect(ok and used[1] == POT.guid, "a number left in memory.mana_pot by #279 does not break the healer", err)
 healer(0.40)
 local early = false
 for _, t in ipairs(told) do if string.find(t, "oom", 1, true) then early = true end end
