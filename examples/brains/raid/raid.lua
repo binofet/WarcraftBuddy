@@ -927,9 +927,26 @@ end
 -- 32 to 33.6. The class files walk in to 22 to cast, and this sent them out
 -- again: a mage cast 3% of its last minute and stood in the bursts (13:57).
 -- "Out of range" (97) from there: a yard nearer.
+-- One whose spells carry farther (a hunter, a mage with Arctic Reach) stands a
+-- yard inside the shortest of them, at 35.5 at most: never hit.
 local EDGE = 32.7
+local MAIN = { [3] = { "Steady Shot", "Explosive Shot", "Arcane Shot", "Serpent Sting" }, [8] = { "Frostbolt" },
+               [9] = { "Shadow Bolt", "Corruption", "Haunt", "Unstable Affliction" } }
+local function reach_of(class)
+  local least
+  for _, name in ipairs(MAIN[class] or {}) do
+    local id = camp.known(name)
+    local f = id and wb.spell(id)
+    if f and (f.range or 0) > 0 then least = math.min(least or f.range, f.range) end
+  end
+  return math.min(math.max((least or 30) - 1, EDGE), 35.5)
+end
 band = function(obs, boss, d, angle)
-  local edge = memory.edge or EDGE
+  local edge = memory.edge
+  if not edge then
+    edge = reach_of(obs.class)
+    say(obs, string.format("stands at %.1f yards from him", edge))
+  end
   local seen = memory.edge_seen
   if not seen or obs.tick < seen or obs.tick - seen >= 8 then
     for _, p in ipairs(obs.presses or {}) do
@@ -1042,7 +1059,7 @@ local function fight(obs, foes, orders)
   end
   if memory.going then stand(obs) end
   -- From the band he is in reach: the class files would walk in first.
-  if lone and stop.wide and target.guid == lone.guid and memory.edge and target.distance > 20 and target.distance < 34.5 then target.distance = 21 end
+  if lone and stop.wide and target.guid == lone.guid and memory.edge and target.distance > 20 and target.distance < memory.edge + 1.8 then target.distance = 21 end
   combat.fight(obs, target)
   return true
 end

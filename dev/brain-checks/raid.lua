@@ -791,6 +791,8 @@ do
   end
   local function new(who, class, spells)
     follower(who, class, spells)
+    local spell = wb.spell
+    wb.spell = function(id) local f = spell(id) if NAMES[id] == "Frostbolt" then f.range = 30 end return f end
     include("combat").fight = function() struck = struck + 1 end
     members = { { guid = "m1", name = "Maldan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 25, x = 1000, y = -872, z = -180 },
                 { guid = "m7", name = "Malbel", online = true, in_view = true, health = 4000, max_health = 4000, distance = 25, x = 1002, y = -870, z = -180 } }
@@ -819,6 +821,14 @@ do
   look = was
   local far = w and math.sqrt((w[1] - 1000) ^ 2 + (w[2] + 876) ^ 2)
   expect(far and far > 31.4 and far < 32, "refused for range, a yard in", far)
+  new("Tibtok", 3, { "Steady Shot" })
+  local fact = wb.spell
+  wb.spell = function(id) local f = fact(id) f.range = 35 return f end
+  w = against("Tibtok", 3, -843.2, "m1", 1, 3)
+  wb.spell = fact
+  far = w and math.sqrt((w[1] - 1000) ^ 2 + (w[2] + 876) ^ 2)
+  expect(far and far > 33.8 and far < 34.2, "a hunter stands at its own reach", far)
+  new("Maltok", 8, { "Frostbolt" })
   w = against("Maltok", 8, -830, "m1", 60, 62)
   far = w and math.sqrt((w[1] - 1000) ^ 2 + (w[2] + 876) ^ 2)
   expect(far and far > 31 and far < 34, "from too far it comes into the band, no nearer", far)
