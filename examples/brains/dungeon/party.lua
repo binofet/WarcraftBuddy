@@ -560,6 +560,11 @@ local function member_fight(obs, foes, role, orders)
     return
   end
   if running_away(target) and (obs.class == 1 or obs.class == 4) then return end
+  -- What bites us comes before the leash: a far target with one on us means
+  -- we fight the one on us (dgh, Shadowfang Keep, 2026-12-23 12:15: Ragsyn's
+  -- target was a Moonwalker 31 yards from the tank, a Slavering Worg was on
+  -- him, and the leash had him do nothing until he died, 65 yards out).
+  if on_me and on_me ~= target and lead and lead.x and target.x and field.gap(target, lead) > 25 then target = on_me end
   -- A melee member does not follow its enemy more than 25 yards from the tank:
   -- a Defias that runs keeps us as its target, at any health, and leads us into
   -- the next room. Back to the tank's side, and the enemy comes back with us.

@@ -54,7 +54,7 @@ expect(not said_has("not following"), "10 yards from the tank: fights it", table
 -- A hunter with its pet on a Prisoner 32 yards from the tank: the pet is
 -- called back, the hunter does not open on it, said.
 local follows = 0
-local function hunter(foe_x)
+local function hunter(foe_x, biter)
   said, kept, toward, follows = {}, nil, {}, 0
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({
@@ -85,11 +85,19 @@ local function hunter(foe_x)
                    distance = foe_x + 4, health = 500, max_health = 500, unit_flags = 0 }
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 5, x = 0, y = 0, z = 0,
                    health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+    if biter then
+      -- The tank's target runs far off; a Worg bites us, and the Prisoner is on someone else.
+      o.units[1].target, o.units[1].targeting_me = LEAD, false
+      o.units[4] = { guid = "F130000600000099", entry = 1766, name = "Slavering Worg", hostile = true, dead = false, is_player = false,
+                     health = 900, max_health = 900, x = -6, y = 0, z = 0, distance = 1, unit_flags = 0, target = o.guid, targeting_me = true }
+    end
     memory.now = o.time
     on_message("Degdan", string.format("st fight 36 0.0 0.0 0.0 %s 0.0 0.0 0.0 none 0 0", FOE))
     decide(o)
   end
 end
+hunter(32, true)
+expect(not said_has("not after"), "a Worg on the hunter, the tank's target far off: the hunter fights the Worg", table.concat(said, " | "))
 hunter(32)
 expect(follows >= 1 and said_has("not after Defias Prisoner"), "a pet after a Prisoner 32 yards from the tank is called back, said",
        follows .. " follow | " .. table.concat(said, " | "))
