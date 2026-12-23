@@ -143,11 +143,63 @@ local function item_level(entry)
   return memory.item_levels[entry]
 end
 
+-- What a point of each stat is worth to whom, by the item's own numbers (the
+-- server's stat types), `heal`, `spell` and `ap` from the spells on it while
+-- worn, `armor`, `fire` (resistance) and `dps`. A policy that knows our job sets
+-- memory.job; else the class tells it, where one class does one thing.
+local WORTH = {
+  caster = { [45] = 1, spell = 1, [5] = 0.4, [6] = 0.1, [7] = 0.1, [43] = 0.4, [18] = 0.8, [31] = 0.8, [21] = 0.6, [32] = 0.6, [36] = 0.6, crit = 0.6 },
+  healer = { [45] = 1, heal = 1, [5] = 0.6, [6] = 0.4, [7] = 0.1, [43] = 2, [21] = 0.4, [32] = 0.4, [36] = 0.6, crit = 0.4 },
+  melee = { [4] = 1.6, [3] = 1.4, [38] = 1, ap = 1, [7] = 0.2, [31] = 1.5, [32] = 1.2, [37] = 1.5, [44] = 1, [36] = 1, crit = 1.2, dps = 6 },
+  ranged = { [3] = 2.2, [38] = 1, ap = 1, [7] = 0.2, [5] = 0.2, [31] = 1.2, [32] = 1, [44] = 1, [36] = 1, crit = 1 },
+  tank = { [7] = 1.5, [12] = 1.5, [13] = 1, [14] = 1, [15] = 0.5, [4] = 0.6, [3] = 0.6, [31] = 0.6, [37] = 0.8, ap = 0.2, armor = 0.08, fire = 0.3, dps = 3 },
+}
+local JOB = { [3] = "ranged", [4] = "melee", [8] = "caster", [9] = "caster" }
+local function class_bit(facts, class)
+  return not facts.classes or math.floor(facts.classes / 2 ^ (class - 1)) % 2 == 1
+end
+-- nil: we cannot tell (no job, no stats from this client, or none it names, as
+-- on a green "of the Bear"). 0: made for others (spell power for a warrior).
+local function worth(obs, entry)
+  local job, facts = memory.job or JOB[obs.class], wb.item(entry)
+  local w = job and WORTH[job]
+  if not w or not facts or not facts.stats then return nil end
+  if not class_bit(facts, obs.class) then return 0 end
+  local sum, any, magic, body = 0, false, false, false
+  local function add(kind, n)
+    any = true
+    sum = sum + (w[kind] or 0) * n
+    if kind == 5 or kind == 6 or kind == 43 or kind == 45 or kind == "spell" or kind == "heal" then magic = true end
+    if kind == 3 or kind == 4 or kind == 38 or kind == "ap" or kind == 12 or kind == 13 or kind == 14 then body = true end
+  end
+  for kind, n in pairs(facts.stats) do if n ~= 0 then add(kind, n) end end
+  for _, id in ipairs(facts.worn_spells or {}) do
+    local s = wb.spell and wb.spell(id)
+    for i, aura in ipairs(s and s.auras or {}) do
+      local n = s.points and s.points[i] or 0
+      if aura == 13 then add("spell", n) elseif aura == 135 then add("heal", n)
+      elseif aura == 85 then add(43, n) elseif aura == 99 or aura == 124 then add("ap", n)
+      elseif aura == 189 then add("crit", n) end
+    end
+  end
+  if not any then return nil end
+  local caster = job == "caster" or job == "healer"
+  if caster and body and not magic or not caster and magic and not body then return 0 end
+  if w.armor and facts.class == 4 then sum = sum + (facts.armor or 0) * w.armor end
+  if w.fire and facts.resist then sum = sum + (facts.resist[2] or 0) * w.fire end
+  local shoots = facts.inventory_type == 15 or facts.inventory_type == 26
+  if facts.class == 2 then sum = sum + (facts.dps or 0) * (w.dps or job == "ranged" and shoots and 6 or 0) end
+  return sum
+end
+M.worth = worth
+
 -- Whether a piece in the bags should be worn: its place is empty, or holds
 -- something of a lower item level. Heirlooms report level 1 whatever they are
 -- worth, so one is never taken off. Rings, trinkets and other pieces with two
 -- places only fill an empty one: the server picks the place, and it could
--- take off the better of the two.
+-- take off the better of the two. Where both pieces' stats are known, what they
+-- are worth to us decides instead of the level, and a ring or trinket goes in
+-- the place of the worse one: the slot is then the second value.
 function M.upgrade(obs, item)
   local slots = SLOTS[item.inventory_type or 0]
   -- Not wearable, or a bag already in its slot. The backpack (slots 23 up)
@@ -161,14 +213,27 @@ function M.upgrade(obs, item)
       if other.slot == 15 and other.inventory_type == 17 then two_hander = true end
     end
   end
+  local new_worth = worth(obs, item.entry)
+  if new_worth == 0 then return false end
   for _, slot in ipairs(slots) do
     if not taken[slot] and not (slot == 16 and two_hander) then return true end
   end
-  if #slots > 1 then return false end
+  if #slots > 1 then
+    local low, at
+    for _, slot in ipairs(slots) do
+      if taken[slot].entry == item.entry then return false end         -- most are worn once
+      local v = worth(obs, taken[slot].entry)
+      if v and (not low or v < low) then low, at = v, slot end
+    end
+    if new_worth and low and new_worth > low * 1.03 then return true, at end
+    return false
+  end
   local worn = taken[slots[1]]
   if not worn or worn.quality == 7 then return false end
   -- A two-hander would take off what the other hand holds as well.
   if item.inventory_type == 17 and taken[16] then return false end
+  local old_worth = worth(obs, worn.entry)
+  if new_worth and old_worth then return new_worth > old_worth * 1.03 end
   local new, old = item_level(item.entry), item_level(worn.entry)
   return new ~= nil and old ~= nil and new > old
 end
@@ -176,22 +241,25 @@ end
 -- Puts on what M.upgrade says, green or better, one piece a call. A piece that
 -- stays in the bags was refused: it is tried again after a minute, then four
 -- minutes, then sixteen, and so on.
-local function gear_up(obs)
-  if memory.gear_kept then return false end      -- a policy dresses us itself (raid/raid.lua)
+local function gear_up(obs, least)
+  if memory.gear_kept and not least then return false end      -- a policy dresses us itself (raid/raid.lua)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
   for _, item in ipairs(holdings(obs)) do
-    if not item.worn and item.quality >= 2 and M.upgrade(obs, item) then
+    local better, slot = false, nil
+    if not item.worn and (item.quality or 0) >= (least or 2) then better, slot = M.upgrade(obs, item) end
+    if better then
       local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
       if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then
         memory.tried[item.guid], memory.tries[item.guid] = obs.tick, tries + 1
-        wb.equip(item.guid)
+        if slot then wb.equip(item.guid, slot) else wb.equip(item.guid) end
         return true
       end
     end
   end
   return false
 end
+M.gear_up = gear_up      -- (obs, least quality): put on what was won
 
 -- Group loot rolls. The harness hands each offer to on_roll; the vote waits
 -- for the item's facts and is cast from whatever of ours runs each tick.
@@ -219,6 +287,10 @@ local function wants(obs, entry)
   local facts = wb.item(entry)
   if not facts or not facts.inventory_type then return nil end        -- not described yet
   if (facts.required_level or 0) > obs.level or (facts.inventory_type or 0) == 0 then return false end
+  if not class_bit(facts, obs.class) then return false end
+  -- An epic that names nothing we use (a trinket's own spell): not for an empty place alone.
+  if (facts.quality or 0) >= 4 and facts.stats and facts.classes and facts.classes % 2048 == 2047 and
+     facts.class == 4 and (memory.job or JOB[obs.class]) and not worth(obs, entry) then return false end
   if facts.class == 4 then
     local from = ARMOR[facts.subclass] and ARMOR[facts.subclass][obs.class]
     if facts.subclass == 0 then from = 1 end                           -- rings, necks, trinkets, cloaks

@@ -79,7 +79,39 @@ local function near(obs, p, yards)
 end
 local function find(list, guid) for _, u in ipairs(list) do if u.guid == guid then return u end end end
 
+-- Never a place inside ground that kills (`avoid`): the nearest one outside it.
+local function off_coals(obs, p)
+  for _, c in ipairs(obs.map == here.map and here.avoid or {}) do
+    local dx, dy = p.x - c[1], p.y - c[2]
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d < c[3] + 1 then
+      if d < 0.5 then dx, dy, d = obs.x - c[1], obs.y - c[2], math.max(1, math.sqrt((obs.x - c[1]) ^ 2 + (obs.y - c[2]) ^ 2)) end
+      p = { x = c[1] + dx / d * (c[3] + 2), y = c[2] + dy / d * (c[3] + 2), z = p.z }
+    end
+  end
+  return p
+end
+-- Does the way there keep off it? true, false, or nil while it is being planned.
+local function way_clear(obs, p)
+  if not wb.path or not here.avoid then return true end
+  local way, why = wb.path(p.x, p.y, p.z)
+  if not way then if why and string.find(why, "planning") then return nil end return false, why or "no way" end
+  local ax, ay = obs.x, obs.y
+  for _, q in ipairs(way.points) do
+    local bx, by = q[1] or q.x, q[2] or q.y
+    for _, c in ipairs(here.avoid) do
+      local sx, sy = bx - ax, by - ay
+      local l2 = sx * sx + sy * sy
+      local t = l2 > 0 and math.max(0, math.min(1, ((c[1] - ax) * sx + (c[2] - ay) * sy) / l2)) or 0
+      local off = math.sqrt((ax + sx * t - c[1]) ^ 2 + (ay + sy * t - c[2]) ^ 2)
+      if off < c[3] - 2 then return false, string.format("it passes %.0f yards from the coals", off) end
+    end
+    ax, ay = bx, by
+  end
+  return true
+end
 local function go(obs, p)
+  p = off_coals(obs, p)
   if obs.moving and memory.going == p.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, p.x
@@ -790,12 +822,18 @@ end
 local function dress(obs)
   -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
   if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
+  -- What a boss dropped and we won goes on at once, in here as well (epic; combat.upgrade judges).
+  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and combat.gear_up(obs, 4) then return true end
   if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
   memory.fire_tried = memory.fire_tried or {}
+  local epic = {}                                   -- what a boss dropped is not taken off for it
+  for _, item in ipairs(camp.holdings(obs)) do
+    if item.worn and (item.quality or 0) >= 4 then epic[item.slot] = true end
+  end
   for _, want in ipairs(data.fire_gear) do
     for _, item in ipairs(camp.holdings(obs)) do
       local n = memory.fire_tried[item.guid] or 0
-      if item.entry == want[1] and not item.worn and n < 3 then
+      if item.entry == want[1] and not item.worn and n < 3 and not epic[want[2]] then
         memory.fire_tried[item.guid] = n + 1
         wb.equip(item.guid, want[2])
         return true
@@ -1610,6 +1648,40 @@ local function call_out(obs, stop)
   return speak(obs, npc, t)
 end
 
+-- A chest: walked up to and opened, twice at most; what the server says is told.
+local function chest(obs, stop)
+  local c = memory.chest
+  if not c or obs.tick < c.at then c = { at = obs.tick, tries = 0 } memory.chest = c end
+  if c.used then                                   -- opening: what came of it
+    local l = obs.loot
+    if l and l.stage ~= c.stage and l.stage ~= "opening" and l.stage ~= "taking" then
+      c.stage = l.stage
+      say(obs, string.format("%s: %s%s", stop.name, tostring(l.stage), l.error and ", error " .. tostring(l.error) or ""))
+    end
+    if c.stage == "done" then c.over = true end
+    if obs.tick - c.used < 40 and not c.over then return true end
+    if not c.stage then say(obs, stop.name .. ": no answer in ten seconds") end
+    c.used, c.stage = nil, nil
+  end
+  if c.over or c.tries >= 2 then return false end
+  local best
+  for _, o in ipairs(obs.objects or {}) do
+    if o.type == 3 and (o.x - stop.x) ^ 2 + (o.y - stop.y) ^ 2 < 70 ^ 2 and (not best or o.distance < best.distance) then best = o end
+  end
+  if not best then return false end
+  if best.distance > 4 then
+    if memory.phase ~= "walk" then set_phase(obs, "walk") end
+    if not obs.moving then wb.approach(best.guid, 3) end
+    c.near = (c.near or 0) + 1
+    return c.near < 240
+  end
+  if obs.moving then wb.stop() return true end
+  c.tries, c.used = c.tries + 1, obs.tick
+  say(obs, string.format("opening %s (object %s)", best.name or stop.name, tostring(best.entry)))
+  wb.use_object(best.guid)
+  return true
+end
+
 local function lead_inside(obs, foes)
   local r = memory.run
   if not r.at or r.over then
@@ -1853,11 +1925,27 @@ local function lead_inside(obs, foes)
     set_phase(obs, "ready")
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  if stop.chest and (near(obs, stop, 5) or memory.chest and memory.chest.tries > 0 and near(obs, stop, 25) or memory.chest and memory.chest.near) and chest(obs, stop) then return end
   if near(obs, stop, 9) then
     memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))
     memory.stop = memory.stop + 1
     return
+  end
+  -- To a place beside ground that kills: only by a way that keeps off it.
+  if stop.chest and memory.way ~= "clear" then
+    local ok, why = way_clear(obs, stop)
+    if ok == nil then set_phase(obs, "ready") return stand(obs) end
+    if not ok then
+      if obs.tick - (memory.way_told or -999) > 240 or obs.tick < (memory.way_told or 0) then
+        memory.way_told = obs.tick
+        say(obs, string.format("not going to %s: %s", stop.name, tostring(why)))
+      end
+      set_phase(obs, "ready")
+      return stand(obs)
+    end
+    memory.way = "clear"
+    say(obs, string.format("the way to %s keeps off the coals", stop.name))
   end
   -- A minute standing on the walk: said, so that somebody looks.
   memory.still = obs.moving and 0 or (memory.still or 0) + 1
@@ -2037,6 +2125,10 @@ function decide(obs)
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil
   if memory.aura and not (obs.dead or obs.ghost) and not camp.aura(obs.guid, memory.aura) and camp.press(obs, memory.aura) then return end
+  if wb.avoid and memory.avoiding ~= obs.map then      -- ground no route may cross; again after each load
+    memory.avoiding = obs.map
+    wb.avoid(obs.map == here.map and here.avoid or {})
+  end
   if leading then broadcast(obs) end
   if memory.on_map ~= obs.map then
     memory.on_map, memory.arrived = obs.map, obs.tick
@@ -2055,6 +2147,9 @@ function decide(obs)
   end
   calm(obs)
   memory.gear_kept = visitor or obs.map == here.map
+  -- What we are here for: rolls and upgrades are judged by it (combat.worth).
+  local role = data.role[me]
+  memory.job = role and (role ~= "damage" and role or ({ [1] = "melee", [2] = "melee", [3] = "ranged", [4] = "melee" })[obs.class] or "caster") or nil
   memory.blessed = obs.map == here.map
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end

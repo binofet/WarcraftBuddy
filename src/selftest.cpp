@@ -1249,10 +1249,11 @@ static void test_items_and_quests() {
   // What the server says about an item: enough to sell, wear and use it.
   Names& names = Names::get();
   auto item_packet = [](uint32_t entry, const char* name, uint32_t sell, uint32_t inventory_type,
-                        float low, float high, uint32_t delay, uint32_t spell) {
+                        float low, float high, uint32_t delay, uint32_t spell,
+                        uint32_t trigger = 0, uint32_t classes = 0xffffffff) {
     Writer w;
     w.u32(entry).u32(2).u32(8).u32(0xffffffff).cstr(name).u8(0).u8(0).u8(0).u32(1).u32(1);
-    w.u32(0).u32(0).u32(sell * 5).u32(sell).u32(inventory_type).u32(0xffffffff).u32(0xffffffff);
+    w.u32(0).u32(0).u32(sell * 5).u32(sell).u32(inventory_type).u32(classes).u32(0xffffffff);
     w.u32(2).u32(1);                    // Item level, required level.
     for (int i = 0; i < 7; ++i) w.u32(0);
     w.u32(0).u32(1).u32(0);             // Carry limit, stack size, bag slots.
@@ -1262,7 +1263,7 @@ static void test_items_and_quests() {
     w.u32(7);                           // Armor.
     for (int i = 0; i < 6; ++i) w.u32(0);
     w.u32(delay).u32(0).f32(0);
-    for (int i = 0; i < 5; ++i) w.u32(i == 1 ? spell : 0).u32(0).u32(0).u32(0).u32(0).u32(0);
+    for (int i = 0; i < 5; ++i) w.u32(i == 1 ? spell : 0).u32(i == 1 ? trigger : 0).u32(0).u32(0).u32(0).u32(0);
     w.u32(0).cstr("");
     return w;
   };
@@ -1271,7 +1272,12 @@ static void test_items_and_quests() {
   CHECK(sword && sword->complete && sword->sell_price == 9 && sword->inventory_type == 17 &&
         sword->dps() == 2 && sword->armor == 7 && sword->required_level == 1 && !sword->use_spell);
   CHECK(names.apply_item(item_packet(118, "Minor Healing Potion", 5, 0, 0, 0, 0, 439)) &&
-        names.item(118)->use_spell == 439);
+        names.item(118)->use_spell == 439 && names.item(118)->worn_spells.empty());
+  // A mage's trousers: whose they are, what they add, and the spell power on them while worn.
+  CHECK(names.apply_item(item_packet(16915, "Netherwind Pants", 9, 7, 0, 0, 0, 14798, 1, 128)));
+  const ItemName* pants = names.item(16915);
+  CHECK(pants && pants->complete && pants->classes == 128 && pants->stats.size() == 1 && pants->stats[0].first == 4 &&
+        pants->stats[0].second == 1 && pants->worn_spells == std::vector<uint32_t>{14798} && !pants->use_spell);
   Writer short_item;
   short_item.u32(4865).u32(15).u32(0).u32(0xffffffff).cstr("Ruined Pelt").u8(0).u8(0).u8(0).u32(1).u32(0).u32(0);
   CHECK(names.apply_item(short_item) && names.item(4865)->name == "Ruined Pelt" && !names.item(4865)->complete &&
