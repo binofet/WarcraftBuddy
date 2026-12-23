@@ -280,6 +280,19 @@ local function escape(obs)
     s.stay = st
   end
   local stranded = obs.tick - st.tick > 2400 and memory.stats.idle - st.idle > (obs.tick - st.tick) / 2
+  -- Not on watch, answering a call or resting at the inn (Tirion's
+  -- residents: a watcher stands five quiet minutes at a post, a fight
+  -- resets it, and twice that is ten minutes), nor within 100 yd of the
+  -- hearthstone's home, where it would only spend the cooldown.
+  if stranded then
+    local rally = memory.rally and include("rally")
+    local hm, hx, hy
+    if wb.home then hm, hx, hy = wb.home() end
+    if (rally and rally.watching) or memory.rally and memory.rally.defending or memory.resting or
+       (hm == obs.map and hx and math.sqrt((hx - obs.x) ^ 2 + (hy - obs.y) ^ 2) < 100) then
+      stranded = false
+    end
+  end
   if stranded and not st.said then
     st.said = true
     wb.log("stood ten minutes with nowhere to go: the hearthstone home")
