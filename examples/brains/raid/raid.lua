@@ -981,6 +981,7 @@ local function caught(obs, foes)
   local boss, s = alone_with(foes)
   local was = memory.wide_hp
   memory.wide_hp = boss and s.wide and obs.health or nil
+  if not memory.wide_hp then memory.edge = nil end      -- measured anew in each fight
   if not memory.wide_hp or not was or boss.target == obs.guid or was - obs.health < obs.max_health * 0.1 then return end
   say(obs, string.format("caught %.0f yards from him, %d down", math.sqrt((obs.x - boss.x) ^ 2 + (obs.y - boss.y) ^ 2), was - obs.health))
 end
