@@ -338,7 +338,7 @@ local function mend(obs, orders)
       if not obs.moving then wb.approach(unit.guid, 30) end
       return true
     end
-    if orders and orders.phase == "pull" and hp > 0.5 then return false end   -- healing now would bring the pack to us
+    if orders and orders.phase == "pull" and hp > 0.8 then return false end   -- not for a scratch: healing brings the pack to us
     if hp < 0.7 then return press_one(obs, BIG[obs.class], unit.guid) or true end
     local first = tank_guids(obs)
     -- The third healer looks after the guest while the first tank is well.
@@ -361,7 +361,8 @@ local function specials(obs, foes)
   end
   if obs.class == 5 and camp.known("Fear Ward") then
     local guid = grouped()[data.leader]
-    if guid and not camp.aura(guid, "Fear Ward") and camp.press(obs, "Fear Ward", guid) then return true end
+    local u = guid and allies.find(obs, guid)
+    if u and not u.dead and u.distance < 28 and not camp.aura(guid, "Fear Ward") and camp.press(obs, "Fear Ward", guid) then return true end
   end
   return false
 end
@@ -620,7 +621,21 @@ local function lead(obs, foes)
     elseif obs.tick - memory.since > 2400 then set_phase(obs, "wipe") end
   end
   form(obs)
-  if obs.dead or obs.ghost then return dead(obs) end
+  if obs.dead or obs.ghost then
+    -- A dead leader still says what to hit and when it is over: with nobody
+    -- to say it, 23 stood by while one held the enemy (10:18, Molten Core).
+    if obs.dead and obs.map == here.map and memory.phase ~= "lost" and memory.phase ~= "wipe" then
+      if #foes > 0 then
+        memory.target = kill_order(foes).guid
+        assign(obs, foes)
+        set_phase(obs, "fight")
+      elseif memory.phase == "pull" or memory.phase == "fight" or memory.phase == "walk" then
+        memory.target, memory.holds = nil, nil
+        set_phase(obs, "ready")
+      end
+    end
+    return dead(obs)
+  end
   if memory.phase == "lost" then   -- the last of us up: fight on where we stand, or wait for help
     if #foes > 0 then return hold(obs, foes, {}, tank_guids(obs)) end
     return stand(obs)

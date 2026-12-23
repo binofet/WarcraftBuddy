@@ -110,7 +110,13 @@ expect(memory.target == two.guid, "until it is well below the next", memory.targ
 two.health = 50000
 for tick = 107, 108 do inside(tick, { one, two }, { in_combat = true }) end
 expect(memory.target == one.guid, "then the next", memory.target)
-for tick = 109, 112 do inside(tick, {}, {}) end
+
+-- The leader falls: it still names what to hit, and says when it is over.
+memory.phase, memory.target = "pull", nil
+for tick = 109, 110 do inside(tick, { a }, { dead = true, health = 0 }) end
+expect(memory.phase == "fight" and memory.target == a.guid, "a dead leader still names the target", tostring(memory.phase) .. " " .. tostring(memory.target))
+for tick = 111, 112 do inside(tick, {}, { dead = true, health = 0 }) end
+expect(memory.phase == "ready", "and says when the fight is over", memory.phase)
 
 -- A person plays along: invited, what it holds is left to it, and taken off it when it is nearly dead.
 did = {}
