@@ -133,7 +133,7 @@ expect(nearer.memory.rally.answer == nil and nearer.memory.rally.defending == ni
 for t = 100, 185 do tick = t step(victim) end      -- Nobody on the caller for twenty seconds: its call is over.
 local told = 0
 for _, l in ipairs(said) do
-  if string.find(l, "victim: rally: outcome victim:1 plan=fight attackers=2 coming=2 arrived=1 defenders_dead=0 caller=lived", 1, true) then told = told + 1 end
+  if string.find(l, "victim: rally: outcome victim:1 plan=fight attackers=2 coming=2 arrived=1 arrived_alive=1 defenders_dead=0 caller=lived", 1, true) then told = told + 1 end
 end
 expect(told == 1, "the caller logs one outcome for the call: plan, who came, who arrived, defenders dead, lived", said[#said])
 -- A defender answers at most once in five minutes.
@@ -189,7 +189,7 @@ expect(step(nearer) == true and nearer.memory.rally.answer.hold, "the defender w
 tick = 3020
 step(victim, { dead = true })
 local died = false
-for _, l in ipairs(said) do if string.find(l, "plan=run attackers=3 coming=1 arrived=0 defenders_dead=0 caller=died", 1, true) then died = true end end
+for _, l in ipairs(said) do if string.find(l, "plan=run attackers=3 coming=1 arrived=0 arrived_alive=0 defenders_dead=0 caller=died", 1, true) then died = true end end
 expect(died and victim.memory.rally.run == nil, "the caller dies: outcome died, run cleared", said[#said])
 deliver()
 tick = 3021
@@ -208,6 +208,26 @@ step(nearer)
 step(near, { auras = { { spell = 15007 } } })
 deliver()
 expect(#victim.memory.rally.call.offers == 0, "no offer against an attacker 3 levels over, nor while sick", #victim.memory.rally.call.offers)
+
+-- Calling early: one enemy player, level with us, but health falling fast (6% a second).
+for _, c in pairs(chars) do fresh(c) end
+victim.memory.rally.call, victim.memory.rally.called_at, victim.memory.rally.hp = nil, nil, nil
+nearer.level, near.level = 32, 31
+local one = { { guid = "m1", is_player = true, hostile = true, targeting_me = true, dead = false, level = 30, x = 2, y = 0, distance = 2 } }
+queue = {}
+for t = 6000, 6008 do tick = t step(victim, { units = one, in_combat = true, health = 1000 - (t - 6000) * 15 }) end
+local early = 0
+for _, m in ipairs(queue) do if string.find(m.text, "^rally help") then early = early + 1 end end
+expect(early > 0, "one attacker, but health falling fast: the call goes out early", early)
+-- The only help is 300 yd away (45 s) and the caller has about 15 s left at this rate: run, not fight.
+nearer.x, near.x = 300, 2000
+for _, c in pairs(chars) do if c ~= victim then step(c, c ~= nearer and { health = 300 } or nil) end end
+deliver()
+for t = 6009, 6018 do tick = t step(victim, { units = one, in_combat = true, health = 1000 - (t - 6000) * 15 }) end
+expect(victim.memory.rally.call.plan == "run", "help that cannot get there before the caller falls: plan run", victim.memory.rally.call.plan)
+local why = false
+for _, l in ipairs(said) do if string.find(l, "plan run (nearest 300 yd/45 s, ", 1, true) then why = true end end
+expect(why, "and the call's line says why: the nearest's distance and time, the time left", said[#said])
 
 -- A call made by the code before #190 (memory survives a reload): it ends without an error.
 victim.memory.rally.call = { id = "victim:old", sent = 4000, need = 2, offers = {}, arrived = 0, chosen = { "near" } }
