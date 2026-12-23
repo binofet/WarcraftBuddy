@@ -120,6 +120,9 @@ void Mover::write_info(Writer& w) const {
     w.f32(ride_offset_.x).f32(ride_offset_.y).f32(ride_offset_.z).f32(0);
     w.u32(hooks_.ticks()).u8(0xff);   // Transport time; no seat.
   }
+  // A swimmer states its pitch; the server reads it whenever the flag is set, and drops
+  // the whole packet as malformed without it.
+  if (flags_ & moveflag::kSwimming) w.f32(0);
   w.u32(0);  // Fall time.
   // A falling body states its fall; the server reads these four whenever the flag is set,
   // and drops the whole packet as malformed without them.
