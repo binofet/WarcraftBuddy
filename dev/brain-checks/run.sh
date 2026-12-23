@@ -55,7 +55,7 @@ check "the mage's sheep stays a sheep: one sleeper, never the kill target" "$her
 check "waiting for a pull, ranged and healer stand on the near side" "$here/near_side.lua"
 check "a talk stop: hello, the door option, wait for the door" "$here/talk.lua"
 check "a heal out of sight: four seconds of walking up to the tank" "$here/heal_sight.lua"
-check "melee members never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
+check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
