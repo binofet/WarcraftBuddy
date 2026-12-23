@@ -1,0 +1,153 @@
+-- The tank's part for the classes dungeon/party.lua has no buttons for: a
+-- druid in bear form and a paladin with Righteous Fury. A warrior's stays in
+-- party.lua. Spells by name; one not known is passed over, so a druid
+-- without a bear form falls back to the class file.
+--
+--   local tank = include("raid/tank")
+--   if tank.fight(obs, target) then return end   -- true: it used the tick
+--   tank.rest(obs)                                -- out of a fight: leave the bear, to drink and mend
+local camp = include("dungeon/camp")
+local M = {}
+
+local DRUID, PALADIN = 11, 2
+local BEARS = { "Dire Bear Form", "Bear Form" }
+
+-- A press by name, unless it is still cooling down: half of a warrior's
+-- presses came back "not ready" (Gardan, 09:23). The server does not always
+-- say what is left, so our own launches are remembered, and the second and a
+-- half all abilities share, but for these:
+local FREE = { ["Taunt"] = true, ["Shield Block"] = true, ["Last Stand"] = true, ["Shield Wall"] = true, ["Growl"] = true, ["Hand of Reckoning"] = true,
+  ["Maul"] = true, ["Heroic Strike"] = true, ["Barkskin"] = true, ["Survival Instincts"] = true, ["Frenzied Regeneration"] = true }
+local function press(obs, name, guid)
+  local id = camp.known(name)
+  if not id or (wb.cooldown and wb.cooldown(id) or 0) > 0 then return false end
+  local seen = memory.launched
+  if not seen or obs.tick < seen.tick then seen = { tick = obs.tick, at = {} } memory.launched = seen end
+  if seen.tick ~= obs.tick or not seen.read then
+    seen.tick, seen.read = obs.tick, true
+    for _, p in ipairs(obs.presses) do
+      if p.stage == "launched" and p.spell and p.age then
+        local at = obs.tick - math.floor(p.age * 4)
+        seen.at[p.spell] = math.max(seen.at[p.spell] or at, at)
+        local f = wb.spell(p.spell)
+        if f and not FREE[f.name] then seen.shared = math.max(seen.shared or at, at) end
+      end
+    end
+  end
+  if not FREE[name] and seen.shared and obs.tick - seen.shared < 6 then return false end
+  local at, wait = seen.at[id], (wb.spell(id) or {}).cooldown or 0
+  if at and wait > 1.5 and obs.tick - at < wait * 4 then return false end
+  return camp.press(obs, name, guid)
+end
+
+local function bear(obs)
+  for _, name in ipairs(BEARS) do
+    local a = camp.aura(obs.guid, name)
+    if a then return a end
+  end
+end
+
+-- How many enemies stand close enough for a blow at everything around.
+local function close(obs, yards)
+  local n = 0
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.distance < yards and u.target and (tonumber(u.target, 16) or 0) ~= 0 then n = n + 1 end
+  end
+  return n
+end
+
+local function close_in(obs, target)
+  if obs.attack_target ~= target.guid then wb.attack(target.guid) end
+  if target.distance > 4.5 then
+    if not obs.moving then wb.approach(target.guid, 2.5) end
+  elseif not obs.moving and math.abs(target.bearing or 0) > 0.3 then
+    wb.face_unit(target.guid)
+  end
+end
+
+-- The server refuses the bear from inside another form (reason 68: Sevdan,
+-- 08:52, 34 refusals in Moonkin Form, and the healer and she died): the other
+-- form goes first, the bear on the next tick.
+local OTHERS = { "Moonkin Form", "Travel Form", "Cat Form", "Aquatic Form" }
+local function as_bear(obs, target)
+  if not bear(obs) and (camp.known(BEARS[1]) or camp.known(BEARS[2])) then
+    for _, name in ipairs(OTHERS) do
+      local a = camp.aura(obs.guid, name)
+      if a and wb.cancel_aura then
+        wb.cancel_aura(a.spell)
+        close_in(obs, target)
+        return true
+      end
+    end
+  end
+  if not bear(obs) then
+    for _, name in ipairs(BEARS) do
+      if camp.known(name) then
+        press(obs, name)
+        close_in(obs, target)
+        return true
+      end
+    end
+    return false
+  end
+  close_in(obs, target)
+  if target.target ~= obs.guid and target.distance < 28 and press(obs, "Growl", target.guid) then return true end
+  if target.target ~= obs.guid and press(obs, "Faerie Fire (Feral)", target.guid) then return true end
+  if obs.health < obs.max_health * 0.35 and (press(obs, "Survival Instincts") or press(obs, "Barkskin") or press(obs, "Frenzied Regeneration")) then return true end
+  if target.distance > 5 then return true end
+  if close(obs, 8) >= 2 and (press(obs, "Demoralizing Roar") or press(obs, "Swipe (Bear)") or press(obs, "Swipe")) then return true end
+  if press(obs, "Mangle (Bear)", target.guid) or press(obs, "Maul", target.guid) or press(obs, "Swipe (Bear)") then return true end
+  return true
+end
+
+local function as_paladin(obs, target)
+  if camp.known("Righteous Fury") and not camp.aura(obs.guid, "Righteous Fury") and press(obs, "Righteous Fury") then return true end
+  if target.target ~= obs.guid and target.distance < 28 and press(obs, "Hand of Reckoning", target.guid) then return true end
+  if target.distance > 6 and target.distance < 28 and press(obs, "Avenger's Shield", target.guid) then return true end
+  if obs.health < obs.max_health * 0.3 and press(obs, "Divine Protection") then return true end
+  if target.target == obs.guid and target.distance < 8 and not camp.aura(obs.guid, "Holy Shield") and press(obs, "Holy Shield") then return true end
+  if target.distance < 5 and press(obs, "Hammer of the Righteous", target.guid) then return true end
+  if close(obs, 8) >= 2 and obs.power > obs.max_power * 0.3 and press(obs, "Consecration") then return true end
+  return false   -- the rest is the class file's
+end
+
+function M.fight(obs, target)
+  if obs.class == DRUID then return as_bear(obs, target) end
+  if obs.class == PALADIN then return as_paladin(obs, target) end
+  return false
+end
+
+-- A warrior's, for the raid (party.lua has its own): stance, taunt, the
+-- shield up while something hits us, then threat with every point of rage.
+local function as_warrior(obs, target)
+  if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and press(obs, "Defensive Stance") then return true end
+  close_in(obs, target)
+  if target.target ~= obs.guid and target.distance < 5 and press(obs, "Taunt", target.guid) then return true end
+  if obs.health < obs.max_health * 0.35 and press(obs, "Last Stand") then return true end
+  if obs.health < obs.max_health * 0.25 and press(obs, "Shield Wall") then return true end
+  if target.distance > 5 then return true end
+  if target.target == obs.guid and press(obs, "Shield Block") then return true end
+  if close(obs, 8) >= 2 and press(obs, "Shockwave", target.guid) then return true end
+  if press(obs, "Shield Slam", target.guid) or press(obs, "Revenge", target.guid) then return true end
+  if close(obs, 8) >= 3 and press(obs, "Thunder Clap") then return true end
+  if not camp.aura(target.guid, "Demoralizing Shout") and press(obs, "Demoralizing Shout") then return true end
+  if press(obs, "Concussion Blow", target.guid) or press(obs, "Devastate", target.guid) or press(obs, "Sunder Armor", target.guid) then return true end
+  if obs.power >= 500 then press(obs, "Heroic Strike", target.guid) end
+  return true
+end
+
+-- For the raid: true when it used the tick, whatever the class.
+function M.raid(obs, target)
+  if obs.class == 1 and camp.known("Defensive Stance") then return as_warrior(obs, target) end
+  return M.fight(obs, target)
+end
+
+function M.rest(obs)
+  if obs.class ~= DRUID or obs.in_combat or not wb.cancel_aura then return false end
+  local a = bear(obs)
+  if not a then return false end
+  wb.cancel_aura(a.spell)
+  return true
+end
+
+return M

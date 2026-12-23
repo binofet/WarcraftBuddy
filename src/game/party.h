@@ -11,6 +11,9 @@ struct PartyMember {
   uint64_t guid = 0;
   std::string name;
   bool online = false;
+  uint8_t subgroup = 0;   // 0-7 in a raid.
+  uint8_t flags = 0;      // 1 assistant, 2 main tank, 4 main assist.
+  uint16_t zone = 0;      // From member stats: the area id, 0 until sent.
   // From SMSG_PARTY_MEMBER_STATS, which the server sends for members too far
   // away to be in view. Members in view are read from the world model.
   bool has_stats = false, has_position = false;
@@ -22,12 +25,20 @@ struct PartyMember {
 
 struct Party {
   bool in_group = false;
+  bool raid = false;       // More than five can join, in subgroups.
+  uint8_t subgroup = 0;    // Our own.
+  uint8_t loot_method = 0; // 0 free for all, 1 round robin, 2 master, 3 group, 4 need before greed.
+  uint64_t master_looter = 0;
   uint64_t leader = 0;
   std::vector<PartyMember> members;  // Everyone but this character.
   std::string invite_from;           // A pending invitation, or empty.
 
   void clear() {
     in_group = false;
+    raid = false;
+    subgroup = 0;
+    loot_method = 0;
+    master_looter = 0;
     leader = 0;
     members.clear();
   }

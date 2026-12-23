@@ -1,0 +1,112 @@
+-- raid/tank.lua: a druid takes the bear first, then taunts what is on
+-- another; without the form it leaves the fight to the class file; out of a
+-- fight it leaves the bear. A paladin puts up Righteous Fury, then taunts.
+-- And the raid's parties: eight, whole, nobody in two, druid healers named.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local NAMES, book, auras, cast, cancelled = {}, {}, {}, nil, nil
+local function setup(spells)
+  book, auras, cast, cancelled, NAMES, memory = {}, {}, nil, nil, {}, {}
+  for i, name in ipairs(spells) do NAMES[i] = name book[i] = { id = i, name = name, level = 1 } end
+  for k in pairs(inc) do inc[k] = nil end
+  return include("raid/tank")
+end
+local none = function() end
+wb = setmetatable({
+  name = "Sevdan",
+  spellbook = function() return book end, spell_count = function() return #book + (memory.n or 0) end,
+  spell = function(id) return { name = NAMES[id], cost = 0, cost_percent = 0, power_type = 0, cast_time = 0, range = 30 } end,
+  auras = function() return auras end,
+  cast = function(id) cast = NAMES[id] return true end,
+  cancel_aura = function(id) cancelled = NAMES[id] end,
+}, { __index = function() return none end })
+
+local ME = "0000000000000001"
+local function look(tick, class, target)
+  local foe = { guid = "f130000000000001", hostile = true, dead = false, distance = 3, bearing = 0, target = target }
+  return { tick = tick, time = tick / 4, guid = ME, class = class, health = 100, max_health = 100, power = 900, max_power = 1000, power_type = 1,
+           base_mana = 0, units = { foe }, party = {}, presses = {}, items = {}, in_combat = true, moving = false }, foe
+end
+
+local t = setup({ "Dire Bear Form", "Growl", "Maul" })
+local obs, foe = look(100, 11, "0000000000000002")
+expect(t.fight(obs, foe) and cast == "Dire Bear Form", "a druid tank takes the bear first", cast)
+auras = { { spell = 1 } }
+obs, foe = look(120, 11, "0000000000000002")
+expect(t.fight(obs, foe) and cast == "Growl", "then growls at what is on another", cast)
+obs, foe = look(140, 11, ME)
+expect(t.fight(obs, foe) and cast == "Maul", "and mauls what is on it", cast)
+obs = look(160, 11, ME)
+obs.in_combat = false
+expect(t.rest(obs) and cancelled == "Dire Bear Form", "out of a fight it leaves the bear", cancelled)
+
+t = setup({ "Dire Bear Form", "Moonkin Form" })
+auras = { { spell = 2 } }
+obs, foe = look(100, 11, ME)
+expect(t.fight(obs, foe) and cancelled == "Moonkin Form" and cast == nil, "from another form it leaves that first", tostring(cancelled) .. " " .. tostring(cast))
+auras = {}
+obs, foe = look(101, 11, ME)
+expect(t.fight(obs, foe) and cast == "Dire Bear Form", "and takes the bear on the next tick", cast)
+
+t = setup({ "Wrath" })
+obs, foe = look(100, 11, ME)
+expect(not t.fight(obs, foe), "no bear form known: the class file fights", cast)
+
+t = setup({ "Righteous Fury", "Hand of Reckoning" })
+obs, foe = look(100, 2, "0000000000000002")
+expect(t.fight(obs, foe) and cast == "Righteous Fury", "a paladin tank puts up Righteous Fury", cast)
+auras = { { spell = 1 } }
+obs, foe = look(120, 2, "0000000000000002")
+expect(t.fight(obs, foe) and cast == "Hand of Reckoning", "then takes what is on another", cast)
+obs, foe = look(140, 1, ME)
+expect(not t.fight(obs, foe), "a warrior is left to party.lua")
+
+-- What the tank talents teach is pressed.
+t = setup({ "Righteous Fury", "Holy Shield", "Hammer of the Righteous" })
+auras = { { spell = 1 } }
+obs, foe = look(100, 2, ME)
+expect(t.fight(obs, foe) and cast == "Holy Shield", "hit, a paladin puts up Holy Shield", cast)
+auras = { { spell = 1 }, { spell = 2 } }
+obs, foe = look(120, 2, ME)
+expect(t.fight(obs, foe) and cast == "Hammer of the Righteous", "and hammers", cast)
+t = setup({ "Defensive Stance", "Shield Slam", "Devastate", "Last Stand" })
+auras = { { spell = 1 } }
+obs, foe = look(100, 1, ME)
+expect(t.raid(obs, foe) and cast == "Shield Slam", "a raid's warrior slams with the shield", cast)
+obs, foe = look(102, 1, ME)
+expect(t.raid(obs, foe) and cast == "Devastate", "then devastates", cast)
+obs, foe = look(120, 1, ME)
+obs.health = 30
+expect(t.raid(obs, foe) and cast == "Last Stand", "and near death makes a last stand", cast)
+
+obs, foe = look(140, 1, ME)
+wb.cooldown = function(id) return NAMES[id] == "Shield Slam" and 4 or 0 end
+expect(t.raid(obs, foe) and cast == "Devastate", "what is cooling down is passed over", cast)
+wb.cooldown = nil
+
+obs, foe = look(160, 1, ME)
+obs.presses = { { spell = 3, stage = "launched", age = 0.5 } }
+cast = nil
+expect(t.raid(obs, foe) and cast == nil, "nothing is pressed into the shared second and a half", cast)
+obs, foe = look(170, 1, ME)
+expect(t.raid(obs, foe) and cast == "Shield Slam", "and it goes on after it", cast)
+
+local data = assert(loadfile(BRAINS .. "/dungeon/instances.lua"))()
+local seen, raid, wrong = {}, 0, {}
+local RAID = { maldan = 1, vendan = 1, hoxdan = 1, gardan = 1, tibdan = 1, sevdan = 1, nordan = 1, paxdan = 1 }
+for _, p in ipairs(data.parties) do
+  if RAID[p[1]] then
+    raid = raid + 1
+    if #p ~= 5 or not data.instances[p.instance] then wrong[#wrong + 1] = p[1] end
+  end
+  for _, n in ipairs(p) do if seen[n] then wrong[#wrong + 1] = n .. " twice" end seen[n] = p end
+end
+expect(raid == 8 and #wrong == 0, "eight raid parties of five, nobody in two", raid .. " " .. table.concat(wrong, " "))
+expect(seen.garmir.healer == "garmir" and seen.paxmir.healer == "paxmir", "the druid healers are named")
+if bad > 0 then error("failed: " .. bad) end

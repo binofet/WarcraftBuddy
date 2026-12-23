@@ -57,6 +57,12 @@ local KEEP_OFF = 60           -- routes are bent round this many yards of where 
 local KEEP_OFF_ONCE = 40      -- and this many of where we died once
 local TOO_NEAR = 45           -- a route still this near leads through it: not taken
 local HOT_ABOVE = 4           -- ground whose creatures reach this far over our level is shunned (wb.ground_levels)
+-- Up to level 5, three levels over us is already too far: newcomers of level
+-- 1-2 walking Northshire to Goldshire met level 5-6 Mangy Wolves and Defias
+-- Cutpurses by the road; nineteen died there in half an hour (23 December).
+-- Two was too tight: a level 2 could not get back into Shadowglen past its
+-- level-5 creatures (Henmir), and ground three over was most refusals.
+local function above(level) return (level or 1) <= 5 and 3 or HOT_ABOVE end
 local HOT_RADIUS, HOT_STEP = 75, 75
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
 
@@ -86,7 +92,7 @@ function M.beware(obs, foes)
   for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
   -- Ground of creatures well above us that a route crossed (M.to, judged).
   for _, h in ipairs(s.hot or {}) do
-    if h.map == obs.map and h.level > obs.level + HOT_ABOVE then add(h.x, h.y, HOT_RADIUS) end
+    if h.map == obs.map and h.level > obs.level + above(obs.level) then add(h.x, h.y, HOT_RADIUS) end
   end
   -- Where we died once at this level: worth a bend already, though never refused.
   local falls = memory.quest and memory.quest.falls or {}
@@ -243,7 +249,7 @@ end
 -- the Alterac foothills, which read 35-36, and died there eleven times.
 M.faction = M.faction or "horde"
 
--- The hottest point of a route more than HOT_ABOVE over our level, leaving out
+-- The hottest point of a route more than above(level) over our level, leaving out
 -- the first and last HOT_RADIUS yards (where we are and where we go are the
 -- caller's to judge). Returns x, y, highest; nil when the way is fair.
 local function hottest(obs, points, place)
@@ -257,7 +263,7 @@ local function hottest(obs, points, place)
       local x, y = ax + dx * f, ay + dy * f
       if flat(x, y, obs.x, obs.y) > HOT_RADIUS and flat(x, y, place.x, place.y) > HOT_RADIUS then
         local _, high = wb.ground_levels(obs.map, x, y, M.faction)
-        if high and high > obs.level + HOT_ABOVE and (not worst or high > worst) then worst, wx, wy = high, x, y end
+        if high and high > obs.level + above(obs.level) and (not worst or high > worst) then worst, wx, wy = high, x, y end
       end
       next_at = next_at + HOT_STEP
     end
@@ -291,7 +297,7 @@ local function judge(obs, s, place, z)
   end
   s.hot = s.hot or {}
   for i = #s.hot, 1, -1 do
-    if s.hot[i].map ~= obs.map or s.hot[i].level <= obs.level + HOT_ABOVE then table.remove(s.hot, i) end
+    if s.hot[i].map ~= obs.map or s.hot[i].level <= obs.level + above(obs.level) then table.remove(s.hot, i) end
   end
   if #s.hot >= 16 then table.remove(s.hot, 1) end
   s.hot[#s.hot + 1] = { map = obs.map, x = x, y = y, level = high }
@@ -392,6 +398,22 @@ function M.to(obs, place, within)
     if verdict == "hot" then
       if obs.moving then wb.stop() end
       s.x = nil
+      -- Up to level 5, ringed by ground over us: refused three times in half an
+      -- hour, two minutes apart at least, home by hearthstone. Tuszin (1) rose
+      -- at the Kharanos spirit healer and found every way back to Coldridge
+      -- over level 5-11 ground: thirty minutes, no experience (23 December).
+      if obs.level <= 5 then
+        local h = {}
+        for _, at in ipairs(s.hot_refused or {}) do
+          if obs.tick >= at and obs.tick - at < 7200 then h[#h + 1] = at end
+        end
+        if #h == 0 or obs.tick - h[#h] >= 480 then h[#h + 1] = obs.tick end
+        s.hot_refused = h
+        if #h >= 3 and M.home(obs, string.format("walled in by ground over our level at %.0f %.0f", obs.x, obs.y)) then
+          s.hot_refused = nil
+          return "going"
+        end
+      end
       return "stuck"
     end
     for _ = 1, 3 do
