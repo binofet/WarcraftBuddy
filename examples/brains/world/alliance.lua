@@ -106,6 +106,11 @@ function on_input(text)
     wb.log(r and string.format("route %.0f yd, %d points, partial=%s, nearest point %.0f yd, ends at %.1f %.1f %.1f", r.length, #r.points,
                                tostring(r.partial), near, last and last[1] or 0, last and last[2] or 0, last and last[3] or 0)
            or "route: " .. tostring(why))
+  elseif string.find(text, "^off ") then    -- "off x y z": step off a transport there (a watched ride's far pier).
+    local n = {}
+    for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
+    local ok, why = wb.alight(n[1], n[2], n[3])
+    wb.log(ok and string.format("off the transport at %.1f %.1f %.1f", n[1], n[2], n[3]) or ("cannot step off: " .. tostring(why)))
   else
     error("unknown input: " .. text)
   end
