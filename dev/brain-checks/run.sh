@@ -51,6 +51,7 @@ check "the Lyceum gauntlet: torches from the Flame Keepers, braziers lit, the wa
 check "locked doors: no bare click without the key or the skill" "$here/doors_honest.lua"
 check "mana waits are kept by who and to what bar" "$here/mana_wait.lua"
 check "late joiners: on whom, from where, counted per run" "$here/latejoin.lua"
+check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
@@ -76,7 +77,8 @@ check "kin: deadly quests shared in the small file, one sibling a tick" "$here/k
 check "flee: three to one, rally says run, a defender stands" "$here/flee.lua"
 check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
 check "errand deaths: no errand way within 150 yd of one for half an hour" "$here/errand_deaths.lua"
+check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
-check "band: one invite at a time in a crowd" "$here/band.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
+check "band: one invite at a time in a crowd" "$here/band.lua"
 exit $bad
