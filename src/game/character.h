@@ -45,6 +45,7 @@ struct CharacterSummary {
   float x = 0, y = 0, z = 0;
 };
 
+struct SightInfo;
 class Character : public ActionSink {
  public:
   enum class State {
@@ -213,6 +214,9 @@ class Character : public ActionSink {
   // refuses; the rank and the free points are where the outcome shows.
   bool learn_talent(uint32_t id, std::string* why);
   TalentView talent_view_;
+  // The server's line of sight from us to a unit in view (`at` null) or to a spot on the ground:
+  // 1 clear, 0 blocked, -1 not known; `info` says what was tested and what blocks.
+  int sight_to(uint64_t guid, const Vec3* at, SightInfo* info);
   BookView book_view_;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;

@@ -2605,6 +2605,142 @@ static void test_outdoors() {
   rmdir(dir.c_str());
 }
 
+// The server's line of sight over its own vmaps, between the heights it uses. Needs the
+// realm's data: vmaps/ beside the mmaps WB_NAV_DIR names, and WB_DBC_DIR.
+static void test_sight() {
+  using namespace brain;
+  const char* nav = getenv("WB_NAV_DIR");
+  const char* dbc = getenv("WB_DBC_DIR");
+  struct stat st {};
+  if (!nav || !*nav || !dbc || stat((std::string(nav) + "/../vmaps/000.vmtree").c_str(), &st) != 0) {
+    printf("sight: skipped (set WB_NAV_DIR and WB_DBC_DIR; vmaps/ sits beside the mmaps)\n");
+    return;
+  }
+  std::string data = std::string(nav) + "/..";
+  using Clock = std::chrono::steady_clock;
+  auto micros = [](Clock::time_point since) {
+    return static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - since).count()) / 1000.0;
+  };
+
+  // Unit::GetCollisionHeight over the client's tables.
+  bool sure = false;
+  float human = collision_height(dbc, 49, 0, 1.0f, &sure);
+  CHECK(sure && std::fabs(human - 2.031f) < 1e-4f);                                  // A human man.
+  CHECK(std::fabs(collision_height(dbc, 50, 0, 1.0f, &sure) - 1.913f) < 1e-4f);      // A human woman.
+  CHECK(std::fabs(collision_height(dbc, 59, 0, 1.0f, &sure) - 2.23155f) < 1e-4f);    // A tauren bull: 1.653 at display scale 1.35.
+  CHECK(std::fabs(collision_height(dbc, 1563, 0, 1.0f, &sure) - 1.2144f) < 1e-4f);   // A gnome.
+  CHECK(std::fabs(collision_height(dbc, 49, 0, 1.1f, &sure) - 2.031f * 1.1f) < 1e-4f);
+  // Mounted: the mount's back plus half the rider (a human on the horse of display 2404).
+  CHECK(std::fabs(collision_height(dbc, 49, 2404, 1.0f, &sure) - (1.86572f + 2.031f * 0.5f)) < 1e-4f);
+  CHECK(std::fabs(collision_height(dbc, 4000000, 0, 1.0f, &sure) - 2.03128f) < 1e-5f && sure);   // No such display: the default.
+  CHECK(std::fabs(collision_height("/nonexistent", 49, 0, 1.0f, &sure) - 2.03128f) < 1e-5f && !sure);
+
+  // The ends of the line. Player to player: each one's feet raised by its own height.
+  SightBody us{true, 0, 0, 10, 2.031f, 1.5f}, player{true, 30, 0, 12, 1.913f, 1.5f}, wolf{false, 30, 0, 10, 1.0f, 2.0f};
+  float from[3], to[3];
+  sight_line(us, player, from, to);
+  CHECK(from[0] == 0 && from[2] == 12.031f && to[0] == 30 && to[2] == 13.913f);
+  // To a creature: from the top of its head, its combat reach towards our raised end.
+  sight_line(us, wolf, from, to);
+  float along = std::sqrt(30.0f * 30.0f + 1.031f * 1.031f);
+  CHECK(std::fabs(to[0] - (30 - 2.0f * 30 / along)) < 1e-4f && to[1] == 0 && std::fabs(to[2] - (11 + 2.0f * 1.031f / along)) < 1e-4f);
+  // A creature nearer than its reach: no further than the distance from our raised end to its feet.
+  SightBody close = wolf;
+  close.x = 1, close.reach = 5;
+  sight_line(us, close, from, to);
+  CHECK(std::fabs(to[0] - (1 - std::sqrt(1 + 2.031f * 2.031f) / std::sqrt(1 + 1.031f * 1.031f))) < 1e-4f);
+  // To a spot on the ground: both ends raised by our height.
+  sight_line(us, 30, 5, 9, from, to);
+  CHECK(from[2] == 12.031f && to[0] == 30 && to[1] == 5 && to[2] == 11.031f);
+
+  struct Pair {
+    const char* what;
+    uint32_t map;
+    Vec3 a, b;      // Where two human men stand: their feet.
+    bool clear;
+  };
+  const Pair pairs[] = {
+      {"WSG midfield, open ground", 489, {1227, 1476, 307.46f}, {1250, 1500, 308.98f}, true},
+      {"WSG Horde flag room to midfield", 489, {916, 1434, 345.5f}, {1227, 1476, 307.46f}, false},
+      {"WSG Horde flag room, within", 489, {916, 1434, 345.5f}, {925, 1434, 345.5f}, true},
+      {"Stormwind auction house to street", 0, {-8816, 660, 95.42f}, {-8833, 628, 93.99f}, false},
+      {"Stormwind auction house, within", 0, {-8816, 660, 95.42f}, {-8809, 667, 95.42f}, true},
+      {"Stormwind trade district street", 0, {-8833, 628, 93.99f}, {-8847, 614, 93.99f}, true},
+      // An instance: one building and no tiles.
+      {"Blackrock Depths, down a passage", 230, {592, 25, -72.33f}, {562, 25, -72.33f}, true},
+      {"Blackrock Depths, through rock", 230, {592, 25, -72.33f}, {577, -1, -72.33f}, false},
+  };
+  for (const Pair& pair : pairs) {
+    SightBody a{true, pair.a.x, pair.a.y, pair.a.z, human, 1.5f}, b{true, pair.b.x, pair.b.y, pair.b.z, human, 1.5f};
+    sight_line(a, b, from, to);
+    auto start = Clock::now();
+    bool known = false;
+    SightInfo info;
+    bool clear = sight(data, pair.map, from, to, &known, &info);
+    double first = micros(start);
+    start = Clock::now();
+    for (int i = 0; i < 1000; ++i) sight(data, pair.map, from, to, nullptr);
+    double again = micros(start) / 1000.0;
+    // The server's answer is the same either way round only when no wall is one-sided: these are.
+    bool back = sight(data, pair.map, to, from, nullptr);
+    CHECK(known && clear == pair.clear && back == pair.clear);
+    CHECK(pair.clear || (!info.model.empty() && info.at > 0 && info.at < distance(pair.a, pair.b) + 3));
+    // The outdoors test has opened these maps already: `wb sight` shows a cold first query.
+    printf("sight: %-34s %s%s\n       first %.0f us, then %.2f us\n", pair.what, sight_text(info).c_str(),
+           known && clear == pair.clear && back == pair.clear ? "" : "   <-- NOT AS EXPECTED", first, again);
+  }
+  bool known = true;
+  float here[3] = {-8816, 660, 97.45f}, street[3] = {-8833, 628, 96.02f}, nowhere[3] = {std::nanf(""), 0, 0};
+  CHECK(sight(data, 0, here, here, &known) && known);            // No line at all: clear, as on the server.
+  CHECK(sight(data, 99999, here, street, &known) && known);      // A map with no buildings.
+  CHECK(sight("/nonexistent", 0, here, street, &known) && !known);
+  CHECK(sight(data, 0, here, nowhere, &known) && !known);
+  float far[3] = {-8816, 5000, 97.45f};
+  CHECK(sight(data, 0, here, far, &known) && !known);            // Not a distance a spell is cast over.
+  // A line over several tiles opens each of them: across Elwynn, high above the trees.
+  float sky_a[3] = {-9449, 64, 400}, sky_b[3] = {-9449, 900, 400};
+  CHECK(sight(data, 0, sky_a, sky_b, &known) && known);
+
+  // Through a policy: a unit, a spot, and nil for what is not in view.
+  std::string dir = "/tmp/wb-selftest-sight-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) assert(wb.sight('a1') == false) assert(wb.sight('a2') == true) assert(wb.sight('a3') == nil) "
+             "assert(wb.sight(-8833, 628, 93.99) == false) assert(wb.sight(-8809, 667, 95.42) == true) "
+             "assert(not pcall(wb.sight)) wb.cast(116, 'f130000123000001', 1) end");
+  BookView book;
+  book.sight = [&](uint64_t guid, const Vec3* at) {
+    SightBody me{true, -8816, 660, 95.42f, human, 1.5f};   // We stand in the auction house.
+    float a[3], b[3];
+    if (at) {
+      sight_line(me, at->x, at->y, at->z, a, b);
+    } else if (guid == 0xa1) {
+      sight_line(me, SightBody{false, -8833, 628, 93.99f, 1.0f, 1.5f}, a, b);   // A creature in the street.
+    } else if (guid == 0xa2) {
+      sight_line(me, SightBody{false, -8809, 667, 95.42f, 1.0f, 1.5f}, a, b);   // One in the room.
+    } else {
+      return -1;
+    }
+    bool sure_of = false;
+    bool clear = sight(data, 0, a, b, &sure_of);
+    return sure_of ? (clear ? 1 : 0) : -1;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o;
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 static void test_recorder(const char* keep = nullptr) {
   using namespace brain;
   const uint64_t me = 7, wolf = 0xF130000123000001ull, pet = 0xF140000123000009ull;
@@ -2987,6 +3123,7 @@ int main() {
   test_advice();
   test_nav();
   test_outdoors();
+  test_sight();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;
