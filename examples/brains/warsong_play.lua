@@ -793,7 +793,8 @@ local function match(obs, field)
   -- A post is where a duty waits: a guard's room, the enemy's flag room, the
   -- rally point. Not the road between them.
   local keeper = sentry(team)
-  local at_post = W.waiting or apart(obs.x, obs.y, BASE[not mine].flag.x, BASE[not mine].flag.y) < 60
+  -- Once on the way to a fight, the post is still ours until we are back.
+  local at_post = W.roaming or W.waiting or apart(obs.x, obs.y, BASE[not mine].flag.x, BASE[not mine].flag.y) < 60
   local free = duty == "attack" and at_post or duty == "hunt" and at_post and not thief_known or
                duty == "guard" and not raid and keeper and not keeper.me
   if free and (idle or W.roaming) then

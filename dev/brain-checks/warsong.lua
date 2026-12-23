@@ -112,6 +112,9 @@ memory = {}
 o = obs{ class = 4, x = 930, y = 1437 }
 m, said = run(100, 20, o, 1300, 1470, true)
 expect(said and toward(m, 1300), "an attacker idle in their flag room goes to the fight", m and m.x)
+o.x, o.y = 1100, 1450      -- out of their room, on the way
+m, said = run(121, 10, o, 1300, 1470, true)
+expect(not said and toward(m, 1300), "and keeps going once out of the room, without starting again", m and m.x)
 
 -- An enemy in reach resets the count.
 memory = {}
