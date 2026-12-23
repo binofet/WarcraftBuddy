@@ -469,6 +469,20 @@ local function member_fight(obs, foes, role, orders)
     return
   end
   if running_away(target) and (obs.class == 1 or obs.class == 4) then return end
+  -- A melee member does not follow its enemy more than 25 yards from the tank:
+  -- a Defias that runs keeps us as its target, at any health, and leads us into
+  -- the next room. Back to the tank's side, and the enemy comes back with us.
+  -- (Degbel in the Stockade, 2026-12-23 11:08: 30 yards ahead after a Prisoner,
+  -- three more joined on him and the healer, the tank ran 49 yards after them
+  -- and died.)
+  if (obs.class == 1 or obs.class == 4) and lead and lead.x and target.x and field.gap(target, lead) > 25 then
+    if not memory.leashed or obs.tick - memory.leashed > 40 then
+      say(obs, string.format("not following %s: %.0f yards from the tank; back to him", target.name or target.entry, field.gap(target, lead)))
+    end
+    memory.leashed = obs.tick
+    if lead.distance > 6 and not obs.moving then wb.approach(lead.guid, 4) end
+    return
+  end
   engage(obs, target)
 end
 
