@@ -1009,13 +1009,13 @@ local band
 -- A place of one's own on the arc about one who stands in the lava: healers in
 -- its middle, in reach of both his tanks; the spare tanks a little before them.
 -- One's place among those who stand off, by the clumps of data.lua; whoever is
--- in none (blades drawn back for healing, a guest) between two of them.
+-- in none (blades drawn back for healing, a guest) in among them.
 local function arc_place(s)
-  local a, off, x, y = 239.4, 31, 0, 0
+  local a, off, x, y = 206, 38, 0, 0
   for _, c in ipairs(s.arc.clumps) do
     for i, name in ipairs(c) do
       if name == me then
-        a, off = c.at, role == "healer" and s.arc.off or math.min(memory.edge or s.arc.off, s.arc.off)
+        a, off = c.at, role == "healer" and c.off or math.min(memory.edge or c.off, c.off)
         x, y = 1.3 * math.cos(i * 1.2566), 1.3 * math.sin(i * 1.2566)
       end
     end

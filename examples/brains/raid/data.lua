@@ -128,21 +128,21 @@ M.instances = {
       { boss = 11502, name = "Ragnaros", still = true, rooted = true, talk = 12018, hot = true, wide = 31,
         -- Wrath: 1,000 and a throw within 25 yards; with nobody at him, 6,000 on
         -- his tank every four seconds: two tanks stay up, at the nearest ground.
-        -- Thirty yards off there is ground to the west and south only (195 to 315
-        -- degrees; the rest is lava): all who stand off have their place on that
-        -- arc, and his two tanks stand at the south-east and south-west of him.
-        body = { x = 838.3, y = -831.5 }, arc = { z = -229.0, off = 33, clumps = {
+        -- His blows throw people 10 to 40 yards, and round most of him that is
+        -- into the lava, from which no way leads back (14:56: Maldan, both to
+        -- the east and the south of him). To the west and south-west (185 to 250
+        -- degrees) the ground goes back 60 yards: everybody is there.
+        body = { x = 838.3, y = -831.5 }, arc = { z = -229.0, clumps = {
           -- His Might: 2,000 to all within 20 yards of one with mana, whom he
-          -- picks. The ground holds five clumps that far from one another. The
-          -- healers in the three from which both his tanks are in reach.
-          { at = 185, "maltok", "malsyn", "vensyn", "venbel", "malbel" },
-          { at = 221.25, "gartok", "garsyn", "garbel", "paxtok", "paxsyn" },
-          { at = 257.5, "malmir", "venmir", "garmir", "tibbel", "hoxtok" },
-          { at = 293.75, "paxmir", "tibmir", "sevmir", "sevtok", "sevsyn" },
-          { at = 330, "normir", "hoxmir", "norsyn", "norbel", "tibtok" } } },
-        wait = { x = 838.3, y = -864.5, z = -229.0 },
-        stand = { x = 850.7, y = -834.7, z = -229.2 },   -- where the ground ends, 13 yards from him: a blow reaches (14:47)
-        rim = { { { x = 850.7, y = -834.7, z = -229.2 }, { x = 847.0, y = -836.5, z = -230.0 }, { x = 846.3, y = -831.5, z = -230.0 } },
+          -- picks. Four clumps that far from one another and from the tanks;
+          -- the last, behind, healers only.
+          { at = 187, off = 31, "maltok", "malsyn", "vensyn", "venbel", "malbel", "norsyn", "normir" },
+          { at = 225, off = 32.7, "gartok", "garsyn", "garbel", "paxtok", "paxsyn", "sevsyn", "garmir" },
+          { at = 263, off = 29, "tibbel", "hoxtok", "tibtok", "sevtok", "norbel", "malmir" },
+          { at = 206, off = 50, "venmir", "paxmir", "tibmir", "sevmir", "hoxmir" } } },
+        wait = { x = 813.0, y = -853.5, z = -229.0 },
+        stand = { x = 830.4, y = -840.8, z = -230.0 },   -- where the ground ends, 13 yards from him: a blow reaches (14:47)
+        rim = { { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } },
                 { { x = 830.4, y = -840.8, z = -230.0 }, { x = 833.3, y = -840.2, z = -230.0 }, { x = 835.7, y = -841.2, z = -230.0 } } },
         x = 848.9, y = -812.9, z = -229.6 },
     },
