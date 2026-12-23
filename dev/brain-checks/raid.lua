@@ -685,6 +685,8 @@ do
   memory.phase, memory.clearing, memory.pulling, memory.target = "ready", nil, nil, nil
   stand_at(125, 126)
   expect(stand_at(127, 300) and memory.cleared == 12057, "then it goes in", table.concat(said, "|"))
+  local lack = 0.1
+  include("raid/buffs").lacking = function() return lack end
   local hound, him = foe(4, nil, 90000, 11673), foe(1, nil, 700000, 12057)
   said = {}
   for tick = 301, 310 do
@@ -694,14 +696,19 @@ do
     hound.x, hound.y, hound.z, hound.distance = g.x + 14, g.y, g.z, 30
     decide(look(tick, 1, { x = g.x + 44, y = g.y, z = g.z, units = { hound, him } }))
   end
+  expect(not string.find(table.concat(said, "|"), "pulling", 1, true), "no boss without every buff")
+  lack = 0
+  memory.now = 311 / 4
+  decide(look(311, 1, { x = g.x + 44, y = g.y, z = g.z, units = { hound, him } }))
   expect(string.find(table.concat(said, "|"), "pulling foe1", 1, true), "past the clearing he is the one pulled", table.concat(said, "|"))
+  expect(string.find(table.concat(said, "|"), "1 within 40 of Garr: foe4", 1, true), "who stands beside him is named", table.concat(said, "|"))
   memory.phase = "ready"
   memory.run.over = true
-  stand_at(311, 312)
+  stand_at(312, 313)
   expect(memory.run.n == 2 and memory.run.down[11982] and not memory.cleared, "a new try knows who is dead")
   on_input("stop 4")
   memory.run.over = true
-  stand_at(313, 316)
+  stand_at(314, 317)
   expect(memory.stop == 4 and memory.run.down[12118] and memory.run.down[12259], "told to go to the fourth, later tries go there too", memory.stop)
 end
 
@@ -752,6 +759,7 @@ end
 for _, own in ipairs({ true, false }) do
   follower("Maldan", 1, {})
   local h = include("data")
+  include("raid/buffs").lacking = function() return 0 end
   memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 0 }
   members = {}
   for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end

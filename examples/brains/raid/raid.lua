@@ -1119,6 +1119,22 @@ local function lead_inside(obs, foes)
       return combat.upkeep(obs)
     end
     memory.patrol_wait = 0
+    if with_him then
+      -- Nobody goes to a boss without every buff: half a minute for it.
+      local lack = buffs.lacking(obs)
+      if lack > 0 and (memory.buff_wait or 0) < 120 then
+        memory.buff_wait = (memory.buff_wait or 0) + 1
+        if memory.buff_wait == 1 then say(obs, string.format("before %s: %.0f%% lack a buff, waiting for it", stop.name, lack * 100)) end
+        set_phase(obs, "ready")
+        return buffs.run(obs) or combat.upkeep(obs)
+      end
+      memory.buff_wait = 0
+      local by = {}
+      for _, u in ipairs(others or {}) do
+        if (u.x - stop.x) ^ 2 + (u.y - stop.y) ^ 2 < 40 ^ 2 then by[#by + 1] = u.name or tostring(u.entry) end
+      end
+      say(obs, string.format("%d within 40 of %s: %s; %.0f%% lack a buff", #by, stop.name, #by > 0 and table.concat(by, ", ") or "nobody", lack * 100))
+    end
     memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
     memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
