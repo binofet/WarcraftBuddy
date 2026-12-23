@@ -55,6 +55,7 @@ check "the mage's sheep stays a sheep: one sleeper, never the kill target" "$her
 check "waiting for a pull, ranged and healer stand on the near side" "$here/near_side.lua"
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
+check "warsong: an escort behind a carrier on the move runs for where it will be" "$here/warsong.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
