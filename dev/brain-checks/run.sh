@@ -90,4 +90,5 @@ check "raising the dead, waiting for it; a netted tank fights where it stands" "
 check "a druid as the healer" "$here/mend.lua"
 check "talents by part: tank, healer, damage" "$here/talents.lua"
 check "a druid healer is waited for" "$here/druid_healer.lua"
+check "a refused purchase is given up" "$here/refused_buy.lua"
 exit $bad
