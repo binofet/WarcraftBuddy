@@ -7,6 +7,7 @@
 --   wb ctl <leader> brain input start         go in with whoever is here
 --   wb ctl <leader> brain input stop <n>      take up the route there
 --   wb ctl <leader> brain input release       after a wipe: everyone release now
+--   wb ctl <name> brain input leader <tank>   another tank leads (told to each who is to follow it)
 --
 -- What the raid is doing (`phase`):
 --   gather  outside, at the meeting place; the leader invites
@@ -29,9 +30,17 @@ local tank = include("tank")
 local dispel = include("dispel")
 local druid = include("raid/mend")
 local raise = include("raise")
+local allies = include("raid/allies")
 
 local me = string.lower(wb.name)
-local leading = me == data.leader
+local leading
+local function follow_leader(name)   -- the one who leads is also the first tank
+  for i, t in ipairs(data.tanks) do
+    if t == name then table.remove(data.tanks, i) table.insert(data.tanks, 1, name) data.leader = name break end
+  end
+  leading = me == data.leader
+end
+follow_leader(memory.leader or data.leader)
 local role = data.role[me]
 local here = data.instances[memory.instance or "mc"]
 local FRESH = 10          -- seconds a word from someone holds
@@ -258,6 +267,21 @@ local function press_one(obs, names, guid)
   return false
 end
 
+-- Whoever else is hurt, ourselves included, the worst first; each healer
+-- starts at its own place in that list, so eight do not mend the same one.
+local function anyone(obs)
+  local hurt = {}
+  if obs.health < obs.max_health * 0.6 then hurt[1] = { guid = obs.guid, part = obs.health / obs.max_health - 0.2 } end
+  for _, u in ipairs(allies.list(obs, 38)) do
+    local part = u.health / math.max(u.max_health, 1)
+    if not u.dead and u.max_health > 1 and part < 0.7 then hurt[#hurt + 1] = { guid = u.guid, part = part } end
+  end
+  if #hurt == 0 then return false end
+  table.sort(hurt, function(a, b) if a.part ~= b.part then return a.part < b.part end return a.guid < b.guid end)
+  local one = hurt[(math.max(HEALER, 1) - 1) % #hurt + 1]
+  return press_one(obs, one.part < 0.5 and BIG[obs.class] or SMALL[obs.class], one.guid)
+end
+
 -- A healer's part. Healers 1 to 3 look after the first tank, each other one
 -- after the tank of its own number; then what can be taken off; then anyone.
 local function mend(obs, orders)
@@ -265,7 +289,7 @@ local function mend(obs, orders)
   local have = grouped()
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
-  local unit = find(obs.units, have[charge] or "") or find(obs.units, have[data.leader] or "")
+  local unit = allies.find(obs, have[charge] or "") or allies.find(obs, have[data.leader] or "")
   if unit and not unit.dead then
     local hp = unit.health / math.max(unit.max_health, 1)
     if unit.distance > 36 then
@@ -276,11 +300,11 @@ local function mend(obs, orders)
     local first = {}
     for _, t in ipairs(data.tanks) do if have[t] then first[have[t]] = true end end
     if dispel.run(obs, HEALER, first) then return true end
-    if combat.support(obs) then return true end
-    if hp < 0.92 and press_one(obs, SMALL[obs.class], unit.guid) then return true end
+    if anyone(obs) then return true end
+    if hp < 0.92 and not (obs.class == 11 and camp.aura(unit.guid, "Rejuvenation")) and press_one(obs, SMALL[obs.class], unit.guid) then return true end
     return false
   end
-  return dispel.run(obs, HEALER) or combat.support(obs)
+  return dispel.run(obs, HEALER) or anyone(obs)
 end
 
 -- What only one class can do about a boss: an enraged beast is calmed, the
@@ -666,6 +690,9 @@ function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true
+  elseif data.role[string.match(text, "^leader (%a+)$") or ""] == "tank" then
+    memory.leader, memory.orders = string.match(text, "^leader (%a+)$"), nil
+    follow_leader(memory.leader)
   elseif text == "release" then memory.phase, memory.changed = "wipe", true
   elseif string.match(text, "^stop %d+$") then memory.stop = tonumber(string.match(text, "%d+"))
   else error("unknown input: " .. text) end

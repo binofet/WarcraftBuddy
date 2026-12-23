@@ -4,6 +4,7 @@
 --   raise.can(class)        whether that class can raise at all
 --   raise.offered(obs)      a spell to raise us is waiting: taken. True when it was
 local camp = include("dungeon/camp")
+local allies = include("raid/allies")
 local M = {}
 local SPELL = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit", [11] = "Revive" }
 
@@ -13,9 +14,7 @@ function M.run(obs, own)
   local spell = SPELL[obs.class]
   if not spell or obs.in_combat or not camp.known(spell) then return false end
   local dead = {}
-  for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile == false and u.dead and u.distance < 60 then dead[#dead + 1] = u end
-  end
+  for _, u in ipairs(allies.list(obs, 60)) do if u.dead then dead[#dead + 1] = u end end
   if #dead == 0 then return false end
   table.sort(dead, function(a, b) return a.guid < b.guid end)
   memory.raised = memory.raised or {}

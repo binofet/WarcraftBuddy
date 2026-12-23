@@ -1,6 +1,7 @@
 -- Taking curses, magic, disease and poison off the raid. Which spell takes
 -- off what, by class; the kinds are the client's dispel types.
 local camp = include("dungeon/camp")
+local allies = include("raid/allies")
 local M = {}
 
 local MAGIC, CURSE, DISEASE, POISON = 1, 2, 3, 4
@@ -30,8 +31,8 @@ function M.run(obs, rank, first)
   local cures = CURES[obs.class]
   if not cures then return false end
   local list = {}
-  for _, u in ipairs(obs.units) do
-    if u.is_player and u.hostile == false and not u.dead and u.distance <= 30 then
+  for _, u in ipairs(allies.list(obs, 30)) do
+    if not u.dead then
       if first and first[u.guid] then table.insert(list, 1, u.guid) else list[#list + 1] = u.guid end
     end
   end

@@ -132,6 +132,26 @@ local friend = { guid = "m6", is_player = true, hostile = false, dead = false, h
 for tick = 41, 60 do memory.now = tick / 4 order("fight", b.guid) local o = look(tick, 8, { in_combat = true }) o.units = { foe(3, "m1", 60000), friend } decide(o) end
 expect(done("cast", "Remove Curse") and done("cast", "Remove Curse")[2] == "m6", "it takes a curse off a tank")
 
+-- A healer finds its tank by the roster when no unit slot is left for it, and
+-- turns to the worst hurt when the tank is well.
+follower("Malmir", 5, { "Greater Heal", "Renew", "Flash Heal" })
+local hurt = { guid = "m1", name = "Maldan", online = true, in_view = true, dead = false, health = 2000, max_health = 5000, distance = 20, x = 1005, y = -900, z = -180, class = 1 }
+local mage = { guid = "m7", name = "Maltok", online = true, in_view = true, dead = false, health = 1200, max_health = 4000, distance = 25, x = 1005, y = -905, z = -180, class = 8 }
+members = { hurt, mage }
+wb.roster = function() return { raid = true, members = members } end
+did = {}
+for tick = 1, 12 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 5, { in_combat = true, units = { foe(3, "m1", 60000) } })) end
+expect(done("cast", "Greater Heal") and done("cast", "Greater Heal")[2] == "m1", "a healer mends its tank by the roster")
+hurt.health, did = 5000, {}
+for tick = 41, 52 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 5, { in_combat = true, units = { foe(3, "m1", 60000) } })) end
+expect(done("cast", "Greater Heal") and done("cast", "Greater Heal")[2] == "m7", "and then whoever is worst off")
+
+-- Another tank may lead, for a test with one five.
+follower("Paxdan", 1)
+on_input("leader paxdan")
+for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 1, { map = 0, x = M.x, y = M.y, z = M.z })) end
+expect(memory.phase == "gather" and told.paxmir ~= nil, "told to, another tank leads", memory.phase)
+
 -- The dead lie still; they release only at a wipe.
 follower("Malbel", 3)
 for tick = 1, 100 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 3, { dead = true, health = 0 })) end
