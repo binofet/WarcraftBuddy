@@ -469,6 +469,9 @@ function M.sail(obs)
   local s = state()
   local riding = wb.riding()
   if riding then
+    -- Aboard another boat (a ride of ride.lua's, through life.lua): not ours to steer.
+    local b = boat()
+    if not (b and b.guid == riding) then return false end
     s.sail = s.sail or { since = obs.tick }
     local sail = s.sail
     if at_stop(boat(), SHORE_STOP) and (not sail.off or obs.tick - sail.off > 8) then
