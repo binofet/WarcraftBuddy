@@ -1150,6 +1150,11 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- Nobody gathers at the way out: three walked through it into the Spire.
+for _, place in pairs(include("data").instances) do
+  if place.out then expect((place.arrive.x - place.out.x) ^ 2 + (place.arrive.y - place.out.y) ^ 2 > 25 ^ 2, "we gather well off the way out of " .. place.name) end
+end
+
 -- Razorgore's egg room. A hand takes the orb when told, walks him from egg to
 -- egg and breaks all thirty; the server ends it as the last one goes.
 do
