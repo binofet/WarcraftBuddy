@@ -107,7 +107,25 @@ watch.heard(order[1].name, "watch here " .. four .. " 1")
 watch.heard(order[2].name, "watch here " .. four .. " 2")
 watch.heard(order[3].name, "watch here " .. four .. " 3")
 watch.step(at4(110), INN, rally)
-expect(memory.watch.on == nil, "rank 1 back: the fourth steps down", "")
+expect(memory.watch.on ~= nil, "rank 1 back: the fourth stays a minute first (no flapping)", "")
+for t = 120, 160, 10 do
+  for r = 1, 3 do watch.heard(order[r].name, "watch here " .. four .. " " .. r) end
+  watch.step(at4(t), INN, rally)
+end
+expect(memory.watch.on ~= nil, "still within the minute", "")
+for r = 1, 3 do watch.heard(order[r].name, "watch here " .. four .. " " .. r) end
+watch.step(at4(175), INN, rally)
+expect(memory.watch.on == nil, "a full minute with every place ahead filled: the fourth steps down", "")
+-- A watcher eating or fighting still tells, from watch.tell on every tick.
+memory.watch = { tell = { shift = four, rank = 2, to = { "a", "b" } }, told = four * 1200 }
+told4 = {}
+wb.tell = function(p, t) told4[#told4 + 1] = p .. " " .. t return true end
+watch.tell(at4(31))
+expect(#told4 == 2 and told4[1] == "a watch here " .. four .. " 2", "watch.tell sends every 30 s whatever the tick does", told4[1])
+local dead = at4(70) dead.dead = true
+told4 = {}
+watch.tell(dead)
+expect(#told4 == 0, "a dead watcher says nothing, so its post is filled", "")
 wb.tell = real_tell
 
 -- No roster read yet (just loaded): nobody stands on watch.
