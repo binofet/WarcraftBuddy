@@ -24,9 +24,13 @@ for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
-    -- Trigger 3529, inside Blackrock Mountain; the way in through Blackrock
-    -- Depths is trigger 2886. Nobody of ours has walked either yet.
+    -- Trigger 3529, the window beside Lothos Riftwaker inside Blackrock
+    -- Mountain. We cannot take it: the walkable ground ends 22 yards short and
+    -- the last step is a jump (five stood there, 23 Dec 2026 09:08).
     outside = { map = 0, door = { x = -7512.2, y = -1034.8, z = 177.2 }, meet = { x = -7538.5, y = -1063.5, z = 181.0 } },
+    -- Trigger 2886, the Molten Bridge at the far end of Blackrock Depths,
+    -- twenty yards across: whoever is near it walks in.
+    bridge = { map = 230, door = { x = 1098.0, y = -466.5, z = -103.0 } },
     exit = { x = 1115.2, y = -463.0, z = -95.0 },
     stops = {
       { boss = 12118, name = "Lucifron", x = 1037.0, y = -986.3, z = -181.5 },

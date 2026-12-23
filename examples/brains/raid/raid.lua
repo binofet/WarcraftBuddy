@@ -653,6 +653,9 @@ function decide(obs)
   end
   if obs.tick >= memory.arrived and obs.tick - memory.arrived < 12 and not obs.in_combat then return end
   local foes = field.engaged(obs, ours(obs))
+  -- By the back door: near the bridge, everyone goes through, fight or not.
+  local b = here.bridge
+  if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then return go(obs, b.door) end
   if memory.resting then
     if #foes > 0 and not obs.dead then return combat.fight(obs, foes[1]) end
     return
