@@ -1628,7 +1628,7 @@ local function chest(obs, stop)
   if c.over or c.tries >= 2 then return false end
   local best
   for _, o in ipairs(obs.objects or {}) do
-    if o.type == 3 and (o.x - stop.x) ^ 2 + (o.y - stop.y) ^ 2 < 40 ^ 2 and (not best or o.distance < best.distance) then best = o end
+    if o.type == 3 and (o.x - stop.x) ^ 2 + (o.y - stop.y) ^ 2 < 70 ^ 2 and (not best or o.distance < best.distance) then best = o end
   end
   if not best then return false end
   if best.distance > 4 then
