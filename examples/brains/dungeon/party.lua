@@ -765,7 +765,7 @@ end
 -- or has failed five times.
 local function chore(obs, stop)
   local held, object, opened
-  for _, item in ipairs(obs.items) do if item.entry == (stop.take or stop.use) then held = item end end
+  for _, item in ipairs(camp.holdings(obs)) do if item.entry == (stop.take or stop.use) then held = item end end
   for _, o in ipairs(obs.objects) do
     if o.entry == (stop.from or stop.on) then object = o end
     if o.entry == stop.opens and not o.ready then opened = true end

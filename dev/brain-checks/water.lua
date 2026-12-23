@@ -123,6 +123,18 @@ o = me(1, 8) o.in_combat = true
 camp.hand(o)
 expect(n("cancel") == 1 and n("put") == 0, "a fight cancels the trade", n("cancel"))
 
+-- Water past the 64 items obs.items shows: wb.items() has it, so it is drunk
+-- and nobody asks for more (Arlen in Blackrock Depths, 19:51).
+MAGE, trade, LAST = nil, nil, nil
+calls, memory = {}, {}
+local used = 0
+wb.use_item = function(g) if g == "far" then used = used + 1 end return true end
+wb.items = function() return { { guid = "far", entry = 8079, count = 20, use_spell = 430, required_level = 55 } } end
+o = me(1, 5) o.power = 1000
+camp.consume(o)
+expect(used == 1 and n("ask") == 0, "water held past the 64 shown: drunk, not asked for", used .. "/" .. n("ask"))
+wb.items, wb.use_item = nil, nil
+
 -- A build without the trade calls: nothing happens, nothing breaks.
 MAGE, trade = nil, nil
 calls, memory = {}, {}
