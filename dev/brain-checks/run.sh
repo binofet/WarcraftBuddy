@@ -84,6 +84,7 @@ check "errand deaths: no errand way within 150 yd of one for half an hour" "$her
 check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "low ground: up to level 5 a route rounds ground four levels over us" "$here/low_ground.lua"
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
+check "spare quest items: paws and shards no quest asks for are sold" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "band: one invite at a time in a crowd" "$here/band.lua"
