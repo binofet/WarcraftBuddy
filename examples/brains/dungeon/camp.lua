@@ -710,6 +710,28 @@ end
 -- the Lyceum, keyless): the real client refuses that click, and so do we.
 -- Returns true, or false and what the lock wants.
 function M.may_use(obs, object)
+  -- The server's own answer, where this build has it (wb.lock): any object in
+  -- view, in any instance. Keys and Lockpicking are the ways a player has;
+  -- other lock types (10, 11, 16 on the Lyceum) are a script's, and a lock
+  -- with no way a player has opens for nobody by hand.
+  local l = wb.lock and object and object.entry and wb.lock(object.entry)
+  if l then
+    if (l.id or 0) == 0 then return true end
+    local held = {}
+    for _, item in ipairs(M.holdings(obs)) do held[item.entry] = true end
+    local wants = {}
+    for _, w in ipairs(l.ways or {}) do
+      if w.item then
+        if held[w.item] then return true end
+        wants[#wants + 1] = "item " .. w.item
+      elseif w.lock_type == 1 then
+        if M.lockpicking() >= (w.skill or 0) then return true end
+        wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
+      end
+    end
+    if #wants == 0 then return false, string.format("what a script does (lock %d)", l.id) end
+    return false, table.concat(wants, " or ")
+  end
   if not include then return true end
   local ok, locked = pcall(include, "locked")
   local lock = ok and type(locked) == "table" and object and locked[object.entry]
