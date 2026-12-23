@@ -1,5 +1,7 @@
 #include "game/items.h"
 
+#include <unordered_set>
+
 #include "game/update_fields.h"
 
 namespace wb {
@@ -33,6 +35,15 @@ uint32_t Holdings::damaged() const {
   return n;
 }
 
+namespace {
+std::unordered_set<uint32_t>& special_bags() {
+  static std::unordered_set<uint32_t> set;
+  return set;
+}
+}  // namespace
+
+void note_special_bag(uint32_t entry) { special_bags().insert(entry); }
+
 Holdings holdings(const World& world, uint64_t self) {
   Holdings out;
   const Entity* me = world.find(self);
@@ -61,10 +72,11 @@ Holdings holdings(const World& world, uint64_t self) {
     const Entity* e = add(guid, 255, slot);
     if (slot < 19 || slot >= 23 || !e) continue;
     uint32_t slots = e->u32(field::CONTAINER_NUM_SLOTS);
+    bool general = !special_bags().count(e->entry());   // Ragsyn, 23 Dec 2026: 6 free slots, all in a quiver.
     for (uint8_t i = 0; i < slots && i < 36; ++i) {
       uint64_t inside = e->u64(static_cast<uint16_t>(field::CONTAINER_SLOTS + 2 * i));
       if (inside) add(inside, slot, i);
-      else ++out.free_slots;
+      else out.free_slots += general;
     }
   }
   return out;

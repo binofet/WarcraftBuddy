@@ -119,6 +119,7 @@ local function recover(obs)
       memory.died.inside = true
     end
     count("deaths")
+    if memory.short_fight then count("short_rest_deaths") end
     say(obs, "died")
   end
   for _, errand in ipairs(obs.errands) do
@@ -494,7 +495,10 @@ local function hear_frames(obs)
     local h = memory.heard[name] or {}
     local unit = m.unit and obs.units[m.unit]
     if m.online and name ~= "" then
-      if leading and not h.dead and m.dead and h.map == here.map then count("deaths") end
+      if leading and not h.dead and m.dead and h.map == here.map then
+        count("deaths")
+        if memory.short_fight then count("short_rest_deaths") end
+      end
       -- Their bags are not ours to see: one short of mana who has not drunk
       -- for a minute counts as having no water (Arlen in Blackrock Depths).
       local drinking = m.guid and camp.aura(m.guid, "Drink") and true or false
@@ -543,6 +547,12 @@ local function boss_near(obs) return full_why(obs) ~= nil end
 
 local function unready(obs, yards, all, big)
   local full = big or boss_near(obs)   -- then rest until there is nothing left to gain
+  -- Beside a crowd (no boss, no big pull) only the healer rests to full; the
+  -- rest keep the everyday bar. dga Deadmines run 4: crowd90 was 487 s of
+  -- mana waits against boss90's 350. Whether a cut rest costs a life is kept
+  -- (short_rests, short_rest_deaths on the run line).
+  local crowd = full and not big and full_why(obs) == "crowd"
+  memory.rest_cut = nil
   if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
   for _, name in ipairs(expected(obs)) do
     local m, h = member(obs, name), memory.heard[name]
@@ -563,7 +573,10 @@ local function unready(obs, yards, all, big)
     -- Before a big pull everyone's mana is waited for (within the big wait's
     -- two minutes), save a caster with no water at all, which is said.
     -- A healer with no water waits on bare regeneration: before a boss, 80%.
-    local bar = full and (h.role == "healer" and h.dry and 0.8 or 0.9) or h.role == "healer" and 0.7 or 0.35
+    local bar = full and (h.role == "healer" and (h.dry and 0.8 or 0.9) or crowd and 0.35 or 0.9) or h.role == "healer" and 0.7 or 0.35
+    if crowd and h.role ~= "healer" and m.power_type == 0 and (m.max_power or 0) > 0 and m.power < m.max_power * 0.9 then
+      memory.rest_cut = true
+    end
     local low = m.power_type == 0 and m.max_power > 0 and not covered and m.power < m.max_power * bar
     if low and big and h.role ~= "healer" and h.dry then
       memory.dry_said = memory.dry_said or {}
@@ -792,10 +805,11 @@ local function finish_run(obs)
   local out = {}
   for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
   if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0,
-                         r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0)))
+                         r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0),
+                         r.short_rests or 0, r.short_rest_deaths or 0))
 end
 
 local function tally(obs)
@@ -890,6 +904,8 @@ local function lead_fight(obs, foes)
     end
     memory.pull_spot = memory.pull_spot or field.spot(obs.map, foes[1])
     count("pulls")
+    memory.short_fight = memory.rest_cut
+    if memory.short_fight then count("short_rests") end
     if r.last_fight then count("gaps", obs.time - r.last_fight) end
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked", foes[1].name or foes[1].entry))
   end
@@ -1375,6 +1391,7 @@ local function clear(obs, foes, goal)
     end
     emptied(obs)
     if memory.late_fight then count("late_fights") memory.late_fight = nil end
+    memory.short_fight, memory.rest_cut = nil, nil
     say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0))
     if memory.pull_spot then
       memory.spots = memory.spots or {}
@@ -1785,6 +1802,11 @@ end
 
 -- The next crumb of the leader's trail to make for: a few past the one
 -- nearest us. Nil when no crumb is within 40 yards.
+-- Only a crumb with a short way to it will do: the farthest of the nine
+-- ahead of the nearest whose path is at most twice the straight line (dga
+-- 06:28-06:38, the ship after VanCleef: 40-170 yards from the leader, and
+-- every plan 360-1300 yards). Chosen at most every two seconds; nil and
+-- why when there is none.
 local function trail_step(obs)
   local t = memory.lead_trail or {}
   local best, bd
@@ -1792,10 +1814,23 @@ local function trail_step(obs)
     local d = (t[i].x - obs.x) ^ 2 + (t[i].y - obs.y) ^ 2
     if not bd or d < bd then best, bd = i, d end
   end
-  if not best or bd > 1600 then return nil end
-  local j = math.min(best + 3, #t)
-  if near(obs, t[j], 3) and j < #t then j = j + 1 end
-  return t[j]
+  if not best or bd > 1600 then return nil, "no crumb of the leader's trail within 40 yards" end
+  local pick = memory.trail_pick
+  if pick and obs.tick >= pick.tick and obs.tick - pick.tick < 8 then
+    if not pick.at then return nil, pick.why end
+    if not near(obs, pick.at, 3) then return pick.at end
+  end
+  for j = math.min(#t, best + 8), best, -1 do
+    local c = t[j]
+    local straight = math.sqrt((c.x - obs.x) ^ 2 + (c.y - obs.y) ^ 2)
+    local path = straight >= 3 and rawget(wb, "path") and wb.path(c.x, c.y, c.z)
+    if path and path.length and path.length <= 2 * straight + 5 then
+      memory.trail_pick = { tick = obs.tick, at = c }
+      return c
+    end
+  end
+  memory.trail_pick = { tick = obs.tick, why = "no short way onto the leader's trail" }
+  return nil, memory.trail_pick.why
 end
 
 -- A walk many times longer than the way to the leader goes round, not to
@@ -1822,11 +1857,16 @@ local function trail_guard(obs, foes, st, leader, orders)
     t = { since = obs.tick }
     memory.trailing = t
   end
-  local step = trail_step(obs)
+  local step, why = trail_step(obs)
   if not step then
-    wb.log("long way: no crumb of the leader's trail within 40 yards; left to the usual way")
-    memory.trailing, memory.trail_failed = nil, obs.tick
-    return false
+    -- Better to stand than to walk the long way into the packs: the leader
+    -- comes within 12 yards, or after 40 s the usual way is tried again.
+    if obs.moving then wb.stop() end
+    if not t.said then
+      t.said = true
+      wb.log("long way: " .. why .. "; standing until the leader is near")
+    end
+    return true
   end
   go(obs, step)
   return true
@@ -2065,7 +2105,10 @@ function on_message(peer, text)
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
   if words[1] == "hi" then
     local before = memory.heard[peer]
-    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then count("deaths") end
+    if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then
+      count("deaths")
+      if memory.short_fight then count("short_rest_deaths") end
+    end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1" }
   elseif words[1] == "st" and party and peer == party[1] then

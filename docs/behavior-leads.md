@@ -31,7 +31,7 @@ commands or restart it. It runs what is merged to main, reloaded by Thrall.
 Each lead has a git worktree of this repository on its own branch. The
 running characters, the binary and the scripts live in the main checkout:
 
-    WB=/home/jmax/dev/WarcraftBuddy
+    WB=~/dev/WarcraftBuddy
     $WB/local/run/knob.sh <group> brain use lua:<your worktree>/examples/brains/<policy>.lua
     $WB/local/run/knob.sh <group> brain reload      # after each edit; memory survives
     $WB/local/run/knob.sh <group> brain | grep -c 'lua_errors=0'
@@ -64,7 +64,7 @@ Say what you measured in the pull request. "No Lua errors" is not a result.
   faster than once a second, and stop any watcher you start.
 - Do not build C++, restart processes, create accounts or characters, or use
   the server console. Ask Thrall.
-- Never merge your own pull request (Joel, 21 Dec 2026). Open it, say what
+- Never merge your own pull request (owner's rule, 21 Dec 2026). Open it, say what
   you measured and over how many matches, tell Thrall it is ready, and stop.
   Thrall reviews and merges the same day, or assigns a fellow lead. Thrall
   reloads the stream group from main.
@@ -98,6 +98,6 @@ files are parts of that same policy, not a separate product.
 - Other teams have open pull requests in the same areas (world questing,
   instance healing, Warsong targeting). Read them before designing, and build
   on what is merged rather than beside it.
-- The old agent-wow policies in `/home/jmax/dev/warcraft_buddy/behaviors/`
+- The old agent-wow policies in `behaviors/` of the old agent-wow checkout
   are reference for ideas (read only). They were written for a different
   host; port the idea, not the code.

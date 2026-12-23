@@ -139,6 +139,12 @@ Character::Character(Loop& loop, Config config)
                    if (terrain_height(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &exact) &&
                        std::fabs(exact - p->z) < 1.0f)
                      p->z = exact;
+                   // Open water: the mesh is its surface. A body wades on the bottom while it
+                   // can stand, and swims just under the surface where it cannot.
+                   float level, floor;
+                   if (terrain_liquid(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &level, &floor) &&
+                       p->z < level + 1.0f && p->z > floor - 1.0f)
+                     p->z = level - floor < kWadeYards ? floor : level - kSwimDepthYards;
                    return true;
                  },
                  [this](const Vec3& p, float o, uint32_t flags) {
@@ -169,6 +175,7 @@ Character::Character(Loop& loop, Config config)
   if (!config_.dbc_dir.empty()) setenv("WB_DBC_DIR", config_.dbc_dir.c_str(), 0);
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
   mover_.set_heartbeat_ms(config_.heartbeat_ms);
+  mover_.set_swims([this](const Vec3& p) { return in_water(p); });
   mover_.set_crowd([this]() -> uint32_t {   // Players in view, counted once a second.
     uint64_t now = Loop::clock_ms();
     if (now - crowd_at_ms_ >= 1000) {
@@ -474,7 +481,15 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       } else if (status == 7) {
         trade_they_ = trade_we_ = false;
       } else {                           // complete (8), cancelled (3), busy, too far, wrong faction...
-        if (trade_stage_) WB_INFO(name(), "trade ended: status %u", status);
+        // Status 12 (the server closed the window) carries why: an inventory result, whether
+        // it is the other side's, and an item-limit category.
+        if (trade_stage_ && status == 12 && body.size() >= 9) {
+          uint32_t result = r.u32();
+          uint8_t theirs = r.u8();
+          WB_INFO(name(), "trade ended: status 12, inventory result %u on %s side", result, theirs ? "their" : "our");
+        } else if (trade_stage_) {
+          WB_INFO(name(), "trade ended: status %u", status);
+        }
         trade_last_ = static_cast<int>(status);
         trade_with_ = 0, trade_stage_ = 0, trade_they_ = trade_we_ = false, trade_slots_ = 0;
       }
@@ -909,6 +924,13 @@ void Character::on_addon_message(uint64_t sender, std::string_view text) {
 
 // ---------------------------------------------------------------------------
 // Peer bus
+
+bool Character::in_water(const Vec3& p) const {
+  float level, floor;
+  return !config_.nav_dir.empty() &&
+         terrain_liquid(config_.nav_dir + "/../maps", self_.map, p.x, p.y, &level, &floor) &&
+         level - floor >= kWadeYards && p.z < level - 0.2f && p.z > floor - 1.0f;
+}
 
 void Character::on_bus(const bus::Message& message, const sockaddr_un& from, socklen_t from_len) {
   ++bus_messages_;
@@ -1510,6 +1532,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
+  book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
   book_view_.outdoors = [this](const Vec3* at) {
     if (config_.nav_dir.empty() || (!at && !mover_.placed())) return -1;
     Vec3 p = at ? *at : mover_.position();
@@ -3044,6 +3067,15 @@ std::string Character::ctl(std::string_view command) {
       out += path.substr(slash + 1, path.size() - slash - 6) + "\n";
     }
     return out.empty() ? "no peers\n" : out;
+  }
+  if (verb == "water") {   // water [x y]: open water there (here, with no point) by the server's grid.
+    Vec3 p = mover_.position();
+    int given = sscanf(std::string(rest).c_str(), "%f %f", &p.x, &p.y);
+    if (given != 2 && !rest.empty()) return "usage: water [<x> <y>]\n";
+    float level, floor;
+    if (!terrain_liquid(config_.nav_dir + "/../maps", self_.map, p.x, p.y, &level, &floor)) return "no open water there\n";
+    return strf("water level %.2f floor %.2f depth %.2f: a body %s; we are at z %.2f, swimming flag %s\n", level, floor, level - floor,
+                level - floor < kWadeYards ? "wades" : "swims", mover_.position().z, in_water(mover_.position()) ? "yes" : "no");
   }
   if (verb == "outdoors") {   // outdoors [x y z]: would the server let us mount there (here, with no point)?
     Vec3 p = mover_.position();
