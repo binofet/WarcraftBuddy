@@ -806,6 +806,16 @@ local function opener(obs, d, lock)
   return true
 end
 
+-- Whether a place lies beyond a door seen from here: the door is nearer than
+-- it, and no more than 45 degrees off the line to it.
+local function beyond(obs, door, place)
+  if not place then return false end
+  local px, py, dx, dy = place.x - obs.x, place.y - obs.y, door.x - obs.x, door.y - obs.y
+  local to_place, to_door = math.sqrt(px * px + py * py), math.sqrt(dx * dx + dy * dy)
+  if to_door < 0.5 then return true end
+  return to_place > to_door and (px * dx + py * dy) / (to_place * to_door) > 0.7
+end
+
 -- A door that stayed shut: what lies behind it is left, the route goes on.
 local function past(obs, d, text)
   memory.shut = memory.shut or {}
@@ -825,9 +835,13 @@ local function doors(obs)
     for _, o in ipairs(obs.objects) do
       local off = math.atan2(o.y - obs.y, o.x - obs.x) - obs.facing
       if o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 and memory.shut and memory.shut[o.guid] then
-        return past(obs, { guid = o.guid }, "shut door again: " .. (o.name or tostring(o.entry)))
-      end
-      if o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 then
+        -- Known shut: skip the stop only if it lies beyond the door. Walking past
+        -- it on the way elsewhere is no reason (22:06: Angerforge, Argelmach,
+        -- Flamelash and Magmus were skipped in two seconds, standing at the door).
+        if beyond(obs, o, here.stops[memory.stop]) then
+          return past(obs, { guid = o.guid }, "shut door again: " .. (o.name or tostring(o.entry)))
+        end
+      elseif o.type == DOOR and o.ready and o.distance < 8 and math.cos(off) > 0.4 then
         d = { guid = o.guid, entry = o.entry, name = o.name or tostring(o.entry), tried = {}, x = obs.x, y = obs.y, z = obs.z,
               back = field.back(obs, 20) }
         memory.door = d

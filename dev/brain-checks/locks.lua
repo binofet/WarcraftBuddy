@@ -106,6 +106,16 @@ for tick = 201, 210 do decide(at_door(tick)) end
 expect(memory.stop == 5 and said_has("going on past stop 4") ~= nil, "Rook's skill is short: on past stop 4, not the end of the run",
        tostring(memory.stop) .. " " .. table.concat(said, " | "))
 
+-- 2b. Walking past the known shut door toward Angerforge (stop 7), who is not
+-- behind it: the stop stands (22:06: four stops skipped in two seconds).
+memory.stop, memory.door, memory.seek, memory.await = 7, nil, nil, nil
+for tick = 211, 220 do
+  local o = at_door(tick)
+  o.moving = true
+  decide(o)
+end
+expect(memory.stop == 7, "a shut door passed on the way to Angerforge skips nothing", tostring(memory.stop) .. " " .. (said[#said] or ""))
+
 -- 3. A restart inside: memory gone, the kept stop and bosses taken up.
 local k = kept
 expect(k and k.own_bars == true, "what else was kept survives the leader's writes", k and tostring(k.own_bars))
