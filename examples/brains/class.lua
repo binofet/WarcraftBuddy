@@ -75,7 +75,8 @@ local is_mounted = wb.mounted or function() return false end
 -- rule the server applies to every outdoors-only spell, so a mount or a travel form asked for
 -- here would be refused (reason 93). False where that is not known: a build without
 -- wb.outdoors, or vmaps not at hand. Then the refusal itself is the only teacher, in settle().
-local function roofed() return wb.outdoors ~= nil and wb.outdoors() == false end
+-- Swimming counts the same: nobody rides in deep water (wb.swimming, 23 Dec 2026).
+local function roofed() return (wb.outdoors ~= nil and wb.outdoors() == false) or (wb.swimming ~= nil and wb.swimming()) end
 
 -- Down from the saddle, and no mounting again for thirty seconds: time to
 -- eat, drink or call the pet before the next ride.

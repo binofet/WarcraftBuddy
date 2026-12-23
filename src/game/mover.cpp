@@ -130,7 +130,22 @@ void Mover::report() {
   if (guid_ && path_.empty()) send_move(op::MSG_MOVE_HEARTBEAT);
 }
 
+float Mover::pace() const {
+  if (flags_ & moveflag::kSwimming) return speeds_[kSwim];
+  return speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun];
+}
+
 void Mover::send_move(uint16_t opcode) {
+  // Into deep water or out of it: say so, as a client does. Until 23 Dec 2026 a route over a
+  // lake was run on its surface, mounted, which no player can do.
+  if (hooks_.swims && !ride_guid_ && !(flags_ & (moveflag::kFalling | moveflag::kOnTransport))) {
+    bool swim = hooks_.swims(position_);
+    if (swim != ((flags_ & moveflag::kSwimming) != 0)) {
+      if (swim) flags_ |= moveflag::kSwimming;
+      else flags_ &= ~moveflag::kSwimming;
+      if (opcode == op::MSG_MOVE_HEARTBEAT) opcode = swim ? op::MSG_MOVE_START_SWIM : op::MSG_MOVE_STOP_SWIM;
+    }
+  }
   Writer w(64);
   write_packed(w, guid_);
   write_info(w);
@@ -164,8 +179,7 @@ void Mover::advance() {
     return;
   }
   if (path_.empty() || rooted() || elapsed == 0) return;
-  float budget = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun] *
-                 static_cast<float>(elapsed) / 1000.0f;
+  float budget = pace() * static_cast<float>(elapsed) / 1000.0f;
   while (next_ < path_.size()) {
     const Vec3& target = path_[next_];
     // Speed is measured over the ground; height follows the terrain.
@@ -180,6 +194,7 @@ void Mover::advance() {
     }
     budget -= leg;
     position_ = target;
+    if (hooks_.swims && hooks_.ground) hooks_.ground(&position_);   // A waypoint on a lake is on its surface.
     ++next_;
     if (next_ < path_.size()) {
       if (flat_distance(position_, path_[next_]) > kArriveEpsilon)
@@ -199,7 +214,7 @@ void Mover::schedule() {
   uint64_t delay = heartbeat_ms_;
   if (uint32_t crowd = hooks_.crowd ? hooks_.crowd() : 0; crowd > 25) delay = std::max<uint64_t>(delay * 4, 400);
   else if (crowd > 12) delay = std::max<uint64_t>(delay * 2, 200);
-  float speed = speeds_[(flags_ & moveflag::kWalking) ? kWalk : kRun];
+  float speed = pace();
   if (!rooted() && speed > 0) {
     // Wake exactly at the next waypoint when it comes before the heartbeat.
     auto to_waypoint = static_cast<uint64_t>(

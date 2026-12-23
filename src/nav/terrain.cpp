@@ -29,6 +29,12 @@ struct Grid {
   uint16_t area = 0;               // one area for the whole grid,
   const uint8_t* area_map = nullptr;   // or 16 x 16 of them.
   const uint8_t* holes = nullptr;  // 16 x 16 masks of the squares with no ground.
+  bool liquid = false;             // The file has a liquid section:
+  uint8_t liquid_kind = 0;         // one kind for the whole grid (0: none),
+  const uint8_t* liquid_kinds = nullptr;   // or 16 x 16 of them;
+  float liquid_level = 0;          // one level,
+  const uint8_t* liquid_map = nullptr;     // or width x height of them from (off_x, off_y).
+  int liquid_off_x = 0, liquid_off_y = 0, liquid_w = 0, liquid_h = 0;
 };
 
 uint32_t u32_at(const uint8_t* p) {
@@ -76,6 +82,27 @@ Grid open_grid(const std::string& path) {
     if (!(flags & 1)) {
       if (size_t{area_at} + 8 + 512 <= size) g.area_map = b + area_at + 8;
       else g.areas = false;
+    }
+  }
+  uint32_t liq_at = u32_at(b + 28);
+  if (ok && liq_at != 0 && size_t{liq_at} + 16 <= size && memcmp(b + liq_at, "MLIQ", 4) == 0) {
+    // fourcc, flags (1: no per-square kinds, 2: no height map), the grid's kind, entry,
+    // offset x/y, width, height, level; then the kinds (entries, flags) and the heights.
+    const uint8_t* h = b + liq_at;
+    uint8_t flags = h[4];
+    g.liquid_kind = h[5] ? h[5] : h[6];
+    g.liquid_off_x = h[8], g.liquid_off_y = h[9], g.liquid_w = h[10], g.liquid_h = h[11];
+    g.liquid_level = f32_at(h + 12);
+    size_t at_now = size_t{liq_at} + 16;
+    g.liquid = true;
+    if (!(flags & 1)) {
+      if (at_now + 768 <= size) g.liquid_kinds = b + at_now + 512;
+      else g.liquid = false;
+      at_now += 768;
+    }
+    if (g.liquid && !(flags & 2)) {
+      if (at_now + size_t{4} * static_cast<size_t>(g.liquid_w) * static_cast<size_t>(g.liquid_h) <= size) g.liquid_map = b + at_now;
+      else g.liquid = false;
     }
   }
   if (ok && holes_size >= 512 && size_t{holes_at} + 512 <= size) g.holes = b + holes_at;
@@ -165,6 +192,20 @@ bool terrain_height(const std::string& maps_dir, uint32_t map, float wx, float w
   float fx, fy;
   const Grid* g = grid_at(maps_dir, map, wx, wy, &fx, &fy);
   return g && height_in(*g, fx, fy, false, z);
+}
+
+bool terrain_liquid(const std::string& maps_dir, uint32_t map, float wx, float wy, float* level, float* floor) {
+  float fx, fy;
+  const Grid* g = grid_at(maps_dir, map, wx, wy, &fx, &fy);
+  if (!g || !g->liquid) return false;
+  int xi = static_cast<int>(kCells * fx) & 127, yi = static_cast<int>(kCells * fy) & 127;
+  uint8_t kind = g->liquid_kinds ? g->liquid_kinds[(xi >> 3) * 16 + (yi >> 3)] : g->liquid_kind;
+  if (!kind) return false;
+  int lx = xi - g->liquid_off_y, ly = yi - g->liquid_off_x;
+  if (lx < 0 || lx >= g->liquid_h || ly < 0 || ly >= g->liquid_w) return false;
+  *level = g->liquid_map ? f32_at(g->liquid_map + (lx * g->liquid_w + ly) * 4) : g->liquid_level;
+  if (!height_in(*g, fx, fy, false, floor)) *floor = *level - 100.0f;
+  return *level > *floor;
 }
 
 bool terrain_cell(const std::string& maps_dir, uint32_t map, float wx, float wy, float* height, uint16_t* area) {
