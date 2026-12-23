@@ -657,6 +657,7 @@ function M.pick(obs)
   if obs.moving then wb.stop() return true end
   if p.wait and obs.tick >= p.wait and obs.tick - p.wait < 28 then return true end   -- Pick Lock takes five seconds
   if (p.tries or 0) >= 3 then return done("tried 3", "three tries and the lock holds") end
+  if not M.may_use(obs, lock) then return done(string.format("short %d %d", M.lockpicking(), p.need), "we may not open it") end
   p.tries, p.wait = (p.tries or 0) + 1, obs.tick
   wb.log(string.format("lock: picking %s, try %d", lock.name or tostring(p.entry), p.tries))
   wb.use_object(lock.guid)
@@ -700,6 +701,31 @@ function M.carry(obs)
     end
   end
   return false
+end
+
+-- Whether we may use an object as a player could: one whose lock wants a key
+-- or Lockpicking (locked.lua) only when we hold one of its keys or our own
+-- Lockpicking reaches it. The server would open a locked door on a plain use
+-- without asking (22:30 and 22:43 in Blackrock Depths it did, the Bar Door and
+-- the Lyceum, keyless): the real client refuses that click, and so do we.
+-- Returns true, or false and what the lock wants.
+function M.may_use(obs, object)
+  if not include then return true end
+  local ok, locked = pcall(include, "locked")
+  local lock = ok and type(locked) == "table" and object and locked[object.entry]
+  if not lock then return true end
+  local held = {}
+  for _, item in ipairs(M.holdings(obs)) do held[item.entry] = true end
+  local wants = {}
+  for _, e in ipairs(lock.items or {}) do
+    if held[e] then return true end
+    wants[#wants + 1] = "item " .. e
+  end
+  if lock.pick then
+    if M.lockpicking() >= lock.pick then return true end
+    wants[#wants + 1] = "Lockpicking " .. lock.pick
+  end
+  return false, table.concat(wants, " or ")
 end
 
 function M.busy(obs) return pending(obs) end
