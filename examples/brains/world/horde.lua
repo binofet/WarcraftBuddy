@@ -12,6 +12,7 @@ local life = include("life")
 -- only route in ride.ROUTES: Grom'gol and the boats get one watched ride each
 -- before they go in.
 include("ride").allow = true
+include("ride").side = "horde"
 local quest = include("quest")
 local travel = include("travel")
 
