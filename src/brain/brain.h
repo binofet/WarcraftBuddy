@@ -113,6 +113,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // -1 when the realm's vmaps are not at hand. Mounts and travel forms are refused indoors.
   std::function<int(const Vec3*)> outdoors;
   std::function<bool()> swimming;   // In water too deep to stand in: no mount stays on here.
+  // The creature the server has given us control of (Possess and the like): its guid, 0 for none, and
+  // where our own movement reports last put it; `moving` while it walks.
+  std::function<uint64_t(Vec3* at, bool* moving)> puppet;
   // Would the server find the line from us clear, to that unit (`at` null) or to that spot on
   // the ground: 1 yes, 0 no, -1 when the realm's vmaps are not at hand or the unit is not in view.
   std::function<int(uint64_t, const Vec3*)> sight;
