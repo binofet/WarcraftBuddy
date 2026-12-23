@@ -46,5 +46,26 @@ function M.run(obs, rank, first, only)   -- `only`: these spells and no other
   return false
 end
 
+-- Those within `reach` of a boss first, the nearest of them foremost: what he
+-- does about him falls on them. Shazzrah's curse doubled half of his bursts
+-- (28 of 56, 13:59) while it was taken off whoever stood by the mage.
+function M.beside(obs, boss, rank, reach)
+  local cures = CURES[obs.class]
+  if not cures or obs.casting_spell then return false end
+  local list = {}
+  local function look(u)
+    if u.dead or u.ghost or not u.x then return end
+    local d = math.sqrt((u.x - boss.x) ^ 2 + (u.y - boss.y) ^ 2)
+    local spell = d < reach and cure(u.guid, cures)
+    if spell then list[#list + 1] = { guid = u.guid, spell = spell, d = d } end
+  end
+  for _, u in ipairs(allies.list(obs, 40)) do if u.guid ~= obs.guid then look(u) end end
+  look(obs)
+  if #list == 0 then return false end
+  table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.guid < b.guid end)
+  local pick = list[(rank or 0) % math.min(#list, 4) + 1]        -- not all of us at the same one
+  return camp.press(obs, pick.spell, pick.guid)
+end
+
 M.cures = CURES
 return M
