@@ -396,6 +396,22 @@ function M.to(obs, place, within)
     if verdict == "hot" then
       if obs.moving then wb.stop() end
       s.x = nil
+      -- Up to level 5, ringed by ground over us: refused three times in half an
+      -- hour, two minutes apart at least, home by hearthstone. Tuszin (1) rose
+      -- at the Kharanos spirit healer and found every way back to Coldridge
+      -- over level 5-11 ground: thirty minutes, no experience (23 December).
+      if obs.level <= 5 then
+        local h = {}
+        for _, at in ipairs(s.hot_refused or {}) do
+          if obs.tick >= at and obs.tick - at < 7200 then h[#h + 1] = at end
+        end
+        if #h == 0 or obs.tick - h[#h] >= 480 then h[#h + 1] = obs.tick end
+        s.hot_refused = h
+        if #h >= 3 and M.home(obs, string.format("walled in by ground over our level at %.0f %.0f", obs.x, obs.y)) then
+          s.hot_refused = nil
+          return "going"
+        end
+      end
       return "stuck"
     end
     for _ = 1, 3 do
