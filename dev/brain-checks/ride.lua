@@ -142,9 +142,14 @@ for _, o in ipairs({ obs_at(1, 0, 2064, 289, 97), obs_at(1, 1, 1331, -4649, 54) 
 end
 local back = ride.route(obs_at(1, 1, -4000, -4700, 5), 0)
 expect(back and back.name == "Menethil-Theramore boat", "Alliance at Theramore: the boat (that way proven)", back and back.name)
-expect(ride.route(obs_at(1, 0, -3800, -600, 5), 1) == nil, "Alliance at Menethil, unprompted: not yet (that way by hand only)")
-local there = ride.route(obs_at(1, 0, -3800, -600, 5), 1, true)
-expect(there and there.name == "Menethil-Theramore boat", "Alliance at Menethil, by order: the boat")
+local there = ride.route(obs_at(1, 0, -3800, -600, 5), 1)
+expect(there and there.name == "Menethil-Theramore boat", "Alliance at Menethil: the boat")
+-- A route proven one way only ("b": leaving its b end).
+ride.ROUTES[2].proven = "b"
+expect(ride.route(obs_at(1, 0, -3800, -600, 5), 1) == nil, "proven from b only: not from a unprompted")
+expect(ride.route(obs_at(1, 0, -3800, -600, 5), 1, true), "proven from b only: from a by order")
+expect(ride.route(obs_at(1, 1, -4000, -4700, 5), 0), "proven from b only: from b unprompted")
+ride.ROUTES[2].proven = true
 -- A neutral boat: both sides; a route with no side: nobody.
 ride.ROUTES = { { name = "neutral boat", proven = true, side = "both", a = { map = 1, x = 0, y = 0, z = 0, at = "Ratchet" }, b = { map = 0, x = 0, y = 0, z = 0, at = "Booty Bay" } },
   { name = "sideless boat", proven = true, a = { map = 1, x = 10, y = 0, z = 0, at = "x" }, b = { map = 0, x = 10, y = 0, z = 0, at = "y" } } }

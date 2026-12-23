@@ -30,10 +30,11 @@ M.ROUTES = {
     a = { map = 0, x = 2064, y = 289, z = 97, at = "Zapetta's tower in Tirisfal" },
     b = { map = 1, x = 1331, y = -4649, z = 54, at = "Frezza's tower in Orgrimmar" } },
   -- Spots on the decks, stood on by Muradin's aw (Elntok rode it by hand,
-  -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Proven from
-  -- Theramore by Elntok's ordered ride to Menethil, 04:19-04:20 (Menethil to
-  -- Theramore so far only by hand).
-  { name = "Menethil-Theramore boat", proven = "b", side = "alliance",
+  -- 23 Dec, 04:05-04:07); the boat (176231) stops 11 and 14 yd off. Proven both
+  -- ways by Thrall (#225): Theramore to Menethil by Elntok's ordered ride,
+  -- 04:19-04:20; Menethil to Theramore by hand on the same spots. The first
+  -- outbound ride through this file is to be watched and reported.
+  { name = "Menethil-Theramore boat", proven = true, side = "alliance",
     a = { map = 0, x = -3896.0, y = -596.4, z = 5.6, at = "the Menethil pier" },
     b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier" } },
 }
