@@ -514,6 +514,39 @@ local function flee(obs, side)
   -- refuge, or a guard on the way, whatever the odds we see ourselves.
   local run = memory.rally and memory.rally.run
   if run and run.map ~= obs.map then run = nil end
+  -- One on us when rally says run: by name, half stand and fight, half run, to
+  -- measure (Tirion's data, 23 Dec: 40% of one-attacker runs died, most within
+  -- seconds of the call). Decided once per call; a stand under 25% health runs.
+  if run then
+    local call = memory.rally.call
+    local id = call and call.id or string.format("%.0f:%.0f", run.x, run.y)
+    if not s.arm or s.arm.call ~= id then
+      local one
+      if foes == 1 then
+        for _, u in ipairs(obs.units) do
+          if u.is_player and not u.dead and u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat)) then one = u end
+        end
+      end
+      local arm, why = "none", foes == 1 and "" or string.format(" (%d on us)", foes)
+      if one and one.level <= obs.level + 2 and (obs.health or 0) > 0.5 * (obs.max_health or 1) then
+        local h = 0
+        for i = 1, #(wb.name or "") do h = (h * 31 + string.byte(wb.name, i)) % 1000003 end
+        arm = h % 2 == 0 and "stand" or "run"
+      elseif one then
+        why = one.level > obs.level + 2 and " (it is above us)" or " (under half health)"
+      end
+      s.arm = { call = id, arm = arm }
+      wb.log(string.format("rally says run, %s: %s (arm %s, call %s)%s", one and "one on us" or "not one on us",
+        arm == "stand" and "standing" or "running", arm, id, why))
+    end
+    if s.arm.arm == "stand" then
+      if (obs.health or 0) < 0.25 * (obs.max_health or 1) and not s.arm.broke then
+        s.arm.broke = true
+        wb.log(string.format("standing under 25%% health: running (arm stand, call %s)", s.arm.call))
+      end
+      if not s.arm.broke then return false end
+    end
+  end
   if not run and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
     if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
     return false
@@ -538,8 +571,8 @@ local function flee(obs, side)
   if not to then return false end
   if not s.fleeing or obs.tick - s.fleeing > 80 then
     s.fleeing = obs.tick
-    wb.log(string.format("%s by %d players (levels %d): running to %s, %.0f yd", run and "rally says run" or "outnumbered",
-      foes, levels, to.name or "?", to.distance))
+    wb.log(string.format("%s: running to %s, %.0f yd", run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
+      or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
   if to.guid then
