@@ -37,4 +37,17 @@ mend.run(look({ man("tank", 0.4), man("mage", 1) }), "tank", true)
 expect(cast[1] == "Healing Touch>tank", "unless the tank is in danger", cast[1])
 expect(not mend.run(look({ man("tank", 1), man("mage", 1) }), "tank") and #cast == 0, "nobody hurt, nothing pressed", cast[1])
 expect(not mend.run(look({ man("tank", 0.3) }, 5), "tank") and #cast == 0, "a priest is left to its own part", cast[1])
+-- Out of sight: walked to, and healed again once seen.
+local walked
+wb.approach = function(guid) walked = guid return true end
+local far = man("tank", 0.5)
+far.distance = 20
+mend.run(look({ far }), "tank")
+local o = look({ far })
+memory.mended = "tank"
+o.presses = { { spell = 1, stage = "failed", reason = 47, age = 0.3 } }
+expect(mend.run(o, "tank") and walked == "tank" and #cast == 0, "a tank out of sight is walked up to", walked)
+o.tick, o.presses = o.tick + 20, {}
+mend.run(o, "tank")
+expect(cast[1] == "Healing Touch>tank", "and healed after that", cast[1])
 if bad > 0 then error("failed: " .. bad) end

@@ -36,6 +36,22 @@ end
 function M.run(obs, guid, early)
   if obs.class ~= 11 then return false end
   if obs.casting_spell then return true end      -- our heal is on its way
+  -- A heal refused for want of sight: up to four seconds of walking to whom it was for.
+  local last
+  for _, p in ipairs(obs.presses or {}) do if p.age and p.age < 2 and (not last or p.age < last.age) then last = p end end
+  if last and last.stage == "failed" and last.reason == 47 and memory.mended then
+    memory.unseen, memory.mended = { guid = memory.mended, tick = obs.tick }, nil
+  end
+  local seek = memory.unseen
+  if seek and obs.tick >= seek.tick and obs.tick - seek.tick < 16 then
+    for _, u in ipairs(obs.units) do
+      if u.guid == seek.guid and not u.dead and u.distance > 6 then
+        if not obs.moving then wb.approach(u.guid, math.max(5, u.distance - 8)) end
+        return true
+      end
+    end
+  end
+  memory.unseen = nil
   local list = { obs }
   for _, u in ipairs(obs.units) do
     if u.is_player and u.hostile == false and not u.dead and u.health > 1 and u.max_health > 0 and u.distance < 38 then list[#list + 1] = u end
@@ -45,7 +61,7 @@ function M.run(obs, guid, early)
   table.sort(list, function(a, b) local x, y = need(a), need(b) if x ~= y then return x < y end return a.guid < b.guid end)
   if obs.power < obs.max_power * 0.3 and camp.press(obs, "Innervate", obs.guid) then return true end
   for _, u in ipairs(list) do
-    if (not early or u.health < u.max_health * 0.5) and one(obs, u, guid) then return true end
+    if (not early or u.health < u.max_health * 0.5) and one(obs, u, guid) then memory.mended = u.guid return true end
   end
   return false
 end
