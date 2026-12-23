@@ -101,7 +101,10 @@ function on_input(text)
     local r, why = wb.path(n[1], n[2], n[3])
     local near = math.huge
     for _, p in ipairs(r and r.points or {}) do near = math.min(near, math.sqrt((p[1] - n[4]) ^ 2 + (p[2] - n[5]) ^ 2)) end
-    wb.log(r and string.format("route %.0f yd, %d points, partial=%s, nearest point %.0f yd", r.length, #r.points, tostring(r.partial), near)
+    -- The last point says where the way really ends: on a pier's deck, or down in the water.
+    local last = r and r.points[#r.points]
+    wb.log(r and string.format("route %.0f yd, %d points, partial=%s, nearest point %.0f yd, ends at %.1f %.1f %.1f", r.length, #r.points,
+                               tostring(r.partial), near, last and last[1] or 0, last and last[2] or 0, last and last[3] or 0)
            or "route: " .. tostring(why))
   else
     error("unknown input: " .. text)
