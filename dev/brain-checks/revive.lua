@@ -68,4 +68,24 @@ quest.fell(alive, 2)
 alive.tick = alive.tick + 10
 expect(quest.deadly(alive, spot) == false and not has("killed among"), "killed among two: nothing closed")
 
+-- Ten minutes within thirty yards, mostly idle: the hearthstone home.
+life = setup()
+local used
+wb.use_item = function(g) used = g end
+wb.cooldown = function() return 0 end
+memory.stats.idle = 0
+local o = { tick = 1000, map = 1, x = 2427, y = -2955, z = 123, items = { { entry = 6948, guid = "hs" } }, in_combat = false, moving = false }
+memory.quest = {}
+expect(life.escape(o) == false, "first tick: nothing")
+o.tick, memory.stats.idle = 1000 + 2401, 2000
+expect(life.escape(o) == true and used == "hs" and has("nowhere to go"), "ten minutes idle on one spot: the hearthstone", used)
+-- Ten minutes on one spot but busy (fighting, resting): stays.
+life = setup()
+used = nil
+wb.use_item = function(g) used = g end
+wb.cooldown = function() return 0 end
+memory.stats.idle, memory.quest = 0, {}
+o.tick = 5000 life.escape(o)
+o.tick, memory.stats.idle = 5000 + 2401, 300
+expect(life.escape(o) == false and not used, "on one spot but busy: stays")
 if bad > 0 then error(bad .. " wrong") end

@@ -271,7 +271,20 @@ local function escape(obs)
     end
     return false
   end
-  if not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400 or obs.in_combat then return false end
+  -- Ten minutes within thirty yards, more than half of it idle: every way
+  -- from here refused (Dunsyn, 19, 23 Dec: 47 minutes at 2427 -2955 in
+  -- Ashenvale, each way out "crosses ground of level 25-32: not taken").
+  local st = s.stay
+  if not st or math.abs(obs.x - st.x) + math.abs(obs.y - st.y) > 30 or obs.map ~= st.map or obs.tick < st.tick then
+    st = { x = obs.x, y = obs.y, map = obs.map, tick = obs.tick, idle = memory.stats.idle }
+    s.stay = st
+  end
+  local stranded = obs.tick - st.tick > 2400 and memory.stats.idle - st.idle > (obs.tick - st.tick) / 2
+  if stranded and not st.said then
+    st.said = true
+    wb.log("stood ten minutes with nowhere to go: the hearthstone home")
+  end
+  if not stranded and (not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400) or obs.in_combat then return false end
   if s.hearth_at and obs.tick - s.hearth_at < 14400 or wb.cooldown(HEARTH_SPELL) > 0 then return false end
   if obs.moving then
     wb.stop()
@@ -280,7 +293,7 @@ local function escape(obs)
   for _, item in ipairs(obs.items) do
     if item.entry == HEARTHSTONE then
       wb.log("taking the hearthstone home")
-      s.leaving, s.hearth_at, s.fallen, s.falls = obs.tick, obs.tick, s.falls, nil
+      s.leaving, s.hearth_at, s.fallen, s.falls, s.stay = obs.tick, obs.tick, s.falls, nil, nil
       s.left_x, s.left_y = obs.x, obs.y
       memory.quest.goal = nil
       wb.use_item(item.guid)
@@ -289,6 +302,8 @@ local function escape(obs)
   end
   return false
 end
+
+M.escape = escape   -- for dev/brain-checks/revive.lua
 
 -- ---------------------------------------------------------------- fighting
 
