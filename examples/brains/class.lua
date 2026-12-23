@@ -281,6 +281,18 @@ function c.sees(unit)
   return a
 end
 
+-- Where a moving player will be in `seconds`, at the pace it went last tick
+-- (at most 8 yd/s); nil when we did not see it last tick.
+function c.ahead(unit, seconds)
+  local was = memory.pos_was and memory.pos_was[unit.guid]
+  if not was or not unit.x then return nil end
+  local dx, dy, dz = unit.x - was[1], unit.y - was[2], unit.z - was[3]
+  local step = math.sqrt(dx * dx + dy * dy)
+  if step < 0.05 then return nil end
+  local scale = math.min(step * 4, 8) / step * seconds   -- yards a second, over the cast
+  return { unit.x + dx * scale, unit.y + dy * scale, unit.z + dz * scale }
+end
+
 local function begin(o, e)
   obs, enemy = o, e
   for k in pairs(aura_cache) do aura_cache[k] = nil end
@@ -299,6 +311,12 @@ local function begin(o, e)
     memory.dist_was, memory.dist_now, memory.dist_tick = memory.dist_tick == o.tick - 1 and memory.dist_now or {}, {}, o.tick
     for _, u in ipairs(o.units) do
       if u.is_player and u.hostile then memory.dist_now[u.guid] = u.distance end
+    end
+    -- Where every moving player was last tick, to tell where it will be.
+    memory.pos_was, memory.pos_now = memory.pos_tick == o.tick - 1 and memory.pos_now or {}, {}
+    memory.pos_tick = o.tick
+    for _, u in ipairs(o.units) do
+      if u.is_player and u.moving and u.x then memory.pos_now[u.guid] = { u.x, u.y, u.z } end
     end
   end
   settle()
@@ -489,6 +507,15 @@ function c.cast(name, target, opts)
     if not (b and b.guid == unit.guid and obs.tick >= b.tick and obs.tick - b.tick < 12) then went_blind(unit.guid) end
     return false
   end
+  -- A cast that takes time at a player on the move: the server asks for
+  -- sight again when it ends. Where the player will be by then, at the pace
+  -- of the last tick (at most 8 yd/s), must be in sight too (wsg, 22 Dec
+  -- 21:54-22:09: 10 of 25 sight refusals were clear at the press and
+  -- blocked by its end).
+  if unit and f.cast_time > 0 and unit.moving and wb.sight then
+    local spot = c.ahead(unit, f.cast_time)
+    if spot and wb.sight(spot[1], spot[2], spot[3]) == false then return false end
+  end
   -- Behind us: the server refuses nearly everything at what we do not face. On
   -- the run it has to wait; standing, turn first and press on the next tick.
   if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
@@ -497,7 +524,10 @@ function c.cast(name, target, opts)
     return true
   end
   if (f.cast_time > 0 or (opts and opts.still)) and memory.walked == obs.tick then return false end
-  if (f.cast_time > 0 or (opts and opts.still)) and obs.moving then
+  -- On the move, or, for a spell at someone, a walk ordered that has not
+  -- started yet (a route left): stop first, or the step breaks the cast. A
+  -- mount or a form on the way is cast with the route still to walk.
+  if (f.cast_time > 0 or (opts and opts.still)) and (obs.moving or (unit and (obs.move_remaining or 0) > 0.5)) then
     if c.closing and unit and unit.hostile ~= false then return false end   -- keep running; cast on arrival
     wb.stop()
     memory.halted = obs.tick
