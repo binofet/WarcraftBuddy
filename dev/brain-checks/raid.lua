@@ -1063,6 +1063,35 @@ do
   expect(hello == 1 and chose == 1 and memory.call and memory.call.chosen and memory.stop == 10, "Majordomo is spoken to once and Ragnaros waited for", hello .. " " .. chose .. " " .. tostring(memory.stop))
 end
 
+-- Ragnaros: his tank goes to the ground nearest him and strikes from there; a mage stays out.
+do
+  local g = include("data").instances.mc.stops[10]
+  local function at(who, class, x, y, holder)
+    follower(who, class, {})
+    local struck, dist = 0, nil
+    include("combat").fight = function(o, u) struck = struck + 1 dist = u.distance end
+    include("tank").raid = function(o, u) struck = struck + 1 dist = u.distance return true end
+    local last
+    for tick = 1, 40 do
+      memory.now = tick / 4
+      local b = foe(3, "m1", 1000000, 11502)
+      b.x, b.y, b.z = 838.3, -831.5, -232.2
+      b.distance = math.sqrt((x - b.x) ^ 2 + (y - b.y) ^ 2)
+      on_message("maldan", string.format("rs fight 409 840 -822 -230 %s 840 -822 -230 845 -796 -230 m1 %s=%s", b.guid, holder, b.guid))
+      decide(look(tick, class, { in_combat = true, x = x, y = y, z = -230, units = { b } }))
+    end
+    for _, d in ipairs(did) do if d.what == "move" then last = d end end
+    return struck, last, dist
+  end
+  local n, m = at("Vendan", 1, 848, -800, "vendan")
+  expect(m and m[1] == g.stand.x and m[2] == g.stand.y, "his tank goes up to him", m and m[1])
+  local d
+  n, m, d = at("Vendan", 1, 840, -822, "vendan")
+  expect(n > 0 and not m and d <= 3, "and strikes from there, not walking on", tostring(n) .. " " .. tostring(d))
+  n, m = at("Maltok", 8, 840, -815, "vendan")
+  expect(m and math.sqrt((m[1] - 838.3) ^ 2 + (m[2] + 831.5) ^ 2) > 30, "a mage goes out of his wrath", m and m[1])
+end
+
 -- With blades at Golemagg: in, out when his splash hurts, out for the quake.
 do
   local function at(hp, n, his, dist)

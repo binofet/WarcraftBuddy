@@ -74,7 +74,7 @@ M.leave = { [11672] = true }
 M.apart = { [12099] = true }
 
 -- Fire does nothing to these (Flame Imp, Firesworn).
-M.fireproof = { [11669] = true, [12099] = true }
+M.fireproof = { [12143] = true, [11669] = true, [12099] = true }
 
 -- Worn against fire by whoever carries them: item, slot. And the potion drunk
 -- when a big fire pack or a fire boss is on us.
@@ -125,7 +125,11 @@ M.instances = {
       -- Majordomo, beaten, waits by the lava: spoken to, he calls Ragnaros, who
       -- can be struck half a minute later. He stands in the lava and stays there:
       -- the raid goes to him.
-      { boss = 11502, name = "Ragnaros", still = true, rooted = true, talk = 12018, x = 848.9, y = -812.9, z = -229.6 },
+      { boss = 11502, name = "Ragnaros", still = true, rooted = true, talk = 12018, hot = true, wide = 31,
+        -- Wrath: 1,000 and a throw within 25 yards; with nobody at him, 6,000 on
+        -- his tank every four seconds: two tanks stay up, at the nearest ground.
+        stand = { x = 840.0, y = -822.0, z = -230.0 },
+        x = 848.9, y = -812.9, z = -229.6 },
     },
   },
 }

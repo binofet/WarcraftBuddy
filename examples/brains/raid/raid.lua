@@ -464,14 +464,28 @@ local function hold_aside(obs, foes, holds)
   return true
 end
 
+-- One who stands in the lava (Ragnaros): those who strike him go to the ground
+-- nearest him. His body reaches there, so from there he counts as close, or
+-- they would walk on into him; the server says whether a blow lands.
+local function go_up(obs, u, s)
+  if near(obs, s.stand, 3) or u.distance < 11 and not obs.moving then
+    if obs.moving then stand(obs) end
+    u.distance = math.min(u.distance, 3)
+    return false
+  end
+  go(obs, s.stand)
+  return true
+end
+
 local function hold(obs, foes, holds, tanks)
   if hold_aside(obs, foes, holds) then return true end
   local mine
   local boss, stop = alone_with(foes)
   local holder = boss and holds and holds[boss.guid]
+  if boss and stop.rooted and go_up(obs, boss, stop) then return true end
   -- One who blinks is led home by whichever tank he is at: by blinks and taunts
   -- Shazzrah came 60 yards east, where three more joined at 20% (13:44).
-  if boss and stop.wide and stop.x and boss.target == obs.guid then
+  if boss and stop.wide and not stop.rooted and boss.target == obs.guid then
     local off = (boss.x - stop.x) ^ 2 + (boss.y - stop.y) ^ 2
     if off > 20 ^ 2 then memory.home = true elseif off < 8 ^ 2 then memory.home = nil end
     if memory.home and not near(obs, stop, 4) then
@@ -1218,6 +1232,7 @@ local function fight(obs, foes, orders)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
     return true
   end
+  if s and s.rooted and (MELEE[obs.class] or role == "tank") and go_up(obs, target, s) then return true end
   if memory.going then stand(obs) end
   -- From the band he is in reach: the class files would walk in first.
   if lone and stop.wide and target.guid == lone.guid and memory.edge and target.distance > 20 and target.distance < memory.edge + 1.8 then target.distance = 21 end
@@ -1356,10 +1371,8 @@ local function lead_fight(obs, foes)
   local rooted
   for _, u in ipairs(foes) do local s = is_boss(u.entry) if s and s.rooted then rooted = u end end
   if rooted and memory.phase == "pull" then
-    if rooted.distance > 6 and obs.tick - memory.since < 60 then
-      if not obs.moving then wb.approach(rooted.guid, 3) end
-      return
-    end
+    local s = is_boss(rooted.entry)
+    if not near(obs, s.stand, 3) and obs.tick - memory.since < 100 then return go(obs, s.stand) end
     memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
     memory.behind = field.back(obs, 26) or memory.anchor
     set_phase(obs, "fight")
@@ -1535,6 +1548,8 @@ local function lead_inside(obs, foes)
       memory.anchor, memory.behind = nil, nil
       return set_phase(obs, "ready")
     end
+    local s = is_boss(u.entry)
+    if s and s.rooted and go_up(obs, u, s) then return end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     if not obs.moving then
       local ok, why = wb.approach(u.guid, 3)
