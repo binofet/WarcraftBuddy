@@ -555,11 +555,19 @@ local function unready(obs, yards, all, big)
     if low and (h.role == "healer" or big or (memory.thirst or 0) < 120) then
       if h.role ~= "healer" then memory.thirst = (memory.thirst or 0) + 1 end
       -- Who, and to which bar: the run's end says where the waiting went.
-      memory.mana_why = string.format("%s:%s%.0f", name, full and "boss" or big and "big" or h.role == "healer" and "heal" or "",
+      memory.mana_why = string.format("%s:%s%.0f", name, big and "big" or full and "boss" or h.role == "healer" and "heal" or "",
                                       bar * 100)
       return name .. " out of mana"
     end
-    if h.busy then return name .. " busy" end
+    -- One drinking who already stands at the bar we would hold them to is not
+    -- waited for: they drink on to 98% and stand when the pull reaches them.
+    -- (dga, Deadmines 02:28: 720 s of a run, 24%, went to waiting on drinkers,
+    -- most of them sat down at 72% and above the 35% asked of them.)
+    if h.busy then
+      local topped = not low and m.guid and camp.aura(m.guid, "Drink") and
+                     (m.power_type ~= 0 or (m.max_power or 0) == 0 or m.power >= m.max_power * bar)
+      if not topped then return name .. " busy" end
+    end
     end
   end
   -- A guest plays by hand and tells us nothing: wait for them within reason,
@@ -593,9 +601,32 @@ end
 -- Places that fill again as fast as we empty them: not pulled within 40 yards.
 local function refilled(unit)
   for _, c in ipairs(memory.run and memory.run.refill or {}) do
-    if (unit.x - c.x) ^ 2 + (unit.y - c.y) ^ 2 < 1600 then return true end
+    if c.v == 2 and (unit.x - c.x) ^ 2 + (unit.y - c.y) ^ 2 < 1600 then return true end
   end
   return false
+end
+
+-- At a fight's end: each place where this fight killed, if nothing hostile
+-- stands within ten yards of it now, was emptied once more. Only a place
+-- emptied in two fights and stood in again fills again: a pack pulled one at
+-- a time (dga, Deadmines 01:09: 2 of 11, 1 of 2, 1 of 3 at the same spot)
+-- has its others still standing there, and is not.
+local function emptied(obs)
+  local pull = memory.run.pulls or 0
+  for key, fights in pairs(memory.run.fell or {}) do
+    if fights[pull] then
+      local kx, ky = string.match(key, "^(-?%d+):(-?%d+)$")
+      local cx, cy = tonumber(kx) * 5 + 2.5, tonumber(ky) * 5 + 2.5
+      local busy = false
+      for _, u in ipairs(obs.units) do
+        if u.hostile and not u.dead and not u.is_player and (u.x - cx) ^ 2 + (u.y - cy) ^ 2 < 100 then busy = true end
+      end
+      if not busy then
+        memory.run.emptied = memory.run.emptied or {}
+        memory.run.emptied[key] = (memory.run.emptied[key] or 0) + 1
+      end
+    end
+  end
 end
 
 local function skipped(obs)
@@ -690,6 +721,40 @@ local function new_instance(obs)
   return false
 end
 
+-- What we wait on, for the time budget: a straggler, mana, health, someone busy.
+local function wait_kind(why)
+  if string.find(why, "out of mana", 1, true) then return "wait mana" end
+  if string.find(why, " far$") then return "wait far" end
+  if string.find(why, "hurt", 1, true) then return "wait hurt" end
+  if string.find(why, " busy$") then return "wait busy" end
+  return "wait other"
+end
+
+-- Where a run's time goes, by what the leader did with each tick: kept by
+-- kind and said at the run's end (dgh, Wailing Caverns: 82 minutes a run,
+-- 47 of them between fights, of which the log could account for 7).
+local function budget(obs)
+  local r = memory.run
+  if not (r and r.at) or r.done or not here then memory.budget_t = nil return end
+  local dt = memory.budget_t and math.min(obs.time - memory.budget_t, 2) or 0
+  memory.budget_t = obs.time
+  if dt <= 0 then return end
+  local k = memory.tick_kind
+  if not k then
+    if obs.dead or obs.ghost then k = "dead"
+    elseif obs.in_combat or memory.fighting then k = "fight"
+    elseif obs.map ~= here.map then k = "outside"
+    elseif obs.loot and (obs.loot.stage == "opening" or obs.loot.stage == "taking") then k = "loot"
+    elseif memory.door then k = "door"
+    elseif memory.seek then k = "seek"
+    elseif memory.phase == "pull" then k = "pull walk"
+    elseif obs.moving then k = "walk"
+    else k = "still " .. tostring(memory.phase or "-") end
+  end
+  r.budget = r.budget or {}
+  r.budget[k] = (r.budget[k] or 0) + dt
+end
+
 local function finish_run(obs)
   local r = memory.run
   -- Its kept stop and bosses are done with: a later restart starts afresh.
@@ -700,6 +765,12 @@ local function finish_run(obs)
   local text = {}
   for i, p in ipairs(parts) do if i <= 8 then text[#text + 1] = string.format("%s=%.0f", p.why, p.s) end end
   if #text > 0 then say(obs, "mana waits (who:bar%=seconds): " .. table.concat(text, " ")) end
+  local total, kinds = 0, {}
+  for k, sec in pairs(r.budget or {}) do total = total + sec kinds[#kinds + 1] = { k = k, s = sec } end
+  table.sort(kinds, function(a, b) return a.s > b.s end)
+  local out = {}
+  for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
+  if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
   say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4))
@@ -1243,6 +1314,7 @@ local function clear(obs, foes, goal)
       memory.quiet = memory.quiet or obs.time
       return
     end
+    emptied(obs)
     say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0))
     if memory.pull_spot then
       memory.spots = memory.spots or {}
@@ -1300,11 +1372,10 @@ local function clear(obs, foes, goal)
   if pack and obs.map == here.map and not goal and not enc then
     local u = pack[1]
     local cell = (memory.run.fell or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))]
-    local fights = 0
-    for _ in pairs(cell or {}) do fights = fights + 1 end
+    local fights = cell and (memory.run.emptied or {})[string.format("%d:%d", math.floor(u.x / 5), math.floor(u.y / 5))] or 0
     if fights >= 2 then
       memory.run.refill = memory.run.refill or {}
-      table.insert(memory.run.refill, { x = u.x, y = u.y })
+      table.insert(memory.run.refill, { x = u.x, y = u.y, v = 2 })
       local at = here.stops[memory.stop]
       say(obs, string.format("refilling: %s stands where we killed in %d fights (%.0f %.0f); not pulling there, going on past stop %d%s",
                              u.name or tostring(u.entry), fights, u.x, u.y, memory.stop, at and (": " .. at.name) or ""))
@@ -1314,7 +1385,7 @@ local function clear(obs, foes, goal)
   end
   local beyond_refill = stop and not goal and obs.map == here.map and not enc
   for _, c in ipairs(beyond_refill and memory.run.refill or {}) do
-    if beyond(obs, c, stop) then
+    if c.v == 2 and beyond(obs, c, stop) then
       say(obs, string.format("stop %d (%s) lies past a place that fills again; going on", memory.stop, stop.name))
       memory.stop = memory.stop + 1
       return
@@ -1323,6 +1394,7 @@ local function clear(obs, foes, goal)
   -- The rogue on its way to sap somebody is not a straggler.
   local why = memory.phase ~= "sap" and unready(obs, pack and 22 or 30)
   if why then
+    memory.tick_kind = wait_kind(why)
     memory.waited = obs.tick 
     set_phase(obs, "ready")
     -- Not beside the next lot: once a fight we go back the way we came first.
@@ -1362,6 +1434,7 @@ local function clear(obs, foes, goal)
     if expect >= 4 then
       local why = unready(obs, 30, false, true)
       if why then
+        memory.tick_kind = "big " .. wait_kind(why)
         memory.big_wait = (memory.big_wait or 0) + 1
         if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
         memory.waited = obs.tick 
@@ -1892,7 +1965,10 @@ function decide(obs)
   else
     memory.outside_since, memory.kept_dropped = nil, nil
   end
-  return think(obs)
+  memory.tick_kind = nil
+  local result = think(obs)
+  budget(obs)
+  return result
 end
 
 function on_invite(name)

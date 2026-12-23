@@ -58,6 +58,10 @@ p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 20, away = 0.8 })
 expect(not p:find("Lightning Bolt", 1, true) and p:find("Shock", 1, true), "a player running off from 20 yd: shocks, no Lightning Bolt", p)
 p = run(7, SHAM, { casts = { ["Lightning Bolt"] = 2.5 }, d = 8, away = 0.5 })
 expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player walking off at 8 yd, well in reach: Lightning Bolt", p)
+p = run(8, { "Arcane Explosion", "Frostbolt", "Fire Blast" }, { casts = { Frostbolt = 2.5 }, d = 6 })
+expect(p:find("^Arcane Explosion") ~= nil, "a mage with a foe at its feet and no Nova: Arcane Explosion", p)
+p = run(8, { "Arcane Explosion", "Frostbolt", "Fire Blast" }, { casts = { Frostbolt = 2.5 }, d = 20 })
+expect(not p:find("Arcane Explosion", 1, true), "a mage with the foe at 20 yd: no Arcane Explosion", p)
 p = run(8, { "Frostbolt", "Fire Blast" }, { answer = 47, once = true, ticks = 12 })
 expect(select(2, p:gsub(",", "")) == 0, "no line of sight to it, standing still: nothing more at it for three seconds", p)
 p = run(8, { "Frostbolt", "Fire Blast" }, { sight = { foe = false }, ticks = 12 })
@@ -108,4 +112,13 @@ expect(p:find("Lightning Bolt", 1, true) ~= nil, "a player at 28 yd coming at us
 -- Held for where it is going, nothing else to press: walk in, never stand.
 p = run(7, { "Lightning Bolt" }, { casts = { ["Lightning Bolt"] = 2.5 }, d = 26, side = 0.3, ticks = 3, walks = true })
 expect(p:find("approach foe", 1, true) ~= nil and not p:find("Lightning Bolt", 1, true), "only a long cast, held at a player at the edge: walks in", p)
+-- A teammate riding off at the edge, worse hurt, and one near that a heal reaches now: heal the near one.
+local function two(t, foe)
+  return { foe, { guid = "far", hostile = false, dead = false, health = 200, max_health = 1000, x = 33 + 0.5 * t, y = 0, z = 0, distance = 33 + 0.5 * t,
+                  bearing = 0, moving = true, is_player = true, level = 60 },
+                { guid = "near", hostile = false, dead = false, health = 400, max_health = 1000, x = 10, y = 0, z = 0, distance = 10,
+                  bearing = 0, moving = false, is_player = true, level = 60 } }
+end
+p = run(7, { "Lesser Healing Wave" }, { casts = { ["Lesser Healing Wave"] = 1.5 }, friends = two, show_on = true, ticks = 8 })
+expect(p:find("@near", 1, true) and not p:find("@far", 1, true), "the worse hurt riding off at the edge, one hurt near: heal the near one", p)
 if bad > 0 then error("failed: " .. bad) end

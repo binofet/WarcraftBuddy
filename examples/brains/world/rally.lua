@@ -16,9 +16,12 @@
 --
 -- The protocol, one call:
 --   1. the caller:   "rally help <id> <map> <x> <y> <attackers> <highest> <level>"   to every defender of its faction
---   2. a defender:   "rally coming <id> <yards> <level>"                             if it may and can
+--   2. a defender:   "rally coming <id> <yards> <level> <seconds>"                   if it may and can
+--                    (seconds: how long it needs to get there, at its own speed)
 --   3. the caller, after two seconds of offers, one plan:
---        fight: the nearest few with the caller at least match the attackers (count and levels):
+--        fight: the nearest few with the caller at least match the attackers (count and levels), and
+--               the nearest gets there before the caller, losing health as it is, would fall
+--               (with no loss measured yet: within 150 yd):
 --                    "rally you <id>" to each
 --        run:   they do not, or none offered: the caller runs to its refuge (memory.rally.run, for
 --               life.lua's flee) and those few meet it there: "rally meet <id> <map> <x> <y>"
@@ -27,7 +30,10 @@
 --                    "rally there <id>" on arrival, "rally done <id> <won|left|dead>" at the end
 --   5. the caller, once per call, when it dies, or when no enemy player is on it for 20 s, or after
 --      three minutes: "rally end <id>" to those coming, and the log line
---      "rally: outcome <id> plan=<fight|run|alone> attackers=N coming=N arrived=N defenders_dead=N caller=<lived|died>"
+--      "rally: outcome <id> plan=<fight|run|alone> attackers=N coming=N arrived=N arrived_alive=N defenders_dead=N caller=<lived|died>"
+--
+-- A call goes out early: two enemy players on us, one 3 levels over, half health gone, their levels
+-- together 1.5 times ours, or health falling fast (4% a second, or gone within 12 s at this rate).
 --
 -- Caps, so the world does not empty and nothing is abandoned:
 --   a call:     at most once a minute; asks for attackers + 1, at most 4
@@ -51,6 +57,8 @@ local ANSWER_EVERY = 1200       -- ticks between answers from one defender
 local LEASH = 150               -- yards from the place a defender fights within
 local LONGEST = 720             -- ticks (three minutes) an answer lasts
 local MOVED = 80                -- ticks between "where" from a caller still attacked (20 s)
+local NEAR_ENOUGH = 150         -- yards a defender may be from a caller whose loss of health is not measured yet
+local SAMPLE = 8                -- ticks of health history for the rate of loss (2 s)
 local QUIET = 80                -- ticks with no enemy player near the place: done
 local DIRECTORY = 2400          -- ticks between readings of the directory
 local WORLD = { [0] = true, [1] = true, [530] = true, [571] = true }
@@ -131,9 +139,24 @@ local function tell_all(names, text)
   for _, n in ipairs(names) do wb.tell(n, text) end
 end
 
+-- How fast we are losing health: per second, over the last two seconds; and how long that leaves.
+local function losing(obs, s)
+  s.hp = s.hp or {}
+  local h = s.hp
+  h[#h + 1] = { obs.tick, obs.health }
+  while #h > 0 and obs.tick - h[1][1] > SAMPLE do table.remove(h, 1) end
+  if #h < 2 or obs.dead or obs.ghost then return 0, math.huge end
+  local dt = (h[#h][1] - h[1][1]) / 4
+  if dt <= 0 then return 0, math.huge end
+  local rate = (h[1][2] - h[#h][2]) / dt
+  if rate <= 0 then return 0, math.huge end
+  return rate, obs.health / rate
+end
+
 -- 1 and 3: the caller.
 local function call(obs, s)
   local c = s.call
+  local rate, left = losing(obs, s)
   if c and c.picking and obs.tick - c.sent >= OFFERS then
     table.sort(c.offers, function(a, b) return a.yards < b.yards end)
     c.chosen = {}
@@ -143,7 +166,13 @@ local function call(obs, s)
       count, levels = count + 1, levels + (c.offers[i].level or 0)
     end
     local refuge = M.refuge and M.refuge(obs)
-    if #c.chosen > 0 and count >= c.foes and levels >= c.total then
+    -- In time? The nearest against the time the caller has left (measured), else against 150 yd.
+    local first = c.offers[1]
+    local in_time = first and (left < math.huge and (first.seconds or first.yards / 7) <= left
+                               or left == math.huge and first.yards <= NEAR_ENOUGH)
+    c.why = string.format("nearest %s, %s left", first and string.format("%.0f yd/%.0f s", first.yards, first.seconds or first.yards / 7) or "none",
+      left < math.huge and string.format("%.0f s", left) or "no loss")
+    if #c.chosen > 0 and count >= c.foes and levels >= c.total and in_time then
       c.plan = "fight"
       tell_all(c.chosen, "rally you " .. c.id)
     elseif refuge and (not refuge.map or refuge.map == obs.map) then
@@ -155,8 +184,8 @@ local function call(obs, s)
       tell_all(c.chosen, "rally you " .. c.id)
     end
     c.picking = nil
-    wb.log(string.format("rally: call %s, %d offered, %d coming, plan %s: %s", c.id, #c.offers, #c.chosen, c.plan,
-      table.concat(c.chosen, ", ")))
+    wb.log(string.format("rally: call %s, %d offered, %d coming, plan %s (%s): %s", c.id, #c.offers, #c.chosen, c.plan,
+      c.why, table.concat(c.chosen, ", ")))
   end
   -- 5: the call's end, once, whatever came of it.
   if c and not c.picking and not c.ended then
@@ -173,8 +202,8 @@ local function call(obs, s)
       c.ended, s.run = obs.tick, nil
       if over == "lived" then s.stat.lived = s.stat.lived + 1 end
       tell_all(c.chosen, "rally end " .. c.id)
-      wb.log(string.format("rally: outcome %s plan=%s attackers=%d coming=%d arrived=%d defenders_dead=%d caller=%s",
-        c.id, c.plan or "fight", c.foes or 0, #(c.chosen or {}), c.arrived or 0, c.dead or 0, over))   -- (a call from before #190 has no plan)
+      wb.log(string.format("rally: outcome %s plan=%s attackers=%d coming=%d arrived=%d arrived_alive=%d defenders_dead=%d caller=%s",
+        c.id, c.plan or "fight", c.foes or 0, #(c.chosen or {}), c.arrived or 0, c.arrived_alive or 0, c.dead or 0, over))   -- (a call from before #190 has no plan)
     end
   end
   -- Running (life.lua flees toward the guards): where we are now, every 20 s while attacked.
@@ -191,7 +220,9 @@ local function call(obs, s)
   if #foes == 0 then return end
   local high, total = 0, 0
   for _, f in ipairs(foes) do high, total = math.max(high, f.level), total + f.level end
+  local falling = rate >= 0.04 * obs.max_health or left < 12
   local outmatched = #foes >= 2 or high >= obs.level + 3 or obs.health < 0.5 * obs.max_health or total >= 1.5 * obs.level
+                     or falling
   if not outmatched then return end
   if s.called_at and obs.tick - s.called_at < CALL_EVERY and obs.tick >= s.called_at then return end
   if s.call and not s.call.ended then return end  -- One call at a time.
@@ -231,12 +262,14 @@ function M.heard(peer, text)
     if yards > REACH then return true end
     s.offer = { id = id, peer = peer, map = map, x = x, y = y, at = obs.tick }
     s.stat.offered = s.stat.offered + 1
-    wb.tell(peer, string.format("rally coming %s %.0f %d", id, yards, obs.level))
+    local speed = math.max(obs.run_speed or 7, 7)
+    wb.tell(peer, string.format("rally coming %s %.0f %d %.0f", id, yards, obs.level, yards / speed + 2))
   elseif word == "coming" then
     local c = s.call
     if c and c.id == id and c.picking then
-      local yards, level = string.match(text, "^rally coming %S+ (%S+) ?(%d*)")
-      c.offers[#c.offers + 1] = { name = peer, yards = tonumber(yards) or REACH, level = tonumber(level) or 0 }
+      local yards, level, seconds = string.match(text, "^rally coming %S+ (%S+) ?(%d*) ?(%S*)")
+      c.offers[#c.offers + 1] = { name = peer, yards = tonumber(yards) or REACH, level = tonumber(level) or 0,
+                                  seconds = tonumber(seconds) }
     end
   elseif (word == "you" or word == "meet") and obs then
     local o = s.offer
@@ -263,7 +296,10 @@ function M.heard(peer, text)
     end
   elseif word == "there" then
     local c = s.call
-    if c and c.id == id then c.arrived = c.arrived + 1 end
+    if c and c.id == id then
+      c.arrived = c.arrived + 1
+      if obs and not obs.dead and not obs.ghost and not c.ended then c.arrived_alive = (c.arrived_alive or 0) + 1 end
+    end
   elseif word == "done" then
     local c = s.call
     if c and c.id == id and string.match(text, "(%S+)$") == "dead" then c.dead = (c.dead or 0) + 1 end

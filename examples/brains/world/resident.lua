@@ -28,6 +28,28 @@ for _, f in ipairs({ { name = "Arathi Basin", map = 529, file = "arathi_play", r
   local ok, mod = pcall(include, f.file)
   if ok and type(mod) == "table" and mod.play and mod.queue then fields[#fields + 1] = { name = f.name, map = f.map, res = f.res, play = mod } end
 end
+-- A battleground left alone for a while ("skip Warsong Gulch 60"): another
+-- group's test may need its bracket. A match under way is played out; a queue
+-- for it is left, and the next stretch picks among the others. Lifts by itself.
+local function open_fields(obs)
+  local k = memory.resident and memory.resident.skip
+  if not k then return fields end
+  if obs.tick >= k.till or obs.tick < k.from then
+    memory.resident.skip = nil
+    wb.log("resident: " .. k.name .. " open again")
+    return fields
+  end
+  local list = {}
+  for _, f in ipairs(fields) do
+    if f.name ~= k.name or obs.map == f.map then list[#list + 1] = f end
+  end
+  return list
+end
+
+local function named_field(name)
+  for _, f in ipairs(fields) do if f.name == name then return f end end
+end
+
 local function in_field(obs)
   for _, f in ipairs(fields) do if obs.map == f.map then return true end end
   return false
@@ -369,7 +391,7 @@ function decide(obs)
   guard_hearth()
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
   if in_field(obs) then                         -- In a match: nothing of the town's here.
-    days.step(obs, fields, fit(obs))
+    days.step(obs, open_fields(obs), fit(obs))
     return
   end
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
@@ -386,7 +408,7 @@ function decide(obs)
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
     if homecoming(obs, inn) then return end
   end
-  if store().home_done and days.step(obs, fields, fit(obs)) then return end
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
 end
 
@@ -401,6 +423,19 @@ function on_input(text)
     days.wind_down(true)
   elseif text == "battlegrounds" then
     days.wind_down(false)
+  elseif string.match(text, "^skip ") then        -- "skip Warsong Gulch 60" (minutes); "skip none"
+    local name, minutes = string.match(text, "^skip (.-) (%d+)$")
+    local now = memory.shown and memory.shown.tick or 0
+    if text == "skip none" then
+      if memory.resident then memory.resident.skip = nil end
+      wb.log("resident: every battleground open")
+    elseif name and named_field(name) then
+      memory.resident = memory.resident or {}
+      memory.resident.skip = { name = name, from = now, till = now + tonumber(minutes) * 240 }
+      wb.log(string.format("resident: skipping %s for %d minutes", name, tonumber(minutes)))
+    else
+      error("skip: no battleground " .. tostring(name) .. " (or no minutes)")
+    end
   elseif text == "why" then
     life.why()
   elseif text == "forget" then

@@ -52,6 +52,8 @@ function M.fight(c)
       or (frozen and c.dist < 10 and c.back_off(15))
       or (dying and c.cast("Fire Blast", e))
       or (c.dist <= 9 and c.cast("Cone of Cold"))
+      -- In melee, an instant that moves with us. Not at what is frozen: it breaks the Nova.
+      or (c.dist <= 9 and not frozen and c.cast("Arcane Explosion"))
       or (not c.closing and (c.cast("Summon Water Elemental") or c.cast("Icy Veins")))
       or (frozen and (c.cast("Deep Freeze", e) or c.cast("Ice Lance", e)))
       or (c.mana < 0.1 and not melee and evocate(c))
