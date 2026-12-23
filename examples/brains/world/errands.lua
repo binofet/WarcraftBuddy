@@ -627,7 +627,10 @@ local function choose(obs, wanted, cap)
     if npc.map == obs.map and not npc.camp and not deadly_way and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
-        local reach = how == "weak" and NEARBY or (how == "urgent" and (need == "food" or need == "drink") and 900) or REACH[need]
+        -- Urgent supplies walk as far as an urgent repair: Elngor (shaman 21),
+        -- bags full, no food or drink, questing 924-1028 yd from every trader it
+        -- knew, went on for half an hour at 900.
+        local reach = how == "weak" and NEARBY or (how == "urgent" and (need == "food" or need == "drink" or need == "sell") and 1500) or REACH[need]
         if cap and how ~= "urgent" then reach = math.min(reach, cap) end
         if not npc.stock and not npc.grocer and need ~= "train" and need ~= "sell" and need ~= "repair" then reach = math.min(reach, 80) end
         if serves(obs, npc, need) and far <= reach and not (need == "train" and m.bad[entry]) then
