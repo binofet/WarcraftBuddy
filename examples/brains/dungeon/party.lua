@@ -1113,8 +1113,16 @@ local function shopping(obs)
   if memory.shop == false or memory.reset or memory.phase == "leave" or not wb.services or #obs.party == 0 or form(obs) then return nil end
   local need = camp.needs(obs) or camp.thirsty(obs)
   local kinds = camp.short_kinds(obs)
-  for _, h in pairs(memory.heard) do
-    if h.needs and obs.time - h.time < 15 then need = true kinds = kinds .. (h.short or "") end
+  local who = {}
+  -- A mana user in the frames: the trip takes in the drink seller whether or
+  -- not anyone has said so. At Sentinel Hill (21:00, 21:03) the leader heard
+  -- no one short with Degmir at 28 and Degvar at 48 of a run's 100, and went
+  -- to the smith alone. Each buys only what it lacks there.
+  for _, m in ipairs(obs.party or {}) do
+    if m.power_type == 0 and (m.max_power or 0) > 0 then need = true kinds = kinds .. "d" who[#who + 1] = "(" .. string.lower(m.name or "?") .. " casts)" break end
+  end
+  for peer, h in pairs(memory.heard) do
+    if h.needs and obs.time - h.time < 15 then need = true kinds = kinds .. (h.short or "") who[#who + 1] = peer .. ":" .. (h.short or "?") end
   end
   if not need then return nil end
   local place = (wb.services(4096, 0, 1) or {})[1]
@@ -1122,11 +1130,15 @@ local function shopping(obs)
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
   local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end
-  if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 300, "d")) end
+  -- Drink within 600 yards of the smith: at Sentinel Hill the innkeeper is 448 off, and the
+  -- Deadmines party bought none from 300 (20:29, Degmir and Degvar short of a run's worth).
+  if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 600, "d")) end
   if string.find(kinds, "a", 1, true) then add(camp.shop_for(obs, place, 300, "a")) add(camp.shop_for_shot(obs, place, 300)) end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
   memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1] }
-  say(obs, string.format("off to the smith, %.0f yards", field.gap(obs, place)))
+  table.sort(who)
+  say(obs, string.format("off to the smith, %.0f yards, then %d more stops; asked by %s", field.gap(obs, place), #stops,
+                         #who > 0 and table.concat(who, " ") or "nobody"))
   return memory.shop
 end
 

@@ -75,7 +75,8 @@ local function run(c)
      memory.roofed_on ~= memory.pressed_at then
     memory.roofed, memory.roofed_on = o.tick, memory.pressed_at
   end
-  local roof = lately(memory.roofed, o.tick, 40)
+  -- The server's own answer where the build has it; the refusal above where it has not.
+  local roof = c.indoors() or lately(memory.roofed, o.tick, 40)
   local form = running(c)
   -- On our own and not yet in a fight, creep up on whoever is there; with
   -- teammates beside us we would only arrive after them.

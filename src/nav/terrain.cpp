@@ -24,6 +24,11 @@ struct Grid {
   float low = 0, high = 0;
   const uint8_t* v9 = nullptr;     // 129 x 129 corner heights,
   const uint8_t* v8 = nullptr;     // 128 x 128 cell-centre heights.
+  bool heights = false;            // The file has a height section.
+  bool areas = false;              // The file has an area section:
+  uint16_t area = 0;               // one area for the whole grid,
+  const uint8_t* area_map = nullptr;   // or 16 x 16 of them.
+  const uint8_t* holes = nullptr;  // 16 x 16 masks of the squares with no ground.
 };
 
 uint32_t u32_at(const uint8_t* p) {
@@ -50,19 +55,30 @@ Grid open_grid(const std::string& path) {
   const auto* b = static_cast<const uint8_t*>(base);
   size_t size = static_cast<size_t>(st.st_size);
   // Header: magic, version, build, then offset/size pairs for area, height, liquid, holes.
-  uint32_t at = u32_at(b + 20);
-  bool ok = memcmp(b, "MAPS", 4) == 0 && at != 0 && size_t{at} + 16 <= size && memcmp(b + at, "MHGT", 4) == 0;
-  if (ok) {
+  uint32_t area_at = u32_at(b + 12), at = u32_at(b + 20), holes_at = u32_at(b + 36), holes_size = u32_at(b + 40);
+  bool ok = memcmp(b, "MAPS", 4) == 0;
+  if (ok && at != 0 && size_t{at} + 16 <= size && memcmp(b + at, "MHGT", 4) == 0) {
     g.flags = u32_at(b + at + 4);
     g.low = f32_at(b + at + 8);
     g.high = f32_at(b + at + 12);
     g.flat = (g.flags & 1) != 0;
     size_t each = (g.flags & 2) ? 2 : (g.flags & 4) ? 1 : 4;
     size_t need = size_t{at} + 16 + (129 * 129 + 128 * 128) * each;
-    if (!g.flat && need > size) ok = false;
+    g.heights = g.flat || need <= size;
     g.v9 = b + at + 16;
     g.v8 = g.v9 + 129 * 129 * each;
   }
+  if (ok && area_at != 0 && size_t{area_at} + 8 <= size && memcmp(b + area_at, "AREA", 4) == 0) {
+    uint16_t flags;
+    memcpy(&flags, b + area_at + 4, 2);
+    memcpy(&g.area, b + area_at + 6, 2);
+    g.areas = true;
+    if (!(flags & 1)) {
+      if (size_t{area_at} + 8 + 512 <= size) g.area_map = b + area_at + 8;
+      else g.areas = false;
+    }
+  }
+  if (ok && holes_size >= 512 && size_t{holes_at} + 512 <= size) g.holes = b + holes_at;
   if (!ok) {
     munmap(base, size);
     return g;
@@ -82,21 +98,24 @@ float sample(const Grid& g, const uint8_t* table, int index) {
   return f32_at(table + index * 4);
 }
 
-}  // namespace
-
-bool terrain_height(const std::string& maps_dir, uint32_t map, float wx, float wy, float* z) {
-  if (maps_dir.empty()) return false;
-  float fx = 32.0f - wx / kGridYards, fy = 32.0f - wy / kGridYards;
-  if (!(fx >= 0 && fx < 64 && fy >= 0 && fy < 64)) return false;
-  int gx = static_cast<int>(fx), gy = static_cast<int>(fy);
+const Grid* grid_at(const std::string& maps_dir, uint32_t map, float wx, float wy, float* fx, float* fy) {
+  if (maps_dir.empty()) return nullptr;
+  *fx = 32.0f - wx / kGridYards, *fy = 32.0f - wy / kGridYards;
+  if (!(*fx >= 0 && *fx < 64 && *fy >= 0 && *fy < 64)) return nullptr;
+  int gx = static_cast<int>(*fx), gy = static_cast<int>(*fy);
   static std::unordered_map<std::string, std::unordered_map<uint32_t, Grid>> grids;   // Never unmapped.
   auto& of_dir = grids[maps_dir];
   uint32_t key = map << 12 | static_cast<uint32_t>(gx) << 6 | static_cast<uint32_t>(gy);
   auto it = of_dir.find(key);
   if (it == of_dir.end())
     it = of_dir.emplace(key, open_grid(maps_dir + strf("/%03u%02d%02d.map", map, gx, gy))).first;
-  const Grid& g = it->second;
-  if (!g.base) return false;
+  return it->second.base ? &it->second : nullptr;
+}
+
+// `holes`: answer false in a square the map cuts out of the ground (a cave mouth), as the server does.
+bool height_in(const Grid& g, float fx, float fy, bool holes, float* z) {
+  if (!g.heights) return false;
+  int gx = static_cast<int>(fx), gy = static_cast<int>(fy);
   if (g.flat) {
     *z = g.low;
     return true;
@@ -108,6 +127,12 @@ bool terrain_height(const std::string& maps_dir, uint32_t map, float wx, float w
   if (yi > kCells - 1) yi = kCells - 1;
   x -= static_cast<float>(xi);
   y -= static_cast<float>(yi);
+  if (holes && g.holes) {
+    uint16_t mask;
+    memcpy(&mask, g.holes + ((xi / 8) * 16 + yi / 8) * 2, 2);
+    static const uint16_t across[4] = {0x1111, 0x2222, 0x4444, 0x8888}, down[4] = {0x000F, 0x00F0, 0x0F00, 0xF000};
+    if (mask & across[yi % 8 / 2] & down[xi % 8 / 2]) return false;
+  }
   auto corner = [&](int i, int j) { return sample(g, g.v9, i * 129 + j); };
   float h5 = 2 * sample(g, g.v8, xi * 128 + yi);
   float a, b, c;
@@ -131,6 +156,28 @@ bool terrain_height(const std::string& maps_dir, uint32_t map, float wx, float w
     }
   }
   *z = a * x + b * y + c;
+  return true;
+}
+
+}  // namespace
+
+bool terrain_height(const std::string& maps_dir, uint32_t map, float wx, float wy, float* z) {
+  float fx, fy;
+  const Grid* g = grid_at(maps_dir, map, wx, wy, &fx, &fy);
+  return g && height_in(*g, fx, fy, false, z);
+}
+
+bool terrain_cell(const std::string& maps_dir, uint32_t map, float wx, float wy, float* height, uint16_t* area) {
+  float fx, fy;
+  const Grid* g = grid_at(maps_dir, map, wx, wy, &fx, &fy);
+  if (!g) return false;
+  if (!height_in(*g, fx, fy, true, height)) *height = kNoTerrain;
+  *area = 0;
+  if (g->areas && !g->area_map) *area = g->area;
+  if (g->areas && g->area_map) {
+    int lx = static_cast<int>(16 * fx) & 15, ly = static_cast<int>(16 * fy) & 15;
+    memcpy(area, g->area_map + (lx * 16 + ly) * 2, 2);
+  }
   return true;
 }
 

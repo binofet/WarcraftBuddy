@@ -39,6 +39,7 @@ extern "C" {
 #include "spectator/spectator.h"
 #include "nav/nav.h"
 #include "nav/terrain.h"
+#include "nav/vmap.h"
 #include "net/tcp.h"
 #include "net/auth.h"
 #include "net/warden.h"
@@ -2498,6 +2499,248 @@ static void test_nav() {
 // WB_BENCH=1 build/wb_selftest: what one brain tick costs with a busy view.
 // Writes a small recording whose every value is known, and reads it back. With `keep` the file
 // stays there, for tools/record/check.py to hold the Python reader to the same values.
+// The server's inside/outside rule over its own vmaps. Needs the realm's data: vmaps/ and
+// maps/ beside the mmaps WB_NAV_DIR names, and WB_DBC_DIR.
+static void test_outdoors() {
+  using namespace brain;
+  const char* nav = getenv("WB_NAV_DIR");
+  const char* dbc = getenv("WB_DBC_DIR");
+  struct stat st {};
+  if (!nav || !*nav || !dbc || stat((std::string(nav) + "/../vmaps/000.vmtree").c_str(), &st) != 0) {
+    printf("outdoors: skipped (set WB_NAV_DIR and WB_DBC_DIR; vmaps/ and maps/ sit beside the mmaps)\n");
+    return;
+  }
+  std::string data = std::string(nav) + "/..";
+  using Clock = std::chrono::steady_clock;
+  auto micros = [](Clock::time_point since) {
+    return static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - since).count()) / 1000.0;
+  };
+  auto resident_kb = [] {   // In all, and the part that is file pages shared with every other process.
+    long pages = 0, shared = 0, ignore = 0;
+    FILE* f = fopen("/proc/self/statm", "r");
+    if (f && fscanf(f, "%ld %ld %ld", &ignore, &pages, &shared) != 3) pages = shared = 0;
+    if (f) fclose(f);
+    long kb = sysconf(_SC_PAGESIZE) / 1024;
+    return std::pair<long, long>{pages * kb, shared * kb};
+  };
+  struct Spot {
+    const char* what;
+    uint32_t map;
+    float x, y, z;
+    bool outdoors;
+  };
+  const Spot spots[] = {
+      {"Warsong Gulch midfield", 489, 1227, 1476, 307.5f, true},
+      // The flag stands on a dais 0.6 yd above the room's floor: a yard above it is in the room.
+      {"Alliance flag room", 489, 1540, 1481, 353, false},
+      {"Horde flag room", 489, 916, 1434, 346, false},
+      {"Blackrock Depths", 230, 592, 25, -72, false},
+      {"Elwynn Forest", 0, -9449, 64, 56.1f, true},
+      {"Stormwind trade district", 0, -8833, 628, 94, true},
+      {"Stormwind auction house", 0, -8816, 660, 98.5f, false},
+      {"Lion's Pride Inn, Goldshire", 0, -9462.66f, 16.19f, 57.2f, false},
+      // Every room of Ironforge, the Undercity and Orgrimmar's Drag is marked outside in
+      // WMOAreaTable.dbc: a mount works there, as it does in the game.
+      {"Ironforge", 0, -4918, -940, 502, true},
+      {"Undercity", 0, 1586, 240, -52, true},
+      {"Orgrimmar", 1, 1629, -4373, 31.5f, true},
+      {"Dalaran streets", 571, 5804, 624, 648, true},
+  };
+  uint32_t last_map = ~0u;
+  for (const Spot& spot : spots) {
+    auto before = resident_kb();
+    auto start = Clock::now();
+    bool known = false;
+    OutdoorsInfo info;
+    bool out = outdoors(data, dbc, spot.map, spot.x, spot.y, spot.z, &known, &info);
+    double first = micros(start);
+    auto after = resident_kb();
+    start = Clock::now();
+    for (int i = 0; i < 1000; ++i) outdoors(data, dbc, spot.map, spot.x, spot.y, spot.z, nullptr);
+    double again = micros(start) / 1000.0;
+    CHECK(known && out == spot.outdoors);
+    printf("outdoors: %-28s %s%s\n          first %.0f us%s, then %.2f us; +%ld kB resident, %ld kB of it shared file pages\n", spot.what,
+           outdoors_text(info).c_str(), known && out == spot.outdoors ? "" : "   <-- NOT AS EXPECTED", first,
+           spot.map != last_map ? " (opens the map)" : "", again, after.first - before.first, after.second - before.second);
+    last_map = spot.map;
+  }
+  bool known = true;
+  // Under the floor of the flag room there is no room: the terrain's area decides, as on the server.
+  CHECK(outdoors(data, dbc, 489, 1540, 1481, 345, &known) && known);
+  // High above a roof is still that building's room below; far above everything is open sky.
+  CHECK(outdoors(data, dbc, 0, -9449, 64, 5000, &known) && known);
+  // A map the realm has no data for at all, and data that is not there: not known, never a guess.
+  CHECK(outdoors(data, dbc, 99999, 0, 0, 0, &known) && known);   // No tree, no terrain: nothing to be inside of.
+  CHECK(outdoors("/nonexistent", dbc, 0, -9449, 64, 56, &known) && !known);
+  CHECK(outdoors(data, "/nonexistent", 0, -9449, 64, 56, &known) && !known);
+  CHECK(outdoors(data, dbc, 0, std::nanf(""), 64, 56, &known) && !known);
+
+  // Through a policy: our own spot, a given one, and nil when the data is missing.
+  std::string dir = "/tmp/wb-selftest-outdoors-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) assert(wb.outdoors() == false) assert(wb.outdoors(-9449, 64, 56.1) == true) "
+             "assert(wb.outdoors(1, 2) == false) assert(wb.outdoors(0, 0, -7777) == nil) wb.cast(116, 'f130000123000001', 1) end");
+  BookView book;
+  book.outdoors = [&](const Vec3* at) {
+    Vec3 p = at ? *at : Vec3{-8816, 660, 98.5f};   // We stand in the auction house.
+    if (p.z == -7777) return -1;
+    bool sure = false;
+    bool out = outdoors(data, dbc, 0, p.x, p.y, p.z, &sure);
+    return sure ? (out ? 1 : 0) : -1;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o;
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
+// The server's line of sight over its own vmaps, between the heights it uses. Needs the
+// realm's data: vmaps/ beside the mmaps WB_NAV_DIR names, and WB_DBC_DIR.
+static void test_sight() {
+  using namespace brain;
+  const char* nav = getenv("WB_NAV_DIR");
+  const char* dbc = getenv("WB_DBC_DIR");
+  struct stat st {};
+  if (!nav || !*nav || !dbc || stat((std::string(nav) + "/../vmaps/000.vmtree").c_str(), &st) != 0) {
+    printf("sight: skipped (set WB_NAV_DIR and WB_DBC_DIR; vmaps/ sits beside the mmaps)\n");
+    return;
+  }
+  std::string data = std::string(nav) + "/..";
+  using Clock = std::chrono::steady_clock;
+  auto micros = [](Clock::time_point since) {
+    return static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - since).count()) / 1000.0;
+  };
+
+  // Unit::GetCollisionHeight over the client's tables.
+  bool sure = false;
+  float human = collision_height(dbc, 49, 0, 1.0f, &sure);
+  CHECK(sure && std::fabs(human - 2.031f) < 1e-4f);                                  // A human man.
+  CHECK(std::fabs(collision_height(dbc, 50, 0, 1.0f, &sure) - 1.913f) < 1e-4f);      // A human woman.
+  CHECK(std::fabs(collision_height(dbc, 59, 0, 1.0f, &sure) - 2.23155f) < 1e-4f);    // A tauren bull: 1.653 at display scale 1.35.
+  CHECK(std::fabs(collision_height(dbc, 1563, 0, 1.0f, &sure) - 1.2144f) < 1e-4f);   // A gnome.
+  CHECK(std::fabs(collision_height(dbc, 49, 0, 1.1f, &sure) - 2.031f * 1.1f) < 1e-4f);
+  // Mounted: the mount's back plus half the rider (a human on the horse of display 2404).
+  CHECK(std::fabs(collision_height(dbc, 49, 2404, 1.0f, &sure) - (1.86572f + 2.031f * 0.5f)) < 1e-4f);
+  CHECK(std::fabs(collision_height(dbc, 4000000, 0, 1.0f, &sure) - 2.03128f) < 1e-5f && sure);   // No such display: the default.
+  CHECK(std::fabs(collision_height("/nonexistent", 49, 0, 1.0f, &sure) - 2.03128f) < 1e-5f && !sure);
+
+  // The ends of the line. Player to player: each one's feet raised by its own height.
+  SightBody us{true, 0, 0, 10, 2.031f, 1.5f}, player{true, 30, 0, 12, 1.913f, 1.5f}, wolf{false, 30, 0, 10, 1.0f, 2.0f};
+  float from[3], to[3];
+  sight_line(us, player, from, to);
+  CHECK(from[0] == 0 && from[2] == 12.031f && to[0] == 30 && to[2] == 13.913f);
+  // To a creature: from the top of its head, its combat reach towards our raised end.
+  sight_line(us, wolf, from, to);
+  float along = std::sqrt(30.0f * 30.0f + 1.031f * 1.031f);
+  CHECK(std::fabs(to[0] - (30 - 2.0f * 30 / along)) < 1e-4f && to[1] == 0 && std::fabs(to[2] - (11 + 2.0f * 1.031f / along)) < 1e-4f);
+  // A creature nearer than its reach: no further than the distance from our raised end to its feet.
+  SightBody close = wolf;
+  close.x = 1, close.reach = 5;
+  sight_line(us, close, from, to);
+  CHECK(std::fabs(to[0] - (1 - std::sqrt(1 + 2.031f * 2.031f) / std::sqrt(1 + 1.031f * 1.031f))) < 1e-4f);
+  // To a spot on the ground: both ends raised by our height.
+  sight_line(us, 30, 5, 9, from, to);
+  CHECK(from[2] == 12.031f && to[0] == 30 && to[1] == 5 && to[2] == 11.031f);
+
+  struct Pair {
+    const char* what;
+    uint32_t map;
+    Vec3 a, b;      // Where two human men stand: their feet.
+    bool clear;
+  };
+  const Pair pairs[] = {
+      {"WSG midfield, open ground", 489, {1227, 1476, 307.46f}, {1250, 1500, 308.98f}, true},
+      {"WSG Horde flag room to midfield", 489, {916, 1434, 345.5f}, {1227, 1476, 307.46f}, false},
+      {"WSG Horde flag room, within", 489, {916, 1434, 345.5f}, {925, 1434, 345.5f}, true},
+      {"Stormwind auction house to street", 0, {-8816, 660, 95.42f}, {-8833, 628, 93.99f}, false},
+      {"Stormwind auction house, within", 0, {-8816, 660, 95.42f}, {-8809, 667, 95.42f}, true},
+      {"Stormwind trade district street", 0, {-8833, 628, 93.99f}, {-8847, 614, 93.99f}, true},
+      // An instance: one building and no tiles.
+      {"Blackrock Depths, down a passage", 230, {592, 25, -72.33f}, {562, 25, -72.33f}, true},
+      {"Blackrock Depths, through rock", 230, {592, 25, -72.33f}, {577, -1, -72.33f}, false},
+  };
+  for (const Pair& pair : pairs) {
+    SightBody a{true, pair.a.x, pair.a.y, pair.a.z, human, 1.5f}, b{true, pair.b.x, pair.b.y, pair.b.z, human, 1.5f};
+    sight_line(a, b, from, to);
+    auto start = Clock::now();
+    bool known = false;
+    SightInfo info;
+    bool clear = sight(data, pair.map, from, to, &known, &info);
+    double first = micros(start);
+    start = Clock::now();
+    for (int i = 0; i < 1000; ++i) sight(data, pair.map, from, to, nullptr);
+    double again = micros(start) / 1000.0;
+    // The server's answer is the same either way round only when no wall is one-sided: these are.
+    bool back = sight(data, pair.map, to, from, nullptr);
+    CHECK(known && clear == pair.clear && back == pair.clear);
+    CHECK(pair.clear || (!info.model.empty() && info.at > 0 && info.at < distance(pair.a, pair.b) + 3));
+    // The outdoors test has opened these maps already: `wb sight` shows a cold first query.
+    printf("sight: %-34s %s%s\n       first %.0f us, then %.2f us\n", pair.what, sight_text(info).c_str(),
+           known && clear == pair.clear && back == pair.clear ? "" : "   <-- NOT AS EXPECTED", first, again);
+  }
+  bool known = true;
+  float here[3] = {-8816, 660, 97.45f}, street[3] = {-8833, 628, 96.02f}, nowhere[3] = {std::nanf(""), 0, 0};
+  CHECK(sight(data, 0, here, here, &known) && known);            // No line at all: clear, as on the server.
+  CHECK(sight(data, 99999, here, street, &known) && known);      // A map with no buildings.
+  CHECK(sight("/nonexistent", 0, here, street, &known) && !known);
+  CHECK(sight(data, 0, here, nowhere, &known) && !known);
+  float far[3] = {-8816, 5000, 97.45f};
+  CHECK(sight(data, 0, here, far, &known) && !known);            // Not a distance a spell is cast over.
+  // A line over several tiles opens each of them: across Elwynn, high above the trees.
+  float sky_a[3] = {-9449, 64, 400}, sky_b[3] = {-9449, 900, 400};
+  CHECK(sight(data, 0, sky_a, sky_b, &known) && known);
+
+  // Through a policy: a unit, a spot, and nil for what is not in view.
+  std::string dir = "/tmp/wb-selftest-sight-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) assert(wb.sight('a1') == false) assert(wb.sight('a2') == true) assert(wb.sight('a3') == nil) "
+             "assert(wb.sight(-8833, 628, 93.99) == false) assert(wb.sight(-8809, 667, 95.42) == true) "
+             "assert(not pcall(wb.sight)) wb.cast(116, 'f130000123000001', 1) end");
+  BookView book;
+  book.sight = [&](uint64_t guid, const Vec3* at) {
+    SightBody me{true, -8816, 660, 95.42f, human, 1.5f};   // We stand in the auction house.
+    float a[3], b[3];
+    if (at) {
+      sight_line(me, at->x, at->y, at->z, a, b);
+    } else if (guid == 0xa1) {
+      sight_line(me, SightBody{false, -8833, 628, 93.99f, 1.0f, 1.5f}, a, b);   // A creature in the street.
+    } else if (guid == 0xa2) {
+      sight_line(me, SightBody{false, -8809, 667, 95.42f, 1.0f, 1.5f}, a, b);   // One in the room.
+    } else {
+      return -1;
+    }
+    bool sure_of = false;
+    bool clear = sight(data, 0, a, b, &sure_of);
+    return sure_of ? (clear ? 1 : 0) : -1;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o;
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 static void test_recorder(const char* keep = nullptr) {
   using namespace brain;
   const uint64_t me = 7, wolf = 0xF130000123000001ull, pet = 0xF140000123000009ull;
@@ -2879,6 +3122,8 @@ int main() {
   test_recorder();
   test_advice();
   test_nav();
+  test_outdoors();
+  test_sight();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
   return failures ? 1 : 0;

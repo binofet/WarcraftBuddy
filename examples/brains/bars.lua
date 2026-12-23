@@ -33,6 +33,10 @@ end
 function M.arrange(obs, book, mount)
   if not (wb.set_button and wb.button and wb.uses) then return end   -- an older harness
   if obs.in_combat or obs.dead or obs.tick - last < EVERY then return end
+  -- A person's own character keeps the bars that person set: its kept file
+  -- carries own_bars = true (written by hand, never by a policy).
+  if M.own == nil then M.own = (wb.kept and (wb.kept() or {}).own_bars) and true or false end
+  if M.own then return end
   last = obs.tick
   local uses = wb.uses()
   local budget = 6      -- buttons changed in one look
