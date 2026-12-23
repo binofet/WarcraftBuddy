@@ -807,18 +807,26 @@ end
 local function kin_fatal(obs)
   local q = store()
   if q.kin and q.kin.dread and obs.tick - q.kin.at < 1200 then return q.kin.fatal, q.kin.dread end
-  local fatal, dread = {}, {}
+  local fatal, dread, many = {}, {}, {}
   local family = include("errands").family or {}
   if wb.kept then
     for _, name in ipairs(family) do
       if name ~= wb.name then
         local k = wb.kept(name)
         for id, f in pairs(k and k.quest and k.quest.fatal or {}) do
-          if (f.times or 0) >= 2 and (not fatal[id] or f.level > fatal[id]) then fatal[id] = f.level end
+          if (f.times or 0) >= 2 then
+            if not fatal[id] or f.level > fatal[id] then fatal[id] = f.level end
+            many[id] = (many[id] or 0) + 1
+          end
         end
         for entry, d in pairs(k and k.quest and k.quest.dread or {}) do dread[entry] = d end
       end
     end
+  end
+  -- Two of us or more: four levels more for the rest (Northwatch, quest 891,
+  -- killed Dundan and Dunfay at 19 and 20, then Duntok, Dunhil and Dundan at 22).
+  for id, n in pairs(many) do
+    if n >= 2 then fatal[id] = fatal[id] + 4 end
   end
   for entry, d in pairs(q.dread or {}) do dread[entry] = d end
   q.kin = { at = obs.tick, fatal = fatal, dread = dread }
