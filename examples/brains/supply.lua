@@ -197,7 +197,7 @@ end
 local function place_text(p) return p and string.format(" %d %.1f %.1f %.1f", p.map, p.x, p.y, p.z) or "" end
 function M.waiting(obs)
   for _, o in ipairs(store().orders) do
-    local age = obs.time - o.at
+    local age = obs.time - (o.met_at or o.at)
     if o.meet and (o.stage == "asked" or o.stage == "agreed") and age >= 0 and age < MEETING then return true end
   end
   return false
@@ -217,7 +217,28 @@ function M.want(obs, wants)
       table.remove(s.orders, i) keep(s)
     end
   end
+  -- A place named after the order went out: the artisan is told, once, unless the parcel is on its way.
+  if wants.meet then
+    for _, o in ipairs(s.orders) do
+      if not o.meet and (o.stage == "asked" or o.stage == "agreed") then
+        o.meet, o.met_at = true, obs.time
+        keep(s)
+        wb.tell(o.seller, string.format("supply:place %d 0 0 %s%s", o.entry, obs.guid or "0", place_text(wants.meet)))
+        wb.log(string.format("supply: told %s where we wait for the %s", o.seller, name_of(o.entry)))
+      end
+    end
+  end
   if obs.dead or obs.ghost then return end
+  -- Once an hour, what it looked for and found: one who finds no seller, or cannot pay, places no order to count.
+  if not s.told or obs.time - s.told >= HOUR or obs.time < s.told then
+    local heal = math.max((wants.heal or 0) - M.stock(obs, "heal"), 0)
+    local mana = obs.power_type == 0 and math.max((wants.mana or 0) - M.stock(obs, "mana"), 0) or 0
+    if heal + mana > 0 then
+      s.told = obs.time
+      wb.log(string.format("supply: board %d sellers; short heal %d mana %d; most %d", #look_round(obs, s), heal, mana,
+        math.max(math.floor(math.min((obs.money or 0) * (wants.share or SHARE), (obs.money or 0) - (wants.keep or 0))), 0)))
+    end
+  end
   for _, kind in ipairs({ "mana", "heal" }) do
     local want = wants[kind] or 0
     if kind == "mana" and obs.power_type ~= 0 then want = 0 end
@@ -279,6 +300,15 @@ function M.collect(obs, within)
     local due = false
     for _, o in ipairs(s.orders) do if o.stage == "sent" then due = true end end
     if not due or (s.look_again and obs.time < s.look_again and s.look_again - obs.time < HOUR) then return false end
+    -- Not a step before the server says mail lies there: a parcel is an hour or so on its way (a healer
+    -- left a meeting place for an empty box, 24 Dec). Asked every two minutes.
+    if not (wb.mail_waiting and wb.mail_waiting()) then
+      if wb.mail_check and not (s.checked and obs.time >= s.checked and obs.time - s.checked < 120) then
+        s.checked = obs.time
+        wb.mail_check()
+      end
+      return false
+    end
   end
   local box = to_box(obs, s, within or 600, walk)
   if box == true then return true end
@@ -305,7 +335,7 @@ function M.collect(obs, within)
       end
     end
   end
-  s.look_again = obs.time + 300
+  s.look_again = obs.time + 900                            -- other mail, not ours: it goes on waiting there
   return false
 end
 
@@ -432,6 +462,17 @@ function M.heard(peer, text)
     if s.selling and count and price and count > 0 then take_order(s, peer, entry, count, price, who_where(rest)) else wb.tell(peer, "supply:no " .. entry) end
     return true
   end
+  if word == "place" then                            -- where one whose order we took waits for it
+    local guid, place = who_where(rest)
+    for _, j in ipairs(s.jobs) do
+      if j.to == peer and j.entry == entry and place and not (s.pending and s.pending.job == j) then
+        j.place, j.placed, j.guid, j.post, j.going, j.stuck = place, now(s), guid, nil, nil, nil
+        keep(s)
+        wb.log(string.format("supply: %s waits for the %s at a place of its own", peer, name_of(entry)))
+      end
+    end
+    return true
+  end
   if word == "got" then
     wb.log(string.format("supply: %s has the %s", peer, name_of(entry)))
     return true
@@ -524,7 +565,7 @@ function M.meet(obs, a, go)
   for _, j in ipairs(s.jobs) do
     local p = j.place
     if p and not j.post then
-      local age = obs.time - j.at
+      local age = obs.time - (j.placed or j.at)
       local dx, dy = p.x - obs.x, p.y - obs.y
       if age < 0 or age > MEETING or p.map ~= obs.map or dx * dx + dy * dy > AFOOT * AFOOT then
         j.post = true keep(s)

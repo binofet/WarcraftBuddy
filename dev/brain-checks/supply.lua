@@ -318,6 +318,69 @@ end
 expect(potions(buyer) == 10 and buyer.money == 10500 and not riding, "in a crowd, unseen at its place: asked by its guid, off the mount, and sold to", potions(buyer))
 seller.wb.mounted, seller.wb.dismount, unseen, place = nil, nil, false, nil
 fresh(5)
+-- A place named only after the order was taken: the artisan is told, and the parcel does not go.
+do
+  fresh(5)
+  local was = { map = 0, x = -80.5, y = 60, z = 9.25 }
+  seller.no_post, gap, place = nil, 500, nil
+  local function step(n)
+    for _ = 1, n do
+      clock = clock + 0.5
+      local so, bo = look(seller, buyer), look(buyer, seller)
+      as(seller, function(s) s.shop(so, work) end)
+      as(buyer, function(s) s.want(bo, { mana = 10, meet = place }) end)
+      talk()
+    end
+  end
+  step(4)
+  local job = seller.memory.supply.jobs[1]
+  expect(job and not job.place, "an order without a place", job and job.place)
+  clock = clock + 1000
+  place = was
+  step(4)
+  expect(job and job.place and job.place.x == was.x, "a place named later reaches the artisan", job and job.place)
+  expect(as(buyer, function(s) return s.waiting(look(buyer, seller)) end), "and the customer waits there, from that moment", nil)
+  local n = #buyer.said
+  step(10)
+  expect(#buyer.said == n, "told once", buyer.said[#buyer.said])
+  local a = {}
+  local on = as(seller, function(s) return s.meet(look(seller, buyer), { made = {}, stat = {} }, function() a.walked = true return "going" end) end)
+  expect(on and a.walked and not job.post, "who rides there, long after the order itself", job.post)
+  fresh(5)
+  place = nil
+end
+
+-- Once an hour the log says what was looked for, ordered or not.
+do
+  local poor = person("Poor", 1, {}, 90)
+  local function look(n) for _ = 1, n do clock = clock + 10 as(poor, function(s) s.want(obs(poor), { mana = 5, heal = 5, share = 0.2 }) end) end end
+  as(seller, function(s) s.shop(obs(seller), work) end)
+  look(300)
+  expect(#poor.said == 1 and poor.said[1] == "supply: board 1 sellers; short heal 5 mana 5; most 18", "one who cannot pay says so, once an hour", poor.said[1])
+  look(100)
+  expect(#poor.said == 2, "and again the next hour", #poor.said)
+end
+fresh(5)
+
+-- A parcel on its way: not a step to the post before the server says mail lies there.
+do
+  fresh(5)
+  buyer.inbox = {}
+  as(seller, function(s) s.shop(obs(seller), work) end)
+  local lists, checks, list = 0, 0, buyer.wb.mail_list
+  buyer.wb.mail_list = function(b) lists = lists + 1 return list(b) end
+  buyer.wb.mail_check = function() checks = checks + 1 end
+  clock = clock + 1
+  as(buyer, function(s) s.want(obs(buyer), { mana = 10 }) end)
+  talk()
+  for _ = 1, 600 do clock = clock + 1 sell() talk() as(buyer, function(s) return s.collect(obs(buyer)) end) end
+  expect(#post == 1 and lists == 0 and checks >= 4 and checks <= 6, "the parcel on its way: asked for, the box left alone", lists .. " " .. checks)
+  carry()
+  for _ = 1, 20 do clock = clock + 1 as(buyer, function(s) return s.collect(obs(buyer)) end) end
+  expect(potions(buyer) == 10 and lists > 0, "there: fetched and paid", potions(buyer))
+  buyer.wb.mail_list, buyer.wb.mail_check = list, nil
+  fresh(5)
+end
 
 -- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
 do
