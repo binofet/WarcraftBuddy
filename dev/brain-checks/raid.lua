@@ -3203,7 +3203,7 @@ do
     return blood.run(o, foes, him, b, 100, how)
   end
   local turn = b.fetchers[2] == "malbel" and 0 or 90      -- the first is the second one's
-  expect(not at(turn + 30, 1000, -900, { him }), "a minute before nobody goes")
+  expect(not at(turn + 20, 1000, -900, { him }), "seventy before nobody goes")
   expect(at(turn + 50, 1000, -900, { him }) and went and (went.x == b.posts[1].x or went.x == b.posts[2].x), "forty before, one goes for it", went and went.x)
   local kept = memory.fetch
   how.me = "paxsyn"

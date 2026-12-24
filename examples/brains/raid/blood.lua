@@ -7,7 +7,8 @@
 -- `fetchers` who take turns.
 local camp = include("dungeon/camp")
 local M = {}
-M.FETCH, M.KILL, M.STEP, M.LATE = 45, 18, 20, 12      -- seconds before he drinks
+-- Seconds before he drinks. To a son it is some 120 yards, down a ramp and round: 17 seconds there and 17 back.
+M.FETCH, M.KILL, M.STEP, M.LATE = 62, 18, 20, 25
 
 -- Seconds until he drinks next, and the how manieth time that is.
 function M.due(tick, met, b)
