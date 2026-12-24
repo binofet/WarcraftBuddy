@@ -160,4 +160,15 @@ function M.fight(c)
       or c.cast("Lightning Bolt", e)   -- nothing else to do: better a bolt than standing idle
 end
 
+-- On the run and caught (class.lua M.escape, from the flight): a totem that
+-- slows all that follow, dropped as we pass; standing rooted with one on us, a
+-- Frost Shock at it (a single target only when it is the only one: Thrall,
+-- 23 Dec; on the run it is behind us and the server would refuse it).
+function M.escape(c, chaser, why)
+  if chaser and chaser.distance <= 15 and c.cast("Earthbind Totem") then return true end
+  if why and why.rooted and chaser and (why.foes or 1) <= 1 and
+     shock(c, function() return c.cast("Frost Shock", chaser) end) then return true end
+  return false
+end
+
 return M

@@ -178,4 +178,13 @@ function M.fight(c)
       or c.cast("Shadow Bolt", e)
 end
 
+-- On the run and caught (class.lua M.escape, from the flight). Nothing at
+-- level 29 is instant and freeing: Fear takes a second and a half and the one
+-- it is at stands behind us. Only rooted, with one alone on us and close, is
+-- it worth the stop. Otherwise run on.
+function M.escape(c, chaser, why)
+  if not (why and why.rooted and chaser and (why.foes or 1) <= 1 and chaser.distance <= 10) then return false end
+  return fear(c, chaser) or false
+end
+
 return M
