@@ -52,7 +52,7 @@ end
 
 local maxstop
 local OLD
-local function walk(ticks, at)
+local function walk(ticks, at, skip)
   base("Ragdan")
   if OLD then memory.gave_up_at, memory.unstick = "x", 5 end
   on_input("instance sfk")
@@ -61,6 +61,7 @@ local function walk(ticks, at)
   memory.on_map, memory.arrived = 33, 0
   local gave
   for tick = 1, ticks do
+    if not (skip and skip(tick)) then
     local x, y, left, moving = at(tick)
     local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = x, y = y, z = 77, in_combat = false, moving = moving,
                                                            move_remaining = left })
@@ -72,6 +73,7 @@ local function walk(ticks, at)
     decide(o)
     maxstop = math.max(maxstop or 0, memory.stop)
     if not gave and has("no nearer to Razorclaw") then gave = tick end
+    end
   end
   return gave
 end
@@ -93,6 +95,16 @@ gave = walk(300, function(tick)
   return -181 + 0.2 * tick, 2233 - 0.3 * tick, 140 - 0.4 * tick, true
 end)
 expect(not gave, "the long way round, the route shrinking: walked on", has("no nearer") or "")
+
+-- 2b. A fight between (dga Gnomeregan 02:22:22, Thermaplugg given up one
+--     second after a long rest): close in to 36 yards of route, then 300
+--     ticks of something else, then on from 90 yards of route the fight left
+--     us at, shrinking a yard every ten ticks: walked on.
+gave = walk(560, function(tick)
+  if tick <= 60 then return -181, 2233, 60 - 0.4 * tick, true end
+  return -181 + 0.05 * (tick - 360), 2300, 90 - 0.1 * (tick - 360), true
+end, function(tick) return tick > 60 and tick <= 360 end)
+expect(not gave, "a fight between: the count and the best start afresh after it", has("no nearer") or "")
 
 -- 3. Stuck pacing in one place for minutes (dgh, SFK 18:33-18:41: seven
 -- bosses given up one a minute from the same spot): the second give-up
