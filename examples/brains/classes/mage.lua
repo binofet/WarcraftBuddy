@@ -82,9 +82,14 @@ M.escapes = { "Blink", "Frost Nova", "Ice Block" }
 
 -- On the run and caught (class.lua M.escape, from the flight): freeze what is
 -- at our heels, then Blink on along the way we run, twenty yards out of a
--- root or a slow. Both need no facing.
+-- root or a slow. Blink goes the way we face: only with the chaser behind us.
+-- A run begun at the first hit (caught short, outclassed: life.lua) asks on
+-- its first tick, standing, often facing the one who struck us, and Blink
+-- would carry us twenty yards towards it.
 function M.escape(c, chaser, why)
-  return (c.enemies(10) > 0 and c.cast("Frost Nova")) or c.cast("Blink") or false
+  return (c.enemies(10) > 0 and c.cast("Frost Nova"))
+      or (math.abs(chaser and chaser.bearing or 0) > 1.6 and c.cast("Blink"))
+      or false
 end
 
 return M
