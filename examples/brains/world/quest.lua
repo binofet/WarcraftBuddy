@@ -1524,7 +1524,8 @@ local function round(obs, go)
       if d > TRIP_FROM and not passes then
         q.trip_off = q.trip_off or {}
         q.trip_off[trip_key(goal.map, goal.x, goal.y)] = obs.tick + (passes == nil and 2400 or 14400)
-        wb.log(string.format("hand-in trip to %.0f %.0f for quest %d not begun: %s", goal.x, goal.y, goal.quest, why or "still planned after half a minute; again in ten minutes"))
+        wb.log(string.format("hand-in trip to %.0f %.0f for quest %d not begun: %s", goal.x, goal.y, goal.quest, why or string.format("still planned after half a minute (map %d, from %.0f %.0f %.0f to %.0f %.0f %.0f); again in ten minutes",
+                           obs.map, obs.x, obs.y, obs.z, goal.x, goal.y, goal.z or 0)))
         q.goal = nil
         return false
       end
