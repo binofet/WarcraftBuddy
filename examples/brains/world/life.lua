@@ -1090,6 +1090,30 @@ local function away(obs, from)
   return walk(obs, to, 5) == "going"
 end
 
+-- Not down to eat or drink with an enemy player in sight within 40 yd: off
+-- away from them first (10 of 34 quick deaths to players came at rest,
+-- Jaina via Thrall, 23 Dec). True while walking off.
+local function rest_off(obs, s)
+  local need = obs.health < 0.8 * math.max(obs.max_health, 1) or
+               (obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power < 0.6 * obs.max_power) or
+               (memory.errands and type(memory.errands.resting) == "table")
+  if need and not obs.in_combat then
+    local near
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile and not u.dead and (u.distance or 99) < 40 and (not near or u.distance < near.distance) then near = u end
+    end
+    if near and away(obs, near) then
+      if s.rest_off ~= near.guid or obs.tick - (s.rest_off_at or -999) > 480 then
+        wb.log(string.format("an enemy player in sight (level %d, %.0f yd): moving off before resting", near.level or 0, near.distance))
+      end
+      s.rest_off, s.rest_off_at = near.guid, obs.tick
+      return true
+    end
+  end
+  return false
+end
+M.rest_off = rest_off   -- for dev/brain-checks/caught_short.lua
+
 -- A dreaded one in sight and still above us: out of its way. True while walking off.
 local function shun(obs)
   local s = store()
@@ -1119,30 +1143,6 @@ local function shun(obs)
   end
   return false
 end
-
--- Not down to eat or drink with an enemy player in sight within 40 yd: off
--- away from them first (10 of 34 quick deaths to players came at rest,
--- Jaina via Thrall, 23 Dec). True while walking off.
-local function rest_off(obs, s)
-  local need = obs.health < 0.8 * math.max(obs.max_health, 1) or
-               (obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power < 0.6 * obs.max_power) or
-               (memory.errands and type(memory.errands.resting) == "table")
-  if need and not obs.in_combat then
-    local near
-    for _, u in ipairs(obs.units) do
-      if u.is_player and u.hostile and not u.dead and (u.distance or 99) < 40 and (not near or u.distance < near.distance) then near = u end
-    end
-    if near and away(obs, near) then
-      if s.rest_off ~= near.guid or obs.tick - (s.rest_off_at or -999) > 480 then
-        wb.log(string.format("an enemy player in sight (level %d, %.0f yd): moving off before resting", near.level or 0, near.distance))
-      end
-      s.rest_off, s.rest_off_at = near.guid, obs.tick
-      return true
-    end
-  end
-  return false
-end
-M.rest_off = rest_off   -- for dev/brain-checks/caught_short.lua
 
 local function live(obs, side)
   local s = store()
