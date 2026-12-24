@@ -456,9 +456,9 @@ end
 local function convalesce(obs, inn)
   local s = store()
   if not sick(obs) then s.sick = nil return false end
-  if obs.in_combat or obs.dead or obs.ghost then return false end
+  if obs.in_combat or obs.dead or obs.ghost then if s.sick then s.sick.sat = nil end return false end
   for _, unit in ipairs(obs.units) do
-    if unit.targeting_me and unit.hostile and not unit.dead then return false end
+    if unit.targeting_me and unit.hostile and not unit.dead then if s.sick then s.sick.sat = nil end return false end
   end
   if not s.sick then
     s.sick = { at = obs.tick }
@@ -500,8 +500,11 @@ local function convalesce(obs, inn)
     end
     c.arrived = obs.tick
   end
-  if errands.step(obs, quest.keep(obs), 900) then return true end
-  if obs.moving then wb.stop() end
+  if errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
+  if obs.moving then wb.stop() c.sat = nil end
+  -- Seated while it waits (Thrall, for the stream: a wait must not read as a
+  -- character stuck). The server stands us up on a move or a hit: sit again.
+  if not c.sat and rawget(wb, "sit") then wb.sit() c.sat = obs.tick end
   if not c.told then
     c.told = true
     wb.log(string.format("resident: at %s till the sickness passes (%.0f s on the way, %.0f s left)", c.near and c.near.name or "the inn", (obs.tick - c.at) / 4, sickness_left(obs)))

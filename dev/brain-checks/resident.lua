@@ -116,6 +116,25 @@ for tick = 321, 340 do
 end
 expect(errand_calls >= 4 and memory.resident.sick.arrived ~= nil, "at the inn it sees to its errands", errand_calls)
 expect(memory.resident.sick.told == true, "and then waits at the inn", memory.resident.sick.told)
+-- Seated while it waits, once; again after a move stood it up.
+do
+  local sits = 0
+  rawset(wb, "sit", function() sits = sits + 1 return true end)
+  for tick = 341, 344 do
+    local o = at(tick, INN.x, INN.y, { keeper })
+    o.z, o.auras = INN.z, SICK
+    decide(o)
+  end
+  local once = sits
+  local o = at(345, INN.x, INN.y, { keeper })
+  o.z, o.auras, o.moving = INN.z, SICK, true
+  decide(o)
+  o = at(346, INN.x, INN.y, { keeper })
+  o.z, o.auras = INN.z, SICK
+  decide(o)
+  rawset(wb, "sit", nil)
+  expect(once == 1 and sits == 2, "waiting at the inn: sits once, and again after a move", tostring(once) .. " " .. sits)
+end
 -- Attacked on the way: not ours; life.lua fights.
 memory.resident.sick = nil
 local foe = { guid = "f130000000000bad", hostile = true, targeting_me = true, dead = false, is_player = false, x = INN.x + 295,
