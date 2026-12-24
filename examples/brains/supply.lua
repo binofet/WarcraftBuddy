@@ -21,11 +21,13 @@
 --   supply.hand(obs, s)           -- as for the customer
 --   supply.deliver(obs, s, go)    -- true while on the way to, or at, a mailbox with parcels or payments
 --
--- The price list is a notice others can read (wb.keep_shared); the order and
+-- The price list is a notice on a board others can read (wb.post); the order and
 -- its answer are words between the two (wb.tell); goods and money go by the
 -- game's own post. A parcel is paid for only when it matches an order of ours:
 -- the sender, the thing, the count, and no more than the price agreed.
 local M = {}
+
+local mailed = include("mailed")
 
 local TICKS = 4
 local HOUR = 3600
@@ -33,7 +35,8 @@ local OPEN = 3 * HOUR               -- seconds an order stays open: residents se
 local ANSWER = 120                  -- seconds to wait for a yes or a no
 local FRESH = 900                   -- seconds: an older price list is of one who is not at work
 local SHARE = 0.2                   -- of the purse, at most, for one order
-local READS = 100                   -- small files read a call: 1753 characters have one, and a resident calls every ten seconds
+local BOARD = "sellers"             -- the board the price lists hang on (wb.post)
+local LOOK = 60                     -- seconds a look at it is good for
 local MEETING = 900                 -- seconds a customer waits at the place it named, and an artisan tries for it
 local FEW = 5                       -- the least of a potion sold at once
 local LEAST = 100                   -- copper: a purse under this orders nothing
@@ -147,23 +150,18 @@ end
 
 -- ---------------------------------------------------------------- the customer
 
--- Artisans at work on our side with something for us, read a hundred files a call
--- and only while something is wanted: the list is kept an hour.
+-- Artisans on our side with something for sale: they stand on the board
+-- "sellers" (wb.post), so only their few entries are read. A client without
+-- the board finds none.
 local function look_round(obs, s)
   local d = s.sellers
-  if not d or obs.time - d.at > HOUR or obs.time < d.at then
-    d = { at = obs.time, names = wb.kept_list and wb.kept_list() or {}, i = 0, list = {} }
-    s.sellers = d
-  end
-  if d.names then
-    for _ = 1, READS do
-      d.i = d.i + 1
-      local name = d.names[d.i]
-      if not name then d.names = nil return d.list end
-      local k = wb.kept_shared and wb.kept_shared(name)
-      if type(k) == "table" and type(k.shop) == "table" and k.shop.side == side(obs) then d.list[#d.list + 1] = name end
+  if not d or obs.time - d.at > LOOK or obs.time < d.at then
+    d = { at = obs.time, list = {} }
+    for _, name in ipairs(wb.posters and wb.posters(BOARD) or {}) do
+      local shop = wb.posted(BOARD, name)
+      if type(shop) == "table" and shop.side == side(obs) then d.list[#d.list + 1] = { name = name, shop = shop } end
     end
-    return nil
+    s.sellers = d
   end
   return d.list
 end
@@ -171,10 +169,9 @@ end
 -- The best thing of a kind we may drink that somebody has for sale.
 local function offer(obs, s, kind, most)
   local best
-  for _, name in ipairs(s.sellers and s.sellers.list or {}) do
-    local k = wb.kept_shared(name)
-    local shop = type(k) == "table" and k.shop
-    if type(shop) == "table" and math.abs(obs.time - (shop.at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") then
+  for _, one in ipairs(s.sellers and s.sellers.list or {}) do
+    local name, shop = one.name, one.shop
+    if math.abs(obs.time - (shop.at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") then
       for _, g in ipairs(shop.goods or {}) do
         local what = M.GOODS[g.entry]
         if what and what[1] == kind and what[2] <= obs.level and (g.lot or 1) * g.price <= most and
@@ -229,7 +226,7 @@ function M.want(obs, wants)
     if want > 0 and not open and M.stock(obs, kind) < want / 2 then
       local money = obs.money or 0
       if money < LEAST then return end
-      if not look_round(obs, s) then return end
+      look_round(obs, s)
       local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
       local g = offer(obs, s, kind, most)
       if g then
@@ -374,7 +371,7 @@ function M.shop(obs, a)
   local goods = {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
     if r.makes and M.GOODS[r.makes] and (a.made[r.makes] or 0) > 0 then
-      local free = math.min(a.made[r.makes], count_of(obs, r.makes)) - promised(s, r.makes)
+      local free = math.min(a.made[r.makes], count_of(obs, r.makes) - mailed.count(r.makes)) - promised(s, r.makes)
       local price = free > 0 and M.price(r.makes, r)
       if price then
         local lot = nil
@@ -385,11 +382,16 @@ function M.shop(obs, a)
     end
   end
   s.goods = goods
-  if not (wb.keep_shared and wb.kept_shared) then return end
-  local k = wb.kept_shared()
-  if type(k) ~= "table" then k = {} end
-  k.shop = { side = side(obs), at = math.floor(obs.time), goods = goods }
-  wb.keep_shared(k)
+  if not wb.post then return end
+  -- The time in steps, so an unchanged list is written once in five minutes; nothing to sell: taken down.
+  if #goods > 0 then wb.post(BOARD, { side = side(obs), at = math.floor(obs.time / 300) * 300, goods = goods }) else wb.post(BOARD, nil) end
+end
+
+-- No longer selling: the list is taken down and orders are refused.
+function M.close()
+  local s = store()
+  s.selling, s.goods, s.listed = nil, nil, nil
+  if wb.post then wb.post(BOARD, nil) end
 end
 
 -- An order heard: yes with a count and a price, or no.

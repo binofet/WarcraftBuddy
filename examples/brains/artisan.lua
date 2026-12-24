@@ -365,7 +365,7 @@ function M.heard(peer, text) return supply.heard(peer, text) end
 function M.input(text)
   local s = store()
   if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")
-  elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) wb.stop() wb.log("artisan: off")
+  elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) supply.close() wb.stop() wb.log("artisan: off")
   elseif string.match(text, "^artisan xp ") then
     s.allowance = tonumber(string.match(text, "^artisan xp ([%d%.]+)")) or 0
     wb.log(string.format("artisan: experience allowance %.2f%% of a level a day", s.allowance))
