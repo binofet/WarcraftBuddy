@@ -88,23 +88,40 @@ on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 p 0 500")
 o = rogue(40000, mine) memory.now = o.time decide(o)
 expect(has("12000 c from our 36000 c"), "a third of our purse at most", table.concat(said, " | "))
 -- 3c. The hunter short of arrows ("a") with 18 silver: the rest to 30 silver.
+local function hunter_in(o)
+  o.party[3] = { name = "Ragsyn", guid = "0000000000000207", unit = 253, in_view = true, online = true, distance = 5, x = -401, y = 50, z = -208,
+                 health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 27, dead = false }
+  return o
+end
 mine = setup(124000, 1000)
 on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
-on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 da 0 1803")
-o = rogue(40000, mine)
-o.party[3] = { name = "Ragsyn", guid = "0000000000000207", unit = 253, in_view = true, online = true, distance = 5, x = -401, y = 50, z = -208,
-               health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 27, dead = false }
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 a 0 1803")
+o = hunter_in(rogue(40000, mine))
 memory.now = o.time decide(o)
 expect(has("funding ragsyn: 1803 c in the purse, under the ammunition line; 1197 c from our 124000 c"), "a hunter short of arrows: the rest to 30 silver",
        table.concat(said, " | "))
--- 3d. Not a healer, not short of ammunition, poor: nothing.
+-- 3d. Too poor to say "a" in his wants, but lacking it (the 15th word): funded.
 mine = setup(124000, 1000)
-on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 d 0 500")
-o = rogue(40000, mine)
-o.party[3] = { name = "Ragsyn", guid = "0000000000000207", unit = 253, in_view = true, online = true, distance = 5, x = -401, y = 50, z = -208,
-               health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 27, dead = false }
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 200 - 0 da")
+o = hunter_in(rogue(40000, mine))
 memory.now = o.time decide(o)
-expect(not has("funding ragsyn"), "not the healer, arrows enough: nothing", table.concat(said, " | "))
+expect(has("funding ragsyn: 200 c in the purse, under the water line; 4800 c"), "lacking water and arrows, 2 silver: the larger need, water",
+       table.concat(said, " | "))
+-- 3e. Lacking nothing, poor, not the healer: nothing.
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 500 - 0 -")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(not has("funding ragsyn"), "lacking nothing: nothing", table.concat(said, " | "))
+-- 3f. Not the healer: a "p" is not funded.
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 500 - 0 p")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(not has("funding ragsyn"), "a mana potion is the healer's: nothing", table.concat(said, " | "))
 -- 4. Old-shape memory: no error.
 setup(225823)
 memory.purses, memory.funded, memory.funding = "x", 5, { tick = "no" }

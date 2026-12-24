@@ -593,9 +593,12 @@ function M.purse_keep(obs)
 end
 
 -- What we are short of: { kind, list, have, want }, those below their low mark.
-function M.short(obs)
+-- any_purse: as if the purse bore it (what we lack, for the party's
+-- funding: a member who cannot pay says so all the same).
+function M.short(obs, any_purse)
   local list = {}
-  if obs.power_type == 0 and (obs.money or 0) > 500 then
+  local money = any_purse and math.huge or (obs.money or 0)
+  if obs.power_type == 0 and money > 500 then
     local n = stock(obs, 85)
     -- A healer drank 40 in one Wailing Caverns run. A run's worth scales with
     -- the dungeon (M.run_drinks, set by the party): below it, buy up to twice it.
@@ -610,7 +613,7 @@ function M.short(obs)
   end
   local sub, kinds = nil, nil
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
-  if sub and (obs.money or 0) > 300 and ammo_left(obs, sub) < 1000 then   -- a run takes up to about 650
+  if sub and money > 300 and ammo_left(obs, sub) < 1000 then   -- a run takes up to about 650
     list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 2000 }
   end
   -- Below M.potions, up to it; only with a purse that bears it (a potion
@@ -620,10 +623,20 @@ function M.short(obs)
   local want = type(M.potions) == "number" and M.potions or 0
   -- A healer's potions are a need of their own, not behind training (Thrall,
   -- 2026-12-24: Degmir with none since 01:49, a trainer in reach first).
-  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < want then
+  if want > 0 and obs.power_type == 0 and money > 5000 and potions(obs) < want then
     list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
   return list
+end
+
+-- What a run needs that we lack, whatever the purse: water, ammunition,
+-- mana potions (the healer), repairs or room ("b"). Said to the party, so
+-- that the richest can pay (Thrall, 2026-12-24 15:20).
+function M.lacks(obs)
+  local s = ""
+  for _, need in ipairs(M.short(obs, true)) do s = s .. need.kind end
+  if M.needs(obs) then s = s .. "b" end
+  return s == "" and "-" or s
 end
 
 -- Whether we are short of anything we buy, and may go for it now.
