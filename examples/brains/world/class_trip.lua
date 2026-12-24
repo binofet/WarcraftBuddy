@@ -120,10 +120,16 @@ local function shared_closed(obs, s)
     for _, name in ipairs(wb.posters(BOARD) or {}) do
       local entry = wb.posted(BOARD, name)
       if type(entry) == "table" and type(entry.closed) == "table" then
-        for k in pairs(entry.closed) do set[k] = true end
+        for k in pairs(entry.closed) do set[k] = (set[k] or 0) + 1 end
       end
     end
-    s.shared = { at = obs.tick, set = set }
+    -- Closed for a race once two of it were offered nothing: one alone may
+    -- have done the chain, or stood where it was not given (Wyntok's single
+    -- "nothing offered" for 6064 closed the Dwarves' Tame Beast chain to
+    -- every Dwarf hunter, Mertok among them, 24 Dec).
+    local two = {}
+    for k, n in pairs(set) do if n >= 2 then two[k] = true end end
+    s.shared = { at = obs.tick, set = two }
   end
   return s.shared.set
 end
@@ -135,7 +141,7 @@ local function close_for_race(obs, s, head)
   end
   s.mine[head .. ":" .. (obs.race or 0)] = true
   wb.post(BOARD, { closed = s.mine })
-  if type(s.shared) == "table" and type(s.shared.set) == "table" then s.shared.set[head .. ":" .. (obs.race or 0)] = true end
+
 end
 M.close_for_race = close_for_race
 
