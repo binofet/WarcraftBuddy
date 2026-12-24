@@ -1,7 +1,8 @@
--- Rest by our inn when it is near: residents killed by players while resting
--- (53, 23 Dec) all ate where the fight ended, 100-600 yd from an inn. Home
--- 100-600 yd off: walked to first, then eaten there; nearer or farther:
--- eaten where we stand; a walk that goes nowhere: eaten where we stand.
+-- Rest by our inn when it is near and enemy players are about: residents
+-- killed by players while resting (53, 23 Dec) all ate where the fight ended.
+-- Home 100-400 yd off and an enemy player seen in five minutes: walked to
+-- first; nearer, farther, or nobody about: eaten where we stand. One line
+-- per rest says which.
 local inc = {}
 function include(n)
   if inc[n] == nil then
@@ -12,7 +13,8 @@ function include(n)
 end
 memory = {}
 local moved, ate, home = 0, 0, { 0, -850, -540, 50 }
-wb = setmetatable({ log = function() end, name = "Elnbel",
+local said = {}
+wb = setmetatable({ log = function(t) said[#said + 1] = t end, name = "Elnbel",
   home = function() return home[1], home[2], home[3], home[4] end,
   path = function(x, y, z) return { points = { { x, y, z } } } end,
   move_to = function() moved = moved + 1 return true end,
@@ -30,7 +32,14 @@ local function obs(t, x, y)
            units = {}, objects = {}, auras = {}, quests = {}, errands = {}, money = 500, free_slots = 5,
            items = { { entry = 4593, guid = 3, count = 5, bag = 0, slot = 1 } } }
 end
-local function fresh() memory, moved, ate = {}, 0, 0 errands.see(obs(1, -850, -540)) end
+-- An enemy player in sight at tick 1 (errands.see remembers it), unless `quiet`.
+local function fresh(quiet)
+  memory, moved, ate, said = {}, 0, 0, {}
+  local o = obs(1, -850, -540)
+  if not quiet then o.units = { { is_player = true, hostile = true, guid = "p", x = -800, y = -540, z = 50, distance = 50, level = 20 } } end
+  errands.see(o)
+end
+local function told(t) for _, l in ipairs(said) do if l:find(t, 1, true) then return l end end end
 
 fresh()
 expect(errands.rest(obs(10, -850, -840)) and moved > 0 and ate == 0, "inn 300 yd off: walked there, not eaten here", ate)
@@ -49,6 +58,32 @@ expect(moved == 0, "inn 40 yd off: rested where we stand", moved)
 fresh()
 errands.rest(obs(10, -850, -1340))
 expect(moved == 0, "inn 800 yd off: rested where we stand", moved)
+
+fresh()
+errands.rest(obs(10, -850, -990))
+expect(moved == 0 and told("rest: here (players seen"), "inn 450 yd off (over 400), players about: rested here, and said", said[#said])
+
+fresh(true)
+errands.rest(obs(10, -850, -840))
+expect(moved == 0 and told("rest: here (no players)"), "inn 300 yd off, no enemy player seen: rested here, no walk", said[#said])
+
+fresh()
+errands.rest(obs(1300, -850, -840))
+expect(moved == 0 and told("rest: here (no players)"), "the player seen over five minutes ago: no walk", said[#said])
+
+fresh()
+errands.rest(obs(10, -850, -840))
+expect(told("rest: walk 300 yd (players seen 2 s ago)"), "the walk is said, with how long ago the player was seen", said[1])
+
+fresh(true)
+memory.rally = { run = { x = 0, y = 0 } }
+errands.see(obs(5, -850, -840))
+errands.rest(obs(10, -850, -840))
+expect(moved > 0, "a rally run call going on: counted as players about, walked", moved)
+
+fresh()
+errands.rest(obs(10, -850, -580))
+expect(told("rest: at inn"), "already by the inn: said so", said[#said])
 
 fresh()
 home = { 1, -850, -540, 50 }

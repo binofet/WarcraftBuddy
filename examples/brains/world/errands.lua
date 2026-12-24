@@ -417,6 +417,12 @@ end
 function M.see(obs)
   local m = state()
   m.tick = obs.tick
+  -- When an enemy player was last about: one in sight, or a rally run call
+  -- going on near us. errands.rest walks to the inn only then.
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player and u.hostile and not u.dead then m.players_seen = obs.tick break end
+  end
+  if memory.rally and memory.rally.run then m.players_seen = obs.tick end
   -- Killed on the way to a trader, well short of him: not chosen from afar
   -- again at this level (Dunbel, 16, died twice walking 900 yd to one).
   if (obs.dead or obs.ghost) and m.job and not m.job.fell then
@@ -1254,7 +1260,8 @@ end
 
 -- ---------------------------------------------------------------- eating and drinking
 
-local INN_NEAR, INN_WALK = 100, 600   -- rest by the inn when it is this near, walk there from this far
+local INN_NEAR, INN_WALK = 100, 400   -- rest by the inn when it is this near, walk there from this far
+local PLAYERS_FOR = 1200              -- an enemy player seen this long ago (5 min) still counts
 
 local function consuming(obs, wanted)
   for _, a in ipairs(obs.auras) do
@@ -1278,22 +1285,31 @@ function M.rest(obs)
     r = { since = obs.tick }
     m.resting = r
   end
-  -- Rest by our inn when it is near: residents killed by players while resting
-  -- (53 in 17:51-20:15, 23 Dec) all ate where the fight ended, none within
-  -- 100 yd of an inn, 43 of them within 600 (Tirion, between Southshore and
-  -- Tarren Mill). Home (the hearth's inn) 100-600 yd off: walked to first,
-  -- for two minutes at most; the rest's clock starts there.
+  -- Rest by our inn when it is near and enemy players are about: residents
+  -- killed by players while resting (53 in 17:51-20:15, 23 Dec) all ate where
+  -- the fight ended, none within 100 yd of an inn (Tirion, between Southshore
+  -- and Tarren Mill). Walked to (100-400 yd, two minutes at most) only with an
+  -- enemy player seen in the last five minutes: on aw, with none about, every
+  -- rest walked, 55 walks of 400 yd in two hours (Elnnus every 3-4 minutes).
+  -- The rest's clock starts at the inn. One line per rest says which.
   if r.inn == nil then
     r.inn = false
     local hm, hx, hy, hz
     if wb.home then hm, hx, hy, hz = wb.home() end
+    local d = hm == obs.map and hx and math.sqrt((obs.x - hx) ^ 2 + (obs.y - hy) ^ 2)
+    local seen = m.players_seen and obs.tick >= m.players_seen and obs.tick - m.players_seen < PLAYERS_FOR and
+                 (obs.tick - m.players_seen) / 4
     local failed = m.inn_failed and obs.tick >= m.inn_failed and obs.tick - m.inn_failed < 2400
-    if hm == obs.map and hx and not failed then
-      local d = math.sqrt((obs.x - hx) ^ 2 + (obs.y - hy) ^ 2)
-      if d > INN_NEAR and d <= INN_WALK then
-        r.inn = { map = hm, x = hx, y = hy, z = hz or obs.z, until_tick = obs.tick + 480 }
-        wb.log(string.format("resting at the inn, %.0f yd off", d))
-      end
+    if d and d <= INN_NEAR then
+      wb.log("rest: at inn")
+    elseif d and d <= INN_WALK and seen and not failed then
+      r.inn = { map = hm, x = hx, y = hy, z = hz or obs.z, until_tick = obs.tick + 480 }
+      wb.log(string.format("rest: walk %.0f yd (players seen %.0f s ago)", d, seen))
+    elseif seen then
+      wb.log(string.format("rest: here (players seen %.0f s ago; inn %s)", seen,
+                           failed and "not reached lately" or d and string.format("%.0f yd", d) or "not on this map"))
+    else
+      wb.log("rest: here (no players)")
     end
   end
   if r.inn then
