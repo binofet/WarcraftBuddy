@@ -1500,6 +1500,10 @@ function M.escape(o, chaser, why)
   end
   local cls = class_of()
   if not cls or not cls.escape then return false end
+  -- The class files read the chaser: none in range, nothing to break from
+  -- (9 errors "attempt to index local 'chaser'" after 17:47, 23 Dec). The
+  -- racials above need no attacker and stay.
+  if not chaser then return false end
   c.closing, c.ranged = false, false
   return cls.escape(c, chaser, why) and true or false
 end
