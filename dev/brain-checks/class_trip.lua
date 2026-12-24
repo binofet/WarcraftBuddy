@@ -89,4 +89,11 @@ expect(has("gave up: died twice on the way"), "died twice: given up")
 ct = setup()
 local o = obs(1000) o.health = 50
 expect(ct.step(o, go) == false and not has("set out"), "hurt: not now")
+-- A giver inside the other side's capital (Ironforge for the Horde): not chosen.
+ct = setup()
+cur_map = 0
+spawns = { [3169] = { { map = 0, x = -4900, y = -950, z = 0 } }, [913] = {} }
+local io = obs(1000) io.map = 0
+expect(ct.step(io, go) == false and has("1 in hot ground"), "a giver in Ironforge for a Horde warrior: not chosen", said[#said])
+cur_map = 1
 if bad > 0 then error(bad .. " wrong") end

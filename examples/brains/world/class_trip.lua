@@ -21,6 +21,19 @@ M.WANT = {
   paladin = { 7329 },                -- Redemption
   warlock = { 11520, 11519, 1373 },  -- Voidwalker, Succubus, Felhunter
 }
+-- The other side's capitals: the ground index does not count their insides
+-- (Dungor, a Horde shaman, set out for a giver in Ironforge, 24 Dec). Map,
+-- x, y, radius. The one hand table here: the data names no giver's side.
+local CAPITALS = {
+  alliance = { { 0, -8900, 560, 900 }, { 0, -4900, -950, 700 }, { 1, 9900, 2350, 900 }, { 530, -3950, -11650, 900 } },
+  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
+}
+local function enemy_town(side, map, x, y)
+  for _, c in ipairs(CAPITALS[side == "alliance" and "horde" or "alliance"]) do
+    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
+  end
+  return false
+end
 local FAR = 6000          -- yd on our own map; further, or on another map: not walked
 local WAIT = 120          -- ticks at the giver for its offer
 local LONG = 9600         -- forty minutes on the way: given up
@@ -85,6 +98,7 @@ local function nearest(obs, s, chains, teach)
             local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
             local top
             if wb.ground_levels then top = select(2, wb.ground_levels(obs.map, p.x, p.y, side)) end
+            if enemy_town(side, obs.map, p.x, p.y) then top = 99 end
             if d >= FAR then n.far = n.far + 1 elseif top and top > obs.level + 4 then n.hot = n.hot + 1 end
             if d < FAR and not (top and top > obs.level + 4) and (not best or d < best.d) then
               best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
