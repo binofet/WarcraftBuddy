@@ -1597,6 +1597,39 @@ local function member_fight(obs, foes, role, orders)
   -- target was a Moonwalker 31 yards from the tank, a Slavering Worg was on
   -- him, and the leash had him do nothing until he died, 65 yards out).
   if on_me and on_me ~= target and lead and lead.x and target.x and field.gap(target, lead) > 25 then target = on_me end
+  -- Not after one more than 20 yards from where we fight (the anchor), as
+  -- the leader holds too (#510; dga Gnomeregan 2026-12-24 09:55-09:59: most
+  -- of fifteen joiners came on Degbel and Degmir, out by the Mobile Alert
+  -- System among the Leprous ones; Thrall). Another within it is taken, or
+  -- we keep to our place. A ranged one, standing within it, first finishes
+  -- one nearly dead (under 30%) it can reach from there.
+  local anchor = orders.anchor
+  if anchor and type(anchor.x) == "number" and type(target.x) == "number" and target ~= on_me and field.gap(target, anchor) > 20 then
+    local ranged = obs.class ~= 1 and obs.class ~= 4
+    if ranged and target.health < target.max_health * 0.3 and target.distance <= 30 and field.gap(obs, anchor) <= 20 then
+      if memory.finishing ~= target.guid then
+        memory.finishing = target.guid
+        say(obs, string.format("finishing %s from our ground: %.0f%%, %.0f yards from the anchor", target.name or target.entry,
+                               target.health / target.max_health * 100, field.gap(target, anchor)))
+      end
+      return engage(obs, target)
+    end
+    local other
+    for _, u in ipairs(foes) do
+      if type(u.x) == "number" and field.gap(u, anchor) <= 20 and (not other or u.distance < other.distance) then other = u end
+    end
+    if not memory.held_off or obs.tick - memory.held_off > 40 or obs.tick < memory.held_off then
+      say(obs, string.format("not after %s: %.0f yards from where we fight; %s", target.name or target.entry, field.gap(target, anchor),
+                             other and ("on " .. (other.name or other.entry) .. " instead") or "keeping to our place"))
+    end
+    memory.held_off = obs.tick
+    if not other then
+      local spot = stand_spot(obs, anchor, role)
+      if not near(obs, spot, 3) then go(obs, spot) end
+      return
+    end
+    target = other
+  end
   -- A melee member does not follow its enemy more than 25 yards from the tank:
   -- a Defias that runs keeps us as its target, at any health, and leads us into
   -- the next room. Back to the tank's side, and the enemy comes back with us.

@@ -1,0 +1,72 @@
+-- Members keep to where we fight (Thrall, 2026-12-24, after dga Gnomeregan
+-- 09:55-09:59: most of fifteen joiners came on Degbel and Degmir, out by a
+-- Mobile Alert System among the Leprous ones). Not after one more than 20
+-- yards from the anchor; a ranged one first finishes one nearly dead it can
+-- reach from there.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, cast, moved = {}, {}, {}
+local none = function() end
+local LEAD, FOE = "000000000000015B", "F130000600000041"
+local SPELLS = { [133] = "Fireball", [116] = "Frostbolt" }
+local function scene(name, class, foe_x, foe_hp)
+  said, cast, moved = {}, {}, {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb = setmetatable({
+    name = name,
+    log = function(t) said[#said + 1] = t end,
+    keep = function() return true end, kept = function() return nil end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end,
+    approach = function(g) moved[#moved + 1] = g return true end, move_to = function(x) moved[#moved + 1] = x return true end,
+    cast = function(id, g) cast[#cast + 1] = g return true end, attack = function(g) cast[#cast + 1] = g return true end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 10, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 2, range = 35, range_min = 0,
+                              range_friend = 0, effects = { 2, 0, 0 }, points = { 50, 0, 0 }, auras = { 0, 0, 0 }, targets = { 6, 0, 0 } } or nil
+    end,
+  }, { __index = function() return none end })
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  memory.woke, memory.inside = "used", true
+  for tick = 1, 30 do
+    local t = tick + 6000
+    local o = { tick = t, time = t / 4, guid = "0000000000000162", map = 90, x = 2, y = 0, z = 0, facing = 0,
+                health = 900, max_health = 900, power = 900, max_power = 1000, power_type = class == 4 and 3 or 0, base_mana = 300, level = 28,
+                class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
+                objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+    o.units[1] = { guid = FOE, entry = 7849, name = "Mobile Alert System", hostile = true, dead = false, is_player = false,
+                   health = foe_hp, max_health = 1000, x = foe_x, y = 0, z = 0, distance = foe_x - 2, unit_flags = 0, target = LEAD,
+                   targeting_me = false, moving = false }
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 1, y = 0, z = 0, distance = 1,
+                   health = 900, max_health = 900 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 1, x = 1, y = 0, z = 0,
+                   health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 28, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st fight 90 1.0 0.0 0.0 %s 0.0 0.0 0.0 none 0 0 0", FOE))
+    decide(o)
+  end
+end
+local function has(text) for _, t in ipairs(said) do if string.find(t, text, 1, true) then return t end end end
+-- 1. A rogue, the target 22 yards from the anchor (the tank beside it, so
+--    the old 25-yard leash lets it be): not after it, keeps its place.
+scene("Degbel", 4, 22, 900)
+expect(has("not after Mobile Alert System: 22 yards from where we fight; keeping to our place"), "a rogue, the target 22 yards out: not after it",
+       table.concat(said, " | "))
+-- 2. Within 20: fought as before.
+scene("Degbel", 4, 15, 900)
+expect(not has("not after"), "a rogue, the target 15 yards out: fought", table.concat(said, " | "))
+-- 3. A mage, the caller 28 yards out at 20%: finished from our ground.
+scene("Degzan", 8, 28, 200)
+expect(has("finishing Mobile Alert System from our ground: 20%"), "a mage, the caller 28 yards out at 20%: finished from where we stand",
+       table.concat(said, " | "))
+-- 4. The same at 90%: not after it.
+scene("Degzan", 8, 28, 900)
+expect(has("not after Mobile Alert System: 28 yards") and not has("finishing"), "a mage, the caller 28 yards out at 90%: not after it",
+       table.concat(said, " | "))
+if bad > 0 then error(bad .. " wrong") end

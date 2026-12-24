@@ -68,6 +68,7 @@ check "waiting for a pull, ranged and healer stand on the near side" "$here/near
 check "a talk stop: hello, the door option, wait for the door" "$here/talk.lua"
 check "a heal out of sight: four seconds of walking up to the tank" "$here/heal_sight.lua"
 check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
+check "members keep to where we fight: not after one 20 yards out; a ranged one finishes one nearly dead" "$here/member_anchor.lua"
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
 check "warsong: an escort behind a carrier on the move runs for where it will be" "$here/warsong.lua"
