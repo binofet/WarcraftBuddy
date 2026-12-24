@@ -135,6 +135,22 @@ do
   life = setup() flee = life.flee
   local g = foe(2) g.level = 24 g.targeting_me = false g.distance = 60
   expect(flee(obs_with({ g }), hub) == false, "one 4 over us passing by, not on us: stands", said[#said])
+  -- The refuge 600 yd off and no guard: stand, said (Tirion: all 32 outclassed
+  -- runs that died were still running, refuge a median 622 yd off).
+  life = setup() flee = life.flee
+  f = foe(1) f.level = 30
+  local far = { hubs = { { map = 0, x = 600, y = 0, z = 0, name = "the inn" } } }
+  expect(flee(obs_with({ f }), far) == false and has("too far to run: standing") and not has("running to"),
+         "outclassed, the refuge 600 yd off: stands, said", said[#said])
+  -- A guard 120 yd off: still runs to it.
+  life = setup() flee = life.flee
+  local gd = { guid = "g", is_player = false, hostile = false, level = 60, distance = 120 }
+  expect(flee(obs_with({ f, gd }), far) == true and approached == "g", "outclassed, a guard 120 yd off: runs to it", approached)
+  -- Outnumbered as well, the refuge far: still runs.
+  life = setup() flee = life.flee
+  local f2, f3 = foe(2), foe(3) f2.level, f3.level = 30, 30
+  flee(obs_with({ f, f2, f3 }), far)
+  expect(has("outnumbered by 3 players") and not has("standing"), "outclassed and outnumbered, refuge far: runs", said[#said])
 end
 -- Dazed or slowed in flight: on the run line, and on the death line.
 do
