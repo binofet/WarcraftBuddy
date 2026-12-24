@@ -145,7 +145,28 @@ end
 -- Walks to a place. A refusal is reported, at most every ten seconds; the
 -- third "no path" to the same place is said once and marks it unreachable
 -- (memory.unreachable), for the leader to do something else.
-local function go(obs, place)
+-- Two orders taking turns: a destination more than 30 yards from the one
+-- before, within fifteen seconds, said with both callers, once in thirty
+-- seconds (dgh SFK run 3, 2026-12-23 21:24: Thrall saw the leader walk 17
+-- yards down toward Razorclaw and be turned back toward a point 40 yards
+-- behind every 8-10 seconds). `why` names the caller.
+local function note_flip(obs, place, why)
+  local last = memory.go_last
+  if type(last) == "table" and type(last.x) == "number" and type(last.tick) == "number" and obs.tick - last.tick < 60 and
+     obs.tick >= last.tick and ((place.x - last.x) ^ 2 + (place.y - last.y) ^ 2) > 900 and
+     (type(memory.flip_said) ~= "number" or obs.tick - memory.flip_said > 120 or obs.tick < memory.flip_said) then
+    memory.flip_said = obs.tick
+    count("flips")
+    say(obs, string.format("orders taking turns: %s to %.0f %.0f, then %s to %.0f %.0f, %.0f s apart; at %.0f %.0f %.0f",
+                           tostring(last.why), last.x, last.y, why or "?", place.x, place.y, (obs.tick - last.tick) / 4, obs.x, obs.y, obs.z))
+  end
+  if type(last) ~= "table" or last.x ~= place.x or last.y ~= place.y then
+    memory.go_last = { x = place.x, y = place.y, tick = obs.tick, why = why or "?" }
+  end
+end
+
+local function go(obs, place, why)
+  note_flip(obs, place, why)
   if obs.moving and memory.going == place.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, place.x
@@ -1641,7 +1662,7 @@ local function lead_fight(obs, foes)
         if leash.shot == 8 then say(obs, "shooting back at " .. (shooter.name or shooter.entry)) end
         set_phase(obs, "shoot")
         taunt_back(obs, foes, memory.sleeper)
-        if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
+        if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor, "anchor") end
         if obs.moving then wb.stop() end
         return
       end
@@ -1652,7 +1673,7 @@ local function lead_fight(obs, foes)
       memory.changed = memory.changed or memory.phase ~= "pull"
       set_phase(obs, "pull")
       taunt_back(obs, foes, memory.sleeper)
-      if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
+      if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor, "anchor") end
       if obs.moving then wb.stop() end
       return
     end
@@ -1669,7 +1690,7 @@ local function lead_fight(obs, foes)
      not near(obs, memory.anchor, 4) and (memory.walk_on or obs.tick - memory.since < (memory.plan == "far" and 140 or 80)) then
     if memory.walk_on and memory.phase ~= "pull" then memory.changed = true set_phase(obs, "pull") end
     taunt_back(obs, foes, memory.sleeper)
-    return go(obs, memory.anchor)
+    return go(obs, memory.anchor, "anchor")
   end
   set_phase(obs, "fight")
   local sleeper = choose_sleeper(obs, foes)
@@ -1708,7 +1729,7 @@ local function door_opened(obs)
   if not a then return false end
   if obs.tick >= a.till or obs.tick < a.till - 60 then memory.after_door = nil return false end
   set_phase(obs, "ready")
-  if not near(obs, a.back, 3) then go(obs, a.back) elseif obs.moving then wb.stop() end
+  if not near(obs, a.back, 3) then go(obs, a.back, "back from a door") elseif obs.moving then wb.stop() end
   return true
 end
 
@@ -2136,7 +2157,7 @@ local function seek(obs, stop)
     if unit.entry == stop.boss and unit.hostile and not unit.dead then
       if not s.found then s.found = true say(obs, string.format("found %s at %.0f %.0f, %.0f yards off", stop.name, unit.x, unit.y, unit.distance)) end
       set_phase(obs, "walk")
-      go(obs, unit)
+      go(obs, unit, "seek: the boss in sight")
       return false
     end
   end
@@ -2153,7 +2174,7 @@ local function seek(obs, stop)
   if nearer(s, obs, best) then s.still = 0 else s.still = (s.still or 0) + 1 end
   if s.still > 40 then best.done, s.still = true, 0 return false end   -- no way there
   set_phase(obs, "walk")
-  go(obs, best)
+  go(obs, best, "seek: where it walks")
   return false
 end
 
@@ -2214,7 +2235,7 @@ local function settle(obs)
       st.said = true
       say(obs, string.format("after a fight with more about: back %.0f yards to %.0f %.0f to rest", field.gap(obs, st.at), st.at.x, st.at.y))
     end
-    go(obs, st.at)
+    go(obs, st.at, "settle")
     return true
   end
   if obs.moving then wb.stop() end
@@ -2378,7 +2399,7 @@ local function clear(obs, foes, goal)
       memory.camp_till = obs.tick + 60
     end
     if memory.camp then
-      if obs.tick < memory.camp_till and obs.tick > memory.camp_till - 70 and not near(obs, memory.camp, 3) then return go(obs, memory.camp) end
+      if obs.tick < memory.camp_till and obs.tick > memory.camp_till - 70 and not near(obs, memory.camp, 3) then return go(obs, memory.camp, "withdraw from the next lot") end
       memory.camp = nil
     end
     -- One who stays far for two minutes may have no way to us (dgh at the
@@ -2394,7 +2415,7 @@ local function clear(obs, foes, goal)
           count("went_to_far")
           say(obs, string.format("%s has stayed %.0f yards off for two minutes: going to them", far, field.gap(obs, m)))
         end
-        if not obs.moving then go(obs, { x = m.x, y = m.y, z = m.z }) end
+        if not obs.moving then go(obs, { x = m.x, y = m.y, z = m.z }, "to one far") end
         return
       end
     else
@@ -2540,7 +2561,7 @@ local function clear(obs, foes, goal)
   if type(u) == "table" then
     if type(u.to) == "table" and type(u.tick) == "number" and obs.tick >= u.tick and obs.tick - u.tick < 40 and not near(obs, u.to, 3) then
       set_phase(obs, "walk")
-      return go(obs, u.to)
+      return go(obs, u.to, "unstick")
     end
     memory.unstick = nil
   end
@@ -2580,7 +2601,7 @@ local function clear(obs, foes, goal)
     return
   end
   set_phase(obs, "walk")
-  go(obs, stop)
+  go(obs, stop, "walk to stop " .. tostring(memory.stop))
 end
 
 -- On the road: someone we could wait for has dropped back, or is hurt, or we
