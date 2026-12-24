@@ -1622,6 +1622,8 @@ do
     return done("move"), done("cast")
   end
   local function off(m) return m and math.sqrt((m[1] + 7582) ^ 2 + (m[2] + 1041) ^ 2) or 0 end
+  local e = up(-7555, -1041, {})
+  expect(e and e[1] < -7572 and e[2] < -1050 and off(e) > 25 and off(e) < 29, "from the east, where Firemaw turns, it goes round to our side", e and e[1])
   local m = up(-7582, -1075, {})
   expect(off(m) > 25 and off(m) < 28.5, "from 34 yards a warlock comes in to 27", off(m))
   local n, c = up(-7582, -1068, {})

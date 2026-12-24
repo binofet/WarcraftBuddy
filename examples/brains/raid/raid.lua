@@ -1284,6 +1284,16 @@ local function on_arc(obs, boss, s)
   go(obs, p)
   return true
 end
+-- With another boss walking by on one side (`passer`): from him only the arc
+-- about our own place, more of it away from that one. Firemaw turns 46 yards
+-- east of Broodlord every hundred seconds, and our ring of 27 reached to him.
+local function sided(s, boss, angle)
+  if not s or not s.passer then return angle, false end
+  local base = math.atan2(s.wait.y - boss.y, s.wait.x - boss.x)
+  local off = math.atan2(math.sin(angle - base), math.cos(angle - base))
+  if off >= -1.15 and off <= 0.4 then return angle, false end
+  return base - 1.0 + 1.25 * (place_in(data.members, me) % 8) / 7, true
+end
 local function wide(obs, foes, orders)
   local boss, s = alone_with(foes)
   if not boss or not s.wide then return false end
@@ -1328,10 +1338,11 @@ local function wide(obs, foes, orders)
   if not waits and role ~= "healer" then return band(obs, boss, d, math.atan2(dy, dx), s) end
   local w = memory.wide
   if w and (obs.tick < w.tick or obs.tick - w.tick > 24) then w = nil memory.wide = nil end
-  if w and (near(obs, w, 3) or d > s.wide + 1) then memory.wide = nil stand(obs) return waits end
+  local turned, astray = sided(s, boss, math.atan2(dy, dx))
+  if w and (near(obs, w, 3) or d > s.wide + 1 and not astray) then memory.wide = nil stand(obs) return waits end
   if not w then
-    if d >= s.wide - 1 then return waits end
-    local angle = d < 1 and place_in(data.members, me) or math.atan2(dy, dx) + (place_in(data.members, me) % 3 - 1) * 0.35
+    if d >= s.wide - 1 and not astray then return waits end
+    local angle = astray and turned or d < 1 and place_in(data.members, me) or math.atan2(dy, dx) + (place_in(data.members, me) % 3 - 1) * 0.35
     w = { x = boss.x + (s.wide + 2) * math.cos(angle), y = boss.y + (s.wide + 2) * math.sin(angle), z = obs.z, tick = obs.tick }
     memory.wide = w
   end
@@ -1399,7 +1410,8 @@ band = function(obs, boss, d, angle, s)
   end
   local b = memory.band
   if b and (obs.tick < b.tick or obs.tick - b.tick > 24) then b = nil end
-  local ok = d > edge - 0.7 and d < edge + 0.9
+  local turned, astray = sided(s, boss, angle)
+  local ok = d > edge - 0.7 and d < edge + 0.9 and not astray
   if ok and (not b or math.abs(d - edge) < 0.5 or not obs.moving) then
     if b or obs.moving then stand(obs) end
     memory.band = nil
@@ -1407,7 +1419,8 @@ band = function(obs, boss, d, angle, s)
   end
   if b and obs.tick - b.tick > 8 and not obs.moving then memory.band = b return false end   -- closed that way
   if not b or (b.bx - boss.x) ^ 2 + (b.by - boss.y) ^ 2 > 4 then
-    if d < edge then angle = angle + (place_in(data.members, me) % 3 - 1) * 0.2 end
+    if astray then angle = turned
+    elseif d < edge then angle = sided(s, boss, angle + (place_in(data.members, me) % 3 - 1) * 0.2) end
     b = { x = boss.x + edge * math.cos(angle), y = boss.y + edge * math.sin(angle), z = obs.z, bx = boss.x, by = boss.y, tick = obs.tick }
   end
   memory.band = b
