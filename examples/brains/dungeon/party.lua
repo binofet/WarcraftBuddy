@@ -1423,7 +1423,41 @@ local function off_planted(obs)
                            #found > 1 and string.format(" and %d more", #found - 1) or "", first.distance))
   end
   local step = PLANTED_REACH + 2
-  go(obs, { x = obs.x + ax / a * step, y = obs.y + ay / a * step, z = obs.z }, "off the planted")
+  -- Not toward those we have not woken: straight away from the mines took
+  -- the healer and the tank into the next packs' reach (dga Gnomeregan
+  -- 2026-12-24 16:07:49-16:09:10: five steps off mines in ten seconds, then
+  -- a Mechanized Guardian, an Agent, an Arcane Nullifier and two Leprous
+  -- from 34-48 yards on the healer; a wipe). Of eight bearings out of the
+  -- mines' reach, the one nearest the straight way off that ends no nearer
+  -- (by 2 yards) to one not fighting us within 30 yards of it; with none,
+  -- the straight way as before.
+  local mine = {}
+  for _, u in ipairs(found) do mine[u.guid] = true end
+  local ours = field.ours(obs)
+  local idle = {}
+  for _, u in ipairs(obs.units or {}) do
+    if field.real(u) and not mine[u.guid] and not u.is_player and type(u.x) == "number" and not (u.target and ours[u.target]) then
+      idle[#idle + 1] = u
+    end
+  end
+  local ux, uy = ax / a, ay / a
+  local best, best_dot
+  if #idle > 0 then
+    for i = 0, 7 do
+      local t = i * math.pi / 4
+      local cx, cy = ux * math.cos(t) - uy * math.sin(t), ux * math.sin(t) + uy * math.cos(t)
+      local spot = { x = obs.x + cx * step, y = obs.y + cy * step, z = obs.z }
+      local ok = true
+      for _, u in ipairs(found) do if field.gap(spot, u) < PLANTED_REACH then ok = false end end
+      for _, u in ipairs(idle) do
+        local d = field.gap(spot, u)
+        if d < 30 and d < field.gap(obs, u) - 2 then ok = false end
+      end
+      local dot = cx * ux + cy * uy
+      if ok and (not best_dot or dot > best_dot) then best, best_dot = spot, dot end
+    end
+  end
+  go(obs, best or { x = obs.x + ux * step, y = obs.y + uy * step, z = obs.z }, "off the planted")
   return true
 end
 
