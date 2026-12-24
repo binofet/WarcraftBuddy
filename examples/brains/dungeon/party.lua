@@ -4353,6 +4353,18 @@ local function lead(obs, foes)
     return clear(obs, foes)
   end
   memory.inside = nil
+  -- "fresh" (Thrall, 2026-12-24 14:20: dga's run wiped and no longer
+  -- counted; a counting run needs a new copy): the run ends as at its
+  -- end, the party disbands and forms again outside.
+  if memory.fresh then
+    memory.fresh = nil
+    if memory.run.at and not memory.run.done then finish_run(obs) else drop_kept() end
+    memory.run.done, memory.run.at = true, nil
+    memory.stop, memory.door, memory.phase = 1, nil, "travel"
+    memory.reset = obs.tick + 40
+    tell_all("disband")
+    say(obs, "fresh start: the run ended, the party disbands and forms again for a new copy")
+  end
   local shop = shopping(obs)
   if shop and near(obs, shop, 12) and #foes == 0 then
     memory.phase = "shop"
@@ -5252,6 +5264,8 @@ function on_input(text)
   elseif text == "meet off" then memory.meet, memory.meet_given = nil, true return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
+  elseif text == "fresh" then   -- to the leader, outside: the run under way ends, the party disbands and forms again (a new copy)
+    memory.fresh = true
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
     -- and a supply trip on is over: else inside it sends us out again at
