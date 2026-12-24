@@ -1433,12 +1433,20 @@ local function witness(obs)
     if f and f.players then
       for _, hub in ipairs(M.side and M.side.hubs or {}) do
         if hub.map == obs.map and math.abs(hub.x - obs.x) < 800 and math.abs(hub.y - obs.y) < 800 then
-          s.pvp_deaths = s.pvp_deaths or {}
-          s.pvp_deaths[hub.name] = (s.pvp_deaths[hub.name] or 0) + 1
-          if s.pvp_deaths[hub.name] >= 2 then
+          -- Two within the hour (Thrall: two days apart is no reason to leave;
+          -- a slow killer still counts). Kept as the ticks of those deaths; an
+          -- older count (a number) from before a reload is started afresh.
+          s.pvp_deaths = type(s.pvp_deaths) == "table" and s.pvp_deaths or {}
+          local times = type(s.pvp_deaths[hub.name]) == "table" and s.pvp_deaths[hub.name] or {}
+          for i = #times, 1, -1 do
+            if type(times[i]) ~= "number" or obs.tick - times[i] > 14400 or times[i] > obs.tick then table.remove(times, i) end
+          end
+          times[#times + 1] = obs.tick
+          s.pvp_deaths[hub.name] = times
+          if #times >= 2 then
             s.hubs = s.hubs or {}
             s.hubs[hub.name] = obs.tick + 14400
-            s.pvp_deaths[hub.name] = 0
+            s.pvp_deaths[hub.name] = {}
             -- Its ground too, not only the town: quests there wait the hour.
             quest.contest(obs, hub.x, hub.y, 800, 14400)
             wb.log("killed by players twice near " .. hub.name .. ": another town for an hour")
@@ -1501,6 +1509,7 @@ local function witness(obs)
   end
   if #by > f.n then f.n, f.most = #by, #by .. ": " .. table.concat(by, ", ") end
 end
+M.witness = witness   -- for dev/brain-checks/pvp_window.lua
 
 -- " idle_on=quest/round:120,errand:40", most first; empty with none yet.
 local function idle_on(n)
