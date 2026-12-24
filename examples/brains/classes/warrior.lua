@@ -125,7 +125,77 @@ local function caster_at_hand(c)
   return nil
 end
 
+-- With another player of our group in sight and alive.
+local function grouped(o)
+  for _, m in ipairs(o.party or {}) do
+    if m.in_view and not m.dead and m.guid ~= o.guid then return true end
+  end
+  return false
+end
+
+-- Whoever holds these is tanking: an enemy on them is where it should be.
+local TANKING = { "Defensive Stance", "Bear Form", "Dire Bear Form", "Righteous Fury" }
+local function tanking(guid)
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    local f = wb.spell(a.spell)
+    if f then
+      for _, name in ipairs(TANKING) do if f.name == name then return true end end
+    end
+  end
+  return false
+end
+
+-- Enemies within `yards` that have somebody other than us, and other than a
+-- tank, as their target: the nearest, and how many.
+local function loose(c, yards)
+  local best, n = nil, 0
+  for _, unit in ipairs(c.obs.units) do
+    local on = unit.target
+    if unit.hostile and not unit.dead and unit.health > 0 and unit.distance <= yards and on and on ~= c.obs.guid and
+       (tonumber(on, 16) or 0) ~= 0 and not tanking(on) then
+      n = n + 1
+      if not best or unit.distance < best.distance then best = unit end
+    end
+  end
+  return best, n
+end
+
+-- Tanking for a group (the dungeon party puts us in Defensive Stance): no
+-- stance changes, and threat first. Whatever has gone for someone else is
+-- taunted back from up to 30 yards; with Taunt spent, Challenging Shout for
+-- two or more, and Thunder Clap and Demoralizing Shout, which reach every
+-- enemy near us (dga Stockade, 23 Dec: Degdan pressed Taunt twice and
+-- Demoralizing Shout never in 120 presses, a pull of five went for the healer
+-- and both died).
+local function tank(c, e)
+  local o = c.obs
+  local away, astray = loose(c, 30)
+  local near = c.enemies(8)
+  local _, close_astray = loose(c, 10)
+  local demo = c.aura(e, "Demoralizing Shout") == nil and e.distance <= 10
+  return (c.hp < 0.3 and c.cast("Last Stand", nil, NOW))
+      or (c.hp < 0.2 and c.cast("Shield Wall", nil, NOW))
+      or (away and c.cast("Taunt", away, NOW))
+      or (close_astray >= 2 and c.cast("Challenging Shout"))
+      or (close_astray >= 1 and near >= 2 and c.cast("Thunder Clap"))
+      or (close_astray >= 1 and demo and c.cast("Demoralizing Shout"))
+      or (c.power < 200 and c.hp > 0.5 and c.dist <= 8 and c.cast("Bloodrage", nil, NOW))
+      or (e.targeting_me and c.dist <= 5 and c.cast("Shield Block", nil, NOW))
+      or c.cast("Revenge", e)
+      or c.cast("Shield Slam", e)
+      or (near >= 2 and c.cast("Thunder Clap"))
+      or ((near >= 2 or c.power >= 200) and demo and c.cast("Demoralizing Shout"))
+      or c.cast("Devastate", e)
+      or c.cast("Sunder Armor", e)
+      or (c.power >= 450 and c.dist <= 5 and (near >= 2 and c.cast("Cleave", e, NEXT_SWING) or c.cast("Heroic Strike", e, NEXT_SWING)))
+      or (c.power >= 200 and c.dist <= 8 and c.buff("Battle Shout"))
+      or (c.power >= 200 and e.health > e.max_health * 0.5 and c.dot("Rend", e))
+      or false
+end
+
+-- Back to Battle Stance between fights; a group's tank keeps its stance.
 function M.rest(c)
+  if c.has("Defensive Stance") and grouped(c.obs) then return false end
   return (c.known("Battle Stance") and not c.has("Battle Stance") and c.cast("Battle Stance", nil, NOW)) or false
 end
 
@@ -154,6 +224,7 @@ function M.fight(c)
     return c.cast("Berserker Rage") or c.cast("Every Man for Himself", nil, NOW)
         or c.cast("Will of the Forsaken", nil, NOW)
   end
+  if c.has("Defensive Stance") and grouped(o) then return tank(c, e) end
 
   local close = c.dist <= 5
   local it = afflicted(e.guid)
