@@ -90,6 +90,24 @@ do
   memory = {}
   c = fake({ "Frost Shock" }, { units = { foe(10, 0.2), foe(12, 0.2) }, moving = false })
   expect(s.escape(c, c.obs.units[1], { rooted = true, foes = 2 }) == false, "shaman rooted, two on us: no single target", c.pressed[1])
+  -- Ghost Wolf, when nothing faster stops the chaser.
+  memory = {}
+  c = fake({ "Ghost Wolf" }, { units = { foe(10) } })
+  expect(s.escape(c, c.obs.units[1], SLOWED) and c.pressed[1] == "Ghost Wolf", "shaman slowed, no totem: Ghost Wolf", c.pressed[1])
+  expect(s.escape(c, c.obs.units[1], SLOWED) == false and #c.pressed == 1, "shaman: no second Ghost Wolf within six seconds", c.pressed[2])
+  memory = {}
+  c = fake({ "Ghost Wolf" }, { units = { foe(4) } })
+  expect(s.escape(c, c.obs.units[1], { struck = true, foes = 1 }) and c.pressed[1] == "Ghost Wolf", "shaman struck by a player, not slowed: Ghost Wolf", c.pressed[1])
+  memory = {}
+  c = fake({ "Earthbind Totem", "Ghost Wolf" }, { units = { foe(10) } })
+  expect(s.escape(c, c.obs.units[1], SLOWED) and c.pressed[1] == "Earthbind Totem", "shaman with a totem: Earthbind before Ghost Wolf", c.pressed[1])
+  memory = {}
+  c = fake({ "Ghost Wolf" }, { units = { foe(3) } })
+  expect(s.escape(c, c.obs.units[1], DAZED) == false, "shaman dazed: no two seconds standing for Ghost Wolf", c.pressed[1])
+  c = fake({ "Ghost Wolf" }, { units = { foe(10) }, indoors = true })
+  expect(s.escape(c, c.obs.units[1], SLOWED) == false, "shaman indoors: no Ghost Wolf", c.pressed[1])
+  c = fake({ "Earthbind Totem", "Ghost Wolf" }, { units = { foe(10) }, auras = { ["Ghost Wolf"] = true } })
+  expect(s.escape(c, c.obs.units[1], SLOWED) == false, "shaman already a wolf: nothing pressed, the run goes on", c.pressed[1])
 end
 
 -- Warlock: Fear only rooted, one alone on us within 10 yd.

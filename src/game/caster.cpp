@@ -234,6 +234,12 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       }
       return true;
     }
+    case op::SMSG_CLEAR_COOLDOWN: {   // A reset (Cold Snap, Readiness, a proc): spell, then whose.
+      uint32_t spell = r.u32();
+      uint64_t guid = r.u64();
+      if (r.ok() && guid == self_) cooldown_until_.erase(spell);
+      return true;
+    }
     case op::SMSG_SPELL_COOLDOWN: {
       uint64_t guid = r.u64();
       r.u8();
@@ -286,6 +292,10 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
           p->misses = misses;
           settle(*p, Press::Stage::launched, now_ms);
           ++launches_[p->spell];
+          if (uint32_t ms = data_cooldown_ms ? data_cooldown_ms(p->spell) : 0) {
+            uint64_t& until = cooldown_until_[p->spell];
+            if (until < now_ms + ms) until = now_ms + ms;
+          }
         }
       return true;
     }

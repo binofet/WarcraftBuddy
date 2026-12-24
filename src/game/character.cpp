@@ -1305,6 +1305,16 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
         path_last_us_ = us;
         path_total_us_ += us;
         if (us > path_max_us_) path_max_us_ = us;
+        if (Loop::clock_ms() < trace_moves_until_ms_) {
+          Vec3 at = mover_.placed() ? mover_.position() : Vec3{};
+          std::string way;
+          for (size_t i = 0; i < path.points.size() && i < 6; ++i)
+            way += strf(" (%.1f %.1f %.1f)", path.points[i].x, path.points[i].y, path.points[i].z);
+          WB_INFO(name(), "trace: %s route to (%.1f %.1f %.1f), we are at (%.1f %.1f %.1f): %s, %zu points, %.1f yd%s%s:%s",
+                  route_kind_ == kRouteApproach ? "approach" : "goto", route_goal_.x, route_goal_.y, route_goal_.z, at.x, at.y,
+                  at.z, ok ? "ok" : error.c_str(), path.points.size(), path.length, path.partial ? ", partial" : "",
+                  *late ? ", planned off the loop" : "", way.c_str());
+        }
         if (*late) {
           ++routes_late_;
           // We may have walked on along the old route meanwhile: start from here.
@@ -1327,6 +1337,10 @@ void Character::cancel_route() {
 }
 
 void Character::halt(const std::string& why) {
+  if (Loop::clock_ms() < trace_moves_until_ms_ && mover_.placed()) {
+    Vec3 at = mover_.position();
+    WB_INFO(name(), "trace: halt (%s) at (%.1f %.1f %.1f)", why.c_str(), at.x, at.y, at.z);
+  }
   cancel_route();
   mover_.stop(why);
 }
@@ -1435,6 +1449,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     probe_.ready = false;   // Asked again, it is planned again from where we stand then.
     return ok;
   };
+  caster_.data_cooldown_ms = [this](uint32_t spell) -> uint32_t {
+    SpellInfo info;
+    return spells_ && spells_->find(spell, &info) ? info.cooldown_ms : 0;
+  };
   caster_.stance = [this](uint64_t unit, float* facing, float* angle, float* yards) {
     const Entity* it = world_.find(unit);
     if (!it || !it->has_position || !mover_.placed() || unit == self_.guid) return;
@@ -1533,6 +1551,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
         return true;
       }
       return false;
+    }
+    if (verb == 5) {                     // Copper we add to our side: a price paid or a tip.
+      if (trade_stage_ != 3 || arg > 0xffffffffull) return false;
+      Writer w(4);
+      w.u32(static_cast<uint32_t>(arg));
+      if (!conn_->send(op::CMSG_SET_TRADE_GOLD, w)) return false;
+      trade_we_ = false;
+      return true;
     }
     if (verb == 3) {
       if (trade_stage_ != 3) return false;
@@ -1753,7 +1779,12 @@ void Character::check_area_triggers() {
     // into them. Shadowfang Keep's catch-the-fallen boxes threw two of a party outside that way, so
     // a big box counts only once we are two yards inside it.
     AreaTrigger test = t;
-    if (test.radius <= 0 && test.box_x > 20 && test.box_y > 20) test.box_x -= 4, test.box_y -= 4;
+    if (test.radius <= 0 && test.box_x > 20 && test.box_y > 20) {
+      test.box_x -= 4, test.box_y -= 4;
+      // The top and bottom too: the mesh puts our feet a little under the real floor, and a floor
+      // that is the lid of a catch box (Shadowfang Keep's courtyard, by 0.08 yd) is not inside it.
+      if (test.box_z > 20) test.box_z -= 4;
+    }
     bool in = test.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {
       inside_triggers_.push_back(t.id);
@@ -3161,6 +3192,13 @@ std::string Character::ctl(std::string_view command) {
       }
     return out;
   }
+  if (verb == "trace") {   // trace [seconds]: log every route we take and every halt, for that long (60 s).
+    int seconds = rest.empty() ? 60 : atoi(std::string(rest).c_str());
+    if (seconds < 0) seconds = 0;
+    if (seconds > 600) seconds = 600;
+    trace_moves_until_ms_ = Loop::clock_ms() + static_cast<uint64_t>(seconds) * 1000;
+    return strf("tracing routes and halts for %d s\n", seconds);
+  }
   if (verb == "avoid" && rest.empty()) {   // avoid: show the circles.
     std::string out = strf("avoiding %zu area(s)\n", avoid_.size());
     for (const auto& c : avoid_) out += strf("  %.1f %.1f radius %.1f\n", c.x, c.y, c.radius);
@@ -3545,6 +3583,17 @@ std::string Character::ctl(std::string_view command) {
     const Errand& e = errands_.errands().back();
     return strf("errand %llu: %s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage),
                 e.note.empty() ? "" : (" (" + e.note + ")").c_str());
+  }
+  if (verb == "questfacts") {   // questfacts <from> <to>: asks the server for each, prints those known so far.
+    unsigned from = 0, to = 0;
+    if (sscanf(std::string(rest).c_str(), "%u %u", &from, &to) != 2 || to < from || to - from > 2000)
+      return "usage: questfacts <from id> <to id> (at most 2000 at a time); ask again for the answers\n";
+    std::string out;
+    for (unsigned id = from; id <= to; ++id)
+      if (const QuestInfo* q = Names::get().quest(id))
+        out += strf("%u\t%d\t%d\t%d\t%u\t%u\t%u\t%s\n", id, q->level, q->min_level, q->sort, q->next_in_chain, q->reward_spell,
+                    q->reward_spell_cast, q->title.c_str());
+    return out.empty() ? "none known yet\n" : out;
   }
   if (verb == "quest") {
     char what[16] = {}, guid_text[32] = {};

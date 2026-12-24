@@ -79,4 +79,20 @@ SPELLS[431].points = { 70 }
 errands.take_stock(obs(2100, 100, 100), npc, { items = {
   { entry = 159, price = 25 }, { entry = 1179, price = 100 }, { entry = 1708, price = 950 } } })
 
+-- 3.3.5 drinks: 0 on the mana aura, the amount on a periodic dummy (226).
+-- Read from that effect, so a level-32 with 16 silver still takes water
+-- (Tirion, 23 Dec: Ice Cold Milk and Melon Juice bought by thin purses).
+for id, s in pairs(SPELLS) do
+  if s.auras[1] == 85 then s.auras, s.points = { 85, 226 }, { 0, s.points[1] } end
+end
+-- 40 silver at 30, under level^2 x 5 (45), 15 waters held: the shortfall's
+-- worth of milk is affordable, so the step-down to 20 does not decide it.
+local o = obs(4000, 100, 100, { { entry = 159, count = 15 } })
+local it = errands.offer(o, npc, "drink")
+expect(it and it.name == "Refreshing Spring Water", "drink points on the dummy effect, 40 silver at 30: water", it and it.name)
+-- No facts at all, a thin purse: the cheapest, not the best.
+for id, s in pairs(SPELLS) do if s.auras[1] == 85 then s.points = { 0, 0 } end end
+it = errands.offer(o, npc, "drink")
+expect(it and it.name == "Refreshing Spring Water", "no drink facts, a thin purse: the cheapest", it and it.name)
+
 if bad > 0 then error("failed: " .. bad) end

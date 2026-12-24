@@ -148,12 +148,59 @@ wb.move_to = function(x, y, z)
   memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
   return wb.raw_move_to(x, y, z)
 end
+-- A thing (a body, an object, a vendor; not a player or a living enemy)
+-- whose way there is over 1.8 times the straight line and 15 yards more, or
+-- that two approaches in a row brought no nearer, is set aside for the run:
+-- the approach is refused (false, as for a refused walk), and said once.
+-- (dgh SFK courtyard, 2026-12-23 21:21-23:32, Thrall's client trace: every
+-- six seconds a bare approach from the foot of the steps to something on the
+-- walkway at -209 2242, 28 yards off and 58 by the way back up the steps,
+-- then our walk to the next stop back down: the "orders taking turns" and
+-- "stuck at" there.)
+local function set_aside(guid, seen, why)
+  memory.aside[guid] = true
+  wb.log(string.format("DG %.1f set aside for the run: %s at %.0f %.0f, %s", memory.now or 0, seen.name or tostring(seen.entry or guid),
+                       seen.x or 0, seen.y or 0, why))
+end
+local function aside(guid, seen)
+  if type(memory.aside) ~= "table" then memory.aside = {} end
+  local a = memory.aside[guid]
+  if a == true then return true end
+  if not seen or seen.is_player or (seen.hostile and not seen.dead) or type(seen.x) ~= "number" or (seen.distance or 0) <= 8 then return false end
+  if rawget(wb, "path") then
+    local route = wb.path(seen.x, seen.y, seen.z)
+    if type(route) == "table" and (route.partial or (route.length or 0) > 1.8 * seen.distance and (route.length or 0) - seen.distance > 15) then
+      set_aside(guid, seen, string.format("%.0f yards off, %s", seen.distance,
+                                          route.partial and "no whole way" or string.format("%.0f by the way there", route.length)))
+      return true
+    end
+  end
+  if type(a) ~= "table" or type(a.d) ~= "number" then
+    memory.aside[guid] = { d = seen.distance, n = 0 }
+  elseif seen.distance >= a.d - 1 then
+    a.n = (a.n or 0) + 1
+    if a.n >= 2 then
+      set_aside(guid, seen, string.format("%.0f yards off, no nearer after two approaches", seen.distance))
+      return true
+    end
+  else
+    a.d, a.n = seen.distance, 0
+  end
+  return false
+end
 wb.approach = function(guid, yards)
   local seen
   for _, u in ipairs(memory.seen_units or {}) do if u.guid == guid then seen = u end end
+  if not seen then for _, o in ipairs(memory.seen_objects or {}) do if o.guid == guid then seen = o end end end
   local who = memory.leader_guid == guid and "the leader" or tostring(guid)
   memory.asked = seen and string.format("approach %s, in view at %.0f %.0f, by %s", who, seen.x or 0, seen.y or 0, memory.branch or "?")
                  or string.format("approach %s, not in view, by %s", who, memory.branch or "?")
+  if type(memory.trace_till) == "number" and type(memory.last_tick) == "number" and memory.last_tick <= memory.trace_till then
+    wb.log(string.format("DG %.1f trace: approach %s%s, %s yards, by %s", memory.now or 0, seen and (seen.name or tostring(seen.entry)) or who,
+                         seen and string.format(" at %.0f %.0f %.0f", seen.x or 0, seen.y or 0, seen.z or 0) or "",
+                         seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
+  end
+  if guid ~= memory.leader_guid and aside(guid, seen) then return false end
   return wb.raw_approach(guid, yards)
 end
 
@@ -784,10 +831,28 @@ end
 -- walk goes on. dga Stockade run 11, 2026-12-23: Taunt in 0 of 7 tank
 -- stories; 19:14:48 a Convict on Degbel while the tank walked back, rage 32,
 -- nothing pressed in ten seconds, then the wipe.
+-- Whether Taunt is held by our own presses: within 8 seconds of one that
+-- went out, while one is still on its way, and for 2 seconds after one
+-- refused as not ready (67). wb.cooldown read 0 inside Taunt's 8 seconds
+-- (dgh SFK fight 10, 2026-12-24 00:12:59-00:13:15: our walk-taunt 6.3 s after
+-- the last, and three refused r67 in 16 s; Varian's finding, #394).
+local function taunt_held(obs)
+  for _, p in ipairs(obs.presses or {}) do
+    local f = p.spell and wb.spell(p.spell)
+    if f and f.name == "Taunt" then
+      local age = p.age or 99
+      if p.stage == "launched" and age < 8 then return true end
+      if (p.stage == "sent" or p.stage == "started") and age < 2 then return true end
+      if p.stage == "failed" and p.reason == 67 and age < 2 then return true end
+    end
+  end
+  return false
+end
+
 local best_on
 local function taunt_back(obs, foes, sleeper)
   local id = camp.known("Taunt")
-  if not id or wb.cooldown(id) > 0 then return false end
+  if not id or wb.cooldown(id) > 0 or taunt_held(obs) then return false end
   local ours = {}
   for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
   local best
@@ -1182,7 +1247,7 @@ local function sap_rescue(obs, foes)
     return true
   end
   local taunt = camp.known("Taunt")
-  if on[1].distance <= 30 and taunt and wb.cooldown(taunt) == 0 and camp.press(obs, "Taunt", on[1].guid) then
+  if on[1].distance <= 30 and taunt and wb.cooldown(taunt) == 0 and not taunt_held(obs) and camp.press(obs, "Taunt", on[1].guid) then
     count("sap_taunts")
     say(obs, string.format("sap failed: Taunt on %s, %.0f yards", on[1].name or on[1].entry, on[1].distance))
   elseif close >= 2 then
@@ -1640,6 +1705,7 @@ local function start_run(obs)
   memory.gave_up_at, memory.unstick = nil, nil
   if resume(obs) then return end
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
+  memory.aside = nil   -- what was set aside, for the run
 end
 
 -- A tick of waiting on someone's mana, by who and to what bar (unready).
@@ -3608,6 +3674,8 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- What the approach wrapper looks the target up in (the leader too).
+  memory.seen_units, memory.seen_objects = obs.units, obs.objects
   -- Input "flags <part of a name>": the unit_flags of each unit so named in
   -- sight, said once (Thrall, 2026-12-23: is the caged Sorcerer Ashcrombe
   -- attackable? No ctl command prints flags).

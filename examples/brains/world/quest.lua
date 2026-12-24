@@ -401,6 +401,12 @@ local function class_quest(id)
 end
 M.class_quest = class_quest
 
+-- A giver a class trip goes to (class_trip.lua): its offers are class quests.
+function M.class_giver_add(entry)
+  local q = store()
+  q.class_enders = q.class_enders or {}
+  q.class_enders[entry] = true
+end
 local function mark_class(id)
   local q = store()
   q.classq = q.classq or {}
@@ -528,6 +534,8 @@ local function board_has(obs, entry)
   return offer
 end
 M.board_has = board_has   -- for dev/brain-checks/board.lua
+
+M.talk_to = function(obs, unit) return talk_to(obs, unit) end   -- for class_trip.lua
 
 local function talk(obs)
   local q = store()

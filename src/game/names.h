@@ -62,6 +62,11 @@ struct QuestObjective {
 struct QuestInfo {
   std::string title, objectives;
   int32_t level = 0;
+  // From the same answer: the lowest level that may take it; the quest log's sort (a zone id, or
+  // below zero a sort such as a class's: -81 warrior, -82 shaman, -263 druid ...); the next quest
+  // of its chain; and the spell it teaches or casts on us when handed in.
+  int32_t min_level = 0, sort = 0;
+  uint32_t next_in_chain = 0, reward_spell = 0, reward_spell_cast = 0;
   std::vector<QuestObjective> needs;
   uint32_t reward_items[4][2] = {};    // Item and count, always given.
   uint32_t reward_choices[6][2] = {};  // Item and count, pick one.

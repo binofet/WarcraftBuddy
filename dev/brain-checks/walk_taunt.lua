@@ -52,6 +52,7 @@ end
 
 local BOOK = { { id = 355, name = "Taunt", level = 10, passive = false } }
 local cd = 0
+local PRESSES = {}   -- obs.presses for the next walk_back
 local moved
 local function walk_back(foe_on, extra)
   base("Degdan", { spellbook = function() return BOOK end, spell_count = function() return 1 end,
@@ -62,7 +63,7 @@ local function walk_back(foe_on, extra)
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 4, down = {} }
   memory.plan, memory.anchor, memory.expect, memory.fight = "far", { x = -30, y = 0, z = 0 }, 2, { pull = 4 }
   for k, v in pairs(extra or {}) do memory[k] = v end
-  local o = obs_of(50000, "0000000000000300", 1, { in_combat = true, power = 320, moving = true })
+  local o = obs_of(50000, "0000000000000300", 1, { in_combat = true, power = 320, moving = true, presses = PRESSES })
   local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
   for i, n in ipairs(names) do
     o.party[i] = { name = n, guid = string.format("%016x", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 20,
@@ -93,4 +94,20 @@ cd = 0
 -- 4. The one on the member is the sheep: left alone.
 walk_back(string.format("%016x", 0x404), { sleeper = "f1300006ac000036" })
 expect(not taunted(), "the sheep: not taunted", table.concat(cast, ","))
+-- 5. wb.cooldown reads 0, but our last Taunt went out 6.3 seconds ago (dgh
+--    SFK fight 10, 2026-12-24 00:13:05): held. At 8.5 seconds: pressed.
+--    In flight, or refused as not ready a second ago: held.
+PRESSES = { { id = 9, spell = 355, stage = "launched", reason = 0, age = 6.3 } }
+walk_back(string.format("%016x", 0x404))
+expect(not taunted(), "a Taunt out 6.3 s ago, the cooldown reading 0: held", table.concat(cast, ","))
+PRESSES = { { id = 9, spell = 355, stage = "launched", reason = 0, age = 8.5 } }
+walk_back(string.format("%016x", 0x404))
+expect(taunted(), "8.5 s after: pressed", table.concat(cast, ","))
+PRESSES = { { id = 9, spell = 355, stage = "sent", reason = 0, age = 0.3 } }
+walk_back(string.format("%016x", 0x404))
+expect(not taunted(), "one still on its way: held", table.concat(cast, ","))
+PRESSES = { { id = 9, spell = 355, stage = "failed", reason = 67, age = 1 } }
+walk_back(string.format("%016x", 0x404))
+expect(not taunted(), "refused as not ready a second ago: held", table.concat(cast, ","))
+PRESSES = {}
 if bad > 0 then error("failed: " .. bad) end

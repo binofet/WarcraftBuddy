@@ -290,6 +290,7 @@ class Character : public ActionSink {
   std::vector<std::pair<uint32_t, uint8_t>> pet_spells_;
   void on_pet_spells(ByteView body);
   uint64_t route_ticket_ = 0, routes_late_ = 0;
+  uint64_t trace_moves_until_ms_ = 0;   // 'trace' ctl: every route and halt is logged until then.
   std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
   // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.
   struct Probe {

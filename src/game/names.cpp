@@ -128,7 +128,14 @@ bool Names::apply_quest(ByteView body) {
   QuestInfo q;
   r.u32();  // Method.
   q.level = static_cast<int32_t>(r.u32());
-  r.skip(23 * 4);                    // The rest of the 26-word header.
+  q.min_level = static_cast<int32_t>(r.u32());
+  q.sort = static_cast<int32_t>(r.u32());
+  r.skip(6 * 4);                     // Type, suggested players, two reputation pairs.
+  q.next_in_chain = r.u32();
+  r.skip(3 * 4);                     // Experience row, money, money at the level cap.
+  q.reward_spell = r.u32();
+  q.reward_spell_cast = r.u32();
+  r.skip(9 * 4);                     // The rest of the 26-word header.
   for (auto& reward : q.reward_items) reward[0] = r.u32(), reward[1] = r.u32();
   for (auto& choice : q.reward_choices) choice[0] = r.u32(), choice[1] = r.u32();
   r.skip(5 * 4 * 3);                 // Reputation.
