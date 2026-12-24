@@ -2146,6 +2146,33 @@ local function fight(obs, foes, orders)
     return true
   end
   local target = find(foes, orders.target)
+  -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
+  -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
+  -- swarm, she lost a sixth in three minutes and twelve of us died of her stings (24 Dec 16:54).
+  local up
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.air and not u.dead and (u.z or obs.z) - obs.z > 8 then up = u end
+  end
+  if up then
+    local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
+    local small
+    for _, u in ipairs(foes) do
+      if u.guid ~= up.guid and (blade or data.idle[u.entry]) and (not small or u.distance < small.distance) then small = u end
+    end
+    if memory.air ~= up.guid then memory.air = up.guid say(obs, string.format("%s is in the air: %s", up.name or "the boss", blade and "her swarm for me" or "at her")) end
+    if blade then
+      if small then if memory.going then stand(obs) end combat.fight(obs, small) return true end
+      local p = post(obs, orders)
+      if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+      return true
+    end
+    local at = small or up
+    if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then go(obs, combat.spot(obs, at, 18)) return true end
+    if memory.going then stand(obs) end
+    combat.fight(obs, at)
+    return true
+  end
   -- Somebody is attacked where the leader does not see it, or its target is
   -- out of our sight: help with what is here rather than stand by.
   local alone = orders.phase ~= "pull" and orders.phase ~= "fight"
