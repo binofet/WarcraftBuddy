@@ -184,7 +184,7 @@ function M.craft(obs, s)
     local have = M.counts(obs)[b.makes] or 0
     if have > b.had then
       local n = have - b.had
-      s.made[b.makes] = (s.made[b.makes] or 0) + n
+      s.made[b.makes] = math.min((s.made[b.makes] or 0) + n, have)      -- never more than the bags hold
       -- A potion brewed from a lesser one of our own uses that one up.
       for _, g in ipairs(b.from or {}) do if s.made[g.item] then s.made[g.item] = math.max(s.made[g.item] - g.count * n, 0) end end
       s.stat.crafted = (s.stat.crafted or 0) + n
@@ -258,9 +258,15 @@ local function capped()
 end
 
 -- What a vendor may have of us: poor (grey) things, never worn, nothing else.
+-- White weapons and armour: nobody pays more for them than a vendor. Not tools, shirts or what is worn round the neck.
+local function plain(item)
+  local info = item.quality == 1 and not PICKS[item.entry] and not KNIVES[item.entry] and (item.inventory_type or 0) > 0 and wb.item and wb.item(item.entry)
+  if not info then return false end
+  return info.class == 2 and info.subclass ~= 14 and info.subclass ~= 20 or info.class == 4 and (info.subclass or 0) >= 1 and info.subclass <= 6
+end
 local function junk(obs)
   for _, item in ipairs(M.holdings(obs)) do
-    if not item.worn and item.quality == 0 and (item.sell_price or 0) > 0 then return item end
+    if not item.worn and (item.sell_price or 0) > 0 and (item.quality == 0 or plain(item)) then return item end
   end
 end
 

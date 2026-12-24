@@ -205,6 +205,40 @@ do
   recipes, spawns, skills = was, {}, {}
 end
 
+-- A count of our own make that is too high comes down to what the bags hold.
+do
+  local work = include("artisan_work")
+  recipes = { { spell = 3173, name = "Lesser Mana Potion", makes = 3385, reagents = { { item = 785, count = 1 } } } }
+  bag = { { guid = "h", entry = 785, count = 9 }, { guid = "p", entry = 3385, count = 6 } }
+  wb.mounted = function() return false end
+  local s = { made = { [3385] = 112 }, failed = {}, later = {}, stat = {} }
+  local function look(t) return { tick = t, time = t / 4, money = 0, free_slots = 9, x = 0, y = 0, z = 0, map = 0, units = {} } end
+  work.craft(look(94000), s)
+  expect(s.brew ~= nil, "six held, whatever the count says: brews on", s.brew)
+  bag[2].count = 7
+  work.craft(look(94008), s)
+  expect(s.made[3385] == 7 and s.stat.crafted == 1, "seven of our own, one made", s.made[3385])
+end
+
+-- Plain white gear goes the way of greys; tools, green pieces and what is worn do not.
+do
+  local work = include("artisan_work")
+  local item, was = wb.item, bag
+  local KIND = { [10] = { class = 4, subclass = 2 }, [11] = { class = 4, subclass = 2 }, [2901] = { class = 2, subclass = 14 }, [6218] = { class = 2, subclass = 14 }, [12] = { class = 4, subclass = 2 } }
+  wb.item = function(i) return KIND[i] end
+  bag = { { guid = "worn", entry = 10, quality = 1, sell_price = 5, count = 1, inventory_type = 7, worn = true }, { guid = "pick", entry = 2901, quality = 1, sell_price = 5, count = 1, inventory_type = 21 },
+          { guid = "rod", entry = 6218, quality = 1, sell_price = 5, count = 1, inventory_type = 13 }, { guid = "green", entry = 12, quality = 2, sell_price = 5, count = 1, inventory_type = 7 } }
+  local s = { made = {}, failed = {}, later = {}, stat = {} }
+  skills = {}
+  local function look(t) return { tick = t, time = t / 4, money = 100000, free_slots = 3, x = 0, y = 0, z = 0, map = 0, units = {} } end
+  for t = 1, 30 do work.town(look(95000 + t), s) end
+  expect(not s.job, "worn, tools and green pieces are not for the vendor", s.job and s.job.kind)
+  bag[#bag + 1] = { guid = "white", entry = 11, quality = 1, sell_price = 5, count = 1, inventory_type = 7 }
+  for t = 1, 30 do work.town(look(95100 + t), s) end
+  expect(s.job and s.job.kind == "sell", "a white piece in the bags is", s.job and s.job.kind)
+  wb.item, bag = item, was
+end
+
 -- Gold that goes back to its mailbox is not spent, not even on a tool.
 do
   local work, list = include("artisan_work"), include("mailed").LIST

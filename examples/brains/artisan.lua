@@ -35,6 +35,7 @@ local work = include("artisan_work")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
 local mailed = include("mailed")            -- once only, see there
+local market = include("market")
 
 local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- A node is opened with wb.use_object, as quest objects are. Whether the server
@@ -90,6 +91,7 @@ local function store()
     k = type(k) == "table" and type(k.artisan) == "table" and k.artisan or {}
     s.made, s.failed, s.later = type(k.made) == "table" and k.made or {}, {}, {}
     if s.on == nil then s.on = k.on and true or nil end
+    if s.market == nil then s.market = k.market and true or nil end
   end
   return s
 end
@@ -100,7 +102,7 @@ local function keep(s)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
   k.artisan = type(k.artisan) == "table" and k.artisan or {}
-  k.artisan.on, k.artisan.made = s.on and true or nil, s.made
+  k.artisan.on, k.artisan.made, k.artisan.market = s.on and true or nil, s.made, s.market
   if wb.keep then wb.keep(k) end
 end
 
@@ -281,7 +283,7 @@ function M.step(obs, foes)
   supply.shop(obs, s)
   local function go(o, place, within) return work.go(o, s, place, within) end
   if not s.brew and (supply.meet(obs, s, go) or mailed.step(obs, s, function() return supply.box(obs, go) end)
-     or supply.deliver(obs, s, go)) then return true end
+     or supply.deliver(obs, s, go) or s.market and market.stall(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
   if obs.free_slots <= 2 then
@@ -376,6 +378,14 @@ function M.hand(obs) return supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return supply.heard(peer, text) end
 
 function M.input(text)
+  local market_to = string.match(text, "^artisan market (%a+)$")    -- "artisan market on": lots at the auction house
+  if market_to then
+    local s = store()
+    s.market = market_to == "on" or nil
+    keep(s)
+    wb.log("artisan: auction house " .. (s.market and "on" or "off"))
+    return true
+  end
   local s = store()
   if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")
   elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) supply.close() wb.stop() wb.log("artisan: off")
