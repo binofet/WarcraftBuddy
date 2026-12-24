@@ -35,10 +35,9 @@ local function say(obs, text)
   wb.log(string.format("ES %.1f %s", obs.time, text))
 end
 
-local function trusted(name)
-  if not name then return false end
-  name = string.lower(name)
-  -- Named once, kept over a restart: without it his invitation was declined.
+-- Named once, kept over a restart: without it his invitation was declined.
+-- Read at the first tick, so the log says it for whoever leads the group too.
+local function recall()
   if memory.leader == nil and not memory.leader_read then
     memory.leader_read = true
     local k = wb.kept and wb.kept()
@@ -47,6 +46,12 @@ local function trusted(name)
       wb.log("leader: " .. k.leader .. " (kept)")
     end
   end
+end
+
+local function trusted(name)
+  if not name then return false end
+  name = string.lower(name)
+  recall()
   if memory.leader and name == memory.leader then return true end
   for _, n in ipairs(LEADERS) do if n == name then return true end end
   return false
@@ -358,6 +363,7 @@ end
 -- ---------------------------------------------------------- entry points
 
 function decide(obs)
+  recall()
   memory.now = obs.time
   if memory.resting then return end
   -- Held by hand: no move of our own for a while. Rolls are still answered,

@@ -320,4 +320,17 @@ do
   expect(boards.sellers.brewer == nil, "and off it when it stops", nil)
 end
 
+-- A herb a vendor sells as well is still picked: priced at what it would fetch, not at the vendor's price.
+do
+  local m = person("Brewer", 1, {}, 0)
+  local item, sellers = m.wb.item, m.wb.sellers
+  m.wb.item = function(i) local f = item(i) if i == 785 then f.buy_price = 80 end return f end
+  m.wb.sellers = function(i) return (i == 785 or i == 3371) and { {} } or {} end
+  as(m, function(s)
+    local r = m.wb.recipes()[1]
+    expect(s.price(3385, r, { Mageroyal = true }) == 150, "picked herbs are priced as picked", s.price(3385, r, { Mageroyal = true }))
+    expect(s.price(3385, r) == 220, "bought ones as bought", s.price(3385, r))
+  end)
+end
+
 if bad > 0 then error(bad .. " wrong") end
