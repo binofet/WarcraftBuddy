@@ -343,8 +343,9 @@ bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::stri
         c.d = dtVdist(start, c.at);
         // Dry, no further than a step: four yards reached through the wall of a building into a sealed gap beside it,
         // and seven yards down through a floor, whenever a goal lay in there (Ruins of Ahn'Qiraj, 24 Dec 2026: a rogue stood in it twice).
+        // Up is another matter: under a ramp's true surface lies a strip of ground that joins nothing (a priest, 2.5 yards).
         if (!in_liquid && (std::hypot(c.at[0] - start[0], c.at[2] - start[2]) > kStepYards ||
-                           std::fabs(c.at[1] - start[1]) > kStepYards))
+                           c.at[1] < start[1] - kStepYards || c.at[1] > start[1] + 4.0f))
           continue;
         shores.push_back(c);
       }

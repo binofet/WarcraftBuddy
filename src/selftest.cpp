@@ -2568,6 +2568,8 @@ static void test_nav() {
       CHECK(!ruins.find_path({-8844.5f, 1570.2f, 39.5f}, {-8844.5f, 1554.2f, 39.5f}, &in, &error) || in.partial);
       CHECK(!ruins.find_path({-8884.4f, 1566.8f, 28.4f}, {-8880.0f, 1549.2f, 24.9f}, &in, &error) || in.partial);
       CHECK(ruins.find_path({-8429.7f, 1512.1f, 31.9f}, {-8982.0f, 1554.0f, 22.5f}, &over, &error) && !over.partial);
+      // Under the ramp's edge, on a strip that joins nothing: up onto the ramp and on.
+      CHECK(ruins.find_path({-8725.3f, 1564.5f, 23.3f}, {-8765.2f, 1601.1f, 21.5f}, &over, &error) && !over.partial);
     }
   }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
