@@ -836,17 +836,28 @@ end
 -- refused as not ready (67). wb.cooldown read 0 inside Taunt's 8 seconds
 -- (dgh SFK fight 10, 2026-12-24 00:12:59-00:13:15: our walk-taunt 6.3 s after
 -- the last, and three refused r67 in 16 s; Varian's finding, #394).
+-- obs.presses holds only the newest four: a tank pressing on every global
+-- cooldown pushes a Taunt out of it in four or five seconds. The tick of the
+-- newest that went out is kept (memory.dg_taunt_at, a number) and held on for
+-- 32 ticks (Varian, 2026-12-24).
 local function taunt_held(obs)
+  local at = memory.dg_taunt_at
+  if type(at) ~= "number" or at > obs.tick then at = nil memory.dg_taunt_at = nil end
+  local held = at ~= nil and obs.tick - at < 32
   for _, p in ipairs(obs.presses or {}) do
     local f = p.spell and wb.spell(p.spell)
     if f and f.name == "Taunt" then
       local age = p.age or 99
-      if p.stage == "launched" and age < 8 then return true end
-      if (p.stage == "sent" or p.stage == "started") and age < 2 then return true end
-      if p.stage == "failed" and p.reason == 67 and age < 2 then return true end
+      if p.stage == "launched" then
+        local went = obs.tick - math.floor(age * 4)
+        if not memory.dg_taunt_at or went > memory.dg_taunt_at then memory.dg_taunt_at = went end
+      end
+      if p.stage == "launched" and age < 8 then held = true end
+      if (p.stage == "sent" or p.stage == "started") and age < 2 then held = true end
+      if p.stage == "failed" and p.reason == 67 and age < 2 then held = true end
     end
   end
-  return false
+  return held
 end
 
 local best_on
