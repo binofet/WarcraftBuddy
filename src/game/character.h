@@ -305,12 +305,12 @@ class Character : public ActionSink {
   std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
   // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.
   struct Probe {
-    Vec3 goal{};
+    Vec3 goal{}, from{};   // from: only for wb.path_from.
     uint64_t ticket = 0;
     bool ready = false, ok = false;
     NavMap::Path path;
     std::string error;
-  } probe_;
+  } probe_, probe_from_;
   uint8_t route_kind_ = 0;
   Vec3 route_goal_{};
   uint64_t route_guid_ = 0;
