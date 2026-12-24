@@ -180,6 +180,15 @@ function M.fight(c)
 end
 
 
+-- A player far above us, on us (c.outclassed): a shield on ourselves before
+-- the hits land, Psychic Scream when it is at our feet. The heals follow from
+-- support as ever.
+function M.evade(c)
+  local p = c.outclassed()
+  if not p then return false end
+  return shield(c, "self") or (p.distance <= 8 and c.cast("Psychic Scream")) or false
+end
+
 -- What the flight may press to get away, by name: M.escape's spells and the
 -- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
 M.escapes = { "Psychic Scream", "Power Word: Shield", "Fade" }
