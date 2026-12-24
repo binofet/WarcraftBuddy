@@ -2247,7 +2247,13 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 90) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (not healers and 30 or big and 150 or 90) then return "mana", drink end   -- damage alone: half a minute
-  if #dry > 0 and waited < (big and 60 or 20) then return "water", dry end
+  -- Before trash twenty seconds in three minutes, however far we walked: counted anew every
+  -- fifteen yards, one healer's water cost two minutes (24 Dec 15:41).
+  if #dry > 0 then
+    local d = memory.dry_wait
+    if not d or obs.tick < d.tick or obs.tick - d.tick > 720 then d = { tick = obs.tick } memory.dry_wait = d end
+    if big and waited < 60 or not big and obs.tick - d.tick < 80 then return "water", dry end
+  end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
 end
 
