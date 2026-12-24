@@ -69,6 +69,12 @@ M.strip = { [19714] = true }
 -- On us while we stand where it burns: out at once, no second look.
 M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true, ["Poison Cloud"] = true }
 
+-- He watches whoever has this (Bloodlord Mandokir's Threatening Gaze).
+M.watched = { [24314] = true }
+
+-- On one of us, and it is to stay: Poisonous Blood, or Hakkar drinks and is healed.
+M.keep = { [24321] = true }
+
 -- On one of us, and it bursts among all near (Living Bomb): away from the rest.
 -- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
 -- A number: carried away only when so many seconds are left. Vaelastrasz's burns
@@ -278,16 +284,16 @@ M.instances = {
       { boss = 14510, name = "High Priestess Mar'li", x = -12326.5, y = -1577.1, z = 133.6 },
       -- Bloodlord Mandokir comes down when this one is dead, and not before.
       { boss = 11391, name = "the Vilebranch Speaker", x = -12196.3, y = -1948.4, z = 130.4 },
-      -- Watches one of us (24314): who gains anger meanwhile is charged. NOT BUILT: that one stops.
+      -- Watches one of us: M.watched.
       { boss = 11382, name = "Bloodlord Mandokir", x = -12196.3, y = -1948.4, z = 130.4 },
       { boss = 14509, name = "High Priest Thekal", x = -11700.8, y = -1998.9, z = 62.4 },
-      -- Only once the Gong of Bethekk (object 180526, here) is struck. NOT BUILT: striking it; until
-      -- then nobody is here and the raid goes on. Her Mark calls panthers to whoever has it.
-      { boss = 14515, name = "High Priestess Arlokk", x = -11569.2, y = -1627.9, z = 41.3 },
+      -- Only once the Gong of Bethekk is struck. Her Mark calls panthers to whoever has it.
+      { boss = 14515, strike = 180526, name = "High Priestess Arlokk", x = -11569.2, y = -1627.9, z = 41.3 },
       -- Not needed for Hakkar. Shades that only the bewitched see. NOT BUILT: that one kills them.
       { boss = 11380, name = "Jin'do the Hexxer", x = -11515.8, y = -1275.5, z = 79.7 },
       -- Every 90 seconds he drinks from up to twenty of us, and is healed by all who do not carry
-      -- Poisonous Blood (24321). NOT BUILT: taking it from a Son of Hakkar (11357) in time.
+      -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two,
+      -- at -11740 -1588 and -11836 -1597, are back after a minute. NOT BUILT: killing one among us in time.
       { boss = 14834, name = "Hakkar", x = -11787.4, y = -1649.3, z = 54.1 },
     },
   },

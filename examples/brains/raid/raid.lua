@@ -98,6 +98,7 @@ end
 if memory.held == true then memory.on_hold, memory.held = true, nil end
 local buffs = include("raid/buffs")
 buffs.paladins = data.paladins
+dispel.keep = data.keep
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
 local function near(obs, p, yards)
@@ -273,6 +274,19 @@ local function is_raid()
   local r = rawget(wb, "roster") and wb.roster()
   if not r then return nil end
   return r.raid and true or false
+end
+
+-- A boss watches one of us (data.watched): whoever angers him meanwhile is
+-- charged. No blow, no new spell, no healing until he looks away; not for his
+-- tank. (A cast already begun ends: nothing in wb calls one off.)
+local function watched(obs)
+  local seen
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do seen = seen or data.watched[a.spell] end
+  if not seen or obs.dead or obs.ghost then memory.watched = nil return false end
+  for _, u in ipairs(obs.units) do if u.target == obs.guid and is_boss(u.entry) then memory.watched = nil return false end end
+  if not memory.watched then memory.watched = true say(obs, "watched: nothing is done until he looks away") end
+  if obs.attacking then wb.stop_attack() end
+  return true
 end
 
 -- Two raids were one: somebody of ours who is in the other is still in our
@@ -2476,6 +2490,51 @@ local function unbuffed(obs, what)
   return true
 end
 
+-- A boss who comes when a thing is struck (data.lua, `strike`: the object). A
+-- door may fall shut behind whoever is there: all of us first, and buffed. Struck
+-- three times at most, half a minute apart; a menu, should one open, is answered.
+local function strike(obs, stop)
+  local g = memory.struck
+  if not g or g.boss ~= stop.boss or obs.tick < g.at then g = { boss = stop.boss, at = obs.tick, tries = 0 } memory.struck = g end
+  for _, u in ipairs(obs.units) do if u.entry == stop.boss and not u.dead then g.tries = 0 return false end end
+  local thing
+  for _, o in ipairs(obs.objects or {}) do if o.entry == stop.strike and (not thing or o.distance < thing.distance) then thing = o end end
+  if g.used and obs.tick - g.used < 120 then
+    local d = wb.dialog and wb.dialog()
+    if thing and d and d.npc == thing.guid and not d.closed and d.options and d.options[1] and not g.picked then
+      g.picked = true
+      wb.gossip_select(thing.guid, d.options[1].index)
+      say(obs, string.format("%s: chose %s", thing.name or stop.strike, d.options[1].text or "the first thing"))
+    end
+    set_phase(obs, "ready")
+    if obs.moving then stand(obs) end
+    return true
+  end
+  if not thing or g.tries >= 3 then
+    if near(obs, stop, 9) and not g.told then g.told = true say(obs, string.format("cannot call %s: %s", stop.name, thing and "struck three times, nobody came" or "nothing there to strike")) end
+    return false
+  end
+  local far = 0
+  for _, h in ipairs(present(obs, obs.map)) do
+    if not h.dead and not h.ghost and (h.x - thing.x) ^ 2 + (h.y - thing.y) ^ 2 > 25 ^ 2 then far = far + 1 end
+  end
+  if thing.distance > 4 then
+    if memory.phase ~= "walk" then set_phase(obs, "walk") end
+    if not obs.moving then wb.approach(thing.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  if far > 0 and obs.tick - (g.here or obs.tick) < 240 or unbuffed(obs, stop.name) then
+    g.here = g.here or obs.tick
+    set_phase(obs, "ready")
+    return buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs) or true
+  end
+  g.tries, g.used, g.picked = g.tries + 1, obs.tick, nil
+  say(obs, string.format("striking %s for %s, %d not here", thing.name or stop.strike, stop.name, far))
+  wb.use_object(thing.guid)
+  return true
+end
+
 local function lead_inside(obs, foes)
   local r = memory.run
   if not r.at or r.over then
@@ -2793,6 +2852,7 @@ local function lead_inside(obs, foes)
     return set_phase(obs, "pull")
   end
   if stop.talk and near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
+  if stop.strike and near(obs, stop, 40) and strike(obs, stop) then return end
   if near(obs, stop, 9) and stop.roams and (memory.home_wait or 0) < 720 then   -- out on his round
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
@@ -3376,6 +3436,7 @@ function decide(obs)
     return town(obs)
   end
   if other_raid(obs) then return end
+  if watched(obs) then return end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
     return lead(obs, foes)
