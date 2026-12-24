@@ -147,7 +147,7 @@ end
 -- given to the first on the list, then to the next.
 function M.short(obs, s)
   local list, have = M.plan(obs, s)
-  local left, short, blocked = {}, {}, {}
+  local left, short, blocked, whole = {}, {}, {}, {}
   for item in pairs(have) do left[item] = to_use(have, item) end
   for _, p in ipairs(list) do
     for _, g in ipairs(p.recipe.reagents) do
@@ -163,10 +163,11 @@ function M.short(obs, s)
         local can = math.floor(to_use(have, g.item) / g.count)
         if can < 1 then lacks[#lacks + 1] = g else most = math.min(most, can) end
       end
+      if #lacks == 1 and most == p.missing then whole[lacks[1].item] = true end      -- it alone would finish the stock
       if #lacks == 1 then blocked[lacks[1].item] = math.max(blocked[lacks[1].item] or 0, most * lacks[1].count) end
     end
   end
-  return short, blocked
+  return short, blocked, whole
 end
 
 -- The same by name: a herb and the plant it is picked from share their name.
@@ -277,19 +278,22 @@ end
 -- the bags are nearly full. Mira stood idle with 181 things in the bags and nothing grey (24 Dec).
 local CHEAP = 250             -- copper a piece: dearer ones are kept, for the auction house
 local CRAFT_GOODS = { [5] = { 197 }, [6] = { 165 }, [7] = { 186, 164, 202 }, [9] = { 171, 182 }, [12] = { 333 } }     -- cloth, leather, metal, herbs, enchanting
-local function stray(item, uses)
-  local info = item.quality == 1 and (item.sell_price or 0) <= CHEAP and not uses[item.entry] and wb.item and wb.item(item.entry)
+local PLENTY = 100            -- of one thing held: more of it is sold too, even what our own craft uses
+local function stray(item, uses, counts)
+  local info = item.quality == 1 and (item.sell_price or 0) <= CHEAP and wb.item and wb.item(item.entry)
   if not info or info.class ~= 7 then return false end
+  if (counts[item.entry] or 0) - (item.count or 1) >= PLENTY then return true end
+  if uses[item.entry] then return false end
   for _, line in ipairs(CRAFT_GOODS[info.subclass] or {}) do if skill_of(line) then return false end end
   return true
 end
 -- The first thing to sell, and how many there are. all: stray goods too.
 local function junk(obs, all)
   local uses, first, n = {}, nil, 0
-  local made = memory.artisan and memory.artisan.made or {}
+  local made, counts = memory.artisan and memory.artisan.made or {}, all and M.counts(obs)
   if all then for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end end
   for _, item in ipairs(M.holdings(obs)) do
-    if not item.worn and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses))) then first, n = first or item, n + 1 end
+    if not item.worn and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses, counts))) then first, n = first or item, n + 1 end
   end
   return first, n
 end
@@ -355,13 +359,13 @@ local function choose(obs, s)
     if p then return at_npc(p, "train", { craft = craft, line = k.id, max = k.max, key = craft }) end
     if not unknown then later(s, obs, craft, 60, "no trainer of it on this map") end
   end
-  local _, blocked = M.short(obs, s)
+  local _, blocked, whole = M.short(obs, s)
   for item, n in pairs(blocked) do
     local key = "buying " .. item
     -- What grows is picked, not bought (Arlen rode 2862 yd for Silverleaf, 24 Dec).
     local grows = s.grows and s.grows[wb.item_name(item) or ""]
     -- A stack at a time: five vials a trip was five trips in an hour.
-    if n >= 3 and not grows and not waits(s, obs, key) then
+    if (n >= 3 or whole[item]) and not grows and not waits(s, obs, key) then
       local p = trader(obs, s, wb.sellers(item, 4))
       if p then return at_npc(p, "buy", { item = item, count = 20, key = key }) end
     end

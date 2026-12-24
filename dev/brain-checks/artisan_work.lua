@@ -278,4 +278,33 @@ do
   recipes, bag, memory.supply = r0, b0, m0
 end
 
+-- The last two of a stock held up by thread alone: thread is bought for two as well. More than a hundred of one thing is sold when full.
+do
+  local work = include("artisan_work")
+  local r0, b0, k0, i0, m0 = recipes, bag, skills, wb.item, memory.supply
+  memory.supply = nil
+  recipes = { { spell = 12044, name = "Simple Linen Pants", makes = 10045, reagents = { { item = 2996, count = 1 }, { item = 2320, count = 1 } } } }
+  bag = { { guid = "b", entry = 2996, count = 20 } }
+  skills = {}
+  local s = { made = {}, failed = {}, later = {}, stat = {} }
+  local function look(t) return { tick = t, time = t / 4, money = 100000, free_slots = 30, x = 0, y = 0, z = 0, map = 0, units = {} } end
+  local _, blocked, whole = work.short(look(98000), s)
+  expect(blocked[2320] == 2 and whole[2320], "two threads would finish the stock: worth an errand", blocked[2320])
+  bag[1].count = 1
+  _, blocked, whole = work.short(look(98010), s)
+  expect(blocked[2320] == 1 and not whole[2320], "one of two would not", blocked[2320])
+  wb.item = function() return { class = 7, subclass = 5 } end
+  skills = { { id = 197, value = 150, max = 150 } }
+  s.later = { ["recipes of Tailoring"] = 1e9, Tailoring = 1e9 }
+  bag = {}
+  for i = 1, 5 do bag[i] = { guid = "c" .. i, entry = 2589, quality = 1, sell_price = 13, count = 20 } end
+  local function full(t) local o = look(t) o.free_slots = 2 return o end
+  for t = 1, 30 do work.town(full(98100 + t), s) end
+  expect(not (s.job and s.job.kind == "sell"), "a hundred pieces of cloth are kept by a tailor", s.job and s.job.kind)
+  bag[6], s.job = { guid = "c6", entry = 2589, quality = 1, sell_price = 13, count = 20 }, nil
+  for t = 1, 30 do work.town(full(98200 + t), s) end
+  expect(s.job and s.job.kind == "sell", "what is over that is sold when the bags are full", s.job and s.job.kind)
+  recipes, bag, skills, wb.item, memory.supply = r0, b0, k0, i0, m0
+end
+
 if bad > 0 then error(bad .. " wrong") end
