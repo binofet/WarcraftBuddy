@@ -1978,6 +1978,13 @@ void Character::brain_tick() {
                          observation_, observation_.time_ms, senses_.get());
     brain_->sense(*senses_);
   }
+  if (recorder_ || advisor_) {   // A test of the realm's walls for each unit: only for those that read it.
+    for (uint32_t i = 0; i < observation_.unit_count; ++i) {
+      brain::ObsUnit& u = observation_.units[i];
+      int clear = u.distance <= 45 ? sight_to(u.guid, nullptr, nullptr) : -1;
+      u.in_sight = clear < 0 ? 0 : clear ? 1 : 2;
+    }
+  }
   auto built = std::chrono::steady_clock::now();
   if (recorder_) {
     // What came of earlier ticks, then what the brain is shown now; its actions follow.

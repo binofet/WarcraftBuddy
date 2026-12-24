@@ -54,7 +54,7 @@ UNIT = _t(("guid", "<u8"), ("target", "<u8"), ("entry", "<u4"), ("health", "<u4"
           ("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("distance", "<f4"), ("bearing", "<f4"), ("orientation", "<f4"),
           ("combat_reach", "<f4"), ("level", "u1"), ("is_player", "u1"), ("power_type", "u1"), ("moving", "u1"),
           ("unit_class", "u1"), ("race", "u1"), ("targeting_me", "u1"), ("in_party", "u1"), ("quest_status", "u1"),
-          ("hostile", "u1"), ("_", "u1", 6), ("auras", AURA, 4))
+          ("hostile", "u1"), ("in_sight", "u1"), ("_", "u1", 5), ("auras", AURA, 4))  # in_sight: 1 clear, 2 blocked, 0 unknown
 MEMBER = _t(("guid", "<u8"), ("health", "<u4"), ("max_health", "<u4"), ("power", "<u4"), ("max_power", "<u4"),
             ("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("distance", "<f4"), ("online", "u1"), ("in_view", "u1"),
             ("dead", "u1"), ("power_type", "u1"), ("level", "u1"), ("unit_slot", "u1"), ("is_leader", "u1"),

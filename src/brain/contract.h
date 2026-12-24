@@ -181,7 +181,8 @@ struct ObsUnit {            // 152 bytes
   uint8_t in_party;
   uint8_t quest_status;     // 0 none 2 low-level quest on offer 5 unfinished quest of ours 8 quest on offer 10 will pay out
   uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
-  uint8_t pad[6];
+  uint8_t in_sight;         // The server's line of sight to it: 1 clear, 2 blocked, 0 unknown. Filled within 45 yards, for a recorder or an advisor.
+  uint8_t pad[5];
   ObsAura auras[kUnitAuraSlots];
 };
 
