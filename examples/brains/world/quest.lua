@@ -155,6 +155,19 @@ function M.in_town(obs)
   return #obs.quests == 0
 end
 
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 function M.keep(obs)
   local keep = {}
   for _, quest in ipairs(obs.quests) do
@@ -162,7 +175,7 @@ function M.keep(obs)
       if o.kind == "item" then keep[o.id] = true end
     end
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local facts = wb.item(item.entry)
     if facts and facts.class == 12 then keep[item.entry] = true end   -- quest items
   end
@@ -240,7 +253,7 @@ local function learn_drops(obs, q)
   local entry = q.corpses and q.corpses[loot.guid]
   for _, need in ipairs(unfinished_items(obs)) do
     local have = 0
-    for _, item in ipairs(obs.items) do
+    for _, item in ipairs(holdings(obs)) do
       if item.entry == need.item then have = have + item.count end
     end
     q.held = q.held or {}
@@ -1332,7 +1345,7 @@ end
 local function tool(obs, quest)
   local facts = wb.quest(quest.id)
   if not facts or quest.complete then return nil end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.use_spell and not item.worn and item.name and
        string.find(string.lower(facts.objectives or ""), string.lower(item.name), 1, true) then
       return item
@@ -1363,7 +1376,7 @@ local function use_rod(obs, go)
     if TAMING_CHAIN[quest.id] and not quest.complete then open = true end
   end
   if not open then return false end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local f = item.use_spell and not item.worn and item.name and string.find(item.name, "Taming Rod", 1, true) and wb.spell(item.use_spell)
     local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
     -- "No charges remain" (76): the rod is spent. Drop the quest; the trainer
