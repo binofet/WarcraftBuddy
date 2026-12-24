@@ -294,6 +294,39 @@ local said_why = has("cannot reach Degdan's body")
 expect(#releases() == 1 and releases()[1] == "degdan: release" and said_why, "three minutes of it: told to release, said why",
        table.concat(releases(), " | ") .. " || " .. tostring(said_why))
 
+-- 7e. Something planted at our feet mid-fight, two seconds watched (dga Gnomeregan 06:03:31: three
+--     Dark Iron Land Mines 2-3 yards off Degmir): off it, nine yards; one that
+--     walked in from far off is fought where it is.
+local function planted(first_at)
+  local went
+  base("Degmir", { move_to = function(x, y, z) went = { x = x, y = y } return true end })
+  local LEAD = "000000000000015B"
+  for tick = 1, 16 do
+    local o = obs_of(9500 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500 })
+    local d = tick <= 10 and first_at or 2
+    o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
+                   health = 1400, max_health = 1400, x = 16, y = 0, z = 0, distance = 16, unit_flags = 0, target = LEAD }
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 14, y = 0, z = 0, distance = 14,
+                   health = 800, max_health = 900 }
+    if tick >= 10 then
+      o.units[3] = { guid = "F130000600000099", entry = 7527, name = "Goblin Land Mine", hostile = true, dead = false, is_player = false,
+                     health = 500, max_health = 500, x = -d, y = 0, z = 0, distance = d, moving = tick == 10 and first_at > 6, unit_flags = 0 }
+    end
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 14, x = 14, y = 0, z = 0,
+                   health = 800, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st fight 34 14.0 0.0 0.0 %s 14.0 0.0 0.0 none 0 0", o.units[1].guid))
+    decide(o)
+  end
+  return went
+end
+local went7e = planted(2)
+expect(went7e and went7e.x > 6 and has("off Goblin Land Mine, planted 2 yards from us: nine yards away"), "planted at our feet mid-fight: nine yards off it, said",
+       tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
+went7e = planted(20)
+expect(not has("off Goblin Land Mine"), "one that walked in from twenty yards: not taken for planted", table.concat(said, " | "))
+expect(not has("off Defias Inmate"), "one beside us from the first look (a load, a door): not taken for planted", table.concat(said, " | "))
+
 -- 8. A sleeper marked before the pull is kept until it comes, with one foe in.
 base("Degdan")
 memory.phase, memory.run = "fight", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
