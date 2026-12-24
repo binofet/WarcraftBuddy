@@ -107,4 +107,10 @@ expect(flee(3, HUN, { on_me = { FROST }, dist = 20, none = true }) == "", "hunte
 expect(flee(1, WAR, { on_me = { DAZE }, none = true }) == "", "warrior, no chaser, one enemy about: nothing", flee(1, WAR, { on_me = { DAZE }, none = true }))
 expect(flee(1, WAR, { on_me = { FROST }, more = true, none = true }) == "Piercing Howl", "warrior, no chaser, two close: Piercing Howl", flee(1, WAR, { on_me = { FROST }, more = true, none = true }))
 
+-- Struck on the run (life.lua asks from the first blow by a player now, not only once slowed):
+-- the defensives that need no target.
+local ROGE = { ["Evasion"] = { 0 }, ["Kidney Shot"] = { 5 }, ["Sprint"] = { 0 } }
+expect(flee(4, ROGE, { hp = 0.6, combo = 2 }) == "Evasion", "rogue, at 60%, one at our heels: Evasion first", flee(4, ROGE, { hp = 0.6, combo = 2 }))
+expect(flee(4, ROGE, { hp = 0.9, combo = 2 }) == "Kidney Shot", "rogue, at 90%: the stun, no Evasion yet", flee(4, ROGE, { hp = 0.9, combo = 2 }))
+
 if bad > 0 then error(bad .. " wrong") end

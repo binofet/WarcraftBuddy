@@ -37,6 +37,14 @@ end
 -- at the chaser is pressed on the run).
 local TURN = { turn = true }
 
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
 local DAZED = 1604
 local function only_dazed(guid)
   local dazed = false
@@ -213,12 +221,13 @@ end
 -- flight goes on. With no chaser in range (nil), only what needs no
 -- target goes. A lone chaser in reach is stunned or gouged; otherwise
 -- Sprint, and Vanish when hurt and Sprint is spent.
-function M.escape(c, chaser)
+function M.escape(c, chaser, why)
   local o = c.obs
   local daze = only_dazed(o.guid)
   local it = chaser and afflicted(chaser.guid) or {}
   local alone = chaser and lone(c, chaser) and not (it.stun or it.lost)
-  return (alone and c.combo(chaser) > 0 and c.cast("Kidney Shot", chaser, TURN))
+  return (c.hp < 0.7 and c.pressed_by_melee(8) and c.cast("Evasion", nil, NOW))
+      or (alone and c.combo(chaser) > 0 and c.cast("Kidney Shot", chaser, TURN))
       or (alone and c.cast("Gouge", chaser, TURN))
       or (not daze and c.cast("Sprint", nil, NOW))
       or (not daze and c.hp < 0.5 and not c.ready("Sprint") and not carrying(c) and c.cast("Vanish", nil, NOW))
@@ -253,7 +262,13 @@ function M.fight(c)
   local it = afflicted(e.guid)
   local second = c.hp < 0.7 and other(c, 9.5)
   local add = add_on_us(c, 5)
+  local big = stronger(c, e)
   return c.interrupt("Kick")
+      -- A stronger player on us: Evasion against its blows, a stun with what
+      -- points we have, Blind before half health, then Vanish (below).
+      or (big and MELEE[e.class] and close and c.cast("Evasion", nil, NOW))
+      or (big and points >= 1 and not it.stun and not it.lost and c.cast("Kidney Shot", e))
+      or (big and c.hp < 0.6 and not it.stun and not it.lost and c.cast("Blind", e))
       or (c.known("Kick") and not c.ready("Kick") and e.casting_spell and (e.cast_remaining or 0) > 0.4 and c.cast("Gouge", e))
       -- Not later: poisons and curses go on ticking, some three per cent a second.
       or (c.hp < 0.4 and (on_us or e.targeting_me) and not carrying(c) and flee(c, "Vanish", nil, NOW))

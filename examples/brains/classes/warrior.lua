@@ -41,6 +41,14 @@ end
 -- at the chaser is pressed on the run).
 local TURN = { turn = true }
 
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
 local DAZED = 1604
 local function only_dazed(guid)
   local dazed = false
@@ -205,7 +213,7 @@ end
 -- flight goes on. With no chaser in range (nil), only what needs no
 -- target goes. A lone chaser in reach is hamstrung; two or more close by
 -- are sent running with Intimidating Shout, or slowed with Piercing Howl.
-function M.escape(c, chaser)
+function M.escape(c, chaser, why)
   local o = c.obs
   local daze = only_dazed(o.guid)
   local it = chaser and afflicted(chaser.guid) or {}
@@ -260,6 +268,17 @@ function M.fight(c)
     return true
   end
 
+  -- A stronger player on us: rage, then its legs, then its blows back at it,
+  -- and the shout before half health.
+  local slowed = it.slow or it.root or it.stun
+  if stronger(c, e) then
+    if (c.power < 100 and c.dist <= 8 and c.cast("Bloodrage", nil, NOW))
+        or (not slowed and in_reach(c, "Hamstring") and c.dot("Hamstring", e))
+        or (battle and close and c.cast("Retaliation"))
+        or (c.hp < 0.5 and c.dist <= 8 and not slowed and c.cast("Intimidating Shout", e)) then
+      return true
+    end
+  end
   -- Staying alive.
   if (c.hp < 0.5 and c.enemies(8) >= 2 or c.hp < 0.3 and close) and c.cast("Intimidating Shout", e) then return true end
   if battle and c.hp < 0.4 and c.pressed_by_melee(8) and c.cast("Retaliation") then return true end
@@ -270,7 +289,6 @@ function M.fight(c)
       return true
     end
   end
-  local slowed = it.slow or it.root or it.stun
   -- Rend, Hamstring on something standing still and the shouts wait while
   -- Mortal Strike is ready and only lacks the rage: they would spend it first, every time.
   local rich = not c.known("Mortal Strike") or c.power >= 400 or on_cooldown("Mortal Strike", c)

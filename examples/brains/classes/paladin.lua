@@ -44,6 +44,14 @@ end
 -- at the chaser is pressed on the run).
 local TURN = { turn = true }
 
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
 local DAZED = 1604
 local function only_dazed(guid)
   local dazed = false
@@ -192,7 +200,7 @@ end
 -- flight goes on. With no chaser in range (nil), only what needs no
 -- target goes. Shield first under a quarter, then free the legs, then put
 -- a lone chaser down.
-function M.escape(c, chaser)
+function M.escape(c, chaser, why)
   local o = c.obs
   local me = afflicted(o.guid)
   local daze = only_dazed(o.guid)
@@ -214,6 +222,10 @@ function M.fight(c)
   return c.interrupt("Arcane Torrent") or stop_cast(c)
       or ((me.root or me.slow and c.dist > 6) and c.cast("Hand of Freedom", "self"))
       or seal(c)
+      -- A stronger player on us: Hammer of Justice at the first blow, and the
+      -- six seconds of its stun spent on our own health.
+      or (stronger(c, e) and free and c.cast("Hammer of Justice", e))
+      or (stronger(c, e) and it.stun and c.hp < 0.7 and c.cast("Holy Light", "self"))
       or (e.is_player and free and (left < 0.5 or HEALER[e.class] or c.dist > 6 and e.moving or c.hp < 0.5) and
           c.cast("Hammer of Justice", e))
       or (left < 0.2 and c.cast("Hammer of Wrath", e))
