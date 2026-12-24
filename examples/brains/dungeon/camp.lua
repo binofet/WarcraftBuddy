@@ -280,6 +280,7 @@ function M.consume(obs, full)
 end
 
 -- Buffs on the others, topping up the wounded, water for ourselves.
+local GROUP = { ["Power Word: Fortitude"] = "Prayer of Fortitude", ["Arcane Intellect"] = "Arcane Brilliance", ["Mark of the Wild"] = "Gift of the Wild" }
 local GIFTS = { [5] = "Power Word: Fortitude", [8] = "Arcane Intellect", [11] = "Mark of the Wild" }
 function M.care(obs, role)
   if obs.in_combat then return false end
@@ -303,7 +304,7 @@ function M.care(obs, role)
     for _, m in ipairs(obs.party) do
       local at = memory.given[m.guid]
       if m.in_view and not m.dead and m.distance < 28 and not (at and obs.tick >= at and obs.tick - at < 240) and
-         not (gift == "Arcane Intellect" and m.power_type ~= 0) and not M.aura(m.guid, gift) and
+         not (gift == "Arcane Intellect" and m.power_type ~= 0) and not M.aura(m.guid, gift) and not M.aura(m.guid, GROUP[gift]) and
          M.press(obs, gift, m.guid) then
         memory.given[m.guid] = obs.tick
         return true

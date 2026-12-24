@@ -1858,6 +1858,8 @@ local function fight(obs, foes, orders)
   if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
+  memory.unpressed = obs.tick      -- classes/mage.lua
+  for _, u in ipairs(foes) do if u.target == obs.guid then memory.unpressed = nil end end
   memory.no_bounce = lone and stop.before and true or nil      -- a thrown shield sprang on to Firemaw, sixty yards off (02:09)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
   local spent = memory.spent

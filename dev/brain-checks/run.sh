@@ -70,6 +70,7 @@ check "water for all groups: conjure, trade, buy for what is ahead" "$here/drink
 check "the vanity companion: never with a foe about" "$here/companion.lua"
 check "the saddle: down to eat, drink or call a pet" "$here/saddle.lua"
 check "a hunter's ammunition fits its weapon" "$here/ammo.lua"
+check "a raid's mage: Frostbolt at one boss, the burst for a crowd" "$here/mage_raid.lua"
 check "refusals: disarmed, aura bounced, too close" "$here/refusals.lua"
 check "rogue in a group: no creeping alone onto a fresh creature" "$here/rogue_party.lua"
 check "a way out of a flight: paladin, rogue, hunter, warrior" "$here/escape.lua"
