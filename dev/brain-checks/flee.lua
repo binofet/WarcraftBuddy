@@ -416,4 +416,15 @@ wb.cooldown = function() return 1 end
 kept = 0
 for i = 0, 400 do wolf.distance = 20 + i * 0.05 if life.shun(at(5000 + i)) then kept = kept + 1 end end
 expect(kept > 380 and not has("got nowhere"), "ground gained: kept off as long as needed", kept)
+-- life.nearest_guard: in sight, or seen before on this map; nil with none.
+do
+  life = setup()
+  expect(life.nearest_guard(obs_with({})) == nil, "no guard known: nil")
+  memory.life.guards = { a = { map = 0, x = -200, y = 0, z = 0 }, b = { map = 1, x = 10, y = 0, z = 0 } }
+  local g = life.nearest_guard(obs_with({}))
+  expect(g and g.x == -200 and math.floor(g.distance) == 200, "seen before on this map: it, 200 yd", g and g.distance)
+  local o = obs_with({ { guid = "g", name = "Guard", is_player = false, hostile = false, level = 60, distance = 50, x = 50, y = 0, z = 0 } })
+  g = life.nearest_guard(o)
+  expect(g and g.guid == "g" and g.distance == 50, "one in sight nearer: it, with its guid", g and g.distance)
+end
 if bad > 0 then error(bad .. " wrong") end
