@@ -1,0 +1,77 @@
+-- A hunter keeps food its pet eats (Thrall, 24 Dec: 105 of 200 pets at the
+-- lowest happiness; nobody bought what they eat). Ten at least, up to twenty,
+-- bought with the ordinary food; not sold as junk; one kind for both where it
+-- can be; the pet's family kept for when no pet is in sight.
+local inc = {}
+function include(n)
+  if inc[n] == nil then
+    local f = loadfile(BRAINS .. "/world/" .. n .. ".lua") or assert(loadfile(BRAINS .. "/" .. n .. ".lua"))
+    inc[n] = f()
+  end
+  return inc[n]
+end
+memory = {}
+local petfood = include("petfood")
+local MEAT, BREAD
+for e, k in pairs(petfood.KIND) do
+  if k == 1 and (not MEAT or e < MEAT) then MEAT = e end
+  if k == 4 and (not BREAD or e < BREAD) then BREAD = e end
+end
+local ITEMS = {
+  [MEAT] = { name = "Meat", class = 0, subclass = 5, item_level = 25, required_level = 15, sell_price = 5, use_spell = 1 },
+  [BREAD] = { name = "Bread", class = 0, subclass = 5, item_level = 25, required_level = 15, sell_price = 5, use_spell = 1 },
+}
+local SPELLS = { [1] = { auras = { 84 }, points = { 20 } } }
+local held, kept, pet_out, buys = {}, {}, true, {}
+local function bags()
+  local out = {}
+  for e, n in pairs(held) do out[#out + 1] = { entry = e, count = n, guid = "i" .. e, worn = false, bag = 0, slot = 1, quality = 1, sell_price = 5 } end
+  return out
+end
+wb = setmetatable({ log = function() end, name = "Duntok",
+  item = function(e) return ITEMS[e] end, spell = function(id) return SPELLS[id] end, items = bags,
+  pet = function() if pet_out then return "pet", 1 end end,
+  creature = function(e) return e == 99 and { family = 1 } or nil end,      -- a wolf: meat only
+  keep = function(k) kept = k return true end, kept = function() return kept end,
+  buy = function(e, n) buys[#buys + 1] = { entry = e, n = n } return true end },
+  { __index = function() return function() end end })
+local errands = include("errands")
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local function obs(t, class)
+  return { guid = "me", map = 0, x = 0, y = 0, z = 0, tick = t, level = 30, class = class or 3, money = 100000, health = 100, max_health = 100,
+           power = 100, max_power = 100, power_type = 0, units = pet_out and { { guid = "pet", entry = 99, level = 30, hostile = false, distance = 2 } } or {},
+           objects = {}, auras = {}, quests = {}, items = bags(), free_slots = 30, party = {}, presses = {}, in_combat = false, moving = false }
+end
+
+-- The pet in sight: its family and level, kept for later.
+local d = errands.pet_diet(obs(1))
+expect(d and d.family == 1 and d.level == 30, "a wolf of 30 in sight: its diet known", d and d.family)
+expect(type(kept.errands) == "table" and kept.errands.pet and kept.errands.pet.family == 1, "the family kept across restarts", kept.errands and kept.errands.pet)
+-- Mounted after a restart (memory gone): the kept family still counts.
+memory, pet_out = {}, false
+d = errands.pet_diet(obs(2))
+expect(d and d.family == 1, "no pet in sight after a restart: the kept family", d and d.family)
+-- No pet food: food needed; not a hunter: not for this.
+held = { [BREAD] = 10 }
+local n = errands.needs(obs(3), {})
+expect(n.food ~= nil, "a hunter with bread but nothing its wolf eats: food needed", n.food)
+memory, kept = {}, {}
+n = errands.needs(obs(4, 1), {})
+expect(n.food == nil, "a warrior with ten bread: no food needed", n.food)
+-- At the vendor: meat for the wolf, not the bread, as many as reach twenty.
+memory, pet_out, kept, held = {}, true, {}, {}
+local npc = { entry = 1 }
+errands.take_stock(obs(5), npc, { items = { { entry = BREAD, price = 10, stack = 5 }, { entry = MEAT, price = 25, stack = 5 } } })
+local item = errands.offer(obs(6), npc, "food")
+expect(item and item.entry == MEAT, "a vendor with bread and meat: the meat the wolf eats", item and item.entry)
+memory.errands = memory.errands or {}
+local job = { entry = 1, wanted = { food = "strong" } }
+memory.errands.job = job
+errands.buy_goods(obs(100), job, npc)
+expect(buys[1] and buys[1].entry == MEAT and buys[1].n == 4, "bought four stacks of five: twenty for the pet", buys[1] and (buys[1].entry .. " x" .. buys[1].n))
+-- Not sold: the pet's food under twenty; spare above it may go.
+held = { [MEAT] = 15 }
+local meat = bags()[1]
+expect(errands.junk(obs(200), meat, {}) == false, "fifteen meat, the wolf's food: not junk")
+if bad > 0 then error(bad .. " wrong") end
