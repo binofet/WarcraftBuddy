@@ -1291,6 +1291,15 @@ local function member_fight(obs, foes, role, orders)
       memory.sight_until = obs.tick + 16
     end
     if memory.sight_until and obs.tick < memory.sight_until and lead and lead.distance > 5 then
+      -- The tank down in deep water below us: swim to him, not a walk along
+      -- the bank above (dgh BFD 2026-12-24 05:45: Ragdan 8 yards under at
+      -- -824 -86 -39 against a Threshfin, Ragmir "stepping up" a minute on
+      -- the ledge at -31, and he died). Refused, we walk as before.
+      if type(lead.z) == "number" and type(obs.z) == "number" and math.abs(lead.z - obs.z) > 3 and
+         (type(memory.swim_at) ~= "number" or obs.tick - memory.swim_at >= 8 or obs.tick < memory.swim_at) then
+        memory.swim_at = obs.tick
+        if swim_leg(obs, { x = lead.x, y = lead.y, z = lead.z }) then return end
+      end
       if not obs.moving then wb.approach(lead.guid, 4) end
       return
     end
