@@ -130,7 +130,9 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true }
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
 M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
-M.first = { [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
+-- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
+-- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
+M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
@@ -353,7 +355,7 @@ M.instances = {
     },
   },
   aq = {
-    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
+    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true, apart = true,      -- apart: every pack is fought back where we came from, packs on their rounds joined three fights of four
     outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {
