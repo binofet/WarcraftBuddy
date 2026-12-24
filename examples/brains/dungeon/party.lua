@@ -2355,6 +2355,10 @@ end
 -- it, and no more than 45 degrees off the line to it.
 local function beyond(obs, door, place)
   if not place then return false end
+  -- A door does not lead to a stop far above or below it: a Cell Door on
+  -- Shadowfang Keep's prison floor (z 81) gave up Fenrus (z 129), Nandos and
+  -- Arugal (z 156) in 34 seconds (dgh, 2026-12-24 01:46).
+  if type(door.z) == "number" and type(place.z) == "number" and math.abs(place.z - door.z) > 12 then return false end
   local px, py, dx, dy = place.x - obs.x, place.y - obs.y, door.x - obs.x, door.y - obs.y
   local to_place, to_door = math.sqrt(px * px + py * py), math.sqrt(dx * dx + dy * dy)
   if to_door < 0.5 then return true end
