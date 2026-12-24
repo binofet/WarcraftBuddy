@@ -169,6 +169,34 @@ local function loose(c, yards)
   return best, n
 end
 
+-- Taunt's eight seconds, from any press of it the server took, ours or the
+-- dungeon party's walk-taunt (camp.press goes round class.lua, so c.ready
+-- never hears of it). dgh SFK, 24 Dec 00:12:45-00:13:15: Ragdan's Taunt
+-- refused "not ready" (67) three times in 30 s, two landed, the walk-taunt
+-- 6 s after one of them; Challenging Shout and the claps waited behind it.
+-- A press still on its way holds this tick; a "not ready" holds two seconds.
+local function taunt_spent(c)
+  local o = c.obs
+  local at = memory.taunt_at
+  if type(at) ~= "number" or o.tick < at then at = nil end
+  local held = false
+  for _, p in ipairs(o.presses or {}) do
+    local f = p.spell and wb.spell(p.spell)
+    if f and f.name == "Taunt" then
+      local t = o.tick - math.floor((p.age or 0) * 4)
+      if p.stage == "launched" then
+        if not at or t > at then at = t end
+      elseif p.stage == "sent" or p.stage == "started" then
+        held = true
+      elseif p.stage == "failed" and p.reason == 67 and o.tick - t < 8 then
+        held = true
+      end
+    end
+  end
+  memory.taunt_at = at
+  return held or (at ~= nil and o.tick - at < 32)
+end
+
 -- Tanking for a group (the dungeon party puts us in Defensive Stance): no
 -- stance changes, and threat first. Whatever has gone for someone else is
 -- taunted back from up to 30 yards; with Taunt spent, Challenging Shout for
@@ -184,7 +212,7 @@ local function tank(c, e)
   local demo = c.aura(e, "Demoralizing Shout") == nil and e.distance <= 10
   return (c.hp < 0.3 and c.cast("Last Stand", nil, NOW))
       or (c.hp < 0.2 and c.cast("Shield Wall", nil, NOW))
-      or (away and c.cast("Taunt", away, ANY_FACING))
+      or (away and not taunt_spent(c) and c.cast("Taunt", away, ANY_FACING))
       or (close_astray >= 2 and c.cast("Challenging Shout"))
       or (close_astray >= 1 and near >= 2 and c.cast("Thunder Clap"))
       or (close_astray >= 1 and demo and c.cast("Demoralizing Shout"))
