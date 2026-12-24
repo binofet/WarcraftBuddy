@@ -1556,6 +1556,27 @@ bool Character::route_way_off(NavMap::Path* path) {
   return false;
 }
 
+std::string Character::step_to(const Vec3& goal) {
+  if (!mover_.placed()) return "not moving: not placed yet\n";
+  Vec3 at = mover_.position();
+  float far = distance(at, goal);
+  if (far > 25.0f) return strf("not moving: a step is 25 yd at most, that is %.0f\n", far);
+  if (far < 0.5f) return "not moving: already there\n";
+  if (goal.z > at.z + 10.0f) return "not moving: that is more than 10 yd up\n";
+  float from[3] = {at.x, at.y, at.z + 1.6f}, to[3] = {goal.x, goal.y, goal.z + 1.6f};
+  bool known = false;
+  SightInfo info;
+  if (!config_.nav_dir.empty() && !sight(config_.nav_dir + "/..", self_.map, from, to, &known, &info) && known)
+    return strf("not moving: %s is in the way, %.1f yd along\n", info.model.c_str(), info.at);
+  cancel_route();
+  end_chase();
+  trail(at, "plain step");
+  last_move_ = "moving";
+  WB_INFO(name(), "plain step from (%.1f %.1f %.1f) to (%.1f %.1f %.1f), %.1f yd", at.x, at.y, at.z, goal.x, goal.y, goal.z, far);
+  if (!mover_.follow_free({at, goal})) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable line\n";
+  return strf("moving: a plain step, %.1f yd\n", far);
+}
+
 void Character::cancel_route() {
   if (route_ticket_) Router::get().cancel(route_ticket_);
   route_ticket_ = 0;
@@ -2238,6 +2259,10 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return out.compare(0, 8, "swimming") == 0 ? 1 : refused(out);
     }
     case brain::kMoveTo: {
+      if (a.flags & 1) {   // wb.step: a plain step, without the mesh.
+        std::string out = step_to({a.x, a.y, a.z});
+        return out.compare(0, 6, "moving") == 0 ? 1 : refused(out);
+      }
       end_chase();
       std::string out = go_to({a.x, a.y, a.z}, false);
       // A route being worked out off the loop is a yes, not a refusal: the walk begins when it is ready (result 2,
@@ -3714,6 +3739,11 @@ std::string Character::ctl(std::string_view command) {
     SightInfo info;
     sight_to(guid, spot ? &p : nullptr, &info);
     return strf("map %u ", self_.map) + sight_text(info) + "\n";
+  }
+  if (verb == "step") {   // step <x> <y> <z>: a plain step without the mesh.
+    float x = 0, y = 0, z = 0;
+    if (sscanf(std::string(rest).c_str(), "%f %f %f", &x, &y, &z) != 3) return "usage: step <x> <y> <z>\n";
+    return step_to({x, y, z});
   }
   if (verb == "goto" || verb == "path") {
     Vec3 goal;

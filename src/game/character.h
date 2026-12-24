@@ -201,6 +201,9 @@ class Character : public ActionSink {
   // Shut in (thrown onto a rim, dropped into a gap): a way off without the mesh. True when *path now leads
   // straight to ground nearby from which the goal is reached, and on from there.
   bool route_way_off(NavMap::Path* path);
+  // A plain step: straight to a point within 25 yards, without the mesh, when nothing stands between. For one
+  // whom the mesh has left no way (a gap in it, a spot under an edge). "moving: ..." or why not.
+  std::string step_to(const Vec3& goal);
   uint64_t way_off_ms_ = 0;
   Caster caster_;
   Party party_;
