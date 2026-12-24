@@ -629,8 +629,10 @@ local function flee(obs, side)
   for _, a in ipairs(obs.auras or {}) do if a.spell == 1604 then dazed = true break end end
   if (dazed or slowed or obs.rooted) and class.escape then
     local chaser, n = nil, 0
+    -- Players on us, and creatures with us as their target: a daze comes
+    -- from a creature hitting us from behind (Thrall, 23 Dec).
     for _, u in ipairs(obs.units) do
-      if u.is_player and u.hostile and not u.dead and (u.targeting_me or (u.distance or 99) < 30) then
+      if u.hostile and not u.dead and (u.targeting_me or (u.is_player and (u.distance or 99) < 30)) then
         n = n + 1
         if not chaser or (u.distance or 99) < (chaser.distance or 99) then chaser = u end
       end
@@ -644,7 +646,7 @@ local function flee(obs, side)
       if spell and not s.broke.spells[spell] then
         s.broke.spells[spell] = true
         local f = wb.spell and wb.spell(spell)
-        wb.log("breaking free: " .. tostring(f and f.name or spell))
+        wb.log("breaking free: " .. tostring(f and f.name or spell) .. (chaser and (chaser.is_player and " (from a player)" or " (from a creature)") or ""))
       end
       if s.flight then s.flight.seen = obs.tick end
       return true
