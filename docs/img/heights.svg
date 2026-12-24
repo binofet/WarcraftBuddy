@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" role="img" aria-labelledby="heights-t heights-d">
+<title id="heights-t">Choosing the height to report</title>
+<desc id="heights-d">Side view: where the navigation mesh is within a yard of the terrain grid the terrain height is used, otherwise the mesh. In water shallower than 1.4 yards the body stands on the bottom, in deeper water it swims 1.2 yards under the surface.</desc>
+<defs><marker id="heights-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="470" rx="10" fill="#151b16"/>
+<text x="30" y="42" font-size="19" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Which height does the character report?</text>
+<text x="1170" y="42" font-size="13" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">side view, not to scale</text>
+<path d="M640 306 H1170 V410 H640Z" fill="#2b5f7a" opacity=".75"/>
+<path d="M30 300 C120 270 220 290 330 296 L560 300 C650 304 690 330 740 345 C800 370 900 402 1170 404 V420 H30Z" fill="#3a4a35"/>
+<path d="M30 300 C120 270 220 290 330 296 L560 300 C650 304 690 330 740 345 C800 370 900 402 1170 404" fill="none" stroke="#f7f0dc" stroke-width="2"/>
+<path d="M30 288 L150 272 L330 288 L540 292" fill="none" stroke="#efc379" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="370" y="200" width="160" height="12" rx="0" fill="#6b6f5e" stroke="#9a9d8a" />
+<path d="M370 196 H530" fill="none" stroke="#efc379" stroke-width="2" stroke-dasharray="7 5"/>
+<path d="M385 212 V298 M515 212 V298" fill="none" stroke="#9a9d8a" stroke-width="5"/>
+<circle cx="170" cy="238" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M170 246 V268 M170 268 L162 284 M170 268 L178 284 M160 256 H180" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<circle cx="450" cy="150" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M450 158 V180 M450 180 L442 196 M450 180 L458 196 M440 168 H460" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<circle cx="715" cy="290" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M715 298 V320 M715 320 L707 336 M715 320 L723 336 M705 308 H725" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<circle cx="960" cy="322" r="8" fill="#f7f0dc" stroke="none" />
+<path d="M968 326 L1012 336 M985 330 L972 345" fill="none" stroke="#f7f0dc" stroke-width="3"/>
+<path d="M1050 306 V404" fill="none" stroke="#f7f0dc" stroke-width="1.5" marker-end="url(#heights-a)" marker-start="url(#heights-a)"/>
+<text x="1060" y="360" font-size="13" fill="#f7f0dc" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">1.4 yd or more</text>
+<text x="170" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">open ground</text>
+<text x="170" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">mesh within 1 yd: use terrain</text>
+<text x="450" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">bridge or floor</text>
+<text x="450" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">further apart: keep the mesh</text>
+<text x="715" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">shallow water</text>
+<text x="715" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">stand on the bottom</text>
+<text x="985" y="110" font-size="15" fill="#efc379" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">deep water</text>
+<text x="985" y="132" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">swim 1.2 yd under the surface</text>
+<path d="M30 445 H70" fill="none" stroke="#efc379" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="80" y="450" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">navigation mesh (mmaps/)</text>
+<path d="M300 445 H340" fill="none" stroke="#f7f0dc" stroke-width="2"/>
+<text x="350" y="450" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">terrain grid (maps/)</text>
+<rect x="540" y="437" width="40" height="14" rx="2" fill="#2b5f7a" stroke="none" />
+<text x="590" y="450" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">liquid grid (maps/)</text>
+</svg>

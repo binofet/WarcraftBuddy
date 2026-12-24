@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 690" role="img" aria-labelledby="overview-t overview-d">
+<title id="overview-t">WarcraftBuddy overview</title>
+<desc id="overview-d">A realm on the left sends packets to a wb process. Each character decodes them into a world model, builds an observation for a brain, and turns the actions into packets. Unix sockets connect tools, other characters, an inference service and spectators. Read-only game data is memory mapped below.</desc>
+<defs><marker id="overview-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 1 9 5 0 9z" fill="#efc379"/></marker></defs>
+<rect width="1200" height="690" rx="10" fill="#151b16"/>
+<rect x="30" y="130" width="190" height="84" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="125" y="154" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">authserver</text>
+<text x="125" y="175" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">SRP6 login</text>
+<text x="125" y="193" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">realm list</text>
+<rect x="30" y="300" width="190" height="104" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="125" y="324" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">worldserver</text>
+<text x="125" y="345" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">AzerothCore 3.3.5a</text>
+<text x="125" y="363" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">decides every outcome</text>
+<rect x="290" y="40" width="610" height="450" rx="10" fill="#101612" stroke="#efc379" />
+<text x="310" y="68" font-size="17" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">one wb process</text>
+<text x="880" y="68" font-size="14" fill="#c9cdbb" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">one epoll loop</text>
+<rect x="326" y="96" width="554" height="340" rx="8" fill="#1a231c" stroke="#4c5f4e" />
+<rect x="316" y="88" width="554" height="340" rx="8" fill="#1c261e" stroke="#5f755f" />
+<text x="334" y="112" font-size="14" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Character (one of many on this loop)</text>
+<rect x="336" y="130" width="200" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="436" y="154" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">WorldSocket</text>
+<text x="436" y="175" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">opened after AuthClient login</text>
+<rect x="336" y="250" width="200" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="436" y="274" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">World</text>
+<text x="436" y="295" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">entities, fields, auras</text>
+<rect x="336" y="350" width="200" height="62" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="436" y="374" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Spectator</text>
+<text x="436" y="395" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">encodes only if watched</text>
+<rect x="640" y="250" width="210" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="745" y="274" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Observation</text>
+<text x="745" y="295" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">8400 bytes, 4 times a second</text>
+<rect x="640" y="350" width="210" height="62" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="745" y="374" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Brain</text>
+<text x="745" y="395" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Lua, external, or none</text>
+<rect x="640" y="130" width="210" height="74" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="745" y="154" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">Caster, Mover, ...</text>
+<text x="745" y="175" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Looter, Errands</text>
+<path d="M220 172 H272 V158 H334" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<path d="M220 345 H290 V178 H334" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<path d="M436 204 V248" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<text x="446" y="231" font-size="12" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">packets, decoded once</text>
+<path d="M536 287 H638" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<path d="M436 324 V348" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<path d="M745 324 V348" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<path d="M850 381 H863 V167 H852" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<text x="745" y="231" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">actions come back up</text>
+<path d="M640 157 H538" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<text x="589" y="148" font-size="12" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">opcodes</text>
+<text x="310" y="462" font-size="13" fill="#c9cdbb" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">Router: one worker thread plans routes and posts the answer back to the loop</text>
+<text x="965" y="68" font-size="14" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Unix datagram sockets</text>
+<rect x="960" y="88" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="112" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">wb ctl</text>
+<text x="1065" y="133" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">inspect and steer by hand</text>
+<path d="M902 124 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<rect x="960" y="186" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="210" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">other characters</text>
+<text x="1065" y="231" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">wb.tell, wb.tell_party</text>
+<path d="M902 222 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<rect x="960" y="284" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="308" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">inference service</text>
+<text x="1065" y="329" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">observations out, advice in</text>
+<path d="M902 320 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)" marker-start="url(#overview-a)"/>
+<rect x="960" y="382" width="210" height="72" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1065" y="406" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">spectators</text>
+<text x="1065" y="427" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">SPC1 batches</text>
+<path d="M902 418 H958" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+<rect x="290" y="530" width="880" height="130" rx="8" fill="#1a231c" stroke="#5f755f" />
+<text x="310" y="558" font-size="15" fill="#efc379" text-anchor="start" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="700">Read-only files, memory mapped and shared by every wb process</text>
+<rect x="308" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="388" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">mmaps/</text>
+<text x="388" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">navigation mesh</text>
+<rect x="478" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="558" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">maps/</text>
+<text x="558" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">terrain and water</text>
+<rect x="648" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="728" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">vmaps/</text>
+<text x="728" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">buildings</text>
+<rect x="818" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="898" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">dbc/</text>
+<text x="898" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">spells, talents</text>
+<rect x="988" y="576" width="160" height="66" rx="6" fill="#223026" stroke="#7e967e" />
+<text x="1068" y="600" font-size="15" fill="#f7f0dc" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="700">*.bin</text>
+<text x="1068" y="621" font-size="13" fill="#c9cdbb" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-weight="400">spawns, vendors, loot</text>
+<path d="M595 528 V494" fill="none" stroke="#efc379" stroke-width="2" marker-end="url(#overview-a)"/>
+</svg>
