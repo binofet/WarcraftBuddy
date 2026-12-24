@@ -471,11 +471,23 @@ function M.trade(obs)
     if memory.smiths[unit.entry] and not unit.hostile and not unit.dead and unit.distance < 30 and
        (not smith or unit.distance < smith.distance) then smith = unit end
   end
+  -- Bags full and no smith in reach: what is sold goes to any vendor in
+  -- sight, whatever the phase; nothing mended there (Thrall, 2026-12-24
+  -- 12:20: Degmir, 73 items and no free slot, a goods vendor 7 yards off).
+  local sell_only = false
+  if not smith and type(obs.free_slots) == "number" and obs.free_slots < 2 and goods(obs) ~= nil then
+    for _, unit in ipairs(obs.units) do
+      local f = tonumber(unit.npc_flags) or 0
+      if not unit.hostile and not unit.dead and not unit.is_player and unit.distance < 30 and math.floor(f / 128) % 2 == 1 and
+         (not smith or unit.distance < smith.distance) then smith, sell_only = unit, true end
+    end
+  end
   if not smith then memory.trading = nil return false end
   local t = memory.trading or { tick = obs.tick }
   memory.trading = t
   local function done()
-    memory.trading, memory.traded = nil, obs.tick
+    -- Only sold: the smith is still wanted for mending, not held off ten minutes.
+    memory.trading, memory.traded = nil, (not sell_only) and obs.tick or memory.traded
     wb.log(string.format("DG traded: sold %d, %s, %d free, %dc", math.max((t.sold or 1) - 1, 0),
       t.mended and "mended" or "not mended", obs.free_slots, obs.money or 0))
   end
@@ -497,7 +509,7 @@ function M.trade(obs)
   t.sold = (t.sold or 0) + 1
   if item and t.sold < 60 then wb.sell(item.guid) return true end
   t.mended = true
-  wb.repair(smith.guid)
+  if not sell_only then wb.repair(smith.guid) end
   return true
 end
 
