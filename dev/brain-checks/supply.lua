@@ -362,6 +362,26 @@ do
 end
 fresh(5)
 
+-- A parcel on its way: not a step to the post before the server says mail lies there.
+do
+  fresh(5)
+  buyer.inbox = {}
+  as(seller, function(s) s.shop(obs(seller), work) end)
+  local lists, checks, list = 0, 0, buyer.wb.mail_list
+  buyer.wb.mail_list = function(b) lists = lists + 1 return list(b) end
+  buyer.wb.mail_check = function() checks = checks + 1 end
+  clock = clock + 1
+  as(buyer, function(s) s.want(obs(buyer), { mana = 10 }) end)
+  talk()
+  for _ = 1, 600 do clock = clock + 1 sell() talk() as(buyer, function(s) return s.collect(obs(buyer)) end) end
+  expect(#post == 1 and lists == 0 and checks >= 4 and checks <= 6, "the parcel on its way: asked for, the box left alone", lists .. " " .. checks)
+  carry()
+  for _ = 1, 20 do clock = clock + 1 as(buyer, function(s) return s.collect(obs(buyer)) end) end
+  expect(potions(buyer) == 10 and lists > 0, "there: fetched and paid", potions(buyer))
+  buyer.wb.mail_list, buyer.wb.mail_check = list, nil
+  fresh(5)
+end
+
 -- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
 do
   local list = include("mailed").LIST

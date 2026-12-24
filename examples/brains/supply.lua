@@ -300,6 +300,15 @@ function M.collect(obs, within)
     local due = false
     for _, o in ipairs(s.orders) do if o.stage == "sent" then due = true end end
     if not due or (s.look_again and obs.time < s.look_again and s.look_again - obs.time < HOUR) then return false end
+    -- Not a step before the server says mail lies there: a parcel is an hour or so on its way (a healer
+    -- left a meeting place for an empty box, 24 Dec). Asked every two minutes.
+    if not (wb.mail_waiting and wb.mail_waiting()) then
+      if wb.mail_check and not (s.checked and obs.time >= s.checked and obs.time - s.checked < 120) then
+        s.checked = obs.time
+        wb.mail_check()
+      end
+      return false
+    end
   end
   local box = to_box(obs, s, within or 600, walk)
   if box == true then return true end
@@ -326,7 +335,7 @@ function M.collect(obs, within)
       end
     end
   end
-  s.look_again = obs.time + 300
+  s.look_again = obs.time + 900                            -- other mail, not ours: it goes on waiting there
   return false
 end
 
