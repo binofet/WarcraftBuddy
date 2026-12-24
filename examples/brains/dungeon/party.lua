@@ -1480,8 +1480,17 @@ local function sap_spoiled(obs, foes)
   for _, foe in ipairs(foes) do
     if rogue and foe.target == rogue.guid then why = "rogue seen by " .. (foe.name or foe.entry) end
   end
-  say(obs, string.format("sap failed after %.1f s: %s; rogue %.0f yards from target", (obs.tick - s.tick) / 4, why,
-                         rogue and unit and field.gap(rogue, unit) or -1))
+  -- The nearest other of them to the rogue, and whether it faced him.
+  local near, nd
+  for _, u in ipairs(obs.units) do
+    if rogue and u.hostile and not u.dead and u.guid ~= s.guid and type(u.x) == "number" then
+      local d = field.gap(u, rogue)
+      if not nd or d < nd then near, nd = u, d end
+    end
+  end
+  say(obs, string.format("sap failed after %.1f s: %s; rogue %.0f yards from target%s", (obs.tick - s.tick) / 4, why,
+                         rogue and unit and field.gap(rogue, unit) or -1,
+                         near and string.format("; nearest other %s at %.0f yards%s", near.name or near.entry, nd, faces(near, rogue) and ", facing him" or "") or ""))
   count("sap_failed")
   say(obs, sap_tally())
   memory.sap_failed = { tick = obs.tick, rogue = rogue and rogue.guid }
@@ -1565,6 +1574,22 @@ local function sap(obs, pack, others)
               local gap, t = along(other, rogue, back)
               if gap < 10 and t < 0.8 then
                 fine, no = false, string.format("%s on the way to %s", other.name or other.entry, unit.name or unit.entry)
+              end
+            end
+          end
+        end
+        -- Another of them by the spot behind it sees the rogue there (dga
+        -- Gnomeregan 2026-12-24 04:05-04:32: six of seven Saps failed
+        -- "rogue seen by" a packmate of the target, the rogue 2-3 yards
+        -- from it): none within 9 yards of that spot facing it. The failure
+        -- line says the nearest other and whether it faced the rogue, to
+        -- settle the distance.
+        for _, list in ipairs({ pack, others }) do
+          for _, other in ipairs(list) do
+            if fine and other.guid ~= unit.guid and other.guid ~= memory.sleeper and type(other.x) == "number" then
+              local d = field.gap(other, back)
+              if d < 9 and faces(other, back) then
+                fine, no = false, string.format("%s %.0f yards from the spot behind %s, facing it", other.name or other.entry, d, unit.name or unit.entry)
               end
             end
           end
