@@ -129,7 +129,10 @@ M.instances.sfk = {
 M.instances.bfd = {
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
-  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true },
+  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
+              -- Every walk from outside ends on the cliff at 4189 789 80
+              -- until the walking map is mended there (Thrall, 2026-12-24 09:47).
+              cut_off = "every walk to the door ends on the cliff above it, a gap in the walking map" },
   exit = { x = -148.6, y = 121.1, z = -33.4 },
   stops = {
     { boss = 4887, name = "Ghamoo-ra", x = -442.4, y = 211.8, z = -52.6 },

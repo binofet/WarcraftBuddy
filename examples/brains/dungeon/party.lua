@@ -4765,6 +4765,11 @@ function on_input(text)
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
+    -- and a supply trip on is over: else inside it sends us out again at
+    -- once (dga 09:46, placed at Gnomeregan's door before the trip's last
+    -- stop, in and out of the door every 20 s).
+    if memory.resupply then wb.log("DG noshop: the supply trip over, back in as we are") end
+    memory.resupply = nil
   elseif text == "shop" then   -- to anyone: go to the smith again now, even if just there
     memory.traded, memory.drew, memory.shop = nil, nil, nil
   elseif text == "shops" then   -- logs the smith nearest us and who sells water and arrows by it

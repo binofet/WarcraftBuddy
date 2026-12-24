@@ -73,4 +73,14 @@ expect(has("under the hill, its lift not on the walking map") and moved == 0, "G
 base("Ragmir", function(x, y, z) return { points = { { -230, 1576, 217 } }, length = 200, partial = true } end)
 run("Ragmir", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 40)
 expect(not has("no way on foot"), "a member: not held", table.concat(said, " | "))
+-- 7. Blackfathom's door, cut off too (Thrall 09:47): not walked from the shore 400 yards off.
+base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 500, partial = false } end)
+run("Ragdan", "bfd", { map = 1, x = 4000, y = 450, z = 10 }, 40)
+expect(has("the cliff above it") and moved == 0, "Blackfathom's door, cut off: not walked from 400 yards, said why", moved .. " | " .. table.concat(said, " | "))
+-- 8. "noshop" on a supply trip: the trip is over.
+base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
+on_input("instance sfk")
+memory.resupply, memory.shop = true, { x = 1, y = 1, z = 1 }
+on_input("noshop")
+expect(memory.resupply == nil and memory.shop == false and has("the supply trip over"), "noshop on a supply trip: the trip over", tostring(memory.resupply))
 if bad > 0 then error(bad .. " wrong") end
