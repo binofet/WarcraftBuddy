@@ -2540,6 +2540,20 @@ local function shopping(obs)
   if string.find(kinds, "a", 1, true) then add(camp.shop_for(obs, place, 300, "a")) add(camp.shop_for_shot(obs, place, 300)) end
   -- Mana potions for the healer, from whoever sells them within 600 yards of the smith.
   if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, 600)) end
+  -- A trainer for each of us a level past the last training, the way to it
+  -- as long as the way to the smith may be.
+  local classes = {}
+  if camp.untrained(obs) then classes[obs.class] = "us" end
+  for _, m in ipairs(obs.party or {}) do
+    local h, unit = memory.heard[string.lower(m.name or "")], m.unit and obs.units[m.unit]
+    if h and h.short and string.find(h.short, "t", 1, true) and obs.time - h.time < 15 and unit and unit.class then
+      classes[unit.class] = string.lower(m.name or "?")
+    end
+  end
+  for cls, who in pairs(classes) do
+    local p = camp.trainer_for(obs, cls, place, 2500)
+    if p then add(p) need = true else say(obs, "no trainer for " .. who .. " within 2500 yards of the smith") end
+  end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
   memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1] }
   table.sort(who)
@@ -2659,7 +2673,7 @@ local function lead(obs, foes)
     memory.phase = "shop"
     memory.waited = obs.tick 
     memory.changed = true
-    if camp.trade(obs) or camp.draw(obs) then return end
+    if camp.trade(obs) or camp.draw(obs) or camp.train(obs) then return end
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
     local someone = false
@@ -2911,7 +2925,7 @@ local function follow(obs, foes, role)
     if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) or combat.upkeep(obs) then return end
   end
   memory.branch = "trade or buy"
-  if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs)) then return end
+  if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs)) then return end
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "shop" and together then
     if field.gap(obs, st) > 12 and not obs.moving then go(obs, combat.spot(obs, st, 4)) end
@@ -2995,7 +3009,8 @@ function decide(obs)
                            (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
-                           (memory.trading or memory.drawing or camp.needs(obs) or camp.thirsty(obs)) and 1 or 0,
+                           (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
+                            (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
                            class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0))
   end
   -- In a group led by another of our own five (one left over when a client

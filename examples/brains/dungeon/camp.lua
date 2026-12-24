@@ -540,7 +540,8 @@ function M.short(obs)
   end
   -- Below one, up to M.potions; only with a purse that bears it (a potion costs a few silver).
   local want = type(M.potions) == "number" and M.potions or 0
-  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 then
+  -- Training first: a purse that is short goes to the trainer before potions (Thrall).
+  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 and not M.untrained(obs) then
     list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
   return list
@@ -559,12 +560,121 @@ function M.dry(obs)
   return obs.power_type == 0 and obs.max_power > 0 and (stock(obs, 85)) == 0
 end
 
--- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions), "-" for nothing.
+-- Training. The dungeon loop never met a trainer: Degmir and Ragmir, the
+-- parties' priests, learned nothing after level 18 (no Renew 3, Heal 2 or
+-- Flash Heal at 25; Ragmir no Heal at all), and ran dry (Jaina, 2026-12-23).
+-- The level last trained at is kept, so a restart does not send us again.
+local TRAINER = 0x20
+local function trained_level()
+  if type(memory.trained_at) == "number" then return memory.trained_at end
+  local k = wb.kept and wb.kept()
+  if type(k) == "table" and type(k.trained) == "number" then memory.trained_at = k.trained return k.trained end
+end
+-- Our class's trainers on this map (entries), nearest first.
+local function class_trainers(obs, cls)
+  return wb.services and wb.services(TRAINER, cls or obs.class, 6) or {}
+end
+-- A level gained since we last trained, a trainer of our class on this map, a purse.
+function M.untrained(obs)
+  local t = trained_level()
+  -- Some left for want of money: asked again on a later trip, not this one.
+  local w = memory.train_wait
+  if type(w) == "number" and obs.tick >= w and obs.tick - w < 2400 then return false end
+  return (t == nil or obs.level > t) and (obs.money or 0) >= 1000 and #class_trainers(obs) > 0
+end
+-- The nearest trainer of a class within `yards` of a place.
+function M.trainer_for(obs, cls, place, yards)
+  for _, p in ipairs(class_trainers(obs, cls)) do
+    if (p.x - place.x) ^ 2 + (p.y - place.y) ^ 2 < yards * yards then return p end
+  end
+end
+-- A trainer of our class within 40 yards: learn what the purse bears, in the
+-- shared order (training_order.lua). True while at it.
+function M.train(obs)
+  if obs.in_combat or not (memory.training or M.untrained(obs)) then return false end
+  local t = memory.training
+  if type(t) ~= "table" then
+    local mine = {}
+    for _, p in ipairs(class_trainers(obs)) do mine[p.entry] = true end
+    local at
+    for _, unit in ipairs(obs.units) do
+      if unit.trainer and mine[unit.entry] and not unit.dead and unit.distance < 40 and (not at or unit.distance < at.distance) then at = unit end
+    end
+    if not at then return false end
+    t = { tick = obs.tick, guid = at.guid, asked = 0 }
+    memory.training = t
+  end
+  local function done(what, left)
+    memory.training = nil
+    if left then
+      memory.train_wait = obs.tick
+    else
+      memory.trained_at = obs.level
+      local k = wb.kept and wb.kept()
+      if type(k) ~= "table" then k = {} end
+      k.trained = obs.level
+      if wb.keep then wb.keep(k) end
+    end
+    wb.log(string.format("DG trained at level %d: %s, %dc left", obs.level, what, obs.money or 0))
+    return false
+  end
+  if obs.tick - t.tick > 480 or obs.tick < t.tick then return done("gave up") end
+  local unit
+  for _, u in ipairs(obs.units) do if u.guid == t.guid then unit = u end end
+  if not unit then return done("trainer gone") end
+  if unit.distance > 4 then
+    if not obs.moving then wb.approach(unit.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  for _, e in ipairs(obs.errands) do if e.stage == "sent" and e.age < 5 then return true end end
+  local list = wb.trainer_spells and wb.trainer_spells()
+  if not list or list.npc ~= unit.guid then
+    t.asked = t.asked + 1
+    if t.asked > 3 then return done("no list") end
+    wb.trainer(unit.guid)
+    return true
+  end
+  -- What to buy first: the shared order (training_order.lua: the leads'
+  -- lists by name, then Muradin's merit, ties the cheapest), each bought from
+  -- the money above its floor (level^2 copper, five times that for an
+  -- unlisted spell that neither hurts, heals nor gets us away). Lesser Heal
+  -- is not bought once Heal is known.
+  local order = include("training_order")
+  local open = {}
+  for _, s in ipairs(list.spells or {}) do
+    if s.state == "available" and not order.skip(obs.class, s.name, M.known) then
+      s.key = order.key(obs.class, s)
+      open[#open + 1] = s
+    end
+  end
+  table.sort(open, function(a, b)
+    if a.key ~= b.key then return a.key < b.key end
+    return (a.cost or 0) < (b.cost or 0)
+  end)
+  local money, names, left = obs.money or 0, {}, 0
+  for _, s in ipairs(open) do
+    if (s.cost or 0) <= money - order.floor(obs.class, s, obs.level) then
+      wb.learn(s.spell)
+      money = money - (s.cost or 0)
+      names[#names + 1] = s.name or tostring(s.spell)
+    else
+      left = left + 1
+    end
+  end
+  return done((#names > 0 and table.concat(names, ", ") or "nothing new") .. (left > 0 and string.format("; %d left for want of money", left) or ""),
+              left > 0)
+end
+
+-- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions,
+-- "t" training), "-" for nothing.
 function M.short_kinds(obs)
-  if not M.thirsty(obs) then return "-" end
   local s = ""
-  for _, need in ipairs(M.short(obs)) do s = s .. need.kind end
-  return s
+  if M.thirsty(obs) then
+    for _, need in ipairs(M.short(obs)) do s = s .. need.kind end
+  end
+  if M.untrained(obs) then s = s .. "t" end
+  return s == "" and "-" or s
 end
 
 -- Who sells the best of a list for our level within `yards` of a place.
