@@ -1064,7 +1064,77 @@ local function loose(obs, foes)
   return best
 end
 
+-- Something of theirs that comes into being beside one of us and stays put
+-- (a land mine, a totem, a trap): first seen within 6 yards of one of the
+-- party, not moving. One that walks in is first seen far off. dga
+-- Gnomeregan 2026-12-24 06:03:31-42: three Dark Iron Land Mines "joined" 2-3
+-- yards off Degmir, and she, Degvar and Degbel died in the same quarter
+-- second. 07:46-07:47: the Agents planted theirs at the tank's feet; the
+-- tank and the healer stood on them (she had been 8 yards back when they
+-- came) and the Detonations, 270-480 each, killed four of five. Those within
+-- 10 yards of us, nearest first.
+local PLANTED_REACH = 10
+local function planted_near(obs)
+  local seen = type(memory.first_seen) == "table" and memory.first_seen or {}
+  memory.first_seen = seen
+  -- Only what comes into being while we have watched two seconds on end: just
+  -- after a load or a door, all about us is new and was not planted.
+  local w = type(memory.watching) == "table" and memory.watching or {}
+  memory.watching = w
+  if type(w.last) ~= "number" or obs.tick < w.last or obs.tick - w.last > 8 then w.since = obs.tick end
+  w.last = obs.tick
+  local watched = type(w.since) == "number" and obs.tick - w.since >= 8
+  local found = {}
+  for _, u in ipairs(obs.units or {}) do
+    if u.hostile and not u.dead and not u.is_player and type(u.distance) == "number" and u.guid and type(u.x) == "number" then
+      local f = seen[u.guid]
+      if type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick < f.tick then
+        local close = u.distance <= 6
+        for _, m in ipairs(obs.party or {}) do
+          if not close and type(m.x) == "number" and type(m.y) == "number" and m.in_view ~= false and
+             (m.x - u.x) ^ 2 + (m.y - u.y) ^ 2 <= 36 then close = true end
+        end
+        f = { tick = obs.tick, near = watched and close }
+        seen[u.guid] = f
+      end
+      if f.moved == nil and u.moving then f.moved = true end
+      if f.near and not f.moved and not u.moving and u.distance < PLANTED_REACH then found[#found + 1] = u end
+    end
+  end
+  table.sort(found, function(a, b) return a.distance < b.distance end)
+  -- Forget what is long gone: a hundred at most.
+  local n = 0
+  for g, f in pairs(seen) do n = n + 1 if n > 100 or type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick - f.tick > 2400 then seen[g] = nil end end
+  return found
+end
+
+-- Off all of them at once, to a place out of reach of each: away from where
+-- they stand together. The tank too: what is at us follows him off them.
+-- Said once for each new nearest.
+local function off_planted(obs)
+  local found = planted_near(obs)
+  local first = found[1]
+  if not first then return false end
+  local ax, ay = 0, 0
+  for _, u in ipairs(found) do
+    local dx, dy = obs.x - u.x, obs.y - u.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 0.5)
+    ax, ay = ax + dx / d / d, ay + dy / d / d
+  end
+  local a = math.sqrt(ax * ax + ay * ay)
+  if a < 1e-6 then ax, ay, a = obs.x - first.x + 0.01, obs.y - first.y, 1 end
+  if type(memory.off_planted) ~= "table" or memory.off_planted.guid ~= first.guid then
+    memory.off_planted = { guid = first.guid }
+    say(obs, string.format("off %s%s, planted %.0f yards from us: out of their reach", first.name or tostring(first.entry),
+                           #found > 1 and string.format(" and %d more", #found - 1) or "", first.distance))
+  end
+  local step = PLANTED_REACH + 2
+  go(obs, { x = obs.x + ax / a * step, y = obs.y + ay / a * step, z = obs.z }, "off the planted")
+  return true
+end
+
 local function tank_fight(obs, foes)
+  if off_planted(obs) then return end
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
@@ -1301,52 +1371,8 @@ local function dry_in_fight(obs)
   return true
 end
 
--- Something of theirs that comes into being at our feet and stays put (a
--- land mine, a totem, a trap): first seen within 6 yards of us, not moving.
--- One that walks in is first seen far off. dga Gnomeregan 2026-12-24
--- 06:03:31-42: three Dark Iron Land Mines "joined" 2-3 yards off Degmir, and
--- she, Degvar and Degbel died in the same quarter second. The nearest within
--- 8 yards, or nil.
-local function planted_near(obs)
-  local seen = type(memory.first_seen) == "table" and memory.first_seen or {}
-  memory.first_seen = seen
-  -- Only what comes into being while we have watched two seconds on end: just
-  -- after a load or a door, all about us is new and was not planted.
-  local w = type(memory.watching) == "table" and memory.watching or {}
-  memory.watching = w
-  if type(w.last) ~= "number" or obs.tick < w.last or obs.tick - w.last > 8 then w.since = obs.tick end
-  w.last = obs.tick
-  local watched = type(w.since) == "number" and obs.tick - w.since >= 8
-  local best
-  for _, u in ipairs(obs.units or {}) do
-    if u.hostile and not u.dead and not u.is_player and type(u.distance) == "number" and u.guid then
-      local f = seen[u.guid]
-      if type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick < f.tick then
-        f = { tick = obs.tick, near = watched and u.distance <= 6 }
-        seen[u.guid] = f
-      end
-      if f.near and not u.moving and u.distance < 8 and (not best or u.distance < best.distance) then best = u end
-    end
-  end
-  -- Forget what is long gone: a hundred at most.
-  local n = 0
-  for g, f in pairs(seen) do n = n + 1 if n > 100 or type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick - f.tick > 2400 then seen[g] = nil end end
-  return best
-end
-
 local function member_fight(obs, foes, role, orders)
-  -- Off anything planted at our feet, nine yards, before anything else.
-  local planted = planted_near(obs)
-  if planted and type(planted.x) == "number" then
-    local dx, dy = obs.x - planted.x, obs.y - planted.y
-    local d = math.max(math.sqrt(dx * dx + dy * dy), 0.5)
-    if type(memory.off_planted) ~= "table" or memory.off_planted.guid ~= planted.guid then
-      memory.off_planted = { guid = planted.guid }
-      say(obs, string.format("off %s, planted %.0f yards from us: nine yards away", planted.name or tostring(planted.entry), planted.distance))
-    end
-    go(obs, { x = planted.x + dx / d * 9, y = planted.y + dy / d * 9, z = obs.z }, "off the planted")
-    return
-  end
+  if off_planted(obs) then return end
   -- Our rogue, seen going in to Sap: back to the tank at once, who comes to
   -- meet us (Thrall, after dga run 13: four on Degbel 27-38 yards from the
   -- tank, twice). Twenty seconds at most; not when the Sap held.
