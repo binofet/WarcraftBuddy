@@ -1073,7 +1073,30 @@ local function unready(obs, yards, all, big)
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
     if m.dead or h.dead then return name .. " dead" end
-    if not m.in_view or m.distance > yards then return name .. " far" end
+    if not m.in_view or m.distance > yards then
+      -- Out of reach eight minutes on end, gone to and still not got to: left
+      -- behind ten minutes, said once (dgh at the SFK gate, 2026-12-23
+      -- 18:45-19:05: Ragsyn on a ledge 21 yards above us with no way down, the
+      -- leader going to him every two minutes for twenty). Within reach again,
+      -- waited for as before.
+      if type(memory.far_since) ~= "table" then memory.far_since = {} end
+      if type(memory.left_behind) ~= "table" then memory.left_behind = {} end
+      local since, till = memory.far_since[name], memory.left_behind[name]
+      if type(since) ~= "number" or since > obs.time then since = obs.time memory.far_since[name] = since end
+      if type(till) == "number" and obs.time < till then
+        -- left behind: not waited for
+      elseif obs.time - since > 480 then
+        memory.left_behind[name], memory.far_since[name] = obs.time + 600, nil
+        count("left_behind")
+        say(obs, string.format("%s: out of reach for eight minutes, %.0f yards off, no way there; going on without them for ten minutes",
+                               name, m.distance or -1))
+      else
+        return name .. " far"
+      end
+    else
+      if type(memory.far_since) == "table" then memory.far_since[name] = nil end
+      if type(memory.left_behind) == "table" then memory.left_behind[name] = nil end
+    end
     if m.health < m.max_health * (full and 0.85 or 0.7) then return name .. " hurt" end
     -- The healer's mana is waited for; anyone else's for half a minute per
     -- fight, since one without water left would hold us up for good.
