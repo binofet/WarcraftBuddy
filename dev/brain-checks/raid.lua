@@ -1445,6 +1445,33 @@ do
   rawset(wb, "approach", approach)
 end
 
+-- A Hatcher among the whelps: a hunter leaves the crowd to the mages and shoots at it.
+do
+  local function rains(class, who, spell, hatcher)
+    follower(who, class, { spell })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = who } }
+    local at
+    local was = wb.cast_at
+    wb.cast_at = function() at = true return true end
+    for tick = 1, 12 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 g1 none")
+      local units = {}
+      for i = 1, 8 do
+        local u = foe(i + 5, "g1", 2400, i == 1 and hatcher and 12468 or 14022)
+        u.guid, u.x, u.y, u.z = i == 1 and "hatcher" or "whelp" .. i, -7650 + i, -1000, 440
+        units[i] = u
+      end
+      decide(look(tick, class, { map = 469, in_combat = true, x = -7645, y = -1005, z = 440, units = units }))
+    end
+    wb.cast_at = was
+    return at
+  end
+  expect(rains(3, "Malsyn", "Volley", false), "a hunter rains on whelps")
+  expect(not rains(3, "Malsyn", "Volley", true), "but not with a Hatcher among them")
+end
+
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.
 do
   follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })

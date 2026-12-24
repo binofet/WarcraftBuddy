@@ -803,6 +803,17 @@ local function crowd(obs, foes, tanks)
   local names = RAIN[obs.class]
   if not names or #foes < CROWD or not wb.cast_at then return false end
   for _, u in ipairs(foes) do if data.apart[u.entry] or data.guarded[u.entry] then return false end end
+  -- One who must die first is struck by all but the mages: with everybody at
+  -- the whelps two Hatchers burned for a minute and a half each, and did three
+  -- quarters of the harm (22:23).
+  if obs.class ~= 8 then
+    local first, small = false, false
+    for _, u in ipairs(foes) do
+      first = first or data.first[u.entry] and u.distance < 45
+      small = small or small_one(u.entry)
+    end
+    if first and small then return false end
+  end
   if obs.casting_spell or rawget(wb, "channeling") and wb.channeling() then return true end
   if obs.power < obs.max_power * 0.2 then return false end
   local held = 0
