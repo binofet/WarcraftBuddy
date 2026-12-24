@@ -1460,6 +1460,36 @@ function M.travel(o, how)
   return f ~= nil and f.cast_time > 0
 end
 
+-- Getting away: the policy calls this only while it flees and is slowed,
+-- dazed or rooted (world/life.lua's flight); never from fight(). `why` says
+-- which: { rooted, dazed, slowed, foes } (slowed: run speed under a walker's,
+-- dazed included). One press a call. A potion when badly hurt (drink(), as in
+-- a fight); a racial when rooted, or slowed by more than a daze alone (no
+-- long cooldown on a daze, which most of these do not break: Thrall, 23 Dec);
+-- Will of the Forsaken or Every Man for Himself when feared; then the class's
+-- own escape(c, chaser, why), if it has one. True when this tick went to it.
+local FEARS = { "Fear", "Psychic Scream", "Howl of Terror", "Intimidating Shout", "Scare Beast", "Seduction" }
+function M.escape(o, chaser, why)
+  begin(o, chaser)
+  if is_mounted() then return false end
+  if c.waiting then return casting_still() end
+  why = why or {}
+  if drink() then return true end
+  if why.rooted or (why.slowed and not why.dazed) then
+    if press("Escape Artist", nil, "escape_racial") or press("Every Man for Himself", nil, "escape_racial") then return true end
+  end
+  for _, name in ipairs(FEARS) do
+    if c.aura(nil, name) then
+      if press("Will of the Forsaken", nil, "escape_racial") or press("Every Man for Himself", nil, "escape_racial") then return true end
+      break
+    end
+  end
+  local cls = class_of()
+  if not cls or not cls.escape then return false end
+  c.closing, c.ranged = false, false
+  return cls.escape(c, chaser, why) and true or false
+end
+
 -- Takes one chosen enemy out of the fight: a rogue saps it, a hunter freezes
 -- it in a trap. The policy says whom, and calls this every tick before it does
 -- anything else. "busy": working on it, order nothing else this tick. "held":
