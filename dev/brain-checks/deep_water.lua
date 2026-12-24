@@ -1,0 +1,68 @@
+-- Idle in deep water: after fifteen seconds standing in it out of a fight,
+-- back to the last place we stood on the ground (dgh Blackfathom Deeps
+-- 2026-12-24 03:20-03:24: five deaths with no fight in one spot in the water;
+-- the client cannot read our breath yet).
+SWIM, MOVED = false, nil
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said = {}
+local none = function() end
+local function base(name, path)
+  said = {}
+  wb = setmetatable({
+    name = name, log = function(s) said[#said + 1] = s end, keep = function() return true end, kept = function() return nil end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end,
+    mounted = function() return false end, move_to = function() return true end, approach = function() return true end,
+    path = path or function() return { length = 10, points = 2 } end, swimming = function() return SWIM end,
+    move_to = function(x, y, z) MOVED = { x = x, y = y, z = z } return true end, sight = function() return true end, spell = function() return nil end,
+  }, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance sfk")
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function obs_of(tick, guid, map, x, y, z)
+  return { tick = tick, time = tick / 4, guid = guid, map = map, x = x, y = y, z = z, facing = 0, health = 900, max_health = 900, power = 0,
+           max_power = 100, power_type = 1, base_mana = 0, level = 26, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {},
+           errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
+end
+
+local function member(tick, x, z)
+  local m = obs_of(tick, "0000000000000158", 48, x, 220, z)
+  m.party[1] = { name = "Ragdan", guid = "0000000000000156", unit = 255, in_view = true, online = true, distance = 5, x = x + 3, y = 220, z = z,
+                 health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 26, dead = false, is_leader = true }
+  m.party_leader = "0000000000000156"
+  return m
+end
+local function run(swim_from, ticks, combat)
+  base("Ragsyn")
+  memory.woke, memory.on_map, memory.arrived = "used", 48, 0
+  on_input("instance bfd")
+  MOVED = nil
+  for t = 1, ticks do
+    SWIM = t >= swim_from
+    local m = member(40000 + t, SWIM and -373 or -340, SWIM and -65 or -60)
+    m.in_combat = combat or false
+    memory.now = m.time
+    on_message("Ragdan", string.format("st walk 48 -370.0 220.0 -65.0 none -370.0 220.0 -65.0 none 0 0 0"))
+    decide(m)
+  end
+end
+-- 1. On the ground for a while, then twenty seconds idle in deep water: back to the ground.
+run(11, 100)
+expect(has("out of the water: 15 s standing in it, to the ground at -340 220 -60") and MOVED and MOVED.x == -340,
+       "fifteen seconds idle in deep water: back to the ground, said", table.concat(said, " | "))
+-- 2. Ten seconds only: nothing.
+run(11, 50)
+expect(not has("out of the water"), "ten seconds: not yet", table.concat(said, " | "))
+-- 3. In a fight: never.
+run(11, 100, true)
+expect(not has("out of the water"), "in a fight: stays", table.concat(said, " | "))
+if bad > 0 then error("failed: " .. bad) end

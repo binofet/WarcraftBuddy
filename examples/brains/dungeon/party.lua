@@ -3806,6 +3806,28 @@ function decide(obs)
     go(obs, clear, "clear of the way out")
     return
   end
+  -- Out of deep water when idle in it: the client cannot read our breath yet,
+  -- so fifteen seconds standing in water over our heads, out of a fight, sends
+  -- us back to the last place we stood on the ground, sixty yards at most
+  -- (dgh Blackfathom Deeps 2026-12-24 03:20-03:24: five deaths with no fight
+  -- at one spot in the water, two of them after being raised there).
+  if wb.swimming and not obs.dead and not obs.ghost then
+    if not wb.swimming() then
+      memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
+    elseif not obs.in_combat and not obs.moving then
+      if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
+      local g = memory.ground
+      if obs.tick - memory.wet_since >= 60 and type(g) == "table" and type(g.x) == "number" and g.map == obs.map and field.gap(obs, g) < 60 then
+        if memory.wet_said ~= memory.wet_since then
+          memory.wet_said = memory.wet_since
+          say(obs, string.format("out of the water: %.0f s standing in it, to the ground at %.0f %.0f %.0f", (obs.tick - memory.wet_since) / 4, g.x, g.y, g.z))
+        end
+        return go(obs, g, "out of the water")
+      end
+    else
+      memory.wet_since = nil
+    end
+  end
   -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
   if memory.resting_order then
     if obs.dead or obs.ghost then return end
