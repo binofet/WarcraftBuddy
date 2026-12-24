@@ -50,7 +50,7 @@ expect(has("class trip: learned spell 8121 (quest 1505)"), "the spell ours later
 -- Knows it already: no trip.
 ct = setup()
 book = { { id = 71, name = "Defensive Stance" } }
-expect(ct.step(obs(1000), go) == false and not has("set out"), "Defensive Stance known: no trip")
+expect(ct.step(obs(1000), go) == false and not has("set out") and has("class trip: none for the warrior now: 8121 known"), "Defensive Stance known: no trip, said why", said[#said])
 
 -- Nothing offered there: given up after half a minute, that head tried.
 ct = setup()
