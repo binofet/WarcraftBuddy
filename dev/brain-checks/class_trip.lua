@@ -203,7 +203,12 @@ ct = setup() boards() wb.name = "Other"
 state = "going"
 local o4 = obs(1000) o4.race = 3
 ct.step(o4, go)
-expect(not has("set out for quest 1505"), "another of race 3: 1505 skipped", said[#said])
+expect(has("set out for quest 1505"), "one of race 3 offered nothing: another of race 3 still tries 1505", said[#said])
+board.classchainclosed.second = { closed = { ["1505:3"] = true } }
+ct = setup() boards() wb.name = "Fourth"
+local o6 = obs(1000) o6.race = 3
+ct.step(o6, go)
+expect(not has("set out for quest 1505"), "two of race 3 offered nothing: 1505 skipped", said[#said])
 ct = setup() boards() wb.name = "Third"
 local o5 = obs(1000) o5.race = 2
 ct.step(o5, go)
