@@ -1252,7 +1252,12 @@ class LuaBrain final : public Brain {
     lua_pushnumber(L, level);
     return 2;
   }
-  static int l_kept_list(lua_State* L) {   // wb.kept_list(): the names that have a kept file, lower case.
+  // wb.kept_list(): the names that have a kept file, lower case.
+  // wb.shared_list(): the names that have a shared file (wb.keep_shared), lower case: the few
+  // who publish something, so a reader need not try every character there is.
+  static int l_kept_list(lua_State* L) { return list_kept(L, ".lua"); }
+  static int l_shared_list(lua_State* L) { return list_kept(L, ".pub"); }
+  static int list_kept(lua_State* L, const char* ending) {
     std::string dir = kept_path("x");
     dir.resize(dir.size() - 6);
     lua_newtable(L);
@@ -1260,7 +1265,7 @@ class LuaBrain final : public Brain {
     if (DIR* d = opendir(dir.c_str())) {
       while (dirent* e = readdir(d)) {
         std::string name = e->d_name;
-        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".lua") != 0) continue;
+        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ending) != 0) continue;
         lua_pushlstring(L, name.data(), name.size() - 4);
         lua_rawseti(L, -2, ++n);
       }
@@ -2706,7 +2711,7 @@ class LuaBrain final : public Brain {
     const luaL_Reg functions[] = {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
-        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept},
+        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept}, {"shared_list", l_shared_list},
         {"roster", l_roster}, {"foes", l_foes}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
