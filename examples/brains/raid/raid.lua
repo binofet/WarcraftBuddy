@@ -2295,21 +2295,6 @@ local function lead_inside(obs, foes)
     memory.way = "clear"
     say(obs, string.format("the way to %s keeps off the coals", stop.name))
   end
-  -- Before the hall the rogues go first, alone: what nobody has woken they do
-  -- unseen, and all they switch off stays off for a minute or so (20:06).
-  if m and not march and near(obs, m, 40) and (obs.z or 0) < m.z + 5 then
-    local rogue = false
-    for _, a in ipairs(allies.list(obs, 110)) do rogue = rogue or a.class == 4 and not a.dead end
-    if not memory.scouts or obs.tick < memory.scouts or obs.tick - memory.scouts > 1200 then
-      memory.scouts = obs.tick
-      if rogue then say(obs, "the rogues go ahead") end
-    end
-    if rogue and obs.tick - memory.scouts < 100 then
-      set_phase(obs, "walk")
-      if obs.moving then stand(obs) end
-      return camp.consume(obs, true) or combat.upkeep(obs)
-    end
-  end
   if march and hush(obs) then set_phase(obs, "walk") if obs.moving then stand(obs) end return end
   -- A minute standing on the walk: said, so that somebody looks.
   memory.still = obs.moving and 0 or (memory.still or 0) + 1
@@ -2472,14 +2457,14 @@ local function disarm(obs, foes)
     if before and obs.health < obs.max_health * 0.9 then return false end
     return camp.press(obs, "Stealth") or false
   end
-  if before and l.phase == "door" then return false end   -- the raid still gathers
+  if before and l.phase ~= "walk" then return false end   -- the raid still gathers
   memory.devices = memory.devices or {}
   -- Those that reach our leader first (20 yards), then those ahead.
   local open = {}
   for _, o in ipairs(obs.objects or {}) do
     if o.entry == entry and o.ready then
       local gap = l and l.map == obs.map and field.gap(o, l) or o.distance
-      if gap < (before and 105 or 65) then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
+      if gap < 65 then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
     end
   end
   table.sort(open, function(a, b) return a.rank < b.rank end)

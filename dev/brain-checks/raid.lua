@@ -1206,26 +1206,6 @@ do
   memory.phase, memory.pulling, memory.anchor, memory.behind, memory.marching = "ready", nil, nil, nil, nil
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
   expect(not hall(40, b.march.x, b.march.y, 40), "where the hall begins the hurt are waited for")
-  -- All well, and a rogue among us: 25 seconds for him alone, then the raid.
-  do
-    local A = include("raid/allies")
-    local list = A.list
-    A.list = function() return { { guid = "g9", name = "x", class = 4, x = b.march.x, y = b.march.y, z = b.march.z, distance = 5, health = 100, max_health = 100 } } end
-    memory.phase, memory.pulling, memory.scouts = "ready", nil, nil
-    local function wait(from, to)
-      did = {}
-      for tick = from, to do
-        memory.now = tick / 4
-        for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 429 100 100 0 0 g%d 90", b.march.x, b.march.y, i)) end
-        decide(look(tick, 1, { map = 469, x = b.march.x, y = b.march.y, z = b.march.z }))
-      end
-      return done("move")
-    end
-    expect(not wait(61, 150) and memory.scouts, "the rogues go ahead, the raid stays")
-    local go = wait(151, 175)
-    expect(go and go[1] == b.x, "then the raid", go and go[1])
-    A.list, memory.phase = list, "ready"
-  end
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
   local m = hall(80, -7653, -1000, 40)
   expect(m and m[1] == b.x and memory.phase == "walk", "in the hall the raid walks on, past the whelps", tostring(memory.phase))
@@ -1417,7 +1397,7 @@ do
       on_message("maldan", "rs " .. phase .. " 469 -7578 -920 428.6 none -7578 -920 428.6 -7578 -920 428.6 m1 none")
       decide(look(tick, 4, { map = 469, x = -7580, y = -922, z = 428.6, objects = { { guid = "dev", entry = 179784, ready = true, distance = 40, x = -7612, y = -940, z = 440 } } }))
     end
-    expect((gone > 0) == (phase == "walk"), "to the first device once the raid is set, not before", phase .. " " .. gone)
+    expect((gone > 0) == (phase == "walk"), "to the first device when the raid sets out, not before", phase .. " " .. gone)
   end
   auras["0000000000000001"], wb.spell = nil, spell
   rawset(wb, "approach", approach)
