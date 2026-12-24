@@ -1420,16 +1420,21 @@ local function marching(obs, foes)
   end
 end
 
--- Slowed by the devices, and rogues up to see to them: ten seconds for them, then
--- on for ten all the same.
+-- Slowed by the devices or about to be (they reach 20 yards), and rogues up to
+-- see to them: fifteen seconds for them, then on for eight all the same. At a
+-- run the raid was in among them before the first was off (19:39).
 local function hush(obs)
-  if not camp.aura(obs.guid, "Suppression Aura") then memory.hush = nil return false end
+  local live = camp.aura(obs.guid, "Suppression Aura")
+  for _, s in ipairs(here.stops) do
+    for _, o in ipairs(s.device and obs.objects or {}) do live = live or o.entry == s.device and o.ready and field.gap(obs, o) < 27 end
+  end
+  if not live then memory.hush = nil return false end
   local rogue = false
   for _, m in ipairs(allies.list(obs, 60)) do rogue = rogue or m.class == 4 and not m.dead end
   if not rogue then return false end
   local h = memory.hush
-  if not h or obs.tick < h or obs.tick - h > 80 then h = obs.tick memory.hush = h end
-  return obs.tick - h < 40
+  if not h or obs.tick < h or obs.tick - h > 92 then h = obs.tick memory.hush = h end
+  return obs.tick - h < 60
 end
 
 -- Whoever leads the march: six seconds of walking, two of standing; only with

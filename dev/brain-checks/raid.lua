@@ -1231,7 +1231,7 @@ do
   m = through(104, 0)
   expect(m and m[1] == b.x and memory.fighting, "the leader walks on through the whelps", m and m[1])
   expect(not through(160, 20), "but not away from half the raid")
-  -- Slowed, and rogues up: ten seconds for them, and then on.
+  -- Slowed, and rogues up: a while for them, and then on.
   crowd_at = 0
   local spread = include("raid/allies").list
   include("raid/allies").list = function() local l = spread() l[1].class = 4 return l end
@@ -1250,7 +1250,7 @@ do
     return done("move")
   end
   expect(not slowed(201, 235), "slowed, the leader waits for the rogues")
-  expect(slowed(236, 279), "ten seconds, and then on")
+  expect(slowed(236, 279), "a while, and then on")
   auras["0000000000000001"], wb.spell = nil, spell
   include("raid/allies").list = spread
   -- At Broodlord: no whelp is fetched; he is, once all stand west of him, and is held at the wall.
