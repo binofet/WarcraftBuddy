@@ -20,7 +20,7 @@ local function stub(name)
 end
 local sfk = nil
 local function near_exit()
-  for _, m in ipairs(moves) do if (m.x - sfk.exit.x) ^ 2 + (m.y - sfk.exit.y) ^ 2 < 225 then return true end end
+  for _, m in ipairs(moves) do if (m.x - sfk.exit.x) ^ 2 + (m.y - sfk.exit.y) ^ 2 < 64 then return true end end
   return false
 end
 local leader = { { name = "Ragdan", guid = "0000000000000500", is_leader = true, online = true, in_view = false, health = 900, max_health = 900,
@@ -48,5 +48,22 @@ memory.now = 10.5
 on_message("ragdan", "st ready 0 -232 1568 77 none -232 1568 77 none 0 0")
 for tick = 42, 60 do memory.now = tick / 4 step(tick, 33, landing, leader) end
 expect(near_exit(), "word sent since that the leader is outside: out to it", #moves .. " moves")
+
+-- 2. Just in, the leader's spot past the exit (dgh SFK 22:34:55: a
+--    first step off the landing took a member back out): the first steps go
+--    twelve yards in, away from the exit, not toward it.
+stub("Ragmir")
+memory = { shop = false, instance = "sfk" }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 8 do step(tick, 0, sfk.outside.meet, leader) end
+moves = {}
+for tick = 10, 40 do
+  memory.now = tick / 4
+  on_message("ragdan", "st ready 33 -236 2098 77 none -236 2098 77 none 0 0")
+  step(tick, 33, landing, leader)
+end
+local first = moves[1]
+local away = first and ((first.x - sfk.exit.x) ^ 2 + (first.y - sfk.exit.y) ^ 2) > 100 and first.y > sfk.exit.y
+expect(away, "just in: the first step is twelve yards clear of the exit", first and string.format("%.1f %.1f", first.x, first.y) or "no move")
 
 if bad > 0 then error("failed: " .. bad) end
