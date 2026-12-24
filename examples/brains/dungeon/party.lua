@@ -3675,7 +3675,18 @@ local function shopping(obs)
     if h.needs and obs.time - h.time < 15 then need = true kinds = kinds .. (h.short or "") who[#who + 1] = peer .. ":" .. (h.short or "?") end
   end
   if not need then return nil end
-  local place = (wb.services(4096, 0, 1) or {})[1]
+  -- A smith whose walk stalled is set aside for the next nearest (Thrall,
+  -- 2026-12-24: two supply walks stalled within ten minutes, each cost a
+  -- placement).
+  local bad = type(memory.shop_bad) == "table" and memory.shop_bad or {}
+  local place
+  for _, p in ipairs(wb.services(4096, 0, 4) or {}) do
+    local skip = false
+    for _, b in ipairs(bad) do
+      if type(b) == "table" and type(b.x) == "number" and b.map == obs.map and (b.x - p.x) ^ 2 + (b.y - p.y) ^ 2 < 400 then skip = true end
+    end
+    if not skip then place = p break end
+  end
   if not place or field.gap(obs, place) > 2500 then memory.shop = false return nil end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
@@ -3701,7 +3712,7 @@ local function shopping(obs)
     if p then add(p) need = true else say(obs, "no trainer for " .. who .. " within 2500 yards of the smith") end
   end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
-  memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1] }
+  memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map } }
   table.sort(who)
   say(obs, string.format("off to the smith, %.0f yards, then %d more stops; asked by %s", field.gap(obs, place), #stops,
                          #who > 0 and table.concat(who, " ") or "nobody"))
@@ -3712,6 +3723,32 @@ end
 -- to wait for, a leader that has not got five yards further in a minute says
 -- so and does the next thing: plans its way afresh, and the second time at
 -- the same stop gives that stop up (outside: gives up the shopping).
+-- Where a walk stalled, for whoever looks into the walking map: our spot,
+-- the goal, whether we moved, and how far the path reaches (Thrall).
+local function stall_detail(obs)
+  local g = memory.go_last
+  if type(g) ~= "table" or type(g.x) ~= "number" then
+    say(obs, string.format("stall at %.1f %.1f %.1f map %d: no goal known; moving=%s", obs.x, obs.y, obs.z, obs.map, tostring(obs.moving)))
+    return
+  end
+  local gz = type(g.z) == "number" and g.z or obs.z
+  local reach = "no wb.path"
+  if wb.path then
+    local way, why = wb.path(g.x, g.y, gz)
+    if way and type(way.points) == "table" and #way.points > 0 then
+      local e = way.points[#way.points]
+      local short = math.sqrt((e[1] - g.x) ^ 2 + (e[2] - g.y) ^ 2 + (e[3] - gz) ^ 2)
+      reach = string.format("%s path, %d points, %.0f yards, ends %.1f %.1f %.1f, %.0f yards short of the goal", way.partial and "partial" or "whole",
+                            #way.points, way.length or 0, e[1], e[2], e[3], short)
+    else
+      reach = "refused: " .. tostring(why)
+    end
+  end
+  say(obs, string.format("stall at %.1f %.1f %.1f map %d: goal %s at %.1f %.1f %.1f, %.0f yards; moving=%s remaining=%.0f; %s", obs.x, obs.y, obs.z,
+                         obs.map, tostring(g.why), g.x, g.y, gz, field.gap(obs, { x = g.x, y = g.y, z = gz }), tostring(obs.moving),
+                         obs.move_remaining or -1, reach))
+end
+
 local function stalled(obs)
   local st = memory.stall
   if not st or field.gap(st, obs) > 5 or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or
@@ -3728,6 +3765,15 @@ local function stalled(obs)
   local key = (obs.map == here.map and "stop " .. memory.stop) or "outside"
   st.times[key] = (st.times[key] or 0) + 1
   say(obs, string.format("stalled: %s, %s, %d time(s)", memory.phase or "none", key, st.times[key]))
+  if obs.map ~= here.map then stall_detail(obs) end
+  -- The first stall on the way to a smith: that smith set aside, another sought.
+  if obs.map ~= here.map and st.times[key] == 1 and type(memory.shop) == "table" and type(memory.shop.smith) == "table" then
+    if type(memory.shop_bad) ~= "table" then memory.shop_bad = {} end
+    table.insert(memory.shop_bad, memory.shop.smith)
+    if #memory.shop_bad > 4 then table.remove(memory.shop_bad, 1) end
+    say(obs, string.format("the smith at %.0f %.0f set aside: another sought", memory.shop.smith.x, memory.shop.smith.y))
+    memory.shop = nil
+  end
   st.n = 0
   if obs.moving then wb.stop() end
   memory.going, memory.gone, memory.pulling, memory.seek, memory.await, memory.camp = nil, nil, nil, nil, nil, nil
