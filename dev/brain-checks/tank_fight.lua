@@ -78,4 +78,32 @@ end
 -- 1. 30 rage, the foe in melee on us: the class file fights; party.lua presses no Sunder of its own.
 melee(300)
 expect(fought and not sundered, "30 rage in melee: the class file has the tick", tostring(fought) .. " sunder=" .. tostring(sundered))
+-- 2. A foe on the healer in melee: the warrior's Taunt is the class file's, not pressed here.
+local function on_healer()
+  base("Degdan", { spellbook = function() return { { id = 355, name = "Taunt", level = 10, passive = false }, BOOK[2] } end,
+                   spell_count = function() return 2 end,
+                   auras = function(g) return g == "0000000000000300" and { { spell = 71 } } or {} end })
+  SPELLS[71], SPELLS[355] = "Defensive Stance", "Taunt"
+  include("combat").fight = function() fought = true end
+  fought = false
+  memory.phase, memory.run = "fight", { n = 9, at = 0, last_fight = 0, pulls = 48, down = {} }
+  memory.stop, memory.since = 5, -100000
+  memory.on_map, memory.arrived = 34, 0
+  memory.anchor, memory.plan = { x = 0, y = 0, z = 0 }, "hold"
+  for tick = 1, 8 do
+    local o = obs_of(50000 + tick, "0000000000000300", 1, { power = 300, max_power = 1000 })
+    o.units[1] = { guid = "F130000600000081", entry = 1707, name = "Defias Captive", hostile = true, dead = false, is_player = false, health = 1500,
+                   max_health = 1500, x = 2, y = 0, z = 0, distance = 2, moving = false, power_type = 1, max_power = 0, power = 0,
+                   unit_flags = 0, target = string.format("%016X", 0x401) }
+    for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                     x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+    end
+    decide(o)
+  end
+end
+on_healer()
+local taunted = false
+for _, c in ipairs(cast) do if c == "Taunt" then taunted = true end end
+expect(fought and not taunted, "a foe on the healer: the warrior's Taunt left to the class file", tostring(fought) .. " taunt=" .. tostring(taunted))
 if bad > 0 then error("failed: " .. bad) end

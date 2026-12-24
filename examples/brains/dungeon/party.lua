@@ -580,7 +580,9 @@ local function tank_fight(obs, foes)
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
-  if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
+  -- A warrior's Taunt is the class file's (30 yards, any facing, #349); this
+  -- close one stays for the others' kits.
+  if obs.class ~= 1 and target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
   -- A level-60 warrior tank has a kit of its own: the class file fights in
   -- Battle Stance, for damage.
   if party.raid and tank.raid(obs, target) then memory.going = nil return end
