@@ -69,4 +69,32 @@ for i = 1, 7 do memory.quest.taken[80 + i] = 200000 - 600 end
 expect(not quest.make_room(zone, memory.quest) and #dropped == 0, "all taken in the last fifteen minutes: none dropped", dropped[1])
 memory.quest.taken[81] = 200000 - 4000
 expect(quest.make_room(zone, memory.quest) and dropped[1] == 81, "the one taken long ago: dropped", dropped[1])
+-- A finished quest over 2,000 yd off is handed in when nothing nearer is left;
+-- not while there is work nearer, and not past 4,500 yd.
+do
+  wb.quest = function(id) return { level = 22, needs = {} } end
+  where[95] = { x = 3000, y = 0, done = true }
+  where[96] = { x = 400, y = 0 }
+  where[97] = { x = 5000, y = 0, done = true }
+  memory.quest.base, memory.quest.ready, memory.quest.been = nil, nil, {}
+  local fin = { id = 95, objectives = {}, complete = true }
+  local near = pick(obs(500000, 0, 0, { fin, work(96, 0, 10) }))
+  expect(near == 96, "work nearer: that first", near)
+  local alone = pick(obs(500010, 0, 0, { fin }))
+  expect(alone == 95, "nothing nearer: the hand-in 3,000 yd off", alone)
+  local too = pick(obs(500020, 0, 0, { { id = 97, objectives = {}, complete = true } }))
+  expect(too == nil, "4,500 yd and more: still waits", too)
+end
+-- A failed quest is dropped after a minute failed.
+do
+  local dropped = {}
+  wb.quest_drop = function(id) dropped[#dropped + 1] = id return true end
+  local o = obs(400000, 0, 0, { { id = 91, failed = true, objectives = {} } })
+  memory.quest.failed_drop, memory.quest.failed_seen = nil, nil
+  quest.make_room(o, memory.quest)
+  expect(#dropped == 0, "failed just now: kept a minute (an escort may restart)", #dropped)
+  o.tick = 400000 + 241
+  quest.make_room(o, memory.quest)
+  expect(dropped[1] == 91, "failed a minute: dropped", dropped[1])
+end
 if bad > 0 then error(bad .. " wrong") end

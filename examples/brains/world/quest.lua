@@ -1117,7 +1117,7 @@ local function round(obs, go)
     end
   end
   if not goal then
-    local least
+    local least, far, farthest
     for _, quest in ipairs(obs.quests) do
       local facts = not quest.complete and wb.quest(quest.id)
       -- Grey work pays next to nothing: not worth a walk across a spent zone.
@@ -1154,7 +1154,17 @@ local function round(obs, go)
           if not quest.complete and d > 1500 then return end
           -- A hand-in across two zones waits until the way brings us nearer
           -- (Elndan walked 3,071 yards past Duskwood's level-25 skeletons).
-          if quest.complete and d > 2000 then return end
+          -- Kept as the hand-in of last resort, up to 4,500 yards: with nothing
+          -- nearer to do it is taken, not waited on (Duntok, 28, 23 Dec: two
+          -- finished quests held a whole hour while it fought for xp).
+          if quest.complete and d > 2000 then
+            if d <= 4500 and (not farthest or d < farthest) then
+              farthest = d
+              far = { map = map, x = x, y = y, z = z, key = (quest.complete and "e" or "d") .. quest.id .. ":" .. math.floor(x / 15) .. ":" .. math.floor(y / 15),
+                      quest = quest.id, complete = true }
+            end
+            return
+          end
           d = d + bias
           local base = q.base
           if base and base.map == map and obs.tick - base.tick < 4800 then
@@ -1166,6 +1176,10 @@ local function round(obs, go)
           end
         end)
       end
+    end
+    if not goal and far then
+      goal = far
+      wb.log(string.format("nothing nearer to do: handing in quest %d, %.0f yd off", far.quest, farthest))
     end
     q.goal = goal
   end
@@ -1670,6 +1684,24 @@ local function make_room(obs, q)
   -- The open world only: a battleground or dungeon is no reason to drop the
   -- work outside (Tirion's residents share this file).
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end
+  -- A failed quest is done with, whatever the room: it holds a place in the
+  -- log and is never worked (Duntok, 28: escort 6544 failed and kept, 23 Dec).
+  -- Once a minute at most, and after a minute failed (an escort may restart).
+  if wb.quest_drop and not (q.failed_drop and obs.tick >= q.failed_drop and obs.tick - q.failed_drop < 240) then
+    q.failed_seen = q.failed_seen or {}
+    for _, quest in ipairs(obs.quests) do
+      if quest.failed then
+        local seen = q.failed_seen[quest.id]
+        if not seen or obs.tick < seen then q.failed_seen[quest.id] = obs.tick
+        elseif obs.tick - seen > 240 then
+          q.failed_drop, q.failed_seen[quest.id] = obs.tick, nil
+          wb.log("dropping failed quest " .. quest.id)
+          wb.quest_drop(quest.id)
+          return true
+        end
+      end
+    end
+  end
   local on = q.on_map
   if not on or on.map ~= obs.map or obs.tick < on.since then q.on_map = { map = obs.map, since = obs.tick } return false end
   -- Down to the room M.step takes offers with (under six): dropping to ten
