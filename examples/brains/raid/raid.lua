@@ -713,6 +713,24 @@ local function brace(obs)
   return false
 end
 local cloud
+-- He and his officers' lots: a long fight on one filling of mana. His Thundercrash halves the
+-- health one has, so it kills nobody, and filling all up again after each is mana lost: the
+-- tanks are healed, the others under `thrift` only. Both priests were dry at the third of
+-- seven lots, and he had the raid at 59% (24 Dec 14:43).
+function ruins.lot(list)
+  for _, u in ipairs(list or {}) do
+    if not u.dead then
+      for _, s in ipairs(here.stops) do
+        if s.lots and (s.lots[u.entry] or u.entry == s.boss) and (u.in_combat or u.target and string.find(u.target, "[^0]")) then return s, u end
+      end
+    end
+  end
+end
+function ruins.thrift(obs)
+  local s = here.thrifty and ruins.lot(obs.units)
+  return s and s.thrift
+end
+
 -- What a boss of the Ruins asks of each of us (raid/ruins.lua), the leader too.
 function ruins.step(obs, foes, holds)
   for _, u in ipairs(foes) do
@@ -857,10 +875,11 @@ end
 -- starts at its own place in that list, so eight do not mend the same one.
 local function anyone(obs)
   local hurt = {}
-  if obs.health < obs.max_health * 0.6 then hurt[1] = { guid = obs.guid, part = obs.health / obs.max_health - 0.2 } end
+  local thrift = ruins.thrift(obs)
+  if obs.health < obs.max_health * (thrift or 0.6) then hurt[1] = { guid = obs.guid, part = obs.health / obs.max_health - 0.2 } end
   for _, u in ipairs(allies.list(obs, 38)) do
     local part = u.health / math.max(u.max_health, 1)
-    if not u.dead and u.max_health > 1 and part < 0.7 then hurt[#hurt + 1] = { guid = u.guid, part = part } end
+    if not u.dead and u.max_health > 1 and part < (thrift or 0.7) then hurt[#hurt + 1] = { guid = u.guid, part = part } end
   end
   if #hurt == 0 then return false end
   table.sort(hurt, function(a, b) if a.part ~= b.part then return a.part < b.part end return a.guid < b.guid end)
@@ -917,7 +936,7 @@ local function mend(obs, orders)
     if g and not g.dead and g.distance < 38 and g.health < g.max_health * 0.8 and press_one(obs, BIG[obs.class], g.guid) then return true end
     if dispel.run(obs, HEALER, first) then return true end
     if anyone(obs) then return true end
-    if hp < 0.92 and not (obs.class == 11 and camp.aura(unit.guid, "Rejuvenation")) and press_one(obs, SMALL[obs.class], unit.guid) then return true end
+    if hp < (ruins.thrift(obs) and 0.8 or 0.92) and not (obs.class == 11 and camp.aura(unit.guid, "Rejuvenation")) and press_one(obs, SMALL[obs.class], unit.guid) then return true end
     return false
   end
   return dispel.run(obs, HEALER) or anyone(obs)
@@ -2398,7 +2417,7 @@ local function lead_fight(obs, foes)
   -- Awake before he was fetched: the same, won first where he is met.
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
-    if s and s.before and memory.led ~= (r.n or 0) then
+    if s and (s.before or s.comes) and memory.led ~= (r.n or 0) then
       memory.led = r.n or 0
       memory.anchor, memory.behind = s.stand, s.wait
       set_phase(obs, "pull")
@@ -3908,6 +3927,7 @@ function decide(obs)
   memory.blessed = obs.map == here.map
   local boss_on = alone_with(foes) or nil
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
+  if not boss_on and here.thrifty then boss_on = select(2, ruins.lot(foes)) end      -- his officers are his fight already
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
   if not (obs.dead or obs.ghost) and (dress(obs) or drink_fire(obs, foes)) then return end
   if in_town(obs) and not (obs.dead or obs.ghost) then

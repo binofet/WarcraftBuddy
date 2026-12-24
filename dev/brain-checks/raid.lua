@@ -3450,4 +3450,25 @@ do
   expect(not scene(117, 130, "0000000000000001", true) and memory.phase == "fight", "and on")
   expect(scene(131, 145, nil, true, 700000), "home and whole: over", memory.phase)
 end
+-- General Rajaxx's officers: his fight already, and mana is spared in it (24 Dec 14:43)
+do
+  start("malmir", 5, {})
+  local ruins, data = include("raid/ruins"), include("data")
+  local lots, stop = data.instances.aq.stops, nil
+  for _, s in ipairs(lots) do if s.boss == 15341 then stop = s end end
+  expect(stop.comes and stop.thrift == 0.4 and stop.stand and stop.wait and true, "Rajaxx comes by himself, to a place of ours", stop.thrift)
+  local n = 0
+  for _ in pairs(stop.lots) do n = n + 1 end
+  expect(n == 7, "seven officers before him", n)
+  expect(ruins.lot({ { entry = 15391, in_combat = true } }) == nil, "elsewhere nothing of it", "a lot")
+  data.rosters.first.place = "aq"
+  on_input("raid first")
+  local s, u = ruins.lot({ { entry = 15391, in_combat = true } })
+  expect(s and s.name == "General Rajaxx" and u.entry == 15391, "an officer in the fight counts as his", s and s.name)
+  expect(ruins.lot({ { entry = 15391, in_combat = false } }) == nil, "not one who still stands there", "a lot")
+  expect(ruins.lot({ { entry = 15391, in_combat = true, dead = true } }) == nil, "nor a dead one", "a lot")
+  expect(ruins.thrift({ units = { { entry = 15341, in_combat = true } } }) == 0.4, "mana is spared at him too", "no")
+  expect(ruins.thrift({ units = { { entry = 15348, in_combat = true } } }) == nil, "not at Kurinnaxx", "yes")
+end
+
 if bad > 0 then error("failed: " .. bad) end

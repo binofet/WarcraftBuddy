@@ -339,7 +339,7 @@ M.instances = {
     },
   },
   aq = {
-    name = "Ruins of Ahn'Qiraj", map = 509, aura = {},
+    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
     outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {
@@ -349,7 +349,11 @@ M.instances = {
       -- Seven officers with their men, one lot after another, then he. Whichever lot is met calls
       -- the next when it is dead, or after two minutes: Lieutenant General Andorov (15471) need not be
       -- spoken to. His Thundercrash takes half of everyone's health, and all anger is forgotten.
-      { boss = 15341, name = "General Rajaxx", x = -9129.7, y = 1602.5, z = 26.5 },
+      -- He comes by himself after the last lot. Held where the lots are met: 45 yards farther west
+      -- two Qiraji Gladiators came into it, 50,000 health each (24 Dec 14:42).
+      { boss = 15341, name = "General Rajaxx", comes = true, thrift = 0.4,
+        lots = { [15391] = true, [15392] = true, [15389] = true, [15390] = true, [15386] = true, [15388] = true, [15385] = true },
+        stand = { x = -8982.0, y = 1554.0, z = 22.5 }, wait = { x = -8962.0, y = 1554.0, z = 22.5 }, x = -9129.7, y = 1602.5, z = 26.5 },
       -- Drinks our mana from nothing; when his is full, he bursts. Stone every 90 seconds, with three
       -- Mana Fiends: they dead, he wakes. Mana Burn and Drain Mana hold it down.
       { boss = 15340, name = "Moam", still = true, ruins = "mana", x = -8845.5, y = 2260.1, z = 21.5 },

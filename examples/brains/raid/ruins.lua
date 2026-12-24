@@ -191,9 +191,9 @@ function M.crystals(obs, boss, stop, how)
   end
   -- His tank leads him from one to the next: there and three yards past it.
   if boss.target == obs.guid and how.role == "tank" then
-    local to = c or not memory.led and M.AT[1]
+    local to = c or not memory.led_to and M.AT[1]
     if to then
-      memory.led = true
+      memory.led_to = true
       local spot = beyond(boss, { x = to.x, y = to.y, z = to.z }, 3)
       if flat(to, boss) > M.NEAR - 3 and flat(obs, spot) > 2 then how.go(spot) return true end
     end
