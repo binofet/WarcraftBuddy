@@ -1629,7 +1629,11 @@ local function unready(obs, big)
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
   end
   -- The guest is a person: never waited for.
-  local waited = (obs.tick - (memory.since or obs.tick)) / 4
+  -- Counted from when we stopped at this place, not from the phase: one step on,
+  -- and the same body was waited for all over again (21:50).
+  local w = memory.wait_at
+  if not w or obs.tick < w.tick or (w.x - obs.x) ^ 2 + (w.y - obs.y) ^ 2 > 15 ^ 2 then w = { tick = obs.tick, x = obs.x, y = obs.y } memory.wait_at = w end
+  local waited = (obs.tick - w.tick) / 4
   -- Each kind is waited for only so long: the dead longest, the far least.
   -- Still held in a fight by something out of sight, nobody can raise or drink:
   -- four minutes stood beside one body (21:44). Ten seconds, then on.
@@ -1826,6 +1830,7 @@ local function fight_over(obs)
     (r.deaths or 0) - (memory.fight_deaths or 0), obs.health / math.max(obs.max_health, 1)))
   count("fighting", obs.time - memory.fighting)
   r.last = obs.time
+  memory.wait_at = nil
   memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind, memory.fight_most = nil, nil, nil, nil, nil, nil
   set_phase(obs, "ready")
 end
