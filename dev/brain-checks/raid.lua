@@ -1579,7 +1579,7 @@ do
 end
 
 -- He turned to one of us who is no tank: to a tank, not away; a hunter plays dead. And the warlocks
--- leave him for the whelps after a minute and a half, until the very end.
+-- take turns between him and the whelps from the second minute, until the very end.
 do
   local function scene(who, class, spells, him_on, from, till, health)
     follower(who, class, spells)
@@ -1604,8 +1604,10 @@ do
   expect(m and math.abs(m[2] + 1041) < 6, "without that he goes to the tank", m and m[2])
   local h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 200, 260, 0.5)
   expect(h.him, "a warlock strikes him at first")
-  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 480, 520, 0.5)
-  expect(h.whelp and not h.him, "then the whelps", tostring(h.whelp) .. " " .. tostring(h.him) .. " " .. tostring(memory.spent and memory.spent.all))
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 480, 570, 0.5)
+  expect(h.whelp and h.him, "then the whelps and him by turns", tostring(h.whelp) .. " " .. tostring(h.him))
+  expect(scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "g1", 250, 420, 0.5)["Feign Death"], "a hunter plays dead before he turns, too")
+  expect(not scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "g1", 60, 200, 0.5)["Feign Death"], "but not in the first minute")
   h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 480, 520, 0.05)
   expect(h.him, "and him again at the end")
 end

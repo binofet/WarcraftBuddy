@@ -1628,7 +1628,7 @@ end
 -- a hunter ran from him backwards, off the ledge into the hall below, he could
 -- not follow, and was whole again from 22% (01:48). A hunter plays dead.
 local SHED = { [3] = "Feign Death", [4] = "Feint", [5] = "Fade" }
-local function shed(obs, him, tanks)
+local function shed(obs, him, tanks, since)
   local f = memory.feigned
   if f and (obs.tick < f or obs.tick - f > 40) then f, memory.feigned = nil, nil end
   if f then
@@ -1637,7 +1637,23 @@ local function shed(obs, him, tanks)
     if a then wb.cancel_aura(a.spell) end
     memory.feigned = nil
   end
-  if him.target ~= obs.guid then return false end
+  -- Before he turns, too: two minutes in, a Knock Away took half his tank's
+  -- hold and he went through the warlocks and hunters from 48% (05:50).
+  if him.target ~= obs.guid then
+    local turn = place_in(data.members, me)
+    if obs.class == 3 and since > 280 + turn * 2 and (not memory.feign_at or obs.tick < memory.feign_at or obs.tick - memory.feign_at > 240) and
+       camp.press(obs, "Feign Death") then
+      stand(obs)
+      memory.feigned, memory.feign_at = obs.tick, obs.tick
+      return true
+    end
+    if obs.class == 7 and role ~= "healer" and since > 200 and him.distance < 24.5 and (not memory.sheared or obs.tick < memory.sheared or obs.tick - memory.sheared > 40) and
+       camp.press(obs, "Wind Shear", him.guid) then
+      memory.sheared = obs.tick
+      return true
+    end
+    return false
+  end
   local name = SHED[obs.class]
   if name and camp.press(obs, name) then
     if obs.class == 3 then stand(obs) memory.feigned = obs.tick say(obs, "plays dead") end
@@ -1686,7 +1702,7 @@ end
 -- Ninety seconds in: each paladin takes a fifth off what a warlock has drawn on itself.
 local function salve(obs, spent)
   local mine, since = place_in(data.paladins, me), obs.tick - (spent.from or obs.tick)
-  if obs.class ~= 2 or not mine or since < 340 or not camp.known("Hand of Salvation") then return false end
+  if obs.class ~= 2 or not mine or since < 200 or not camp.known("Hand of Salvation") then return false end
   local all = {}
   for _, u in ipairs(allies.list(obs, 60)) do if u.class == 9 and not u.dead then all[#all + 1] = u end end
   table.sort(all, function(a, b) return a.guid < b.guid end)
@@ -1750,7 +1766,7 @@ local function fight(obs, foes, orders)
   if lone then spent.all, spent.seen = spent.all + 1, obs.tick if obs.casting_spell then spent.cast = spent.cast + 1 end end
   if not mine_to_hold and burning(obs, foes) then if lone then spent.fire = spent.fire + 1 end return true end
   if lone and stop.before and orders.phase == "fight" and role == "tank" and not mine_to_hold and guard(obs, foes, lone, stop, tanks) then return true end
-  if lone and stop.before and orders.phase == "fight" and role ~= "tank" and shed(obs, lone, tanks) then return true end
+  if lone and stop.before and orders.phase == "fight" and role ~= "tank" and shed(obs, lone, tanks, obs.tick - (spent.from or obs.tick)) then return true end
   if lone and stop.before and orders.phase == "fight" and not mine_to_hold and salve(obs, spent) then return true end
   local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
   if settled and role ~= "tank" and specials(obs, foes) then return true end
@@ -1758,7 +1774,11 @@ local function fight(obs, foes, orders)
   -- The warlocks draw more than any tank of his: after two minutes, with a
   -- quarter of him left, he went from one to the next (01:47). A minute and a
   -- half they strike him, then the whelps, and him again at the very end.
-  local eased = lone and stop.before and obs.class == 9 and obs.tick - (spent.from or obs.tick) > 460 and lone.health > lone.max_health * 0.08
+  -- (At 05:50 it came at two minutes again: so from 65 seconds on they
+  -- strike him by turns of ten, half of them at a time.)
+  local at_it = lone and spent and obs.tick - (spent.from or obs.tick) or 0
+  local eased = lone and stop.before and obs.class == 9 and at_it > 260 and (math.floor(at_it / 40) + place_in(data.members, me)) % 2 == 0 and
+    lone.health > lone.max_health * 0.08
   -- And the rogues: a hundred a second into him each, and every Blast Wave of
   -- his took 2,900 from each of them, which the healers had not got (02:34).
   local burner = obs.class == 8 or eased or obs.class == 4 and stop and stop.before
