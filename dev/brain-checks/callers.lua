@@ -123,6 +123,13 @@ local Y = "f1300007ac000012"
 fight({ foe(X, 5559, "Shadowfang Ragetooth", 2, 0), foe(Y, 5560, "Lupine Horror", 3, 1), foe(J, 5097, "Lupine Delusion", 2, 2) }, 15, { late = J })
 expect(not has("learned caller") and has("caller not learned: Lupine Delusion came beside 2 of the fight") and not (kept.callers and kept.callers["5559"]),
        "beside two of the fight: not learned, said", table.concat(said, " | "))
+-- 3d. One of its own kind beside it: a packmate, not called (dga
+--     Gnomeregan 02:45: an Irradiated Pillager learned for another).
+base()
+kept = { assigned = "gnomer" }
+fight({ foe(X, 6329, "Irradiated Pillager", 20, 0), foe(J, 6329, "Irradiated Pillager", 22, 3) }, 15, { late = J })
+expect(not has("learned caller") and not (kept.callers and kept.callers["6329"]), "one of its own kind beside it: not learned",
+       table.concat(said, " | "))
 kept = K
 -- 3c. "forget caller <entry>": out of the run and the kept file.
 base()

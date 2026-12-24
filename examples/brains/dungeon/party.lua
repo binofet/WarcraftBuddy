@@ -641,13 +641,19 @@ local function learn_caller(obs, joiner)
   end
   local first = type(memory.seen) == "table" and memory.seen[joiner.guid]
   if not by and type(first) == "table" and type(first.x) == "number" then
-    local near_it = {}
+    -- One of its own kind beside it is a packmate or a wanderer come to the
+    -- noise, not one it called: a call for help shows as a flight or a cast,
+    -- above (dgh SFK 02:29, a Lupine Horror learned for another; dga
+    -- Gnomeregan 02:45, an Irradiated Pillager for another).
+    local near_it, same = {}, false
     for _, u in ipairs(obs.units) do
       if u.guid ~= joiner.guid and not u.is_player and not u.dead and u.health > 0 and memory.fought and memory.fought[u.guid] and
          not memory.joiners[u.guid] and field.gap(u, first) < 8 then
         near_it[#near_it + 1] = u
+        if u.entry == joiner.entry then same = true end
       end
     end
+    if same then return end
     if #near_it == 1 then by, how = near_it[1], "came beside it"
     elseif #near_it > 1 then
       say(obs, string.format("caller not learned: %s came beside %d of the fight", joiner.name or tostring(joiner.entry), #near_it))
