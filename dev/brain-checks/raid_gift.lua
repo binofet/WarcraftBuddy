@@ -65,4 +65,19 @@ wb.item = function(e) return ({ [1] = { quality = 0 }, [2] = { quality = 1 }, [3
 wb.destroy = function(g) gone[#gone + 1] = g for i, v in ipairs(held) do if v.guid == g then table.remove(held, i) break end end return true end
 for _ = 1, 9 do if memory.junk then gift.junk(held) end end
 expect(table.concat(gone, " ") == "grey meat" and not memory.junk, "grey and meat, and nothing else", table.concat(gone, " "))
+-- Nearly full: grey only, and not again at once. A copy goes only while another stays.
+memory = {}
+gift.full({ tick = 100, free_slots = 5 })
+expect(not memory.junk, "five free: nothing")
+gift.full({ tick = 100, free_slots = 4 })
+expect(memory.junk == "grey", "four: the grey", memory.junk)
+held = { { entry = 12203, guid = "meat" }, { entry = 3, guid = "a1" }, { entry = 3, guid = "b2" }, { entry = 3, guid = "c3", worn = true } }
+gone = {}
+gift.junk(held)
+expect(#gone == 0 and not memory.junk, "by itself no meat", #gone)
+gift.full({ tick = 200, free_slots = 1 })
+expect(not memory.junk, "not again at once")
+gift.order("drop 3 c3") gift.order("drop 3 a1") gift.order("drop 3 b2") gift.order("drop 1 b2")
+for _ = 1, 4 do gift.drop(held) end
+expect(table.concat(gone, " ") == "a1" and not memory.drops, "one copy goes, the last and the worn stay", table.concat(gone, " "))
 if bad > 0 then error("failed: " .. bad) end
