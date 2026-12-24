@@ -266,6 +266,34 @@ do
   expect(swam and swam.z == -6.5, "the body down in deep water out of sight: she swims to it", table.concat(said, " | "))
 end
 
+-- 7d. The raise refused for want of sight three minutes, the swim refused
+--     too (dgh BFD 05:46-06:07): she tells him to release, and says why.
+local function unraised(ticks)
+  base("Degmir", { water = function() return 12, 0, -14 end, swim_to = function() return false, "a wall is in the way" end,
+                   path = function() return { length = 14 } end })
+  local LEAD = "000000000000015B"
+  memory.on_map, memory.arrived = 34, 0
+  for i = #told, 1, -1 do told[i] = nil end
+  for tick = 1, ticks do
+    local o = obs_of(9000 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500, in_combat = false })
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 7, x = 3, y = 0, z = -6.5,
+                   health = 0, max_health = 900, power = 0, max_power = 1000, power_type = 1, level = 25, dead = true, is_leader = true }
+    o.party_leader = LEAD
+    memory.hidden = memory.hidden or {}
+    memory.hidden[LEAD] = 9000 + tick - 2
+    memory.now = o.time
+    on_message("Degdan", "st ready 34 3.0 0.0 -6.5 none 3.0 0.0 -6.5 none 0 0")
+    decide(o)
+  end
+end
+local function releases() local n = {} for _, t in ipairs(told) do if string.find(t, ": release$") then n[#n + 1] = t end end return n end
+unraised(700)
+expect(#releases() == 0, "under three minutes of it: no release told", table.concat(releases(), " | "))
+unraised(760)
+local said_why = has("cannot reach Degdan's body")
+expect(#releases() == 1 and releases()[1] == "degdan: release" and said_why, "three minutes of it: told to release, said why",
+       table.concat(releases(), " | ") .. " || " .. tostring(said_why))
+
 -- 8. A sleeper marked before the pull is kept until it comes, with one foe in.
 base("Degdan")
 memory.phase, memory.run = "fight", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
