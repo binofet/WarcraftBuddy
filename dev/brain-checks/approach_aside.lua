@@ -1,0 +1,64 @@
+-- A thing whose way there is far longer than the straight line, or that two
+-- approaches bring no nearer, is set aside for the run (dgh SFK courtyard,
+-- 2026-12-23 21:21-23:32, Thrall's client trace: every six seconds a bare
+-- approach from the foot of the steps to something on the walkway 28 yards
+-- off and 58 by the way back up, then our walk back down).
+local inc, bad = {}, 0
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local raw, said, way = {}, {}, 58
+local none = function() end
+wb = setmetatable({ name = "Ragdan", approach = function(g) raw[#raw + 1] = g return true end, move_to = function() return true end,
+  log = function(s) said[#said + 1] = s end, path = function(x, y, z) return { length = way, partial = false } end,
+  spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+  spawns = function() return {} end }, { __index = function() return none end })
+memory = { instance = "sfk" }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+local function body(g, d) return { guid = g, entry = 3851, name = "Shadowfang Whitescalp", dead = true, lootable = true, hostile = true, is_player = false,
+                                   x = -209.4, y = 2242.4, z = 79.8, distance = d } end
+local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return s end end end
+
+-- 1. 28 yards off, 58 by the way there: refused, set aside, said.
+local B = body("F130000F0B000001", 28)
+memory.seen_units = { B }
+local r = wb.approach(B.guid, 2)
+expect(r == false and #raw == 0 and has("set aside for the run: Shadowfang Whitescalp"), "58 yards by the way to one 28 off: set aside",
+       tostring(r) .. " " .. #raw .. " | " .. table.concat(said, " | "))
+r = wb.approach(B.guid, 2)
+expect(r == false and #raw == 0, "and again refused, for the run", tostring(r))
+-- 2. A short way: approached; two more approaches no nearer, then refused.
+way = 30
+local C = body("F130000F0B000002", 26)
+memory.seen_units = { C }
+local a1, a2, a3 = wb.approach(C.guid, 2), wb.approach(C.guid, 2), wb.approach(C.guid, 2)
+expect(a1 and a2 and a3 == false and #raw == 2 and has("no nearer after two approaches"), "two approaches that bring it no nearer: then set aside",
+       tostring(a1) .. tostring(a2) .. tostring(a3) .. " " .. #raw)
+local D = body("F130000F0B000003", 26)
+memory.seen_units = { D }
+raw = {}
+way = 30 wb.approach(D.guid, 2) D.distance, way = 20, 24 wb.approach(D.guid, 2) D.distance, way = 14, 17 wb.approach(D.guid, 2)
+expect(#raw == 3, "nearer each time: approached each time", #raw)
+-- 3. A player, and the leader, are never set aside.
+way, raw = 200, {}
+local P = { guid = "0000000000000157", is_player = true, x = 0, y = 0, z = 0, distance = 30 }
+memory.seen_units = { P }
+wb.approach(P.guid, 4)
+expect(#raw == 1, "a player: approached whatever the way", #raw)
+-- 4. Through the loot: the body is marked and not walked to again.
+way, raw = 58, {}
+memory.aside, memory.looted = nil, nil
+local E = body("F130000F0B000004", 28)
+local o = { tick = 1000, time = 250, map = 33, x = 0, y = 0, z = 79.8, in_combat = false, free_slots = 9, units = { E }, moving = false }
+memory.seen_units = { E }
+include("camp").loot(o)
+o.tick = 1024
+include("camp").loot(o)
+expect(#raw == 0 and memory.looted and memory.looted[E.guid], "the loot: refused, the body marked, not walked to", #raw)
+-- 5. A run start clears what was set aside: an old shape there is no error.
+memory.aside = "x"
+local ok, err = pcall(function() memory.seen_units = { B } return wb.approach(B.guid, 2) end)
+expect(ok, "an old shape of memory.aside: no error", tostring(err))
+if bad > 0 then error("failed: " .. bad) end
