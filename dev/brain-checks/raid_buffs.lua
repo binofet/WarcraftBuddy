@@ -81,4 +81,28 @@ do
   step(100, 300)
   expect(walks > 0 and walks <= 11, "ten seconds at most", walks)
 end
+-- A mage makes a mana stone when there is none, and uses it in a fight.
+do
+  local camp = include("dungeon/camp")
+  local pressed, used = 0, {}
+  camp.known = function(n) return n == "Conjure Mana Gem" and 9 or nil end
+  camp.press = function(_, n) if n == "Conjure Mana Gem" then pressed = pressed + 1 return true end return false end
+  include("raid/allies").list = function() return {} end
+  wb.use_item = function(g) used[#used + 1] = g return true end
+  local function mage(tick, power, fighting)
+    local o = look(tick, 8, fighting)
+    o.power, o.max_power, o.power_type = power, 1000, 0
+    return o
+  end
+  memory, bags = {}, {}
+  for tick = 1, 50 do buffs.run(mage(tick, 900)) end
+  expect(pressed == 1, "made once, and given time", pressed)
+  bags = { { entry = 8008, guid = "gem", count = 1 } }
+  for tick = 100, 200 do buffs.run(mage(tick, 900)) end
+  expect(pressed == 1, "none made while there is one", pressed)
+  buffs.fight(mage(300, 900, true))
+  expect(#used == 0, "not used with the mana there", #used)
+  buffs.fight(mage(301, 650, true))
+  expect(used[1] == "gem", "used below seven tenths", used[1])
+end
 assert(not bad, "raid_buffs failed")
