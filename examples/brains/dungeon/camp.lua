@@ -623,7 +623,20 @@ function M.short(obs, any_purse)
   local want = type(M.potions) == "number" and M.potions or 0
   -- A healer's potions are a need of their own, not behind training (Thrall,
   -- 2026-12-24: Degmir with none since 01:49, a trainer in reach first).
-  if want > 0 and obs.power_type == 0 and money > 5000 and potions(obs) < want then
+  -- Only where someone sells them within 2000 yards: else a trip, or a
+  -- gift of gold, buys nothing (dgh Orgrimmar 2026-12-24 15:17-15:22: four
+  -- trips to the smith for Ragmir's "p", no seller of a mana potion there).
+  local sold = false
+  if want > 0 and obs.power_type == 0 then
+    for _, d in ipairs(MANA_POTIONS) do
+      if d[1] <= obs.level and not sold then
+        for _, p in ipairs(wb.sellers and wb.sellers(d[2], 6) or {}) do
+          if type(p.x) == "number" and (p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2 < 4000000 then sold = true end
+        end
+      end
+    end
+  end
+  if want > 0 and obs.power_type == 0 and money > 5000 and sold and potions(obs) < want then
     list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
   return list
