@@ -4817,7 +4817,10 @@ end
 -- five, is funded up to two gold, a third of our purse at most (Thrall,
 -- 2026-12-24 14:30: Degmir 3 g 27 and three minor potions, the others 12
 -- to 17 gold).
-local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE = 6000, 10000, 30000, 20000
+-- A hunter short of ammunition ("a") with under 30 silver, a run's worth
+-- of arrows, likewise (Thrall, 2026-12-24 15:15: Ragsyn 18 s and 415
+-- arrows; "a hunter without arrows is as useless as a healer without mana").
+local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE, AMMO_PURSE = 6000, 10000, 30000, 20000, 3000
 local function fund(obs)
   if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_gold or #obs.party == 0 then return false end
   local mine = obs.money or 0
@@ -4850,18 +4853,23 @@ local function fund(obs)
     local need = 0
     if type(p) == "table" and type(p.money) == "number" then
       if p.money < FUND_LINE then need = FUND_GIFT end
-      if type(p.short) == "string" and string.find(p.short, "p", 1, true) and p.money < POTION_PURSE then
+      if p.role == "healer" and type(p.short) == "string" and string.find(p.short, "p", 1, true) and p.money < POTION_PURSE then
         need = math.max(need, POTION_PURSE - p.money)
+      end
+      if p.role ~= "healer" then need = 0 end
+      if type(p.short) == "string" and string.find(p.short, "a", 1, true) and p.money < AMMO_PURSE then
+        need = math.max(need, AMMO_PURSE - p.money)
       end
     end
     local gift = math.min(need, math.floor(mine / 3))
-    if type(p) == "table" and p.role == "healer" and gift >= 1000 and now - (p.time or 0) < 60 and
+    if type(p) == "table" and gift >= 1000 and now - (p.time or 0) < 60 and
        not (type(last) == "number" and obs.tick >= last and obs.tick - last < 2400) then
       local m = member(obs, name)
       if m and m.in_view and not m.dead and (m.distance or 99) < 30 then
         memory.funded[name] = obs.tick
         memory.funding = { guid = m.guid, name = name, amount = gift, tick = obs.tick }
-        say(obs, string.format("funding %s: %d c in the purse, under the potion line; %d c from our %d c", name, p.money, gift, mine))
+        say(obs, string.format("funding %s: %d c in the purse, under the %s line; %d c from our %d c", name, p.money,
+                               p.role == "healer" and "potion" or "ammunition", gift, mine))
         return true
       end
     end
