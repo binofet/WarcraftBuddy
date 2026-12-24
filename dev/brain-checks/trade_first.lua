@@ -59,7 +59,7 @@ expect(not any and #calls == 0, "room in the bags, gear worn, only a vendor: not
 -- 4. A member outside, 26 yards from the smith, gear worn, no water and the
 --    mage beside her: the smith first, not the water ask (dga Kharanos
 --    12:17:35-12:18: placed there, only the leader traded).
-do
+local function scene(MAP, what)
   local asked, went = 0, {}
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({
@@ -83,7 +83,7 @@ do
   for tick = 1, 20 do
     memory.now = tick / 4
     on_message("degdan", "st travel 0 -5597 -481 400 none -5597 -481 400 none 0 0")
-    decide({ tick = tick, time = tick / 4, guid = "0000000000000403", map = 0, x = -5597, y = -483, z = 400, facing = 0, health = 900, max_health = 900,
+    decide({ tick = tick, time = tick / 4, guid = "0000000000000403", map = MAP, x = -5597, y = -483, z = 400, facing = 0, health = 900, max_health = 900,
              power = 900, max_power = 900, power_type = 0, base_mana = 500, level = 28, class = 5, money = 10000, free_slots = 0,
              items = { { guid = "g1", entry = 900, sell_price = 40, worn = false, count = 1 },
                        { guid = "w1", entry = 901, worn = true, slot = 4, durability = 40, max_durability = 100 } },
@@ -94,7 +94,11 @@ do
                          health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 28, dead = false } },
              in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
   end
-  expect(went[1] == "s1" and asked == 0, "a member 26 yards from the smith, worn, no water, the mage beside her: to the smith first",
+  expect(went[1] == "s1" and asked == 0, what,
          table.concat(went, ",") .. " asked " .. asked .. " branch " .. tostring(memory.branch))
 end
+scene(0, "a member 26 yards from the smith, worn, no water, the mage beside her: to the smith first")
+-- On another continent than the next dungeon's door (dgh Orgrimmar 15:03-15:07,
+-- "instance gnomer": no member traded): the same.
+scene(1, "in a town on another map than the dungeon's door: to the smith all the same")
 if bad > 0 then error("failed: " .. bad) end

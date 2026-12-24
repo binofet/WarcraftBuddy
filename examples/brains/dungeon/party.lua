@@ -4730,7 +4730,7 @@ local function follow(obs, foes, role)
     -- yards from the smith, only the leader traded; Degmir, 0 free, asked
     -- Degzan for water every few seconds, and he conjured and gave).
     memory.branch = "trade first"
-    if obs.map == here.outside.map and #foes == 0 and not obs.in_combat and camp.trade(obs) then return end
+    if obs.map ~= here.map and #foes == 0 and not obs.in_combat and camp.trade(obs) then return end
     memory.branch = "dress, bags or loot"
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
     memory.branch = "rest by the leader"
@@ -4754,7 +4754,11 @@ local function follow(obs, foes, role)
     return
   end
   memory.branch = "trade or buy"
-  if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs)) then return end
+  -- Out of the dungeon on any map: the next dungeon may be on another
+  -- continent than the town we shop in (dgh Orgrimmar 2026-12-24 15:03-15:07:
+  -- "instance gnomer" set, map 0's door, the party in Orgrimmar on map 1;
+  -- no member traded, four with full bags).
+  if obs.map ~= here.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs)) then return end
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "shop" and together then
     if field.gap(obs, st) > 12 and not obs.moving then go(obs, combat.spot(obs, st, 4)) end
