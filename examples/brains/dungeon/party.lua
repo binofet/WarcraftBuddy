@@ -320,7 +320,7 @@ end
 -- goal; of those with a whole way, the least swim plus walk. Without it, or
 -- no whole way from any: the nearest the goal in a straight line. Returns
 -- "wait" while a question is out. The swim is the cells it was reached by.
-local function flood_way(f, goal)
+local function flood_way(f, goal, tick)
   if not f.pick then
     local list = {}
     for id, c in pairs(f.cells) do
@@ -330,10 +330,14 @@ local function flood_way(f, goal)
       local ca, cb = f.cells[a], f.cells[b]
       return (ca.x - goal.x) ^ 2 + (ca.y - goal.y) ^ 2 < (cb.x - goal.x) ^ 2 + (cb.y - goal.y) ^ 2
     end)
-    f.pick = { list = list, k = 1, asked = 0, whole = 0 }
+    f.pick = { list = list, k = 1, asked = 0, whole = 0, since = tick }
   end
   local pk = f.pick
   local from = rawget(wb, "path_from")
+  -- Some ten seconds in all, then the nearest as without it.
+  if from and not pk.done and type(tick) == "number" and type(pk.since) == "number" and tick - pk.since > 40 then
+    pk.done, pk.late = true, true
+  end
   if from and not pk.done then
     local tries = 0
     while pk.k <= math.min(8, #pk.list) and tries < 4 do
@@ -3857,7 +3861,7 @@ local function clear(obs, foes, goal)
         end
         local best, route = nil, nil
         if f and f.z then
-          best, route = flood_way(f, stop)
+          best, route = flood_way(f, stop, obs.tick)
           if best == "wait" then
             if obs.moving then wb.stop() end
             return
@@ -3869,6 +3873,7 @@ local function clear(obs, foes, goal)
           say(obs, string.format("no way on foot to %s: round by the water, %d cells of %d flooded (%d asked), to %.0f %.0f, %.0f yards short of it, then on foot (%s)",
                                  stop.name or "stop", #route, f.n, f.asked, best.x, best.y, field.gap(best, stop),
                                  pk.best and string.format("a whole way from its shore, %.0f yards swim and walk; %d of %d shores whole", pk.cost, pk.whole, pk.asked)
+                                 or pk.late and string.format("no whole way known after ten seconds, %d of %d shores answered: the nearest", pk.asked or 0, math.min(8, #(pk.list or {})))
                                  or (pk.asked or 0) > 0 and string.format("no shore of %d asked with a whole way: the nearest", pk.asked) or "the nearest"))
           memory.landing = { x = best.x, y = best.y, z = f.z - 0.5, stop = memory.stop, tick = obs.tick, tries = tried + 1,
                              run = memory.run and memory.run.n, route = route, at = 1 }

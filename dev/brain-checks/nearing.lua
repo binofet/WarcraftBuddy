@@ -304,9 +304,14 @@ do
         or (y > 2260 and y < 2278 and x > -235 and x < -195)
   end
   local water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+  -- One slot, as the client's: "planning" for two ticks, and a question
+  -- for another pair forgets the one before (Thrall, 11:50).
+  local slot, since, now
   local path_from = function(fx, fy)
     local key = string.format("%.0f:%.0f", fx, fy)
-    if not pending[key] then pending[key] = true return nil, "planning" end
+    if slot ~= key then slot, since = key, now return nil, "planning" end
+    if now - since < 2 then return nil, "planning" end
+    slot = nil
     asked = asked + 1
     -- A wall between the stop and all but the north arm's west end.
     if fy < 2260 or math.abs(fx + 202.6) < 1 then return { points = {}, length = 30, partial = true } end
@@ -320,13 +325,37 @@ do
     extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } return true end
     real_base(name, extra)
   end
-  gave = walk(300, function() return -202.6, 2233, 25, false end)
+  gave = walk(300, function(tick) now = tick return -202.6, 2233, 25, false end)
   local ld = memory.landing
   local route = type(ld) == "table" and ld.route
   local last = route and route[#route]
   expect(not gave and route and last and math.abs(last.x + 202.6) > 5 and last.y > 2260 and asked >= 2 and has("a whole way from its shore"),
          "the same lake with wb.path_from: the shore with a whole way swum to, not the nearest",
          asked .. " asked; last " .. (last and string.format("%.0f %.0f", last.x, last.y) or "-") .. " | " .. table.concat(said, " | "))
+  base = real_base
+end
+-- 3k. wb.path_from never answering: after some ten seconds, the nearest
+--     cell in a straight line, as without it.
+do
+  local swims = {}
+  local function wet(x, y)
+    return (y > 2213 and y < 2228 and x > -235 and x < -185)
+        or (x > -235 and x < -215 and y > 2213 and y < 2278)
+        or (y > 2260 and y < 2278 and x > -235 and x < -195)
+  end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+    extra.path_from = function() return nil, "planning" end
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(300, function() return -202.6, 2233, 25, false end)
+  local ld = memory.landing
+  local last = type(ld) == "table" and ld.route and ld.route[#ld.route]
+  expect(not gave and last and math.abs(last.x + 202.6) < 1 and math.abs(last.y - 2263) < 1 and has("no whole way known after ten seconds"),
+         "wb.path_from never answering: the nearest after ten seconds", table.concat(said, " | "))
   base = real_base
 end
 -- 3g. No water on the way: given up after thirty seconds, as before.
