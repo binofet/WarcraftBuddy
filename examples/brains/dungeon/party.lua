@@ -4106,7 +4106,8 @@ local function shopping(obs)
     if p then add(p) need = true else say(obs, "no trainer for " .. who .. " within 2500 yards of the smith") end
   end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
-  memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map }, map = obs.map }
+  memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map, entry = place.entry },
+                  map = obs.map }
   local made = field.gap(obs, place)
   for _, st in ipairs(stops) do made = math.min(made, field.gap(obs, st)) end
   -- Each stop carries it: the list goes on from one to the next.
@@ -4280,6 +4281,29 @@ local function lead(obs, foes)
     memory.phase = "shop"
     memory.waited = obs.tick 
     memory.changed = true
+    -- At the smith's place and no smith there (a holiday's, in the data but
+    -- not standing; dga Kharanos 2026-12-24 12:09-12:28: entry 26752 at
+    -- -5572 -476, nobody there, "done trading" twice with nothing traded):
+    -- after two seconds it is set aside and the next smith asked for.
+    local sm = memory.shop.smith
+    if type(sm) == "table" and sm.x == memory.shop.x and type(sm.entry) == "number" and sm.entry > 0 then
+      local here_now = false
+      for _, u in ipairs(obs.units) do
+        if u.entry == sm.entry and not u.dead and (u.distance or 99) < 40 then here_now = true end
+      end
+      if here_now then memory.shop.seen = true
+      elseif not memory.shop.seen then
+        memory.shop.absent = (memory.shop.absent or 0) + 1
+        if memory.shop.absent >= 8 then
+          if type(memory.shop_bad) ~= "table" then memory.shop_bad = {} end
+          table.insert(memory.shop_bad, sm)
+          if #memory.shop_bad > 4 then table.remove(memory.shop_bad, 1) end
+          say(obs, string.format("no smith at %.0f %.0f (entry %d not standing there): set aside, the next one", sm.x, sm.y, sm.entry))
+          memory.shop = nil
+          return
+        end
+      end
+    end
     if camp.trade(obs) or camp.draw(obs) or camp.train(obs) then return end
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
