@@ -438,6 +438,29 @@ do
   fresh(5)
 end
 
+-- A piece to wear: listed by whoever made it, ordered only by one it betters, one at a time, and sent like the rest.
+do
+  local BRACERS, CLOAK = 7277, 7276
+  local m, c = person("Tanner", 1, { { guid = "b1", entry = BRACERS, count = 1 }, { guid = "b2", entry = BRACERS, count = 1 }, { guid = "c1", entry = CLOAK, count = 1 } }, 1000), person("Wearer", 1, {}, 4000)
+  for _, p in ipairs({ m, c }) do
+    local item = p.wb.item
+    p.wb.item = function(i)
+      if i == BRACERS or i == CLOAK then return { class = 4, subclass = i == CLOAK and 1 or 2, inventory_type = i == CLOAK and 16 or 9, sell_price = 9, buy_price = 45 } end
+      return item(i)
+    end
+  end
+  m.wb.recipes = function() return { { spell = 9059, makes = BRACERS, reagents = { { item = 785, count = 2 } } }, { spell = 9058, makes = CLOAK, reagents = { { item = 785, count = 2 } } } } end
+  local w = { made = { [BRACERS] = 2, [CLOAK] = 1 }, stat = {} }
+  clock = clock + 100
+  as(m, function(s) s.shop(obs(m), w) end)
+  expect(#(boards.sellers.tanner or { goods = {} }).goods == 2, "both pieces on the list", boards.sellers.tanner)
+  local function wish(f) clock = clock + 61 as(c, function(s) s.want(obs(c), { gear = f, share = 0.5 }) end) return c.memory.supply.orders end
+  expect(#wish(function() return nil end) == 0, "none is better than what it wears: no order", #c.memory.supply.orders)
+  local o = wish(function(e) return e == BRACERS and 5 or 2 end)
+  expect(#o == 1 and o[1].entry == BRACERS and o[1].count == 1 and o[1].kind == "gear", "the one that betters it most, one of it", o[1] and o[1].entry)
+  expect(#wish(function() return 5 end) == 1, "and no second while that is on its way", #c.memory.supply.orders)
+end
+
 -- The list comes down when there is nothing to sell, or no more selling.
 do
   local m = person("Brewer", 1, { stack("q", 12) }, 1000)

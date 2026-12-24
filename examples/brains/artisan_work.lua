@@ -15,12 +15,12 @@
 local M = {}
 
 local travel = include("world/travel")
-local mailed = include("mailed")
 
-M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party
--- What the purse must keep; a tool may take it below the floor, never into gold that is not ours (mailed.lua).
+M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party ("artisan purse N" sets another)
+-- What the purse must keep; a tool may take it below the floor.
 function M.floor(tool)
-  return (tool and 0 or M.FLOOR) + mailed.copper()
+  local own = memory.artisan and tonumber(memory.artisan.purse)
+  return tool and 0 or own or M.FLOOR
 end
 local TICKS = 4               -- a second
 local CRAFTS = {              -- professions, by skill line
@@ -42,6 +42,9 @@ M.WANTED = {
   { spell = 3447, stock = 40 }, { spell = 3452, stock = 40 },     -- Healing (12), Mana (22)
   { spell = 7181, stock = 20 }, { spell = 11448, stock = 20 },    -- Greater Healing (21), Greater Mana (31)
   { spell = 3757, stock = 4 }, { spell = 3755, stock = 4 },       -- Woolen Bag, Linen Bag
+  -- Gear for those who start out: leather bracers, cloak, boots, belt, pants; linen cloak, pants, woolen boots, gloves.
+  { spell = 9059, stock = 3 }, { spell = 9058, stock = 3 }, { spell = 2149, stock = 3 }, { spell = 3763, stock = 3 }, { spell = 9068, stock = 3 },
+  { spell = 2387, stock = 2 }, { spell = 12044, stock = 2 }, { spell = 2401, stock = 2 }, { spell = 3843, stock = 2 },
   { spell = 2152, stock = 10 },                                   -- Light Armor Kit
 }
 -- Made on the way to something wanted: bolts from cloth, leather from scraps.

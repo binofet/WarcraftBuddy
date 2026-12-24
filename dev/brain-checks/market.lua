@@ -120,6 +120,22 @@ house, buyer.no_sale = { { id = 9, entry = LMP, count = 5, owner = "x", start_bi
 shop(30, { mana = 20, share = 0.9 })
 expect(buyer.count() == 5 and #(buyer.memory.supply.bought) == 0, "a purchase refused is not waited for", #(buyer.memory.supply.bought))
 
+-- A customer with a mail round of its own (resident.lua) tells supply.taken of every letter it took.
+do
+  local m = person("Resident", {}, 5000)
+  as(m, function(_, sup)
+    sup.stock(obs(m), "mana")
+    sup.open("mana")
+    m.memory.supply.now = clock                       -- as market.buy and supply.want set it first
+    m.memory.supply.bought = { { id = 44, entry = LMP, count = 5, price = 850, kind = "mana", at = clock } }
+    sup.taken(obs(m), { id = 1, type = 0, money = 500, cod = 0, subject = "Hello", items = {} })
+    sup.taken(obs(m), { id = 2, type = 2, money = 0, cod = 0, subject = LMP .. ":0:1:45:5", items = { stack("other", 5) } })
+    expect(sup.open("mana"), "other letters: the lot is still on its way")
+    sup.taken(obs(m), { id = 3, type = 2, money = 0, cod = 0, subject = LMP .. ":0:1:44:5", items = { stack("lot", 5) } })
+    expect(not sup.open("mana"), "the lot come: no longer waited for, so mana may be bought again")
+  end)
+end
+
 -- A smith's spare gear and a bag it sewed: up they go, one by one; what is bound to it the house refuses, once.
 do
   local hers, fell = house, clock
