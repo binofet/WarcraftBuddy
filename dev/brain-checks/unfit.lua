@@ -139,6 +139,30 @@ do
          has("the smith at 900 900 set aside: another sought") and type(memory.shop_bad) == "table" and #memory.shop_bad == 1,
          "the first stall on the way to a smith: said where and how far the path goes; that smith set aside", table.concat(said, " | "))
 end
+-- 3f. No arrows sold by the smith: bought from whoever sells them in town
+--     (dgh Orgrimmar 09:13, Ragsyn left with none; Thrall).
+do
+  local SELL = { [3030] = { { entry = 3313, x = 4000, y = 1000, z = 10 } } }
+  base("Ragdan", { items = function() return {} end, move_to = function() return true end,
+                   services = function() return { { entry = 6028, x = 3030, y = 1000, z = 10 } } end,
+                   sellers = function(item) return SELL[item] or {} end })
+  on_input("instance sfk")
+  memory.run = { n = 3, at = 0, last_fight = 0, pulls = 20, kills = 30, down = {} }
+  memory.stop, memory.phase, memory.resupply, memory.resupplied_unfit = 2, "walk", true, 3
+  for tick = 1, 40 do
+    local o = obs_of(80000 + tick, "0000000000000156", 1, { map = 0, x = 3000, y = 1000, z = 10, in_combat = false, moving = false, level = 27 })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = 3002, y = 1000, z = 10, health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, level = 27, dead = false }
+      memory.now = o.time
+      if tick % 8 == 1 then on_message(n, string.format("hi 0 dps 0 0 0 1 %d 0 %s 0 5000 %s", n == "Ragsyn" and 1 or 0, n == "Ragsyn" and "a" or "-", n == "Ragsyn" and "a" or "-")) end
+    end
+    decide(o)
+    if type(memory.shop) == "table" then break end
+  end
+  local after = type(memory.shop) == "table" and memory.shop.after
+  expect(after and after.x == 4000, "no arrows by the smith: the seller 1000 yards off in town is a stop", tostring(after and after.x) .. " | " .. table.concat(said, " | "))
+end
 -- 4. All fit: neither.
 scene(8, "-", 60)
 expect(not has("out to mend") and not has("not pulling"), "all fit: on as before", table.concat(said, " | "))
