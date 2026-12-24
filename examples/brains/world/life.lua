@@ -634,12 +634,16 @@ local function flee(obs, side)
     -- 23/47, 300-600 with one 200-400 off 6/57; runs to a guard 0/34. On
     -- arriving the guard is in sight: run to it by the guard branch above,
     -- and within 8 yd we stand and fight beside it, not past it.
+    -- A spot with no way to it (off the walkable ground: on a ledge, in a
+    -- building) is not asked again for an hour (Tirion, 21:35-22:15: 59 "no
+    -- way to run to a guard seen before", the same five asking every 2 s).
     if to.distance > 600 then
       local best
-      for _, g in pairs(s.guards or {}) do
-        if g.map == obs.map then
+      local noway = type(s.guards_noway) == "table" and s.guards_noway or {}
+      for key, g in pairs(s.guards or {}) do
+        if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) then
           local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
-          if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d } end
+          if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d, key = key, refuge = to } end
         end
       end
       if best then to = best end
@@ -740,6 +744,17 @@ local function flee(obs, side)
   if stalls < 2 then ok, why = wb.move_to(to.x, to.y, to.z) else why = "no route came" end
   local planned = ok == true and why == 2 or not ok and planning(why)
   if planned then ok = true end
+  -- A guard seen before with no way to it: that spot closed for an hour, and
+  -- the refuge asked at once, not a fight here.
+  if not ok and to.key and to.refuge and not (type(why) == "string" and string.find(why, "server is moving us", 1, true)) then
+    s.guards_noway = type(s.guards_noway) == "table" and s.guards_noway or {}
+    s.guards_noway[to.key] = obs.tick + 14400
+    wb.log(string.format("no way to the guard seen at %.0f %.0f (%s): not asked for an hour", to.x, to.y, tostring(why or "no reason given")))
+    to = to.refuge
+    ok, why = wb.move_to(to.x, to.y, to.z)
+    planned = ok == true and why == 2 or not ok and planning(why)
+    if planned then ok = true end
+  end
   local how = "to " .. (to.name or "?")
   local shoved = type(why) == "string" and string.find(why, "server is moving us", 1, true) ~= nil
   if not ok and foes == 0 and not shoved then
@@ -1351,8 +1366,9 @@ function M.nearest_guard(obs)
       best = { x = u.x, y = u.y, z = u.z, distance = u.distance, guid = u.guid }
     end
   end
-  for _, g in pairs(memory.life and memory.life.guards or {}) do
-    if g.map == obs.map then
+  local noway = memory.life and type(memory.life.guards_noway) == "table" and memory.life.guards_noway or {}
+  for key, g in pairs(memory.life and memory.life.guards or {}) do
+    if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) then
       local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
       if not best or d < best.distance then best = { x = g.x, y = g.y, z = g.z, distance = d } end
     end
