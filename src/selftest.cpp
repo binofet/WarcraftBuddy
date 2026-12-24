@@ -2561,6 +2561,15 @@ static void test_nav() {
              wide.points.size(), most, wide.length, tight.length);
     }
   }
+  {  // A spot in the sealed gap beside the ramp to General Rajaxx (24 Dec 2026): no route may lead in through the wall.
+    NavMap ruins(dir, 509);
+    if (ruins.ok()) {
+      NavMap::Path in, over;
+      CHECK(!ruins.find_path({-8844.5f, 1570.2f, 39.5f}, {-8844.5f, 1554.2f, 39.5f}, &in, &error) || in.partial);
+      CHECK(!ruins.find_path({-8884.4f, 1566.8f, 28.4f}, {-8880.0f, 1549.2f, 24.9f}, &in, &error) || in.partial);
+      CHECK(ruins.find_path({-8429.7f, 1512.1f, 31.9f}, {-8982.0f, 1554.0f, 22.5f}, &over, &error) && !over.partial);
+    }
+  }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
   CHECK(!map->ground(&nowhere, 4));
 
