@@ -665,4 +665,6 @@ function M.keep(obs)
   return ask_mage(obs) or buy(obs) or ask(obs)
 end
 
+M.known = known                 -- a spell we know, by name: its id (errands: role lessons we lack)
+
 return M

@@ -17,6 +17,7 @@ local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local trades = include("trades")
 local trip_trainer                      -- a training trip's trainer (below)
+local lacking                           -- the cheapest role lesson we lack (below)
 local order = include("training_order")  -- what to buy first, and the money kept back
 local M = {}
 
@@ -531,6 +532,9 @@ local function lessons_due(obs, m)
   -- Every class has lessons every other level: a gap this wide came from the wrong teacher.
   if m.next_level and m.next_level > obs.level + 6 then m.trained, m.owed, m.next_level, m.next_cost, m.ahead = nil, nil, nil, nil, nil end
   if not m.trained then return obs.money >= (obs.level < 4 and 10 or 95) end
+  -- A role lesson we lack, once the purse covers it.
+  local role, need = lacking(obs, m)
+  if role and obs.money >= need then return true end
   -- A lesson that hurts, heals, guards or gets us away, seen at the last visit:
   -- due as soon as our level and purse reach it, not only every other level.
   if not m.ahead then return obs.money >= floor_money(obs) + 100 end   -- trained before the list was kept: look once
@@ -801,7 +805,39 @@ end
 -- nearest; Brill has trainers). One trip per two levels; a failed one not
 -- again for an hour; forty minutes at most. Back by the usual rules after.
 local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
--- A trip given up at once ("cannot get there" within two minutes) is no trip:
+-- Buttons that make the class what it is in a fight, bought before anything
+-- else and from the same floor as a heal (Thrall, 24 Dec: resident warriors
+-- 0 of 18 with a stance or Taunt). Escapes and heals already lead the lists.
+-- Lessons others live on come first of all and from any purse: a mage's water,
+-- then food (Thrall, 24 Dec: 13 of 16 resident mages without Conjure Water,
+-- their purses about 9 s). The value is the order bought in; "shared" ones
+-- keep no floor back.
+local ROLE = {
+  [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
+  [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
+  [11] = { ["Dire Bear Form"] = 3 },
+}
+local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true }
+-- The level each is first taught at, and its price where no trainer has said
+-- it yet: level^2 x 10, about what trainers ask (Tardan, 37: 16,000 c a lesson).
+local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stance"] = 30,
+                     ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6 }
+-- The cheapest role lesson we lack and may learn at our level: its name and
+-- what the purse must hold for it (its price, and the floor kept back).
+lacking = function(obs, m)
+  local best, need
+  for name in pairs(ROLE[obs.class] or {}) do
+    local at = ROLE_LEVEL[name] or 1
+    local untaught = type(m.untaught) == "table" and m.untaught[name]
+    if obs.level >= at and not untaught and not (water.known and water.known(name)) then
+      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or at * at * 10
+      local n = paid + (SHARED[name] and 0 or obs.level * obs.level)
+      if not need or n < need then best, need = name, n end
+    end
+  end
+  return best, need
+end
+M.lacking = lacking-- A trip given up at once ("cannot get there" within two minutes) is no trip:
 -- that trainer is passed for an hour and the next nearest tried, up to three
 -- an hour. Of the residents' first 22 trips, 12 ended so in 0-1 min, mostly
 -- Ironforge's from Hillsbrad, and each held trips for an hour and two levels.
@@ -816,8 +852,15 @@ local function trip_due(obs, m)
     m.trip_reset = 1
     if m.trip_failed then m.trip_failed, m.trip_level = nil, nil end
   end
-  if not (m.trained and obs.level >= m.trained + 4 or not m.trained and obs.level >= 10) then return false end
-  if obs.money < obs.level * obs.level * 10 then return false end
+  -- A role lesson we lack: a trip once the purse covers it. Otherwise lessons
+  -- overdue and level^2 x 10 in the purse.
+  local role, need = lacking(obs, m)
+  if role then
+    if obs.money < need then return false end
+  else
+    if not (m.trained and obs.level >= m.trained + 4 or not m.trained and obs.level >= 10) then return false end
+    if obs.money < obs.level * obs.level * 10 then return false end
+  end
   if m.trip_level and obs.level < m.trip_level + 2 then return false end
   if m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < TRIP_AGAIN then return false end
   local quick = 0
@@ -942,13 +985,6 @@ local function lesson_usable(obs, name)
   return false
 end
 
--- Buttons that make the class what it is in a fight, bought before anything
--- else and from the same floor as a heal (Thrall, 24 Dec: resident warriors
--- 0 of 18 with a stance or Taunt). Escapes and heals already lead the lists.
-local ROLE = {
-  [1] = { ["Defensive Stance"] = true, ["Berserker Stance"] = true, ["Taunt"] = true },
-  [11] = { ["Dire Bear Form"] = true },
-}
 -- The lesson to learn now, or the one to save for. In order, the first we can
 -- pay; a role lesson we cannot pay yet is saved for, but any other dear one is
 -- passed over for the cheaper ones after it (Zuldan and Vokdan, warriors of
@@ -999,6 +1035,23 @@ local function take_lesson(obs, job, unit)
   local owed, next_level, next_cost, open, later, ahead = nil, nil, nil, {}, false, {}
   local known = {}
   for _, s in ipairs(list.spells) do if s.state == "known" and s.name then known[s.name] = true end end
+  -- What a role lesson costs, kept for the next trip; one the trainer does not
+  -- teach at all (a quest's reward) is not looked for at trainers again.
+  local listed = {}
+  for _, s in ipairs(list.spells) do
+    local name = s.name or (wb.spell(s.spell) or {}).name
+    if name then listed[name] = true end
+    if name and ROLE_LEVEL[name] and type(s.cost) == "number" and s.state ~= "known" then
+      if type(m.prices) ~= "table" then m.prices = {} end
+      if not m.prices[name] or s.cost < m.prices[name] then m.prices[name] = s.cost end
+    end
+  end
+  for name in pairs(ROLE[obs.class] or {}) do
+    if not listed[name] and obs.level >= (ROLE_LEVEL[name] or 1) then
+      if type(m.untaught) ~= "table" then m.untaught = {} end
+      m.untaught[name] = true
+    end
+  end
   local function knows(name) return known[name] end
   for _, s in ipairs(list.spells) do
     if not s.name then local f = wb.spell(s.spell) s.name = f and f.name end
@@ -1018,10 +1071,10 @@ local function take_lesson(obs, job, unit)
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
       -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
-      local floor = role and obs.level * obs.level or order.floor(obs.class, s, obs.level)
+      local floor = role and (SHARED[s.name] and 0 or obs.level * obs.level) or order.floor(obs.class, s, obs.level)
       if worthy or s.cost <= obs.money - floor then
         open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = order.merit(s.spell),
-                            key = role and -1 or order.key(obs.class, s, true), floor = floor, role = role }
+                            key = role and role - 10 or order.key(obs.class, s, true), floor = floor, role = role }
       else
         later = true
       end
