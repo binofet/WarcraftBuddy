@@ -1930,6 +1930,7 @@ local function lead_fight(obs, foes)
       if s and s.before then
         local won = memory.won
         if not won or won.guid ~= u.guid or obs.tick < won.last or obs.tick - won.last > 120 then won = { guid = u.guid, n = 0, last = obs.tick } memory.won = won end
+        if u.target == obs.guid and brace(obs) then won.last = obs.tick return end
         if won.n < 16 then
           if u.distance < 7 then won.n = won.n + 1 end
           won.last, memory.since = obs.tick, obs.tick
@@ -2792,9 +2793,41 @@ end
 
 -- ---------------------------------------------------------- entry points
 
+-- We are shown the nearest twenty-four, our own forty and their pets among
+-- them: with a dozen whelps about, a boss 32 yards off was shown to hardly
+-- anyone, and lost a hundredth in eighty seconds (23:05). Every enemy that is
+-- left out is put in.
+local function whole_sight(obs)
+  if not wb.foes or obs.map ~= here.map then return end
+  local seen = {}
+  memory.names = memory.names or {}
+  for _, u in ipairs(obs.units) do
+    seen[u.guid] = true
+    if u.name and u.entry and not u.is_player then memory.names[u.entry] = u.name end
+  end
+  local n = 0
+  for _, u in ipairs(wb.foes(60) or {}) do
+    if not seen[u.guid] and not u.is_player and not u.dead and u.hostile and (u.entry or 0) ~= 0 then
+      u.name = memory.names[u.entry]
+      u.moving, u.unit_flags, u.npc_flags, u.dynamic_flags, u.power, u.max_power = false, 0, 0, 0, 0, 0
+      u.targeting_me = u.target == obs.guid
+      if u.casting_spell == 0 then u.casting_spell = nil end
+      local b = math.atan2(u.y - obs.y, u.x - obs.x) - (obs.facing or 0)
+      u.bearing = math.atan2(math.sin(b), math.cos(b))
+      obs.units[#obs.units + 1] = u
+      n = n + 1
+    end
+  end
+  if n > (memory.unseen or 0) then
+    memory.unseen = n
+    wb.log(string.format("SIGHT %d enemies beyond the twenty-four shown", n))
+  end
+end
+
 function decide(obs)
   if not role then return end
   memory.now, memory.now_tick = obs.time, obs.tick
+  whole_sight(obs)
   if combat.rolls then combat.rolls(obs) end
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil

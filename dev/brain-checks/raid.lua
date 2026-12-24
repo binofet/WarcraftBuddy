@@ -1502,6 +1502,31 @@ do
   expect(not rains(3, "Malsyn", "Volley", true), "but not with a Hatcher among them")
 end
 
+-- He stands beyond the twenty-four we are shown: he is shot at all the same.
+do
+  local function shot(with)
+    follower("Malsyn", 3, { "Steady Shot", "Arcane Shot" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malsyn" } }
+    did = {}
+    rawset(wb, "foes", with and function()
+      return { { guid = "broodlord", target = "g1", entry = 12017, health = 300000, max_health = 400000, casting_spell = 0,
+                 x = -7602, y = -1045, z = 449, distance = 33, is_player = false, dead = false, in_combat = true, hostile = true } }
+    end or nil)
+    local named
+    for tick = 1, 120 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7606 -1047 449 broodlord -7606 -1047 449 -7632 -1066 449 g1 maldan=broodlord")
+      decide(look(tick, 3, { map = 469, in_combat = true, x = -7629, y = -1064, z = 449, units = {} }))
+    end
+    rawset(wb, "foes", nil)
+    for _, d in ipairs(did) do for i = 1, 3 do if d[i] == "broodlord" then named = d.what end end end
+    return named
+  end
+  expect(not shot(false), "not shown to us, nothing is done")
+  expect(shot(true), "an enemy beyond the twenty-four is fought", tostring(shot(true)))
+end
+
 -- A tank with a Hatcher at it does not leave it for a loose whelp far ahead, though both are its.
 do
   follower("Vendan", 1, { "Defensive Stance", "Devastate", "Taunt" })
