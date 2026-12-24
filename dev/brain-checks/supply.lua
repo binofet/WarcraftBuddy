@@ -141,6 +141,21 @@ local poor = person("Poor", 1, {}, 500)
 for _ = 1, 10 do clock = clock + 1 sell() as(poor, function(s) s.want(obs(poor), { mana = 10 }) end) end
 expect(#wires == 0, "nor one that a fifth of the purse does not bear", #wires)
 
+-- Among 1753 characters, asked only every ten seconds (a resident): ordered within five minutes.
+do
+  local far = person("Far", 1, {}, 50000)
+  far.wb.kept_list = function() local l = {} for i = 1, 1752 do l[i] = "somebody" .. i end l[1753] = "brewer" return l end
+  local asked
+  for i = 1, 30 do
+    clock = clock + 10
+    sell()
+    as(far, function(s) s.want(obs(far), { mana = 10 }) end)
+    if #wires > 0 then asked = asked or i end
+  end
+  expect(asked, "one seller among 1753, asked every ten seconds: found", asked)
+  wires = {}
+end
+
 buyer.memory.supply.orders, buyer.bag, buyer.memory.supply.refused = {}, {}, {}
 clock = clock + 1
 as(buyer, function(s) for _ = 1, 10 do s.want(obs(buyer), { mana = 10, keep = buyer.money - 100 }) end end)
