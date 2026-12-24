@@ -1,0 +1,77 @@
+-- raid/ruins.lua: out of the sand trap, the mana burned away, the eggs broken
+-- beside him who runs, the crystals used one after another. Against a stand-in.
+local inc, bad = {}, 0
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local none, auras, pressed, used, spells = function() end, {}, nil, nil, {}
+wb = setmetatable({ auras = function(g) return auras[g] or {} end, use_object = function(g) used = g return true end, spawns = function() return {} end },
+  { __index = function() return none end })
+inc["dungeon/camp"] = { known = function(n) return spells[n] end, press = function(_, n, g) pressed = n .. " " .. g return true end }
+local mates = {}
+inc["raid/allies"] = { list = function() return mates end, find = function(_, g) for _, m in ipairs(mates) do if m.guid == g then return m end end end }
+local ruins = include("raid/ruins")
+local went, struck, stood, said
+local function how(role, holds) went, struck, stood, said, used, pressed = nil, nil, nil, nil, nil, nil
+  return { me = "ventok", role = role, holds = holds, go = function(p) went = p end, stand = function() stood = true end, say = function(t) said = t end,
+           strike = function(u) struck = u.guid end, alive = function(n) return n == "ventok" end } end
+local function look(tick, x, more)
+  local o = { tick = tick, guid = "me", class = 4, x = x, y = 0, z = 0, power = 900, max_power = 1000, units = {}, objects = {}, moving = false }
+  for k, v in pairs(more or {}) do o[k] = v end
+  return o
+end
+local function him(x, more)
+  local u = { guid = "boss", x = x, y = 0, z = 0, health = 900, max_health = 1000, distance = 30, power = 0, max_power = 0, target = "tank" }
+  for k, v in pairs(more or {}) do u[k] = v end
+  return u
+end
+local function gap(p, x, y) return p and math.sqrt((p.x - x) ^ 2 + (p.y - (y or 0)) ^ 2) or 0 end
+
+memory = {}
+local o = look(1, 0, { objects = { { guid = "t", entry = 180647, x = 2, y = 0, z = 0, distance = 2 } } })
+expect(ruins.run(o, {}, him(30), { ruins = "trap" }, how("damage")) and gap(went, 2) >= 10, "out of a sand trap, ten yards and more", gap(went, 2))
+expect(not ruins.run(o, {}, him(30), { ruins = "trap" }, how("tank", true)), "his tank stays")
+expect(not ruins.run(look(2, 0), {}, him(30), { ruins = "trap" }, how("damage")), "no trap, no step")
+
+spells = { ["Drain Mana"] = 1, ["Mana Burn"] = 2 }
+expect(ruins.run(look(3, 0, { class = 9 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("damage")) and pressed == "Drain Mana boss", "a warlock drains him", pressed)
+expect(not ruins.run(look(4, 0, { class = 9 }), {}, him(20, { distance = 20, power = 20, max_power = 1000 }), { ruins = "mana" }, how("damage")), "not when he has none")
+mates = { { guid = "tank", x = 20, y = 0, health = 500, max_health = 1000 } }
+expect(not ruins.run(look(5, 0, { class = 5 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")), "a priest heals first", pressed)
+mates[1].health = 1000
+expect(ruins.run(look(6, 0, { class = 5 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")) and pressed == "Mana Burn boss", "and burns when all are well", pressed)
+
+local function egg(g, x, hp) return { guid = g, entry = 15514, x = x, y = 0, z = 0, health = hp or 1000, max_health = 1000, distance = 20 } end
+memory = {}
+local near, far = egg("near", 40), egg("far", -80)
+ruins.run(look(1, 0, { units = { near, far } }), {}, him(-30, { target = "me" }), { ruins = "eggs" }, how("damage"))
+expect(memory.egg == "near" and went and went.x > 40, "he is after us: past the egg he is not nearer to", tostring(memory.egg) .. " " .. tostring(went and went.x))
+ruins.run(look(2, 48, { units = { near, far, egg("next", 100) } }), {}, him(42, { target = "me", distance = 6 }), { ruins = "eggs" }, how("damage"))
+expect(memory.egg == "next", "when he has come to it, on to the next", memory.egg)
+memory, mates = {}, { { guid = "runner", x = 45, y = 0 } }
+expect(ruins.run(look(3, 20, { units = { near, far } }), {}, him(0, { target = "runner" }), { ruins = "eggs" }, how("damage")) and struck == "near", "the others wear the egg down beforehand", struck)
+near.health = 250
+expect(ruins.run(look(4, 20, { units = { near, far } }), {}, him(0, { target = "runner" }), { ruins = "eggs" }, how("damage")) and not struck, "and leave the rest of it until he is there", struck)
+expect(ruins.run(look(5, 20, { units = { near, far } }), {}, him(33, { target = "runner" }), { ruins = "eggs" }, how("damage")) and struck == "near", "then it is broken", struck)
+expect(not ruins.run(look(6, 20, { units = { near } }), {}, him(33, { target = "runner", health = 190 }), { ruins = "eggs" }, how("damage")), "at a fifth he is fought")
+expect(not ruins.run(look(7, 20, { units = { near } }), {}, him(33, { target = "runner" }), { ruins = "eggs" }, how("healer")), "healers heal")
+
+local stop = { ruins = "crystals", runners = { "paxbel", "ventok" } }
+local function crystal(g, x, d) return { guid = g, entry = 180619, x = x, y = 0, z = 0, distance = d } end
+memory = {}
+ruins.run(look(1, 0, { objects = { crystal("a", 40, 40), crystal("b", 90, 90) } }), {}, him(30), stop, how("damage"))
+expect(went and went.x == 40 and not used, "the runner goes to the crystal nearest to him", went and went.x)
+ruins.run(look(2, 39, { objects = { crystal("a", 40, 1) } }), {}, him(10), stop, how("damage"))
+expect(not used, "not used while he is thirty yards off", used)
+ruins.run(look(3, 39, { objects = { crystal("a", 40, 1) } }), {}, him(35), stop, how("damage"))
+expect(used == "a", "used when he is beside it", used)
+auras.boss = { { spell = 25178, remaining = 30 } }
+ruins.run(look(60, 39, { objects = { crystal("a", 40, 1) } }), {}, him(35), stop, how("damage"))
+expect(not used, "not again while he is weak", used)
+memory = {}
+local t = how("tank", true) t.me = "maldan"
+ruins.run(look(4, 5, { class = 1, objects = { crystal("a", 40, 35) } }), {}, him(3, { target = "me", distance = 2 }), stop, t)
+expect(went and went.x > 40, "his tank leads him to the next", went and went.x)
+if bad > 0 then error(bad .. " wrong") end

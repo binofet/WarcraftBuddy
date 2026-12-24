@@ -40,6 +40,7 @@ local gift = include("gift")
 local allies = include("raid/allies")
 local talents = include("talents")
 local water = include("water")
+local ruins = include("raid/ruins")
 local orb = include("raid/orb")
 
 local me = string.lower(wb.name)
@@ -712,7 +713,27 @@ local function brace(obs)
   return false
 end
 local cloud
+-- What a boss of the Ruins asks of each of us (raid/ruins.lua), the leader too.
+function ruins.step(obs, foes, holds)
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.ruins and not u.dead then
+      local have = grouped()
+      return ruins.run(obs, foes, u, s, { me = me, role = role, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
+        go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
+        strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
+        alive = function(name)
+          if name == me then return true end
+          local o = have[name] and allies.find(obs, have[name])
+          return have[name] ~= nil and not (o and (o.dead or o.ghost))
+        end })
+    end
+  end
+  return false
+end
+
 local function hold(obs, foes, holds, tanks)
+  if ruins.step(obs, foes, holds) then return true end
   if cloud(obs, foes) then return true end
   if hold_aside(obs, foes, holds) then return true end
   local mine
@@ -1973,6 +1994,7 @@ local function fight(obs, foes, orders)
       break
     end
   end
+  if ruins.step(obs, foes, orders.holds) then return true end
   -- What we alone can see is ours (Jin'do's shades): nobody else can strike it.
   if role ~= "healer" and not (memory.orders and memory.orders.holds and next(memory.orders.holds) and role == "tank") then
     local shade

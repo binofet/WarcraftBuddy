@@ -159,7 +159,7 @@ M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
 -- A voice, not an enemy (Nefarian's Troops); the trolls in Jin'do's pit, back every twenty seconds.
-M.never = { [14459] = true, [14826] = true }
+M.never = { [15514] = true, [14459] = true, [14826] = true }
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -343,23 +343,25 @@ M.instances = {
     outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8393.0, y = 1490.0, z = 31.8 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {
+      -- raid/ruins.lua does what each `ruins` names. None of it seen in play yet (24 Dec 2026).
       -- Sand traps under one of us, five seconds before they burst. Enraged from 30%.
-      { boss = 15348, name = "Kurinnaxx", still = true, x = -8822.2, y = 1625.8, z = 19.8 },
-      -- Seven officers with their men, one lot after another, then he. They begin when Lieutenant
-      -- General Andorov (15471), who comes once Kurinnaxx is dead, is spoken to. NOT BUILT: speaking to
-      -- him. His Thundercrash takes half of everyone's health, and all anger is forgotten.
+      { boss = 15348, name = "Kurinnaxx", still = true, ruins = "trap", x = -8822.2, y = 1625.8, z = 19.8 },
+      -- Seven officers with their men, one lot after another, then he. Whichever lot is met calls
+      -- the next when it is dead, or after two minutes: Lieutenant General Andorov (15471) need not be
+      -- spoken to. His Thundercrash takes half of everyone's health, and all anger is forgotten.
       { boss = 15341, name = "General Rajaxx", x = -9129.7, y = 1602.5, z = 26.5 },
-      -- Drinks our mana; when his is full, he bursts. Stone after 90 seconds, with three Mana Fiends:
-      -- they dead, he wakes. NOT BUILT: draining him.
-      { boss = 15340, name = "Moam", still = true, x = -8845.5, y = 2260.1, z = 21.5 },
-      -- Runs after one of us, faster and faster. An egg (15514) broken beside him takes 7% of his
-      -- health, until 20%. NOT BUILT: leading him to the eggs. As he is he cannot be fought in earnest.
-      { boss = 15370, name = "Buru the Gorger", x = -9236.0, y = 1234.1, z = -63.7 },
+      -- Drinks our mana from nothing; when his is full, he bursts. Stone every 90 seconds, with three
+      -- Mana Fiends: they dead, he wakes. Mana Burn and Drain Mana hold it down.
+      { boss = 15340, name = "Moam", still = true, ruins = "mana", x = -8845.5, y = 2260.1, z = 21.5 },
+      -- Runs after one of us, faster and faster. An egg (15514) broken beside him by us takes 7% of
+      -- his health, until 20%: then his shell is off and he is fought like any other.
+      { boss = 15370, name = "Buru the Gorger", still = true, ruins = "eggs", x = -9236.0, y = 1234.1, z = -63.7 },
       -- In the air until 70%: only bows and spells reach. Then all anger is forgotten.
       { boss = 15369, name = "Ayamiss the Hunter", x = -9719.6, y = 1514.8, z = 27.6 },
       -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
-      -- wears off. NOT BUILT: the crystals.
-      { boss = 15339, name = "Ossirian the Unscarred", x = -9502.8, y = 2042.7, z = 105.3 },
+      -- wears off. One of the runners uses them, his tank leads him from one to the next.
+      { boss = 15339, name = "Ossirian the Unscarred", still = true, ruins = "crystals", runners = { "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },
+        stand = { x = -9407.7, y = 1960.2, z = 85.6 }, wait = { x = -9388.4, y = 1940.2, z = 85.6 }, x = -9502.8, y = 2042.7, z = 105.3 },
     },
   },
 }
