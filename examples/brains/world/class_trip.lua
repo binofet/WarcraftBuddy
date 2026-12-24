@@ -153,11 +153,26 @@ function M.step(obs, go)
   s.looked = obs.tick
   if obs.in_combat or obs.dead or obs.ghost or (memory.quest and memory.quest.trip) then return false end
   if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return false end
-  if #(obs.quests or {}) >= 20 or underway(obs, chains) then return false end
+  -- Why no trip, once an hour: each wanted spell known, done, tried, blocked or
+  -- with no giver in reach; or a chain under way, or the log too full.
+  local why = {}
+  local function say()
+    if obs.tick - (s.why_at or -99999) > 14400 then
+      s.why_at = obs.tick
+      wb.log(string.format("class trip: none for the %s now: %s", cls, table.concat(why, ", ")))
+    end
+  end
+  if #(obs.quests or {}) >= 20 then why[1] = "the log full" say() return false end
+  if underway(obs, chains) then why[1] = "a class chain under way" say() return false end
   for _, teach in ipairs(M.WANT[cls] or {}) do
+    if s.done[teach] then why[#why + 1] = teach .. " done"
+    elseif s.taken[teach] then why[#why + 1] = teach .. " taken"
+    elseif s.blocked[teach] and obs.tick < s.blocked[teach] then why[#why + 1] = teach .. " waits on transport"
+    end
     if not s.done[teach] and not s.taken[teach] and not (s.blocked[teach] and obs.tick < s.blocked[teach]) then
       if knows(obs, s, teach) then
         s.done[teach] = true
+        why[#why + 1] = teach .. " known"
       else
         local best, elsewhere = nearest(obs, s, chains, teach)
         if best then
@@ -170,10 +185,13 @@ function M.step(obs, go)
         elseif elsewhere then
           s.blocked[teach] = obs.tick + 14400
           wb.log(string.format("class trip for spell %d: givers only on map %d or too far: not walked (transport)", teach, elsewhere))
+        else
+          why[#why + 1] = teach .. " no giver in reach"
         end
       end
     end
   end
+  if #why > 0 then say() end
   return false
 end
 
