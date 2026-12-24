@@ -56,7 +56,7 @@ do
   local fine = o[1] and o[1].at <= clock and o[1].at > 1000 and o[2] and o[2].at == 900 and l[1].at <= clock
   print(fine and "ok   " or "WRONG", "after a restart of the machine: times ahead count from now, older ones stay", fine and "" or tostring(o[1] and o[1].at))
   if not fine then bad = bad + 1 end
-  clock = clock + 4 * 3600
+  clock = clock + 25 * 3600
   supply.want(obs(), { heal = 5, mana = 5 })
   local open = false
   for _, x in ipairs(memory.supply.orders) do if x.stage == "sent" and x.at < 5000 then open = true end end

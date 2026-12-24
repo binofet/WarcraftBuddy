@@ -241,6 +241,23 @@ local function all_items(obs)
   return held
 end
 
+-- What a piece for sale would do for us: the slot and gain by the rule that
+-- dresses us (improves), and nothing where the bags already hold one for the
+-- same place that is as good. (Four with a Deviate Scale Belt in the bag
+-- ordered a plainer one, 24 Dec.)
+local BODY = { [20] = 5 }              -- a robe goes where a chest piece does
+function M.betters(obs, entry)
+  local slot, gain = improves(obs, entry)
+  if not slot then return nil end
+  local facts = wb.item(entry)
+  local kind, mine = BODY[facts.inventory_type] or facts.inventory_type, value(obs, facts)
+  for _, item in ipairs(all_items(obs)) do
+    local f = carried(item) and wb.item(item.entry)
+    if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and value(obs, f) >= mine then return nil end
+  end
+  return slot, gain
+end
+
 -- Drink below our level by more than this restores too little to count as
 -- stock (Ice Cold Milk at 21): it is drunk, but not counted on.
 local DRINK_BELOW = 15

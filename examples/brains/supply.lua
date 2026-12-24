@@ -34,6 +34,7 @@ local M = {}
 local TICKS = 4
 local HOUR = 3600
 local OPEN = 3 * HOUR               -- seconds an order stays open: residents see their mailbox about once an hour or more
+local POSTED = 24 * HOUR            -- the same once its parcel is on the way: two saw no mailbox for over three hours, 24 Dec
 local ANSWER = 120                  -- seconds to wait for a yes or a no
 local FRESH = 900                   -- seconds: an older price list is of one who is not at work
 local SHARE = 0.2                   -- of the purse, at most, for one order
@@ -262,7 +263,7 @@ function M.want(obs, wants)
   for i = #s.orders, 1, -1 do
     local o = s.orders[i]
     local age = obs.time - o.at
-    if age < 0 or age > OPEN then
+    if age < 0 or age > (o.stage == "sent" and POSTED or OPEN) then
       wb.log(string.format("supply: order of %d %s from %s never came", o.count, name_of(o.entry), o.seller))
       table.remove(s.orders, i) keep(s)
     elseif o.stage == "asked" and age > ANSWER then

@@ -223,12 +223,18 @@ do
   wb.item = function(e) return ({ [1] = { quality = 1, inventory_type = 5, item_level = 12 }, [2] = { quality = 1, inventory_type = 5, item_level = 9 }, [3] = { quality = 2, inventory_type = 20, item_level = 15 } })[e] end
   cb.fits = function(_, f) return f.inventory_type ~= 20 end
   cb.upgrade = function(_, item, plain) return item.entry == 1 and plain == true end
+  local er, dresses = inc.errands, true
+  local real_betters = er.betters
+  er.betters = function() if dresses then return 4, 1 end end
   memory.resident.ordered = nil
   local o = at(6040, INN.x, INN.y, { keeper })
   o.time = 90000
   decide(o)
   expect(gear and gear(1) == 12 and gear(2) == nil and gear(3) == nil,
     "gear(entry): the item level when it fits and is better, nil when no better or not worn by us", gear and tostring(gear(1)) .. " " .. tostring(gear(2)) .. " " .. tostring(gear(3)))
+  dresses = nil
+  expect(gear and gear(1) == nil, "and nil where the rule that dresses us would leave it in the bag", gear and gear(1))
+  er.betters = real_betters
   sup.want, cb.fits, cb.upgrade, wb.item = real_want, real_fits, real_up, real_item
   memory.supply, memory.resident.ordered = nil, nil
 end
