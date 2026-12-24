@@ -1319,6 +1319,18 @@ do
   for tick = 1, 16 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
   m = done("move")
   expect(m and m[1] == v.burn.x and m[2] == v.burn.y, "whoever burns goes to the burning place at once", m and m[1])
+  -- The aura does not reach us, but our greatest health wanes.
+  follower("Maltok", 8, { "Frostbolt" })
+  did = {}
+  local look_was = look
+  for tick = 1, 12 do
+    look = function(a, b, c) c.max_health, c.health = tick < 6 and 4000 or 3000, 2900 return look_was(a, b, c) end
+    turned(tick, "m1", v.wait.x, v.wait.y)
+    if tick == 5 then expect(not done("move"), "whole: it stays") end
+  end
+  look = look_was
+  m = done("move")
+  expect(m and m[1] == v.burn.x and m[2] == v.burn.y, "burning is told by the greatest health as well", m and m[1])
   -- Somebody burns there already: the second place.
   follower("Maltok", 8, { "Frostbolt" })
   did = {}

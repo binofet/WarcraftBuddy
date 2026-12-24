@@ -920,7 +920,7 @@ end
 local SETTLE = 20      -- ticks after the pull: his tank has him and has turned him
 local function settle(obs, boss)      -- the blades come later to some (data.lua, `blades`)
   local s = is_boss(boss.entry)
-  return SETTLE + (s and s.blades and role ~= "tank" and role ~= "healer" and MELEE[obs.class] and s.blades or 0)
+  return (s and s.from and SETTLE / 2 or SETTLE) + (s and s.blades and role ~= "tank" and role ~= "healer" and MELEE[obs.class] and s.blades or 0)
 end
 local function place(obs, boss, orders)
   local s = memory.place
@@ -1034,6 +1034,21 @@ end
 
 -- Out of a boss's burst, and with a bomb on us away from everybody: before
 -- anything else, tank or healer. A way that is closed: another after two seconds.
+-- Whether we burn: by the aura, or by our greatest health, of which it takes a
+-- twentieth each second. One who burned stood among six and all died (17:47).
+local function burns(obs)
+  local seen = false
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do seen = seen or data.bomb[a.spell] ~= nil end
+  local h = memory.hale
+  if not h or obs.tick < h.seen or obs.tick - h.seen > 40 then h = { most = obs.max_health } memory.hale = h end
+  h.seen, h.most = obs.tick, math.max(h.most, obs.max_health)
+  local wanes = role ~= "tank" and obs.max_health < h.most * 0.82
+  if (seen or wanes) and not h.told then
+    h.told = true
+    wb.log(string.format("BURNS: by the aura %s, greatest health %d of %d, at %.0f %.0f", tostring(seen), obs.max_health, h.most, obs.x, obs.y))
+  end
+  return seen or wanes
+end
 -- Where one goes who burns: the first place, or the second when somebody stands at the first.
 local function burn_place(obs, s)
   if memory.burn_to and memory.burning_off then return memory.burn_to end
@@ -1052,23 +1067,21 @@ local function clear_off(obs, foes)
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
     if s and s.burn then
-      for _, a in ipairs(wb.auras(obs.guid) or {}) do
-        if data.bomb[a.spell] then
-          if role == "tank" and u.target == obs.guid then return false end      -- he comes along with his tank: stay
-          local to = burn_place(obs, s)
-          memory.burn_to = to
-          if near(obs, to, 5) then
-            if memory.burning_off then memory.burning_off = nil stand(obs) end
-            return false
-          end
-          if not near(obs, to, 9) or memory.burning_off then
-            if not memory.burning_off then count("cleared_off") end
-            memory.burning_off = true
-            go(obs, to)
-            return true
-          end
+      if burns(obs) then
+        if role == "tank" and u.target == obs.guid then return false end      -- he comes along with his tank: stay
+        local to = burn_place(obs, s)
+        memory.burn_to = to
+        if near(obs, to, 5) then
+          if memory.burning_off then memory.burning_off = nil stand(obs) end
           return false
         end
+        if not near(obs, to, 9) or memory.burning_off then
+          if not memory.burning_off then count("cleared_off") end
+          memory.burning_off = true
+          go(obs, to)
+          return true
+        end
+        return false
       end
       memory.burning_off, memory.burn_to = nil, nil
       return false

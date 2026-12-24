@@ -202,7 +202,7 @@ M.instances = {
         burn = { x = -7470.0, y = -1000.0, z = 408.8 }, burn2 = { x = -7466.0, y = -1028.0, z = 408.8 },
         -- His first Cleave comes ten seconds after he is met, just as the blades ran past his tank: three dead of
         -- it in each of three tries. They come after it.
-        blades = 22 },
+        blades = 32 },
     },
   },
 }
