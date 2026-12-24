@@ -39,6 +39,14 @@ local function joined() return table.concat(calls, ", ") end
 local camp = world({})
 for t = 1, 12 do camp.trade(o(t, 0, 90, { VENDOR })) end
 expect(joined():find("sell g1", 1, true) and not joined():find("repair", 1, true), "bags full, a vendor beside us: sold there, not mended", joined())
+-- 1b. The vendor 44 yards off (Kharanos: Kreg Bilmn 33, Golorn 44): walked to; at 70, not.
+camp = world({})
+local far = { guid = "v2", entry = 1247, hostile = false, dead = false, distance = 44, npc_flags = 128 + 1 }
+camp.trade(o(1, 0, 90, { far }))
+expect(joined():find("approach v2", 1, true), "bags full, a vendor 44 yards off: walked to", joined())
+camp = world({})
+far.distance = 70
+expect(not camp.trade(o(1, 0, 90, { far })), "bags full, a vendor 70 yards off: not", joined())
 -- 2. A smith beside us: sold and mended, as before.
 camp = world({ { entry = 26752 } })
 for t = 1, 80 do camp.trade(o(t, 0, 50, { SMITH })) end

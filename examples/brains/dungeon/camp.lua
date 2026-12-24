@@ -474,11 +474,13 @@ function M.trade(obs)
   -- Bags full and no smith in reach: what is sold goes to any vendor in
   -- sight, whatever the phase; nothing mended there (Thrall, 2026-12-24
   -- 12:20: Degmir, 73 items and no free slot, a goods vendor 7 yards off).
+  -- Up to 60 yards (Thrall, 12:30: Kharanos's nearest vendors stood 33-44
+  -- yards from where the party waited, just outside 30).
   local sell_only = false
   if not smith and type(obs.free_slots) == "number" and obs.free_slots < 2 and goods(obs) ~= nil then
     for _, unit in ipairs(obs.units) do
       local f = tonumber(unit.npc_flags) or 0
-      if not unit.hostile and not unit.dead and not unit.is_player and unit.distance < 30 and math.floor(f / 128) % 2 == 1 and
+      if not unit.hostile and not unit.dead and not unit.is_player and unit.distance < 60 and math.floor(f / 128) % 2 == 1 and
          (not smith or unit.distance < smith.distance) then smith, sell_only = unit, true end
     end
   end
