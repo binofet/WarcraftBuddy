@@ -2989,6 +2989,16 @@ do
     door = door or memory.phase == "door"
   end
   expect(not door and moved == 0, "hold far inside: stays there", tostring(memory.phase) .. " " .. moved)
+  local fought
+  for tick = 61, 90 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -500 -180 100 100 0 0 g" .. i .. " 90") end
+    local o = look(tick, 1, { x = 1000, y = -500, z = -180, in_combat = true })
+    o.units = { foe(3, o.guid, 60000) }
+    decide(o)
+    door, fought = door or memory.phase == "door", fought or memory.phase == "fight"
+  end
+  expect(not door and fought, "a passing pack is fought there, nobody sent to the door", memory.phase)
 end
 
 -- Venoxis: a shooter in range and out of his reach stays and shoots.

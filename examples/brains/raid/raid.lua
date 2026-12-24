@@ -2760,7 +2760,9 @@ local function lead_inside(obs, foes)
   -- Before a try begins all gather at the way in, not at the leader: raised
   -- beside the boss, it drew seventeen through the imps one by one (11:52).
   local home = field.gap(obs, arrival(obs)) < 60 and math.abs((obs.z or arrival(obs).z) - arrival(obs).z) < 20
-  if #foes > 0 and not memory.begun and not home then
+  -- On hold far in, a passing pack is fought where we stand. "door" sent all home at each
+  -- one: two healers walked off through the crocolisks alone (24 Dec 13:19 to 13:39).
+  if #foes > 0 and not memory.begun and not home and not memory.on_hold then
     set_phase(obs, "door")
     -- Awake but not at us: let him be, he goes home.
     for _, u in ipairs(foes) do if is_boss(u.entry) and u.target ~= obs.guid then return stand(obs) end end
