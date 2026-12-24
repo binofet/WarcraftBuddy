@@ -1865,6 +1865,12 @@ local function lead_fight(obs, foes)
         if memory.home_to then return go(obs, s.wait) end
         stand(obs)
       end
+    elseif memory.home_to then
+      -- A big one is at us: the walk there is over as well. Not called off, it
+      -- took our tank 18 yards on with four Hatchers behind him (23:31).
+      memory.home_to = nil
+      memory.anchor, memory.behind = { x = obs.x, y = obs.y, z = obs.z }, field.back(obs, RANGED_BACK) or { x = obs.x, y = obs.y, z = obs.z }
+      stand(obs)
     end
   end
   -- One who stays where he is: the tank goes up to him and the raid stands
