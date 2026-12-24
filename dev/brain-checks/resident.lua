@@ -96,6 +96,55 @@ for tick = 261, 300 do
 end
 expect(#takes == 1 and memory.resident.post.due == false, "an empty inbox ends the visit", memory.resident.post.due)
 
+-- A parcel with a charge (supply.lua): taken only when it answers an order of
+-- ours and the purse can pay; supply.taken told once the take is done.
+do
+  local sup = inc.supply
+  local real_ours, real_taken = sup.ours, sup.taken
+  local told = {}
+  sup.ours = function(m) if m.id == 21 or m.id == 23 then return { entry = 858 }, 5 end end
+  sup.taken = function(_, m) told[#told + 1] = m.id end
+  local function round(list, money, from)
+    takes, mails, errs = {}, list, {}
+    memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending, memory.resident.post.skip = true, false, nil, {}
+    for tick = from, from + 40 do
+      if lists >= 1 then errs[1] = { id = 70 + lists, kind = "mail_list", stage = "done", code = 0, age = 0 } end
+      if #takes >= 1 then errs[2] = { id = 90 + #takes, kind = "mail_take", stage = "done", code = 0, age = 0 } mails = {} end
+      local o = at(tick, box.x, box.y, { keeper }, errs)
+      o.objects, o.money = { box }, money
+      decide(o)
+    end
+  end
+  round({ { id = 21, money = 0, cod = 400, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3001)
+  expect(#takes == 1 and takes[1] == 21 and told[1] == 21, "a parcel that answers our order, the purse able: taken, and supply told", #takes .. " " .. tostring(told[1]))
+  told = {}
+  round({ { id = 22, money = 0, cod = 400, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3101)
+  expect(#takes == 0 and #told == 0, "a charge that answers no order of ours: left", #takes)
+  round({ { id = 23, money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3201)
+  expect(#takes == 0 and #told == 0, "our order's parcel, the purse short of the charge: left", #takes)
+  sup.ours, sup.taken = real_ours, real_taken
+  memory.resident.post.due = false
+end
+
+-- One new order an hour, at most, whatever supply.lua would send.
+do
+  local sup = inc.supply
+  local real_want, asks = sup.want, 0
+  sup.want = function() asks = asks + 1 memory.supply = memory.supply or { orders = {} } table.insert(memory.supply.orders, { kind = "heal" }) end
+  memory.resident.ordered = nil
+  for i = 0, 9 do
+    local o = at(4000 + 40 * i, INN.x, INN.y, { keeper })
+    o.time = 20000 + 10 * i
+    decide(o)
+  end
+  local o = at(4400, INN.x, INN.y, { keeper })
+  o.time = 20000 + 3700
+  decide(o)
+  sup.want = real_want
+  memory.supply = nil
+  expect(asks == 2, "in town every ten seconds, but one order an hour", asks)
+end
+
 -- Resurrection Sickness near the inn (within 400 yd): it walks home, not a stand at the graveyard.
 local SICK = { { spell = 15007 } }
 local errand_calls = 0

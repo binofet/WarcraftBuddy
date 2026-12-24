@@ -19,6 +19,7 @@ local class = include("class")
 local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
+local supply = include("supply")
 local rally = include("rally")
 local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
@@ -336,7 +337,9 @@ local function post(obs, inn)
       p.listed = e and e.stage == "done"
       if not p.listed then p.due, p.wait = false, obs.tick + 480 return false end
     else
-      if not (e and e.stage == "done") then p.skip[p.taking] = (p.skip[p.taking] or 0) + 1 end
+      if not (e and e.stage == "done") then p.skip[p.taking] = (p.skip[p.taking] or 0) + 1
+      elseif p.parcel then supply.taken(obs, p.parcel) end
+      p.parcel = nil
       p.listed = false                               -- Whatever came of it, see the inbox again.
     end
   end
@@ -357,10 +360,13 @@ local function post(obs, inn)
   -- The next mail worth taking: money or things, no charge, room for the things, not refused twice.
   for _, m in ipairs(wb.mail() or {}) do
     local things = #(m.items or {})
-    if (m.money > 0 or things > 0) and m.cod == 0 and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
+    -- A charge only for a parcel that answers an order of ours (supply.lua:
+    -- sender, thing, count, no dearer than agreed) and that the purse can pay.
+    local paid = m.cod == 0 or (supply.ours(m) ~= nil and m.cod <= (obs.money or 0))
+    if (m.money > 0 or things > 0) and paid and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
       local ok, id = wb.mail_take(p.box.guid, m.id)
       if not ok then wb.log("resident: mail take refused: " .. tostring(id)) p.due = false return false end
-      p.takes, p.taking = p.takes + 1, m.id
+      p.takes, p.taking, p.parcel = p.takes + 1, m.id, m.cod > 0 and m or nil
       p.pending = { id = id, at = obs.tick, what = string.format("take %d (%s, %d c, %d things)", m.id, m.subject or "", m.money, things) }
       return true
     end
@@ -582,6 +588,20 @@ local function steps(obs)
   if answering then return "answering" end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   if inn and settle(obs, inn) then return "settle" end
+  -- Potions by order from our artisans (supply.lua, Malfurion): looked at in
+  -- town every ten seconds; it never takes the tick. Kept back: the repair and
+  -- the next lesson, where errands can say.
+  -- At most one new order an hour each (Thrall: 90 Alliance residents could
+  -- otherwise ask one artisan faster than his stock); an open order and a no
+  -- are supply.lua's own limits besides.
+  local r = store()
+  if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
+     not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
+    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
+    supply.want(obs, { heal = 5, mana = 5, keep = keep })
+    if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
+  end
   if inn and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn) then return "convalesce" end
   if inn and not store().home_done then
@@ -658,6 +678,7 @@ function on_message(peer, text)
   if rally.heard(peer, text) then return end
   if watch.heard(peer, text) then return end
   if include("water").heard(peer, text) then return end
+  if supply.heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end
