@@ -179,7 +179,7 @@ struct ObsUnit {            // 152 bytes
   uint8_t race;
   uint8_t targeting_me;
   uint8_t in_party;
-  uint8_t quest_status;     // 0 none 5 unfinished quest of ours 8 quest on offer 10 will pay out
+  uint8_t quest_status;     // 0 none 2 low-level quest on offer 5 unfinished quest of ours 8 quest on offer 10 will pay out
   uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
   uint8_t pad[6];
   ObsAura auras[kUnitAuraSlots];
