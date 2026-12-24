@@ -2822,6 +2822,39 @@ static void test_sight() {
   rmdir(dir.c_str());
 }
 
+// wb.path starts where we stand, wb.path_from where the policy says; both answer alike.
+static void test_path_from() {
+  using namespace brain;
+  std::string dir = "/tmp/wb-selftest-path-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) local a = wb.path(5, 6, 7) assert(a.points[1][1] == 1 and a.length == 10 and not a.partial) "
+             "local b = wb.path_from(2, 3, 4, 5, 6, 7) assert(b.points[1][1] == 2 and b.points[2][3] == 7 and b.partial) "
+             "local no, why = wb.path_from(9, 9, 9, 5, 6, 7) assert(no == nil and why == 'planning') "
+             "assert(not pcall(wb.path_from, 1, 2, 3)) wb.cast(116, 'f130000123000001', 1) end");
+  BookView book;
+  book.path = [&](const Vec3* from, const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
+    if (from && from->x == 9) { *why = "planning"; return false; }
+    *points = {from ? *from : Vec3{1, 1, 1}, goal};
+    *length = 10, *partial = from != nullptr;
+    return true;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o{};
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
 static void test_recorder(const char* keep = nullptr) {
   using namespace brain;
   const uint64_t me = 7, wolf = 0xF130000123000001ull, pet = 0xF140000123000009ull;
@@ -3209,6 +3242,7 @@ int main() {
   test_spell_data();
   test_transports();
   test_spectator();
+  test_path_from();
   test_recorder();
   test_advice();
   test_nav();

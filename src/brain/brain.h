@@ -155,7 +155,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint32_t(uint32_t)> button;                // Action-bar slot 0-143: id | type << 24; 0 empty.              // That faction template is an enemy of ours.
   std::function<std::pair<uint32_t, uint32_t>()> xp;     // Experience now, and what the next level takes.
   std::function<void(const std::vector<std::array<float, 3>>&)> avoid;   // x, y, radius: routes go round these.
-  std::function<bool(const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
+  // From a point (nullptr: from where we stand) to a goal on this map.
+  std::function<bool(const Vec3* from, const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
   std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;

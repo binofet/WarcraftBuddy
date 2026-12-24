@@ -1558,29 +1558,32 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
         avoid_.push_back({circles[i][0], circles[i][1], std::min(circles[i][2], 300.0f)});
   };
   // 1 with the route, 0 with *why ("planning" while the planner works), for a goal on this map.
-  book_view_.path = [this](const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
+  // Routes from a given point have a slot of their own, so asking for one does not end the other.
+  book_view_.path = [this](const Vec3* from, const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
     if (!mover_.placed() || config_.nav_dir.empty()) { *why = "no navigation data"; return false; }
-    bool same = distance(goal, probe_.goal) < 1.0f && (probe_.ready || probe_.ticket);
+    Probe& probe = from ? probe_from_ : probe_;
+    bool same = distance(goal, probe.goal) < 1.0f && (!from || distance(*from, probe.from) < 1.0f) && (probe.ready || probe.ticket);
     if (!same) {
-      if (probe_.ticket) Router::get().cancel(probe_.ticket);
-      probe_ = Probe{};
-      probe_.goal = goal;
-      probe_.ticket = Router::get().plan(
-          loop_, config_.nav_dir, self_.map, mover_.position(), goal,
-          [this](bool ok, NavMap::Path& path, const std::string& failure, uint64_t) {
-            probe_.ticket = 0;
-            probe_.ready = true;
-            probe_.ok = ok;
-            probe_.path = std::move(path);
-            probe_.error = failure;
+      if (probe.ticket) Router::get().cancel(probe.ticket);
+      probe = Probe{};
+      probe.goal = goal;
+      if (from) probe.from = *from;
+      probe.ticket = Router::get().plan(
+          loop_, config_.nav_dir, self_.map, from ? *from : mover_.position(), goal,
+          [&probe](bool ok, NavMap::Path& path, const std::string& failure, uint64_t) {
+            probe.ticket = 0;
+            probe.ready = true;
+            probe.ok = ok;
+            probe.path = std::move(path);
+            probe.error = failure;
           },
           1000, 0, avoid_);
     }
-    if (!probe_.ready) { *why = "planning"; return false; }
-    bool ok = probe_.ok;
-    if (ok) { *points = probe_.path.points; *length = probe_.path.length; *partial = probe_.path.partial; }
-    else *why = probe_.error;
-    probe_.ready = false;   // Asked again, it is planned again from where we stand then.
+    if (!probe.ready) { *why = "planning"; return false; }
+    bool ok = probe.ok;
+    if (ok) { *points = probe.path.points; *length = probe.path.length; *partial = probe.path.partial; }
+    else *why = probe.error;
+    probe.ready = false;   // Asked again, it is planned again from where we stand then.
     return ok;
   };
   caster_.data_cooldown_ms = [this](uint32_t spell) -> uint32_t {
