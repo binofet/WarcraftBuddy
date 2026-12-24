@@ -17,6 +17,7 @@ local GROUP = {
   [8] = { "Arcane Brilliance", "Arcane Intellect", mana = true },
 }
 local KINGS, MIGHT, WISDOM = "Greater Blessing of Kings", "Greater Blessing of Might", "Greater Blessing of Wisdom"
+local PLAIN = { [KINGS] = "Blessing of Kings", [MIGHT] = "Blessing of Might", [WISDOM] = "Blessing of Wisdom" }
 local BLOWS = { [1] = true, [3] = true, [4] = true }      -- warriors, hunters, rogues
 local FLASKS = { { 13510, "Flask of the Titans" }, { 13511, "Distilled Wisdom" } }
 local FIRE, HEALTH, MANA, STONE = { 13457, "Fire Protection" }, 13446, 13444, { 13455, "Greater Stoneshield" }
@@ -52,11 +53,18 @@ local function wanted(obs, m)
     return camp.known(g[1]) and g[1] or g[2]
   end
   if obs.class ~= 2 then return nil end
+  -- Without a symbol left the plain one, which needs none: five stood without
+  -- Kings and the raid waited four minutes at the door (24 Dec 12:14).
+  local function mine(name)
+    if has(m.guid, name, PLAIN[name]) then return nil end
+    local _, left = M.low(obs)
+    return left == 0 and camp.known(PLAIN[name]) and PLAIN[name] or name
+  end
   local place = 0
   for i, n in ipairs(M.paladins) do if n == string.lower(wb.name) then place = i end end
-  if place == 1 then return not has(m.guid, KINGS) and KINGS or nil end
-  if place == 2 and BLOWS[class_of(m)] then return not has(m.guid, MIGHT, "Battle Shout") and MIGHT or nil end
-  if place == 3 and not BLOWS[class_of(m)] then return not has(m.guid, WISDOM) and WISDOM or nil end
+  if place == 1 then return mine(KINGS) end
+  if place == 2 and BLOWS[class_of(m)] then return not has(m.guid, "Battle Shout") and mine(MIGHT) or nil end
+  if place == 3 and not BLOWS[class_of(m)] then return mine(WISDOM) end
 end
 
 -- Which casts were refused, and why: once a minute each, in the log.
@@ -219,7 +227,8 @@ local function lacks(obs, list)
     local f = has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude")
     local g = has(m.guid, "Gift of the Wild", "Mark of the Wild")
     local b
-    if kings then b = has(m.guid, KINGS) else b = has(m.guid, KINGS, MIGHT, WISDOM) end
+    if kings then b = has(m.guid, KINGS, PLAIN[KINGS])
+    else b = has(m.guid, KINGS, MIGHT, WISDOM, PLAIN[KINGS], PLAIN[MIGHT], PLAIN[WISDOM]) end
     if not f then n.fortitude = n.fortitude + 1 end
     if not g then n.gift = n.gift + 1 end
     if not b then n.blessing = n.blessing + 1 end
