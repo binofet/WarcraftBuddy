@@ -358,4 +358,30 @@ do
   memory, wb.items, wb.spell, wb.use_item, wb.name, wb.item = was, items, spell, use, name, item
 end
 
+-- One who leads the group itself has nobody's name to look up: the kept leader is still read, and said.
+do
+  local was, kept, n = memory, wb.kept, #said
+  wb.kept, memory = function() return { leader = "stonehoof" } end, {}
+  decide(obs(4000, {}, {}))
+  local heard = false
+  for i = n + 1, #said do if said[i] == "leader: stonehoof (kept)" then heard = true end end
+  expect(memory.leader == "stonehoof" and heard, "leading the group ourselves: the kept leader is read at the first tick", memory.leader)
+  wb.kept, memory = kept, was
+end
+
+-- A hold that knows nothing of an item answers nil: it may be eaten, and nothing raises.
+do
+  local camp = include("camp")
+  local was, held, items, spell, use, item, eaten = memory, camp.held, wb.items, wb.spell, wb.use_item, wb.item, nil
+  camp.held, memory, wb.use_item = function() return nil end, {}, function(g) eaten = g end
+  wb.spell = function() return { name = "Food", auras = { 84 }, effects = {}, points = {} } end
+  wb.item = function() return { class = 0, subclass = 5 } end
+  wb.items = function() return { { guid = "bread", entry = 1, count = 2, use_spell = 434 } } end
+  local o = obs(4100, {}, {})
+  o.health, o.max_health, o.in_combat, o.moving = 10, 100, false, false
+  local fine, err = pcall(camp.consume, o)
+  expect(fine and eaten == "bread", "a hold that answers nil holds nothing", err)
+  memory, camp.held, wb.items, wb.spell, wb.use_item, wb.item = was, held, items, spell, use, item
+end
+
 if bad > 0 then error("failed: " .. bad) end
