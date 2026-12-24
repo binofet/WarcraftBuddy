@@ -80,10 +80,32 @@ local function knows(obs, s, teach)
   return sp ~= nil and sp.name ~= nil and book.names[sp.name] == true
 end
 
--- A class chain under way in our log: let quest.lua carry it on.
+-- The quests of a chain, head to end, by each quest's `next` (cached).
+local STEPS = {}
+local function steps(c)
+  local key = c.head .. ":" .. c.ends
+  if not STEPS[key] then
+    local set, id = { [c.head] = true, [c.ends] = true }, c.head
+    for _ = 1, 12 do
+      local q = wb.quest and wb.quest(id)
+      id = q and q.next
+      if not id or id == 0 or id == c.ends then break end
+      set[id] = true
+    end
+    STEPS[key] = set
+  end
+  return STEPS[key]
+end
+
+-- A class chain under way in our log, at any of its steps: let quest.lua
+-- carry it on. Mertok, Wyntok and Fustok (Dwarf hunters) held 6084, the
+-- second step: 6064 was done, its giver "offered nothing", and two such
+-- posts closed the chain for every Dwarf (Tirion, 24 Dec).
 local function underway(obs, chains)
   for _, c in ipairs(chains) do
-    if in_log(obs, c.head) or in_log(obs, c.ends) then return true end
+    for _, q in ipairs(obs.quests or {}) do
+      if steps(c)[q.id] then return true end
+    end
   end
   return false
 end
@@ -151,6 +173,30 @@ local function close_for_race(obs, s, head)
 end
 M.close_for_race = close_for_race
 
+-- Our own post taken back for a chain we hold a step of: we were offered
+-- nothing because we had done its head, not because of our race.
+local function retract(obs, s, chains)
+  if not (wb.post and wb.posted) then return end
+  if type(s.mine) ~= "table" then
+    local had = wb.posted(BOARD, string.lower(wb.name or ""))
+    s.mine = type(had) == "table" and type(had.closed) == "table" and had.closed or {}
+  end
+  local changed = false
+  for _, c in ipairs(chains) do
+    local key = c.head .. ":" .. (obs.race or 0)
+    if s.mine[key] then
+      for _, q in ipairs(obs.quests or {}) do
+        if steps(c)[q.id] and q.id ~= c.head then s.mine[key], changed = nil, true break end
+      end
+    end
+  end
+  if changed then
+    wb.post(BOARD, { closed = s.mine })
+    s.shared = nil
+    wb.log("class trip: took back our post for a chain we are already on")
+  end
+end
+
 -- The chain's races (class_chains.lua, from quest_template's masks, the
 -- strictest along the chain): bit 1 << (race - 1), 0 or none any race.
 local function race_ok(c, race)
@@ -176,22 +222,6 @@ local function reach(obs, side, p, n)
   return d
 end
 
--- The quests of a chain, head to end, by each quest's `next` (cached).
-local STEPS = {}
-local function steps(c)
-  local key = c.head .. ":" .. c.ends
-  if not STEPS[key] then
-    local set, id = { [c.head] = true, [c.ends] = true }, c.head
-    for _ = 1, 12 do
-      local q = wb.quest and wb.quest(id)
-      id = q and q.next
-      if not id or id == 0 or id == c.ends then break end
-      set[id] = true
-    end
-    STEPS[key] = set
-  end
-  return STEPS[key]
-end
 
 -- A finished step of one of our class chains still in the log: a trip to its
 -- ender by the same road as to a giver (Ardtok held 6085, done, 5,550 yd
@@ -364,6 +394,7 @@ function M.step(obs, go)
   for _, teach in ipairs(M.WANT[cls] or {}) do
     if not s.done[teach] and not knows(obs, s, teach) then all = false end
   end
+  retract(obs, s, chains)
   local back = to_ender(obs, s, chains)
   if back then
     back.at, back.deaths = obs.tick, 0
