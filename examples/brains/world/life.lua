@@ -618,10 +618,18 @@ local function flee(obs, side)
       or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
+  -- A flight not touched for ten seconds is over: the next is new and says
+  -- how it goes (Tirion, 23 Dec: 94 of 702 run calls had no mode line, a
+  -- flight kept from an earlier call to the same refuge).
+  if s.flight and obs.tick - (s.flight.seen or s.flight.at) > 40 then s.flight = nil end
   if to.guid then
+    local how = "to " .. (to.name or "a guard")
+    if not s.flight or s.flight.how ~= how then wb.log("running " .. how .. " (a guard)") end
+    s.flight = { at = obs.tick, seen = obs.tick, ok = true, how = how }
     if not obs.moving then wb.approach(to.guid, 4) end
     return true
   end
+  if s.flight then s.flight.seen = obs.tick end
   -- A flight goes by the harness's own route, straight: travel's care for
   -- high ground refused the way and the runner stood and fought where it was
   -- (Bargor, 36, 23 Dec: "the way to -857 -571 crosses ground of level 45:
@@ -665,7 +673,7 @@ local function flee(obs, side)
   if not f or f.how ~= how or f.ok ~= (ok and true or false) then
     wb.log(ok and ("running " .. how) or ("no way to run " .. how .. ": " .. tostring(why or "no reason given") .. ": fighting here"))
   end
-  s.flight = { at = obs.tick, ok = ok and true or false, how = how, planning = planned and true or nil, stalls = stalls }
+  s.flight = { at = obs.tick, seen = obs.tick, ok = ok and true or false, how = how, planning = planned and true or nil, stalls = stalls }
   return ok and true or false
 end
 
