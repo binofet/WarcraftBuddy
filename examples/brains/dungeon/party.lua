@@ -348,6 +348,47 @@ local function swim_end(obs)
                          type(left) == "number" and string.format("%.0f of %.0f s", left, full or 0) or "not running"))
 end
 
+-- No way on foot, outside, for the leader (Thrall, 2026-12-24 09:36: dga
+-- walked a partial path from Ironforge to its end on the hill 139 yards
+-- above Gnomeregan's door and stood there): a door marked cut off, between
+-- it and anywhere 200 yards off; or a path whose end is more than 30 yards
+-- from the goal, height counted, for a goal under 1,000 yards (past that
+-- the search gives up on length alone). Not walked; said at once, asking to
+-- be placed; looked at again each two minutes.
+local function no_way_on_foot(obs, place, why)
+  if not leading or not here or obs.map == here.map or type(place.x) ~= "number" then return false end
+  local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
+  local c = memory.cutoff
+  if type(c) ~= "table" or c.key ~= key or type(c.tick) ~= "number" or obs.tick - c.tick > 480 or obs.tick < c.tick then
+    c = { key = key, tick = obs.tick }
+    local out = here.outside
+    local straight = field.gap(obs, { x = place.x, y = place.y, z = place.z or obs.z })
+    if out and out.cut_off and out.map == obs.map and out.door then
+      local near_us, near_it = field.gap(obs, out.door) < 200, field.gap({ x = place.x, y = place.y, z = place.z or obs.z }, out.door) < 200
+      if near_us ~= near_it and straight > 40 then c.no = out.cut_off end
+    end
+    if not c.no and straight > 40 and straight < 1000 and rawget(wb, "path") then
+      local way, refusal = wb.path(place.x, place.y, place.z or obs.z)
+      -- Still planning (dgh 09:41, under the Blackfathom cliff): asked again
+      -- next time, walking meanwhile.
+      if not way and refusal == "planning" then return false end
+      local e = way and way.partial and type(way.points) == "table" and way.points[#way.points]
+      if type(e) == "table" and type(e[1]) == "number" then
+        local short = math.sqrt((e[1] - place.x) ^ 2 + (e[2] - place.y) ^ 2 + (e[3] - (place.z or obs.z)) ^ 2)
+        if short > 30 then c.no = string.format("the path ends at %.0f %.0f %.0f, %.0f yards short of it", e[1], e[2], e[3], short) end
+      end
+    end
+    if c.no then
+      say(obs, string.format("no way on foot to %s at %.0f %.0f %.0f, %.0f yards: %s; not walking it: place us there, please",
+                             tostring(why or "?"), place.x, place.y, place.z or 0, straight, c.no))
+    end
+    memory.cutoff = c
+  end
+  if not c.no then return false end
+  if obs.moving then wb.stop() end
+  return true
+end
+
 local function go(obs, place, why)
   note_flip(obs, place, why)
   -- The last order anywhere, for the stall line (note_flip keeps only those
@@ -366,6 +407,7 @@ local function go(obs, place, why)
                            field.gap(obs, place), obs.x, obs.y, obs.z))
   end
   if swim_leg(obs, place) then return end
+  if no_way_on_foot(obs, place, why) then return end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
     local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
@@ -3770,7 +3812,10 @@ end
 
 local function stalled(obs)
   local st = memory.stall
-  if not st or field.gap(st, obs) > 5 or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or
+  -- Standing where there is no way on foot, asking to be placed: no stall.
+  local cut = memory.cutoff
+  local asking = type(cut) == "table" and cut.no and type(cut.tick) == "number" and obs.tick >= cut.tick and obs.tick - cut.tick <= 480
+  if not st or field.gap(st, obs) > 5 or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or asking or
      (memory.waited or -9) >= obs.tick - 2 or obs.tick < st.tick then
     if not st or field.gap(st, obs) > 5 or obs.tick < st.tick then
       memory.stall = { x = obs.x, y = obs.y, z = obs.z, tick = obs.tick, n = 0, times = st and st.times or {} }

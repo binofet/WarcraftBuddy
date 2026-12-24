@@ -163,7 +163,10 @@ M.instances.stocks = {
 M.instances.gnomer = {
   levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Gnomeregan", map = 90,
-  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true },
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
+              -- Under the hill: reached from the surface only by the lift,
+              -- which the walking map lacks (Thrall, 2026-12-24 09:36).
+              cut_off = "the door is under the hill, its lift not on the walking map" },
   exit = { x = -312.2, y = -4.6, z = -148.7 },
   stops = {
     { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },
