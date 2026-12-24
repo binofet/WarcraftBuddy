@@ -2836,9 +2836,48 @@ local function busy(obs, name, done)
   return done
 end
 
+-- One of us heard on another map while we are inside: said once a minute
+-- after five minutes. Ragsyn stood outside Shadowfang Keep for an hour and a
+-- half with no route in, and no line said so (dgh, 2026-12-24 00:14-01:52;
+-- Thrall). The member says from its side whether it has a route.
+local function outside_note(obs)
+  if obs.map ~= here.map or obs.tick % 20 ~= 0 then return end
+  if type(memory.out_members) ~= "table" then memory.out_members = {} end
+  for name, h in pairs(memory.heard or {}) do
+    if type(h) == "table" and h.map and h.map ~= here.map and obs.time - (h.time or 0) < 120 and member(obs, name) then
+      local since = memory.out_members[name]
+      if type(since) ~= "table" or type(since.at) ~= "number" then since = { at = obs.time, said = 0 } memory.out_members[name] = since end
+      if obs.time - since.at >= 300 and obs.time - (since.said or 0) >= 60 then
+        since.said = obs.time
+        say(obs, string.format("%s has been outside %.0f minutes, on map %d%s", name, (obs.time - since.at) / 60, h.map, h.dead and ", dead" or ""))
+      end
+    else
+      memory.out_members[name] = nil
+    end
+  end
+end
+
+-- A member outside while the leader is inside: once a minute after five
+-- minutes, whether it has a route to the door.
+local function outside_self(obs)
+  local last = memory.outdoor_last
+  if type(memory.outdoor_at) ~= "number" or type(last) ~= "number" or obs.time - last > 30 then memory.outdoor_at, memory.outdoor_said = obs.time, 0 end
+  memory.outdoor_last = obs.time
+  if obs.time - memory.outdoor_at < 300 or obs.time - (memory.outdoor_said or 0) < 60 then return end
+  memory.outdoor_said = obs.time
+  local d = here.outside.door
+  local route, why
+  if rawget(wb, "path") then route, why = wb.path(d.x, d.y, d.z) end
+  local way = type(route) ~= "table" and ("none" .. (why and (" (" .. tostring(why) .. ")") or ""))
+              or route.partial and "none (it ends short)" or string.format("%.0f yards", route.length or 0)
+  say(obs, string.format("outside %.0f minutes, the leader inside; route to the door: %s; at %.0f %.0f %.0f",
+                         (obs.time - memory.outdoor_at) / 60, way, obs.x, obs.y, obs.z))
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
+  outside_note(obs)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
   if #foes > 0 then return lead_fight(obs, foes) end
@@ -3670,7 +3709,10 @@ local function follow(obs, foes, role)
       if near(obs, here.outside.door, 4) then go(obs, here.outside.meet) elseif obs.moving and memory.going == here.outside.door.x then memory.going = nil wb.stop() end
       return
     end
-    if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet, "in: the leader is inside") end
+    if st.map == here.map and obs.map == here.outside.map then
+      outside_self(obs)
+      return through(obs, here.outside.door, here.outside.meet, "in: the leader is inside")
+    end
     if obs.map == here.map then return through(obs, here.exit, here.stops[1], "out: the leader is outside") end
     return
   end
