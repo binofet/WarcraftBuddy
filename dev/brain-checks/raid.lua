@@ -1205,9 +1205,16 @@ do
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
   local m = hall(80, -7653, -1000, 40)
   expect(m and m[1] == b.x and memory.phase == "walk", "in the hall the raid walks on, past the whelps", tostring(memory.phase))
+  local list_of = include("raid/allies").list
+  local crowd_at
+  include("raid/allies").list = function()
+    local l = {}
+    for i = 2, 40 do l[#l + 1] = { guid = "g" .. i, name = D.members[i], x = -7653 + (i < crowd_at and 40 or 0), y = -1000, z = 440, distance = 5, health = 100, max_health = 100 } end
+    return l
+  end
   -- And with whelps at us: on the way all the same, unless too many are left behind.
   local function through(from, behind)
-    did = {}
+    did, crowd_at = {}, behind
     for tick = from, from + 40 do
       memory.now = tick / 4
       for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f -1000 440 100 100 0 0 g%d 90", -7653 + (i < behind and 40 or 0), i)) end
@@ -1220,6 +1227,22 @@ do
   m = through(104, 0)
   expect(m and m[1] == b.x and memory.fighting, "the leader walks on through the whelps", m and m[1])
   expect(not through(160, 20), "but not away from half the raid")
+  -- The leader dead: the next tank leads on.
+  follower("Vendan", 1, {})
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Vendan" } }
+  include("raid/allies").list = function() return {} end
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7653 -1000 440 whelp -7653 -1000 440 -7653 -1000 440 g1 none none 1")
+    local whelp = foe(4, "0000000000000001", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp } }))
+  end
+  include("raid/allies").list = list_of
+  m = done("move")
+  expect(m and m[1] == b.x, "the leader dead, the next tank leads on", m and m[1])
 end
 
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.

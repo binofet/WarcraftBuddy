@@ -1378,6 +1378,29 @@ local function marching(obs, foes)
   end
 end
 
+-- Whoever leads the march: six seconds of walking, two of standing; only with
+-- three healers close by, most of the raid with us and half our health.
+local function step_on(obs, stop)
+  local all, back, heal, healers = 0, 0, 0, 0
+  for _, m in ipairs(allies.list(obs, 80)) do
+    if not m.dead and m.x then
+      local far = (m.x - obs.x) ^ 2 + (m.y - obs.y) ^ 2 > 24 ^ 2
+      all = all + 1
+      if far then back = back + 1 end
+      for name, guid in pairs(grouped()) do
+        if guid == m.guid and data.role[name] == "healer" then healers = healers + 1 if not far then heal = heal + 1 end end
+      end
+    end
+  end
+  if obs.tick % 32 < 24 and back <= all * 0.25 and heal >= math.min(3, healers) and obs.health > obs.max_health * 0.5 then
+    memory.on_the_way = true
+    go(obs, stop)
+    return true
+  end
+  if memory.on_the_way then memory.on_the_way = nil stand(obs) end
+  return false
+end
+
 local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
@@ -1649,26 +1672,11 @@ local function lead_fight(obs, foes)
   end
   local target = kill_order(foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
-  -- Through the small ones: six seconds of walking, two of standing, while the raid keeps up.
+  -- Through the small ones, walking.
   local on = marching(obs, foes)
   if on then
-    local all, back = 0, 0
-    for _, h in ipairs(present(obs, obs.map)) do
-      if not h.dead and not h.ghost and h.x then
-        all = all + 1
-        if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 24 ^ 2 then back = back + 1 end
-      end
-    end
     memory.anchor, memory.behind = { x = obs.x, y = obs.y, z = obs.z }, { x = obs.x, y = obs.y, z = obs.z }
-    if obs.tick % 32 < 24 and back <= all * 0.25 and obs.health > obs.max_health * 0.35 then
-      set_phase(obs, "fight")
-      memory.on_the_way = true
-      go(obs, on)
-      return
-    elseif memory.on_the_way then
-      memory.on_the_way = nil
-      stand(obs)
-    end
+    if step_on(obs, on) then set_phase(obs, "fight") return end
   end
   -- One who stays where he is: the tank goes up to him and the raid stands
   -- about that spot, spells and healing well back of it.
@@ -2013,7 +2021,7 @@ local function lead_inside(obs, foes)
      near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
   -- On the march: past where it begins, and not yet at him.
   local m = stop.march
-  local march = m and not near(obs, m, 25) and not near(obs, stop, m.near)
+  local march = m and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not near(obs, stop, m.near)
   if march and not memory.marching then say(obs, "marching to " .. stop.name) end
   memory.marching = march or nil
   if tank.rest(obs) or not march and (camp.shield(obs) or camp.loot(obs) or buffs.run(obs)) then return end
@@ -2379,6 +2387,27 @@ local function follow(obs, foes)
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
   if disarm(obs, foes) then return end
+  -- Our leader fell on the march: the next tank leads it, or all stand round
+  -- the body until the last is dead (18:41).
+  local on = o.down and o.map == obs.map and marching(obs, foes)
+  if on then
+    local name = second(obs, data.leader)
+    if name == me then
+      if not memory.heads then memory.heads = true wb.log("MARCH: leading it now") end
+      if step_on(obs, on) then return end
+      if #foes == 0 then return end
+    else
+      local u = name and allies.find(obs, grouped()[name] or "")
+      if u and u.x then
+        local moved = {}
+        for k, v in pairs(o) do moved[k] = v end
+        moved.x, moved.y, moved.z, moved.down = u.x, u.y, u.z, false
+        o = moved
+      end
+    end
+  else
+    memory.heads = nil
+  end
   if #foes > 0 then return fight(obs, foes, o) end
   -- Our leader lies dead far off, and we were raised and set down elsewhere:
   -- not back to the body, which lies by the boss (16:46: each batch ran from
