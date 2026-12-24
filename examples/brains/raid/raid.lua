@@ -70,6 +70,8 @@ local function place_in(list, name)
   return 0
 end
 local HEALER = place_in(data.healers, me)
+-- At a boss no taunt holds, the first five tanks are up at him, to be next in turn; the rest have the small ones.
+local FIRST = 5
 -- Where the raid gathers inside: the way in, or a second place nearer to this one.
 local function arrival(obs)
   local a, b = here.arrive, here.arrive_too
@@ -361,6 +363,8 @@ local function assign(obs, foes)
   local list = {}
   for _, u in ipairs(foes) do list[#list + 1] = u end
   table.sort(list, function(a, b) if a.max_health ~= b.max_health then return a.max_health > b.max_health end return a.guid < b.guid end)
+  local queue = false                                    -- one the first five wait their turn at
+  for _, u in ipairs(list) do local s = is_boss(u.entry) queue = queue or s and s.before end
   local person = guest_holds()
   for _, u in ipairs(list) do
     if person and u.target == person.guid and not is_boss(u.entry) then holds[u.guid] = "guest" end
@@ -372,7 +376,8 @@ local function assign(obs, foes)
   for _, u in ipairs(list) do
     if not holds[u.guid] then
       local best
-      for _, name in ipairs(free) do if not best or load[name] < load[best] then best = name end end
+      local function weight(name) return load[name] + (queue and small_one(u.entry) and place_in(data.tanks, name) <= FIRST and 50 or 0) end
+      for _, name in ipairs(free) do if not best or weight(name) < weight(best) then best = name end end
       holds[u.guid] = best
       load[best] = load[best] + (is_boss(u.entry) and small_one(list[#list].entry) and 99 or 1)   -- his tank has him alone
       memory.changed = true
@@ -424,7 +429,7 @@ local function kill_order(foes)
       if small_one(u.entry) then small[#small + 1] = u else big[#big + 1] = u only = only and is_boss(u.entry) end
     end
     -- But four and more of them before a boss: they are at the healers.
-    if #big > 0 and #small > 0 then foes = only and #small >= 4 and small or big end
+    if #big > 0 and #small > 0 then foes = only and #small >= 8 and small or big end
   end
   local now = find(foes, memory.target)
   local most
@@ -557,12 +562,30 @@ end
 
 -- The post of a tank that does not have him: the second, the third and so on by turns.
 local function flank_of(stop) return stop.flank2 and place_in(data.tanks, me) % 2 == 1 and stop.flank2 or stop.flank end
+-- His Mortal Strike is more than a tank has (5,720 of 4,979, twenty seconds in,
+-- 22:37), and comes again every half minute: what halves a blow is pressed
+-- before it, not when it is too late. Whoever takes over presses at once.
+local BRACE = { [1] = { "Shield Wall", "Last Stand" }, [2] = { "Divine Protection", "Lay on Hands" }, [11] = { "Barkskin", "Survival Instincts" } }
+local function brace(obs)
+  local b = memory.brace
+  if not b or obs.tick < b.last or obs.tick - b.last > 60 then b = { at = obs.tick, n = 0 } memory.brace = b end
+  b.last = obs.tick
+  local since = obs.tick - b.at
+  local names = BRACE[obs.class] or {}
+  local due = leading and { 64, 168 } or { 4, 60 }
+  local name = names[b.n + 1]
+  if not name or since < due[b.n + 1] then return false end
+  if since > due[b.n + 1] + 40 or not camp.known(name) then b.n = b.n + 1 return false end
+  if name == "Lay on Hands" then b.n = b.n + 1 return false end
+  if camp.press(obs, name) then b.n = b.n + 1 say(obs, "BRACE " .. name) return true end
+  return false
+end
 local function hold(obs, foes, holds, tanks)
   if hold_aside(obs, foes, holds) then return true end
   local mine
   local boss, stop = alone_with(foes)
   local holder = boss and holds and holds[boss.guid]
-  if boss and holder ~= me and boss.target ~= obs.guid then   -- others have been given small ones: those
+  if boss and holder ~= me and boss.target ~= obs.guid and not (stop.before and place_in(data.tanks, me) <= FIRST) then   -- others have been given small ones: those
     for guid, name in pairs(holds or {}) do
       if name == me and guid ~= boss.guid and find(foes, guid) then boss, stop, holder = nil, nil, nil break end
     end
@@ -583,7 +606,8 @@ local function hold(obs, foes, holds, tanks)
   end
   if boss and holder and data.role[holder] == "tank" then
     -- One no taunt holds has chosen his tank himself: that one goes to the place.
-    if holder == me or stop.from and boss.target == obs.guid then
+    if holder == me or (stop.from or stop.before) and boss.target == obs.guid then
+      if stop.before and boss.target == obs.guid and brace(obs) then return true end
       -- He is held where he was brought: the raid goes round him, not he round
       -- the raid. After a fear (his Panic) back to that spot before anything else.
       if stop.fears and camp.known("Berserker Rage") and camp.aura(obs.guid, "Panic") and camp.press(obs, "Berserker Rage") then return true end
@@ -602,7 +626,7 @@ local function hold(obs, foes, holds, tanks)
     local taker, wait = second(obs, holder), 8
     if stop.wide then taker, wait = nearest_tank(obs, boss), 2 end
     local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
-    if stop.from then spare = true end                     -- no taunt holds him
+    if stop.from or stop.before then spare = true end      -- no taunt holds him
     if stop.flank then
       -- The tank he looks at burns and stands there: the others are not beside it when it ends.
       local flank, one = flank_of(stop), find(allies.list(obs, 60), boss.target)
@@ -617,7 +641,7 @@ local function hold(obs, foes, holds, tanks)
         return true
       end
     end
-    if not tank.raid(obs, boss, spare, stop.from ~= nil) then combat.fight(obs, boss) end
+    if not tank.raid(obs, boss, spare, stop.from ~= nil or stop.before ~= nil) then combat.fight(obs, boss) end
     return true
   end
   for guid, name in pairs(holds or {}) do
@@ -688,6 +712,14 @@ local function mend(obs, orders)
   local have = grouped()
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
+  -- One with no taunt goes from tank to tank: the first five mend whoever has him.
+  if HEALER <= 5 then
+    for guid, name in pairs(orders and orders.holds or {}) do
+      local u = find(obs.units, guid)
+      local s = u and is_boss(u.entry)
+      if s and s.before and name ~= "guest" and have[name] then charge = name end
+    end
+  end
   -- Mana without end (Vaelastrasz's gift): the first four keep a big heal under
   -- way for whoever has him, wounded or not. They waited for 70% and all came
   -- at once: 46,000 healed of 29,000 taken, and he died between (17:10).
@@ -1250,14 +1282,15 @@ local function wide(obs, foes, orders)
   if role == "tank" then
     local holder = orders.holds and orders.holds[boss.guid]
     if boss.target == obs.guid or holder == me or not holder or second(obs, holder) == me then return false end
+    -- No taunt takes this one: with his tank dead and no other near his anger he
+    -- went through the raid (22:37). Nor a ring about him: its east side was in
+    -- among eight more, and woke them (20:58).
+    if s.before then return false end
     if not tank_guids(obs)[boss.target] and nearest_tank(obs, boss) == me then return false end
     waits = true
     -- The six spread about the ring, so that one is near wherever he lands.
     local angle = place_in(data.tanks, me) * math.pi / 4
     local p = { x = boss.x + (s.wide + 2) * math.cos(angle), y = boss.y + (s.wide + 2) * math.sin(angle), z = obs.z }
-    -- Not about one with others beside him: the ring's east side was in among
-    -- eight more, and woke them (20:58). With the raid, where it waits.
-    if s.before then p = { x = s.wait.x + 4 * math.cos(angle), y = s.wait.y + 4 * math.sin(angle), z = obs.z } end
     local r = memory.ring_at
     if not r or obs.tick < r.tick or obs.tick - r.tick > 40 then
       r = { x = p.x, y = p.y, z = p.z, tick = obs.tick, from = { x = obs.x, y = obs.y } }
@@ -1776,7 +1809,7 @@ local function lead_fight(obs, foes)
   -- No taunt holds him: whichever tank he looks at has him, and is healed.
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
-    if s and s.from then
+    if s and (s.from or s.before) then
       for name, guid in pairs(grouped()) do
         if guid == u.target and data.role[name] == "tank" and memory.holds[u.guid] ~= name then
           say(obs, string.format("%s has %s now", name, s.name))
@@ -1784,6 +1817,15 @@ local function lead_fight(obs, foes)
         end
       end
       if u.target == obs.guid then memory.holds[u.guid] = me end
+    end
+  end
+  -- Awake before he was fetched: the same, won first and then led to his corner.
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.before and memory.led ~= (r.n or 0) then
+      memory.led = r.n or 0
+      memory.anchor, memory.behind = s.stand, s.wait
+      set_phase(obs, "pull")
     end
   end
   local target = kill_order(foes)
@@ -2167,6 +2209,9 @@ local function lead_inside(obs, foes)
   if memory.phase == "pull" then
     local u = find(obs.units, memory.pulling)
     local at = u and is_boss(u.entry)
+    -- Among so many whelps he is out of the list for a moment: that calls nothing off (22:37).
+    if not u and stop.before and obs.tick - (memory.pull_seen or 0) < 12 and obs.tick >= (memory.pull_seen or 0) then return end
+    if u then memory.pull_seen = obs.tick end
     if not u or u.dead or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
       if u then memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240 end
       memory.anchor, memory.behind = nil, nil
