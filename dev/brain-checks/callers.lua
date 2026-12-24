@@ -113,6 +113,24 @@ expect(has("learned caller: Gnome Shouter (entry 5555): Gnome Helper came beside
 expect(memory.run.callers and memory.run.callers[5555] and kept.callers and kept.callers["5555"] == "Gnome Shouter" and kept.assigned == "gnomer",
        "kept for the run and across restarts, the rest of the kept file left", kept.callers and kept.callers["5555"])
 expect(has("first joiner after 15 s; callers in the fight: Gnome Shouter at 100% health, 30 yards"), "the first joiner tells the callers' health", table.concat(said, " | "))
+-- 3b. Two of the fight within 8 yards of where it appeared (a melee pile):
+--     ambiguous, nothing learned, said (dgh SFK 02:01: Ragetooth learned for
+--     the Lupine Horror's Delusions).
+base()
+local K = kept
+kept = { assigned = "sfk" }
+local Y = "f1300007ac000012"
+fight({ foe(X, 5559, "Shadowfang Ragetooth", 2, 0), foe(Y, 5560, "Lupine Horror", 3, 1), foe(J, 5097, "Lupine Delusion", 2, 2) }, 15, { late = J })
+expect(not has("learned caller") and has("caller not learned: Lupine Delusion came beside 2 of the fight") and not (kept.callers and kept.callers["5559"]),
+       "beside two of the fight: not learned, said", table.concat(said, " | "))
+kept = K
+-- 3c. "forget caller <entry>": out of the run and the kept file.
+base()
+memory.run = { callers = { [5555] = "Gnome Shouter" } }
+on_input("forget caller 5555")
+expect(not memory.run.callers[5555] and kept.callers and kept.callers["5555"] == nil and kept.assigned == "gnomer", "forget caller: gone from both, the rest kept",
+       tostring(kept.callers and kept.callers["5555"]))
+kept.callers = { ["5555"] = "Gnome Shouter" }
 -- 4. Learned and kept: after a restart (memory empty) it is a caller still.
 base()
 fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 5555, "Gnome Shouter", 20, 20, { moving = false }) }, 5)
