@@ -646,6 +646,30 @@ local function retreat_tank(obs, foes, sleeper)
   return false
 end
 
+-- The tank walking back or standing to draw them (the pull phase: no fight
+-- code runs, so the warrior's own Taunt never does): an enemy within 30 yards
+-- on one of us, not the sheep, is taunted back, the nearest; instant, so the
+-- walk goes on. dga Stockade run 11, 2026-12-23: Taunt in 0 of 7 tank
+-- stories; 19:14:48 a Convict on Degbel while the tank walked back, rage 32,
+-- nothing pressed in ten seconds, then the wipe.
+local best_on
+local function taunt_back(obs, foes, sleeper)
+  local id = camp.known("Taunt")
+  if not id or wb.cooldown(id) > 0 then return false end
+  local ours = {}
+  for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
+  local best
+  for _, u in ipairs(foes or {}) do
+    local on = u.target and ours[string.lower(u.target)]
+    if on and not u.dead and u.guid ~= sleeper and u.distance <= 30 and (not best or u.distance < best.distance) then best, best_on = u, on end
+  end
+  if not best then return false end
+  if not camp.press(obs, "Taunt", best.guid) then return false end
+  count("walk_taunts")
+  say(obs, string.format("taunt on the way: %s off %s, %.0f yards", best.name or best.entry, best_on, best.distance))
+  return true
+end
+
 -- A member in a retreat fight: mends itself; the mage novas a second wave
 -- on it (never by the sheep); a pet taunts what is on one of us not the tank.
 local TAUNTS = { Growl = true, Torment = true, Suffering = true }
@@ -1367,12 +1391,12 @@ local function finish_run(obs)
   local out = {}
   for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
   if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d tank_deaths=%d oom_calls=%d healer_start=%.0f dry_starts=%d retreats=%d tails=%d settles=%d stuck=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d tank_deaths=%d oom_calls=%d healer_start=%.0f dry_starts=%d retreats=%d tails=%d settles=%d stuck=%d walk_taunts=%d", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0,
                          r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0),
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
-                         100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0))
+                         100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0))
 end
 
 local function tally(obs)
@@ -1591,6 +1615,7 @@ local function lead_fight(obs, foes)
         if memory.target ~= shooter.guid then memory.target, memory.changed = shooter.guid, true end
         if leash.shot == 8 then say(obs, "shooting back at " .. (shooter.name or shooter.entry)) end
         set_phase(obs, "shoot")
+        taunt_back(obs, foes, memory.sleeper)
         if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
         if obs.moving then wb.stop() end
         return
@@ -1601,6 +1626,7 @@ local function lead_fight(obs, foes)
       end
       memory.changed = memory.changed or memory.phase ~= "pull"
       set_phase(obs, "pull")
+      taunt_back(obs, foes, memory.sleeper)
       if not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
       if obs.moving then wb.stop() end
       return
@@ -1617,6 +1643,7 @@ local function lead_fight(obs, foes)
   if (memory.phase == "pull" or memory.walk_on) and memory.plan ~= "hold" and memory.anchor and not obs.rooted and
      not near(obs, memory.anchor, 4) and (memory.walk_on or obs.tick - memory.since < (memory.plan == "far" and 140 or 80)) then
     if memory.walk_on and memory.phase ~= "pull" then memory.changed = true set_phase(obs, "pull") end
+    taunt_back(obs, foes, memory.sleeper)
     return go(obs, memory.anchor)
   end
   set_phase(obs, "fight")
