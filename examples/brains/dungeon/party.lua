@@ -374,6 +374,8 @@ local function recover(obs)
     end
     count("deaths")
     if memory.short_fight then count("short_rest_deaths") end
+    local sf = memory.sap_failed
+    if type(sf) == "table" and type(sf.tick) == "number" and obs.tick >= sf.tick and obs.tick - sf.tick <= 80 then count("sap_fail_deaths") end
     if leading then tank_story(obs, "the tank died") end
     say(obs, "died")
   end
@@ -911,6 +913,23 @@ local function dry_in_fight(obs)
 end
 
 local function member_fight(obs, foes, role, orders)
+  -- Our rogue, seen going in to Sap: back to the tank at once, who comes to
+  -- meet us (Thrall, after dga run 13: four on Degbel 27-38 yards from the
+  -- tank, twice). Twenty seconds at most; not when the Sap held.
+  local try = memory.sap_try
+  local lead0 = orders.unit
+  if obs.class == 4 and type(try) == "table" and type(try.tick) == "number" and obs.tick >= try.tick and obs.tick - try.tick < 80 and
+     orders.phase ~= "sap" and lead0 and not lead0.dead and lead0.distance > 8 then
+    if try.guid and camp.aura(try.guid, "Sap") then try.held = true end
+    if not try.held then
+      if not try.said then
+        try.said = true
+        say(obs, string.format("sap failed: back to the tank, %.0f yards", lead0.distance))
+      end
+      if not obs.moving or obs.tick % 4 == 0 then wb.approach(lead0.guid, 4) end
+      return
+    end
+  end
   gently(obs, foes, orders.sleeper)
   if put_to_sleep(obs, foes, orders.sleeper) then return end
   if orders.retreat and retreat_member(obs, foes, role, orders) then return end
@@ -1041,6 +1060,76 @@ end
 -- said and the pull goes on with the sheep alone. Never with Joel's party.
 local SAP = true
 
+-- How near a creature notices us: twenty yards at our level, a yard less
+-- for each level we stand above it and more for each below (the server's
+-- rule), five at least.
+local function aggro_reach(obs, unit)
+  return math.max(5, math.min(45, 20 - ((obs.level or 0) - (unit.level or obs.level or 0))))
+end
+
+-- The spot `yards` behind a unit, by the way it faces.
+local function behind(unit, yards)
+  local f = unit.facing or 0
+  return { x = unit.x - yards * math.cos(f), y = unit.y - yards * math.sin(f), z = unit.z }
+end
+
+-- Whether `from` stands before a unit: within sixty degrees of its facing.
+local function faces(unit, from)
+  local a = math.atan2(from.y - unit.y, from.x - unit.x) - (unit.facing or 0)
+  a = (a + math.pi) % (2 * math.pi) - math.pi
+  return math.abs(a) < math.pi / 3
+end
+
+-- How near `p` comes to the line from `a` to `b`, and how far along it (0 to 1).
+local function along(p, a, b)
+  local dx, dy = b.x - a.x, b.y - a.y
+  local len2 = dx * dx + dy * dy
+  local t = len2 > 0 and ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2 or 0
+  t = math.max(0, math.min(1, t))
+  return math.sqrt((a.x + t * dx - p.x) ^ 2 + (a.y + t * dy - p.y) ^ 2), t
+end
+
+-- Our rogue, as a unit in sight.
+local function our_rogue(obs)
+  for _, m in ipairs(obs.units) do if m.is_player and not m.hostile and m.class == 4 then return m end end
+end
+
+-- Where the tank waits while the rogue goes in: within 22 yards of the Sap
+-- point, so that a failed Sap is a Taunt away and not a run, and beyond the
+-- reach at which any of them would notice him. Where he stands, if that
+-- will do; else the nearest such spot round from the target toward him that
+-- he can walk to. None: he waits where he is. (dga Stockade run 13,
+-- 2026-12-23 22:35 and 22:44: two failed Saps, four on the rogue 27-38
+-- yards from the tank, beyond everything he has; Thrall.)
+local function sap_wait_spot(obs, unit, foes)
+  local back = behind(unit, 3.5)
+  local function clear(p)
+    if field.gap(p, back) > 22 then return false end
+    for _, f in ipairs(foes) do
+      if not f.dead and field.gap(f, p) < aggro_reach(obs, f) + 2 then return false end
+    end
+    return true
+  end
+  if clear(obs) then return { x = obs.x, y = obs.y, z = obs.z, here = true } end
+  local spots = {}
+  local base = math.atan2(obs.y - unit.y, obs.x - unit.x)
+  for _, turn in ipairs({ 0, 0.5, -0.5, 1, -1, 1.5, -1.5 }) do
+    for d = 16, 26, 2 do
+      local p = { x = unit.x + d * math.cos(base + turn), y = unit.y + d * math.sin(base + turn), z = unit.z }
+      if clear(p) then spots[#spots + 1] = { x = p.x, y = p.y, z = p.z, d = field.gap(p, obs) } break end
+    end
+  end
+  table.sort(spots, function(a, b) return a.d < b.d end)
+  for i = 1, math.min(#spots, 3) do
+    local p = spots[i]
+    local route, why
+    if rawget(wb, "path") then route, why = wb.path(p.x, p.y, p.z) end
+    local whole = route ~= nil and not route.partial or route == nil and not (why and string.find(why, "no path", 1, true))
+    if whole and p.d <= 40 then return p end
+  end
+  return nil
+end
+
 -- Why a Sap came to nothing, for the log: seen on the way in (and by whom),
 -- target already fighting, or the rogue not hidden.
 local function sap_spoiled(obs, foes)
@@ -1059,6 +1148,54 @@ local function sap_spoiled(obs, foes)
   end
   say(obs, string.format("sap failed after %.1f s: %s; rogue %.0f yards from target", (obs.tick - s.tick) / 4, why,
                          rogue and unit and field.gap(rogue, unit) or -1))
+  count("sap_failed")
+  memory.sap_failed = { tick = obs.tick, rogue = rogue and rogue.guid }
+end
+
+-- A Sap that failed puts what was there on the rogue, away from us. The
+-- same tick: toward him; Taunt on the first of them within 30 yards;
+-- Challenging Shout once two on him are within ten yards of us; Charge only
+-- out of combat. Twenty seconds at most, until none is on him or we stand
+-- beside him. (Thrall, 2026-12-23, after dga run 13's two failed Saps.)
+local function sap_rescue(obs, foes)
+  local f = memory.sap_failed
+  if type(f) ~= "table" or type(f.tick) ~= "number" or type(f.rogue) ~= "string" or obs.tick < f.tick or obs.tick - f.tick > 80 then return false end
+  local rogue = find(obs.units, f.rogue)
+  if not rogue or rogue.dead then return false end
+  local on, close = {}, 0
+  for _, u in ipairs(foes) do
+    if u.target and string.lower(u.target) == string.lower(f.rogue) and not u.dead and u.guid ~= memory.sleeper then
+      on[#on + 1] = u
+      if u.distance <= 10 then close = close + 1 end
+    end
+  end
+  if #on == 0 then return false end
+  table.sort(on, function(a, b) return a.distance < b.distance end)
+  if not f.said then
+    f.said = true
+    say(obs, string.format("sap failed: to the rogue, %d on him, %.0f yards off", #on, rogue.distance))
+  end
+  local charge = camp.known("Charge")
+  if not obs.in_combat and charge and wb.cooldown(charge) == 0 and on[1].distance >= 8 and on[1].distance <= 25 and
+     camp.press(obs, "Charge", on[1].guid) then
+    say(obs, "sap failed: Charge on " .. (on[1].name or on[1].entry))
+    return true
+  end
+  local taunt = camp.known("Taunt")
+  if on[1].distance <= 30 and taunt and wb.cooldown(taunt) == 0 and camp.press(obs, "Taunt", on[1].guid) then
+    count("sap_taunts")
+    say(obs, string.format("sap failed: Taunt on %s, %.0f yards", on[1].name or on[1].entry, on[1].distance))
+  elseif close >= 2 then
+    local shout = camp.known("Challenging Shout")
+    if shout and wb.cooldown(shout) == 0 and camp.press(obs, "Challenging Shout") then
+      say(obs, string.format("sap failed: Challenging Shout, %d on the rogue within ten yards", close))
+    end
+  end
+  if rogue.distance > 6 then
+    go(obs, { x = rogue.x, y = rogue.y, z = rogue.z }, "to the rogue: sap failed")
+    return true
+  end
+  return false
 end
 
 local function sap(obs, pack, others)
@@ -1070,7 +1207,13 @@ local function sap(obs, pack, others)
     local someone = false
     for _, h in pairs(memory.heard) do if h.sap and obs.time - h.time < 15 and not h.dead then someone = true end end
     if not someone or #pack < 2 then return false end
-    local best
+    local best, no
+    -- From where our rogue stands (Thrall, after dga run 13): not on one
+    -- above the rogue's level; not where the way in, to the spot behind it,
+    -- passes another of them within ten yards (22:44, seen by a Prisoner on
+    -- the way); not on one that faces the rogue with no way round behind it
+    -- (22:35, seen by the Insurgent itself, walked into from the front).
+    local rogue = our_rogue(obs)
     for i = 2, #pack do
       local unit, kind = pack[i], wb.creature(pack[i].entry)
       local fine = kind ~= nil and kind.type == 7 and (kind.rank or 0) < 3 and unit.distance < 38 and
@@ -1078,12 +1221,35 @@ local function sap(obs, pack, others)
       for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
       for _, other in ipairs(others) do if field.gap(other, unit) < 14 then fine = false end end
       if unit.guid == memory.sleeper then fine = false end   -- the sheep's: the sap takes another
+      if fine and rogue and rogue.x then
+        local back = behind(unit, 3.5)
+        if (unit.level or 0) > (rogue.level or 99) then fine, no = false, (unit.name or unit.entry) .. " above the rogue's level" end
+        for _, list in ipairs({ pack, others }) do
+          for _, other in ipairs(list) do
+            if fine and other.guid ~= unit.guid then
+              local gap, t = along(other, rogue, back)
+              if gap < 10 and t < 0.8 then
+                fine, no = false, string.format("%s on the way to %s", other.name or other.entry, unit.name or unit.entry)
+              end
+            end
+          end
+        end
+        if fine and faces(unit, rogue) and rawget(wb, "path") then
+          local route, why = wb.path(back.x, back.y, back.z)
+          if route and route.partial or route == nil and why and string.find(why, "no path", 1, true) then
+            fine, no = false, (unit.name or unit.entry) .. " faces the rogue, no way round"
+          end
+        end
+      end
       if fine and (not best or unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0) then best = unit end
     end
     s = { pulls = memory.run.pulls or 0, tick = obs.tick, guid = best and best.guid, name = best and (best.name or best.entry), done = not best,
           mark = memory.sleeper }
     memory.sap = s
-    if not best then return false end
+    if not best then
+      if no then say(obs, "no sap: " .. no) end
+      return false
+    end
     say(obs, "sap: " .. s.name)
   end
   local waited = obs.tick - s.tick
@@ -1091,6 +1257,7 @@ local function sap(obs, pack, others)
   if held then
     s.done, s.held = true, true
     memory.sapped, memory.sleeper, memory.changed = s.guid, s.mark, true   -- the sheep's mark back in its slot
+    count("sap_held")
     say(obs, string.format("sap holds after %.1f s", waited / 4))
     return false
   end
@@ -1101,6 +1268,24 @@ local function sap(obs, pack, others)
   end
   memory.sleeper = s.guid
   set_phase(obs, "sap")
+  -- Near enough that a failed Sap is a Taunt away (sap_wait_spot).
+  if s.wait == nil then
+    local all = {}
+    for _, list in ipairs({ pack, others }) do for _, u in ipairs(list) do if u.guid ~= s.guid then all[#all + 1] = u end end end
+    all[#all + 1] = unit
+    local spot = sap_wait_spot(obs, unit, all)
+    s.wait = spot or false
+    if spot and not spot.here then
+      say(obs, string.format("waiting near the sap at %.0f %.0f, %.0f yards from %s", spot.x, spot.y, field.gap(spot, unit), s.name))
+    elseif not spot then
+      say(obs, "no spot near the sap out of their reach: waiting here")
+    end
+  end
+  if type(s.wait) == "table" and not near(obs, s.wait, 3) then
+    go(obs, s.wait, "near the sap")
+  elseif obs.moving and type(s.wait) == "table" then
+    wb.stop()
+  end
   return true
 end
 
@@ -1142,6 +1327,8 @@ local function hear_frames(obs)
       if leading and not h.dead and m.dead and h.map == here.map then
         count("deaths")
         if memory.short_fight then count("short_rest_deaths") end
+        local sf = memory.sap_failed
+        if type(sf) == "table" and type(sf.tick) == "number" and obs.tick >= sf.tick and obs.tick - sf.tick <= 80 then count("sap_fail_deaths") end
       end
       -- Their bags are not ours to see: one short of mana who has not drunk
       -- for a minute counts as having no water (Arlen in Blackrock Depths).
@@ -1537,12 +1724,13 @@ local function finish_run(obs)
   local out = {}
   for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
   if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d tank_deaths=%d oom_calls=%d healer_start=%.0f dry_starts=%d retreats=%d tails=%d settles=%d stuck=%d walk_taunts=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d tank_deaths=%d oom_calls=%d healer_start=%.0f dry_starts=%d retreats=%d tails=%d settles=%d stuck=%d walk_taunts=%d sap_held=%d sap_failed=%d sap_fail_deaths=%d", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0,
                          r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0),
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
-                         100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0))
+                         100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0, r.walk_taunts or 0,
+                         r.sap_held or 0, r.sap_failed or 0, r.sap_fail_deaths or 0))
 end
 
 local function tally(obs)
@@ -1745,6 +1933,7 @@ local function lead_fight(obs, foes)
     say(obs, string.format("fight %d size=%d of %d plan=%s first=%s healer=%s", r.pulls, #foes, memory.plan and memory.expect or #foes, memory.plan or "attacked",
                            foes[1].name or foes[1].entry, hm and string.format("%.0f%%", hm * 100) or "-"))
   end
+  if sap_rescue(obs, foes) then return end
   -- We fight where we chose to. What hangs back among others is waited for,
   -- then drawn further back along the way we came. After fifty seconds we go
   -- where one or two more would wake, but into a full room only after three minutes.
@@ -3122,6 +3311,32 @@ local function follow(obs, foes, role)
   end
   if orders.phase == "sap" and together then
     local unit = find(obs.units, orders.sleeper)
+    if obs.class == 4 and unit then
+      local try = memory.sap_try
+      if type(try) ~= "table" or try.guid ~= unit.guid then try = { guid = unit.guid, round = 0 } end
+      try.tick, memory.sap_try = obs.tick, try
+      if camp.aura(unit.guid, "Sap") then try.held = true end
+      -- Seen mostly from the front: in stealth, round to the spot behind it
+      -- first, by its side when we stand before it (Thrall, after the
+      -- Insurgent at 22:35 saw our rogue walk in from the front).
+      if camp.aura(obs.guid, "Stealth") and unit.distance > 5 and not unit.moving and (try.round or 0) < 80 then
+        local back = behind(unit, 3.5)
+        if not near(obs, back, 2) then
+          try.round = (try.round or 0) + 1
+          local way = back
+          if faces(unit, obs) then
+            local f = unit.facing or 0
+            local lx, ly = -math.sin(f), math.cos(f)
+            local side = (obs.x - unit.x) * lx + (obs.y - unit.y) * ly >= 0 and 1 or -1
+            local by = { x = unit.x + side * 9 * lx, y = unit.y + side * 9 * ly, z = unit.z }
+            if not near(obs, by, 3) then way = by end
+          end
+          if try.round == 1 then say(obs, string.format("sap: round behind %s", unit.name or unit.entry)) end
+          go(obs, way, "sap: round behind")
+          return
+        end
+      end
+    end
     if obs.class == 4 and unit and class.control and class.control(obs, unit) == "busy" then return end
     if leader and leader.distance > 12 then
       if not obs.moving then wb.approach(leader.guid, 6) end
