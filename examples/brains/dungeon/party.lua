@@ -365,8 +365,13 @@ local function no_way_on_foot(obs, place, why)
   if not leading or not here or obs.map == here.map or type(place.x) ~= "number" then return false end
   local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
   local c = memory.cutoff
-  if type(c) ~= "table" or c.key ~= key or type(c.tick) ~= "number" or obs.tick - c.tick > 480 or obs.tick < c.tick then
-    c = { key = key, tick = obs.tick }
+  -- An answer holds where it was given: on another map, or 50 yards from
+  -- there (placed), asked again (Thrall, 2026-12-24 10:01: Degdan, placed
+  -- as a ghost 14 yards from Gnomeregan's portal, stood on the answer
+  -- given in Kharanos).
+  local moved = type(c) == "table" and (c.map ~= obs.map or type(c.at) ~= "table" or type(c.at.x) ~= "number" or field.gap(obs, c.at) > 50)
+  if type(c) ~= "table" or moved or c.key ~= key or type(c.tick) ~= "number" or obs.tick - c.tick > 480 or obs.tick < c.tick then
+    c = { key = key, tick = obs.tick, map = obs.map, at = { x = obs.x, y = obs.y, z = obs.z } }
     local out = here.outside
     local straight = field.gap(obs, { x = place.x, y = place.y, z = place.z or obs.z })
     if out and out.cut_off and out.map == obs.map and out.door then
@@ -659,6 +664,13 @@ local function recover(obs)
     if spot and not obs.moving then wb.move_to(spot.x, spot.y, spot.z) end
     return
   end
+  -- Placed after asking (another map, or 50 yards from where we asked): the
+  -- wait is over, the way looked at afresh from here (Thrall, 10:01).
+  local asked = died.asked_at
+  if type(asked) == "table" and type(asked.x) == "number" and (asked.map ~= obs.map or field.gap(obs, asked) > 50) then
+    died.asked_at, died.best, died.best_at, died.still, died.placing = nil, nil, obs.tick, nil, nil
+    say(obs, "placed: the way to the body looked at afresh")
+  end
   local aim = obs.corpse and obs.corpse.same_map and obs.corpse or here.outside.door
   local gap = field.gap(obs, aim)
   if not died.best or gap < died.best - 2 or obs.tick < (died.best_at or 0) then died.best, died.best_at = gap, obs.tick end
@@ -687,6 +699,7 @@ local function recover(obs)
     if inside and obs.tick - died.best_at <= 720 + 7200 then
       if died.placing ~= died.best_at then
         died.placing = died.best_at
+        died.asked_at = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }
         say(obs, place_us() .. string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door); waiting here to be placed",
                                gap, field.gap(obs, here.outside.door)))
       end
@@ -3871,7 +3884,8 @@ local function stalled(obs)
   local st = memory.stall
   -- Standing where there is no way on foot, asking to be placed: no stall.
   local cut = memory.cutoff
-  local asking = type(cut) == "table" and cut.no and type(cut.tick) == "number" and obs.tick >= cut.tick and obs.tick - cut.tick <= 480
+  local asking = type(cut) == "table" and cut.no and type(cut.tick) == "number" and obs.tick >= cut.tick and obs.tick - cut.tick <= 480 and
+                 cut.map == obs.map and type(cut.at) == "table" and type(cut.at.x) == "number" and field.gap(obs, cut.at) <= 50
   if not st or field.gap(st, obs) > 5 or obs.in_combat or obs.dead or obs.ghost or memory.resting_order or asking or
      (memory.waited or -9) >= obs.tick - 2 or obs.tick < st.tick then
     if not st or field.gap(st, obs) > 5 or obs.tick < st.tick then
