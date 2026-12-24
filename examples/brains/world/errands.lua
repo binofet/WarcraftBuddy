@@ -14,7 +14,8 @@
 
 local travel = include("travel")
 local class = include("class")
-local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
+local water = include("water")
+local petfood = include("petfood")       -- what each kind of pet eats (Thrall, 24 Dec)         -- how much drink is enough, conjuring, buying within 40 yd
 local trades = include("trades")
 local trip_trainer                      -- a training trip's trainer (below)
 local lacking                           -- the cheapest role lesson we lack (below)
@@ -260,6 +261,57 @@ local function stock(obs, kind)
   return n
 end
 
+-- A hunter's pet: its family and level, from the pet in sight, else as last
+-- seen (k.errands.pet, kept across restarts: a mounted hunter has no pet in
+-- sight). 105 of 200 pets out stood at the lowest happiness, a quarter of
+-- their damage gone: nobody bought what they eat (Thrall, 24 Dec).
+local PET_LOW, PET_HIGH = 10, 20
+local function pet_diet(obs)
+  if obs.class ~= 3 then return nil end
+  local m = state()
+  local guid = wb.pet and wb.pet()
+  for _, u in ipairs(guid and obs.units or {}) do
+    if u.guid == guid and u.entry then
+      local k = wb.creature and wb.creature(u.entry)
+      local family = k and k.family
+      if type(family) == "number" and family > 0 then
+        if not (type(m.pet) == "table" and m.pet.family == family and m.pet.level == u.level) then
+          m.pet = { family = family, level = u.level }
+          if wb.keep and wb.kept then
+            local kept = wb.kept()
+            kept.errands = type(kept.errands) == "table" and kept.errands or {}
+            kept.errands.pet = { family = family, level = u.level }
+            wb.keep(kept)
+          end
+        end
+        return m.pet
+      end
+    end
+  end
+  if type(m.pet) == "table" and type(m.pet.family) == "number" then return m.pet end
+  local kept = wb.kept and wb.kept()
+  local p = type(kept) == "table" and type(kept.errands) == "table" and kept.errands.pet
+  if type(p) == "table" and type(p.family) == "number" then
+    m.pet = { family = p.family, level = p.level }
+    return m.pet
+  end
+  return nil
+end
+local function pet_eats(obs, entry)
+  local p = pet_diet(obs)
+  if not p then return false end
+  local f = wb.item(entry)
+  return petfood.eats(p.family, p.level, entry, f and f.item_level) == true
+end
+local function pet_stock(obs)
+  local n = 0
+  for _, item in ipairs(all_items(obs)) do
+    if carried(item) and pet_eats(obs, item.entry) then n = n + item.count end
+  end
+  return n
+end
+M.pet_diet, M.pet_stock = pet_diet, pet_stock   -- for dev/brain-checks/pet_food_bought.lua
+
 local function shots(obs)
   local sub, n = ammunition(obs), 0
   if not sub then return nil end
@@ -304,6 +356,8 @@ local function junk(obs, item, keep)
     -- (40 before a battleground). Above 20 alone, Gorfay bought 20 waters and
     -- sold them back three times in four seconds (Malfurion, 24 Dec).
     local enough = kind == "drink" and math.max(20, (select(2, drink_marks(obs)))) or 20
+    -- What the pet eats is not sold below its twenty.
+    if kind == "food" and pet_eats(obs, item.entry) and pet_stock(obs) - item.count < PET_HIGH then return false end
     return (kind == "drink" and not USES_MANA[obs.class]) or stock(obs, kind) - item.count >= enough
   elseif f.class == 1 then return bag_room(obs) == 0
   elseif f.class == 6 then return f.subclass ~= ammunition(obs)
@@ -769,6 +823,10 @@ local function needs(obs, keep)
     -- window two fields from Sentinel Hill). Worth a walk to town.
   end
   if obs.money >= 60 and stock(obs, "food") == 0 then n.food = "urgent" end   -- before any reserve, as drink
+  -- A hunter keeps at least ten of what its pet eats.
+  if obs.money >= 30 and pet_diet(obs) and pet_stock(obs) < PET_LOW then
+    n.food = n.food or (pet_stock(obs) == 0 and "strong" or "weak")
+  end
   -- Casters are never without water (Joel's rule): bought like food, but from
   -- any purse that can pay for it, topped up near a vendor, sought out when
   -- low and urgently when gone. Further from the nearest seller, more is kept.
@@ -789,6 +847,7 @@ local function needs(obs, keep)
   for key in pairs(n) do if cooling(obs, key) then n[key] = nil end end
   return n
 end
+M.needs = needs                  -- for dev/brain-checks/pet_food_bought.lua
 
 -- What to buy of a kind from this vendor: the best we can use, or else the
 -- cheapest, if the purse allows. Food and drink may take a third of the purse,
@@ -853,6 +912,13 @@ local function offer(obs, npc, kind)
   -- (Thrall, 23 Dec). The highest tier within twice the cheapest's price per
   -- point; the cheapest per point when the purse is under level^2 x 5.
   local list = (kind == "food" or kind == "drink") and npc.tiers and npc.tiers[kind]
+  -- A hunter short of pet food buys what the pet eats, one kind for both:
+  -- of those, the tier as for ourselves, else the cheapest the pet eats.
+  if list and kind == "food" and pet_diet(obs) and pet_stock(obs) < PET_HIGH then
+    local theirs = {}
+    for _, it in ipairs(list) do if pet_eats(obs, it.entry) then theirs[#theirs + 1] = it end end
+    if #theirs > 0 then list = theirs end
+  end
   if list then
     local item = tier(obs, list, money)
     -- No caster without water (Joel): cheaper stock, never smaller. A tier
@@ -1251,7 +1317,7 @@ local function buy(obs, job, npc)
     return true
   end
   local want = { ammo = function() return (shots(obs) or 9999) < 600 end,
-                 food = function() return stock(obs, "food") < FOOD_HELD end,
+                 food = function() return stock(obs, "food") < FOOD_HELD or (pet_diet(obs) ~= nil and pet_stock(obs) < PET_HIGH) end,
                  drink = function()
                    local shop = memory.water_shop             -- water.lua's purchase under way: its own
                    return USES_MANA[obs.class] and not (type(shop) == "table" and shop.buying) and
@@ -1272,6 +1338,8 @@ local function buy(obs, job, npc)
       local count = 1
       if kind == "drink" then
         count = drink_count(obs, item, select(2, drink_marks(obs)) - stock(obs, "drink"))
+      elseif kind == "food" and pet_eats(obs, item.entry) then
+        count = drink_count(obs, item, PET_HIGH - pet_stock(obs))     -- up to twenty, as the purse allows
       end
       local per = restores(item.entry)
       wb.log(string.format("buying %s x%d for %d%s", item.name, count, item.price * count,
