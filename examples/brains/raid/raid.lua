@@ -2296,7 +2296,8 @@ local function lead_inside(obs, foes)
     say(obs, string.format("the way to %s keeps off the coals", stop.name))
   end
   -- Before the hall the rogues go first, alone: what nobody has woken they do
-  -- unseen, and all they switch off stays off for a minute or so (20:06).
+  -- unseen, and all they switch off stays off for a minute or so (20:06). A
+  -- minute: hidden, the first device is fifty seconds away (20:22).
   if m and not march and near(obs, m, 40) and (obs.z or 0) < m.z + 5 then
     local rogue = false
     for _, a in ipairs(allies.list(obs, 110)) do rogue = rogue or a.class == 4 and not a.dead end
@@ -2304,7 +2305,7 @@ local function lead_inside(obs, foes)
       memory.scouts = obs.tick
       if rogue then say(obs, "the rogues go ahead") end
     end
-    if rogue and obs.tick - memory.scouts < 100 then
+    if rogue and obs.tick - memory.scouts < 240 then
       set_phase(obs, "walk")
       if obs.moving then stand(obs) end
       return camp.consume(obs, true) or combat.upkeep(obs)
