@@ -619,23 +619,17 @@ local function mark_callers(obs, foes)
   end
 end
 
--- A late joiner: which unit of the fight brought it. One it appeared beside
--- (first seen within 8 yards of it, not another joiner), else the latest
--- summoning or flight in the twenty seconds before.
+-- A late joiner: which unit of the fight brought it. The latest summoning
+-- or flight in the twenty seconds before, else the one it appeared beside
+-- (first seen within 8 yards of it, not another joiner), if only one stood
+-- there: in a melee pile every unit stands beside it, and an ambiguous match
+-- stays unresolved (dgh SFK 2026-12-24 02:01: the Lupine Horror's Delusions
+-- appeared in the pile, and Shadowfang Ragetooth was learned).
 local function learn_caller(obs, joiner)
   if type(memory.joiners) ~= "table" then memory.joiners = {} end
   memory.joiners[joiner.guid] = true
   local by, how
-  local first = type(memory.seen) == "table" and memory.seen[joiner.guid]
-  if type(first) == "table" and type(first.x) == "number" then
-    for _, u in ipairs(obs.units) do
-      if u.guid ~= joiner.guid and not u.is_player and not u.dead and u.health > 0 and memory.fought and memory.fought[u.guid] and
-         not memory.joiners[u.guid] and field.gap(u, first) < 8 then
-        by, how = u, "came beside it"
-      end
-    end
-  end
-  if not by and type(memory.call_marks) == "table" then
+  if type(memory.call_marks) == "table" then
     local best
     for guid, m in pairs(memory.call_marks) do
       if guid ~= joiner.guid and type(m) == "table" and type(m.tick) == "number" and obs.tick - m.tick <= 80 and (not best or m.tick > best.tick) then
@@ -643,6 +637,21 @@ local function learn_caller(obs, joiner)
         for _, x in ipairs(obs.units) do if x.guid == guid then u = x end end
         if u then best, by, how = m, u, m.how end
       end
+    end
+  end
+  local first = type(memory.seen) == "table" and memory.seen[joiner.guid]
+  if not by and type(first) == "table" and type(first.x) == "number" then
+    local near_it = {}
+    for _, u in ipairs(obs.units) do
+      if u.guid ~= joiner.guid and not u.is_player and not u.dead and u.health > 0 and memory.fought and memory.fought[u.guid] and
+         not memory.joiners[u.guid] and field.gap(u, first) < 8 then
+        near_it[#near_it + 1] = u
+      end
+    end
+    if #near_it == 1 then by, how = near_it[1], "came beside it"
+    elseif #near_it > 1 then
+      say(obs, string.format("caller not learned: %s came beside %d of the fight", joiner.name or tostring(joiner.entry), #near_it))
+      return
     end
   end
   if not by or caller_kind(by) == "calls" then return end
@@ -4028,6 +4037,16 @@ function on_input(text)
     local key = string.match(text, "^instance (%S+)$")
     if not data.instances[key] then error("no such instance: " .. key) end
     set_instance(key)
+  elseif string.match(text, "^forget caller %d+$") then   -- a caller learned wrongly: out of the run and the kept file
+    local entry = tonumber(string.match(text, "%d+$"))
+    if type(memory.run) == "table" and type(memory.run.callers) == "table" then memory.run.callers[entry] = nil end
+    local k = wb.kept and wb.kept()
+    if type(k) == "table" and type(k.callers) == "table" and k.callers[tostring(entry)] then
+      k.callers[tostring(entry)] = nil
+      wb.keep(k)
+    end
+    memory.kept_callers = nil
+    wb.log(string.format("dungeon: caller %d forgotten", entry))
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end
