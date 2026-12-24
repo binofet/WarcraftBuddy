@@ -20,7 +20,7 @@ local function base(name, path)
     mounted = function() return false end, move_to = function() return true end, approach = function() APPROACHED = true return true end,
     path = path or function() return { length = 10, points = 2 } end,
     water = WATER and function(x, y, z) if x < -300 then return 9, -56, -65 end end or nil,
-    swim_to = WATER and function(x, y, z) if SWIM_NO then return false, SWIM_NO end SWAM = { x = x, y = y, z = z } return true end or nil, swimming = function() return SWIM end, breath = function() if BREATH and SWIM then return BREATH[1], BREATH[2] end end,
+    swim_to = WATER and function(x, y, z) if SWIM_NO or (WALL_BELOW and z < -58) then return false, SWIM_NO or "a wall is in the way" end SWAM = { x = x, y = y, z = z } return true end or nil, swimming = function() return SWIM end, breath = function() if BREATH and SWIM then return BREATH[1], BREATH[2] end end,
     move_to = function(x, y, z) MOVED = { x = x, y = y, z = z } return true end, sight = function() return true end, spell = function() return nil end,
   }
   if not WATER then t.water, t.swim_to = nil, nil end
@@ -104,4 +104,12 @@ memory.swim, memory.swim_no = "x", 5
 m = member(40200, -325, -56) memory.now = m.time
 ok, err = pcall(decide, m)
 expect(ok, "values of another shape: no error", tostring(err))
+-- 7. The straight line refused for a wall, the place well under the surface
+--    (dgh BFD 05:55:24, from the ledge to Ragdan's body): in at the surface
+--    above it first.
+WALL_BELOW = true
+run(SHORT, 12)
+expect(SWAM and SWAM.z > -58 and SWAM.x < -300 and has("in at the surface above it first"), "a wall in the straight line down: in at the surface above it",
+       tostring(SWAM and SWAM.z) .. " | " .. table.concat(said, " | "))
+WALL_BELOW = nil
 if bad > 0 then error("failed: " .. bad) end

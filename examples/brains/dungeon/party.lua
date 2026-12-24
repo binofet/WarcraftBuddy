@@ -255,6 +255,20 @@ local function swim_leg(obs, place)
   -- a whole route of 141 yards to Lady Sarevess, and the leader stood
   -- thirty seconds and went on without her). Refused, we walk.
   local ok, why = swim_to(place.x, place.y, place.z)
+  -- Refused for a wall, the place well under the surface: in at the surface
+  -- above it first, then down from there on the next try (dgh BFD 2026-12-24
+  -- 05:55:24: "a wall is in the way" from the ledge to Ragdan's body 8 yards
+  -- under; the straight line crossed the ledge itself).
+  local _, surface = water(place.x, place.y, place.z)
+  if not ok and type(surface) == "number" and surface - place.z > 2.5 and type(obs.z) == "number" and obs.z > surface - 2.5 then
+    local ok2, why2 = swim_to(place.x, place.y, surface - 1.2)
+    if ok2 then
+      say(obs, string.format("swim: not straight to %.0f %.0f %.0f (%s): in at the surface above it first", place.x, place.y, place.z, tostring(why)))
+      memory.swim = { key = "surface", x = place.x, y = place.y, z = surface - 1.2, map = obs.map, tick = obs.tick }
+      return true
+    end
+    why = tostring(why) .. "; at the surface above it: " .. tostring(why2)
+  end
   local key = string.format("%d:%d:%d", math.floor(place.x), math.floor(place.y), math.floor(place.z))
   if ok then
     if type(memory.swim) ~= "table" or memory.swim.key ~= key then
