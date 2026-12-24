@@ -2352,9 +2352,34 @@ local function emptied(obs)
   end
 end
 
+-- A caller that brings many, not pulled while others stand within the
+-- instance's yards of it (instances.lua, clear_first): those are cleared
+-- first, a lot at a time, and it last (Thrall, 2026-12-24 11:45; dga
+-- Gnomeregan 11:39:29: fight 11 opened on the Mobile Alert System, the
+-- first joiners came 14 s after the pull, four Leprous in 30 s with two
+-- land mines, the healer dry at 50 s and a wipe at 11:41; at 09:55 the
+-- first came after 10 s). Those it cannot reach on foot do not count.
+local function clear_around_first(obs, unit)
+  local r = here and type(here.clear_first) == "table" and here.clear_first[unit.entry]
+  if type(r) ~= "number" or type(unit.x) ~= "number" then return false end
+  local n = 0
+  for _, u in ipairs(obs.units) do
+    if u.guid ~= unit.guid and u.hostile and not u.dead and (u.health or 0) > 0 and not u.is_player and u.entry ~= unit.entry and
+       type(u.x) == "number" and field.gap(u, unit) < r and not field.walled(obs, u) then n = n + 1 end
+  end
+  if n == 0 then return false end
+  if type(memory.clear_first_said) ~= "table" then memory.clear_first_said = {} end
+  if not memory.clear_first_said[unit.guid] then
+    memory.clear_first_said[unit.guid] = true
+    say(obs, string.format("not pulling %s yet: %d others within %d yards of it, cleared first", unit.name or tostring(unit.entry), n, r))
+  end
+  return true
+end
+
 local function skipped(obs)
   return function(unit)
     if refilled(unit) then return true end
+    if clear_around_first(obs, unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
