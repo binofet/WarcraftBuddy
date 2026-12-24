@@ -139,6 +139,7 @@ check "training on the way, like water: a level past the last, a trainer of our 
 check "fight over: how far from the anchor the tank fought, after six seconds to get there" "$here/anchor_gap.lua"
 check "one out of reach eight minutes on end is left behind ten minutes, said once" "$here/left_behind.lua"
 check "the tank walking back taunts what is on one of us, not the sheep; the walk goes on" "$here/walk_taunt.lua"
+check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad

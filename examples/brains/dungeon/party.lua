@@ -580,13 +580,17 @@ local function tank_fight(obs, foes)
   local target = loose(obs, foes) or find(foes, memory.target) or foes[1]
   if camp.known("Defensive Stance") and not camp.aura(obs.guid, "Defensive Stance") and
      camp.press(obs, "Defensive Stance") then return end
-  if target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
+  -- A warrior's Taunt is the class file's (30 yards, any facing, #349); this
+  -- close one stays for the others' kits.
+  if obs.class ~= 1 and target.target ~= obs.guid and target.distance < 5 and camp.press(obs, "Taunt", target.guid) then return end
   -- A level-60 warrior tank has a kit of its own: the class file fights in
   -- Battle Stance, for damage.
   if party.raid and tank.raid(obs, target) then memory.going = nil return end
-  -- Rage is threat: it is never saved while something is hitting us.
-  if target.distance < 5 and obs.power >= 250 and
-     (camp.press(obs, "Sunder Armor", target.guid) or camp.press(obs, "Heroic Strike", target.guid)) then return end
+  -- Threat is the class file's (classes/warrior.lua tank(): Taunt within 30
+  -- yards, the shouts, Shield Block and Revenge, then Sunder and Heroic
+  -- Strike with the rage). A Sunder pressed here at 25 rage took those ticks
+  -- (Varian, dga run 11, 2026-12-23: Sunder and Heroic Strike 0.2 s apart in
+  -- both tank deaths, no Taunt and no shout).
   if tank.fight(obs, target) then memory.going = nil return end
   engage(obs, target)
 end
