@@ -24,4 +24,27 @@ expect(field.real and not field.real(unit("Trigger", 0x2)), "not attackable: no 
 expect(field.real and field.real(unit("Shadowfang Moonwalker")), "a hostile creature: an enemy", "")
 expect(field.real and not field.real(unit("Shadowfang Moonwalker", 0, { dead = true })), "a dead one: no enemy", "")
 expect(field.real and not field.real(unit("Deathstalker Adamant", 0, { hostile = false })), "a friendly one: no enemy", "")
+
+-- A foe behind bars (dgh SFK 22:47, the caged Sorcerer Ashcrombe): targeting
+-- none of us and no full way to it, it is no part of the pack; once it turns
+-- on us, it is.
+local ME = "0000000000000300"
+local cell = unit("Sorcerer Ashcrombe", 0x8040, { guid = "F130000F0A000001", entry = 3850, x = 21, y = 0, distance = 21 })
+local worg = unit("Shadowfang Whitescalp", 0, { guid = "F130000F0A000002", entry = 3851, x = 15, y = 3, distance = 15 })
+local o = { tick = 100, time = 25, guid = ME, map = 33, x = 0, y = 0, z = 0, party = {}, units = { cell, worg } }
+wb.path = function(x, y, z)
+  if x == 21 then return { length = 60, partial = true } end
+  return { length = math.sqrt(x * x + y * y), partial = false }
+end
+local pack, rest = field.pack(o, 40, function() return false end)
+local caged_in = false
+for _, u in ipairs(pack or {}) do if u.entry == 3850 then caged_in = true end end
+for _, u in ipairs(rest or {}) do if u.entry == 3850 then caged_in = true end end
+expect(pack and pack[1].entry == 3851 and not caged_in, "behind bars, on none of us: no part of the pack or what comes", pack and #pack)
+cell.target = ME
+o.tick = 104
+pack, rest = field.pack(o, 40, function() return false end)
+caged_in = false
+for _, u in ipairs(pack or {}) do if u.entry == 3850 then caged_in = true end end
+expect(caged_in, "once it turns on us: in the pack", pack and #pack)
 if bad > 0 then error("failed: " .. bad) end
