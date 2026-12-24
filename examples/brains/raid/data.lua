@@ -192,6 +192,9 @@ M.instances = {
         -- flank before he is pulled (raid.lua, `staged`). His tank sets out from `from` and holds him where
         -- they meet: walked back with him unstruck, and he went for the first who healed (17:06).
         from = { x = -7526.0, y = -1012.0, z = 408.8 }, stand = { x = -7497.0, y = -1015.0, z = 408.7 }, wait = { x = -7494.0, y = -983.0, z = 408.8 },
+        -- The other tanks strike from the side away from the raid: he turns to one of them the moment the
+        -- first is dead, and his next breath took eighteen (17:26).
+        flank = { x = -7493.0, y = -1027.0, z = 408.8 },
         -- Whoever burns goes here at once, behind him and well off everyone, and fights on from there:
         -- they die of it sooner than its twenty seconds, and nine died of one (17:20).
         burn = { x = -7470.0, y = -1000.0, z = 408.8 } },

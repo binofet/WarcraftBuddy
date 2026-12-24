@@ -561,6 +561,7 @@ local function hold(obs, foes, holds, tanks)
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
       if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
+        if stop.flank and near(obs, stop.flank, 12) then spot = stop.flank end      -- well placed already: he looks away from the raid
         if not near(obs, spot, stop.from and 6 or 12) then memory.back = true end
         if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
@@ -574,6 +575,15 @@ local function hold(obs, foes, holds, tanks)
     if stop.wide then taker, wait = nearest_tank(obs, boss), 2 end
     local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
     if stop.from then spare = true end                     -- no taunt holds him
+    if stop.flank then
+      if near(obs, stop.flank, 3) then
+        if memory.to_flank then memory.to_flank = nil stand(obs) end
+      elseif memory.to_flank or not near(obs, stop.flank, 6) then
+        memory.to_flank = true
+        go(obs, stop.flank)
+        return true
+      end
+    end
     if not tank.raid(obs, boss, spare, stop.from ~= nil) then combat.fight(obs, boss) end
     return true
   end
@@ -2293,6 +2303,11 @@ function decide(obs)
       say(obs, "this is " .. place.name)
     end
   end
+  -- The client names the last one attacked even after we died and rose again, and one who
+  -- keeps his guid from try to try was never attacked anew: two tanks without one swing in
+  -- 57 seconds (17:26). Not attacking: say so again, every two seconds.
+  if not obs.attacking and obs.attack_target and obs.tick % 8 == 0 and role ~= "healer"
+     and (role == "tank" or MELEE[obs.class] or obs.class == 2) then obs.attack_target = nil end
   -- The big are struck from farther off: an arm's length is counted from their
   -- hide, not their middle. (Vaelastrasz: his tank ran for his middle and struck
   -- eleven times in 29 seconds.)

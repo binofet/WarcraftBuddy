@@ -1264,19 +1264,24 @@ do
   raid_was, fight_was, blows = T.raid, C.fight, 0
   T.raid = function() blows = blows + 1 return true end
   C.fight = function() blows = blows + 1 end
-  local function scene(tick, phase, bx, by)
+  local function scene(tick, phase, bx, by, px, py)
+    px, py = px or v.wait.x, py or v.wait.y
     memory.now = tick / 4
     on_message("maldan", string.format("rs %s 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 maldan=vael", phase, v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z))
     local him = foe(9, "m1", 999300, 13020)
     him.guid, him.max_health, him.x, him.y, him.z = "vael", 3331000, bx, by, v.z
-    him.distance = math.sqrt((bx - v.wait.x) ^ 2 + (by - v.wait.y) ^ 2)
-    decide(look(tick, 1, { map = 469, in_combat = true, x = v.wait.x, y = v.wait.y, z = v.z, units = { him } }))
+    him.distance = math.sqrt((bx - px) ^ 2 + (by - py) ^ 2)
+    decide(look(tick, 1, { map = 469, in_combat = true, x = px, y = py, z = v.z, units = { him } }))
   end
   for tick = 1, 20 do scene(tick, "pull", -7484, -1014) end
   for tick = 21, 40 do scene(tick, "fight", -7470, -1014) end
   for tick = 41, 65 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
   expect(blows == 0, "another tank keeps its hands off while he is fetched", blows)
-  for tick = 66, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
+  did = {}
+  for tick = 66, 100 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
+  local over = done("move")
+  expect(over and over[1] == v.flank.x and over[2] == v.flank.y, "then goes to the flank away from the raid", over and over[1])
+  for tick = 101, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y, v.flank.x, v.flank.y) end
   expect(blows > 0, "and joins once he is held", blows)
   -- He turned to this one when the first fell: it goes to the first one's place, so that he looks away from us again.
   local function turned(tick, who, x, y, burning)
@@ -1292,7 +1297,21 @@ do
   for tick = 111, 116 do turned(tick, "0000000000000001", -7480, -1015) end
   local m = done("move")
   expect(m and math.abs(m[1] - v.stand.x) < 2 and math.abs(m[2] - v.stand.y) < 2, "the next tank goes to the first one's place", m and m[1])
+  -- Chosen on the far flank it stays there.
+  did = {}
+  for tick = 117, 122 do turned(tick, "0000000000000001", v.flank.x, v.flank.y) end
+  expect(not done("move"), "chosen on the flank, it stays", done("move") and done("move")[1])
+  expect((v.flank.y - v.stand.y) * (v.wait.y - v.stand.y) < 0, "which is the other side from the raid")
   T.raid, C.fight = raid_was, fight_was
+  -- The client still names him from the try before: attacked anew all the same.
+  did = {}
+  for tick = 129, 140 do
+    local look_was = look
+    look = function(a, b, c) c.attacking, c.attack_target = false, "vael" return look_was(a, b, c) end
+    turned(tick, "0000000000000001", v.flank.x, v.flank.y)
+    look = look_was
+  end
+  expect(done("attack"), "attacks again though the client names him as attacked")
   follower("Maltok", 8, { "Frostbolt" })
   did = {}
   for tick = 1, 16 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
