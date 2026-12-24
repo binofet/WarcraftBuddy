@@ -231,6 +231,31 @@ function M.home(obs, why)
   return false
 end
 
+-- A way planned from here that ends short of where it goes (wb.path's
+-- route.partial). Three different places, all cut short from the same spot
+-- within five minutes: we stand off the walkable ground, and nothing planned
+-- from here will take us anywhere. Home by hearthstone, when nothing is on us.
+-- Elnsyn (19) stood on a Burning Steppes mountainside; every errand dropped as
+-- "the way ends N yards short", and each trader was left alone for an hour
+-- (23 Dec). True when the hearthstone was started.
+function M.cut_off(obs, place)
+  local s = state()
+  local kept = {}
+  for _, c in ipairs(s.cut or {}) do
+    if c.map == obs.map and obs.tick >= c.at and obs.tick - c.at < 1200 and flat(c.x, c.y, obs.x, obs.y) < 30 and
+       flat(c.px, c.py, place.x, place.y) >= 40 then kept[#kept + 1] = c end
+  end
+  if #kept >= 8 then table.remove(kept, 1) end
+  kept[#kept + 1] = { map = obs.map, at = obs.tick, x = obs.x, y = obs.y, px = place.x, py = place.y }
+  s.cut = kept
+  if #kept < 3 or obs.in_combat then return false end
+  if M.home(obs, string.format("every way from %.0f %.0f ends short (%d places)", obs.x, obs.y, #kept)) then
+    s.cut = nil
+    return true
+  end
+  return false
+end
+
 -- True while the hearthstone is being cast: the caller holds still.
 function M.homing(obs)
   local s = state()

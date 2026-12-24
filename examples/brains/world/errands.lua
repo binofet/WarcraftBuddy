@@ -1123,6 +1123,7 @@ function M.step(obs, keep, reach)
       if route and route.partial and short > 10 then
         wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
         finish(obs, job, 14400)                               -- An hour: a mountain does not move.
+        if travel.cut_off(obs, npc) then return true end      -- Or we stand where no way leads anywhere.
         return homeward(obs, job)
       end
       -- A lesson or a repair is worth as long a walk as it would be on a straight road.
