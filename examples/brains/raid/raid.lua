@@ -2996,6 +2996,8 @@ local function lead_inside(obs, foes)
   end
   if stop.chest and (near(obs, stop, 5) or memory.chest and memory.chest.tries > 0 and near(obs, stop, 25) or memory.chest and memory.chest.near) and chest(obs, stop) then return end
   if stop.orb and near(obs, stop, 9) and not memory.orb then return orb.begin(obs, say) end
+  -- Here he is, come this very moment (Arlokk at her gong, 24 Dec 10:27): not passed by.
+  for _, u in ipairs(obs.units) do if u.entry == stop.boss and not u.dead then return stand(obs) end end
   if near(obs, stop, 9) then
     memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))
