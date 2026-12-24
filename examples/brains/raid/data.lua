@@ -18,6 +18,7 @@ for i, tank in ipairs(M.tanks) do
     M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
   end
 end
+M.priests = { "malmir", "venmir", "tibmir", "sevmir" }
 M.paladins = { "hoxmir", "normir", "paxdan" }   -- Kings on all; Might; Wisdom (raid/buffs.lua)
 M.healers = {}
 for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end
@@ -38,10 +39,13 @@ M.deadly = { [19702] = true, [19716] = true, [19713] = true, [19659] = true }
 M.strip = { [19714] = true }
 
 -- On us while we stand where it burns: out at once, no second look.
-M.ground = { ["Rain of Fire"] = true }
+M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true }
 
 -- On one of us, and it bursts among all near (Living Bomb): away from the rest.
-M.bomb = { [20475] = true }
+-- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
+-- A number: carried away only when so many seconds are left. Vaelastrasz's burns
+-- for twenty and doubles what its bearer does, and he is a race.
+M.bomb = { [20475] = true, [18173] = 7, [23620] = 7 }
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
@@ -49,11 +53,14 @@ M.burst = { [19695] = 24, [20478] = 30 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
-M.calmed = { [19451] = true }
+-- Flamegor's and Chromaggus' are called so too (23342, 23128).
+M.calmed = { [19451] = true, [23342] = true, [23128] = true }
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
-M.first = { [11663] = true }
+-- And Death Talon Hatchers: left for last among 74 whelps, their Flamestrike
+-- burned 30 of the raid to death in 50 seconds (19:08).
+M.first = { [11663] = true, [12468] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
@@ -61,13 +68,14 @@ M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 -- heal each other. And who breaks one: spell, from how far.
 M.broken = { ["Dark Mending"] = true }
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
-             [8] = { { "Counterspell", 29 } } }
+             [8] = { { "Counterspell", 29 } }, [2] = { { "Hammer of Justice", 9 } } }
 
 -- Held by a tank and let be while their master lives (Core Rager).
 -- `aside`: how far from where their master is fought they are held.
 M.aside = 40      -- his Trust reaches 30 (20553)
 -- What piles up on a boss's tank, and at how many another takes him.
-M.swap = { ["Magma Splash"] = 5 }
+-- Shadow of Ebonroc: every blow at who has it heals him, eight seconds.
+M.swap = { ["Magma Splash"] = 5, ["Shadow of Ebonroc"] = 1, ["Burning Adrenaline"] = 1 }
 M.leave = { [11672] = true }
 
 -- These burst as they die (Firesworn): one at a time, no rain on them all.
@@ -83,10 +91,11 @@ M.fire_potion = 13457
 
 -- A stop's marks: `clear`, so many yards short of him we stand and kill what
 -- walks by or stands about before going in, but what is within `own` yards of
--- him (40 unless told), which comes with him; `roams`, he walks about: taken
+-- him (40 unless told), which comes with him; `before`, where his tank waits for the others to be in place; `roams`, he walks about: taken
 -- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
+M.never = { [14459] = true }      -- a voice, not an enemy (Nefarian's Troops)
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -150,6 +159,74 @@ M.instances = {
         x = 848.9, y = -812.9, z = -229.6 },
       -- What Majordomo leaves, where he was fought: opened by the leader, rolled for as any loot.
       { boss = -1, chest = true, name = "the Cache of the Firelord", x = 764.3, y = -1191.3, z = -119 },
+    },
+  },
+  bwl = {
+    name = "Blackwing Lair", map = 469,
+    -- The hall before Broodlord burns, he does and the three after him: two, should one fall.
+    aura = { hoxmir = "Fire Resistance Aura", normir = "Fire Resistance Aura" },
+    -- No way in on foot yet: nobody outside is sent anywhere. The place where one
+    -- comes in (-7673 -1107) is also the way out: nobody gathers there (15:42).
+    out = { x = -7673.0, y = -1107.0 },
+    outside = { map = -1, door = { x = 0, y = 0, z = 0 }, meet = { x = 0, y = 0, z = 0 } },
+    arrive = { x = -7640.0, y = -1080.0, z = 408.7 },
+    -- Set down here instead once the way up is clear: each gathers at the nearer of the two.
+    -- Fifty yards behind the ramp, round the corner: a Hatcher walks down to its
+    -- top, and four times it found us there drinking (00:50, 01:07, 01:29, 01:31).
+    arrive_too = { x = -7540.0, y = -953.0, z = 428.2 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
+    stops = {
+      -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
+      -- while mages, warriors and dragonkin come in from eight places; then he.
+      { boss = 12435, name = "Razorgore the Untamed", still = true, x = -7613.1, y = -1026.5, z = 413.9, orb = {
+          at = { x = -7615.0, y = -1027.0, z = 413.9 },
+          -- The eggs gone, he is held down in the hall, thirty yards from those who heal and shoot (his stomp).
+          tank = { x = -7590.0, y = -1052.0, z = 408.7 }, back = { x = -7613.1, y = -1026.5, z = 413.9 },
+          -- No pets: a hand with one gets no answer. Two take turns, the others stand in.
+          hands = { "maltok", "vensyn", "garsyn", "tibbel", "norbel", "ventok", "sevbel", "hoxsyn", "tibsyn" },
+          keepers = { "vendan", "hoxdan", "gardan", "tibdan", "paxdan" },
+          guards = { [12557] = true, [14456] = true },
+          eggs = {
+            { -7549.5, -1070.0, 408.5 }, { -7554.4, -1061.5, 408.5 }, { -7563.1, -1088.7, 413.4 }, { -7564.9, -1058.9, 408.5 }, { -7566.0, -1045.9, 408.5 },
+            { -7568.3, -1097.7, 413.4 }, { -7568.6, -1086.6, 413.4 }, { -7569.4, -1079.7, 413.4 }, { -7572.5, -1095.0, 413.4 }, { -7576.9, -1083.7, 413.4 },
+            { -7577.8, -1036.0, 408.5 }, { -7578.6, -1089.9, 413.4 }, { -7579.5, -1051.5, 408.2 }, { -7580.8, -1067.3, 408.5 }, { -7584.7, -1075.8, 408.5 },
+            { -7586.4, -1024.4, 408.5 }, { -7588.8, -1053.8, 408.2 }, { -7592.4, -1010.8, 408.5 }, { -7592.4, -1035.7, 408.2 }, { -7594.4, -1102.9, 408.5 },
+            { -7597.5, -1094.5, 408.5 }, { -7599.0, -1044.8, 408.2 }, { -7601.1, -1077.1, 408.2 }, { -7604.4, -1060.2, 408.2 }, { -7609.9, -1035.1, 408.5 },
+            { -7611.6, -1020.3, 413.4 }, { -7618.1, -1069.3, 408.5 }, { -7619.8, -1058.9, 408.5 }, { -7626.7, -1011.7, 413.4 }, { -7628.3, -1044.6, 408.5 },
+          } } },
+      -- Lies there at 30% of his health and is spoken to: a minute of speech, then
+      -- he goes for whoever spoke. A race: Burning Adrenaline on one of us every
+      -- 15 seconds, two with mana and then his tank (M.bomb).
+      { boss = 13020, name = "Vaelastrasz the Corrupt", talk = 13020, x = -7498.0, y = -1016.0, z = 408.7,
+        -- His breath took seventeen at once (16:35), and no taunt holds him: all but his tank wait on his
+        -- flank before he is pulled (raid.lua, `staged`). His tank sets out from `from` and holds him where
+        -- they meet: walked back with him unstruck, and he went for the first who healed (17:06).
+        from = { x = -7526.0, y = -1012.0, z = 408.8 }, stand = { x = -7497.0, y = -1015.0, z = 408.7 }, wait = { x = -7494.0, y = -983.0, z = 408.8 },
+        -- The other tanks strike from the side away from the raid: he turns to one of them the moment the
+        -- first is dead, and his next breath took eighteen (17:26). That one goes to the first one's place: his
+        -- tail then points past the raid, not at it.
+        -- Two posts, by turns: seven on one spot shared every breath and Cleave, and all fell in thirty seconds (17:41).
+        flank = { x = -7490.0, y = -1027.0, z = 408.8 }, flank2 = { x = -7503.0, y = -1024.0, z = 408.8 },
+        -- Whoever burns goes here at once, behind him and well off everyone, and fights on from there:
+        -- they die of it sooner than its twenty seconds, and nine died of one (17:20).
+        -- The next one burns before the last is dead, and the one's end was the other's (17:32): two places.
+        burn = { x = -7470.0, y = -1000.0, z = 408.8 }, burn2 = { x = -7466.0, y = -1028.0, z = 408.8 },
+        -- His first Cleave comes ten seconds after he is met, just as the blades ran past his tank: three dead of
+        -- it in each of three tries. They come after it.
+        blades = 22 },
+      -- A place on the way: the two packs on the ramp are fought before the hall of whelps and devices.
+      { boss = -2, name = "the top of the ramp", x = -7540.0, y = -953.0, z = 428.2 },
+      -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
+      -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
+      { boss = 12017, name = "Broodlord Lashlayer", x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
+          -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
+          small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
+        -- What slows all who walk there; a rogue switches one off for half a minute to two.
+        device = 179784, wide = 23, edge = 27, passer = 11983,
+        -- His tank has the room's north-west corner at its back (he throws it off, and half his anger is gone
+        -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
+        -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his
+        -- Blast Wave (20 yards all round, 2700 to each: thirty stood in it, 20:00). No taunt takes him; until all are there nobody goes to him.
+        before = { x = -7593.0, y = -1056.0, z = 449.3 }, stand = { x = -7582.0, y = -1041.0, z = 449.3 }, wait = { x = -7590.0, y = -1076.0, z = 449.3 } },
     },
   },
 }
