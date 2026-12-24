@@ -423,6 +423,104 @@ local function sleeper_near(target)
   return false
 end
 
+-- What a point of each stat is worth to whom, by the item's own numbers (the
+-- server's stat types), `heal`, `spell` and `ap` from the spells on it while
+-- worn, `armor`, `fire` (resistance) and `dps`. A policy that knows our job sets
+-- memory.job; else the class tells it, where one class does one thing.
+local WORTH = {
+  caster = { [45] = 1, spell = 1, [5] = 0.4, [6] = 0.1, [7] = 0.1, [43] = 0.4, [18] = 0.8, [31] = 0.8, [21] = 0.6, [32] = 0.6, [36] = 0.6, crit = 0.6 },
+  healer = { [45] = 1, heal = 1, [5] = 0.6, [6] = 0.4, [7] = 0.1, [43] = 2, [21] = 0.4, [32] = 0.4, [36] = 0.6, crit = 0.4 },
+  melee = { [4] = 1.6, [3] = 1.4, [38] = 1, ap = 1, [7] = 0.2, [31] = 1.5, [32] = 1.2, [37] = 1.5, [44] = 1, [36] = 1, crit = 1.2, dps = 6 },
+  ranged = { [3] = 2.2, [38] = 1, ap = 1, [7] = 0.2, [5] = 0.2, [31] = 1.2, [32] = 1, [44] = 1, [36] = 1, crit = 1 },
+  tank = { [7] = 1.5, [12] = 1.5, [13] = 1, [14] = 1, [15] = 0.5, [4] = 0.6, [3] = 0.6, [31] = 0.6, [37] = 0.8, ap = 0.2, armor = 0.08, fire = 0.3, dps = 3 },
+}
+local JOB = { [3] = "ranged", [4] = "melee", [8] = "caster", [9] = "caster" }
+local function class_bit(facts, class)
+  return not facts.classes or math.floor(facts.classes / 2 ^ (class - 1)) % 2 == 1
+end
+-- nil: we cannot tell (no job, no stats from this client, or none it names, as
+-- on a green "of the Bear"). 0: made for others (spell power for a warrior).
+local function worth(o, entry)
+  local job, facts = memory.job or JOB[o.class], wb.item(entry)
+  local w = job and WORTH[job]
+  if not w or not facts or not facts.stats then return nil end
+  if not class_bit(facts, o.class) then return 0 end
+  local sum, any, magic, body = 0, false, false, false
+  local function add(kind, n)
+    any = true
+    sum = sum + (w[kind] or 0) * n
+    if kind == 5 or kind == 6 or kind == 43 or kind == 45 or kind == "spell" or kind == "heal" then magic = true end
+    if kind == 3 or kind == 4 or kind == 38 or kind == "ap" or kind == 12 or kind == 13 or kind == 14 then body = true end
+  end
+  for kind, n in pairs(facts.stats) do if n ~= 0 then add(kind, n) end end
+  for _, id in ipairs(facts.worn_spells or {}) do
+    local s = wb.spell and wb.spell(id)
+    for i, aura in ipairs(s and s.auras or {}) do
+      local n = s.points and s.points[i] or 0
+      if aura == 13 then add("spell", n) elseif aura == 135 then add("heal", n)
+      elseif aura == 85 then add(43, n) elseif aura == 99 or aura == 124 then add("ap", n)
+      elseif aura == 189 then add("crit", n) end
+    end
+  end
+  if not any then return nil end
+  local caster = job == "caster" or job == "healer"
+  if caster and body and not magic or not caster and magic and not body then return 0 end
+  if w.armor and facts.class == 4 then sum = sum + (facts.armor or 0) * w.armor end
+  if w.fire and facts.resist then sum = sum + (facts.resist[2] or 0) * w.fire end
+  local shoots = facts.inventory_type == 15 or facts.inventory_type == 26
+  if facts.class == 2 then sum = sum + (facts.dps or 0) * (w.dps or job == "ranged" and shoots and 6 or 0) end
+  return sum
+end
+M.worth, M.JOB, M.class_bit = worth, JOB, class_bit
+
+-- Where stats are not known: item level and quality stand in for them, with
+-- armour, and a weapon's damage for whoever swings or shoots it.
+local CASTS = { [5] = true, [8] = true, [9] = true }
+function M.value(o, facts)
+  local base = (facts.item_level or 0) * 2 + (facts.quality or 0) * 6
+  if facts.class == 2 then
+    local ranged = facts.inventory_type == 15 or facts.inventory_type == 26 or facts.inventory_type == 25
+    if CASTS[o.class] and not (ranged and facts.subclass == 19) then return base + (facts.dps or 0) end
+    if o.class == 3 and not ranged then return base + (facts.dps or 0) end
+    return base * 0.2 + (facts.dps or 0) * 10
+  end
+  return base + (facts.armor or 0) * (CASTS[o.class] and 0.3 or 0.6)
+end
+
+-- The one rule for what is better to wear (combat.upgrade, errands' wear,
+-- sell and buy, artisan orders): how much `new` betters `old` (an entry, or
+-- nil for an empty place); above 0 when it does, nil when we cannot tell yet.
+-- A piece made for others (worth 0) never betters anything. Where both are
+-- scored, the score decides, by more than 3%; else value(). (24 Dec: rogues
+-- put a Shepherd's Girdle on by item level and a Deviate Scale Belt back by
+-- the score, every five minutes.)
+function M.gain(o, new, old, off)
+  local nf = wb.item(new)
+  if not nf then return nil end
+  local nw = worth(o, new)
+  if nw == 0 then return -1 end
+  if not old and not off then return M.value(o, nf) end
+  -- What it takes off: one piece, or a two-hander's two (`off`, the other hand).
+  local was, scored, made_for_others = 0, nw ~= nil, false
+  local vals = 0
+  for _, e in ipairs({ old or false, off or false }) do
+    if e then
+      local f = wb.item(e)
+      if not f then return nil end
+      local w = worth(o, e)
+      if w == 0 then made_for_others = true end
+      if w then was = was + w else scored = false end
+      vals = vals + M.value(o, f)
+    end
+  end
+  local by_value = M.value(o, nf) - vals
+  if made_for_others and not off then return math.max(by_value, 0) + 1 end   -- it took off a piece made for others
+  -- By the score: a win by more than 3% is 0.6 and what it wins by in points
+  -- (errands asks for more than 0.5), anything less is no gain.
+  if scored then return nw > was * 1.03 and 0.6 + nw - was or 0 end
+  return by_value
+end
+
 function M.avoided(o, guid)
   local till = memory.avoid and memory.avoid[guid]
   return till ~= nil and o.tick < till and till - o.tick < 5000
