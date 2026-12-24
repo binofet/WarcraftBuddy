@@ -2,6 +2,8 @@
 --
 --   gift.order(text)   "give <item id> <name>" to who has it, "take <name>" to who gets it,
 --                      "item <item id>": its numbers in the log. True when it was one of these
+--                      "junk": vendor junk out of full bags: grey things (quality 0), and wolf meat.
+--                      Nothing white or better, nothing worn; each is named in the log
 --   gift.run(obs, group)   out of a fight, every tick; group: name -> guid. True when it used the tick
 local M = {}
 local LONG = 360      -- ticks: a minute and a half, then it is given up, and said
@@ -27,6 +29,23 @@ function M.order(text)
   if name then memory.gift = { name = string.lower(name) } return true end
   entry = string.match(text, "^item (%d+)$")
   if entry then numbers(tonumber(entry)) return true end
+  if text == "junk" then memory.junk = true return true end
+  return false
+end
+
+local MEAT = { [12203] = true, [12208] = true }      -- white, and nobody cooks here
+-- One thing a tick; `held`: what we carry (camp.holdings).
+function M.junk(held)
+  for _, item in ipairs(held) do
+    local f = not item.worn and wb.item(item.entry)
+    if f and (f.quality == 0 or MEAT[item.entry]) then
+      if not wb.destroy(item.guid) then break end
+      wb.log(string.format("JUNK thrown away: %d %s (item %d)", item.count or 1, f.name or "?", item.entry))
+      return true
+    end
+  end
+  memory.junk = nil
+  wb.log("JUNK done")
   return false
 end
 

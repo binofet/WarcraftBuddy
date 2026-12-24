@@ -3695,6 +3695,7 @@ function decide(obs)
   end
   if other_raid(obs) then return end
   if saddle(obs, foes) then return end
+  if memory.junk and #foes == 0 and not obs.in_combat and not (obs.dead or obs.ghost) and obs.tick % 4 == 0 and gift.junk(camp.holdings(obs)) then return end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return end
   if watched(obs) then return end
   if leading then

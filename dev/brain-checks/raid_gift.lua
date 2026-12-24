@@ -56,4 +56,13 @@ local function stood(moving)
 end
 expect(stood(false) > 20 and stood(false) < 32, "a body out of reach: six seconds", stood(false))
 expect(stood(true) == 100, "one we walk to: as long as it takes", stood(true))
+-- Junk: grey things and wolf meat go; white, green, worn and unknown stay.
+memory = {}
+expect(gift.order("junk") and memory.junk, "the word for it")
+local gone, held = {}, { { entry = 1, guid = "grey" }, { entry = 2, guid = "white" }, { entry = 3, guid = "blue" },
+  { entry = 1, guid = "worn", worn = true }, { entry = 9, guid = "unknown" }, { entry = 12203, guid = "meat" } }
+wb.item = function(e) return ({ [1] = { quality = 0 }, [2] = { quality = 1 }, [3] = { quality = 3 }, [12203] = { quality = 1 } })[e] end
+wb.destroy = function(g) gone[#gone + 1] = g for i, v in ipairs(held) do if v.guid == g then table.remove(held, i) break end end return true end
+for _ = 1, 9 do if memory.junk then gift.junk(held) end end
+expect(table.concat(gone, " ") == "grey meat" and not memory.junk, "grey and meat, and nothing else", table.concat(gone, " "))
 if bad > 0 then error("failed: " .. bad) end
