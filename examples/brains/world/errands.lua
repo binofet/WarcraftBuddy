@@ -191,6 +191,10 @@ local function improves(obs, entry)
   return best, gain
 end
 
+-- For supply.lua's orders (Malfurion, #474): how much better a piece is,
+-- without the sell price that M.score counts in.
+function M.improves(obs, entry) return improves(obs, entry) end
+
 function M.score(entry, obs)
   local facts = wb.item(entry)
   if not facts then return 0 end

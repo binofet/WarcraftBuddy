@@ -179,4 +179,5 @@ for f in "$here"/*.lua; do
 done
 check "lesson order: role buttons first; a dear lesson no longer holds back cheaper ones" "$here/lesson_order.lua"
 check "trades: the skinning knife seen past the 64 things obs.items holds" "$here/trades_items.lua"
+check "errands.improves: the gain alone, without the sell price" "$here/errands_improves.lua"
 exit $bad
