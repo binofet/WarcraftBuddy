@@ -3184,6 +3184,15 @@ local function clear(obs, foes, goal)
   end
   local w = memory.nearing
   if type(w) ~= "table" or w.stop ~= memory.stop or type(w.still) ~= "number" then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+  -- Thirty seconds of walking, one after another: a fight or a rest between
+  -- starts the count and the best gap afresh from where we stand (dga
+  -- Gnomeregan 2026-12-24 02:22:22: Thermaplugg given up one second after
+  -- 73 s of rest, the count gathered over 28 minutes of fights since stop 3,
+  -- the best gap from before them).
+  if type(w.last) == "number" and (obs.tick - w.last > 8 or obs.tick < w.last) then
+    w.still, w.best_gap, w.best_left = 0, nil, nil
+  end
+  w.last = obs.tick
   if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
   if w.still > 120 and not goal then
     local dx, dy = stop.x - obs.x, stop.y - obs.y
@@ -3423,9 +3432,13 @@ local function lead(obs, foes)
     if memory.phase == "travel" or memory.phase == "enter" or memory.phase == "shop" or not memory.phase then set_phase(obs, "ready") end
     return clear(obs, foes, shop or here.outside.meet)
   end
+  -- A fight outside on the way out keeps us on our way out: with the phase
+  -- turned to "fight", the run was not ended and the leader, by the meeting
+  -- place, took the party back in to "no stops left" (dga Gnomeregan
+  -- 2026-12-24 02:30:11, a Caverndeep Invader at the door).
   if #foes > 0 then
     memory.target = kill_order(obs, foes).guid
-    set_phase(obs, "fight")
+    if memory.phase ~= "leave" then set_phase(obs, "fight") end
     return tank_fight(obs, foes)
   end
   memory.target = nil
