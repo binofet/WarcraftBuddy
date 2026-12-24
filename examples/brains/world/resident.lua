@@ -645,6 +645,10 @@ function decide(obs)
 end
 
 function on_input(text)
+  -- "trade alchemist" / "trade none": a character's trade, kept by trades.lua
+  -- (Muradin, #478) in wb.kept(), so it outlasts a restart.
+  local trades = include("trades")
+  if trades.input and trades.input(text) then return end
   if text == "rest" then
     memory.resting = true
     wb.stop()

@@ -169,6 +169,22 @@ do
   memory.resident.post.due = false
 end
 
+-- on_input: trades.lua's words first (#478); our own words as before.
+do
+  local tr = inc.trades or include("trades")
+  local real, heard = tr.input, {}
+  tr.input = function(t) heard[#heard + 1] = t return t == "trade alchemist" end
+  memory.resting = nil
+  on_input("trade alchemist")
+  on_input("rest")
+  expect(#heard == 2 and heard[1] == "trade alchemist" and memory.resting == true, "a trade word goes to trades.input; 'rest' still rests", #heard)
+  memory.resting = nil
+  tr.input = nil
+  on_input("rest")
+  expect(memory.resting == true, "without trades.input (before #478): no error, 'rest' rests", "")
+  tr.input, memory.resting = real, nil
+end
+
 -- One new order an hour, at most, whatever supply.lua would send.
 do
   local sup = inc.supply
