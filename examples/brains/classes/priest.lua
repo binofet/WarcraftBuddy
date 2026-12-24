@@ -107,12 +107,21 @@ local function spread(c, name)
   return false
 end
 
--- Whether a friend in reach (or we) is under `share` of its health.
+-- Whether we, or one of our party in reach, is under `share` of its health.
 local function hurt_friend(c, share)
   if c.hp < share then return true end
   for _, u in ipairs(c.obs.units) do
-    if u.is_player and u.hostile == false and not u.dead and u.max_health > 0 and u.distance <= 40 and
+    if u.in_party and u.is_player and u.hostile == false and not u.dead and u.max_health > 0 and u.distance <= 40 and
        u.health / u.max_health < share then return true end
+  end
+  return false
+end
+
+-- Whether one of our party is alive within 40 yd: a healer's mana is theirs.
+-- Not a stranger who happens to stand near (a resident questing in a town).
+local function party_near(c)
+  for _, u in ipairs(c.obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead and u.distance <= 40 then return true end
   end
   return false
 end
@@ -152,13 +161,17 @@ function M.fight(c)
   -- (Dungeon parties, 23 Dec: 14 Shadow Word: Pain, 7 Mind Blast, 5 Smite a
   -- run, and the healer dry with the tank under four.) A spell only near full,
   -- or with no wand to shoot.
-  if not alone and not e.is_player and c.mana < 0.9 and c.wand(e) then return true end
+  -- No wand, no spell instead: Degmir has none, and with the wand rule alone
+  -- she still pressed 12 Smite, 11 Shadow Word: Pain and 8 Mind Blast in dga
+  -- run 11 (a third of her presses), emptying a bar in 40-60 s under four.
+  local party = party_near(c)
+  if party and not e.is_player and c.mana < 0.9 then return c.wand(e) or false end
   -- A party's healer against creatures: no damage spell while a friend is
   -- under 80% or three or more are in the fight; the wand, or nothing, and
   -- the mana waits for heals (Thrall, 23 Dec; dga 17:59 and 18:19, dgh
   -- 18:00: the priest 100% to 34% in thirty seconds under four, dry, the
   -- tank dead).
-  if not alone and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
+  if party and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
   return c.cast("Power Infusion", "self")
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)
