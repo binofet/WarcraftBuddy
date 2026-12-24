@@ -146,6 +146,7 @@ check "through a door, the word from before it does not send us back through" "$
 check "a thing far longer to walk to than its distance, or no nearer after two approaches, is set aside for the run" "$here/approach_aside.lua"
 check "the tank walking back taunts what is on one of us, not the sheep; the walk goes on" "$here/walk_taunt.lua"
 check "a unit that brings others (the server's scripts, or learned from a late joiner) is killed first, gone to when it stays back, never slept, stopped when it calls" "$here/callers.lua"
+check "one of us outside while the leader is inside, past five minutes: the leader says who, the member says whether it has a route" "$here/outside_note.lua"
 check "the kept run is kept outside while we carry Resurrection Sickness, after a spirit healer's res" "$here/kept_sickness.lua"
 check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
