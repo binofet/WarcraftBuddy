@@ -517,6 +517,15 @@ local function recover(obs)
   -- do not join Blackrock Mountain's upper floor to the portal below, and the
   -- ghost stood 32 yards off and 76 above it, for good): the spirit healer.
   local died = memory.died
+  -- Time held ("rest") is not time spent failing to reach the body: after a
+  -- gap the walk starts afresh, a spirit healer chosen at its end included
+  -- (dgh BFD 2026-12-24 04:13:30: four ghosts held at the door three
+  -- minutes, then on "go" all four said "no nearer the body in three
+  -- minutes" and set off for the spirit healer).
+  if type(died.seen) ~= "number" or obs.tick - died.seen > 8 or obs.tick < died.seen then
+    died.best, died.best_at, died.healer, died.asked = nil, nil, nil, nil
+  end
+  died.seen = obs.tick
   if died.healer then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer then
