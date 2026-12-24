@@ -1171,14 +1171,23 @@ local function buy(obs, job, npc)
   end
   local want = { ammo = function() return (shots(obs) or 9999) < 600 end,
                  food = function() return stock(obs, "food") < FOOD_HELD end,
-                 drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < select(2, drink_marks(obs)) end,
+                 drink = function()
+                   local shop = memory.water_shop             -- water.lua's purchase under way: its own
+                   return USES_MANA[obs.class] and not (type(shop) == "table" and shop.buying) and
+                          stock(obs, "drink") < select(2, drink_marks(obs))
+                 end,
                  bag = function() return bag_wanted(obs) end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
     local item = offer(obs, npc, kind)
     job.bought = job.bought or {}
     local times = job.bought[kind] or 0
+    -- Two seconds between buys of a kind, for the bags to show the last:
+    -- Gorfay bought the same water three times in one second (24 Dec).
+    job.bought_at = job.bought_at or {}
+    local settled = not job.bought_at[kind] or obs.tick - job.bought_at[kind] >= 8 or obs.tick < job.bought_at[kind]
     if item and times < (kind == "bag" and 1 or 3) and obs.free_slots > 0 and want[kind]() then
-      job.bought[kind] = times + 1
+      if not settled then return true end                  -- still at the counter, waiting on the bags
+      job.bought[kind], job.bought_at[kind] = times + 1, obs.tick
       local count = 1
       if kind == "drink" then
         count = drink_count(obs, item, select(2, drink_marks(obs)) - stock(obs, "drink"))
@@ -1192,6 +1201,7 @@ local function buy(obs, job, npc)
   end
   return false
 end
+M.buy_goods = buy                 -- for dev/brain-checks/one_drink_buyer.lua
 
 -- Mends one piece at a time, the weapons first, so that a thin purse goes
 -- where it counts. A refusal means the money ran out.
