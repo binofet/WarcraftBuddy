@@ -558,6 +558,7 @@ end
 local function gear_gain(obs, entry)
   local f = wb.item and wb.item(entry)
   if not (f and combat.fits and combat.fits(obs, f)) then return nil end
+  if errands.betters and not errands.betters(obs, entry) then return nil end      -- the rule that dresses us, bags included
   local better = combat.upgrade(obs, { entry = entry, quality = f.quality, inventory_type = f.inventory_type }, f.quality == 1)
   return better and math.max(f.item_level or 1, 1) or nil
 end
