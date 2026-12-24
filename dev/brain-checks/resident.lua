@@ -126,6 +126,49 @@ do
   memory.resident.post.due = false
 end
 
+-- A trade for a potion we ordered goes to supply.hand before anything else
+-- (water's hand would answer any trade); any other trade goes on as before.
+do
+  local sup, real_hand, real_log = inc.supply, inc.supply.hand, wb.log
+  local said = {}
+  wb.log = function(t) said[#said + 1] = t end
+  -- At the mailbox with the post due: the round runs only when the tick is not the trade's.
+  local function visit(from)
+    local before = lists
+    mails, errs = {}, {}
+    memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending = true, false, nil
+    for tick = from, from + 3 do
+      local q = at(tick, box.x, box.y, { keeper }, errs)
+      q.objects = { box }
+      decide(q)
+    end
+    return lists - before
+  end
+  local calls = 0
+  sup.hand = function() calls = calls + 1 return true end
+  expect(visit(5001) == 0 and calls == 4, "a potion trade of ours: supply.hand has every tick, nothing after it runs", calls)
+  sup.hand = function() return false end
+  expect(visit(5011) > 0, "no trade of ours: the tick goes on (the post round runs)", "")
+  sup.hand = real_hand
+  -- Our parcel, the purse short: left, and said once.
+  local real_ours = sup.ours
+  sup.ours = function(m) if m.id == 31 then return { entry = 858 }, 5 end end
+  takes, mails, errs = {}, { { id = 31, sender = "f00d", money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, {}
+  memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending, memory.resident.post.skip = true, false, nil, {}
+  for tick = 5101, 5160 do
+    if lists >= 1 then errs[1] = { id = 70 + lists, kind = "mail_list", stage = "done", code = 0, age = 0 } end
+    local q = at(tick, box.x, box.y, { keeper }, errs)
+    q.objects, q.money = { box }, 1000
+    decide(q)
+    if tick == 5130 then memory.resident.post.due, memory.resident.post.listed = true, false end
+  end
+  local n = 0
+  for _, t in ipairs(said) do if string.find(t, "parcel of ours from f00d, 4000 c due, purse 1000 c: left", 1, true) then n = n + 1 end end
+  expect(#takes == 0 and n == 1, "our parcel, the purse short: left, and said once over two visits", #takes .. " " .. n)
+  sup.ours, wb.log = real_ours, real_log
+  memory.resident.post.due = false
+end
+
 -- One new order an hour, at most, whatever supply.lua would send.
 do
   local sup = inc.supply
