@@ -3895,11 +3895,20 @@ function decide(obs)
       memory.breath_said = true
       say(obs, string.format("breath: %.0f of %.0f s, at %.0f %.0f %.0f", left, full, obs.x, obs.y, obs.z))
     end
-    local g = memory.ground
-    -- No ground known near: straight up, toward the surface.
-    if not (type(g) == "table" and type(g.x) == "number" and g.map == obs.map and field.gap(obs, g) < 80) then
-      g = { x = obs.x, y = obs.y, z = obs.z + 15, map = obs.map }
+    -- Back to the last place we breathed, newest first, passing over any
+    -- we already stand at: the ground under deep water is no air (dgh BFD
+    -- 2026-12-24 04:04-04:07: "out of the water for air" went to a point on
+    -- the lake bed, the breath timer still running there; Ragdan drowned on
+    -- it, and the others stood on it to the last seconds).
+    local g
+    if type(memory.airs) == "table" then
+      for i = #memory.airs, 1, -1 do
+        local a = memory.airs[i]
+        if type(a) == "table" and type(a.x) == "number" and a.map == obs.map and field.gap(obs, a) > 4 and field.gap(obs, a) < 80 then g = a break end
+      end
     end
+    -- None known: straight up, toward the surface.
+    if not g then g = { x = obs.x, y = obs.y, z = obs.z + 15, map = obs.map } end
     if left < 15 or (not obs.in_combat and left < full / 2) then
       if memory.breath_out ~= true then
         memory.breath_out = true
@@ -3909,11 +3918,20 @@ function decide(obs)
       return go(obs, g, "out of the water for air")
     end
   elseif breath then
+    -- Where we breathe: a short trail of such places, eight yards apart.
+    if not obs.dead and not obs.ghost then
+      if type(memory.airs) ~= "table" then memory.airs = {} end
+      local last = memory.airs[#memory.airs]
+      if not (type(last) == "table" and type(last.x) == "number" and last.map == obs.map and field.gap(obs, last) < 8) then
+        memory.airs[#memory.airs + 1] = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }
+        if #memory.airs > 8 then table.remove(memory.airs, 1) end
+      end
+    end
     memory.dry_ticks = (type(memory.dry_ticks) == "number" and memory.dry_ticks or 0) + 1
     if memory.dry_ticks >= 8 then memory.breath_said, memory.breath_out, memory.dive_at = nil, nil, nil end
   end
   if wb.swimming and not obs.dead and not obs.ghost then
-    if not wb.swimming() then
+    if not wb.swimming() and type(left) ~= "number" then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
     elseif not obs.in_combat and not obs.moving then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
