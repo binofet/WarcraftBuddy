@@ -679,6 +679,22 @@ function c.pressed_by_melee(yards)
   return nil
 end
 
+-- The nearest enemy player on us at least `levels` above us (default four),
+-- and how many such are on us; nil when there is none. Such a player kills a
+-- resident in a median 17 s, before any slow lands (Tirion, 23 Dec: 80 deaths
+-- 17:51-20:15): the class files' evade answers it at the first hit.
+function c.outclassed(levels)
+  local near, n = nil, 0
+  for _, u in ipairs(obs.units) do
+    if u.hostile and u.is_player and not u.dead and u.targeting_me and (u.distance or 99) <= 40 and
+       (u.level or 0) >= obs.level + (levels or 4) then
+      n = n + 1
+      if not near or u.distance < near.distance then near = u end
+    end
+  end
+  return near, n
+end
+
 -- Whether a friendly unit is a person at a keyboard: in our group, and not one
 -- of our own clients. Looked up again every five seconds.
 function c.human(unit)
