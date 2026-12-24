@@ -75,6 +75,7 @@ check "members keep to where we fight: not after one 20 yards out; a ranged one 
 check "the instance table: every entry whole, RFK and the Stockade added" "$here/instances_data.lua"
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
 check "warsong: an escort behind a carrier on the move runs for where it will be" "$here/warsong.lua"
+check "warsong: a thief behind a wall is walked to; in its base, in company" "$here/warsong_thief.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
