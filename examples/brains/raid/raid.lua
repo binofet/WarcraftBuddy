@@ -1631,6 +1631,9 @@ local function unready(obs, big)
   -- The guest is a person: never waited for.
   local waited = (obs.tick - (memory.since or obs.tick)) / 4
   -- Each kind is waited for only so long: the dead longest, the far least.
+  -- Still held in a fight by something out of sight, nobody can raise or drink:
+  -- four minutes stood beside one body (21:44). Ten seconds, then on.
+  if obs.in_combat and waited >= 10 then return end
   if #down > 0 and waited < 240 then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (big and 150 or 90) then return "mana", drink end
