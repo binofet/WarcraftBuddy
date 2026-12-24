@@ -70,7 +70,7 @@ function tableView(head, rows) {
 // Lines or stacked areas over time. opts: series [{name, color, data [[t, v]]}], range [t0, t1], stack, share, fmt, height, onZoom, min0
 function timeChart(el, opts) {
   const W = Math.max(280, el.clientWidth || 600), H = opts.height || 210, m = { l: 44, r: 12, t: 8, b: 22 };
-  let series = opts.series.map(sr => ({ ...sr, data: sr.data.filter(p => p[1] != null && (!opts.range || (p[0] >= opts.range[0] && p[0] <= opts.range[1]))) }));
+  let series = opts.series.map(sr => ({ ...sr, data: sr.data.filter(p => Number.isFinite(p[1]) && (!opts.range || (p[0] >= opts.range[0] && p[0] <= opts.range[1]))) }));
   el.replaceChildren();
   if (series.length > 1) el.append(legend(series, !!opts.stack));
   const all = series.flatMap(sr => sr.data);
@@ -147,11 +147,11 @@ function barChart(el, opts) {
   const vmax = opts.max || Math.max(...items.map(i => i.value), 1e-9);
   let svg;
   if (opts.horizontal) {
-    const row = 22, lw = Math.min(170, Math.max(...items.map(i => i.label.length)) * 6.6 + 12), H = items.length * row + 4;
+    const cap = opts.wide ? 46 : 24, row = 22, lw = Math.min(opts.wide ? Math.min(330, W * .45) : 170, Math.max(...items.map(i => i.label.length)) * 6.6 + 12), H = items.length * row + 4;
     svg = s('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': opts.label || 'bar chart' });
     items.forEach((it, i) => {
       const y = i * row + 3, w = Math.max(1, it.value / vmax * (W - lw - 56));
-      svg.append(st(it.label.length > 24 ? it.label.slice(0, 23) + '…' : it.label, { x: lw - 8, y: y + 12, 'text-anchor': 'end', class: 'lbl' }));
+      svg.append(st(it.label.length > cap ? it.label.slice(0, cap - 1) + '…' : it.label, { x: lw - 8, y: y + 12, 'text-anchor': 'end', class: 'lbl' }));
       const r = s('rect', { x: lw, y: y, width: w, height: row - 6, rx: 3, fill: it.color || 'var(--s1)' });
       const hit = s('rect', { x: 0, y: y - 2, width: W, height: row, fill: 'transparent' });
       hit.addEventListener('pointermove', ev => { r.setAttribute('opacity', .75); Tip.show(ev, it.label, [{ name: opts.unit || 'value', value: (opts.tipFmt || Fmt.full)(it.value) }].concat(it.sub ? [{ name: it.sub[0], value: it.sub[1] }] : [])); });
@@ -176,6 +176,23 @@ function barChart(el, opts) {
   }
   el.append(svg);
   if (opts.table !== false) el.append(tableView([opts.category || 'Item', opts.unit || 'Value'], items.map(i => [i.label, Fmt.full(i.value)])));
+}
+
+// A value with its range per row, around zero. opts: rows [{label, value, low, high, note}], unit
+function rangeChart(el, opts) {
+  const rows = opts.rows.filter(r => r.value != null), W = Math.max(260, el.clientWidth || 500), row = 34, m = { l: Math.min(230, W * .38), r: 46, t: 6, b: 24 }, H = rows.length * row + m.t + m.b; el.replaceChildren();
+  if (!rows.length) { el.append(h('p', { class: 'note' }, 'No window has produced a number yet.')); return; }
+  const lo = Math.min(0, ...rows.map(r => r.low == null ? r.value : r.low)), hi = Math.max(0, ...rows.map(r => r.high == null ? r.value : r.high)), tk = niceTicks(lo, hi, 5), a = Math.min(lo, tk[0]), b = Math.max(hi, tk[tk.length - 1]);
+  const X = v => m.l + (v - a) / (b - a) * (W - m.l - m.r), svg = s('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': opts.label || 'ranges' });
+  for (const v of tk) { svg.append(s('line', { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, stroke: v === 0 ? 'var(--axis)' : 'var(--grid)' })); svg.append(st((v > 0 ? '+' : '') + v + '%', { x: X(v), y: H - 7, 'text-anchor': 'middle' })); }
+  rows.forEach((r, i) => { const y = m.t + i * row + row / 2;
+    svg.append(st(r.label.length > 34 ? r.label.slice(0, 33) + '…' : r.label, { x: m.l - 10, y: y + 4, 'text-anchor': 'end', class: 'lbl' }));
+    if (r.low != null) svg.append(s('line', { x1: X(r.low), x2: X(r.high), y1: y, y2: y, stroke: 'var(--s1)', 'stroke-width': 2, 'stroke-linecap': 'round' }));
+    svg.append(s('circle', { cx: X(r.value), cy: y, r: 5, fill: 'var(--s1)', stroke: 'var(--surface)', 'stroke-width': 2 }), st((r.value > 0 ? '+' : '') + r.value + '%', { x: X(r.high == null ? r.value : r.high) + 8, y: y + 4 }));
+    const hit = s('rect', { x: 0, y: y - row / 2, width: W, height: row, fill: 'transparent' });
+    hit.addEventListener('pointermove', ev => Tip.show(ev, r.label, [{ name: 'Advised against Lua', value: (r.value > 0 ? '+' : '') + r.value + '%' }].concat(r.low != null ? [{ name: 'Range', value: r.low + '% to ' + (r.high > 0 ? '+' : '') + r.high + '%' }] : []).concat(r.note ? [{ name: 'Verdict', value: r.note }] : [])));
+    hit.addEventListener('pointerleave', () => Tip.hide()); svg.append(hit); });
+  el.append(svg, tableView(['Window', 'Value', 'Low', 'High'], rows.map(r => [r.label, r.value + '%', r.low == null ? '–' : r.low + '%', r.high == null ? '–' : r.high + '%'])));
 }
 
 // Events on rows over time. opts: rows [{label, color, points [{t, name, detail}]}]
@@ -205,23 +222,45 @@ function dataTable(el, cols, rows, opts) {
   const draw = () => {
     let r = rows.slice(); if (sortK) r.sort((a, b) => { const x = a[sortK], y = b[sortK]; return (x == null ? 1 : y == null ? -1 : x < y ? -1 : x > y ? 1 : 0) * dir; });
     if (opts.limit) r = r.slice(0, opts.limit);
-    const body = h('tbody', {}, r.map(row => { const tr = h('tr', opts.onPick ? { class: 'pick' + (row === sel ? ' sel' : '') } : {}, cols.map(c => { const v = c.f ? c.f(row[c.k], row) : row[c.k]; return h('td', c.n ? { class: 'n' } : {}, v == null ? '–' : v); })); if (opts.onPick) tr.addEventListener('click', () => { sel = row; draw(); opts.onPick(row); }); return tr; }));
+    const body = h('tbody', {}, r.map(row => { const tr = h('tr', opts.onPick ? { class: 'pick' + (row === sel ? ' sel' : '') } : {}, cols.map(c => { const v = c.f ? c.f(row[c.k], row) : row[c.k]; return h('td', c.n ? { class: 'n' } : c.w ? { class: 'w' } : {}, v == null ? '–' : v); })); if (opts.onPick) tr.addEventListener('click', () => { sel = row; draw(); opts.onPick(row); }); return tr; }));
     const head = h('thead', {}, h('tr', {}, cols.map(c => h('th', { class: c.n ? 'n' : '', title: 'Sort', onclick: () => { if (sortK === c.k) dir = -dir; else { sortK = c.k; dir = c.n ? -1 : 1; } draw(); } }, c.t + (sortK === c.k ? (dir < 0 ? ' ↓' : ' ↑') : '')))));
     el.replaceChildren(h('div', { class: 'scroll' }, h('table', {}, head, body)));
   };
   draw();
 }
 
-// Both old-world continents as dots. pts [[map, x, y, level]]
+// Both old-world continents as dots. pts [[map, x, y, level, side, name, class]]; opts {mode: 'level'|'side', towns, hover, one, alpha, r}
+// Town positions are those of each town's innkeeper in the public world data; the four starting camps have none and are placed by hand.
+const TOWNS = [[0, -8868, 674, 'Stormwind'], [0, -4841, -857, 'Ironforge'], [0, 1635, 223, 'Undercity'], [1, 1634, -4439, 'Orgrimmar'], [1, -1300, 38, 'Thunder Bluff'], [1, 10128, 2225, 'Darnassus'], [0, -14458, 495, 'Booty Bay'], [1, -7159, -3842, 'Gadgetzan'], [1, 6695, -4673, 'Everlook'], [0, 2301, -5345, "Light's Hope"], [1, -407, -2645, 'Crossroads'], [0, -857, -571, 'Southshore'], [0, -9463, 16, 'Goldshire'], [0, -3828, -832, 'Menethil'], [1, 6407, 515, 'Auberdine'], [1, -3166, -2912, 'Theramore'], [0, -10653, 1167, 'Sentinel Hill'], [0, -9224, -2157, 'Lakeshire'], [0, -10516, -1161, 'Darkshire'], [0, -6, -942, 'Tarren Mill'], [0, 2270, 245, 'Brill'], [0, -5602, -531, 'Kharanos'], [0, -6240, 330, 'Coldridge'], [0, -5378, -2974, 'Thelsamar'], [1, -1050, -3665, 'Ratchet'], [1, 2781, -433, 'Astranaar'], [1, 340, -4686, 'Razor Hill'], [1, -2900, -250, 'Camp Narache'], [1, -600, -4250, 'Valley of Trials'], [1, 10330, 830, 'Shadowglen'], [1, -2376, -1996, 'Camp Taurajo']];
 function dotMap(canvas, pts, opts) {
-  opts = opts || {}; const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth || 600, H = Math.round(Math.min(W * 0.5, 620));
-  canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + 'px'; const g = canvas.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
-  // world x runs north, world y runs west; Kalimdor left, Eastern Kingdoms right
-  const half = W / 2, box = { 1: { x0: -12000, x1: 11800, y0: -8400, y1: 3900, ox: 0 }, 0: { x0: -15000, x1: 5800, y0: -6000, y1: 4300, ox: half }, 530: { x0: -15000, x1: 5800, y0: -6000, y1: 4300, ox: half } };
-  const P = (mp, x, y) => { const b = box[mp]; if (!b) return null; const sc = Math.min((half - 20) / (b.y1 - b.y0), (H - 34) / (b.x1 - b.x0)); return [b.ox + 10 + (b.y1 - y) * sc + ((half - 20) - (b.y1 - b.y0) * sc) / 2, 24 + (b.x1 - x) * sc]; };
-  g.fillStyle = cssVar('--ink2'); g.font = '600 11px ' + cssVar('--mono'); g.fillText('KALIMDOR', 10, 14); g.fillText('EASTERN KINGDOMS', half + 10, 14);
-  const cols = opts.colors || [cssVar('--q1'), cssVar('--q2'), cssVar('--q3')];
-  g.globalAlpha = opts.alpha || .7;
-  for (const p of pts) { if (p[0] === 530) continue; const q = P(p[0], p[1], p[2]); if (!q) continue; g.fillStyle = opts.one || cols[p[3] < 20 ? 0 : p[3] < 50 ? 1 : 2]; g.beginPath(); g.arc(q[0], q[1], opts.r || 2.2, 0, 6.3); g.fill(); }
+  opts = opts || {}; const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth || 600, narrow = W < 640, H = Math.round(narrow ? W * 3.1 : Math.min(W * 0.66, 820));
+  canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + 'px'; const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  // world x runs north, world y runs west. Wide: Kalimdor left, Eastern Kingdoms right. Narrow: one above the other.
+  const pw = narrow ? W : W / 2, ph = narrow ? H / 2 : H;
+  const box = { 1: { x0: -11200, x1: 11700, y0: -8600, y1: 3900, ox: 0, oy: 0, name: 'KALIMDOR' }, 0: { x0: -14900, x1: 4600, y0: -5900, y1: 4000, ox: narrow ? 0 : pw, oy: narrow ? ph : 0, name: 'EASTERN KINGDOMS' } };
+  for (const k in box) { const b = box[k]; b.sc = Math.min((pw - 24) / (b.y1 - b.y0), (ph - 40) / (b.x1 - b.x0)); b.px = b.ox + 12 + ((pw - 24) - (b.y1 - b.y0) * b.sc) / 2; b.py = b.oy + 28; }
+  const P = (mp, x, y) => { const b = box[mp]; return b ? [b.px + (b.y1 - y) * b.sc, b.py + (b.x1 - x) * b.sc] : null; };
+  const ink2 = cssVar('--ink2'), ink = cssVar('--ink'), mono = cssVar('--mono'), sans = cssVar('--sans');
+  g.fillStyle = ink2; g.font = '600 11px ' + mono; for (const k in box) g.fillText(box[k].name, box[k].ox + 12, box[k].oy + 16);
+  const lvCols = [cssVar('--q1'), cssVar('--q2'), cssVar('--q3')], sideCols = [cssVar('--s1'), cssVar('--s8')], rad = opts.r || (narrow ? 2.2 : 2.8), placed = [];
+  g.globalAlpha = opts.alpha || .78;
+  for (const p of pts) { const q = P(p[0], p[1], p[2]); if (!q) continue; g.fillStyle = opts.one || (opts.mode === 'side' ? sideCols[p[4] || 0] : lvCols[p[3] < 20 ? 0 : p[3] < 50 ? 1 : 2]); g.beginPath(); g.arc(q[0], q[1], rad, 0, 6.3); g.fill(); placed.push([q[0], q[1], p]); }
   g.globalAlpha = 1;
+  if (opts.towns) { g.font = '11px ' + sans; g.textBaseline = 'middle';
+    const taken = [];
+    for (const t of TOWNS) { const q = P(t[0], t[1], t[2]); if (!q) continue;
+      const w = g.measureText(t[3]).width, left = q[0] + 8 + w > (box[t[0]].ox + pw - 4), bx = [left ? q[0] - 11 - w : q[0] - 5, q[1] - 9, w + 18, 18];
+      if (taken.some(o => bx[0] < o[0] + o[2] && o[0] < bx[0] + bx[2] && bx[1] < o[1] + o[3] && o[1] < bx[1] + bx[3])) continue;
+      taken.push(bx); g.strokeStyle = ink2; g.lineWidth = 1; g.beginPath(); g.arc(q[0], q[1], 3.5, 0, 6.3); g.stroke(); g.fillStyle = cssVar('--surface'); g.globalAlpha = .7; g.fillRect(left ? q[0] - 9 - w : q[0] + 6, q[1] - 7, w + 4, 14); g.globalAlpha = 1; g.fillStyle = ink; g.fillText(t[3], left ? q[0] - 7 - w : q[0] + 8, q[1]); } }
+  const other = pts.filter(p => !box[p[0]]).length;
+  if (other && opts.towns) { g.fillStyle = ink2; g.font = '11px ' + sans; g.fillText(other + ' more are on the starting isles of the blood elves and draenei, off this map.', 12, H - 10); }
+  if (opts.hover) {
+    canvas._pl = placed;
+    if (!canvas._h) { canvas._h = true;
+      canvas.addEventListener('pointermove', ev => { const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let best = null, bd = 18 * 18, n = 0;
+        for (const q of canvas._pl) { const d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y); if (d < 64) n++; if (d < bd) { bd = d; best = q; } }
+        if (!best) { Tip.hide(); return; } const p = best[2];
+        Tip.show(ev, n > 1 ? n + ' characters here; nearest:' : '', [{ name: p[5] || 'A character', value: 'level ' + p[3] }, { name: p[6] || '', value: p[4] ? 'Horde' : 'Alliance', color: p[4] ? 'var(--s8)' : 'var(--s1)' }]); });
+      canvas.addEventListener('pointerleave', () => Tip.hide()); }
+  }
 }
