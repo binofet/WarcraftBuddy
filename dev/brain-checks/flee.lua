@@ -222,6 +222,25 @@ do
   flee(o, side)
   expect(has("nearest guard 350 yd"), "a guard in sight past 300 yd: its distance", said[#said])
 end
+-- The refuge over 600 yd off, a guard seen before within 400: to the guard.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { a = { map = 0, x = -300, y = 0, z = 0 } }
+  flee(obs_with({ foe(1) }), side)
+  expect(moved[1] and moved[1].x == -300 and has("running to a guard seen before, 300 yd"), "refuge 900 yd, a guard seen 300 yd off: to the guard", moved[1] and moved[1].x)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 500, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { a = { map = 0, x = -300, y = 0, z = 0 } }
+  flee(obs_with({ foe(1) }), side)
+  expect(moved[1] and moved[1].x == 500, "refuge 500 yd: the refuge still", moved[1] and moved[1].x)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { a = { map = 0, x = -450, y = 0, z = 0 } }
+  flee(obs_with({ foe(1) }), side)
+  expect(moved[1] and moved[1].x == 900, "the guard seen 450 yd off: the refuge still", moved[1] and moved[1].x)
+end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()
 local o = obs_with({})
