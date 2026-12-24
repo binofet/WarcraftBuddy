@@ -268,4 +268,23 @@ enter(victim)
 local ok = pcall(victim.rally.step, obs(victim))
 expect(ok and victim.memory.rally.call.ended, "a call from before the reload ends without an error", ok)
 
+-- After a restart (no directory yet) a pass reads eight names a tick; later passes one a tick.
+do
+  local w = make("warm", 2, 30, 0, 0, true)
+  for i = 1, 40 do kept["filler" .. i] = {} end
+  w.memory.rally = { n = 0, offers = {}, said = {}, stat = { calls = 0, answered = 0, arrived = 0, lived = 0, offered = 0 },
+                     roster_v = 2, read_at = -100000 }
+  local names = 0
+  for _ in pairs(kept) do names = names + 1 end
+  local ticks = 0
+  while not w.memory.rally.dir and ticks < 200 do step(w) ticks = ticks + 1 end
+  expect(w.memory.rally.dir and ticks <= math.ceil(names / 8) + 2, "no directory yet: a pass of " .. names .. " names takes about names/8 ticks", ticks)
+  w.memory.rally.read_at = -100000
+  step(w)
+  local p = w.memory.rally.scan
+  step(w)
+  expect(p and w.memory.rally.scan and w.memory.rally.scan.i == 2, "with a directory: one name a tick", w.memory.rally.scan and w.memory.rally.scan.i)
+  for i = 1, 40 do kept["filler" .. i] = nil end
+end
+
 if bad > 0 then error(bad .. " wrong") end
