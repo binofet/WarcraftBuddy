@@ -309,6 +309,7 @@ enum ActionKind : uint8_t {
   kAuctionBids = 51, // what we are the high bidder on
   kAuctionBid = 52,  // spell: auction id; target: copper offered (the buyout price or more buys it)
   kAuctionCancel = 53, // spell: auction id, one of ours
+  kStandState = 70,    // spell: 0 stand, 1 sit. The server stands us again when we move.
   kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
   kActionKinds = 58
 };
