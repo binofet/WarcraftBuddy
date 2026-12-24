@@ -151,7 +151,19 @@ end
 -- yards down toward Razorclaw and be turned back toward a point 40 yards
 -- behind every 8-10 seconds). `why` names the caller.
 local function note_flip(obs, place, why)
+  -- Plain follow orders are not named: one trailing a moving leader always
+  -- takes a new place each few seconds (Thrall, 21:51).
+  if not why then return end
+  -- Inside only, and not in the ten seconds after a fight, when the anchor
+  -- gives way to the walk; nor seeking from one place to the next (Thrall,
+  -- 21:53: the line fired on every fight's end on the road to the smith).
+  if not here or obs.map ~= here.map then return end
+  if type(memory.fought_at) == "number" and obs.time - memory.fought_at < 10 and obs.time >= memory.fought_at then return end
   local last = memory.go_last
+  if type(last) == "table" and last.why == why and string.sub(why, 1, 4) == "seek" then
+    memory.go_last = { x = place.x, y = place.y, tick = obs.tick, why = why }
+    return
+  end
   if type(last) == "table" and type(last.x) == "number" and type(last.tick) == "number" and obs.tick - last.tick < 60 and
      obs.tick >= last.tick and ((place.x - last.x) ^ 2 + (place.y - last.y) ^ 2) > 900 and
      (type(memory.flip_said) ~= "number" or obs.tick - memory.flip_said > 120 or obs.tick < memory.flip_said) then
@@ -170,6 +182,14 @@ local function go(obs, place, why)
   if obs.moving and memory.going == place.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, place.x
+  -- Input "trace": for a minute every order is said with its caller ("?" for
+  -- one not named) and where we stood (dgh SFK 22:12: the leader walked down
+  -- the courtyard steps toward Razorclaw and back up, and no line said which
+  -- order took it up).
+  if type(memory.trace_till) == "number" and obs.tick <= memory.trace_till then
+    say(obs, string.format("trace: %s to %.0f %.0f %.0f, %.0f yards; at %.0f %.0f %.0f", why or "?", place.x, place.y, place.z or 0,
+                           field.gap(obs, place), obs.x, obs.y, obs.z))
+  end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
     local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
@@ -260,14 +280,26 @@ end
 
 -- Through a portal. The trigger fires on stepping in, so if we stand in it
 -- and nothing happened, step out and try again.
-local function through(obs, door, back)
+-- `why` names the caller; the first step toward a door is said, once in
+-- twenty seconds a caller (dgh SFK 21:48:03: the leader walked 125 yards
+-- out of the keep and no line said why).
+local function through(obs, door, back, why)
+  why = why or "through a door"
+  local key = why .. string.format(" %.0f %.0f", door.x, door.y)
+  -- Said when the caller or door changes, or after twenty seconds with no
+  -- walk to a door.
+  if memory.through_said ~= key or type(memory.through_at) ~= "number" or obs.tick - memory.through_at > 80 or obs.tick < memory.through_at then
+    say(obs, string.format("to the door at %.0f %.0f: %s, %.0f yards", door.x, door.y, why, field.gap(obs, door)))
+    memory.through_said = key
+  end
+  memory.through_at = obs.tick
   if near(obs, door, 3) then
     memory.in_door = (memory.in_door or 0) + 1
     if memory.in_door > 20 then memory.step_back = obs.tick + 24 end
   else
     memory.in_door = 0
   end
-  go(obs, memory.step_back and obs.tick < memory.step_back and back or door)
+  go(obs, memory.step_back and obs.tick < memory.step_back and back or door, why)
 end
 
 -- ------------------------------------------------------------------ dead
@@ -349,7 +381,7 @@ local function recover(obs)
     -- Half a minute in the doorway for nothing: then it is out here after all.
     if near(obs, door, 6) then memory.died.knocks = (memory.died.knocks or 0) + 1 end
     if (memory.died.knocks or 0) < 120 then
-      return through(obs, door, here.outside.meet)   -- the portal gives the body back
+      return through(obs, door, here.outside.meet, "out by the portal")   -- the portal gives the body back
     end
     memory.died.inside, memory.died.map, memory.died.knocks, memory.died.tries = nil, obs.map, 0, -20
   end
@@ -2136,6 +2168,13 @@ local function start_seek(obs, stop)
       end
     end
   end
+  -- Never a place by the way out: walking there leaves (dgh SFK 21:48:24,
+  -- the leader seeking Rethilgore at -235 2093, past the exit at -231 2105).
+  if here.exit then
+    for i = #s.points, 1, -1 do
+      if field.gap(s.points[i], here.exit) < 15 then table.remove(s.points, i) end
+    end
+  end
   memory.seek = s
   say(obs, string.format("seeking %s: %d places", stop.name, #s.points))
 end
@@ -2331,7 +2370,7 @@ local function clear(obs, foes, goal)
   if obs.map == here.map and not goal then resupply_due(obs) end
   if memory.resupply and obs.map == here.map then
     set_phase(obs, "walk")
-    return through(obs, here.exit, here.stops[1])
+    return through(obs, here.exit, here.stops[1], "out to buy water")
   end
   if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
      busy(obs, "loot", camp.loot(obs)) or
@@ -2517,7 +2556,7 @@ local function clear(obs, foes, goal)
   end
   if not stop then
     set_phase(obs, "leave")
-    return through(obs, here.exit, here.stops[1])
+    return through(obs, here.exit, here.stops[1], "out: no stops left")
   end
   if not goal and stop.talk and near(obs, stop, 20) then
     if talk(obs, stop) then return end
@@ -2852,7 +2891,7 @@ local function lead(obs, foes)
     end
     set_phase(obs, "enter")
   end
-  if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
+  if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: entering") end
   set_phase(obs, "travel")
   form(obs)
   if camp.dress(obs) or camp.room(obs) or camp.loot(obs) or camp.consume(obs, boss_near(obs)) or combat.upkeep(obs) then
@@ -2956,6 +2995,12 @@ end
 local function follow(obs, foes, role)
   local st = memory.orders
   if st and (obs.time - st.time > 6 or obs.time < st.time) then st = nil end
+  -- Word from before we came through a door tells of the leader's map as it
+  -- was: all five through the door together read the leader as still on the
+  -- other side and walked back through, every four seconds (dgh SFK,
+  -- 2026-12-23 21:48:12-21:48:40, eight times through each way). We wait for
+  -- word sent since.
+  if st and type(memory.arrived_time) == "number" and st.time < memory.arrived_time and obs.time >= memory.arrived_time then st = nil end
   local leader
   for _, m in ipairs(obs.party) do
     if string.lower(m.name) == party[1] and m.in_view then leader = m end
@@ -2986,7 +3031,7 @@ local function follow(obs, foes, role)
   if st and here and st.map == here.map and obs.map == here.map and #obs.party == 0 and #foes == 0 and not leader then
     memory.astray = (memory.astray or 0) + 1
     if memory.astray == 60 then say(obs, "in no group and in another copy than the leader: going out to be invited") end
-    if memory.astray >= 60 then return through(obs, here.exit, here.stops[1]) end
+    if memory.astray >= 60 then return through(obs, here.exit, here.stops[1], "out: alone in a copy") end
   else
     memory.astray = nil
   end
@@ -3062,12 +3107,12 @@ local function follow(obs, foes, role)
       if near(obs, here.outside.door, 4) then go(obs, here.outside.meet) elseif obs.moving and memory.going == here.outside.door.x then memory.going = nil wb.stop() end
       return
     end
-    if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
-    if obs.map == here.map then return through(obs, here.exit, here.stops[1]) end
+    if st.map == here.map and obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet, "in: the leader is inside") end
+    if obs.map == here.map then return through(obs, here.exit, here.stops[1], "out: the leader is outside") end
     return
   end
-  if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
-  if orders.phase == "leave" then return through(obs, here.exit, here.stops[1]) end
+  if orders.phase == "enter" then return through(obs, here.outside.door, here.outside.meet, "in: the leader says enter") end
+  if orders.phase == "leave" then return through(obs, here.exit, here.stops[1], "out: the leader says leave") end
   -- Outside, whoever is far from the leader makes their own way to the door;
   -- the rest keep behind the leader, as we do inside.
   if obs.map == here.outside.map and not st.shop and (field.gap(st, obs) > 200 or near(obs, here.outside.meet, 25)) then
@@ -3101,7 +3146,7 @@ function decide(obs)
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
-    memory.on_map, memory.arrived = obs.map, obs.tick
+    memory.on_map, memory.arrived, memory.arrived_time = obs.map, obs.tick, obs.time
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
@@ -3259,6 +3304,8 @@ end
 local think = decide
 function decide(obs)
   memory.now = obs.time
+  memory.last_tick = obs.tick
+  if obs.in_combat then memory.fought_at = obs.time end
   if party and party.raid then talents.role = role_of(obs) end   -- a raid's tanks and healers fill the trees of their part
   memory.branch = "before following"   -- the steps of follow() name themselves
   -- Where a fresh process woke: inside, a run may be taken up (resume).
@@ -3307,6 +3354,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time

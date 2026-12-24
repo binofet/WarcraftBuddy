@@ -802,6 +802,11 @@ void Character::on_teleport_ack(ByteView body) {
   r.skip(4 + 2 + 4);  // Movement flags, extra flags, time.
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
   if (!r.ok() || guid != self_.guid) return;
+  {
+    // The server put us somewhere on the same map: say from where, so a walk that keeps being undone shows.
+    Vec3 was = mover_.position();
+    WB_INFO(name(), "server placed us at (%.1f, %.1f, %.1f) from (%.1f, %.1f, %.1f)", x, y, z, was.x, was.y, was.z);
+  }
   self_.x = x;
   self_.y = y;
   self_.z = z;
@@ -824,8 +829,9 @@ void Character::on_new_world(ByteView body) {
   if (!r.done()) return;
   conn_->capture(150);   // The wire around a map change, for `wire`.
   // Where we stood and the last door trigger we reported, so a move nobody asked for explains itself.
+  Vec3 stood = mover_.position();
   WB_INFO(name(), "leaving map %u at (%.1f, %.1f, %.1f); last area trigger %u, %u s ago", self_.map,
-          self_.x, self_.y, self_.z, last_trigger_id_,
+          stood.x, stood.y, stood.z, last_trigger_id_,
           last_trigger_id_ ? static_cast<uint32_t>((Loop::clock_ms() - last_trigger_ms_) / 1000) : 0u);
   self_.map = map;
   spectator_.set_identity(self_.guid, map);
@@ -1704,6 +1710,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   return true;
 }
 
+// A trigger's volume with a few yards added all round.
+static AreaTrigger grown(AreaTrigger t) {
+  const float more = 4.0f;
+  if (t.radius > 0) t.radius += more;
+  else t.box_x += 2 * more, t.box_y += 2 * more, t.box_z += 2 * more;
+  return t;
+}
+
 // The game client tells the server when it walks into one of the map's
 // trigger volumes; captures and doorways depend on it. Told once per entry.
 void Character::check_area_triggers() {
@@ -1712,10 +1726,24 @@ void Character::check_area_triggers() {
     triggers_ = spells_->area_triggers(self_.map);
     triggers_map_ = self_.map;
     inside_triggers_.clear();
+    // A door lands us a step from the trigger that leads back out. Like a person who has just
+    // come through, we do not report a trigger we arrived beside until we have walked clear of it.
+    arrival_triggers_.clear();
+    Vec3 landed = mover_.position();
+    for (const AreaTrigger& t : triggers_)
+      if (grown(t).contains(landed.x, landed.y, landed.z)) arrival_triggers_.push_back(t.id);
+    arrival_ms_ = Loop::clock_ms();
   }
   if (triggers_.empty()) return;
   Vec3 at = mover_.position();
   for (const AreaTrigger& t : triggers_) {
+    auto held = std::find(arrival_triggers_.begin(), arrival_triggers_.end(), t.id);
+    if (held != arrival_triggers_.end()) {
+      // Fifteen seconds is long enough for a stray step, and short enough that a walk straight
+      // back through the door still works without first walking away.
+      if (grown(t).contains(at.x, at.y, at.z) && Loop::clock_ms() - arrival_ms_ < 15000) continue;
+      arrival_triggers_.erase(held);
+    }
     auto it = std::find(inside_triggers_.begin(), inside_triggers_.end(), t.id);
     bool in = t.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {
@@ -1725,7 +1753,7 @@ void Character::check_area_triggers() {
       conn_->send(op::CMSG_AREATRIGGER, w);
       last_trigger_id_ = t.id;
       last_trigger_ms_ = Loop::clock_ms();
-      WB_DEBUG(name(), "entered area trigger %u", t.id);
+      WB_INFO(name(), "entered area trigger %u at (%.1f, %.1f, %.1f)", t.id, at.x, at.y, at.z);
     } else if (!in && it != inside_triggers_.end()) {
       inside_triggers_.erase(it);
     }

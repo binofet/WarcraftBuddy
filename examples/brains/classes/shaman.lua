@@ -161,6 +161,16 @@ function M.fight(c)
 end
 
 
+-- A player far above us, on us (c.outclassed): Earthbind where we stand when
+-- it is near, then a Frost Shock at it (we face it in a fight). The heals
+-- follow from support as ever.
+function M.evade(c)
+  local p, n = c.outclassed()
+  if not p then return false end
+  if p.distance <= 15 and c.cast("Earthbind Totem") then return true end
+  return (n <= 1 and shock(c, function() return c.cast("Frost Shock", p) end)) or false
+end
+
 -- What the flight may press to get away, by name: M.escape's spells and the
 -- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
 M.escapes = { "Earthbind Totem", "Frost Shock", "Ghost Wolf" }

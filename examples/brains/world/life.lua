@@ -589,7 +589,47 @@ end
 -- Guards seen, for the run line's "nearest guard": in sight now, or seen
 -- before on this map (Thrall, 23 Dec: is a guard worth preferring to a far
 -- refuge?). One a 40-yard cell, looked for every two seconds.
+-- Guards seen survive a process restart in the kept table (wb.keep, under
+-- k.life.guards; other files' keys are left as they are). Tirion, 23 Dec:
+-- across the 20:21 restart, runs to a guard fell from 25 to 11 and calls
+-- over 1,000 yd rose from 42 to 133. Read once, each entry checked; written at
+-- most once a minute, only when a guard was added: places only, whole yards.
+local function guards_load(s)
+  s.guards_loaded = true
+  s.guards = s.guards or {}
+  if not wb.kept then return end
+  local k = wb.kept()
+  local kept = type(k) == "table" and type(k.life) == "table" and type(k.life.guards) == "table" and k.life.guards or {}
+  local n = 0
+  for _ in pairs(s.guards) do n = n + 1 end
+  for key, g in pairs(kept) do
+    if n >= 400 then break end
+    if type(key) == "string" and type(g) == "table" and type(g.map) == "number" and type(g.x) == "number" and
+       type(g.y) == "number" and (g.z == nil or type(g.z) == "number") and not s.guards[key] then
+      s.guards[key] = { map = g.map, x = g.x, y = g.y, z = g.z }
+      n = n + 1
+    end
+  end
+  s.guard_count = n
+end
+
+local function guards_keep(obs, s)
+  if not (s.guards_dirty and wb.keep and wb.kept) or obs.tick - (s.guards_kept or -9999) < 240 then return end
+  local k = wb.kept()
+  if type(k) ~= "table" then k = {} end
+  k.life = type(k.life) == "table" and k.life or {}
+  local out = {}
+  for key, g in pairs(s.guards) do
+    out[key] = { map = g.map, x = math.floor(g.x + 0.5), y = math.floor(g.y + 0.5), z = g.z and math.floor(g.z + 0.5) }
+  end
+  k.life.guards = out
+  if pcall(wb.keep, k) then s.guards_dirty = nil end
+  s.guards_kept = obs.tick
+end
+
 local function guards_seen(obs, s)
+  if not s.guards_loaded then guards_load(s) end
+  guards_keep(obs, s)
   if obs.tick % 8 ~= 0 then return end
   s.guards = s.guards or {}
   for _, u in ipairs(obs.units) do
@@ -599,6 +639,7 @@ local function guards_seen(obs, s)
         s.guard_count = (s.guard_count or 0) + 1
         if s.guard_count > 400 then s.guards, s.guard_count = {}, 1 end
         s.guards[key] = { map = obs.map, x = u.x, y = u.y, z = u.z }
+        s.guards_dirty = true
       end
     end
   end
@@ -659,12 +700,16 @@ local function flee(obs, side)
     -- 23/47, 300-600 with one 200-400 off 6/57; runs to a guard 0/34. On
     -- arriving the guard is in sight: run to it by the guard branch above,
     -- and within 8 yd we stand and fight beside it, not past it.
+    -- A spot with no way to it (off the walkable ground: on a ledge, in a
+    -- building) is not asked again for an hour (Tirion, 21:35-22:15: 59 "no
+    -- way to run to a guard seen before", the same five asking every 2 s).
     if to.distance > 600 then
       local best
-      for _, g in pairs(s.guards or {}) do
-        if g.map == obs.map then
+      local noway = type(s.guards_noway) == "table" and s.guards_noway or {}
+      for key, g in pairs(s.guards or {}) do
+        if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) then
           local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
-          if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d } end
+          if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d, key = key, refuge = to } end
         end
       end
       if best then to = best end
@@ -705,7 +750,16 @@ local function flee(obs, side)
   -- 206 deaths in flight were slowed, caught within 24-28 yd (Tirion, 23 Dec).
   local dazed, slowed = false, obs.run_speed and obs.run_speed > 0 and obs.run_speed < 6.6 or false
   for _, a in ipairs(obs.auras or {}) do if a.spell == 1604 then dazed = true break end end
-  if (dazed or slowed or obs.rooted) and class.escape then
+  -- Struck by a player: the class's way out from the first blow, not only
+  -- once a slow lands (Tirion, 23 Dec: players killed some residents in a
+  -- median 17 s, before any slow; Thrall asked Varian and Jaina for this).
+  local struck = false
+  if obs.in_combat then
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile and not u.dead and u.targeting_me then struck = true break end
+    end
+  end
+  if (dazed or slowed or obs.rooted or struck) and class.escape then
     local chaser, n = nil, 0
     -- Players on us, and creatures with us as their target: a daze comes
     -- from a creature hitting us from behind (Thrall, 23 Dec).
@@ -719,7 +773,7 @@ local function flee(obs, side)
     -- Nobody on us (a snare outlasting its caster): nothing to break from, and
     -- the class files read the chaser (9 errors in hunter, paladin, rogue and
     -- warrior after 17:47, "attempt to index local 'chaser'": Tirion, 23 Dec).
-    if chaser and class.escape(obs, chaser, { rooted = obs.rooted or false, dazed = dazed, slowed = slowed, foes = n }) then
+    if chaser and class.escape(obs, chaser, { rooted = obs.rooted or false, dazed = dazed, slowed = slowed, struck = struck, foes = n }) then
       local spell = memory.pressed_at == obs.tick and before ~= obs.tick and memory.pressed_spell
       -- Logged once a spell a flight: ten quiet seconds start a new one.
       if not s.broke or obs.tick - s.broke.at > 40 or obs.tick < s.broke.at then s.broke = { spells = {} } end
@@ -765,6 +819,17 @@ local function flee(obs, side)
   if stalls < 2 then ok, why = wb.move_to(to.x, to.y, to.z) else why = "no route came" end
   local planned = ok == true and why == 2 or not ok and planning(why)
   if planned then ok = true end
+  -- A guard seen before with no way to it: that spot closed for an hour, and
+  -- the refuge asked at once, not a fight here.
+  if not ok and to.key and to.refuge and not (type(why) == "string" and string.find(why, "server is moving us", 1, true)) then
+    s.guards_noway = type(s.guards_noway) == "table" and s.guards_noway or {}
+    s.guards_noway[to.key] = obs.tick + 14400
+    wb.log(string.format("no way to the guard seen at %.0f %.0f (%s): not asked for an hour", to.x, to.y, tostring(why or "no reason given")))
+    to = to.refuge
+    ok, why = wb.move_to(to.x, to.y, to.z)
+    planned = ok == true and why == 2 or not ok and planning(why)
+    if planned then ok = true end
+  end
   local how = "to " .. (to.name or "?")
   local shoved = type(why) == "string" and string.find(why, "server is moving us", 1, true) ~= nil
   if not ok and foes == 0 and not shoved then
@@ -1376,8 +1441,9 @@ function M.nearest_guard(obs)
       best = { x = u.x, y = u.y, z = u.z, distance = u.distance, guid = u.guid }
     end
   end
-  for _, g in pairs(memory.life and memory.life.guards or {}) do
-    if g.map == obs.map then
+  local noway = memory.life and type(memory.life.guards_noway) == "table" and memory.life.guards_noway or {}
+  for key, g in pairs(memory.life and memory.life.guards or {}) do
+    if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) then
       local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
       if not best or d < best.distance then best = { x = g.x, y = g.y, z = g.z, distance = d } end
     end

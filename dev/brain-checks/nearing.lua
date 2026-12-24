@@ -142,6 +142,75 @@ end
 local flips = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns: walk to stop", 1, true) then flips = flips + 1 end end
 expect(flips >= 1 and flips <= 2 and has("then walk to stop"), "two orders taking turns: said at most once in thirty seconds, the callers named", flips .. " | " .. table.concat(said, " | "))
 
+-- 3c2. The same, each switch a moment after a fight ends (the road to the
+--      smith, 21:51: said at every fight's end): not said.
+--     the stop walked to switched between Razorclaw and Silverlaine, 85
+--     yards apart, each few seconds: said once, both callers named.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived = "walk", 33, 0
+for tick = 1, 200 do
+  memory.stop = (math.floor(tick / 16) % 2 == 0) and 3 or 4
+  memory.nearing = nil
+  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = tick % 16 == 15, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local flips2 = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns: walk to stop", 1, true) then flips2 = flips2 + 1 end end
+expect(flips2 == 0, "just after a fight: not said", flips2)
+
+-- 3d. Seeking a boss with a known place by the exit (dgh SFK 21:48:24: the
+--     leader seeking Rethilgore walked to -235 2093, past the exit at -231
+--     2105, and was out): that place is not sought.
+OLD = nil
+base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -235.0, y = 2093.0, z = 77 }, { x = -252.1, y = 2123.1, z = 81.2 } } or {} end })
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+memory.stop, memory.phase, memory.await = 1, "walk", 80
+memory.on_map, memory.arrived = 33, 0
+for tick = 1, 8 do
+  local o = obs_of(40000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local exitp, places = false, memory.seek and #memory.seek.points or 0
+local sfk = include("instances").instances.sfk
+for _, p in ipairs(memory.seek and memory.seek.points or {}) do
+  if (p.x - sfk.exit.x) ^ 2 + (p.y - sfk.exit.y) ^ 2 < 225 then exitp = true end
+end
+expect(memory.seek and places > 0 and not exitp, "seeking: no place within 15 yards of the exit", places .. " places, by the exit: " .. tostring(exitp) .. " | " .. table.concat(said, " | "))
+
+-- 3e. Input "trace": each order said with its caller, for a minute only.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived, memory.stop = "walk", 33, 0, 3
+local function tick_at(t)
+  local o = obs_of(50000 + t, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+tick_at(1)
+on_input("trace")
+for t = 2, 40 do tick_at(t) end
+local traced = has("trace: walk to stop 3 to -203 2258")
+local before = #said
+for t = 300, 340 do tick_at(t) end
+local later = 0 for i = before + 1, #said do if string.find(said[i], "trace:", 1, true) then later = later + 1 end end
+expect(traced and later == 0, "trace: the orders said with their caller, and not after a minute", tostring(traced) .. " | later " .. later)
+
 -- 4. Values of another shape in the new keys: no error.
 OLD = true
 local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)

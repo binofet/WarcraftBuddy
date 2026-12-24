@@ -179,15 +179,27 @@ function M.fight(c)
 end
 
 
+-- A player far above us, on us (c.outclassed): Death Coil at it, Howl of
+-- Terror when it is at our feet, else Fear it if it is the only one.
+function M.evade(c)
+  local p, n = c.outclassed()
+  if not p then return false end
+  return c.cast("Death Coil", p)
+      or (p.distance <= 10 and c.cast("Howl of Terror"))
+      or (n <= 1 and fear(c, p))
+      or false
+end
+
 -- What the flight may press to get away, by name: M.escape's spells and the
 -- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
 M.escapes = { "Fear", "Howl of Terror", "Death Coil" }
 
--- On the run and caught (class.lua M.escape, from the flight). Nothing at
--- level 29 is instant and freeing: Fear takes a second and a half and the one
--- it is at stands behind us. Only rooted, with one alone on us and close, is
--- it worth the stop. Otherwise run on.
+-- On the run and caught (class.lua M.escape, from the flight): Death Coil
+-- (42) and Howl of Terror (40) are instant. Below them, Fear takes a second
+-- and a half and the one it is at stands behind us: only rooted, with one
+-- alone on us and close, is it worth the stop. Otherwise run on.
 function M.escape(c, chaser, why)
+  if c.cast("Death Coil", chaser) or (c.enemies(10) > 0 and c.cast("Howl of Terror")) then return true end
   if not (why and why.rooted and chaser and (why.foes or 1) <= 1 and chaser.distance <= 10) then return false end
   return fear(c, chaser) or false
 end
