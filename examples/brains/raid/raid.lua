@@ -574,9 +574,12 @@ local function brace(obs)
   local b = memory.brace
   if not b or obs.tick < b.last or obs.tick - b.last > 60 then b = { at = obs.tick, n = 0 } memory.brace = b end
   b.last = obs.tick
-  local since = obs.tick - b.at
+  -- His clock runs from when he is met, not from when he turned to us: counted
+  -- so, the first came one second late, and the blow was 6,553 (03:32).
+  local first = leading and memory.met and b.at - memory.met < 80
+  local since = obs.tick - (first and memory.met or b.at)
   local names = BRACE[obs.class] or {}
-  local due = leading and { 64, 168 } or { 4, 60 }
+  local due = first and { 52, 160 } or { 4, 60 }
   local name = names[b.n + 1]
   if not name or since < due[b.n + 1] then return false end
   if since > due[b.n + 1] + 40 or not camp.known(name) then b.n = b.n + 1 return false end
@@ -2983,6 +2986,16 @@ function decide(obs)
   if not role then return end
   memory.now, memory.now_tick = obs.time, obs.tick
   whole_sight(obs)
+  -- When a boss with a clock of his own was met: first seen fighting one of us.
+  local up = false
+  for _, u in ipairs(obs.units) do
+    local s = not u.dead and not u.is_player and is_boss(u.entry)
+    up = up or s and s.before and u.target and string.find(u.target, "[^0]") and u.in_combat ~= false
+  end
+  if up then
+    if not memory.met or obs.tick < memory.met_seen or obs.tick - memory.met_seen > 80 then memory.met = obs.tick end
+    memory.met_seen = obs.tick
+  end
   if combat.rolls then combat.rolls(obs) end
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil
