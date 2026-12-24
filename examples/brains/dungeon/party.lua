@@ -1107,6 +1107,8 @@ local function staying_caller(obs, foes)
         memory.caller_corner = best.guid
         memory.caller_peak = #foes
         local corner = field.corner(obs, 12, 40, best)
+        -- Not one nearer it than we stand: the trail ends with our walk out.
+        if corner and field.gap(corner, best) + 2 < field.gap(obs, best) then corner = nil end
         if corner then
           memory.anchor, memory.changed = { x = corner.x, y = corner.y, z = corner.z }, true
           say(obs, string.format("holding out of %s's sight: round a corner %.0f yards back", best.name or "?", field.gap(obs, corner)))
@@ -2871,8 +2873,20 @@ local function lead_fight(obs, foes)
       if (leash.ticks == 20 or leash.ticks % 50 == 0) and leash.ticks <= 100 then
         -- Five seconds in, then at 50 and 100. Round a corner where there is one: one that shoots and does not come
         -- comes only once it cannot see us (Thrall, 2026-12-24 13:25).
-        local corner = field.corner(obs, 8, 35)
-        local place = corner or field.back(obs, 18)
+        -- Never nearer any of them than where we stand: our trail ends with
+        -- the walk out to the pull, and "back" along it led into their room
+        -- (dga Gnomeregan 2026-12-24 14:06:37: the anchor 46 yards toward
+        -- where the pack had stood; ten more joined, a wipe).
+        local from = memory.anchor or obs
+        local function away(p)
+          if type(p) ~= "table" then return nil end
+          for _, f in ipairs(foes) do
+            if type(f.x) == "number" and field.gap(p, f) + 2 < field.gap(from, f) then return nil end
+          end
+          return p
+        end
+        local corner = away(field.corner(obs, 8, 35))
+        local place = corner or away(field.back(obs, 18))
         if place then memory.anchor = place say(obs, corner and "falling back round a corner" or "falling back") end
       end
       memory.changed = memory.changed or memory.phase ~= "pull"
@@ -4339,6 +4353,18 @@ local function lead(obs, foes)
     return clear(obs, foes)
   end
   memory.inside = nil
+  -- "fresh" (Thrall, 2026-12-24 14:20: dga's run wiped and no longer
+  -- counted; a counting run needs a new copy): the run ends as at its
+  -- end, the party disbands and forms again outside.
+  if memory.fresh then
+    memory.fresh = nil
+    if memory.run.at and not memory.run.done then finish_run(obs) else drop_kept() end
+    memory.run.done, memory.run.at = true, nil
+    memory.stop, memory.door, memory.phase = 1, nil, "travel"
+    memory.reset = obs.tick + 40
+    tell_all("disband")
+    say(obs, "fresh start: the run ended, the party disbands and forms again for a new copy")
+  end
   local shop = shopping(obs)
   if shop and near(obs, shop, 12) and #foes == 0 then
     memory.phase = "shop"
@@ -4968,6 +4994,17 @@ function decide(obs)
     elseif not obs.in_combat and not obs.moving then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       local g = memory.ground
+      -- Already at it, or two minutes going there and still in the water:
+      -- that ground is not one we get onto from here; dropped, said, and on
+      -- with the rest (dgh Blackfathom 2026-12-24 13:19-14:16: the ground 3
+      -- yards above us, "out of the water to -783 -69 -30, 3 yards" every
+      -- tick for an hour, the leader doing nothing else).
+      if type(g) == "table" and type(g.x) == "number" and obs.tick - memory.wet_since >= 60 and
+         (field.gap(obs, g) < 4 or obs.tick - memory.wet_since >= 540) then
+        say(obs, string.format("out of the water: the ground at %.0f %.0f %.0f, %.0f yards off, not got onto from here in %.0f s; going on",
+                               g.x, g.y, g.z, field.gap(obs, g), (obs.tick - memory.wet_since) / 4))
+        memory.ground, g = nil, nil
+      end
       if obs.tick - memory.wet_since >= 60 and type(g) == "table" and type(g.x) == "number" and g.map == obs.map and field.gap(obs, g) < 60 then
         if memory.wet_said ~= memory.wet_since then
           memory.wet_said = memory.wet_since
@@ -5146,6 +5183,51 @@ function on_message(peer, text)
 end
 
 -- Messages carry no time of their own: stamp them with the last tick's.
+-- Companions never stop (Joel). One alarm that knows nothing of the cause
+-- (Thrall, 2026-12-24 14:30; dgh Blackfathom 13:19-14:16: Ragdan stood an
+-- hour on one spot, every tick looking like work): the leader alive, out of
+-- a fight, nobody dead, nobody drinking or waited for, not told to rest,
+-- and within 5 yards of one place: at 90 s one line with the phase, the
+-- last step decided and the last order; at 3 minutes what is kept for the
+-- way is dropped and the next tick decides afresh; at 6 minutes PLACE US.
+local function standstill(obs)
+  local k = memory.tick_kind
+  local waiting = type(k) == "string" and (string.find(k, "mana", 1, true) or string.find(k, "hurt", 1, true) or string.find(k, "busy", 1, true))
+  local someone_dead = false
+  for _, m in ipairs(obs.party or {}) do if m.dead then someone_dead = true end end
+  local drinking = false
+  for _, a in ipairs(obs.auras or {}) do
+    if a.name == "Drink" or a.name == "Food" or a.name == "Refreshment" then drinking = true end
+  end
+  if obs.dead or obs.ghost or obs.in_combat or memory.fighting or memory.resting_order or waiting or someone_dead or drinking then
+    memory.still = nil
+    return
+  end
+  local st = memory.still
+  if type(st) ~= "table" or type(st.x) ~= "number" or st.map ~= obs.map or field.gap(obs, st) > 5 or obs.tick < st.tick then
+    memory.still = { x = obs.x, y = obs.y, z = obs.z, map = obs.map, tick = obs.tick }
+    return
+  end
+  local secs = (obs.tick - st.tick) / 4
+  if secs >= 90 and not st.said then
+    st.said = true
+    say(obs, string.format("standing still 90 s at %.0f %.0f %.0f map %d: phase=%s, last step %s, last order %s",
+                           obs.x, obs.y, obs.z, obs.map, tostring(memory.phase), tostring(memory.branch), tostring(memory.asked or "none")))
+  end
+  if secs >= 180 and not st.dropped then
+    st.dropped = true
+    memory.ground, memory.wet_since, memory.going, memory.landing, memory.cutoff = nil, nil, nil, nil, nil
+    memory.anchor, memory.plan, memory.leash, memory.caller_corner, memory.caller_held = nil, nil, nil, nil, nil
+    memory.unreachable, memory.nopath, memory.seek, memory.door = nil, nil, nil, nil
+    say(obs, "standing still 3 minutes: what was kept for the way (ground, hold, road, anchor) dropped; deciding afresh")
+  end
+  if secs >= 360 and not st.placed then
+    st.placed = true
+    say(obs, place_us() .. string.format("standing still 6 minutes at %.0f %.0f %.0f map %d (phase %s): place us, please",
+                                         obs.x, obs.y, obs.z, obs.map, tostring(memory.phase)))
+  end
+end
+
 local think = decide
 function decide(obs)
   memory.now = obs.time
@@ -5219,6 +5301,7 @@ function decide(obs)
   end
   local result = think(obs)
   budget(obs)
+  if leading then standstill(obs) end
   return result
 end
 
@@ -5238,6 +5321,8 @@ function on_input(text)
   elseif text == "meet off" then memory.meet, memory.meet_given = nil, true return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
+  elseif text == "fresh" then   -- to the leader, outside: the run under way ends, the party disbands and forms again (a new copy)
+    memory.fresh = true
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
     memory.shop = false
     -- and a supply trip on is over: else inside it sends us out again at

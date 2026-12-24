@@ -35,6 +35,12 @@ M.GIVES = {
   [11520] = { 697 },   -- Teach Summon Voidwalker
   [11519] = { 712 },   -- Teach Summon Succubus
   [1373] = { 691 },    -- Teach Summon Felhunter
+  -- A hunter who knows Tame Beast (1515) has what the taming chain gives:
+  -- Beast Training is no longer in 3.3.5's book (pet talents took it), and
+  -- Fentok, knowing Tame Beast and with a pet of his own, pressed the rod 164
+  -- times in three hours for its sake (Thrall, 24 Dec).
+  [1579] = { 1515 },   -- Tame Beast
+  [5300] = { 5149, 1515 },
 }
 local FAR = 6000          -- yd on our own map; further, or on another map: not walked
 local WAIT = 120          -- ticks at the giver for its offer
@@ -298,7 +304,11 @@ function M.step(obs, go)
     end
   end
   if #(obs.quests or {}) >= 20 then why[1] = "the log full" say() return false end
-  if underway(obs, chains) then why[1] = "a class chain under way" say() return false end
+  local all = true
+  for _, teach in ipairs(M.WANT[cls] or {}) do
+    if not s.done[teach] and not knows(obs, s, teach) then all = false end
+  end
+  if underway(obs, chains) and not all then why[1] = "a class chain under way" say() return false end
   for _, teach in ipairs(M.WANT[cls] or {}) do
     if s.done[teach] then why[#why + 1] = teach .. " done"
     elseif s.taken[teach] then why[#why + 1] = teach .. " taken"
