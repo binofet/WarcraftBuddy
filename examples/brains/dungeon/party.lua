@@ -92,13 +92,28 @@ local function tank_story(obs, why)
   local r = memory.run
   if type(r) ~= "table" or (type(r.story_at) == "number" and obs.time - r.story_at < 5 and obs.time >= r.story_at) then return end
   r.story_at = obs.time
-  local pressed = {}
+  -- The whole fight, not its last ten seconds (Thrall, dgh SFK 22:48: "pressed
+  -- in 10 s: Sunder" read as one press, where Bloodrage, Thunder Clap,
+  -- Demoralizing Shout and Taunt had all gone earlier in it). Counted by
+  -- spell and target; refused ones listed with their reason.
+  local f = memory.fighting
+  local since = (type(f) == "number" and f <= obs.time and obs.time - f < 180) and f or obs.time - 10
+  local order, n, refused = {}, {}, {}
   for _, k in ipairs(type(r.pressed) == "table" and r.pressed or {}) do
-    if obs.time - k.at <= 10 then
-      pressed[#pressed + 1] = string.format("%s on %s %.1fs ago %s%s", k.name, k.on, obs.time - k.at, tostring(k.stage or "?"),
-                                            (k.reason or 0) ~= 0 and (" r" .. tostring(k.reason)) or "")
+    if k.at >= since then
+      if (k.reason or 0) ~= 0 or k.stage == "failed" then
+        refused[#refused + 1] = string.format("%s on %s r%s", k.name, k.on, tostring(k.reason or "?"))
+      else
+        local key = k.name .. " on " .. tostring(k.on)
+        if not n[key] then order[#order + 1] = key end
+        n[key] = (n[key] or 0) + 1
+      end
     end
   end
+  local pressed = {}
+  for _, name in ipairs(order) do pressed[#pressed + 1] = n[name] > 1 and string.format("%s x%d", name, n[name]) or name end
+  if #refused > 0 then pressed[#pressed + 1] = "refused: " .. table.concat(refused, ", ") end
+  local span = string.format("in the fight's %.0f s", obs.time - since)
   local names = { [obs.guid] = "tank" }
   for _, m in ipairs(obs.party) do names[m.guid] = string.lower(m.name or "?") end
   local on = {}
@@ -109,7 +124,7 @@ local function tank_story(obs, why)
   end
   local rage = obs.power_type == 1 and string.format("rage %d", math.floor((obs.power or 0) / 10)) or
                string.format("power %d/%d", obs.power or 0, obs.max_power or 0)
-  say(obs, string.format("tank story (%s): %s; pressed in 10 s: %s; foes: %s", why, rage,
+  say(obs, string.format("tank story (%s): %s; pressed " .. span .. ": %s; foes: %s", why, rage,
                          #pressed > 0 and table.concat(pressed, ", ") or "nothing", #on > 0 and table.concat(on, ", ") or "none"))
 end
 
@@ -3354,6 +3369,21 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- Input "flags <part of a name>": the unit_flags of each unit so named in
+  -- sight, said once (Thrall, 2026-12-23: is the caged Sorcerer Ashcrombe
+  -- attackable? No ctl command prints flags).
+  if type(memory.flags_ask) == "string" then
+    local found = 0
+    for _, u in ipairs(obs.units) do
+      if u.name and string.find(string.lower(u.name), memory.flags_ask, 1, true) then
+        found = found + 1
+        say(obs, string.format("flags: %s (entry %s) unit_flags=0x%x hostile=%s %.0f yards", u.name, tostring(u.entry), tonumber(u.unit_flags) or 0,
+                               tostring(u.hostile), u.distance or -1))
+      end
+    end
+    if found == 0 then say(obs, "flags: no unit named like " .. memory.flags_ask .. " in sight") end
+    memory.flags_ask = nil
+  end
   if obs.in_combat then memory.fought_at = obs.time end
   if party and party.raid then talents.role = role_of(obs) end   -- a raid's tanks and healers fill the trees of their part
   memory.branch = "before following"   -- the steps of follow() name themselves
@@ -3403,6 +3433,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
