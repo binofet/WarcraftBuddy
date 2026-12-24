@@ -1281,8 +1281,28 @@ do
       local whelp, him = foe(4, biting, 2400, 14022), foe(9, nil, 400000, 12017)
       whelp.guid, whelp.distance, whelp.x, whelp.y, whelp.z = "whelp", 10, -7600, -1055, 449
       him.guid, him.distance, him.x, him.y, him.z = "broodlord", 34, b.x, b.y, b.z
+      memory.passer = { d = 100, tick = tick, away = true }      -- Firemaw has just been by
       decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { whelp, him } }))
     end
+  end
+  -- Six healers dead in the hall behind: he is not fetched, we go back for them, and stand by them.
+  do
+    local moved
+    for tick = 281, 289 do
+      memory.now = tick / 4
+      for i = 2, 40 do
+        local lies = D.role[D.members[i]] == "healer" and i < 32
+        on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 %d 0 g%d 90", lies and -7660 or b.wait.x, lies and -1000 or b.wait.y, lies and 1 or 0, i))
+      end
+      local him = foe(9, nil, 400000, 12017)
+      him.guid, him.distance, him.x, him.y, him.z = "broodlord", 34, b.x, b.y, b.z
+      did = {}
+      memory.passer = { d = 100, tick = tick, away = true }
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { him } }))
+      moved = moved or memory.backfor
+    end
+    expect(memory.phase ~= "pull" and moved and moved.x == -7660, "healers dead in the hall: back for them, no pull", memory.phase .. " " .. tostring(moved and moved.x))
+    memory.backfor, memory.run.backs, memory.mourn, memory.door_of, memory.phase, memory.anchor, memory.wait_at = nil, nil, nil, nil, "ready", nil, nil
   end
   at_him(290, 40, -7616, -1078)
   expect(not fetched.whelp and not fetched.broodlord, "neither a whelp nor he is fetched while the raid is not in place")

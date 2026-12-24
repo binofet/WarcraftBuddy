@@ -1520,6 +1520,7 @@ end
 -- he is taken began anew each time our tank went after a whelp (20:57).
 local function at_door(obs, s)
   local m = s.march
+  if memory.backfor then return false end      -- on the way back to those who lie behind
   if near(obs, s, m.near) then memory.door_of = s.boss
   elseif memory.door_of == s.boss and not near(obs, s, m.near + 25) then memory.door_of = nil end
   return memory.door_of == s.boss
@@ -1555,6 +1556,47 @@ local function hush(obs)
   return obs.tick - h < patience
 end
 
+-- Who lies there, within so many yards: how many, how many healers, the nearest.
+local function fallen(obs, yards)
+  local n, heal, best, least = 0, 0, nil, nil
+  for _, h in ipairs(present(obs, obs.map)) do
+    if h.dead and not h.ghost and h.name ~= "guest" and h.x then
+      local d = math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2)
+      if d < yards then
+        n = n + 1
+        if data.role[h.name] == "healer" then heal = heal + 1 end
+        if not least or d < least then best, least = h, d end
+      end
+    end
+  end
+  return n, heal, best
+end
+-- Six healers lay in the lower hall while we went on, and with two we took
+-- Broodlord (05:06). For a healer, or three of any, the march stands: a minute
+-- and a half at one place, in which they are raised between the whelps.
+local function mourn(obs)
+  local n, heal = fallen(obs, 45)
+  if n < 3 and heal < 1 then return false end
+  local k = memory.mourn
+  if not k or obs.tick < k.at or obs.tick - k.last > 160 then
+    k = { at = obs.tick } memory.mourn = k
+    say(obs, string.format("the march stands: %d lie here, %d of them healers", n, heal))
+  end
+  k.last = obs.tick
+  return obs.tick - k.at < 360
+end
+-- At his door with bodies out of reach behind us: back to the nearest, twice in one try.
+local function go_back(obs)
+  local n, heal, body = fallen(obs, 1000)
+  if n < 3 and heal < 2 or not body then return false end
+  local r = memory.run
+  if (r.backs or 0) >= 2 or fallen(obs, 40) > 0 then return false end
+  r.backs = (r.backs or 0) + 1
+  memory.backfor = { x = body.x, y = body.y, z = body.z, at = obs.tick }
+  say(obs, string.format("back for those behind us: %d lie there, %d of them healers", n, heal))
+  return true
+end
+
 -- Whoever leads the march: six seconds of walking, two of standing; only with
 -- three healers close by, most of the raid with us and half our health.
 local function step_on(obs, stop)
@@ -1569,7 +1611,11 @@ local function step_on(obs, stop)
       end
     end
   end
-  if not hush(obs) and obs.tick % 32 < 24 and back <= all * 0.25 and heal >= math.min(3, healers) and obs.health > obs.max_health * 0.5 then
+  local b = memory.backfor
+  if b then
+    if obs.tick < b.at or obs.tick - b.at > 720 or near(obs, b, 8) then memory.backfor = nil else stop = b end
+  end
+  if not mourn(obs) and not hush(obs) and obs.tick % 32 < 24 and back <= all * 0.25 and heal >= math.min(3, healers) and obs.health > obs.max_health * 0.5 then
     memory.on_the_way = true
     go(obs, stop)
     return true
@@ -1959,7 +2005,7 @@ end
 -- fifty-fifth second of the best start we had, and eight died in four (04:49).
 -- So he is let come and go, and ours is taken as he walks off. Five minutes.
 local function passing(obs, s)
-  if not s.passer then return false end
+  if not s.passer or not wb.foes then return false end
   local w = memory.pass_wait
   if not w or obs.tick < w.at or obs.tick - w.last > 400 then
     w = { at = obs.tick } memory.pass_wait = w
@@ -1987,10 +2033,7 @@ local function watch_passer(obs)
     end
   end
 end
-local function take_him(obs, s)
-  if not s or not s.before or not memory.begun or not memory.at_him or obs.tick - memory.at_him < 60 or not near(obs, s, 80) then return false end
-  if memory.phase == "pull" or memory.run and memory.run.down and memory.run.down[s.boss] then return false end
-  if memory.no_take and obs.tick >= memory.no_take and obs.tick - memory.no_take < 80 then return false end
+local function whole(obs)
   local dead, hurt, mana, healers = 0, 0, 0, 0
   for _, h in ipairs(present(obs, obs.map)) do
     if h.dead or h.ghost then dead = dead + 1
@@ -1999,9 +2042,16 @@ local function take_him(obs, s)
       if data.role[h.name] == "healer" then healers, mana = healers + 1, mana + (h.mana or 0) end
     end
   end
-  if dead > 2 or hurt > 5 or healers < 6 or mana / healers < 80 then return false end
+  return not (dead > 2 or hurt > 5 or healers < 6 or mana / healers < 80), dead, hurt, mana / math.max(healers, 1)
+end
+local function take_him(obs, s)
+  if not s or not s.before or not memory.begun or not memory.at_him or obs.tick - memory.at_him < 60 or not near(obs, s, 80) then return false end
+  if memory.phase == "pull" or memory.run and memory.run.down and memory.run.down[s.boss] then return false end
+  if memory.no_take and obs.tick >= memory.no_take and obs.tick - memory.no_take < 80 then return false end
+  local ok, dead, hurt, mana = whole(obs)
+  if not ok then return false end
   if passing(obs, s) then return false end
-  say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana / healers))
+  say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana))
   memory.anchor, memory.behind, memory.home_to = s.stand, s.wait, nil
   memory.pulling, memory.pulled_boss, memory.pull_seen, memory.staging, memory.no_take = "him", "him", obs.tick, obs.tick, obs.tick
   set_phase(obs, "pull")
@@ -2511,6 +2561,7 @@ local function lead_inside(obs, foes)
   if not m or march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
   if memory.at_him and obs.tick - memory.at_him > 240 and why ~= "dead" and why ~= "far" then why = nil end
+  if not march and stop.before and at_door(obs, stop) and why ~= "dead" and go_back(obs) then return end
   if not march and not why and take_him(obs, stop) then return end
   if march then      -- three and more dead, or some left behind: for them we stop
     if why and not (why == "dead" and #who > 2 or why == "far") then why = nil end
@@ -2560,6 +2611,13 @@ local function lead_inside(obs, foes)
   end
   local with_him = false
   for _, u in ipairs(pack or {}) do with_him = with_him or is_boss(u.entry) end
+  -- He of the whelps is taken with the raid counted whole, or not at all: shown
+  -- to us a moment after a load, he was fetched with 26 of us (05:06).
+  if with_him and stop.before and (not whole(obs) or passing(obs, stop)) then
+    stand(obs)
+    set_phase(obs, "ready")
+    return camp.consume(obs, true) or combat.upkeep(obs)
+  end
   -- Garr's nine came into a fight with a core hound 45 yards from him, and five
   -- that walk about after them (12:53). Short of him we stand until nothing
   -- has come by for forty seconds, three minutes at most without a fight.
