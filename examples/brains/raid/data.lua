@@ -369,7 +369,10 @@ M.instances = {
       -- two Qiraji Gladiators came into it, 50,000 health each (24 Dec 14:42).
       { boss = 15341, name = "General Rajaxx", comes = true, thrift = 0.4, clear = 105, own = 8,
         lots = { [15391] = true, [15392] = true, [15389] = true, [15390] = true, [15386] = true, [15388] = true, [15385] = true },
-        stand = { x = -8982.0, y = 1554.0, z = 22.5 }, wait = { x = -8962.0, y = 1554.0, z = 22.5 }, x = -9129.7, y = 1602.5, z = 26.5 },
+        -- Eighteen yards farther from the rim in the north-east (about -8960 1585, 25 high): his
+        -- Thundercrash threw ten of twenty up there, whence no way leads down, two healers among
+        -- them, and four tanks died in a minute (24 Dec 16:01).
+        stand = { x = -9000.0, y = 1545.0, z = 22.3 }, wait = { x = -8980.0, y = 1548.0, z = 21.6 }, x = -9129.7, y = 1602.5, z = 26.5 },
       -- Drinks our mana from nothing; when his is full, he bursts. Stone every 90 seconds, with three
       -- Mana Fiends: they dead, he wakes. Mana Burn and Drain Mana hold it down.
       { boss = 15340, name = "Moam", still = true, ruins = "mana", x = -8845.5, y = 2260.1, z = 21.5 },
