@@ -573,9 +573,9 @@ local function callers_data()
 end
 
 -- Learned in earlier runs: kept across restarts, by entry as a string.
-local function kept_callers()
+local function kept_callers(key)
   local k = wb.kept and wb.kept()
-  local c = type(k) == "table" and k.callers
+  local c = type(k) == "table" and k[key or "callers"]
   return type(c) == "table" and c or nil
 end
 
@@ -585,10 +585,14 @@ local function caller_kind(unit)
   if not unit or not unit.entry or unit.entry == 0 or unit.is_player then return nil end
   local r = type(memory.run) == "table" and type(memory.run.callers) == "table" and memory.run.callers
   if r and r[unit.entry] then return "calls" end
+  local f = type(memory.run) == "table" and type(memory.run.fleers) == "table" and memory.run.fleers
+  if f and f[unit.entry] then return "flees" end
   if memory.kept_callers == nil or (memory.kept_callers_at or 0) + 240 < (memory.last_tick or 0) then
     memory.kept_callers, memory.kept_callers_at = kept_callers() or false, memory.last_tick or 0
+    memory.kept_fleers = kept_callers("fleers") or false
   end
   if type(memory.kept_callers) == "table" and memory.kept_callers[tostring(unit.entry)] then return "calls" end
+  if type(memory.kept_fleers) == "table" and memory.kept_fleers[tostring(unit.entry)] then return "flees" end
   local d = callers_data()
   local c = d and d[unit.entry]
   if type(c) ~= "table" then return nil end
@@ -661,12 +665,18 @@ local function learn_caller(obs, joiner)
     end
   end
   if not by or caller_kind(by) == "calls" then return end
-  if type(memory.run.callers) ~= "table" then memory.run.callers = {} end
-  memory.run.callers[by.entry] = by.name or tostring(by.entry)
+  -- One that ran off at low health and came back with help flees for help:
+  -- finished first once low, not gone to where it stands (dga Gnomeregan
+  -- 2026-12-24 02:57: an Irradiated Pillager learned so, as one that calls,
+  -- and the tank walked 23 yards off to it).
+  local key = how == "ran off at low health" and "fleers" or "callers"
+  if key == "fleers" and caller_kind(by) == "flees" then return end
+  if type(memory.run[key]) ~= "table" then memory.run[key] = {} end
+  memory.run[key][by.entry] = by.name or tostring(by.entry)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  if type(k.callers) ~= "table" then k.callers = {} end
-  k.callers[tostring(by.entry)] = by.name or tostring(by.entry)
+  if type(k[key]) ~= "table" then k[key] = {} end
+  k[key][tostring(by.entry)] = by.name or tostring(by.entry)
   if wb.keep then wb.keep(k) end
   memory.kept_callers = nil
   count("callers_learned")
@@ -4058,11 +4068,13 @@ function on_input(text)
     set_instance(key)
   elseif string.match(text, "^forget caller %d+$") then   -- a caller learned wrongly: out of the run and the kept file
     local entry = tonumber(string.match(text, "%d+$"))
-    if type(memory.run) == "table" and type(memory.run.callers) == "table" then memory.run.callers[entry] = nil end
-    local k = wb.kept and wb.kept()
-    if type(k) == "table" and type(k.callers) == "table" and k.callers[tostring(entry)] then
-      k.callers[tostring(entry)] = nil
-      wb.keep(k)
+    for _, key in ipairs({ "callers", "fleers" }) do
+      if type(memory.run) == "table" and type(memory.run[key]) == "table" then memory.run[key][entry] = nil end
+      local k = wb.kept and wb.kept()
+      if type(k) == "table" and type(k[key]) == "table" and k[key][tostring(entry)] then
+        k[key][tostring(entry)] = nil
+        wb.keep(k)
+      end
     end
     memory.kept_callers = nil
     wb.log(string.format("dungeon: caller %d forgotten", entry))

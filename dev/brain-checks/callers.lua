@@ -154,6 +154,21 @@ kept = nil
 fight({ foe(X, 5557, "Gnome Caster", 6, 0), foe(J, 5556, "Gnome Helper", 40, 30) }, 15,
       { late = J, call_marks = { [X] = { tick = 40000 - 120, how = "cast Summon Helper" } } })
 expect(not has("learned caller"), "30 s before: nothing learned", table.concat(said, " | "))
+-- 5b. Learned from a run off at low health: one that flees for help, kept
+--     apart; not gone to where it stands after (dga Gnomeregan 02:57, the
+--     tank 23 yards off to an Irradiated Pillager).
+base()
+kept = { assigned = "gnomer" }
+fight({ foe(X, 6329, "Irradiated Pillager", 6, 0), foe(J, 6211, "Caverndeep Reaver", 40, 30) }, 15,
+      { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "ran off at low health" } } })
+expect(has("learned caller: Irradiated Pillager (entry 6329): Caverndeep Reaver ran off at low health") and kept.fleers and kept.fleers["6329"] and
+       not (kept.callers and kept.callers["6329"]), "learned from a flight: kept as one that flees", table.concat(said, " | "))
+base()
+kept = { assigned = "gnomer", fleers = { ["6329"] = "Irradiated Pillager" } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 6329, "Irradiated Pillager", 20, 15) }, 5)
+expect(not has("caller staying back"), "one that flees, standing 25 yards off: not gone to", table.concat(said, " | "))
+on_input("forget caller 6329")
+expect(not kept.fleers["6329"], "forget caller takes it out of the fleers too", tostring(kept.fleers["6329"]))
 -- 6. A summoning cast is marked when seen; a Fireball is not.
 base()
 kept = nil
