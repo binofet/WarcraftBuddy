@@ -2523,7 +2523,7 @@ local function lead_inside(obs, foes)
       end
       local from = s.before or s.from or s.stand
       if not near(obs, from, 3) then go(obs, from) else stand(obs) end
-      if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > (s.march and 48 or 110) or obs.tick < memory.staging then
+      if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > (s.before and 110 or s.march and 48 or 110) or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
         memory.staging, memory.since = nil, obs.tick
       end
