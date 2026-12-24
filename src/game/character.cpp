@@ -3407,6 +3407,51 @@ std::string Character::ctl(std::string_view command) {
                   values[i + 1] / 100.0);
     return out;
   }
+  if (verb == "bars" && rest == "json") {   // bars json: every filled slot (1-144), for a viewer.
+    std::string out = "{\"slots\":[";
+    bool first = true;
+    for (size_t slot = 0; slot < buttons_.size(); ++slot) {
+      uint32_t button = buttons_[slot];
+      if (!button) continue;
+      uint32_t type = button >> 24;
+      const char* kind = type == 0 ? "spell" : type == 0x80 ? "item" : type == 0x40 || type == 0x41 ? "macro" : "other";
+      out += strf("%s{\"slot\":%zu,\"type\":\"%s\",\"id\":%u}", first ? "" : ",", slot + 1, kind, button & 0xffffff);
+      first = false;
+    }
+    return out + "]}\n";
+  }
+  if (verb == "group" && rest == "json") {   // group json: the party or raid as the party frames need it.
+    auto unit = [this](const char* name, uint64_t guid, uint8_t subgroup, bool online, const PartyMember* far) {
+      std::string o = strf("{\"name\":\"%s\",\"guid\":\"%016llx\",\"subgroup\":%u,\"online\":%s", name,
+                           static_cast<unsigned long long>(guid), static_cast<unsigned>(subgroup) + 1, online ? "true" : "false");
+      if (const Entity* e = world_.find(guid)) {
+        uint8_t pt = e->power_type();
+        o += strf(",\"in_view\":true,\"health\":%u,\"max_health\":%u,\"power\":%u,\"max_power\":%u,\"power_type\":%u,"
+                  "\"level\":%u,\"class\":%u",
+                  e->health(), e->max_health(), e->power(pt < 7 ? pt : 0), e->max_power(pt < 7 ? pt : 0),
+                  static_cast<unsigned>(pt), e->level(), static_cast<unsigned>(e->unit_class()));
+      } else if (far && far->has_stats) {
+        o += strf(",\"in_view\":false,\"health\":%u,\"max_health\":%u,\"power\":%u,\"max_power\":%u,\"power_type\":%u,"
+                  "\"level\":%u,\"class\":0",
+                  far->health, far->max_health, far->power, far->max_power, static_cast<unsigned>(far->power_type),
+                  static_cast<unsigned>(far->level));
+      } else {
+        o += ",\"in_view\":false";
+      }
+      return o + "}";
+    };
+    if (!party_.in_group) return "{\"in_group\":false}\n";
+    std::string out = strf("{\"in_group\":true,\"kind\":\"%s\",\"leader\":\"%016llx\",\"subgroup\":%u,\"self\":",
+                           party_.raid ? "raid" : "party", static_cast<unsigned long long>(party_.leader),
+                           static_cast<unsigned>(party_.subgroup) + 1);
+    out += unit(config_.character.c_str(), self_.guid, party_.subgroup, true, nullptr) + ",\"members\":[";
+    bool first = true;
+    for (const PartyMember& m : party_.members) {
+      out += (first ? "" : ",") + unit(m.name.c_str(), m.guid, m.subgroup, m.online, &m);
+      first = false;
+    }
+    return out + "]}\n";
+  }
   if (verb == "bars") {   // bars: the server-side action bars, twelve slots a row.
     std::string out;
     for (size_t slot = 0; slot < buttons_.size(); ++slot) {
