@@ -84,10 +84,10 @@ local function nearest(obs, s, chains, teach)
           else
             local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
             local top
-            if wb.ground_levels then top = select(2, wb.ground_levels(p.map, p.x, p.y, side)) end
+            if wb.ground_levels then top = select(2, wb.ground_levels(obs.map, p.x, p.y, side)) end
             if d >= FAR then n.far = n.far + 1 elseif top and top > obs.level + 4 then n.hot = n.hot + 1 end
             if d < FAR and not (top and top > obs.level + 4) and (not best or d < best.d) then
-              best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = p.map, x = p.x, y = p.y, z = p.z, d = d }
+              best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
             end
           end
         end

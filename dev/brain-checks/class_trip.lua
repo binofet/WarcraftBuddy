@@ -22,7 +22,7 @@ local function setup()
       for _, p in ipairs(spawns[entry] or {}) do if p.map == cur_map then out[#out + 1] = { x = p.x, y = p.y, z = p.z } end end
       return out
     end,
-    ground_levels = function(map, x, y) return 0, ground[x] or 10 end },
+    ground_levels = function(map, x, y) assert(type(map) == "number", "ground_levels: map") return 0, ground[x] or 10 end },
     { __index = function() return function() end end })
   inc["class_chains"] = { warrior = {
     { head = 1505, ends = 1498, teach = 8121, min = 10, by = { { kind = "creature", entry = 3169 } } },
