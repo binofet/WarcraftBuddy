@@ -362,7 +362,15 @@ local function post(obs, inn)
     local things = #(m.items or {})
     -- A charge only for a parcel that answers an order of ours (supply.lua:
     -- sender, thing, count, no dearer than agreed) and that the purse can pay.
-    local paid = m.cod == 0 or (supply.ours(m) ~= nil and m.cod <= (obs.money or 0))
+    local ours = m.cod > 0 and supply.ours(m) ~= nil
+    local paid = m.cod == 0 or (ours and m.cod <= (obs.money or 0))
+    if ours and not paid then                -- Said once per parcel: ours, but the purse is short.
+      p.short = p.short or {}
+      if not p.short[m.id] then
+        p.short[m.id] = true
+        wb.log(string.format("post: a parcel of ours from %s, %d c due, purse %d c: left", tostring(m.sender), m.cod, obs.money or 0))
+      end
+    end
     if (m.money > 0 or things > 0) and paid and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
       local ok, id = wb.mail_take(p.box.guid, m.id)
       if not ok then wb.log("resident: mail take refused: " .. tostring(id)) p.due = false return false end
@@ -564,6 +572,10 @@ local function steps(obs)
   memory.shown = obs
   guard_hearth()
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
+  -- A trade window for a potion we ordered (supply.lua, Malfurion): his before
+  -- water's (combat.upkeep), which would answer any trade. False when the
+  -- window is not about an order of ours.
+  if supply.hand(obs) then return "potion_trade" end
   if in_field(obs) then                         -- In a match: nothing of the town's here.
     days.step(obs, open_fields(obs), fit(obs))
     return "in_field"
