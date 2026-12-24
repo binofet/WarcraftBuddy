@@ -1,0 +1,78 @@
+-- Loot that fell to the wrong hands goes to who can use it, by an ordinary trade.
+--
+--   gift.order(text)   "give <item id> <name>" to who has it, "take <name>" to who gets it,
+--                      "item <item id>": its numbers in the log. True when it was one of these
+--   gift.run(obs, group)   out of a fight, every tick; group: name -> guid. True when it used the tick
+local M = {}
+local LONG = 360      -- ticks: a minute and a half, then it is given up, and said
+
+local function numbers(entry)
+  local f = wb.item(entry)
+  if not f then return wb.log("ITEM " .. entry .. " not described yet") end
+  local list = {}
+  for kind, n in pairs(f.stats or {}) do list[#list + 1] = string.format("%s=%s", tostring(kind), tostring(n)) end
+  table.sort(list)
+  for _, id in ipairs(f.worn_spells or {}) do
+    local s = wb.spell(id)
+    list[#list + 1] = string.format("wears:%d aura=%s points=%s", id, tostring(s and s.auras and s.auras[1]), tostring(s and s.points and s.points[1]))
+  end
+  for i, n in ipairs(f.resist or {}) do if n ~= 0 then list[#list + 1] = "resist" .. i .. "=" .. n end end
+  wb.log(string.format("ITEM %d %s level=%s armor=%s classes=%s %s", entry, f.name or "?", tostring(f.item_level), tostring(f.armor), tostring(f.classes), table.concat(list, " ")))
+end
+
+function M.order(text)
+  local entry, name = string.match(text, "^give (%d+) (%a+)$")
+  if entry then memory.gift = { entry = tonumber(entry), name = string.lower(name) } return true end
+  name = string.match(text, "^take (%a+)$")
+  if name then memory.gift = { name = string.lower(name) } return true end
+  entry = string.match(text, "^item (%d+)$")
+  if entry then numbers(tonumber(entry)) return true end
+  return false
+end
+
+local function over(g, how)
+  wb.log(string.format("GIFT %s %s: %s", g.entry and "of item " .. g.entry .. " to" or "from", g.name, how))
+  memory.gift = nil
+  return false
+end
+
+function M.run(obs, group)
+  local g = memory.gift
+  if not g or not wb.trade then return false end
+  g.from = g.from and obs.tick >= g.from and g.from or obs.tick
+  local t, with = wb.trade(), group[g.name]
+  if obs.in_combat or obs.dead or obs.ghost then g.put = nil return false end
+  if not with then return over(g, "not in our group") end
+  if obs.tick - g.from > LONG then if t then wb.trade_cancel() end return over(g, "given up") end
+  if not t then
+    if g.open and wb.trade_last then
+      local last = wb.trade_last()
+      g.open, g.put = nil, nil
+      if last == "complete" then return over(g, "done") end
+      wb.log("GIFT the trade ended: " .. tostring(last))
+    end
+    if not g.entry then if obs.moving then wb.stop() end return true end      -- who gets it stands and waits
+    local u
+    for _, v in ipairs(obs.units) do if v.guid == with then u = v end end
+    if not u then return false end
+    if u.distance > 7 then if not obs.moving then wb.approach(with, 3) end return true end
+    if obs.moving then wb.stop() return true end
+    if not g.asked or obs.tick - g.asked > 40 then g.asked = obs.tick wb.trade_ask(with) end
+    return true
+  end
+  if t.with ~= with then return false end
+  if obs.moving then wb.stop() end
+  if t.stage == "asked" then wb.trade_agree() return true end
+  if t.stage ~= "open" then return true end
+  g.open = true
+  if g.entry and not g.put then
+    if not wb.trade_put(g.entry) then wb.trade_cancel() return over(g, "it would not go in") end
+    g.put = obs.tick
+    return true
+  end
+  local ready = g.entry and obs.tick - g.put > 6 or not g.entry and t.they_accepted
+  if ready and not t.we_accepted and not (g.said and obs.tick - g.said < 8) then g.said = obs.tick wb.trade_accept() end
+  return true
+end
+
+return M

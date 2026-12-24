@@ -3012,4 +3012,42 @@ do
   expect(memory.skip and (memory.skip["f130000000000002"] or 0) > 2000 and not (memory.skip["f130000000000003"] and memory.skip["f130000000000003"] > 2000), "its neighbour is left alone, the one across is not", tostring(memory.skip and memory.skip["f130000000000002"]))
   expect(pulled["f130000000000003"] and not pulled["f130000000000002"], "and the next pull is the one across")
 end
+
+-- Left behind on a spot no way leads from: a step aside, then another way.
+do
+  local function scene(gap)
+    follower("Malmir", 5, { "Flash Heal" })
+    local steps = {}
+    for tick = 1, 160 do
+      memory.now = tick / 4 order("ready", "none")
+      did = {}
+      decide(look(tick, 5, { x = 1000 + gap }))
+      local m = done("move")
+      if m then local d = math.sqrt((m[1] - 1000 - gap) ^ 2 + (m[2] + 900) ^ 2) if math.abs(d - 10) < 0.1 then steps[string.format("%.0f %.0f", m[1], m[2])] = true end end
+    end
+    local n = 0
+    for _ in pairs(steps) do n = n + 1 end
+    return n
+  end
+  expect(scene(50) >= 2, "left behind: steps aside, each time another way", scene(50))
+  expect(scene(5) == 0, "beside the leader: none", scene(5))
+end
+
+-- On a mount: down at a fight, a refusal or a stand; not while riding.
+do
+  local down = 0
+  local function scene(o)
+    follower("Malmir", 5, { "Flash Heal" })
+    down = 0
+    wb.mounted = function() return true end
+    wb.dismount = function() down = down + 1 return true end
+    for tick = 1, 40 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 5, o)) end
+    return down
+  end
+  expect(scene({ moving = true }) == 0, "riding on: stays up", scene({ moving = true }))
+  expect(scene({ moving = true, in_combat = true }) >= 1, "in a fight: down", scene({ moving = true, in_combat = true }))
+  local refused = { moving = true, presses = { { id = 1, spell = 0, stage = "failed", reason = 64, age = 0.2 } } }
+  expect(scene(refused) >= 1, "a press refused for it: down", scene(refused))
+  wb.mounted, wb.dismount = nil, nil
+end
 if bad > 0 then error("failed: " .. bad) end

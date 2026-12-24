@@ -36,6 +36,7 @@ local tank = include("tank")
 local dispel = include("dispel")
 local druid = include("raid/mend")
 local raise = include("raise")
+local gift = include("gift")
 local allies = include("raid/allies")
 local talents = include("talents")
 local orb = include("raid/orb")
@@ -3307,8 +3308,48 @@ local function embers(obs, foes)
   return true
 end
 
+-- Left behind and standing: from where we are no way is known (three stood on
+-- one spot for a minute, 52 yards back, 24 Dec 09:13). Ten yards off it, each
+-- time another way, and on from there.
+local function unstick(obs, foes, o)
+  local k = memory.stuck
+  if k and obs.tick < k.tick then k = nil end
+  if not o or o.down or #foes > 0 or obs.in_combat or obs.dead or obs.ghost or o.map ~= obs.map or field.gap(obs, o) < 30 then memory.stuck = nil return false end
+  k = k or { x = obs.x, y = obs.y, since = obs.tick, n = place_in(data.members, me) }
+  k.tick, memory.stuck = obs.tick, k
+  if k.to then
+    if near(obs, k.to, 2) or obs.tick > k.by then k.to, k.x, k.y, k.since = nil, obs.x, obs.y, obs.tick return false end
+    go(obs, k.to)
+    return true
+  end
+  if obs.casting_spell or camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 9 then k.x, k.y, k.since = obs.x, obs.y, obs.tick return false end
+  if obs.tick - k.since < 32 then return false end
+  k.n = k.n + 1
+  k.to, k.by = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }, obs.tick + 16
+  say(obs, string.format("left behind at %.0f %.0f %.0f: a step aside", obs.x, obs.y, obs.z))
+  return true
+end
+
+-- Down from the saddle. Zul'Gurub is open to the sky: the main tank and two of
+-- five healers sat mounted through a fight, every press refused (64), and all
+-- twenty died (24 Dec 09:24). What a raid presses does not pass class.lua,
+-- which gets down only for its own.
+local function saddle(obs, foes)
+  if not wb.mounted or not wb.mounted() then memory.rode = nil return false end
+  if obs.moving or not memory.rode or obs.tick < memory.rode then memory.rode = obs.tick end
+  local refused = false
+  for _, p in ipairs(obs.presses or {}) do refused = refused or p.stage == "failed" and p.reason == 64 and (p.age or 9) < 2 end
+  if not (#foes > 0 or obs.in_combat or refused or memory.phase == "pull" or memory.orders and memory.orders.phase == "pull" or
+          obs.tick - memory.rode > 8) then return false end
+  if memory.got_down and obs.tick >= memory.got_down and obs.tick - memory.got_down < 4 then return false end
+  memory.got_down, memory.unsaddled, memory.mounting = obs.tick, obs.tick, nil      -- no mounting for half a minute (class.lua)
+  wb.dismount()
+  return true
+end
+
 local function follow(obs, foes)
   hours(obs, foes)
+  if unstick(obs, foes, memory.orders) then return end
   if embers(obs, foes) then return end
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end
@@ -3618,6 +3659,8 @@ function decide(obs)
     return town(obs)
   end
   if other_raid(obs) then return end
+  if saddle(obs, foes) then return end
+  if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return end
   if watched(obs) then return end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
@@ -3686,5 +3729,6 @@ function on_input(text)
     memory.call = nil
     memory.run.down = memory.run.down or {}      -- those before it are dead, in later tries too
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
+  elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end
