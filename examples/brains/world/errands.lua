@@ -128,9 +128,9 @@ local function provision(entry)
   return kind or nil
 end
 
-local function worn_in(obs, slot)
+local function worn_in(obs, slot, even_broken)
   for _, item in ipairs(obs.items) do
-    if item.worn and item.slot == slot then return item end
+    if item.worn and item.slot == slot and (even_broken or not class.broken(item)) then return item end   -- a broken one is as none
   end
 end
 
@@ -209,7 +209,7 @@ end
 
 -- What the worn bow or gun shoots: the subclass of its ammunition.
 local function ammunition(obs)
-  local w = worn_in(obs, 17)
+  local w = worn_in(obs, 17, true)   -- a broken bow still shoots these once mended
   local f = obs.class == 3 and w and wb.item(w.entry)
   if not f then return nil end
   return f.subclass == 3 and 3 or (f.subclass == 2 or f.subclass == 18) and 2 or nil
@@ -235,8 +235,8 @@ function M.betters(obs, entry)
   local facts = wb.item(entry)
   local kind = BODY[facts.inventory_type] or facts.inventory_type
   for _, item in ipairs(all_items(obs)) do
-    local f = carried(item) and wb.item(item.entry)
-    -- One in the bags as good stops the order; one made for others does not.
+    local f = carried(item) and not class.broken(item) and wb.item(item.entry)
+    -- One in the bags as good stops the order; one made for others or broken does not.
     if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and
        (class.gain(obs, entry, item.entry) or 1) <= 0 then return nil end
   end
@@ -345,7 +345,7 @@ local function wear(obs)
   end
   for _, item in ipairs(obs.items) do
     local at = m.tried[item.guid]
-    if carried(item) and not (at and obs.tick >= at and obs.tick - at < 1200) then
+    if carried(item) and not class.broken(item) and not (at and obs.tick >= at and obs.tick - at < 1200) then
       local f = wb.item(item.entry)
       local slot
       if f and f.class == 1 and f.subclass == 0 and bag_room(obs) > 0 then slot = -1

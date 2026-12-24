@@ -476,6 +476,13 @@ M.worth, M.JOB, M.class_bit = worth, JOB, class_bit
 -- Where stats are not known: item level and quality stand in for them, with
 -- armour, and a weapon's damage for whoever swings or shoots it.
 local CASTS = { [5] = true, [8] = true, [9] = true }
+-- A piece worn to nothing (durability 0 of some): it counts as nothing until
+-- mended, neither put on nor held against a better one (24 Dec: a Scout's
+-- Blade at 0 of 65 was put on again and again).
+function M.broken(item)
+  return item ~= nil and (item.max_durability or 0) > 0 and (item.durability or 1) == 0
+end
+
 function M.value(o, facts)
   local base = (facts.item_level or 0) * 2 + (facts.quality or 0) * 6
   if facts.class == 2 then

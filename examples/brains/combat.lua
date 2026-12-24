@@ -152,12 +152,12 @@ function M.upgrade(obs, item, plain)
   local slots = SLOTS[item.inventory_type or 0]
   -- Not wearable, or a bag already in its slot. The backpack (slots 23 up)
   -- also reports bag 255, so the slot has to be looked at as well.
-  if not slots or (item.bag == 255 and item.slot < 23) then return false end
+  if not slots or (item.bag == 255 and item.slot < 23) or class.broken(item) then return false end
   local taken, two_hander = {}, false
   for _, other in ipairs(obs.items) do
     if other.worn then
       -- White and grey starting gear does not hold a slot against a green.
-      if other.quality >= 2 or plain then taken[other.slot] = other end
+      if (other.quality >= 2 or plain) and not class.broken(other) then taken[other.slot] = other end
       if other.slot == 15 and other.inventory_type == 17 then two_hander = true end
     end
   end
