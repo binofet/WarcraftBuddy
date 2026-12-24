@@ -180,7 +180,13 @@ local function aside(guid, seen)
   if not seen or seen.is_player or (seen.hostile and not seen.dead) or type(seen.x) ~= "number" or (seen.distance or 0) <= 8 then return false end
   if rawget(wb, "path") then
     local route = wb.path(seen.x, seen.y, seen.z)
-    if type(route) == "table" and (route.partial or (route.length or 0) > 1.8 * seen.distance and (route.length or 0) - seen.distance > 15) then
+    -- One who serves (a smith, a vendor, a trainer: npc flags) is not set
+    -- aside for a long way round, only for none or no nearer: a town's ramps
+    -- make one (dgh Orgrimmar 2026-12-24 14:51: Urtharo 38 yards off and
+    -- 135 by the way, set aside by all four members, none traded, and the
+    -- party left for Gnomeregan with full bags and 15 arrows).
+    local serves = type(seen.npc_flags) == "number" and seen.npc_flags > 0
+    if type(route) == "table" and (route.partial or not serves and (route.length or 0) > 1.8 * seen.distance and (route.length or 0) - seen.distance > 15) then
       set_aside(guid, seen, string.format("%.0f yards off, %s", seen.distance,
                                           route.partial and "no whole way" or string.format("%.0f by the way there", route.length)))
       return true
