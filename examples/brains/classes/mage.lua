@@ -64,6 +64,11 @@ function M.fight(c)
       or c.cast("Ice Lance", e)
 end
 
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Blink", "Frost Nova" }
+
 -- On the run and caught (class.lua M.escape, from the flight): freeze what is
 -- at our heels, then Blink on along the way we run, twenty yards out of a
 -- root or a slow. Both need no facing.

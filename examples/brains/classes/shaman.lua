@@ -160,6 +160,11 @@ function M.fight(c)
       or c.cast("Lightning Bolt", e)   -- nothing else to do: better a bolt than standing idle
 end
 
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Earthbind Totem", "Frost Shock", "Ghost Wolf" }
+
 -- On the run and caught (class.lua M.escape, from the flight): a totem that
 -- slows all that follow, dropped as we pass; standing rooted with one on us, a
 -- Frost Shock at it (a single target only when it is the only one: Thrall,
