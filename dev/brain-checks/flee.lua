@@ -135,13 +135,17 @@ do
   life = setup() flee = life.flee
   local g = foe(2) g.level = 24 g.targeting_me = false g.distance = 60
   expect(flee(obs_with({ g }), hub) == false, "one 4 over us passing by, not on us: stands", said[#said])
-  -- The refuge 600 yd off and no guard: stand, said (Tirion: all 32 outclassed
-  -- runs that died were still running, refuge a median 622 yd off).
+  -- The refuge 800 yd off and no guard: stand, said (Tirion: over 600 yd 49%
+  -- of such runs died within 90 s, 300-600 yd 9%).
   life = setup() flee = life.flee
   f = foe(1) f.level = 30
-  local far = { hubs = { { map = 0, x = 600, y = 0, z = 0, name = "the inn" } } }
+  local far = { hubs = { { map = 0, x = 800, y = 0, z = 0, name = "the inn" } } }
   expect(flee(obs_with({ f }), far) == false and has("too far to run: standing") and not has("running to"),
-         "outclassed, the refuge 600 yd off: stands, said", said[#said])
+         "outclassed, the refuge 800 yd off: stands, said", said[#said])
+  -- 500 yd off: runs.
+  life = setup() flee = life.flee
+  flee(obs_with({ f }), { hubs = { { map = 0, x = 500, y = 0, z = 0, name = "the inn" } } })
+  expect(has("outclassed by a player of level 30") and has("running to the inn") and not has("standing"), "outclassed, the refuge 500 yd off: runs", said[#said])
   -- A guard 120 yd off: still runs to it.
   life = setup() flee = life.flee
   local gd = { guid = "g", is_player = false, hostile = false, level = 60, distance = 120 }

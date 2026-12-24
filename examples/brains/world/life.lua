@@ -753,11 +753,11 @@ local function flee(obs, side)
   end
   if not to then return false end
   -- Outclassed alone (no rally plan, not caught short, not outnumbered) and
-  -- nothing of ours within 300 yd: stand and fight here. Tirion, 00:35-01:15:
-  -- of 135 outclassed runs 32 died within 90 s, every one still running; of
-  -- the 23 with a distance the refuge was a median 622 yd off, one under 300.
+  -- nothing of ours within 600 yd: stand and fight here. Tirion, 00:35-01:15,
+  -- outclassed runs with no guard within 100 yd, died within 90 s: refuge
+  -- 300-600 yd 7/75 (9%), over 600 yd 24/49 (49%); slowed made no difference.
   if outclassed and not run and not short and not (foes >= 3 * friends or levels >= 3 * obs.level * friends)
-     and to.distance > 300 then
+     and to.distance > 600 then
     if not s.stood_out or obs.tick - s.stood_out > 80 then
       wb.log(string.format("outclassed by a player of level %d, %d over us: %s %.0f yd off, too far to run: standing",
         top, top - obs.level, to.name or "refuge", to.distance) .. nearest_guard(obs, s))
