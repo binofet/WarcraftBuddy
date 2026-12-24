@@ -601,7 +601,8 @@ end
 local function mark_callers(obs, foes)
   if type(memory.call_marks) ~= "table" then memory.call_marks = {} end
   if type(memory.call_dist) ~= "table" then memory.call_dist = {} end
-  local marks, dist = memory.call_marks, memory.call_dist
+  if type(memory.call_still) ~= "table" then memory.call_still = {} end
+  local marks, dist, still = memory.call_marks, memory.call_dist, memory.call_still
   for _, u in ipairs(foes) do
     if (u.casting_spell or 0) > 0 then
       local f = wb.spell(u.casting_spell)
@@ -614,6 +615,7 @@ local function mark_callers(obs, foes)
       marks[u.guid] = { tick = obs.tick, how = "ran off at low health" }
     end
     dist[u.guid] = u.distance
+    still[u.guid] = not u.moving and (type(still[u.guid]) == "number" and still[u.guid] or 0) + 1 or 0
   end
 end
 
@@ -656,14 +658,17 @@ local function learn_caller(obs, joiner)
   say(obs, string.format("learned caller: %s (entry %d): %s %s, %.0f yards off", by.name or "?", by.entry, joiner.name or "?", how, by.distance))
 end
 
--- A caller standing where it was pulled, three seconds into the fight, ten
--- yards or more from us: the fight goes to it.
+-- A caller standing still for two seconds, three seconds into the fight, ten
+-- yards or more from us: the fight goes to it. Not by how far it has moved
+-- since first seen: the Mobile Alert System patrols, then stands once in
+-- combat (dga Gnomeregan fight 2, 2026-12-24 01:12: it stood 48 yards off,
+-- 70 health, while the leash waited for it and fell back).
 local function staying_caller(obs, foes)
   if not memory.fighting or obs.time - memory.fighting < 3 then return nil end
   local best
   for _, u in ipairs(foes) do
-    local seen = type(memory.seen) == "table" and memory.seen[u.guid]
-    if caller_kind(u) == "calls" and u.distance >= 10 and type(seen) == "table" and (seen.far or 0) < 4 and
+    local still = type(memory.call_still) == "table" and memory.call_still[u.guid]
+    if caller_kind(u) == "calls" and u.distance >= 10 and not u.moving and type(still) == "number" and still >= 8 and
        u.guid ~= memory.sleeper and (not best or u.distance < best.distance) then
       best = u
     end
@@ -2858,7 +2863,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
-    memory.call_marks, memory.call_dist, memory.joiners, memory.first_join, memory.caller_went = nil, nil, nil, nil, nil
+    memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went = nil, nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
     memory.run.last_fight = obs.time

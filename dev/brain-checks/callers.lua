@@ -61,6 +61,8 @@ local function fight(units, secs, mem)
   for _, u in ipairs(units) do
     if not (mem and mem.late == u.guid) then memory.fought[u.guid] = true end
     memory.seen[u.guid] = { x = u.x, y = u.y, z = 0, far = 0, tick = 39999 }
+    memory.call_still = memory.call_still or {}
+    memory.call_still[u.guid] = u.moving and 0 or 12
   end
   for k, v in pairs(mem or {}) do if k ~= "late" then memory[k] = v end end
   local o = { tick = 40000, time = 10000, guid = ME, map = 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
@@ -85,17 +87,22 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert 
 expect(memory.target == BOT, "the alarm bot 50 yards off is the target, not the Defender at 4", memory.target)
 expect(has("caller staying back: going to Mobile Alert System, 50 yards") and moved and moved.x > 20, "going to it, and said", table.concat(said, " | "))
 expect(memory.anchor and memory.anchor.x == 40 and memory.plan == "hold", "the party's anchor moves to it", memory.anchor and memory.anchor.x)
--- 2. A caller coming to us (moved 12 yards since first seen) is not gone to.
+-- 2. A caller on the move toward us is not gone to; one that patrolled before
+--    (far 30 from where first seen) and stands now is (dga, 01:12).
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30, { moving = true }) }, 5)
+expect(not has("caller staying back"), "a caller walking: not gone to", table.concat(said, " | "))
 base()
 fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) }, 5)
-memory.seen[BOT].far = 12
+memory.seen[BOT].far = 30
 said, moved = {}, nil
 memory.caller_went = nil
+memory.call_still = { [BOT] = 12 }
 decide({ tick = 40001, time = 10000.25, guid = ME, map = 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
          power_type = 1, base_mana = 0, level = 28, class = 1, money = 10000, free_slots = 20, items = {}, party = {}, errands = {}, presses = {}, auras = {},
          objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false,
          units = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) } })
-expect(not has("caller staying back"), "a caller on its way to us: not gone to", table.concat(said, " | "))
+expect(has("caller staying back: going to Mobile Alert System"), "patrolled before, standing now: gone to", table.concat(said, " | "))
 -- 3. A late joiner first seen 4 yards from a unit of the fight that no list
 --    knows: that one is learned, for the run and kept across restarts.
 base()
