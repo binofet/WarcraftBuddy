@@ -1101,7 +1101,9 @@ local function staying_caller(obs, foes)
       -- calls shoots from where it stands and does not come while it sees
       -- us (dga Gnomeregan 13:16:51-13:17:59: Leprous Defenders, Shoot
       -- 40-50 a hit, 25-32 yards off for 77 s; Thrall).
-      if memory.caller_corner ~= best.guid then
+      -- Not for one that summons: a corner only prolongs it, it is gone to
+      -- (Thrall, 13:28; dga 13:24:10, gone to after 12 s: down, no deaths).
+      if memory.caller_corner ~= best.guid and not summons then
         memory.caller_corner = best.guid
         memory.caller_peak = #foes
         local corner = field.corner(obs, 12, 40)
@@ -1803,7 +1805,16 @@ local function member_fight(obs, foes, role, orders)
   -- (Degbel in the Stockade, 2026-12-23 11:08: 30 yards ahead after a Prisoner,
   -- three more joined on him and the healer, the tank ran 49 yards after them
   -- and died.)
-  if (obs.class == 1 or obs.class == 4) and lead and lead.x and target.x and field.gap(target, lead) > 25 then
+  -- Not off a summoner the leader has named: all go for it at once, while it
+  -- lives it calls (Thrall, 2026-12-24 13:28; dga 13:24:10: "not following
+  -- Mobile Alert System: 32 yards from the tank").
+  local d = callers_data()
+  local summoner = orders.target == target.guid and d and type(d[target.entry]) == "table" and d[target.entry].how == "summons"
+  if summoner and target.distance > 5 then
+    if not obs.moving then wb.approach(target.guid, (obs.class == 1 or obs.class == 4) and 3 or 25) end
+    if obs.class == 1 or obs.class == 4 or target.distance > 30 then return end
+  end
+  if not summoner and (obs.class == 1 or obs.class == 4) and lead and lead.x and target.x and field.gap(target, lead) > 25 then
     if not memory.leashed or obs.tick - memory.leashed > 40 then
       say(obs, string.format("not following %s: %.0f yards from the tank; back to him", target.name or target.entry, field.gap(target, lead)))
     end
@@ -1815,7 +1826,7 @@ local function member_fight(obs, foes, role, orders)
   -- a runner the same way: nothing more than 25 yards from the tank is opened
   -- on by them, and the pet is called back to us.
   -- One hitting us at arm's length is fought where it stands.
-  if (obs.class == 3 or obs.class == 9) and lead and lead.x and target.x and target.distance > 8 and field.gap(target, lead) > 25 then
+  if not summoner and (obs.class == 3 or obs.class == 9) and lead and lead.x and target.x and target.distance > 8 and field.gap(target, lead) > 25 then
     if wb.pet and wb.pet() and memory.pet_on then wb.pet_follow() memory.pet_on = nil end
     if lead.distance > 12 and not obs.moving then wb.approach(lead.guid, 8) end
     if not memory.leashed or obs.tick - memory.leashed > 40 then
