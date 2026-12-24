@@ -205,6 +205,25 @@ do
   recipes, spawns, skills = was, {}, {}
 end
 
+-- Plain white gear goes the way of greys; tools, green pieces and what is worn do not.
+do
+  local work = include("artisan_work")
+  local item, was = wb.item, bag
+  local KIND = { [10] = { class = 4, subclass = 2 }, [11] = { class = 4, subclass = 2 }, [2901] = { class = 2, subclass = 14 }, [6218] = { class = 2, subclass = 14 }, [12] = { class = 4, subclass = 2 } }
+  wb.item = function(i) return KIND[i] end
+  bag = { { guid = "worn", entry = 10, quality = 1, sell_price = 5, count = 1, inventory_type = 7, worn = true }, { guid = "pick", entry = 2901, quality = 1, sell_price = 5, count = 1, inventory_type = 21 },
+          { guid = "rod", entry = 6218, quality = 1, sell_price = 5, count = 1, inventory_type = 13 }, { guid = "green", entry = 12, quality = 2, sell_price = 5, count = 1, inventory_type = 7 } }
+  local s = { made = {}, failed = {}, later = {}, stat = {} }
+  skills = {}
+  local function look(t) return { tick = t, time = t / 4, money = 100000, free_slots = 3, x = 0, y = 0, z = 0, map = 0, units = {} } end
+  for t = 1, 30 do work.town(look(95000 + t), s) end
+  expect(not s.job, "worn, tools and green pieces are not for the vendor", s.job and s.job.kind)
+  bag[#bag + 1] = { guid = "white", entry = 11, quality = 1, sell_price = 5, count = 1, inventory_type = 7 }
+  for t = 1, 30 do work.town(look(95100 + t), s) end
+  expect(s.job and s.job.kind == "sell", "a white piece in the bags is", s.job and s.job.kind)
+  wb.item, bag = item, was
+end
+
 -- Gold that goes back to its mailbox is not spent, not even on a tool.
 do
   local work, list = include("artisan_work"), include("mailed").LIST
