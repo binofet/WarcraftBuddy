@@ -200,9 +200,8 @@ function M.craft(obs, s)
       s.stat.crafted = (s.stat.crafted or 0) + n
       s.dirty = true
       s.failed[b.spell] = nil
-      if b.run == 0 or (s.made[b.makes] % 5) == 0 then
-        wb.log(string.format("artisan: made %s, %d of our own in stock", b.name or wb.item_name(b.makes) or b.makes, s.made[b.makes]))
-      end
+      -- Each one: dev/economy.py counts what was made from these lines.
+      wb.log(string.format("artisan: made %d %s, %d of our own in stock", n, b.name or wb.item_name(b.makes) or b.makes, s.made[b.makes]))
       s.brew = nil
     elseif obs.tick < b.tick or obs.tick - b.tick > 10 * TICKS then
       -- Nothing came of it: three times, and that potion rests ten minutes.
