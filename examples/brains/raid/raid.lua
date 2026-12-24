@@ -3704,6 +3704,21 @@ local function follow(obs, foes)
   -- the entrance to Vaelastrasz as it was raised, and he came after them).
   if o.down and o.map == obs.map and field.gap(obs, o) > 60 then
     if raise.run(obs, place_in(data.members, me)) or camp.consume(obs, true) or combat.upkeep(obs) then return end
+    -- But with no boss by the body, and it not far: a healer goes and raises him. He died eighty
+    -- yards ahead of us at a Flesh Hunter and lay four minutes, nobody coming (24 Dec 16:42).
+    if role == "healer" and not obs.in_combat and field.gap(obs, o) < 150 then
+      local boss_by = false
+      for _, u in ipairs(wb.foes and wb.foes(150) or obs.units) do
+        if is_boss(u.entry) and not u.dead and u.x and field.gap(u, o) < 60 then boss_by = true end
+      end
+      if not boss_by then
+        if not memory.to_leader or obs.tick - memory.to_leader > 240 or obs.tick < memory.to_leader then
+          memory.to_leader = obs.tick
+          say(obs, string.format("our leader lies dead %.0f yards off, no boss by him: to him", field.gap(obs, o)))
+        end
+        return go(obs, combat.spot(obs, o, 20))
+      end
+    end
     if obs.moving then stand(obs) end
     return
   end
