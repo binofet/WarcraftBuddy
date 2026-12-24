@@ -1199,7 +1199,11 @@ do
     end
     return done("move")
   end
-  hall(1, b.march.x, b.march.y, 100)
+  hall(1, -7653, -1000, 100)
+  memory.stop = at - 1
+  hall(22, -7653, -1000, 100)
+  expect(memory.stop == at, "begun anew in the hall, nobody goes back to the ramp", memory.stop)
+  memory.phase, memory.pulling, memory.anchor, memory.behind, memory.marching = "ready", nil, nil, nil, nil
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
   expect(not hall(40, b.march.x, b.march.y, 40), "where the hall begins the hurt are waited for")
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil

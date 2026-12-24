@@ -1978,6 +1978,12 @@ local function lead_inside(obs, foes)
     if obs.moving then stand(obs) end
     return camp.shield(obs) or camp.consume(obs, true) or combat.upkeep(obs)
   end
+  -- Begun anew in the hall: the place before it lies behind us (19:13).
+  local on = here.stops[memory.stop + 1]
+  if stop and stop.boss < 0 and on and on.march and (obs.z or 0) > on.march.z + 5 and not near(obs, on.march, 25) then
+    memory.stop = memory.stop + 1
+    return
+  end
   if stop and (r.down and r.down[stop.boss] or stop.orb and memory.orb_done) then memory.stop = memory.stop + 1 return end
   if not stop then
     if not r.done then r.done = true finish(obs, "route done") end
