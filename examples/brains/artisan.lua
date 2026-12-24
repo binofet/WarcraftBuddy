@@ -93,6 +93,9 @@ local function store()
     if s.on == nil then s.on = k.on and true or nil end
     if s.market == nil then s.market = k.market and true or nil end
   end
+  -- memory outlives a reload: whatever an earlier version's store lacks is filled in.
+  for _, f in ipairs({ "tried", "visited", "gain", "stat", "made", "failed", "later" }) do s[f] = s[f] or {} end
+  for _, f in ipairs({ "nodes", "xp", "fights" }) do s.stat[f] = s.stat[f] or 0 end
   return s
 end
 

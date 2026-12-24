@@ -146,7 +146,8 @@ end
 
 function M.step(obs, s, go)
   local h = s.hunt
-  if not h then h = { tried = {}, looted = {}, empty = {}, kills = 0 } s.hunt = h end
+  if not h then h = {} s.hunt = h end
+  h.tried, h.looted, h.empty, h.kills = h.tried or {}, h.looted or {}, h.empty or {}, h.kills or 0     -- one from an earlier version too
   if obs.free_slots <= 2 then return false end
   local now = 0
   if wb.xp then local have, need = wb.xp() now = obs.level + ((need or 0) > 0 and (have or 0) / need or 0) end
