@@ -76,9 +76,10 @@ end
 -- 1. The leader in the lake, the way on foot short of him: a swim, said.
 run(SHORT, 12)
 expect(SWAM and SWAM.x < -300 and has("swim: to "), "the way on foot short, the place in water: a swim, said", table.concat(said, " | "))
--- 2. A whole way on foot: walked, no swim.
+-- 2. A whole way on foot along the lake bed: swum all the same (dgh BFD
+--    04:25:48: a whole route of 141 yards, and the leader stood).
 run(WHOLE, 12)
-expect(not SWAM and (MOVED or APPROACHED), "a whole way on foot: walked", table.concat(said, " | "))
+expect(SWAM and has("swim: to "), "a whole way on foot to a place in deep water: swum", table.concat(said, " | "))
 -- 3. The swim refused: walked toward its edge, the reason said once.
 SWIM_NO = "the line leaves the water"
 run(SHORT, 12)
