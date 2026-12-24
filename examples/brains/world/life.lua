@@ -628,16 +628,18 @@ local function flee(obs, side)
   if not to and run then
     to = { x = run.x, y = run.y, z = run.z, map = run.map, name = run.name or "the refuge",
            distance = math.sqrt((run.x - obs.x) ^ 2 + (run.y - obs.y) ^ 2) }
-    -- The refuge over 600 yd off and a guard seen before within 400: to the
-    -- guard. Tirion, 23 Dec 19:35-20:15, refuge runs that died by the nearest
-    -- guard known: refuge 600-1000 with a guard 400+ off 23/47, 300-600 with
-    -- one 200-400 off 6/57; runs to a guard 0/34.
+    -- The refuge over 600 yd off and a guard seen before within 300: to the
+    -- guard (Thrall's bound). Tirion, 23 Dec 19:35-20:15, refuge runs that
+    -- died by the nearest guard known: refuge 600-1000 with a guard 400+ off
+    -- 23/47, 300-600 with one 200-400 off 6/57; runs to a guard 0/34. On
+    -- arriving the guard is in sight: run to it by the guard branch above,
+    -- and within 8 yd we stand and fight beside it, not past it.
     if to.distance > 600 then
       local best
       for _, g in pairs(s.guards or {}) do
         if g.map == obs.map then
           local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
-          if d < 400 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d } end
+          if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d } end
         end
       end
       if best then to = best end
