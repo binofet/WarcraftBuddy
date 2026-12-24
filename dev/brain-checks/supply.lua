@@ -459,15 +459,6 @@ do
   local o = wish(function(e) return e == BRACERS and 5 or 2 end)
   expect(#o == 1 and o[1].entry == BRACERS and o[1].count == 1 and o[1].kind == "gear", "the one that betters it most, one of it", o[1] and o[1].entry)
   expect(#wish(function() return 5 end) == 1, "and no second while that is on its way", #c.memory.supply.orders)
-  local on = {}
-  c.wb.equip = function(g) on[#on + 1] = g return true end
-  c.memory.supply.orders = {}
-  c.bag[1] = { guid = "mine", entry = BRACERS, count = 1 }
-  wish(function(e) return e == BRACERS and 5 or nil end)
-  expect(on[1] == "mine", "come, it is put on", on[1])
-  c.bag[1].worn = true
-  wish(function() return nil end)
-  expect(#on == 1 and next(c.memory.supply.wear) == nil, "once", #on)
 end
 
 -- The list comes down when there is nothing to sell, or no more selling.

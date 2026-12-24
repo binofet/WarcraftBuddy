@@ -8,7 +8,7 @@
 --   supply.want(obs, { mana = 10, heal = 5, keep = 500 })   -- orders when under half of that, leaving `keep`
 --                                 -- copper (repairs, a lesson) in the purse; never uses the tick.
 --                                 -- gear = function(entry): how much better than what we wear a piece is, or nil;
---                                 -- then the best piece an artisan has is ordered too, one at a time, and put on
+--                                 -- then the best piece an artisan has is ordered too, one at a time (combat.gear_up puts it on)
 --                                 -- meet = { map =, x =, y =, z = }: a place it stays at, to be sold to by hand
 --   supply.waiting(obs)           -- true while an artisan is on the way to that place (15 minutes at most)
 --   supply.collect(obs)           -- true while it walks to a mailbox and takes a parcel that is due
@@ -92,7 +92,7 @@ local function store()
     k = type(k) == "table" and type(k.supply) == "table" and k.supply or {}
     s = { orders = type(k.orders) == "table" and k.orders or {}, jobs = type(k.jobs) == "table" and k.jobs or {}, asked = {}, refused = {},
           sent = type(k.sent) == "table" and k.sent or {}, lots = type(k.lots) == "table" and k.lots or {},
-          bought = type(k.bought) == "table" and k.bought or {}, wear = type(k.wear) == "table" and k.wear or nil }
+          bought = type(k.bought) == "table" and k.bought or {} }
     memory.supply = s
   end
   -- memory outlives a reload: a store made by an earlier version lacks what was added since (24 Dec, twice).
@@ -102,7 +102,7 @@ end
 local function keep(s)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  k.supply = { orders = s.orders, jobs = s.jobs, sent = s.sent, lots = s.lots, bought = s.bought, wear = s.wear }
+  k.supply = { orders = s.orders, jobs = s.jobs, sent = s.sent, lots = s.lots, bought = s.bought }
   if wb.keep then wb.keep(k) end
 end
 local function now(s) return s.now or 0 end
@@ -227,30 +227,6 @@ function M.open(kind)
   return false
 end
 
--- A piece ordered to be worn is put on once it is in the bags: the dressing the
--- policies do of their own passes white pieces by. Three tries, five seconds apart.
-local function put_on(obs, s, better)
-  for entry, w in pairs(s.wear or {}) do
-    local held
-    for _, i in ipairs(holdings(obs)) do if i.entry == entry then held = i.worn and "worn" or held or i end end
-    if held == "worn" then
-      s.wear[entry] = nil
-      keep(s)
-      wb.log(string.format("supply: wearing the %s", name_of(entry)))
-    elseif held and not (w.at and obs.time >= w.at and obs.time - w.at < 5) then
-      local gain = better(entry)
-      if not (gain and gain > 0) or (w.n or 0) >= 3 then
-        s.wear[entry] = nil
-        keep(s)
-        wb.log(string.format("supply: the %s stays in the bags: %s", name_of(entry), (w.n or 0) >= 3 and "it would not go on" or "no better by now"))
-      else
-        w.n, w.at = (w.n or 0) + 1, obs.time
-        wb.equip(held.guid)
-      end
-    end
-  end
-end
-
 -- The piece that betters us most among those we can pay for.
 local function offer_piece(obs, s, better, most)
   local best
@@ -327,14 +303,11 @@ function M.want(obs, wants)
       end
     end
   end
-  if wants.gear and not obs.in_combat then put_on(obs, s, wants.gear) end
   if wants.gear and not M.open("gear") and (obs.money or 0) >= LEAST then
     look_round(obs, s)
     local g = offer_piece(obs, s, wants.gear, math.floor(math.min(obs.money * (wants.share or SHARE), obs.money - (wants.keep or 0))))
     if g then
       local seller = string.lower(g.seller)
-      s.wear = s.wear or {}
-      s.wear[g.entry] = {}
       s.orders[#s.orders + 1] = { kind = "gear", entry = g.entry, count = 1, price = g.price, seller = seller, at = obs.time, stage = "asked", meet = wants.meet and true or nil }
       keep(s)
       wb.tell(seller, string.format("supply:order %d 1 %d %s%s", g.entry, g.price, obs.guid or "", place_text(wants.meet)))
