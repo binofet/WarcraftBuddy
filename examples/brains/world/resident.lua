@@ -160,6 +160,26 @@ local function town(obs)
   return s.inn
 end
 
+-- Where a run goes (rally's refuge): our town's inn while it is within FAR; farther
+-- off, the nearest inn of our side if it is nearer. In 20:25-21:25 (23 Dec) 62 run
+-- calls began over 1,000 yd from home, residents questing near Arathi running back
+-- to Southshore or Tarren Mill; 26 died.
+local FAR = 800
+local function refuge(o)
+  local home = town(o)
+  local away = math.huge
+  if home and home.map == o.map then away = math.sqrt((o.x - home.x) ^ 2 + (o.y - home.y) ^ 2) end
+  if home and away <= FAR then return home end
+  local best
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+    if c.distance and ours(o, c.faction, inn_name(c.entry)) and (not best or c.distance < best.distance) then best = c end
+  end
+  if best and best.distance < away then
+    return { entry = best.entry, map = o.map, x = best.x, y = best.y, z = best.z, name = inn_name(best.entry), faction = best.faction }
+  end
+  return home
+end
+
 -- Whether the hearthstone already takes us to the inn: nil when the harness
 -- cannot say (a build before wb.home), and then the server's word on our bind is taken.
 local function at_home(inn)
@@ -381,11 +401,56 @@ end
 -- like a character stuck at the graveyard. A person walks back to town and
 -- sees to things: so to the inn, the errands there (sell, mend, drink), and
 -- then a wait at the inn. Whatever attacks us on the way is life.lua's to fight.
+-- On foot only from within WALK of the inn; farther off, the hearthstone if it is
+-- ready, else life.lua's sit-out by the spirit healer. 23 Dec, 20:21-23:15: deaths
+-- in fights begun while sick rose from ~16 to 48 per 40 minutes, residents at a
+-- quarter strength walking 2 km home through Hillsbrad's farmers and bears
+-- (Zulzin, a mage of 31, six in 40 minutes to creatures of 23-26).
 local SICKNESS = 15007
+local WALK = 400
 local HEARTH_SPELL = 8690
 local function sick(obs)
   for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return true end end
   return false
+end
+
+local function sickness_left(obs)
+  for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return a.remaining or 0 end end
+  return 0
+end
+
+-- The hearthstone home, once, bound there and the stone ready.
+local function hearth(obs, c, inn, why)
+  local s = store()
+  if c.hearth_done or not (s.bound or at_home(inn)) or (wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 0) > 0) then return false end
+  for _, item in ipairs(obs.items or {}) do
+    if item.entry == HEARTHSTONE then
+      if obs.moving then wb.stop() end
+      wb.log("resident: sick, " .. string.format(why, apart(obs, inn)) .. ": the hearthstone")
+      wb.use_item(item.guid)
+      c.hearthed = obs.tick
+      return true
+    end
+  end
+  return false
+end
+
+-- Home far off: an inn of our side, or a guard in sight, within WALK (Thrall: a
+-- companion waits where people are, not alone by the spirit healer). The way is
+-- travel's to find; refused, it waits by the healer.
+local function nearby(obs)
+  local best
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+    if c.distance and c.distance <= WALK and ours(obs, c.faction, inn_name(c.entry)) and (not best or c.distance < best.distance) then
+      best = { x = c.x, y = c.y, z = c.z, map = obs.map, distance = c.distance, name = inn_name(c.entry) }
+    end
+  end
+  if best then return best end
+  local g = life.nearest_guard and life.nearest_guard(obs)
+  if g and g.guid and g.distance <= WALK then
+    return { x = g.x, y = g.y, z = g.z, map = obs.map, distance = g.distance, name = "a guard" }
+  end
+  return nil
 end
 
 local function convalesce(obs, inn)
@@ -397,7 +462,9 @@ local function convalesce(obs, inn)
   end
   if not s.sick then
     s.sick = { at = obs.tick }
-    wb.log(string.format("resident: sick: home to %s to wait it out, %.0f yd", inn.name or "the inn", apart(obs, inn)))
+    if (not inn.map or inn.map == obs.map) and apart(obs, inn) <= WALK then
+      wb.log(string.format("resident: sick: home to %s to wait it out, %.0f yd", inn.name or "the inn", apart(obs, inn)))
+    end
   end
   local c = s.sick
   if c.no_way then return false end              -- life.lua sits it out where it is, as before.
@@ -407,25 +474,28 @@ local function convalesce(obs, inn)
     if apart(obs, inn) < 60 and (not inn.map or inn.map == obs.map) then c.arrived = obs.tick end
   end
   if not c.arrived then
-    local state = travel.to(obs, inn, 25)
+    local far = (inn.map and inn.map ~= obs.map) or apart(obs, inn) > WALK
+    if far and not c.near and hearth(obs, c, inn, "home %.0f yd off") then return true end
+    if far and not c.near then
+      c.near = nearby(obs)
+      if c.near then
+        wb.log(string.format("resident: sick, home %.0f yd off: to %s, %.0f yd, to wait it out", apart(obs, inn), c.near.name, c.near.distance))
+      end
+    end
+    local dest = c.near or inn
+    local state = (far and not c.near) and "far" or travel.to(obs, dest, c.near and 8 or 25)
     if state == "going" then return true end
     -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
     -- hearthstone, as a person would, once it is bound here and the stone is ready.
-    if state ~= "there" and not c.hearth_done and (s.bound or at_home(inn)) and
-       not (wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 0) > 0) then
-      for _, item in ipairs(obs.items or {}) do
-        if item.entry == HEARTHSTONE then
-          if obs.moving then wb.stop() end
-          wb.log("resident: sick, no way home on foot: the hearthstone")
-          wb.use_item(item.guid)
-          c.hearthed = obs.tick
-          return true
-        end
-      end
-    end
+    if state ~= "there" and state ~= "far" and hearth(obs, c, inn, "no way home on foot") then return true end
     if state ~= "there" then
       c.no_way = true
-      wb.log("resident: sick, and no way home (" .. tostring(state) .. "): waiting here")
+      local left = sickness_left(obs)
+      if state == "far" then
+        wb.log(string.format("resident: sick, home %.0f yd off, no hearthstone ready and nothing of ours within %d yd: waiting by the spirit healer, %.0f s of sickness left", apart(obs, inn), WALK, left))
+      else
+        wb.log(string.format("resident: sick, and no way to %s (%s): waiting here, %.0f s of sickness left", dest.name or "the inn", tostring(state), left))
+      end
       return false
     end
     c.arrived = obs.tick
@@ -434,7 +504,7 @@ local function convalesce(obs, inn)
   if obs.moving then wb.stop() end
   if not c.told then
     c.told = true
-    wb.log(string.format("resident: at the inn till the sickness passes (%.0f s on the way)", (obs.tick - c.at) / 4))
+    wb.log(string.format("resident: at %s till the sickness passes (%.0f s on the way, %.0f s left)", c.near and c.near.name or "the inn", (obs.tick - c.at) / 4, sickness_left(obs)))
   end
   return true
 end
@@ -479,7 +549,7 @@ local function steps(obs)
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
   rally.defends = true
-  rally.refuge = rally.refuge or function(o) return town(o) end
+  rally.refuge = refuge
   local inn = town(obs)
   if inn and not (rally.about and rally.about.town == inn.name) then   -- For the watch's rota (watch.lua).
     local t = days.temperament(obs.guid)

@@ -20,11 +20,11 @@ local function world(class, level, kit, start)
   wb = setmetatable({ spell_count = function() return #kit end,
     spellbook = function() local t = {} for i, n in ipairs(kit) do t[i] = { id = id(n), name = n, level = 1, passive = false } end return t end,
     spell = function(i) local n = names[i] return n and { name = n, cost = 0, cost_percent = 0, power_type = 0, cast_time = 0, cooldown = COOL[n] or 0, range_min = 0,
-      range = n:find("Shot") and 35 or 5, range_friend = 0, passive = false, points = { 0, 0, 0 }, auras = { n == "Freezing Trap Effect" and 12 or 0, 0, 0 }, effects = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+      range = n:find("Shot") and 35 or n == "Sap" and (start.sap or 5) or 5, range_friend = 0, passive = false, points = { 0, 0, 0 }, auras = { n == "Freezing Trap Effect" and 12 or 0, 0, 0 }, effects = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
     cooldown = function(i) return math.max((w.cool[names[i]] or 0) - w.tick / 4, 0) end, creature = function() return { type = 7, rank = 0 } end,
     auras = function(g) return w.auras[g] or {} end, combo_points = function() return 0 end, mounted = function() return false end, item = function() return nil end,
     pet = function() return nil end, companion = function() return nil end, stop = function() w.goal = nil end,
-    move_to = function(x, y) w.goal = { x = x, y = y } end, approach = function() w.goal = { mob = true } end,
+    move_to = function(x, y) w.goal = { x = x, y = y } end, approach = function(_, d) w.goal = { mob = true, d = d } end,
     attack = function() w.swing = true end, stop_attack = function() w.swing = false end,
     cast = function(i, g)
       local n = names[i]
@@ -33,7 +33,8 @@ local function world(class, level, kit, start)
       w.cool[n] = w.tick / 4 + (COOL[n] or 0)
       if n == "Stealth" or n == "Vanish" then put(ME, n, false) if n == "Vanish" then w.fighting, w.mob.mad = false, false end
       elseif n == "Sap" then
-        if gap() > 5 or w.fighting or not (has(ME, "Stealth") or has(ME, "Vanish")) then w.log[#w.log + 1] = "REFUSED" else put(MOB, "Sap", true) end
+        w.sapped_from = gap()
+        if gap() > (start.sap or 5) or w.fighting or not (has(ME, "Stealth") or has(ME, "Vanish")) then w.log[#w.log + 1] = "REFUSED" else put(MOB, "Sap", true) end
       elseif n == "Freezing Trap" then w.trap = { x = w.x, y = w.y, at = w.tick + 8 }
       elseif n:find("Shot") or n == "Cheap Shot" then
         drop(ME, "Stealth") drop(ME, "Vanish")
@@ -47,7 +48,7 @@ local function world(class, level, kit, start)
     if w.goal then
       local g = w.goal.mob and w.mob or w.goal
       local d = math.sqrt((g.x - w.x) ^ 2 + (g.y - w.y) ^ 2)
-      if d < (w.goal.mob and 2.5 or 0.5) then w.goal = nil else local s = math.min(1.75, d) w.x, w.y = w.x + (g.x - w.x) / d * s, w.y + (g.y - w.y) / d * s end
+      if d < (w.goal.mob and (w.goal.d or 2.5) or 0.5) then w.goal = nil else local s = math.min(1.75, d) w.x, w.y = w.x + (g.x - w.x) / d * s, w.y + (g.y - w.y) / d * s end
     end
     local m = w.mob
     if m.mad and not has(MOB, "Freezing Trap Effect") and not has(MOB, "Sap") and gap() > 2 then
@@ -93,6 +94,12 @@ do   -- loses stealth on the way in: hides again, and never presses Sap in the o
   end
   expect(s == nil and not table.concat(w.log, " "):find("Sap"), "no Sap once the target is fighting", w)
 end
+-- Sap from the edge of its reach, not the target's face (dga Gnomeregan, 24
+-- Dec: walked in to 2.5 yd, five Saps in a row seen and failed).
+w, s = control(4, 20, { "Stealth", "Sap", "Cheap Shot" }, { at = 25, sap = 10 })
+expect(s == "held" and w.has(MOB, "Sap") and (w.sapped_from or 0) >= 6, "a 10-yard Sap goes from 6 yd or more", w)
+w, s = control(4, 20, { "Stealth", "Sap", "Cheap Shot" }, { at = 25, sap = 5 })
+expect(s == "held" and w.has(MOB, "Sap") and (w.sapped_from or 9) <= 5, "a melee-range Sap still walks in", w)
 w, s = control(3, 30, { "Freezing Trap", "Frost Trap", "Concussive Shot", "Arcane Shot" }, { at = 25 })
 expect(s == "held" and w.has(MOB, "Freezing Trap Effect") and not w.broke, "hunter freezes the chosen one and leaves it frozen", w)
 w = world(4, 40, { "Stealth", "Vanish", "Cheap Shot", "Sinister Strike" }, { at = 3, hp = 0.2, player = true, fighting = true })

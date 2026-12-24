@@ -661,7 +661,31 @@ local function flee(obs, side)
   -- hit: the sum above lets a single 70 on a 36 through, and residents so
   -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
   local outclassed = top >= obs.level + 4
-  if not run and not outclassed and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
+  -- Caught short by a player: struck while low on mana (a mana user under
+  -- 30%), under half health, or sitting to eat or drink. Judged in the first
+  -- two seconds of their being on us, then held twenty seconds. Jaina, via
+  -- Thrall, 22:35-23:15: 34 deaths to players within 20 s, 27 of them to one
+  -- player, 10 caught resting; one player alone was never fled, so a caster
+  -- caught sitting fought on an empty bar and Blink, Frost Nova, Ghost Wolf
+  -- and Travel Form were never asked for.
+  if foes == 0 then
+    s.player_on = nil
+  else
+    s.player_on = s.player_on or obs.tick
+    if obs.tick - s.player_on <= 8 and not (s.short_until and obs.tick < s.short_until) then
+      local hp = obs.health and obs.max_health and obs.max_health > 0 and obs.health / obs.max_health or 1
+      local mana = obs.power_type == 0 and obs.max_power and obs.max_power > 0 and obs.power / obs.max_power or 1
+      local resting = memory.errands and type(memory.errands.resting) == "table"
+      local why = resting and "caught resting" or mana < 0.3 and string.format("mana %.0f%%", mana * 100)
+                  or hp < 0.5 and string.format("health %.0f%%", hp * 100)
+      if why then
+        s.short_until = obs.tick + 80
+        wb.log(string.format("caught short by a player (level %d): %s", top, why))
+      end
+    end
+  end
+  local short = s.short_until ~= nil and obs.tick < s.short_until and foes > 0
+  if not run and not outclassed and not short and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
     if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
     return false
   end
@@ -718,6 +742,7 @@ local function flee(obs, side)
     s.fleeing, s.flight_tag = obs.tick, tag
     wb.log(string.format("%s: running to %s, %.0f yd" .. tag, run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
       or outclassed and not (foes >= 3 * friends or levels >= 3 * obs.level * friends) and string.format("outclassed by a player of level %d, %d over us", top, top - obs.level)
+      or short and not (foes >= 3 * friends or levels >= 3 * obs.level * friends) and string.format("caught short by %d player%s (level %d)", foes, foes == 1 and "" or "s", top)
       or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance) .. nearest_guard(obs, s))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
@@ -1065,6 +1090,41 @@ local function away(obs, from)
   return walk(obs, to, 5) == "going"
 end
 
+-- Not down to eat or drink with an enemy player in sight within 40 yd: off
+-- away from them first (10 of 34 quick deaths to players came at rest,
+-- Jaina via Thrall, 23 Dec). True while walking off.
+local function rest_off(obs, s)
+  local need = obs.health < 0.8 * math.max(obs.max_health, 1) or
+               (obs.power_type == 0 and (obs.max_power or 0) > 0 and obs.power < 0.6 * obs.max_power) or
+               (memory.errands and type(memory.errands.resting) == "table")
+  if need and not obs.in_combat then
+    local near
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile and not u.dead and (u.distance or 99) < 40 and (not near or u.distance < near.distance) then near = u end
+    end
+    -- Already by a guard (within 30 yd) or at our inn (within 100, where
+    -- errands rests and does not walk there): stay; walking off would leave it.
+    if near then
+      for _, u in ipairs(obs.units) do
+        if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and (u.distance or 99) < 30 then near = nil break end
+      end
+    end
+    if near and wb.home then
+      local hm, hx, hy = wb.home()
+      if hm == obs.map and hx and hy and math.sqrt((hx - obs.x) ^ 2 + (hy - obs.y) ^ 2) < 100 then near = nil end
+    end
+    if near and away(obs, near) then
+      if s.rest_off ~= near.guid or obs.tick - (s.rest_off_at or -999) > 480 then
+        wb.log(string.format("an enemy player in sight (level %d, %.0f yd): moving off before resting", near.level or 0, near.distance))
+      end
+      s.rest_off, s.rest_off_at = near.guid, obs.tick
+      return true
+    end
+  end
+  return false
+end
+M.rest_off = rest_off   -- for dev/brain-checks/caught_short.lua
+
 -- A dreaded one in sight and still above us: out of its way. True while walking off.
 local function shun(obs)
   local s = store()
@@ -1094,6 +1154,34 @@ local function shun(obs)
   end
   return false
 end
+
+-- Resurrection Sickness: away from the nearest hostile, then sat down and
+-- waited out (see the call in live). True while it lasts.
+local function sit_out(obs, s)
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then
+      -- Not among those that killed us (Duntok sat down by the raptors and
+      -- died in 5 s): away from the nearest hostile first.
+      if away(obs) then s.sick_sat = nil return true end
+      if obs.moving then wb.stop() s.sick_sat = nil return true end
+      if obs.tick - (s.sick_said or -9999) > 2400 then
+        s.sick_said = obs.tick
+        wb.log("sitting out Resurrection Sickness")
+      end
+      -- Sat down, once each time the wait begins (wb.sit, where the binary has
+      -- it): a wait that reads as a wait, not as stuck. The server stands us
+      -- up when we move or are hit; a step away or a stop begins a new wait.
+      if wb.sit and not s.sick_sat then
+        s.sick_sat = obs.tick
+        wb.sit()
+      end
+      return true
+    end
+  end
+  s.sick_sat = nil
+  return false
+end
+M.sit_out = sit_out   -- for dev/brain-checks/sick_sit.lua
 
 local function live(obs, side)
   local s = store()
@@ -1147,6 +1235,7 @@ local function live(obs, side)
   if fresh and away(obs) then return "rest" end
   if not fresh and loot(obs) then return "loot" end
   if gather.step(obs) then s.loot_why = "skin-" .. (memory.gather.why or "?") return "loot" end
+  if rest_off(obs, s) then return "rest" end
   if errands.rest(obs) then return "rest" end
   if not obs.in_combat and combat.upkeep(obs) then return "upkeep" end
   -- A hunter's beast or a warlock's demon: tamed, called or revived by class.lua.
@@ -1156,19 +1245,7 @@ local function live(obs, side)
   -- bear of 12 killed it at 16. Resurrection Sickness: three-quarters of our strength gone for up to ten
   -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
-  for _, a in ipairs(obs.auras or {}) do
-    if a.spell == 15007 then
-      -- Not among those that killed us (Duntok sat down by the raptors and
-      -- died in 5 s): away from the nearest hostile first.
-      if away(obs) then return "rest" end
-      if obs.moving then wb.stop() end
-      if obs.tick - (s.sick_said or -9999) > 2400 then
-        s.sick_said = obs.tick
-        wb.log("sitting out Resurrection Sickness")
-      end
-      return "rest"
-    end
-  end
+  if sit_out(obs, s) then return "rest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)

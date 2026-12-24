@@ -1779,11 +1779,14 @@ void Character::check_area_triggers() {
     // into them. Shadowfang Keep's catch-the-fallen boxes threw two of a party outside that way, so
     // a big box counts only once we are two yards inside it.
     AreaTrigger test = t;
-    if (test.radius <= 0 && test.box_x > 20 && test.box_y > 20) {
-      test.box_x -= 4, test.box_y -= 4;
-      // The top and bottom too: the mesh puts our feet a little under the real floor, and a floor
-      // that is the lid of a catch box (Shadowfang Keep's courtyard, by 0.08 yd) is not inside it.
-      if (test.box_z > 20) test.box_z -= 4;
+    // Big means two of its three sides over 20 yd: a catch box can be a thin slab (19 x 162 x 187 threw
+    // a tank out from 0.2 yd inside its narrow face). Every side then gives two yards at each end, or
+    // a fifth of itself where it is thin; the top and bottom too, since the mesh puts our feet a
+    // little under the real floor (the courtyard is the lid of one, by 0.08 yd).
+    int big = (test.box_x > 20) + (test.box_y > 20) + (test.box_z > 20);
+    if (test.radius <= 0 && big >= 2) {
+      for (float* side : {&test.box_x, &test.box_y}) *side -= std::min(4.0f, *side * 0.2f);
+      if (test.box_z > 20) test.box_z -= 4;   // A low box (a doorway) keeps its height: our feet must still be in it.
     }
     bool in = test.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {

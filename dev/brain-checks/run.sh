@@ -145,6 +145,9 @@ check "a [DND] marker or an untouchable unit is no enemy in any count" "$here/re
 check "through a door, the word from before it does not send us back through" "$here/door_bounce.lua"
 check "a thing far longer to walk to than its distance, or no nearer after two approaches, is set aside for the run" "$here/approach_aside.lua"
 check "the tank walking back taunts what is on one of us, not the sheep; the walk goes on" "$here/walk_taunt.lua"
+check "a unit that brings others (the server's scripts, or learned from a late joiner) is killed first, gone to when it stays back, never slept, stopped when it calls" "$here/callers.lua"
+check "one of us outside while the leader is inside, past five minutes: the leader says who, the member says whether it has a route" "$here/outside_note.lua"
+check "the kept run is kept outside while we carry Resurrection Sickness, after a spirit healer's res" "$here/kept_sickness.lua"
 check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
@@ -153,4 +156,8 @@ check "at a quest object, a finished quest's hand-in comes before an offer" "$he
 check "guards seen are kept across a restart, checked on read" "$here/guards_kept.lua"
 check "slowed with nobody on us: no class escape asked" "$here/escape_nochaser.lua"
 check "the trip to a class's own quest giver: once per chain, our side, capped" "$here/class_trip.lua"
+# Any check file nobody listed above still runs, so a new one cannot be forgotten.
+for f in "$here"/*.lua; do
+  grep -q "/$(basename "$f")\"" "$0" || check "$(basename "$f" .lua) (not listed in run.sh)" "$f"
+done
 exit $bad
