@@ -10,7 +10,7 @@ local people = {}
 
 -- Two characters, each with its own memory, bags and mailbox at its feet.
 local function person(name, race, bag, money)
-  local p = { name = name, bag = bag, money = money, said = {}, memory = {}, errands = {}, race = race, inbox = {} }
+  local p = { name = name, guid = string.format("%016x", #name), bag = bag, money = money, said = {}, memory = {}, errands = {}, race = race, inbox = {} }
   local id = 0
   local function errand(stage, code) id = id + 1 p.errands[#p.errands + 1] = { id = id, stage = stage or "done", code = code or 0 } return true, id end
   p.wb = setmetatable({
@@ -29,7 +29,7 @@ local function person(name, race, bag, money)
       if p.no_post then return errand("failed", 4) end
       local items = {}
       for _, g in ipairs(guids) do for i, it in ipairs(p.bag) do if it.guid == g then items[#items + 1] = it table.remove(p.bag, i) break end end end
-      post[#post + 1] = { to = to, mail = { id = #post + 1, type = 0, money = copper, cod = cod, subject = subject, items = items }, from = p }
+      post[#post + 1] = { to = to, mail = { id = #post + 1, type = 0, sender = p.guid, money = copper, cod = cod, subject = subject, items = items }, from = p }
       return errand(p.silent and "unknown")
     end,
     mail_take = function(_, mid)
@@ -54,7 +54,7 @@ local function as(p, f, ...)
   return f(p.supply, ...)
 end
 local function obs(p)
-  return { tick = clock * 4, time = clock, race = p.race, level = 28, map = 0, x = 0, y = 0, z = 0, money = p.money, power_type = 0, free_slots = 10,
+  return { guid = p.guid, tick = clock * 4, time = clock, race = p.race, level = 28, map = 0, x = 0, y = 0, z = 0, money = p.money, power_type = 0, free_slots = 10,
            errands = p.errands, objects = { { guid = "box", type = 19, distance = 3 } }, units = {} }
 end
 local function talk()
@@ -86,10 +86,11 @@ expect(#post == 1, "no second order meanwhile", #post)
 
 -- A stranger's parcel, and one dearer than agreed, are not paid for.
 buyer.inbox[1] = { id = 900, type = 0, money = 0, cod = 9000, items = { stack("x", 5) } }
+buyer.inbox[3] = { id = 902, type = 0, sender = "00000000000000ff", money = 0, cod = 700, items = { stack("z", 5) } }
 buyer.inbox[2] = { id = 901, type = 0, money = 0, cod = 10, items = { { guid = "y", entry = 785, count = 1 } } }
 clock = clock + 400
 run(20)
-expect(buyer.money == 12000 and #buyer.inbox == 2, "a parcel that is dearer or not ours is left in the box", buyer.money)
+expect(buyer.money == 12000 and #buyer.inbox == 3, "a parcel that is dearer, not ours or from somebody else is left in the box", buyer.money)
 clock = clock + 3600
 carry()
 run(20)
@@ -121,5 +122,10 @@ expect(#wires == 0, "no order across the sides", #wires)
 local poor = person("Poor", 1, {}, 500)
 for _ = 1, 10 do clock = clock + 1 sell() as(poor, function(s) s.want(obs(poor), { mana = 10 }) end) end
 expect(#wires == 0, "nor one that a fifth of the purse does not bear", #wires)
+
+buyer.memory.supply.orders, buyer.bag, buyer.memory.supply.refused = {}, {}, {}
+clock = clock + 1
+as(buyer, function(s) for _ = 1, 10 do s.want(obs(buyer), { mana = 10, keep = buyer.money - 100 }) end end)
+expect(#wires == 0, "nor one that would eat into money kept for repairs", #wires)
 
 if bad > 0 then error(bad .. " wrong") end

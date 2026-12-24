@@ -5,7 +5,8 @@
 --   supply.heard(peer, text)      -- from on_message: true when the word was about an order
 --
 -- The customer:
---   supply.want(obs, { mana = 10, heal = 5 })   -- orders when under half of that; never uses the tick
+--   supply.want(obs, { mana = 10, heal = 5, keep = 500 })   -- orders when under half of that, leaving `keep`
+--                                 -- copper (repairs, a lesson) in the purse; never uses the tick
 --   supply.collect(obs)           -- true while it walks to a mailbox and takes a parcel that is due
 --   supply.ours(mail)             -- for a policy with a post round of its own: the order a mail with a
 --   supply.taken(obs, mail)       --   charge answers, or nil; and, once taken, that it was
@@ -17,15 +18,16 @@
 -- The price list is a notice others can read (wb.keep_shared); the order and
 -- its answer are words between the two (wb.tell); goods and money go by the
 -- game's own post. A parcel is paid for only when it matches an order of ours:
--- the thing, the count, and no more than the price agreed.
+-- the sender, the thing, the count, and no more than the price agreed.
 local M = {}
 
 local TICKS = 4
 local HOUR = 3600
-local OPEN = 6 * HOUR               -- seconds an order stays open: posted within the hour, an hour on the road, a trip to town
+local OPEN = 3 * HOUR               -- seconds an order stays open: residents see their mailbox about once an hour or more
 local ANSWER = 120                  -- seconds to wait for a yes or a no
 local FRESH = 900                   -- seconds: an older price list is of one who is not at work
 local SHARE = 0.2                   -- of the purse, at most, for one order
+local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
 local BY_POST = { [0] = true, [1] = true }
@@ -204,8 +206,10 @@ function M.want(obs, wants)
     local open = false
     for _, o in ipairs(s.orders) do if o.kind == kind then open = true end end
     if want > 0 and not open and M.stock(obs, kind) < want / 2 then
+      local money = obs.money or 0
+      if money < LEAST then return end
       if not look_round(obs, s) then return end
-      local most = math.floor((obs.money or 0) * (wants.share or SHARE))
+      local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
       local g = offer(obs, s, kind, most)
       if g then
         local n = math.min(want - M.stock(obs, kind), g.stock, math.floor(most / g.price))
@@ -220,7 +224,7 @@ function M.want(obs, wants)
   end
 end
 
--- The order of ours a mail answers: the thing, no more of it than ordered, no dearer than agreed.
+-- The order of ours a mail answers: from the one who said yes, the thing, no more of it than ordered, no dearer than agreed.
 function M.ours(mail)
   if (mail.cod or 0) <= 0 then return nil end
   local entry, n = nil, 0
@@ -229,7 +233,7 @@ function M.ours(mail)
     entry, n = i.entry, n + (i.count or 1)
   end
   for _, o in ipairs(store().orders) do
-    if o.entry == entry and o.stage ~= "asked" and n >= 1 and n <= o.count and mail.cod <= n * o.price then return o, n end
+    if o.entry == entry and o.stage ~= "asked" and o.from and o.from == mail.sender and n >= 1 and n <= o.count and mail.cod <= n * o.price then return o, n end
   end
 end
 
@@ -324,7 +328,7 @@ end
 
 function M.shop(obs, a)
   local s = store()
-  s.now, s.selling = obs.time, true
+  s.now, s.selling, s.me = obs.time, true, obs.guid
   if s.listed and obs.time >= s.listed and obs.time - s.listed < 60 then return end
   s.listed = obs.time
   local goods = {}
@@ -360,7 +364,7 @@ local function take_order(s, peer, entry, count, most)
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s) }
   good.stock, s.listed = good.stock - n, nil
   keep(s)
-  wb.tell(peer, string.format("supply:yes %d %d", entry, n))
+  wb.tell(peer, string.format("supply:yes %d %d %s", entry, n, s.me or ""))
   wb.log(string.format("supply: order from %s: %d %s at %dc each", peer, n, name_of(entry), good.price))
 end
 
@@ -369,7 +373,7 @@ function M.heard(peer, text)
   if not word then return false end
   peer = string.lower(peer)
   local s = store()
-  local a, b, c = string.match(rest, "^(%d+) ?(%d*) ?(%d*)$")
+  local a, b, c = string.match(rest, "^(%d+) ?(%d*) ?(%x*)$")
   local entry, count, price = tonumber(a), tonumber(b), tonumber(c)
   if not entry then return true end
   if word == "order" then
@@ -386,7 +390,7 @@ function M.heard(peer, text)
         s.refused[o.seller .. o.entry] = now(s) + 1800
         table.remove(s.orders, i)
       elseif word == "yes" and o.stage == "asked" then
-        o.stage, o.count = "agreed", math.min(count or o.count, o.count)
+        o.stage, o.count, o.from = "agreed", math.min(count or o.count, o.count), c
       elseif word == "sent" and o.stage ~= "asked" then
         o.stage = "sent"
         wb.log(string.format("supply: %s has posted %d %s", peer, count or 0, name_of(entry)))
