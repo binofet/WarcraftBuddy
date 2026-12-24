@@ -728,7 +728,7 @@ function ruins.lot(list)
 end
 function ruins.thrift(obs)
   local s = here.thrifty and ruins.lot(obs.units)
-  return s and s.thrift
+  return s and (obs.power or 0) < (obs.max_power or 0) * 0.6 and s.thrift or nil      -- with mana to spare all are healed (15:01: four healers at 90%, all others at a third)
 end
 
 -- What a boss of the Ruins asks of each of us (raid/ruins.lua), the leader too.

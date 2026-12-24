@@ -3467,8 +3467,9 @@ do
   expect(s and s.name == "General Rajaxx" and u.entry == 15391, "an officer in the fight counts as his", s and s.name)
   expect(ruins.lot({ { entry = 15391, in_combat = false } }) == nil, "not one who still stands there", "a lot")
   expect(ruins.lot({ { entry = 15391, in_combat = true, dead = true } }) == nil, "nor a dead one", "a lot")
-  expect(ruins.thrift({ units = { { entry = 15341, in_combat = true } } }) == 0.4, "mana is spared at him too", "no")
-  expect(ruins.thrift({ units = { { entry = 15348, in_combat = true } } }) == nil, "not at Kurinnaxx", "yes")
+  expect(ruins.thrift({ power = 5, max_power = 10, units = { { entry = 15341, in_combat = true } } }) == 0.4, "mana is spared at him too", "no")
+  expect(ruins.thrift({ power = 9, max_power = 10, units = { { entry = 15341, in_combat = true } } }) == nil, "not while there is plenty", "yes")
+  expect(ruins.thrift({ power = 5, max_power = 10, units = { { entry = 15348, in_combat = true } } }) == nil, "not at Kurinnaxx", "yes")
 end
 
 if bad > 0 then error("failed: " .. bad) end
