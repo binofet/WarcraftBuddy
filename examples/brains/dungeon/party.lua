@@ -154,7 +154,16 @@ local function note_flip(obs, place, why)
   -- Plain follow orders are not named: one trailing a moving leader always
   -- takes a new place each few seconds (Thrall, 21:51).
   if not why then return end
+  -- Inside only, and not in the ten seconds after a fight, when the anchor
+  -- gives way to the walk; nor seeking from one place to the next (Thrall,
+  -- 21:53: the line fired on every fight's end on the road to the smith).
+  if not here or obs.map ~= here.map then return end
+  if type(memory.fought_at) == "number" and obs.time - memory.fought_at < 10 and obs.time >= memory.fought_at then return end
   local last = memory.go_last
+  if type(last) == "table" and last.why == why and string.sub(why, 1, 4) == "seek" then
+    memory.go_last = { x = place.x, y = place.y, tick = obs.tick, why = why }
+    return
+  end
   if type(last) == "table" and type(last.x) == "number" and type(last.tick) == "number" and obs.tick - last.tick < 60 and
      obs.tick >= last.tick and ((place.x - last.x) ^ 2 + (place.y - last.y) ^ 2) > 900 and
      (type(memory.flip_said) ~= "number" or obs.tick - memory.flip_said > 120 or obs.tick < memory.flip_said) then
@@ -3287,6 +3296,7 @@ end
 local think = decide
 function decide(obs)
   memory.now = obs.time
+  if obs.in_combat then memory.fought_at = obs.time end
   if party and party.raid then talents.role = role_of(obs) end   -- a raid's tanks and healers fill the trees of their part
   memory.branch = "before following"   -- the steps of follow() name themselves
   -- Where a fresh process woke: inside, a run may be taken up (resume).
