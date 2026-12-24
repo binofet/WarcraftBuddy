@@ -1749,6 +1749,11 @@ local function lead_fight(obs, foes)
   if on then
     memory.anchor, memory.behind = { x = obs.x, y = obs.y, z = obs.z }, { x = obs.x, y = obs.y, z = obs.z }
     if step_on(obs, on) then set_phase(obs, "fight") return end
+  elseif memory.marching and (memory.on_the_way or memory.going) then
+    -- One who counts is at us: the walk is over. Not called off, it took our
+    -- tank on through the first Hatcher into the second, to his death (20:41).
+    memory.on_the_way = nil
+    stand(obs)
   end
   -- One who stays where he is: the tank goes up to him and the raid stands
   -- about that spot, spells and healing well back of it.

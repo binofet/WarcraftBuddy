@@ -1209,6 +1209,21 @@ do
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
   local m = hall(80, -7653, -1000, 40)
   expect(m and m[1] == b.x and memory.phase == "walk", "in the hall the raid walks on, past the whelps", tostring(memory.phase))
+  -- A Hatcher at us while we walk: we stop for it.
+  do
+    local stops, stop = 0, wb.stop
+    rawset(wb, "stop", function() stops = stops + 1 return true end)
+    local was = memory.going
+    for tick = 102, 104 do
+      memory.now = tick / 4
+      local hatcher = foe(4, "0000000000000001", 90000, 12468)
+      hatcher.x, hatcher.y, hatcher.z = -7650, -1000, 440
+      decide(look(tick, 1, { map = 469, x = -7653, y = -1000, z = 440, moving = true, in_combat = true, units = { hatcher } }))
+    end
+    rawset(wb, "stop", stop)
+    expect(was and stops > 0 and not memory.going, "a Hatcher at us: the walk is called off", tostring(was) .. " " .. stops)
+    memory.phase, memory.pulling, memory.anchor, memory.behind, memory.fighting = "ready", nil, nil, nil, nil
+  end
   local list_of = include("raid/allies").list
   local crowd_at
   include("raid/allies").list = function()
