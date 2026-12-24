@@ -45,4 +45,22 @@ for name, shape in pairs(SHAPES) do
   print(fine and "ok   " or "WRONG", "stores " .. name .. ": artisan and customer go on", fine and "" or why)
   if not fine then bad = bad + 1 end
 end
+-- The machine was restarted: its uptime, our clock, starts over, and kept times lie ahead.
+do
+  local kept = { supply = { orders = { { kind = "mana", entry = 3385, count = 5, price = 150, seller = "smith", at = 145000, stage = "sent" }, { kind = "heal", entry = 929, count = 5, price = 300, seller = "smith", at = 900, stage = "sent" } },
+    lots = { { id = 1, entry = 2455, count = 5, price = 350, at = 136000 } }, sent = { { to = "a", entry = 929, count = 1, cod = 300, subject = "x" } } } }
+  wb.kept = function() return kept end
+  memory, clock = {}, 1000
+  for _ = 1, 2 do supply.want(obs(), { heal = 5, mana = 5 }) end
+  local o, l = memory.supply.orders, memory.supply.lots
+  local fine = o[1] and o[1].at <= clock and o[1].at > 1000 and o[2] and o[2].at == 900 and l[1].at <= clock
+  print(fine and "ok   " or "WRONG", "after a restart of the machine: times ahead count from now, older ones stay", fine and "" or tostring(o[1] and o[1].at))
+  if not fine then bad = bad + 1 end
+  clock = clock + 4 * 3600
+  supply.want(obs(), { heal = 5, mana = 5 })
+  local open = false
+  for _, x in ipairs(memory.supply.orders) do if x.stage == "sent" and x.at < 5000 then open = true end end
+  print(open and "WRONG" or "ok   ", "and an order whose parcel never comes ends as usual")
+  if open then bad = bad + 1 end
+end
 if bad > 0 then error(bad .. " wrong") end
