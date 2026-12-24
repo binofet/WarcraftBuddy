@@ -3715,13 +3715,20 @@ local function clear(obs, foes, goal)
       local samples = {}
       for along = 3, math.min(d - 3, 120), 3 do
         local p = { x = stop.x + dx / d * along, y = stop.y + dy / d * along, z = stop.z + (obs.z - stop.z) * along / d }
-        local depth = water(p.x, p.y, p.z)
-        -- A point just over the surface reads as dry: asked again a little
-        -- lower (dgh BFD 2026-12-24 10:09, Sarevess given up with no water
-        -- found, the leader having stood in 3.9 yards of it at -421 261 -57).
-        if type(depth) ~= "number" or depth < 1.4 then
-          local lower = water(p.x, p.y, p.z - 1.5)
-          if type(lower) == "number" and lower >= 1.4 then depth, p.z = lower, p.z - 1.5 end
+        local depth, surface = water(p.x, p.y, p.z)
+        -- A point more than a yard or two over the surface reads as dry, and
+        -- the line can run 10-15 yards over the lake (dgh BFD 2026-12-24
+        -- 10:09, Sarevess given up with no water found; Thrall, 10:15, at
+        -- -421 261: dry at z -50 and -53, water from -55, surface -55.97).
+        -- Asked downward in steps of 1.5 yards to 15 below the line; the first
+        -- water found is swum to at its surface.
+        local down = 0
+        while (type(depth) ~= "number" or depth < 1.4) and down < 15 do
+          down = down + 1.5
+          depth, surface = water(p.x, p.y, p.z - down)
+        end
+        if type(depth) == "number" and depth >= 1.4 then
+          p.z = type(surface) == "number" and surface or p.z - down
         end
         if along % 30 == 0 then samples[#samples + 1] = string.format("%d:%s", along, type(depth) == "number" and string.format("%.1f", depth) or "-") end
         if type(depth) == "number" and depth >= 1.4 then landing = p break end
