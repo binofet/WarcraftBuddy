@@ -83,6 +83,10 @@ local function lots(obs, s, a, up)
   end
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
     local n = r.makes and not supply.GOODS[r.makes] and math.min(a.made[r.makes] or 0, own.count_of(obs, r.makes)) or 0
+    if n > 0 and supply.piece(r.makes) then                -- a piece to wear: one stays for whoever orders it
+      n = -1
+      for _, g in ipairs(s.goods or {}) do if g.entry == r.makes then n = g.stock - 1 end end
+    end
     local price = n > 0 and supply.price(r.makes, r, a.grows)
     if price then for i = 1, math.min(UP - (up[r.makes] or 0), n) do add(r.makes, 1, price, { made = true }) end end
   end

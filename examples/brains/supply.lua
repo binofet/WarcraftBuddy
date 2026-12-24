@@ -7,6 +7,8 @@
 -- The customer:
 --   supply.want(obs, { mana = 10, heal = 5, keep = 500 })   -- orders when under half of that, leaving `keep`
 --                                 -- copper (repairs, a lesson) in the purse; never uses the tick.
+--                                 -- gear = function(entry): how much better than what we wear a piece is, or nil;
+--                                 -- then the best piece an artisan has is ordered too, one at a time
 --                                 -- meet = { map =, x =, y =, z = }: a place it stays at, to be sold to by hand
 --   supply.waiting(obs)           -- true while an artisan is on the way to that place (15 minutes at most)
 --   supply.collect(obs)           -- true while it walks to a mailbox and takes a parcel that is due
@@ -59,6 +61,11 @@ M.GOODS = {
 
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local function side(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
+-- Cloth and leather to wear, not shirts: what an artisan sells by the piece.
+local function piece(entry)
+  local f = wb.item(entry)
+  return f ~= nil and f.class == 4 and (f.subclass == 1 or f.subclass == 2) and (f.inventory_type or 0) > 0
+end
 local function name_of(entry) return wb.item_name and wb.item_name(entry) or "item " .. entry end
 local function capital(name) return string.upper(string.sub(name, 1, 1)) .. string.lower(string.sub(name, 2)) end
 
@@ -220,6 +227,24 @@ function M.open(kind)
   return false
 end
 
+-- The piece that betters us most among those we can pay for.
+local function offer_piece(obs, s, better, most)
+  local best
+  for _, one in ipairs(s.sellers and s.sellers.list or {}) do
+    local name, shop = one.name, one.shop
+    if math.abs(obs.time - (shop.at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") then
+      for _, g in ipairs(shop.goods or {}) do
+        if not M.GOODS[g.entry] and g.price <= most and count_of(obs, g.entry) == 0 and
+           not (s.refused[name .. g.entry] and obs.time < s.refused[name .. g.entry]) then
+          local gain = better(g.entry)
+          if gain and gain > 0 and (not best or gain > best.gain) then best = { seller = name, entry = g.entry, price = g.price, gain = gain } end
+        end
+      end
+    end
+  end
+  return best
+end
+
 function M.want(obs, wants)
   local s = store()
   s.now = obs.time
@@ -276,6 +301,17 @@ function M.want(obs, wants)
         wb.log(string.format("supply: ordered %d %s of %s at %dc each", n, name_of(g.entry), g.seller, g.price))
         return
       end
+    end
+  end
+  if wants.gear and not M.open("gear") and (obs.money or 0) >= LEAST then
+    look_round(obs, s)
+    local g = offer_piece(obs, s, wants.gear, math.floor(math.min(obs.money * (wants.share or SHARE), obs.money - (wants.keep or 0))))
+    if g then
+      local seller = string.lower(g.seller)
+      s.orders[#s.orders + 1] = { kind = "gear", entry = g.entry, count = 1, price = g.price, seller = seller, at = obs.time, stage = "asked", meet = wants.meet and true or nil }
+      keep(s)
+      wb.tell(seller, string.format("supply:order %d 1 %d %s%s", g.entry, g.price, obs.guid or "", place_text(wants.meet)))
+      wb.log(string.format("supply: ordered %s of %s at %dc, better than ours", name_of(g.entry), g.seller, g.price))
     end
   end
 end
@@ -439,7 +475,7 @@ function M.shop(obs, a)
   s.listed = obs.time
   local goods = {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
-    if r.makes and M.GOODS[r.makes] and (a.made[r.makes] or 0) > 0 then
+    if r.makes and (a.made[r.makes] or 0) > 0 and (M.GOODS[r.makes] or piece(r.makes)) then
       local free = math.min(a.made[r.makes], count_of(obs, r.makes)) - promised(s, r.makes)
       local price = free > 0 and M.price(r.makes, r, a.grows)
       if price then
@@ -840,6 +876,7 @@ function M.deliver(obs, a, go)
   return over()
 end
 
+M.piece = piece
 -- For market.lua, which shares the store, the bags and the one request at a time.
 M.own = { store = store, keep = keep, exact = exact, count_of = count_of, holdings = holdings, answered = answered, ask = ask, name_of = name_of }
 
