@@ -34,6 +34,16 @@ local function enemy_town(side, map, x, y)
   end
   return false
 end
+-- Reached only by a lift (Undercity, from the ruins above): until the client
+-- rides transports, a giver inside waits on transport (Thrall, 24 Dec: Dunfay
+-- gave up "no way on (stuck)" twice there).
+local LIFTED = { { 0, 1650, 250, 350 } }
+local function lifted(map, x, y)
+  for _, c in ipairs(LIFTED) do
+    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
+  end
+  return false
+end
 local FAR = 6000          -- yd on our own map; further, or on another map: not walked
 local WAIT = 120          -- ticks at the giver for its offer
 local LONG = 9600         -- forty minutes on the way: given up
@@ -94,6 +104,8 @@ local function nearest(obs, s, chains, teach)
           -- wb.spawns lists our own map's spawns only, without a map field.
           if p.map and p.map ~= obs.map then
             elsewhere = elsewhere or p.map
+          elseif lifted(obs.map, p.x, p.y) then
+            n.lift = (n.lift or 0) + 1
           else
             local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
             local top
@@ -110,6 +122,7 @@ local function nearest(obs, s, chains, teach)
   end
   -- Givers there are, but none on this map: across the sea.
   if not best and not elsewhere and n.heads > 0 and n.spawns == 0 then elsewhere = "another" end
+  if not best and not elsewhere and (n.lift or 0) > 0 then elsewhere = "a lift's (Undercity)" end
   return best, elsewhere, n
 end
 
