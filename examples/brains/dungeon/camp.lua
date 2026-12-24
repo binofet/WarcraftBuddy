@@ -1,6 +1,7 @@
 -- Between fights: loot, eat and drink, mend each other, and come back from
 -- the dead. Each function returns true when it used the tick.
 local class = include("class")
+local field = include("field")
 -- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
 local holdings_obs, holdings_list
 local function holdings(obs)
@@ -62,7 +63,7 @@ end
 -- Whether a body lies where fetching it would wake somebody.
 local function guarded(obs, body)
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and not unit.is_player and unit.health > 1 and
+    if field.real(unit) and
        (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 then return true end
   end
   return false
@@ -76,8 +77,16 @@ function M.loot(obs)
     local at = memory.looted[unit.guid]
     if unit.lootable and unit.dead and unit.distance < 30 and not (at and obs.tick >= at and obs.tick - at < 240) and not guarded(obs, unit) then
       if unit.distance > 4 then
+        -- Six seconds without a step towards it: no way there, left (a healer
+        -- stood a minute over one, the way being worked out again each tick).
+        local try = memory.loot_try
+        if not try or try.guid ~= unit.guid or obs.moving or obs.tick < try.since or obs.tick - try.seen > 8 then
+          try = { guid = unit.guid, since = obs.tick }
+          memory.loot_try = try
+        end
+        try.seen = obs.tick
         if not obs.moving then
-          if not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
+          if obs.tick - try.since > 24 or not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
         end
       elseif obs.moving then
         wb.stop()
@@ -156,7 +165,11 @@ function M.hand(obs)
   local t = wb.trade()
   if not t then
     if memory.hand and wb.trade_last and wb.trade_last() == "complete" then
-      if memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+      local f = memory.funding
+      if type(f) == "table" and f.gold and memory.hand.with == f.guid then
+        wb.log(string.format("gold: %d c to %s", f.amount or 0, f.name or "?"))
+        memory.funding = nil
+      elseif memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
     end
     memory.hand = nil
     return false
@@ -182,6 +195,16 @@ function M.hand(obs)
     return true
   end
   if t.stage ~= "open" then return true end
+  -- Gold for a healer short of it (the party's funding, party.lua): put once, then accept.
+  local f = memory.funding
+  if type(f) == "table" and f.guid == t.with and type(f.amount) == "number" then
+    if not f.gold then
+      if wb.trade_gold and wb.trade_gold(f.amount) ~= false then f.gold = true end
+      return true
+    end
+    if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
+    return true
+  end
   if h.asked and obs.class == MAGE then
     -- Two stacks of the best water they can drink, by item id.
     local id = water_for(m.level and m.level > 0 and m.level or obs.level)
@@ -221,7 +244,14 @@ local function restock(obs)
     end
     return false
   end
-  if stock(obs, 85) > 0 then memory.water_tries = nil return false end
+  -- Below a run's worth, not only when dry: a mage beside us gives before
+  -- the run (Thrall, 2026-12-24 11:50: Ragtok held some 270 conjured water,
+  -- Ragmir 40, and the leader set off on a supply trip).
+  if stock(obs, 85) >= (M.run_drinks or 40) then memory.water_tries = nil return false end
+  -- No room for what the mage would give: not asked (dga Kharanos
+  -- 2026-12-24 12:10-12:16: Degmir, 0 free slots, asked Degzan a dozen
+  -- times; each pair of stacks could not land).
+  if type(obs.free_slots) == "number" and obs.free_slots < 1 then return false end
   -- Water came by trade lately: it may lie past what we are shown. Not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
   local mage = mage_near(obs)
@@ -264,6 +294,7 @@ function M.consume(obs, full)
 end
 
 -- Buffs on the others, topping up the wounded, water for ourselves.
+local GROUP = { ["Power Word: Fortitude"] = "Prayer of Fortitude", ["Arcane Intellect"] = "Arcane Brilliance", ["Mark of the Wild"] = "Gift of the Wild" }
 local GIFTS = { [5] = "Power Word: Fortitude", [8] = "Arcane Intellect", [11] = "Mark of the Wild" }
 function M.care(obs, role)
   if obs.in_combat then return false end
@@ -287,7 +318,7 @@ function M.care(obs, role)
     for _, m in ipairs(obs.party) do
       local at = memory.given[m.guid]
       if m.in_view and not m.dead and m.distance < 28 and not (at and obs.tick >= at and obs.tick - at < 240) and
-         not (gift == "Arcane Intellect" and m.power_type ~= 0) and not M.aura(m.guid, gift) and
+         not (gift == "Arcane Intellect" and m.power_type ~= 0) and not M.aura(m.guid, gift) and not M.aura(m.guid, GROUP[gift]) and
          M.press(obs, gift, m.guid) then
         memory.given[m.guid] = obs.tick
         return true
@@ -424,7 +455,7 @@ M.wear = wear      -- what is left of what we wear, 0 .. 1
 function M.needs(obs)
   local at = memory.traded
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
-  return wear(obs) < 0.7 or (obs.free_slots < 8 and goods(obs) ~= nil)
+  return wear(obs) < 0.7 or (type(obs.free_slots) == "number" and obs.free_slots < 8 and goods(obs) ~= nil)
 end
 
 -- With a smith at hand who also buys: sell, then mend. True while at it.
@@ -440,11 +471,25 @@ function M.trade(obs)
     if memory.smiths[unit.entry] and not unit.hostile and not unit.dead and unit.distance < 30 and
        (not smith or unit.distance < smith.distance) then smith = unit end
   end
+  -- Bags full and no smith in reach: what is sold goes to any vendor in
+  -- sight, whatever the phase; nothing mended there (Thrall, 2026-12-24
+  -- 12:20: Degmir, 73 items and no free slot, a goods vendor 7 yards off).
+  -- Up to 60 yards (Thrall, 12:30: Kharanos's nearest vendors stood 33-44
+  -- yards from where the party waited, just outside 30).
+  local sell_only = false
+  if not smith and type(obs.free_slots) == "number" and obs.free_slots < 2 and goods(obs) ~= nil then
+    for _, unit in ipairs(obs.units) do
+      local f = tonumber(unit.npc_flags) or 0
+      if not unit.hostile and not unit.dead and not unit.is_player and unit.distance < 60 and math.floor(f / 128) % 2 == 1 and
+         (not smith or unit.distance < smith.distance) then smith, sell_only = unit, true end
+    end
+  end
   if not smith then memory.trading = nil return false end
   local t = memory.trading or { tick = obs.tick }
   memory.trading = t
   local function done()
-    memory.trading, memory.traded = nil, obs.tick
+    -- Only sold: the smith is still wanted for mending, not held off ten minutes.
+    memory.trading, memory.traded = nil, (not sell_only) and obs.tick or memory.traded
     wb.log(string.format("DG traded: sold %d, %s, %d free, %dc", math.max((t.sold or 1) - 1, 0),
       t.mended and "mended" or "not mended", obs.free_slots, obs.money or 0))
   end
@@ -466,7 +511,7 @@ function M.trade(obs)
   t.sold = (t.sold or 0) + 1
   if item and t.sold < 60 then wb.sell(item.guid) return true end
   t.mended = true
-  wb.repair(smith.guid)
+  if not sell_only then wb.repair(smith.guid) end
   return true
 end
 
@@ -505,6 +550,21 @@ local function ammo_left(obs, sub)
   return n
 end
 
+-- Not fit to pull: a ranged weapon worn with no ammunition for it ("a"), or
+-- a worn piece broken (durability 0: it gives nothing, "b"). "-" when fit.
+-- dgh BFD 2026-12-24 08:48: Ragsyn with no arrows and the gear unmended
+-- since the 06:53 spirit healer, and the party pulled on and wiped (Thrall:
+-- no pull while the hunter has no ammunition or any worn piece is broken).
+function M.unfit(obs)
+  local s = ""
+  local sub = ammo_kind(obs)
+  if sub and ammo_left(obs, sub) == 0 then s = s .. "a" end
+  for _, item in ipairs(holdings(obs)) do
+    if item.worn and (item.max_durability or 0) > 0 and (item.durability or 1) <= 0 then s = s .. "b" break end
+  end
+  return s == "" and "-" or s
+end
+
 -- Mana potions, best first by the level each asks for, bought for the
 -- party's healer (M.potions: how many to carry, set by the party). dga's
 -- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";
@@ -523,6 +583,15 @@ local function potions(obs)
 end
 M.potion_count = potions
 
+-- Copper water leaves in the purse: 5000 while we want mana potions and have
+-- none, or have a level to train; else nil.
+function M.purse_keep(obs)
+  local want = type(M.potions) == "number" and M.potions or 0
+  if want > 0 and obs.power_type == 0 and potions(obs) < 1 then return 5000 end
+  if M.untrained and M.untrained(obs) then return 5000 end
+  return nil
+end
+
 -- What we are short of: { kind, list, have, want }, those below their low mark.
 function M.short(obs)
   local list = {}
@@ -531,7 +600,13 @@ function M.short(obs)
     -- A healer drank 40 in one Wailing Caverns run. A run's worth scales with
     -- the dungeon (M.run_drinks, set by the party): below it, buy up to twice it.
     local run = M.run_drinks or 40
-    if n < run then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2 } end
+    -- With potions or a lesson still to buy, water stops at a run's worth once
+    -- the purse is down to 50 silver, and leaves that for them (dga 18:47,
+    -- 2026-12-23: Degmir bought 90 Sweet Nectar, 11962c down to 562c, at the
+    -- water seller before the potion seller; then dry with no potion twice).
+    local keep = M.purse_keep(obs)
+    if n < run then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2,
+                                        keep = keep, enough = run } end
   end
   local sub, kinds = nil, nil
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
@@ -540,6 +615,8 @@ function M.short(obs)
   end
   -- Below one, up to M.potions; only with a purse that bears it (a potion costs a few silver).
   local want = type(M.potions) == "number" and M.potions or 0
+  -- A healer's potions are a need of their own, not behind training (Thrall,
+  -- 2026-12-24: Degmir with none since 01:49, a trainer in reach first).
   if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 then
     list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
@@ -559,12 +636,124 @@ function M.dry(obs)
   return obs.power_type == 0 and obs.max_power > 0 and (stock(obs, 85)) == 0
 end
 
--- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions), "-" for nothing.
+-- Training. The dungeon loop never met a trainer: Degmir and Ragmir, the
+-- parties' priests, learned nothing after level 18 (no Renew 3, Heal 2 or
+-- Flash Heal at 25; Ragmir no Heal at all), and ran dry (Jaina, 2026-12-23).
+-- The level last trained at is kept, so a restart does not send us again.
+local TRAINER = 0x20
+local function trained_level()
+  if type(memory.trained_at) == "number" then return memory.trained_at end
+  local k = wb.kept and wb.kept()
+  if type(k) == "table" and type(k.trained) == "number" then memory.trained_at = k.trained return k.trained end
+end
+-- Our class's trainers on this map (entries), nearest first.
+local function class_trainers(obs, cls)
+  return wb.services and wb.services(TRAINER, cls or obs.class, 6) or {}
+end
+-- A level gained since we last trained, a trainer of our class on this map, a purse.
+function M.untrained(obs)
+  local t = trained_level()
+  -- Some left for want of money: asked again on a later trip, not this one.
+  local w = memory.train_wait
+  if type(w) == "number" and obs.tick >= w and obs.tick - w < 2400 then return false end
+  return (t == nil or obs.level > t) and (obs.money or 0) >= 1000 and #class_trainers(obs) > 0
+end
+-- The nearest trainer of a class within `yards` of a place.
+function M.trainer_for(obs, cls, place, yards)
+  for _, p in ipairs(class_trainers(obs, cls)) do
+    if (p.x - place.x) ^ 2 + (p.y - place.y) ^ 2 < yards * yards then return p end
+  end
+end
+-- A trainer of our class within 40 yards: learn what the purse bears, in the
+-- shared order (training_order.lua). True while at it.
+function M.train(obs)
+  if obs.in_combat or not (memory.training or M.untrained(obs)) then return false end
+  local t = memory.training
+  if type(t) ~= "table" then
+    local mine = {}
+    for _, p in ipairs(class_trainers(obs)) do mine[p.entry] = true end
+    local at
+    for _, unit in ipairs(obs.units) do
+      if unit.trainer and mine[unit.entry] and not unit.dead and unit.distance < 40 and (not at or unit.distance < at.distance) then at = unit end
+    end
+    if not at then return false end
+    t = { tick = obs.tick, guid = at.guid, asked = 0 }
+    memory.training = t
+  end
+  local function done(what, left)
+    memory.training = nil
+    if left then
+      memory.train_wait = obs.tick
+    else
+      memory.trained_at = obs.level
+      local k = wb.kept and wb.kept()
+      if type(k) ~= "table" then k = {} end
+      k.trained = obs.level
+      if wb.keep then wb.keep(k) end
+    end
+    wb.log(string.format("DG trained at level %d: %s, %dc left", obs.level, what, obs.money or 0))
+    return false
+  end
+  if obs.tick - t.tick > 480 or obs.tick < t.tick then return done("gave up") end
+  local unit
+  for _, u in ipairs(obs.units) do if u.guid == t.guid then unit = u end end
+  if not unit then return done("trainer gone") end
+  if unit.distance > 4 then
+    if not obs.moving then wb.approach(unit.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  for _, e in ipairs(obs.errands) do if e.stage == "sent" and e.age < 5 then return true end end
+  local list = wb.trainer_spells and wb.trainer_spells()
+  if not list or list.npc ~= unit.guid then
+    t.asked = t.asked + 1
+    if t.asked > 3 then return done("no list") end
+    wb.trainer(unit.guid)
+    return true
+  end
+  -- What to buy first: the shared order (training_order.lua: the leads'
+  -- lists by name, then Muradin's merit, ties the cheapest), each bought from
+  -- the money above its floor (level^2 copper, five times that for an
+  -- unlisted spell that neither hurts, heals nor gets us away). Lesser Heal
+  -- is not bought once Heal is known.
+  local order = include("training_order")
+  local open = {}
+  for _, s in ipairs(list.spells or {}) do
+    if s.state == "available" and not order.skip(obs.class, s.name, M.known) then
+      s.key = order.key(obs.class, s)
+      open[#open + 1] = s
+    end
+  end
+  table.sort(open, function(a, b)
+    if a.key ~= b.key then return a.key < b.key end
+    return (a.cost or 0) < (b.cost or 0)
+  end)
+  local money, names, left = obs.money or 0, {}, 0
+  for _, s in ipairs(open) do
+    if (s.cost or 0) <= money - order.floor(obs.class, s, obs.level) then
+      wb.learn(s.spell)
+      money = money - (s.cost or 0)
+      names[#names + 1] = s.name or tostring(s.spell)
+    else
+      left = left + 1
+    end
+  end
+  return done((#names > 0 and table.concat(names, ", ") or "nothing new") .. (left > 0 and string.format("; %d left for want of money", left) or ""),
+              left > 0)
+end
+
+-- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions,
+-- "t" training), "-" for nothing.
 function M.short_kinds(obs)
-  if not M.thirsty(obs) then return "-" end
   local s = ""
-  for _, need in ipairs(M.short(obs)) do s = s .. need.kind end
-  return s
+  if M.thirsty(obs) then
+    for _, need in ipairs(M.short(obs)) do s = s .. need.kind end
+  end
+  if M.untrained(obs) then s = s .. "t" end
+  -- Gear worn or broken, or the bags full: said, so that the leader can tell
+  -- it from potions and training (a trip is made for it, not for those).
+  if M.needs(obs) then s = s .. "b" end
+  return s == "" and "-" or s
 end
 
 -- Who sells the best of a list for our level within `yards` of a place.
@@ -634,6 +823,7 @@ function M.draw(obs)
   end
   t.n = t.n + 1
   if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  if t.need.keep and (obs.money or 0) < t.need.keep and t.need.have(obs) >= (t.need.enough or 0) then return done() end
   -- Six buys that add nothing: the seller refuses us (Paxdan's five, 09:26 to
   -- 09:43: a drink dearer than their purse, asked for again without end).
   local have = t.need.have(obs)
@@ -748,6 +938,19 @@ end
 -- without asking (22:30 and 22:43 in Blackrock Depths it did, the Bar Door and
 -- the Lyceum, keyless): the real client refuses that click, and so do we.
 -- Returns true, or false and what the lock wants.
+-- A "quick open" lock (type 10, the Opening every character knows) is a
+-- player's click unless the object itself is flagged locked (flag 2): The
+-- Final Chamber in Gnomeregan (142207, lock 86, flags 32) opens to a click;
+-- the Lyceum and the Workshop Door (flags 34) do not (Thrall, from
+-- AzerothCore's files, 2026-12-24: dga run 1 stood at its door 08:21:38,
+-- "what a script does (lock 86)", and left Thermaplugg). Until the objects
+-- we see carry their flags, those known to be unflagged by name.
+local QUICK_OPEN = { [142207] = true }   -- The Final Chamber
+local function quick_open(object)
+  if type(object.flags) == "number" then return object.flags % 4 < 2 end
+  return QUICK_OPEN[object.entry] == true
+end
+
 function M.may_use(obs, object)
   -- The server's own answer, where this build has it (wb.lock): any object in
   -- view, in any instance. Keys and Lockpicking are the ways a player has;
@@ -766,6 +969,8 @@ function M.may_use(obs, object)
       elseif w.lock_type == 1 then
         if M.lockpicking() >= (w.skill or 0) then return true end
         wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
+      elseif w.lock_type == 10 and quick_open(object) then
+        return true
       end
     end
     if #wants == 0 then return false, string.format("what a script does (lock %d)", l.id) end

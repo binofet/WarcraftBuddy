@@ -116,6 +116,33 @@ M.instances.sfk = {
   opened_by = { ["Arugal's Lair"] = 3927 },
 }
 
+-- Blackfathom Deeps, for the Horde party after its clean Shadowfang Keep run
+-- (Thrall, 2026-12-23). The door on the Ashenvale shore: AreaTrigger.dbc 257
+-- (radius 12). The server's arrival outside (areatrigger_teleport 259, 4247.7
+-- 745.9) lies 11.9 yards from it, inside its radius, so the meeting place is
+-- sixteen yards out along the same line. The exit inside, trigger 259
+-- (radius 12), with arrival 257 fourteen yards from it. Bosses from their
+-- spawns, in the way through. Left out: Old Serra'kis (under water, as
+-- Kresh in the Wailing Caverns, never reached), Baron Aquanis (comes from
+-- the Fathom Stone) and Aku'mai (behind the Moonshrine's four braziers, a
+-- scripted event).
+M.instances.bfd = {
+  levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  name = "Blackfathom Deeps", map = 48,
+  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
+              -- Every walk from outside ends on the cliff at 4189 789 80
+              -- until the walking map is mended there (Thrall, 2026-12-24 09:47).
+              cut_off = "every walk to the door ends on the cliff above it, a gap in the walking map" },
+  exit = { x = -148.6, y = 121.1, z = -33.4 },
+  stops = {
+    { boss = 4887, name = "Ghamoo-ra", x = -442.4, y = 211.8, z = -52.6 },
+    { boss = 4831, name = "Lady Sarevess", x = -299.9, y = 413.8, z = -57.1 },
+    { boss = 6243, name = "Gelihast", x = -412.7, y = 40.9, z = -48.1 },
+    { boss = 12902, name = "Lorgus Jett", x = -622.4, y = -10.4, z = -22.8 },
+    { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
+  },
+}
+
 M.instances.stocks = {
   levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
@@ -127,6 +154,31 @@ M.instances.stocks = {
     { boss = 1717, name = "Hamhock", x = 105.5, y = -105.8, z = -35.1 },
     { boss = 1716, name = "Bazil Thredd", x = 89.6, y = -136.9, z = -33.9 },
     { boss = 1663, name = "Dextren Ward", x = 166.8, y = 134.8, z = -33.9 },
+  },
+}
+
+-- Gnomeregan, for the Alliance party after its clean Stockade run (Joel,
+-- 2026-12-23: "make sure we master every dungeon"). The front door in Dun
+-- Morogh, AreaTrigger.dbc 324 (radius 10), arrival from areatrigger_teleport
+-- 322; the exit inside, trigger 322 (radius 14), with arrival 324 twenty yards
+-- from it. Bosses from their spawns, in the order of the way through.
+-- Grubbis comes only with Emi Shortfuse's bomb event, and is left out.
+M.instances.gnomer = {
+  levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  name = "Gnomeregan", map = 90,
+  -- Callers that bring many: not pulled while others stand within these
+  -- yards of them; those cleared first (Thrall, 2026-12-24 11:45).
+  clear_first = { [7849] = 55 },   -- Mobile Alert System: the first joiners 10-14 s after the pull
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
+              -- Under the hill: reached from the surface only by the lift,
+              -- which the walking map lacks (Thrall, 2026-12-24 09:36).
+              cut_off = "the door is under the hill, its lift not on the walking map" },
+  exit = { x = -312.2, y = -4.6, z = -148.7 },
+  stops = {
+    { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },
+    { boss = 6235, name = "Electrocutioner 6000", x = -552.0, y = 502.9, z = -216.7 },
+    { boss = 6229, name = "Crowd Pummeler 9-60", x = -889.1, y = 360.7, z = -272.5 },
+    { boss = 7800, name = "Mekgineer Thermaplugg", x = -531.3, y = 670.2, z = -325.2 },
   },
 }
 

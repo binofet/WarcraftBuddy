@@ -266,4 +266,102 @@ expect(memory.shop and memory.shop.after and math.abs(memory.shop.after.x - (-72
 wb.services = function() return {} end
 wb.sellers = function() return {} end
 
+-- A trip is made for gear worn or broken, no water or no arrows, not for
+-- potions and training alone unless a smith is in reach of a town (Thrall,
+-- 2026-12-24 11:50: dgh set off at 11:45 for Ragmir's "pt" on a 1445-yard
+-- walk, everyone stocked). Ragmir heard each tick with `short`; the smith
+-- `far` yards from the leader.
+local function trip_for(short, far)
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function() return { { entry = 1669, x = -740.1 + far, y = -2214, z = 16.1, distance = far } } end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  for tick = 1, 30 do
+    local o = at(tick, -740.1, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.trained_at = o.level
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    decide(o)
+  end
+  local trip
+  for _, t in ipairs(said) do if string.find(t, "off to the smith") then trip = t end end
+  wb.services = function() return {} end
+  return trip
+end
+local t = trip_for("pt", 1445)
+expect(t == nil, "potions and training alone, the smith 1445 yards off: no trip", t)
+t = trip_for("pt", 200)
+expect(t ~= nil, "potions and training, a smith 200 yards off (a town): the trip", table.concat(said, " | "))
+t = trip_for("b", 1445)
+expect(t ~= nil, "gear worn, the smith 1445 yards off: the trip", table.concat(said, " | "))
+t = trip_for("d", 1445)
+expect(t ~= nil, "no water, the smith 1445 yards off: the trip", table.concat(said, " | "))
+
+-- At the smith, more stops to follow: one who said "b" is waited for; one
+-- who said only "d" is not (dga Kharanos 12:09:36: "done trading" after 15
+-- s, Degzan worn and Degmir's bags full).
+local function at_smith(short, ticks, absent)
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function(_, _, n)
+    local list = { { entry = 1669, x = -735, y = -2214, z = 16.1, distance = 5 } }
+    if crowd then   -- four more of the same holiday, together, then the town's smith
+      for k = 1, 4 do list[#list + 1] = { entry = 1669 + k, x = -735 + k * 3, y = -2214, z = 16.1, distance = 5 + k * 3 } end
+      list[#list + 1] = { entry = 1700, x = -735, y = -2160, z = 16.1, distance = 55 }
+    end
+    while #list > (n or 99) do table.remove(list) end
+    return list
+  end
+  wb.sellers = function() return { { entry = 8931, x = -735 + 60, y = -2214, z = 16.1 } } end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  for tick = 1, ticks do
+    local o = at(tick, -740.1, -2214.2)
+    if not absent then
+      o.units = o.units or {}
+      o.units[#o.units + 1] = { guid = "f130000000000669", entry = 1669, name = "Smith", hostile = false, dead = false, is_player = false,
+                                x = -735, y = -2214, z = 16.1, distance = 5, npc_flags = 4096, unit_flags = 0, health = 100, max_health = 100, level = 30 }
+    end
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.trained_at = o.level
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    decide(o)
+  end
+  wb.services = function() return {} end
+  wb.sellers = function() return {} end
+  for _, t in ipairs(said) do if string.find(t, "done trading", 1, true) then return true end end
+  return false
+end
+expect(at_smith("d", 200), "at the smith, only water wanted: on to the next stop after a while", table.concat(said, " | "))
+expect(not at_smith("db", 400), "at the smith, gear worn: waited for there though more stops follow", table.concat(said, " | "))
+expect(at_smith("db", 900), "gear worn and never mended: three minutes, then on", table.concat(said, " | "))
+-- No smith standing at the smith's place (dga Kharanos 12:09-12:28: entry
+-- 26752 in the data, nobody there): set aside within seconds, not traded with.
+at_smith("db", 40, true)
+local set_aside = false
+for _, t in ipairs(said) do if string.find(t, "no smith at", 1, true) then set_aside = true end end
+expect(set_aside and type(memory.shop_bad) == "table" and #memory.shop_bad == 1, "no smith standing at its place: set aside for the next", table.concat(said, " | "))
+-- Set aside, and the next four stand within 20 yards of it (a holiday's):
+-- the town's smith past them is still found (dga Kharanos 12:35:06).
+crowd = true
+at_smith("db", 120, true)
+crowd = nil
+local on = false
+for _, t in ipairs(said) do if string.find(t, "off to the smith, 54 yards", 1, true) then on = true end end
+expect(on, "smiths set aside stand together: the town's one past them is found", table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

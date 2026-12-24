@@ -1,0 +1,283 @@
+-- Before a pull of four: the mage's sheep marked on one, our rogue's Sap on
+-- another (stealthed, on one not fighting yet); the Sap holding, the sheep's
+-- mark is back in its slot and the sapped one is not fought. A failed sap
+-- goes on with the sheep alone; never with Joel's party (Thrall, 2026-12-23,
+-- after three deaths with the healer dry on pulls of four).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, told, used, cast = {}, nil, {}, {}, {}
+local none = function() end
+local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal", [6770] = "Sap", [355] = "Taunt", [1161] = "Challenging Shout",
+                 [100] = "Charge", [1784] = "Stealth" }
+local moved   -- the last place walked to
+local function base(name, extra)
+  said, kept, told, used, cast, moved = {}, nil, {}, {}, {}, nil
+  local t = {
+    name = name,
+    log = function(s) said[#said + 1] = s end,
+    keep = function(k) kept = k return true end, kept = function() return kept end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = 7, rank = 1 } end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    move_to = function(x, y, z) moved = { x = x, y = y, z = z } return true end, approach = function(g) moved = { guid = g } return true end,
+    tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
+    use_item = function(g) used[#used + 1] = g end,
+    cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0,
+                              range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+  }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  wb = setmetatable(t, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance stocks")
+  memory.woke, memory.inside = "used", true
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function sap_said() for _, s in ipairs(said) do if string.match(s, "^DG [%d.]+ sap: ") then return s end end end
+local function obs_of(tick, guid, class, extra)
+  local o = { tick = tick, time = tick / 4, guid = guid, map = 34, x = 0, y = 0, z = 0, facing = 0,
+              health = 900, max_health = 900, power = 300, max_power = 1000, power_type = class == 1 and 1 or 0, base_mana = 300,
+              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+              auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+
+
+local SAPPED = {}
+local at_fail   -- the sleeper slot on the tick the sap was said to fail
+local ME = "0000000000000300"
+local PACK, BOSS, GAP = 4, nil, 1
+-- For the cases after 6: our rogue in sight, the pack's offset, level and
+-- facing, one more foe apart from the pack, whom the spoiled pack turns on,
+-- the tank's spells and what wb.path says.
+local ROGUE, OFF, LEVEL, FACING, APART, ON, KIT, PATH = nil, 0, 24, 0, nil, nil, nil, nil
+local RG = "0000000000000404"
+local function pack_of(o, spoil)
+  for i = 1, PACK do
+    local g = string.format("F13000060000002%d", i)
+    o.units[#o.units + 1] = { guid = g, entry = (i == 1 and BOSS) or 1700 + i, name = "Defias Inmate " .. i, hostile = true, dead = false, is_player = false,
+                              health = 1500, max_health = 1500, x = 20 + OFF + i, y = i * GAP, z = 0, distance = math.sqrt((20 + OFF + i) ^ 2 + (i * GAP) ^ 2), moving = false,
+                              power_type = i == 3 and 0 or 1, max_power = i == 3 and 500 or 0, power = 0, unit_flags = 0,
+                              target = (spoil and i ~= 1) and (ON or ME) or nil, level = LEVEL, facing = FACING }
+  end
+  if APART then
+    local a = {}
+    for k, v in pairs(APART) do a[k] = v end
+    a.distance = math.sqrt(a.x * a.x + a.y * a.y)
+    o.units[#o.units + 1] = a
+  end
+  if ROGUE then
+    local r = { guid = RG, is_player = true, hostile = false, class = 4, level = 25, z = 0, dead = false, health = 900, max_health = 900 }
+    for k, v in pairs(ROGUE) do r[k] = v end
+    r.distance = math.sqrt(r.x * r.x + r.y * r.y)
+    o.units[#o.units + 1] = r
+  end
+end
+local function prepull(ticks, sap_lands, spoil, escort)
+  local extra = { auras = function(g) return SAPPED[g] and { { spell = 6770 } } or {} end, path = PATH }
+  if KIT then
+    extra.spellbook = function() local t = {} for i, n in ipairs(KIT) do for id, name in pairs(SPELLS) do if name == n then t[i] = { id = id, name = n, level = 1, passive = false } end end end return t end
+    extra.spell_count = function() return #KIT end
+  end
+  base("Degdan", extra)
+  for k in pairs(SAPPED) do SAPPED[k] = nil end
+  at_fail = nil
+  if escort then
+    for _, p in ipairs(include("instances").parties) do if p[1] == "degdan" then p.escort = true end end
+  end
+  memory.phase, memory.stop, memory.since = "ready", 2, -10000
+  memory.on_map, memory.arrived = 34, 0
+  memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {} }
+  for tick = 1, ticks do
+    local o = obs_of(50000 + tick, ME, 1, { in_combat = false, power = 0 })
+    pack_of(o, spoil and tick > 20)
+    for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                     x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi 34 %s 0 0 %d 1 0 %d - 0", n == "Degmir" and "healer" or "damage", n == "Degzan" and 1 or 0, n == "Degbel" and 1 or 0))
+    end
+    decide(o)
+    if at_fail == nil and has("sap failed") then at_fail = memory.sleeper or false end
+    if sap_lands and type(memory.sap) == "table" and memory.sap.guid and tick > 12 then SAPPED[memory.sap.guid] = true end
+  end
+  if escort then
+    for _, p in ipairs(include("instances").parties) do if p[1] == "degdan" then p.escort = nil end end
+  end
+end
+
+-- 1. A pull of four: sheep marked on one, Sap on another; it holds; the mark is back.
+prepull(60, true)
+local mark, sapline, holds = has("to sleep on the pull: "), has("sap: "), has("sap holds")
+local marked = mark and string.match(mark, "to sleep on the pull: (.-),")
+local sapname = sapline and string.match(sapline, "sap: (.*)$")
+expect(marked and sapname and marked ~= sapname, "the sheep marked on one, the sap on another", table.concat(said, " | "))
+expect(holds and memory.sapped and memory.sleeper and memory.sapped ~= memory.sleeper,
+       "the sap holds: the sapped kept apart, the sheep's mark back in its slot", tostring(memory.sapped) .. " / " .. tostring(memory.sleeper))
+expect(holds and string.find(holds, "rogue %-?[0-9]+ yards from target; 1 of 1 held this run"),
+       "the hold line: the rogue's distance, holds against tries this run", tostring(holds))
+-- 2. The sap spoiled (the target starts fighting): said, the pull goes on with the sheep alone.
+prepull(60, false, true)
+local mark2 = has("to sleep on the pull: ") and string.match(has("to sleep on the pull: "), "pull: (.-),")
+expect(has("sap failed") and at_fail and memory.sap and at_fail ~= memory.sap.guid and has("fight "),
+       "a failed sap: said, and the sheep's mark back", table.concat(said, " | "))
+expect(has("0 of 1 held this run"), "a failure counted against the tries", table.concat(said, " | "))
+-- 3. Joel's party: no sap.
+prepull(60, true, false, true)
+expect(not has("sap: "), "Joel's party: no sap", table.concat(said, " | "))
+-- 4. The fight: the sapped one is not the kill target.
+prepull(60, true)
+local sap_guid = memory.sapped
+expect(sap_guid ~= nil and memory.target ~= sap_guid, "the sapped one is not pulled or fought", tostring(memory.target))
+-- 5. A boss with one more beside him (Kam Deepfury and his cell): a big pull,
+--    with the sheep and the sap, though only two.
+for _, stop in ipairs(include("instances").instances.stocks.stops) do if stop.boss and not BOSS then BOSS = stop.boss end end
+PACK = 3
+prepull(60, true)
+expect(has("big pull: ") and has("sap: "), "a boss with two more: a big pull, sheep and sap", table.concat(said, " | "))
+-- ... and two ordinary ones are not.
+BOSS = nil
+prepull(30, true)
+PACK = 4
+expect(not has("big pull: "), "three without a boss: not a big pull", table.concat(said, " | "))
+
+-- 6. A kept value of another shape: no error.
+local ok, err = pcall(function() base("Degdan") memory.sap, memory.sapped = "x", 7 prepull(30, true) end)
+expect(ok, "values of another shape: no error", tostring(err))
+
+-- 7. With our rogue in sight (Thrall, after dga run 13's failed Saps at
+--    22:35 and 22:44). Held and failed are counted for the run line.
+ROGUE = { x = -4, y = 0 }
+prepull(60, true)
+expect(has("sap: ") and (memory.run.sap_held or 0) == 1, "the rogue in sight, nothing in the way: the Sap, held, counted",
+       (memory.run.sap_held or 0) .. " | " .. table.concat(said, " | "))
+prepull(60, false, true)
+expect((memory.run.sap_failed or 0) == 1 and type(memory.sap_failed) == "table", "a failed Sap: counted, and kept for the rescue", tostring(memory.run.sap_failed))
+expect(has("; nearest other Defias Inmate "), "a failed Sap says the nearest other of them", table.concat(said, " | "))
+-- 8. Another of them within ten yards of the way in: no Sap (22:44).
+ROGUE, APART = { x = 22, y = 32 }, { guid = "F130000600000031", entry = 1790, name = "Defias Prisoner", hostile = true, dead = false, is_player = false,
+                                    health = 1500, max_health = 1500, x = 20, y = 18, z = 0, level = 24, unit_flags = 0, moving = false, power_type = 1, max_power = 0, power = 0 }
+prepull(30, true)
+expect(not sap_said() and has("no sap: ") and has("on the way to"), "another of them on the rogue's way in: no Sap", table.concat(said, " | "))
+APART = nil
+-- 9. One above the rogue's level: no Sap.
+ROGUE, LEVEL = { x = -4, y = 0, level = 23 }, 24
+ROGUE.level = 23
+prepull(30, true)
+expect(not sap_said() and has("above the rogue's level"), "above the rogue's level: no Sap", table.concat(said, " | "))
+-- 10. Facing the rogue with no way round behind it: no Sap (22:35); with a way round, the Sap.
+ROGUE, FACING = { x = -4, y = 0 }, math.pi
+-- Partial only to the spots behind them (x past 24), not to them.
+PATH = function(x, y) if x > 24.2 then return { partial = true, length = 90 } end return { partial = false, length = math.sqrt(x * x + y * y) + 4 } end
+prepull(30, true)
+expect(not sap_said() and has("no sap: "), "facing the rogue, no way round: no Sap", table.concat(said, " | "))
+PATH = function(x, y) return { partial = false, length = math.sqrt(x * x + y * y) + 4 } end
+prepull(30, true)
+expect(sap_said(), "facing the rogue with a way round: the Sap", table.concat(said, " | "))
+FACING, PATH = 0, nil
+-- 11. The tank, 29 yards and more from them while the rogue goes in, moves
+--     to within 22 yards of the Sap point and beyond their reach.
+OFF = 8
+prepull(14, false)
+local spot = has("waiting near the sap at ")
+local sx, sy
+if spot then sx, sy = string.match(spot, "at (%-?[%d.]+) (%-?[%d.]+),") end
+sx, sy = tonumber(sx), tonumber(sy)
+local ok11 = sx ~= nil and moved ~= nil and moved.x ~= nil and math.abs(moved.x - sx) < 1 and math.abs(moved.y - sy) < 1
+if ok11 then
+  local tg
+  for i = 1, PACK do if string.find(sap_said() or "", "Defias Inmate " .. i .. "$") then tg = { x = 20 + OFF + i, y = i } end end
+  ok11 = tg ~= nil and math.sqrt((sx - (tg.x - 3.5)) ^ 2 + (sy - tg.y) ^ 2) <= 22.5
+  for i = 1, PACK do if math.sqrt((sx - (20 + OFF + i)) ^ 2 + (sy - i) ^ 2) < 20.5 then ok11 = false end end
+end
+expect(ok11, "the tank waits within 22 yards of the Sap point, beyond their reach", tostring(spot) .. " | moved " .. tostring(moved and moved.x) .. " | " .. table.concat(said, " | "))
+OFF = 0
+-- 12. The Sap fails and they turn on the rogue 23 yards off: the same tick
+--     the tank Taunts the first and walks to him; two on the rogue beside
+--     the tank, Taunt cooling: Challenging Shout.
+ROGUE, ON, KIT = { x = 20, y = 12 }, RG, { "Taunt", "Challenging Shout", "Charge" }
+prepull(24, false, true)
+expect(has("sap failed: to the rogue") and has("sap failed: Taunt on") and moved and moved.x and math.abs(moved.x - 20) < 1 and math.abs(moved.y - 12) < 1,
+       "a failed Sap: Taunt on the first on the rogue, and to him", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x))
+wb.cooldown = function(id) return id == 355 and 6 or 0 end
+local o = obs_of(50025, ME, 1, { in_combat = true, power = 0 })
+pack_of(o, true)
+for i = 1, PACK do o.units[i].x, o.units[i].y, o.units[i].distance = 2 + i, 0, 2 + i end
+for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+  o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                 x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
+end
+said, cast = {}, {}
+memory.camp_at = {}
+decide(o)
+local shouted = false
+for _, c in ipairs(cast) do if c == "Challenging Shout" then shouted = true end end
+expect(shouted and has("sap failed: Challenging Shout, "), "two and more on the rogue beside the tank, Taunt cooling: Challenging Shout",
+       table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+ROGUE, ON, KIT = nil, nil, nil
+
+-- 13. The rogue: in stealth before one that faces it, round by its side;
+--     behind one that faces away, straight to the spot behind it. After a
+--     failed Sap, back to the tank at once.
+local MOBG = "F130000600000022"
+local MOB_AT = 20
+local function rogue_tick(tick, facing, phase, mob_on, try)
+  base("Degbel", { auras = function(g) return g == RG and { { spell = 1784 } } or {} end })
+  memory.sap_try = try
+  memory.on_map, memory.arrived = 34, 0
+  memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {} }
+  local o = obs_of(tick, RG, 4, { in_combat = mob_on ~= nil, power = 100, power_type = 3 })
+  o.units[1] = { guid = MOBG, entry = 1702, name = "Defias Insurgent", hostile = true, dead = false, is_player = false, health = 1500, max_health = 1500,
+                 x = MOB_AT, y = 0, z = 0, distance = MOB_AT, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, level = 24, facing = facing,
+                 target = mob_on, targeting_me = mob_on == RG }
+  o.party[1] = { name = "Degdan", guid = ME, unit = 1, in_view = true, online = true, distance = 25, x = -25, y = 0, z = 0, health = 900, max_health = 900,
+                 power = 0, max_power = 100, power_type = 1, level = 25, dead = false }
+  memory.now = o.time
+  on_message("Degdan", string.format("st %s 34 -25.0 0.0 0.0 none -25.0 0.0 0.0 %s 0 0 0", phase, MOBG))
+  decide(o)
+  return o
+end
+rogue_tick(60000, math.pi, "sap")
+expect(has("sap: round behind") and moved and moved.x and math.abs(moved.x - 20) < 1 and math.abs(math.abs(moved.y) - 9) < 1,
+       "before its face: round by its side", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+rogue_tick(60000, 0, "sap")
+expect(moved and moved.x and math.abs(moved.x - 16.5) < 1 and math.abs(moved.y) < 1, "behind one that faces away: to the spot behind it",
+       tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+-- 14. Within Sap's reach (10 yards, no facing): no walk round, though it
+--     faces us (dga Gnomeregan 01:38-01:46, three failed with the rogue 4 to 8
+--     yards off). Five seconds of walking round at most.
+MOB_AT = 8
+rogue_tick(60000, math.pi, "sap")
+expect(not has("sap: round behind") and not (moved and moved.x and math.abs(math.abs(moved.y or 0) - 9) < 1), "8 yards off, facing us: no walk round",
+       table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+MOB_AT = 20
+rogue_tick(60020, math.pi, "sap", nil, { guid = MOBG, tick = 60000, round = 20 })
+expect(not (moved and moved.x and math.abs(math.abs(moved.y or 0) - 9) < 1), "after five seconds of walking round: no more of it",
+       tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+rogue_tick(60008, 0, "fight", RG, { guid = MOBG, tick = 60000, round = 3 })
+expect(has("sap failed: back to the tank") and moved and moved.guid == ME, "a failed Sap: the rogue back to the tank at once",
+       table.concat(said, " | ") .. " | " .. tostring(moved and moved.guid))
+-- 15. Another of them by the spot behind the target, facing it: no Sap (dga
+--     Gnomeregan 04:05-04:32: six of seven failed "rogue seen by" a packmate).
+ROGUE, APART = { x = 19, y = 40 }, { guid = "F130000600000032", entry = 1791, name = "Defias Watcher", hostile = true, dead = false, is_player = false,
+                                    health = 1500, max_health = 1500, x = 13, y = 2.5, z = 0, level = 24, unit_flags = 0, moving = false, power_type = 1,
+                                    max_power = 0, power = 0, facing = 0 }
+prepull(30, true)
+expect(not sap_said() and has("facing it"), "one of them by the spot behind it, facing it: no Sap, said", table.concat(said, " | "))
+-- Facing away from it: the Sap.
+APART.facing = math.pi
+prepull(30, true)
+expect(sap_said(), "the same one facing away: the Sap", table.concat(said, " | "))
+ROGUE, APART = nil, nil
+if bad > 0 then error("failed: " .. bad) end

@@ -167,7 +167,8 @@ pages every `wb` process shares.
   knows on runs over 70 yards with no enemy near, and gets off to fight.
 - **Routes a brain can see and steer.** `wb.path(x, y, z)` returns the planned
   waypoints and length without moving anyone (`nil, "planning"` while the
-  planner works). `wb.avoid({{x, y, radius}, ...})` makes every later route go
+  planner works); `wb.path_from(fx, fy, fz, x, y, z)` does the same from a
+  point of your choice. `wb.avoid({{x, y, radius}, ...})` makes every later route go
   round those circles where a way round exists. `wb.xp()` gives experience and
   what the next level takes. Each press records our facing, the direction to
   its target and the distance, when pressed and again when refused

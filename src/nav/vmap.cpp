@@ -322,6 +322,37 @@ struct Group {
   const uint8_t* triangles = nullptr;
   uint32_t triangle_count = 0;
   Bih mesh;
+  const uint8_t* liquid = nullptr;   // The room's LIQU chunk (WmoLiquid), empty for a dry room.
+  uint32_t liquid_size = 0;
+
+  // WmoLiquid::GetLiquidHeight: the surface over a point of the room, in the building's own space.
+  bool liquid_height(V3 p, float* height) const {
+    if (liquid_size < 24) return false;
+    uint32_t tiles_x = u32_at(liquid), tiles_y = u32_at(liquid + 4);
+    if (!tiles_x || !tiles_y || tiles_x > 4096 || tiles_y > 4096) return false;
+    size_t heights = size_t{tiles_x + 1} * (tiles_y + 1), flags = size_t{tiles_x} * tiles_y;
+    if (liquid_size < 24 + heights * 4 + flags) return false;
+    float corner_x = f32_at(liquid + 8), corner_y = f32_at(liquid + 12);
+    const float tile = 533.33333f / 128.0f;
+    float fx = (p.x - corner_x) / tile, fy = (p.y - corner_y) / tile;
+    if (!(fx >= 0) || !(fy >= 0)) return false;
+    uint32_t tx = static_cast<uint32_t>(fx), ty = static_cast<uint32_t>(fy);
+    if (tx >= tiles_x || ty >= tiles_y) return false;
+    const uint8_t* h = liquid + 24;
+    if ((h[heights * 4 + tx + size_t{ty} * tiles_x] & 0x0F) == 0x0F) return false;   // No liquid on this tile.
+    float dx = fx - static_cast<float>(tx), dy = fy - static_cast<float>(ty);
+    size_t row = tiles_x + 1;
+    auto at = [&](size_t i) { return f32_at(h + i * 4); };
+    float base = at(tx + ty * row);
+    if (dx > dy) {
+      float sx = at(tx + 1 + ty * row) - base, sy = at(tx + 1 + (ty + 1) * row) - at(tx + 1 + ty * row);
+      *height = base + dx * sx + dy * sy;
+    } else {
+      float sx = at(tx + 1 + (ty + 1) * row) - at(tx + (ty + 1) * row), sy = at(tx + (ty + 1) * row) - base;
+      *height = base + dx * sx + dy * sy;
+    }
+    return true;
+  }
 
   V3 vertex(uint32_t i) const {
     const uint8_t* p = vertices + size_t{i} * 12;
@@ -504,7 +535,9 @@ Model open_model(const std::string& path) {
       c.tag("MBIH");
       read_bih(c, &g.mesh);
       c.tag("LIQU");
-      c.take(c.u32());
+      uint32_t liquid = c.u32();
+      g.liquid = c.take(liquid);
+      g.liquid_size = c.ok ? liquid : 0;
     }
     c.tag("GBIH");
     read_bih(c, &m.tree);
@@ -775,6 +808,42 @@ Bodies load_bodies(const std::string& dbc_dir) {
 }
 
 }  // namespace
+
+bool building_liquid(const std::string& data_dir, uint32_t map, float x, float y, float z, float* level, float* floor) {
+  if (data_dir.empty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
+  Store& store = store_at(data_dir);
+  if (!store.vmaps) return false;
+  MapTree& tree = tree_of(store, map);
+  if (!tree.ok) return false;
+  if (tree.tiled) {
+    int tx, ty;
+    if (tile_of(x, y, &tx, &ty) && !tile_ready(store, map, tx, ty, &tree)) return false;
+  }
+  // StaticMapTree::GetLocationInfo, then ModelInstance::GetLiquidLevel on the room found. The point is
+  // raised first: a swimmer's feet can be under the room's floor line only by a rounding.
+  V3 pos{kMid - x, kMid - y, z};
+  float ground = -kInf;
+  bool wet = false;
+  bih_point(tree.tree, pos, [&](uint32_t entry) {
+    auto it = tree.buildings.find(entry);
+    if (it == tree.buildings.end()) return;
+    Instance& inst = it->second;
+    if (!inst.bound.contains(pos) || !model_of(store, inst)) return;
+    V3 p_model = inst.to_model(pos - inst.pos) * inst.inv_scale;
+    V3 down_model = inst.to_model(V3{0.0f, 0.0f, -1.0f});
+    float z_dist;
+    const Group* group = inst.model->locate(p_model, down_model, &z_dist);
+    if (!group) return;
+    float world_z = (inst.to_world(p_model + down_model * z_dist) * inst.scale + inst.pos).z;
+    if (ground >= world_z) return;
+    ground = world_z;
+    float height;
+    wet = group->liquid_height(p_model, &height);
+    if (wet) *level = (inst.to_world(V3{p_model.x, p_model.y, height}) * inst.scale + inst.pos).z;
+  });
+  if (wet) *floor = ground;
+  return wet;
+}
 
 bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t map, float x, float y, float z,
               bool* known, OutdoorsInfo* info) {

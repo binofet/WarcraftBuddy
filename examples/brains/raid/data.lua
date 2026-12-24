@@ -3,28 +3,57 @@
 local instances = include("dungeon/instances")
 local M = {}
 
--- The raid is the eight fives of dungeon/instances.lua, in the order of
+-- A raid is some of the fives of dungeon/instances.lua, in the order of
 -- `tanks`: the first tank leads and holds the boss; each tank's five follows.
-M.tanks = { "maldan", "vendan", "hoxdan", "gardan", "tibdan", "sevdan", "nordan", "paxdan" }
-M.leader = M.tanks[1]
-M.need = 35          -- fewer than this and the leader does not go in unless told
+-- Told to each member: "raid <key>". The two twenties are the forty in halves,
+-- each with four tanks and four healers. `place`: where it is bound, until it
+-- stands in another; `need`: with fewer the leader does not go in unless told.
+M.rosters = {
+  forty = { place = "mc", need = 35, tanks = { "maldan", "vendan", "hoxdan", "gardan", "tibdan", "sevdan", "nordan", "paxdan" } },
+  first = { place = "zg", need = 18, tanks = { "maldan", "vendan", "gardan", "paxdan" } },
+  second = { place = "aq", need = 18, tanks = { "tibdan", "hoxdan", "sevdan", "nordan" } },
+}
+local PRIESTS = { "malmir", "venmir", "tibmir", "sevmir" }
+local PALADINS = { "hoxmir", "normir", "paxdan" }   -- Kings on all; Might; Wisdom (raid/buffs.lua)
 
-M.members, M.role, M.fives = {}, {}, {}
-for i, tank in ipairs(M.tanks) do
-  local five = instances.party_of(tank)
-  M.fives[i] = five
-  for slot, name in ipairs(five or {}) do
-    M.members[#M.members + 1] = name
-    M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
-  end
+M.tanks, M.members, M.role, M.fives, M.priests, M.paladins, M.healers = {}, {}, {}, {}, {}, {}, {}
+M.everyone = {}      -- all of every roster, by name
+for _, roster in pairs(M.rosters) do
+  for _, tank in ipairs(roster.tanks) do for _, name in ipairs(instances.party_of(tank) or {}) do M.everyone[name] = true end end
 end
-M.paladins = { "hoxmir", "normir", "paxdan" }   -- Kings on all; Might; Wisdom (raid/buffs.lua)
-M.healers = {}
-for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end
+local function fill(list, from)
+  for k in pairs(list) do list[k] = nil end
+  for _, v in ipairs(from) do list[#list + 1] = v end
+end
+-- Who is in the roster of that name? The tables stay the same ones: others hold them.
+function M.take(key)
+  local roster = M.rosters[key]
+  if not roster then return false end
+  local members, priests, paladins, healers = {}, {}, {}, {}
+  for k in pairs(M.role) do M.role[k] = nil end
+  for k in pairs(M.fives) do M.fives[k] = nil end
+  for i, tank in ipairs(roster.tanks) do
+    local five = instances.party_of(tank)
+    M.fives[i] = five
+    for slot, name in ipairs(five or {}) do
+      members[#members + 1] = name
+      M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
+      if slot == 2 then healers[#healers + 1] = name end
+    end
+  end
+  for _, name in ipairs(PRIESTS) do if M.role[name] then priests[#priests + 1] = name end end
+  for _, name in ipairs(PALADINS) do if M.role[name] then paladins[#paladins + 1] = name end end
+  fill(M.tanks, roster.tanks) fill(M.members, members) fill(M.priests, priests) fill(M.paladins, paladins) fill(M.healers, healers)
+  M.roster, M.leader, M.need, M.place = key, roster.tanks[1], roster.need, roster.place
+  return true
+end
+M.take("forty")
 
 -- Those that stand up again unless the whole pack falls within about ten
 -- seconds: worn down evenly, the healthiest first (Core Hound, five a pack).
-M.together = { [11671] = true }
+-- High Priest Thekal and his two zealots: each stands up again after ten seconds
+-- while another lives.
+M.together = { [11671] = true, [14509] = true, [11347] = true, [11348] = true }
 
 -- Taken off before any healing: Impending Doom, two thousand after ten seconds
 -- (five fell to it together ten seconds after Lucifron was dead).
@@ -38,10 +67,22 @@ M.deadly = { [19702] = true, [19716] = true, [19713] = true, [19659] = true }
 M.strip = { [19714] = true }
 
 -- On us while we stand where it burns: out at once, no second look.
-M.ground = { ["Rain of Fire"] = true }
+M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true, ["Poison Cloud"] = true }
+
+-- He watches whoever has this (Bloodlord Mandokir's Threatening Gaze).
+M.watched = { [24314] = true }
+
+-- On one of us, and it is to stay: Poisonous Blood, or Hakkar drinks and is healed.
+-- And Delusions of Jin'do: only who has it sees his shades, and can kill them.
+M.keep = { [24321] = true, [24306] = true }
+M.sons = { [11357] = true }            -- kept by a tank until it is time (raid/blood.lua)
+M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Jin'do)
 
 -- On one of us, and it bursts among all near (Living Bomb): away from the rest.
-M.bomb = { [20475] = true }
+-- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
+-- A number: carried away only when so many seconds are left. Vaelastrasz's burns
+-- for twenty and doubles what its bearer does, and he is a race.
+M.bomb = { [20475] = true, [18173] = 7, [23620] = 7 }
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
@@ -49,29 +90,42 @@ M.burst = { [19695] = 24, [20478] = 30 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
-M.calmed = { [19451] = true }
+-- Flamegor's and Chromaggus' are called so too (23342, 23128).
+M.calmed = { [19451] = true, [23342] = true, [23128] = true }
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
-M.first = { [11663] = true }
+-- And Death Talon Hatchers: left for last among 74 whelps, their Flamestrike
+-- burned 30 of the raid to death in 50 seconds (19:08).
+-- Jin'do's Powerful Healing Ward and Brain Wash Totem; the larva that eats whom Ayamiss paralysed.
+-- These two look at nobody, so no count of who fights us had them: eight totems and
+-- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
+M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
+M.first = { [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
 -- Casts that are always broken, whoever is fought: the priests about Sulfuron
 -- heal each other. And who breaks one: spell, from how far.
-M.broken = { ["Dark Mending"] = true }
+-- Drain Life: a Blood Drinker mends 4,200 a second of it, a quarter of its health (Zul'Gurub).
+M.broken = { ["Dark Mending"] = true, ["Great Heal"] = true, ["Drain Life"] = true }     -- the second: Jeklik, and Thekal's zealot
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
-             [8] = { { "Counterspell", 29 } } }
+             [8] = { { "Counterspell", 29 } }, [2] = { { "Hammer of Justice", 9 } } }
 
 -- Held by a tank and let be while their master lives (Core Rager).
 -- `aside`: how far from where their master is fought they are held.
 M.aside = 40      -- his Trust reaches 30 (20553)
 -- What piles up on a boss's tank, and at how many another takes him.
-M.swap = { ["Magma Splash"] = 5 }
+-- Kurinnaxx' Mortal Wound: less and less healing, a new one every eight to ten seconds.
+-- Shadow of Ebonroc: every blow at who has it heals him, eight seconds.
+M.swap = { ["Magma Splash"] = 5, ["Shadow of Ebonroc"] = 1, ["Burning Adrenaline"] = 1, ["Mortal Wound"] = 4 }
 M.leave = { [11672] = true }
 
 -- These burst as they die (Firesworn): one at a time, no rain on them all.
 M.apart = { [12099] = true }
+
+-- These left a tank rooted as they died (Gurubashi Berserker): said in the log.
+M.binds = { [11352] = true }
 
 -- Fire does nothing to these (Flame Imp, Firesworn).
 M.fireproof = { [12143] = true, [11669] = true, [12099] = true }
@@ -80,13 +134,17 @@ M.fireproof = { [12143] = true, [11669] = true, [12099] = true }
 -- when a big fire pack or a fire boss is on us.
 M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
 M.fire_potion = 13457
+-- And where nothing burns (no fire aura in M.instances), in its place: stamina.
+M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 
 -- A stop's marks: `clear`, so many yards short of him we stand and kill what
 -- walks by or stands about before going in, but what is within `own` yards of
--- him (40 unless told), which comes with him; `roams`, he walks about: taken
+-- him (40 unless told), which comes with him; `before`, where his tank waits for the others to be in place; `roams`, he walks about: taken
 -- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
+-- A voice, not an enemy (Nefarian's Troops); the trolls in Jin'do's pit, back every twenty seconds.
+M.never = { [14459] = true, [14826] = true }
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -150,6 +208,143 @@ M.instances = {
         x = 848.9, y = -812.9, z = -229.6 },
       -- What Majordomo leaves, where he was fought: opened by the leader, rolled for as any loot.
       { boss = -1, chest = true, name = "the Cache of the Firelord", x = 764.3, y = -1191.3, z = -119 },
+    },
+  },
+  bwl = {
+    name = "Blackwing Lair", map = 469,
+    -- The hall before Broodlord burns, he does and the three after him: two, should one fall.
+    aura = { hoxmir = "Fire Resistance Aura", normir = "Fire Resistance Aura" },
+    -- No way in on foot yet: nobody outside is sent anywhere. The place where one
+    -- comes in (-7673 -1107) is also the way out: nobody gathers there (15:42).
+    out = { x = -7673.0, y = -1107.0 },
+    outside = { map = -1, door = { x = 0, y = 0, z = 0 }, meet = { x = 0, y = 0, z = 0 } },
+    arrive = { x = -7640.0, y = -1080.0, z = 408.7 },
+    -- Set down here instead once the way up is clear: each gathers at the nearer of the two.
+    -- Fifty yards behind the ramp, round the corner: a Hatcher walks down to its
+    -- top, and four times it found us there drinking (00:50, 01:07, 01:29, 01:31).
+    arrive_too = { x = -7540.0, y = -953.0, z = 428.2 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
+    stops = {
+      -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
+      -- while mages, warriors and dragonkin come in from eight places; then he.
+      { boss = 12435, name = "Razorgore the Untamed", still = true, x = -7613.1, y = -1026.5, z = 413.9, orb = {
+          at = { x = -7615.0, y = -1027.0, z = 413.9 },
+          -- The eggs gone, he is held down in the hall, thirty yards from those who heal and shoot (his stomp).
+          tank = { x = -7590.0, y = -1052.0, z = 408.7 }, back = { x = -7613.1, y = -1026.5, z = 413.9 },
+          -- No pets: a hand with one gets no answer. Two take turns, the others stand in.
+          hands = { "maltok", "vensyn", "garsyn", "tibbel", "norbel", "ventok", "sevbel", "hoxsyn", "tibsyn" },
+          keepers = { "vendan", "hoxdan", "gardan", "tibdan", "paxdan" },
+          guards = { [12557] = true, [14456] = true },
+          eggs = {
+            { -7549.5, -1070.0, 408.5 }, { -7554.4, -1061.5, 408.5 }, { -7563.1, -1088.7, 413.4 }, { -7564.9, -1058.9, 408.5 }, { -7566.0, -1045.9, 408.5 },
+            { -7568.3, -1097.7, 413.4 }, { -7568.6, -1086.6, 413.4 }, { -7569.4, -1079.7, 413.4 }, { -7572.5, -1095.0, 413.4 }, { -7576.9, -1083.7, 413.4 },
+            { -7577.8, -1036.0, 408.5 }, { -7578.6, -1089.9, 413.4 }, { -7579.5, -1051.5, 408.2 }, { -7580.8, -1067.3, 408.5 }, { -7584.7, -1075.8, 408.5 },
+            { -7586.4, -1024.4, 408.5 }, { -7588.8, -1053.8, 408.2 }, { -7592.4, -1010.8, 408.5 }, { -7592.4, -1035.7, 408.2 }, { -7594.4, -1102.9, 408.5 },
+            { -7597.5, -1094.5, 408.5 }, { -7599.0, -1044.8, 408.2 }, { -7601.1, -1077.1, 408.2 }, { -7604.4, -1060.2, 408.2 }, { -7609.9, -1035.1, 408.5 },
+            { -7611.6, -1020.3, 413.4 }, { -7618.1, -1069.3, 408.5 }, { -7619.8, -1058.9, 408.5 }, { -7626.7, -1011.7, 413.4 }, { -7628.3, -1044.6, 408.5 },
+          } } },
+      -- Lies there at 30% of his health and is spoken to: a minute of speech, then
+      -- he goes for whoever spoke. A race: Burning Adrenaline on one of us every
+      -- 15 seconds, two with mana and then his tank (M.bomb).
+      { boss = 13020, name = "Vaelastrasz the Corrupt", talk = 13020, x = -7498.0, y = -1016.0, z = 408.7,
+        -- His breath took seventeen at once (16:35), and no taunt holds him: all but his tank wait on his
+        -- flank before he is pulled (raid.lua, `staged`). His tank sets out from `from` and holds him where
+        -- they meet: walked back with him unstruck, and he went for the first who healed (17:06).
+        from = { x = -7526.0, y = -1012.0, z = 408.8 }, stand = { x = -7497.0, y = -1015.0, z = 408.7 }, wait = { x = -7494.0, y = -983.0, z = 408.8 },
+        -- The other tanks strike from the side away from the raid: he turns to one of them the moment the
+        -- first is dead, and his next breath took eighteen (17:26). That one goes to the first one's place: his
+        -- tail then points past the raid, not at it.
+        -- Two posts, by turns: seven on one spot shared every breath and Cleave, and all fell in thirty seconds (17:41).
+        flank = { x = -7490.0, y = -1027.0, z = 408.8 }, flank2 = { x = -7503.0, y = -1024.0, z = 408.8 },
+        -- Whoever burns goes here at once, behind him and well off everyone, and fights on from there:
+        -- they die of it sooner than its twenty seconds, and nine died of one (17:20).
+        -- The next one burns before the last is dead, and the one's end was the other's (17:32): two places.
+        burn = { x = -7470.0, y = -1000.0, z = 408.8 }, burn2 = { x = -7466.0, y = -1028.0, z = 408.8 },
+        -- His first Cleave comes ten seconds after he is met, just as the blades ran past his tank: three dead of
+        -- it in each of three tries. They come after it.
+        blades = 22 },
+      -- A place on the way: the two packs on the ramp are fought before the hall of whelps and devices.
+      { boss = -2, name = "the top of the ramp", x = -7540.0, y = -953.0, z = 428.2 },
+      -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
+      -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
+      { boss = 12017, name = "Broodlord Lashlayer", x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
+          -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
+          small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
+        -- What slows all who walk there; a rogue switches one off for half a minute to two.
+        device = 179784, wide = 23, edge = 27, passer = 11983,
+        -- His tank has the room's north-west corner at its back (he throws it off, and half his anger is gone
+        -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
+        -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his
+        -- Blast Wave (20 yards all round, 2700 to each: thirty stood in it, 20:00). No taunt takes him; until all are there nobody goes to him.
+        before = { x = -7593.0, y = -1056.0, z = 449.3 }, stand = { x = -7582.0, y = -1041.0, z = 449.3 }, wait = { x = -7590.0, y = -1076.0, z = 449.3 } },
+    },
+  },
+  -- The two for twenty. Places are the spawn points, what the bosses do is from
+  -- the public AzerothCore scripts: nobody has stood here yet. What a boss needs
+  -- that this policy cannot do is said at his stop as "NOT BUILT".
+  zg = {
+    name = "Zul'Gurub", map = 309, aura = {},
+    outside = { map = 0, door = { x = -11915.8, y = -1236.4, z = 96.2 }, meet = { x = -11916.3, y = -1208.4, z = 92.3 } },
+    -- Where one comes in is ten yards from the way out: gathered eighteen yards further in.
+    arrive = { x = -11916.5, y = -1248.5, z = 92.5 }, exit = { x = -11917.0, y = -1221.0, z = 97.6 },
+    stops = {
+      -- Each of the five priests dead takes a strength from Hakkar.
+      -- Four cobras by him. His Holy Wrath (23979) springs from his tank to the next, up to fifty, each
+      -- 1.3 times the last: thirteen who healed and shot stood fourteen yards behind and died of one (08:08).
+      -- So they stand off from the first (`packed`: so far behind where he is brought, his cobras up or not).
+      -- At half he is a snake: all anger forgotten, and a cloud of poison where he stands, ten seconds.
+      { boss = 14507, name = "High Priest Venoxis", wide = 24, packed = 26, stays = true, cloud = { yards = 8, ticks = 44 }, x = -12029.8, y = -1707.9, z = 39.4 },
+      -- Flies first, six bats every half minute; at half she lands, all anger forgotten: fear, and a
+      -- heal every 25 seconds, broken (M.broken).
+      { boss = 14517, name = "High Priestess Jeklik", fears = true, x = -12291.9, y = -1380.1, z = 144.9 },
+      -- A minute as a troll, a minute as a spider: her webs take her tank's anger away and she charges one with mana.
+      { boss = 14510, name = "High Priestess Mar'li", x = -12326.5, y = -1577.1, z = 133.6 },
+      -- Bloodlord Mandokir comes down when this one is dead, and not before.
+      { boss = 11391, name = "the Vilebranch Speaker", x = -12196.3, y = -1948.4, z = 130.4 },
+      -- Watches one of us: M.watched.
+      { boss = 11382, name = "Bloodlord Mandokir", x = -12196.3, y = -1948.4, z = 130.4 },
+      { boss = 14509, name = "High Priest Thekal", x = -11700.8, y = -1998.9, z = 62.4 },
+      -- Only once the Gong of Bethekk is struck. Her Mark calls panthers to whoever has it.
+      -- Prowlers (15101) come every six seconds without end, fifteen a side: she first, they when four
+      -- and more are up. At 30 seconds she vanishes for nearly a minute; they keep coming.
+      { boss = 14515, strike = 180526, small = { [15101] = true }, name = "High Priestess Arlokk", x = -11569.2, y = -1627.9, z = 41.3 },
+      -- Not needed for Hakkar. Shades that only the bewitched see: that one kills them (M.seen_alone).
+      -- Who stands about comes first: nine of them, 99 yards off, joined in when he was fought by the pit (24 Dec).
+      { boss = 11380, clear = 75, own = 25, small = { [14986] = true }, name = "Jin'do the Hexxer", x = -11515.8, y = -1275.5, z = 79.7 },
+      -- Every 90 seconds he drinks from up to twenty of us, and is healed by all who do not carry
+      -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two
+      -- are back after a minute. One is fetched and killed among us in time (raid/blood.lua).
+      { boss = 14834, name = "Hakkar", blood = { every = 90, son = 11357, cloud = 14989, aura = 24321, fetchers = { "malbel", "paxsyn" },
+          -- Only the eastern one: the raid comes up that way and clears it. (The other: -11836 -1597 40.8.)
+          posts = { { x = -11740.1, y = -1587.8, z = 40.8 } } },
+        -- Below 52 he goes home whole: held on his platform, flat for 36 yards about him (53 to 55), and never led down the ramps.
+        -- The pack at the head of the western ramp walks across his platform: it came into the fight at
+        -- 80 seconds and killed two tanks (24 Dec 11:58). Along the southern edge to it, before him.
+        clear = 60, own = 14, sweep = { x = -11812.0, y = -1688.0, z = 53.2 },
+        stand = { x = -11781.0, y = -1667.0, z = 53.1 }, wait = { x = -11774.0, y = -1683.0, z = 53.0 }, x = -11787.4, y = -1649.3, z = 54.1 },
+    },
+  },
+  aq = {
+    name = "Ruins of Ahn'Qiraj", map = 509, aura = {},
+    outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8393.0, y = 1490.0, z = 31.8 } },
+    arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
+    stops = {
+      -- Sand traps under one of us, five seconds before they burst. Enraged from 30%.
+      { boss = 15348, name = "Kurinnaxx", still = true, x = -8822.2, y = 1625.8, z = 19.8 },
+      -- Seven officers with their men, one lot after another, then he. They begin when Lieutenant
+      -- General Andorov (15471), who comes once Kurinnaxx is dead, is spoken to. NOT BUILT: speaking to
+      -- him. His Thundercrash takes half of everyone's health, and all anger is forgotten.
+      { boss = 15341, name = "General Rajaxx", x = -9129.7, y = 1602.5, z = 26.5 },
+      -- Drinks our mana; when his is full, he bursts. Stone after 90 seconds, with three Mana Fiends:
+      -- they dead, he wakes. NOT BUILT: draining him.
+      { boss = 15340, name = "Moam", still = true, x = -8845.5, y = 2260.1, z = 21.5 },
+      -- Runs after one of us, faster and faster. An egg (15514) broken beside him takes 7% of his
+      -- health, until 20%. NOT BUILT: leading him to the eggs. As he is he cannot be fought in earnest.
+      { boss = 15370, name = "Buru the Gorger", x = -9236.0, y = 1234.1, z = -63.7 },
+      -- In the air until 70%: only bows and spells reach. Then all anger is forgotten.
+      { boss = 15369, name = "Ayamiss the Hunter", x = -9719.6, y = 1514.8, z = 27.6 },
+      -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
+      -- wears off. NOT BUILT: the crystals.
+      { boss = 15339, name = "Ossirian the Unscarred", x = -9502.8, y = 2042.7, z = 105.3 },
     },
   },
 }

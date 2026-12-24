@@ -1,0 +1,289 @@
+-- Units that bring others into a fight (dga Gnomeregan fight 29, 2026-12-24
+-- 00:32-00:34: the Mobile Alert System 50 yards off summoned a pair every ten
+-- seconds for two minutes, nobody went to it, a wipe). Killed first, gone to
+-- when it stays back, never put to sleep, stopped when it calls; learned from
+-- a late joiner that appears beside one, or after a summoning cast.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, cast, moved = {}, nil, {}, nil
+local none = function() end
+local SPELLS = { [355] = "Taunt", [72] = "Shield Bash", [9999] = "Summon Helper", [133] = "Fireball", [118] = "Polymorph" }
+local EFFECTS = { [9999] = { 28, 0, 0 } }
+local BOOK = { { id = 355, name = "Taunt", level = 10, passive = false }, { id = 72, name = "Shield Bash", level = 12, passive = false } }
+local function base(extra)
+  said, cast, moved = {}, {}, nil
+  local t = {
+    name = "Degdan",
+    log = function(s) said[#said + 1] = s end,
+    keep = function(k) kept = k return true end, kept = function() return kept end,
+    spellbook = function() return BOOK end, spell_count = function() return #BOOK end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = 7, rank = 1 } end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    move_to = function(x, y) moved = { x = x, y = y } return true end, approach = function() return true end,
+    tell = function() end, use_item = function() end,
+    cast = function(id, g) cast[#cast + 1] = (SPELLS[id] or id) .. "@" .. tostring(g) end,
+    path = function() return { length = 10, points = 2 } end, sight = function() return true end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = id == 72 and 5 or 30, range_min = 0,
+                              range_friend = 0, effects = EFFECTS[id] or { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+  }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  wb = setmetatable(t, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance gnomer")
+  memory.woke, memory.inside = "used", true
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local ME = "0000000000000300"
+local function foe(guid, entry, name, x, y, extra)
+  local u = { guid = guid, entry = entry, name = name, hostile = true, dead = false, health = 900, max_health = 900, x = x, y = y, z = 0,
+              distance = math.sqrt(x * x + y * y), target = ME, in_combat = true, level = 28, unit_flags = 0, npc_flags = 0, dynamic_flags = 0,
+              faction = 16, power = 0, max_power = 0, power_type = 1, moving = false, casting_spell = 0, cast_remaining = 0 }
+  for k, v in pairs(extra or {}) do u[k] = v end
+  return u
+end
+-- The leader in a fight under way `secs` seconds, at 0 0, the anchor beside him.
+local function fight(units, secs, mem)
+  memory.phase, memory.stop, memory.since = "fight", 1, 39000
+  memory.on_map, memory.arrived = 90, 0
+  memory.run = { n = 16, at = 1, last_fight = 0, pulls = 29, down = {} }
+  memory.plan, memory.anchor, memory.expect = "hold", { x = 0, y = 0, z = 0 }, 2
+  memory.fighting, memory.fought, memory.seen = 10000 - secs, {}, {}
+  for _, u in ipairs(units) do
+    if not (mem and mem.late == u.guid) then memory.fought[u.guid] = true end
+    memory.seen[u.guid] = { x = u.x, y = u.y, z = 0, far = 0, tick = 39999 }
+    memory.call_still = memory.call_still or {}
+    memory.call_still[u.guid] = u.moving and 0 or 12
+  end
+  for k, v in pairs(mem or {}) do if k ~= "late" then memory[k] = v end end
+  local o = { tick = 40000, time = 10000, guid = ME, map = 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
+              power_type = 1, base_mana = 0, level = 28, class = 1, money = 10000, free_slots = 20, items = {}, units = units, party = {}, errands = {},
+              presses = {}, auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+  local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+  for i, n in ipairs(names) do
+    o.party[i] = { name = n, guid = string.format("%016x", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 6,
+                   x = -6, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 28, dead = false }
+  end
+  memory.now = o.time
+  decide(o)
+  return o
+end
+local BOT = "f1300007ac000001"
+local NEAR = "f1300007ac000002"
+
+-- 1. The alarm bot 50 yards off and a Leprous Defender at 4, the fight 5 s
+--    on: the bot is the target, the leader goes to it and says so.
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) }, 5)
+expect(memory.target == BOT, "the alarm bot 50 yards off is the target, not the Defender at 4", memory.target)
+expect(has("caller staying back: going to Mobile Alert System, 50 yards") and moved and moved.x > 20, "going to it, and said", table.concat(said, " | "))
+expect(memory.anchor and memory.anchor.x == 40 and memory.plan == "hold", "the party's anchor moves to it", memory.anchor and memory.anchor.x)
+-- 1c. The bot among others not in the fight (dga Gnomeregan 09:55: a
+--     Mobile Alert System 42 yards off among the Leprous ones; fifteen joined,
+--     four died): not gone to, said; we hold.
+base()
+local IDLE = "f1300007ac000003"
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
+expect(not has("caller staying back: going to") and has("caller staying back among 1 not in the fight: not going to Mobile Alert System"),
+       "the bot among others not in the fight: not gone to, said", table.concat(said, " | "))
+expect(not (memory.anchor and memory.anchor.x == 40), "the anchor stays", memory.anchor and memory.anchor.x)
+-- 1d. The same, the fight 12 s on: one that summons is gone to after all
+--     (dga Gnomeregan 13:16-13:18: held 77 s, a Leprous pair every ~10 s, a wipe).
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 13, { late = IDLE })
+expect(has("Mobile Alert System summons while it lives: going to it") and memory.target == BOT,
+       "a summoner among others, the fight 12 s on: gone to", table.concat(said, " | "))
+-- 1e. Held among others (one that calls for help, not a summoner): round a corner on our way in, out of its sight
+--     (dga Gnomeregan 13:16:51-13:17:59: Leprous Defenders shot from 25-32
+--     yards for 77 s while we held in their sight; Thrall).
+base({ sight = function(x, y) if type(x) == "number" and x < -15 then return false end return true end })
+memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Acolyte", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
+expect(has("holding out of Scarshield Acolyte's sight: round a corner 20 yards back") and memory.anchor and memory.anchor.x == -20,
+       "held among others: the anchor round a corner, out of its sight", table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 1f. Then what it called is down, one other left in the fight: all go for it.
+local J1, J2 = "f1300007ac000021", "f1300007ac000022"
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(J1, 6223, "Leprous Defender", 6, 2), foe(J2, 7603, "Leprous Assistant", 5, -2),
+        foe(BOT, 9045, "Scarshield Acolyte", 40, 30), foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) },
+      5, { late = IDLE })
+expect(memory.caller_corner == BOT and not has("going to it"), "held while what it called fights", table.concat(said, " | "))
+said = {}
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Acolyte", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 6,
+      { late = IDLE, caller_corner = BOT, caller_held = BOT, caller_peak = 4 })
+expect(has("what it called is down, 1 other in the fight: going to it") and memory.target == BOT,
+       "what it called down, one other left: all go for it", table.concat(said, " | "))
+-- 1e2. A summoner among others: no corner, it is gone to after 12 s (Thrall 13:28).
+base({ sight = function(x, y) if type(x) == "number" and x < -15 then return false end return true end })
+memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
+expect(not has("holding out of") and not (memory.anchor and memory.anchor.x == -20), "a summoner among others: no corner",
+       table.concat(said, " | "))
+-- 1g. Any one that shoots and does not come, 28 yards off: the leash falls
+--     back round a corner, not 18 yards in its sight (Thrall, 13:25).
+local SHOOTER = "f1300007ac000031"
+base({ sight = function(x, y) if type(x) == "number" and x < -15 then return false end return true end })
+memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
+fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous Defender", 34, 6, { target = "0000000000000000", in_combat = false }) }, 20,
+      { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
+expect(has("falling back round a corner") and memory.anchor and memory.anchor.x == -20,
+       "one that shoots and does not come: falling back round a corner", table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 1e3. Two places asked: the corner is out of the caller's sight, not
+--      ours (a crumb we cannot see but it can is passed by).
+local asked2 = {}
+base({ sight = function(x, y, z, x2, y2, z2)
+  if x2 then asked2[#asked2 + 1] = x2 return not (x <= -30) end
+  return not (x < -15)
+end })
+memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Acolyte", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
+expect(asked2[1] == 40 and memory.anchor and memory.anchor.x == -30, "two places asked: the corner out of the caller's sight",
+       table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 1h. Our trail ends with the walk out to the pull: falling back along it
+--     would lead toward them. Not taken (dga Gnomeregan 14:06:37).
+base({ sight = function() return true end })
+memory.trail = { { x = 30, y = 0, z = 0 }, { x = 20, y = 0, z = 0 }, { x = 10, y = 0, z = 0 } }
+fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous Defender", 34, 6, { target = "0000000000000000", in_combat = false }) }, 20,
+      { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
+expect(not has("falling back") and memory.anchor and memory.anchor.x == 0, "the trail back leads toward them: not fallen back along it",
+       table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 2. A caller on the move toward us is not gone to; one that patrolled before
+--    (far 30 from where first seen) and stands now is (dga, 01:12).
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30, { moving = true }) }, 5)
+expect(not has("caller staying back"), "a caller walking: not gone to", table.concat(said, " | "))
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) }, 5)
+memory.seen[BOT].far = 30
+said, moved = {}, nil
+memory.caller_went = nil
+memory.call_still = { [BOT] = 12 }
+decide({ tick = 40001, time = 10000.25, guid = ME, map = 90, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 40, max_power = 100,
+         power_type = 1, base_mana = 0, level = 28, class = 1, money = 10000, free_slots = 20, items = {}, party = {}, errands = {}, presses = {}, auras = {},
+         objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false,
+         units = { foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30) } })
+expect(has("caller staying back: going to Mobile Alert System"), "patrolled before, standing now: gone to", table.concat(said, " | "))
+-- 3. A late joiner first seen 4 yards from a unit of the fight that no list
+--    knows: that one is learned, for the run and kept across restarts.
+base()
+kept = { assigned = "gnomer" }
+local X, J = "f1300007ac000010", "f1300007ac000011"
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, caller_seen = { ["callers:5555"] = { n = 1, fight = -1 } } })
+expect(has("learned caller: Gnome Shouter (entry 5555): Gnome Helper came beside it"), "learned from a joiner beside it", table.concat(said, " | "))
+expect(memory.run.callers and memory.run.callers[5555] and kept.callers and kept.callers["5555"] == "Gnome Shouter" and kept.assigned == "gnomer",
+       "kept for the run and across restarts, the rest of the kept file left", kept.callers and kept.callers["5555"])
+expect(has("first joiner after 15 s; callers in the fight: Gnome Shouter at 100% health, 30 yards"), "the first joiner tells the callers' health", table.concat(said, " | "))
+-- 3e. Seen once: not learned, said; seen again in another fight: learned
+--     (Thrall, 2026-12-24, after a third false caller).
+base()
+kept = { assigned = "gnomer" }
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J })
+expect(not has("learned caller") and has("caller seen once: Gnome Shouter (entry 5555)") and not (kept.callers and kept.callers["5555"]),
+       "seen once: not learned, said", table.concat(said, " | "))
+local once = memory.caller_seen
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, caller_seen = once })
+expect(not has("learned caller"), "the same fight again: still once", table.concat(said, " | "))
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 25, { late = J, caller_seen = once })
+expect(has("learned caller: Gnome Shouter (entry 5555)") and kept.callers and kept.callers["5555"], "seen in another fight: learned", table.concat(said, " | "))
+fight({ foe(X, 5555, "Gnome Shouter", 30, 0), foe(J, 5556, "Gnome Helper", 33, 3) }, 15, { late = J, caller_seen = { ["callers:5555"] = "x" } })
+expect(true, "a sighting of another shape: no error")
+-- 3b. Two of the fight within 8 yards of where it appeared (a melee pile):
+--     ambiguous, nothing learned, said (dgh SFK 02:01: Ragetooth learned for
+--     the Lupine Horror's Delusions).
+base()
+local K = kept
+kept = { assigned = "sfk" }
+local Y = "f1300007ac000012"
+fight({ foe(X, 5559, "Shadowfang Ragetooth", 2, 0), foe(Y, 5560, "Lupine Horror", 3, 1), foe(J, 5097, "Lupine Delusion", 2, 2) }, 15, { late = J })
+expect(not has("learned caller") and has("caller not learned: Lupine Delusion came beside 2 of the fight") and not (kept.callers and kept.callers["5559"]),
+       "beside two of the fight: not learned, said", table.concat(said, " | "))
+-- 3d. One of its own kind beside it: a packmate, not called (dga
+--     Gnomeregan 02:45: an Irradiated Pillager learned for another).
+base()
+kept = { assigned = "gnomer" }
+fight({ foe(X, 6329, "Irradiated Pillager", 20, 0), foe(J, 6329, "Irradiated Pillager", 22, 3) }, 15, { late = J })
+expect(not has("learned caller") and not (kept.callers and kept.callers["6329"]), "one of its own kind beside it: not learned",
+       table.concat(said, " | "))
+kept = K
+-- 3c. "forget caller <entry>": out of the run and the kept file.
+base()
+memory.run = { callers = { [5555] = "Gnome Shouter" } }
+on_input("forget caller 5555")
+expect(not memory.run.callers[5555] and kept.callers and kept.callers["5555"] == nil and kept.assigned == "gnomer", "forget caller: gone from both, the rest kept",
+       tostring(kept.callers and kept.callers["5555"]))
+kept.callers = { ["5555"] = "Gnome Shouter" }
+-- 4. Learned and kept: after a restart (memory empty) it is a caller still.
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 5555, "Gnome Shouter", 20, 20, { moving = false }) }, 5)
+expect(memory.target == X, "a kept caller is the target after a restart", memory.target)
+-- 5. A joiner first seen far from everyone, 10 s after a summoning cast: the
+--    caster is learned. 30 s after it: nothing learned.
+base()
+kept = nil
+fight({ foe(X, 5557, "Gnome Caster", 6, 0), foe(J, 5556, "Gnome Helper", 40, 30) }, 15,
+      { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "cast Summon Helper" } }, caller_seen = { ["callers:5557"] = { n = 1, fight = -1 } } })
+expect(has("learned caller: Gnome Caster (entry 5557): Gnome Helper cast Summon Helper"), "learned from a summoning cast 10 s before", table.concat(said, " | "))
+base()
+kept = nil
+fight({ foe(X, 5557, "Gnome Caster", 6, 0), foe(J, 5556, "Gnome Helper", 40, 30) }, 15,
+      { late = J, call_marks = { [X] = { tick = 40000 - 120, how = "cast Summon Helper" } } })
+expect(not has("learned caller"), "30 s before: nothing learned", table.concat(said, " | "))
+-- 5b. Learned from a run off at low health: one that flees for help, kept
+--     apart; not gone to where it stands after (dga Gnomeregan 02:57, the
+--     tank 23 yards off to an Irradiated Pillager).
+base()
+kept = { assigned = "gnomer" }
+fight({ foe(X, 6329, "Irradiated Pillager", 6, 0), foe(J, 6211, "Caverndeep Reaver", 40, 30) }, 15,
+      { late = J, call_marks = { [X] = { tick = 40000 - 40, how = "ran off at low health" } }, caller_seen = { ["fleers:6329"] = { n = 1, fight = -1 } } })
+expect(has("learned caller: Irradiated Pillager (entry 6329): Caverndeep Reaver ran off at low health") and kept.fleers and kept.fleers["6329"] and
+       not (kept.callers and kept.callers["6329"]), "learned from a flight: kept as one that flees", table.concat(said, " | "))
+base()
+kept = { assigned = "gnomer", fleers = { ["6329"] = "Irradiated Pillager" } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 6329, "Irradiated Pillager", 20, 15) }, 5)
+expect(not has("caller staying back"), "one that flees, standing 25 yards off: not gone to", table.concat(said, " | "))
+on_input("forget caller 6329")
+expect(not kept.fleers["6329"], "forget caller takes it out of the fleers too", tostring(kept.fleers["6329"]))
+-- 6. A summoning cast is marked when seen; a Fireball is not.
+base()
+kept = nil
+fight({ foe(X, 5557, "Gnome Caster", 6, 0, { casting_spell = 9999, cast_remaining = 2 }), foe(NEAR, 5558, "Gnome Mage", 5, 2, { casting_spell = 133, cast_remaining = 2 }) }, 5)
+expect(memory.call_marks and memory.call_marks[X] and not memory.call_marks[NEAR], "a summoning marked, a Fireball not", memory.call_marks and tostring(memory.call_marks[NEAR]))
+-- 7. A known caller casting in reach: Shield Bash on it.
+base()
+kept = { callers = { ["5555"] = "Gnome Shouter" } }
+fight({ foe(X, 5555, "Gnome Shouter", 3, 0, { casting_spell = 9999, cast_remaining = 2 }) }, 5)
+local bashed = false
+for _, c in ipairs(cast) do if c == "Shield Bash@" .. X then bashed = true end end
+expect(bashed, "Shield Bash on a caller starting its call", table.concat(cast, ",") .. " | " .. table.concat(said, " | "))
+-- 8. Kept callers of another shape: no error, nothing a caller.
+base()
+kept = { callers = "x" }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(X, 5555, "Gnome Shouter", 20, 20) }, 5)
+expect(memory.target == NEAR, "kept callers of another shape: no error, the near one first", memory.target)
+-- 9. Four on us and a mage to sleep one: never a caller, though the second
+--    caller is the one with mana that is not the target (main slept it).
+base()
+kept = { callers = { ["5555"] = "Gnome Shouter" } }
+memory.heard = { degzan = { control = true, time = 10000, dead = false } }
+local X2 = "f1300007ac000021"
+fight({ foe(NEAR, 6223, "Leprous Defender", 3, 0), foe("f1300007ac000020", 6223, "Leprous Defender", 4, 1),
+        foe(X, 5555, "Gnome Shouter", 5, 0, { power_type = 0, max_power = 500, power = 500 }),
+        foe(X2, 5555, "Gnome Shouter", 6, 0, { power_type = 0, max_power = 500, power = 500 }) }, 5)
+expect(memory.target == X and memory.sleeper and memory.sleeper ~= X2, "two callers: one the target, the other not put to sleep",
+       tostring(memory.target) .. " " .. tostring(memory.sleeper))
+if bad > 0 then error("failed: " .. bad) end

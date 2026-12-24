@@ -4,7 +4,9 @@
 --
 --   buffs.run(obs)            out of a fight: true when it pressed or drank
 --   buffs.lacking(obs)        the part of those in view who lack a buff that is to be had, 0 .. 1
+--   buffs.missing(obs)        in words, how many lack which
 --   buffs.fight(obs, holder)  at a boss: true when it drank
+--   buffs.low(obs)            what this one's group buff uses up, or a hunter shoots, when few are left: name, count
 local camp = include("dungeon/camp")
 local allies = include("raid/allies")
 local M = {}
@@ -15,10 +17,19 @@ local GROUP = {
   [8] = { "Arcane Brilliance", "Arcane Intellect", mana = true },
 }
 local KINGS, MIGHT, WISDOM = "Greater Blessing of Kings", "Greater Blessing of Might", "Greater Blessing of Wisdom"
+local PLAIN = { [KINGS] = "Blessing of Kings", [MIGHT] = "Blessing of Might", [WISDOM] = "Blessing of Wisdom" }
 local BLOWS = { [1] = true, [3] = true, [4] = true }      -- warriors, hunters, rogues
 local FLASKS = { { 13510, "Flask of the Titans" }, { 13511, "Distilled Wisdom" } }
 local FIRE, HEALTH, MANA, STONE = { 13457, "Fire Protection" }, 13446, 13444, { 13455, "Greater Stoneshield" }
 M.paladins = {}      -- by name, in order: Kings on all; Might; Wisdom
+
+-- What the group buff of a class uses up. A blessing refused for want of it
+-- went unseen for seven tries at a boss.
+local USES = {
+  [2] = { 21177, "Symbol of Kings" }, [5] = { 17029, "Sacred Candle" },
+  [8] = { 17020, "Arcane Powder" }, [11] = { 17026, "Wild Thornroot" },
+}
+local FEW = 10
 
 local function class_of(m) return m.class or 0 end
 local function has(guid, ...)
@@ -42,11 +53,18 @@ local function wanted(obs, m)
     return camp.known(g[1]) and g[1] or g[2]
   end
   if obs.class ~= 2 then return nil end
+  -- Without a symbol left the plain one, which needs none: five stood without
+  -- Kings and the raid waited four minutes at the door (24 Dec 12:14).
+  local function mine(name)
+    if has(m.guid, name, PLAIN[name]) then return nil end
+    local _, left = M.low(obs)
+    return left == 0 and camp.known(PLAIN[name]) and PLAIN[name] or name
+  end
   local place = 0
   for i, n in ipairs(M.paladins) do if n == string.lower(wb.name) then place = i end end
-  if place == 1 then return not has(m.guid, KINGS) and KINGS or nil end
-  if place == 2 and BLOWS[class_of(m)] then return not has(m.guid, MIGHT, "Battle Shout") and MIGHT or nil end
-  if place == 3 and not BLOWS[class_of(m)] then return not has(m.guid, WISDOM) and WISDOM or nil end
+  if place == 1 then return mine(KINGS) end
+  if place == 2 and BLOWS[class_of(m)] then return not has(m.guid, "Battle Shout") and mine(MIGHT) or nil end
+  if place == 3 and not BLOWS[class_of(m)] then return mine(WISDOM) end
 end
 
 -- Which casts were refused, and why: once a minute each, in the log.
@@ -68,6 +86,44 @@ local function complain(obs)
   end
 end
 
+-- What a hunter can shoot: only what fits the weapon counts, bullets for a gun,
+-- arrows for a bow. Eight hundred of the other kind hid that there were none
+-- (24 Dec 08:33, before a boss).
+local AMMO, GUN, BULLET = 400, 3, 3
+local function shots(obs)
+  local gun
+  for _, item in ipairs(obs.items or {}) do
+    local f = item.worn and item.slot == 17 and wb.item(item.entry)
+    if f then gun = f.subclass == GUN end
+  end
+  if gun == nil then return nil end
+  local n = 0
+  for _, item in ipairs(obs.items) do
+    local f = not item.worn and wb.item(item.entry)
+    if f and f.class == 6 and (f.subclass == BULLET) == gun and (f.required_level or 0) <= obs.level then n = n + (item.count or 1) end
+  end
+  if n < AMMO then return gun and "bullets" or "arrows", n end
+end
+
+function M.low(obs)
+  if obs.class == 3 then return shots(obs) end
+  local use = USES[obs.class]
+  if not use then return nil end
+  local n = 0
+  for _, item in ipairs(camp.holdings(obs)) do if item.entry == use[1] then n = n + (item.count or 1) end end
+  if n < FEW then return use[2], n end
+end
+
+-- Said once a minute for as long as it lasts.
+local function warn(obs)
+  local at = memory.reagents_told
+  if at and obs.tick >= at and obs.tick - at < 240 then return end
+  local name, n = M.low(obs)
+  if not name then return end
+  memory.reagents_told = obs.tick
+  wb.log(string.format("REAGENTS restock: %s %d", name, n))
+end
+
 local function drink(obs, entry, wait)
   memory.drunk = memory.drunk or {}
   local at = memory.drunk[entry]
@@ -82,14 +138,59 @@ local function drink(obs, entry, wait)
   return false
 end
 
+-- The one we asked for last was refused for want of sight: over to them, ten
+-- seconds at most, asking again on the way. Three stood behind the wall of the
+-- entrance and Kings was asked for from one spot, until somebody outside walked
+-- the paladin over (Zul'Gurub, 24 Dec 08:24).
+local function come_to(obs)
+  local last = memory.buff_last
+  if not last then return false end
+  if obs.tick < last.tick or obs.tick - last.tick > 40 then memory.buff_last = nil return false end
+  if not last.blind then
+    for _, p in ipairs(obs.presses or {}) do
+      local f = p.stage == "failed" and p.reason == 47 and (p.age or 9) < 2 and wb.spell(p.spell)
+      if f and f.name == last.buff then last.blind, last.tick = true, obs.tick end
+    end
+    if not last.blind then return false end
+  end
+  for _, m in ipairs(people(obs, 40)) do
+    if m.guid == last.guid and m.guid ~= obs.guid and wanted(obs, m) == last.buff then
+      if not camp.press(obs, last.buff, m.guid) and obs.tick % 4 == 0 then wb.approach(m.guid, 3) end
+      return true
+    end
+  end
+  memory.buff_last = nil
+  wb.stop()
+  return false
+end
+
+-- A mage's own mana stone (agate, jade, citrine, ruby): one is made whenever
+-- there is none, and used in a fight below seven tenths.
+local GEMS, CONJURE = { 8008, 8007, 5513, 5514 }, "Conjure Mana Gem"
+local function gem(obs)
+  for _, item in ipairs(camp.holdings(obs)) do
+    for _, entry in ipairs(GEMS) do if item.entry == entry then return entry end end
+  end
+end
+local function conjure(obs)
+  if obs.class ~= 8 or not camp.known(CONJURE) or gem(obs) then return false end
+  local at = memory.gem_at
+  if at and obs.tick >= at and obs.tick - at < 60 then return false end
+  if not camp.press(obs, CONJURE) then return false end
+  if not obs.moving then memory.gem_at = obs.tick end      -- moving, it only stood still
+  return true
+end
+
 -- Of one class the later ones start later (by guid), so that three priests do
 -- not press for the same forty.
 function M.run(obs, fire)
   if obs.in_combat or obs.casting_spell or obs.dead or obs.ghost then return false end
   complain(obs)
+  warn(obs)
   local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
   if not flask then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
   if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
+  if come_to(obs) or conjure(obs) then return true end
   if obs.tick % 4 ~= 0 then return false end
   local need, rank = nil, 0
   for _, m in ipairs(people(obs, 30)) do
@@ -106,19 +207,43 @@ function M.run(obs, fire)
     local at = w and memory.buffed[m.guid .. w]
     if w and not (at and obs.tick >= at and obs.tick - at < 60) and camp.press(obs, w, m.guid) then
       memory.buffed[m.guid .. w] = obs.tick
+      memory.buff_last = { guid = m.guid, buff = w, tick = obs.tick }
       return true
     end
   end
   return false
 end
 
-function M.lacking(obs)
-  local list, without = people(obs, 45), 0
+-- Kings by itself, while the paladin who gives it is here: Might or Wisdom in
+-- its place hid that nobody had it (24 Dec 04:53, "0% lack a buff").
+local function lacks(obs, list)
+  local kings, n = false, { fortitude = 0, gift = 0, blessing = 0 }
   for _, m in ipairs(list) do
-    if not (has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude") and has(m.guid, "Gift of the Wild", "Mark of the Wild")
-            and has(m.guid, KINGS, MIGHT, WISDOM)) then without = without + 1 end
+    local name = string.lower(m == obs and wb.name or m.name or "")
+    kings = kings or name ~= "" and name == M.paladins[1]
   end
-  return without / #list
+  local without = 0
+  for _, m in ipairs(list) do
+    local f = has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude")
+    local g = has(m.guid, "Gift of the Wild", "Mark of the Wild")
+    local b
+    if kings then b = has(m.guid, KINGS, PLAIN[KINGS])
+    else b = has(m.guid, KINGS, MIGHT, WISDOM, PLAIN[KINGS], PLAIN[MIGHT], PLAIN[WISDOM]) end
+    if not f then n.fortitude = n.fortitude + 1 end
+    if not g then n.gift = n.gift + 1 end
+    if not b then n.blessing = n.blessing + 1 end
+    if not (f and g and b) then without = without + 1 end
+  end
+  return without, n, kings
+end
+function M.lacking(obs)
+  local list = people(obs, 45)
+  return lacks(obs, list) / #list
+end
+-- In words: how many are without which.
+function M.missing(obs)
+  local _, n, kings = lacks(obs, people(obs, 45))
+  return string.format("Fortitude %d, Gift of the Wild %d, %s %d", n.fortitude, n.gift, kings and "Kings" or "a blessing", n.blessing)
 end
 
 -- One potion a fight is all the server gives: what is needed first takes it.
@@ -126,6 +251,8 @@ function M.fight(obs, holder)
   if not obs.in_combat or obs.dead or obs.casting_spell then return false end
   if holder and not has(obs.guid, STONE[2]) and drink(obs, STONE[1], 480) then return true end
   if obs.health < obs.max_health * 0.35 and drink(obs, HEALTH, 240) then return true end
+  local stone = obs.class == 8 and obs.power < obs.max_power * 0.7 and gem(obs)
+  if stone and drink(obs, stone, 480) then return true end
   if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and drink(obs, MANA, 240) then return true end
   return false
 end

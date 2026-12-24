@@ -20,6 +20,7 @@ wb = setmetatable({
   move_to = function() moved = moved + 1 return true end,
 }, { __index = function() return function() end end })
 local travel = include("travel")
+travel.faction = "horde"         -- the observations here carry no race
 
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end

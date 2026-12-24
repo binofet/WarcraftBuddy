@@ -75,7 +75,7 @@ local function fight(extra_ticks, healer_dead, old_shape)
     for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
                      x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25,
-                     dead = healer_dead and n == "Degmir" and tick >= 40 or false }
+                     dead = healer_dead and n == "Degmir" and tick >= (type(healer_dead) == "number" and healer_dead or 40) or false }
     end
     decide(o)
   end
@@ -90,7 +90,22 @@ expect(story and string.find(story, "rage 25", 1, true) and string.find(story, "
 -- 2. The healer dies seven seconds later: told again (at most one story in five seconds).
 fight(50, true)
 expect(has("tank story (degmir died)"), "the healer dead: the story told", table.concat(said, " | "))
+-- 2b. The healer dead 17 s after the Sunder: the whole fight's presses, not the
+--     last ten seconds (Thrall, dgh SFK 22:48).
+fight(80, 70)
+local died = has("tank story (degmir died)") or ""
+expect(string.find(died, "Sunder Armor on Defias Captive", 1, true) and string.find(died, "Taunt on Defias Captive", 1, true),
+       "the healer dead 17 s on: every press of the fight told", died)
 -- 3. Old values where the new keys go: no error, started afresh.
 local ok, err = pcall(fight, 12, false, true)
 expect(ok and has("tank story (joined on degmir)"), "a kept value of another shape: started afresh", tostring(err))
+-- 4. Input "flags <name>": the unit_flags of those so named in sight, said once.
+fight(2)
+on_input("flags defias cap")
+local o = obs_of(60000, "0000000000000300", 1, { power = 250, max_power = 1000 })
+o.units[1] = { guid = "F130000600000081", entry = 1707, name = "Defias Captive", hostile = true, dead = false, is_player = false, health = 1500,
+               max_health = 1500, x = 2, y = 0, z = 0, distance = 2, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0x40000 }
+decide(o)
+local fl = has("flags: Defias Captive (entry 1707) unit_flags=0x40000")
+expect(fl, "input flags: the flags of the unit named", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

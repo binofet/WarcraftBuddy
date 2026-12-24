@@ -1,0 +1,343 @@
+-- The trip to a class's own quest giver (Thrall, 24 Dec): residents train in
+-- Undercity, and the chains that teach Defensive Stance, the totems, Bear
+-- Form, Tame Beast, Redemption and the demons begin at givers they never
+-- meet (23:50 snapshot: warriors 0/18 stances, shamans 0/18 totems, druids
+-- 0/18 Bear, paladins 0/18 Redemption, hunters 10/18 Tame Beast). Once per
+-- chain, at a quiet moment: to the nearest giver of our side on our map,
+-- capped like a hand-in trip, one line for each step.
+local M = {}
+local quest = include("quest")
+local travel = include("travel")
+local CHAINS = include("class_chains")
+
+local CLASS = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [7] = "shaman", [9] = "warlock", [11] = "druid" }
+-- The spells worth a trip, by worth, per class (the spell the chain's last quest
+-- gives or casts on us). Everything else in class_chains.lua is left alone.
+M.WANT = {
+  warrior = { 8121 },                -- Defensive Stance
+  shaman = { 8073, 2075, 5396 },     -- earth, fire, water totems
+  druid = { 19179 },                 -- Bear Form
+  hunter = { 1579, 5300 },           -- Tame Beast, Beast Training
+  paladin = { 7329 },                -- Redemption
+  warlock = { 11520, 11519, 1373 },  -- Voidwalker, Succubus, Felhunter
+}
+-- The other side's capitals and what only a lift reaches (Undercity): one
+-- copy in travel.lua, shared with errands' training trip.
+local enemy_town, lifted = travel.enemy_town, travel.lifted
+
+-- The spell a teach spell grants, where its name differs (hand table: the
+-- data has the quest's teaching spell, not what it leaves in the book). On
+-- hw both warriors knew Defensive Stance (71) from the trainer while 8121,
+-- "Path of Defense", was looked for: a trip to Sorek for nothing.
+M.GIVES = {
+  [8121] = { 71 },     -- Path of Defense: Defensive Stance
+  [5300] = { 5149 },   -- Beast Training
+  [11520] = { 697 },   -- Teach Summon Voidwalker
+  [11519] = { 712 },   -- Teach Summon Succubus
+  [1373] = { 691 },    -- Teach Summon Felhunter
+  -- A hunter who knows Tame Beast (1515) has what the taming chain gives:
+  -- Beast Training is no longer in 3.3.5's book (pet talents took it), and
+  -- Fentok, knowing Tame Beast and with a pet of his own, pressed the rod 164
+  -- times in three hours for its sake (Thrall, 24 Dec).
+  [1579] = { 1515 },   -- Tame Beast
+  [5300] = { 5149, 1515 },
+}
+local FAR = 6000          -- yd on our own map; further, or on another map: not walked
+local WAIT = 120          -- ticks at the giver for its offer
+local LONG = 9600         -- forty minutes on the way: given up
+
+local function state()
+  memory.class_trip = type(memory.class_trip) == "table" and memory.class_trip or {}
+  local s = memory.class_trip
+  for _, k in ipairs({ "done", "tried", "blocked", "taken", "noway" }) do
+    if type(s[k]) ~= "table" then s[k] = {} end
+  end
+  return s
+end
+
+local function in_log(obs, id)
+  for _, q in ipairs(obs.quests or {}) do if q.id == id then return q end end
+end
+
+-- Spells we know, by id and by name; read at most every ten minutes.
+local function known(obs, s)
+  if not s.book or obs.tick - (s.book_at or -99999) > 2400 then
+    s.book_at, s.book = obs.tick, { ids = {}, names = {} }
+    for _, sp in ipairs(wb.spellbook and wb.spellbook() or {}) do
+      s.book.ids[sp.id] = true
+      if sp.name then s.book.names[sp.name] = true end
+    end
+  end
+  return s.book
+end
+local function knows(obs, s, teach)
+  local book = known(obs, s)
+  if book.ids[teach] then return true end
+  for _, id in ipairs(M.GIVES[teach] or {}) do
+    if book.ids[id] then return true end
+  end
+  local sp = wb.spell and wb.spell(teach)
+  return sp ~= nil and sp.name ~= nil and book.names[sp.name] == true
+end
+
+-- A class chain under way in our log: let quest.lua carry it on.
+local function underway(obs, chains)
+  for _, c in ipairs(chains) do
+    if in_log(obs, c.head) or in_log(obs, c.ends) then return true end
+  end
+  return false
+end
+
+-- The nearest giver of the chains teaching `teach`, on our map and not in
+-- ground far above us for our side (an enemy town). Also says whether any
+-- giver stands on another map only.
+-- The other side's starting lands, where its class givers stand: the table
+-- names givers of both sides, and these lands are low ground, so neither the
+-- ground index nor the capitals keep us out (residents 03:47-04:50: Horde
+-- hunters set out 5,400 yd for a Dwarf's lodge in Dun Morogh). Map and box,
+-- rough; the one more hand table.
+local HOMES = {
+  alliance = { { 0, -6500, -4700, -2000, 1000 },      -- Dun Morogh, Ironforge
+               { 0, -9900, -8300, -1300, 1300 },      -- Elwynn, Stormwind
+               { 1, 8800, 11200, -500, 2900 },        -- Teldrassil, Darnassus
+               { 530, -5500, -1500, -14000, -10500 } }, -- Azuremyst, Bloodmyst
+  horde = { { 1, -1100, 2100, -5600, -3700 },         -- Durotar, Orgrimmar
+            { 1, -3300, -600, -1200, 900 },           -- Mulgore, Thunder Bluff
+            { 0, 1300, 3200, -600, 1900 },            -- Tirisfal, Undercity
+            { 530, 6000, 10500, -8000, -5000 } },     -- Eversong, Ghostlands
+}
+local function enemy_home(side, map, x, y)
+  for _, b in ipairs(HOMES[side == "alliance" and "horde" or "alliance"]) do
+    if b[1] == map and x >= b[2] and x <= b[3] and y >= b[4] and y <= b[5] then return true end
+  end
+  return false
+end
+M.enemy_home = enemy_home
+
+-- Chains a race was offered nothing for, shared: one Dwarf hunter's "nothing
+-- offered" spares every other Dwarf hunter the walk (Thrall, 24 Dec). The
+-- board holds each poster's { closed = { ["head:race"] = true } }; it lasts
+-- across restarts, as a race's chains do. Read every ten minutes.
+local BOARD = "classchainclosed"
+local function shared_closed(obs, s)
+  if not (wb.posters and wb.posted) then return {} end
+  if type(s.shared) ~= "table" or type(s.shared.set) ~= "table" or obs.tick - (s.shared.at or -1e9) > 2400 then
+    local set = {}
+    for _, name in ipairs(wb.posters(BOARD) or {}) do
+      local entry = wb.posted(BOARD, name)
+      if type(entry) == "table" and type(entry.closed) == "table" then
+        for k in pairs(entry.closed) do set[k] = (set[k] or 0) + 1 end
+      end
+    end
+    -- Closed for a race once two of it were offered nothing: one alone may
+    -- have done the chain, or stood where it was not given (Wyntok's single
+    -- "nothing offered" for 6064 closed the Dwarves' Tame Beast chain to
+    -- every Dwarf hunter, Mertok among them, 24 Dec).
+    local two = {}
+    for k, n in pairs(set) do if n >= 2 then two[k] = true end end
+    s.shared = { at = obs.tick, set = two }
+  end
+  return s.shared.set
+end
+local function close_for_race(obs, s, head)
+  if not wb.post then return end
+  if type(s.mine) ~= "table" then
+    local had = wb.posted and wb.posted(BOARD, string.lower(wb.name or "")) or nil
+    s.mine = type(had) == "table" and type(had.closed) == "table" and had.closed or {}
+  end
+  s.mine[head .. ":" .. (obs.race or 0)] = true
+  wb.post(BOARD, { closed = s.mine })
+
+end
+M.close_for_race = close_for_race
+
+-- The chain's races (class_chains.lua, from quest_template's masks, the
+-- strictest along the chain): bit 1 << (race - 1), 0 or none any race.
+local function race_ok(c, race)
+  local mask = c.races or 0
+  if mask == 0 or not race or race < 1 then return true end
+  return math.floor(mask / 2 ^ (race - 1)) % 2 == 1
+end
+M.race_ok = race_ok
+
+local function nearest(obs, s, chains, teach)
+  local best, elsewhere
+  local n = { spawns = 0, far = 0, hot = 0, heads = 0 }
+  local side = travel.side and travel.side(obs) or "horde"
+  local closed = shared_closed(obs, s)
+  for _, c in ipairs(chains) do
+    if c.teach == teach and c.min <= obs.level and not s.tried[c.head] and not closed[c.head .. ":" .. (obs.race or 0)]
+       and race_ok(c, obs.race) then
+      n.heads = n.heads + 1
+      for _, who in ipairs(c.by) do
+        local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
+        if s.noway[who.entry] and obs.tick < s.noway[who.entry] then list = nil end
+        for _, p in ipairs(list and list(who.entry, 8) or {}) do
+          n.spawns = n.spawns + 1
+          -- wb.spawns lists our own map's spawns only, without a map field.
+          if p.map and p.map ~= obs.map then
+            elsewhere = elsewhere or p.map
+          elseif lifted(obs.map, p.x, p.y) then
+            n.lift = (n.lift or 0) + 1
+          else
+            local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+            local top
+            if wb.ground_levels then top = select(2, wb.ground_levels(obs.map, p.x, p.y, side)) end
+            if enemy_town(side, obs.map, p.x, p.y) or enemy_home(side, obs.map, p.x, p.y) then top = 99 end
+            if d >= FAR then n.far = n.far + 1 elseif top and top > obs.level + 4 then n.hot = n.hot + 1 end
+            if d < FAR and not (top and top > obs.level + 4) and (not best or d < best.d) then
+              best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
+            end
+          end
+        end
+      end
+    end
+  end
+  -- Givers there are, but none on this map: across the sea.
+  if not best and not elsewhere and n.heads > 0 and n.spawns == 0 then elsewhere = "another" end
+  if not best and not elsewhere and (n.lift or 0) > 0 then elsewhere = "a lift's (Undercity)" end
+  return best, elsewhere, n
+end
+
+local function give_up(obs, s, why)
+  local t = s.trip
+  s.tried[t.head] = true
+  wb.log(string.format("class trip for quest %d gave up: %s", t.head, why))
+  s.trip = nil
+end
+
+-- True while on a class trip. `go(obs, place, within)` walks ("there",
+-- "going", "stuck", ...). Only when there is nothing pressing: called by
+-- life after rest and errands.
+function M.step(obs, go)
+  local cls = CLASS[obs.class or 0]
+  local chains = cls and CHAINS[cls]
+  if not chains then return false end
+  local s = state()
+  -- Taken earlier: said once when its spell is ours.
+  for teach, head in pairs(s.taken) do
+    if knows(obs, s, teach) then
+      wb.log(string.format("class trip: learned spell %d (quest %d)", teach, head))
+      s.done[teach], s.taken[teach] = true, nil
+    end
+  end
+  local t = s.trip
+  if t then
+    if obs.dead or obs.ghost then
+      if not t.dead then t.dead, t.deaths = true, t.deaths + 1 end
+      if t.deaths >= 2 then give_up(obs, s, "died twice on the way") end
+      return false
+    end
+    t.dead = nil
+    if in_log(obs, t.head) then
+      wb.log(string.format("class trip: quest %d taken", t.head))
+      s.tried[t.head], s.taken[t.teach], s.trip = true, t.head, nil
+      return false
+    end
+    if obs.in_combat then return false end
+    -- A giver that offered nothing or was not reached in forty minutes is
+    -- closed by every chain for four hours, as one with no way to it
+    -- (residents 05:35-06:35: Bartok, a Dwarf hunter, asked five chains at
+    -- three trainers that offer Dwarves nothing; 13 forty-minute walks).
+    -- The clock counts walking only, not deaths, fights, rest or pauses, and
+    -- holds while we are on another map (a battleground): Zagdan arrived
+    -- after 33 minutes, Ardtok after 36 with two deaths on the way.
+    if (t.walked or 0) > LONG then
+      s.noway[t.entry] = obs.tick + 14400
+      give_up(obs, s, "forty minutes on the way")
+      return false
+    end
+    if t.again and obs.tick < t.again then return false end
+    if t.map ~= obs.map then return false end
+    -- At the giver, the half minute for an offer ends it whatever talking
+    -- says (Zagdan, Orc, at Brill's Undead chain: held 34 minutes by a talk
+    -- that never ended, then "forty minutes").
+    if t.there and obs.tick - t.there > WAIT then
+      s.noway[t.entry] = obs.tick + 14400
+      close_for_race(obs, s, t.head)
+      give_up(obs, s, "nothing offered at the giver")
+      return false
+    end
+    if not t.there then t.walked = (t.walked or 0) + 1 end
+    local where = go(obs, { map = t.map, x = t.x, y = t.y, z = t.z }, 20)
+    if where == "there" then
+      if not t.there then
+        t.there = obs.tick
+        wb.log(string.format("class trip arrived at %.0f %.0f after %.0f min", t.x, t.y, (obs.tick - t.at) / 240))
+      end
+      for _, u in ipairs(obs.units) do
+        if u.entry == t.entry and not u.dead and not u.hostile then
+          if quest.talk_to(obs, u) then return true end
+        end
+      end
+      return true
+    elseif where == "going" or where == "planning" or where == "bend" then
+      return true
+    end
+    -- travel's "stuck" is for now, not for good: something else for a minute,
+    -- then on again; the third time ends it (residents 03:47-04:50: 76 of 89
+    -- trips ended on a first "stuck", some four seconds out).
+    if where == "stuck" then
+      t.stuck = (t.stuck or 0) + 1
+      if t.stuck < 3 then
+        t.again = obs.tick + 240
+        wb.log(string.format("class trip for quest %d: no way on just now (stuck %d): on again in a minute", t.head, t.stuck))
+        return false
+      end
+    end
+    s.noway[t.entry] = obs.tick + 14400       -- that giver, by any chain, not for four hours
+    give_up(obs, s, "no way on (" .. tostring(where) .. (t.stuck and t.stuck >= 3 and " three times" or "") .. ")")
+    return false
+  end
+  -- A new one: at most every minute, and only at a quiet moment.
+  if obs.tick - (s.looked or -9999) < 240 then return false end
+  s.looked = obs.tick
+  if obs.in_combat or obs.dead or obs.ghost or (memory.quest and memory.quest.trip) then return false end
+  if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return false end
+  -- Why no trip, once an hour: each wanted spell known, done, tried, blocked or
+  -- with no giver in reach; or a chain under way, or the log too full.
+  local why = {}
+  local function say()
+    if obs.tick - (s.why_said or -99999) > 14400 then
+      s.why_said = obs.tick
+      wb.log(string.format("class trip: none for the %s now: %s", cls, table.concat(why, ", ")))
+    end
+  end
+  if #(obs.quests or {}) >= 20 then why[1] = "the log full" say() return false end
+  local all = true
+  for _, teach in ipairs(M.WANT[cls] or {}) do
+    if not s.done[teach] and not knows(obs, s, teach) then all = false end
+  end
+  if underway(obs, chains) and not all then why[1] = "a class chain under way" say() return false end
+  for _, teach in ipairs(M.WANT[cls] or {}) do
+    if s.done[teach] then why[#why + 1] = teach .. " done"
+    elseif s.taken[teach] then why[#why + 1] = teach .. " taken"
+    elseif s.blocked[teach] and obs.tick < s.blocked[teach] then why[#why + 1] = teach .. " waits on transport"
+    end
+    if not s.done[teach] and not s.taken[teach] and not (s.blocked[teach] and obs.tick < s.blocked[teach]) then
+      if knows(obs, s, teach) then
+        s.done[teach] = true
+        why[#why + 1] = teach .. " known"
+      else
+        local best, elsewhere, n = nearest(obs, s, chains, teach)
+        if best then
+          best.at, best.deaths = obs.tick, 0
+          s.trip = best
+          quest.class_giver_add(best.entry)
+          wb.log(string.format("class trip set out for quest %d (spell %d): giver %d at %.0f %.0f, %.0f yd",
+            best.head, teach, best.entry, best.x, best.y, best.d))
+          return true
+        elseif elsewhere then
+          s.blocked[teach] = obs.tick + 14400
+          wb.log(string.format("class trip for spell %d: givers only on %s map: not walked (transport)", teach, tostring(elsewhere)))
+        else
+          why[#why + 1] = string.format("%d no giver in reach (%d chains, %d spawns, %d far, %d in hot ground)", teach, n.heads, n.spawns, n.far, n.hot)
+        end
+      end
+    end
+  end
+  if #why > 0 then say() end
+  return false
+end
+
+return M

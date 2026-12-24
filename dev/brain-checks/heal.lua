@@ -64,14 +64,15 @@ T("a warrior in danger under creatures: shield","Power Word: Shield mate +hold",
 T("no Penance or Renew, at 55%: Heal, not Flash Heal","Heal mate +hold",{call="support",combat=true,mate=tank(.55),foe=foe(12,"mate",false),memory={cool={[ID.Penance]=1100,[ID.Renew]=1100}}})
 T("no Penance or Renew, at 38%: Flash Heal","Flash Heal mate +hold",{call="support",combat=true,mate=tank(.38),foe=foe(12,nil,false),memory={cool={[ID.Penance]=1100,[ID.Renew]=1100}},auras={"Inner Fire","Power Word: Fortitude"}})
 local wand={guid="wand",worn=true,slot=17,inventory_type=26}
-T("with others, a creature, half mana: the wand","Shoot foe",{call="fight",combat=true,mana=.6,mate=mate(1,10),foe=foe(20,"mate",false),items={wand}})
+local function pmate(h,d) local u=mate(h,d) u.in_party=true return u end
+T("with our party, a creature, half mana: the wand","Shoot foe",{call="fight",combat=true,mana=.6,mate=pmate(1,10),foe=foe(20,"mate",false),items={wand}})
 T("with others, a player: spells","Shadow Word: Pain foe",{call="fight",combat=true,mana=.6,mate=mate(1,10),foe=foe(20,"mate"),items={wand}})
 -- Thrall, 23 Dec: a party's healer presses no damage spell while a friend is
 -- under 80% or three or more are in the fight; above 90% mana, else the wand.
 local function foe2(d,on,g) local u=foe(d,on,false) u.guid=g return u end
 local function TF(title,want,s,extra) s.call="fight" s.combat=true
   local f=s.foe local more=extra or {}
-  local mates=s.mate
+  local mates=s.mate if mates and not s.stranger then mates.in_party=true end
   inc={} memory=s.memory or {} log={} chan=nil auras={"Inner Fire","Power Word: Fortitude"}
   local class=include("class") local units={f,mates} for _,u in ipairs(more) do units[#units+1]=u end
   local o={guid="me",class=5,tick=1000,time=250,level=50,health=1000,max_health=1000,power=s.mana*1000,max_power=1000,power_type=0,base_mana=1000,x=0,y=0,z=0,facing=0,moving=false,in_combat=true,move_remaining=0,units=units,auras={},items=s.items or {},presses={},free_slots=5,attack_target="foe"}
@@ -79,6 +80,9 @@ local function TF(title,want,s,extra) s.call="fight" s.combat=true
   if got~=want then bad=bad+1 end
   print((got==want and "ok   " or "WRONG")..title.." -> "..got..(got==want and "" or "   wanted: "..want))
 end
+TF("no wand, 60% mana, all well, one creature: no spell","",{mana=.6,mate=mate(1),foe=foe(20,"mate",false)})
+TF("no wand, 60% mana, a player: spells as before","Shadow Word: Pain foe",{mana=.6,mate=mate(1),foe=foe(20,"mate")})
+TF("a stranger near, not our party, 60% mana: spells","Shadow Word: Pain foe",{mana=.6,mate=mate(.5),foe=foe(20,"mate",false),stranger=true,memory={cool={[ID.Penance]=1100,[ID.Renew]=1100,[ID["Power Word: Shield"]]=1100,[ID.Heal]=1100,[ID["Flash Heal"]]=1100,[ID["Lesser Heal"]]=1100}}})
 TF("full mana, all well, one creature: spells","Shadow Word: Pain foe",{mana=.95,mate=mate(1),foe=foe(20,"mate",false)})
 TF("full mana, the tank at 75%, heals cooling: no spell at the creature","",{memory={cool={[ID.Penance]=1100,[ID.Renew]=1100,[ID["Power Word: Shield"]]=1100,[ID.Heal]=1100,[ID["Flash Heal"]]=1100,[ID["Lesser Heal"]]=1100}},mana=.95,mate=mate(.75),foe=foe(20,"mate",false)})
 TF("full mana, three creatures, all well: no spell, no wand","",{mana=.95,mate=mate(1),foe=foe(20,"mate",false)},{foe2(21,"mate","f2"),foe2(22,"mate","f3")})

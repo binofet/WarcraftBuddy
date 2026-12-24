@@ -200,7 +200,11 @@ class Character : public ActionSink {
   void check_area_triggers();
   std::vector<AreaTrigger> triggers_;
   uint32_t triggers_map_ = ~0u;
+  uint32_t last_trigger_id_ = 0;   // The last area trigger reported to the server, and when.
+  uint64_t last_trigger_ms_ = 0;
   std::vector<uint32_t> inside_triggers_;
+  std::vector<uint32_t> arrival_triggers_;   // Triggers we landed beside; silent until we walk clear.
+  uint64_t arrival_ms_ = 0;
   // An approach keeps following its unit while that unit moves.
   uint64_t chase_guid_ = 0, chase_replans_ = 0, corpse_asked_ms_ = 0;
   float chase_range_ = 0;
@@ -223,6 +227,12 @@ class Character : public ActionSink {
   // Water a player cannot stand in is swum, a little under the surface; shallower is waded.
   static constexpr float kWadeYards = 1.4f, kSwimDepthYards = 1.2f;
   bool in_water(const Vec3& p) const;
+  // The liquid over a point, from the terrain grid or from the building it is in: its surface and bed.
+  bool liquid_at(const Vec3& p, float* level, float* floor) const;
+  std::string swim_to(const Vec3& goal);
+  mutable Vec3 swims_at_{};          // The mover asks ten times a second while we move: one answer serves
+  mutable uint64_t swims_ms_ = 0;    // 300 ms within two yards.
+  mutable bool swims_ = false;
   BookView book_view_;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
@@ -286,15 +296,21 @@ class Character : public ActionSink {
   std::vector<std::pair<uint32_t, uint8_t>> pet_spells_;
   void on_pet_spells(ByteView body);
   uint64_t route_ticket_ = 0, routes_late_ = 0;
+  // The server's mirror timers (0 fatigue, 1 breath, 2 fire): the value in ms when it was last told to us,
+  // its maximum, its rate per millisecond (-1 while it runs down), and whether it is held.
+  struct MirrorTimer { bool on = false; int32_t value = 0, max = 0, rate = 0; bool paused = false; uint64_t at_ms = 0; };
+  MirrorTimer mirror_[3];
+  bool mirror_now(int type, float* left_s, float* max_s) const;
+  uint64_t trace_moves_until_ms_ = 0;   // 'trace' ctl: every route and halt is logged until then.
   std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
   // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.
   struct Probe {
-    Vec3 goal{};
+    Vec3 goal{}, from{};   // from: only for wb.path_from.
     uint64_t ticket = 0;
     bool ready = false, ok = false;
     NavMap::Path path;
     std::string error;
-  } probe_;
+  } probe_, probe_from_;
   uint8_t route_kind_ = 0;
   Vec3 route_goal_{};
   uint64_t route_guid_ = 0;
@@ -350,12 +366,18 @@ class Character : public ActionSink {
   int trade_stage_ = 0, trade_last_ = 0, trade_slots_ = 0;
   bool trade_they_ = false, trade_we_ = false;
   uint64_t trade_put_[6] = {};
+  // What each side has put in the open trade window, as the server last showed it
+  // (SMSG_TRADE_STATUS_EXTENDED): [0] ours, [1] theirs.
+  struct TradeSide { uint32_t gold = 0; uint32_t entry[7] = {}; uint32_t count[7] = {}; } trade_side_[2];
   std::string rez_name_;
   uint64_t unhandled_packets_ = 0;
   size_t book_peak_ = 0;          // Most spells known this login; see the empty-book check.
   uint64_t spells_removed_ = 0;
 
   std::unordered_map<uint64_t, std::string> names_;
+  // From the same name answers: race, gender and class of each player named, for a viewer's party frames.
+  struct NameFacts { uint8_t race = 0, gender = 0, cls = 0; };
+  std::unordered_map<uint64_t, NameFacts> name_facts_;
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
 
   Bus bus_;

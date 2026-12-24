@@ -155,6 +155,19 @@ function M.in_town(obs)
   return #obs.quests == 0
 end
 
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 function M.keep(obs)
   local keep = {}
   for _, quest in ipairs(obs.quests) do
@@ -162,7 +175,7 @@ function M.keep(obs)
       if o.kind == "item" then keep[o.id] = true end
     end
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local facts = wb.item(item.entry)
     if facts and facts.class == 12 then keep[item.entry] = true end   -- quest items
   end
@@ -240,7 +253,7 @@ local function learn_drops(obs, q)
   local entry = q.corpses and q.corpses[loot.guid]
   for _, need in ipairs(unfinished_items(obs)) do
     local have = 0
-    for _, item in ipairs(obs.items) do
+    for _, item in ipairs(holdings(obs)) do
       if item.entry == need.item then have = have + item.count end
     end
     q.held = q.held or {}
@@ -365,8 +378,68 @@ local function ends_aloft(id)
   return any and all
 end
 
-local function acceptable(obs, id, level)
+-- Class quests (Thrall, 23 Dec: none of the 18 resident warriors had
+-- Defensive Stance, the level-10 quest; shamans no totems, druids no Bear
+-- Form, paladins no Redemption, 8 hunters no Tame Beast). A quest taken from
+-- one of our class's trainers, or from the ender of one such, is a class
+-- quest: taken whatever its level, never grey, never dropped for room. The
+-- trainer shows a low quest as "low level" (status 2), not as an offer: it is
+-- talked to all the same.
+local trainers = {}        -- map -> { entry -> true }, our class's trainers there
+local function class_trainer(obs, entry)
+  if not entry or not wb.services then return false end
+  local key = obs.map .. ":" .. tostring(obs.class)
+  local set = trainers[key]
+  if not set then
+    set = {}
+    for _, npc in ipairs(wb.services(0x20, obs.class or 0) or {}) do set[npc.entry] = true end
+    trainers[key] = set
+  end
+  return set[entry] == true
+end
+
+-- Whether this giver hands out our class's quests: one of our trainers, or
+-- the ender of a class quest of ours (the chain goes on from it).
+local function class_giver(obs, unit)
+  if not unit or not unit.entry then return false end
+  if class_trainer(obs, unit.entry) then return true end
   local q = store()
+  return q.class_enders ~= nil and q.class_enders[unit.entry] == true
+end
+M.class_giver = class_giver
+
+local function class_quest(id)
+  local q = store()
+  return q.classq ~= nil and q.classq[id] == true
+end
+M.class_quest = class_quest
+
+-- A giver a class trip goes to (class_trip.lua): its offers are class quests.
+function M.class_giver_add(entry)
+  local q = store()
+  q.class_enders = q.class_enders or {}
+  q.class_enders[entry] = true
+end
+local function mark_class(id)
+  local q = store()
+  q.classq = q.classq or {}
+  if q.classq[id] then return end
+  q.classq[id] = true
+  q.class_enders = q.class_enders or {}
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+    if who.ender and who.kind == "creature" then q.class_enders[who.entry] = true end
+  end
+  wb.log("quest " .. id .. " is a class quest")
+end
+
+local function acceptable(obs, id, level, cls)
+  local q = store()
+  if cls then
+    -- Whatever its level and wherever its work: what it teaches is ours.
+    if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
+    if q.asked and (q.asked[id] or 0) >= 3 then return false end
+    return not (level and level > obs.level + 3)
+  end
   if obs.map == 1 and ends_aloft(id) then return false end
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
@@ -424,12 +497,15 @@ local function talk_to(obs, unit)
       return turn_in(obs, unit.guid, row.id)
     end
   end
-  if dialog.offered and acceptable(obs, dialog.offered) then
+  local cls = class_giver(obs, unit)
+  if dialog.offered and acceptable(obs, dialog.offered, nil, cls) then
+    if cls then mark_class(dialog.offered) end
     accept(obs, unit.guid, dialog.offered)
     return true
   end
   for _, row in ipairs(dialog.quests) do
-    if row.on_offer and acceptable(obs, row.id, row.level) then
+    if row.on_offer and acceptable(obs, row.id, row.level, cls) then
+      if cls then mark_class(row.id) end
       accept(obs, unit.guid, row.id)
       return true
     end
@@ -456,29 +532,41 @@ local function board_has(obs, entry)
     list = wb.quests_of and wb.quests_of(entry, "object") or {}
     boards[entry] = list
   end
+  -- A hand-in first, whatever order the rows come in: the Control Console
+  -- starts 900 and 901 and ends 894, and "offer" came first, so 894 was
+  -- never handed in (hw, 23 Dec: three trips there, nothing handed in).
+  local offer
   for _, row in ipairs(list) do
     local mine = in_log(obs, row.quest)
     if row.ender and mine and mine.complete then return "reward" end
-    if not row.ender and not mine and not (q.finished and q.finished[row.quest]) and #obs.quests < LOG_FULL then
+    if not offer and not row.ender and not mine and not (q.finished and q.finished[row.quest]) and #obs.quests < LOG_FULL then
       local facts = wb.quest(row.quest)
-      if facts and facts.level <= obs.level + 3 then return "offer" end
+      if facts and facts.level <= obs.level + 3 then offer = "offer" end
     end
   end
+  return offer
 end
+M.board_has = board_has   -- for dev/brain-checks/board.lua
+
+M.talk_to = function(obs, unit) return talk_to(obs, unit) end   -- for class_trip.lua
 
 local function talk(obs)
   local q = store()
   local best
   for _, object in ipairs(obs.objects) do
     local skip = q.skip[object.guid]
-    if object.type == 2 and object.distance < 60 and not (skip and obs.tick < skip) then
+    if object.type == 2 and object.distance < 60 then
       local what = board_has(obs, object.entry)
-      if what then best = { guid = object.guid, distance = object.distance, quest = what } break end
+      -- Skipped after an offer that came to nothing; a hand-in is still tried.
+      if what and not (skip and obs.tick < skip and what ~= "reward") then
+        best = { guid = object.guid, distance = object.distance, quest = what } break
+      end
     end
   end
   for _, unit in ipairs(obs.units) do
     local skip = q.skip[unit.guid]
-    local marked = unit.quest == "reward" or (unit.quest == "offer" and #obs.quests < LOG_FULL)
+    local marked = unit.quest == "reward" or (unit.quest == "offer" and #obs.quests < LOG_FULL) or
+                   (unit.quest_status == 2 and #obs.quests < LOG_FULL and not unit.hostile and class_giver(obs, unit))
     if marked and not unit.hostile and not (skip and obs.tick < skip) then
       if not best or (unit.quest == "reward" and best.quest ~= "reward") then best = unit end
     end
@@ -703,8 +791,17 @@ end
 -- Walks to the nearest ground around `anchor` not yet looked at. Rings grow
 -- outward; when all within `limit` yards has been seen it starts over.
 -- `once`: a single look around, leaving the record of what was seen alone.
+-- The ring grows by a round each time all within it is seen, up to
+-- EXPLORE_ROUNDS; never wider than EXPLORE_FAR. With nothing open in it (all
+-- closed by deaths or strong creatures) it grew on every call, and the grid
+-- of cells with it, several times a tick: Fustok, 21, in the Wetlands, ran
+-- out of instruction budget twice a minute for 15 hours (23-24 Dec).
+local EXPLORE_ROUNDS = 5
+local EXPLORE_FAR = 220 + 160 * EXPLORE_ROUNDS
+
 function M.explore(obs, go, anchor, limit, once)
   local q = store()
+  limit = math.min(limit, EXPLORE_FAR)
   local goal = q.look
   if goal and goal.map == obs.map then
     local key = goal.key
@@ -725,6 +822,9 @@ function M.explore(obs, go, anchor, limit, once)
     if state ~= "there" and obs.tick - goal.asked < 3 then q.refusals = (q.refusals or 0) + 1 else q.refusals = 0 end
     q.look = nil
   end
+  -- One fruitless look round a place a tick: each unplaced quest asks again.
+  local ask = obs.tick .. ":" .. obs.map .. ":" .. math.floor(anchor.x) .. ":" .. math.floor(anchor.y) .. ":" .. limit
+  if q.empty_at == ask then return false end
   local best, least
   local n = math.ceil(limit / CELL)
   local ax, ay = math.floor(anchor.x / CELL), math.floor(anchor.y / CELL)
@@ -763,10 +863,11 @@ function M.explore(obs, go, anchor, limit, once)
       end
     end
   end
+  if not best then q.empty_at = ask end
   if not best and once then return false end
   if not best then
     q.cells = {}
-    q.rounds = (q.rounds or 0) + 1
+    q.rounds = math.min((q.rounds or 0) + 1, EXPLORE_ROUNDS)
     return false
   end
   q.look = best
@@ -975,7 +1076,7 @@ local function shelved(obs, quest)
   if e.spent > 2400 then                        -- Ten minutes on the way to it and nothing gained.
     e.till, e.spent = obs.tick + 14400, 0
     e.times = (e.times or 0) + 1
-    if e.times >= 2 and wb.quest_drop then      -- Twice in vain: make room in the log.
+    if e.times >= 2 and wb.quest_drop and not class_quest(quest.id) then      -- Twice in vain: make room in the log.
       wb.log("dropping quest " .. quest.id)
       wb.quest_drop(quest.id)
       q.dropped = q.dropped or {}
@@ -1336,7 +1437,7 @@ local function round(obs, go)
     for _, quest in ipairs(obs.quests) do
       local facts = not quest.complete and wb.quest(quest.id)
       -- Grey work pays next to nothing: not worth a walk across a spent zone.
-      local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6
+      local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6 and not class_quest(quest.id)
       if not quest.failed and not grey and not shelved(obs, quest) then
         -- Work above our level waits while there is easier work: 60 yards a level.
         -- A finished one draws us back, more with every minute it is carried about.
@@ -1536,7 +1637,7 @@ end
 local function tool(obs, quest)
   local facts = wb.quest(quest.id)
   if not facts or quest.complete then return nil end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.use_spell and not item.worn and item.name and
        string.find(string.lower(facts.objectives or ""), string.lower(item.name), 1, true) then
       return item
@@ -1557,22 +1658,62 @@ end
 -- A hunter's Taming Rod ("Tame Dire Mottled Boar"): its quest shows only the
 -- rod, already carried. Use it on the beast its spell names and let the channel
 -- run; the quest is done when it ends.
+-- Tame Beast in the book (read every ten minutes): the chain has nothing left
+-- to give, and the rod is not used (Thrall, 24 Dec: Fentok, 164 presses).
+local function knows_tame(obs, q)
+  if not q.tame_at or obs.tick - q.tame_at > 2400 then
+    q.tame_at, q.tame = obs.tick, false
+    for _, sp in ipairs(wb.spellbook and wb.spellbook() or {}) do
+      if sp.id == 1515 or sp.name == "Tame Beast" then q.tame = true end
+    end
+  end
+  return q.tame == true
+end
+M.knows_tame = knows_tame
+
 local function use_rod(obs, go)
   local q = store()
   q.used = q.used or {}
   if obs.class ~= 3 or obs.casting_spell then return false end
+  if knows_tame(obs, q) then return false end
+  -- Three refusals for the same reason: no more beasts until it is seen to.
+  if type(q.rod_stop) == "number" and obs.tick < q.rod_stop then return false end
   -- The beast tamed, the quest is done: the rod waits for the next step's hand-in.
   local open = false
   for _, quest in ipairs(obs.quests) do
     if TAMING_CHAIN[quest.id] and not quest.complete then open = true end
   end
   if not open then return false end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local f = item.use_spell and not item.worn and item.name and string.find(item.name, "Taming Rod", 1, true) and wb.spell(item.use_spell)
     local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
     -- "No charges remain" (76): the rod is spent. Drop the quest; the trainer
     -- gives it again, with a new rod.
+    -- Every other refusal, once per beast and reason; three of one reason
+    -- stop the rod for an hour (64 on a mount, 7 a pet out: Fentok's, 10:55).
     if beast then
+      q.rod_why = type(q.rod_why) == "table" and q.rod_why or {}
+      q.rod_said = type(q.rod_said) == "table" and q.rod_said or {}
+      for _, p in ipairs(obs.presses) do
+        if p.spell == item.use_spell and p.id > (q.rod_seen or 0) and (p.stage == "failed" or p.stage == "launched") then
+          q.rod_seen = p.id
+          if p.stage == "launched" then q.rod_why = {}
+          elseif p.reason ~= 76 then
+            local r = tostring(p.reason)
+            local key = tostring(q.rod_beast) .. ":" .. r
+            if not q.rod_said[key] then
+              q.rod_said[key] = true
+              wb.log("the Taming Rod refused on " .. beast .. ": server reason " .. r .. " " .. tostring(p.reason_name or ""))
+            end
+            q.rod_why[r] = (q.rod_why[r] or 0) + 1
+            if q.rod_why[r] >= 3 then
+              q.rod_why, q.rod_stop = {}, obs.tick + 14400
+              wb.log("the Taming Rod refused three times for reason " .. r .. ": no more beasts for an hour")
+              return false
+            end
+          end
+        end
+      end
       for _, p in ipairs(obs.presses) do
         if p.spell == item.use_spell and p.stage == "failed" and p.reason == 76 and p.id > (q.rod_spent or 0) then
           q.rod_spent = p.id                     -- The new rod's spell is the same: this press is settled.
@@ -1599,9 +1740,12 @@ local function use_rod(obs, go)
         if walked == "no" then q.used[best.guid] = obs.tick + 2400 return false end
         if walked == "there" then
           if obs.moving then wb.stop() return true end
+          -- On foot: off the mount, and the press on the next tick we are
+          -- down, before anything mounts us again (reason 64, Fentok).
+          if wb.mounted and wb.mounted() then wb.dismount() return true end
           wb.log("using the Taming Rod on " .. beast)
           wb.use_item(item.guid, best.guid)
-          q.used[best.guid], q.using = obs.tick + 240, obs.tick
+          q.used[best.guid], q.using, q.rod_beast = obs.tick + 240, obs.tick, best.guid
         end
         return true
       end
@@ -1623,6 +1767,8 @@ local function use_rod(obs, go)
   end
   return false
 end
+
+M.use_rod = use_rod   -- for dev/brain-checks/rod_on_foot.lua
 
 local function use_tools(obs)
   local q = store()
@@ -1994,7 +2140,7 @@ local function make_room(obs, q)
   if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
   local pick, low
   for _, quest in ipairs(obs.quests) do
-    if not quest.complete and elsewhere(obs, quest) then
+    if not quest.complete and elsewhere(obs, quest) and not class_quest(quest.id) then
       local facts = wb.quest(quest.id)
       local level = facts and facts.level or 0
       if not low or level < low then pick, low = quest, level end
@@ -2008,7 +2154,8 @@ local function make_room(obs, q)
   if not pick then
     for _, quest in ipairs(obs.quests) do
       local fresh = q.taken and q.taken[quest.id] and obs.tick >= q.taken[quest.id] and obs.tick - q.taken[quest.id] < 3600
-      if not quest.complete and not quest.failed and not fresh and not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
+      if not quest.complete and not quest.failed and not fresh and not class_quest(quest.id) and
+         not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
         local facts = wb.quest(quest.id)
         local level = facts and facts.level or 0
         local grey = level > 0 and level <= obs.level - 6

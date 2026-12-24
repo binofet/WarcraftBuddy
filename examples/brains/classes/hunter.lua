@@ -41,6 +41,14 @@ end
 -- at the chaser is pressed on the run).
 local TURN = { turn = true }
 
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
 local DAZED = 1604
 local function only_dazed(guid)
   local dazed = false
@@ -92,7 +100,8 @@ M.nuke = "Arcane Shot"
 
 -- Chooses what we shoot: the hardest-hitting ammunition in the bags that fits
 -- the weapon (arrows for bows and crossbows, bullets for guns), looked for
--- again every five minutes.
+-- every ten seconds, so that what is brought is shot at once; loaded when it is
+-- another than before, or after none, and again every five minutes.
 local GUN, BULLET = 3, 3
 -- Vendor ammunition by the level it asks for, to name in the log when there is
 -- none (somebody supplies it); each is checked with wb.item before it is named.
@@ -107,7 +116,8 @@ local function wanted(gun, level)
 end
 local function ammo(c)
   local o = c.obs
-  if memory.ammo_at and o.tick >= memory.ammo_at and o.tick - memory.ammo_at < 1200 then return false end
+  if memory.ammo_at and o.tick >= memory.ammo_at and o.tick - memory.ammo_at < 40 then return false end
+  memory.ammo_at = o.tick
   local gun
   for _, item in ipairs(o.items) do
     if item.worn and item.slot == 17 then
@@ -126,13 +136,20 @@ local function ammo(c)
   end
   if not best then
     -- Auto Shot stops with the last arrow. Somebody has to bring more.
-    memory.ammo_at = o.tick
+    -- Looked for every ten seconds, so that what is brought is shot at once;
+    -- said every five minutes.
+    memory.ammo_set = nil
+    local told = memory.ammo_told
+    if told and o.tick >= told and o.tick - told < 1200 then return false end
+    memory.ammo_told = o.tick
     local need = wanted(gun, o.level)
     wb.log(string.format("hunter: no ammunition left for the ranged weapon: needs %s%s", gun and "bullets" or "arrows",
-                         need and string.format(", item %d", need) or ""))
+                         need and string.format(", item %d or any that fit", need) or ""))
     return false
   end
-  memory.ammo_at = o.tick
+  local set = memory.ammo_set
+  if type(set) == "table" and set.item == best and o.tick >= set.tick and o.tick - set.tick < 1200 then return false end
+  memory.ammo_set = { item = best, tick = o.tick }
   wb.set_ammo(best)
   return true
 end
@@ -238,19 +255,42 @@ function M.control(c, unit)
   return true
 end
 
--- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
--- calls this each tick of the flight). One instant press, or nothing and the
--- flight goes on. With no chaser in range (nil), only what needs no
--- target goes. A lone chaser not yet slowed is shot or clipped; Frost Trap
--- at our feet holds any number once they are close.
-function M.escape(c, chaser)
+-- The first two seconds of a flight: escape calls ten seconds apart are
+-- separate flights.
+local function flight_start(c)
+  local tick, f = c.obs.tick, memory.hunter_flight
+  if type(f) ~= "table" or type(f.at) ~= "number" or type(f.seen) ~= "number"
+      or tick < f.seen or tick - f.seen > 40 then
+    f = { at = tick, seen = tick }
+    memory.hunter_flight = f
+  end
+  f.seen = tick
+  return tick - f.at <= 8
+end
+
+-- Running from a chaser (world/life.lua calls this each tick of the flight
+-- while we are slowed, dazed, rooted or struck by a player). One instant
+-- press, or nothing and the flight goes on. With no chaser in range (nil),
+-- only what needs no target goes. A lone chaser not yet slowed is shot or
+-- clipped; Frost Trap at our feet holds any number once they are close.
+-- Only struck, still at full speed: the turn for a shot costs the ground the
+-- run is for, so it goes in the first two seconds and not after (Tirion,
+-- 23 Dec: 10 of 16 hunter flights died after struck called this, against
+-- 36% before; Concussive Shot 9). Cheetah while nobody is within 35 yards,
+-- off again once one is: a hit in it dazes (Thrall).
+function M.escape(c, chaser, why)
   local it = chaser and afflicted(chaser.guid) or {}
   local free = not (it.slow or it.root or it.stun or it.lost)
-  local alone = chaser and free and lone(c, chaser)
+  local struck_only = why ~= nil and why.struck and not (why.slowed or why.dazed or why.rooted)
+  local turn_ok = not struck_only or flight_start(c)
+  local alone = chaser and free and turn_ok and lone(c, chaser)
   local close = chaser and chaser.distance <= 10 or (not chaser and c.enemies(10) > 0)
+  local near = (chaser and chaser.distance <= 35) or c.enemies(35) > 0
   return (alone and c.cast("Concussive Shot", chaser, TURN))
       or (alone and c.cast("Wing Clip", chaser, TURN))
       or (free and close and ice(c, "Frost Trap"))
+      or (near and c.has("Aspect of the Cheetah") and aspect(c))
+      or (struck_only and not near and c.buff("Aspect of the Cheetah"))
       or false
 end
 
@@ -260,6 +300,8 @@ function M.fight(c)
   if me.stun or me.lost then
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
+  -- A stronger player on us: Deterrence before half health, not at 30%.
+  if stronger(c, e) and c.hp < 0.5 and c.cast("Deterrence", nil, NOW) then return true end
   if c.hp >= 0.3 and c.stepping() then return true end   -- a step away runs to its end (below 30%, Deterrence first)
   local it = afflicted(e.guid)
   local held = it.stun or it.root or it.lost

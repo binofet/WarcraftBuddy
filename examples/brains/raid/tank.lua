@@ -18,6 +18,23 @@ local BEARS = { "Dire Bear Form", "Bear Form" }
 -- half all abilities share, but for these:
 local FREE = { ["Taunt"] = true, ["Shield Block"] = true, ["Last Stand"] = true, ["Shield Wall"] = true, ["Growl"] = true, ["Hand of Reckoning"] = true,
   ["Maul"] = true, ["Heroic Strike"] = true, ["Barkskin"] = true, ["Survival Instincts"] = true, ["Frenzied Regeneration"] = true }
+-- One laid on the next swing waits for it up to three seconds, and nothing else
+-- was pressed meanwhile: seven Shield Slams a minute (Maldan, 17:32). They are
+-- looked past, and are not laid on twice.
+local SWING = { ["Heroic Strike"] = true, ["Cleave"] = true, ["Maul"] = true }
+local function press_past(obs, name, guid)
+  local all, kept, laid = obs.presses, {}, false
+  for _, p in ipairs(all) do
+    local f = p.spell and wb.spell(p.spell)
+    if f and SWING[f.name] and (p.stage == "sent" or p.stage == "started") then laid = laid or (p.age or 9) < 3 else kept[#kept + 1] = p end
+  end
+  if laid and SWING[name] then return false end
+  obs.presses = kept
+  local pressed = camp.press(obs, name, guid)
+  obs.presses = all
+  return pressed
+end
+
 local function press(obs, name, guid)
   local id = camp.known(name)
   if not id or (wb.cooldown and wb.cooldown(id) or 0) > 0 then return false end
@@ -37,7 +54,7 @@ local function press(obs, name, guid)
   if not FREE[name] and seen.shared and obs.tick - seen.shared < 6 then return false end
   local at, wait = seen.at[id], (wb.spell(id) or {}).cooldown or 0
   if at and wait > 1.5 and obs.tick - at < wait * 4 then return false end
-  return camp.press(obs, name, guid)
+  return press_past(obs, name, guid)
 end
 
 local function bear(obs)
@@ -60,6 +77,7 @@ local function close_in(obs, target)
   if obs.attack_target ~= target.guid then wb.attack(target.guid) end
   if target.distance > 4.5 then
     if not obs.moving then wb.approach(target.guid, 2.5) end
+  elseif target.middle and obs.moving and target.distance < 3.5 then wb.stop()      -- not on to the middle of a big one
   elseif not obs.moving and math.abs(target.bearing or 0) > 0.3 then
     wb.face_unit(target.guid)
   end
@@ -103,7 +121,7 @@ end
 local function as_paladin(obs, target)
   if camp.known("Righteous Fury") and not camp.aura(obs.guid, "Righteous Fury") and press(obs, "Righteous Fury") then return true end
   if not M.spare and target.target ~= obs.guid and target.distance < 28 and press(obs, "Hand of Reckoning", target.guid) then return true end
-  if target.distance > 6 and target.distance < 28 and press(obs, "Avenger's Shield", target.guid) then return true end
+  if not memory.no_bounce and target.distance > 6 and target.distance < 28 and press(obs, "Avenger's Shield", target.guid) then return true end
   if obs.health < obs.max_health * 0.3 and press(obs, "Divine Protection") then return true end
   if target.target == obs.guid and target.distance < 8 and not camp.aura(obs.guid, "Holy Shield") and press(obs, "Holy Shield") then return true end
   if target.distance < 5 and press(obs, "Hammer of the Righteous", target.guid) then return true end
@@ -139,10 +157,11 @@ end
 
 -- For the raid: true when it used the tick, whatever the class.
 -- `spare`: another tank holds this one, so no taunt; a warrior is left to its
--- class file, which deals damage and draws less.
-function M.raid(obs, target, spare)
+-- class file, which deals damage and draws less. `next_up`: no taunt holds
+-- this one, so every tank makes all the threat it can, to be next in turn.
+function M.raid(obs, target, spare, next_up)
   M.spare = spare
-  if spare and obs.class == 1 then return false end
+  if spare and obs.class == 1 and not next_up then return false end
   if obs.class == 1 and camp.known("Defensive Stance") then return as_warrior(obs, target) end
   return M.fight(obs, target)
 end

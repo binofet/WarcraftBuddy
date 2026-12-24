@@ -144,3 +144,76 @@ assert np.allclose(reward.returns(np.array([1.0, 0, 2]), 0.5), [1.5, 1, 2])
 rec.header = dict(guid=ME, race=1)                                                   # Alliance lost the same match.
 assert np.isclose(reward.per_tick(rec)[1]["end"][8], w["lost"])
 print("reward.py credits what the scoreboard, deaths and presses say")
+
+# The paired driver: whole matches only, the first twin advised, then the second after the swap, nobody between
+# matches, and advice off on every twin at the end; a Lua error stops it.
+import paired
+assert paired.match_state("battleground type 2: in progress, map 489, alliance, 114 s elapsed\n") == (True, 114)
+assert paired.match_state("battleground type 2: queued\n") == (False, 0)
+lines = ("press 1 Smite on 1d0: launched (hit 1, missed 0)\npress 2 Smite on 1d0: failed (server reason 47 line of sight)\n"
+         "press 3 Smite on 1d0: failed (server reason 40 interrupted, after it started)\npress 4 Smite on 0: started (1500 ms cast)\n")
+assert paired.refused_share(lines) == 1 / 3
+
+
+def drive(bg, errors_at=None, level_at=None, level=62):
+    calls, state = [], dict(i=0)
+
+    def fake(name, *words):
+        if words == ("bg",):
+            state["i"] += name == "a1"
+            return bg[min(state["i"] - 1, len(bg) - 1)]
+        if words == ("brain",):
+            on = [c for c in calls if c[0] == name and c[1][:2] == ("brain", "input")]
+            advice = "" if not on or on[-1][1][3] == "off" else f"advice={on[-1][1][3]}\n"
+            bad = errors_at is not None and state["i"] >= errors_at
+            return f"brain=lua:x\nlua_errors={1 if bad else 0}\n" + advice
+        if words == ("status",):
+            return f"level={level if level_at is not None and state['i'] >= level_at else 60}\n"
+        if words[0] == "presses":
+            return lines.replace("failed (server reason 47 line of sight)", "launched (hit 1, missed 0)")
+        calls.append((name, words))
+        return ""
+    with tempfile.NamedTemporaryFile() as sock:
+        w = paired.Window([("a1", "a2"), ("b1", "b2")], sock.name, matches=2, swap=1, ctl=fake, sleep=lambda s: None)
+        why = w.run()
+    switches = [(n, c[3]) for n, c in calls if c[:3] == ("brain", "input", "advice")]
+    return why, switches, w
+
+progress = lambda s: f"battleground type 2: in progress, map 489, horde, {s} s elapsed\n"
+why, switches, w = drive([progress(500), progress(600), progress(5), progress(400), progress(3), progress(200),
+                          progress(2), progress(100)])
+assert why == "matches" and w.count == 2, (why, w.count)
+on = [n for n, s in switches if s != "off"]
+assert on == ["a1", "b1", "a2", "b2"], on                       # Not in the match under way when it began.
+assert all(s == "off" for _, s in switches[-4:]) and {n for n, _ in switches[-4:]} == {"a1", "a2", "b1", "b2"}
+why, switches, w = drive([progress(500), progress(5), progress(30), progress(60)], errors_at=3)
+assert why == "a1: lua_errors 1" and switches[-4:] == [(n, "off") for n in ("a1", "a2", "b1", "b2")], (why, switches)
+why, _, w = drive([progress(500), progress(5), progress(30), progress(3), progress(60), progress(2)], level_at=3, level=61)
+assert why == "matches" and w.count == 2, why                    # One level up is drift, logged, not a stop.
+why, switches, w = drive([progress(500), progress(5), progress(30), progress(60)], level_at=3, level=62)
+assert why == "a1: level 62" and switches[-4:] == [(n, "off") for n in ("a1", "a2", "b1", "b2")], (why, switches)
+print("paired.py advises one twin per pair in whole matches, swaps, and switches every twin off at the end")
+
+# Sight labels: each unit in reach is asked of `wb sights`, one line each, and the answers land in their slots;
+# a press refused for sight (47) counts as called right when its target is labelled blocked.
+import sightlabels
+with tempfile.TemporaryDirectory() as folder:
+    fake = os.path.join(folder, "wb")
+    with open(fake, "w") as f:
+        f.write("#!/bin/sh\nawk '{ print ($1 == $4) ? 1 : 0 }'\n")      # Clear only straight along y.
+    os.chmod(fake, 0o755)
+    obs = np.zeros(2, wbrec.OBSERVATION)
+    obs["map"], obs["unit_count"] = 489, 2
+    u = obs["units"]
+    u["guid"][:, :2] = WOLF, WOLF + 1
+    u["distance"][:, :2] = 10, 60                       # The second is beyond 45 yards: not asked.
+    u["x"][0, 0], u["x"][1, 0] = 0, 5
+    press = np.zeros(2, wbrec._with(wbrec.PRESS, ("tick", "<i8"), ("time_ms", "<u8")))
+    press["target"], press["pressed_ms"] = WOLF, (0, 250)
+    press["stage"] = (sightlabels.LAUNCHED, sightlabels.FAILED)
+    press["fail_reason"][1] = sightlabels.SIGHT_REFUSED
+    rec = SimpleNamespace(obs=obs, time_ms=np.array([0, 250], "u8"), final_presses=lambda: press)
+    s = sightlabels.label(rec, wb=fake)
+    assert s[:, 0].tolist() == [1, 0] and s[:, 1].tolist() == [2, 2] and (s[:, 2:] == 2).all(), s[:, :3]
+    assert sightlabels.against_refusals(rec, s) == ([1, 1], [1, 1])
+print("sightlabels.py asks wb sights for units in reach and scores its labels against the server's refusals")

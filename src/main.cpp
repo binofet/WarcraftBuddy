@@ -44,6 +44,7 @@ int usage() {
          "  wb route <map> <x y z> <x y z>\n                            an offline route between two points (needs WB_NAV_DIR)\n"
         "  wb outdoors <map> <x y z>  would the server call that spot outdoors? (needs WB_NAV_DIR, WB_DBC_DIR)\n"
         "  wb sight <map> <x y z> <x y z>\n                            is the line between two points clear of buildings? (needs WB_NAV_DIR)\n"
+        "  wb sights <map>           the same for each stdin line \"x y z x y z\" (two players' feet): 1, 0 or ?\n"
         "  wb transport <entry> [path_ms]\n"
         "                            a boat or zeppelin's loop, its stops and where it is at a time\n"
         "                            (needs WB_DBC_DIR and the tools/transports.py index)\n"
@@ -393,6 +394,30 @@ int main(int argc, char** argv) {
     auto t2 = Clock::now();
     printf("%s\n(first query %.0f us, then %.2f us each)\n", wb::sight_text(info).c_str(), micros(t0, t1), micros(t1, t2) / 1000.0);
     return info.known ? 0 : 2;
+  }
+  if (verb == "sights" && args.size() == 1) {
+    // sights <map>: for each stdin line "x y z x y z" (two players' feet), one output line: 1 in sight, 0 not, ? unknown.
+    // Both bodies are given a player's default height, for labelling recordings offline.
+    const char* dir = getenv("WB_NAV_DIR");
+    if (!dir) { fprintf(stderr, "set WB_NAV_DIR to the mmaps directory\n"); return 1; }
+    uint32_t map = static_cast<uint32_t>(atoi(args[0].c_str()));
+    std::string data = std::string(dir) + "/..";
+    char line[256];
+    while (fgets(line, sizeof line, stdin)) {
+      wb::SightBody us, them;
+      us.player = them.player = true;
+      us.height = them.height = 2.03128f;
+      if (sscanf(line, "%f %f %f %f %f %f", &us.x, &us.y, &us.z, &them.x, &them.y, &them.z) != 6) {
+        fputs("?\n", stdout);
+        continue;
+      }
+      float from[3], to[3];
+      wb::sight_line(us, them, from, to);
+      bool known = false;
+      bool clear = wb::sight(data, map, from, to, &known);
+      fputs(!known ? "?\n" : clear ? "1\n" : "0\n", stdout);
+    }
+    return 0;
   }
   if (verb == "transport" && (args.size() == 1 || args.size() == 2)) {
     // transport <entry> [path_ms]: a scheduled transport's loop from the client's own files, no character needed.

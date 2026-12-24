@@ -37,6 +37,15 @@ local function living(unit)
   return true
 end
 
+-- One test for every enemy count (Thrall, 2026-12-23): a living hostile
+-- creature, never a designer's marker or one that cannot be selected or hit.
+-- dgh SFK runs 2 and 3: eight "[DND] Valentine Boss - Vial Bunny" (level 83)
+-- at the courtyard mouth held the walk in a six-yard box; six bosses given
+-- up past them.
+function M.real(unit)
+  return unit.hostile and living(unit) or false
+end
+
 -- Creatures fighting any of us, nearest first.
 function M.engaged(obs, ours)
   local list = {}
@@ -54,7 +63,7 @@ function M.track(obs)
   local seen = memory.seen or {}
   memory.seen = seen
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.is_player then
+    if M.real(unit) then
       local t = seen[unit.guid]
       if not t then
         seen[unit.guid] = { x = unit.x, y = unit.y, z = unit.z, far = 0, tick = obs.tick }
@@ -76,13 +85,34 @@ function M.patrols(unit)
   return t ~= nil and t.far > 12
 end
 
+-- A foe that targets none of us and that we have no full way to stands
+-- apart: behind a locked door or bars, it is no part of a pack, of what a
+-- pull brings or of what is put to sleep, until it turns on one of us (Joel's
+-- rule; dgh SFK 2026-12-23 22:47: the caged Sorcerer Ashcrombe counted as
+-- one of four and chosen for the sheep, and the fight was three). The way
+-- is asked once a minute a unit; one still being planned counts as a way.
+local walled = {}
+function M.walled(obs, unit, ours)
+  if unit.distance <= 5 or not rawget(wb, "path") then return false end
+  if unit.target and (ours or M.ours(obs))[unit.target] then return false end
+  local seen = walled[unit.guid]
+  if seen and obs.tick >= seen.tick and obs.tick - seen.tick < 240 then return seen.out end
+  local route, why = wb.path(unit.x, unit.y, unit.z)
+  local out
+  if route == nil then out = why ~= nil and string.find(why, "no path", 1, true) ~= nil
+  else out = route.partial == true or (route.length or 0) > 2 * unit.distance + 10 end
+  walled[unit.guid] = { tick = obs.tick, out = out }
+  return out
+end
+
 -- The nearest enemy worth pulling and those that would come with it. `skip`
 -- answers whether a unit is out of the question for now.
 function M.pack(obs, reach, skip)
   local lead
+  local ours = M.ours(obs)
   for _, unit in ipairs(obs.units) do
     if living(unit) and unit.hostile and unit.distance <= reach and math.abs(unit.z - obs.z) < 12 and
-       not skip(unit) and (not lead or unit.distance < lead.distance) then
+       not skip(unit) and (not lead or unit.distance < lead.distance) and not M.walled(obs, unit, ours) then
       lead = unit
     end
   end
@@ -90,7 +120,7 @@ function M.pack(obs, reach, skip)
   -- Each calls those within ten yards of it, and they call theirs.
   local pack, others, rest = { lead }, {}, {}
   for _, unit in ipairs(obs.units) do
-    if living(unit) and unit.hostile and unit.guid ~= lead.guid then rest[#rest + 1] = unit end
+    if living(unit) and unit.hostile and unit.guid ~= lead.guid and not M.walled(obs, unit, ours) then rest[#rest + 1] = unit end
   end
   local i = 1
   while pack[i] do
@@ -164,7 +194,6 @@ function M.plan(obs, pack, others)
   for _, unit in ipairs(others) do
     if M.gap(unit, pack[1]) < 25 then crowd = crowd + 1 end
   end
-  if crowd == 0 and #pack <= 2 then return "hold", here end
   local trail = memory.trail or {}
   if casters > 0 and crowd > 0 then
     local walked, from = 0, here
@@ -178,7 +207,41 @@ function M.plan(obs, pack, others)
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
   local far = crowd >= 3 and obs.map == memory.inside_map and M.back(obs, 25)
   if far then return "far", far end
+  -- Others not in the pull within reach of where we would fight join it:
+  -- back along our trail to ground with none of them in reach (dga
+  -- Gnomeregan 06:03, Dark Iron Agents from 11 yards; dgh BFD 06:47,
+  -- Twilight Shadowmages from 27-32 yards over half a minute; both wiped).
+  local clear = obs.map == memory.inside_map and M.clear_back(obs, others, M.REACH, 15, 50)
+  if clear then return "far", clear end
+  if crowd == 0 and #pack <= 2 then return "hold", here end
   return "back", here
+end
+
+-- How far others not in a pull reach to join it: 39 yards, Blindlight
+-- murlocs by Gelihast (dgh BFD 2026-12-24 08:48, the wipe).
+M.REACH = 42
+
+-- Whether any of `others` stands within `reach` of `at` (on its level).
+local function reached(at, others, reach)
+  for _, unit in ipairs(others) do
+    if living(unit) and math.abs((unit.z or at.z or 0) - (at.z or unit.z or 0)) < 10 and M.gap(unit, at) < reach then return true end
+  end
+  return false
+end
+M.reached = reached
+
+-- With others in reach of where we stand: the first place back along our
+-- trail, `least` to `most` yards walked, with none of them in reach; nil when
+-- none is in reach here, or no such place is found.
+function M.clear_back(obs, others, reach, least, most)
+  if not reached(obs, others, reach) then return nil end
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked > most then return nil end
+    if walked >= least and not reached(from, others, reach) then return from end
+  end
 end
 
 -- Of the enemies on us, those that have come to where we fight (or have got
@@ -216,7 +279,11 @@ end
 -- on a spot). What we pull must come round it to reach us, and close: the
 -- casters among them cannot cast from where they stand. Nil when there is
 -- none, or no geometry to ask.
-function M.corner(obs, from, to)
+-- With `seen_by` (a unit): out of its sight, not ours. The crumb is asked
+-- first, then the unit's place: a build that knows only one place answers
+-- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
+-- wb.sight(x, y, z, x2, y2, z2) between two places).
+function M.corner(obs, from, to, seen_by)
   if not wb.sight then return nil end
   local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
   for i = #trail, 1, -1 do
@@ -225,7 +292,13 @@ function M.corner(obs, from, to)
     if walked > to or asked >= 10 then return nil end
     if walked >= from then
       asked = asked + 1
-      if wb.sight(at.x, at.y, at.z) == false then return at end
+      local sees
+      if type(seen_by) == "table" and type(seen_by.x) == "number" then
+        sees = wb.sight(at.x, at.y, at.z, seen_by.x, seen_by.y, seen_by.z or at.z)
+      else
+        sees = wb.sight(at.x, at.y, at.z)
+      end
+      if sees == false then return at end
     end
   end
 end

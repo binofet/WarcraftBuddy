@@ -30,6 +30,13 @@ constexpr SpeedOrder kSpeedOrders[] = {
     {op::SMSG_FORCE_PITCH_RATE_CHANGE, op::CMSG_FORCE_PITCH_RATE_CHANGE_ACK, kPitch},
 };
 
+constexpr std::pair<uint16_t, Speed> kSplineSpeeds[] = {
+    {op::SMSG_SPLINE_SET_WALK_SPEED, kWalk},     {op::SMSG_SPLINE_SET_RUN_SPEED, kRun},
+    {op::SMSG_SPLINE_SET_RUN_BACK_SPEED, kRunBack}, {op::SMSG_SPLINE_SET_SWIM_SPEED, kSwim},
+    {op::SMSG_SPLINE_SET_SWIM_BACK_SPEED, kSwimBack}, {op::SMSG_SPLINE_SET_FLIGHT_SPEED, kFlight},
+    {op::SMSG_SPLINE_SET_FLIGHT_BACK_SPEED, kFlightBack},
+};
+
 void write_packed(Writer& w, uint64_t guid) {
   uint8_t mask = 0, bytes[8];
   size_t n = 0;
@@ -68,6 +75,7 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool n
 }
 
 void Mover::carry(const Entity& self) {
+  order("carried");
   if (!placed()) return;
   if (moving()) end(false, "moved by the server");
   flags_ &= moveflag::kRoot;
@@ -76,6 +84,25 @@ void Mover::carry(const Entity& self) {
   carry_.position = self.position;
   carry_.spline = self.spline;   // Empty: the server stopped us where we are.
   last_ms_ = Loop::clock_ms();
+}
+
+// A fear carries us leg after leg: only the newest of a run is kept, so that a
+// root before it stays in the list.
+void Mover::order(const char* what) {
+  if (!orders_.empty() && std::string_view(what) == "carried" && std::string_view(orders_.back().what) == "carried") orders_.pop_back();
+  if (orders_.size() >= 16) orders_.erase(orders_.begin());
+  orders_.push_back({what, Loop::clock_ms(), flags_});
+}
+
+std::string Mover::orders() const {
+  std::string out;
+  uint64_t now = Loop::clock_ms();
+  for (const Order& o : orders_) {
+    char line[64];
+    snprintf(line, sizeof line, "%s%s %.1fs ago (0x%x)", out.empty() ? "" : ", ", o.what, (now - o.ms) / 1000.0, o.flags);
+    out += line;
+  }
+  return out;
 }
 
 // Control taken away and never given back would hold us for ever, so it is
@@ -187,17 +214,18 @@ void Mover::advance() {
     const Vec3& target = path_[next_];
     // Speed is measured over the ground; height follows the terrain.
     float leg = flat_distance(position_, target);
+    if (free_) leg = std::sqrt(leg * leg + (target.z - position_.z) * (target.z - position_.z));
     if (budget + kArriveEpsilon < leg) {
       float t = budget / leg;
       position_.x += (target.x - position_.x) * t;
       position_.y += (target.y - position_.y) * t;
       position_.z += (target.z - position_.z) * t;
-      if (hooks_.ground) hooks_.ground(&position_);
+      if (hooks_.ground && !free_) hooks_.ground(&position_);
       return;
     }
     budget -= leg;
     position_ = target;
-    if (hooks_.swims && hooks_.ground) hooks_.ground(&position_);   // A waypoint on a lake is on its surface.
+    if (hooks_.swims && hooks_.ground && !free_) hooks_.ground(&position_);   // A waypoint on a lake is on its surface.
     ++next_;
     if (next_ < path_.size()) {
       if (flat_distance(position_, path_[next_]) > kArriveEpsilon)
@@ -241,8 +269,15 @@ void Mover::on_timer() {
   schedule();
 }
 
+bool Mover::follow_free(std::vector<Vec3> path) {
+  if (!follow(std::move(path))) return false;
+  free_ = true;
+  return true;
+}
+
 bool Mover::follow(std::vector<Vec3> path) {
   if (!placed() || path.size() < 2 || held() || ride_guid_) return false;
+  free_ = false;
   for (const Vec3& p : path)
     if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
   if (moving()) {
@@ -310,6 +345,7 @@ void Mover::end(bool arrived, const std::string& why) {
   timer_ = 0;
   path_.clear();
   next_ = 0;
+  free_ = false;
   flags_ &= ~moveflag::kForward;
   send_move(op::MSG_MOVE_STOP);
   if (hooks_.finished) hooks_.finished(arrived, why);
@@ -354,6 +390,7 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     bool ours = r.u8() != 0;
     if (!r.ok() || guid != guid_) return true;
     advance();
+    order(ours ? "control back" : "control taken");
     if (!ours && moving()) end(false, "the server took control");
     bool back = ours && control_lost_ms_ != 0;
     control_lost_ms_ = ours ? 0 : Loop::clock_ms();
@@ -368,6 +405,7 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     if (!r.done() || guid != guid_) return true;
     advance();
     bool root = opcode == op::SMSG_FORCE_MOVE_ROOT;
+    order(root ? "root" : "unroot");
     // A rooted body states no moving flags. The path is kept and resumes
     // when the root ends.
     flags_ = root ? (flags_ | moveflag::kRoot) & ~0x1ffu : flags_ & ~moveflag::kRoot;
@@ -383,11 +421,42 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     if (moving()) schedule();
     return true;
   }
+  // While the server moves us (a fear), orders about our own body come in the
+  // form meant for creatures: no counter, no acknowledgement. A stun that ends
+  // inside a fear is released this way only; missed, we stood rooted for good
+  // (a Gurubashi Berserker's roar, 24 Dec 2026).
+  if (opcode == op::SMSG_SPLINE_MOVE_ROOT || opcode == op::SMSG_SPLINE_MOVE_UNROOT) {
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    if (!r.done() || guid != guid_) return false;
+    advance();
+    bool root = opcode == op::SMSG_SPLINE_MOVE_ROOT;
+    order(root ? "root (carried)" : "unroot (carried)");
+    flags_ = root ? (flags_ | moveflag::kRoot) & ~0x1ffu : flags_ & ~moveflag::kRoot;
+    if (!root && moving()) {
+      flags_ |= moveflag::kForward;
+      send_move(op::MSG_MOVE_START_FORWARD);
+    }
+    if (moving()) schedule();
+    return true;
+  }
+  for (const auto& [spline, which] : kSplineSpeeds) {
+    if (opcode != spline) continue;
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    float value = r.f32();
+    if (!r.done() || guid != guid_) return false;
+    if (!(value >= 0) || value > 1000) return true;
+    advance();
+    speeds_[which] = value;
+    if (moving()) schedule();
+    return true;
+  }
   if (opcode == op::SMSG_MOVE_KNOCK_BACK) {
     Reader r(body);
     uint64_t guid = r.packed_guid();
     uint32_t counter = r.u32();
-    if (r.ok() && guid == guid_) on_knockback(r, counter);
+    if (r.ok() && guid == guid_) order("knock back"), on_knockback(r, counter);
     return true;
   }
   return false;

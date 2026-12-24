@@ -44,6 +44,36 @@ offer = "h1"
 decide(look(101, { class = 1, power_type = 1, dead = true, health = 0, party = { healer } }))
 expect(taken == 1, "the offer is taken", taken)
 
+-- The healer stands but does not come (dgh SFK 22:48-22:50: the priest set
+-- out on the wall above the door): no release on a timer, five minutes on;
+-- the healer's word "release" lets go.
+offer, released = nil, 0
+memory = { shop = false, heard = { malmir = { time = 1, map = 230, role = "healer", dead = false } } }
+for k in pairs(inc) do inc[k] = nil end
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 1300 do memory.now = tick / 4 decide(look(tick, { class = 1, power_type = 1, dead = true, health = 0, party = { healer } })) end
+expect(released == 0, "five minutes dead, a raiser alive: no release of our own", released)
+on_message("Malmir", "release")
+for tick = 1301, 1310 do memory.now = tick / 4 decide(look(tick, { class = 1, power_type = 1, dead = true, health = 0, party = { healer } })) end
+expect(released > 0, "the healer's word: released", released)
+
+-- The healer's side: one dead on another map for four minutes is told.
+told, said = {}, {}
+wb.name = "Malmir"
+memory = { shop = false, heard = { maldan = { time = 1, map = 230, role = "tank", dead = true } } }
+for k in pairs(inc) do inc[k] = nil end
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+local tank = { name = "Maldan", guid = "t1", online = true, in_view = false, dead = true, health = 0, max_health = 4000, power = 0, max_power = 100, power_type = 1 }
+for tick = 1, 1000 do
+  memory.now = tick / 4
+  memory.heard.maldan = { time = tick / 4, map = 230, role = "tank", dead = true }
+  decide(look(tick, { map = 0, x = -233, y = 1578, z = 93, party = { tank } }))
+end
+local told_release = false
+for _, l in ipairs(said) do if string.find(l, "maldan dead on map 230, we on map 0 for four minutes: told to release", 1, true) then told_release = true end end
+expect(told_release, "the healer away four minutes tells the dead to release", table.concat(said, " | "))
+wb.name = "Maldan"
+
 -- Netted 45 yards from the anchor with a pull behind it; the anchor carries
 -- no height, as most planned ones do (08:58: the leader threw on every tick).
 SPELLS, offer, said = {}, nil, {}

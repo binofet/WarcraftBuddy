@@ -160,15 +160,43 @@ function M.fight(c)
       or c.cast("Lightning Bolt", e)   -- nothing else to do: better a bolt than standing idle
 end
 
+
+-- A player far above us, on us (c.outclassed): Earthbind where we stand when
+-- it is near, then a Frost Shock at it (we face it in a fight). The heals
+-- follow from support as ever.
+function M.evade(c)
+  local p, n = c.outclassed()
+  if not p then return false end
+  if p.distance <= 15 and c.cast("Earthbind Totem") then return true end
+  return (n <= 1 and shock(c, function() return c.cast("Frost Shock", p) end)) or false
+end
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Earthbind Totem", "Frost Shock", "Ghost Wolf" }
+
 -- On the run and caught (class.lua M.escape, from the flight): a totem that
 -- slows all that follow, dropped as we pass; standing rooted with one on us, a
 -- Frost Shock at it (a single target only when it is the only one: Thrall,
--- 23 Dec; on the run it is behind us and the server would refuse it).
+-- 23 Dec; on the run it is behind us and the server would refuse it). Then
+-- Ghost Wolf, which every shaman knows from 16: forty percent faster for the
+-- rest of the run. Its two seconds' cast stands us still, so not for a daze
+-- (a creature at our back, soon left behind), as the druid's Travel Form;
+-- outdoors only, and not again for six seconds after a press that did not
+-- turn us (interrupted, or refused). Nothing is cast as a wolf: as one, the
+-- flight just runs. (Tirion, 23 Dec 22:35-23:15: shaman flights died 50%
+-- with no escape pressed; Travel Form took druids from 28% to 12%.)
 function M.escape(c, chaser, why)
+  if c.has("Ghost Wolf") then return false end
   if chaser and chaser.distance <= 15 and c.cast("Earthbind Totem") then return true end
   if why and why.rooted and chaser and (why.foes or 1) <= 1 and
      shock(c, function() return c.cast("Frost Shock", chaser) end) then return true end
-  return false
+  if not why or not (why.rooted or why.outclassed or why.struck or (why.slowed and not why.dazed)) then return false end
+  local o = c.obs
+  if memory.wolf_run and o.tick >= memory.wolf_run and o.tick - memory.wolf_run < 24 then return false end
+  if (c.indoors and c.indoors()) or not c.ready("Ghost Wolf") or not c.cast("Ghost Wolf") then return false end
+  if memory.pressed_at == o.tick then memory.wolf_run, memory.wolf_since = o.tick, nil end
+  return true
 end
 
 return M

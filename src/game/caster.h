@@ -68,6 +68,9 @@ class Caster {
   using Send = std::function<bool(uint32_t opcode, ByteView body)>;
   // Fills facing, angle and yards for a target unit; set by the owner.
   std::function<void(uint64_t unit, float* facing, float* angle, float* yards)> stance;
+  // The spell's cooldown from the client's own data. The server announces only some cooldowns;
+  // the rest a client starts itself when the spell goes off, as we do with this.
+  std::function<uint32_t(uint32_t spell)> data_cooldown_ms;
   Caster(World& world, Send send) : world_(world), send_(std::move(send)) {}
 
   void set_self(uint64_t guid) { self_ = guid; }

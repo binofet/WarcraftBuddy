@@ -6,6 +6,7 @@ local M = {}
 
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 local NOW = { off_gcd = true }
+local ANY_FACING = { off_gcd = true, any_facing = true }   -- Taunt: the server takes it at any facing
 -- Attacks that wait for the next swing are never answered before it lands,
 -- so like Auto Shot they must not hold the other buttons back.
 local NEXT_SWING = { off_gcd = true, repeating = true }
@@ -39,6 +40,14 @@ end
 -- asks class.lua to stop and face it for that press (until it does, nothing
 -- at the chaser is pressed on the run).
 local TURN = { turn = true }
+
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
 
 local DAZED = 1604
 local function only_dazed(guid)
@@ -160,6 +169,34 @@ local function loose(c, yards)
   return best, n
 end
 
+-- Taunt's eight seconds, from any press of it the server took, ours or the
+-- dungeon party's walk-taunt (camp.press goes round class.lua, so c.ready
+-- never hears of it). dgh SFK, 24 Dec 00:12:45-00:13:15: Ragdan's Taunt
+-- refused "not ready" (67) three times in 30 s, two landed, the walk-taunt
+-- 6 s after one of them; Challenging Shout and the claps waited behind it.
+-- A press still on its way holds this tick; a "not ready" holds two seconds.
+local function taunt_spent(c)
+  local o = c.obs
+  local at = memory.taunt_at
+  if type(at) ~= "number" or o.tick < at then at = nil end
+  local held = false
+  for _, p in ipairs(o.presses or {}) do
+    local f = p.spell and wb.spell(p.spell)
+    if f and f.name == "Taunt" then
+      local t = o.tick - math.floor((p.age or 0) * 4)
+      if p.stage == "launched" then
+        if not at or t > at then at = t end
+      elseif p.stage == "sent" or p.stage == "started" then
+        held = true
+      elseif p.stage == "failed" and p.reason == 67 and o.tick - t < 8 then
+        held = true
+      end
+    end
+  end
+  memory.taunt_at = at
+  return held or (at ~= nil and o.tick - at < 32)
+end
+
 -- Tanking for a group (the dungeon party puts us in Defensive Stance): no
 -- stance changes, and threat first. Whatever has gone for someone else is
 -- taunted back from up to 30 yards; with Taunt spent, Challenging Shout for
@@ -175,7 +212,7 @@ local function tank(c, e)
   local demo = c.aura(e, "Demoralizing Shout") == nil and e.distance <= 10
   return (c.hp < 0.3 and c.cast("Last Stand", nil, NOW))
       or (c.hp < 0.2 and c.cast("Shield Wall", nil, NOW))
-      or (away and c.cast("Taunt", away, NOW))
+      or (away and not taunt_spent(c) and c.cast("Taunt", away, ANY_FACING))
       or (close_astray >= 2 and c.cast("Challenging Shout"))
       or (close_astray >= 1 and near >= 2 and c.cast("Thunder Clap"))
       or (close_astray >= 1 and demo and c.cast("Demoralizing Shout"))
@@ -204,7 +241,7 @@ end
 -- flight goes on. With no chaser in range (nil), only what needs no
 -- target goes. A lone chaser in reach is hamstrung; two or more close by
 -- are sent running with Intimidating Shout, or slowed with Piercing Howl.
-function M.escape(c, chaser)
+function M.escape(c, chaser, why)
   local o = c.obs
   local daze = only_dazed(o.guid)
   local it = chaser and afflicted(chaser.guid) or {}
@@ -259,6 +296,17 @@ function M.fight(c)
     return true
   end
 
+  -- A stronger player on us: rage, then its legs, then its blows back at it,
+  -- and the shout before half health.
+  local slowed = it.slow or it.root or it.stun
+  if stronger(c, e) then
+    if (c.power < 100 and c.dist <= 8 and c.cast("Bloodrage", nil, NOW))
+        or (not slowed and in_reach(c, "Hamstring") and c.dot("Hamstring", e))
+        or (battle and close and c.cast("Retaliation"))
+        or (c.hp < 0.5 and c.dist <= 8 and not slowed and c.cast("Intimidating Shout", e)) then
+      return true
+    end
+  end
   -- Staying alive.
   if (c.hp < 0.5 and c.enemies(8) >= 2 or c.hp < 0.3 and close) and c.cast("Intimidating Shout", e) then return true end
   if battle and c.hp < 0.4 and c.pressed_by_melee(8) and c.cast("Retaliation") then return true end
@@ -269,7 +317,6 @@ function M.fight(c)
       return true
     end
   end
-  local slowed = it.slow or it.root or it.stun
   -- Rend, Hamstring on something standing still and the shouts wait while
   -- Mortal Strike is ready and only lacks the rage: they would spend it first, every time.
   local rich = not c.known("Mortal Strike") or c.power >= 400 or on_cooldown("Mortal Strike", c)

@@ -254,6 +254,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     g.ready = (bytes & 0xff) == 1;
     g.type = static_cast<uint8_t>(bytes >> 8);
     g.marked = things[i].marked;
+    g.flags = static_cast<uint8_t>(e.u32(field::GAMEOBJECT_FLAGS));
   }
 
   // The quest log, with each objective's progress.
