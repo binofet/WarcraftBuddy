@@ -145,6 +145,7 @@ check "a [DND] marker or an untouchable unit is no enemy in any count" "$here/re
 check "through a door, the word from before it does not send us back through" "$here/door_bounce.lua"
 check "a thing far longer to walk to than its distance, or no nearer after two approaches, is set aside for the run" "$here/approach_aside.lua"
 check "the tank walking back taunts what is on one of us, not the sheep; the walk goes on" "$here/walk_taunt.lua"
+check "a unit that brings others (the server's scripts, or learned from a late joiner) is killed first, gone to when it stays back, never slept, stopped when it calls" "$here/callers.lua"
 check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
