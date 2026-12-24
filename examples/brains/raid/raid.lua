@@ -39,6 +39,7 @@ local raise = include("raise")
 local gift = include("gift")
 local allies = include("raid/allies")
 local talents = include("talents")
+local water = include("water")
 local orb = include("raid/orb")
 
 local me = string.lower(wb.name)
@@ -61,6 +62,7 @@ if visitor then
 else
   talents.role = role
 end
+local DRINKS = 20         -- fewer than this many: two stacks from a mage
 local FRESH = 10          -- seconds a word from someone holds
 local RANGED_BACK = 14    -- yards behind the anchor where healers and casters stand
 
@@ -238,9 +240,9 @@ end
 -- Everyone to the leader, once a second.
 local function hello(obs)
   if leading or obs.tick % 4 ~= 0 then return end
-  wb.tell(data.leader, string.format("rh %d %.0f %.0f %.0f %d %d %d %d %s %.0f", obs.map, obs.x, obs.y, obs.z,
+  wb.tell(data.leader, string.format("rh %d %.0f %.0f %.0f %d %d %d %d %s %.0f %d", obs.map, obs.x, obs.y, obs.z,
     100 * obs.health / math.max(obs.max_health, 1), obs.power_type == 0 and 100 * obs.power / math.max(obs.max_power, 1) or 100,
-    obs.dead and 1 or 0, obs.ghost and 1 or 0, obs.guid, 100 * camp.wear(obs)))
+    obs.dead and 1 or 0, obs.ghost and 1 or 0, obs.guid, 100 * camp.wear(obs), water.need(obs) > 0 and water.stock(obs) or 999))
 end
 
 -- Gear at nothing is no gear: from the third try to the fifth the raid grew
@@ -2157,7 +2159,7 @@ end
 
 -- Why the raid cannot move on, or nil. `big`: a boss is next.
 local function unready(obs, big, fetches)   -- fetches: he goes back for the dead himself (go_back)
-  local far, low, drink, down = {}, {}, {}, {}
+  local far, low, drink, down, dry, healers = {}, {}, {}, {}, {}, false
   -- Stopped for those behind, he waits until they are well up: one step brought
   -- them within reach, the next out of it, twice a second (24 Dec 09:22, 10:12).
   local reach = memory.far_wait and 30 or 45
@@ -2173,7 +2175,9 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
       if big and not fetches or (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 40 ^ 2 then down[#down + 1] = h.name end
     elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > reach ^ 2 then far[#far + 1] = h.name
     elseif h.hp < 80 then low[#low + 1] = h.name
-    elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
+    elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then
+      drink[#drink + 1], healers = h.name, healers or data.role[h.name] == "healer"
+    elseif (h.water or 99) < DRINKS then dry[#dry + 1] = h.name end
   end
   -- The guest is a person: never waited for.
   -- Counted from when we stopped at this place, not from the phase: one step on,
@@ -2188,7 +2192,8 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- (It may be the healers alone who are held, and he not: one or two dead are worth a minute and a half: thirty seconds were one cast, 24 Dec 13:19.)
   if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 90) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
-  if #drink > 0 and waited < (big and 150 or 90) then return "mana", drink end
+  if #drink > 0 and waited < (not healers and 30 or big and 150 or 90) then return "mana", drink end   -- damage alone: half a minute
+  if #dry > 0 and waited < (big and 60 or 20) then return "water", dry end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
 end
 
@@ -3711,6 +3716,7 @@ function decide(obs)
     end
   end
   if combat.rolls then combat.rolls(obs) end
+  if not visitor then memory.water_low, memory.water_ahead = DRINKS, obs.class == 8 and 80 or nil end
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil
   if memory.aura and not (obs.dead or obs.ghost) and not camp.aura(obs.guid, memory.aura) and camp.press(obs, memory.aura) then return end
@@ -3888,12 +3894,15 @@ end
 
 function on_message(peer, text)
   peer = string.lower(peer)
+  -- Nobody passed this on, and no mage ever answered: a hunter without a drop held the
+  -- raid for three minutes beside two mages with ninety each (24 Dec 13:29).
+  if data.everyone[peer] and water.heard(peer, text) then return end
   local w = {}
   for word in string.gmatch(text, "%S+") do w[#w + 1] = word end
   if w[1] == "rh" and leading and data.role[peer] then
     local was = memory.heard[peer]
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(w[2]), x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), hp = tonumber(w[6]),
-                           mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), counted = was and was.counted }
+                           mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), water = tonumber(w[12] or ""), counted = was and was.counted }
   elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
   elseif w[1] == "rg" and leading then

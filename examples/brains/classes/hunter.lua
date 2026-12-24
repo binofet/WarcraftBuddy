@@ -155,9 +155,11 @@ local function ammo(c)
 end
 
 -- Hawk to shoot with; Viper from a nearly empty mana bar until it is half full.
-local function aspect(c)
+-- Resting, sooner and for longer: a raid waited minutes for a hunter in Hawk at a
+-- third of his mana (24 Dec 13:29). Shooting again, Hawk is back on.
+local function aspect(c, resting)
   if c.known("Aspect of the Viper") then
-    if c.mana < 0.12 then memory.viper = true elseif c.mana > 0.5 then memory.viper = false end
+    if c.mana < (resting and 0.6 or 0.12) then memory.viper = true elseif c.mana > (resting and 0.9 or 0.5) then memory.viper = false end
     if memory.viper then return c.buff("Aspect of the Viper") end
   end
   return c.buff("Aspect of the Hawk")
@@ -180,7 +182,7 @@ local function mend(c, below)
 end
 
 function M.rest(c)
-  return mend(c, 0.8) or ammo(c) or aspect(c)
+  return mend(c, 0.8) or ammo(c) or aspect(c, true)
 end
 
 -- An enemy player other than our target worth putting to sleep: one casting

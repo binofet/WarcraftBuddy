@@ -2632,6 +2632,16 @@ for _, mixed in ipairs({ false, true }) do
   if mixed then expect(memory.raid == nil and data.leader == "maldan", "with both halves in it, it is the forty", data.leader)
   else expect(memory.raid == "second" and data.leader == "tibdan" and not done("leave"), "a new login knows its half and stays", data.leader) end
 end
+-- A word about water reaches the one who gives it.
+follower("Maltok", 8, { "Frostbolt" })
+do
+  local heard
+  include("water").heard = function(peer, text) if string.find(text, "^water ") then heard = peer return true end end
+  on_message("Tibtok", "water ask 60 40")
+  expect(heard == "tibtok", "a mage hears that one of ours is thirsty", heard)
+  heard = nil on_message("Stranger", "water ask 60 40")
+  expect(heard == nil, "and not a stranger", heard)
+end
 -- Only the one who leads the group can invite: our leader asks that one.
 for _, case in ipairs({ "g1", "me" }) do
   start("Tibdan", 1)
