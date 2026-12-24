@@ -3218,7 +3218,8 @@ do
     for k, v in pairs(more or {}) do o[k] = v end
     return blood.run(o, foes, him, b, 100, how)
   end
-  local posts = b.posts
+  local posts, fetchers = b.posts, b.fetchers
+  b.fetchers = { "malbel", "paxsyn" }
   b.posts = { { x = 1080, y = -900, z = -180 } }
   local turn = b.fetchers[2] == "malbel" and 0 or 90      -- the first is the second one's
   expect(not at(turn + 5, 1000, -900, { him }), "eighty-five before nobody goes")
@@ -3263,7 +3264,7 @@ do
   expect(not blood.run(o, { him }, him, b, 100, how), "with the poison on us we fight on")
   auras["0000000000000001"], how.holds = nil, true
   expect(not blood.run(o, { him }, him, b, 100, how), "his tank stays with him")
-  b.posts = posts
+  b.posts, b.fetchers = posts, fetchers
 end
 
 -- A place near by with a long way to it is on another floor: to the leader instead, or nowhere.

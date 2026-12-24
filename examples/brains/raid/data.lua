@@ -91,7 +91,8 @@ M.burst = { [19695] = 24, [20478] = 30 }
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 -- Flamegor's and Chromaggus' are called so too (23342, 23128).
-M.calmed = { [19451] = true, [23342] = true, [23128] = true }
+-- Hakkar's (24318) by his script, 60 seconds in; whether the shot ends it is not yet seen.
+M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true }
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
@@ -313,7 +314,7 @@ M.instances = {
       -- Every 90 seconds he drinks from up to twenty of us, and is healed by all who do not carry
       -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two
       -- are back after a minute. One is fetched and killed among us in time (raid/blood.lua).
-      { boss = 14834, name = "Hakkar", blood = { every = 90, son = 11357, cloud = 14989, aura = 24321, fetchers = { "malbel", "paxsyn" },
+      { boss = 14834, name = "Hakkar", blood = { every = 90, son = 11357, cloud = 14989, aura = 24321, fetchers = { "malbel", "paxsyn", "tibtok", "sevsyn", "hoxtok" },
           -- Only the eastern one: the raid comes up that way and clears it. (The other: -11836 -1597 40.8.)
           posts = { { x = -11740.1, y = -1587.8, z = 40.8 } } },
         -- Below 52 he goes home whole: held on his platform, flat for 36 yards about him (53 to 55), and never led down the ramps.
