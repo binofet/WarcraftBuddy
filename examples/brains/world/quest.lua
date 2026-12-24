@@ -1049,15 +1049,16 @@ end
 -- Enemies in the way that we could not take together: on the path we walk,
 -- near enough to notice us within a few steps. Returns the middle of them.
 local function crowd(obs)
-  local load, n, x, y = 0, 0, 0, 0
+  local load, n, x, y, top = 0, 0, 0, 0, nil
   for _, unit in ipairs(obs.units) do
     if unit.hostile and not unit.dead and not unit.is_player and unit.level > obs.level - 5 and
        unit.distance < 42 + math.min(math.max(unit.level - obs.level, 0), 20) and
        math.abs(unit.bearing or 0) < 1.2 and math.abs(unit.z - obs.z) < 20 then
       load, n, x, y = load + weight(obs, unit), n + 1, x + unit.x, y + unit.y
+      top = math.max(top or 0, unit.level)
     end
   end
-  if load > math.max(strength(obs), 1.3) then return { x = x / n, y = y / n, map = obs.map } end
+  if load > math.max(strength(obs), 1.3) then return { x = x / n, y = y / n, map = obs.map, top = top } end
 end
 
 -- Enemies in sight, as circles { x, y, radius } for routes to go round: they
@@ -1393,6 +1394,25 @@ local function round(obs, go)
     blocked(obs, goal, "camps")
     q.goal = nil
     wb.stop()
+    -- On a trip the goal comes straight back: it walked on into them (Dundan,
+    -- 26, saw two Astranaar Sentinels of 40 and died 19 yd on, 57 s later).
+    -- Guards eight levels over us, or a third crowd in two minutes: given up.
+    local trip = goal.trip and q.trip
+    if trip then
+      trip.crowds = trip.crowds or {}
+      local recent = {}
+      for _, at in ipairs(trip.crowds) do if obs.tick >= at and obs.tick - at < 480 then recent[#recent + 1] = at end end
+      if #recent == 0 or obs.tick - recent[#recent] > 40 then recent[#recent + 1] = obs.tick end
+      trip.crowds = recent
+      local why = (them.top or 0) >= obs.level + 8 and string.format("enemies of level %d ahead around %.0f %.0f", them.top, them.x, them.y)
+                  or #recent >= 3 and string.format("a third crowd ahead in two minutes, around %.0f %.0f", them.x, them.y)
+      if why then
+        q.trip_off = q.trip_off or {}
+        q.trip_off[trip.key] = obs.tick + 14400
+        wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: %s", trip.x, trip.y, why))
+        q.trip = nil
+      end
+    end
     return true
   end
   -- Not into the middle of them: from here we see who stands alone.
