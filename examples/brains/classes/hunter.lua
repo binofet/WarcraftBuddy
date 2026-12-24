@@ -240,15 +240,17 @@ end
 
 -- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
 -- calls this each tick of the flight). One instant press, or nothing and the
--- flight goes on. A lone chaser not yet slowed is shot or clipped; Frost Trap
+-- flight goes on. With no chaser in range (nil), only what needs no
+-- target goes. A lone chaser not yet slowed is shot or clipped; Frost Trap
 -- at our feet holds any number once they are close.
 function M.escape(c, chaser)
-  local it = afflicted(chaser.guid)
+  local it = chaser and afflicted(chaser.guid) or {}
   local free = not (it.slow or it.root or it.stun or it.lost)
-  local alone = free and lone(c, chaser)
+  local alone = chaser and free and lone(c, chaser)
+  local close = chaser and chaser.distance <= 10 or (not chaser and c.enemies(10) > 0)
   return (alone and c.cast("Concussive Shot", chaser, TURN))
       or (alone and c.cast("Wing Clip", chaser, TURN))
-      or (free and chaser.distance <= 10 and ice(c, "Frost Trap"))
+      or (free and close and ice(c, "Frost Trap"))
       or false
 end
 
