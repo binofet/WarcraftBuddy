@@ -187,8 +187,9 @@ function M.run(obs, fire)
   if obs.in_combat or obs.casting_spell or obs.dead or obs.ghost then return false end
   complain(obs)
   warn(obs)
+  -- Only in there: twenty stood in Stormwind and drank theirs waiting (24 Dec 15:14).
   local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
-  if not flask then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
+  if not flask and memory.blessed ~= false then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
   if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
   if come_to(obs) or conjure(obs) then return true end
   if obs.tick % 4 ~= 0 then return false end

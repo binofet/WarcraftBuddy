@@ -32,6 +32,14 @@ expect(not raise.run(look(1, { units = { body }, in_combat = true })) and #cast 
 expect(raise.run(look(10, { units = { body } })) and cast[1] == "d1", "out of it a priest raises the dead", cast[1])
 raise.run(look(30, { units = { body } }))
 expect(#cast == 1, "not the same one again at once", #cast)
+local to
+wb.approach = function(guid, yards) to = guid .. " " .. yards return true end
+raise.run(look(64, { units = { body } }))
+expect(to == "d1 4" and #cast == 1, "cast to the end and still dead: up to the body", to)
+body.distance = 4
+raise.run(look(72, { units = { body } }))
+expect(#cast == 2, "and raised again from there", #cast)
+body.distance = 10
 
 -- The dead tank with a healer standing waits, and takes the offer.
 memory = { shop = false, heard = { malmir = { time = 1, map = 230, role = "healer", dead = false } } }
