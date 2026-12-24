@@ -198,6 +198,10 @@ class Character : public ActionSink {
   uint64_t trail_said_ms_ = 0;
   void trail(const Vec3& at, const std::string& what);
   void route_shut_in(const NavMap::Path& path);
+  // Shut in (thrown onto a rim, dropped into a gap): a way off without the mesh. True when *path now leads
+  // straight to ground nearby from which the goal is reached, and on from there.
+  bool route_way_off(NavMap::Path* path);
+  uint64_t way_off_ms_ = 0;
   Caster caster_;
   Party party_;
   Looter looter_;

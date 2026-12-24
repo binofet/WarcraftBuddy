@@ -1471,6 +1471,7 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
           }
         }
         if (ok) route_shut_in(path);
+        if (ok) route_way_off(&path);
         then(ok, path, error);
       },
       1000,
@@ -1504,6 +1505,55 @@ void Character::route_shut_in(const NavMap::Path& path) {
                 t.what.empty() ? "" : " ", t.what.c_str());
   WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, seconds ago:%s", self_.map,
           at.x, at.y, at.z, route_goal_.x, route_goal_.y, route_goal_.z, way.c_str());
+}
+
+bool Character::route_way_off(NavMap::Path* path) {
+  if (!path->partial || path->points.empty() || !mover_.placed() || config_.nav_dir.empty()) return false;
+  Vec3 at = mover_.position();
+  if (distance(at, route_goal_) < 15.0f) return false;
+  uint64_t now = Loop::clock_ms();
+  // Thrown here by the server within the last minute and a half (a knockback, a pull, a set-down)? Then a wall in
+  // the way is one it threw us through: General Rajaxx's Thundercrash put ten raiders inside the shell of his
+  // building, walls a yard off on every side and no way out on the mesh (24 Dec 2026). Back out the same way.
+  bool thrown = false;
+  for (const Trail& t : trail_)
+    if (now - t.ms < 90000 && (t.what.find("knocked") != std::string::npos || t.what.find("placed") != std::string::npos ||
+                               t.what.find("carried") != std::string::npos))
+      thrown = true;
+  // Otherwise only one with no step to take; thrown, also one whose every step ends far from the goal.
+  if (path->length > 1.0f && !(thrown && distance(path->points.back(), route_goal_) > 15.0f)) return false;
+  if (way_off_ms_ && now - way_off_ms_ < 4000) return false;   // Not every tick: it costs up to 48 routes.
+  way_off_ms_ = now;
+  NavMap* nav = nav_map(config_.nav_dir, self_.map);
+  if (!nav) return false;
+  // As a person would: look round for ground close by that can be seen from here, not above us, no deeper than a
+  // drop one survives, from which the way goes on; the nearest first, and towards the goal before away from it.
+  float towards = std::atan2(route_goal_.y - at.y, route_goal_.x - at.x);
+  for (int blind = 0; blind <= (thrown ? 1 : 0); ++blind)
+  for (float out : {3.0f, 5.0f, 8.0f, 11.0f, 14.0f, 18.0f}) {
+    for (int i = 0; i < 8; ++i) {
+      float angle = towards + static_cast<float>((i + 1) / 2) * (i % 2 ? 0.785f : -0.785f);
+      for (float down : {0.0f, 6.0f, 12.0f}) {
+        Vec3 q{at.x + out * std::cos(angle), at.y + out * std::sin(angle), at.z - down};
+        if (!nav->ground(&q, 4.0f) || q.z > at.z + 1.5f || q.z < at.z - 16.0f) continue;
+        if (std::hypot(q.x - at.x, q.y - at.y) < 2.0f) continue;
+        float from[3] = {at.x, at.y, at.z + 1.6f}, to[3] = {q.x, q.y, q.z + 1.6f};
+        bool known = false;
+        if (!blind && (!sight(config_.nav_dir + "/..", self_.map, from, to, &known) || !known)) continue;
+        NavMap::Path on;
+        std::string why;
+        if (!nav->find_path(q, route_goal_, &on, &why) || on.partial || on.points.empty()) continue;
+        WB_INFO(name(), "shut in at (%.1f %.1f %.1f): a way off%s, %.1f yd to (%.1f %.1f %.1f), %.1f down, and on from there",
+                at.x, at.y, at.z, blind ? ", back through what we were thrown through" : "", out, q.x, q.y, q.z, at.z - q.z);
+        trail(at, "way off");
+        on.points.insert(on.points.begin(), at);
+        on.length += distance(at, q);
+        *path = std::move(on);
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 void Character::cancel_route() {
