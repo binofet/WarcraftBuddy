@@ -109,5 +109,15 @@ expect(not taunted(), "one still on its way: held", table.concat(cast, ","))
 PRESSES = { { id = 9, spell = 355, stage = "failed", reason = 67, age = 1 } }
 walk_back(string.format("%016x", 0x404))
 expect(not taunted(), "refused as not ready a second ago: held", table.concat(cast, ","))
+-- 6. obs.presses holds only the newest four: our Taunt went out 2.5 s ago
+--    and has left the list; the kept tick holds it (Varian). An old shape
+--    of the kept tick: no error, pressed.
+PRESSES = {}
+walk_back(string.format("%016x", 0x404), { dg_taunt_at = 50000 - 10 })
+expect(not taunted(), "a Taunt 2.5 s ago, out of the presses list: held by the kept tick", table.concat(cast, ","))
+walk_back(string.format("%016x", 0x404), { dg_taunt_at = 50000 - 40 })
+expect(taunted(), "ten seconds ago: pressed", table.concat(cast, ","))
+walk_back(string.format("%016x", 0x404), { dg_taunt_at = "x" })
+expect(taunted(), "a kept tick of another shape: no error, pressed", table.concat(cast, ","))
 PRESSES = {}
 if bad > 0 then error("failed: " .. bad) end
