@@ -3307,8 +3307,31 @@ local function embers(obs, foes)
   return true
 end
 
+-- Left behind and standing: from where we are no way is known (three stood on
+-- one spot for a minute, 52 yards back, 24 Dec 09:13). Ten yards off it, each
+-- time another way, and on from there.
+local function unstick(obs, foes, o)
+  local k = memory.stuck
+  if k and obs.tick < k.tick then k = nil end
+  if not o or o.down or #foes > 0 or obs.in_combat or obs.dead or obs.ghost or o.map ~= obs.map or field.gap(obs, o) < 30 then memory.stuck = nil return false end
+  k = k or { x = obs.x, y = obs.y, since = obs.tick, n = place_in(data.members, me) }
+  k.tick, memory.stuck = obs.tick, k
+  if k.to then
+    if near(obs, k.to, 2) or obs.tick > k.by then k.to, k.x, k.y, k.since = nil, obs.x, obs.y, obs.tick return false end
+    go(obs, k.to)
+    return true
+  end
+  if obs.casting_spell or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 9 then k.x, k.y, k.since = obs.x, obs.y, obs.tick return false end
+  if obs.tick - k.since < 32 then return false end
+  k.n = k.n + 1
+  k.to, k.by = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }, obs.tick + 16
+  say(obs, string.format("left behind at %.0f %.0f %.0f: a step aside", obs.x, obs.y, obs.z))
+  return true
+end
+
 local function follow(obs, foes)
   hours(obs, foes)
+  if unstick(obs, foes, memory.orders) then return end
   if embers(obs, foes) then return end
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end

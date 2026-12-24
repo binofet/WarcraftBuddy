@@ -3012,4 +3012,24 @@ do
   expect(memory.skip and (memory.skip["f130000000000002"] or 0) > 2000 and not (memory.skip["f130000000000003"] and memory.skip["f130000000000003"] > 2000), "its neighbour is left alone, the one across is not", tostring(memory.skip and memory.skip["f130000000000002"]))
   expect(pulled["f130000000000003"] and not pulled["f130000000000002"], "and the next pull is the one across")
 end
+
+-- Left behind on a spot no way leads from: a step aside, then another way.
+do
+  local function scene(gap)
+    follower("Malmir", 5, { "Flash Heal" })
+    local steps = {}
+    for tick = 1, 160 do
+      memory.now = tick / 4 order("ready", "none")
+      did = {}
+      decide(look(tick, 5, { x = 1000 + gap }))
+      local m = done("move")
+      if m then local d = math.sqrt((m[1] - 1000 - gap) ^ 2 + (m[2] + 900) ^ 2) if math.abs(d - 10) < 0.1 then steps[string.format("%.0f %.0f", m[1], m[2])] = true end end
+    end
+    local n = 0
+    for _ in pairs(steps) do n = n + 1 end
+    return n
+  end
+  expect(scene(50) >= 2, "left behind: steps aside, each time another way", scene(50))
+  expect(scene(5) == 0, "beside the leader: none", scene(5))
+end
 if bad > 0 then error("failed: " .. bad) end
