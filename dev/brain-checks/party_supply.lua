@@ -61,8 +61,8 @@ memory.on_map, memory.arrived = 0, 0
 on_input("meet off")
 for t = 1, 8 do tick(100 + t) end
 local w = WANTED[1]
-expect(#WANTED == 1 and w.mana == 20 and w.heal == 5 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
-       "the healer out of a fight: one order, 20 mana, 5 healing, 3000 kept, a quarter", #WANTED .. " " .. tostring(w and w.mana))
+expect(#WANTED == 1 and w.mana == 20 and w.heal == 10 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
+       "the healer out of a fight: one order, 20 mana, 10 healing, 3000 kept, a quarter", #WANTED .. " " .. tostring(w and w.mana))
 expect(HANDED > 0, "a sale by hand of ours is looked at every tick", HANDED)
 -- 2. In a fight: no order.
 base("Degmir", stub(false))
@@ -79,10 +79,16 @@ expect(#WANTED == 0, "not the healer: no order", #WANTED)
 base("Degmir", stub(true))
 memory.on_map, memory.arrived = 0, 0
 on_input("meet 0 -8833.4 628.6 94.4")
-for t = 1, 8 do tick(400 + t) end
+for t = 1, 8 do tick(400 + t, { x = -8833, y = 628, z = 94 }) end
 w = WANTED[1]
 expect(w and w.meet and w.meet.x == -8833.4 and w.meet.map == 0, "the meeting place given: in the order", tostring(w and w.meet))
 expect(STOPPED > 0 and has("supply: waiting at -8833 629 94 for the artisan"), "the artisan on the way: we stand there, said once", table.concat(said, " | "))
+-- 4b. Away from the place while the artisan comes (to the post): back to it.
+local went
+wb.move_to = function(x, y, z) went = { x = x, y = y } return true end
+memory.going, memory.gone = nil, nil
+tick(420, { x = -8724, y = 729, z = 100, moving = false })
+expect(went and went.x == -8833.4, "away from the meeting place while the artisan comes: back to it", tostring(went and went.x))
 on_input("meet off")
 expect(memory.meet == nil, "meet off: no meeting place", tostring(memory.meet))
 -- 5. Words about an order go to supply first; others go on as before.
