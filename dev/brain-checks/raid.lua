@@ -325,6 +325,29 @@ expect(rain(8, "m9") == nil, "nor on what no tank holds", rain(8, "m9"))
 
 -- A healer finds its tank by the roster when no unit slot is left for it, and
 -- turns to the worst hurt when the tank is well.
+-- With mana without end the first healers heal whoever has him, wounded or not, one after another.
+do
+  local first = {}
+  for _, who in ipairs({ data.healers[1], data.healers[3] }) do
+    follower((string.gsub(who, "^%l", string.upper)), 5, { "Greater Heal", "Renew", "Flash Heal" })
+    members = { { guid = "m1", name = "Maldan" }, { guid = "m6", name = "Vendan" } }
+    local spell = wb.spell
+    wb.spell = function(id) return id == 23513 and { id = id, name = "Essence of the Red" } or spell(id) end
+    auras["0000000000000001"] = { { spell = 23513, name = "Essence of the Red", harmful = false, remaining = 90, stacks = 1 } }
+    local tank2 = { guid = "m6", is_player = true, hostile = false, dead = false, health = 4000, max_health = 4000, distance = 10, x = 1005, y = -900, z = -180, unit_flags = 0, class = 1 }
+    for tick = 1, 30 do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs fight 409 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 vendan=%s", b.guid, b.guid))
+      did = {}
+      decide(look(tick, 5, { in_combat = true, units = { foe(3, "m6", 60000), tank2 } }))
+      local c = done("cast", "Greater Heal")
+      if c and not first[who] then first[who] = tick expect(c[2] == "m6", who .. " heals the one who has him", c[2]) end
+    end
+    auras["0000000000000001"], wb.spell = nil, spell
+  end
+  local one, three = first[data.healers[1]], first[data.healers[3]]
+  expect(one and three and three > one, "one after another, though the tank is whole", tostring(one) .. " " .. tostring(three))
+end
 follower("Malmir", 5, { "Greater Heal", "Renew", "Flash Heal" })
 local hurt = { guid = "m1", name = "Maldan", online = true, in_view = true, dead = false, health = 2000, max_health = 5000, distance = 20, x = 1005, y = -900, z = -180, class = 1 }
 local mage = { guid = "m7", name = "Maltok", online = true, in_view = true, dead = false, health = 1200, max_health = 4000, distance = 25, x = 1005, y = -905, z = -180, class = 8 }

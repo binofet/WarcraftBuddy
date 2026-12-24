@@ -572,7 +572,8 @@ local function hold(obs, foes, holds, tanks)
     local taker, wait = second(obs, holder), 8
     if stop.wide then taker, wait = nearest_tank(obs, boss), 2 end
     local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
-    if not tank.raid(obs, boss, spare) then combat.fight(obs, boss) end
+    if stop.from then spare = true end                     -- no taunt holds him
+    if not tank.raid(obs, boss, spare, stop.from ~= nil) then combat.fight(obs, boss) end
     return true
   end
   for guid, name in pairs(holds or {}) do
@@ -643,6 +644,22 @@ local function mend(obs, orders)
   local have = grouped()
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
+  -- Mana without end (Vaelastrasz's gift): the first four keep a big heal under
+  -- way for whoever has him, wounded or not. They waited for 70% and all came
+  -- at once: 46,000 healed of 29,000 taken, and he died between (17:10).
+  local endless = HEALER <= 4 and camp.aura(obs.guid, "Essence of the Red")
+  local holder
+  if endless then
+    for _, name in pairs(orders and orders.holds or {}) do holder = name end
+    if holder and have[holder] and (memory.mend_turn or 0) <= obs.tick then
+      local h = holder == me and obs or allies.find(obs, have[holder])
+      if h and not h.dead and (h.distance or 0) <= 38 then
+        if obs.casting_spell and obs.casting_spell ~= 0 then return true end
+        if not memory.mend_turn then memory.mend_turn = obs.tick + (HEALER - 1) * 3 return true end   -- one after another
+        if press_one(obs, BIG[obs.class], h.guid) then return true end
+      end
+    end
+  else memory.mend_turn = nil end
   local unit = allies.find(obs, have[charge] or "") or allies.find(obs, have[data.leader] or "")
   if unit and not unit.dead then
     local hp = unit.health / math.max(unit.max_health, 1)
@@ -908,7 +925,7 @@ local function place(obs, boss, orders)
   local i, angle, ring = place_in(data.members, me)
   if close then
     if at > 1.75 or boss.distance > 15 then return false end
-    angle, ring = front + math.pi + (i % 5 - 2) * 0.35, 4
+    angle, ring = front + math.pi + (i % 5 - 2) * 0.35, math.max(4, math.min((boss.reach or 0) - 1, 12))
   else
     -- A caster that walks casts nothing (12:06: a sixth of him in 104 seconds,
     -- and the tank dead after 34): they stay where they are, unless left behind.
@@ -1973,7 +1990,7 @@ local function lead_inside(obs, foes)
     if with_him then
       -- Nobody goes to a boss without every buff: half a minute for it.
       local lack = buffs.lacking(obs)
-      if lack > 0 and (memory.buff_wait or 0) < 120 then
+      if lack > 0 and (memory.buff_wait or 0) < (stop.from and 400 or 120) then
         memory.buff_wait = (memory.buff_wait or 0) + 1
         if memory.buff_wait == 1 then say(obs, string.format("before %s: %.0f%% lack a buff, waiting for it", stop.name, lack * 100)) end
         set_phase(obs, "ready")
@@ -2237,6 +2254,21 @@ function decide(obs)
       memory.stop, memory.run, memory.begun, memory.orb, memory.orb_word = 1, { n = memory.run.n or 0 }, nil, nil, nil
       memory.cleared, memory.call, memory.gear_stop, memory.avoiding, memory.way = nil, nil, nil, nil, nil
       say(obs, "this is " .. place.name)
+    end
+  end
+  -- The big are struck from farther off: an arm's length is counted from their
+  -- hide, not their middle. (Vaelastrasz: his tank ran for his middle and struck
+  -- eleven times in 29 seconds.)
+  if role ~= "healer" and (role == "tank" or MELEE[obs.class] or obs.class == 2) then
+    for _, u in ipairs(obs.units) do
+      if u.hostile and (u.reach or 0) > 2.5 then
+        if is_boss(u.entry) and memory.reach_told ~= u.entry then
+          memory.reach_told = u.entry
+          wb.log(string.format("REACH of %s: %.1f", u.name or tostring(u.entry), u.reach))
+        end
+        u.middle = u.distance
+        u.distance = math.max(0.5, u.distance - (math.min(u.reach, 15) - 1.5))
+      end
     end
   end
   local egg_stop

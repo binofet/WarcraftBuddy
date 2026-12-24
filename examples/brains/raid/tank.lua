@@ -60,6 +60,7 @@ local function close_in(obs, target)
   if obs.attack_target ~= target.guid then wb.attack(target.guid) end
   if target.distance > 4.5 then
     if not obs.moving then wb.approach(target.guid, 2.5) end
+  elseif target.middle and obs.moving and target.distance < 3.5 then wb.stop()      -- not on to the middle of a big one
   elseif not obs.moving and math.abs(target.bearing or 0) > 0.3 then
     wb.face_unit(target.guid)
   end
@@ -139,10 +140,11 @@ end
 
 -- For the raid: true when it used the tick, whatever the class.
 -- `spare`: another tank holds this one, so no taunt; a warrior is left to its
--- class file, which deals damage and draws less.
-function M.raid(obs, target, spare)
+-- class file, which deals damage and draws less. `next_up`: no taunt holds
+-- this one, so every tank makes all the threat it can, to be next in turn.
+function M.raid(obs, target, spare, next_up)
   M.spare = spare
-  if spare and obs.class == 1 then return false end
+  if spare and obs.class == 1 and not next_up then return false end
   if obs.class == 1 and camp.known("Defensive Stance") then return as_warrior(obs, target) end
   return M.fight(obs, target)
 end

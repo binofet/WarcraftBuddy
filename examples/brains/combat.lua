@@ -498,7 +498,8 @@ function M.fight(obs, enemy)
     -- so the melee surround it instead of standing in one pile.
     memory.ring = enemy.guid
     local a = own_angle(obs)
-    local x, y = enemy.x + 2.2 * math.cos(a), enemy.y + 2.2 * math.sin(a)
+    local out = 2.2 + (enemy.middle and math.max(0, enemy.middle - enemy.distance) or 0)      -- a big one (raid/raid.lua): at its hide
+    local x, y = enemy.x + out * math.cos(a), enemy.y + out * math.sin(a)
     if (x - obs.x) ^ 2 + (y - obs.y) ^ 2 > 2.25 then wb.move_to(x, y, enemy.z) end
   end
   -- Turn only when it has got out of the arc in front of us.
