@@ -791,8 +791,17 @@ end
 -- Walks to the nearest ground around `anchor` not yet looked at. Rings grow
 -- outward; when all within `limit` yards has been seen it starts over.
 -- `once`: a single look around, leaving the record of what was seen alone.
+-- The ring grows by a round each time all within it is seen, up to
+-- EXPLORE_ROUNDS; never wider than EXPLORE_FAR. With nothing open in it (all
+-- closed by deaths or strong creatures) it grew on every call, and the grid
+-- of cells with it, several times a tick: Fustok, 21, in the Wetlands, ran
+-- out of instruction budget twice a minute for 15 hours (23-24 Dec).
+local EXPLORE_ROUNDS = 5
+local EXPLORE_FAR = 220 + 160 * EXPLORE_ROUNDS
+
 function M.explore(obs, go, anchor, limit, once)
   local q = store()
+  limit = math.min(limit, EXPLORE_FAR)
   local goal = q.look
   if goal and goal.map == obs.map then
     local key = goal.key
@@ -813,6 +822,9 @@ function M.explore(obs, go, anchor, limit, once)
     if state ~= "there" and obs.tick - goal.asked < 3 then q.refusals = (q.refusals or 0) + 1 else q.refusals = 0 end
     q.look = nil
   end
+  -- One fruitless look round a place a tick: each unplaced quest asks again.
+  local ask = obs.tick .. ":" .. obs.map .. ":" .. math.floor(anchor.x) .. ":" .. math.floor(anchor.y) .. ":" .. limit
+  if q.empty_at == ask then return false end
   local best, least
   local n = math.ceil(limit / CELL)
   local ax, ay = math.floor(anchor.x / CELL), math.floor(anchor.y / CELL)
@@ -851,10 +863,11 @@ function M.explore(obs, go, anchor, limit, once)
       end
     end
   end
+  if not best then q.empty_at = ask end
   if not best and once then return false end
   if not best then
     q.cells = {}
-    q.rounds = (q.rounds or 0) + 1
+    q.rounds = math.min((q.rounds or 0) + 1, EXPLORE_ROUNDS)
     return false
   end
   q.look = best
