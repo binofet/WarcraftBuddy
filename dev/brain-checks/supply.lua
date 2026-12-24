@@ -1,0 +1,125 @@
+-- Potions by order (supply.lua), both sides against each other: the price list,
+-- an order, the parcel with its charge, the payment; and what is refused.
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local none = function() end
+local NAMES = { [3385] = "Lesser Mana Potion", [785] = "Mageroyal", [3820] = "Stranglekelp", [3371] = "Empty Vial" }
+local COST = { [3385] = { 30, 0 }, [785] = { 20, 0 }, [3820] = { 100, 0 }, [3371] = { 1, 4 } }
+local clock, post, shared, kept, wires = 1000, {}, {}, {}, {}
+local people = {}
+
+-- Two characters, each with its own memory, bags and mailbox at its feet.
+local function person(name, race, bag, money)
+  local p = { name = name, bag = bag, money = money, said = {}, memory = {}, errands = {}, race = race, inbox = {} }
+  local id = 0
+  local function errand(stage, code) id = id + 1 p.errands[#p.errands + 1] = { id = id, stage = stage or "done", code = code or 0 } return true, id end
+  p.wb = setmetatable({
+    name = name, log = function(t) p.said[#p.said + 1] = t end, items = function() return p.bag end,
+    item_name = function(i) return NAMES[i] end, item = function(i) return COST[i] and { sell_price = COST[i][1], buy_price = COST[i][2] } end,
+    sellers = function(i) return i == 3371 and { {} } or {} end,
+    recipes = function() return name == "Brewer" and { { spell = 3173, makes = 3385, reagents = { { item = 785, count = 1 }, { item = 3820, count = 1 }, { item = 3371, count = 1 } } } } or {} end,
+    kept = function() return kept[name] or {} end, keep = function(k) kept[name] = k end,
+    kept_list = function() return { "nobody", "brewer", "buyer" } end,
+    kept_shared = function(n) return shared[string.lower(n or name)] or {} end, keep_shared = function(k) shared[string.lower(name)] = k end,
+    tell = function(to, text) wires[#wires + 1] = { from = string.lower(name), to = to, text = text } return true end,
+    object_spawns = function() return {} end, mail_waiting = function() return #p.inbox > 0 end,
+    mail_list = function() p.shown = {} for i, m in ipairs(p.inbox) do p.shown[i] = m end return errand() end,
+    mail = function() return p.shown end,
+    mail_send = function(_, to, subject, _, copper, guids, cod)
+      if p.no_post then return errand("failed", 4) end
+      local items = {}
+      for _, g in ipairs(guids) do for i, it in ipairs(p.bag) do if it.guid == g then items[#items + 1] = it table.remove(p.bag, i) break end end end
+      post[#post + 1] = { to = to, mail = { id = #post + 1, type = 0, money = copper, cod = cod, subject = subject, items = items }, from = p }
+      return errand(p.silent and "unknown")
+    end,
+    mail_take = function(_, mid)
+      for i, m in ipairs(p.inbox) do
+        if m.id == mid then
+          table.remove(p.inbox, i)
+          p.money = p.money + m.money - m.cod
+          for _, it in ipairs(m.items) do p.bag[#p.bag + 1] = it end
+          if m.cod > 0 then local s = m.from s.inbox[#s.inbox + 1] = { id = 500 + mid, type = 0, money = m.cod, cod = 0, items = {} } end
+        end
+      end
+      return errand()
+    end,
+  }, { __index = function() return none end })
+  p.supply = nil
+  people[string.lower(name)] = p
+  return p
+end
+local function as(p, f, ...)
+  wb, memory = p.wb, p.memory
+  if not p.supply then p.supply = assert(loadfile(BRAINS .. "/supply.lua"))() end
+  return f(p.supply, ...)
+end
+local function obs(p)
+  return { tick = clock * 4, time = clock, race = p.race, level = 28, map = 0, x = 0, y = 0, z = 0, money = p.money, power_type = 0, free_slots = 10,
+           errands = p.errands, objects = { { guid = "box", type = 19, distance = 3 } }, units = {} }
+end
+local function talk()
+  while #wires > 0 do
+    local w = table.remove(wires, 1)
+    if people[w.to] then as(people[w.to], function(s) return s.heard(w.from, w.text) end) end
+  end
+end
+local function carry() for _, m in ipairs(post) do local to = people[string.lower(m.to)] m.mail.from = m.from to.inbox[#to.inbox + 1] = m.mail end post = {} end
+local function potions(p) local n = 0 for _, i in ipairs(p.bag) do if i.entry == 3385 then n = n + i.count end end return n end
+local function stack(g, n) return { guid = g, entry = 3385, count = n } end
+
+local seller = person("Brewer", 1, { stack("a", 5), stack("b", 5), stack("c", 5), stack("d", 4) }, 250000)
+local buyer = person("Buyer", 3, {}, 12000)
+local work = { made = { [3385] = 19 }, stat = {} }
+local function sell() as(seller, function(s) s.shop(obs(seller), work) s.deliver(obs(seller), work, none) end) end
+local function buy() as(buyer, function(s) s.want(obs(buyer), { mana = 10, heal = 5 }) return s.collect(obs(buyer)) end) end
+local function run(seconds) for _ = 1, seconds do clock = clock + 1 sell() buy() talk() end end
+
+sell()
+local good = shared.brewer.shop.goods[1]
+expect(good and good.price == 150 and good.stock == 19 and good.lot == 4, "the price list: cost, a seventh and postage", good and good.price)
+run(20)
+expect(#post == 1 and post[1].to == "Buyer" and post[1].mail.cod == 1500, "ten ordered, posted with 15 silver to pay", post[1] and post[1].mail.cod)
+expect(work.made[3385] == 9 and work.stat.delivered == 10, "and off the stock", work.made[3385])
+expect(potions(buyer) == 0 and #buyer.memory.supply.orders == 1, "one order open while it is on the road", #buyer.memory.supply.orders)
+run(100)
+expect(#post == 1, "no second order meanwhile", #post)
+
+-- A stranger's parcel, and one dearer than agreed, are not paid for.
+buyer.inbox[1] = { id = 900, type = 0, money = 0, cod = 9000, items = { stack("x", 5) } }
+buyer.inbox[2] = { id = 901, type = 0, money = 0, cod = 10, items = { { guid = "y", entry = 785, count = 1 } } }
+clock = clock + 400
+run(20)
+expect(buyer.money == 12000 and #buyer.inbox == 2, "a parcel that is dearer or not ours is left in the box", buyer.money)
+clock = clock + 3600
+carry()
+run(20)
+expect(potions(buyer) == 10 and buyer.money == 10500, "ours is taken and paid", potions(buyer))
+expect(#buyer.memory.supply.orders == 0, "the order is closed, and with ten in the bags no other begins", #buyer.memory.supply.orders)
+clock = clock + 1900
+run(20)
+expect(work.stat.earned == 1500, "the artisan fetches the payment", work.stat.earned)
+
+-- The post says nothing, but the bags show it gone: counted as sent, never sent twice.
+buyer.bag, buyer.inbox, seller.silent = {}, {}, true
+clock = clock + 1900
+run(60)
+expect(#post == 1 and work.made[3385] == 0 + 9 - post[1].mail.items[1].count - (post[1].mail.items[2] and post[1].mail.items[2].count or 0), "no answer: the bags decide, one parcel only", #post)
+seller.silent = nil
+
+-- Refused outright: the customer is told, the stock stays, another try only later.
+post, buyer.memory, kept.Buyer, seller.no_post = {}, {}, nil, true
+seller.bag, work.made[3385], seller.memory.supply.jobs = { stack("e", 5) }, 5, {}
+clock = clock + 3600
+run(70)
+expect(work.made[3385] == 5 and #post == 0 and #buyer.memory.supply.orders == 0, "a parcel refused: still ours, the order dropped", work.made[3385])
+seller.no_post = nil
+
+-- Nobody of the other side is a customer; a poor one orders only what a fifth of its purse buys.
+local other = person("Orc", 2, {}, 50000)
+for _ = 1, 10 do clock = clock + 1 as(other, function(s) s.want(obs(other), { mana = 10 }) end) end
+expect(#wires == 0, "no order across the sides", #wires)
+local poor = person("Poor", 1, {}, 500)
+for _ = 1, 10 do clock = clock + 1 sell() as(poor, function(s) s.want(obs(poor), { mana = 10 }) end) end
+expect(#wires == 0, "nor one that a fifth of the purse does not bear", #wires)
+
+if bad > 0 then error(bad .. " wrong") end
