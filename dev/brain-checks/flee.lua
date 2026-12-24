@@ -63,8 +63,7 @@ do
   o.tick, o.moving = 104, true
   flee(o, side)
   expect(#moved == 1, "not asked again while moving", #moved)
-  o.tick = 160
-  flee(o, side)
+  for tick = 105, 160 do o.tick = tick flee(o, side) end
   expect(#moved == 1, "nor a minute on, still moving (an ask cancels the route)", #moved)
   o.moving = false
   flee(o, side)
@@ -126,6 +125,27 @@ do
   local p = obs_with({ foe(1) }) p.run_speed = 7
   flee(p, side)
   expect(not has("slowed") and not has("dazed"), "at full speed: no mark")
+end
+-- Each flight says how it goes, even to the same refuge as the last; a guard too.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local o = obs_with({ foe(1) })
+  flee(o, side)
+  local n1 = 0 for _, l in ipairs(said) do if l == "running to the inn" then n1 = n1 + 1 end end
+  o.tick = 100 + 400                          -- a later call, after a quiet spell
+  flee(o, side)
+  local n2 = 0 for _, l in ipairs(said) do if l == "running to the inn" then n2 = n2 + 1 end end
+  expect(n1 == 1 and n2 == 2, "a later flight to the same refuge says so again", n2)
+  o.tick = o.tick + 4 o.moving = true
+  flee(o, side)
+  local n3 = 0 for _, l in ipairs(said) do if l == "running to the inn" then n3 = n3 + 1 end end
+  expect(n3 == 2, "but not again within the flight", n3)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  flee(obs_with({ foe(1), { guid = "g", name = "Darthalia", is_player = false, hostile = false, level = 60, distance = 40 } }), side)
+  expect(has("running to Darthalia (a guard)"), "a guard flight says so", said[#said])
 end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()
