@@ -2991,6 +2991,28 @@ local function disarm(obs, foes)
   return true
 end
 
+-- One who is fetched from his place (data.lua, `before`) sleeps until his tank
+-- goes: a rogue at a device, a mage and a tank after whelps each woke him, and
+-- three tries were over before they began (04:11, 05:25, 06:26). Nobody else
+-- comes within 33 yards of him; whoever is there goes back to our place.
+local function keep_off(obs)
+  if obs.map ~= here.map then return false end
+  for _, u in ipairs(obs.units) do
+    local s = is_boss(u.entry)
+    if s and s.before and s.wait and not u.dead and not u.in_combat and not (u.target and string.find(u.target, "[^0]")) then
+      local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+      if d < 33 and math.abs((u.z or obs.z) - obs.z) < 8 then memory.kept_off = obs.tick end
+      local k = memory.kept_off
+      if k and (obs.tick < k or obs.tick - k > 40 or d > 38) then k, memory.kept_off = nil, nil end
+      if not k then return false end
+      if obs.attacking then wb.stop_attack() end
+      go(obs, s.wait)
+      return true
+    end
+  end
+  return false
+end
+
 local function follow(obs, foes)
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end
@@ -3003,6 +3025,7 @@ local function follow(obs, foes)
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 14) then return go(obs, combat.spot(obs, here.outside.meet, 10)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  if keep_off(obs) then return end
   if disarm(obs, foes) then return end
   -- Our leader fell on the march: the next tank leads it, or all stand round
   -- the body until the last is dead (18:41).

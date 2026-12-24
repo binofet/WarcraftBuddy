@@ -1612,6 +1612,28 @@ do
   expect(h.him, "and him again at the end")
 end
 
+-- While Broodlord sleeps a tank after a whelp goes no nearer than 33 yards; once he fights it may.
+do
+  local function by(asleep, x)
+    follower("Sevdan", 1, { "Devastate" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Sevdan" } }
+    did = {}
+    for tick = 1, 12 do
+      memory.now = tick / 4
+      on_message("maldan", "rs door 469 -7590 -1076 449 none -7590 -1076 449 -7590 -1076 449 g1 none")
+      local him, whelp = foe(28, not asleep and "g1" or nil, 900000, 12017), foe(5, "0000000000000001", 2400, 14022)
+      him.guid, him.x, him.y, him.z, him.in_combat = "him", -7574, -1034, 449, not asleep
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", x + 4, -1048, 449
+      decide(look(tick, 1, { map = 469, in_combat = true, x = x, y = -1048, z = 449, units = { him, whelp } }))
+    end
+    return memory.kept_off
+  end
+  expect(by(true, -7600), "a tank near him while he sleeps goes back")
+  expect(not by(true, -7615), "farther off it fights where it is")
+  expect(not by(false, -7600), "and once he fights nobody is kept off")
+end
+
 -- Raised with the fight still counting, and nobody near: the hurt are mended all the same.
 do
   follower("Malmir", 5, { "Flash Heal", "Greater Heal" })
