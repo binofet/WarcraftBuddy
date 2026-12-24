@@ -428,10 +428,12 @@ local function kill_order(foes)
     for _, u in ipairs(foes) do
       if small_one(u.entry) then small[#small + 1] = u else big[#big + 1] = u only = only and is_boss(u.entry) end
     end
-    -- But a crowd of them before a boss: they are at the healers. Not for a few:
-    -- at Broodlord all were after whelps, which never cease, and a tenth of what
-    -- the raid can do went into him (22:37). What rains, rains on them anyway.
-    if #big > 0 and #small > 0 then foes = only and #small >= 14 and small or big end
+    -- But four and more of them before a boss: they are at the healers. Not
+    -- where they never cease (Broodlord): there two thirds of all we did went
+    -- into them, and an eighth of what he has into him (00:36). The mages and
+    -- the spare tanks see to them.
+    local master = big[1] and is_boss(big[1].entry)
+    if #big > 0 and #small > 0 then foes = only and #small >= 4 and not (master and master.before) and small or big end
   end
   local now = find(foes, memory.target)
   local most
@@ -1566,9 +1568,9 @@ local function fight(obs, foes, orders)
   -- Small ones about while he is fetched and settled: those are for all but his
   -- tank. Idle, the raid was bitten down before he came (22:12).
   if lone and not mine_to_hold and stop.before and role ~= "healer" and
-     (orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
+     (obs.class == 8 or orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
     local near_by = {}
-    for _, u in ipairs(foes) do if small_one(u.entry) and u.distance < 25 and field.gap(u, lone) > 12 then near_by[#near_by + 1] = u end end
+    for _, u in ipairs(foes) do if small_one(u.entry) and u.distance < (obs.class == 8 and 30 or 25) and field.gap(u, lone) > 12 then near_by[#near_by + 1] = u end end
     if #near_by > 0 then
       if role == "tank" then return hold(obs, near_by, orders.holds or {}, tanks) end
       table.sort(near_by, function(a, b) return a.distance < b.distance end)

@@ -1342,9 +1342,9 @@ do
   memory.no_take = 425
   aside(426, b.wait.x, b.wait.y)
   local since = memory.at_him
-  aside(430, -7590, -1066)
+  aside(430, -7625, -1066)
   expect(since and memory.at_him == since, "sixty yards from him the minute is not begun anew", tostring(since) .. " " .. tostring(memory.at_him))
-  local back = aside(434, -7590, -1066, "0000000000000001")
+  local back = aside(434, -7625, -1066, "0000000000000001")
   expect(back and back[1] == b.wait.x, "a whelp is brought to where the raid waits", back and back[1])
   -- A Hatcher joins on the way: the walk is called off.
   do
@@ -1352,8 +1352,8 @@ do
     rawset(wb, "stop", function() stops = stops + 1 return true end)
     memory.now = 438 / 4
     local h = foe(6, "0000000000000001", 90000, 12468)
-    h.guid, h.x, h.y, h.z = "hatcher", -7586, -1068, 449
-    decide(look(438, 1, { map = 469, x = -7590, y = -1066, z = 449.3, moving = true, in_combat = true, units = { h } }))
+    h.guid, h.x, h.y, h.z = "hatcher", -7621, -1068, 449
+    decide(look(438, 1, { map = 469, x = -7625, y = -1066, z = 449.3, moving = true, in_combat = true, units = { h } }))
     rawset(wb, "stop", stop)
     expect(stops > 0 and not memory.home_to and not memory.going, "a Hatcher on the way there: the walk is called off", stops)
     -- The raid whole, a whelp at us and he not shown to us: he is taken all the same.
@@ -1376,9 +1376,9 @@ do
   did = {}
   for tick = 1, 60 do
     memory.now = tick / 4
-    on_message("maldan", string.format("rs fight 469 -7606 -1047 449 broodlord -7606 -1047 449 %.0f %.0f 449 g1 maldan=broodlord", b.wait.x, b.wait.y))
+    on_message("maldan", string.format("rs fight 469 %.0f %.0f 449 broodlord %.0f %.0f 449 %.0f %.0f 449 g1 maldan=broodlord", b.stand.x, b.stand.y, b.stand.x, b.stand.y, b.wait.x, b.wait.y))
     local him = foe(30, "g1", 400000, 12017)
-    him.guid, him.x, him.y, him.z = "broodlord", -7602, -1045, 449
+    him.guid, him.x, him.y, him.z = "broodlord", b.stand.x + 4, b.stand.y + 2, 449
     decide(look(tick, 2, { map = 469, in_combat = true, x = -7596, y = -1064, z = 449, units = { him } }))
   end
   local spot = done("move")
