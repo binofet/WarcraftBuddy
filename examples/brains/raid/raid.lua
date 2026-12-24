@@ -1019,9 +1019,31 @@ end
 local function dress(obs)
   -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
   if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
-  -- What a boss dropped and we won goes on at once, in here as well (epic; combat.upgrade judges).
-  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and combat.gear_up(obs, 4) then return true end
-  if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
+  -- What a boss dropped and we won goes on at once, in here as well (combat.upgrade
+  -- judges; for a tank only epics, whose other sets are chosen below).
+  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and
+     combat.gear_up(obs, 4, data.role[me] ~= "tank" and 3 or nil) then return true end
+  if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map then return false end
+  if not next(here.aura or {}) then
+    -- The tanks stood in Zul'Gurub in all their fire resistance, 400 health the less (24 Dec).
+    if data.role[me] ~= "tank" then return false end
+    memory.cool_tried = memory.cool_tried or {}
+    local hot = {}
+    for _, item in ipairs(camp.holdings(obs)) do
+      for _, w in ipairs(data.fire_gear) do if item.worn and item.entry == w[1] then hot[item.slot] = true end end
+    end
+    for _, want in ipairs(data.cool_gear) do
+      for _, item in ipairs(camp.holdings(obs)) do
+        local n = memory.cool_tried[item.guid] or 0
+        if hot[want[2]] and item.entry == want[1] and not item.worn and n < 3 then
+          memory.cool_tried[item.guid] = n + 1
+          wb.equip(item.guid, want[2])
+          return true
+        end
+      end
+    end
+    return false
+  end
   memory.fire_tried = memory.fire_tried or {}
   local epic = {}                                   -- what a boss dropped is not taken off for it
   for _, item in ipairs(camp.holdings(obs)) do
@@ -2999,6 +3021,9 @@ local function lead_inside(obs, foes)
   if stop.chest and (near(obs, stop, 5) or memory.chest and memory.chest.tries > 0 and near(obs, stop, 25) or memory.chest and memory.chest.near) and chest(obs, stop) then return end
   if stop.orb and near(obs, stop, 9) and not memory.orb then return orb.begin(obs, say) end
   if near(obs, stop, 9) then
+    -- Here he is, come this very moment (Arlokk at her gong, 24 Dec 10:27): not passed by.
+    -- Only here: seen from farther off he is walked up to (Jin'do, 47 yards, two minutes stood).
+    for _, u in ipairs(obs.units) do if u.entry == stop.boss and not u.dead then return stand(obs) end end
     memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))
     memory.stop = memory.stop + 1
@@ -3521,8 +3546,30 @@ local function whole_sight(obs)
   end
 end
 
+-- A tank beside one of data.binds as it dies says so, and how it stands itself: three
+-- were left rooted without an aura in that moment (24 Dec).
+local function beside_death(obs)
+  if role ~= "tank" then return end
+  local near_one = memory.beside
+  if near_one and obs.tick < near_one.tick then near_one, memory.beside = nil, nil end
+  for _, u in ipairs(obs.units) do
+    if data.binds[u.entry] then
+      if not u.dead and u.distance < 12 then
+        memory.beside = { guid = u.guid, tick = obs.tick, held = u.target == obs.guid }
+      elseif u.dead and near_one and near_one.guid == u.guid then
+        memory.beside = nil
+        local on_me = {}
+        for _, a in ipairs(wb.auras(obs.guid) or {}) do if a.harmful then on_me[#on_me + 1] = string.format("%s %s", a.spell, a.name or "?") end end
+        say(obs, string.format("%s died beside me, %s; rooted=%s, on me: %s", u.name or u.entry, near_one.held and "it was on me" or "it was on another",
+          tostring(obs.rooted or false), #on_me > 0 and table.concat(on_me, ", ") or "nothing"))
+      end
+    end
+  end
+end
+
 function decide(obs)
   if not role then return end
+  beside_death(obs)
   memory.now, memory.now_tick = obs.time, obs.tick
   whole_sight(obs)
   watch_passer(obs)

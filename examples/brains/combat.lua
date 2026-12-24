@@ -247,14 +247,18 @@ end
 -- a least quality (raid/raid.lua). A piece that
 -- stays in the bags was refused: it is tried again after a minute, then four
 -- minutes, then sixteen, and so on.
-local function gear_up(obs, least)
+-- `body`: what lies between `body` and `least` in quality only if it is no weapon
+-- (a staff and a mace each took the other's place, 24 Dec).
+local function gear_up(obs, least, body)
   if memory.gear_kept and not least then return false end      -- a policy dresses us itself (raid/raid.lua)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
   for _, item in ipairs(holdings(obs)) do
     local better, slot = false, nil
-    if not item.worn and (item.quality or 0) >= (least or 2) then better, slot = M.upgrade(obs, item)
-    elseif not item.worn and not least and item.quality == 1 and M.fits(obs, wb.item(item.entry)) then
+    local q, kind = item.quality or 0, item.inventory_type or 0
+    local weapon = kind == 13 or kind == 14 or kind == 15 or kind == 17 or kind >= 21 and kind <= 23 or kind == 25 or kind == 26 or kind == 28
+    if not item.worn and (q >= (least or 2) or body and q >= body and not weapon) then better, slot = M.upgrade(obs, item)
+    elseif not item.worn and not least and q == 1 and M.fits(obs, wb.item(item.entry)) then
       better, slot = M.upgrade(obs, item, true)
     end
     if better then
@@ -268,7 +272,7 @@ local function gear_up(obs, least)
   end
   return false
 end
-M.gear_up = gear_up      -- (obs, least quality): put on what was won
+M.gear_up = gear_up      -- (obs, least quality, least for what is no weapon): put on what was won
 
 -- Group loot rolls. The harness hands each offer to on_roll; the vote waits
 -- for the item's facts and is cast from whatever of ours runs each tick.
