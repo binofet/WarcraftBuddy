@@ -38,7 +38,7 @@ M.deadly = { [19702] = true, [19716] = true, [19713] = true, [19659] = true }
 M.strip = { [19714] = true }
 
 -- On us while we stand where it burns: out at once, no second look.
-M.ground = { ["Rain of Fire"] = true }
+M.ground = { ["Rain of Fire"] = true, ["Flamestrike"] = true }
 
 -- On one of us, and it bursts among all near (Living Bomb): away from the rest.
 -- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
@@ -57,13 +57,15 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true }
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
-M.first = { [11663] = true }
+-- And Death Talon Hatchers: left for last among 74 whelps, their Flamestrike
+-- burned 30 of the raid to death in 50 seconds (19:08).
+M.first = { [11663] = true, [12468] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
 -- Casts that are always broken, whoever is fought: the priests about Sulfuron
 -- heal each other. And who breaks one: spell, from how far.
-M.broken = { ["Dark Mending"] = true }
+M.broken = { ["Dark Mending"] = true, ["Flamestrike"] = true }
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
              [8] = { { "Counterspell", 29 } } }
 

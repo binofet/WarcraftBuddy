@@ -1344,6 +1344,45 @@ do
   expect(done("cast", "Stealth"), "hidden before the hall begins")
 end
 
+-- A Hatcher among whelps: he dies first, his Flamestrike is broken, and nobody stays in it.
+do
+  local function scene(name, class, spells, burning, x)
+    follower(name, class, spells)
+    memory.instance = "bwl"
+    local spell = wb.spell
+    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" end return t end
+    if burning then auras["0000000000000001"] = { { spell = 22275, name = "Flamestrike", harmful = true, stacks = 1 } } end
+    did = {}
+    for tick = 1, 40 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 m1 none")
+      local h, w = foe(9, "m1", 60000, 12468), foe(8, "0000000000000001", 4500, 14022)
+      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, 22275
+      w.guid, w.x, w.y, w.z = "whelp", -7651, -1001, 440
+      decide(look(tick, class, { map = 469, in_combat = true, x = x or -7653, y = -1000, z = 440, units = { h, w } }))
+    end
+    auras["0000000000000001"], wb.spell = nil, spell
+  end
+  scene("Hoxsyn", 4, { "Sinister Strike", "Kick" })
+  expect(done("cast", "Kick") and done("cast", "Kick")[2] == "hatcher", "his Flamestrike is broken")
+  scene("Ventok", 8, { "Frostbolt" }, true, -7630)
+  expect(done("move"), "out of the fire, though a whelp is at us and no boss is here")
+  start("Maldan", 1, {})
+  local D = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    if tick == 20 then memory.instance, memory.begun = "bwl", true end
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 -7653 -1000 440 100 100 0 0 g%d 90", i)) end
+    local h, w = foe(9, "0000000000000001", 60000, 12468), foe(8, "0000000000000001", 4500, 14022)
+    h.guid, h.x, h.y, h.z = "hatcher", -7650, -1000, 440
+    w.guid, w.x, w.y, w.z = "whelp", -7651, -1001, 440
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { w, h } }))
+  end
+  expect(memory.target == "hatcher", "the Hatcher dies before the whelps", memory.target)
+end
+
 -- Vaelastrasz: spoken to he stands there a minute more, no enemy yet, and his
 -- menu is gone. That is his answer: the tank goes beyond him, the rest behind.
 do

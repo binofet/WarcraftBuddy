@@ -981,10 +981,15 @@ local function burning(obs, foes)
   local before = memory.hp_was
   memory.hp_was = obs.health
   local boss
+  local rain = role ~= "tank" and in_rain(obs)
   for _, u in ipairs(foes) do
-    if u.target == obs.guid then memory.off_fire = nil return false end
+    if u.target == obs.guid and not rain and not memory.off_fire then memory.off_fire = nil return false end
     local s = is_boss(u.entry)
     if s and s.fire then boss = u end
+  end
+  -- No boss's: out of it all the same, round whoever is nearest.
+  if not boss and (rain or memory.off_fire) then
+    for _, u in ipairs(foes) do if u.x and (not boss or u.distance < boss.distance) then boss = u end end
   end
   if not boss then memory.off_fire = nil return false end
   local out = memory.off_fire
@@ -2589,6 +2594,14 @@ function decide(obs)
   -- One on another floor is not gone after: he comes to us, or he does not.
   for i = #foes, 1, -1 do
     if not is_boss(foes[i].entry) and raise.other_floor(obs, foes[i]) then table.remove(foes, i) end
+  end
+  -- Gathering, we stay where we gather: raised one by one, each ran up at the
+  -- one who had killed us, alone (19:09). What wants us comes.
+  if (leading and memory.phase or memory.orders and memory.orders.phase) == "door" and obs.map == here.map and near(obs, arrival(obs), 25) then
+    local at = arrival(obs)
+    for i = #foes, 1, -1 do
+      if foes[i].distance > 8 and (foes[i].x - at.x) ^ 2 + (foes[i].y - at.y) ^ 2 > 30 ^ 2 then table.remove(foes, i) end
+    end
   end
   -- By the back door: near the bridge, everyone goes through, fight or not.
   local b = here.bridge
