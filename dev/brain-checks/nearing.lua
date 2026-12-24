@@ -263,6 +263,36 @@ do
          tostring(swam and swam.z) .. " | " .. table.concat(said, " | "))
   base = real_base
 end
+-- 3i. A lake shaped as a U, the straight line to the stop all dry (dgh BFD
+--     11:31, Lady Sarevess; Thrall's grid at 11:40): the water about us
+--     flooded out, and swum round by it, cell after cell, to the cell
+--     nearest the stop.
+do
+  local swims = {}
+  local function wet(x, y)
+    return (y > 2213 and y < 2228 and x > -235 and x < -185)        -- south arm, under us
+        or (x > -235 and x < -215 and y > 2213 and y < 2278)        -- west arm
+        or (y > 2260 and y < 2278 and x > -235 and x < -195)        -- north arm, by the stop
+  end
+  local water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(260, function() return -202.6, 2233, 25, false end)
+  local ld = memory.landing
+  local route = type(ld) == "table" and ld.route
+  local last = route and route[#route]
+  local first = swims[1]
+  expect(not gave and route and #route >= 4 and last and math.abs(last.x + 202.6) < 1 and math.abs(last.y - 2263) < 1
+         and first and wet(first.x, first.y) and first.y < 2230 and has("round by the water"),
+         "a lake shaped as a U, the line dry: flooded, and swum round by it to the cell by the stop",
+         (route and #route or "-") .. " cells; first " .. (first and string.format("%.0f %.0f", first.x, first.y) or "-") .. " | " .. table.concat(said, " | "))
+  base = real_base
+end
 -- 3g. No water on the way: given up after thirty seconds, as before.
 
 gave = walk(200, function() return -202.6, 2233, 25, false end)

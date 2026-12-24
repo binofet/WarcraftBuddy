@@ -256,6 +256,91 @@ end
 -- as they follow him on land; the breath rule above decides when to come up
 -- (dgh BFD 2026-12-24 04:01: "no nearer to Lady Sarevess ... going on
 -- without it", 147 yards off in the lake; the way on foot ended at its edge).
+-- The water about us, flooded out a cell at a time (Thrall, 2026-12-24
+-- 11:40: Blackfathom's lake by Lady Sarevess is a U, the straight line from
+-- the west shore to her all dry; the way is round by water). Cells of 10
+-- yards at the surface found by us, 40 asked a tick, 400 at most, once a
+-- goal. Each wet cell keeps the one it was reached from.
+local FLOOD_STEP, FLOOD_MAX, FLOOD_TICK = 10, 400, 40
+local function flood_step(obs, key)
+  local water = rawget(wb, "water")
+  if not water then return nil end
+  local f = memory.flood
+  if type(f) ~= "table" or f.key ~= key or type(f.cells) ~= "table" or type(f.queue) ~= "table" or type(f.head) ~= "number" then
+    f = { key = key, cells = {}, queue = {}, head = 1, n = 0, asked = 0, ox = obs.x, oy = obs.y }
+    for di = -1, 1 do
+      for dj = -1, 1 do
+        local x, y = obs.x + di * FLOOD_STEP, obs.y + dj * FLOOD_STEP
+        local down, depth, surface = 0, water(x, y, obs.z)
+        while (type(depth) ~= "number" or depth < 1.4) and down < 15 do
+          down = down + 1.5
+          depth, surface = water(x, y, obs.z - down)
+        end
+        local id = di .. ":" .. dj
+        if type(depth) == "number" and depth >= 1.4 then
+          f.z = f.z or (type(surface) == "number" and surface or obs.z - down)
+          f.cells[id] = { x = x, y = y, i = di, j = dj }
+          f.queue[#f.queue + 1] = id
+          f.n = f.n + 1
+        end
+      end
+    end
+    f.done = f.z == nil
+    memory.flood = f
+  end
+  if f.done then return f end
+  local budget = FLOOD_TICK
+  while budget > 0 and f.head <= #f.queue and f.n < FLOOD_MAX do
+    local c = f.cells[f.queue[f.head]]
+    f.head = f.head + 1
+    for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+      local ni, nj = c.i + d[1], c.j + d[2]
+      local id = ni .. ":" .. nj
+      if not f.cells[id] then
+        local x, y = f.ox + ni * FLOOD_STEP, f.oy + nj * FLOOD_STEP
+        local depth = water(x, y, f.z - 1)
+        budget, f.asked = budget - 1, f.asked + 1
+        if type(depth) == "number" and depth >= 1.4 then
+          f.cells[id] = { x = x, y = y, i = ni, j = nj, from = c.i .. ":" .. c.j }
+          f.queue[#f.queue + 1] = id
+          f.n = f.n + 1
+        else
+          f.cells[id] = { dry = true }
+        end
+      end
+    end
+  end
+  if f.head > #f.queue or f.n >= FLOOD_MAX then f.done = true end
+  return f
+end
+
+-- The wet cell to land from: with wb.path_from, one whose shore has a whole
+-- way on foot to the goal, nearest it; without, the nearest the goal in a
+-- straight line. The swim is the cells it was reached by, from the first.
+local function flood_way(f, goal)
+  local list = {}
+  for _, c in pairs(f.cells) do
+    if not c.dry and type(c.x) == "number" then list[#list + 1] = c end
+  end
+  table.sort(list, function(a, b) return (a.x - goal.x) ^ 2 + (a.y - goal.y) ^ 2 < (b.x - goal.x) ^ 2 + (b.y - goal.y) ^ 2 end)
+  local best = list[1]
+  local from = rawget(wb, "path_from")
+  if from then
+    for k = 1, math.min(8, #list) do
+      local c = list[k]
+      local way = from(c.x, c.y, f.z, goal.x, goal.y, goal.z or f.z)
+      if type(way) == "table" and not way.partial then best = c break end
+    end
+  end
+  if not best then return nil end
+  local route, c, n = {}, best, 0
+  while c and n < FLOOD_MAX do
+    table.insert(route, 1, { x = c.x, y = c.y, z = f.z - 0.5 })
+    c, n = c.from and f.cells[c.from], n + 1
+  end
+  return best, route
+end
+
 local function swim_leg(obs, place)
   local water, swim_to = rawget(wb, "water"), rawget(wb, "swim_to")
   if not water or not swim_to or not wb.path or type(place.z) ~= "number" then return false end
@@ -3738,6 +3823,30 @@ local function clear(obs, foes, goal)
         say(obs, string.format("no deep water on the line to %s (%.0f yards; depth by yards from it %s)", stop.name or "stop", d,
                                #samples > 0 and table.concat(samples, " ") or "none sampled"))
       end
+      -- None on the line: the water about us flooded out, and round by it
+      -- (a few ticks standing while it is asked).
+      if not landing then
+        local key = string.format("%s:%d:%d:%d", tostring(memory.run and memory.run.n), memory.stop, math.floor(obs.x / 20), math.floor(obs.y / 20))
+        local f = flood_step(obs, key)
+        if f and not f.done then
+          if obs.moving then wb.stop() end
+          return
+        end
+        local best, route = nil, nil
+        if f and f.z then best, route = flood_way(f, stop) end
+        if best and route and #route > 0 and field.gap(best, stop) < d - 10 then
+          w.still, w.best_gap, w.best_left = 0, nil, nil
+          say(obs, string.format("no way on foot to %s: round by the water, %d cells of %d flooded (%d asked), to %.0f %.0f, %.0f yards short of it, then on foot",
+                                 stop.name or "stop", #route, f.n, f.asked, best.x, best.y, field.gap(best, stop)))
+          memory.landing = { x = best.x, y = best.y, z = f.z - 0.5, stop = memory.stop, tick = obs.tick, tries = tried + 1,
+                             run = memory.run and memory.run.n, route = route, at = 1 }
+          set_phase(obs, "walk")
+          return go(obs, route[1], "across the water")
+        elseif f and f.flood_said ~= true then
+          f.flood_said = true
+          say(obs, string.format("no water way nearer to %s: %d cells flooded (%d asked)", stop.name or "stop", f.n or 0, f.asked or 0))
+        end
+      end
       if landing and field.gap(obs, landing) > 4 then
         w.still, w.best_gap, w.best_left = 0, nil, nil
         say(obs, string.format("no way on foot to %s: across the water to %.0f %.0f %.0f, %.0f yards short of it, then on foot",
@@ -3751,9 +3860,17 @@ local function clear(obs, foes, goal)
   end
   -- On the way across: to the landing, a minute at most, then on to the stop.
   local ld = memory.landing
-  if type(ld) == "table" and ld.stop == memory.stop and type(ld.tick) == "number" and obs.tick >= ld.tick and obs.tick - ld.tick < 240 and
+  -- Round by the water: cell after cell, forty seconds more for each.
+  local route = type(ld) == "table" and type(ld.route) == "table" and #ld.route > 0 and type(ld.at) == "number" and ld.route or nil
+  local allowed = 240 + (route and 40 * #route or 0)
+  if type(ld) == "table" and ld.stop == memory.stop and type(ld.tick) == "number" and obs.tick >= ld.tick and obs.tick - ld.tick < allowed and
      type(ld.x) == "number" and not near(obs, ld, 3) and not goal then
     set_phase(obs, "walk")
+    if route then
+      while ld.at < #route and type(route[ld.at]) == "table" and near(obs, route[ld.at], 4) do ld.at = ld.at + 1 end
+      local p = route[ld.at]
+      if type(p) == "table" and type(p.x) == "number" then return go(obs, p, "across the water") end
+    end
     return go(obs, ld, "across the water")
   end
   if w.still > 120 and not goal then
