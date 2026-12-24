@@ -69,18 +69,22 @@ end
 -- giver stands on another map only.
 local function nearest(obs, s, chains, teach)
   local best, elsewhere
+  local n = { spawns = 0, far = 0, hot = 0, heads = 0 }
   local side = travel.side and travel.side(obs) or "horde"
   for _, c in ipairs(chains) do
     if c.teach == teach and c.min <= obs.level and not s.tried[c.head] then
+      n.heads = n.heads + 1
       for _, who in ipairs(c.by) do
         local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
         for _, p in ipairs(list and list(who.entry, 8) or {}) do
+          n.spawns = n.spawns + 1
           if p.map ~= obs.map then
             elsewhere = elsewhere or p.map
           else
             local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
             local top
             if wb.ground_levels then top = select(2, wb.ground_levels(p.map, p.x, p.y, side)) end
+            if d >= FAR then n.far = n.far + 1 elseif top and top > obs.level + 4 then n.hot = n.hot + 1 end
             if d < FAR and not (top and top > obs.level + 4) and (not best or d < best.d) then
               best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = p.map, x = p.x, y = p.y, z = p.z, d = d }
             end
@@ -89,7 +93,7 @@ local function nearest(obs, s, chains, teach)
       end
     end
   end
-  return best, elsewhere
+  return best, elsewhere, n
 end
 
 local function give_up(obs, s, why)
@@ -174,7 +178,7 @@ function M.step(obs, go)
         s.done[teach] = true
         why[#why + 1] = teach .. " known"
       else
-        local best, elsewhere = nearest(obs, s, chains, teach)
+        local best, elsewhere, n = nearest(obs, s, chains, teach)
         if best then
           best.at, best.deaths = obs.tick, 0
           s.trip = best
@@ -186,7 +190,7 @@ function M.step(obs, go)
           s.blocked[teach] = obs.tick + 14400
           wb.log(string.format("class trip for spell %d: givers only on map %d or too far: not walked (transport)", teach, elsewhere))
         else
-          why[#why + 1] = teach .. " no giver in reach"
+          why[#why + 1] = string.format("%d no giver in reach (%d chains, %d spawns, %d far, %d in hot ground)", teach, n.heads, n.spawns, n.far, n.hot)
         end
       end
     end
