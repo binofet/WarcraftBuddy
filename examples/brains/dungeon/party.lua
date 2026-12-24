@@ -2146,17 +2146,24 @@ local function keep_run(obs)
   table.sort(down)
   local k = wb.kept() or {}
   local old = k.dungeon
-  if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down then return end
-  k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down }
+  local out = memory.resupply and obs.map ~= here.map or nil
+  if old and old.instance == party.instance and old.stop == memory.stop and old.n == memory.run.n and #(old.down or {}) == #down and
+     old.out == out then return end
+  k.dungeon = { instance = party.instance, map = here.map, stop = memory.stop, n = memory.run.n, down = down, out = out }
   wb.keep(k)
 end
 
 -- The first run after a restart that found us already inside: take up the
 -- kept stop and bosses, if they are this instance's. True when it did.
 local function resume(obs)
-  if memory.woke ~= "inside" then return false end
-  memory.woke = "used"
   local d = wb.kept and (wb.kept() or {}).dungeon
+  -- Out on a supply trip when the process went (kept with out = true): the
+  -- run is taken up on the way back in, though we woke outside (dga
+  -- Gnomeregan 2026-12-24 09:00: out to mend at stop 4 of 4; a restart in
+  -- town would have begun again at stop 1, the bosses before it long dead).
+  local trip = memory.woke == "outside" and type(d) == "table" and d.out == true
+  if memory.woke ~= "inside" and not trip then return false end
+  memory.woke = "used"
   if type(d) ~= "table" or d.instance ~= party.instance or d.map ~= obs.map or type(d.stop) ~= "number" or d.stop <= 1 then return false end
   if d.stop > #here.stops then return false end   -- a run that was finished: nothing to take up
   memory.run.n, memory.stop = d.n or memory.run.n, d.stop
@@ -4579,11 +4586,18 @@ function decide(obs)
   -- (dga, 2026-12-24 00:44: restarted as ghosts after a Gnomeregan wipe, the
   -- body out of reach from where the server put them, a spirit healer's res,
   -- and the kept run dropped a minute later; memory.died went with the restart).
-  if here and obs.map ~= here.map and not (obs.dead or obs.ghost or memory.died or camp.aura(obs.guid, "Resurrection Sickness")) then
+  -- Nor on a supply trip: the leader keeps the run, marked as out (dga
+  -- 09:00-09:01: out to mend at stop 4, the kept run dropped a minute later).
+  if leading and memory.resupply and here and obs.map ~= here.map and memory.run and memory.run.at and not memory.run.done then
+    memory.outside_since = nil
+    if obs.tick % 20 == 0 then keep_run(obs) end
+  elseif here and obs.map ~= here.map and not (obs.dead or obs.ghost or memory.died or camp.aura(obs.guid, "Resurrection Sickness")) then
     memory.outside_since = memory.outside_since or obs.time
     if obs.time - memory.outside_since > 60 and not memory.kept_dropped then
       local d = wb.kept and (wb.kept() or {}).dungeon
-      if type(d) == "table" then
+      -- One kept as out on a supply trip stays: a restart in town forgets
+      -- the trip, not the run.
+      if type(d) == "table" and d.out ~= true then
         wb.log("dungeon: a minute outside, alive: the kept run is dropped")
         drop_kept()
       end
