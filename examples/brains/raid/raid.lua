@@ -563,7 +563,6 @@ local function hold(obs, foes, holds, tanks)
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
       if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
-        if stop.flank and me ~= data.tanks[1] and near(obs, flank_of(stop), 8) then spot = flank_of(stop) end      -- well placed already: he looks away from the raid
         if not near(obs, spot, stop.from and 6 or 12) then memory.back = true end
         if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
@@ -2365,8 +2364,9 @@ function decide(obs)
      and (role == "tank" or MELEE[obs.class] or obs.class == 2) then obs.attack_target = nil end
   -- The big are struck from farther off: an arm's length is counted from their
   -- hide, not their middle. (Vaelastrasz: his tank ran for his middle and struck
-  -- eleven times in 29 seconds.)
-  if role ~= "healer" and (role == "tank" or MELEE[obs.class] or obs.class == 2) then
+  -- eleven times in 29 seconds.) Casters too: at 22 yards from his middle his
+  -- tail took twenty at once, and they cast nothing for up to 24 seconds (18:01).
+  if role ~= "healer" then
     for _, u in ipairs(obs.units) do
       if u.hostile and (u.reach or 0) > 2.5 then
         if is_boss(u.entry) and memory.reach_told ~= u.entry then
@@ -2374,7 +2374,7 @@ function decide(obs)
           wb.log(string.format("REACH of %s: %.1f", u.name or tostring(u.entry), u.reach))
         end
         u.middle = u.distance
-        u.distance = math.max(0.5, u.distance - (math.min(u.reach, 15) - 1.5))
+        u.distance = math.max(0.5, u.distance - (math.min(u.reach, 15) - ((role == "tank" or MELEE[obs.class] or obs.class == 2) and 1.5 or 4)))
       end
     end
   end

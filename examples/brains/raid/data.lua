@@ -193,7 +193,8 @@ M.instances = {
         -- they meet: walked back with him unstruck, and he went for the first who healed (17:06).
         from = { x = -7526.0, y = -1012.0, z = 408.8 }, stand = { x = -7497.0, y = -1015.0, z = 408.7 }, wait = { x = -7494.0, y = -983.0, z = 408.8 },
         -- The other tanks strike from the side away from the raid: he turns to one of them the moment the
-        -- first is dead, and his next breath took eighteen (17:26).
+        -- first is dead, and his next breath took eighteen (17:26). That one goes to the first one's place: his
+        -- tail then points past the raid, not at it.
         -- Two posts, by turns: seven on one spot shared every breath and Cleave, and all fell in thirty seconds (17:41).
         flank = { x = -7490.0, y = -1027.0, z = 408.8 }, flank2 = { x = -7503.0, y = -1024.0, z = 408.8 },
         -- Whoever burns goes here at once, behind him and well off everyone, and fights on from there:

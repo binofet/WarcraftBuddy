@@ -1300,10 +1300,11 @@ do
   for tick = 111, 116 do turned(tick, "0000000000000001", -7480, -1015) end
   local m = done("move")
   expect(m and math.abs(m[1] - v.stand.x) < 2 and math.abs(m[2] - v.stand.y) < 2, "the next tank goes to the first one's place", m and m[1])
-  -- Chosen on the far flank it stays there.
+  -- Chosen on the far flank it goes to the first one's place too, or his tail points at the raid.
   did = {}
   for tick = 117, 122 do turned(tick, "0000000000000001", over and over[1] or 0, over and over[2] or 0) end
-  expect(not done("move"), "chosen on the flank, it stays", done("move") and done("move")[1])
+  m = done("move")
+  expect(m and math.abs(m[1] - v.stand.x) < 2 and math.abs(m[2] - v.stand.y) < 2, "chosen on the flank, to the first one's place", m and m[1])
   expect((v.flank.y - v.stand.y) * (v.wait.y - v.stand.y) < 0, "which is the other side from the raid")
   expect(gap(v.flank, v.flank2) > 12, "two posts, a Cleave apart", gap(v.flank, v.flank2))
   T.raid, C.fight = raid_was, fight_was
