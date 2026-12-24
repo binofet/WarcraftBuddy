@@ -95,6 +95,20 @@ check "walled: up to level 5, three refusals for high ground in half an hour, th
 check "cut off: three places cut short from one spot, the hearthstone" "$here/cut_off.lua"
 check "ground judged for our own side, by race" "$here/ground_side.lua"
 check "past level 5, among ground over us: the least hot way out is taken" "$here/hot_way_out.lua"
+# The spells each class flees with, read from its M.escape and the warlock's fear(), for escapes.lua.
+python3 - "$B" > "$t/escapes.lua" <<'Q'
+import re,sys,os
+B=sys.argv[1]; out=[]
+for f in sorted(os.listdir(B+'/classes')):
+    text=open(B+'/classes/'+f).read()
+    for body in re.findall(r'\n(?:function M\.escape|local function fear)\b.*?\nend', text, re.S):
+        for line in body.split('\n'):
+            for name in re.findall(r'cast\("([A-Z][^"]*)"', line.split('--')[0]): out.append('{"%s","%s"}' % (f[:-4], name))
+print('FOUND = {' + ','.join(out) + '}')
+Q
+cat "$here/escapes.lua" >> "$t/escapes.lua"
+check "escape spells: every class's in errands.ESCAPES" "$t/escapes.lua"
+check "training: escapes and heals from a thin purse, a floor kept, a trip when one is reachable" "$here/errand_training.lua"
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"

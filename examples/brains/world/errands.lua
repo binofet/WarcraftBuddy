@@ -485,14 +485,25 @@ end
 -- When to see the trainer: when the level of the next lesson on the last
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
+-- Money kept back from lessons for repairs and water.
+local function floor_money(obs) return obs.level * obs.level end
+
 local function lessons_due(obs, m)
   -- Every class has lessons every other level: a gap this wide came from the wrong teacher.
-  if m.next_level and m.next_level > obs.level + 6 then m.trained, m.owed, m.next_level, m.next_cost = nil, nil, nil, nil end
+  if m.next_level and m.next_level > obs.level + 6 then m.trained, m.owed, m.next_level, m.next_cost, m.ahead = nil, nil, nil, nil, nil end
   if not m.trained then return obs.money >= (obs.level < 4 and 10 or 95) end
-  if m.owed and obs.money >= m.owed then return true end
+  -- A lesson that hurts, heals, guards or gets us away, seen at the last visit:
+  -- due as soon as our level and purse reach it, not only every other level.
+  if not m.ahead then return obs.money >= floor_money(obs) + 100 end   -- trained before the list was kept: look once
+  for _, a in ipairs(m.ahead) do
+    if a.level <= obs.level and a.cost <= obs.money - floor_money(obs) then return true end
+  end
+  if m.owed and obs.money >= m.owed + floor_money(obs) then return true end
   if m.next_level then return obs.level >= m.next_level and obs.money >= (m.next_cost or 0) end
   return obs.level >= m.trained + 2 and obs.money >= obs.level * obs.level * 5
 end
+
+M.lessons_due = lessons_due          -- for dev/brain-checks/training.lua
 
 -- Money put by for lessons that are due or nearly so; food comes after.
 local function purse(obs, m)
@@ -725,10 +736,27 @@ end
 -- What to spend scarce coppers on first: 0 for what hurts, 1 for what heals or
 -- protects, 2 for the rest. By the effects, so it holds for every class.
 local HURTS = { [2] = true, [9] = true, [17] = true, [31] = true, [58] = true, [121] = true }
+-- What a class flees with (classes/*.lua, M.escape and the flight): learned
+-- like a heal, from money a poor character has. No resident shaman knew
+-- Earthbind Totem or Ghost Wolf and no resident mage Blink (0 of 25, 23 Dec):
+-- ranked "neither hurts, heals nor guards", they waited for money to spare.
+-- dev/brain-checks/escapes.lua keeps this list in step with the class files.
+M.ESCAPES = {
+  ["Cat Form"] = true, ["Travel Form"] = true, ["Dash"] = true,
+  ["Wing Clip"] = true, ["Frost Trap"] = true, ["Concussive Shot"] = true, ["Aspect of the Cheetah"] = true,
+  ["Blink"] = true, ["Frost Nova"] = true,
+  ["Divine Shield"] = true, ["Hammer of Justice"] = true, ["Hand of Freedom"] = true,
+  ["Psychic Scream"] = true, ["Fade"] = true,
+  ["Sprint"] = true, ["Vanish"] = true, ["Gouge"] = true, ["Kidney Shot"] = true, ["Evasion"] = true,
+  ["Earthbind Totem"] = true, ["Frost Shock"] = true, ["Ghost Wolf"] = true,
+  ["Fear"] = true, ["Howl of Terror"] = true, ["Death Coil"] = true,
+  ["Hamstring"] = true, ["Intimidating Shout"] = true, ["Piercing Howl"] = true,
+}
+
 local function merit(id)
   local f = wb.spell(id)
   if not f then return 2 end
-  local best = 2
+  local best = M.ESCAPES[f.name or ""] and 1 or 2
   for i = 1, 3 do
     local effect, aura = f.effects and f.effects[i], f.auras and f.auras[i]
     if HURTS[effect] or aura == 3 or aura == 53 then return 0 end
@@ -736,6 +764,8 @@ local function merit(id)
   end
   return best
 end
+
+M.merit = merit            -- 0 hurts, 1 heals, guards or gets us away, 2 the rest (Bolvar's dungeon trainer)
 
 local function take_lesson(obs, job, unit)
   local m = state()
@@ -769,10 +799,16 @@ local function take_lesson(obs, job, unit)
     job.wanted.train = nil
     return true
   end
-  local owed, next_level, next_cost, open, later = nil, nil, nil, {}, false
+  local owed, next_level, next_cost, open, later, ahead = nil, nil, nil, {}, false, {}
   for _, s in ipairs(list.spells) do
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
+    end
+    -- Kept for the next trip: what we may learn now or at a later level. One
+    -- still closed at our level waits on something else (an earlier rank).
+    if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and
+       not (job.learned and job.learned[s.spell]) and merit(s.spell) < 2 then
+      ahead[#ahead + 1] = { spell = s.spell, level = s.level, cost = s.cost }
     end
     if s.state == "available" and not (job.learned and job.learned[s.spell]) then
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
@@ -780,7 +816,12 @@ local function take_lesson(obs, job, unit)
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
       local worth = merit(s.spell)
       if worth < 2 or s.cost <= obs.money - obs.level * obs.level * 5 then
-        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = worth }
+        -- Bought in this order: what gets us away, then heals and guards, then
+        -- the rest, damage last (a priest of 19 had bought Smite ranks and
+        -- still had no Psychic Scream).
+        local f = wb.spell(s.spell)
+        local place = (f and M.ESCAPES[f.name or ""]) and 0 or worth == 1 and 1 or worth == 2 and 2 or 3
+        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = worth, place = place }
       else
         later = true
       end
@@ -796,13 +837,13 @@ local function take_lesson(obs, job, unit)
     return true
   end
   table.sort(open, function(a, b)
-    if a.merit ~= b.merit then return a.merit < b.merit end
+    if a.place ~= b.place then return a.place < b.place end
     if a.cost ~= b.cost then return a.cost < b.cost end
     return a.spell < b.spell
   end)
   -- The first one we cannot pay is saved for, not passed over for a lesser one.
   local s = open[1]
-  if s and s.cost <= obs.money then
+  if s and s.cost <= obs.money - floor_money(obs) then
     job.learned = job.learned or {}
     job.learned[s.spell] = true
     wb.log(string.format("learning %s for %d (merit %d)", s.name or s.spell, s.cost, s.merit))
@@ -811,7 +852,7 @@ local function take_lesson(obs, job, unit)
     return true
   end
   if s then owed = s.cost wb.log(string.format("saving for %s, %d", s.name or s.spell, s.cost)) end
-  m.trained, m.owed, m.next_level, m.next_cost = obs.level, owed, next_level, next_cost
+  m.trained, m.owed, m.next_level, m.next_cost, m.ahead = obs.level, owed, next_level, next_cost, ahead
   job.wanted.train = nil
   return true
 end
