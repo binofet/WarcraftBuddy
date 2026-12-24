@@ -313,11 +313,21 @@ local function judge(obs, s, place, z)
         least = math.min(least, r.high)
       end
     end
-    if obs.level > 5 and others >= 2 and high <= least then
-      s.refused = nil
-      wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f, the least of %d ways out: taken",
-                           place.x, place.y, high, x, y, others + 1))
-      return "fair"
+    -- Once in ten minutes, and never over ground more than five levels over
+    -- us: 396 ways taken in the residents' first hour, 71 by Mugsyn alone, and
+    -- their deaths rose from 28 to 42 in a hundred calls. Boxed in otherwise:
+    -- the hearthstone, when it is ready.
+    if obs.level > 5 and others >= 2 then
+      if high <= least and high - obs.level <= 5 and (not s.way_out_at or obs.tick < s.way_out_at or obs.tick - s.way_out_at >= 2400) then
+        s.refused, s.way_out_at = nil, obs.tick
+        wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f, the least of %d ways out: taken",
+                             place.x, place.y, high, x, y, others + 1))
+        return "fair"
+      end
+      if M.home(obs, string.format("boxed in by ground of level %d and over at %.0f %.0f", least, obs.x, obs.y)) then
+        s.refused = nil
+        return "planning"
+      end
     end
     if #recent >= 8 then table.remove(recent, 1) end
     recent[#recent + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick, high = high }
