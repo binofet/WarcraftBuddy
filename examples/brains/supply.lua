@@ -329,16 +329,6 @@ function M.ours(mail)
   end
 end
 
-function M.taken(obs, mail)
-  local s = store()
-  local o, n = M.ours(mail)
-  if not o then return end
-  wb.log(string.format("supply: got %d %s from %s for %dc, %.0f minutes after the order", n, name_of(o.entry), o.seller, mail.cod, (obs.time - o.at) / 60))
-  wb.tell(o.seller, string.format("supply:got %d %d", o.entry, n))
-  for i, x in ipairs(s.orders) do if x == o then table.remove(s.orders, i) break end end
-  keep(s)
-end
-
 -- The auction house writes "item:0:what happened:auction:count" over its mail
 -- (AzerothCore): which of our own lots or purchases it is about, or nil.
 local WON, SOLD, EXPIRED, CANCELLED = 1, 2, 3, 5
@@ -352,6 +342,25 @@ local function auction_of(list, m, ...)
       for i, l in ipairs(list) do if l.entry == entry and (l.id == id or l.id == 0) then return i end end
     end
   end
+end
+
+-- A letter was taken: an order come, or a lot bought at the auction house. Any other is nothing to us, so a
+-- customer with a mail round of its own may tell of every letter.
+function M.taken(obs, mail)
+  local s = store()
+  local which = auction_of(s.bought, mail, WON)
+  if which then
+    local b = table.remove(s.bought, which)
+    wb.log(string.format("market: got %d %s, %.0f s after buying it", b.count, name_of(b.entry), obs.time - b.at))
+    keep(s)
+    return
+  end
+  local o, n = M.ours(mail)
+  if not o then return end
+  wb.log(string.format("supply: got %d %s from %s for %dc, %.0f minutes after the order", n, name_of(o.entry), o.seller, mail.cod, (obs.time - o.at) / 60))
+  wb.tell(o.seller, string.format("supply:got %d %d", o.entry, n))
+  for i, x in ipairs(s.orders) do if x == o then table.remove(s.orders, i) break end end
+  keep(s)
 end
 
 local travel
@@ -389,12 +398,7 @@ function M.collect(obs, within)
     return ask(obs, s, "list", ok, id)
   end
   if p.what == "take" then
-    local which = stage == "done" and auction_of(s.bought, p.mail, WON)
-    if which then
-      local b = table.remove(s.bought, which)
-      wb.log(string.format("market: got %d %s, %.0f s after buying it", b.count, name_of(b.entry), obs.time - b.at))
-      keep(s)
-    elseif stage == "done" then M.taken(obs, p.mail)
+    if stage == "done" then M.taken(obs, p.mail)
     else wb.log(string.format("supply: parcel %d: %s%s", p.mail.id, stage, e and e.code ~= 0 and " code " .. e.code or "")) end
     s.tries = stage == "done" and 0 or (s.tries or 0) + 1
     if s.tries >= 3 then s.tries, s.look_again = 0, obs.time + 900 return false end
