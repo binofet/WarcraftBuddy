@@ -1535,7 +1535,19 @@ local function round(obs, go)
     if goal and goal.complete and not q.trip then
       local d = apart(goal, obs)
       local passes, why = true, nil
-      if d > TRIP_FROM then passes, why = way_passes(obs, goal) end
+      -- Takers known, none within 600 yd of the point on this map: they
+      -- stand on another continent (Dunbel, Barrens, three times to
+      -- -667 -2491 with four of Silverpine's quests: nobody took them).
+      if d > TRIP_FROM then
+        local listed = false
+        for _, who in ipairs(wb.quest_givers and wb.quest_givers(goal.quest) or {}) do
+          if who.ender then listed = true end
+        end
+        if listed and not ender_spot(obs, { goal.quest }, goal.x, goal.y) then
+          passes, why = false, "its taker is not near that point on this map"
+        end
+      end
+      if d > TRIP_FROM and passes then passes, why = way_passes(obs, goal) end
       -- A long way takes the planner a while: up to half a minute (Dunbel's
       -- 2,188 yd to the Control Console was still planned after five
       -- seconds, and was rested four hours for it). Still planned then: ten
