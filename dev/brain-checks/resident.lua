@@ -276,6 +276,20 @@ do
   tick(6106, 3600)                                         -- full bags: life (errands), not artisan
   memory.bags_full = nil
   expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  -- Battlegrounds: held in the half hour and just before it, for one switched on; not otherwise.
+  local fits
+  inc.days.step = function(_, _, f) fits = f return false end
+  memory.artisan = { on = true }
+  local real_keeps = ar.keeps
+  ar.keeps = nil
+  local function bg(n, time) fits = nil tick(n, time) return fits end
+  local during, before, off = bg(6107, 3600), bg(6108, 7000), bg(6109, 5400)
+  memory.artisan.on = nil
+  local other = bg(6110, 3600)
+  expect(during == false and before == false and off == true and other == true, "no battleground in an alchemist's half hour or five minutes before it; else as ever",
+    tostring(during) .. " " .. tostring(before) .. " " .. tostring(off) .. " " .. tostring(other))
+  ar.keeps, memory.artisan = real_keeps, nil
+  inc.days.step = function() return false end
   inc.combat.upkeep, inc.life.decide = real_up, real_life
   on_input("artisan on")
   on_input("rest")
