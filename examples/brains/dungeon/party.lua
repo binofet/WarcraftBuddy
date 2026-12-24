@@ -239,6 +239,57 @@ local function note_flip(obs, place, why)
   end
 end
 
+-- A place in water that the way on foot falls short of: a straight swim to it
+-- (client 441b460: wb.water and wb.swim_to; rawget so older builds run on).
+-- Any mover goes this way, so the others follow the leader into the water
+-- as they follow him on land; the breath rule above decides when to come up
+-- (dgh BFD 2026-12-24 04:01: "no nearer to Lady Sarevess ... going on
+-- without it", 147 yards off in the lake; the way on foot ended at its edge).
+local function swim_leg(obs, place)
+  local water, swim_to = rawget(wb, "water"), rawget(wb, "swim_to")
+  if not water or not swim_to or not wb.path or type(place.z) ~= "number" then return false end
+  local depth = water(place.x, place.y, place.z)
+  if type(depth) ~= "number" or depth < 1.4 then return false end
+  local p = wb.path(place.x, place.y, place.z)
+  if type(p) ~= "table" then return false end   -- planning, or no way at all: as before
+  local pts = type(p.points) == "table" and p.points or {}
+  local last = pts[#pts]
+  local short = p.partial and true or false
+  if type(last) == "table" and type(last[1]) == "number" then
+    short = short or field.gap({ x = last[1], y = last[2], z = last[3] }, place) > 5
+  end
+  if not short then return false end
+  local ok, why = swim_to(place.x, place.y, place.z)
+  local key = string.format("%d:%d:%d", math.floor(place.x), math.floor(place.y), math.floor(place.z))
+  if ok then
+    if type(memory.swim) ~= "table" or memory.swim.key ~= key then
+      memory.swim = { key = key, x = place.x, y = place.y, z = place.z, map = obs.map, tick = obs.tick }
+      say(obs, string.format("swim: to %.0f %.0f %.0f, %.1f yards of water there, %.0f yards off", place.x, place.y, place.z, depth,
+                             field.gap(obs, place)))
+    end
+    return true
+  end
+  -- Refused (begun too far from the water, a wall): walk on, toward its edge.
+  if type(memory.swim_no) ~= "table" or memory.swim_no.key ~= key then
+    memory.swim_no = { key = key }
+    say(obs, string.format("swim: not to %.0f %.0f %.0f: %s", place.x, place.y, place.z, tostring(why)))
+  end
+  return false
+end
+
+-- The swim's end, said once: where, and the breath there (for Thrall).
+local function swim_end(obs)
+  local w = memory.swim
+  if type(w) ~= "table" or type(w.x) ~= "number" or w.done then return end
+  if w.map ~= obs.map or type(w.tick) ~= "number" or obs.tick < w.tick or obs.tick - w.tick > 400 then memory.swim = nil return end
+  if field.gap(obs, w) > 4 then return end
+  w.done = true
+  local breath, left, full = rawget(wb, "breath"), nil, nil
+  if breath then left, full = breath() end
+  say(obs, string.format("swim: arrived at %.0f %.0f %.0f after %.0f s; breath %s", obs.x, obs.y, obs.z, (obs.tick - w.tick) / 4,
+                         type(left) == "number" and string.format("%.0f of %.0f s", left, full or 0) or "not running"))
+end
+
 local function go(obs, place, why)
   note_flip(obs, place, why)
   if obs.moving and memory.going == place.x then return end
@@ -252,6 +303,7 @@ local function go(obs, place, why)
     say(obs, string.format("trace: %s to %.0f %.0f %.0f, %.0f yards; at %.0f %.0f %.0f", why or "?", place.x, place.y, place.z or 0,
                            field.gap(obs, place), obs.x, obs.y, obs.z))
   end
+  if swim_leg(obs, place) then return end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
     local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
@@ -3664,6 +3716,12 @@ local function follow(obs, foes, role)
   end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
      (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and combat.support(obs)) then return end
+  -- The leader in water our way on foot falls short of: swim to him, out
+  -- of a fight, every two seconds at most (approach stops at the edge).
+  if leader and not obs.in_combat and orders.phase ~= "down" and (leader.distance or 0) > 8 and type(leader.x) == "number" and
+     not (type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8) then
+    if swim_leg(obs, { x = leader.x, y = leader.y, z = leader.z }) then memory.swim_at = obs.tick return end
+  end
   local together = st and st.map == obs.map
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
@@ -3835,6 +3893,7 @@ end
 
 function decide(obs)
   if not party then return end
+  swim_end(obs)
   -- Loot rolls are answered every tick, whatever else we do.
   -- With the bags nearly full, pass: room is kept for water, arrows and what sells.
   if obs.free_slots < 3 and memory.rolls then
