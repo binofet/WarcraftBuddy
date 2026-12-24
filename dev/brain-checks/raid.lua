@@ -1293,6 +1293,12 @@ do
   fetched = {}
   at_him(372, 6, b.wait.x, b.wait.y, "g7")
   expect(memory.phase == "pull" and fetched.broodlord, "nor does a whelp call it off", memory.phase)
+  -- Nor that he is not shown to us for a moment, among so many.
+  memory.now = 379 / 4
+  local only = foe(4, "g7", 2400, 14022)
+  only.guid, only.x, only.y, only.z = "whelp", -7600, -1055, 449
+  decide(look(379, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { only } }))
+  expect(memory.phase == "pull", "nor that he is out of sight for a moment", memory.phase)
   -- Awake: first his tank strikes him for seven seconds, then it leads him to the corner.
   local function met(from, n)
     did = {}
@@ -1305,7 +1311,7 @@ do
     end
     return done("move")
   end
-  local first = met(379, 24)
+  local first = met(380, 23)
   expect(not (first and first[1] == b.stand.x) and memory.phase == "pull", "met, he is struck first", memory.phase)
   local led = met(404, 10)
   expect(led and led[1] == b.stand.x, "then held at his place", led and led[1])

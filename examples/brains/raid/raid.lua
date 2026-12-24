@@ -2163,7 +2163,8 @@ local function lead_inside(obs, foes)
   -- Fetching a boss goes on with small ones at us: they never cease.
   local fetching = memory.phase == "pull" and memory.begun and #foes > 0
   if fetching then
-    local at = is_boss((find(obs.units, memory.pulling) or {}).entry or 0)
+    -- Among a dozen whelps he drops out of what we are shown: still he (00:01, twice).
+    local at = is_boss((find(obs.units, memory.pulling) or {}).entry or 0) or memory.pulling == memory.pulled_boss and here.stops[memory.stop or 0]
     fetching = at and at.before
     for _, u in ipairs(foes) do fetching = fetching and small_one(u.entry) end
   end
@@ -2227,14 +2228,16 @@ local function lead_inside(obs, foes)
     local u = find(obs.units, memory.pulling)
     local at = u and is_boss(u.entry)
     -- Among so many whelps he is out of the list for a moment: that calls nothing off (22:37).
-    if not u and stop.before and obs.tick - (memory.pull_seen or 0) < 12 and obs.tick >= (memory.pull_seen or 0) then return end
     if u then memory.pull_seen = obs.tick end
-    if not u or u.dead or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
+    if u and at then memory.pulled_boss = u.guid end
+    local hidden = not u and stop.before and memory.pulling == memory.pulled_boss and obs.tick >= (memory.pull_seen or 0) and obs.tick - (memory.pull_seen or 0) < 160
+    if hidden and not memory.staging then return go(obs, stop) end
+    if not hidden and (not u or u.dead) or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
       if u then memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240 end
       memory.anchor, memory.behind = nil, nil
       return set_phase(obs, "ready")
     end
-    local s = is_boss(u.entry)
+    local s = u and is_boss(u.entry) or hidden and stop
     if s and s.rooted and go_up(obs, u, s) then return end
     -- All in their places first, half a minute at most; then he is fetched.
     if memory.staging then
@@ -2253,6 +2256,7 @@ local function lead_inside(obs, foes)
       end
       return
     end
+    if not u then return end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     if not obs.moving then
       local ok, why = wb.approach(u.guid, 3)
@@ -2424,6 +2428,7 @@ local function lead_inside(obs, foes)
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait then memory.anchor, memory.behind = at.stand, at.wait end
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
+    if at then memory.pulled_boss, memory.pull_seen = pack[1].guid, obs.tick end
     memory.staging = at and at.stand and at.wait and not at.rooted and obs.tick or nil
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
