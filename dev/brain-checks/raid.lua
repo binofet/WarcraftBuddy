@@ -1206,7 +1206,7 @@ do
   memory.phase, memory.pulling, memory.anchor, memory.behind, memory.marching = "ready", nil, nil, nil, nil
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
   expect(not hall(40, b.march.x, b.march.y, 40), "where the hall begins the hurt are waited for")
-  -- All well, and a rogue among us: a minute for him alone, then the raid.
+  -- All well, and a rogue among us: 25 seconds for him alone, then the raid.
   do
     local A = include("raid/allies")
     local list = A.list
@@ -1221,8 +1221,8 @@ do
       end
       return done("move")
     end
-    expect(not wait(61, 290) and memory.scouts, "the rogues go ahead, the raid stays")
-    local go = wait(291, 320)
+    expect(not wait(61, 150) and memory.scouts, "the rogues go ahead, the raid stays")
+    local go = wait(151, 175)
     expect(go and go[1] == b.x, "then the raid", go and go[1])
     A.list, memory.phase = list, "ready"
   end
