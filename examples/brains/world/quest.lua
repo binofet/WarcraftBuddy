@@ -611,7 +611,9 @@ local function deadly(obs, place, within)
   end
   -- Killed among three or more: fifteen minutes away, unless a partner is with us.
   local m = store().mobbed
-  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < (within or DANGER) and
+  -- A camp reaches further than one spot: 150 yd (Dundan, 26, died again at
+  -- Bael'dun 33 yd from a spot closed 14 minutes before, its goal 111 yd off).
+  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < math.max(within or DANGER, 150) and
      not company(obs) then return true end
   return false
 end
@@ -992,6 +994,20 @@ end
 -- Where we died: after two deaths around a place it waits until we have grown.
 function M.fell(obs, mob)
   local q = store()
+  local trip = q.trip
+  if trip and trip.map == obs.map then
+    for _, d in ipairs(trip.deaths) do
+      if math.sqrt((d.x - obs.x) ^ 2 + (d.y - obs.y) ^ 2) < 200 then
+        q.trip_off = q.trip_off or {}
+        q.trip_off[trip.key] = obs.tick + 14400
+        wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: died twice on the stretch %.0f %.0f to %.0f %.0f",
+                             trip.x, trip.y, d.x, d.y, obs.x, obs.y))
+        q.trip, q.goal, trip = nil, nil, nil
+        break
+      end
+    end
+    if trip then trip.deaths[#trip.deaths + 1] = { x = obs.x, y = obs.y } end
+  end
   if mob and mob >= 3 then
     q.mobbed = { map = obs.map, x = obs.x, y = obs.y, tick = obs.tick, till = obs.tick + 3600 }
     q.goal = nil
@@ -1106,15 +1122,138 @@ local function progress(quest)
   return need > 0 and have / need or 0
 end
 
+-- The hand-in trip: a finished quest whose taker is over 1,500 yd off is one
+-- trip for every finished quest that ends there, kept through fights and
+-- deaths until it arrives, and given up for an hour after two deaths on the
+-- same stretch. Our characters near by who hold one of them are called to
+-- go along (Thrall, 23 Dec: 6 of hw's 13 deaths in an hour were lone walks
+-- to far hand-ins, picked again after each death, Dunbel five times).
+-- No flight paths: the harness has none yet; the way is travel's, judged.
+local TRIP_FROM, TRIP_HUB, TRIP_CALL, TRIP_MEET = 1500, 150, 400, 25
+local CALL, JOIN = "world:trip", "world:trip-join"
+
+local function trip_key(map, x, y) return map .. ":" .. math.floor(x / 50) .. ":" .. math.floor(y / 50) end
+
+-- The finished quests whose taker stands within TRIP_HUB of x, y.
+local function trip_quests(obs, map, x, y)
+  local ids = {}
+  for _, quest in ipairs(obs.quests) do
+    if quest.complete and not quest.failed then
+      local hit = false
+      places(obs, quest, function(m, px, py)
+        if m == map and math.sqrt((px - x) ^ 2 + (py - y) ^ 2) < TRIP_HUB then hit = true end
+      end)
+      if hit then ids[#ids + 1] = quest.id end
+    end
+  end
+  return ids
+end
+
+-- From on_message: another of ours calls a trip, or answers ours.
+function M.heard(peer, text)
+  if type(text) ~= "string" then return end
+  local q = store()
+  local ids, map, ex, ey, cx, cy = string.match(text, "^" .. CALL .. " ([%d,]+) (%-?%d+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
+  if ids then
+    local list = {}
+    for id in string.gmatch(ids, "%d+") do list[#list + 1] = tonumber(id) end
+    q.calls = q.calls or {}
+    q.calls[string.lower(peer)] = { quests = list, map = tonumber(map), x = tonumber(ex), y = tonumber(ey), cx = tonumber(cx), cy = tonumber(cy) }
+    return
+  end
+  if string.sub(text, 1, #JOIN + 1) == JOIN .. " " and q.trip then     -- plain: "-" is a pattern character
+    q.trip.mates = q.trip.mates or {}
+    q.trip.mates[string.lower(peer)] = true
+  end
+end
+
+local function begin_trip(obs, q, goal, d)
+  local key = trip_key(goal.map, goal.x, goal.y)
+  local ids = trip_quests(obs, goal.map, goal.x, goal.y)
+  if #ids == 0 then ids = { goal.quest } end
+  q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {} }
+  wb.log(string.format("hand-in trip begun to %.0f %.0f for quests %s: %.0f yd", goal.x, goal.y, table.concat(ids, ", "), d))
+  local peers = 0
+  for peer in pairs(memory.band and memory.band.ours or {}) do
+    wb.tell(peer, string.format("%s %s %d %.0f %.0f %.0f %.0f", CALL, table.concat(ids, ","), goal.map, goal.x, goal.y, obs.x, obs.y))
+    peers = peers + 1
+  end
+  if peers > 0 then q.trip.wait_till = obs.tick + 60 end    -- fifteen seconds for an answer
+end
+
+-- A call we can answer: we hold one of its quests finished, stand within
+-- TRIP_CALL of the caller and are on no trip elsewhere. Then we meet the
+-- caller first and go on with it.
+local function answer_calls(obs, q)
+  if not q.calls then return end
+  for peer, c in pairs(q.calls) do
+    c.seen = c.seen or obs.tick
+    if obs.tick - c.seen > 240 or obs.tick < c.seen then q.calls[peer] = nil
+    elseif c.map == obs.map and not q.trip and math.sqrt((c.cx - obs.x) ^ 2 + (c.cy - obs.y) ^ 2) < TRIP_CALL then
+      local mine = trip_quests(obs, c.map, c.x, c.y)
+      if #mine > 0 then
+        q.trip = { map = c.map, x = c.x, y = c.y, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
+                   meet = { x = c.cx, y = c.cy }, leader = peer }
+        q.goal = nil
+        wb.tell(peer, JOIN .. " " .. table.concat(mine, ","))
+        wb.log(string.format("joining %s's hand-in trip to %.0f %.0f for quests %s", peer, c.x, c.y, table.concat(mine, ", ")))
+      end
+      q.calls[peer] = nil
+    end
+  end
+end
+
+-- The caller waits for those who answered, up to a minute and a half, until
+-- each stands within TRIP_MEET; with no answer in fifteen seconds it goes alone.
+local function waiting(obs, trip)
+  if trip.wait_till and trip.mates and not trip.extended then trip.extended, trip.wait_till = true, trip.at + 360 end
+  if not trip.wait_till or obs.tick >= trip.wait_till then trip.wait_till = nil return false end
+  if not trip.mates then return true end
+  for name in pairs(trip.mates) do
+    local near = false
+    for _, u in ipairs(obs.units) do
+      if u.name and string.lower(u.name) == name and (u.distance or 99) < TRIP_MEET then near = true end
+    end
+    if not near then return true end
+  end
+  trip.wait_till = nil
+  return false
+end
+
 local function round(obs, go)
   local q = store()
   q.been = q.been or {}
+  answer_calls(obs, q)
+  local trip = q.trip
+  if trip then
+    local live = trip.map == obs.map and obs.tick >= trip.at and obs.tick - trip.at < 14400
+    local left = {}
+    for _, id in ipairs(live and trip.quests or {}) do
+      local quest = in_log(obs, id)
+      if quest and quest.complete then left[#left + 1] = id end
+    end
+    if #left == 0 then q.trip, trip = nil, nil else trip.quests = left end
+  end
+  if trip and waiting(obs, trip) then
+    if obs.moving then wb.stop() end
+    return true
+  end
+  if trip and trip.meet then
+    if apart(trip.meet, obs) > TRIP_MEET and obs.tick - trip.at < 720 and
+       go(obs, { map = obs.map, x = trip.meet.x, y = trip.meet.y, z = obs.z }, 10) == "going" then return true end
+    trip.meet = nil
+  end
   local goal = q.goal
   if goal then
     local quest = in_log(obs, goal.quest)
     if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) then
       goal, q.goal = nil, nil
     end
+  end
+  if not goal and trip then
+    goal = { map = trip.map, x = trip.x, y = trip.y, z = trip.z, quest = trip.quests[1], complete = true,
+             key = "e" .. trip.quests[1] .. ":" .. math.floor(trip.x / 15) .. ":" .. math.floor(trip.y / 15), trip = true }
+    q.goal = goal
   end
   if not goal then
     local least, far, farthest
@@ -1157,6 +1296,8 @@ local function round(obs, go)
           -- Kept as the hand-in of last resort, up to 4,500 yards: with nothing
           -- nearer to do it is taken, not waited on (Duntok, 28, 23 Dec: two
           -- finished quests held a whole hour while it fought for xp).
+          local off = q.trip_off and q.trip_off[trip_key(map, x, y)]
+          if quest.complete and d > TRIP_FROM and off and obs.tick < off then return end
           if quest.complete and d > 2000 then
             if d <= 4500 and (not farthest or d < farthest) then
               farthest = d
@@ -1182,6 +1323,14 @@ local function round(obs, go)
       wb.log(string.format("nothing nearer to do: handing in quest %d, %.0f yd off", far.quest, farthest))
     end
     q.goal = goal
+    if goal and goal.complete and not q.trip then
+      local d = apart(goal, obs)
+      if d > TRIP_FROM then
+        begin_trip(obs, q, goal, d)
+        goal.trip = true
+        if q.trip.wait_till then return true end
+      end
+    end
   end
   if not goal then return false end
   q.base = { map = goal.map, x = goal.x, y = goal.y, tick = obs.tick }
@@ -1212,6 +1361,10 @@ local function round(obs, go)
     q.pin = nil
     state = "stuck"
   end
+  if goal.trip and q.trip and not q.trip.said and state == "going" then
+    q.trip.said = true
+    wb.log(string.format("hand-in trip to %.0f %.0f: the way passes for level %d", q.trip.x, q.trip.y, obs.level))
+  end
   local effort = q.effort and q.effort[goal.quest]
   if effort and effort.spent then effort.spent = effort.spent + 1 end
   if state == "going" then
@@ -1234,6 +1387,16 @@ local function round(obs, go)
     q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
   if state == "stuck" then blocked(obs, goal, "no way") end
+  if goal.trip and q.trip then
+    if state == "there" then
+      wb.log(string.format("hand-in trip arrived at %.0f %.0f after %.0f min, %d deaths", q.trip.x, q.trip.y, (obs.tick - q.trip.at) / 240, #q.trip.deaths))
+    else
+      q.trip_off = q.trip_off or {}
+      q.trip_off[q.trip.key] = obs.tick + 14400
+      wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: the way is %s", q.trip.x, q.trip.y, state == "stuck" and "not passed" or tostring(state)))
+    end
+    q.trip = nil
+  end
   local wait = state == "stuck" and 2400 or 720
   -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
   if goal.complete and (state == "there" or state == "stuck") then
