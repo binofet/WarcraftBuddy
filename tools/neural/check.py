@@ -155,7 +155,7 @@ lines = ("press 1 Smite on 1d0: launched (hit 1, missed 0)\npress 2 Smite on 1d0
 assert paired.refused_share(lines) == 1 / 3
 
 
-def drive(bg, errors_at=None):
+def drive(bg, errors_at=None, level_at=None, level=62):
     calls, state = [], dict(i=0)
 
     def fake(name, *words):
@@ -168,7 +168,7 @@ def drive(bg, errors_at=None):
             bad = errors_at is not None and state["i"] >= errors_at
             return f"brain=lua:x\nlua_errors={1 if bad else 0}\n" + advice
         if words == ("status",):
-            return "level=60\n"
+            return f"level={level if level_at is not None and state['i'] >= level_at else 60}\n"
         if words[0] == "presses":
             return lines.replace("failed (server reason 47 line of sight)", "launched (hit 1, missed 0)")
         calls.append((name, words))
@@ -188,4 +188,8 @@ assert on == ["a1", "b1", "a2", "b2"], on                       # Not in the mat
 assert all(s == "off" for _, s in switches[-4:]) and {n for n, _ in switches[-4:]} == {"a1", "a2", "b1", "b2"}
 why, switches, w = drive([progress(500), progress(5), progress(30), progress(60)], errors_at=3)
 assert why == "a1: lua_errors 1" and switches[-4:] == [(n, "off") for n in ("a1", "a2", "b1", "b2")], (why, switches)
+why, _, w = drive([progress(500), progress(5), progress(30), progress(3), progress(60), progress(2)], level_at=3, level=61)
+assert why == "matches" and w.count == 2, why                    # One level up is drift, logged, not a stop.
+why, switches, w = drive([progress(500), progress(5), progress(30), progress(60)], level_at=3, level=62)
+assert why == "a1: level 62" and switches[-4:] == [(n, "off") for n in ("a1", "a2", "b1", "b2")], (why, switches)
 print("paired.py advises one twin per pair in whole matches, swaps, and switches every twin off at the end")
