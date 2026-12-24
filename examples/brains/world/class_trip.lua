@@ -49,7 +49,7 @@ local LONG = 9600         -- forty minutes on the way: given up
 local function state()
   memory.class_trip = type(memory.class_trip) == "table" and memory.class_trip or {}
   local s = memory.class_trip
-  for _, k in ipairs({ "done", "tried", "blocked", "taken", "noway" }) do
+  for _, k in ipairs({ "done", "tried", "blocked", "taken", "noway", "handin_off" }) do
     if type(s[k]) ~= "table" then s[k] = {} end
   end
   return s
@@ -160,6 +160,67 @@ local function race_ok(c, race)
 end
 M.race_ok = race_ok
 
+-- A spawn's distance if a trip may go there (our map, no lift, not the other
+-- side's town or starting land, not hot ground); else nil, and why in `n`.
+local function reach(obs, side, p, n)
+  n.spawns = n.spawns + 1
+  -- wb.spawns lists our own map's spawns only, without a map field.
+  if p.map and p.map ~= obs.map then return nil, p.map end
+  if lifted(obs.map, p.x, p.y) then n.lift = (n.lift or 0) + 1 return nil end
+  local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+  local top
+  if wb.ground_levels then top = select(2, wb.ground_levels(obs.map, p.x, p.y, side)) end
+  if enemy_town(side, obs.map, p.x, p.y) or enemy_home(side, obs.map, p.x, p.y) then top = 99 end
+  if d >= FAR then n.far = n.far + 1 return nil end
+  if top and top > obs.level + 4 then n.hot = n.hot + 1 return nil end
+  return d
+end
+
+-- The quests of a chain, head to end, by each quest's `next` (cached).
+local STEPS = {}
+local function steps(c)
+  local key = c.head .. ":" .. c.ends
+  if not STEPS[key] then
+    local set, id = { [c.head] = true, [c.ends] = true }, c.head
+    for _ = 1, 12 do
+      local q = wb.quest and wb.quest(id)
+      id = q and q.next
+      if not id or id == 0 or id == c.ends then break end
+      set[id] = true
+    end
+    STEPS[key] = set
+  end
+  return STEPS[key]
+end
+
+-- A finished step of one of our class chains still in the log: a trip to its
+-- ender by the same road as to a giver (Ardtok held 6085, done, 5,550 yd
+-- from Grif Wildheart; quest.lua hands in only nearby. Thrall, 24 Dec).
+local function to_ender(obs, s, chains)
+  local side = travel.side and travel.side(obs) or "horde"
+  local best
+  for _, q in ipairs(obs.quests or {}) do
+    if q.complete and not (s.handin_off[q.id] and obs.tick < s.handin_off[q.id]) then
+      local ours = false
+      for _, c in ipairs(chains) do if steps(c)[q.id] then ours = true break end end
+      if ours then
+        for _, who in ipairs(wb.quest_givers and wb.quest_givers(q.id) or {}) do
+          if who.ender and not (s.noway[who.entry] and obs.tick < s.noway[who.entry]) then
+            local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
+            for _, p in ipairs(list and list(who.entry, 8) or {}) do
+              local d = reach(obs, side, p, { spawns = 0, far = 0, hot = 0 })
+              if d and (not best or d < best.d) then
+                best = { head = q.id, handin = q.id, teach = 0, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
 local function nearest(obs, s, chains, teach)
   local best, elsewhere
   local n = { spawns = 0, far = 0, hot = 0, heads = 0 }
@@ -173,21 +234,10 @@ local function nearest(obs, s, chains, teach)
         local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
         if s.noway[who.entry] and obs.tick < s.noway[who.entry] then list = nil end
         for _, p in ipairs(list and list(who.entry, 8) or {}) do
-          n.spawns = n.spawns + 1
-          -- wb.spawns lists our own map's spawns only, without a map field.
-          if p.map and p.map ~= obs.map then
-            elsewhere = elsewhere or p.map
-          elseif lifted(obs.map, p.x, p.y) then
-            n.lift = (n.lift or 0) + 1
-          else
-            local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
-            local top
-            if wb.ground_levels then top = select(2, wb.ground_levels(obs.map, p.x, p.y, side)) end
-            if enemy_town(side, obs.map, p.x, p.y) or enemy_home(side, obs.map, p.x, p.y) then top = 99 end
-            if d >= FAR then n.far = n.far + 1 elseif top and top > obs.level + 4 then n.hot = n.hot + 1 end
-            if d < FAR and not (top and top > obs.level + 4) and (not best or d < best.d) then
-              best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
-            end
+          local d, other = reach(obs, side, p, n)
+          elsewhere = elsewhere or other
+          if d and (not best or d < best.d) then
+            best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
           end
         end
       end
@@ -201,7 +251,7 @@ end
 
 local function give_up(obs, s, why)
   local t = s.trip
-  s.tried[t.head] = true
+  if t.handin then s.handin_off[t.handin] = obs.tick + 14400 else s.tried[t.head] = true end
   wb.log(string.format("class trip for quest %d gave up: %s", t.head, why))
   s.trip = nil
 end
@@ -229,7 +279,13 @@ function M.step(obs, go)
       return false
     end
     t.dead = nil
-    if in_log(obs, t.head) then
+    if t.handin then
+      if not in_log(obs, t.handin) then
+        wb.log(string.format("class trip: quest %d handed in", t.handin))
+        s.trip = nil
+        return false
+      end
+    elseif in_log(obs, t.head) then
       wb.log(string.format("class trip: quest %d taken", t.head))
       s.tried[t.head], s.taken[t.teach], s.trip = true, t.head, nil
       return false
@@ -254,8 +310,8 @@ function M.step(obs, go)
     -- that never ended, then "forty minutes").
     if t.there and obs.tick - t.there > WAIT then
       s.noway[t.entry] = obs.tick + 14400
-      close_for_race(obs, s, t.head)
-      give_up(obs, s, "nothing offered at the giver")
+      if not t.handin then close_for_race(obs, s, t.head) end
+      give_up(obs, s, t.handin and "not taken at the ender" or "nothing offered at the giver")
       return false
     end
     if not t.there then t.walked = (t.walked or 0) + 1 end
@@ -307,6 +363,15 @@ function M.step(obs, go)
   local all = true
   for _, teach in ipairs(M.WANT[cls] or {}) do
     if not s.done[teach] and not knows(obs, s, teach) then all = false end
+  end
+  local back = to_ender(obs, s, chains)
+  if back then
+    back.at, back.deaths = obs.tick, 0
+    s.trip = back
+    quest.class_giver_add(back.entry)
+    wb.log(string.format("class trip set out to hand in quest %d: ender %d at %.0f %.0f, %.0f yd",
+      back.handin, back.entry, back.x, back.y, back.d))
+    return true
   end
   if underway(obs, chains) and not all then why[1] = "a class chain under way" say() return false end
   for _, teach in ipairs(M.WANT[cls] or {}) do
