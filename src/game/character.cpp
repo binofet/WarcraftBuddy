@@ -1745,7 +1745,12 @@ void Character::check_area_triggers() {
       arrival_triggers_.erase(held);
     }
     auto it = std::find(inside_triggers_.begin(), inside_triggers_.end(), t.id);
-    bool in = t.contains(at.x, at.y, at.z);
+    // A big box's faces lie along walls that hold a person back; the nav mesh lets us stand half a yard
+    // into them. Shadowfang Keep's catch-the-fallen boxes threw two of a party outside that way, so
+    // a big box counts only once we are two yards inside it.
+    AreaTrigger test = t;
+    if (test.radius <= 0 && test.box_x > 20 && test.box_y > 20) test.box_x -= 4, test.box_y -= 4;
+    bool in = test.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {
       inside_triggers_.push_back(t.id);
       Writer w(4);
