@@ -10,7 +10,7 @@ local M = {}
 -- stands in another; `need`: with fewer the leader does not go in unless told.
 M.rosters = {
   forty = { place = "mc", need = 35, tanks = { "maldan", "vendan", "hoxdan", "gardan", "tibdan", "sevdan", "nordan", "paxdan" } },
-  first = { place = "zg", need = 18, tanks = { "maldan", "vendan", "gardan", "paxdan" } },
+  first = { place = "aq", need = 18, tanks = { "maldan", "vendan", "gardan", "paxdan" } },
   second = { place = "zg", need = 18, tanks = { "tibdan", "hoxdan", "sevdan", "nordan" } },
 }
 local PRIESTS = { "malmir", "venmir", "tibmir", "sevmir" }
