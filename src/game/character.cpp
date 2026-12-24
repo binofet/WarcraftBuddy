@@ -152,6 +152,7 @@ Character::Character(Loop& loop, Config config)
                  },
                  [this](const Vec3& p, float o, uint32_t flags) {
                    world_.apply_self_move(self_.guid, p, o, flags, Loop::clock_ms());
+                   trail(p, "");
                  },
                  [this](bool arrived, const std::string& why) {
                    last_move_ = arrived ? "arrived" : why;
@@ -448,6 +449,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         WB_DEBUG(name(), "undecodable monster move (%zu bytes)", body.size());
       } else if (Reader(body).packed_guid() == self_.guid) {
         // The server is moving us (a fear, a charge): go where it puts us.
+        if (mover_.placed()) trail(mover_.position(), "carried by the server");
         if (const Entity* me = world_.find(self_.guid)) mover_.carry(*me);
       }
       return;
@@ -641,6 +643,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         }
       }
       if (puppet_guid_) puppet_.handle(opcode, body);   // Its speed changes and roots are ours to answer too.
+      if (opcode == op::SMSG_MOVE_KNOCK_BACK && mover_.placed()) trail(mover_.position(), "knocked back");
       if (mover_.handle(opcode, body)) return;
       if (opcode == op::SMSG_UPDATE_COMBO_POINTS) {
         Reader r(body);
@@ -881,6 +884,7 @@ void Character::on_teleport_ack(ByteView body) {
     // The server put us somewhere on the same map: say from where, so a walk that keeps being undone shows.
     Vec3 was = mover_.position();
     WB_INFO(name(), "server placed us at (%.1f, %.1f, %.1f) from (%.1f, %.1f, %.1f)", x, y, z, was.x, was.y, was.z);
+    trail({x, y, z}, "server placed us");
   }
   self_.x = x;
   self_.y = y;
@@ -1453,8 +1457,14 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
         if (*late) {
           ++routes_late_;
           // We may have walked on along the old route meanwhile: start from here.
-          if (ok && !path.points.empty() && mover_.placed()) path.points[0] = mover_.position();
+          if (ok && !path.points.empty() && mover_.placed()) {
+            Vec3 now_at = mover_.position();
+            float moved = distance(path.points[0], now_at);
+            if (moved > 3.0f) trail(now_at, strf("late route, %.0f yd from its start", moved));
+            path.points[0] = now_at;
+          }
         }
+        if (ok) route_shut_in(path);
         then(ok, path, error);
       },
       1000,
@@ -1464,6 +1474,30 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
       avoid_);
   route_ticket_ = ticket;
   if (ticket) *late = true;
+}
+
+void Character::trail(const Vec3& at, const std::string& what) {
+  uint64_t now = Loop::clock_ms();
+  if (what.empty() && !trail_.empty() && now - trail_.back().ms < 1000) return;
+  trail_.push_back({now, at, what});
+  if (trail_.size() > 60) trail_.pop_front();
+}
+
+// A route of no length to a far goal: the ground we stand on joins nothing (Vensyn, Ruins of Ahn'Qiraj, 24 Dec 2026:
+// in a gap under a building, with no way in or out on foot). Says once in ten minutes how we came to be here.
+void Character::route_shut_in(const NavMap::Path& path) {
+  if (!path.partial || path.length > 1.0f || path.points.empty() || !mover_.placed()) return;
+  Vec3 at = mover_.position();
+  if (distance(at, route_goal_) < 15.0f) return;
+  uint64_t now = Loop::clock_ms();
+  if (trail_said_ms_ && now - trail_said_ms_ < 600000) return;
+  trail_said_ms_ = now;
+  std::string way;
+  for (const Trail& t : trail_)
+    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t.ms) / 1000.0, t.at.x, t.at.y, t.at.z,
+                t.what.empty() ? "" : " ", t.what.c_str());
+  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, seconds ago:%s", self_.map,
+          at.x, at.y, at.z, route_goal_.x, route_goal_.y, route_goal_.z, way.c_str());
 }
 
 void Character::cancel_route() {
