@@ -129,6 +129,12 @@ do
   _, w = world({ class = 8, mage = true, items = drinks(60, 2136), tell = tell })
   w.heard("Asker", "water ask 20 40")
   expect(told[1] == "Asker: water yes 40", "asked for 40 with 40 spare: yes 40", told[1])
+  -- A mage without Conjure Water says so, not silence (24 Dec: 13 of 16
+  -- resident mages had never trained).
+  told = {}
+  _, w = world({ class = 8, items = drinks(60, 2136), tell = tell })
+  w.heard("asker", "water ask 20 10")
+  expect(told[1] == "asker: water no cannot", "a mage that cannot conjure: no, cannot", tostring(told[1]))
   told = {}
   local mem = {}
   _, w = world({ class = 8, mage = true, items = drinks(20, 2136), tell = tell, memory = mem })
@@ -239,7 +245,7 @@ do
   -- A yes: walk up, open the trade, put the tip, accept after the mage.
   mem, logs, told = {}, {}, {}
   local water = select(2, world({ items = drinks(10), units = MAGE_NEAR(30), tell = tell, memory = mem }))
-  water.heard("Mage", "water yes 20")
+  water.heard("mage", "water yes 20")   -- the bus gives names in lower case
   p = world({ items = drinks(10), units = MAGE_NEAR(30), tell = tell, memory = mem })
   expect(p == "approach mage" and mem.water_ask.state == "yes", "a yes: walks up to the mage", p)
   p = world({ items = drinks(10), units = MAGE_NEAR(5), tell = tell, memory = mem })

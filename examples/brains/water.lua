@@ -164,9 +164,16 @@ local function town(obs)
   end
   return ok
 end
+-- Names compare without case: the bus gives a peer's name in lower case
+-- ("rakmir"), the name book with its capital ("Rakmir").
+local function same(a, b) return a ~= nil and b ~= nil and string.lower(a) == string.lower(b) end
+
 local function given_lately(obs, key)
-  local at = key and (memory.water_given or {})[key]
-  return at ~= nil and obs.tick >= at and obs.tick - at < AGAIN
+  if not key then return false end
+  for k, at in pairs(memory.water_given or {}) do
+    if (k == key or (type(k) == "string" and type(key) == "string" and same(k, key))) and obs.tick >= at and obs.tick - at < AGAIN then return true end
+  end
+  return false
 end
 
 -- A player's name: units carry none for players (only creatures have one),
@@ -412,8 +419,11 @@ local seen_obs
 -- again (given to them within ten minutes), dry (nothing spare: we make some).
 local function answer(peer, level, want)
   local obs = seen_obs
-  if not obs or obs.class ~= MAGE or not known("Conjure Water") then return end
+  if not obs or obs.class ~= MAGE then return end
   local function say(text) if wb.tell then wb.tell(peer, text) end wb.log("water: " .. peer .. " asked, " .. text) end
+  -- A mage that cannot conjure says so (most residents had not trained, 24
+  -- Dec): the asker goes to the vendor at once, not after 20 s of silence.
+  if not known("Conjure Water") then return say("water no cannot") end
   if obs.in_combat or obs.dead or obs.ghost then return say("water no fight") end
   if wb.trade and wb.trade() then return say("water no busy") end
   if given_lately(obs, peer) then return say("water no again") end
@@ -436,7 +446,7 @@ function M.heard(peer, text)
     return true
   end
   local a = memory.water_ask
-  if a and a.name == peer and a.state == "asked" then
+  if a and same(a.name, peer) and a.state == "asked" then
     if word == "yes" then
       a.state, a.n = "yes", tonumber(string.match(rest, "^(%d+)")) or a.want
       a.yes = true
