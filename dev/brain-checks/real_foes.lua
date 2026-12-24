@@ -1,0 +1,27 @@
+-- One test for every enemy count: a designer's marker ("[DND]" names) or a
+-- unit that cannot be selected or hit is no enemy (dgh SFK runs 2 and 3,
+-- 2026-12-23: eight "[DND] Valentine Boss - Vial Bunny", level 83, hostile,
+-- at the courtyard mouth; the walk held in a six-yard box, bosses given up).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+wb = setmetatable({ log = function() end }, { __index = function() return function() end end })
+memory = {}
+local field = include("field")
+local function unit(name, flags, extra)
+  local u = { guid = "f130008eb20000b9", entry = 36530, name = name, hostile = true, dead = false, is_player = false, health = 13945,
+              max_health = 13945, unit_flags = flags or 0, x = 0, y = 0, z = 0, distance = 2 }
+  for k, v in pairs(extra or {}) do u[k] = v end
+  return u
+end
+expect(field.real and not field.real(unit("[DND] Valentine Boss - Vial Bunny")), "a [DND] marker: no enemy", "")
+expect(field.real and not field.real(unit("Trigger", 0x2000000)), "not selectable: no enemy", "")
+expect(field.real and not field.real(unit("Trigger", 0x2)), "not attackable: no enemy", "")
+expect(field.real and field.real(unit("Shadowfang Moonwalker")), "a hostile creature: an enemy", "")
+expect(field.real and not field.real(unit("Shadowfang Moonwalker", 0, { dead = true })), "a dead one: no enemy", "")
+expect(field.real and not field.real(unit("Deathstalker Adamant", 0, { hostile = false })), "a friendly one: no enemy", "")
+if bad > 0 then error("failed: " .. bad) end

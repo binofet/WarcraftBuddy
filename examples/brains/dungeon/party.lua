@@ -103,7 +103,7 @@ local function tank_story(obs, why)
   for _, m in ipairs(obs.party) do names[m.guid] = string.lower(m.name or "?") end
   local on = {}
   for _, u in ipairs(obs.units) do
-    if u.hostile and not u.dead and not u.is_player and u.distance < 40 and u.target and names[u.target] then
+    if field.real(u) and u.distance < 40 and u.target and names[u.target] then
       on[#on + 1] = string.format("%s->%s", u.name or tostring(u.entry), names[u.target])
     end
   end
@@ -338,7 +338,7 @@ local function recover(obs)
       local p = { x = corpse.x + 24 * math.cos(a), y = corpse.y + 24 * math.sin(a), z = corpse.z }
       local nearest = 99
       for _, u in ipairs(obs.units) do
-        if u.hostile and not u.dead and not u.is_player then nearest = math.min(nearest, field.gap(u, p)) end
+        if field.real(u) then nearest = math.min(nearest, field.gap(u, p)) end
       end
       local way, why = nil, nil
       if wb.path then way, why = wb.path(p.x, p.y, p.z) end
@@ -544,7 +544,7 @@ local function stand_spot(obs, anchor, role)
   local ours = field.ours(obs)
   local sx, sy, n = 0, 0, 0
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and not unit.is_player and unit.health > 1 and not (unit.target and ours[unit.target]) and
+    if field.real(unit) and not (unit.target and ours[unit.target]) and
        field.gap(unit, anchor) < 45 and math.abs((unit.z or anchor.z) - anchor.z) < 12 then
       sx, sy, n = sx + unit.x, sy + unit.y, n + 1
     end
@@ -612,7 +612,7 @@ local function self_mend(obs)
   local hp = obs.health / obs.max_health
   if hp >= 0.5 or (memory.mended_at and obs.tick - memory.mended_at < 40) then return false end
   local on_me = false
-  for _, u in ipairs(obs.units) do if u.hostile and not u.dead and u.target == obs.guid then on_me = true end end
+  for _, u in ipairs(obs.units) do if field.real(u) and u.target == obs.guid then on_me = true end end
   local items = wb.items and wb.items() or obs.items or {}
   for _, item in ipairs(items) do
     local kind = not item.worn and item.entry and wb.item(item.entry)
@@ -1061,7 +1061,7 @@ end
 -- more within 45 yards) inside; nil if neither.
 local function full_why(obs)
   for _, unit in ipairs(obs.units) do
-    if not unit.dead and unit.hostile and unit.distance < 70 then
+    if field.real(unit) and unit.distance < 70 then
       for _, stop in ipairs(here.stops) do
         if stop.boss == unit.entry then return "boss" end
       end
@@ -1247,7 +1247,7 @@ local function emptied(obs)
       local cx, cy = tonumber(kx) * 5 + 2.5, tonumber(ky) * 5 + 2.5
       local busy = false
       for _, u in ipairs(obs.units) do
-        if u.hostile and not u.dead and not u.is_player and (u.x - cx) ^ 2 + (u.y - cy) ^ 2 < 100 then busy = true end
+        if field.real(u) and (u.x - cx) ^ 2 + (u.y - cy) ^ 2 < 100 then busy = true end
       end
       if not busy then
         memory.run.emptied = memory.run.emptied or {}
@@ -1454,7 +1454,7 @@ local function in_sight_of_unpulled(obs)
   local ours, n, asked = field.ours(obs), 0, 0
   for _, unit in ipairs(obs.units) do
     if asked >= 8 then break end
-    if unit.hostile and not unit.dead and not unit.is_player and unit.health > 1 and unit.distance < 45 and
+    if field.real(unit) and unit.distance < 45 and
        not (unit.target and ours[unit.target]) then
       asked = asked + 1
       if wb.sight(unit.guid) == true then n = n + 1 end
@@ -2059,11 +2059,11 @@ local function note_roamers(obs)
   for _, unit in ipairs(obs.units) do
     -- Any we see on the move walks about: where it stands is no sign of a
     -- place filling again (see clear).
-    if unit.hostile and not unit.dead and unit.moving then
+    if field.real(unit) and unit.moving then
       if type(memory.run.walked) ~= "table" then memory.run.walked = {} end
       memory.run.walked[unit.guid] = true
     end
-    if unit.hostile and not unit.dead then
+    if field.real(unit) then
       for _, stop in ipairs(here.stops) do
         if stop.boss == unit.entry then
           memory.roams = memory.roams or {}
@@ -2216,7 +2216,7 @@ local function settle(obs)
   st.seen = st.seen or {}
   local new
   for _, u in ipairs(obs.units) do
-    if u.hostile and not u.dead and not u.is_player and u.health > 1 and u.distance < 45 and not st.seen[u.guid] then
+    if field.real(u) and u.distance < 45 and not st.seen[u.guid] then
       st.seen[u.guid] = true
       if st.looked then new = u end
     end
