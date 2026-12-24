@@ -2,7 +2,7 @@
 -- back to the last place we stood on the ground (dgh Blackfathom Deeps
 -- 2026-12-24 03:20-03:24: five deaths with no fight in one spot in the water;
 -- the client cannot read our breath yet).
-SWIM, MOVED, BREATH = false, nil, nil
+SWIM, MOVED, BREATH, BED = false, nil, nil, false
 local inc = {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -19,7 +19,7 @@ local function base(name, path)
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end,
     mounted = function() return false end, move_to = function() return true end, approach = function() return true end,
-    path = path or function() return { length = 10, points = 2 } end, swimming = function() return SWIM end, breath = function() if BREATH and SWIM then return BREATH[1], BREATH[2] end end,
+    path = path or function() return { length = 10, points = 2 } end, swimming = function() return SWIM end, breath = function() if BREATH and (SWIM or BED) then return BREATH[1], BREATH[2] end end,
     move_to = function(x, y, z) MOVED = { x = x, y = y, z = z } return true end, sight = function() return true end, spell = function() return nil end,
   }, { __index = function() return none end })
   for k in pairs(inc) do inc[k] = nil end
@@ -98,5 +98,33 @@ expect(has("out of the water for air: 90 of 180 s left") and MOVED and MOVED.x =
 -- 8. In a fight, held at full: out with fifteen seconds of our count left.
 run(11, 11 + 670, true)
 expect(has("out of the water for air: 15 of 180 s left"), "in a fight, held at full: out by our own count", table.concat(said, " | "))
+-- 9. On the lake bed (not swimming, the breath timer running: dgh BFD
+--    2026-12-24 04:04-04:07): that is no ground; back to where we breathed.
+BREATH = { 80, 180 }
+base("Ragsyn")
+memory.woke, memory.on_map, memory.arrived = "used", 48, 0
+on_input("instance bfd")
+MOVED = nil
+for t = 1, 30 do
+  SWIM, BED = false, t >= 11
+  local m = member(40000 + t, BED and -373 or -340, BED and -65 or -60)
+  memory.now = m.time
+  on_message("Ragdan", "st walk 48 -370.0 220.0 -65.0 none -370.0 220.0 -65.0 none 0 0 0")
+  decide(m)
+end
+expect(has("out of the water for air: 80 of 180 s left, to -340 220 -60") and MOVED and MOVED.x == -340,
+       "on the lake bed with the timer running: back to where we breathed", table.concat(said, " | "))
+-- 10. Standing at the last air point and still losing breath: the one before it.
+BED = false
+memory.airs = { { x = -300, y = 220, z = -55, map = 48 }, { x = -373, y = 220, z = -65, map = 48 } }
+MOVED = nil
+BED = true
+local m = member(41000, -373, -65) memory.now = m.time decide(m)
+expect(MOVED and MOVED.x == -300, "at the last air point, still under: the one before it", MOVED and MOVED.x)
+BED = false
+memory.airs = "x"
+m = member(41001, -373, -65) memory.now = m.time
+local ok, err = pcall(decide, m)
+expect(ok, "a trail of another shape: no error", tostring(err))
 BREATH = nil
 if bad > 0 then error("failed: " .. bad) end
