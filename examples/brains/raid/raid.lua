@@ -1790,6 +1790,29 @@ local function trace(obs, foes)
     at, t and t.x or 0, t and t.y or 0, h or "none", (pile(boss.target))))
 end
 
+-- At the door of one whose small ones never cease there is no quiet to wait
+-- for, and he may be hidden among them: with the raid whole he is taken from
+-- where we know him to be (nineteen minutes at his door, 23:49 to 00:09).
+local function take_him(obs, s)
+  if not s or not s.before or not memory.begun or not memory.at_him or obs.tick - memory.at_him < 60 or not near(obs, s, 80) then return false end
+  if memory.phase == "pull" or memory.run and memory.run.down and memory.run.down[s.boss] then return false end
+  if memory.no_take and obs.tick >= memory.no_take and obs.tick - memory.no_take < 80 then return false end
+  local dead, hurt, mana, healers = 0, 0, 0, 0
+  for _, h in ipairs(present(obs, obs.map)) do
+    if h.dead or h.ghost then dead = dead + 1
+    else
+      if (h.hp or 100) < 70 then hurt = hurt + 1 end
+      if data.role[h.name] == "healer" then healers, mana = healers + 1, mana + (h.mana or 0) end
+    end
+  end
+  if dead > 2 or hurt > 5 or healers < 6 or mana / healers < 60 then return false end
+  say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana / healers))
+  memory.anchor, memory.behind, memory.home_to = s.stand, s.wait, nil
+  memory.pulling, memory.pulled_boss, memory.pull_seen, memory.staging, memory.no_take = "him", "him", obs.tick, obs.tick, obs.tick
+  set_phase(obs, "pull")
+  return true
+end
+
 local function lead_fight(obs, foes)
   trace(obs, foes)
   local r = memory.run
@@ -1857,6 +1880,7 @@ local function lead_fight(obs, foes)
   if memory.begun and memory.at_him and s and s.march and s.wait then
     local only = true
     for _, u in ipairs(foes) do only = only and small_one(u.entry) end
+    if only and take_him(obs, s) then return end
     if only then
       memory.anchor, memory.behind = s.wait, s.wait
       if memory.home_to or not near(obs, s.wait, s.before and 36 or 12) then   -- one we go on to from there: no whelp calls us back (eight minutes at his door, 23:49)
@@ -2169,7 +2193,7 @@ local function lead_inside(obs, foes)
     for _, u in ipairs(foes) do fetching = fetching and small_one(u.entry) end
   end
   if #foes > 0 and not fetching then return lead_fight(obs, foes) end
-  if memory.fighting then
+  if memory.fighting and memory.phase ~= "pull" then          -- ended during a fetch, it called the fetch off (00:02)
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 5 then memory.quiet = memory.quiet or obs.time return end
     memory.quiet = nil
     fight_over(obs)
@@ -2226,6 +2250,9 @@ local function lead_inside(obs, foes)
   r.done = nil                       -- a stop more than there was (a policy loaded anew)
   if memory.phase == "pull" then
     local u = find(obs.units, memory.pulling)
+    if not u and stop.before then
+      for _, v in ipairs(obs.units) do if v.entry == stop.boss and not v.dead then u = v memory.pulling, memory.pulled_boss = v.guid, v.guid end end
+    end
     local at = u and is_boss(u.entry)
     -- Among so many whelps he is out of the list for a moment: that calls nothing off (22:37).
     if u then memory.pull_seen = obs.tick end
@@ -2288,6 +2315,7 @@ local function lead_inside(obs, foes)
   if not m or march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
   if memory.at_him and obs.tick - memory.at_him > 240 and why ~= "dead" and why ~= "far" then why = nil end
+  if not march and not why and take_him(obs, stop) then return end
   if march then      -- three and more dead, or some left behind: for them we stop
     if why and not (why == "dead" and #who > 2 or why == "far") then why = nil end
     pack, others = nil, nil

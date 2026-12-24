@@ -1339,6 +1339,7 @@ do
     end
     return done("move")
   end
+  memory.no_take = 425
   aside(426, b.wait.x, b.wait.y)
   local since = memory.at_him
   aside(430, -7590, -1066)
@@ -1355,6 +1356,18 @@ do
     decide(look(438, 1, { map = 469, x = -7590, y = -1066, z = 449.3, moving = true, in_combat = true, units = { h } }))
     rawset(wb, "stop", stop)
     expect(stops > 0 and not memory.home_to and not memory.going, "a Hatcher on the way there: the walk is called off", stops)
+    -- The raid whole, a whelp at us and he not shown to us: he is taken all the same.
+    memory.no_take, memory.at_him = nil, 200
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    local w = foe(4, "0000000000000001", 2400, 14022)
+    w.guid, w.x, w.y, w.z = "whelp", -7628, -1066, 449
+    local at = { map = 469, x = b.wait.x, y = b.wait.y, z = 449.3, in_combat = true, units = { w } }
+    did = {}
+    decide(look(439, 1, at))
+    local begun = memory.phase
+    for tick = 440, 452 do memory.now = tick / 4 decide(look(tick, 1, at)) end
+    local to = done("move")
+    expect(begun == "pull" and memory.phase == "pull" and to and to[1] == b.before.x, "at his door he is taken, whelps or none", begun .. " " .. tostring(to and to[1]))
   end
   -- The spare tanks wait with the raid: about him stand eight more.
   follower("Paxdan", 2, { "Hand of Reckoning" })
