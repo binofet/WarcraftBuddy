@@ -199,4 +199,17 @@ do
   quest.round(obs(100, 0, 0, { done(1483) }), go)
   expect(memory.quest.trip == nil and has("not begun: no way there"), "no way: not begun", said[#said])
 end
+-- A way still planned: waited on half a minute, then rested ten minutes only.
+do
+  local quest = setup()
+  where[1483] = { x = 3000, y = 0, done = true }
+  wb.path = function() return nil, "planning" end
+  wb.ground_levels = function() return 0, 15 end
+  for t = 100, 160 do quest.round(obs(t, 0, 0, { done(1483) }), go) end
+  expect(not has("not begun"), "planned for fifteen seconds: still waited on", said[#said])
+  for t = 161, 230 do quest.round(obs(t, 0, 0, { done(1483) }), go) end
+  local rest
+  for _, v in pairs(memory.quest.trip_off or {}) do rest = v end
+  expect(has("still planned after half a minute") and rest and rest < 230 + 2500, "still planned at half a minute: rests ten minutes", rest)
+end
 if bad > 0 then error(bad .. " wrong") end

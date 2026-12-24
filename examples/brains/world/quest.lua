@@ -1511,15 +1511,20 @@ local function round(obs, go)
       local d = apart(goal, obs)
       local passes, why = true, nil
       if d > TRIP_FROM then passes, why = way_passes(obs, goal) end
-      if passes == nil and obs.tick - (q.judging or obs.tick) < 20 then
+      -- A long way takes the planner a while: up to half a minute (Dunbel's
+      -- 2,188 yd to the Control Console was still planned after five
+      -- seconds, and was rested four hours for it). Still planned then: ten
+      -- minutes, not four hours.
+      if passes == nil and obs.tick - (q.judging or obs.tick) < 120 then
         q.judging = q.judging or obs.tick
-        return true                                   -- planned in a second or two
+        q.goal = nil                                  -- chosen again next tick, and judged again
+        return true
       end
       q.judging = nil
       if d > TRIP_FROM and not passes then
         q.trip_off = q.trip_off or {}
-        q.trip_off[trip_key(goal.map, goal.x, goal.y)] = obs.tick + 14400
-        wb.log(string.format("hand-in trip to %.0f %.0f for quest %d not begun: %s", goal.x, goal.y, goal.quest, why or "no way planned"))
+        q.trip_off[trip_key(goal.map, goal.x, goal.y)] = obs.tick + (passes == nil and 2400 or 14400)
+        wb.log(string.format("hand-in trip to %.0f %.0f for quest %d not begun: %s", goal.x, goal.y, goal.quest, why or "still planned after half a minute; again in ten minutes"))
         q.goal = nil
         return false
       end
