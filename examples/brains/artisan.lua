@@ -336,10 +336,18 @@ function M.back(obs)
   local s = store()
   local o = s.origin
   if not o or o.map ~= obs.map then return false end
-  if apart(obs, o) <= 15 then s.origin = nil return false end
-  if s.doing ~= "back" then wb.log(string.format("artisan: back to where free time began, %.0f yd", apart(obs, o))) end
-  s.doing, s.place = "back", nil
-  wb.move_to(o.x, o.y, o.z)
+  if apart(obs, o) <= 15 then
+    if s.back then wb.log(string.format("artisan: back after %.0f yd in %.0f s", s.back.far, (obs.time or 0) - s.back.at)) end
+    s.origin, s.back = nil, nil
+    return false
+  end
+  if s.doing ~= "back" or not s.back then
+    s.back = { far = apart(obs, o), at = obs.time or 0 }
+    wb.log(string.format("artisan: back to where free time began, %.0f yd", s.back.far))
+  end
+  s.doing, s.place, s.job, s.brew = "back", nil, nil, nil
+  -- Ridden when it is far; if the way there is refused, the plain walk.
+  if work.go(obs, s, o, 12) == "stuck" and not obs.moving then wb.move_to(o.x, o.y, o.z) end
   return true
 end
 

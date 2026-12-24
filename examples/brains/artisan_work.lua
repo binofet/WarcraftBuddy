@@ -16,7 +16,7 @@ local M = {}
 
 local travel = include("world/travel")
 
-M.FLOOR = 200000              -- copper never spent on trade: a companion's purse for its party
+M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party
 local TICKS = 4               -- a second
 local CRAFTS = {              -- professions, by skill line
   [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering", [182] = "Herbalism",
@@ -234,26 +234,6 @@ local function junk(obs)
   end
 end
 
--- Conjured water past what one drinks in a day costs nothing and fills bags
--- (Mira held 640, thirty-two slots): thrown away a stack at a time.
-local WATER_KEPT = 100
-function M.shed(obs, s)
-  if obs.free_slots >= 12 or obs.in_combat or (s.shed and obs.tick >= s.shed and obs.tick - s.shed < 4) then return false end
-  local total, least = {}, nil
-  for _, item in ipairs(M.holdings(obs)) do
-    local name = item.name or wb.item_name and wb.item_name(item.entry) or ""
-    if string.find(name, "^Conjured ") then
-      total[item.entry] = (total[item.entry] or 0) + item.count
-      if total[item.entry] >= WATER_KEPT + item.count then least = item end
-    end
-  end
-  if not least then return false end
-  s.shed = obs.tick
-  if not s.shed_said then s.shed_said = true wb.log("artisan: bags near full: throwing away conjured water past " .. WATER_KEPT) end
-  wb.destroy(least.guid)
-  return true
-end
-
 local function at_npc(p, kind, extra)
   local job = { kind = kind, at = { x = p.x, y = p.y, z = p.z }, entry = p.entry }
   for k, v in pairs(extra or {}) do job[k] = v end
@@ -384,7 +364,6 @@ end
 
 function M.town(obs, s)
   if obs.in_combat then return false end
-  if M.shed(obs, s) then return true end
   local job = s.job
   if not job then
     if obs.tick % 20 ~= 0 then return false end

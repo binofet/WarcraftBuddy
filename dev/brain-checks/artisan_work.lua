@@ -94,11 +94,11 @@ expect(#bought == 1 and bought[1][1] == 3371 and bought[1][2] == 8, "buys as man
 put(3371, 8)
 step({ units = { VENDOR } })
 expect(memory.artisan.job == nil, "and is done", "")
-money = 100000                                              -- under the purse's floor
+money = 50000                                               -- at the purse's floor
 memory.artisan.later, bag, bought = {}, {}, {}
 put(785, 8) put(3820, 8)
 for _ = 1, 30 do step({ units = { VENDOR } }) end
-expect(#bought == 0, "a companion's last twenty gold are not spent on trade", #bought)
+expect(#bought == 0, "a companion's last five gold are not spent on trade", #bought)
 money = 250000
 
 -- A profession at its cap: the next rank, from a trainer of that craft.
@@ -113,7 +113,7 @@ skills[1].max = 150
 step({ units = { TRAINER } })
 expect(memory.artisan.job == nil, "and is done once the cap has risen", "")
 
--- Bags near full: greys sold and nothing else; conjured water past a hundred thrown away.
+-- Bags near full: greys sold and nothing else.
 bag = {}
 for i = 1, 70 do bag[i] = { guid = "w" .. i, entry = 100000 + i, count = 1, quality = 1, sell_price = 50 } end
 bag[71] = { guid = "grey", entry = 7, count = 3, quality = 0, sell_price = 5 }
@@ -124,14 +124,11 @@ expect(#sold == 1 and sold[1] == "grey", "it is sold", sold[1])
 table.remove(bag, 71)
 for _ = 1, 12 do step({ free_slots = 5, units = { VENDOR } }) end
 expect(#sold == 1 and memory.artisan.job == nil, "and nothing that is not grey", #sold)
+-- Conjured water is stock for casters who ask: never thrown away.
 bag = {}
-for i = 1, 8 do bag[i] = { guid = "c" .. i, entry = 8079, count = 20, name = NAMES[8079], quality = 1 } end
-for _ = 1, 40 do
-  local n = #thrown
-  step({ free_slots = 5 })
-  if #thrown > n then for i, it in ipairs(bag) do if it.guid == thrown[#thrown] then table.remove(bag, i) break end end end
-end
-expect(#bag == 5, "conjured water: a hundred kept", #bag)
+for i = 1, 32 do bag[i] = { guid = "c" .. i, entry = 8079, count = 20, name = NAMES[8079], quality = 1 } end
+for _ = 1, 40 do step({ free_slots = 2 }) end
+expect(#thrown == 0 and #sold == 1, "bags full of conjured water: none thrown away or sold", #thrown)
 
 -- Gathering: the plant the potions lack before a nearer one they do not.
 bag, moves = {}, {}
@@ -149,5 +146,19 @@ kept.artisan.made = { [3385] = 4 }
 memory = {}
 bag = {}
 expect(step() == true and memory.artisan.on and memory.artisan.made[3385] == 4, "on and four of our own after a restart", "")
+
+-- Called back from far off: mounted, and the log says how far and how long.
+said, casts, moves = {}, {}, {}
+local riding = false
+wb.spellbook = function() return { { id = 458, name = "Brown Horse" } } end
+wb.spell = function() return { auras = { 78, 32, 0 }, points = { 0, 60, 0 } } end
+wb.outdoors, wb.mounted = function() return true end, function() return riding end
+memory.artisan.mount, memory.artisan.saddled, memory.artisan.origin, memory.travel = nil, nil, { map = 0, x = 2000, y = 0, z = 0 }, nil
+local function back(x) tick = tick + 1 return artisan.back({ tick = tick, time = 1000 + tick / 4, guid = "1", race = 1, level = 56, map = 0, x = x, y = 0, z = 0, units = {} }) end
+expect(back(0) and casts[1] == 458 and #moves == 0, "2000 yd off: up on the mount first", casts[1])
+riding = true
+for _ = 1, 20 do back(0) end
+expect(#moves > 0 and moves[1].x > 1980, "then the ride", moves[1] and moves[1].x)
+expect(back(1995) == false and string.find(said[#said], "back after 2000 yd in", 1, true), "and the log says how far and how long", said[#said])
 
 if bad > 0 then error(bad .. " wrong") end
