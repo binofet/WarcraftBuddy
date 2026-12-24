@@ -134,4 +134,29 @@ spawns = { [3169] = { { map = 0, x = -5335, y = 255, z = 0 } }, [913] = {} }
 local dm = obs(1000) dm.map = 0
 expect(ct.step(dm, go) == false and has("1 in hot ground") and not has("set out"), "a Horde warrior, the giver in Dun Morogh: not chosen", said[#said])
 cur_map = 1
+-- Nothing offered at a giver: that giver is not asked again by another chain.
+ct = setup()
+inc["class_chains"].warrior[2].by = { { kind = "creature", entry = 3169 } }
+spawns = { [3169] = { { map = 1, x = 1000, y = 0, z = 0 } } }
+state = "going"
+ct.step(obs(1000), go)
+state = "there"
+ct.step(obs(1001, 995), go)
+ct.step(obs(1200, 995), go)
+said = {}
+memory.class_trip.looked = nil
+state = "going"
+ct.step(obs(1500), go)
+expect(has("nothing offered") == false and not has("set out for quest 1638"), "nothing offered: the same giver not asked by another chain", said[#said])
+-- Forty minutes on the way: that giver closed too.
+ct = setup()
+inc["class_chains"].warrior[2].by = { { kind = "creature", entry = 3169 } }
+spawns = { [3169] = { { map = 1, x = 1000, y = 0, z = 0 } } }
+state = "going"
+ct.step(obs(1000), go)
+ct.step(obs(1000 + 9601), go)
+said = {}
+memory.class_trip.looked = nil
+ct.step(obs(1000 + 9900), go)
+expect(not has("set out for quest 1638"), "forty minutes: the same giver not walked to by another chain", said[#said])
 if bad > 0 then error(bad .. " wrong") end
