@@ -352,6 +352,9 @@ end
 -- reference table: asked again each minute as we move. It is a hint, not a
 -- promise: whoever is not there when we come is struck off.
 -- Holiday vendors the reference lists all year: never there when we came.
+-- Beyond this, a planned way that ends short only ran out of search.
+local FAR_PLAN = 400
+
 local ABSENT = { [14846] = true, [14847] = true, [32836] = true }
 
 local function look_up(obs, m)
@@ -1114,18 +1117,26 @@ function M.step(obs, keep, reach)
     -- Near as the crow flies may be a long way round, or up a lift: the route
     -- is looked at before setting out, and one that does not get there, or is
     -- far longer than it looked, is not worth it.
-    if not unit and not job.measured and wb.path and npc.z then
+    if not unit and not job.measured and wb.path and npc.z and
+       not (job.far_at and obs.tick >= job.far_at and obs.tick - job.far_at < 120) then
       local route, why = wb.path(npc.x, npc.y, npc.z)
       if not route and why and string.find(why, "planning", 1, true) then return true end
       job.measured = true
       local last = route and route.points[#route.points]
       local short = last and math.sqrt((last[1] - npc.x) ^ 2 + (last[2] - npc.y) ^ 2 + (last[3] - npc.z) ^ 2) or 0
-      if route and route.partial and short > 10 then
+      -- Far off, a way that ends short is the planner's search running out,
+      -- not a wall: Elnsyn's rogue trainers, 3,300 yd off, "ended 430 yards
+      -- short" (Thrall, 23 Dec). Walked on, and looked at again every half
+      -- minute; judged once the trader is within FAR_PLAN yards.
+      if route and route.partial and short > 10 and travel.distance(obs, npc) > FAR_PLAN then
+        job.measured, job.far_at = nil, obs.tick
+      elseif route and route.partial and short > 10 then
         wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
         finish(obs, job, 14400)                               -- An hour: a mountain does not move.
         if travel.cut_off(obs, npc) then return true end      -- Or we stand where no way leads anywhere.
         return homeward(obs, job)
       end
+      if job.measured then
       -- A lesson or a repair is worth as long a walk as it would be on a straight road.
       local worth = 0
       for need, how in pairs(job.wanted) do
@@ -1161,7 +1172,8 @@ function M.step(obs, keep, reach)
         finish(obs, job, 2400)
         return homeward(obs, job)
       end
-    elseif not unit and not job.measured then
+      end
+    elseif not unit and not job.measured and not job.far_at then
       job.steps = obs.moving and (job.steps or 0) + 1 or 0
       if job.steps >= 4 then
         job.measured = true

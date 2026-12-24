@@ -231,13 +231,12 @@ function M.home(obs, why)
   return false
 end
 
--- A way planned from here that ends short of where it goes (wb.path's
--- route.partial). Three different places, all cut short from the same spot
--- within five minutes: we stand off the walkable ground, and nothing planned
--- from here will take us anywhere. Home by hearthstone, when nothing is on us.
--- Elnsyn (19) stood on a Burning Steppes mountainside; every errand dropped as
--- "the way ends N yards short", and each trader was left alone for an hour
--- (23 Dec). True when the hearthstone was started.
+-- A way planned from here to a near place (errands asks only within 400 yd;
+-- farther, a short way is the planner's search running out) that ends short
+-- of it (wb.path's route.partial). Three different places, all cut short from
+-- the same spot within five minutes: we stand off the walkable ground, and
+-- nothing planned from here will take us anywhere. Home by hearthstone, when
+-- nothing is on us. True when the hearthstone was started.
 function M.cut_off(obs, place)
   local s = state()
   local kept = {}
