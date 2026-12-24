@@ -79,10 +79,18 @@ local function restores(entry)
   local f = wb.item(entry)
   local s = f and f.use_spell and wb.spell(f.use_spell)
   if not s then return nil end
+  -- A drink's mana aura (85) may carry 0 and its amount sit on another
+  -- effect of the same spell (a periodic dummy): residents' drinks showed no
+  -- points, so every drink tier fell to "the best" (Tirion, 23 Dec). The
+  -- largest points of a spell that has the food or drink aura.
+  local found, best = false, nil
   for i = 1, 3 do
     local a = s.auras and s.auras[i]
-    if (a == 84 or a == 85) and s.points and (s.points[i] or 0) > 0 then return s.points[i] end
+    if a == 84 or a == 85 then found = true end
+    local p = s.points and s.points[i]
+    if p and p > 0 and (not best or p > best) then best = p end
   end
+  return found and best or nil
 end
 
 -- Food held between towns.
@@ -699,6 +707,7 @@ local function tier(obs, list, money)
     if it.price <= money then
       if not cheapest or not it.per then
         if not pick then pick = it end                               -- facts not here: the best, as before
+        if thin and it.price < pick.price then pick = it end         -- a thin purse: the cheapest
       elseif thin then
         if it.per == cheapest then return it end
       elseif it.per <= cheapest * 2 then
@@ -708,6 +717,9 @@ local function tier(obs, list, money)
   end
   if thin then
     for _, it in ipairs(list) do if it.price <= money and it.per then return it end end
+  end
+  if pick and thin then                    -- no facts: the cheapest affordable
+    for _, it in ipairs(list) do if it.price <= money and it.price < pick.price then pick = it end end
   end
   if pick then return pick end
   -- Never none when something is affordable: no caster without water (Joel).
