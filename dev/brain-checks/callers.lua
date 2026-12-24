@@ -104,28 +104,35 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert 
         foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 13, { late = IDLE })
 expect(has("Mobile Alert System summons while it lives: going to it") and memory.target == BOT,
        "a summoner among others, the fight 12 s on: gone to", table.concat(said, " | "))
--- 1e. Held among others: round a corner on our way in, out of its sight
+-- 1e. Held among others (one that calls for help, not a summoner): round a corner on our way in, out of its sight
 --     (dga Gnomeregan 13:16:51-13:17:59: Leprous Defenders shot from 25-32
 --     yards for 77 s while we held in their sight; Thrall).
 base({ sight = function(x, y) if type(x) == "number" and x < -15 then return false end return true end })
 memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
-fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Acolyte", 40, 30),
         foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
-expect(has("holding out of Mobile Alert System's sight: round a corner 20 yards back") and memory.anchor and memory.anchor.x == -20,
+expect(has("holding out of Scarshield Acolyte's sight: round a corner 20 yards back") and memory.anchor and memory.anchor.x == -20,
        "held among others: the anchor round a corner, out of its sight", table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
 -- 1f. Then what it called is down, one other left in the fight: all go for it.
 local J1, J2 = "f1300007ac000021", "f1300007ac000022"
 base()
 fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(J1, 6223, "Leprous Defender", 6, 2), foe(J2, 7603, "Leprous Assistant", 5, -2),
-        foe(BOT, 7849, "Mobile Alert System", 40, 30), foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) },
+        foe(BOT, 9045, "Scarshield Acolyte", 40, 30), foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) },
       5, { late = IDLE })
 expect(memory.caller_corner == BOT and not has("going to it"), "held while what it called fights", table.concat(said, " | "))
 said = {}
-fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Acolyte", 40, 30),
         foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 6,
       { late = IDLE, caller_corner = BOT, caller_held = BOT, caller_peak = 4 })
 expect(has("what it called is down, 1 other in the fight: going to it") and memory.target == BOT,
        "what it called down, one other left: all go for it", table.concat(said, " | "))
+-- 1e2. A summoner among others: no corner, it is gone to after 12 s (Thrall 13:28).
+base({ sight = function(x, y) if type(x) == "number" and x < -15 then return false end return true end })
+memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
+expect(not has("holding out of") and not (memory.anchor and memory.anchor.x == -20), "a summoner among others: no corner",
+       table.concat(said, " | "))
 -- 1g. Any one that shoots and does not come, 28 yards off: the leash falls
 --     back round a corner, not 18 yards in its sight (Thrall, 13:25).
 local SHOOTER = "f1300007ac000031"

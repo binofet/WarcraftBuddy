@@ -12,7 +12,7 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local said, kept, toward = {}, nil, {}
 local none = function() end
 local LEAD, FOE = "000000000000015B", "F130000600000041"
-local function scene(foe_x)
+local function scene(foe_x, entry, name)
   said, kept, toward = {}, nil, {}
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({
@@ -33,7 +33,7 @@ local function scene(foe_x)
                 health = 900, max_health = 900, power = 60, max_power = 100, power_type = 3, level = 25, class = 4,
                 money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
                 in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
-    o.units[1] = { guid = FOE, entry = 1707, name = "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 1000, max_health = 1400,
+    o.units[1] = { guid = FOE, entry = entry or 1707, name = name or "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 1000, max_health = 1400,
                    x = foe_x, y = 0, z = 0, distance = 2, unit_flags = 0, target = o.guid, targeting_me = true, moving = true }
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 0, y = 0, z = 0, distance = foe_x - 2,
                    health = 900, max_health = 900 }
@@ -50,6 +50,12 @@ expect(said_has("not following Defias Prisoner") and toward[1] == LEAD, "32 yard
        table.concat(said, " | ") .. " | toward " .. tostring(toward[1]))
 scene(10)
 expect(not said_has("not following"), "10 yards from the tank: fights it", table.concat(said, " | "))
+-- A summoner the leader named, 32 yards from the tank: gone for at once, no
+-- leash (Thrall 13:28; dga Gnomeregan 13:24:10: "not following Mobile Alert
+-- System: 32 yards from the tank").
+scene(32, 7849, "Mobile Alert System")
+expect(not said_has("not following") and toward[1] ~= LEAD, "a summoner the leader named, 32 yards from the tank: gone for, not leashed",
+       table.concat(said, " | ") .. " | toward " .. tostring(toward[1]))
 
 -- A hunter with its pet on a Prisoner 32 yards from the tank: the pet is
 -- called back, the hunter does not open on it, said.
