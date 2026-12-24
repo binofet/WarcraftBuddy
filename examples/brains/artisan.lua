@@ -271,6 +271,7 @@ function M.step(obs, foes)
   if s.job and work.town(obs, s) then return true end
   -- Then parcels ordered of us, and what was paid.
   supply.shop(obs, s)
+  if not s.brew and supply.meet(obs, s) then return true end
   if not s.brew and supply.deliver(obs, s, function(o, place, within) return work.go(o, s, place, within) end) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
@@ -357,6 +358,8 @@ function M.back(obs)
   return true
 end
 
+-- A sale by hand under way: before any other answer to a trade.
+function M.hand(obs) return supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return supply.heard(peer, text) end
 
 function M.input(text)

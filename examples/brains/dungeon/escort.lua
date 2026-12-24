@@ -382,6 +382,7 @@ function decide(obs)
     end
   end
   combat.rolls(obs)
+  if artisan and artisan.hand and artisan.hand(obs) then return end   -- potions sold by hand; any other trade is left to camp.hand
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like

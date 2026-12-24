@@ -161,4 +161,98 @@ clock = clock + 1
 as(buyer, function(s) for _ = 1, 10 do s.want(obs(buyer), { mana = 10, keep = buyer.money - 100 }) end end)
 expect(#wires == 0, "nor one that would eat into money kept for repairs", #wires)
 
+-- ---------------- by hand: the two in sight of each other
+local win                                            -- the one trade window: who asked, what each side put in
+local last = {}
+local function side_of(p) return win and (win.a == p and 1 or win.b == p and 2) or nil end
+local function close(how) last[win.a.name], last[win.b.name] = how, how win = nil end
+local function trader(p)
+  p.wb.trade_ask = function(g) for _, q in pairs(people) do if q.guid == g and not win then win = { a = p, b = q, items = { {}, {} }, gold = { 0, 0 }, ok = {} } end end return true end
+  p.wb.trade_last = function() return last[p.name] end
+  p.wb.trade_cancel = function() if win then close("cancelled") end return true end
+  p.wb.trade_agree = function() win.open = true return true end
+  p.wb.trade_gold = function(c) win.gold[side_of(p)] = c win.ok = {} return true end
+  p.wb.trade_put = function(g)
+    for _, i in ipairs(p.bag) do if i.guid == g then table.insert(win.items[side_of(p)], i) win.ok = {} return true end end
+    return false
+  end
+  p.wb.trade_accept = function()
+    win.ok[side_of(p)] = true
+    if win.ok[1] and win.ok[2] then
+      local w = win
+      for me, who in ipairs({ w.a, w.b }) do
+        local to = me == 1 and w.b or w.a
+        for _, i in ipairs(w.items[me]) do for k, x in ipairs(who.bag) do if x == i then table.remove(who.bag, k) break end end to.bag[#to.bag + 1] = i end
+        who.money, to.money = who.money - w.gold[me], to.money + w.gold[me]
+      end
+      close("complete")
+    end
+    return true
+  end
+  p.wb.trade = function()
+    local me = side_of(p)
+    if not me then return nil end
+    local you = 3 - me
+    if not win.open then return { with = (me == 1 and win.b or win.a).guid, stage = me == 1 and "asking" or "asked" } end
+    return { with = (me == 1 and win.b or win.a).guid, stage = "open", we_accepted = win.ok[me], they_accepted = win.ok[you],
+             our_gold = win.gold[me], their_gold = win.gold[you], our_items = win.items[me], their_items = win.items[you] }
+  end
+end
+trader(seller) trader(buyer)
+local gap, fighting = 20, false
+seller.wb.approach = function() gap = 4 end
+local function look(p, q)
+  local o = obs(p)
+  o.units = { { guid = q.guid, is_player = true, hostile = false, distance = gap } }
+  o.in_combat = p == buyer and fighting
+  return o
+end
+local function beside(seconds, ask)
+  for _ = 1, seconds * 2 do
+    clock = clock + 0.5
+    local so, bo = look(seller, buyer), look(buyer, seller)
+    as(seller, function(s) s.shop(so, work) return s.hand(so, work) or s.meet(so, work) or s.deliver(so, work, none) end)
+    as(buyer, function(s) if s.hand(bo) then return end if ask then s.want(bo, { mana = 10 }) end end)
+    talk()
+  end
+end
+local function fresh(count)
+  post, buyer.bag, buyer.memory, buyer.money, seller.memory, seller.money, kept, win, gap = {}, {}, {}, 12000, {}, 250000, {}, nil, 20
+  seller.bag, work.made[3385], work.stat = { stack("p", count), stack("q", count) }, 2 * count, {}
+  clock = clock + 4000
+end
+
+fresh(5)
+beside(20, true)
+expect(potions(buyer) == 10 and buyer.money == 10500 and seller.money == 251500, "near each other: ten sold by hand for 15 silver", potions(buyer) .. " " .. buyer.money)
+expect(#post == 0 and work.made[3385] == 0 and work.stat.delivered == 10 and work.stat.earned == 1500, "nothing by post, off the stock, counted", #post)
+expect(#buyer.memory.supply.orders == 0 and #seller.memory.supply.jobs == 0, "and closed on both sides", #seller.memory.supply.jobs)
+
+-- A buyer who puts in less than the price gets nothing, and after three tries it goes by post.
+fresh(5)
+local pay = buyer.wb.trade_gold
+buyer.wb.trade_gold = function(c) return pay(c - 1) end
+beside(400, true)
+expect(potions(buyer) == 0 and seller.money == 250000, "a copper short: not accepted", seller.money)
+expect(#post == 1 and post[1].mail.cod == 1500, "after three tries, by post with the charge", #post)
+buyer.wb.trade_gold = pay
+
+-- A seller who puts in something else is not paid.
+fresh(5)
+local put = seller.wb.trade_put
+seller.wb.trade_put = function() table.insert(win.items[1], { guid = "junk", entry = 785, count = 5 }) return true end
+beside(30, true)
+expect(buyer.money == 12000, "another thing in the window: no money for it", buyer.money)
+seller.wb.trade_put = put
+
+-- Never in a fight, and a trade that is not about an order is left alone.
+fresh(5)
+fighting = true
+beside(30, true)
+expect(potions(buyer) == 0 and buyer.money == 12000, "no trade in a fight", buyer.money)
+fighting = false
+fresh(5)
+win = { a = other, b = buyer, items = { {}, {} }, gold = { 0, 0 }, ok = {} }
+expect(as(buyer, function(s) return s.hand(look(buyer, seller)) end) == false and win and not win.open, "a trade with no order behind it is somebody else's to answer", win)
+
 if bad > 0 then error(bad .. " wrong") end
