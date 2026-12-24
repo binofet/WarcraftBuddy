@@ -81,6 +81,17 @@ local work = include("artisan_work")
 expect(work.pays(memory.artisan, 3371, 4), "a vial pays", "no")
 expect(not work.pays(memory.artisan, 3371, 400), "one at four silver does not", "yes")
 expect(not work.pays(memory.artisan, 2589, 1), "nor what goes into nothing we make", "yes")
+do
+  local recipes, sellers = wb.recipes, wb.sellers
+  local supply = include("supply")
+  local real = supply.price
+  supply.price = function() return 60 end
+  FACTS[4] = { sell_price = 1, buy_price = 40 }
+  wb.recipes = function() return { { spell = 2330, makes = 118, reagents = { { item = 3371, count = 1 }, { item = 4, count = 1 } } } } end
+  wb.sellers = function() return { { entry = 12, x = 2, y = 0, z = 0 } } end
+  expect(work.pays(memory.artisan, 3371, 15) and not work.pays(memory.artisan, 3371, 25), "two bought parts are added up: 15 and 40 for 60 pays, 25 and 40 does not", "")
+  supply.price, wb.recipes, wb.sellers = real, recipes, sellers
+end
 local bought = {}
 wb.sellers = function(i) return i == 3371 and { { entry = 12, x = 2, y = 0, z = 0, map = 0 } } or {} end
 wb.vendor = function() return true end
