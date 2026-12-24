@@ -20,6 +20,7 @@ local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
 local supply = include("supply")
+local market = include("market")
 local rally = include("rally")
 local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
@@ -607,6 +608,18 @@ local function steps(obs)
   -- otherwise ask one artisan faster than his stock); an open order and a no
   -- are supply.lua's own limits besides.
   local r = store()
+  -- The auction house (market.lua, Malfurion): a lot at the buyout, never above
+  -- eight times the vendor's price, from an auctioneer within 400 yd. Every
+  -- tick while a purchase is under way, even once it has walked us from the inn.
+  if inn and (r.buying or apart(obs, inn) < 300) then
+    local keep = errands.repair_estimate and errands.repair_estimate(obs) or 0
+    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
+      local st = travel.to(o, place, within)
+      if st == "planning" then return "going" end
+      return (st == "there" or st == "going") and st or "stuck"
+    end) or nil
+    if r.buying then return "market" end
+  end
   if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
     local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
