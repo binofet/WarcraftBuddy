@@ -36,7 +36,13 @@ local talents = include("talents")
 local me = string.lower(wb.name)
 local party = data.party_of(me)
 local leading = party ~= nil and party[1] == me
--- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads.
+-- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads,
+-- and across a restart, which empties memory, through what is kept (dgh, 2026-12-23 17:10: a
+-- restart sent the party back to its default, the Wailing Caverns on another continent).
+if party and not memory.instance and wb.kept then
+  local k = wb.kept()
+  if type(k) == "table" and type(k.assigned) == "string" and data.instances[k.assigned] then memory.instance = k.assigned end
+end
 if party and memory.instance and data.instances[memory.instance] then party.instance = memory.instance end
 local here = party and data.instances[party.instance]
 -- A run's worth of drink for a mana user: more stops, more rests.
@@ -136,16 +142,85 @@ wb.approach = function(guid, yards)
   return wb.raw_approach(guid, yards)
 end
 
--- Walks to a place. A refusal is reported, at most every ten seconds.
+-- Walks to a place. A refusal is reported, at most every ten seconds; the
+-- third "no path" to the same place is said once and marks it unreachable
+-- (memory.unreachable), for the leader to do something else.
 local function go(obs, place)
   if obs.moving and memory.going == place.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, place.x
   local ok, why = wb.move_to(place.x, place.y, place.z)
+  if not ok and why and string.find(why, "no path", 1, true) then
+    local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
+    local np = memory.nopath
+    if type(np) ~= "table" or np.key ~= key or type(np.n) ~= "number" then np = { key = key, n = 0 } memory.nopath = np end
+    np.n = np.n + 1
+    if np.n == 3 then
+      memory.unreachable = key
+      say(obs, string.format("no way to %.0f %.0f %.0f: three refusals (%s)", place.x, place.y, place.z, why))
+    end
+  elseif ok then
+    memory.nopath = nil
+  end
   if not ok and why and not string.find(why, "planning") and (not memory.moaned or obs.tick - memory.moaned > 40) then
     memory.moaned = obs.tick
     say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", place.x, place.y, place.z, why))
   end
+end
+
+-- The party's instance, from the input or a fallback: kept, so that a
+-- restart takes it up again.
+local function set_instance(key)
+  memory.instance, party.instance, here = key, key, data.instances[key]
+  camp.run_drinks = 20 + 10 * #here.stops
+  memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
+  memory.run.done, memory.phase = true, "travel"
+  memory.unreachable, memory.nopath, memory.stranded = nil, nil, nil
+  -- A shop picked for the old place is no shop for the new one: dga, sent
+  -- to the Stockade, walked 1,700 yards back to Westfall for the drink
+  -- seller queued behind its smith (2026-12-23 09:04). Asked again here.
+  memory.shop = nil
+  if wb.keep and wb.kept then
+    local k = wb.kept()
+    if type(k) ~= "table" then k = {} end
+    k.assigned = key
+    wb.keep(k)
+  end
+end
+
+-- Companions never stop: the instance's door on another continent, with no
+-- way there from here (three "no path" refusals), the party goes to the
+-- nearest instance on this continent its level suits, said once; with none,
+-- it waits at the nearest inn and says so. The no-progress alarm is the
+-- backstop, not the handler.
+local function stranded(obs)
+  if not here or party.escort or obs.map == here.map or here.outside.map == obs.map then return false end   -- Joel's party: hands off
+  local door, meet = here.outside.door, here.outside.meet
+  local function key(p) return string.format("%d:%d", math.floor(p.x), math.floor(p.y)) end
+  if memory.unreachable ~= key(door) and memory.unreachable ~= key(meet) then return false end
+  local best, far
+  for k, inst in pairs(data.instances) do
+    local lv = inst.levels
+    if k ~= party.instance and inst.outside and inst.outside.map == obs.map and type(lv) == "table" and obs.level >= lv[1] and obs.level <= lv[2] then
+      local d = field.gap(obs, inst.outside.door)
+      if not far or d < far then best, far = k, d end
+    end
+  end
+  if best then
+    say(obs, string.format("no way to %s from here (map %d, its door on map %d): %s instead, %.0f yards off", here.name or party.instance,
+                           obs.map, here.outside.map, data.instances[best].name or best, far))
+    set_instance(best)
+    return true
+  end
+  local inn = (wb.services and wb.services(0x10000, 0, 1) or {})[1]
+  if type(memory.stranded) ~= "table" then
+    memory.stranded = {}
+    say(obs, string.format("no way to %s from here and no instance for level %d on this map: waiting at the inn%s", here.name or party.instance,
+                           obs.level, inn and string.format(", %.0f yards off", field.gap(obs, inn)) or " (none known here)"))
+  end
+  memory.waited = obs.tick
+  if inn and not near(obs, inn, 5) then go(obs, inn) elseif obs.moving then wb.stop() end
+  return true
 end
 
 -- A fight ends a walk: what is on us runs along otherwise.
@@ -2471,6 +2546,7 @@ end
 local function lead(obs, foes)
   if stalled(obs) then return end
   if no_progress(obs) then return end
+  if stranded(obs) then return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
     wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
@@ -3036,14 +3112,7 @@ function on_input(text)
   elseif string.match(text, "^instance %S+$") then   -- to the leader: the next run is there; the one under way ends
     local key = string.match(text, "^instance (%S+)$")
     if not data.instances[key] then error("no such instance: " .. key) end
-    memory.instance, party.instance, here = key, key, data.instances[key]
-    camp.run_drinks = 20 + 10 * #here.stops
-    memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
-    memory.run.done, memory.phase = true, "travel"
-    -- A shop picked for the old place is no shop for the new one: dga, sent
-    -- to the Stockade, walked 1,700 yards back to Westfall for the drink
-    -- seller queued behind its smith (2026-12-23 09:04). Asked again here.
-    memory.shop = nil
+    set_instance(key)
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end
