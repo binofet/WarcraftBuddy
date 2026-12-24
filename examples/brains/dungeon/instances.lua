@@ -176,7 +176,7 @@ M.instances.brd = {
 -- Left out: Gizrul and Bijou (event), rare spawns (Bannok, Ghok, Crystal Fang,
 -- the Spirestone lords, Burning Felguard).
 M.instances.lbrs = {
-  levels = { 55, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
   name = "Lower Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
@@ -196,7 +196,7 @@ M.instances.lbrs = {
 -- comes down after the gauntlet, so either may be given up. Left out:
 -- Solakar Flamewreath (event), Jed Runewatcher and Goraluk Anvilcrack (rare).
 M.instances.ubrs = {
-  levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
   name = "Upper Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },

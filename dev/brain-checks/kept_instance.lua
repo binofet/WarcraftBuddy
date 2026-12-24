@@ -95,6 +95,24 @@ outside("Ragdan", 45, { move_to = function(x, y) moved_to[#moved_to + 1] = { x =
 expect(count_said("waiting at the inn") == 1, "no instance for the level: the inn, said once", table.concat(said, " | "))
 expect(moved_to[#moved_to] and moved_to[#moved_to].x == 500, "walking to the inn", moved_to[#moved_to] and moved_to[#moved_to].x)
 
+-- 3b. Level 60 at the foot of Blackrock Spire, its assignment unreachable:
+--     never into Lower or Upper Blackrock Spire, which are Joel's.
+local function outside_at(level, x, y, ticks, move_to)
+  base("Ragdan", { no_input = true, move_to = move_to })
+  memory.woke, memory.inside, memory.phase, memory.stop, memory.on_map, memory.arrived = "used", nil, "travel", 1, 0, 0
+  for tick = 1, ticks do
+    local o = obs_of(60000 + tick, "0000000000000300", 1, { map = 0, x = x, y = y, z = 287, level = level, in_combat = false })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
+                     x = x, y = y, z = 287, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = level, dead = false }
+    end
+    decide(o)
+  end
+end
+outside_at(60, -7522, -1235, 120, function(x, y) if y < -2000 then return false, "no path: destination is too far for one route" end return true end)
+expect(memory.instance ~= "lbrs" and memory.instance ~= "ubrs" and not (kept and (kept.assigned == "lbrs" or kept.assigned == "ubrs")),
+       "level 60 by the Spire: never Lower or Upper Blackrock Spire", tostring(memory.instance) .. " | " .. (has("instead") or "-"))
+
 -- 4. Kept and remembered values of another shape: no error.
 base("Ragdan", { no_input = true })
 kept, memory.nopath, memory.stranded = { assigned = 5 }, "x", 3
