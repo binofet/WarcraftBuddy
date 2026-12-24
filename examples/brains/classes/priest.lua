@@ -166,6 +166,11 @@ function M.fight(c)
       or ((alone or c.mana > 0.3) and (c.cast("Holy Fire", e) or c.cast("Penance", e, { still = true }) or c.cast("Smite", e)))
 end
 
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Psychic Scream", "Power Word: Shield", "Fade" }
+
 -- On the run and caught (class.lua M.escape, from the flight): scatter what
 -- is at our heels, else a shield to run under. Both need no facing.
 function M.escape(c, chaser, why)
