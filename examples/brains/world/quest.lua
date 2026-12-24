@@ -699,7 +699,32 @@ end
 
 -- A place where we died twice at this level (see M.fell).
 local DANGER = 90
+-- Ground where players killed us twice: nothing there for a while, not a
+-- fight, a quest goal or a place to work (life.lua: Duntok died to players
+-- nine times in an hour round Tarren Mill, the town closed but its quests
+-- still worked, 24 Dec).
+local function contested(obs, place)
+  local list = store().contested
+  if type(list) ~= "table" then return false end
+  for i = #list, 1, -1 do
+    local c = list[i]
+    if type(c) ~= "table" or not c.till or obs.tick >= c.till or obs.tick < c.till - 14400 then
+      table.remove(list, i)
+    elseif c.map == obs.map and place.x and math.abs(place.x - c.x) < c.r and math.abs(place.y - c.y) < c.r then
+      return true
+    end
+  end
+  return false
+end
+M.contested = contested
+function M.contest(obs, x, y, r, ticks)
+  local q = store()
+  q.contested = type(q.contested) == "table" and q.contested or {}
+  q.contested[#q.contested + 1] = { map = obs.map, x = x, y = y, r = r, till = obs.tick + ticks }
+end
+
 local function deadly(obs, place, within)
+  if contested(obs, place) then return true end
   for _, f in ipairs(store().falls or {}) do
     if f.times >= 2 and obs.level <= f.level and f.map == obs.map and apart(f, place) < (within or DANGER) then return true end
   end

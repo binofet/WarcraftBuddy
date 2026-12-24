@@ -341,6 +341,13 @@ local function escape(obs)
   end
   if not stranded and (not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400) or obs.in_combat then return false end
   if s.hearth_at and obs.tick - s.hearth_at < 14400 or wb.cooldown(HEARTH_SPELL) > 0 then return false end
+  -- Home where players killed us twice this hour: not there (Duntok's
+  -- hearthstone took it back to Tarren Mill, 14:44, 24 Dec).
+  do
+    local hm, hx, hy
+    if wb.home then hm, hx, hy = wb.home() end
+    if hm == obs.map and hx and quest.contested(obs, { x = hx, y = hy }) then return false end
+  end
   if obs.moving then
     wb.stop()
     return true
@@ -1432,6 +1439,8 @@ local function witness(obs)
             s.hubs = s.hubs or {}
             s.hubs[hub.name] = obs.tick + 14400
             s.pvp_deaths[hub.name] = 0
+            -- Its ground too, not only the town: quests there wait the hour.
+            quest.contest(obs, hub.x, hub.y, 800, 14400)
             wb.log("killed by players twice near " .. hub.name .. ": another town for an hour")
           end
         end
