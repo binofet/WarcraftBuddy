@@ -37,6 +37,41 @@ local function afflicted(guid)
   return found
 end
 
+-- In flight: what the server has slowing or holding us is the Daze of a blow
+-- from behind and nothing else. A long cooldown is not spent on that.
+-- A chaser is behind us, and the server refuses what we do not face: `turn`
+-- asks class.lua to stop and face it for that press (until it does, nothing
+-- at the chaser is pressed on the run).
+local TURN = { turn = true }
+
+local DAZED = 1604
+local function only_dazed(guid)
+  local dazed = false
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      if a.spell == DAZED then dazed = true
+      else
+        local f = wb.spell(a.spell)
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind == "slow" or kind == "root" then return false end
+        end
+      end
+    end
+  end
+  return dazed
+end
+
+-- The only enemy after us: no other within 30 yards has us as its target.
+local function lone(c, chaser)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.guid ~= chaser.guid and unit.distance <= 30 then
+      return false
+    end
+  end
+  return true
+end
+
 local function carrying(c, unit)
   for _, name in ipairs(FLAGS) do
     if c.aura(unit, name) then return true end
@@ -149,6 +184,21 @@ function M.travel(c)
   if me.stun or me.lost then return false end
   return ((me.root or me.slow) and c.cast("Hand of Freedom", "self"))
       or (c.carrying and c.hp < 0.4 and not c.has("Forbearance") and c.cast("Divine Protection", nil, NOW))
+      or false
+end
+
+-- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
+-- calls this each tick of the flight). One instant press, or nothing and the
+-- flight goes on. Shield first under a quarter, then free the legs, then put
+-- a lone chaser down.
+function M.escape(c, chaser)
+  local o = c.obs
+  local me = afflicted(o.guid)
+  local daze = only_dazed(o.guid)
+  local it = afflicted(chaser.guid)
+  return (c.hp < 0.25 and not daze and not carrying(c) and not c.has("Forbearance") and c.cast("Divine Shield"))
+      or ((me.root or me.slow) and c.cast("Hand of Freedom", "self"))
+      or (not daze and lone(c, chaser) and not (it.stun or it.lost) and c.cast("Hammer of Justice", chaser, TURN))
       or false
 end
 

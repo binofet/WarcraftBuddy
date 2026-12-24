@@ -34,6 +34,41 @@ local function afflicted(guid)
   return found
 end
 
+-- In flight: what the server has slowing or holding us is the Daze of a blow
+-- from behind and nothing else. A long cooldown is not spent on that.
+-- A chaser is behind us, and the server refuses what we do not face: `turn`
+-- asks class.lua to stop and face it for that press (until it does, nothing
+-- at the chaser is pressed on the run).
+local TURN = { turn = true }
+
+local DAZED = 1604
+local function only_dazed(guid)
+  local dazed = false
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      if a.spell == DAZED then dazed = true
+      else
+        local f = wb.spell(a.spell)
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind == "slow" or kind == "root" then return false end
+        end
+      end
+    end
+  end
+  return dazed
+end
+
+-- The only enemy after us: no other within 30 yards has us as its target.
+local function lone(c, chaser)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.guid ~= chaser.guid and unit.distance <= 30 then
+      return false
+    end
+  end
+  return true
+end
+
 -- Raptor Strike goes with the next swing; asking again before then cancels it.
 local function raptor(c, e)
   local tick = c.obs.tick
@@ -201,6 +236,20 @@ function M.control(c, unit)
   if math.abs(unit.bearing or 0) > 0.8 then wb.face_unit(unit.guid) return true end
   if c.cast("Distracting Shot", unit) or c.cast("Concussive Shot", unit) or c.cast("Arcane Shot", unit) then job.called = true end
   return true
+end
+
+-- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
+-- calls this each tick of the flight). One instant press, or nothing and the
+-- flight goes on. A lone chaser not yet slowed is shot or clipped; Frost Trap
+-- at our feet holds any number once they are close.
+function M.escape(c, chaser)
+  local it = afflicted(chaser.guid)
+  local free = not (it.slow or it.root or it.stun or it.lost)
+  local alone = free and lone(c, chaser)
+  return (alone and c.cast("Concussive Shot", chaser, TURN))
+      or (alone and c.cast("Wing Clip", chaser, TURN))
+      or (free and chaser.distance <= 10 and ice(c, "Frost Trap"))
+      or false
 end
 
 function M.fight(c)
