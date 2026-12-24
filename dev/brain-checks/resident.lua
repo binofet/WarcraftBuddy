@@ -213,6 +213,71 @@ do
   memory.resident.buying = nil
 end
 
+-- Gear by order: supply.want gets gear(entry), a number for a piece we would
+-- put on (combat.fits and combat.upgrade), nil otherwise.
+do
+  local sup, cb = inc.supply, inc.combat or include("combat")
+  local real_want, real_fits, real_up, real_item = sup.want, cb.fits, cb.upgrade, wb.item
+  local gear
+  sup.want = function(_, wants) gear = wants.gear end
+  wb.item = function(e) return ({ [1] = { quality = 1, inventory_type = 5, item_level = 12 }, [2] = { quality = 1, inventory_type = 5, item_level = 9 }, [3] = { quality = 2, inventory_type = 20, item_level = 15 } })[e] end
+  cb.fits = function(_, f) return f.inventory_type ~= 20 end
+  cb.upgrade = function(_, item, plain) return item.entry == 1 and plain == true end
+  memory.resident.ordered = nil
+  local o = at(6040, INN.x, INN.y, { keeper })
+  o.time = 90000
+  decide(o)
+  expect(gear and gear(1) == 12 and gear(2) == nil and gear(3) == nil,
+    "gear(entry): the item level when it fits and is better, nil when no better or not worn by us", gear and tostring(gear(1)) .. " " .. tostring(gear(2)) .. " " .. tostring(gear(3)))
+  sup.want, cb.fits, cb.upgrade, wb.item = real_want, real_fits, real_up, real_item
+  memory.supply, memory.resident.ordered = nil, nil
+end
+
+-- An alchemist's spare time: artisan.step once both trades are known, never
+-- in a fight; "artisan ..." words go to artisan.input.
+do
+  local ar = inc.artisan or include("artisan")
+  local real_step, real_input, real_skills = ar.step, ar.input, wb.skills
+  local steps, words = 0, {}
+  ar.step = function() steps = steps + 1 return true end
+  ar.input = function(t) words[#words + 1] = t return true end
+  memory.resident.post.due, memory.resident.home_done = false, true
+  local real_days, real_watch = inc.days.step, inc.watch.step
+  inc.days.step, inc.watch.step = function() return false end, function() return false end
+  wb.skills = function() return { { id = 182, value = 1 } } end
+  decide(at(6101, INN.x + 2000, INN.y + 2000))
+  local one = steps
+  wb.skills = function() return { { id = 182, value = 1 }, { id = 171, value = 1 } } end
+  local real_up, real_life, lifes, ups = inc.combat.upkeep, inc.life.decide, 0, false
+  inc.combat.upkeep = function() return ups end
+  inc.life.decide = function() lifes = lifes + 1 end
+  local function tick(n, time, f)
+    local o = at(n, INN.x + 2000, INN.y + 2000)
+    o.time = time
+    if f then f(o) end
+    decide(o)
+  end
+  tick(6102, 3600)                                         -- our half hour, fit: artisan
+  tick(6103, 3600, function(o) o.in_combat = true end)     -- a fight: life
+  tick(6104, 5400)                                         -- the off half hour: life
+  local before_life = lifes
+  ups = true
+  tick(6105, 3600)                                         -- eating first: upkeep, not artisan
+  ups = false
+  expect(one == 0 and steps == 1 and before_life == 2, "artisan.step: not with Herbalism alone, yes with both in our half hour; a fight and the off half hour go to life", one .. " " .. steps .. " " .. before_life)
+  expect(steps == 1, "upkeep (eating, drinking) before artisan.step", steps)
+  memory.bags_full = true
+  tick(6106, 3600)                                         -- full bags: life (errands), not artisan
+  memory.bags_full = nil
+  expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  inc.combat.upkeep, inc.life.decide = real_up, real_life
+  on_input("artisan on")
+  on_input("rest")
+  expect(#words == 1 and words[1] == "artisan on" and memory.resting == true, "'artisan ...' to artisan.input; other words as before", #words)
+  ar.step, ar.input, wb.skills, memory.resting = real_step, real_input, real_skills, nil
+  inc.days.step, inc.watch.step = real_days, real_watch
+end
+
 -- One new order an hour, at most, whatever supply.lua would send.
 do
   local sup = inc.supply

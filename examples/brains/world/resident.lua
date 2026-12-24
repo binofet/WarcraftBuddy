@@ -21,6 +21,8 @@ local lineage = include("lineage")
 local errands = include("errands")
 local supply = include("supply")
 local market = include("market")
+local combat = include("combat")
+local artisan = include("artisan")
 local rally = include("rally")
 local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
@@ -551,6 +553,24 @@ local function side(inn)
   return { hubs = { place }, home = setmetatable({}, { __index = function() return place end }) }
 end
 
+-- Gear by order (supply.lua): a number for a piece we would put on, else nil.
+-- Judged by combat.lua's own dressing, so we buy only what we will wear.
+local function gear_gain(obs, entry)
+  local f = wb.item and wb.item(entry)
+  if not (f and combat.fits and combat.fits(obs, f)) then return nil end
+  local better = combat.upgrade(obs, { entry = entry, quality = f.quality, inventory_type = f.inventory_type }, f.quality == 1)
+  return better and math.max(f.item_level or 1, 1) or nil
+end
+
+-- Herbalism (182) and Alchemy (171) both known.
+local function both_trades()
+  local h, a = false, false
+  for _, k in ipairs(wb.skills and wb.skills() or {}) do
+    if k.id == 182 then h = true elseif k.id == 171 then a = true end
+  end
+  return h and a
+end
+
 local function steps(obs)
   if memory.resting then return "resting" end
   watch.tell(obs)                         -- Tells others we are on watch, even while eating or fighting.
@@ -624,7 +644,7 @@ local function steps(obs)
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
     local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
     local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
-    supply.want(obs, { heal = 5, mana = 5, keep = keep })
+    supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
   end
   if inn and post(obs, inn) then return "post" end
@@ -636,6 +656,16 @@ local function steps(obs)
   -- On watch this shift: at the inn door or on the road, answering calls first.
   if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return "watch" end
   if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return "days" end
+  -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
+  -- out of town too. Only once both trades are learnt (trades.lua) and the
+  -- character is switched on ("artisan on"); never in a fight; only when fit
+  -- (errands for torn gear or full bags go to life); and every other half hour,
+  -- so life still has quests, lessons and repairs. Eating and drinking first:
+  -- artisan.step does not rest us.
+  if not obs.in_combat and fit(obs) and obs.time and math.floor(obs.time / 1800) % 2 == 0 and both_trades() then
+    if combat.upkeep(obs) then return "upkeep" end
+    if artisan.step(obs, {}) then return "artisan" end
+  end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
   return "life"
 end
@@ -662,6 +692,7 @@ function on_input(text)
   -- (Muradin, #478) in wb.kept(), so it outlasts a restart.
   local trades = include("trades")
   if trades.input and trades.input(text) then return end
+  if string.match(text, "^artisan ") and artisan.input(text) then return end   -- "artisan on", "artisan purse 1500", ...
   if text == "rest" then
     memory.resting = true
     wb.stop()
