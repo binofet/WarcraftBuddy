@@ -57,7 +57,7 @@ end
 local SAPPED = {}
 local at_fail   -- the sleeper slot on the tick the sap was said to fail
 local ME = "0000000000000300"
-local PACK, BOSS = 4, nil
+local PACK, BOSS, GAP = 4, nil, 1
 -- For the cases after 6: our rogue in sight, the pack's offset, level and
 -- facing, one more foe apart from the pack, whom the spoiled pack turns on,
 -- the tank's spells and what wb.path says.
@@ -67,7 +67,7 @@ local function pack_of(o, spoil)
   for i = 1, PACK do
     local g = string.format("F13000060000002%d", i)
     o.units[#o.units + 1] = { guid = g, entry = (i == 1 and BOSS) or 1700 + i, name = "Defias Inmate " .. i, hostile = true, dead = false, is_player = false,
-                              health = 1500, max_health = 1500, x = 20 + OFF + i, y = i, z = 0, distance = math.sqrt((20 + OFF + i) ^ 2 + i * i), moving = false,
+                              health = 1500, max_health = 1500, x = 20 + OFF + i, y = i * GAP, z = 0, distance = math.sqrt((20 + OFF + i) ^ 2 + (i * GAP) ^ 2), moving = false,
                               power_type = i == 3 and 0 or 1, max_power = i == 3 and 500 or 0, power = 0, unit_flags = 0,
                               target = (spoil and i ~= 1) and (ON or ME) or nil, level = LEVEL, facing = FACING }
   end
@@ -164,6 +164,7 @@ expect(has("sap: ") and (memory.run.sap_held or 0) == 1, "the rogue in sight, no
        (memory.run.sap_held or 0) .. " | " .. table.concat(said, " | "))
 prepull(60, false, true)
 expect((memory.run.sap_failed or 0) == 1 and type(memory.sap_failed) == "table", "a failed Sap: counted, and kept for the rescue", tostring(memory.run.sap_failed))
+expect(has("; nearest other Defias Inmate "), "a failed Sap says the nearest other of them", table.concat(said, " | "))
 -- 8. Another of them within ten yards of the way in: no Sap (22:44).
 ROGUE, APART = { x = 22, y = 32 }, { guid = "F130000600000031", entry = 1790, name = "Defias Prisoner", hostile = true, dead = false, is_player = false,
                                     health = 1500, max_health = 1500, x = 20, y = 18, z = 0, level = 24, unit_flags = 0, moving = false, power_type = 1, max_power = 0, power = 0 }
@@ -267,4 +268,16 @@ expect(not (moved and moved.x and math.abs(math.abs(moved.y or 0) - 9) < 1), "af
 rogue_tick(60008, 0, "fight", RG, { guid = MOBG, tick = 60000, round = 3 })
 expect(has("sap failed: back to the tank") and moved and moved.guid == ME, "a failed Sap: the rogue back to the tank at once",
        table.concat(said, " | ") .. " | " .. tostring(moved and moved.guid))
+-- 15. Another of them by the spot behind the target, facing it: no Sap (dga
+--     Gnomeregan 04:05-04:32: six of seven failed "rogue seen by" a packmate).
+ROGUE, APART = { x = 19, y = 40 }, { guid = "F130000600000032", entry = 1791, name = "Defias Watcher", hostile = true, dead = false, is_player = false,
+                                    health = 1500, max_health = 1500, x = 13, y = 2.5, z = 0, level = 24, unit_flags = 0, moving = false, power_type = 1,
+                                    max_power = 0, power = 0, facing = 0 }
+prepull(30, true)
+expect(not sap_said() and has("facing it"), "one of them by the spot behind it, facing it: no Sap, said", table.concat(said, " | "))
+-- Facing away from it: the Sap.
+APART.facing = math.pi
+prepull(30, true)
+expect(sap_said(), "the same one facing away: the Sap", table.concat(said, " | "))
+ROGUE, APART = nil, nil
 if bad > 0 then error("failed: " .. bad) end
