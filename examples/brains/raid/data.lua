@@ -116,7 +116,7 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true }
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
 M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
-M.first = { [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
+M.first = { [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
