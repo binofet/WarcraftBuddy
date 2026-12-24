@@ -142,6 +142,18 @@ fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous 
       { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
 expect(has("falling back round a corner") and memory.anchor and memory.anchor.x == -20,
        "one that shoots and does not come: falling back round a corner", table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 1e3. Two places asked: the corner is out of the caller's sight, not
+--      ours (a crumb we cannot see but it can is passed by).
+local asked2 = {}
+base({ sight = function(x, y, z, x2, y2, z2)
+  if x2 then asked2[#asked2 + 1] = x2 return not (x <= -30) end
+  return not (x < -15)
+end })
+memory.trail = { { x = -40, y = 0, z = 0 }, { x = -30, y = 0, z = 0 }, { x = -20, y = 0, z = 0 }, { x = -10, y = 0, z = 0 } }
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Acolyte", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
+expect(asked2[1] == 40 and memory.anchor and memory.anchor.x == -30, "two places asked: the corner out of the caller's sight",
+       table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
 -- 2. A caller on the move toward us is not gone to; one that patrolled before
 --    (far 30 from where first seen) and stands now is (dga, 01:12).
 base()

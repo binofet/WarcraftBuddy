@@ -279,7 +279,11 @@ end
 -- on a spot). What we pull must come round it to reach us, and close: the
 -- casters among them cannot cast from where they stand. Nil when there is
 -- none, or no geometry to ask.
-function M.corner(obs, from, to)
+-- With `seen_by` (a unit): out of its sight, not ours. The crumb is asked
+-- first, then the unit's place: a build that knows only one place answers
+-- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
+-- wb.sight(x, y, z, x2, y2, z2) between two places).
+function M.corner(obs, from, to, seen_by)
   if not wb.sight then return nil end
   local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
   for i = #trail, 1, -1 do
@@ -288,7 +292,13 @@ function M.corner(obs, from, to)
     if walked > to or asked >= 10 then return nil end
     if walked >= from then
       asked = asked + 1
-      if wb.sight(at.x, at.y, at.z) == false then return at end
+      local sees
+      if type(seen_by) == "table" and type(seen_by.x) == "number" then
+        sees = wb.sight(at.x, at.y, at.z, seen_by.x, seen_by.y, seen_by.z or at.z)
+      else
+        sees = wb.sight(at.x, at.y, at.z)
+      end
+      if sees == false then return at end
     end
   end
 end

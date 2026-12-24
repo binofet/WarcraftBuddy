@@ -1106,7 +1106,7 @@ local function staying_caller(obs, foes)
       if memory.caller_corner ~= best.guid and not summons then
         memory.caller_corner = best.guid
         memory.caller_peak = #foes
-        local corner = field.corner(obs, 12, 40)
+        local corner = field.corner(obs, 12, 40, best)
         if corner then
           memory.anchor, memory.changed = { x = corner.x, y = corner.y, z = corner.z }, true
           say(obs, string.format("holding out of %s's sight: round a corner %.0f yards back", best.name or "?", field.gap(obs, corner)))
