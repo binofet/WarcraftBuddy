@@ -2417,7 +2417,7 @@ local function lead_fight(obs, foes)
   -- Awake before he was fetched: the same, won first where he is met.
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
-    if s and (s.before or s.comes) and memory.led ~= (r.n or 0) then
+    if s and (s.before or s.comes and memory.pulled_boss ~= u.guid) and memory.led ~= (r.n or 0) then
       memory.led = r.n or 0
       memory.anchor, memory.behind = s.stand, s.wait
       set_phase(obs, "pull")
@@ -3175,10 +3175,10 @@ local function lead_inside(obs, foes)
     memory.behind = field.back(obs, at and at.packed or RANGED_BACK) or memory.anchor
     at = is_boss(pack[1].entry)
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
-    elseif at and at.stand and at.wait then memory.anchor, memory.behind = at.stand, at.wait end
+    elseif at and at.stand and at.wait and not at.comes then memory.anchor, memory.behind = at.stand, at.wait end      -- `comes`: that place is for when he comes by himself, too far to fetch him to (14:57)
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
     if at then memory.pulled_boss, memory.pull_seen = pack[1].guid, obs.tick end
-    memory.staging = at and at.stand and at.wait and not at.rooted and obs.tick or nil
+    memory.staging = at and at.stand and at.wait and not at.rooted and not at.comes and obs.tick or nil
     say(obs, string.format("pulling %s, %d with it, %.0f yards", pack[1].name or tostring(pack[1].entry), #pack, pack[1].distance))
     return set_phase(obs, "pull")
   end

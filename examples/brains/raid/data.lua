@@ -351,7 +351,7 @@ M.instances = {
       -- spoken to. His Thundercrash takes half of everyone's health, and all anger is forgotten.
       -- He comes by himself after the last lot. Held where the lots are met: 45 yards farther west
       -- two Qiraji Gladiators came into it, 50,000 health each (24 Dec 14:42).
-      { boss = 15341, name = "General Rajaxx", comes = true, thrift = 0.4,
+      { boss = 15341, name = "General Rajaxx", comes = true, thrift = 0.4, clear = 105, own = 8,
         lots = { [15391] = true, [15392] = true, [15389] = true, [15390] = true, [15386] = true, [15388] = true, [15385] = true },
         stand = { x = -8982.0, y = 1554.0, z = 22.5 }, wait = { x = -8962.0, y = 1554.0, z = 22.5 }, x = -9129.7, y = 1602.5, z = 26.5 },
       -- Drinks our mana from nothing; when his is full, he bursts. Stone every 90 seconds, with three
