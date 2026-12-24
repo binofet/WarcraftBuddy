@@ -144,8 +144,9 @@ Character::Character(Loop& loop, Config config)
                    // Open water: the mesh is its surface. A body wades on the bottom while it
                    // can stand, and swims just under the surface where it cannot.
                    float level, floor;
-                   if (terrain_liquid(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &level, &floor) &&
-                       p->z < level + 1.0f && p->z > floor - 1.0f)
+                   // A building's water too (24 Dec 2026): walked on the mesh, a body stood on the surface
+                   // of an instance's lake, which no player can.
+                   if (liquid_at(*p, &level, &floor) && p->z > floor - 1.0f)
                      p->z = level - floor < kWadeYards ? floor : level - kSwimDepthYards;
                    return true;
                  },
