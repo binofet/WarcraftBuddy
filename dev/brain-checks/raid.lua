@@ -3519,4 +3519,10 @@ do
   expect(ruins.thrift({ power = 5, max_power = 10, units = { { entry = 15348, in_combat = true } } }) == nil, "not at Kurinnaxx", "yes")
 end
 
+-- "free" and "raid": only the sign that world/raider.lua reads.
+on_input("free")
+expect(memory.free == true, "free: the sign is set")
+on_input("raid")
+expect(memory.free == nil, "raid: the sign is gone")
+
 if bad > 0 then error("failed: " .. bad) end
