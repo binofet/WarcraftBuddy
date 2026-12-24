@@ -279,7 +279,9 @@ end
 
 -- A boss watches one of us (data.watched): whoever angers him meanwhile is
 -- charged. No blow, no new spell, no healing until he looks away; not for his
--- tank. (A cast already begun ends: nothing in wb calls one off.)
+-- tank. A cast under way is called off: any threat of ours while he looks is
+-- enough, and six of eight watched were killed (24 Dec 09:44). What our curses
+-- and burns still do to him cannot be taken back.
 local function watched(obs)
   local seen
   for _, a in ipairs(wb.auras(obs.guid) or {}) do seen = seen or data.watched[a.spell] end
@@ -287,6 +289,9 @@ local function watched(obs)
   for _, u in ipairs(obs.units) do if u.target == obs.guid and is_boss(u.entry) then memory.watched = nil return false end end
   if not memory.watched then memory.watched = true say(obs, "watched: nothing is done until he looks away") end
   if obs.attacking then wb.stop_attack() end
+  local cast = obs.casting_spell or 0
+  if cast == 0 then cast = wb.channeling and wb.channeling() or 0 end
+  if cast ~= 0 and wb.cancel then wb.cancel(cast) end
   return true
 end
 

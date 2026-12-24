@@ -2750,6 +2750,10 @@ do
   auras["0000000000000001"] = { { spell = 24314, harmful = true, remaining = 6, stacks = 1 } }
   scene(41, 60)
   expect(before > 0 and hit == before and blows > 0, "watched, it stops", before .. " " .. hit .. " " .. blows)
+  local off
+  wb.cancel = function(id) off = id return true end
+  decide(look(61, 1, { in_combat = true, casting_spell = 77, units = { him } }))
+  expect(off == 77, "and the cast under way is called off", off)
   him.target = "0000000000000001"
   scene(61, 80)
   expect(memory.watched == nil, "whom he strikes defends itself")
