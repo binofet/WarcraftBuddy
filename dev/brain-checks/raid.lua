@@ -2851,4 +2851,29 @@ do
   on_invite("Stranger")
   expect(heard("declined: our leader is maldan") == 1, "a stranger: declined, and said")
 end
+
+-- A boss near the next pack who only stands there is not waited for three
+-- minutes; one who walks about is.
+for _, kind in ipairs({ "stands", "walks", "roams" }) do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  said = {}
+  local at
+  for _, s in ipairs(h.instances.mc.stops) do if s.boss == 12259 and kind == "roams" then s.roams = true end end
+  for tick = 1, 400 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local guard, boss = foe(1, nil, 50000, 11661), foe(2, nil, 800000, 12259)
+    guard.x, guard.y, guard.distance = 1000, -858, 42
+    boss.x, boss.y, boss.distance = 1000 + (kind == "walks" and tick * 0.05 or 0), -835, 65
+    decide(look(tick, 1, { units = { guard, boss } }))
+    for _, x in ipairs(said) do if not at and string.find(x, "pulling", 1, true) then at = tick end end
+  end
+  if kind == "stands" then expect(at and at >= 80 and at < 140, "he only stands there: twenty seconds, then the next pack", at)
+  else expect(not at, "he " .. kind .. ": waited for", at) end
+end
 if bad > 0 then error("failed: " .. bad) end

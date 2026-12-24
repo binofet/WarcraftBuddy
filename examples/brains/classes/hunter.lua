@@ -134,7 +134,12 @@ local function ammo(c)
   end
   if not best then
     -- Auto Shot stops with the last arrow. Somebody has to bring more.
-    memory.ammo_at = o.tick
+    -- Looked for every ten seconds, so that what is brought is shot at once;
+    -- said every five minutes.
+    memory.ammo_at = o.tick - 1160
+    local told = memory.ammo_told
+    if told and o.tick >= told and o.tick - told < 1200 then return false end
+    memory.ammo_told = o.tick
     local need = wanted(gun, o.level)
     wb.log(string.format("hunter: no ammunition left for the ranged weapon: needs %s%s", gun and "bullets" or "arrows",
                          need and string.format(", item %d", need) or ""))

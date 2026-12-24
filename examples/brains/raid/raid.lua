@@ -2849,6 +2849,15 @@ local function lead_inside(obs, foes)
       -- One a floor below or above is no matter (Golemagg, 25 yards under the way to Sulfuron).
       if is_boss(u.entry) and u.hostile and not u.dead and math.abs((u.z or obs.z) - obs.z) < 18 and (u.distance < 80 or field.gap(u, pack[1]) < 80) then
         memory.boss_wait = (memory.boss_wait or 0) + 1
+        -- One who only stands there will not walk off: twenty seconds, not three
+        -- minutes (Venoxis, 24 Dec 08:33). One known to walk about may be resting.
+        local p = memory.boss_stood
+        if not p or p.guid ~= u.guid or memory.boss_wait == 1 or (p.x - u.x) ^ 2 + (p.y - u.y) ^ 2 > 4 then memory.boss_stood = { guid = u.guid, x = u.x, y = u.y, from = memory.boss_wait }
+        elseif memory.boss_wait - p.from >= 80 and not is_boss(u.entry).roams then
+          memory.boss_wait = 720
+          say(obs, string.format("%s only stands there: the next pack all the same", u.name or "the boss"))
+          break
+        end
         if memory.boss_wait % 80 == 1 then say(obs, string.format("%s is %.0f yards off: the next pack waits", u.name or "a boss", u.distance)) end
         stand(obs)
         set_phase(obs, "ready")
