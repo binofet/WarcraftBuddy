@@ -1334,6 +1334,14 @@ do
   for tick = 9, 16 do by(tick, 3) end
   expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off")
   auras["0000000000000001"], wb.spell = nil, spell
+  -- And is hidden before the hall begins.
+  did = {}
+  for tick = 17, 24 do
+    memory.now = tick / 4
+    on_message("maldan", "rs walk 469 -7578 -920 428.6 none -7578 -920 428.6 -7578 -920 428.6 m1 none")
+    decide(look(tick, 4, { map = 469, x = -7580, y = -922, z = 428.6 }))
+  end
+  expect(done("cast", "Stealth"), "hidden before the hall begins")
 end
 
 -- Vaelastrasz: spoken to he stands there a minute more, no enemy yet, and his

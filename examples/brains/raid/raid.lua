@@ -2347,9 +2347,18 @@ local function disarm(obs, foes)
   if not entry or not camp.known("Disarm Trap") then return false end
   for _, u in ipairs(foes) do if is_boss(u.entry) or u.target == obs.guid and u.distance < 6 then return false end end
   local hidden = camp.aura(obs.guid, "Stealth")
+  -- Hidden before the hall begins: once in it something is on them at once (19:06, not one device).
+  local on, l = marching(obs, {}) ~= nil, memory.orders
+  if not on and l and l.phase == "walk" then
+    for _, s in ipairs(here.stops) do on = on or s.march and s.device and near(obs, s.march, 60) end
+  end
   if not hidden then
-    if not marching(obs, {}) then return false end
-    if obs.in_combat then return camp.known("Vanish") and (wb.cooldown and wb.cooldown(camp.known("Vanish")) or 0) == 0 and camp.press(obs, "Vanish") or false end
+    if not on then return false end
+    if obs.in_combat then
+      if not camp.known("Vanish") or memory.vanished and obs.tick >= memory.vanished and obs.tick - memory.vanished < 480 then return false end
+      if camp.press(obs, "Vanish") then memory.vanished = obs.tick return true end
+      return false
+    end
     if camp.press(obs, "Stealth") then return true end
     return false
   end
@@ -2367,8 +2376,7 @@ local function disarm(obs, foes)
   end
   local o = open[mine] or mine == 1 and open[1]
   if not o then      -- none in sight: hidden beside our leader, not out among them
-    local l = memory.orders
-    if marching(obs, {}) and l and l.map == obs.map then
+    if on and l and l.map == obs.map then
       if not near(obs, l, 10) then go(obs, combat.spot(obs, l, 5)) elseif obs.moving then stand(obs) end
       return true
     end
