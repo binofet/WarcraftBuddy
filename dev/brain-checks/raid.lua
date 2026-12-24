@@ -2732,8 +2732,18 @@ do
   here_she.hostile = false
   by_gong(701, 760)
   expect(memory.stop == at, "she has come: not passed by", memory.stop)
+  local walked, move = 0, wb.move_to
+  wb.move_to = function(...) walked = walked + 1 return move(...) end
+  here_she.distance = 47
+  for tick = 761, 780 do
+    memory.now = tick / 4
+    for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x + 50, stop.y, stop.z, m.name)) end
+    decide(look(tick, 1, { map = 309, x = stop.x + 47, y = stop.y, z = stop.z, units = { here_she } }))
+  end
+  wb.move_to = move
+  expect(walked > 0, "seen from farther off she is walked up to", walked)
   here_she = nil
-  by_gong(761, 1400)
+  by_gong(781, 1400)
   expect(memory.stop > at, "with nobody there it goes on", memory.stop)
 end
 
