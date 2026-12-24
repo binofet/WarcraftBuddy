@@ -43,7 +43,7 @@ local function world(how)
     { __index = function() return function() return nil end end })
   local water = include("water")
   for t = 1, how.ticks or 1 do
-    local o = { guid = "me", class = how.class or 5, level = 20, tick = (how.t0 or 100) + t, map = how.map or 0, power_type = how.power_type or 0, power = 500, max_power = 600,
+    local o = { guid = "me", class = how.class or 5, level = 20, tick = (how.t0 or 100) + t, map = how.map or 0, power_type = how.power_type or 0, power = how.power or 500, max_power = 600,
                 base_mana = 500, money = how.money or 10000, free_slots = how.free or 10, in_combat = false, moving = false, units = how.units or {},
                 party = how.party or {}, presses = how.presses or {}, items = {}, casting_spell = how.casting }
     if how.at and how.at[t] then how.at[t](o) end
@@ -89,9 +89,61 @@ p = world({ class = 8, mage = true })
 expect(p == "cast 5506", "a mage with no water: conjures", p)
 p = world({ class = 8, mage = true, items = drinks(40, 2136) })
 expect(p == "", "a mage with 40 conjured: nothing", p)
-p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = MAGE_NEAR(5) and { unit("pal", 4, { is_player = true, hostile = false, class = 5, level = 20, name = "Pal" }) },
-            trade = { with = "pal", stage = "asked" } })
-expect(p == "agree, put 2136, put 2136, accept", "a mage asked by a friend: agrees, two stacks, accepts", p)
+local PAL = function() return { unit("pal", 4, { is_player = true, hostile = false, class = 5, level = 20, name = "Pal" }) } end
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), items = drinks(60, 2136), trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, put 2136, accept", "a mage asked by a friend, 40 spare beyond its own 20: agrees, two stacks, accepts", p)
+-- Giving to whoever asks (Joel, 23 Dec): from the spare only, once in ten
+-- minutes each; our party as before.
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), items = drinks(45, 2136), trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, accept", "a friend, 20-39 spare: one stack", p)
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), items = drinks(25, 2136), trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, cancel", "a friend, under a stack spare: none, the mage keeps its own", p)
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), party = { { guid = "pal", name = "Pal", level = 20 } }, trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, put 2136, put 2136, accept", "our party: two stacks as before, spare or not", p)
+p = world({ class = 8, mage = true, call = "hand", ticks = 8, units = PAL(), items = drinks(60, 2136), memory = { water_given = { Pal = 50 } }, trade = { with = "pal", stage = "asked" } })
+expect(p == "agree, cancel", "a friend given to within ten minutes: none", p)
+do
+  local logs, mem = {}, { hand = { with = "pal", put = 2, held = 60, id = 2136, money = 10000, name = "Pal", key = "Pal", since = 60, asked = true } }
+  world({ class = 8, mage = true, call = "hand", units = PAL(), items = drinks(20, 2136), money = 10200, last = "complete", memory = mem, logs = logs })
+  expect(logs[1] == "water: gave 40 water to Pal, tipped 200, 10 s" and mem.water_given and mem.water_given.Pal, "done: what went, the tip and the time, logged; Pal not again for ten minutes", logs[1])
+end
+-- The spare: conjured in a town at full mana, five stacks beyond its own.
+p = world({ class = 8, mage = true, items = drinks(40, 2136), units = SHOP(10), power = 600 })
+expect(p == "cast 5506", "a mage in a town at full mana with 40: conjures to give away", p)
+p = world({ class = 8, mage = true, items = drinks(120, 2136), units = SHOP(10), power = 600 })
+expect(p == "", "a mage in a town with its own and five stacks: nothing", p)
+p = world({ class = 8, mage = true, items = drinks(40, 2136), power = 600 })
+expect(p == "", "a mage at full mana out of town (a quest, a road): its own only", p)
+p = world({ class = 8, mage = true, items = drinks(40, 2136), units = SHOP(10), power = 500 })
+expect(p == "", "a mage in a town under 95% mana: not begun", p)
+p = world({ class = 8, mage = true, items = drinks(40, 2136), units = SHOP(10), power = 400, memory = { water_giving = 99 } })
+expect(p == "cast 5506", "begun: goes on down to half mana", p)
+-- Asked by word: yes with how many, or no and why.
+do
+  local told = {}
+  local tell = function(n, t) told[#told + 1] = n .. ": " .. t return true end
+  local _, w = world({ class = 8, mage = true, items = drinks(60, 2136), tell = tell })
+  w.heard("Asker", "water ask 20 10")
+  expect(told[1] == "Asker: water yes 10", "asked for 10 with 40 spare: yes 10", told[1])
+  told = {}
+  _, w = world({ class = 8, mage = true, items = drinks(60, 2136), tell = tell })
+  w.heard("Asker", "water ask 20 40")
+  expect(told[1] == "Asker: water yes 40", "asked for 40 with 40 spare: yes 40", told[1])
+  told = {}
+  local mem = {}
+  _, w = world({ class = 8, mage = true, items = drinks(20, 2136), tell = tell, memory = mem })
+  w.heard("Asker", "water ask 20 10")
+  expect(told[1] == "Asker: water no dry" and mem.water_wanted, "nothing spare: no dry, and it makes some", told[1])
+  p = world({ class = 8, mage = true, items = drinks(20, 2136), memory = mem })
+  expect(p == "cast 5506", "after a no dry: conjures a stack more than its own", p)
+  told = {}
+  _, w = world({ class = 8, mage = true, items = drinks(60, 2136), tell = tell, memory = { water_given = { Asker = 90 } } })
+  w.heard("Asker", "water ask 20 10")
+  expect(told[1] == "Asker: water no again", "given within ten minutes: no again", told[1])
+  told = {}
+  _, w = world({ class = 5, items = drinks(60, 1179), tell = tell })
+  expect(w.heard("Asker", "water ask 20 10") == true and #told == 0, "a priest asked: the line is taken, no answer", told[1])
+end
 p = world({ class = 8, mage = true, call = "hand", units = { unit("foe", 4, { is_player = true, hostile = true, class = 5 }) }, trade = { with = "foe", stage = "asked" } })
 expect(p == "cancel", "a trade from a hostile player: cancelled", p)
 -- People at a keyboard (Joel streams his own mage among these characters).
