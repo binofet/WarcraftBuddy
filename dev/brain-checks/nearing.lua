@@ -50,8 +50,11 @@ local function obs_of(tick, guid, class, extra)
 end
 
 
+local maxstop
+local OLD
 local function walk(ticks, at)
   base("Ragdan")
+  if OLD then memory.gave_up_at, memory.unstick = "x", 5 end
   on_input("instance sfk")
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
   memory.stop, memory.phase = 3, "walk"
@@ -67,6 +70,7 @@ local function walk(ticks, at)
                      level = 26, dead = false }
     end
     decide(o)
+    maxstop = math.max(maxstop or 0, memory.stop)
     if not gave and has("no nearer to Razorclaw") then gave = tick end
   end
   return gave
@@ -89,4 +93,24 @@ gave = walk(300, function(tick)
   return -181 + 0.2 * tick, 2233 - 0.3 * tick, 140 - 0.4 * tick, true
 end)
 expect(not gave, "the long way round, the route shrinking: walked on", has("no nearer") or "")
+
+-- 3. Stuck pacing in one place for minutes (dgh, SFK 18:33-18:41: seven
+-- bosses given up one a minute from the same spot): the second give-up
+-- from there is ours, not the stop's: said, a step back, the first stop
+-- taken back; not every stop of the run given up.
+maxstop = 0
+gave = walk(700, function(tick)
+  local leg = math.floor(tick / 12) % 2
+  local f = (tick % 12) / 12
+  local y = leg == 0 and 2233 - 14 * f or 2219 + 14 * f
+  return -181, y, 55 - 19 * f, true
+end)
+local n = 0 for _, s in ipairs(said) do if string.find(s, "stuck at ", 1, true) then n = n + 1 end end
+expect(n >= 2 and has("back to stop 3") and maxstop <= 4 and memory.run.stuck == n,
+       "stuck in one place: said, the first stop taken back, the run not given away", n .. " stuck, stop " .. maxstop .. " | " .. table.concat(said, " | "))
+expect(has("at -181 22"), "the give-up line says where we stood", has("no nearer") or "")
+-- 4. Values of another shape in the new keys: no error.
+OLD = true
+local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)
+expect(ok, "values of another shape: no error", tostring(err))
 if bad > 0 then error("failed: " .. bad) end
