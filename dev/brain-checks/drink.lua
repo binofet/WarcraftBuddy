@@ -193,18 +193,35 @@ do
   expect(#gold == 1 and gold[1] > 0 and p == "accept", "in the window: a tip once, then accepts after the mage", tostring(gold[1]) .. " " .. p)
   logs = {}
   world({ items = drinks(30), units = MAGE_NEAR(5), tell = tell, memory = mem, call = "hand", last = "complete", logs = logs })
-  expect(logs[1] and logs[1]:find("got water from Mage", 1, true) and mem.water_ask == nil and told[#told]:find("water thanks", 1, true),
-         "done: logged with the tip, thanks sent", logs[1])
+  expect(logs[1] and logs[1]:find("got water from Mage", 1, true) and mem.water_ask == nil, "done: logged with the tip", logs[1])
   -- A no: the vendor at once.
   mem, logs, told = {}, {}, {}
   water = select(2, world({ items = drinks(10), units = near, tell = tell, memory = mem }))
   water.heard("Mage", "water no none spare")
   p = world({ items = drinks(10), units = near, tell = tell, memory = mem, logs = logs })
   expect(p:find("vendor shop", 1, true) and logs[1] == "water: Mage said no (none spare): vendor", "a no: the vendor at once", logs[1])
+  -- "dry": the mage conjures; asked again after 30 s, not ten minutes.
+  mem, told = {}, {}
+  water = select(2, world({ items = drinks(10), units = near, tell = tell, memory = mem }))
+  water.heard("Mage", "water no dry")
+  world({ items = drinks(10), units = near, tell = tell, memory = mem })
+  told = {}
+  world({ items = drinks(10), units = near, tell = tell, memory = mem, t0 = 240, ticks = 1 })
+  expect(#told == 1, "a mage dry: asked again after 30 s", #told)
   -- Dry: never waits; the vendor while the ask is out.
   mem, told = {}, {}
   p = world({ units = near, tell = tell, memory = mem, ticks = 2 })
   expect(#told == 1 and p:find("vendor shop", 1, true), "dry: asks, and buys meanwhile", p)
+  -- water.asking (errands holds its drink buy on it): 20 s for an answer, never when dry.
+  mem = { water_ask = { guid = "mage", name = "Mage", at = 100, state = "asked", want = 10 } }
+  water = select(2, world({ memory = mem, ticks = 0 }))
+  memory = mem
+  local function o_at(t, n) return { tick = t, level = 20, class = 5, items = {}, units = {}, party = {} } end
+  wb.items = function() return drinks(10) end
+  expect(water.asking(o_at(150)) == true, "asking: true 12 s into the wait, with water held", "false")
+  expect(water.asking(o_at(190)) == false, "asking: false after 20 s with no answer", "true")
+  wb.items = function() return {} end
+  expect(water.asking(o_at(150)) == false, "asking: false when dry, so errands buys", "true")
   -- The tip: half the vendor's price for that many, a tenth of the purse at most, nothing under a silver.
   expect(water.tip({ level = 20, money = 50 }, 20) == 0, "a purse under a silver: no tip", water.tip({ level = 20, money = 50 }, 20))
 end

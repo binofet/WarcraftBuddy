@@ -186,7 +186,6 @@ function M.hand(obs)
       local a = memory.water_ask
       if a and a.guid == h.with and h.put == 0 then
         wb.log(string.format("water: got water from %s (offered %d), tipped %d", a.name or "a mage", a.n or 0, h.tipped or 0))
-        if wb.tell and a.name then wb.tell(a.name, "water thanks " .. (h.tipped or 0)) end
         memory.water_ask = nil
       end
     elseif h and not h.asked and h.they then
@@ -288,7 +287,6 @@ end
 --   us -> mage: "water ask <our level> <want>"
 --   mage -> us: "water yes <n>" | "water no <why>"; silence for 20 s is a no
 --   on yes we walk up, open the trade, put the tip, and accept once it has
---   us -> mage, after: "water thanks <copper>"
 -- A no, a silence or a trade that does not complete: the vendor, as before,
 -- and no ask for ten minutes. Never dry for it: 20 s at most.
 local ASK_NEAR, ANSWER, TRADE_WAIT, AFTER_FAIL = 60, 80, 120, 2400
@@ -308,9 +306,14 @@ function M.tip(obs, n)
   return math.floor(math.min(price * n * 0.5, money / 10))
 end
 
+-- An ask out: 20 s for the answer; after a yes, 30 s more to walk up and
+-- trade. Never while we hold no water at all: a dry caster always buys.
 function M.asking(obs)
   local a = memory.water_ask
-  return a ~= nil and not a.failed
+  if not a or a.failed or obs.tick < a.at then return false end
+  local limit = a.state == "asked" and ANSWER or ANSWER + TRADE_WAIT
+  if obs.tick - a.at > limit then return false end
+  return M.stock(obs) > 0
 end
 
 function M.heard(peer, text)
@@ -328,10 +331,11 @@ function M.heard(peer, text)
   return true
 end
 
-local function ask_failed(obs, why)
+local function ask_failed(obs, why, soon)
   local a = memory.water_ask
   wb.log("water: " .. why .. ": vendor")
-  memory.water_ask, memory.water_ask_off = nil, obs.tick
+  -- A mage with none spare yet ("dry") starts conjuring: ask again in 30 s.
+  memory.water_ask, memory.water_ask_off = nil, soon and obs.tick - AFTER_FAIL + 120 or obs.tick
   if a and a.state == "trading" and wb.trade and wb.trade() then wb.trade_cancel() end
   return false
 end
@@ -360,7 +364,7 @@ local function ask_mage(obs)
     wb.log("water: asked " .. mage.name .. " for water")
     return false                                     -- the answer comes by message; meanwhile our day goes on
   end
-  if a.no then return ask_failed(obs, a.name .. " said no (" .. a.no .. ")") end
+  if a.no then return ask_failed(obs, a.name .. " said no (" .. a.no .. ")", a.no == "dry") end
   if a.state == "asked" then
     if obs.tick - a.at > ANSWER then return ask_failed(obs, "no mage answered") end
     return false
@@ -471,7 +475,7 @@ local function buy(obs)
   local shop = memory.water_shop
   if shop and (obs.tick < shop.at or obs.tick - shop.at > 2400) then shop, memory.water_shop = nil, nil end
   if have >= need and not (shop and shop.buying) then return false end
-  if M.asking(obs) and have > 0 then return false end   -- a mage's answer first, unless dry
+  if M.asking(obs) then return false end   -- a mage's answer first, unless dry (asking says no then)
   local vendor
   for _, u in ipairs(obs.units) do
     if u.vendor and u.hostile == false and not u.is_player and not u.dead and u.distance <= 40 and
