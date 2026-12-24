@@ -1722,6 +1722,20 @@ for _, id in ipairs({ 6062, 6083, 6082, 6081, 6061, 6087, 6088, 6089, 6064, 6084
   TAMING_CHAIN[id] = true
 end
 
+-- The beasts of the taming chains, by the name in the rod's spell ("Tame
+-- Snow Leopard"): the spell gives no entry, and a beast never seen has no
+-- spot of ours to walk to (Mertok and Wyntok held 6084 for hours, far from
+-- Dun Morogh's leopards, 24 Dec). Checked against creature_template.
+M.TAMED = {
+  ["Dire Mottled Boar"] = 3099, ["Surf Crawler"] = 3107, ["Armored Scorpid"] = 3126,             -- Orc, Troll
+  ["Adult Plainstrider"] = 2956, ["Prairie Stalker"] = 2959, ["Swoop"] = 2970,                   -- Tauren
+  ["Large Crag Boar"] = 1126, ["Snow Leopard"] = 1201, ["Ice Claw Bear"] = 1196,                 -- Dwarf
+  ["Webwood Lurker"] = 1998, ["Nightsaber Stalker"] = 2043, ["Strigid Screecher"] = 1996,        -- Night Elf
+  ["Crazed Dragonhawk"] = 15650, ["Elder Springpaw"] = 15652, ["Mistbat"] = 16353,               -- Blood Elf
+  ["Barbed Crawler"] = 17217, ["Greater Timberstrider"] = 17374, ["Nightstalker"] = 17203,       -- Draenei
+}
+local ROD_FAR = 6000      -- yd on our own map, as a class trip's reach
+
 -- A hunter's Taming Rod ("Tame Dire Mottled Boar"): its quest shows only the
 -- rod, already carried. Use it on the beast its spell names and let the channel
 -- run; the quest is done when it ends.
@@ -1818,6 +1832,33 @@ local function use_rod(obs, go)
       end
       -- None in sight: to the nearest place one lives.
       if q.rod_off and obs.tick < q.rod_off then return false end
+      -- By the table: the nearest spawn on our map within a class trip's
+      -- reach and not in ground over us or the other side's town.
+      local known = M.TAMED[beast]
+      if known and wb.spawns then
+        local tv = include("travel")
+        local best, least
+        for _, p in ipairs(wb.spawns(known, 8) or {}) do
+          local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+          if (not p.map or p.map == obs.map) and d < ROD_FAR and not (tv.hot and tv.hot(obs, obs.map, p.x, p.y)) and (not least or d < least) then
+            best, least = p, d
+          end
+        end
+        if best then
+          if q.rod_to ~= beast then
+            q.rod_to = beast
+            wb.log(string.format("to tame a %s: the nearest at %.0f %.0f, %.0f yd", beast, best.x, best.y, least))
+          end
+          local state = go(obs, { map = obs.map, x = best.x, y = best.y, z = best.z }, 15)
+          if state == "going" or state == "planning" or state == "bend" then return true end
+          q.rod_off = obs.tick + (state == "stuck" and 2400 or 120)
+          return false
+        end
+        if q.rod_none ~= beast then
+          q.rod_none = beast
+          wb.log("to tame a " .. beast .. ": none in reach on this map")
+        end
+      end
       for entry, spots in pairs(q.spots) do
         if spots.name == beast then
           local p = (wb.spawns and wb.spawns(entry, 1) or {})[1] or spots[1]
