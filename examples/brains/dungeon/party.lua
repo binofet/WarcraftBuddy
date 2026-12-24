@@ -3673,10 +3673,24 @@ local function clear(obs, foes, goal)
       local dx, dy = obs.x - stop.x, obs.y - stop.y
       local d = math.sqrt(dx * dx + dy * dy)
       local landing
+      local samples = {}
       for along = 3, math.min(d - 3, 120), 3 do
         local p = { x = stop.x + dx / d * along, y = stop.y + dy / d * along, z = stop.z + (obs.z - stop.z) * along / d }
         local depth = water(p.x, p.y, p.z)
+        -- A point just over the surface reads as dry: asked again a little
+        -- lower (dgh BFD 2026-12-24 10:09, Sarevess given up with no water
+        -- found, the leader having stood in 3.9 yards of it at -421 261 -57).
+        if type(depth) ~= "number" or depth < 1.4 then
+          local lower = water(p.x, p.y, p.z - 1.5)
+          if type(lower) == "number" and lower >= 1.4 then depth, p.z = lower, p.z - 1.5 end
+        end
+        if along % 30 == 0 then samples[#samples + 1] = string.format("%d:%s", along, type(depth) == "number" and string.format("%.1f", depth) or "-") end
         if type(depth) == "number" and depth >= 1.4 then landing = p break end
+      end
+      if not landing and memory.landing_none ~= memory.stop then
+        memory.landing_none = memory.stop
+        say(obs, string.format("no deep water on the line to %s (%.0f yards; depth by yards from it %s)", stop.name or "stop", d,
+                               #samples > 0 and table.concat(samples, " ") or "none sampled"))
       end
       if landing and field.gap(obs, landing) > 4 then
         w.still, w.best_gap, w.best_left = 0, nil, nil
