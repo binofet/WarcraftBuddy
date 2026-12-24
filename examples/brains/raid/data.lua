@@ -143,7 +143,8 @@ M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 -- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
-M.never = { [14826] = true, [14459] = true }      -- a voice, not an enemy (Nefarian's Troops)
+-- A voice, not an enemy (Nefarian's Troops); the trolls in Jin'do's pit, back every twenty seconds.
+M.never = { [14459] = true, [14826] = true }
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
