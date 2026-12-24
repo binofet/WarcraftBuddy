@@ -3322,7 +3322,7 @@ local function unstick(obs, foes, o)
     go(obs, k.to)
     return true
   end
-  if obs.casting_spell or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 9 then k.x, k.y, k.since = obs.x, obs.y, obs.tick return false end
+  if obs.casting_spell or camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 9 then k.x, k.y, k.since = obs.x, obs.y, obs.tick return false end
   if obs.tick - k.since < 32 then return false end
   k.n = k.n + 1
   k.to, k.by = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }, obs.tick + 16

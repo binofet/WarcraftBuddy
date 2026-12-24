@@ -40,4 +40,20 @@ expect(step(23) == "", "nobody else's trade", "")
 state = nil
 step(400)
 expect(memory.gift == nil and string.find(logs[#logs], "given up"), "given up after a while", logs[#logs])
+-- A body with no way to it is left after six seconds, not stood over.
+memory = {}
+function include(n) return assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+local camp = assert(loadfile(BRAINS .. "/dungeon/camp.lua"))()
+local function stood(moving)
+  memory = {}
+  local n = 0
+  for tick = 1, 100 do
+    did = {}
+    local body = { guid = "b", lootable = true, dead = true, distance = 20, x = 0, y = 0, z = 0 }
+    if camp.loot({ tick = tick, guid = "me", in_combat = false, free_slots = 9, moving = moving and tick % 5 ~= 0, units = { body }, x = 0, y = 0, z = 0 }) then n = n + 1 end
+  end
+  return n
+end
+expect(stood(false) > 20 and stood(false) < 32, "a body out of reach: six seconds", stood(false))
+expect(stood(true) == 100, "one we walk to: as long as it takes", stood(true))
 if bad > 0 then error("failed: " .. bad) end

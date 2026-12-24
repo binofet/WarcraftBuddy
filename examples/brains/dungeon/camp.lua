@@ -77,8 +77,16 @@ function M.loot(obs)
     local at = memory.looted[unit.guid]
     if unit.lootable and unit.dead and unit.distance < 30 and not (at and obs.tick >= at and obs.tick - at < 240) and not guarded(obs, unit) then
       if unit.distance > 4 then
+        -- Six seconds without a step towards it: no way there, left (a healer
+        -- stood a minute over one, the way being worked out again each tick).
+        local try = memory.loot_try
+        if not try or try.guid ~= unit.guid or obs.moving or obs.tick < try.since or obs.tick - try.seen > 8 then
+          try = { guid = unit.guid, since = obs.tick }
+          memory.loot_try = try
+        end
+        try.seen = obs.tick
         if not obs.moving then
-          if not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
+          if obs.tick - try.since > 24 or not wb.approach(unit.guid, 2) then memory.looted[unit.guid] = obs.tick end
         end
       elseif obs.moving then
         wb.stop()
