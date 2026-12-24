@@ -56,6 +56,7 @@ if here then camp.run_drinks = 20 + 10 * #here.stops end
 -- The fixed head of every ask to be placed, for whoever watches the logs
 -- (Thrall, 2026-12-24 09:50: "a party must not stand unseen").
 local function place_us(what)
+  memory.place_asked = memory.now   -- a wait, for the standstill alarm
   return string.format("PLACE US %s %s: ", me, what or tostring(memory.instance or (party and party.instance) or "?"))
 end
 
@@ -5296,6 +5297,13 @@ local function standstill(obs)
   -- while four traded, and the way dropped at 3 minutes).
   if memory.phase == "shop" and not waiting then
     waiting, memory.wait_why = true, "shopping: the party at a stop"
+  end
+  -- Asked to be placed in the last five minutes: waiting for that (dga
+  -- Ironforge 2026-12-24 16:45-16:47: PLACE US for Gnomeregan's door, then
+  -- "standing still 90 s" on top of it).
+  local asked = memory.place_asked
+  if not waiting and type(asked) == "number" and type(memory.now) == "number" and memory.now >= asked and memory.now - asked < 300 then
+    waiting, memory.wait_why = true, "placing: asked to be placed"
   end
   local someone_dead = false
   for _, m in ipairs(obs.party or {}) do if m.dead then someone_dead = true end end
