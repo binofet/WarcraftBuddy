@@ -122,6 +122,9 @@ do
   expect(#takes == 0 and #told == 0, "a charge that answers no order of ours: left", #takes)
   round({ { id = 23, money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3201)
   expect(#takes == 0 and #told == 0, "our order's parcel, the purse short of the charge: left", #takes)
+  told = {}
+  round({ { id = 24, money = 0, cod = 0, subject = "Auction won: Lesser Mana Potion", items = { { entry = 3385, count = 5 } } } }, 1000, 3301)
+  expect(#takes == 1 and told[1] == 24, "a letter from the auction house (no charge): taken, and supply told too", #takes .. " " .. tostring(told[1]))
   sup.ours, sup.taken = real_ours, real_taken
   memory.resident.post.due = false
 end
@@ -183,6 +186,31 @@ do
   on_input("rest")
   expect(memory.resting == true, "without trades.input (before #478): no error, 'rest' rests", "")
   tr.input, memory.resting = real, nil
+end
+
+-- The auction house: market.buy every tick while it says a purchase is under
+-- way, even away from the inn; near the inn otherwise; its walk mapped to
+-- there / going / stuck.
+do
+  local mk = inc.market
+  local real, calls, states = mk.buy, 0, {}
+  local real_to = inc.travel.to
+  mk.buy = function(obs, wants, go)
+    calls = calls + 1
+    states[#states + 1] = go(obs, { x = 0, y = 0, z = 0 }, 5)
+    return calls <= 2
+  end
+  local plan = { "planning", "there", "hot" }
+  inc.travel.to = function() return table.remove(plan, 1) or "going" end
+  memory.resident.post.due = false
+  decide(at(6001, INN.x, INN.y, { keeper }))
+  decide(at(6002, INN.x + 900, INN.y, { keeper }))      -- walked away by the purchase: still called
+  decide(at(6003, INN.x + 900, INN.y, { keeper }))      -- it said done: no more far from the inn
+  decide(at(6004, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 3 and states[1] == "going" and states[2] == "there" and states[3] == "stuck",
+    "market.buy: called on while under way, then only near the inn; planning is going, hot is stuck", calls .. " " .. table.concat(states, ","))
+  mk.buy, inc.travel.to = real, real_to
+  memory.resident.buying = nil
 end
 
 -- One new order an hour, at most, whatever supply.lua would send.
