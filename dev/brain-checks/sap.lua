@@ -227,6 +227,7 @@ ROGUE, ON, KIT = nil, nil, nil
 --     behind one that faces away, straight to the spot behind it. After a
 --     failed Sap, back to the tank at once.
 local MOBG = "F130000600000022"
+local MOB_AT = 20
 local function rogue_tick(tick, facing, phase, mob_on, try)
   base("Degbel", { auras = function(g) return g == RG and { { spell = 1784 } } or {} end })
   memory.sap_try = try
@@ -234,7 +235,7 @@ local function rogue_tick(tick, facing, phase, mob_on, try)
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {} }
   local o = obs_of(tick, RG, 4, { in_combat = mob_on ~= nil, power = 100, power_type = 3 })
   o.units[1] = { guid = MOBG, entry = 1702, name = "Defias Insurgent", hostile = true, dead = false, is_player = false, health = 1500, max_health = 1500,
-                 x = 20, y = 0, z = 0, distance = 20, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, level = 24, facing = facing,
+                 x = MOB_AT, y = 0, z = 0, distance = MOB_AT, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, level = 24, facing = facing,
                  target = mob_on, targeting_me = mob_on == RG }
   o.party[1] = { name = "Degdan", guid = ME, unit = 1, in_view = true, online = true, distance = 25, x = -25, y = 0, z = 0, health = 900, max_health = 900,
                  power = 0, max_power = 100, power_type = 1, level = 25, dead = false }
@@ -248,6 +249,17 @@ expect(has("sap: round behind") and moved and moved.x and math.abs(moved.x - 20)
        "before its face: round by its side", table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 rogue_tick(60000, 0, "sap")
 expect(moved and moved.x and math.abs(moved.x - 16.5) < 1 and math.abs(moved.y) < 1, "behind one that faces away: to the spot behind it",
+       tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+-- 14. Within Sap's reach (10 yards, no facing): no walk round, though it
+--     faces us (dga Gnomeregan 01:38-01:46, three failed with the rogue 4 to 8
+--     yards off). Five seconds of walking round at most.
+MOB_AT = 8
+rogue_tick(60000, math.pi, "sap")
+expect(not has("sap: round behind") and not (moved and moved.x and math.abs(math.abs(moved.y or 0) - 9) < 1), "8 yards off, facing us: no walk round",
+       table.concat(said, " | ") .. " | moved " .. tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
+MOB_AT = 20
+rogue_tick(60020, math.pi, "sap", nil, { guid = MOBG, tick = 60000, round = 20 })
+expect(not (moved and moved.x and math.abs(math.abs(moved.y or 0) - 9) < 1), "after five seconds of walking round: no more of it",
        tostring(moved and moved.x) .. " " .. tostring(moved and moved.y))
 rogue_tick(60008, 0, "fight", RG, { guid = MOBG, tick = 60000, round = 3 })
 expect(has("sap failed: back to the tank") and moved and moved.guid == ME, "a failed Sap: the rogue back to the tank at once",
