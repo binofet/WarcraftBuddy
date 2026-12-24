@@ -9,7 +9,7 @@ local ITEMS = { [19561] = { class = 2, subclass = 2 }, [2508] = { class = 2, sub
                 [3033] = { class = 6, subclass = 3, required_level = 25, dps = 2.5 },             -- Solid Shot
                 [3030] = { class = 6, subclass = 2, required_level = 25, dps = 2.5 },             -- Razor Arrow
                 [2515] = { class = 6, subclass = 2, required_level = 10, dps = 1.5 }, [11285] = { class = 6, subclass = 2, required_level = 40, dps = 4.3 } }
-local function run(worn, bags)
+local function run(worn, bags, later, ticks)
   inc, memory = { bars = false }, {}
   local logs, set = {}, {}
   local none = function() return nil end
@@ -23,7 +23,8 @@ local function run(worn, bags)
   local class = include("class")
   local items = { { guid = "w", entry = worn, worn = true, slot = 17, inventory_type = 15 } }
   for i, e in ipairs(bags) do items[#items + 1] = { guid = "b" .. i, entry = e } end
-  for t = 1, 8 do
+  for t = 1, ticks or 8 do
+    if later and t == 100 then items[#items + 1] = { guid = "new", entry = later } end
     class.rest({ guid = "me", class = 3, tick = t, time = t / 4, level = 30, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0,
                  base_mana = 400, x = 0, y = 0, z = 0, in_combat = false, moving = false, units = {}, items = items, auras = {}, presses = {} })
   end
@@ -37,4 +38,10 @@ logs, set = run(19561, { 3033, 3030 })
 expect(set == "3030", "a bow with bullets and arrows: the arrows", set)
 logs, set = run(2508, { 3030 })
 expect(logs:find("needs bullets, item 3033", 1, true) ~= nil and set == "", "a gun and only arrows: names the bullets", logs .. " / " .. set)
+logs, set = run(2508, { 3030 }, 3033, 160)
+expect(set == "3033", "bullets brought later are loaded within ten seconds, once", set)
+logs, set = run(19561, { 2515 }, 11285, 160)
+expect(set == "2515", "arrows above our level are left", set)
+logs, set = run(19561, { 2515 }, 3030, 160)
+expect(set == "2515,3030", "better ones brought later replace the old", set)
 if bad > 0 then error("failed: " .. bad) end
