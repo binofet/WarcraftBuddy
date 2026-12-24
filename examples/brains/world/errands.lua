@@ -508,11 +508,18 @@ end
 M.keep_training = keep_training         -- for dev/brain-checks/errands_kept.lua
 
 -- Once a process, into fresh memory: what keep_training wrote, each value
--- checked, as ticks of this process again.
+-- checked, as ticks of this process again. Then written back at once, so a
+-- character with nothing new since (no trip ended, no visit) is kept too:
+-- at 12:50 on 24 Dec only 15 kept files had it (Tirion).
 local function num(v) return type(v) == "number" and v == v and v or nil end
+local read_training
 local function restore_training(obs, m)
-  if m.kept_read or type(obs.time) ~= "number" or type(obs.tick) ~= "number" then return end
-  m.kept_read = true
+  if type(obs.time) ~= "number" or type(obs.tick) ~= "number" then return end
+  if not m.kept_read then m.kept_read = true read_training(obs, m) end
+  -- Its own mark: memory read before this change loaded has kept_read set.
+  if not m.kept_written then m.kept_written = true keep_training(obs, m) end
+end
+read_training = function(obs, m)
   local k = wb.kept and wb.kept()
   local t = type(k) == "table" and type(k.errands) == "table" and k.errands.training
   if type(t) ~= "table" then return end
