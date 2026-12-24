@@ -3,6 +3,9 @@
 -- would break the channel while the beast hits it.
 local inc
 function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
+-- The foods below are made up: 11 and up are meat, which every pet here may eat.
+do local plain = include
+function include(n) local m = plain(n) if n == "petfood" then for e = 11, 19 do m.KIND[e] = 1 end end return m end end
 local NAMES = { "Call Pet", "Revive Pet", "Tame Beast", "Mend Pet", "Auto Shot", "Arcane Shot", "Raptor Strike", "Serpent Sting" }
 local KINDS = { [1] = { tameable = true, type = 1, rank = 0 }, [2] = { tameable = true, type = 1, rank = 1 }, [3] = { tameable = false, type = 7, rank = 0 } }
 local BEASTS = {

@@ -50,6 +50,7 @@ end
 
 local M = {}
 local bars = include("bars")
+local petfood = include("petfood")
 
 local GCD_TICKS = 6          -- 1.5 s at four ticks a second
 local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue", [5] = "priest",
@@ -1424,11 +1425,22 @@ local function feed_pet(pet)
     if kind and kind.class == 0 and kind.subclass == 5 then foods[#foods + 1] = { item = item, level = kind.item_level or 0 } end
   end
   table.sort(foods, function(a, b) return a.level > b.level end)
+  -- Only what this kind of pet eats: water, juice and cheese were offered to
+  -- cats and bears, one a minute, and every pet but the newcomers' stood at
+  -- happiness 0, a quarter of its damage gone (24 Dec).
+  local family, level
+  for _, u in ipairs(obs.units) do
+    if u.guid == pet then
+      local k = u.entry and wb.creature(u.entry)
+      family, level = k and k.family, u.level
+    end
+  end
   -- Content, not unhappy: the hunter's own best food stays for the hunter.
   local first = (mood == 2 and #foods > 0) and 2 or 1
   local best
   for i = first, #foods do
-    if foods[i].item.entry ~= (foods[1] and first == 2 and foods[1].item.entry) and not f.bad[foods[i].item.entry] then best = foods[i].item break end
+    if foods[i].item.entry ~= (foods[1] and first == 2 and foods[1].item.entry) and not f.bad[foods[i].item.entry]
+       and petfood.eats(family, level, foods[i].item.entry, foods[i].level) ~= false then best = foods[i].item break end
   end
   if not best then return false end
   local id = c.known("Feed Pet")
