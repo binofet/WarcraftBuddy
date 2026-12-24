@@ -3407,47 +3407,13 @@ std::string Character::ctl(std::string_view command) {
                   values[i + 1] / 100.0);
     return out;
   }
-  if (verb == "bars" && rest == "json") {   // bars json: every filled slot (1-144), for a viewer.
-    std::string out = "{\"slots\":[";
+  if (verb == "bars" && rest == "json") {   // bars json: every filled slot as [slot 0-143, type, id], for a viewer.
+    std::string out = "{\"buttons\":[";   // Type is the button's high byte: 0 spell, 0x40 macro, 0x80 item.
     bool first = true;
     for (size_t slot = 0; slot < buttons_.size(); ++slot) {
       uint32_t button = buttons_[slot];
       if (!button) continue;
-      uint32_t type = button >> 24;
-      const char* kind = type == 0 ? "spell" : type == 0x80 ? "item" : type == 0x40 || type == 0x41 ? "macro" : "other";
-      out += strf("%s{\"slot\":%zu,\"type\":\"%s\",\"id\":%u}", first ? "" : ",", slot + 1, kind, button & 0xffffff);
-      first = false;
-    }
-    return out + "]}\n";
-  }
-  if (verb == "group" && rest == "json") {   // group json: the party or raid as the party frames need it.
-    auto unit = [this](const char* name, uint64_t guid, uint8_t subgroup, bool online, const PartyMember* far) {
-      std::string o = strf("{\"name\":\"%s\",\"guid\":\"%016llx\",\"subgroup\":%u,\"online\":%s", name,
-                           static_cast<unsigned long long>(guid), static_cast<unsigned>(subgroup) + 1, online ? "true" : "false");
-      if (const Entity* e = world_.find(guid)) {
-        uint8_t pt = e->power_type();
-        o += strf(",\"in_view\":true,\"health\":%u,\"max_health\":%u,\"power\":%u,\"max_power\":%u,\"power_type\":%u,"
-                  "\"level\":%u,\"class\":%u",
-                  e->health(), e->max_health(), e->power(pt < 7 ? pt : 0), e->max_power(pt < 7 ? pt : 0),
-                  static_cast<unsigned>(pt), e->level(), static_cast<unsigned>(e->unit_class()));
-      } else if (far && far->has_stats) {
-        o += strf(",\"in_view\":false,\"health\":%u,\"max_health\":%u,\"power\":%u,\"max_power\":%u,\"power_type\":%u,"
-                  "\"level\":%u,\"class\":0",
-                  far->health, far->max_health, far->power, far->max_power, static_cast<unsigned>(far->power_type),
-                  static_cast<unsigned>(far->level));
-      } else {
-        o += ",\"in_view\":false";
-      }
-      return o + "}";
-    };
-    if (!party_.in_group) return "{\"in_group\":false}\n";
-    std::string out = strf("{\"in_group\":true,\"kind\":\"%s\",\"leader\":\"%016llx\",\"subgroup\":%u,\"self\":",
-                           party_.raid ? "raid" : "party", static_cast<unsigned long long>(party_.leader),
-                           static_cast<unsigned>(party_.subgroup) + 1);
-    out += unit(config_.character.c_str(), self_.guid, party_.subgroup, true, nullptr) + ",\"members\":[";
-    bool first = true;
-    for (const PartyMember& m : party_.members) {
-      out += (first ? "" : ",") + unit(m.name.c_str(), m.guid, m.subgroup, m.online, &m);
+      out += strf("%s[%zu,%u,%u]", first ? "" : ",", slot, button >> 24, button & 0xffffff);
       first = false;
     }
     return out + "]}\n";
@@ -3848,18 +3814,20 @@ std::string Character::ctl(std::string_view command) {
     // What a game client's party frames show, one line a member in the group's order, for a
     // viewer that draws this character's screen. Read-only; nothing here reaches the server.
     if (!party_.in_group) return "group=none\n";
-    std::string out = strf("group=%zu leader=%llx\n", party_.members.size(),
-                           static_cast<unsigned long long>(party_.leader));
+    std::string out = strf("group=%zu leader=%llx raid=%d subgroup=%u loot=%u\n", party_.members.size(),
+                           static_cast<unsigned long long>(party_.leader), party_.raid ? 1 : 0,
+                           static_cast<unsigned>(party_.subgroup), static_cast<unsigned>(party_.loot_method));
     for (const PartyMember& m : party_.members) {
       const Entity* e = world_.find(m.guid);
       uint8_t type = e ? e->power_type() : m.power_type;
       out += strf("member guid=%llx name=%s online=%d in_view=%d leader=%d class=%u level=%u health=%u max_health=%u "
-                  "power_type=%u power=%u max_power=%u dead=%d\n",
+                  "power_type=%u power=%u max_power=%u dead=%d subgroup=%u flags=%u\n",
                   static_cast<unsigned long long>(m.guid), m.name.c_str(), m.online ? 1 : 0, e ? 1 : 0,
                   m.guid == party_.leader ? 1 : 0, e ? e->unit_class() : 0u, e ? e->level() : static_cast<uint32_t>(m.level),
                   e ? e->health() : m.health, e ? e->max_health() : m.max_health, static_cast<unsigned>(type),
                   e ? e->power(type) : m.power, e ? e->max_power(type) : m.max_power,
-                  m.online && (e ? e->dead() : (m.has_stats && m.health == 0)) ? 1 : 0);
+                  m.online && (e ? e->dead() : (m.has_stats && m.health == 0)) ? 1 : 0,
+                  static_cast<unsigned>(m.subgroup), static_cast<unsigned>(m.flags));
     }
     return out;
   }
