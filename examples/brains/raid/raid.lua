@@ -324,10 +324,16 @@ end
 -- A boss alone: one tank has him, the one the leader named, and nobody else
 -- taunts. (Magmadar, 11:34: eight taunted in turn, and he turned to each.)
 -- Those held aside and let be (data.leave) do not count.
+-- One of those who come back as fast as they fall (data.lua, `small`): with a
+-- boss they count for nothing, or he would never be fought as one (20:00).
+local function small_one(entry)
+  for _, s in ipairs(here.stops) do if s.march and s.march.small and s.march.small[entry] then return true end end
+  return false
+end
 local function alone_with(foes)
   local one
   for _, u in ipairs(foes) do
-    if not data.leave[u.entry] then if one then return end one = u end
+    if not data.leave[u.entry] and not small_one(u.entry) then if one then return end one = u end
   end
   local s = one and is_boss(one.entry)
   if s then return one, s end
@@ -361,14 +367,14 @@ local function assign(obs, foes)
   end
   for _, u in ipairs(list) do
     local was = not holds[u.guid] and memory.holds and memory.holds[u.guid]
-    if was and load[was] then holds[u.guid] = was load[was] = load[was] + 1 end
+    if was and load[was] then holds[u.guid] = was load[was] = load[was] + (is_boss(u.entry) and small_one(list[#list].entry) and 99 or 1) end
   end
   for _, u in ipairs(list) do
     if not holds[u.guid] then
       local best
       for _, name in ipairs(free) do if not best or load[name] < load[best] then best = name end end
       holds[u.guid] = best
-      load[best] = load[best] + 1
+      load[best] = load[best] + (is_boss(u.entry) and small_one(list[#list].entry) and 99 or 1)   -- his tank has him alone
       memory.changed = true
     end
   end
@@ -413,14 +419,12 @@ local function kill_order(foes)
   for _, u in ipairs(foes) do if data.first[u.entry] then first[#first + 1] = u end end
   if #first > 0 then foes = first
   else                                                   -- those who come back in half a minute: last
-    for _, s in ipairs(here.stops) do
-      local small = s.march and s.march.small
-      if small then
-        local big = {}
-        for _, u in ipairs(foes) do if not small[u.entry] then big[#big + 1] = u end end
-        if #big > 0 then foes = big end
-      end
+    local big, small, only = {}, {}, true
+    for _, u in ipairs(foes) do
+      if small_one(u.entry) then small[#small + 1] = u else big[#big + 1] = u only = only and is_boss(u.entry) end
     end
+    -- But four and more of them before a boss: they are at the healers.
+    if #big > 0 and #small > 0 then foes = only and #small >= 4 and small or big end
   end
   local now = find(foes, memory.target)
   local most
@@ -558,6 +562,11 @@ local function hold(obs, foes, holds, tanks)
   local mine
   local boss, stop = alone_with(foes)
   local holder = boss and holds and holds[boss.guid]
+  if boss and holder ~= me and boss.target ~= obs.guid then   -- others have been given small ones: those
+    for guid, name in pairs(holds or {}) do
+      if name == me and guid ~= boss.guid and find(foes, guid) then boss, stop, holder = nil, nil, nil break end
+    end
+  end
   if boss and stop.rooted and go_up(obs, boss, stop, holder ~= me) then return true end
   -- One who blinks is led home by whichever tank he is at: by blinks and taunts
   -- Shazzrah came 60 yards east, where three more joined at 20% (13:44).
@@ -1990,7 +1999,14 @@ local function lead_inside(obs, foes)
     for _, u in ipairs(foes) do if is_boss(u.entry) and u.target ~= obs.guid then return stand(obs) end end
     return hold(obs, foes, {}, tank_guids(obs))
   end
-  if #foes > 0 then return lead_fight(obs, foes) end
+  -- Fetching a boss goes on with small ones at us: they never cease.
+  local fetching = memory.phase == "pull" and memory.begun and #foes > 0
+  if fetching then
+    local at = is_boss((find(obs.units, memory.pulling) or {}).entry or 0)
+    fetching = at and at.before
+    for _, u in ipairs(foes) do fetching = fetching and small_one(u.entry) end
+  end
+  if #foes > 0 and not fetching then return lead_fight(obs, foes) end
   if memory.fighting then
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 5 then memory.quiet = memory.quiet or obs.time return end
     memory.quiet = nil
@@ -2067,7 +2083,7 @@ local function lead_inside(obs, foes)
       end
       local from = s.before or s.from or s.stand
       if not near(obs, from, 3) then go(obs, from) else stand(obs) end
-      if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > 110 or obs.tick < memory.staging then
+      if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > (s.march and 48 or 110) or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
         memory.staging, memory.since = nil, obs.tick
       end
@@ -2225,7 +2241,7 @@ local function lead_inside(obs, foes)
     if with_him then
       -- Nobody goes to a boss without every buff: half a minute for it.
       local lack = buffs.lacking(obs)
-      if lack > 0 and (memory.buff_wait or 0) < (stop.from and 400 or 120) then
+      if lack > 0 and (memory.buff_wait or 0) < (stop.from and 400 or stop.march and 40 or 120) then
         memory.buff_wait = (memory.buff_wait or 0) + 1
         if memory.buff_wait == 1 then say(obs, string.format("before %s: %.0f%% lack a buff, waiting for it", stop.name, lack * 100)) end
         set_phase(obs, "ready")
@@ -2425,7 +2441,16 @@ local function disarm(obs, foes)
   if not (on or before) then return false end
   if not hidden then
     if obs.in_combat then
-      if not on or not camp.known("Vanish") or memory.vanished and obs.tick >= memory.vanished and obs.tick - memory.vanished < 480 then return false end
+      if not on then return false end
+      -- Vanish spent: no blow at anything, by our leader's side. What we do not
+      -- strike forgets us, and out of the fight we hide again (19:57).
+      if not camp.known("Vanish") or memory.vanished and obs.tick >= memory.vanished and obs.tick - memory.vanished < 480 then
+        for _, u in ipairs(foes) do if u.target == obs.guid and u.distance < 8 then return false end end
+        if not (l and l.map == obs.map and not l.down) then return false end
+        if obs.attacking then wb.stop_attack() end
+        if not near(obs, l, 9) then go(obs, combat.spot(obs, l, 5)) elseif obs.moving then stand(obs) end
+        return true
+      end
       if camp.press(obs, "Vanish") then memory.vanished = obs.tick return true end
       return false
     end
@@ -2666,6 +2691,16 @@ function decide(obs)
   -- One on another floor is not gone after: he comes to us, or he does not.
   for i = #foes, 1, -1 do
     if not is_boss(foes[i].entry) and raise.other_floor(obs, foes[i]) then table.remove(foes, i) end
+  end
+  -- Nor is a boss woken by going after one who stands beside him (19:59).
+  for _, s in ipairs(obs.map == here.map and here.stops or {}) do
+    if s.before and not (memory.run and memory.run.down and memory.run.down[s.boss]) then
+      local up = false
+      for _, u in ipairs(foes) do up = up or u.entry == s.boss end
+      for i = up and 0 or #foes, 1, -1 do
+        if foes[i].distance > 6 and field.gap(foes[i], s) < 27 then table.remove(foes, i) end
+      end
+    end
   end
   -- Gathering, we stay where we gather: raised one by one, each ran up at the
   -- one who had killed us, alone (19:09). What wants us comes.
