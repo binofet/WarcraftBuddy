@@ -623,6 +623,9 @@ local function steps(obs)
   rally.defends = true
   rally.refuge = refuge
   local inn = town(obs)
+  -- Home done before #538 loaded, so never kept: written once a process.
+  local r0 = store()
+  if inn and r0.home_done and not r0.home_kept then r0.home_kept = true keep_home(inn) end
   if inn and not (rally.about and rally.about.town == inn.name) then   -- For the watch's rota (watch.lua).
     local t = days.temperament(obs.guid)
     rally.about = { town = inn.name, keen = t.name == "soldier" or t.name == "duelist" }

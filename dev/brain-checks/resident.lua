@@ -482,6 +482,12 @@ do
   decide(orc)
   expect(memory.resident.inn.name == "Innkeeper Shay" and not memory.resident.home_done and kept.resident.home == nil,
     "a kept home outside the residents' town: given up, and its homecoming with it", tostring(kept.resident.home))
+  -- Home done in memory from before the keeping (#538): written to the kept file once.
+  wb.services = function() return { SHAY_FAR } end
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" } } }
+  memory.resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" }, inn_checked = 2, home_done = true, kept_read = true }
+  decide(orc)
+  expect(kept.resident.home == 2388, "home done in memory before it was kept: written to the kept file", tostring(kept.resident.home))
   wb.keep, wb.kept = real_keep, real_kept
   wb.services, wb.creature = real_services, real_creature
 end
