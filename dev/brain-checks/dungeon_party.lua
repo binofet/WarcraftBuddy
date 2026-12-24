@@ -308,7 +308,7 @@ expect(t ~= nil, "no water, the smith 1445 yards off: the trip", table.concat(sa
 -- At the smith, more stops to follow: one who said "b" is waited for; one
 -- who said only "d" is not (dga Kharanos 12:09:36: "done trading" after 15
 -- s, Degzan worn and Degmir's bags full).
-local function at_smith(short, ticks)
+local function at_smith(short, ticks, absent)
   said, moves = {}, {}
   memory = {}
   for k in pairs(inc) do inc[k] = nil end
@@ -318,6 +318,11 @@ local function at_smith(short, ticks)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   for tick = 1, ticks do
     local o = at(tick, -740.1, -2214.2)
+    if not absent then
+      o.units = o.units or {}
+      o.units[#o.units + 1] = { guid = "f130000000000669", entry = 1669, name = "Smith", hostile = false, dead = false, is_player = false,
+                                x = -735, y = -2214, z = 16.1, distance = 5, npc_flags = 4096, unit_flags = 0, health = 100, max_health = 100, level = 30 }
+    end
     o.party = {}
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
       o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
@@ -336,5 +341,11 @@ end
 expect(at_smith("d", 200), "at the smith, only water wanted: on to the next stop after a while", table.concat(said, " | "))
 expect(not at_smith("db", 400), "at the smith, gear worn: waited for there though more stops follow", table.concat(said, " | "))
 expect(at_smith("db", 900), "gear worn and never mended: three minutes, then on", table.concat(said, " | "))
+-- No smith standing at the smith's place (dga Kharanos 12:09-12:28: entry
+-- 26752 in the data, nobody there): set aside within seconds, not traded with.
+at_smith("db", 40, true)
+local set_aside = false
+for _, t in ipairs(said) do if string.find(t, "no smith at", 1, true) then set_aside = true end end
+expect(set_aside and type(memory.shop_bad) == "table" and #memory.shop_bad == 1, "no smith standing at its place: set aside for the next", table.concat(said, " | "))
 
 if bad > 0 then error("failed: " .. bad) end
