@@ -5183,6 +5183,51 @@ function on_message(peer, text)
 end
 
 -- Messages carry no time of their own: stamp them with the last tick's.
+-- Companions never stop (Joel). One alarm that knows nothing of the cause
+-- (Thrall, 2026-12-24 14:30; dgh Blackfathom 13:19-14:16: Ragdan stood an
+-- hour on one spot, every tick looking like work): the leader alive, out of
+-- a fight, nobody dead, nobody drinking or waited for, not told to rest,
+-- and within 5 yards of one place: at 90 s one line with the phase, the
+-- last step decided and the last order; at 3 minutes what is kept for the
+-- way is dropped and the next tick decides afresh; at 6 minutes PLACE US.
+local function standstill(obs)
+  local k = memory.tick_kind
+  local waiting = type(k) == "string" and (string.find(k, "mana", 1, true) or string.find(k, "hurt", 1, true) or string.find(k, "busy", 1, true))
+  local someone_dead = false
+  for _, m in ipairs(obs.party or {}) do if m.dead then someone_dead = true end end
+  local drinking = false
+  for _, a in ipairs(obs.auras or {}) do
+    if a.name == "Drink" or a.name == "Food" or a.name == "Refreshment" then drinking = true end
+  end
+  if obs.dead or obs.ghost or obs.in_combat or memory.fighting or memory.resting_order or waiting or someone_dead or drinking then
+    memory.still = nil
+    return
+  end
+  local st = memory.still
+  if type(st) ~= "table" or type(st.x) ~= "number" or st.map ~= obs.map or field.gap(obs, st) > 5 or obs.tick < st.tick then
+    memory.still = { x = obs.x, y = obs.y, z = obs.z, map = obs.map, tick = obs.tick }
+    return
+  end
+  local secs = (obs.tick - st.tick) / 4
+  if secs >= 90 and not st.said then
+    st.said = true
+    say(obs, string.format("standing still 90 s at %.0f %.0f %.0f map %d: phase=%s, last step %s, last order %s",
+                           obs.x, obs.y, obs.z, obs.map, tostring(memory.phase), tostring(memory.branch), tostring(memory.asked or "none")))
+  end
+  if secs >= 180 and not st.dropped then
+    st.dropped = true
+    memory.ground, memory.wet_since, memory.going, memory.landing, memory.cutoff = nil, nil, nil, nil, nil
+    memory.anchor, memory.plan, memory.leash, memory.caller_corner, memory.caller_held = nil, nil, nil, nil, nil
+    memory.unreachable, memory.nopath, memory.seek, memory.door = nil, nil, nil, nil
+    say(obs, "standing still 3 minutes: what was kept for the way (ground, hold, road, anchor) dropped; deciding afresh")
+  end
+  if secs >= 360 and not st.placed then
+    st.placed = true
+    say(obs, place_us() .. string.format("standing still 6 minutes at %.0f %.0f %.0f map %d (phase %s): place us, please",
+                                         obs.x, obs.y, obs.z, obs.map, tostring(memory.phase)))
+  end
+end
+
 local think = decide
 function decide(obs)
   memory.now = obs.time
@@ -5256,6 +5301,7 @@ function decide(obs)
   end
   local result = think(obs)
   budget(obs)
+  if leading then standstill(obs) end
   return result
 end
 

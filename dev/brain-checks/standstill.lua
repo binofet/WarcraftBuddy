@@ -1,0 +1,49 @@
+-- Companions never stop: the leader on one spot out of a fight, nothing waited
+-- for (Thrall, 2026-12-24 14:30; dgh Blackfathom 13:19-14:16, an hour still).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, told, left, kept = {}, {}, 0, nil
+local none = function() end
+wb = setmetatable({
+  name = "Degdan",
+  log = function(t) said[#said + 1] = t end,
+  keep = function(t) kept = t return true end, kept = function() return kept end,
+  tell = function(peer, text) told[#told + 1] = tostring(peer) .. ":" .. tostring(text) end,
+  leave_party = function() left = left + 1 end,
+  spellbook = function() return {} end, spell_count = function() return 0 end,
+  services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+  combo_points = function() return 0 end, cooldown = function() return 0 end,
+  approach = function() return true end, move_to = function() return true end,
+}, { __index = function() return none end })
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+on_input("instance gnomer")
+memory.woke = "used"
+local function tick(t)
+  decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 0, x = -4900, y = -950, z = 501, facing = 0,
+           health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 29, class = 1, money = 10000, free_slots = 20,
+           items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {},
+           party = { { name = "Degmir", guid = "0000000000000402", unit = 0, in_view = false, online = true, distance = 6, x = -4905, y = -950, z = 501,
+                       health = 900, max_health = 900, power = 100, max_power = 100, power_type = 0, level = 29, dead = false } },
+           in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+end
+local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return true end end end
+for t = 1001, 1001 + 4 * 100 do tick(t) end
+expect(has("standing still 90 s at -4900 -950 501 map 0: phase=") and not has("standing still 3 minutes"), "90 s on one spot: one line with phase, step and order",
+       table.concat(said, " | "))
+for t = 1402, 1001 + 4 * 190 do tick(t) end
+expect(has("standing still 3 minutes: what was kept for the way") , "3 minutes: what was kept dropped, said", table.concat(said, " | "))
+for t = 1762, 1001 + 4 * 370 do tick(t) end
+expect(has("standing still 6 minutes at -4900 -950 501 map 0") and has("PLACE US"), "6 minutes: PLACE US", table.concat(said, " | "))
+-- Told to rest: no alarm.
+said = {}
+memory.still = nil
+on_input("rest")
+for t = 3001, 3001 + 4 * 100 do tick(t) end
+expect(not has("standing still"), "told to rest: no alarm", table.concat(said, " | "))
+if bad > 0 then error("failed: " .. bad) end
