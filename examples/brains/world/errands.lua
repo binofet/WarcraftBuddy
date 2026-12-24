@@ -1060,7 +1060,11 @@ local function take_lesson(obs, job, unit)
   end
   local owed, next_level, next_cost, open, later, ahead = nil, nil, nil, {}, false, {}
   local known = {}
-  for _, s in ipairs(list.spells) do if s.state == "known" and s.name then known[s.name] = true end end
+  -- Named from the spell book where the list gives no name, as below.
+  for _, s in ipairs(list.spells) do
+    local name = s.name or (wb.spell(s.spell) or {}).name
+    if s.state == "known" and name then known[name] = true end
+  end
   -- What a role lesson costs, kept for the next trip; one the trainer does not
   -- teach at all (a quest's reward) is not looked for at trainers again.
   local listed = {}
@@ -1083,6 +1087,11 @@ local function take_lesson(obs, job, unit)
     if not s.name then local f = wb.spell(s.spell) s.name = f and f.name end
     local skip = order.skip(obs.class, s.name, knows) or not lesson_usable(obs, s.name)
     local role = ROLE[obs.class] and s.name and ROLE[obs.class][s.name]
+    -- A later rank of a role lesson already known is an ordinary lesson: it
+    -- neither comes first nor is saved for (Calzin, mage 36, 138 c, knew
+    -- Conjure Water: saved for its 1,900 c rank instead of buying Conjure
+    -- Food at 95, and walked to four more trainers in six seconds, 24 Dec).
+    if role and known[s.name] then role = nil end
     local worthy = role or order.rank(obs.class, s.name) or order.merit(s.spell) < 2
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost

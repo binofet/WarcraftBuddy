@@ -24,6 +24,7 @@ local SPELLS = {
   [5504] = { name = "Conjure Water", effects = { 24 }, auras = {} },
   [587] = { name = "Conjure Food", effects = { 24 }, auras = {} },
   [116] = { name = "Frostbolt", effects = { 2 }, auras = {} },
+  [5506] = { name = "Conjure Water", effects = { 24 }, auras = {} },
 }
 local list, learned = {}, {}
 wb = setmetatable({ log = function(t) said[#said + 1] = t end, name = "Caldan",
@@ -271,5 +272,18 @@ local waited = errands.step(obs(16, { health = 40 }), {}, 900)
 expect(walked and waited == false and m.job and m.job.trip, "a trip at 40% health: waits, still on it", tostring(walked) .. " " .. tostring(waited))
 waited = errands.step(obs(20, { auras = { { spell = 15007 } } }), {}, 900)
 expect(waited == false and m.job and m.job.trip, "a trip with resurrection sickness: waits", tostring(waited))
+
+-- Conjure Water known, its next rank dear: Conjure Food is bought, not held
+-- back saving for the rank (Calzin, mage 36, 138 c, 24 Dec).
+m = fresh({ class = 8, level = 36 })
+said, learned = {}, {}
+list = { { spell = 5504, cost = 100, level = 4, state = "known" }, { spell = 5506, cost = 1900, level = 30, state = "available" },
+         { spell = 587, cost = 95, level = 6, state = "available" } }
+m.job = { entry = 1, since = 8, wanted = { train = "strong" }, name = "Brill trainer" }
+for t = 28, 200 do
+  errands.step(obs(t, { units = here8, class = 8, level = 36, money = 138 }), {}, 900)
+  if not m.job then break end
+end
+expect(learned[1] == "Conjure Food", "water known, its next rank 1,900 c, 138 c held: Conjure Food bought", table.concat(learned, ",") .. " " .. tostring(told("saving for")))
 
 if bad > 0 then error(bad .. " wrong", 0) end
