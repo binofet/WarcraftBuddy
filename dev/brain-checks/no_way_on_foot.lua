@@ -30,8 +30,8 @@ local function base(name, path)
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 end
 local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
-local function run(name, instance, at, ticks)
-  on_input("instance " .. instance)
+local function run(name, instance, at, ticks, keep)
+  if not keep then on_input("instance " .. instance) end
   memory.woke = "used"
   for tick = 1, ticks do
     local o = { tick = 40000 + tick, time = (40000 + tick) / 4, guid = "0000000000000156", map = at.map, x = at.x, y = at.y, z = at.z, facing = 0,
@@ -83,4 +83,32 @@ on_input("instance sfk")
 memory.resupply, memory.shop = true, { x = 1, y = 1, z = 1 }
 on_input("noshop")
 expect(memory.resupply == nil and memory.shop == false and has("the supply trip over"), "noshop on a supply trip: the trip over", tostring(memory.resupply))
+-- 9. The ask starts with a fixed head (Thrall): "PLACE US <leader> <instance>: ".
+base("Ragdan", function(x, y, z) return { points = { { -300, 1500, 60 }, { -230, 1576, 217 } }, length = 200, partial = true } end)
+run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 40)
+expect(has("PLACE US ragdan sfk: no way on foot"), "the ask to be placed starts PLACE US ragdan sfk", table.concat(said, " | "))
+-- 10. A shopping list made in another town, its stop 1,900 yards off (dga
+--     09:44, placed at Gnomeregan's door with an Ironforge stop open): dropped.
+base("Degdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
+on_input("instance gnomer")
+memory.resupply = true
+memory.shop = { x = -4969, y = -1285, z = 510, map = 0, made_gap = 40, after = nil }
+run("Degdan", "gnomer", { map = 0, x = -5163, y = 635, z = 248 }, 40, true)
+expect(not has("PLACE US"), "on the door's level 293 yards off: walked in, not asked to be placed", table.concat(said, " | "))
+expect(has("the shopping list made elsewhere dropped") and (type(memory.shop) ~= "table" or memory.shop.x ~= -4969),
+       "a list from another town: dropped", table.concat(said, " | "))
+-- 11. On the way to the town it was made for (nearer than when made): kept.
+base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
+on_input("instance sfk")
+memory.resupply = true
+memory.shop = { x = -600, y = 1500, z = 60, map = 0, made_gap = 1400, after = nil }
+run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 10, true)
+expect(not has("made elsewhere dropped") and type(memory.shop) == "table" and memory.shop.x == -600, "on the way to its town: kept", table.concat(said, " | "))
+-- 12. An old-shape list (no map, no made_gap): kept as before.
+base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
+on_input("instance sfk")
+memory.resupply = true
+memory.shop = { x = -600, y = 1500, z = 60 }
+run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 10, true)
+expect(not has("made elsewhere dropped") and type(memory.shop) == "table", "an old-shape list: kept", table.concat(said, " | "))
 if bad > 0 then error(bad .. " wrong") end

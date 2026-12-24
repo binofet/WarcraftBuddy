@@ -53,6 +53,12 @@ local here = party and data.instances[party.instance]
 -- A run's worth of drink for a mana user: more stops, more rests.
 if here then camp.run_drinks = 20 + 10 * #here.stops end
 
+-- The fixed head of every ask to be placed, for whoever watches the logs
+-- (Thrall, 2026-12-24 09:50: "a party must not stand unseen").
+local function place_us()
+  return string.format("PLACE US %s %s: ", me, tostring(memory.instance or (party and party.instance) or "?"))
+end
+
 local function say(obs, text)
   wb.log(string.format("DG %.1f %s", obs.time, text))
 end
@@ -364,7 +370,14 @@ local function no_way_on_foot(obs, place, why)
     local out = here.outside
     local straight = field.gap(obs, { x = place.x, y = place.y, z = place.z or obs.z })
     if out and out.cut_off and out.map == obs.map and out.door then
-      local near_us, near_it = field.gap(obs, out.door) < 200, field.gap({ x = place.x, y = place.y, z = place.z or obs.z }, out.door) < 200
+      -- The door's side: within 200 yards, or within 600 and at its height
+      -- (Gnomeregan's door: the level under the hill runs some 300 yards
+      -- south of it at z 248, the door at 257; dga 09:44, 293 yards off).
+      local function by_door(p)
+        local d = field.gap(p, out.door)
+        return d < 200 or d < 600 and type(p.z) == "number" and math.abs(p.z - out.door.z) < 30
+      end
+      local near_us, near_it = by_door(obs), by_door({ x = place.x, y = place.y, z = place.z or obs.z })
       if near_us ~= near_it and straight > 40 then c.no = out.cut_off end
     end
     if not c.no and straight > 40 and straight < 1000 and rawget(wb, "path") then
@@ -379,7 +392,7 @@ local function no_way_on_foot(obs, place, why)
       end
     end
     if c.no then
-      say(obs, string.format("no way on foot to %s at %.0f %.0f %.0f, %.0f yards: %s; not walking it: place us there, please",
+      say(obs, place_us() .. string.format("no way on foot to %s at %.0f %.0f %.0f, %.0f yards: %s; not walking it: place us there, please",
                              tostring(why or "?"), place.x, place.y, place.z or 0, straight, c.no))
     end
     memory.cutoff = c
@@ -674,7 +687,7 @@ local function recover(obs)
     if inside and obs.tick - died.best_at <= 720 + 7200 then
       if died.placing ~= died.best_at then
         died.placing = died.best_at
-        say(obs, string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door); waiting here to be placed",
+        say(obs, place_us() .. string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door); waiting here to be placed",
                                gap, field.gap(obs, here.outside.door)))
       end
       if obs.moving then wb.stop() end
@@ -3705,6 +3718,24 @@ end
 -- party stands together again.
 local function shopping(obs)
   if memory.run.at and not memory.run.done and not memory.resupply then return nil end   -- wiped, and on the way back in
+  -- A list belongs to the town it was made in (Thrall, 2026-12-24 09:50: dga,
+  -- placed at Gnomeregan's door with an Ironforge stop still on it, walked
+  -- back toward Ironforge): on another map, or 300 yards farther from all
+  -- its stops than when it was made, it is dropped and asked again.
+  if type(memory.shop) == "table" then
+    local sh, nearest = memory.shop, nil
+    local p, n = sh, 0
+    while type(p) == "table" and type(p.x) == "number" and n < 12 do
+      local d = field.gap(obs, { x = p.x, y = p.y, z = p.z or obs.z })
+      if not nearest or d < nearest then nearest = d end
+      p, n = p.after, n + 1
+    end
+    if (type(sh.map) == "number" and sh.map ~= obs.map) or
+       (type(sh.made_gap) == "number" and nearest and nearest > sh.made_gap + 300) then
+      say(obs, string.format("the shopping list made elsewhere dropped: its nearest stop %.0f yards off", nearest or -1))
+      memory.shop = nil
+    end
+  end
   if memory.shop then return memory.shop end
   -- Shopping given up there is not given up here: once on another map or
   -- 500 yards off, asked again (dga 2026-12-24 09:15: given up by
@@ -3773,7 +3804,12 @@ local function shopping(obs)
     if p then add(p) need = true else say(obs, "no trainer for " .. who .. " within 2500 yards of the smith") end
   end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
-  memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map } }
+  memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map }, map = obs.map }
+  local made = field.gap(obs, place)
+  for _, st in ipairs(stops) do made = math.min(made, field.gap(obs, st)) end
+  -- Each stop carries it: the list goes on from one to the next.
+  local p = memory.shop
+  while type(p) == "table" do p.map, p.made_gap, p = obs.map, made, p.after end
   table.sort(who)
   say(obs, string.format("off to the smith, %.0f yards, then %d more stops; asked by %s", field.gap(obs, place), #stops,
                          #who > 0 and table.concat(who, " ") or "nobody"))
