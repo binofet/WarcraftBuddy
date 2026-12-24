@@ -153,6 +153,22 @@ inc.travel.to = real_walk
 expect(walks == 0 and memory.resident.sick and memory.resident.sick.no_way == true, "sick and far, no hearthstone: no walk home", walks)
 memory.resident.sick = nil
 
+-- Sick far from home with an inn of ours 300 yd off: there to wait, not alone by the healer.
+do
+  local real_services = wb.services
+  wb.services = function(flags) if flags == 0x10000 then return { { entry = INN.entry, x = INN.x + 1400, y = INN.y + 900, z = INN.z, distance = 300 } } end return {} end
+  local dest
+  inc.travel.to = function(_, to) dest = to return "going" end
+  local o = at(420, INN.x + 1200, INN.y + 900)
+  o.auras = SICK
+  decide(o)
+  inc.travel.to = real_walk
+  wb.services = real_services
+  expect(dest and dest.distance == 300 and memory.resident.sick.near ~= nil and not memory.resident.sick.no_way,
+         "sick and far, an inn of ours within 400 yd: it waits there", dest and dest.distance)
+  memory.resident.sick = nil
+end
+
 -- Well again: nothing of it left.
 o = at(342, INN.x, INN.y, { keeper })
 decide(o)
