@@ -154,6 +154,7 @@ check "raid tanks: the bear, Righteous Fury, taunts; the eight parties" "$here/r
 check "the raid's buffers say when reagents run low" "$here/raid_reagents.lua"
 check "the raid: forming, tanks, kill order, curses, a wipe" "$here/raid.lua"
 check "white pieces worn: empty places, worse whites, only kinds the class wears" "$here/white_gear.lua"
+check "one rule for what is better to wear: errands and gear_up agree" "$here/one_wear_rule.lua"
 check "another copy: out to be invited, never in without a group" "$here/astray.lua"
 check "raising the dead, waiting for it; a netted tank fights where it stands" "$here/raise.lua"
 check "a body behind a wall is walked up to" "$here/raise_sight.lua"

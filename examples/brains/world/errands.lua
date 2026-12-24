@@ -143,25 +143,14 @@ local function usable(obs, facts)
   return need == nil or skilled(need)
 end
 
--- How good a piece is in its slot. Stats are not shown to us; item level
--- and quality stand in for them.
-local function value(obs, facts)
-  local base = (facts.item_level or 0) * 2 + (facts.quality or 0) * 6
-  if facts.class == 2 then
-    local ranged = facts.inventory_type == 15 or facts.inventory_type == 26 or facts.inventory_type == 25
-    if CASTER[obs.class] and not (ranged and facts.subclass == 19) then return base + (facts.dps or 0) end
-    if obs.class == 3 and not ranged then return base + (facts.dps or 0) end
-    return base * 0.2 + (facts.dps or 0) * 10
-  end
-  return base + (facts.armor or 0) * (CASTER[obs.class] and 0.3 or 0.6)
-end
-
 -- The slot a piece would improve and by how much, or nil.
 local function improves(obs, entry)
   local facts = wb.item(entry)
   local slots = facts and SLOTS[facts.inventory_type or 0]
   if not slots or (facts.class ~= 2 and facts.class ~= 4) or not usable(obs, facts) then return nil end
-  local mine, best, gain = value(obs, facts), nil, 0.5
+  -- One rule for what is better, everywhere: class.gain (the stat score
+  -- where known, else item level, quality and armour).
+  local best, gain = nil, 0.5
   local main_gain
   local main = worn_in(obs, 15)
   local two_handed = main and main.inventory_type == 17
@@ -172,16 +161,10 @@ local function improves(obs, entry)
     end
     if allowed then
       local other = worn_in(obs, slot)
-      local theirs = other and wb.item(other.entry)
-      local have = theirs and value(obs, theirs) or 0
-      if other and not theirs then have = math.huge end
-      if facts.inventory_type == 17 then
-        local off = worn_in(obs, 16)
-        local f = off and wb.item(off.entry)
-        have = have + (f and value(obs, f) or 0)
-      end
-      if slot == 15 then main_gain = mine - have end
-      if mine - have > gain then best, gain = slot, mine - have end
+      local off = facts.inventory_type == 17 and worn_in(obs, 16)
+      local g = class.gain(obs, entry, other and other.entry, off and off.entry) or -1
+      if slot == 15 then main_gain = g end
+      if g > gain then best, gain = slot, g end
     end
   end
   -- A weapon better than the main hand goes there, not to an empty off hand,
@@ -250,10 +233,12 @@ function M.betters(obs, entry)
   local slot, gain = improves(obs, entry)
   if not slot then return nil end
   local facts = wb.item(entry)
-  local kind, mine = BODY[facts.inventory_type] or facts.inventory_type, value(obs, facts)
+  local kind = BODY[facts.inventory_type] or facts.inventory_type
   for _, item in ipairs(all_items(obs)) do
     local f = carried(item) and wb.item(item.entry)
-    if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and value(obs, f) >= mine then return nil end
+    -- One in the bags as good stops the order; one made for others does not.
+    if f and f.class == facts.class and (BODY[f.inventory_type] or f.inventory_type) == kind and usable(obs, f) and
+       (class.gain(obs, entry, item.entry) or 1) <= 0 then return nil end
   end
   return slot, gain
 end
