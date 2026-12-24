@@ -169,4 +169,34 @@ went = nil
 memory.quest.goal = nil
 quest.round(obs(210, 1000, 0, { done(1483) }), go)
 expect(not (went and went.x == 3000), "not taken again within the hour", went and went.x)
+-- The way judged before a trip begins: ground over us on it, or no way:
+-- not begun, and that hub rests four hours (hw, 24 Dec: 13 of 18 trips
+-- ended by the judge or "no way on").
+do
+  local quest = setup()
+  where[1483] = { x = 3000, y = 0, done = true }
+  wb.path = function(x, y) return { points = { { 1500, 0, 0 }, { 3000, 0, 0 } }, partial = false } end
+  wb.ground_levels = function(map, x, y) return 0, (x > 1400 and x < 1600) and 40 or 15 end
+  went = nil
+  quest.round(obs(100, 0, 0, { done(1483) }), go)
+  expect(memory.quest.trip == nil and has("hand-in trip to 3000 0 for quest 1483 not begun: ground over us on the way at 1"),
+         "ground of 40 at 1,500 yd for a level 19: not begun", said[#said])
+  local off = false
+  for _, v in pairs(memory.quest.trip_off or {}) do if v > 100 then off = true end end
+  expect(off, "that hub rests")
+  -- The same way clear: begun.
+  quest = setup()
+  where[1483] = { x = 3000, y = 0, done = true }
+  wb.path = function(x, y) return { points = { { 1500, 0, 0 }, { 3000, 0, 0 } }, partial = false } end
+  wb.ground_levels = function() return 0, 15 end
+  quest.round(obs(100, 0, 0, { done(1483) }), go)
+  expect(memory.quest.trip ~= nil and has("hand-in trip begun to 3000 0"), "a clear way: begun", said[#said])
+  -- No way at all: not begun.
+  quest = setup()
+  where[1483] = { x = 3000, y = 0, done = true }
+  wb.path = function() return nil, "no path" end
+  wb.ground_levels = function() return 0, 15 end
+  quest.round(obs(100, 0, 0, { done(1483) }), go)
+  expect(memory.quest.trip == nil and has("not begun: no way there"), "no way: not begun", said[#said])
+end
 if bad > 0 then error(bad .. " wrong") end
