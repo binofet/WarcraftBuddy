@@ -3901,7 +3901,11 @@ function decide(obs)
   -- A minute outside the instance, alive and on no corpse run: the kept run is
   -- abandoned (hearthed out, taken elsewhere). The instance may reset; a later
   -- restart inside starts afresh.
-  if here and obs.map ~= here.map and not (obs.dead or obs.ghost or memory.died) then
+  -- Nor with Resurrection Sickness on us: a spirit healer's res after a death
+  -- (dga, 2026-12-24 00:44: restarted as ghosts after a Gnomeregan wipe, the
+  -- body out of reach from where the server put them, a spirit healer's res,
+  -- and the kept run dropped a minute later; memory.died went with the restart).
+  if here and obs.map ~= here.map and not (obs.dead or obs.ghost or memory.died or camp.aura(obs.guid, "Resurrection Sickness")) then
     memory.outside_since = memory.outside_since or obs.time
     if obs.time - memory.outside_since > 60 and not memory.kept_dropped then
       local d = wb.kept and (wb.kept() or {}).dungeon
