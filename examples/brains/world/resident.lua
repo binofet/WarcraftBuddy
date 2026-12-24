@@ -381,7 +381,13 @@ end
 -- like a character stuck at the graveyard. A person walks back to town and
 -- sees to things: so to the inn, the errands there (sell, mend, drink), and
 -- then a wait at the inn. Whatever attacks us on the way is life.lua's to fight.
+-- On foot only from within WALK of the inn; farther off, the hearthstone if it is
+-- ready, else life.lua's sit-out by the spirit healer. 23 Dec, 20:21-23:15: deaths
+-- in fights begun while sick rose from ~16 to 48 per 40 minutes, residents at a
+-- quarter strength walking 2 km home through Hillsbrad's farmers and bears
+-- (Zulzin, a mage of 31, six in 40 minutes to creatures of 23-26).
 local SICKNESS = 15007
+local WALK = 400
 local HEARTH_SPELL = 8690
 local function sick(obs)
   for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return true end end
@@ -407,7 +413,8 @@ local function convalesce(obs, inn)
     if apart(obs, inn) < 60 and (not inn.map or inn.map == obs.map) then c.arrived = obs.tick end
   end
   if not c.arrived then
-    local state = travel.to(obs, inn, 25)
+    local far = (inn.map and inn.map ~= obs.map) or apart(obs, inn) > WALK
+    local state = far and "far" or travel.to(obs, inn, 25)
     if state == "going" then return true end
     -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
     -- hearthstone, as a person would, once it is bound here and the stone is ready.
@@ -425,7 +432,11 @@ local function convalesce(obs, inn)
     end
     if state ~= "there" then
       c.no_way = true
-      wb.log("resident: sick, and no way home (" .. tostring(state) .. "): waiting here")
+      if state == "far" then
+        wb.log(string.format("resident: sick, home %.0f yd off and no hearthstone ready: sitting it out here", apart(obs, inn)))
+      else
+        wb.log("resident: sick, and no way home (" .. tostring(state) .. "): waiting here")
+      end
       return false
     end
     c.arrived = obs.tick

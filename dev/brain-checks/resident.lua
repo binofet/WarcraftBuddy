@@ -96,18 +96,18 @@ for tick = 261, 300 do
 end
 expect(#takes == 1 and memory.resident.post.due == false, "an empty inbox ends the visit", memory.resident.post.due)
 
--- Resurrection Sickness far from the inn: it walks home, not a stand at the graveyard.
+-- Resurrection Sickness near the inn (within 400 yd): it walks home, not a stand at the graveyard.
 local SICK = { { spell = 15007 } }
 local errand_calls = 0
 inc.errands.step = function() errand_calls = errand_calls + 1 return errand_calls <= 3 end
 moves = {}
 memory.resident.post.due = false
 for tick = 301, 320 do
-  local o = at(tick, INN.x + 500, INN.y + 300)
+  local o = at(tick, INN.x + 300, INN.y + 200)
   o.auras = SICK
   decide(o)
 end
-expect(#moves > 0 and memory.resident.sick ~= nil, "sick and far from the inn: it walks home", #moves)
+expect(#moves > 0 and memory.resident.sick ~= nil, "sick and near the inn: it walks home", #moves)
 -- At the inn: its errands, then a wait there.
 for tick = 321, 340 do
   local o = at(tick, INN.x, INN.y, { keeper })
@@ -118,9 +118,9 @@ expect(errand_calls >= 4 and memory.resident.sick.arrived ~= nil, "at the inn it
 expect(memory.resident.sick.told == true, "and then waits at the inn", memory.resident.sick.told)
 -- Attacked on the way: not ours; life.lua fights.
 memory.resident.sick = nil
-local foe = { guid = "f130000000000bad", hostile = true, targeting_me = true, dead = false, is_player = false, x = INN.x + 495,
-              y = INN.y + 300, z = 50, distance = 5, health = 100, max_health = 100, level = 30, npc_flags = 0, unit_flags = 0 }
-local o = at(341, INN.x + 500, INN.y + 300, { foe })
+local foe = { guid = "f130000000000bad", hostile = true, targeting_me = true, dead = false, is_player = false, x = INN.x + 295,
+              y = INN.y + 200, z = 50, distance = 5, health = 100, max_health = 100, level = 30, npc_flags = 0, unit_flags = 0 }
+local o = at(341, INN.x + 300, INN.y + 200, { foe })
 o.auras = SICK
 decide(o)
 expect(memory.resident.sick == nil, "attacked on the way home: the fight is life.lua's", memory.resident.sick)
@@ -138,6 +138,19 @@ inc.travel.to = real_to
 local hearthed = 0
 for _, g in ipairs(uses) do if g == stone.guid then hearthed = hearthed + 1 end end
 expect(hearthed == 1, "no way on foot: the hearthstone, once", hearthed)
+memory.resident.sick = nil
+
+-- Sick 1,500 yd from the inn, no hearthstone: no walk through the wilds; life.lua sits it out.
+memory.resident.bound, memory.resident.home_done = true, true   -- Bound and home long since: only the sickness is in question.
+local walks, real_walk = 0, inc.travel.to
+inc.travel.to = function(...) walks = walks + 1 return real_walk(...) end
+for tick = 410, 415 do
+  local o = at(tick, INN.x + 1200, INN.y + 900)
+  o.auras = SICK
+  decide(o)
+end
+inc.travel.to = real_walk
+expect(walks == 0 and memory.resident.sick and memory.resident.sick.no_way == true, "sick and far, no hearthstone: no walk home", walks)
 memory.resident.sick = nil
 
 -- Well again: nothing of it left.
