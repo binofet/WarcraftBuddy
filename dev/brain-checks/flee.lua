@@ -78,11 +78,16 @@ do
   life = setup() flee = life.flee
   refuse = function(x) return x == 300 end
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
-  local quiet = obs_with({ foe(1) }) quiet.in_combat = false
-  expect(flee(quiet, side) == true and moved[2] and moved[2].x > 30 and has("running away from them"), "no way to the refuge, out of combat: away from them", moved[2] and moved[2].x)
+  local quiet = obs_with({ foe(1) }) quiet.in_combat = false quiet.units[1].targeting_me = false
+  expect(flee(quiet, side) == true and moved[2] and moved[2].x > 30 and has("running away from them"), "no way to the refuge, nobody on us: away from them", moved[2] and moved[2].x)
   life = setup() flee = life.flee
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
-  expect(flee(obs_with({ foe(1) }), side) == false and #moved == 1 and not has("running away"), "no way to the refuge, in combat: no step away, fights", #moved)
+  expect(flee(obs_with({ foe(1) }), side) == false and #moved == 1 and not has("running away"), "no way to the refuge, one on us: no step away, fights", #moved)
+  life = setup() flee = life.flee
+  wb.move_to = function(x) moved[#moved + 1] = { x = x } return nil, "not moving: the server is moving us" end
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local shoved = obs_with({ foe(1) }) shoved.in_combat = false shoved.units[1].targeting_me = false
+  expect(flee(shoved, side) == false and #moved == 1 and not has("running away"), "the server is moving us: no step away", #moved)
   -- No way anywhere: it says so and fights.
   life = setup() flee = life.flee
   refuse = function() return true end

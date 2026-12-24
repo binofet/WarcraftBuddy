@@ -685,10 +685,12 @@ local function flee(obs, side)
   local planned = ok == true and why == 2 or not ok and planning(why)
   if planned then ok = true end
   local how = "to " .. (to.name or "?")
-  if not ok and not obs.in_combat then
-    -- No way there, and out of combat: forty yards straight away from them.
-    -- In combat it died every time (13 of 13, 17:01-17:41, most of them
-    -- charged or knocked back mid-step): fight instead (Thrall, 23 Dec).
+  local shoved = type(why) == "string" and string.find(why, "server is moving us", 1, true) ~= nil
+  if not ok and foes == 0 and not shoved then
+    -- No way there and nobody on us: forty yards straight away from them.
+    -- With someone on us it died every time (13 of 13, 17:01-17:41, 11 of
+    -- them "the server is moving us": charged or knocked back mid-step):
+    -- fight instead (Thrall, 23 Dec).
     local ax, ay, n = 0, 0, 0
     for _, u in ipairs(obs.units) do
       if u.is_player and u.hostile and not u.dead and u.x and (u.distance or 99) < 40 then ax, ay, n = ax + u.x, ay + u.y, n + 1 end
