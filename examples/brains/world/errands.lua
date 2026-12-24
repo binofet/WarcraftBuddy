@@ -475,11 +475,70 @@ local function keep_boxes(p)
   wb.keep(k)
 end
 
--- Ticks unseen (one minute) after which an open training trip is dropped; see M.see.
-local TRIP_AWAY = 240
+-- Ticks unseen (five minutes) after which an open training trip is dropped; see M.see.
+-- One minute dropped trips on a rally call or a flee (Thrall, 24 Dec).
+local TRIP_AWAY = 1200
+
+-- Training's own memory over a restart under k.errands.training, beside the
+-- mailboxes; the other files' keys are left as they are. After the 11:10
+-- restart on 24 Dec, trips went from 8 to 47 in the hour: the hour's marks
+-- and the savings had gone with memory (Tirion). Kept as obs.time, which
+-- carries on over a restart, where obs.tick starts over: 4 ticks a second.
+local KEEP_COOL = 2400                  -- only "not this one" marks with ten minutes or more to run
+local function keep_training(obs, m)
+  if not (wb.keep and wb.kept) or type(obs.time) ~= "number" or type(obs.tick) ~= "number" then return end
+  local function at(tick) return type(tick) == "number" and obs.time + (tick - obs.tick) / 4 or nil end
+  local quick, cool, ahead = {}, {}, {}
+  for _, t in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do quick[#quick + 1] = at(t) end
+  for entry, till in pairs(m.cool) do
+    if type(entry) == "number" and type(till) == "number" and till - obs.tick >= KEEP_COOL then
+      cool[#cool + 1] = { entry = entry, till = at(till) }
+    end
+  end
+  for _, a in ipairs(type(m.ahead) == "table" and m.ahead or {}) do
+    if type(a) == "table" then ahead[#ahead + 1] = { spell = a.spell, level = a.level, cost = a.cost } end
+  end
+  local k = wb.kept() or {}
+  k.errands = type(k.errands) == "table" and k.errands or {}
+  k.errands.training = { trip_failed = at(m.trip_failed), trip_quick = quick, trip_level = m.trip_level, cool = cool,
+                         trained = m.trained, owed = m.owed, next_level = m.next_level, next_cost = m.next_cost,
+                         ahead = m.ahead and ahead or nil }
+  wb.keep(k)
+end
+M.keep_training = keep_training         -- for dev/brain-checks/errands_kept.lua
+
+-- Once a process, into fresh memory: what keep_training wrote, each value
+-- checked, as ticks of this process again.
+local function num(v) return type(v) == "number" and v == v and v or nil end
+local function restore_training(obs, m)
+  if m.kept_read or type(obs.time) ~= "number" or type(obs.tick) ~= "number" then return end
+  m.kept_read = true
+  local k = wb.kept and wb.kept()
+  local t = type(k) == "table" and type(k.errands) == "table" and k.errands.training
+  if type(t) ~= "table" then return end
+  local function tick(time) return num(time) and math.floor(obs.tick + (time - obs.time) * 4) or nil end
+  m.trip_reset = 1                      -- The once-only clearing in trip_due is not for kept marks.
+  m.trip_failed, m.trip_level = tick(t.trip_failed), num(t.trip_level)
+  m.trip_quick = {}
+  for _, time in ipairs(type(t.trip_quick) == "table" and t.trip_quick or {}) do m.trip_quick[#m.trip_quick + 1] = tick(time) end
+  for _, c in ipairs(type(t.cool) == "table" and t.cool or {}) do
+    local till = type(c) == "table" and num(c.entry) and tick(c.till)
+    if till and till > obs.tick then m.cool[c.entry] = math.max(m.cool[c.entry] or 0, till) end
+  end
+  m.trained, m.owed, m.next_level, m.next_cost = num(t.trained), num(t.owed), num(t.next_level), num(t.next_cost)
+  if type(t.ahead) == "table" then
+    m.ahead = {}
+    for _, a in ipairs(t.ahead) do
+      if type(a) == "table" and num(a.spell) and num(a.level) and num(a.cost) then
+        m.ahead[#m.ahead + 1] = { spell = a.spell, level = a.level, cost = a.cost }
+      end
+    end
+  end
+end
 
 function M.see(obs)
   local m = state()
+  restore_training(obs, m)
   -- A training trip whose walk stopped for over a minute: away in a battleground
   -- (the resident does not walk errands there) or on other work. It ends as
   -- dropped, not failed, and the level goes back so it may set out again.
@@ -492,6 +551,7 @@ function M.see(obs)
     wb.log(string.format("training trip ended: dropped (away %.0f min); it may set out again", (obs.tick - m.tick) / 240))
     m.trip_level = job.trip.level
     m.job = nil
+    keep_training(obs, m)
   end
   m.tick = obs.tick
   -- When an enemy player was last about: one in sight, or a rally run call
@@ -991,6 +1051,7 @@ local function finish(obs, job, rest_ticks)
       m.trip_failed = obs.tick
       wb.log(string.format("training trip ended: failed (%s), %.0f min; not again for an hour", t.why or "dropped on the way", mins))
     end
+    keep_training(obs, m)
   end
   return true
 end
@@ -1173,6 +1234,7 @@ local function take_lesson(obs, job, unit)
   wb.log(string.format("training visit: spent %d c on %d lessons, %d c left; unbought: %s", job.spent or 0,
                        job.learned_n or 0, obs.money, #left > 0 and table.concat(left, ", ") or "none"))
   m.trained, m.owed, m.next_level, m.next_cost, m.ahead = obs.level, owed, next_level, next_cost, ahead
+  keep_training(obs, m)
   job.wanted.train = nil
   return true
 end
@@ -1447,6 +1509,7 @@ end
 
 function M.step(obs, keep, reach)
   local m = state()
+  restore_training(obs, m)
   if obs.in_combat or obs.dead or obs.ghost then return false end
   if travel.homing(obs) then return true end
   if waiting(obs) then return m.job ~= nil end

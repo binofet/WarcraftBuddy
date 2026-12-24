@@ -240,18 +240,19 @@ m = try()
 expect(m.job and m.job.trip and m.job.entry == 1, "a Horde warrior: Brill's trainer still", m.job and m.job.entry)
 trainers = keep
 
--- A trip not seen for over a minute (a battleground: the resident walks no
--- errands there) ends as dropped, not failed, and may set out again (eight
+-- A trip not seen for over five minutes (a battleground: the resident walks
+-- no errands there) ends as dropped, not failed, and may set out again (eight
 -- residents died 5-20 times in Warsong Gulch and Arathi Basin with a trip
--- open, then "timed out (40 minutes)", 24 Dec).
+-- open, then "timed out (40 minutes)", 24 Dec). A minute was too short: a
+-- rally call or a flee dropped it (Thrall).
 m = try()
-errands.see(obs(8 + 200))
-expect(m.job and m.job.trip, "unseen under a minute: still on the trip", m.job and m.job.entry)
+errands.see(obs(8 + 1000))
+expect(m.job and m.job.trip, "unseen four minutes: still on the trip", m.job and m.job.entry)
 said = {}
-errands.see(obs(208 + 300))
-expect(not m.job and told("training trip ended: dropped (away 1 min)"), "unseen over a minute: dropped, said", said[#said])
+errands.see(obs(1008 + 1300))
+expect(not m.job and told("training trip ended: dropped (away 5 min)"), "unseen over five minutes: dropped, said", said[#said])
 expect(not m.trip_failed, "dropped is not failed: no hour's wait", m.trip_failed)
-errands.step(obs(512), {}, 900)
+errands.step(obs(2312), {}, 900)
 expect(m.job and m.job.trip, "back from the battleground: the trip sets out again", m.job and m.job.entry)
 
 -- Once, everyone never met is struck from the kept list (the other side's

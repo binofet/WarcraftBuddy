@@ -123,6 +123,7 @@ check "low ground: up to level 5 a route rounds ground four levels over us" "$he
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
 check "upkeep: food and drink by price per point; never fewer drinks" "$here/upkeep.lua"
 check "training trip: past 900 yd when lessons are overdue; our side, no lifts, capped" "$here/training_trip.lua"
+check "errands: training's marks and savings kept over a restart" "$here/errands_kept.lua"
 check "long route: a partial leg is progress, asked again where it ends" "$here/long_route.lua"
 check "rejudge: a way cut short is judged again near its end" "$here/rejudge.lua"
 check "cut off: three places cut short from one spot, the hearthstone" "$here/cut_off.lua"

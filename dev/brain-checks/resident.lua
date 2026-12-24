@@ -467,6 +467,21 @@ do
   decide(orc)
   expect(memory.resident.inn.name == "Innkeeper Shay" and kept.resident and kept.resident.inn and kept.resident.inn.name == "Innkeeper Shay",
          "a home named by its entry is named again, and kept so", memory.resident.inn.name)
+  -- Homecoming done is kept with the home: a restart does not send us home again;
+  -- a new town does.
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" }, home = 2388 } }
+  memory.resident = {}
+  decide(orc)
+  expect(memory.resident.home_done == true, "after a restart: home already done in the kept town, no homecoming", tostring(memory.resident.home_done))
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" } } }
+  memory.resident = {}
+  decide(orc)
+  expect(not memory.resident.home_done, "a kept town never reached (no home kept): homecoming as before", tostring(memory.resident.home_done))
+  kept = { resident = { inn = { entry = 6739, map = 0, x = 511, y = 1636, z = 126, name = "Innkeeper Bates" }, home = 6739 } }
+  memory.resident = {}
+  decide(orc)
+  expect(memory.resident.inn.name == "Innkeeper Shay" and not memory.resident.home_done and kept.resident.home == nil,
+    "a kept home outside the residents' town: given up, and its homecoming with it", tostring(kept.resident.home))
   wb.keep, wb.kept = real_keep, real_kept
   wb.services, wb.creature = real_services, real_creature
 end
