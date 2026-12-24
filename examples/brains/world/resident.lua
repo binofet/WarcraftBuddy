@@ -590,6 +590,8 @@ end
 
 local function steps(obs)
   if memory.resting then return "resting" end
+  -- What an alchemist does not sell, in the off half hour too, looked at every five seconds.
+  if artisan.keeps and (obs.tick % 20 == 0 or not memory.artisan) then artisan.keeps(obs) end
   watch.tell(obs)                         -- Tells others we are on watch, even while eating or fighting.
   if class.taming(obs) then return "taming" end      -- A step or a press breaks Tame Beast's channel.
   local s = store()

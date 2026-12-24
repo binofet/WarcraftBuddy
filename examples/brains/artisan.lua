@@ -254,8 +254,10 @@ function M.step(obs, foes)
   if not gap or gap > 2400 or gap < 0 or s.origin and s.origin.map ~= obs.map then
     s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
-  -- A short gap is most often a death on the way: not there again for a while.
-  if gap and (gap > 8 or gap < 0) then
+  -- A short gap is most often a death on the way: not there again for a while. While a plant is picked or a
+  -- potion brewed it may be the cast itself: a resident is not asked during one (class.rest holds still), and
+  -- none of 30 plants was counted (24 Dec).
+  if gap and (gap > (s.pending and 40 or s.brew and 40 or 8) or gap < 0) then
     if s.place then s.visited[s.place.key] = obs.tick + AGAIN end
     s.place, s.pending, s.job, s.brew = nil, nil, nil, nil
   end
@@ -380,6 +382,25 @@ end
 -- A sale by hand under way: before any other answer to a trade.
 function M.hand(obs) return supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return supply.heard(peer, text) end
+
+-- What a trader is not to have while we are switched on, for errands.lua (memory.artisan.keep): herbs, and what
+-- goes into the potions we know. Two sold their herbs and vials between two spells of work (24 Dec).
+function M.keeps(obs)
+  local s = store()
+  s.keep = nil
+  if not s.on then return end
+  local keeps = {}
+  local wanted = {}
+  for _, w in ipairs(work.WANTED) do wanted[w.spell] = true end
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    if wanted[r.spell] then for _, g in ipairs(r.reagents or {}) do keeps[g.item] = true end end
+  end
+  for _, i in ipairs(work.holdings(obs)) do
+    local f = wb.item and wb.item(i.entry)
+    if f and f.class == 7 and f.subclass == 9 then keeps[i.entry] = true end
+  end
+  s.keep = keeps
+end
 
 function M.input(text)
   local market_to = string.match(text, "^artisan market (%a+)$")    -- "artisan market on": lots at the auction house
