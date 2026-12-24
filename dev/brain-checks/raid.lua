@@ -3131,4 +3131,13 @@ do
   expect(string.find(dressed("Vendan", 1, was), "core10"), "fire: the core", dressed("Vendan", 1, was))
   expect(dressed("Maltok", 8, {}) == "", "a mage: nothing", dressed("Maltok", 8, {}))
 end
+-- A tank beside a Gurubashi Berserker as it dies says so once, and that it is rooted.
+do
+  follower("Vendan", 1, {})
+  local it = foe(4, "0000000000000001", 60000, 11352)
+  auras["0000000000000001"] = { { spell = 16508, name = "Intimidating Roar", harmful = true } }
+  for tick = 1, 30 do memory.now = tick / 4 it.dead = tick > 20 order("fight", it.guid) decide(look(tick, 1, { rooted = tick > 20, units = { it } })) end
+  local _, n = string.gsub(table.concat(said, "|"), "died beside me, it was on me; rooted=true, on me: 16508 Intimidating Roar", "")
+  expect(n == 1, "the tank says how it stands as the Berserker dies", n)
+end
 if bad > 0 then error("failed: " .. bad) end

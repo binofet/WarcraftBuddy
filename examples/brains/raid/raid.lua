@@ -3542,8 +3542,30 @@ local function whole_sight(obs)
   end
 end
 
+-- A tank beside one of data.binds as it dies says so, and how it stands itself: three
+-- were left rooted without an aura in that moment (24 Dec).
+local function beside_death(obs)
+  if role ~= "tank" then return end
+  local near_one = memory.beside
+  if near_one and obs.tick < near_one.tick then near_one, memory.beside = nil, nil end
+  for _, u in ipairs(obs.units) do
+    if data.binds[u.entry] then
+      if not u.dead and u.distance < 12 then
+        memory.beside = { guid = u.guid, tick = obs.tick, held = u.target == obs.guid }
+      elseif u.dead and near_one and near_one.guid == u.guid then
+        memory.beside = nil
+        local on_me = {}
+        for _, a in ipairs(wb.auras(obs.guid) or {}) do if a.harmful then on_me[#on_me + 1] = string.format("%s %s", a.spell, a.name or "?") end end
+        say(obs, string.format("%s died beside me, %s; rooted=%s, on me: %s", u.name or u.entry, near_one.held and "it was on me" or "it was on another",
+          tostring(obs.rooted or false), #on_me > 0 and table.concat(on_me, ", ") or "nothing"))
+      end
+    end
+  end
+end
+
 function decide(obs)
   if not role then return end
+  beside_death(obs)
   memory.now, memory.now_tick = obs.time, obs.tick
   whole_sight(obs)
   watch_passer(obs)
