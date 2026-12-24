@@ -107,7 +107,7 @@ for f in sorted(os.listdir(B+'/classes')):
 print('FOUND = {' + ','.join(out) + '}')
 Q
 cat "$here/escapes.lua" >> "$t/escapes.lua"
-check "escape spells: every class's in errands.ESCAPES" "$t/escapes.lua"
+check "escape spells: every class's in training_order.ESCAPES" "$t/escapes.lua"
 check "training: escapes and heals from a thin purse, a floor kept, a trip when one is reachable" "$here/errand_training.lua"
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
