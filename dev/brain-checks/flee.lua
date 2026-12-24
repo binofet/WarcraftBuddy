@@ -187,7 +187,18 @@ do
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
   local full = obs_with({ foe(1) }) full.run_speed = 7
   flee(full, side)
-  expect(#escapes == 0, "at full speed, not rooted: no escape asked", #escapes)
+  expect(#escapes == 1 and escapes[1].why.struck and not escapes[1].why.slowed, "at full speed, a player on us: escape asked, struck", #escapes)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local cold = obs_with({ foe(1) }) cold.run_speed, cold.in_combat = 7, false
+  flee(cold, side)
+  expect(#escapes == 0, "at full speed, out of combat: no escape asked", #escapes)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local wolf = { guid = "w", is_player = false, hostile = true, targeting_me = true, level = 20, distance = 2, x = -2, y = 0, z = 0 }
+  local beast = obs_with({ wolf }) beast.run_speed = 7
+  flee(beast, side)
+  expect(#escapes == 0, "at full speed, only a creature on us: no escape asked", #escapes)
   life = setup() flee = life.flee
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
   local alone = obs_with({}) alone.run_speed = 4

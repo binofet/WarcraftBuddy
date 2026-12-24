@@ -41,6 +41,14 @@ end
 -- at the chaser is pressed on the run).
 local TURN = { turn = true }
 
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
 local DAZED = 1604
 local function only_dazed(guid)
   local dazed = false
@@ -243,7 +251,7 @@ end
 -- flight goes on. With no chaser in range (nil), only what needs no
 -- target goes. A lone chaser not yet slowed is shot or clipped; Frost Trap
 -- at our feet holds any number once they are close.
-function M.escape(c, chaser)
+function M.escape(c, chaser, why)
   local it = chaser and afflicted(chaser.guid) or {}
   local free = not (it.slow or it.root or it.stun or it.lost)
   local alone = chaser and free and lone(c, chaser)
@@ -260,6 +268,8 @@ function M.fight(c)
   if me.stun or me.lost then
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
+  -- A stronger player on us: Deterrence before half health, not at 30%.
+  if stronger(c, e) and c.hp < 0.5 and c.cast("Deterrence", nil, NOW) then return true end
   if c.hp >= 0.3 and c.stepping() then return true end   -- a step away runs to its end (below 30%, Deterrence first)
   local it = afflicted(e.guid)
   local held = it.stun or it.root or it.lost
