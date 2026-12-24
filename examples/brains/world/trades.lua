@@ -39,8 +39,12 @@ local function known(name)
   return names[name]
 end
 
+-- All we hold: obs.items stops at 64 things, and a skinner with more never
+-- saw its knife, bought another and never skinned (Malfurion, 24 Dec: the same
+-- in artisan.lua sent Nixwick for three picks). wb.items() has no limit.
 local function carries(obs, entry)
-  for _, item in ipairs(obs.items) do
+  local all = wb.items and wb.items()
+  for _, item in ipairs(type(all) == "table" and all or obs.items or {}) do
     if item.entry == entry then return true end
   end
   return false

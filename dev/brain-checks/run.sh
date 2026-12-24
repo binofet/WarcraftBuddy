@@ -172,4 +172,5 @@ for f in "$here"/*.lua; do
   grep -q "/$(basename "$f")\"" "$0" || check "$(basename "$f" .lua) (not listed in run.sh)" "$f"
 done
 check "lesson order: role buttons first; a dear lesson no longer holds back cheaper ones" "$here/lesson_order.lua"
+check "trades: the skinning knife seen past the 64 things obs.items holds" "$here/trades_items.lua"
 exit $bad
