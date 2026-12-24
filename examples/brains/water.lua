@@ -10,6 +10,11 @@
 --                        dungeon ahead than for a walk in the world, and at
 --                        least memory.water_ahead when that is a number
 --   water.stock(obs)  -- how much it holds that it can drink
+--   water.heard(peer, text) -- a "water ..." line (on_message): a mage's
+--                        "water yes|no" to our ask, and a mage answering
+--                        "water ask <level> <want>" with yes <n> or no <why>
+--   water.asking(obs) -- an ask of ours is out or its trade under way: a
+--                        vendor's drink can wait for the answer (20 s at most)
 -- Each returns true when it used the tick. The trade itself is Bolvar's from
 -- dungeon/camp.lua (water from the party's mage), lifted here so every group
 -- has it; it keeps the same memory, so the two never ask twice.
@@ -119,19 +124,56 @@ local function water_for(level)
   end
   return best
 end
-local function conjured(obs)
+local function conjured(obs, entry)
   local n = 0
   for _, item in ipairs(holdings(obs)) do
-    if not item.worn and MADE[item.entry] then n = n + item.count end
+    if not item.worn and MADE[item.entry] and (not entry or item.entry == entry) then n = n + item.count end
   end
   return n
+end
+-- The rank of Conjure Water we know that makes this water.
+local function conjure_spell(entry)
+  for _, s in ipairs(wb.spellbook() or {}) do
+    local c = CONJURE[s.id]
+    if c and c[1] == entry then return s.id end
+  end
+end
+
+-- Water to give away (Joel, 23 Dec: "casters should be trying to get water
+-- from mages ... I used to have a script to make like 200-300 water so I'd
+-- just have it to give out"). A mage keeps its own need and, conjured in idle
+-- moments in a town, five stacks more for whoever asks. To one outside our
+-- party it gives only from that spare, once in ten minutes each.
+local STACK, SPARE_STACKS, AGAIN = 20, 5, 2400
+-- How much of the water a player of `level` can drink we could give now:
+-- what we hold of it, less our own need when it is also what we drink.
+local function spare(obs, level)
+  local id = water_for(level)
+  if not id then return 0, nil end
+  local have = conjured(obs, id)
+  if id == water_for(obs.level) then have = have - M.need(obs) end
+  return math.max(have, 0), id
+end
+-- A town: a friendly seller or trainer within 30 yd, no hostile player in
+-- sight. A quiet moment there costs the mage no quest step or fight.
+local function town(obs)
+  local ok = false
+  for _, u in ipairs(obs.units) do
+    if u.hostile and u.is_player and not u.dead then return false end
+    if not u.is_player and u.hostile == false and (u.vendor or u.trainer) and not u.dead and u.distance <= 30 then ok = true end
+  end
+  return ok
+end
+local function given_lately(obs, key)
+  local at = key and (memory.water_given or {})[key]
+  return at ~= nil and obs.tick >= at and obs.tick - at < AGAIN
 end
 
 -- Who may trade with us: a party member, or a friendly player in view (a
 -- battleground raid, a passer-by in town). Name and level, or nil.
 local function friend(obs, guid)
   for _, m in ipairs(obs.party or {}) do
-    if m.guid == guid then return { name = m.name, level = m.level } end
+    if m.guid == guid then return { name = m.name, level = m.level, party = true } end
   end
   for _, u in ipairs(obs.units) do
     if u.guid == guid and u.is_player and u.hostile == false then return { name = u.name, level = u.level } end
@@ -173,13 +215,28 @@ end
 
 -- A trade under way, answered every tick. True when it used the tick.
 function M.hand(obs)
+  seen_obs = obs
   if not wb.trade then return false end
   local t = wb.trade()
   if not t then
     local h = memory.hand
     local last = h and wb.trade_last and wb.trade_last()
     if h and last == "complete" then
-      if h.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+      if h.put > 0 then
+        memory.conjures = 0
+        -- What went, by what we hold now; the tip, by our purse (the asker
+        -- puts copper with wb.trade_gold before it accepts).
+        local n = h.held and h.id and h.held - conjured(obs, h.id) or 0
+        local tip = h.money and (obs.money or 0) - h.money or 0
+        if n <= 0 then n = h.put * STACK end
+        if h.key then memory.water_given = memory.water_given or {} memory.water_given[h.key] = obs.tick end
+        wb.log(string.format("water: gave %d water to %s, tipped %d, %.0f s", n, h.name or "?", math.max(tip, 0), (obs.tick - (h.since or obs.tick)) / 4))
+      else memory.water_got = obs.tick end
+      local a = memory.water_ask
+      if a and a.guid == h.with and h.put == 0 then
+        wb.log(string.format("water: got water from %s (offered %d), tipped %d", a.name or "a mage", a.n or 0, h.tipped or 0))
+        memory.water_ask = nil
+      end
     elseif h and not h.asked and h.they then
       -- The mage put water and accepted, and still no water came: the server
       -- found no room for it (a hunter's free slots may all be in its quiver).
@@ -214,15 +271,31 @@ function M.hand(obs)
   end
   if t.stage ~= "open" then return true end
   if h.asked and obs.class == MAGE then
-    -- Two stacks of the best water they can drink, by item id.
-    local id = water_for(m.level and m.level > 0 and m.level or obs.level)
-    if id and h.put < 2 and not h.out then
+    local level = m.level and m.level > 0 and m.level or obs.level
+    -- Two stacks of the best water they can drink, by item id. To our party
+    -- as before; to anyone else only from what we hold beyond our own need,
+    -- and once in ten minutes each.
+    local id = water_for(level)
+    if not h.money then
+      h.money, h.id, h.name = obs.money or 0, id, m.name
+      h.held = id and conjured(obs, id) or 0
+      h.key = m.name or t.with
+      if not m.party then
+        local n = spare(obs, level)
+        h.stacks = math.min(2, math.floor(n / STACK))
+        if given_lately(obs, h.key) or given_lately(obs, t.with) then h.stacks, h.again = 0, true end
+      end
+    end
+    if id and h.put < (h.stacks or 2) and not h.out then
       if wb.trade_put(id) then h.put = h.put + 1 else h.out = true end
       return true
     end
     if h.put == 0 then
-      wb.log(string.format("water: none for %s (level %s) yet", m.name or "?", tostring(m.level)))
-      memory.water_wanted = obs.tick   -- none to give: no, and make some
+      wb.log(string.format("water: none for %s (level %s)%s", m.name or "?", tostring(m.level), h.again and ": given within ten minutes" or " yet"))
+      if not h.again then
+        memory.water_wanted = obs.tick   -- none to give: no, and make some
+        if id and id ~= water_for(obs.level) then memory.water_rank = { level = level, at = obs.tick } end
+      end
       wb.trade_cancel()
       memory.hand = nil
       return false
@@ -231,44 +304,206 @@ function M.hand(obs)
     if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
     return true
   end
-  -- Ours to take: we put nothing, and accept once they have.
+  -- Ours to take: we put nothing but the tip, and accept once they have.
+  local a = memory.water_ask
+  if a and a.guid == t.with and not h.tipped and wb.trade_gold then
+    h.tipped = M.tip(obs, a.n or 20)
+    if h.tipped > 0 then wb.trade_gold(h.tipped) end
+    return true
+  end
   if t.they_accepted then h.they = true end
   if t.they_accepted and not t.we_accepted and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
   return true
 end
 
--- A mage keeps what it will drink and give away: its need, half again when
--- someone was turned away lately.
+-- A mage keeps what it will drink and give away: its need, a stack more when
+-- someone was turned away lately, five stacks more in a quiet town.
 local function conjure(obs)
   local id = known("Conjure Water")
   if not id then return false end
+  -- Asked for water lower than ours: that rank, for the one hand-over only
+  -- (our own stock is always the best rank: Joel's standing rule).
+  local low = memory.water_rank
+  if low and (obs.tick < low.at or obs.tick - low.at > 480) then low, memory.water_rank = nil, nil end
+  local low_id = low and water_for(low.level)
+  if low_id and conjured(obs, low_id) >= STACK then low_id, memory.water_rank = nil, nil end
+  local low_spell = low_id and not BATTLEGROUND[obs.map] and conjure_spell(low_id)
   -- Our own conjuring under way: hold still until it lands, or the next walk
   -- breaks it (wsg, 22 Dec: 13 of 57 interrupted casts were Conjure Water).
   local last = obs.presses[1]
-  if (obs.casting_spell and obs.casting_spell == id) or
-     (last and last.spell == id and (last.stage == "sent" or last.stage == "started") and (last.age or 0) < 4) then return true end
+  if (obs.casting_spell and CONJURE[obs.casting_spell]) or
+     (last and CONJURE[last.spell] and (last.stage == "sent" or last.stage == "started") and (last.age or 0) < 4) then return true end
   if obs.free_slots <= 2 or pending(obs) then return false end
   -- Not from the saddle (64), and not inside the global cooldown of the
   -- class's last press (67): both refused on wsg, 22 Dec.
   if wb.mounted and wb.mounted() then return false end
   if memory.pressed and obs.tick >= memory.pressed and obs.tick - memory.pressed < 7 then return false end
   local wanted = memory.water_wanted and obs.tick >= memory.water_wanted and obs.tick - memory.water_wanted < 1200
-  local enough = M.need(obs) * (wanted and 1.5 or 1)
+  -- Someone turned away lately: a stack more than our own, enough to give.
+  local enough = M.need(obs) + (wanted and STACK or 0)
   if BATTLEGROUND[obs.map] then enough = 10 end   -- in a match, only when nearly out: three seconds standing is dear there
-  if conjured(obs) >= enough then return false end
+  -- A quiet moment in a town at full mana: five stacks to give away. Begun
+  -- at 95% mana, it goes on down to half while we stand there.
+  local was = memory.water_giving
+  local going = was and obs.tick >= was and obs.tick - was < 40
+  local giving = not BATTLEGROUND[obs.map] and not obs.moving and obs.free_slots > 4 and
+                 obs.power >= (going and 0.5 or 0.95) * (obs.max_power or obs.power) and town(obs)
+  if giving then enough = math.max(enough, M.need(obs) + SPARE_STACKS * STACK) end
+  if low_spell then id = low_spell
+  elseif conjured(obs, water_for(obs.level)) >= enough then return false end
   local at = memory.conjured_at
   if at and obs.tick >= at and obs.tick - at < 8 then return false end
   local f = wb.spell(id)
   if not f or f.cost + (f.cost_percent or 0) * (obs.base_mana or 0) / 100 > obs.power then return false end
   if obs.moving then wb.stop() return true end
   memory.conjured_at = obs.tick
+  if giving and conjured(obs, water_for(obs.level)) >= M.need(obs) then memory.water_giving = obs.tick end
   wb.cast(id)
+  return true
+end
+
+-- Asking a mage of ours first (Joel, 23 Dec: "casters should be trying to get
+-- water from mages ... a community helping each other", with a tip, never a
+-- mage's whole evening). Only by convenience: a mage of ours in sight within
+-- ASK_NEAR, never a trip made for it. The words go by wb.tell:
+--   us -> mage: "water ask <our level> <want>"
+--   mage -> us: "water yes <n>" | "water no <why>"; silence for 20 s is a no
+--   on yes we walk up, open the trade, put the tip, and accept once it has
+-- A no, a silence or a trade that does not complete: the vendor, as before,
+-- and no ask for ten minutes. Never dry for it: 20 s at most.
+local ASK_NEAR, ANSWER, TRADE_WAIT, AFTER_FAIL = 60, 80, 120, 2400
+-- Vendor water by the level it is drunk from, for the tip: half its price.
+local VENDOR_WATER = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 1179 }, { 1, 159 } }
+function M.tip(obs, n)
+  local money = obs.money or 0
+  if money < 100 then return 0 end                 -- a thin purse: a thank-you
+  local price = 0
+  for _, v in ipairs(VENDOR_WATER) do
+    if v[1] <= obs.level then
+      local f = wb.item and wb.item(v[2])
+      price = f and f.buy_price or 0
+      break
+    end
+  end
+  return math.floor(math.min(price * n * 0.5, money / 10))
+end
+
+-- An ask out: 20 s for the answer; after a yes, 30 s more to walk up and
+-- trade. Never while we hold no water at all: a dry caster always buys.
+function M.asking(obs)
+  local a = memory.water_ask
+  if not a or a.failed or obs.tick < a.at then return false end
+  local limit = a.state == "asked" and ANSWER or ANSWER + TRADE_WAIT
+  if obs.tick - a.at > limit then return false end
+  return M.stock(obs) > 0
+end
+
+-- The last observation, for an answer given from on_message (which has none).
+local seen_obs
+
+-- An ask over the bus: "water ask <level> <want>". Yes with how many we can
+-- give, or no with why: fight (in combat), busy (a trade with another),
+-- again (given to them within ten minutes), dry (nothing spare: we make some).
+local function answer(peer, level, want)
+  local obs = seen_obs
+  if not obs or obs.class ~= MAGE or not known("Conjure Water") then return end
+  local function say(text) if wb.tell then wb.tell(peer, text) end wb.log("water: " .. peer .. " asked, " .. text) end
+  if obs.in_combat or obs.dead or obs.ghost then return say("water no fight") end
+  if wb.trade and wb.trade() then return say("water no busy") end
+  if given_lately(obs, peer) then return say("water no again") end
+  level = level or obs.level
+  local n, id = spare(obs, level)
+  if not id or n < 1 then
+    memory.water_wanted = obs.tick
+    if id and id ~= water_for(obs.level) then memory.water_rank = { level = level, at = obs.tick } end
+    return say("water no dry")
+  end
+  return say(string.format("water yes %d", math.min(n, want or 2 * STACK, 2 * STACK)))
+end
+
+function M.heard(peer, text)
+  local word, rest = string.match(text or "", "^water (%a+)%s*(.*)$")
+  if not word then return false end
+  if word == "ask" then
+    local level, want = string.match(rest, "^(%d+)%s*(%d*)")
+    answer(peer, tonumber(level), tonumber(want))
+    return true
+  end
+  local a = memory.water_ask
+  if a and a.name == peer and a.state == "asked" then
+    if word == "yes" then
+      a.state, a.n = "yes", tonumber(string.match(rest, "^(%d+)")) or a.want
+      a.yes = true
+    elseif word == "no" then
+      a.no = rest ~= "" and rest or "no"
+    end
+  end
+  return true
+end
+
+local function ask_failed(obs, why, soon)
+  local a = memory.water_ask
+  wb.log("water: " .. why .. ": vendor")
+  -- A mage with none spare yet ("dry") starts conjuring: ask again in 30 s.
+  memory.water_ask, memory.water_ask_off = nil, soon and obs.tick - AFTER_FAIL + 120 or obs.tick
+  if a and a.state == "trading" and wb.trade and wb.trade() then wb.trade_cancel() end
+  return false
+end
+
+local function ask_mage(obs)
+  if not (wb.tell and wb.trade_ask and wb.is_ours) then return false end
+  local a = memory.water_ask
+  if a and (obs.tick < a.at) then a = nil memory.water_ask = nil end
+  if not a then
+    if M.stock(obs) >= M.need(obs) then return false end
+    local off = memory.water_ask_off
+    if off and obs.tick >= off and obs.tick - off < AFTER_FAIL then return false end
+    if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
+    local full = memory.water_full
+    if full and (obs.free_slots or 0) <= full.free and obs.tick >= full.at and obs.tick - full.at < 2400 then return false end
+    if BATTLEGROUND[obs.map] then return false end
+    local mage
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= ASK_NEAR and u.name and
+         ours(u.guid, u.name) and (not mage or u.distance < mage.distance) then mage = u end
+    end
+    if not mage then return false end
+    local want = math.min(M.need(obs) - M.stock(obs), 40)
+    wb.tell(mage.name, string.format("water ask %d %d", obs.level, want))
+    memory.water_ask = { guid = mage.guid, name = mage.name, at = obs.tick, state = "asked", want = want }
+    wb.log("water: asked " .. mage.name .. " for water")
+    return false                                     -- the answer comes by message; meanwhile our day goes on
+  end
+  if a.no then return ask_failed(obs, a.name .. " said no (" .. a.no .. ")", a.no == "dry") end
+  if a.state == "asked" then
+    if obs.tick - a.at > ANSWER then return ask_failed(obs, "no mage answered") end
+    return false
+  end
+  local mage
+  for _, u in ipairs(obs.units) do if u.guid == a.guid then mage = u end end
+  if not mage or mage.dead or mage.distance > ASK_NEAR then return ask_failed(obs, (a.name or "the mage") .. " went out of reach") end
+  if a.state == "yes" then
+    if obs.tick - a.at > ANSWER + TRADE_WAIT then return ask_failed(obs, "no trade with " .. a.name) end
+    if mage.distance > 8 then
+      if not obs.moving then wb.approach(mage.guid, 4) end
+      return true
+    end
+    if obs.moving then wb.stop() end
+    wb.trade_ask(mage.guid)
+    a.state, a.traded = "trading", obs.tick
+    return true
+  end
+  -- Trading: M.hand answers the window; a trade that never opens or ends
+  -- without water is a no.
+  if wb.trade and wb.trade() then return true end
+  if obs.tick - a.traded > 40 then return ask_failed(obs, "the trade with " .. a.name .. " did not complete") end
   return true
 end
 
 -- Dry, with a mage near: walk up to it and ask for a trade.
 local function ask(obs)
   if not wb.trade_ask or M.stock(obs) >= 5 then memory.water_tries = nil return false end
+  if M.asking(obs) then return false end              -- our ask by word is out: its answer first
   -- Water came by trade lately: not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
   -- Water offered and no room for it: wait for more free slots, or ten minutes.
@@ -350,6 +585,7 @@ local function buy(obs)
   local shop = memory.water_shop
   if shop and (obs.tick < shop.at or obs.tick - shop.at > 2400) then shop, memory.water_shop = nil, nil end
   if have >= need and not (shop and shop.buying) then return false end
+  if M.asking(obs) then return false end   -- a mage's answer first, unless dry (asking says no then)
   local vendor
   for _, u in ipairs(obs.units) do
     if u.vendor and u.hostile == false and not u.is_player and not u.dead and u.distance <= 40 and
@@ -407,9 +643,10 @@ end
 
 -- Out of a fight, with nothing more pressing: keep the water up.
 function M.keep(obs)
+  seen_obs = obs
   if obs.in_combat or obs.dead or obs.ghost or not USES_MANA[obs.class] then return false end
   if obs.class == MAGE and known("Conjure Water") then return conjure(obs) end
-  return buy(obs) or ask(obs)
+  return ask_mage(obs) or buy(obs) or ask(obs)
 end
 
 return M
