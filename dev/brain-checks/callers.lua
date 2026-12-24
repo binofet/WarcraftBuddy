@@ -154,6 +154,14 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 9045, "Scarshield Ac
         foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
 expect(asked2[1] == 40 and memory.anchor and memory.anchor.x == -30, "two places asked: the corner out of the caller's sight",
        table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
+-- 1h. Our trail ends with the walk out to the pull: falling back along it
+--     would lead toward them. Not taken (dga Gnomeregan 14:06:37).
+base({ sight = function() return true end })
+memory.trail = { { x = 30, y = 0, z = 0 }, { x = 20, y = 0, z = 0 }, { x = 10, y = 0, z = 0 } }
+fight({ foe(SHOOTER, 6223, "Leprous Defender", 28, 0), foe(IDLE, 6223, "Leprous Defender", 34, 6, { target = "0000000000000000", in_combat = false }) }, 20,
+      { late = IDLE, leash = { ticks = 19 }, anchor = { x = 0, y = 0, z = 0 }, plan = "hold" })
+expect(not has("falling back") and memory.anchor and memory.anchor.x == 0, "the trail back leads toward them: not fallen back along it",
+       table.concat(said, " | ") .. " anchor " .. tostring(memory.anchor and memory.anchor.x))
 -- 2. A caller on the move toward us is not gone to; one that patrolled before
 --    (far 30 from where first seen) and stands now is (dga, 01:12).
 base()

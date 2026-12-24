@@ -1107,6 +1107,8 @@ local function staying_caller(obs, foes)
         memory.caller_corner = best.guid
         memory.caller_peak = #foes
         local corner = field.corner(obs, 12, 40, best)
+        -- Not one nearer it than we stand: the trail ends with our walk out.
+        if corner and field.gap(corner, best) + 2 < field.gap(obs, best) then corner = nil end
         if corner then
           memory.anchor, memory.changed = { x = corner.x, y = corner.y, z = corner.z }, true
           say(obs, string.format("holding out of %s's sight: round a corner %.0f yards back", best.name or "?", field.gap(obs, corner)))
@@ -2871,8 +2873,20 @@ local function lead_fight(obs, foes)
       if (leash.ticks == 20 or leash.ticks % 50 == 0) and leash.ticks <= 100 then
         -- Five seconds in, then at 50 and 100. Round a corner where there is one: one that shoots and does not come
         -- comes only once it cannot see us (Thrall, 2026-12-24 13:25).
-        local corner = field.corner(obs, 8, 35)
-        local place = corner or field.back(obs, 18)
+        -- Never nearer any of them than where we stand: our trail ends with
+        -- the walk out to the pull, and "back" along it led into their room
+        -- (dga Gnomeregan 2026-12-24 14:06:37: the anchor 46 yards toward
+        -- where the pack had stood; ten more joined, a wipe).
+        local from = memory.anchor or obs
+        local function away(p)
+          if type(p) ~= "table" then return nil end
+          for _, f in ipairs(foes) do
+            if type(f.x) == "number" and field.gap(p, f) + 2 < field.gap(from, f) then return nil end
+          end
+          return p
+        end
+        local corner = away(field.corner(obs, 8, 35))
+        local place = corner or away(field.back(obs, 18))
         if place then memory.anchor = place say(obs, corner and "falling back round a corner" or "falling back") end
       end
       memory.changed = memory.changed or memory.phase ~= "pull"
