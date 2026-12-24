@@ -199,7 +199,7 @@ local function trader(p)
   end
 end
 trader(seller) trader(buyer)
-local gap, fighting = 20, false
+local gap, fighting, walked = 20, false, nil
 seller.wb.approach = function() gap = 4 end
 local function look(p, q)
   local o = obs(p)
@@ -207,12 +207,14 @@ local function look(p, q)
   o.in_combat = p == buyer and fighting
   return o
 end
+local place                                         -- where the customer says it stays
+local function walk(_, p) walked = p gap = 20 return "going" end
 local function beside(seconds, ask)
   for _ = 1, seconds * 2 do
     clock = clock + 0.5
     local so, bo = look(seller, buyer), look(buyer, seller)
-    as(seller, function(s) s.shop(so, work) return s.hand(so, work) or s.meet(so, work) or s.deliver(so, work, none) end)
-    as(buyer, function(s) if s.hand(bo) then return end if ask then s.want(bo, { mana = 10 }) end end)
+    as(seller, function(s) s.shop(so, work) return s.hand(so, work) or s.meet(so, work, walk) or s.deliver(so, work, none) end)
+    as(buyer, function(s) if s.hand(bo) then return end if ask then s.want(bo, { mana = 10, meet = place }) end end)
     talk()
   end
 end
@@ -244,6 +246,23 @@ seller.wb.trade_put = function() table.insert(win.items[1], { guid = "junk", ent
 beside(30, true)
 expect(buyer.money == 12000, "another thing in the window: no money for it", buyer.money)
 seller.wb.trade_put = put
+
+-- Out of sight, but staying at a place it named: the artisan goes there.
+fresh(5)
+gap, place = 500, { map = 0, x = -80.5, y = 60, z = 9.25 }
+as(seller, function(s) s.shop(look(seller, buyer), work) end)
+clock = clock + 1
+as(buyer, function(s) for _ = 1, 8 do s.want(look(buyer, seller), { mana = 10, meet = place }) end end)
+expect(as(buyer, function(s) return s.waiting(look(buyer, seller)) end), "the customer waits at its place")
+beside(20, true)
+expect(walked and walked.x == -80.5 and math.abs(walked.z - 9.25) < 0.1, "the artisan goes there", walked and walked.z)
+expect(potions(buyer) == 10 and #post == 0, "and sells by hand", potions(buyer))
+expect(not as(buyer, function(s) return s.waiting(look(buyer, seller)) end), "after which nobody waits")
+fresh(5)
+gap, place = 500, { map = 1, x = 0, y = 0, z = 0 }
+beside(20, true)
+expect(#post == 1, "a place on another map: by post", #post)
+place = nil
 
 -- Never in a fight, and a trade that is not about an order is left alone.
 fresh(5)

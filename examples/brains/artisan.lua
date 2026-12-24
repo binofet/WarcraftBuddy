@@ -271,8 +271,8 @@ function M.step(obs, foes)
   if s.job and work.town(obs, s) then return true end
   -- Then parcels ordered of us, and what was paid.
   supply.shop(obs, s)
-  if not s.brew and supply.meet(obs, s) then return true end
-  if not s.brew and supply.deliver(obs, s, function(o, place, within) return work.go(o, s, place, within) end) then return true end
+  local function go(o, place, within) return work.go(o, s, place, within) end
+  if not s.brew and (supply.meet(obs, s, go) or supply.deliver(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
   if obs.free_slots <= 2 then

@@ -6,7 +6,9 @@
 --
 -- The customer:
 --   supply.want(obs, { mana = 10, heal = 5, keep = 500 })   -- orders when under half of that, leaving `keep`
---                                 -- copper (repairs, a lesson) in the purse; never uses the tick
+--                                 -- copper (repairs, a lesson) in the purse; never uses the tick.
+--                                 -- meet = { map =, x =, y =, z = }: a place it stays at, to be sold to by hand
+--   supply.waiting(obs)           -- true while an artisan is on the way to that place (15 minutes at most)
 --   supply.collect(obs)           -- true while it walks to a mailbox and takes a parcel that is due
 --   supply.ours(mail)             -- for a policy with a post round of its own: the order a mail with a
 --   supply.taken(obs, mail)       --   charge answers, or nil; and, once taken, that it was
@@ -32,6 +34,7 @@ local ANSWER = 120                  -- seconds to wait for a yes or a no
 local FRESH = 900                   -- seconds: an older price list is of one who is not at work
 local SHARE = 0.2                   -- of the purse, at most, for one order
 local READS = 100                   -- small files read a call: 1753 characters have one, and a resident calls every ten seconds
+local MEETING = 900                 -- seconds a customer waits at the place it named, and an artisan tries for it
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
@@ -193,6 +196,15 @@ function M.stock(obs, kind)
   return n
 end
 
+local function place_text(p) return p and string.format(" %d %.1f %.1f %.1f", p.map, p.x, p.y, p.z) or "" end
+function M.waiting(obs)
+  for _, o in ipairs(store().orders) do
+    local age = obs.time - o.at
+    if o.meet and (o.stage == "asked" or o.stage == "agreed") and age >= 0 and age < MEETING then return true end
+  end
+  return false
+end
+
 function M.want(obs, wants)
   local s = store()
   s.now = obs.time
@@ -222,9 +234,9 @@ function M.want(obs, wants)
       if g then
         local n = math.min(want - M.stock(obs, kind), g.stock, math.floor(most / g.price))
         n = math.max(n, g.lot)
-        s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked" }
+        s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked", meet = wants.meet and true or nil }
         keep(s)
-        wb.tell(string.lower(g.seller), string.format("supply:order %d %d %d %s", g.entry, n, g.price, obs.guid or ""))
+        wb.tell(string.lower(g.seller), string.format("supply:order %d %d %d %s%s", g.entry, n, g.price, obs.guid or "", place_text(wants.meet)))
         wb.log(string.format("supply: ordered %d %s of %s at %dc each", n, name_of(g.entry), g.seller, g.price))
         return
       end
@@ -360,7 +372,7 @@ function M.shop(obs, a)
 end
 
 -- An order heard: yes with a count and a price, or no.
-local function take_order(s, peer, entry, count, most, guid)
+local function take_order(s, peer, entry, count, most, guid, place)
   local function no(why) wb.tell(peer, "supply:no " .. entry) wb.log(string.format("supply: %s asked for %d %s: no, %s", peer, count, name_of(entry), why)) end
   for _, j in ipairs(s.jobs) do if j.to == peer and j.entry == entry then return no("one of theirs is open") end end
   local good
@@ -369,11 +381,19 @@ local function take_order(s, peer, entry, count, most, guid)
   if not good then return no("none in stock") end
   if n < good.lot then return no("fewer than a stack") end
   if good.price > most then return no("the price has risen") end
-  s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid }
+  s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
   good.stock, s.listed = good.stock - n, nil
   keep(s)
   wb.tell(peer, string.format("supply:yes %d %d %s", entry, n, s.me or ""))
   wb.log(string.format("supply: order from %s: %d %s at %dc each", peer, n, name_of(entry), good.price))
+end
+
+-- After the count and the price: the customer's guid, and the place it stays at.
+local function who_where(rest)
+  local guid, more = string.match(rest, "^%d+ %d+ %d+ (%x+) ?(.*)$")
+  local map, x, y, z = string.match(more or "", "^(%d+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
+  if not (tonumber(x) and tonumber(y) and tonumber(z)) then return guid end
+  return guid, { map = tonumber(map), x = tonumber(x), y = tonumber(y), z = tonumber(z) }
 end
 
 function M.heard(peer, text)
@@ -385,7 +405,7 @@ function M.heard(peer, text)
   local entry, count, price = tonumber(a), tonumber(b), tonumber(c)
   if not entry then return true end
   if word == "order" then
-    if s.selling and count and price and count > 0 then take_order(s, peer, entry, count, price, string.match(rest, "^%d+ %d+ %d+ (%x+)$")) else wb.tell(peer, "supply:no " .. entry) end
+    if s.selling and count and price and count > 0 then take_order(s, peer, entry, count, price, who_where(rest)) else wb.tell(peer, "supply:no " .. entry) end
     return true
   end
   if word == "got" then
@@ -428,6 +448,7 @@ end
 -- ---------------------------------------------------------------- by hand, when the two are near
 
 local NEAR, REACH = 60, 6           -- yards: how far off a customer is walked up to; and near enough to trade
+local AFOOT = 3000                  -- yards: a customer who named a place farther off is served by post
 local TRIES = 3                     -- trades that came to nothing before the order goes by post
 local PATIENCE = 40                 -- seconds a trade, or the walk to it, may take
 
@@ -445,8 +466,8 @@ local function missed(s, j, why)
   wb.log(string.format("supply: no trade with %s: %s%s", j.to, why, j.post and "; by post then" or ""))
 end
 
--- Up to a customer in view, and ask.
-function M.meet(obs, a)
+-- Up to a customer in view, and ask; or to the place it said it stays at.
+function M.meet(obs, a, go)
   local s = store()
   s.now = obs.time
   if obs.in_combat or obs.dead or obs.ghost or s.pending or not wb.trade_ask or wb.trade() then return false end
@@ -470,6 +491,22 @@ function M.meet(obs, a)
     end
   end
   s.met = nil
+  for _, j in ipairs(s.jobs) do
+    local p = j.place
+    if p and not j.post then
+      local age = obs.time - j.at
+      local dx, dy = p.x - obs.x, p.y - obs.y
+      if age < 0 or age > MEETING or p.map ~= obs.map or dx * dx + dy * dy > AFOOT * AFOOT then
+        j.post = true keep(s)
+        wb.log(string.format("supply: no meeting with %s; by post then", j.to))
+      else
+        a.doing = "to meet a customer"
+        if not j.going then j.going = true wb.log(string.format("supply: off to meet %s, %.0f yd", j.to, math.sqrt(dx * dx + dy * dy))) end
+        if go(obs, p, 5) == "stuck" then j.stuck = (j.stuck or 0) + 1 if j.stuck > 5 then j.post = true keep(s) end end
+        return true
+      end
+    end
+  end
   return false
 end
 
