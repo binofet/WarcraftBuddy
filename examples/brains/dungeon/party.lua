@@ -3067,7 +3067,29 @@ end
 -- Inside: a caster dry for a minute with no mage along is a reason to go out
 -- and buy, not to wait on regeneration (Joel: "Casters should never be
 -- without water"). Once a run; the time dry is counted for the summary.
+-- Who is not fit to pull (camp.unfit: "a" no ammunition, "b" a worn piece
+-- broken), ourselves and those heard here lately: { "ragsyn:a", ... }.
+local function unfit_ones(obs)
+  local list = {}
+  local mine = camp.unfit(obs)
+  if mine ~= "-" then list[#list + 1] = me .. ":" .. mine end
+  for _, name in ipairs(expected(obs, true)) do
+    local h = memory.heard[name]
+    if h and type(h.unfit) == "string" and not h.dead and h.map == obs.map and obs.time - (h.time or 0) < 15 then list[#list + 1] = name .. ":" .. h.unfit end
+  end
+  return list
+end
+
 local function resupply_due(obs)
+  -- Not fit to pull: out to mend and buy at once, once a run (Thrall,
+  -- 2026-12-24); said with who and what.
+  local unfit = unfit_ones(obs)
+  if #unfit > 0 and not memory.resupply and memory.resupplied_unfit ~= memory.run.n and not obs.in_combat then
+    memory.resupply, memory.resupplied_unfit, memory.shop = true, memory.run.n, nil
+    memory.resupply_why = "out to mend and buy: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken)"
+    say(obs, memory.resupply_why)
+    return true
+  end
   local dry = dry_ones(obs)
   if #dry == 0 then memory.dry_for = nil return false end
   count("dry_ticks")
@@ -3075,6 +3097,7 @@ local function resupply_due(obs)
   memory.dry_for = (memory.dry_for or 0) + 1
   if memory.dry_for < 240 then return false end
   memory.resupply, memory.resupplied, memory.shop, memory.dry_for = true, memory.run.n, nil, nil
+  memory.resupply_why = "out to buy water"
   say(obs, "out to buy water: " .. table.concat(dry, ", ") .. " dry, no mage along")
   return true
 end
@@ -3243,7 +3266,21 @@ local function clear(obs, foes, goal)
   if obs.map == here.map and not goal then resupply_due(obs) end
   if memory.resupply and obs.map == here.map then
     set_phase(obs, "walk")
-    return through(obs, here.exit, here.stops[1], "out to buy water")
+    return through(obs, here.exit, here.stops[1], type(memory.resupply_why) == "string" and string.match(memory.resupply_why, "^[^:]+") or "out to buy water")
+  end
+  -- Still not fit after going out for it this run: no pull; we wait, said
+  -- every two minutes. A fight that comes to us is still fought.
+  if obs.map == here.map and not goal and memory.resupplied_unfit == memory.run.n then
+    local unfit = unfit_ones(obs)
+    if #unfit > 0 then
+      memory.waited = obs.tick
+      if type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 480 or obs.tick < memory.unfit_said then
+        memory.unfit_said = obs.tick
+        say(obs, "not pulling: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); waiting")
+      end
+      set_phase(obs, "ready")
+      return combat.upkeep(obs)
+    end
   end
   if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
      busy(obs, "loot", camp.loot(obs)) or
@@ -4323,7 +4360,7 @@ function decide(obs)
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
                             (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
                            class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
-             " " .. tostring(math.floor(obs.money or 0)))
+             " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs))
   end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
@@ -4439,7 +4476,8 @@ function on_message(peer, text)
       if memory.short_fight then count("short_rest_deaths") end
     end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
-                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1" }
+                           close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
+                           unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end

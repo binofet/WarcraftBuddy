@@ -520,6 +520,21 @@ local function ammo_left(obs, sub)
   return n
 end
 
+-- Not fit to pull: a ranged weapon worn with no ammunition for it ("a"), or
+-- a worn piece broken (durability 0: it gives nothing, "b"). "-" when fit.
+-- dgh BFD 2026-12-24 08:48: Ragsyn with no arrows and the gear unmended
+-- since the 06:53 spirit healer, and the party pulled on and wiped (Thrall:
+-- no pull while the hunter has no ammunition or any worn piece is broken).
+function M.unfit(obs)
+  local s = ""
+  local sub = ammo_kind(obs)
+  if sub and ammo_left(obs, sub) == 0 then s = s .. "a" end
+  for _, item in ipairs(holdings(obs)) do
+    if item.worn and (item.max_durability or 0) > 0 and (item.durability or 1) <= 0 then s = s .. "b" break end
+  end
+  return s == "" and "-" or s
+end
+
 -- Mana potions, best first by the level each asks for, bought for the
 -- party's healer (M.potions: how many to carry, set by the party). dga's
 -- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";
