@@ -2645,7 +2645,7 @@ local function disarm(obs, foes)
   end
   local before = false
   if not on and l and l.phase ~= "fight" and l.phase ~= "pull" then
-    for _, s in ipairs(here.stops) do before = before or s.march and s.device and near(obs, s.march, 40) end
+    for _, s in ipairs(here.stops) do before = before or s.march and s.device and near(obs, s.march, 75) end      -- as far as the ramp, where the first one stands
   end
   if not (on or before) then return false end
   if not hidden then

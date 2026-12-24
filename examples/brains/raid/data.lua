@@ -170,7 +170,9 @@ M.instances = {
     outside = { map = -1, door = { x = 0, y = 0, z = 0 }, meet = { x = 0, y = 0, z = 0 } },
     arrive = { x = -7640.0, y = -1080.0, z = 408.7 },
     -- Set down here instead once the way up is clear: each gathers at the nearer of the two.
-    arrive_too = { x = -7578.0, y = -920.0, z = 428.6 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
+    -- Fifty yards behind the ramp, round the corner: a Hatcher walks down to its
+    -- top, and four times it found us there drinking (00:50, 01:07, 01:29, 01:31).
+    arrive_too = { x = -7540.0, y = -953.0, z = 428.2 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
     stops = {
       -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
       -- while mages, warriors and dragonkin come in from eight places; then he.
@@ -211,10 +213,10 @@ M.instances = {
         -- it in each of three tries. They come after it.
         blades = 22 },
       -- A place on the way: the two packs on the ramp are fought before the hall of whelps and devices.
-      { boss = -2, name = "the top of the ramp", x = -7578.0, y = -920.0, z = 428.6 },
+      { boss = -2, name = "the top of the ramp", x = -7540.0, y = -953.0, z = 428.2 },
       -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
       -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
-      { boss = 12017, name = "Broodlord Lashlayer", x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7578.0, y = -920.0, z = 428.6, near = 50,
+      { boss = 12017, name = "Broodlord Lashlayer", x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
           -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.

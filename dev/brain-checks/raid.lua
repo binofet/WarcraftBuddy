@@ -1440,7 +1440,7 @@ do
     decide(look(tick, 1, { map = 469, x = -7550, y = -900, z = 428 }))
   end
   local m = done("move")
-  expect(m and math.abs(m[1] + 7578) < 12 and math.abs(m[2] + 920) < 12, "set down on the ramp, they gather there", m and m[1])
+  expect(m and math.abs(m[1] + 7540) < 12 and math.abs(m[2] + 953) < 12, "set down on the ramp, they gather behind it", m and m[1])
   -- And stay there when their leader answers one that came: what stands in the hall is left alone.
   local went = 0
   local approach = wb.approach
