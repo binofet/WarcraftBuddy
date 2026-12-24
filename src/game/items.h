@@ -20,6 +20,8 @@ struct HeldItem {
 struct Holdings {
   std::vector<HeldItem> items;
   uint32_t free_slots = 0;   // Empty backpack and bag slots.
+  bool has_free = false;     // The first of them, for a split: bag and slot as in HeldItem.
+  uint8_t free_bag = 255, free_slot = 0;
   const HeldItem* find(uint64_t guid) const;
   const HeldItem* first_of(uint32_t entry) const;  // Unworn first.
   uint32_t count_of(uint32_t entry) const;

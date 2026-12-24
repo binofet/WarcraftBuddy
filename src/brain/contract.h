@@ -311,6 +311,7 @@ enum ActionKind : uint8_t {
   kAuctionCancel = 53, // spell: auction id, one of ours
   kStandState = 70,    // spell: 0 stand, 1 sit. The server stands us again when we move.
   kSwimTo = 90,        // x, y, z: straight through water to a point in it
+  kSplitItem = 91, // guid: a stack we hold; param: how many to move into an empty bag slot as a new stack.
   kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
   kActionKinds = 58
 };

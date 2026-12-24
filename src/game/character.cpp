@@ -2247,6 +2247,18 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       }
       return refused("no such item held");
     }
+    case brain::kSplitItem: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Holdings held = holdings(world_, self_.guid);
+      const HeldItem* h = held.find(a.guid);
+      if (!h) return refused("no such item held");
+      if (a.param < 1 || a.param >= static_cast<float>(h->count)) return refused("count must be less than the stack");
+      if (!held.has_free) return refused("no empty bag slot");
+      Writer w(8);
+      w.u8(h->bag).u8(h->slot).u8(held.free_bag).u8(held.free_slot).u32(static_cast<uint32_t>(a.param));
+      conn_->send(op::CMSG_SPLIT_ITEM, w);
+      return 1;
+    }
     case brain::kDropQuest: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       const Entity* me = world_.find(self_.guid);
@@ -3293,6 +3305,16 @@ std::string Character::ctl(std::string_view command) {
     uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
     if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
     return book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
+  }
+  if (verb == "split") {     // split <item guid> <count>: move part of a stack into an empty bag slot.
+    brain::Action act{};
+    act.kind = brain::kSplitItem;
+    std::string text(rest);
+    act.guid = strtoull(text.c_str(), nullptr, 16);
+    size_t space = text.find(' ');
+    act.param = space == std::string::npos ? 0 : static_cast<float>(atof(text.c_str() + space));
+    std::string why;
+    return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
   }
   if (verb == "destroy") {   // destroy <item guid> [count]: throw an item away for good.
     brain::Action act{};
