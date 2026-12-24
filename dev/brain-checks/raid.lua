@@ -2732,8 +2732,18 @@ do
   here_she.hostile = false
   by_gong(701, 760)
   expect(memory.stop == at, "she has come: not passed by", memory.stop)
+  local walked, move = 0, wb.move_to
+  wb.move_to = function(...) walked = walked + 1 return move(...) end
+  here_she.distance = 47
+  for tick = 761, 780 do
+    memory.now = tick / 4
+    for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x + 50, stop.y, stop.z, m.name)) end
+    decide(look(tick, 1, { map = 309, x = stop.x + 47, y = stop.y, z = stop.z, units = { here_she } }))
+  end
+  wb.move_to = move
+  expect(walked > 0, "seen from farther off she is walked up to", walked)
   here_she = nil
-  by_gong(761, 1400)
+  by_gong(781, 1400)
   expect(memory.stop > at, "with nobody there it goes on", memory.stop)
 end
 
@@ -3130,5 +3140,14 @@ do
   expect(string.find(dressed("Vendan", 1, {}), "^cape14") and not string.find(dressed("Vendan", 1, {}), "core"), "no fire: the cape", dressed("Vendan", 1, {}))
   expect(string.find(dressed("Vendan", 1, was), "core10"), "fire: the core", dressed("Vendan", 1, was))
   expect(dressed("Maltok", 8, {}) == "", "a mage: nothing", dressed("Maltok", 8, {}))
+end
+-- A tank beside a Gurubashi Berserker as it dies says so once, and that it is rooted.
+do
+  follower("Vendan", 1, {})
+  local it = foe(4, "0000000000000001", 60000, 11352)
+  auras["0000000000000001"] = { { spell = 16508, name = "Intimidating Roar", harmful = true } }
+  for tick = 1, 30 do memory.now = tick / 4 it.dead = tick > 20 order("fight", it.guid) decide(look(tick, 1, { rooted = tick > 20, units = { it } })) end
+  local _, n = string.gsub(table.concat(said, "|"), "died beside me, it was on me; rooted=true, on me: 16508 Intimidating Roar", "")
+  expect(n == 1, "the tank says how it stands as the Berserker dies", n)
 end
 if bad > 0 then error("failed: " .. bad) end

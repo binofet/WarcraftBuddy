@@ -120,6 +120,9 @@ M.leave = { [11672] = true }
 -- These burst as they die (Firesworn): one at a time, no rain on them all.
 M.apart = { [12099] = true }
 
+-- These left a tank rooted as they died (Gurubashi Berserker): said in the log.
+M.binds = { [11352] = true }
+
 -- Fire does nothing to these (Flame Imp, Firesworn).
 M.fireproof = { [12143] = true, [11669] = true, [12099] = true }
 
