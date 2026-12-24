@@ -587,7 +587,7 @@ M.potion_count = potions
 -- none, or have a level to train; else nil.
 function M.purse_keep(obs)
   local want = type(M.potions) == "number" and M.potions or 0
-  if want > 0 and obs.power_type == 0 and potions(obs) < 1 then return 5000 end
+  if want > 0 and obs.power_type == 0 and potions(obs) < want then return 5000 end
   if M.untrained and M.untrained(obs) then return 5000 end
   return nil
 end
@@ -613,11 +613,14 @@ function M.short(obs)
   if sub and (obs.money or 0) > 300 and ammo_left(obs, sub) < 1000 then   -- a run takes up to about 650
     list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 2000 }
   end
-  -- Below one, up to M.potions; only with a purse that bears it (a potion costs a few silver).
+  -- Below M.potions, up to it; only with a purse that bears it (a potion
+  -- costs a few silver). Below one was too late: Degmir set out for
+  -- Gnomeregan with three minor ones (Thrall, 2026-12-24 14:30: under five
+  -- usable, the potion stop).
   local want = type(M.potions) == "number" and M.potions or 0
   -- A healer's potions are a need of their own, not behind training (Thrall,
   -- 2026-12-24: Degmir with none since 01:49, a trainer in reach first).
-  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 then
+  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < want then
     list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
   return list
