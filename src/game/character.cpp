@@ -1548,6 +1548,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       }
       return false;
     }
+    if (verb == 5) {                     // Copper we add to our side: a price paid or a tip.
+      if (trade_stage_ != 3 || arg > 0xffffffffull) return false;
+      Writer w(4);
+      w.u32(static_cast<uint32_t>(arg));
+      if (!conn_->send(op::CMSG_SET_TRADE_GOLD, w)) return false;
+      trade_we_ = false;
+      return true;
+    }
     if (verb == 3) {
       if (trade_stage_ != 3) return false;
       Writer w(4);
