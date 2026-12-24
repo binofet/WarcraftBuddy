@@ -82,6 +82,7 @@ check "artisan: gathering, switched off, within skill, safe, experience kept" "$
 check "artisan: brews, buys vials, trains, sells greys only, goes for what is lacking" "$here/artisan_work.lua"
 check "artisan: hunts grey creatures for cloth and hides, learns and sews bags" "$here/artisan_hunt.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
+check "gold back: out to a partner and home again, once each, whatever answer is lost" "$here/gold_back.lua"
 check "rally: a call for help, offers, the nearest chosen, caps" "$here/rally.lua"
 check "skip: a battleground left alone for a while, a match under way played out" "$here/skip.lua"
 check "casters on the run: one press out of a root or slow, nothing behind us" "$here/escape_casters.lua"

@@ -113,12 +113,13 @@ bag[1].count = 0
 work.craft(look(), s)
 expect(casts[2] == 3757, "with the bolts, the bag", casts[2])
 
--- One whose mail was opened by mistake: the gold is not spent on lessons or a knife, and nothing is sold.
-work.MAILED.sewer = { copper = 249950 }
-s.job, s.later, recipes, bag, learned, bought = nil, {}, {}, { { guid = "g", entry = 1, quality = 0, sell_price = 5, count = 1 } }, {}, {}
+-- One who holds gold that goes back: it buys no lesson and no knife.
+local list = include("mailed").LIST
+list.sewer, memory.mailed = { copper = 249950, with = "nobody" }, nil
+s.job, s.later, recipes, bag, learned, bought = nil, {}, {}, {}, {}, {}
 skills = { { id = 197, value = 150, max = 225 }, { id = 393, value = 75, max = 150 } }
 for _ = 1, 40 do work.town(look({ { guid = "n", entry = 11, distance = 3, x = 3, y = 0, z = 0 }, { guid = "v", entry = 12, distance = 3, x = 3, y = 0, z = 0 } }, { free_slots = 3 }), s) end
-expect(#learned == 0 and #bought == 0 and not s.job, "mailed gold buys no lesson and no knife, and nothing is sold", s.job and s.job.kind)
-work.MAILED.sewer = nil
+expect(#learned == 0 and #bought == 0 and not s.job, "gold that goes back buys no lesson and no knife", s.job and s.job.kind)
+list.sewer = nil
 
 if bad > 0 then error(bad .. " wrong") end

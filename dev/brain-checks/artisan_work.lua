@@ -205,28 +205,13 @@ do
   recipes, spawns, skills = was, {}, {}
 end
 
--- What came out of the mail by mistake is kept: not brewed with, not spent, nothing sold.
+-- Gold that goes back to its mailbox is not spent, not even on a tool.
 do
-  local work = include("artisan_work")
-  local s = { made = {}, failed = {}, later = {}, stat = {} }
-  local function look(t) return { tick = t, money = 1212800 + 40000, free_slots = 1, x = 0, y = 0, z = 0, map = 0, units = {}, time = t / 4 } end
-  wb.mounted = function() return false end
-  work.MAILED.brewer = { copper = 1212800, [785] = 20 }
-  recipes = { { spell = 3173, name = "Lesser Mana Potion", makes = 3385, reagents = { { item = 785, count = 1 } } } }
-  casts, bag = {}, { { guid = "m", entry = 785, count = 20 }, { guid = "g", entry = 1, quality = 0, sell_price = 5, count = 1 } }
-  work.craft(look(90001), s)
-  expect(#casts == 0, "mailed herbs are not brewed with", #casts)
-  bag = { { guid = "m", entry = 785, count = 21 }, bag[2] }
-  work.craft(look(90011), s)
-  expect(#casts == 1, "one more than those is", #casts)
-  s.brew = nil
-  expect(work.floor() == 1262800 and work.floor(true) == 1212800, "mailed gold is not spent, not even on a tool", work.floor(true))
-  skills = {}
-  work.town(look(90020), s)
-  expect(not s.job, "and nothing is sold, bags full or not", s.job and s.job.kind)
-  work.MAILED.brewer = nil
-  work.town(look(90040), s)
-  expect(s.job and s.job.kind == "sell", "anybody else sells greys as before", s.job and s.job.kind)
+  local work, list = include("artisan_work"), include("mailed").LIST
+  list.brewer, memory.mailed = { copper = 1212800, with = "nobody" }, nil
+  expect(work.floor() == 1262800 and work.floor(true) == 1212800, "gold that is not ours is not spent, not even on a tool", work.floor(true))
+  list.brewer, memory.mailed = nil, nil
+  expect(work.floor() == 50000, "anybody else keeps five gold", work.floor())
 end
 
 if bad > 0 then error(bad .. " wrong") end
