@@ -2564,8 +2564,8 @@ expect(not done("release"), "the dead wait while the raid stands")
 for tick = 101, 120 do memory.now = tick / 4 order("wipe", "none") decide(look(tick, 3, { dead = true, health = 0 })) end
 expect(done("release"), "and release when all is lost")
 follower("Malbel", 3)
-on_invite("Vendan")
-expect(done("decline") and not done("accept"), "only the leader's invitation is taken")
+on_invite("Stranger")
+expect(done("decline") and not done("accept"), "a stranger's invitation is not taken")
 
 -- Two raids out of one: each knows its own people and its own leader.
 follower("Tibmir", 5)
@@ -2632,6 +2632,38 @@ for _, mixed in ipairs({ false, true }) do
   if mixed then expect(memory.raid == nil and data.leader == "maldan", "with both halves in it, it is the forty", data.leader)
   else expect(memory.raid == "second" and data.leader == "tibdan" and not done("leave"), "a new login knows its half and stays", data.leader) end
 end
+-- Only the one who leads the group can invite: our leader asks that one.
+for _, case in ipairs({ "g1", "me" }) do
+  start("Tibdan", 1)
+  on_input("raid second")
+  members = { { guid = "g1", name = "Hoxmir" } }
+  for i, n in ipairs({ "Sevdan", "Nordan", "Tibmir", "Tibtok" }) do members[i + 1] = { guid = "h" .. i, name = n } end
+  local was, tell, asked = wb.roster, wb.tell, nil
+  wb.tell = function(n, t) if string.sub(t, 1, 3) == "ri " then asked = n .. " " .. t end return true end
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("hoxdan", "rh 0 -11916 -1219 92 100 100 0 0 g9 100")
+    local o = look(tick, 1, { map = 309, x = -11916, y = -1240, z = 92.5 })
+    wb.roster = function() return { raid = true, in_group = true, leader = case == "me" and o.guid or case } end
+    decide(o)
+  end
+  if case == "me" then expect(done("invite"), "the leader of the group invites", asked)
+  else expect(asked == "hoxmir ri hoxdan" and not done("invite"), "one who does not lead the group asks the one who does", asked) end
+  wb.roster, wb.tell = was, tell
+end
+follower("Hoxmir", 2)
+on_input("raid second")
+did = {} on_message("tibdan", "ri hoxdan")
+expect(done("invite"), "asked by our leader it invites")
+did = {} on_message("malmir", "ri hoxdan")
+expect(not done("invite"), "and by nobody else")
+follower("Hoxdan", 1)
+on_input("raid second")
+did = {} on_invite("Hoxmir")
+expect(done("accept"), "an invitation of any of our own is taken")
+did = {} on_invite("Malmir")
+expect(done("decline"), "one of the other half is not")
 start("Hoxdan", 1)
 do
   on_input("raid second")

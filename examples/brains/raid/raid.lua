@@ -364,6 +364,18 @@ end
 
 -- One invitation a second, each name again after fifteen. A raid as soon as
 -- there is a second member, since a party takes no sixth.
+-- The server takes an invitation only from the one who leads the group, and that need
+-- not be our leader (Hoxmir, not Tibdan, 24 Dec 13:12: a tank stood outside). Who, then?
+-- Nil when it is we, or nobody can say.
+local function head(obs)
+  local r = rawget(wb, "roster") and wb.roster() or {}
+  if not r.in_group or not r.leader or r.leader == obs.guid then return nil end
+  for name, guid in pairs(grouped()) do if guid == r.leader and data.role[name] then return name end end
+end
+local function call_in(obs, name)
+  local by = head(obs)
+  if by then wb.tell(by, "ri " .. name) else wb.invite(proper(name)) end
+end
 local function form(obs)
   if obs.tick % 4 ~= 0 then return end
   local have, n = grouped(), 0
@@ -376,12 +388,12 @@ local function form(obs)
     if n >= 4 then return end   -- a party takes no sixth: the raid first
   end
   memory.asked = memory.asked or {}
-  if memory.guest and raid and not have[memory.guest] and obs.tick % 60 == 0 then wb.invite(proper(memory.guest)) return end
+  if memory.guest and raid and not have[memory.guest] and obs.tick % 60 == 0 then call_in(obs, memory.guest) return end
   for _, h in ipairs(present(obs)) do
     local at = memory.asked[h.name]
     if not have[h.name] and not (at and obs.tick >= at and obs.tick - at < 60) then
       memory.asked[h.name] = obs.tick
-      wb.invite(proper(h.name))
+      call_in(obs, h.name)
       return
     end
   end
@@ -3882,6 +3894,7 @@ function on_message(peer, text)
     local was = memory.heard[peer]
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(w[2]), x = tonumber(w[3]), y = tonumber(w[4]), z = tonumber(w[5]), hp = tonumber(w[6]),
                            mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), counted = was and was.counted }
+  elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
   elseif w[1] == "rg" and leading then
     for _, s in ipairs(here.stops) do
@@ -3903,7 +3916,7 @@ function on_message(peer, text)
 end
 
 function on_invite(name)
-  if string.lower(name) == data.leader and not memory.resting then return wb.accept_invite() end
+  if data.role[string.lower(name)] and not memory.resting then return wb.accept_invite() end
   wb.log(string.format("RAID %.1f invitation from %s declined: %s", memory.now or 0, name,
                        memory.resting and "told to rest (say go)" or "our leader is " .. tostring(data.leader)))
   wb.decline_invite()
