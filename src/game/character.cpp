@@ -470,6 +470,29 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_NAME_QUERY_RESPONSE: return on_name_query(body);
     case op::MSG_MOVE_TELEPORT_ACK: return on_teleport_ack(body);
     case op::SMSG_NEW_WORLD: return on_new_world(body);
+    // Why a portal did not take us: without these the brain walks into the door for ever (Zul'Gurub, 24 Dec).
+    case op::SMSG_TRANSFER_ABORTED: {
+      if (body.size() < 5) return;
+      uint32_t map = body[0] | body[1] << 8 | body[2] << 16 | uint32_t(body[3]) << 24;
+      static const char* const kWhy[] = {"none",           "error",          "instance full",      "not found",
+                                         "too many instances this hour", "?", "a boss fight is under way inside",
+                                         "expansion too low", "difficulty not available", "see the server's message",
+                                         "too many realm instances", "needs a group"};
+      WB_INFO(name(), "transfer to map %u refused: %s (%u)", map, body[4] < 12 ? kWhy[body[4]] : "other", body[4]);
+      return;
+    }
+    case op::SMSG_INSTANCE_RESET:
+      if (body.size() >= 4) WB_INFO(name(), "instance reset: map %u", body[0] | body[1] << 8 | body[2] << 16 | uint32_t(body[3]) << 24);
+      return;
+    case op::SMSG_INSTANCE_RESET_FAILED:
+      if (body.size() >= 8) WB_INFO(name(), "instance not reset: map %u, reason %u", body[4] | body[5] << 8 | body[6] << 16 | uint32_t(body[7]) << 24, body[0]);
+      return;
+    case op::SMSG_RAID_GROUP_ONLY:
+      if (body.size() >= 8) WB_INFO(name(), "raid instance: homebound in %u ms, code %u", body[0] | body[1] << 8 | body[2] << 16 | uint32_t(body[3]) << 24, body[4]);
+      return;
+    case op::SMSG_AREA_TRIGGER_MESSAGE:
+      if (body.size() > 4) WB_INFO(name(), "door: %.*s", int(std::min<size_t>(body.size() - 4, 160)), reinterpret_cast<const char*>(body.data()) + 4);
+      return;
     case op::SMSG_CHAR_CREATE: {
       if (!creating_ || create_phase_ != CreatePhase::sent || body.size() != 1) return;
       if (body[0] != kCharCreateSuccess)
@@ -2945,6 +2968,14 @@ bool Character::group_op(int op, std::string_view name, uint32_t a, uint32_t b) 
     w.u32(a).u64(master).u32(b);
     return conn_->send(op::CMSG_LOOT_METHOD, w);
   }
+  if (op == 4) {
+    for (const PartyMember& m : party_.members) {
+      if (m.name != name) continue;
+      Writer w(8);
+      w.u64(m.guid);
+      return conn_->send(op::CMSG_GROUP_SET_LEADER, w);
+    }
+  }
   return false;
 }
 
@@ -3321,6 +3352,12 @@ std::string Character::ctl(std::string_view command) {
     act.param = space == std::string::npos ? 0 : static_cast<float>(atof(text.c_str() + space));
     std::string why;
     return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
+  }
+  // The portrait menu's "Reset all instances": the server answers per map, or not at all when there is nothing to reset.
+  if (verb == "reset_instances") {
+    if (!conn_) return "not sent: no connection\n";
+    conn_->send(op::CMSG_RESET_INSTANCES);
+    return "sent\n";
   }
   if (verb == "destroy") {   // destroy <item guid> [count]: throw an item away for good.
     brain::Action act{};
@@ -3845,6 +3882,7 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "invite") return rest.empty() ? "usage: invite <name>\n" : sent(invite(rest));
   if (verb == "raid") return sent(group_op(1, {}, 0, 0));
+  if (verb == "promote") return rest.empty() ? "usage: promote <name>\n" : sent(group_op(4, rest, 0, 0));
   if (verb == "accept" || verb == "decline" || verb == "leave") {
     brain::Action action{};
     action.kind = verb == "accept" ? brain::kAcceptInvite : verb == "decline" ? brain::kDeclineInvite : brain::kLeaveParty;
