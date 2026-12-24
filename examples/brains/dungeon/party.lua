@@ -304,6 +304,39 @@ end
 
 -- ------------------------------------------------------------------ dead
 
+-- The healer's word to release: one dead on another map from ours for four
+-- minutes is one we cannot come to and raise (dgh SFK 22:45-22:50: the
+-- priest sent out by a trigger onto the wall above the door, the tank dead
+-- inside). The leader's word is the same when it lives and the healer
+-- does not.
+local function release_word(obs)
+  if not party then return end
+  local speaker = role_of(obs) == "healer" and raise.can(obs.class)
+  if not speaker and leading then
+    speaker = true
+    for _, h in pairs(memory.heard or {}) do
+      if type(h) == "table" and h.role == "healer" and not h.dead then speaker = false end
+    end
+  end
+  if not speaker then return end
+  local apart = type(memory.apart) == "table" and memory.apart or {}
+  memory.apart = apart
+  for peer, h in pairs(memory.heard or {}) do
+    if type(h) == "table" and h.dead and h.map and h.map ~= obs.map then
+      local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
+      apart[peer] = a
+      if obs.tick < a.since then a.since = obs.tick end
+      if obs.tick - a.since > 960 and not a.told then
+        a.told = true
+        wb.tell(peer, "release")
+        say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
+      end
+    else
+      apart[peer] = nil
+    end
+  end
+end
+
 local function recover(obs)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
@@ -340,8 +373,17 @@ local function recover(obs)
       if m.online ~= false and not m.dead and not (h and h.dead) and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
     end
     if fighting then memory.died.quiet = nil else memory.died.quiet = memory.died.quiet or obs.tick end
-    if raiser and obs.tick - (memory.died.quiet or obs.tick) < 480 and waited < 960 then return end
-    if (not fighting and waited > 12) or waited > 240 then wb.release() end
+    -- Owner's rule: no release while a living raiser can bring us back,
+    -- unless the healer or the leader says so (dgh SFK 2026-12-23 22:50:
+    -- the tank released after two quiet minutes with the priest alive).
+    if raiser and not memory.died.told then
+      if not memory.died.said then
+        memory.died.said = true
+        say(obs, "dead: waiting to be raised, a raiser lives")
+      end
+      return
+    end
+    if (not fighting and waited > 12) or waited > 240 or memory.died.told then wb.release() end
     return
   end
   -- The way to the body ends short (Blackrock Depths, 22:55: the ground maps
@@ -3236,6 +3278,7 @@ function decide(obs)
     broadcast(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
+  release_word(obs)
   -- Between dying and being a ghost we look alive for a moment: be sure first.
   if memory.died then
     memory.died.alive = (memory.died.alive or 0) + 1
@@ -3268,6 +3311,12 @@ function on_message(peer, text)
   end
   local words = {}
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
+  if words[1] == "release" and party and (peer == party[1] or peer == party.healer or
+     type(memory.heard[peer]) == "table" and memory.heard[peer].role == "healer") then
+    if type(memory.died) == "table" then memory.died.told = peer end
+    wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
+    return
+  end
   if words[1] == "hi" then
     local before = memory.heard[peer]
     if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then
