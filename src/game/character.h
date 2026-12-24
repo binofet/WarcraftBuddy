@@ -291,7 +291,7 @@ class Character : public ActionSink {
   void on_pet_spells(ByteView body);
   uint64_t route_ticket_ = 0, routes_late_ = 0;
   // The server's mirror timers (0 fatigue, 1 breath, 2 fire): the value in ms when it was last told to us,
-  // its maximum, its rate in ms per second (negative while it runs down), and whether it is held.
+  // its maximum, its rate per millisecond (-1 while it runs down), and whether it is held.
   struct MirrorTimer { bool on = false; int32_t value = 0, max = 0, rate = 0; bool paused = false; uint64_t at_ms = 0; };
   MirrorTimer mirror_[3];
   bool mirror_now(int type, float* left_s, float* max_s) const;

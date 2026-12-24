@@ -849,7 +849,9 @@ bool Character::mirror_now(int type, float* left_s, float* max_s) const {
   if (type < 0 || type > 2 || !mirror_[type].on) return false;
   const MirrorTimer& m = mirror_[type];
   double value = m.value;
-  if (!m.paused) value += double(m.rate) * double(Loop::clock_ms() - m.at_ms) / 1000.0;
+  // The rate is per millisecond: -1 while it runs down (a millisecond of air each millisecond), +10 while it
+  // fills again at the surface. Read as per second it stood at full for three minutes and four drowned.
+  if (!m.paused) value += double(m.rate) * double(Loop::clock_ms() - m.at_ms);
   value = std::max(0.0, std::min(value, double(m.max)));
   *left_s = float(value / 1000.0), *max_s = float(m.max / 1000.0);
   return true;
