@@ -945,12 +945,13 @@ end
 -- we are inside, one who is still far from the door is not waited for; they
 -- come in when they get there, and are waited for from then on. The dead
 -- run back quickly and are always waited for.
-local function expected(obs, all)
+-- `gather`: everyone heard lately, wherever they are (the run's first pull).
+local function expected(obs, all, gather)
   local list = {}
   for _, name in ipairs(party) do
     local h = memory.heard[name]
-    if name ~= me and h and obs.time - h.time < 15 and (h.map == here.map or h.map == here.outside.map) and
-       (all or h.close or h.dead or obs.map ~= here.map) then
+    if name ~= me and h and obs.time - h.time < 15 and
+       (gather or (h.map == here.map or h.map == here.outside.map) and (all or h.close or h.dead or obs.map ~= here.map)) then
       list[#list + 1] = name
     end
   end
@@ -1035,12 +1036,39 @@ local function unready(obs, yards, all, big)
   local crowd = full and not big and full_why(obs) == "crowd"
   memory.rest_cut = nil
   if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
-  for _, name in ipairs(expected(obs)) do
+  -- The run's first pull waits for everyone in the party who is heard, on
+  -- whatever map: one who is neither inside nor near the door is otherwise not
+  -- waited for (dgh, SFK 2026-12-23 17:44: the four stood outside, bound for
+  -- another instance after a restart; Ragdan started "with 5", pulled alone
+  -- and died). After three minutes one who has not come is left behind, said
+  -- once, when the healer and two more stand here; never the tank alone.
+  local r = memory.run
+  local gather = obs.map == here.map and type(r) == "table" and (r.pulls or 0) == 0 and r.at ~= nil
+  for _, name in ipairs(expected(obs, nil, gather)) do
     local m, h = member(obs, name), memory.heard[name]
     -- On the last stretch to the door one who is still far behind is not waited for.
     local behind = not all and obs.map ~= here.map and (not m or h.map ~= obs.map or (m.distance or 999) > 250)
     -- A full party (a guest who left is still in it) cannot take them: not waited for.
     if not m and #obs.party >= 4 then behind = true end
+    if gather and not behind and not (h.close or h.dead) then
+      if type(r.gather) ~= "number" then r.gather = obs.time end
+      if obs.time - r.gather > 180 then
+        local healer, others = false, 0
+        for peer, p in pairs(memory.heard) do
+          if p.map == obs.map and not p.dead and obs.time - p.time < 15 and member(obs, peer) then
+            if p.role == "healer" then healer = true else others = others + 1 end
+          end
+        end
+        if healer and others >= 2 then
+          behind = true
+          if type(r.left) ~= "table" then r.left = {} end
+          if not r.left[name] then
+            r.left[name] = true
+            say(obs, string.format("first pull without %s: not here after three minutes", name))
+          end
+        end
+      end
+    end
     if not behind then
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
