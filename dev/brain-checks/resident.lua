@@ -199,4 +199,31 @@ do
   wb.services, wb.creature = real_services, real_creature
 end
 
+-- Our own call says run while answering another's (Tarbel, 16:24): the answer is
+-- dropped, the tick is not the answer's, and which step took it is logged (Thrall, 23 Dec).
+do
+  local said, real_log, real_tell, real_kept, real_keep = {}, wb.log, wb.tell, wb.kept, wb.keep
+  local box = {}
+  wb.log = function(t) said[#said + 1] = t end
+  wb.tell = function() return true end
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local o = at(9100, -857, -560)
+  memory.rally = { n = 1, offers = {}, said = {}, stat = { calls = 1, answered = 1, arrived = 0, lived = 0, offered = 0 },
+                   call = { id = "Sordan:1", sent = 9090, need = 2, offers = {}, chosen = {}, picking = false, arrived = 0, foes = 1, total = 30, plan = "run" }, run = { map = 0, x = INN.x, y = INN.y, z = INN.z, name = "Innkeeper Anderson" },
+                   answer = { id = "muggor:3", peer = "muggor", map = 0, x = -700, y = -500, at = 9080 } }
+  decide(o)
+  local line
+  for _, t in ipairs(said) do if t:find("our run call Sordan:1: the tick went to", 1, true) then line = t end end
+  expect(memory.rally.answer == nil and not memory.rally.defending, "own run call while answering another's: the answer is dropped", tostring(memory.rally.answer))
+  expect(line ~= nil and not line:find("answering", 1, true), "and the step that took the tick is logged, not the answer", line)
+  local n = #said
+  decide(o)
+  local again = 0
+  for k = n + 1, #said do if said[k]:find("our run call", 1, true) then again = again + 1 end end
+  expect(again == 0, "the same step again says nothing", again)
+  memory.rally = nil
+  wb.log, wb.tell, wb.kept, wb.keep = real_log, real_tell, real_kept, real_keep
+end
+
 if bad > 0 then error(bad .. " wrong") end
