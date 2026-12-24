@@ -801,13 +801,30 @@ end
 -- nearest; Brill has trainers). One trip per two levels; a failed one not
 -- again for an hour; forty minutes at most. Back by the usual rules after.
 local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
+-- A trip given up at once ("cannot get there" within two minutes) is no trip:
+-- that trainer is passed for an hour and the next nearest tried, up to three
+-- an hour. Of the residents' first 22 trips, 12 ended so in 0-1 min, mostly
+-- Ironforge's from Hillsbrad, and each held trips for an hour and two levels.
+local TRIP_QUICK, TRIP_QUICKS = 480, 3
 local BATTLEGROUND = { [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }
 M.trip_gate = nil                -- resident.lua may set function(obs) -> false to hold trips
 local function trip_due(obs, m)
+  -- Once: the trips failed before 04:50 on 24 Dec were the client's planner
+  -- refusing any goal past 6 tiles (Thrall, 44ce4e6); their hour's block and
+  -- spent two levels are cleared so they set out again.
+  if m.trip_reset ~= 1 then
+    m.trip_reset = 1
+    if m.trip_failed then m.trip_failed, m.trip_level = nil, nil end
+  end
   if not (m.trained and obs.level >= m.trained + 4 or not m.trained and obs.level >= 10) then return false end
   if obs.money < obs.level * obs.level * 10 then return false end
   if m.trip_level and obs.level < m.trip_level + 2 then return false end
   if m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < TRIP_AGAIN then return false end
+  local quick = 0
+  for _, at in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do
+    if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then quick = quick + 1 end
+  end
+  if quick >= TRIP_QUICKS then return false end
   if obs.dead or obs.ghost or BATTLEGROUND[obs.map] or #(obs.party or {}) > 0 then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- resurrection sickness
   -- A rally call open for us: its "coming" must arrive (Tirion).
@@ -874,6 +891,16 @@ local function finish(obs, job, rest_ticks)
     local mins = (obs.tick - t.at) / 240
     if job.learned_n and job.learned_n > 0 then
       wb.log(string.format("training trip ended: trained %d for %d c, %.0f min; walking back", job.learned_n, job.spent or 0, mins))
+    elseif t.why == "cannot get there" and obs.tick >= t.at and obs.tick - t.at < TRIP_QUICK then
+      local q = {}
+      for _, at in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do
+        if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then q[#q + 1] = at end
+      end
+      q[#q + 1] = obs.tick
+      m.trip_quick, m.trip_level = q, t.level
+      m.cool[job.entry] = obs.tick + TRIP_AGAIN
+      wb.log(string.format("training trip ended: failed (%s), %.0f min; %s", t.why, mins,
+                           #q >= TRIP_QUICKS and "no more trips for an hour" or "the next nearest, not this one for an hour"))
     else
       m.trip_failed = obs.tick
       wb.log(string.format("training trip ended: failed (%s), %.0f min; not again for an hour", t.why or "dropped on the way", mins))
@@ -1330,7 +1357,7 @@ function M.step(obs, keep, reach)
     job = { entry = npc.entry, since = obs.tick, wanted = wanted, name = wb.creature_name(npc.entry) }
     m.job = job
     if trip then
-      job.trip, m.trip_level = { at = obs.tick }, obs.level
+      job.trip, m.trip_level = { at = obs.tick, level = m.trip_level }, obs.level
       wb.log(string.format("training trip set out: %s, %.0f yd, level %d, money %d", job.name or npc.entry, trip, obs.level, obs.money))
     end
     wb.log("errand: " .. table.concat(why, ", ") .. " at " .. (job.name or npc.entry))
