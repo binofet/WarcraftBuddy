@@ -313,12 +313,13 @@ end
 
 -- What one costs: what its reagents cost at a vendor, or would have fetched
 -- there, a seventh on top, and the postage. Never under what a vendor pays.
-function M.price(entry, recipe)
+-- `grows` (by name): what is picked, not bought, whoever else sells it.
+function M.price(entry, recipe, grows)
   local cost = 0
   for _, g in ipairs(recipe.reagents) do
     local f = wb.item(g.item)
     if not f or not f.sell_price then return nil end
-    local sold = wb.sellers and #(wb.sellers(g.item, 1) or {}) > 0
+    local sold = not (grows and grows[wb.item_name and wb.item_name(g.item) or ""]) and wb.sellers and #(wb.sellers(g.item, 1) or {}) > 0
     cost = cost + g.count * (sold and (f.buy_price or 0) or f.sell_price)
   end
   local f = wb.item(entry)
@@ -372,7 +373,7 @@ function M.shop(obs, a)
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
     if r.makes and M.GOODS[r.makes] and (a.made[r.makes] or 0) > 0 then
       local free = math.min(a.made[r.makes], count_of(obs, r.makes) - mailed.count(r.makes)) - promised(s, r.makes)
-      local price = free > 0 and M.price(r.makes, r)
+      local price = free > 0 and M.price(r.makes, r, a.grows)
       if price then
         local lot = nil
         for _, i in ipairs(holdings(obs)) do if i.entry == r.makes and (not lot or i.count < lot) then lot = i.count end end
