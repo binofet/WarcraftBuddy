@@ -1333,6 +1333,19 @@ do
   end
   local m = done("move")
   expect(m and math.abs(m[1] + 7578) < 12 and math.abs(m[2] + 920) < 12, "set down on the ramp, they gather there", m and m[1])
+  -- And stay there when their leader answers one that came: what stands in the hall is left alone.
+  local went = 0
+  local approach = wb.approach
+  rawset(wb, "approach", function(guid) if guid == "whelp" then went = went + 1 end return true end)
+  for tick = 41, 60 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7578 -920 429 whelp -7578 -920 429 -7578 -920 429 m1 none")
+    local whelp = foe(4, "g3", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z, whelp.distance = "whelp", -7622, -938, 437, 45
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -921, z = 430, units = { whelp } }))
+  end
+  expect(went == 0 and not done("attack"), "gathering, none goes up at a whelp in the hall", went)
+  rawset(wb, "approach", approach)
 end
 
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.

@@ -2658,7 +2658,14 @@ function decide(obs)
   end
   -- Gathering, we stay where we gather: raised one by one, each ran up at the
   -- one who had killed us, alone (19:09). What wants us comes.
-  if (leading and memory.phase or memory.orders and memory.orders.phase) == "door" and obs.map == here.map and near(obs, arrival(obs), 25) then
+  -- A fight there does not end the gathering: one whelp answered, and a dozen
+  -- were up in the hall after others (19:37).
+  local word = memory.orders and memory.orders.phase
+  if leading then memory.gathering = not memory.begun or nil
+  elseif word == "door" then memory.gathering = true
+  elseif word ~= "fight" then memory.gathering = nil end
+  raise.reach = memory.gathering and 25 or 45
+  if memory.gathering and obs.map == here.map and near(obs, arrival(obs), 60) then
     local at = arrival(obs)
     for i = #foes, 1, -1 do
       if foes[i].distance > 8 and (foes[i].x - at.x) ^ 2 + (foes[i].y - at.y) ^ 2 > 30 ^ 2 then table.remove(foes, i) end
