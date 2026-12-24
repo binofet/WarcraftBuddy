@@ -51,12 +51,13 @@ end
 
 
 local ROLES = { degmir = "healer", degzan = "damage", degvar = "damage", degbel = "damage" }
-local function stand(ticks, bel_far, old)
+local function stand(ticks, bel_far, old, bel_map, stale)
   base("Degdan")
   memory.phase, memory.stop, memory.since = "ready", 1, -10000
   memory.on_map, memory.arrived = 34, 0
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 4, down = {} }
-  if old then memory.far_since, memory.left_behind = "x", 7 end
+  if old then memory.far_since, memory.left_behind, memory.far_last = "x", 7, "y" end
+  if stale then memory.far_since, memory.far_last = { degbel = 0 }, { degbel = 0 } end
   for tick = 1, ticks do
     local o = obs_of(50000 + tick, "0000000000000300", 1, { in_combat = false, power = 0 })
     for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
@@ -66,7 +67,10 @@ local function stand(ticks, bel_far, old)
                      power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
     end
     memory.now = o.time
-    for name, role in pairs(ROLES) do on_message(name, string.format("hi 34 %s 0 0 %d 1 0 0 - 0", role, name == "degzan" and 1 or 0)) end
+    for name, role in pairs(ROLES) do
+      local map = name == "degbel" and bel_map and bel_map(tick) or 34
+      on_message(name, string.format("hi %d %s 0 0 %d 1 0 0 - 0", map, role, name == "degzan" and 1 or 0))
+    end
     decide(o)
   end
 end
@@ -90,4 +94,13 @@ expect(count_said("out of reach for eight minutes") == 0, "back within reach now
 -- 3. Values of another shape: no error.
 local ok, err = pcall(stand, 100, function() return true end, true)
 expect(ok, "values of another shape: no error", tostring(err))
+-- 4. On another map for good (out of the instance, cut off): waited for, then left behind after eight minutes, said once.
+stand(2600, function() return false end, false, function() return 0 end)
+local elsewhere = 0
+for _, l in ipairs(said) do if string.find(l, "waiting: degbel elsewhere", 1, true) then elsewhere = elsewhere + 1 end end
+expect(elsewhere > 0 and count_said("degbel: out of reach for eight minutes, on another map") == 1,
+       "on another map eight minutes: left behind, said once", table.concat(said, " | "))
+-- 5. An old clock from long ago (no wait since): not left behind at once.
+stand(40, function() return true end, false, nil, true)
+expect(count_said("out of reach for eight minutes") == 0, "an old clock: starts again, not left at once", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

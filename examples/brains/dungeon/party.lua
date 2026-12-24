@@ -1073,6 +1073,38 @@ end
 
 local function boss_near(obs) return full_why(obs) ~= nil end
 
+-- Out of reach (beyond the yards asked, out of sight, or on another map)
+-- eight minutes on end: left behind ten minutes, said once; true while left
+-- behind. Within reach again (`back`), the clock and the leave are cleared.
+-- dgh at the SFK gate, 2026-12-23: Ragsyn on a ledge 21 yards above us with
+-- no way down, 18:45-19:05; Ragsyn and Ragtok out of the instance and cut
+-- off on map 0 from 20:59, the leader "waiting: ragtok elsewhere".
+local function out_long(obs, name, how)
+  if type(memory.far_since) ~= "table" then memory.far_since = {} end
+  if type(memory.left_behind) ~= "table" then memory.left_behind = {} end
+  if type(memory.far_last) ~= "table" then memory.far_last = {} end
+  local since, till, last = memory.far_since[name], memory.left_behind[name], memory.far_last[name]
+  -- Eight minutes on end: a clock not looked at for ten seconds (no wait in
+  -- between) starts again.
+  if type(since) ~= "number" or since > obs.time or type(last) ~= "number" or obs.time - last > 10 then
+    since = obs.time
+    memory.far_since[name] = since
+  end
+  memory.far_last[name] = obs.time
+  if type(till) == "number" and obs.time < till then return true end
+  if obs.time - since > 480 then
+    memory.left_behind[name], memory.far_since[name] = obs.time + 600, nil
+    count("left_behind")
+    say(obs, string.format("%s: out of reach for eight minutes, %s, no way there; going on without them for ten minutes", name, how))
+    return true
+  end
+  return false
+end
+local function back_in_reach(name)
+  if type(memory.far_since) == "table" then memory.far_since[name] = nil end
+  if type(memory.left_behind) == "table" then memory.left_behind[name] = nil end
+end
+
 local function unready(obs, yards, all, big)
   local full = big or boss_near(obs)   -- then rest until there is nothing left to gain
   -- Beside a crowd (no boss, no big pull) only the healer rests to full; the
@@ -1115,33 +1147,17 @@ local function unready(obs, yards, all, big)
         end
       end
     end
+    if not behind and m and h.map ~= obs.map then
+      if out_long(obs, name, "on another map") then behind = true else return name .. " elsewhere" end
+    end
     if not behind then
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
     if m.dead or h.dead then return name .. " dead" end
     if not m.in_view or m.distance > yards then
-      -- Out of reach eight minutes on end, gone to and still not got to: left
-      -- behind ten minutes, said once (dgh at the SFK gate, 2026-12-23
-      -- 18:45-19:05: Ragsyn on a ledge 21 yards above us with no way down, the
-      -- leader going to him every two minutes for twenty). Within reach again,
-      -- waited for as before.
-      if type(memory.far_since) ~= "table" then memory.far_since = {} end
-      if type(memory.left_behind) ~= "table" then memory.left_behind = {} end
-      local since, till = memory.far_since[name], memory.left_behind[name]
-      if type(since) ~= "number" or since > obs.time then since = obs.time memory.far_since[name] = since end
-      if type(till) == "number" and obs.time < till then
-        -- left behind: not waited for
-      elseif obs.time - since > 480 then
-        memory.left_behind[name], memory.far_since[name] = obs.time + 600, nil
-        count("left_behind")
-        say(obs, string.format("%s: out of reach for eight minutes, %.0f yards off, no way there; going on without them for ten minutes",
-                               name, m.distance or -1))
-      else
-        return name .. " far"
-      end
+      if not out_long(obs, name, string.format("%.0f yards off", m.distance or -1)) then return name .. " far" end
     else
-      if type(memory.far_since) == "table" then memory.far_since[name] = nil end
-      if type(memory.left_behind) == "table" then memory.left_behind[name] = nil end
+      back_in_reach(name)
     end
     if m.health < m.max_health * (full and 0.85 or 0.7) then return name .. " hurt" end
     -- The healer's mana is waited for; anyone else's for half a minute per
