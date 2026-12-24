@@ -39,4 +39,46 @@ buffs.paladins = { "paxdan" }
 expect(buffs.lacking(look(3, 2)) == 0, "with nobody here to give Kings it is none")
 buffs.paladins, on = { "hoxmir" }, { 1, 2, 4 }
 expect(buffs.lacking(look(4, 2)) == 0, "with Kings nothing lacks")
+
+-- Refused for want of sight: over to that one, and no farther than it takes.
+do
+  local camp, allies = include("dungeon/camp"), include("raid/allies")
+  local blessed, casts, walks, stops = {}, 0, 0, 0
+  local spell, auras = wb.spell, wb.auras
+  buffs.paladins, on = { "hoxmir" }, { 1, 2 }
+  wb.auras = function(g) return blessed[g] and { { spell = 4 } } or {} end
+  camp.known = function(n) return n == "Greater Blessing of Kings" and 4 or nil end
+  camp.press = function(_, n, g) if n == "Greater Blessing of Kings" and g == "2" then casts = casts + 1 return casts % 2 == 1 end return false end
+  allies.list = function() return { { guid = "2", class = 8, health = 4000, x = 10, y = 0, z = 0, distance = 10 } } end
+  wb.approach = function(g) if g == "2" then walks = walks + 1 end return true end
+  wb.stop = function() stops = stops + 1 end
+  blessed["1"] = true
+  memory = {}
+  local function step(from, to, failed)
+    for tick = from, to do
+      local o = look(tick, 2)
+      if failed then o.presses = { { spell = 4, stage = "failed", reason = failed, age = 0.5 } } end
+      buffs.run(o)
+    end
+  end
+  step(1, 8)
+  expect(casts > 0 and walks == 0, "asked for, and nobody walks", casts .. " " .. walks)
+  step(9, 9 + 12, 97)
+  expect(walks == 0, "nor for another refusal", walks)
+  memory = {}
+  casts = 0
+  step(1, 5)
+  step(6, 20, 47)
+  expect(walks > 0, "out of sight: over to that one", walks)
+  blessed["2"] = true
+  local before = walks
+  step(21, 40)
+  expect(walks == before and stops > 0 and memory.buff_last == nil, "and it ends with the buff", walks - before)
+  blessed["2"] = nil
+  memory = { buff_last = { guid = "2", buff = "Greater Blessing of Kings", tick = 100, blind = true } }
+  camp.press = function() return false end
+  walks = 0
+  step(100, 300)
+  expect(walks > 0 and walks <= 11, "ten seconds at most", walks)
+end
 assert(not bad, "raid_buffs failed")
