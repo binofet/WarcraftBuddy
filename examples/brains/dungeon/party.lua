@@ -272,6 +272,24 @@ local function swim_leg(obs, place)
   return false
 end
 
+-- One dead down in deep water whom the raise could not see: swim to the body
+-- (dgh BFD 2026-12-24 05:46-06:00: Ragdan 8 yards under at -824 -86 -39,
+-- Ragmir's Resurrection refused for want of sight from the ledge above,
+-- again and again). Refused, the raise steps up on foot. True while swimming.
+local function swim_to_hidden(obs)
+  if type(memory.hidden) ~= "table" or type(obs.z) ~= "number" then return false end
+  if type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8 then return obs.moving end
+  for _, p in ipairs(obs.party or {}) do
+    local at = memory.hidden[p.guid]
+    if p.dead and type(at) == "number" and obs.tick >= at and obs.tick - at < 240 and type(p.z) == "number" and
+       math.abs(p.z - obs.z) > 3 and (p.distance or 0) > 5 then
+      memory.swim_at = obs.tick
+      return swim_leg(obs, { x = p.x, y = p.y, z = p.z })
+    end
+  end
+  return false
+end
+
 -- The swim's end, said once: where, and the breath there (for Thrall).
 local function swim_end(obs)
   local w = memory.swim
@@ -3780,6 +3798,7 @@ local function follow(obs, foes, role)
   local together = st and st.map == obs.map
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "down" then   -- the leader is dead: stay where we are, mended, until it is back
+    if swim_to_hidden(obs) then return end
     if raise.run(obs) then return end
     if obs.moving and memory.going then memory.going = nil wb.stop() end
     if not camp.loot(obs) and not camp.consume(obs, boss_near(obs)) and not camp.care(obs, role) then combat.upkeep(obs) end
@@ -3833,6 +3852,7 @@ local function follow(obs, foes, role)
   end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
     memory.branch = "raising the dead"
+    if swim_to_hidden(obs) then return end
     if raise.run(obs) then return end
     memory.branch = "dress, bags or loot"
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
