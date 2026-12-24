@@ -1593,6 +1593,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     bool out = outdoors(config_.nav_dir + "/..", config_.dbc_dir, self_.map, p.x, p.y, p.z, &known);
     return known ? (out ? 1 : 0) : -1;
   };
+  book_view_.walkable = [this](Vec3* at, float radius) {
+    NavMap* nav = config_.nav_dir.empty() ? nullptr : nav_map(config_.nav_dir, self_.map);
+    return nav && nav->nearest(at, radius);
+  };
   book_view_.sight = [this](uint64_t guid, const Vec3* at) { return sight_to(guid, at, nullptr); };
   book_view_.channel = [this](uint64_t guid) {
     const Entity* e = world_.find(guid ? guid : self_.guid);
@@ -3294,6 +3298,14 @@ std::string Character::ctl(std::string_view command) {
     if (!terrain_liquid(config_.nav_dir + "/../maps", self_.map, p.x, p.y, &level, &floor)) return "no open water there\n";
     return strf("water level %.2f floor %.2f depth %.2f: a body %s; we are at z %.2f, swimming flag %s\n", level, floor, level - floor,
                 level - floor < kWadeYards ? "wades" : "swims", mover_.position().z, in_water(mover_.position()) ? "yes" : "no");
+  }
+  if (verb == "walkable") {   // walkable <x> <y> <z> [radius]: the nearest point of the walkable mesh.
+    Vec3 p{};
+    float radius = 8;
+    if (std::sscanf(std::string(rest).c_str(), "%f %f %f %f", &p.x, &p.y, &p.z, &radius) < 3) return "usage: walkable <x> <y> <z> [radius]\n";
+    Vec3 was = p;
+    if (!book_view_.walkable || !book_view_.walkable(&p, radius)) return strf("none within %.0f yd (only mapped ground is searched)\n", radius);
+    return strf("%.2f %.2f %.2f, %.1f yd from the point\n", p.x, p.y, p.z, std::sqrt((p.x - was.x) * (p.x - was.x) + (p.y - was.y) * (p.y - was.y) + (p.z - was.z) * (p.z - was.z)));
   }
   if (verb == "outdoors") {   // outdoors [x y z]: would the server let us mount there (here, with no point)?
     Vec3 p = mover_.position();

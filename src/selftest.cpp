@@ -2387,6 +2387,16 @@ static void test_nav() {
   CHECK(!map->ground(&unmapped, 10));  // Heights never map a tile themselves.
   map->load(spawn);
   CHECK(map->ground(&spawn, 10));
+  {
+    // The nearest mesh point: a spot six yards in the air above the spawn comes down onto it, and a
+    // spot on the mesh stays where it is.
+    Vec3 above = spawn; above.z += 6;
+    CHECK(map->nearest(&above, 8) && std::fabs(above.z - spawn.z) < 1.0f && std::hypot(above.x - spawn.x, above.y - spawn.y) < 1.0f);
+    Vec3 on = spawn;
+    CHECK(map->nearest(&on, 8) && std::hypot(on.x - spawn.x, on.y - spawn.y) < 0.5f);
+    Vec3 high = spawn; high.z += 60;
+    CHECK(!map->nearest(&high, 8));
+  }
   CHECK(std::fabs(spawn.z - 83.53f) < 1.5f);
   NavMap::Path path;
   std::string error;

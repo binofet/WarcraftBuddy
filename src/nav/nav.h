@@ -63,6 +63,9 @@ class NavMap {
   // has not been mapped yet (routes map the tiles they cross), or in the
   // moment a tile is being stitched in. Loop thread only; never blocks.
   bool ground(Vec3* p, float reach = 4.0f);
+  // Moves p to the nearest point of the mesh within `radius` yards sideways and up or down. False
+  // when there is none, or on the same terms as ground(): only tiles already mapped are searched.
+  bool nearest(Vec3* p, float radius);
   // Maps the tile under a point. Blocks; for tools and tests.
   void load(const Vec3& p);
 
