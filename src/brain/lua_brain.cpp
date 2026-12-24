@@ -766,6 +766,88 @@ class LuaBrain final : public Brain {
     lua_pushboolean(L, 1);
     return 1;
   }
+  // Boards: a named place where the few who have something to say post it, so a reader lists a
+  // handful of names instead of trying every character.
+  //   wb.post(board, table or nil)  our entry on the board (at most 8 KB), or nil to take it down.
+  //                                 Written at once, and only when it differs from our last post.
+  //   wb.posters(board)             the names posted there, lower case.
+  //   wb.posted(board, name)        that name's entry, or an empty table.
+  static std::string board_path(const char* board, const std::string& name) {
+    std::string who = kept_path(name), b;
+    for (const char* c = board; *c; ++c) {
+      if (!isalnum(static_cast<unsigned char>(*c)) || b.size() >= 24) return {};
+      b += static_cast<char>(tolower(static_cast<unsigned char>(*c)));
+    }
+    if (who.empty() || b.empty()) return {};
+    size_t slash = who.rfind('/');
+    return who.substr(0, slash) + "/board-" + b + who.substr(slash, who.size() - slash - 4) + ".pub";
+  }
+  static int l_post(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const char* board = luaL_checkstring(L, 1);
+    std::string path = board_path(board, brain->context_.name);
+    if (path.empty()) return luaL_error(L, "wb.post: a board's name is letters and digits, at most 24");
+    std::string text;
+    if (!lua_isnoneornil(L, 2)) {
+      luaL_checktype(L, 2, LUA_TTABLE);
+      lua_settop(L, 2);
+      text = "return ";
+      if (!kept_write(L, 2, 0, &text) || text.size() > kSharedBytes) return luaL_error(L, "wb.post: too deep or over %d bytes", kSharedBytes);
+    }
+    std::string& last = brain->posted_[board];
+    bool ok = true;
+    if (text != last || text.empty()) {
+      if (text.empty()) {
+        unlink(path.c_str());
+      } else {
+        std::string dir = path.substr(0, path.rfind('/'));
+        for (size_t i = 1; i <= dir.size(); ++i)
+          if (i == dir.size() || dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0700);
+        std::string temporary = path + ".new";
+        FILE* f = fopen(temporary.c_str(), "wb");
+        ok = f && fwrite(text.data(), 1, text.size(), f) == text.size();
+        if (f) ok = fclose(f) == 0 && ok;
+        if (ok) ok = rename(temporary.c_str(), path.c_str()) == 0;
+      }
+      if (ok) last = text;
+    }
+    lua_pushboolean(L, ok);
+    return 1;
+  }
+  static int l_posters(lua_State* L) {
+    std::string dir = board_path(luaL_checkstring(L, 1), "x");
+    lua_newtable(L);
+    if (dir.empty()) return 1;
+    dir.resize(dir.size() - 6);
+    int n = 0;
+    if (DIR* d = opendir(dir.c_str())) {
+      while (dirent* e = readdir(d)) {
+        std::string name = e->d_name;
+        if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".pub") != 0) continue;
+        lua_pushlstring(L, name.data(), name.size() - 4);
+        lua_rawseti(L, -2, ++n);
+      }
+      closedir(d);
+    }
+    return 1;
+  }
+  static int l_posted(lua_State* L) {
+    std::string path = board_path(luaL_checkstring(L, 1), luaL_checkstring(L, 2)), text;
+    if (FILE* f = path.empty() ? nullptr : fopen(path.c_str(), "rb")) {
+      char buffer[4096];
+      size_t n;
+      while ((n = fread(buffer, 1, sizeof buffer, f)) > 0 && text.size() <= kSharedBytes + 16) text.append(buffer, n);
+      fclose(f);
+    }
+    if (text.empty() || text[0] == 27 || text.size() > kSharedBytes + 16 || luaL_loadbuffer(L, text.data(), text.size(), "=posted")) {
+      lua_newtable(L);
+      return 1;
+    }
+    lua_newtable(L);
+    lua_setfenv(L, -2);
+    if (lua_pcall(L, 0, 1, 0) || !lua_istable(L, -1)) lua_newtable(L);
+    return 1;
+  }
   static int l_keep(lua_State* L) { return keep_into(L, false); }
   static int l_keep_shared(lua_State* L) { return keep_into(L, true); }
   static int l_kept(lua_State* L) { return kept_from(L, false); }
@@ -2711,7 +2793,7 @@ class LuaBrain final : public Brain {
     const luaL_Reg functions[] = {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
-        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept}, {"shared_list", l_shared_list},
+        {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept}, {"shared_list", l_shared_list}, {"post", l_post}, {"posters", l_posters}, {"posted", l_posted},
         {"roster", l_roster}, {"foes", l_foes}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
@@ -2764,6 +2846,7 @@ class LuaBrain final : public Brain {
   std::chrono::steady_clock::time_point kept_written_{};
   static constexpr int kSharedBytes = 8 * 1024;
   std::string shared_text_;
+  std::map<std::string, std::string> posted_;   // Our last post on each board.
   bool shared_dirty_ = false;
   std::chrono::steady_clock::time_point shared_written_{};
   std::string source_sha1_ = "none", last_error_;
