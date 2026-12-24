@@ -181,7 +181,15 @@ function M.step(obs, go)
       return false
     end
     if obs.in_combat then return false end
-    if obs.tick - t.at > LONG then give_up(obs, s, "forty minutes on the way") return false end
+    -- A giver that offered nothing or was not reached in forty minutes is
+    -- closed by every chain for four hours, as one with no way to it
+    -- (residents 05:35-06:35: Bartok, a Dwarf hunter, asked five chains at
+    -- three trainers that offer Dwarves nothing; 13 forty-minute walks).
+    if obs.tick - t.at > LONG then
+      s.noway[t.entry] = obs.tick + 14400
+      give_up(obs, s, "forty minutes on the way")
+      return false
+    end
     if t.again and obs.tick < t.again then return false end
     local where = go(obs, { map = t.map, x = t.x, y = t.y, z = t.z }, 20)
     if where == "there" then
@@ -194,7 +202,10 @@ function M.step(obs, go)
           if quest.talk_to(obs, u) then return true end
         end
       end
-      if obs.tick - t.there > WAIT then give_up(obs, s, "nothing offered at the giver") end
+      if obs.tick - t.there > WAIT then
+        s.noway[t.entry] = obs.tick + 14400
+        give_up(obs, s, "nothing offered at the giver")
+      end
       return true
     elseif where == "going" or where == "planning" or where == "bend" then
       return true
