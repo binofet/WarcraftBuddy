@@ -204,6 +204,8 @@ M.instances = {
         -- His first Cleave comes ten seconds after he is met, just as the blades ran past his tank: three dead of
         -- it in each of three tries. They come after it.
         blades = 22 },
+      -- A place on the way: the two packs on the ramp are fought before the hall of whelps and devices.
+      { boss = -2, name = "the top of the ramp", x = -7578.0, y = -920.0, z = 428.6 },
     },
   },
 }
