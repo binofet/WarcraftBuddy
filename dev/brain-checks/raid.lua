@@ -1286,13 +1286,15 @@ do
   local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
   -- He turned to this one when the first fell: it goes to the first one's place, so that he looks away from us again.
   local function turned(tick, who, x, y, burning)
+    local class = burning or 1
+    if burning == 5 then burning = nil end
     memory.now = tick / 4
     on_message("maldan", string.format("rs fight 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 vendan=vael", v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z))
     auras["0000000000000001"] = burning and { { spell = 18173, harmful = true, remaining = 18, stacks = 1 } } or nil
     local him = foe(9, who, 999300, 13020)
     him.guid, him.max_health, him.x, him.y, him.z, him.reach = "vael", 3331000, -7490, -1015, v.z, 13
     him.distance = math.sqrt((-7490 - x) ^ 2 + (-1015 - y) ^ 2)
-    decide(look(tick, burning and burning or 1, { map = 469, in_combat = true, x = x, y = y, z = v.z, units = { him } }))
+    decide(look(tick, class, { map = 469, in_combat = true, x = x, y = y, z = v.z, units = { him } }))
   end
   did = {}
   for tick = 111, 116 do turned(tick, "0000000000000001", -7480, -1015) end
@@ -1319,6 +1321,17 @@ do
   for tick = 1, 16 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
   m = done("move")
   expect(m and m[1] == v.burn.x and m[2] == v.burn.y, "whoever burns goes to the burning place at once", m and m[1])
+  -- No healing while his tank wins him, unless that one is half dead.
+  follower("Malmir", 5, { "Greater Heal", "Flash Heal" })
+  local all_was, hp = include("raid/allies").list, 3000
+  include("raid/allies").list = function() return { { guid = "m1", name = "Maldan", x = v.stand.x, y = v.stand.y, z = v.z, health = hp, max_health = 4000, distance = 30, class = 1 } } end
+  did = {}
+  for tick = 1, 20 do turned(tick, "m1", v.wait.x, v.wait.y, 5) end
+  expect(not done("cast"), "no healing in the first seconds")
+  hp = 1500
+  for tick = 21, 24 do turned(tick, "m1", v.wait.x, v.wait.y, 5) end
+  expect(done("cast"), "but his tank is not left to die")
+  include("raid/allies").list = all_was
   -- The aura does not reach us, but our greatest health wanes.
   follower("Maltok", 8, { "Frostbolt" })
   did = {}

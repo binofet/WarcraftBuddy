@@ -920,7 +920,7 @@ end
 local SETTLE = 20      -- ticks after the pull: his tank has him and has turned him
 local function settle(obs, boss)      -- the blades come later to some (data.lua, `blades`)
   local s = is_boss(boss.entry)
-  return (s and s.from and SETTLE / 2 or SETTLE) + (s and s.blades and role ~= "tank" and role ~= "healer" and MELEE[obs.class] and s.blades or 0)
+  return SETTLE + (s and s.blades and role ~= "tank" and role ~= "healer" and MELEE[obs.class] and s.blades or 0)
 end
 local function place(obs, boss, orders)
   local s = memory.place
@@ -1397,6 +1397,18 @@ local function fight(obs, foes, orders)
   local mine                                   -- on us: bring it to a tank, not away from one
   for _, u in ipairs(foes) do if u.target == obs.guid then mine = u end end
   if role == "healer" then
+    -- Healing draws him as well: four seconds in, with his tank's first blow
+    -- missed, he went for a healer and stood among us (17:52). Seven seconds
+    -- without, unless his tank is down to half.
+    local first = lone and stop.from and staged(orders) and (orders.phase == "pull" or memory.place and obs.tick - (memory.place.first or 0) < 28)
+    if first then
+      local t = find(allies.list(obs, 60), lone.target)
+      if not t or (t.health or 0) > (t.max_health or 1) * 0.5 then
+        local p = post(obs, orders)
+        if not near(obs, p, 6) then go(obs, p) end
+        return true
+      end
+    end
     if mend(obs, orders) then return true end
     if orders.phase == "pull" then local p = post(obs, orders) if not near(obs, p, 6) then go(obs, p) end end
     return true
