@@ -492,7 +492,7 @@ local function serve(obs, s, job, unit)
       local spare = (obs.money or 0) - M.floor(job.item == PICK or job.item == KNIFE)
       if M.pays(s, job.item, row.price / stack) then spare = math.max(spare, (obs.money or 0) - POSTAGE) end
       if row.price > 0 then lots = math.min(lots, math.floor(spare / row.price)) end
-      if lots < 1 then later(s, obs, job.key, 60, "more than the purse bears") return false end
+      if lots < 1 then later(s, obs, job.key, 10, "more than the purse bears") return false end
       job.had, job.bought = have, obs.tick
       wb.buy(job.item, lots)
       return true
