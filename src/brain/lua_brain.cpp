@@ -236,6 +236,7 @@ void push_observation(lua_State* L, const Observation& o) {
     set(L, "type", static_cast<double>(g.type));
     set(L, "ready", g.ready != 0);
     set(L, "marked", g.marked != 0);
+    set(L, "flags", static_cast<double>(g.flags));
     if (const ObjectName* info = Names::get().object(g.entry)) set(L, "name", info->name.c_str());
     lua_rawseti(L, -2, ++objects);
   }

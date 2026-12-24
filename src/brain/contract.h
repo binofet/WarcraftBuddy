@@ -154,7 +154,7 @@ struct ObsObject {          // 32 bytes
   uint8_t type;             // 3 chest, 10 a thing to click, 2 quest giver...
   uint8_t ready;            // In its resting state: not already opened or in use.
   uint8_t marked;           // The server marks it as usable by this character now (a quest wants it).
-  uint8_t pad;
+  uint8_t flags;            // The low byte of its own flags: 1 in use, 2 locked, 4 only under a condition, 16 not selectable.
 };
 
 struct ObsUnit {            // 152 bytes
