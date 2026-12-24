@@ -245,6 +245,10 @@ function init() {
   const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { const S = Sections.find(x => x.id === e.target.id); if (S && !State.loaded[S.id]) load(S); for (const a of nav.children) a.classList.toggle('on', a.id === 'n-' + e.target.id); } }, { rootMargin: '-20% 0px -60% 0px' });
   const pre = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { const S = Sections.find(x => x.id === e.target.id); if (S && !State.loaded[S.id]) load(S); } }, { rootMargin: '600px 0px' });
   for (const S of Sections) { io.observe($(S.id)); pre.observe($(S.id)); }
+  // the observers can miss a section (a page opened at #section, a background tab): look again on scroll and on a timer
+  const near = () => { for (const S of Sections) { if (State.loaded[S.id]) continue; const r = $(S.id).getBoundingClientRect(); if (r.top < innerHeight + 600 && r.bottom > -600) load(S); } };
+  let sc; addEventListener('scroll', () => { clearTimeout(sc); sc = setTimeout(near, 120); }, { passive: true }); addEventListener('hashchange', () => setTimeout(near, 200)); setInterval(near, 2000);
+  if (location.hash && $(location.hash.slice(1))) setTimeout(() => { $(location.hash.slice(1)).scrollIntoView(); near(); }, 60);
   $('theme').addEventListener('click', () => { const r = document.documentElement, dark = getComputedStyle(document.body).colorScheme === 'dark'; r.dataset.theme = dark ? 'light' : 'dark'; try { localStorage.setItem('theme', r.dataset.theme); } catch (e) {} redraw(); if (State.live) Sections[0].live(State.live); });
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   drawFilters(); tickLive(); setInterval(tickLive, 30000); setInterval(showAge, 5000); setInterval(tickHeavy, 300000);
