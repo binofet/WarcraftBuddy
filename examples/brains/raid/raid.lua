@@ -2915,7 +2915,30 @@ local function lost(obs)
   return not healer and (obs.dead or up < 5)
 end
 
+-- One who fought us is himself again: out of the fight, whole, and still for
+-- three seconds. Until then the server lets nobody in, and with none of ours
+-- left inside he never walks home: twenty raised outside stood before a shut
+-- door (24 Dec 08:11). Whoever fetches the dead waits for this word.
+local function homes(obs)
+  memory.away = memory.away or {}
+  for _, u in ipairs(obs.units) do
+    local was = memory.away[u.guid]
+    if not is_boss(u.entry) then
+    elseif u.dead then memory.away[u.guid] = nil
+    elseif u.in_combat then memory.away[u.guid] = { x = u.x, y = u.y, at = obs.tick }
+    elseif was then
+      if u.health < u.max_health or obs.tick < was.at or (u.x - was.x) ^ 2 + (u.y - was.y) ^ 2 > 1 then
+        was.x, was.y, was.at = u.x, u.y, obs.tick
+      elseif obs.tick - was.at >= 12 then
+        memory.away[u.guid] = nil
+        say(obs, string.format("boss home: %s at %.0f %.0f", u.name or u.entry, u.x, u.y))
+      end
+    end
+  end
+end
+
 local function lead(obs, foes)
+  homes(obs)
   -- Deaths, as each is heard of.
   for _, h in ipairs(present(obs)) do
     if h.dead and not h.counted then h.counted = true count("deaths") say(obs, h.name .. " is dead")
