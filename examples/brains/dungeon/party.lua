@@ -831,10 +831,28 @@ end
 -- walk goes on. dga Stockade run 11, 2026-12-23: Taunt in 0 of 7 tank
 -- stories; 19:14:48 a Convict on Degbel while the tank walked back, rage 32,
 -- nothing pressed in ten seconds, then the wipe.
+-- Whether Taunt is held by our own presses: within 8 seconds of one that
+-- went out, while one is still on its way, and for 2 seconds after one
+-- refused as not ready (67). wb.cooldown read 0 inside Taunt's 8 seconds
+-- (dgh SFK fight 10, 2026-12-24 00:12:59-00:13:15: our walk-taunt 6.3 s after
+-- the last, and three refused r67 in 16 s; Varian's finding, #394).
+local function taunt_held(obs)
+  for _, p in ipairs(obs.presses or {}) do
+    local f = p.spell and wb.spell(p.spell)
+    if f and f.name == "Taunt" then
+      local age = p.age or 99
+      if p.stage == "launched" and age < 8 then return true end
+      if (p.stage == "sent" or p.stage == "started") and age < 2 then return true end
+      if p.stage == "failed" and p.reason == 67 and age < 2 then return true end
+    end
+  end
+  return false
+end
+
 local best_on
 local function taunt_back(obs, foes, sleeper)
   local id = camp.known("Taunt")
-  if not id or wb.cooldown(id) > 0 then return false end
+  if not id or wb.cooldown(id) > 0 or taunt_held(obs) then return false end
   local ours = {}
   for _, m in ipairs(obs.party or {}) do if m.guid then ours[string.lower(m.guid)] = m.name or "?" end end
   local best
@@ -1229,7 +1247,7 @@ local function sap_rescue(obs, foes)
     return true
   end
   local taunt = camp.known("Taunt")
-  if on[1].distance <= 30 and taunt and wb.cooldown(taunt) == 0 and camp.press(obs, "Taunt", on[1].guid) then
+  if on[1].distance <= 30 and taunt and wb.cooldown(taunt) == 0 and not taunt_held(obs) and camp.press(obs, "Taunt", on[1].guid) then
     count("sap_taunts")
     say(obs, string.format("sap failed: Taunt on %s, %.0f yards", on[1].name or on[1].entry, on[1].distance))
   elseif close >= 2 then
