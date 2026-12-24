@@ -36,8 +36,9 @@ local errands = include("errands")
 
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local bags = { { entry = 5175, guid = 7 } }          -- the Earth Totem
 local function obs(t, money, level)
-  return { map = 0, x = -850, y = -540, z = 10, tick = t, level = level or 30, class = 7, money = money, objects = {}, items = {},
+  return { map = 0, x = -850, y = -540, z = 10, tick = t, level = level or 30, class = 7, money = money, objects = {}, items = bags,
            units = { { guid = TG, entry = 3344, distance = 2, x = -851, y = -540, z = 10, npc_flags = 49 } },
            quests = {}, errands = {}, free_slots = 10, health = 100, max_health = 100, power = 100, max_power = 100 }
 end
@@ -81,6 +82,15 @@ list = { { spell = 403, cost = 500, level = 30, state = "available" },
          { spell = 2484, cost = 2000, level = 30, state = "available" } }
 visit(9000)
 expect(names() == "Earthbind Totem, Healing Wave, Lightning Bolt", "escape, then heal, then the cheaper damage", names())
+
+-- Earthbind only with the Earth Totem in the bags (Jaina, 23 Dec): without
+-- it, Healing Wave is bought instead.
+bags = {}
+list = { { spell = 8005, cost = 2500, level = 30, state = "available" },
+         { spell = 2484, cost = 2000, level = 30, state = "available" } }
+visit(9000)
+expect(names() == "Healing Wave", "no Earth Totem: no Earthbind, Healing Wave", names())
+bags = { { entry = 5175, guid = 7 } }
 
 -- When the next trip is due: trained at 30, Healing Wave (2500) and Ghost Wolf (level 32) seen.
 m.trained, m.owed, m.next_level, m.next_cost = 30, nil, 32, 2200

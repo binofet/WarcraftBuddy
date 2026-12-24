@@ -16,6 +16,7 @@ local travel = include("travel")
 local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local trades = include("trades")
+local order = include("training_order")  -- what to buy first, and the money kept back
 local M = {}
 
 -- The server shows the trainer flag only on a trainer who will teach us;
@@ -733,39 +734,22 @@ local function give_up(obs, job, why)
   return homeward(obs, job)
 end
 
--- What to spend scarce coppers on first: 0 for what hurts, 1 for what heals or
--- protects, 2 for the rest. By the effects, so it holds for every class.
-local HURTS = { [2] = true, [9] = true, [17] = true, [31] = true, [58] = true, [121] = true }
--- What a class flees with (classes/*.lua, M.escape and the flight): learned
--- like a heal, from money a poor character has. No resident shaman knew
--- Earthbind Totem or Ghost Wolf and no resident mage Blink (0 of 25, 23 Dec):
--- ranked "neither hurts, heals nor guards", they waited for money to spare.
--- dev/brain-checks/escapes.lua keeps this list in step with the class files.
-M.ESCAPES = {
-  ["Cat Form"] = true, ["Travel Form"] = true, ["Dash"] = true,
-  ["Wing Clip"] = true, ["Frost Trap"] = true, ["Concussive Shot"] = true, ["Aspect of the Cheetah"] = true,
-  ["Blink"] = true, ["Frost Nova"] = true,
-  ["Divine Shield"] = true, ["Hammer of Justice"] = true, ["Hand of Freedom"] = true,
-  ["Psychic Scream"] = true, ["Fade"] = true,
-  ["Sprint"] = true, ["Vanish"] = true, ["Gouge"] = true, ["Kidney Shot"] = true, ["Evasion"] = true,
-  ["Earthbind Totem"] = true, ["Frost Shock"] = true, ["Ghost Wolf"] = true,
-  ["Fear"] = true, ["Howl of Terror"] = true, ["Death Coil"] = true,
-  ["Hamstring"] = true, ["Intimidating Shout"] = true, ["Piercing Howl"] = true,
-}
+-- What to buy first and what to keep back: training_order.lua, one rule with
+-- the dungeon parties (Bolvar, #337): the class's escapes first, then its list
+-- (Jaina's and Varian's orders), then by merit (heal or guard, the rest,
+-- damage last), the cheapest first; level^2 copper kept back, five times that
+-- for an unlisted lesson that neither hurts, heals nor guards.
+M.merit = order.merit
 
-local function merit(id)
-  local f = wb.spell(id)
-  if not f then return 2 end
-  local best = M.ESCAPES[f.name or ""] and 1 or 2
-  for i = 1, 3 do
-    local effect, aura = f.effects and f.effects[i], f.auras and f.auras[i]
-    if HURTS[effect] or aura == 3 or aura == 53 then return 0 end
-    if effect == 10 or aura == 8 or aura == 22 or aura == 69 or aura == 99 or aura == 13 then best = 1 end
-  end
-  return best
+-- A totem is cast from its element's totem in the bags: Earthbind is no use
+-- before the Earth Totem from the level-4 quest (Jaina, 23 Dec).
+local NEEDS_ITEM = { ["Earthbind Totem"] = 5175 }
+local function lesson_usable(obs, name)
+  local need = NEEDS_ITEM[name or ""]
+  if not need then return true end
+  for _, it in ipairs(obs.items or {}) do if it.entry == need then return true end end
+  return false
 end
-
-M.merit = merit            -- 0 hurts, 1 heals, guards or gets us away, 2 the rest (Bolvar's dungeon trainer)
 
 local function take_lesson(obs, job, unit)
   local m = state()
@@ -800,28 +784,30 @@ local function take_lesson(obs, job, unit)
     return true
   end
   local owed, next_level, next_cost, open, later, ahead = nil, nil, nil, {}, false, {}
+  local known = {}
+  for _, s in ipairs(list.spells) do if s.state == "known" and s.name then known[s.name] = true end end
+  local function knows(name) return known[name] end
   for _, s in ipairs(list.spells) do
+    if not s.name then local f = wb.spell(s.spell) s.name = f and f.name end
+    local skip = order.skip(obs.class, s.name, knows) or not lesson_usable(obs, s.name)
+    local worthy = order.rank(obs.class, s.name) or order.merit(s.spell) < 2
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
     end
     -- Kept for the next trip: what we may learn now or at a later level. One
     -- still closed at our level waits on something else (an earlier rank).
     if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and
-       not (job.learned and job.learned[s.spell]) and merit(s.spell) < 2 then
+       not (job.learned and job.learned[s.spell]) and worthy and not skip then
       ahead[#ahead + 1] = { spell = s.spell, level = s.level, cost = s.cost }
     end
-    if s.state == "available" and not (job.learned and job.learned[s.spell]) then
+    if s.state == "available" and not (job.learned and job.learned[s.spell]) and not skip then
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
       -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
-      local worth = merit(s.spell)
-      if worth < 2 or s.cost <= obs.money - obs.level * obs.level * 5 then
-        -- Bought in this order: what gets us away, then heals and guards, then
-        -- the rest, damage last (a priest of 19 had bought Smite ranks and
-        -- still had no Psychic Scream).
-        local f = wb.spell(s.spell)
-        local place = (f and M.ESCAPES[f.name or ""]) and 0 or worth == 1 and 1 or worth == 2 and 2 or 3
-        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = worth, place = place }
+      local floor = order.floor(obs.class, s, obs.level)
+      if worthy or s.cost <= obs.money - floor then
+        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = order.merit(s.spell),
+                            key = order.key(obs.class, s, true), floor = floor }
       else
         later = true
       end
@@ -837,13 +823,13 @@ local function take_lesson(obs, job, unit)
     return true
   end
   table.sort(open, function(a, b)
-    if a.place ~= b.place then return a.place < b.place end
+    if a.key ~= b.key then return a.key < b.key end
     if a.cost ~= b.cost then return a.cost < b.cost end
     return a.spell < b.spell
   end)
   -- The first one we cannot pay is saved for, not passed over for a lesser one.
   local s = open[1]
-  if s and s.cost <= obs.money - floor_money(obs) then
+  if s and s.cost <= obs.money - s.floor then
     job.learned = job.learned or {}
     job.learned[s.spell] = true
     wb.log(string.format("learning %s for %d (merit %d)", s.name or s.spell, s.cost, s.merit))
