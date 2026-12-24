@@ -130,6 +130,25 @@ M.instances.stocks = {
   },
 }
 
+-- Gnomeregan, for the Alliance party after its clean Stockade run (Joel,
+-- 2026-12-23: "make sure we master every dungeon"). The front door in Dun
+-- Morogh, AreaTrigger.dbc 324 (radius 10), arrival from areatrigger_teleport
+-- 322; the exit inside, trigger 322 (radius 14), with arrival 324 twenty yards
+-- from it. Bosses from their spawns, in the order of the way through.
+-- Grubbis comes only with Emi Shortfuse's bomb event, and is left out.
+M.instances.gnomer = {
+  levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  name = "Gnomeregan", map = 90,
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true },
+  exit = { x = -312.2, y = -4.6, z = -148.7 },
+  stops = {
+    { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },
+    { boss = 6235, name = "Electrocutioner 6000", x = -552.0, y = 502.9, z = -216.7 },
+    { boss = 6229, name = "Crowd Pummeler 9-60", x = -889.1, y = 360.7, z = -272.5 },
+    { boss = 7800, name = "Mekgineer Thermaplugg", x = -531.3, y = 670.2, z = -325.2 },
+  },
+}
+
 M.instances.brd = {
   levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
