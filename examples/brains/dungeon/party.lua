@@ -4994,6 +4994,17 @@ function decide(obs)
     elseif not obs.in_combat and not obs.moving then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
       local g = memory.ground
+      -- Already at it, or two minutes going there and still in the water:
+      -- that ground is not one we get onto from here; dropped, said, and on
+      -- with the rest (dgh Blackfathom 2026-12-24 13:19-14:16: the ground 3
+      -- yards above us, "out of the water to -783 -69 -30, 3 yards" every
+      -- tick for an hour, the leader doing nothing else).
+      if type(g) == "table" and type(g.x) == "number" and obs.tick - memory.wet_since >= 60 and
+         (field.gap(obs, g) < 4 or obs.tick - memory.wet_since >= 540) then
+        say(obs, string.format("out of the water: the ground at %.0f %.0f %.0f, %.0f yards off, not got onto from here in %.0f s; going on",
+                               g.x, g.y, g.z, field.gap(obs, g), (obs.tick - memory.wet_since) / 4))
+        memory.ground, g = nil, nil
+      end
       if obs.tick - memory.wet_since >= 60 and type(g) == "table" and type(g.x) == "number" and g.map == obs.map and field.gap(obs, g) < 60 then
         if memory.wet_said ~= memory.wet_since then
           memory.wet_said = memory.wet_since
