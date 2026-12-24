@@ -727,6 +727,23 @@ local function learn_caller(obs, joiner)
   -- and the tank walked 23 yards off to it).
   local key = how == "ran off at low health" and "fleers" or "callers"
   if key == "fleers" and caller_kind(by) == "flees" then return end
+  -- Learned on a second sighting, in another fight (Thrall, 2026-12-24:
+  -- after a third false one, dga Gnomeregan 04:58, an Arcane Nullifier X-21
+  -- learned when a Dark Iron Land Mine "ran off at low health").
+  if type(memory.caller_seen) ~= "table" then memory.caller_seen = {} end
+  local sk = key .. ":" .. tostring(by.entry)
+  local sight = memory.caller_seen[sk]
+  if type(sight) ~= "table" or type(sight.n) ~= "number" then sight = { n = 0 } end
+  if sight.fight ~= memory.fighting then sight.n, sight.fight = sight.n + 1, memory.fighting end
+  memory.caller_seen[sk] = sight
+  if sight.n < 2 then
+    if not sight.said then
+      sight.said = true
+      say(obs, string.format("caller seen once: %s (entry %d): %s %s, %.0f yards off; learned if seen in another fight", by.name or "?", by.entry,
+                             joiner.name or "?", how, by.distance or -1))
+    end
+    return
+  end
   if type(memory.run[key]) ~= "table" then memory.run[key] = {} end
   memory.run[key][by.entry] = by.name or tostring(by.entry)
   local k = wb.kept and wb.kept()
@@ -4292,6 +4309,7 @@ function on_input(text)
       end
     end
     memory.kept_callers = nil
+    if type(memory.caller_seen) == "table" then memory.caller_seen["callers:" .. entry], memory.caller_seen["fleers:" .. entry] = nil, nil end
     wb.log(string.format("dungeon: caller %d forgotten", entry))
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
