@@ -1225,10 +1225,33 @@ function M.heard(peer, text)
   end
 end
 
+-- Where the taker itself stands: the quest's map point is only near it
+-- (hw, 23 Dec: four trips reached the point and nobody was there to take
+-- 749 or 894). Its nearest spawn within 600 yd of the point, if any.
+local function ender_spot(obs, ids, x, y)
+  local best, least
+  for _, id in ipairs(ids) do
+    for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+      if who.ender then
+        local spawns = who.kind == "object" and wb.object_spawns or wb.spawns
+        for _, p in ipairs(spawns and spawns(who.entry, 8) or {}) do
+          if (not p.map or p.map == obs.map) and p.x then
+            local d = math.sqrt((p.x - x) ^ 2 + (p.y - y) ^ 2)
+            if d < 600 and (not least or d < least) then best, least = p, d end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
 local function begin_trip(obs, q, goal, d)
-  local key = trip_key(goal.map, goal.x, goal.y)
   local ids = trip_quests(obs, goal.map, goal.x, goal.y)
   if #ids == 0 then ids = { goal.quest } end
+  local spot = ender_spot(obs, ids, goal.x, goal.y)
+  if spot then goal.x, goal.y, goal.z = spot.x, spot.y, spot.z or goal.z end
+  local key = trip_key(goal.map, goal.x, goal.y)
   q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {} }
   wb.log(string.format("hand-in trip begun to %.0f %.0f for quests %s: %.0f yd", goal.x, goal.y, table.concat(ids, ", "), d))
   local peers = 0
@@ -1290,7 +1313,27 @@ local function round(obs, go)
       local quest = in_log(obs, id)
       if quest and quest.complete then left[#left + 1] = id end
     end
-    if #left == 0 then q.trip, trip = nil, nil else trip.quests = left end
+    -- Handed in: said once each; the trip is done when none is left.
+    if live then
+      for _, id in ipairs(trip.quests) do
+        local kept = false
+        for _, l in ipairs(left) do if l == id then kept = true end end
+        if not kept then wb.log(string.format("hand-in trip: quest %d handed in", id)) end
+      end
+    end
+    if #left == 0 then
+      if live then wb.log(string.format("hand-in trip done at %.0f %.0f after %.0f min", trip.x, trip.y, (obs.tick - trip.at) / 240)) end
+      q.trip, trip = nil, nil
+    else
+      trip.quests = left
+    end
+  end
+  -- At the taker's spot half a minute and nobody took them: given up for an hour.
+  if trip and trip.at_hub and obs.tick - trip.at_hub > 120 then
+    q.trip_off = q.trip_off or {}
+    q.trip_off[trip.key] = obs.tick + 14400
+    wb.log(string.format("hand-in trip at %.0f %.0f: nobody took quests %s, given up for an hour", trip.x, trip.y, table.concat(trip.quests, ", ")))
+    q.trip, q.goal, trip = nil, nil, nil
   end
   if trip and waiting(obs, trip) then
     if obs.moving then wb.stop() end
@@ -1422,7 +1465,11 @@ local function round(obs, go)
     q.pin = nil
     state = "stuck"
   end
-  if goal.trip and q.trip and not q.trip.said and state == "going" then
+  -- Said once travel's judge has settled on this way, not on the first step
+  -- (it decides over the next second or two: "round it", then "not taken").
+  local tv = memory.travel
+  if goal.trip and q.trip and not q.trip.said and state == "going" and tv and tv.judged and tv.x and
+     math.abs(tv.x - goal.x) < 3 and math.abs(tv.y - goal.y) < 3 then
     q.trip.said = true
     wb.log(string.format("hand-in trip to %.0f %.0f: the way passes for level %d", q.trip.x, q.trip.y, obs.level))
   end
@@ -1449,13 +1496,21 @@ local function round(obs, go)
   end
   if state == "stuck" then blocked(obs, goal, "no way") end
   if goal.trip and q.trip then
+    local trip = q.trip
     if state == "there" then
-      wb.log(string.format("hand-in trip arrived at %.0f %.0f after %.0f min, %d deaths", q.trip.x, q.trip.y, (obs.tick - q.trip.at) / 240, #q.trip.deaths))
-    else
-      q.trip_off = q.trip_off or {}
-      q.trip_off[q.trip.key] = obs.tick + 14400
-      wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: the way is %s", q.trip.x, q.trip.y, state == "stuck" and "not passed" or tostring(state)))
+      -- Arrived: the taker is talked to (talk goes first each tick); the trip
+      -- ends when the quests are handed in, or after half a minute here.
+      if not trip.at_hub then
+        trip.at_hub = obs.tick
+        wb.log(string.format("hand-in trip arrived at %.0f %.0f after %.0f min, %d deaths", trip.x, trip.y, (obs.tick - trip.at) / 240, #trip.deaths))
+      end
+      return true
     end
+    local hot = tv and tv.too_hot and math.abs(tv.too_hot.x - goal.x) < 40 and math.abs(tv.too_hot.y - goal.y) < 40 and obs.tick - tv.too_hot.at < 40
+    q.trip_off = q.trip_off or {}
+    q.trip_off[trip.key] = obs.tick + 14400
+    wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: %s", trip.x, trip.y,
+                         hot and "travel's judge refused the way" or state == "stuck" and "no way on" or tostring(state)))
     q.trip = nil
   end
   local wait = state == "stuck" and 2400 or 720
