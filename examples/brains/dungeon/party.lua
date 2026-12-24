@@ -400,11 +400,20 @@ end
 -- Crowd control: with three or more on us, one is put to sleep by whoever can.
 local CONTROL = { [8] = "Polymorph" }
 
--- The enemies to fight: all but the sleeper, unless it is the last.
+-- The one our rogue sapped before the pull, while the Sap holds.
+local function sapped_now()
+  local g = memory.sapped
+  if type(g) ~= "string" or not camp.aura(g, "Sap") then return nil end
+  return g
+end
+
+-- The enemies to fight: all but the sleeper and the sapped, unless nothing else is left.
 local function awake(foes, sleeper)
-  if not sleeper or #foes < 2 then return foes end
+  local sapped = sapped_now()
+  if (not sleeper and not sapped) or #foes < 2 then return foes end
   local list = {}
-  for _, unit in ipairs(foes) do if unit.guid ~= sleeper then list[#list + 1] = unit end end
+  for _, unit in ipairs(foes) do if unit.guid ~= sleeper and unit.guid ~= sapped then list[#list + 1] = unit end end
+  if #list == 0 then return foes end
   return list
 end
 
@@ -418,7 +427,7 @@ local function mark_sleeper(obs, pack, others)
   if not someone then return nil end
   local best
   local function consider(unit)
-    if unit.guid == pack[1].guid or unit.dead or (memory.sleepless and memory.sleepless[unit.guid]) then return end
+    if unit.guid == pack[1].guid or unit.dead or unit.guid == memory.sapped or (memory.sleepless and memory.sleepless[unit.guid]) then return end
     local kind = wb.creature(unit.entry)
     if not kind or not SLEEP_KINDS[kind.type] or (kind.rank or 0) >= 3 or unit.max_health >= obs.max_health * 4 then return end
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then return end end
@@ -485,7 +494,7 @@ local function choose_sleeper(obs, foes)
     local kind = wb.creature(unit.entry)
     local fine = unit.guid ~= memory.target and unit.health > unit.max_health * 0.8 and
                  unit.max_health < obs.max_health * 4 and kind ~= nil and SLEEPS[kind.type] == true and
-                 (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid])
+                 (kind.rank or 0) < 3 and not (memory.sleepless and memory.sleepless[unit.guid]) and unit.guid ~= sapped_now()
     for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
     if fine and (not best or (unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0)) then best = unit end
   end
@@ -871,15 +880,21 @@ end
 -- ours could reach without passing others. True while the leader waits for it;
 -- half a minute at most, once a pull. Nothing happens where the class file
 -- cannot do it.
--- Off until it has been tried live away from an audience.
-local SAP = false
+-- On for the dungeon parties' pulls of four or more and those with a boss in
+-- them (Thrall, 2026-12-23, after three deaths with the healer dry): the sheep
+-- holds one, the sap another. Joel's rule (21 Dec): only from stealth, only on
+-- one not yet fighting, before the pull or not at all; a sap that fails is
+-- said and the pull goes on with the sheep alone. Never with Joel's party.
+local SAP = true
 
 -- Why a Sap came to nothing, for the log: seen on the way in (and by whom),
 -- target already fighting, or the rogue not hidden.
 local function sap_spoiled(obs, foes)
   local s = memory.sap
-  if not s or s.done then return end
+  if type(s) ~= "table" or s.done then return end
   s.done = true
+  -- The sheep's mark back in the slot the sap borrowed; the pull goes on with it alone.
+  if memory.sleeper == s.guid then memory.sleeper, memory.changed = s.mark, true end
   local rogue, unit = nil, find(obs.units, s.guid)
   for _, m in ipairs(obs.units) do if m.is_player and not m.hostile and m.class == 4 then rogue = m end end
   local hidden = rogue and (camp.aura(rogue.guid, "Stealth") or camp.aura(rogue.guid, "Vanish"))
@@ -893,9 +908,9 @@ local function sap_spoiled(obs, foes)
 end
 
 local function sap(obs, pack, others)
-  if not SAP or not class.can_control then return false end
+  if not SAP or party.escort or not memory.big or not class.can_control then return false end
   local s = memory.sap
-  if s and s.pulls ~= (memory.run.pulls or 0) then s = nil memory.sap = nil end
+  if s ~= nil and (type(s) ~= "table" or s.pulls ~= (memory.run.pulls or 0)) then s = nil memory.sap = nil end
   if s and s.done then return false end
   if not s then
     local someone = false
@@ -908,9 +923,11 @@ local function sap(obs, pack, others)
                    not unit.moving and not field.patrols(unit)
       for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then fine = false end end
       for _, other in ipairs(others) do if field.gap(other, unit) < 14 then fine = false end end
+      if unit.guid == memory.sleeper then fine = false end   -- the sheep's: the sap takes another
       if fine and (not best or unit.power_type == 0 and unit.max_power > 0 and best.power_type ~= 0) then best = unit end
     end
-    s = { pulls = memory.run.pulls or 0, tick = obs.tick, guid = best and best.guid, name = best and (best.name or best.entry), done = not best }
+    s = { pulls = memory.run.pulls or 0, tick = obs.tick, guid = best and best.guid, name = best and (best.name or best.entry), done = not best,
+          mark = memory.sleeper }
     memory.sap = s
     if not best then return false end
     say(obs, "sap: " .. s.name)
@@ -919,6 +936,7 @@ local function sap(obs, pack, others)
   local held = camp.aura(s.guid, "Sap") ~= nil   -- class.held may answer from an earlier tick
   if held then
     s.done, s.held = true, true
+    memory.sapped, memory.sleeper, memory.changed = s.guid, s.mark, true   -- the sheep's mark back in its slot
     say(obs, string.format("sap holds after %.1f s", waited / 4))
     return false
   end
@@ -2208,6 +2226,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
+    memory.sapped = nil
     memory.retreat = nil
     memory.run.last_fight = obs.time
     set_phase(obs, "ready")
@@ -2353,9 +2372,22 @@ local function clear(obs, foes, goal)
     -- full first, and fought well back on ground already cleared.
     local expect, own, near_by, seen = field.expect(obs, pack, others)
     local joined = late_here(obs, pack[1])
+    -- A boss in the pull, or beside it: the same as a pull of four (healer and
+    -- casters full, the sheep and the sap) - Kam Deepfury with his cell,
+    -- Rethilgore with three (2026-12-23).
+    local boss_in = false
+    for _, list in ipairs({ pack, others }) do
+      for _, unit in ipairs(list) do
+        for _, stop in ipairs(here.stops) do
+          if stop.boss == unit.entry and not (memory.run.down and memory.run.down[stop.boss]) and
+             (list == pack or field.gap(unit, pack[1]) <= field.ASSIST) then boss_in = true end
+        end
+      end
+    end
     memory.big = nil
-    if expect >= 4 or joined then
-      local why = unready(obs, 30, false, true)
+    if expect >= 4 or joined or (boss_in and expect >= 2) then
+      -- The rogue gone to sap is not waited for: the wait would call it back.
+      local why = not (type(memory.sap) == "table" and not memory.sap.done) and unready(obs, 30, false, true)
       if why then
         memory.tick_kind = "big " .. wait_kind(why)
         memory.big_wait = (memory.big_wait or 0) + 1
@@ -2378,7 +2410,8 @@ local function clear(obs, foes, goal)
       -- The sheep is chosen before the pull and cast as it comes into reach:
       -- three came at once at Kam's block (12:18) and the sheep went on the
       -- third, after the tank was netted.
-      local mark = mark_sleeper(obs, pack, others)
+      local sapping = type(memory.sap) == "table" and not memory.sap.done
+      local mark = not sapping and mark_sleeper(obs, pack, others)
       if mark and mark.guid ~= memory.sleeper then
         memory.sleeper, memory.slept_at, memory.changed = mark.guid, obs.tick, true
         count("sleepers")
