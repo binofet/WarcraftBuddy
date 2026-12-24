@@ -391,10 +391,17 @@ function M.pays(s, item, each)
   for _, w in ipairs(M.WANTED) do wanted[w.spell] = true end
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
     if wanted[r.spell] and r.makes then
+      -- All that is bought for one of it, together; what grows is picked and costs nothing.
+      local cost, uses = 0, false
       for _, g in ipairs(r.reagents or {}) do
-        local price = g.item == item and supply.price(r.makes, r, s.grows)
-        if price and price > each * g.count then return true end
+        if g.item == item then cost, uses = cost + each * g.count, true
+        elseif not (s.grows and s.grows[wb.item_name and wb.item_name(g.item) or ""]) and wb.sellers and #(wb.sellers(g.item, 1) or {}) > 0 then
+          local f = wb.item and wb.item(g.item)
+          cost = cost + (f and f.buy_price or 0) * g.count
+        end
       end
+      local price = uses and supply.price(r.makes, r, s.grows)
+      if price and price > cost then return true end
     end
   end
   return false
