@@ -603,6 +603,18 @@ local function recover(obs)
   local aim = obs.corpse and obs.corpse.same_map and obs.corpse or here.outside.door
   local gap = field.gap(obs, aim)
   if not died.best or gap < died.best - 2 or obs.tick < (died.best_at or 0) then died.best, died.best_at = gap, obs.tick end
+  -- The walk ended ("arrived") and we stand, the door still more than 30
+  -- yards off counting height: the way there is not in the ground maps, and
+  -- three minutes would add nothing (dgh BFD 2026-12-24 08:50-08:51: five
+  -- ghosts stood on the cliff at 4189 789 80, the door 100 yards below, and
+  -- were placed before the three minutes were up; Thrall). Twenty seconds
+  -- standing so is taken as three minutes no nearer.
+  local ours = #obs.party > 0 and (died.map == here.map or died.inside or field.gap(aim, here.outside.door) < 150)
+  if obs.moving or not ours then died.still = nil
+  elseif field.gap(obs, here.outside.door) > 30 then
+    if type(died.still) ~= "number" or obs.tick < died.still then died.still = obs.tick end
+    if obs.tick - died.still >= 80 and obs.tick - died.best_at <= 720 then died.best_at = obs.tick - 721 end
+  end
   if obs.tick - died.best_at > 720 then
     -- A body in the instance, or at its door: the way there ends short (the
     -- ground maps miss a stair or a portal), and the spirit healer costs ten

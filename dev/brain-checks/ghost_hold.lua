@@ -79,6 +79,16 @@ expect(n_said == 1 and not has("to the spirit healer") and memory.died.healer ==
        n_said .. " | " .. table.concat(said, " | "))
 for t = 1401, 8000 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
 expect(has("no nearer the body in half an hour, nobody placed us"), "half an hour and nobody placed us: the spirit healer", table.concat(said, " | "))
+-- 1a. The walk ended and we stand, the door 108 yards off: waiting to be
+--     placed after twenty seconds, not three minutes (dgh BFD 08:50, the cliff
+--     above the door).
+start()
+for t = 1, 100 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
+expect(has("waiting here to be placed") and memory.died.healer == nil, "standing twenty seconds, the door far: waiting to be placed", table.concat(said, " | "))
+-- 1c. Walking on (moving) the same while: not yet.
+start()
+for t = 1, 100 do local m = ghost(50000 + t) m.moving = true memory.now = m.time decide(m) end
+expect(not has("waiting here to be placed"), "still walking: not yet", table.concat(said, " | "))
 -- 1b. A body out in the world, far from the door: the spirit healer after three minutes, as before.
 start()
 for t = 1, 740 do
