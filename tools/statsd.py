@@ -610,9 +610,9 @@ class Collector:
         for t in sorted(hours):
             h = hours[t]; n = h['n']; w = sorted(h['waits']); pu = sorted(h['purse'].values())
             econ.append({'t': t, 'made': sum(h['made'].values()), 'sold': sum(h['sold'].values()), 'copper': n['copper'], 'asked': n['asked'], 'filled': n['filled'],
-                         'refused': n['no'], 'never_came': n['lost'], 'posted': n['posted'], 'wait_median': w[len(w) // 2] if w else None, 'wait_max': w[-1] if w else None,
+                         'refused': n['no'], 'never_came': n['lost'], 'posted': n['posted'], 'wait_median': round((w[(len(w) - 1) // 2] + w[len(w) // 2]) / 2) if w else None, 'wait_max': w[-1] if w else None,
                          'buyers': len(h['buyers']), 'sellers': len(h['sellers']), 'looks': n['looks'], 'no_seller': n['no_seller'], 'gathered': sum(h['gathered'].values()),
-                         'purse_median': pu[len(pu) // 2] if pu else None, 'artisans': len(pu), 'top_made': h['made'].most_common(5), 'top_sold': h['sold'].most_common(5),
+                         'purse_median': round((pu[(len(pu) - 1) // 2] + pu[len(pu) // 2]) / 2) if pu else None, 'artisans': len(pu), 'top_made': h['made'].most_common(5), 'top_sold': h['sold'].most_common(5),
                          'top_gathered': h['gathered'].most_common(5), 'top_sellers': h['sellers'].most_common(5)})
         tot = lambda kind: [list(r) for r in q('select item, sum(qty) from econ where kind=? group by item order by 2 desc limit 15', (kind,))]
         self.put('economy.json', {'hours': econ[:-1] if econ and econ[-1]['t'] + 3600 > now else econ, 'made': tot('made'), 'gathered': tot('node'),

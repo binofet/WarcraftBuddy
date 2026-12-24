@@ -94,3 +94,4 @@ canvas.map.big { touch-action: pan-y; }
 .tile[hidden], .card[hidden] { display: none; }
 @media (max-width: 900px) { .hero { grid-template-columns: 1fr; gap: 14px; } }
 td.w { white-space: normal; min-width: 240px; max-width: 420px; line-height: 1.35; }
+.chip.more { margin-top: 10px; }

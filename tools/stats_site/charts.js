@@ -218,13 +218,14 @@ function stripChart(el, opts) {
 
 // A sortable table. cols [{k, t, n (numeric), f (format)}], rows [obj], opts {onPick, limit}
 function dataTable(el, cols, rows, opts) {
-  opts = opts || {}; let sortK = opts.sort || null, dir = opts.dir || -1, sel = null;
+  opts = opts || {}; let sortK = opts.sort || null, dir = opts.dir || -1, sel = null, all = false; const first = opts.first || 15;
   const draw = () => {
     let r = rows.slice(); if (sortK) r.sort((a, b) => { const x = a[sortK], y = b[sortK]; return (x == null ? 1 : y == null ? -1 : x < y ? -1 : x > y ? 1 : 0) * dir; });
-    if (opts.limit) r = r.slice(0, opts.limit);
+    const total = r.length; if (!all) r = r.slice(0, first);
     const body = h('tbody', {}, r.map(row => { const tr = h('tr', opts.onPick ? { class: 'pick' + (row === sel ? ' sel' : '') } : {}, cols.map(c => { const v = c.f ? c.f(row[c.k], row) : row[c.k]; return h('td', c.n ? { class: 'n' } : c.w ? { class: 'w' } : {}, v == null ? '–' : v); })); if (opts.onPick) tr.addEventListener('click', () => { sel = row; draw(); opts.onPick(row); }); return tr; }));
     const head = h('thead', {}, h('tr', {}, cols.map(c => h('th', { class: c.n ? 'n' : '', title: 'Sort', onclick: () => { if (sortK === c.k) dir = -dir; else { sortK = c.k; dir = c.n ? -1 : 1; } draw(); } }, c.t + (sortK === c.k ? (dir < 0 ? ' ↓' : ' ↑') : '')))));
     el.replaceChildren(h('div', { class: 'scroll' }, h('table', {}, head, body)));
+    if (total > first) el.append(h('button', { class: 'chip more', type: 'button', onclick: () => { all = !all; draw(); } }, all ? 'Show the first ' + first : 'Show all ' + total));
   };
   draw();
 }
