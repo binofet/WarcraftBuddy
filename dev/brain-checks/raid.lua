@@ -2581,16 +2581,16 @@ do
   expect(done("accept"), "its own is")
   members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Tibdan" } }
   did = {}
-  for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 5, { map = 0, x = -11916.3, y = -1208.4, z = 92.3 })) end
   expect(done("leave"), "a group with the other raid's people in it is left")
   did = {}
   for tick = 25, 64 do memory.now = tick / 4 decide(look(tick, 5, { map = 469, x = -7540, y = -953, z = 428.2 })) end
   expect(not done("leave"), "but not in another raid's place, where it would put us out")
-  for tick = 65, 88 do memory.now = tick / 4 decide(look(tick, 5, { map = 509, x = -8446, y = 1522, z = 31.9 })) end
+  for tick = 65, 88 do memory.now = tick / 4 decide(look(tick, 5, { map = 309, x = -11916, y = -1230, z = 92.5 })) end
   expect(done("leave"), "in our own place it is")
   members = { { guid = "m2", name = "Tibdan" }, { guid = "m3", name = "Hoxmir" } }
   did = {}
-  for tick = 89, 128 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  for tick = 89, 128 do memory.now = tick / 4 decide(look(tick, 5, { map = 0, x = -11916.3, y = -1208.4, z = 92.3 })) end
   expect(not done("leave"), "our own group is kept")
   local ok = pcall(on_input, "raid first")
   expect(not ok and data.leader == "tibdan" and memory.raid == "second", "nobody is put in a raid that does not have it", data.leader)
