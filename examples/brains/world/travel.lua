@@ -669,4 +669,39 @@ function M.sail(obs)
   return true                            -- At the dock: wait for the boat.
 end
 
+-- Places a trip to a giver or a trainer does not go: the other side's capitals,
+-- ground far above us, and what only a lift reaches. Shared by class_trip.lua
+-- and errands' training trip (Rexxar's tables, #399).
+-- The other side's capitals: the ground index does not count their insides
+-- (Dungor, a Horde shaman, set out for a giver in Ironforge, 24 Dec). Map,
+-- x, y, radius.
+local CAPITALS = {
+  alliance = { { 0, -8900, 560, 900 }, { 0, -4900, -950, 700 }, { 1, 9900, 2350, 900 }, { 530, -3950, -11650, 900 } },
+  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
+}
+function M.enemy_town(side, map, x, y)
+  for _, c in ipairs(CAPITALS[side == "alliance" and "horde" or "alliance"]) do
+    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
+  end
+  return false
+end
+-- Reached only by a lift (Undercity, from the ruins above): until the client
+-- rides transports, what is inside waits on transport (Thrall, 24 Dec: Dunfay
+-- gave up "no way on (stuck)" twice there).
+local LIFTED = { { 0, 1650, 250, 350 } }
+function M.lifted(map, x, y)
+  for _, c in ipairs(LIFTED) do
+    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
+  end
+  return false
+end
+-- Ground whose creatures run over our level + 4, or an enemy capital.
+function M.hot(obs, map, x, y, side)
+  side = side or (M.side and M.side(obs)) or "horde"
+  if M.enemy_town(side, map, x, y) then return true end
+  local top
+  if wb.ground_levels then top = select(2, wb.ground_levels(map, x, y, side)) end
+  return top ~= nil and top > obs.level + 4
+end
+
 return M
