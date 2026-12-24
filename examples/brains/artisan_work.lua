@@ -184,7 +184,7 @@ function M.craft(obs, s)
     local have = M.counts(obs)[b.makes] or 0
     if have > b.had then
       local n = have - b.had
-      s.made[b.makes] = (s.made[b.makes] or 0) + n
+      s.made[b.makes] = math.min((s.made[b.makes] or 0) + n, have)      -- never more than the bags hold
       -- A potion brewed from a lesser one of our own uses that one up.
       for _, g in ipairs(b.from or {}) do if s.made[g.item] then s.made[g.item] = math.max(s.made[g.item] - g.count * n, 0) end end
       s.stat.crafted = (s.stat.crafted or 0) + n

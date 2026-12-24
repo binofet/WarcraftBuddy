@@ -205,6 +205,21 @@ do
   recipes, spawns, skills = was, {}, {}
 end
 
+-- A count of our own make that is too high comes down to what the bags hold.
+do
+  local work = include("artisan_work")
+  recipes = { { spell = 3173, name = "Lesser Mana Potion", makes = 3385, reagents = { { item = 785, count = 1 } } } }
+  bag = { { guid = "h", entry = 785, count = 9 }, { guid = "p", entry = 3385, count = 6 } }
+  wb.mounted = function() return false end
+  local s = { made = { [3385] = 112 }, failed = {}, later = {}, stat = {} }
+  local function look(t) return { tick = t, time = t / 4, money = 0, free_slots = 9, x = 0, y = 0, z = 0, map = 0, units = {} } end
+  work.craft(look(94000), s)
+  expect(s.brew ~= nil, "six held, whatever the count says: brews on", s.brew)
+  bag[2].count = 7
+  work.craft(look(94008), s)
+  expect(s.made[3385] == 7 and s.stat.crafted == 1, "seven of our own, one made", s.made[3385])
+end
+
 -- Plain white gear goes the way of greys; tools, green pieces and what is worn do not.
 do
   local work = include("artisan_work")
