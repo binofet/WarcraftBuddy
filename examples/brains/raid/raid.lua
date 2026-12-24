@@ -2407,13 +2407,17 @@ local function disarm(obs, foes)
   local entry
   for _, s in ipairs(here.stops) do entry = entry or s.device end
   if not entry or not camp.known("Disarm Trap") then return false end
-  for _, u in ipairs(foes) do if is_boss(u.entry) or u.target == obs.guid and u.distance < 6 then return false end end
   local hidden = camp.aura(obs.guid, "Stealth")
+  for _, u in ipairs(foes) do if is_boss(u.entry) and not hidden or u.target == obs.guid and u.distance < 6 then return false end end
   -- What it does (22247): four fifths off all walking and casting, and a blow
   -- where there were five. So this is the rogues' whole work in there. Hidden
   -- while the raid still gathers: once in the hall something is on them at once.
   local l = memory.orders
   local on = marching(obs, {}) ~= nil
+  -- At him too: three of them reach where he is fought.
+  for _, s in ipairs(here.stops) do
+    on = on or s.device and s.march and (obs.z or 0) > s.march.z + 5 and near(obs, s, s.march.near) and not (memory.run and memory.run.down and memory.run.down[s.boss])
+  end
   local before = false
   if not on and l and l.phase ~= "fight" and l.phase ~= "pull" then
     for _, s in ipairs(here.stops) do before = before or s.march and s.device and near(obs, s.march, 40) end
