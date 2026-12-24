@@ -3166,17 +3166,23 @@ end
 -- door (24 Dec 08:11). Whoever fetches the dead waits for this word.
 local function homes(obs)
   memory.away = memory.away or {}
+  -- Lying dead we say it of any boss in view who stands there whole, once each time:
+  -- Hakkar stood at home and nobody was fetched, five minutes (24 Dec 12:02).
+  if not obs.dead then memory.home_said = nil else memory.home_said = memory.home_said or {} end
   for _, u in ipairs(obs.units) do
     local was = memory.away[u.guid]
     if not is_boss(u.entry) then
     elseif u.dead then memory.away[u.guid] = nil
     elseif u.in_combat then memory.away[u.guid] = { x = u.x, y = u.y, at = obs.tick }
+    elseif not was and obs.dead and not memory.home_said[u.guid] then
+      memory.away[u.guid] = { x = u.x, y = u.y, at = obs.tick }
     elseif was then
       -- (Jin'do stood at home with 319,386 of 319,800, and nobody was fetched, 24 Dec 10:58.)
       if u.health < u.max_health * 0.99 or obs.tick < was.at or (u.x - was.x) ^ 2 + (u.y - was.y) ^ 2 > 1 then
         was.x, was.y, was.at = u.x, u.y, obs.tick
       elseif obs.tick - was.at >= 12 then
         memory.away[u.guid] = nil
+        if obs.dead then memory.home_said[u.guid] = true end
         say(obs, string.format("boss home: %s at %.0f %.0f", u.name or u.entry, u.x, u.y))
       end
     end

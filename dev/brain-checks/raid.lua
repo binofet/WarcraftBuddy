@@ -2856,6 +2856,22 @@ do
   expect(scene(81, 100, false, 213000) == 1, "home: told", scene(101, 101, false, 213000))
   expect(scene(102, 200, false, 213000) == 1, "and once")
 end
+-- Never seen in the fight (a load, a hold): he stands there whole, and it is said all the same, once.
+start("Maldan", 1, { "Defensive Stance" })
+on_input("raid first")
+do
+  local him = foe(1, nil, 300000, 14834)
+  him.name, him.in_combat = "Hakkar", false
+  local function told()
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "boss home: Hakkar", 1, true) then n = n + 1 end end
+    return n
+  end
+  for tick = 1, 40 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, units = { him } })) end
+  expect(told() == 0, "alive, nothing is said of a boss at home", told())
+  for tick = 41, 120 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, dead = true, health = 0, units = { him } })) end
+  expect(told() == 1, "dead, he is told to be home, once", told())
+end
 -- A door that lets nobody in, and an invitation turned down: both are said, and why.
 do
   local function heard(what) local n = 0 for _, l in ipairs(said) do if string.find(l, what, 1, true) then n = n + 1 end end return n end
