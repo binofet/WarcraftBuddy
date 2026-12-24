@@ -248,6 +248,15 @@ end
 -- walk it. Dunnus (21) went from the Undercity to Tarren Mill straight over
 -- the Alterac foothills, which read 35-36, and died there eleven times.
 M.faction = M.faction or "horde"
+-- Whose enemies the ground is counted for: by our race when the observation
+-- has it, else M.faction. Tirion's residents never set M.faction, so the
+-- Alliance among them were judged as the Horde: Southshore's own guards made
+-- the inn's doorstep "ground of level 45" for level-30 residents (23 Dec).
+local ALLIANCE_RACE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local function side(obs)
+  if obs.race and obs.race > 0 then return ALLIANCE_RACE[obs.race] and "alliance" or "horde" end
+  return M.faction
+end
 
 -- The hottest point of a route more than above(level) over our level, leaving out
 -- the first and last HOT_RADIUS yards (where we are and where we go are the
@@ -262,7 +271,7 @@ local function hottest(obs, points, place)
       local f = (next_at - walked) / len
       local x, y = ax + dx * f, ay + dy * f
       if flat(x, y, obs.x, obs.y) > HOT_RADIUS and flat(x, y, place.x, place.y) > HOT_RADIUS then
-        local _, high = wb.ground_levels(obs.map, x, y, M.faction)
+        local _, high = wb.ground_levels(obs.map, x, y, side(obs))
         if high and high > obs.level + above(obs.level) and (not worst or high > worst) then worst, wx, wy = high, x, y end
       end
       next_at = next_at + HOT_STEP
@@ -304,11 +313,21 @@ local function judge(obs, s, place, z)
         least = math.min(least, r.high)
       end
     end
-    if obs.level > 5 and others >= 2 and high <= least then
-      s.refused = nil
-      wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f, the least of %d ways out: taken",
-                           place.x, place.y, high, x, y, others + 1))
-      return "fair"
+    -- Once in ten minutes, and never over ground more than five levels over
+    -- us: 396 ways taken in the residents' first hour, 71 by Mugsyn alone, and
+    -- their deaths rose from 28 to 42 in a hundred calls. Boxed in otherwise:
+    -- the hearthstone, when it is ready.
+    if obs.level > 5 and others >= 2 then
+      if high <= least and high - obs.level <= 5 and (not s.way_out_at or obs.tick < s.way_out_at or obs.tick - s.way_out_at >= 2400) then
+        s.refused, s.way_out_at = nil, obs.tick
+        wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f, the least of %d ways out: taken",
+                             place.x, place.y, high, x, y, others + 1))
+        return "fair"
+      end
+      if M.home(obs, string.format("boxed in by ground of level %d and over at %.0f %.0f", least, obs.x, obs.y)) then
+        s.refused = nil
+        return "planning"
+      end
     end
     if #recent >= 8 then table.remove(recent, 1) end
     recent[#recent + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick, high = high }

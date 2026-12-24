@@ -92,6 +92,7 @@ check "errand deaths: no errand way within 150 yd of one for half an hour" "$her
 check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "low ground: up to level 5 a route rounds ground four levels over us" "$here/low_ground.lua"
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
+check "ground judged for our own side, by race" "$here/ground_side.lua"
 check "past level 5, among ground over us: the least hot way out is taken" "$here/hot_way_out.lua"
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
@@ -119,5 +120,7 @@ check "on a death or a foe joining on one of us: the tank's last ten seconds of 
 check "the instance kept across a restart; a door with no way there: the nearest that suits, or the inn" "$here/kept_instance.lua"
 check "the run's first pull waits for everyone heard, wherever; three minutes on, the healer and two more go without; never the tank alone" "$here/gather.lua"
 check "the party's healer carries mana potions, bought on the way like water" "$here/potions.lua"
+check "fight over: how far from the anchor the tank fought, after six seconds to get there" "$here/anchor_gap.lua"
+check "one out of reach eight minutes on end is left behind ten minutes, said once" "$here/left_behind.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad

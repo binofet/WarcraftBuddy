@@ -210,7 +210,9 @@ class AvoidFilter : public dtQueryFilter {
   }
 
  private:
-  const std::vector<NavMap::Avoid>& avoid_;
+  // Held by value: find_path hands in a temporary when the caller names nothing to avoid, and a
+  // reference to it dangled for the whole search (a planner thread died in getCost, 23 Dec 19:33).
+  std::vector<NavMap::Avoid> avoid_;
 };
 }  // namespace
 

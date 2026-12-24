@@ -15,6 +15,7 @@ local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue" 
 
 -- spells: { name = { range, range_min } }; how: hp, on_me (auras on us), on_it (auras on the chaser),
 -- dist (chaser), more (a second enemy on us), combo, behind (the chaser at our back, as on the run)
+-- none (no chaser in range: class.lua passes nil, the enemies still about)
 local function flee(class_id, spells, how)
   inc, memory = { bars = false }, {}
   local names, book, pressed = {}, {}, {}
@@ -53,7 +54,7 @@ local function flee(class_id, spells, how)
               power = 100, max_power = 100, moving = true, move_remaining = 80, power_type = class_id == 4 and 3 or class_id == 1 and 1 or 0,
               base_mana = 500, x = 0, y = 0, z = 0, in_combat = true, units = units, items = {}, auras = {}, presses = {}, party = {} }
   local travel = cls.travel
-  cls.travel = function(c) return cls.escape(c, chaser) end
+  cls.travel = function(c) return cls.escape(c, (not how.none) and chaser or nil) end
   class.travel(o, { remaining = 80 })
   cls.travel = travel
   return table.concat(pressed, ",")
@@ -96,5 +97,14 @@ expect(flee(1, W2, { on_me = { DAZE }, more = true }) == "", "warrior, two on us
 
 expect(flee(1, W2, { on_me = { DAZE }, behind = true }) == "", "warrior, the chaser behind on the run: nothing at it yet", flee(1, W2, { on_me = { DAZE }, behind = true }))
 expect(flee(3, HUN, { on_me = { FROST }, dist = 3, behind = true }) == "Frost Trap", "hunter, the chaser behind at 3 yd: Frost Trap all the same", flee(3, HUN, { on_me = { FROST }, dist = 3, behind = true }))
+
+-- No chaser in range (class.lua gives nil): no error, what needs no target still goes.
+expect(flee(2, PAL, { on_me = { FROST }, none = true }) == "Hand of Freedom", "paladin, no chaser, slowed: Hand of Freedom", flee(2, PAL, { on_me = { FROST }, none = true }))
+expect(flee(2, { ["Hammer of Justice"] = { 10 } }, { on_me = { ROOT }, none = true }) == "", "paladin, no chaser: no Hammer of Justice", flee(2, { ["Hammer of Justice"] = { 10 } }, { on_me = { ROOT }, none = true }))
+expect(flee(4, ROG, { on_me = { FROST }, combo = 2, none = true }) == "Sprint", "rogue, no chaser: Sprint, no Kidney Shot", flee(4, ROG, { on_me = { FROST }, combo = 2, none = true }))
+expect(flee(3, HUN, { on_me = { FROST }, dist = 3, none = true }) == "Frost Trap", "hunter, no chaser, an enemy within 10 yd: Frost Trap", flee(3, HUN, { on_me = { FROST }, dist = 3, none = true }))
+expect(flee(3, HUN, { on_me = { FROST }, dist = 20, none = true }) == "", "hunter, no chaser, none within 10 yd: nothing", flee(3, HUN, { on_me = { FROST }, dist = 20, none = true }))
+expect(flee(1, WAR, { on_me = { DAZE }, none = true }) == "", "warrior, no chaser, one enemy about: nothing", flee(1, WAR, { on_me = { DAZE }, none = true }))
+expect(flee(1, WAR, { on_me = { FROST }, more = true, none = true }) == "Piercing Howl", "warrior, no chaser, two close: Piercing Howl", flee(1, WAR, { on_me = { FROST }, more = true, none = true }))
 
 if bad > 0 then error(bad .. " wrong") end

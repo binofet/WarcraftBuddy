@@ -1246,7 +1246,10 @@ local function round(obs, go)
   local goal = q.goal
   if goal then
     local quest = in_log(obs, goal.quest)
-    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) then
+    -- A goal picked before a death closed its ground is not kept (Dundan,
+    -- 26, died at Bael'dun again 14 minutes after the first, 23 Dec).
+    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) or
+       deadly(obs, goal, goal.complete and DANGER / 2) then
       goal, q.goal = nil, nil
     end
   end

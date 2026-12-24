@@ -224,7 +224,11 @@ local function recover(obs)
   -- The ground round the body far above us (wb.ground_levels, from the spawn
   -- data, sees the stealthed too: Dunnus by Syndicate Spies of 36): the healer.
   if not only_body and not s.ground_said and wb.ground_levels then
-    local _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, M.side and M.side.faction or "horde")
+    -- Our side by race: Tirion's residents set no side, and an Alliance one
+    -- was judged as the Horde, its own guards "creatures of level 45" (Muradin, 23 Dec).
+    local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+    local faction = obs.race and obs.race > 0 and (ALLIANCE[obs.race] and "alliance" or "horde") or (M.side and M.side.faction) or "horde"
+    local _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, faction)
     if top and top > obs.level + 4 then
       s.ground_said = true
       wb.log(string.format("the body lies among creatures of level %d: to the spirit healer", top))
@@ -557,8 +561,41 @@ end
 -- Ganked (Tirion's rally.lua calls for help): three enemy players to one of
 -- us or worse, by count or by summed levels: no stand, a run to the nearest
 -- town guard or innkeeper of ours, else the nearest town, while the call goes out.
+-- Guards seen, for the run line's "nearest guard": in sight now, or seen
+-- before on this map (Thrall, 23 Dec: is a guard worth preferring to a far
+-- refuge?). One a 40-yard cell, looked for every two seconds.
+local function guards_seen(obs, s)
+  if obs.tick % 8 ~= 0 then return end
+  s.guards = s.guards or {}
+  for _, u in ipairs(obs.units) do
+    if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and u.x then
+      local key = obs.map .. ":" .. math.floor(u.x / 40) .. ":" .. math.floor(u.y / 40)
+      if not s.guards[key] then
+        s.guard_count = (s.guard_count or 0) + 1
+        if s.guard_count > 400 then s.guards, s.guard_count = {}, 1 end
+        s.guards[key] = { map = obs.map, x = u.x, y = u.y }
+      end
+    end
+  end
+end
+
+local function nearest_guard(obs, s)
+  local best
+  for _, u in ipairs(obs.units) do
+    if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and (not best or u.distance < best) then best = u.distance end
+  end
+  for _, g in pairs(s.guards or {}) do
+    if g.map == obs.map then
+      local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
+      if not best or d < best then best = d end
+    end
+  end
+  return best and string.format(", nearest guard %.0f yd", best) or ", no guard known"
+end
+
 local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
+  guards_seen(obs, memory.life)
   if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
   local foes, levels, friends = 0, 0, 1
   for _, u in ipairs(obs.units) do
@@ -615,7 +652,7 @@ local function flee(obs, side)
   if not s.fleeing or obs.tick - s.fleeing > 80 or (tag ~= "" and tag ~= s.flight_tag) then
     s.fleeing, s.flight_tag = obs.tick, tag
     wb.log(string.format("%s: running to %s, %.0f yd" .. tag, run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
-      or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance))
+      or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance) .. nearest_guard(obs, s))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
   -- A flight not touched for ten seconds is over: the next is new and says
@@ -638,7 +675,10 @@ local function flee(obs, side)
       end
     end
     local before = memory.pressed_at
-    if class.escape(obs, chaser, { rooted = obs.rooted or false, dazed = dazed, slowed = slowed, foes = n }) then
+    -- Nobody on us (a snare outlasting its caster): nothing to break from, and
+    -- the class files read the chaser (9 errors in hunter, paladin, rogue and
+    -- warrior after 17:47, "attempt to index local 'chaser'": Tirion, 23 Dec).
+    if chaser and class.escape(obs, chaser, { rooted = obs.rooted or false, dazed = dazed, slowed = slowed, foes = n }) then
       local spell = memory.pressed_at == obs.tick and before ~= obs.tick and memory.pressed_spell
       -- Logged once a spell a flight: ten quiet seconds start a new one.
       if not s.broke or obs.tick - s.broke.at > 40 or obs.tick < s.broke.at then s.broke = { spells = {} } end
@@ -667,10 +707,11 @@ local function flee(obs, side)
   -- deaths within a few yards of where the run began). Asked again every two
   -- seconds, as the attackers move.
   local f = s.flight
-  -- Moving on this flight: no new ask, which would cancel and replan the
-  -- route. Asked, not yet moving: up to two seconds for a planned walk to
-  -- begin, under a second for a direct one.
-  if f and f.ok and obs.tick >= f.at and (obs.moving or obs.tick - f.at < (f.planning and 8 or 3)) then return true end
+  -- Asked again every two seconds even while moving, as #305 had it: after
+  -- #306 held one plan for the whole run, run calls died in every distance
+  -- band (Tirion, 23 Dec: 150-300 yd 7% to 27%, 300-600 19% to 28%, 600-
+  -- 1000 35% to 54%; runs that started at once 21% to 42%). A test window.
+  if f and f.ok and obs.tick >= f.at and obs.tick - f.at < 8 and (obs.moving or obs.tick - f.at < (f.planning and 8 or 3)) then return true end
   -- wb.move_to answers nil, "planning: ..." while a route is worked out off the
   -- loop and the walk begins a moment later: that is a yes (as raid, quest,
   -- errands and travel read it), not "no way" (Thrall, 23 Dec: 2,366 such
@@ -684,8 +725,12 @@ local function flee(obs, side)
   local planned = ok == true and why == 2 or not ok and planning(why)
   if planned then ok = true end
   local how = "to " .. (to.name or "?")
-  if not ok then
-    -- No way there: forty yards straight away from them.
+  local shoved = type(why) == "string" and string.find(why, "server is moving us", 1, true) ~= nil
+  if not ok and foes == 0 and not shoved then
+    -- No way there and nobody on us: forty yards straight away from them.
+    -- With someone on us it died every time (13 of 13, 17:01-17:41, 11 of
+    -- them "the server is moving us": charged or knocked back mid-step):
+    -- fight instead (Thrall, 23 Dec).
     local ax, ay, n = 0, 0, 0
     for _, u in ipairs(obs.units) do
       if u.is_player and u.hostile and not u.dead and u.x and (u.distance or 99) < 40 then ax, ay, n = ax + u.x, ay + u.y, n + 1 end
