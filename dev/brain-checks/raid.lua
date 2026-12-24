@@ -24,7 +24,7 @@ local function start(name, class, spells)
   wb = setmetatable({ name = name, log = function(t) said[#said + 1] = t end,
     tell = function(n, t) told[n] = t return true end, group = function() return members end,
     spellbook = function() return book end, spell_count = function() return #book end,
-    spell = function(id) return { name = NAMES[id], cost = 0, cost_percent = 0, power_type = 0, cast_time = 0, range = 40, dispel = id == 900 and 2 or 0, auras = {}, effects = {}, targets = {} } end,
+    spell = function(id) return { name = NAMES[id], cost = 0, cost_percent = 0, power_type = 0, cast_time = 0, range = 40, range_min = 0, range_friend = 0, dispel = id == 900 and 2 or 0, auras = {}, effects = {}, targets = {} } end,
     auras = function(g) return auras[g] or {} end,
     invite = act("invite"), raid_convert = act("raid"), roster = function() return { raid = #members > 5 } end, move_to = act("move"), approach = act("approach"), cast = act("cast"), attack = act("attack"),
     release = act("release"), accept_resurrect = act("raised"), leave_party = act("leave"), accept_invite = act("accept"), decline_invite = act("decline"),
@@ -140,7 +140,7 @@ end
 do
   local hound, walker = foe(6, "0", 47000, 11671), foe(7, "0", 800000, 12118)
   hound.x, hound.distance, walker.x, walker.distance = 1040, 40, 1060, 60
-  memory.phase, memory.begun, memory.held, memory.stop, memory.anchor = "ready", true, nil, 1, nil
+  memory.phase, memory.begun, memory.on_hold, memory.stop, memory.anchor = "ready", true, nil, 1, nil
   for tick = 109, 110 do inside(tick, { hound, walker }) end
   expect(memory.phase == "ready", "a pack beside a walking boss waits", memory.phase)
   for tick = 111, 112 do inside(tick, { hound }) end
@@ -203,12 +203,14 @@ do
 end
 
 -- All healers dead and hardly anyone up: the raid is told to release.
-for tick = 346, 355 do
+-- The word goes out only once no enemy fights the last of us.
+for tick = 346, 365 do
   memory.now = tick / 4
+  if tick == 356 then expect(memory.phase ~= "lost" and (memory.run.wipes or 0) == 0, "no wipe is told while an enemy still fights the last of us", memory.phase) end
   for i, m in ipairs(members) do hear(m.name, 409, 1000, -900, -180, i > 2 and "0 0 1 0" or nil) end
   local o = look(tick, 1, { in_combat = true })
   if data.role[members[1].name] == "healer" then hear(members[1].name, 409, 1000, -900, -180, "0 0 1 0") end
-  o.units = { boss }
+  o.units = tick < 356 and { boss } or {}
   decide(o)
 end
 expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
@@ -323,6 +325,29 @@ expect(rain(8, "m9") == nil, "nor on what no tank holds", rain(8, "m9"))
 
 -- A healer finds its tank by the roster when no unit slot is left for it, and
 -- turns to the worst hurt when the tank is well.
+-- With mana without end the first healers heal whoever has him, wounded or not, one after another.
+do
+  local first = {}
+  for _, who in ipairs({ data.healers[1], data.healers[3] }) do
+    follower((string.gsub(who, "^%l", string.upper)), 5, { "Greater Heal", "Renew", "Flash Heal" })
+    members = { { guid = "m1", name = "Maldan" }, { guid = "m6", name = "Vendan" } }
+    local spell = wb.spell
+    wb.spell = function(id) return id == 23513 and { id = id, name = "Essence of the Red" } or spell(id) end
+    auras["0000000000000001"] = { { spell = 23513, name = "Essence of the Red", harmful = false, remaining = 90, stacks = 1 } }
+    local tank2 = { guid = "m6", is_player = true, hostile = false, dead = false, health = 4000, max_health = 4000, distance = 10, x = 1005, y = -900, z = -180, unit_flags = 0, class = 1 }
+    for tick = 1, 30 do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs fight 409 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 vendan=%s", b.guid, b.guid))
+      did = {}
+      decide(look(tick, 5, { in_combat = true, units = { foe(3, "m6", 60000), tank2 } }))
+      local c = done("cast", "Greater Heal")
+      if c and not first[who] then first[who] = tick expect(c[2] == "m6", who .. " heals the one who has him", c[2]) end
+    end
+    auras["0000000000000001"], wb.spell = nil, spell
+  end
+  local one, three = first[data.healers[1]], first[data.healers[3]]
+  expect(one and three and three > one, "one after another, though the tank is whole", tostring(one) .. " " .. tostring(three))
+end
 follower("Malmir", 5, { "Greater Heal", "Renew", "Flash Heal" })
 local hurt = { guid = "m1", name = "Maldan", online = true, in_view = true, dead = false, health = 2000, max_health = 5000, distance = 20, x = 1005, y = -900, z = -180, class = 1 }
 local mage = { guid = "m7", name = "Maltok", online = true, in_view = true, dead = false, health = 1200, max_health = 4000, distance = 25, x = 1005, y = -905, z = -180, class = 8 }
@@ -741,14 +766,14 @@ end
 -- Baron Geddon: the bomb is carried away from the rest, his Inferno left by all.
 for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   local boss = "f130000000000001"
-  local function go_from(n, x, y, aura, on)
+  local function go_from(n, x, y, aura, on, left)
     follower(who, class, { "Frostbolt" })
     include("combat").fight = function() end
     members = { { guid = "m1", name = "Maldan", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1000, y = -872, z = -180 },
                 { guid = "m7", name = "Malbel", online = true, in_view = true, health = 4000, max_health = 4000, distance = 5, x = 1004, y = -870, z = -180 } }
     wb.roster = function() return { raid = true, members = members } end
     did = {}
-    auras[on] = { { spell = aura, harmful = true, remaining = 6, stacks = 1 } }
+    auras[on] = { { spell = aura, harmful = true, remaining = left or 6, stacks = 1 } }
     for tick = 1, n do
       memory.now = tick / 4 order("fight", boss)
       local u = foe(1, "m1", 800000, 12056)
@@ -760,6 +785,9 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   end
   local a = go_from(4, 1001, -868, 20475, "0000000000000001")
   expect(a and (a[1] - 1002) ^ 2 + (a[2] + 871) ^ 2 > 28 ^ 2, who .. " carries the bomb away", a and a[1] .. " " .. a[2])
+  expect(go_from(4, 1001, -868, 18173, "0000000000000001"), who .. " carries the burning one away at the end")
+  local stays = go_from(4, 1001, -868, 18173, "0000000000000001", 15)
+  expect(not stays or (stays[1] - 1002) ^ 2 + (stays[2] + 871) ^ 2 < 28 ^ 2, who .. " fights on with it until then")
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
   -- Looking at nobody, as he does in it: he is still at us, and it is left all the same.
@@ -963,15 +991,16 @@ for _, scene in ipairs({ { 65, false }, { 40, true } }) do
 end
 
 -- A priest's healing is broken by a mage in reach, whoever is being fought.
-for _, case in ipairs({ { 901, true }, { 902, false } }) do
+for _, case in ipairs({ { 901, true }, { 902, false }, { 906, true, true } }) do
   follower("Maltok", 8, { "Counterspell", "Frostbolt" })
-  NAMES[901], NAMES[902] = "Dark Mending", "Shadow Bolt"
+  NAMES[901], NAMES[902], NAMES[906] = "Dark Mending", "Shadow Bolt", "Drain Life"
+  if case[3] then wb.channeling = function(g) return g == "f130000000000002" and case[1] or nil end end      -- channelled: no cast to see
   include("combat").fight = function() end
   for tick = 1, 8 do
     memory.now = tick / 4
     order("fight", "f130000000000001")
     local one, two = foe(1, "m1", 60000, 11662), foe(2, "m6", 60000, 11662)
-    one.distance, two.distance, two.casting_spell = 20, 25, case[1]
+    one.distance, two.distance, two.casting_spell = 20, 25, not case[3] and case[1] or 0
     decide(look(tick, 8, { in_combat = true, units = { one, two } }))
   end
   local c = done("cast", "Counterspell")
@@ -1148,6 +1177,1073 @@ do
     decide(look(tick, 9, { units = { major } }))
   end
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
+end
+
+-- The hall before Broodlord: the hurt are waited for where it begins, and no longer once the raid is on its way.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 12017 then b, at = s, i end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local function hall(from, x, y, hp)
+    did = {}
+    for tick = from, from + 20 do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.run = "bwl", true, at, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 440 %d 100 0 0 g%d 90", x, y, i < 9 and hp or 100, i)) end
+      local whelp = foe(9, nil, 2400, 14022)
+      whelp.guid, whelp.distance, whelp.x, whelp.y, whelp.z = "whelp", 30, x + 30, y, 440
+      decide(look(tick, 1, { map = 469, x = x, y = y, z = 440, units = { whelp } }))
+    end
+    return done("move")
+  end
+  hall(1, -7653, -1000, 100)
+  memory.stop = at - 1
+  hall(22, -7653, -1000, 100)
+  expect(memory.stop == at, "begun anew in the hall, nobody goes back to the ramp", memory.stop)
+  memory.phase, memory.pulling, memory.anchor, memory.behind, memory.marching = "ready", nil, nil, nil, nil
+  memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
+  expect(not hall(40, b.march.x, b.march.y, 40), "where the hall begins the hurt are waited for")
+  memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
+  local m = hall(80, -7653, -1000, 40)
+  expect(m and m[1] == b.x and memory.phase == "walk", "in the hall the raid walks on, past the whelps", tostring(memory.phase))
+  -- A Hatcher at us while we walk: we stop for it.
+  do
+    local stops, stop = 0, wb.stop
+    rawset(wb, "stop", function() stops = stops + 1 return true end)
+    local was = memory.going
+    for tick = 102, 104 do
+      memory.now = tick / 4
+      local hatcher = foe(4, "0000000000000001", 90000, 12468)
+      hatcher.x, hatcher.y, hatcher.z = -7650, -1000, 440
+      decide(look(tick, 1, { map = 469, x = -7653, y = -1000, z = 440, moving = true, in_combat = true, units = { hatcher } }))
+    end
+    rawset(wb, "stop", stop)
+    expect(was and stops > 0 and not memory.going, "a Hatcher at us: the walk is called off", tostring(was) .. " " .. stops)
+    memory.phase, memory.pulling, memory.anchor, memory.behind, memory.fighting = "ready", nil, nil, nil, nil
+  end
+  local list_of = include("raid/allies").list
+  local crowd_at
+  include("raid/allies").list = function()
+    local l = {}
+    for i = 2, 40 do l[#l + 1] = { guid = "g" .. i, name = D.members[i], x = -7653 + (i < crowd_at and 40 or 0), y = -1000, z = 440, distance = 5, health = 100, max_health = 100 } end
+    return l
+  end
+  -- And with whelps at us: on the way all the same, unless too many are left behind.
+  local function through(from, behind)
+    did, crowd_at = {}, behind
+    for tick = from, from + 40 do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f -1000 440 100 100 0 0 g%d 90", -7653 + (i < behind and 40 or 0), i)) end
+      local whelp = foe(4, "0000000000000001", 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp } }))
+    end
+    return done("move")
+  end
+  m = through(104, 0)
+  expect(m and m[1] == b.x and memory.fighting, "the leader walks on through the whelps", m and m[1])
+  expect(not through(160, 20), "but not away from half the raid")
+  -- Slowed, and rogues up: a while for them, and then on.
+  crowd_at = 0
+  local spread = include("raid/allies").list
+  include("raid/allies").list = function() local l = spread() l[1].class = 4 return l end
+  local spell = wb.spell
+  wb.spell = function(id) local t = spell(id) if id == 22247 then t.name = "Suppression Aura" end return t end
+  auras["0000000000000001"] = { { spell = 22247, name = "Suppression Aura", harmful = true, stacks = 1 } }
+  local function slowed(from, to)
+    did, crowd_at = {}, 0
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 -7653 -1000 440 100 100 0 0 g%d 90", i)) end
+      local whelp = foe(4, "0000000000000001", 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp } }))
+    end
+    return done("move")
+  end
+  expect(not slowed(201, 235), "slowed, the leader waits for the rogues")
+  expect(slowed(236, 279), "a while, and then on")
+  auras["0000000000000001"], wb.spell = nil, spell
+  include("raid/allies").list = spread
+  -- At Broodlord: no whelp is fetched; he is, once all stand west of him, and is held at the wall.
+  memory.phase, memory.fighting, memory.anchor, memory.behind, memory.pulling, memory.staging = "ready", nil, nil, nil, nil, nil
+  include("raid/allies").list = list_of
+  local fetched = {}
+  local approach = wb.approach
+  rawset(wb, "approach", function(guid) fetched[guid] = true return true end)
+  local function at_him(from, n, x, y, biting)
+    for tick = from, from + n do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", x, y, i)) end
+      local whelp, him = foe(4, biting, 2400, 14022), foe(9, nil, 400000, 12017)
+      whelp.guid, whelp.distance, whelp.x, whelp.y, whelp.z = "whelp", 10, -7600, -1055, 449
+      him.guid, him.distance, him.x, him.y, him.z = "broodlord", 34, b.x, b.y, b.z
+      memory.passer = { d = 100, tick = tick, away = true }      -- Firemaw has just been by
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { whelp, him } }))
+    end
+  end
+  -- Six healers dead in the hall behind: he is not fetched, we go back for them, and stand by them.
+  do
+    local moved
+    for tick = 281, 289 do
+      memory.now = tick / 4
+      for i = 2, 40 do
+        local lies = D.role[D.members[i]] == "healer" and i < 32
+        on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 %d 0 g%d 90", lies and -7660 or b.wait.x, lies and -1000 or b.wait.y, lies and 1 or 0, i))
+      end
+      local him = foe(9, nil, 400000, 12017)
+      him.guid, him.distance, him.x, him.y, him.z = "broodlord", 34, b.x, b.y, b.z
+      did = {}
+      memory.passer = { d = 100, tick = tick, away = true }
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { him } }))
+      moved = moved or memory.backfor
+    end
+    expect(memory.phase ~= "pull" and moved and moved.x == -7660, "healers dead in the hall: back for them, no pull", memory.phase .. " " .. tostring(moved and moved.x))
+    memory.backfor, memory.run.backs, memory.mourn, memory.door_of, memory.phase, memory.anchor, memory.wait_at = nil, nil, nil, nil, "ready", nil, nil
+  end
+  at_him(290, 40, -7616, -1078)
+  expect(not fetched.whelp and not fetched.broodlord, "neither a whelp nor he is fetched while the raid is not in place")
+  expect(memory.anchor and memory.anchor.x == b.stand.x and memory.behind.x == b.wait.x, "his tank has a place, the raid its own", memory.phase)
+  at_him(331, 40, b.wait.x, b.wait.y)
+  expect(fetched.broodlord and not fetched.whelp, "all in place: he is fetched", memory.phase)
+  -- A whelp at one of us does not call it off: they never cease.
+  fetched = {}
+  at_him(372, 6, b.wait.x, b.wait.y, "g7")
+  expect(memory.phase == "pull" and fetched.broodlord, "nor does a whelp call it off", memory.phase)
+  -- Nor that he is not shown to us for a moment, among so many.
+  memory.now = 379 / 4
+  local only = foe(4, "g7", 2400, 14022)
+  only.guid, only.x, only.y, only.z = "whelp", -7600, -1055, 449
+  decide(look(379, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { only } }))
+  expect(memory.phase == "pull", "nor that he is out of sight for a moment", memory.phase)
+  -- Awake: first his tank strikes him for seven seconds, then it leads him to the corner.
+  local function met(from, n)
+    did = {}
+    for tick = from, from + n do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+      local him = foe(5, "0000000000000001", 400000, 12017)
+      him.guid, him.x, him.y, him.z = "broodlord", b.x - 10, b.y, b.z
+      decide(look(tick, 1, { map = 469, in_combat = true, x = b.x - 15, y = b.y, z = 449.3, units = { him } }))
+    end
+    return done("move")
+  end
+  local first = met(380, 23)
+  expect(not (first and first[1] == b.stand.x) and memory.phase == "pull", "met, he is struck first", memory.phase)
+  local led = met(404, 10)
+  expect(led and led[1] == b.stand.x, "then held at his place", led and led[1])
+  -- And stays there: he is not led home again, as one who blinks is.
+  did = {}
+  for tick = 415, 425 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    local him = foe(4, "0000000000000001", 400000, 12017)
+    him.guid, him.x, him.y, him.z = "broodlord", b.stand.x + 4, b.stand.y - 2, b.z
+    decide(look(tick, 1, { map = 469, in_combat = true, x = b.stand.x, y = b.stand.y, z = 449.5, units = { him } }))
+  end
+  local away = done("move")
+  expect(memory.phase == "fight" and not (away and away[1] == b.x), "there he is held", away and away[1])
+  rawset(wb, "approach", approach)
+  -- A few steps back from his door his tank is still at it; a whelp is brought to the raid.
+  memory.phase, memory.fighting, memory.anchor, memory.behind, memory.pulling, memory.staging = "ready", nil, nil, nil, nil, nil
+  local function aside(from, x, y, biting)
+    did = {}
+    for tick = from, from + 3 do
+      memory.now = tick / 4
+      local whelp = foe(4, biting, 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", x + 3, y, 449
+      decide(look(tick, 1, { map = 469, x = x, y = y, z = 449.3, units = { whelp } }))
+    end
+    return done("move")
+  end
+  memory.no_take = 425
+  aside(426, b.wait.x, b.wait.y)
+  local since = memory.at_him
+  aside(430, -7625, -1066)
+  expect(since and memory.at_him == since, "sixty yards from him the minute is not begun anew", tostring(since) .. " " .. tostring(memory.at_him))
+  local back = aside(434, -7625, -1066, "0000000000000001")
+  expect(back and back[1] == b.wait.x, "a whelp is brought to where the raid waits", back and back[1])
+  -- A Hatcher joins on the way: the walk is called off.
+  do
+    local stops, stop = 0, wb.stop
+    rawset(wb, "stop", function() stops = stops + 1 return true end)
+    memory.now = 438 / 4
+    local h = foe(6, "0000000000000001", 90000, 12468)
+    h.guid, h.x, h.y, h.z = "hatcher", -7621, -1068, 449
+    decide(look(438, 1, { map = 469, x = -7625, y = -1066, z = 449.3, moving = true, in_combat = true, units = { h } }))
+    rawset(wb, "stop", stop)
+    expect(stops > 0 and not memory.home_to and not memory.going, "a Hatcher on the way there: the walk is called off", stops)
+    -- The raid whole, a whelp at us and he not shown to us: he is taken all the same.
+    memory.no_take, memory.at_him = nil, 200
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    local w = foe(4, "0000000000000001", 2400, 14022)
+    w.guid, w.x, w.y, w.z = "whelp", -7628, -1066, 449
+    local at = { map = 469, x = b.wait.x, y = b.wait.y, z = 449.3, in_combat = true, units = { w } }
+    -- But not while Firemaw is on his way past: as he goes.
+    local foes, off = wb.foes, 80
+    rawset(wb, "foes", function() return { { guid = "fire", entry = 11983, x = b.stand.x + off, y = b.stand.y, z = 449, hostile = true, distance = off } } end)
+    for tick = 431, 434 do off = off - 6 memory.now = tick / 4 decide(look(tick, 1, at)) end
+    local waits = memory.phase
+    for tick = 435, 438 do off = off + 6 memory.now = tick / 4 end
+    expect(waits ~= "pull", "not while another boss comes by", waits)
+    off, memory.no_take, memory.at_him = 86, nil, 200
+    did = {}
+    decide(look(439, 1, at))
+    local begun = memory.phase
+    rawset(wb, "foes", foes)
+    for tick = 440, 452 do memory.now = tick / 4 decide(look(tick, 1, at)) end
+    local to = done("move")
+    expect(begun == "pull" and memory.phase == "pull" and to and to[1] == b.before.x, "at his door he is taken, whelps or none", begun .. " " .. tostring(to and to[1]))
+  end
+  -- The spare tanks wait with the raid: about him stand eight more.
+  follower("Paxdan", 2, { "Hand of Reckoning" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Paxdan" } }
+  did = {}
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs fight 469 %.0f %.0f 449 broodlord %.0f %.0f 449 %.0f %.0f 449 g1 maldan=broodlord", b.stand.x, b.stand.y, b.stand.x, b.stand.y, b.wait.x, b.wait.y))
+    local him = foe(30, "g1", 400000, 12017)
+    him.guid, him.x, him.y, him.z = "broodlord", b.stand.x + 4, b.stand.y + 2, 449
+    decide(look(tick, 2, { map = 469, in_combat = true, x = -7596, y = -1064, z = 449, units = { him } }))
+  end
+  local spot = done("move")
+  expect(spot and math.abs(spot[1] - b.wait.x) < 9 and math.abs(spot[2] - b.wait.y) < 9, "a spare tank waits with the raid", spot and spot[1])
+  -- The leader dead: the next tank leads on.
+  follower("Vendan", 1, {})
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Vendan" } }
+  include("raid/allies").list = function() return {} end
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7653 -1000 440 whelp -7653 -1000 440 -7653 -1000 440 g1 none none 1")
+    local whelp = foe(4, "0000000000000001", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp } }))
+  end
+  include("raid/allies").list = list_of
+  m = done("move")
+  expect(m and m[1] == b.x, "the leader dead, the next tank leads on", m and m[1])
+end
+
+-- The hall lies thirty yards over the way in: raised below, nobody goes back up
+-- to the whelps or to the dead there; what comes down is fought.
+do
+  local floor = include("raid/raise").other_floor
+  local me_at = { x = -7640, y = -1080, z = 408.7 }
+  expect(floor(me_at, { x = -7630, y = -1060, z = 440 }), "right overhead is another floor")
+  expect(not floor(me_at, { x = -7600, y = -1080, z = 422 }), "forty yards up a ramp is not")
+  start("Maldan", 1, {})
+  local D = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local approach, up = wb.approach, 0
+  rawset(wb, "approach", function(guid) if guid == "whelp" then up = up + 1 end return true end)
+  local function below(from, z)
+    did = {}
+    for tick = from, from + 20 do
+      memory.now = tick / 4
+      if tick == from then memory.instance, memory.on_hold, memory.begun, memory.fighting = "bwl", true, nil, nil end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 -7640 -1080 409 100 100 0 0 g%d 90", i)) end
+      local whelp = foe(math.max(5, z - 408), "g5", 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7636, -1078, z
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7640, y = -1080, z = 408.7, units = { whelp } }))
+    end
+  end
+  below(1, 440)
+  expect(up == 0 and not memory.fighting, "a whelp overhead is not gone after", up)
+  below(40, 409)
+  expect(memory.fighting, "one that came down is fought")
+  rawset(wb, "approach", approach)
+  -- Set down at the top of the ramp, they gather there and not at the way in.
+  follower("Vendan", 1, {})
+  memory.instance = "bwl"
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("maldan", "rs door 469 -7578 -920 429 none -7578 -920 429 -7578 -920 429 m1 none")
+    decide(look(tick, 1, { map = 469, x = -7550, y = -900, z = 428 }))
+  end
+  local m = done("move")
+  expect(m and math.abs(m[1] + 7540) < 12 and math.abs(m[2] + 953) < 12, "set down on the ramp, they gather behind it", m and m[1])
+  -- And stay there when their leader answers one that came: what stands in the hall is left alone.
+  local went = 0
+  local approach = wb.approach
+  rawset(wb, "approach", function(guid) if guid == "whelp" then went = went + 1 end return true end)
+  for tick = 41, 60 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7578 -920 429 whelp -7578 -920 429 -7578 -920 429 m1 none")
+    local whelp = foe(4, "g3", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z, whelp.distance = "whelp", -7622, -938, 437, 45
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -921, z = 430, units = { whelp } }))
+  end
+  expect(went == 0 and not done("attack"), "gathering, none goes up at a whelp in the hall", went)
+  -- The same when it has been said that we begin, but we still drink there.
+  memory.gathering = nil
+  for tick = 61, 90 do
+    memory.now = tick / 4
+    on_message("maldan", "rs " .. (tick < 70 and "ready" or "fight") .. " 469 -7578 -920 429 whelp -7578 -920 429 -7578 -920 429 m1 none")
+    local whelp = foe(4, "g3", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z, whelp.distance = "whelp", -7622, -938, 437, 45
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -921, z = 430, units = { whelp } }))
+  end
+  expect(went == 0 and not done("attack"), "still drinking there, none goes up either", went)
+  -- But halfway up, their leader waiting for a body: what comes at them there is fought.
+  for tick = 91, 130 do
+    memory.now = tick / 4
+    on_message("maldan", "rs " .. (tick < 100 and "ready" or "fight") .. " 469 -7612 -897 433 whelp -7612 -897 433 -7612 -897 433 m1 none")
+    local whelp = foe(4, "0000000000000001", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z, whelp.distance = "whelp", -7625, -905, 436, 16
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7612, y = -897, z = 433, units = { whelp } }))
+  end
+  expect(went > 0 or done("attack"), "forty yards on, what comes is fought", went)
+  rawset(wb, "approach", approach)
+end
+
+-- A Hatcher among the whelps: a hunter leaves the crowd to the mages and shoots at it.
+do
+  local function rains(class, who, spell, hatcher)
+    follower(who, class, { spell })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = who } }
+    local at
+    local was = wb.cast_at
+    wb.cast_at = function() at = true return true end
+    for tick = 1, 12 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 g1 none")
+      local units = {}
+      for i = 1, 8 do
+        local u = foe(i + 5, "g1", 2400, i == 1 and hatcher and (hatcher == true and 12468 or hatcher) or 14022)
+        u.guid, u.x, u.y, u.z = i == 1 and "hatcher" or "whelp" .. i, -7650 + i, -1000, 440
+        units[i] = u
+      end
+      decide(look(tick, class, { map = 469, in_combat = true, x = -7645, y = -1005, z = 440, units = units }))
+    end
+    wb.cast_at = was
+    return at
+  end
+  expect(rains(3, "Malsyn", "Volley", false), "a hunter rains on whelps")
+  expect(not rains(3, "Malsyn", "Volley", true), "but not with a Hatcher among them")
+  expect(not rains(3, "Malsyn", "Volley", 12017), "nor with Broodlord among them")
+  expect(rains(8, "Garsyn", "Blizzard", 12017), "a mage does, with Broodlord there")
+
+  -- The rogue goes in to him through any number of whelps.
+  follower("Malbel", 4, { "Sinister Strike" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malbel" } }
+  local struck
+  did = {}
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7582 -1041 449 hatcher -7582 -1041 449 -7580 -1068 449 g1 none")
+    local units = {}
+    for i = 1, 11 do
+      local u = foe(i + 12, "g1", 2400, i == 1 and 12017 or 14022)
+      u.guid, u.x, u.y, u.z = i == 1 and "hatcher" or "whelp" .. i, -7582 + i, -1046, 449
+      units[i] = u
+    end
+    decide(look(tick, 4, { map = 469, in_combat = true, x = -7580, y = -1064, z = 449, units = units }))
+  end
+  for _, d in ipairs(did) do for i = 1, 3 do if d[i] == "hatcher" then struck = d.what end end end
+  expect(struck, "a rogue goes in to him though whelps are many", tostring(struck))
+end
+
+-- He stands beyond the twenty-four we are shown: he is shot at all the same.
+do
+  local function shot(with)
+    follower("Malsyn", 3, { "Steady Shot", "Arcane Shot" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malsyn" } }
+    did = {}
+    rawset(wb, "foes", with and function()
+      return { { guid = "broodlord", target = "g1", entry = 12017, health = 300000, max_health = 400000, casting_spell = 0,
+                 x = -7602, y = -1045, z = 449, distance = 33, is_player = false, dead = false, in_combat = true, hostile = true } }
+    end or nil)
+    local named
+    for tick = 1, 120 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7606 -1047 449 broodlord -7606 -1047 449 -7632 -1066 449 g1 maldan=broodlord")
+      decide(look(tick, 3, { map = 469, in_combat = true, x = -7629, y = -1064, z = 449, units = {} }))
+    end
+    rawset(wb, "foes", nil)
+    for _, d in ipairs(did) do for i = 1, 3 do if d[i] == "broodlord" then named = d.what end end end
+    return named
+  end
+  expect(not shot(false), "not shown to us, nothing is done")
+  expect(shot(true), "an enemy beyond the twenty-four is fought", tostring(shot(true)))
+end
+
+-- He turned to one of us who is no tank: to a tank, not away; a hunter plays dead. And the warlocks
+-- take turns between him and the whelps from the second minute, until the very end.
+do
+  local function scene(who, class, spells, him_on, from, till, health)
+    follower(who, class, spells)
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = who } }
+    for tick = 1, till do
+      if tick == from then did = {} end
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      local him, whelp = foe(20, him_on, 900000, 12017), foe(21, "g1", 2400, 14022)
+      him.guid, him.x, him.y, him.z, him.health = "him", -7584, -1045, 449, 900000 * health
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7580, -1078, 449
+      decide(look(tick, class, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him, whelp, { guid = "g1", name = "Maldan", class = 1, x = -7582, y = -1041, z = 449, distance = 25, health = 100, max_health = 100, is_player = true, hostile = false } } }))
+    end
+    local hits = {}
+    for _, d in ipairs(did) do for i = 1, 3 do if d[i] then hits[NAMES[d[i]] or d[i]] = d.what end end end
+    return hits
+  end
+  expect(scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "0000000000000001", 60, 90, 0.5)["Feign Death"], "a hunter he turns to plays dead")
+  scene("Malsyn", 3, { "Arcane Shot" }, "0000000000000001", 60, 90, 0.5)
+  local m = done("move")
+  expect(m and math.abs(m[2] + 1041) < 6, "without that he goes to the tank", m and m[2])
+  local h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 200, 260, 0.5)
+  expect(h.him, "a warlock strikes him at first")
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 330, 660, 0.5)
+  expect(h.whelp and h.him, "then the whelps and him by turns", tostring(h.whelp) .. " " .. tostring(h.him))
+  expect(scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "g1", 250, 420, 0.5)["Feign Death"], "a hunter plays dead before he turns, too")
+  expect(not scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "g1", 60, 200, 0.5)["Feign Death"], "but not in the first minute")
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 480, 520, 0.05)
+  expect(h.him, "and him again at the end")
+end
+
+-- While Broodlord sleeps a tank after a whelp goes no nearer than 33 yards; once he fights it may.
+do
+  local function by(asleep, x)
+    follower("Sevdan", 1, { "Devastate" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Sevdan" } }
+    did = {}
+    for tick = 1, 12 do
+      memory.now = tick / 4
+      on_message("maldan", "rs door 469 -7590 -1076 449 none -7590 -1076 449 -7590 -1076 449 g1 none")
+      local him, whelp = foe(28, not asleep and "g1" or nil, 900000, 12017), foe(5, "0000000000000001", 2400, 14022)
+      him.guid, him.x, him.y, him.z, him.in_combat = "him", -7574, -1034, 449, not asleep
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", x + 4, -1048, 449
+      decide(look(tick, 1, { map = 469, in_combat = true, x = x, y = -1048, z = 449, units = { him, whelp } }))
+    end
+    return memory.kept_off
+  end
+  expect(by(true, -7600), "a tank near him while he sleeps goes back")
+  expect(not by(true, -7615), "farther off it fights where it is")
+  expect(not by(false, -7600), "and once he fights nobody is kept off")
+end
+
+-- Raised with the fight still counting, and nobody near: the hurt are mended all the same.
+do
+  follower("Malmir", 5, { "Flash Heal", "Greater Heal" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    on_message("maldan", "rs door 469 -7540 -953 428 none -7540 -953 428 -7540 -953 428 g1 none")
+    decide(look(tick, 5, { map = 469, in_combat = true, x = -7540, y = -955, z = 428, units = { { guid = "g1", name = "Maldan", class = 1,
+      x = -7545, y = -960, z = 428, distance = 8, health = 2700, max_health = 5969, is_player = true, hostile = false } } }))
+  end
+  local c = done("cast")
+  expect(c and c[2] == "g1", "the hurt are mended though we count as fighting", c and c[2])
+end
+
+-- At Broodlord those who shoot stand 27 yards off, and one refused sight goes to the side where our place is.
+do
+  local function up(x, y, presses)
+    follower("Maltok", 9, { "Shadow Bolt" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Maltok" } }
+    for tick = 1, 60 do
+      if tick == 40 then did = {} end
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      local him = foe(20, "g1", 900000, 12017)
+      him.guid, him.x, him.y, him.z, him.distance = "him", -7582, -1041, 449, math.sqrt((x + 7582) ^ 2 + (y + 1041) ^ 2)
+      decide(look(tick, 9, { map = 469, in_combat = true, x = x, y = y, z = 449, units = { him }, presses = presses }))
+    end
+    return done("move"), done("cast")
+  end
+  local function off(m) return m and math.sqrt((m[1] + 7582) ^ 2 + (m[2] + 1041) ^ 2) or 0 end
+  local e = up(-7555, -1041, {})
+  expect(e and e[1] < -7572 and e[2] < -1050 and off(e) > 25 and off(e) < 29, "from the east, where Firemaw turns, it goes round to our side", e and e[1])
+  local m = up(-7582, -1075, {})
+  expect(off(m) > 25 and off(m) < 28.5, "from 34 yards a warlock comes in to 27", off(m))
+  local n, c = up(-7582, -1068, {})
+  expect(not n and c, "and there it stays and shoots", n and n[1])
+  m = up(-7556, -1048, { { stage = "failed", reason = 47, age = 0.2, spell = 1 } })
+  expect(m and m[2] < -1062 and off(m) > 25 and off(m) < 28.5, "refused sight it goes round to our place", m and m[2])
+end
+
+-- The seventh tank keeps the whelps off the casters, 27 yards from him; and goes up when three before it are dead.
+do
+  local function at(dead)
+    follower("Nordan", 1, { "Defensive Stance", "Devastate", "Taunt" })
+    memory.instance = "bwl"
+    members = { { guid = "0000000000000001", name = "Nordan" }, { guid = "healer", name = "Malmir" } }
+    local men = {}
+    for i, n in ipairs({ "Maldan", "Vendan", "Hoxdan", "Gardan", "Tibdan", "Sevdan" }) do
+      members[#members + 1] = { guid = "t" .. i, name = n }
+      men[i] = { guid = "t" .. i, name = n, class = 1, x = -7582, y = -1041, z = 449, distance = 20, health = 100, max_health = 100, is_player = true, hostile = false, dead = i > 6 - dead }
+    end
+    for tick = 1, 60 do
+      if tick == 30 then did = {} end
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 t1 maldan=him")
+      local him, whelp = foe(20, "t1", 900000, 12017), foe(9, "healer", 2400, 14022)
+      him.guid, him.x, him.y, him.z = "him", -7584, -1045, 449
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7580, -1072, 449
+      local units = { him, whelp }
+      for _, m in ipairs(men) do units[#units + 1] = m end
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -1063, z = 449, units = units }))
+    end
+    local hits = {}
+    for _, d in ipairs(did) do for i = 1, 3 do if d[i] == "him" or d[i] == "whelp" then hits[d[i] ] = true end end end
+    return hits
+  end
+  local h = at(0)
+  expect(h.whelp and not h.him, "a spare tank guards the casters", tostring(h.whelp) .. " " .. tostring(h.him))
+  expect(at(3).him, "and goes up to him when others have died")
+end
+
+-- Whoever has him is shielded, and from 25 seconds after a Mortal Strike Pain Suppression is on that tank.
+do
+  local function ward(blow, from, till)
+    follower("Malmir", 5, { "Pain Suppression", "Power Word: Shield", "Flash Heal" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
+    local spell = wb.spell
+    wb.spell = function(id) return id == 24573 and { id = id, name = "Mortal Strike" } or spell(id) end
+    local first
+    for tick = 1, till do
+      if tick == from then did = {} end
+      auras.g1 = blow and tick >= blow and tick < blow + 20 and { { spell = 24573, stacks = 1 } } or nil
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      local him = foe(20, "g1", 900000, 12017)
+      him.guid, him.x, him.y, him.z = "him", -7584, -1045, 449
+      decide(look(tick, 5, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him, { guid = "g1", name = "Maldan", class = 1, x = -7582, y = -1041, z = 449, distance = 25, health = 100, max_health = 100, is_player = true, hostile = false } } }))
+      if not first and done("cast", "Pain Suppression") then first = tick end
+    end
+    return first, done("cast", "Power Word: Shield")
+  end
+  local first, shield = ward(60, 80, 220)
+  expect(shield and shield[2] == "g1", "the tank who has him is shielded")
+  expect(first and first >= 170 and first <= 190, "Pain Suppression 25 seconds after his Mortal Strike", first)
+end
+
+-- A tank with a Hatcher at it does not leave it for a loose whelp far ahead, though both are its.
+do
+  follower("Vendan", 1, { "Defensive Stance", "Devastate", "Taunt" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Vendan" } }
+  local went
+  did = {}
+  for tick = 1, 12 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 g1 vendan=whelp,vendan=hatcher")
+    local h, w = foe(4, "0000000000000001", 90000, 12468), foe(30, "g1", 2400, 14022)
+    h.guid, h.x, h.y, h.z = "hatcher", -7650, -1000, 440
+    w.guid, w.x, w.y, w.z = "whelp", -7672, -1021, 440
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1003, z = 440, units = { h, w } }))
+  end
+  for _, d in ipairs(did) do if d[1] == "hatcher" or d[1] == "whelp" then went = d[1] end end
+  expect(went == "hatcher", "a tank stays with the Hatcher", went)
+end
+
+-- A device in the hall: the rogue goes to it and switches it off, though whelps are about.
+do
+  follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
+  memory.instance = "bwl"
+  local function by(tick, yards)
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7653 -1000 440 whelp -7653 -1000 440 -7653 -1000 440 m1 none")
+    local whelp = foe(9, "m1", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+    decide(look(tick, 4, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp },
+      objects = { { guid = "dev", entry = 179784, ready = true, distance = yards, x = -7653, y = -1000 + yards, z = 440 } } }))
+  end
+  local spell = wb.spell
+  wb.spell = function(id) return id == 1784 and { id = id, name = "Stealth" } or spell(id) end
+  auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
+  local gone = 0
+  local approach = wb.approach
+  rawset(wb, "approach", function(guid) if guid == "dev" then gone = gone + 1 end return true end)
+  for tick = 1, 8 do by(tick, 15) end
+  rawset(wb, "approach", approach)
+  expect(gone > 0, "a rogue goes to the device", gone)
+  did = {}
+  for tick = 9, 16 do by(tick, 3) end
+  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off")
+  auras["0000000000000001"], wb.spell = nil, spell
+  -- And is hidden before the hall begins.
+  did = {}
+  for tick = 17, 24 do
+    memory.now = tick / 4
+    on_message("maldan", "rs walk 469 -7578 -920 428.6 none -7578 -920 428.6 -7578 -920 428.6 m1 none")
+    decide(look(tick, 4, { map = 469, x = -7580, y = -922, z = 428.6 }))
+  end
+  expect(done("cast", "Stealth"), "hidden before the hall begins")
+  -- Hidden, but he does not go in alone while the raid still gathers.
+  local spell, approach, gone = wb.spell, wb.approach, 0
+  wb.spell = function(id) return id == 1784 and { id = id, name = "Stealth" } or spell(id) end
+  auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
+  rawset(wb, "approach", function(guid) if guid == "dev" then gone = gone + 1 end return true end)
+  for _, phase in ipairs({ "door", "walk" }) do
+    gone = 0
+    for tick = 25, 32 do
+      memory.now = tick / 4
+      on_message("maldan", "rs " .. phase .. " 469 -7578 -920 428.6 none -7578 -920 428.6 -7578 -920 428.6 m1 none")
+      decide(look(tick, 4, { map = 469, x = -7580, y = -922, z = 428.6, objects = { { guid = "dev", entry = 179784, ready = true, distance = 40, x = -7612, y = -940, z = 440 } } }))
+    end
+    expect((gone > 0) == (phase == "walk"), "to the first device when the raid sets out, not before", phase .. " " .. gone)
+  end
+  -- The one beside Broodlord is let be while he sleeps, and switched off once he fights.
+  for _, awake in ipairs({ false, true }) do
+    gone = 0
+    for tick = 33, 40 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7590 -1052 449 whelp -7590 -1052 449 -7590 -1052 449 m1 none")
+      local u = foe(9, "m1", awake and 900000 or 2400, awake and 12017 or 14022)
+      u.guid, u.x, u.y, u.z = "whelp", -7584, -1048, 449
+      decide(look(tick, 4, { map = 469, in_combat = true, x = -7592, y = -1050, z = 449, units = { u }, objects = { { guid = "dev", entry = 179784, ready = true, distance = 20, x = -7595, y = -1030, z = 449 } } }))
+    end
+    expect((gone > 0) == awake, "the device beside him only once he fights", tostring(awake) .. " " .. gone)
+  end
+  auras["0000000000000001"], wb.spell = nil, spell
+  rawset(wb, "approach", approach)
+end
+
+-- A Hatcher among whelps: he dies first, and nobody stays in it.
+do
+  local function scene(name, class, spells, burning, x)
+    follower(name, class, spells)
+    memory.instance = "bwl"
+    local spell = wb.spell
+    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" elseif id == 77777 then t.name = "Dark Mending" end return t end
+    if burning then auras["0000000000000001"] = { { spell = 22275, name = "Flamestrike", harmful = true, stacks = 1 } } end
+    did = {}
+    for tick = 1, 40 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 m1 none")
+      local h, w = foe(9, "m1", 60000, 12468), foe(8, "0000000000000001", 4500, 14022)
+      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, 77777
+      w.guid, w.x, w.y, w.z = "whelp", -7651, -1001, 440
+      decide(look(tick, class, { map = 469, in_combat = true, x = x or -7653, y = -1000, z = 440, units = { h, w } }))
+    end
+    auras["0000000000000001"], wb.spell = nil, spell
+  end
+  scene("Hoxsyn", 4, { "Sinister Strike", "Kick" })
+  expect(done("cast", "Kick") and done("cast", "Kick")[2] == "hatcher", "a cast that must not end is broken")
+  -- In turns: with others in reach not everybody at once.
+  local A, now = include("raid/allies"), {}
+  local list = A.list
+  for _, before in ipairs({ 0, 1, 2 }) do
+    follower("Hoxsyn", 4, { "Sinister Strike", "Kick" })
+    memory.instance = "bwl"
+    local spell = wb.spell
+    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" elseif id == 77777 then t.name = "Dark Mending" end return t end
+    include("raid/allies").list = function()
+      local l = {}
+      for i = 1, 2 do l[i] = { guid = (i <= before and "0000000000000000" or "z") .. i, name = "x" .. i, class = 4, x = -7650, y = -1000, z = 440, distance = 3, health = 100, max_health = 100 } end
+      return l
+    end
+    local first
+    for tick = 1, 40 do
+      memory.now, did = tick / 4, {}
+      on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 m1 none")
+      local h = foe(9, "m1", 60000, 12468)
+      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, tick > 20 and 77777 or 0
+      decide(look(tick, 4, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { h } }))
+      if done("cast", "Kick") and not first then first = tick end
+    end
+    now[#now + 1] = first or -1
+    wb.spell = spell
+  end
+  include("raid/allies").list = list
+  expect(now[1] > 0 and now[2] > 0 and now[3] > 0 and now[1] ~= now[2] and now[2] ~= now[3], "one after another", table.concat(now, " "))
+  scene("Ventok", 8, { "Frostbolt" }, true, -7630)
+  expect(done("move"), "out of the fire, though a whelp is at us and no boss is here")
+  start("Maldan", 1, {})
+  local D = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    if tick == 20 then memory.instance, memory.begun = "bwl", true end
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 -7653 -1000 440 100 100 0 0 g%d 90", i)) end
+    local h, w = foe(9, "0000000000000001", 60000, 12468), foe(8, "0000000000000001", 4500, 14022)
+    h.guid, h.x, h.y, h.z = "hatcher", -7650, -1000, 440
+    w.guid, w.x, w.y, w.z = "whelp", -7651, -1001, 440
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { w, h } }))
+  end
+  expect(memory.target == "hatcher", "the Hatcher dies before the whelps", memory.target)
+end
+
+-- Vaelastrasz: spoken to he stands there a minute more, no enemy yet, and his
+-- menu is gone. That is his answer: the tank goes beyond him, the rest behind.
+do
+  local h = include("data").instances.bwl
+  local v
+  for _, s in ipairs(h.stops) do if s.boss == 13020 then v = s end end
+  expect(v and not v.still, "his tank gets his five seconds and the raid its place behind him")
+  -- He faces his tank from the side he comes from; the raid is off his flank.
+  local tx, ty = v.stand.x + 7484, v.stand.y + 1016
+  local wx, wy = v.wait.x - v.stand.x - 4, v.wait.y - v.stand.y
+  local turn = math.acos((tx * wx + ty * wy) / math.sqrt((tx ^ 2 + ty ^ 2) * (wx ^ 2 + wy ^ 2)))
+  expect(turn > 1.2, "the raid stands well out of his breath", turn)
+  expect(math.sqrt(wx ^ 2 + wy ^ 2) > 20 and math.sqrt(wx ^ 2 + wy ^ 2) < 33, "off his cleave, in reach of heals", math.sqrt(wx ^ 2 + wy ^ 2))
+  expect((v.wait.x + 7484) ^ 2 + (v.wait.y + 1016) ^ 2 > 32 ^ 2, "and too far from his place to wake him")
+  expect((v.from.x + 7484) ^ 2 + (v.from.y + 1016) ^ 2 > 35 ^ 2, "as his tank is until all are ready")
+
+  start("Maldan", 1, {})
+  local D = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local chose, open = 0, false
+  wb.quest_hello = function() open = chose < 2 return true end
+  wb.dialog = function() return open and { npc = "vael", options = { { index = 1, text = "Yes" } } } or nil end      -- then silence
+  wb.gossip_select = function() chose = chose + 1 open = chose < 2 return true end
+  local x, stops = v.x, nil
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 13020 then stops = i end end
+  for tick = 1, 240 do
+    memory.now = tick / 4
+    if tick == 20 then memory.begun, memory.stop, memory.run = true, stops, { n = 1, at = 0, down = {} } end
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", v.x, v.y, v.z, i)) end
+    local him = foe(9, nil, 999300, 13020)
+    him.guid, him.hostile, him.max_health, him.distance = "vael", false, 3331000, 3
+    did = {}
+    decide(look(tick, 1, { map = 469, x = x, y = v.y, z = v.z, units = { him } }))
+  end
+  expect(chose == 2 and memory.call and memory.call.chosen, "spoken to, and his silence taken for the answer", chose)
+  expect(memory.stop == stops and memory.phase == "pull", "nobody goes on without him", tostring(memory.stop) .. " " .. tostring(memory.phase))
+  expect(memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "the tank has his place, the raid its own")
+  -- After a wipe he lies in wait as an enemy: an ordinary pull, to the same places.
+  memory.call, memory.anchor, memory.behind, memory.phase = nil, nil, nil, "ready"
+  for tick = 241, 300 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", v.x - 10, v.y, v.z, i)) end
+    local him = foe(9, nil, 999300, 13020)
+    him.guid, him.hostile, him.max_health, him.distance, him.x, him.y, him.z = "vael", true, 3331000, 24, -7484, v.y, v.z
+    decide(look(tick, 1, { map = 469, x = v.x - 10, y = v.y, z = v.z, units = { him } }))
+    if memory.phase == "pull" then break end
+  end
+  expect(memory.phase == "pull" and memory.anchor and memory.anchor.x == v.stand.x and memory.behind.x == v.wait.x, "after a wipe he is pulled to the same places", tostring(memory.phase))
+  -- Nobody fetches him before the others are in their places.
+  local went = 0
+  local approach = wb.approach
+  rawset(wb, "approach", function() went = went + 1 return true end)
+  local function lie(tick, px, py)
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", px, py, v.z, i)) end
+    local him = foe(9, nil, 999300, 13020)
+    him.guid, him.hostile, him.max_health, him.distance, him.x, him.y, him.z = "vael", true, 3331000, 44, -7484, -1016, v.z
+    decide(look(tick, 1, { map = 469, x = v.from.x, y = v.from.y, z = v.z, units = { him } }))
+  end
+  for tick = 301, 330 do lie(tick, v.from.x, v.from.y) end
+  expect(went == 0 and memory.phase == "pull", "nobody fetches him while the others are not in place", went)
+  for tick = 331, 336 do lie(tick, v.wait.x, v.wait.y) end
+  expect(went > 0, "all in place: he is fetched", went)
+  rawset(wb, "approach", approach)
+  -- Met half way: struck at once, and held there.
+  local T, C, blows = include("tank"), include("combat"), 0
+  local raid_was, fight_was = T.raid, C.fight
+  T.raid = function() blows = blows + 1 return true end
+  for tick = 337, 340 do
+    memory.now = tick / 4
+    local him = foe(9, "0000000000000001", 999300, 13020)
+    him.guid, him.max_health, him.distance, him.x, him.y, him.z = "vael", 3331000, 4, -7500, -1015, v.z
+    did = {}
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7504, y = -1015, z = v.z, units = { him } }))
+  end
+  expect(blows > 0 and memory.phase == "fight" and memory.anchor and memory.anchor.x == -7504, "his tank strikes at once and holds him where they met", tostring(memory.phase) .. " " .. blows)
+  T.raid, C.fight = raid_was, fight_was
+
+  -- Another tank keeps off until the first has had him there for eight seconds.
+  follower("Vendan", 1, {})
+  T, C = include("tank"), include("combat")
+  raid_was, fight_was, blows = T.raid, C.fight, 0
+  T.raid = function() blows = blows + 1 return true end
+  C.fight = function() blows = blows + 1 end
+  local function scene(tick, phase, bx, by, px, py)
+    px, py = px or v.wait.x, py or v.wait.y
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs %s 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 maldan=vael", phase, v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z))
+    local him = foe(9, "m1", 999300, 13020)
+    him.guid, him.max_health, him.x, him.y, him.z = "vael", 3331000, bx, by, v.z
+    him.distance = math.sqrt((bx - px) ^ 2 + (by - py) ^ 2)
+    decide(look(tick, 1, { map = 469, in_combat = true, x = px, y = py, z = v.z, units = { him } }))
+  end
+  for tick = 1, 20 do scene(tick, "pull", -7484, -1014) end
+  for tick = 21, 40 do scene(tick, "fight", -7470, -1014) end
+  for tick = 41, 65 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
+  expect(blows == 0, "another tank keeps its hands off while he is fetched", blows)
+  did = {}
+  for tick = 66, 100 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
+  local over = done("move")
+  expect(over and (over[1] == v.flank.x and over[2] == v.flank.y or over[1] == v.flank2.x and over[2] == v.flank2.y), "then goes to the flank away from the raid", over and over[1])
+  for tick = 101, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y, over and over[1], over and over[2]) end
+  expect(blows > 0, "and joins once he is held", blows)
+  local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+  -- He turned to this one when the first fell: it goes to the first one's place, so that he looks away from us again.
+  local function turned(tick, who, x, y, burning)
+    local class = burning or 1
+    if burning == 5 then burning = nil end
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 vendan=vael", v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z))
+    auras["0000000000000001"] = burning and { { spell = 18173, harmful = true, remaining = 18, stacks = 1 } } or nil
+    local him = foe(9, who, 999300, 13020)
+    him.guid, him.max_health, him.x, him.y, him.z, him.reach = "vael", 3331000, -7490, -1015, v.z, 13
+    him.distance = math.sqrt((-7490 - x) ^ 2 + (-1015 - y) ^ 2)
+    decide(look(tick, class, { map = 469, in_combat = true, x = x, y = y, z = v.z, units = { him } }))
+  end
+  did = {}
+  for tick = 111, 116 do turned(tick, "0000000000000001", -7480, -1015) end
+  local m = done("move")
+  expect(m and math.abs(m[1] - v.stand.x) < 2 and math.abs(m[2] - v.stand.y) < 2, "the next tank goes to the first one's place", m and m[1])
+  -- Chosen on the far flank it goes to the first one's place too, or his tail points at the raid.
+  did = {}
+  for tick = 117, 122 do turned(tick, "0000000000000001", over and over[1] or 0, over and over[2] or 0) end
+  m = done("move")
+  expect(m and math.abs(m[1] - v.stand.x) < 2 and math.abs(m[2] - v.stand.y) < 2, "chosen on the flank, to the first one's place", m and m[1])
+  expect((v.flank.y - v.stand.y) * (v.wait.y - v.stand.y) < 0, "which is the other side from the raid")
+  expect(gap(v.flank, v.flank2) > 12, "two posts, a Cleave apart", gap(v.flank, v.flank2))
+  T.raid, C.fight = raid_was, fight_was
+  -- The client still names him from the try before: attacked anew all the same.
+  did = {}
+  for tick = 129, 140 do
+    local look_was = look
+    look = function(a, b, c) c.attacking, c.attack_target = false, "vael" return look_was(a, b, c) end
+    turned(tick, "0000000000000001", over and over[1] or 0, over and over[2] or 0)
+    look = look_was
+  end
+  expect(done("attack"), "attacks again though the client names him as attacked")
+  follower("Maltok", 8, { "Frostbolt" })
+  did = {}
+  for tick = 1, 16 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
+  m = done("move")
+  expect(m and m[1] == v.burn.x and m[2] == v.burn.y, "whoever burns goes to the burning place at once", m and m[1])
+  -- No healing while his tank wins him, unless that one is half dead.
+  follower("Malmir", 5, { "Greater Heal", "Flash Heal" })
+  local all_was, hp = include("raid/allies").list, 3000
+  include("raid/allies").list = function() return { { guid = "m1", name = "Maldan", x = v.stand.x, y = v.stand.y, z = v.z, health = hp, max_health = 4000, distance = 30, class = 1 } } end
+  did = {}
+  for tick = 1, 20 do turned(tick, "m1", v.wait.x, v.wait.y, 5) end
+  expect(not done("cast"), "no healing in the first seconds")
+  hp = 1500
+  for tick = 21, 24 do turned(tick, "m1", v.wait.x, v.wait.y, 5) end
+  expect(done("cast"), "but his tank is not left to die")
+  include("raid/allies").list = all_was
+  -- The aura does not reach us, but our greatest health wanes.
+  follower("Maltok", 8, { "Frostbolt" })
+  did = {}
+  local look_was = look
+  for tick = 1, 12 do
+    look = function(a, b, c) c.max_health, c.health = tick < 6 and 4000 or 3000, 2900 return look_was(a, b, c) end
+    turned(tick, "m1", v.wait.x, v.wait.y)
+    if tick == 5 then expect(not done("move"), "whole: it stays") end
+  end
+  look = look_was
+  m = done("move")
+  expect(m and m[1] == v.burn.x and m[2] == v.burn.y, "burning is told by the greatest health as well", m and m[1])
+  -- Somebody burns there already: the second place.
+  follower("Maltok", 8, { "Frostbolt" })
+  did = {}
+  local list_was = include("raid/allies").list
+  include("raid/allies").list = function() return { { guid = "m7", name = "Paxsyn", x = v.burn.x, y = v.burn.y, z = v.z, health = 100, max_health = 4000, distance = 30 } } end
+  for tick = 1, 6 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
+  include("raid/allies").list = list_was
+  m = done("move")
+  expect(m and m[1] == v.burn2.x and m[2] == v.burn2.y, "the second place when somebody burns at the first", m and m[1])
+  expect(gap(v.burn, v.burn2) > 24 and gap(v.burn2, v.flank) > 24, "the second is off the others as well")
+  follower("Maltok", 8, { "Frostbolt" })
+  C = include("combat")
+  local cast = 0
+  C.fight = function() cast = cast + 1 end
+  did = {}
+  for tick = 17, 60 do turned(tick, "m1", v.burn.x, v.burn.y, 8) end
+  expect(cast > 0, "and fights on from there", cast)
+  auras["0000000000000001"] = nil
+  C.fight = fight_was
+  expect(gap(v.burn, v.wait) > 24 and gap(v.burn, v.stand) < 36, "off the raid, in reach of the tank", gap(v.burn, v.wait))
+end
+
+-- Raised and set down at the entrance while the leader still lies by the boss: we stay.
+do
+  follower("Maltok", 8, {})
+  local function word(tick, phase, down)
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs %s 469 -7475 -1019 408 none -7475 -1019 408 -7475 -1019 408 m1 none none %d", phase, down))
+    decide(look(tick, 8, { map = 469, x = -7664, y = -1100, z = 400, units = {} }))
+  end
+  for tick = 1, 40 do word(tick, "ready", 0) end
+  expect(done("move"), "to a living leader we go")
+  did = {}
+  for _, phase in ipairs({ "ready", "lost", "fight" }) do for tick = 41, 80 do word(tick, phase, 1) end end
+  expect(not done("move"), "never to a dead one far off")
+end
+
+-- Nobody gathers at the way out: three walked through it into the Spire.
+for _, place in pairs(include("data").instances) do
+  if place.out then expect((place.arrive.x - place.out.x) ^ 2 + (place.arrive.y - place.out.y) ^ 2 > 25 ^ 2, "we gather well off the way out of " .. place.name) end
+end
+
+-- Razorgore's egg room. A hand takes the orb when told, walks him from egg to
+-- egg and breaks all thirty; the server ends it as the last one goes.
+do
+  local told, him = {}, nil
+  local h = include("data")
+  local eggs = h.instances.bwl.stops[1].orb.eggs
+  local tell, puppet = wb.tell, rawget(wb, "puppet")
+  follower("Maltok", 8, {})
+  rawset(wb, "tell", function(to, text) told[#told + 1] = text end)
+  local whole, used, cast_at, casts, early = {}, 0, nil, 0, 0
+  for i in ipairs(eggs) do whole[i] = true end
+  rawset(wb, "use_object", function() used = used + 1 him = { x = -7571, y = -1090, z = 413.6 } return true end)
+  rawset(wb, "puppet", function() if him then return "f1", him.x, him.y, him.z, him.to ~= nil end end)
+  rawset(wb, "puppet_move", function(x, y, z) him.to = { x, y, z } return true end)
+  rawset(wb, "puppet_stop", function() him.to = nil return true end)
+  rawset(wb, "pet_cast", function(id)
+    if id == 19873 then casts = casts + 1 if cast_at and memory.now_tick - cast_at < 28 then early = early + 1 end cast_at = memory.now_tick end
+    return true
+  end)
+  local function left() local n = 0 for _ in pairs(whole) do n = n + 1 end return n end
+  local broken, failed = {}, {}
+  local ended
+  for tick = 1, 3000 do
+    memory.now = tick / 4
+    if tick % 8 == 1 then
+      local d = {}
+      for i in ipairs(eggs) do d[i] = broken[i] and "1" or "0" end
+      on_message("maldan", "ro on maltok " .. table.concat(d))
+    end
+    local things = { { guid = "o1", entry = 177808, type = 10, x = -7615, y = -1027, z = 413.9, distance = 2 } }
+    for i in pairs(whole) do
+      local d = math.sqrt((eggs[i][1] + 7613) ^ 2 + (eggs[i][2] + 1026) ^ 2)
+      if d < 80 then things[#things + 1] = { guid = "e" .. i, entry = 177807, type = 0, ready = true, x = eggs[i][1], y = eggs[i][2], z = eggs[i][3], distance = d } end
+    end
+    table.sort(things, function(a, b) return a.distance < b.distance end)
+    while #things > 16 do table.remove(things) end
+    decide(look(tick, 8, { map = 469, x = -7613, y = -1026, z = 413.9, objects = things }))
+    if him and him.to then                                 -- two yards a tick
+      local dx, dy = him.to[1] - him.x, him.to[2] - him.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      if d <= 2 then him.x, him.y, him.z, him.to = him.to[1], him.to[2], him.to[3], nil
+      else him.x, him.y, him.z = him.x + dx / d * 2, him.y + dy / d * 2, him.to[3] end
+    end
+    if him and cast_at and tick - cast_at == 12 then       -- the nearest egg within ten yards goes
+      local near_one, how
+      for i in pairs(whole) do
+        local d = math.sqrt((eggs[i][1] - him.x) ^ 2 + (eggs[i][2] - him.y) ^ 2)
+        if d < 10 and (not how or d < how) then near_one, how = i, d end
+      end
+      -- Two of his casts come to nothing: one at an egg nobody sees from the orb, one at a near one.
+      if (near_one == 3 or near_one == 30) and not failed[near_one] then failed[near_one] = true near_one = nil end
+      if near_one then whole[near_one] = nil end
+      if left() == 0 then him = nil end
+    end
+    if left() == 0 and not him then ended = ended or tick if tick > ended + 8 then break end end
+  end
+  local tolds = {}
+  for _, t in ipairs(told) do local n = string.match(t, "^rg egg (%d+)") if n then tolds[n] = true end end
+  local n = 0 for _ in pairs(tolds) do n = n + 1 end
+  expect(used == 1, "the orb is taken once", used)
+  expect(left() == 0, "every egg is broken", left() .. " left")
+  expect(ended and ended / 4 < 420, "in seven minutes at most, two casts lost", ended and ended / 4)
+  expect(early == 0, "no press before he can again", early)
+  expect(n == 30, "and the leader is told of each", n)
+  local last for _, t in ipairs(told) do if string.sub(t, 1, 2) == "rg" then last = t end end
+  expect(string.sub(last or "", 1, 7) == "rg lost", "and that it is over", last)
+
+  -- Not our turn: nothing of it. And he is nobody's enemy while an egg is whole.
+  him, used = nil, 0
+  follower("Vensyn", 8, {})
+  local function raze(tick, word)
+    memory.now = tick / 4
+    on_message("maldan", word)
+    on_message("maldan", "rs ready 469 -7613 -1026 413 none -7613 -1026 413 -7613 -1026 413 lead none none")
+    did = {}
+    decide(look(tick, 8, { map = 469, x = -7613, y = -1026, z = 413.9,
+      units = { { guid = "raz", entry = 12435, name = "Razorgore the Untamed", hostile = true, health = 100, max_health = 100, level = 63,
+                  x = -7600, y = -1040, z = 408, distance = 20, target = "me", unit_flags = 0, auras = {} } } }))
+    local hit = false
+    for _, d in ipairs(did) do if d.what == "cast" or d.what == "attack" then hit = true end end
+    return hit
+  end
+  for tick = 13, 40 do expect(not raze(tick, "ro on maltok " .. string.rep("0", 30)), "he is let be while eggs are whole") end
+  expect(used == 0, "nobody but the hand takes the orb", used)
+
+  -- The tank named for him has him while no hand does; with one, he is let be.
+  him, used = nil, 0
+  follower("Vendan", 1, { "Taunt" })
+  local tanked = 0
+  local T, C = include("tank"), include("combat")
+  local raid_was, fight_was = T.raid, C.fight
+  T.raid = function(_, u) if u.entry == 12435 then tanked = tanked + 1 end return true end
+  C.fight = function(_, u) if u and u.entry == 12435 then tanked = tanked + 1 end end
+  raze(13, "ro on maltok " .. string.rep("0", 30) .. " vendan 0")
+  for tick = 14, 40 do raze(tick, "ro on maltok " .. string.rep("0", 30) .. " vendan 0") end
+  expect(tanked > 0, "the tank named for him has him between two turns", tanked)
+  tanked = 0
+  for tick = 41, 60 do raze(tick, "ro on maltok " .. string.rep("0", 30) .. " vendan 1") end
+  expect(tanked == 0, "and lets go while a hand has him", tanked)
+  for tick = 61, 80 do raze(tick, "ro on maltok " .. string.rep("0", 30) .. " hoxdan 0") end
+  expect(tanked == 0, "nobody else touches him", tanked)
+  -- The eggs gone, he is fought though the client shows him as nobody's enemy.
+  local fought = 0
+  C.fight = function(_, u) if u and u.entry == 12435 then fought = fought + 1 end end
+  T.raid = function(_, u) if u.entry == 12435 then fought = fought + 1 end return true end
+  for tick = 81, 90 do
+    memory.now = tick / 4
+    on_message("maldan", "ro over")
+    on_message("maldan", "rs fight 469 -7613 -1026 413 raz -7613 -1026 413 -7613 -1026 413 lead raz=vendan none")
+    decide(look(tick, 1, { map = 469, x = -7613, y = -1026, z = 413.9,
+      units = { { guid = "raz", entry = 12435, name = "Razorgore the Untamed", hostile = false, health = 90, max_health = 100, level = 63,
+                  x = -7610, y = -1028, z = 413, distance = 4, unit_flags = 0, auras = {} } } }))
+  end
+  expect(fought > 0, "the eggs gone, he is fought whatever he looks like", fought)
+  T.raid, C.fight = raid_was, fight_was
+
+  -- The leader: two take turns, a dead one is passed over, the last egg opens the fight.
+  local O = include("raid/orb")
+  local room = { hands = { "maltok", "vensyn", "garsyn" }, keepers = { "vendan", "hoxdan" }, eggs = { { 0, 0, 0 }, { 9, 0, 0 } } }
+  local up, words = { vendan = true, hoxdan = true, maltok = true, vensyn = true, garsyn = true }, {}
+  memory = {}
+  local function run(from, to) for tick = from, to do O.lead({ tick = tick }, room, function(n) return up[n] end, function(t) words[#words + 1] = t end, function() end) end end
+  local function rg(peer, text, tick) local w = {} for x in string.gmatch(text, "%S+") do w[#w + 1] = x end O.heard_by_leader(peer, w, room, tick, function() end) end
+  O.begin({ tick = 1 }, function() end)
+  O.lead({ tick = 1 }, room, function(n) return up[n] end, function(t) words[#words + 1] = t end, function() end, true)
+  expect(not memory.orb.hand and memory.orb.keeper == "vendan", "with guards at the orb nobody goes to it, and a tank has him")
+  run(2, 4)
+  expect(memory.orb.hand == "maltok", "the first hand first", memory.orb.hand)
+  rg("maltok", "rg took", 5) rg("maltok", "rg egg 1", 40) rg("maltok", "rg lost", 365)
+  run(366, 368)
+  expect(memory.orb.hand == "vensyn" and words[#words] == "ro on vensyn 10 vendan 0", "then the second, who hears what is broken", words[#words])
+  rg("vensyn", "rg took", 370) up.vensyn = false
+  run(371, 373)
+  expect(memory.orb.hand == "garsyn", "a dead one's turn goes on; the first is still tired", memory.orb.hand)
+  rg("garsyn", "rg took", 375) rg("garsyn", "rg egg 2", 400) rg("garsyn", "rg lost 361", 736)
+  expect(not memory.orb.over, "all told broken but he ran his ninety seconds: one is whole")
+  run(737, 739)
+  rg(memory.orb.hand, "rg took", 740) rg(memory.orb.hand, "rg lost 60", 800)
+  expect(memory.orb.over and not O.on(), "no egg left: he is fought")
+  -- Dead already: no eggs, nobody there, and the orb refuses three hands.
+  room.at = { x = 0, y = 0, z = 0 }
+  local egg, him = { guid = "e", entry = 177807, x = 0, y = 0, z = 0, ready = true }, { guid = "raz", entry = 12435, dead = false }
+  local function vain(misses, broken, units, objects, x)
+    memory.orb = { misses = misses, broken = broken }
+    return O.vain({ x = x or 0, y = 0, units = units, objects = objects }, room, 12435)
+  end
+  expect(vain(3, {}, {}, {}), "three hands refused, no egg and nobody there: he is dead already")
+  expect(not vain(2, {}, {}, {}), "not after two")
+  expect(not vain(3, {}, { him }, {}), "not while he is there")
+  expect(not vain(3, {}, {}, { egg }), "not while an egg is there")
+  expect(not vain(3, {}, {}, {}, 50), "not from afar")
+  rawset(wb, "tell", tell) rawset(wb, "puppet", puppet)
+  for _, k in ipairs({ "puppet_move", "puppet_stop", "pet_cast", "use_object" }) do rawset(wb, k, nil) end
 end
 
 -- Loot: need only on what our class can use and what beats what we wear, judged
@@ -1470,4 +2566,806 @@ expect(done("release"), "and release when all is lost")
 follower("Malbel", 3)
 on_invite("Vendan")
 expect(done("decline") and not done("accept"), "only the leader's invitation is taken")
+
+-- Two raids out of one: each knows its own people and its own leader.
+follower("Tibmir", 5)
+do
+  data = include("data")
+  local held = data.members
+  on_input("raid second")
+  expect(data.leader == "tibdan" and #data.members == 20 and #data.tanks == 4 and #data.healers == 4, "a half has twenty, four tanks, four healers", #data.members)
+  expect(held == data.members and #data.priests == 2 and #data.paladins == 2, "the lists stay the same tables", #data.priests)
+  on_invite("Maldan")
+  expect(done("decline") and not done("accept"), "the other raid's leader is not followed")
+  on_invite("Tibdan")
+  expect(done("accept"), "its own is")
+  members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Tibdan" } }
+  did = {}
+  for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  expect(done("leave"), "a group with the other raid's people in it is left")
+  did = {}
+  for tick = 25, 64 do memory.now = tick / 4 decide(look(tick, 5, { map = 469, x = -7540, y = -953, z = 428.2 })) end
+  expect(not done("leave"), "but not in another raid's place, where it would put us out")
+  for tick = 65, 88 do memory.now = tick / 4 decide(look(tick, 5, { map = 509, x = -8446, y = 1522, z = 31.9 })) end
+  expect(done("leave"), "in our own place it is")
+  members = { { guid = "m2", name = "Tibdan" }, { guid = "m3", name = "Hoxmir" } }
+  did = {}
+  for tick = 89, 128 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  expect(not done("leave"), "our own group is kept")
+  local ok = pcall(on_input, "raid first")
+  expect(not ok and data.leader == "tibdan" and memory.raid == "second", "nobody is put in a raid that does not have it", data.leader)
+  expect(not pcall(on_input, "raid none"), "nor in one that is none")
+  local kept = memory
+  for k in pairs(inc) do inc[k] = nil end
+  memory = kept
+  assert(loadfile(BRAINS .. "/raid/raid.lua"))()
+  expect(include("data").leader == "tibdan", "and after a load it is in the same one")
+  on_input("raid forty")
+  expect(include("data").leader == "maldan" and #include("data").members == 40, "and back again")
+end
+-- The leader by the door, in the old raid still: it leaves, and does not go in or invite.
+start("Maldan", 1)
+do
+  on_input("raid first")
+  data = include("data")
+  members = {}
+  for i, n in ipairs({ "vendan", "malmir", "tibdan" }) do members[i] = { guid = "m" .. i, name = n } end
+  for i = 6, 20 do members[#members + 1] = { guid = "n" .. i, name = data.members[i] } end
+  local z = data.instances.zg.outside.meet
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    for _, n in ipairs(data.members) do if n ~= "maldan" then on_message(n, string.format("rh 0 %.0f %.0f %.0f 100 100 0 0 g%s 90", z.x, z.y, z.z, n)) end end
+    decide(look(tick, 1, { map = 0, x = z.x, y = z.y, z = z.z }))
+  end
+  expect(done("leave") and not done("invite") and not done("move") and memory.phase ~= "enter", "by the door the leader first leaves the old raid", memory.phase)
+end
+start("Hoxdan", 1)
+do
+  on_input("raid second")
+  on_input("leader hoxdan")
+  data = include("data")
+  expect(data.leader == "hoxdan" and data.tanks[2] == "tibdan" and #data.tanks == 4, "another tank of the half leads it", data.leader)
+end
+
+-- What stands in the data is whole.
+do
+  data = include("data")
+  local seen, twice = {}, nil
+  for _, key in ipairs({ "first", "second" }) do
+    data.take(key)
+    for _, n in ipairs(data.members) do twice = twice or seen[n] and n seen[n] = true end
+  end
+  local n = 0 for _ in pairs(seen) do n = n + 1 end
+  expect(not twice and n == 40, "nobody is in both halves, and all are in one", twice or n)
+  for key, place in pairs(data.instances) do
+    local whole = place.name and place.map and place.arrive and place.exit and place.outside and place.outside.door and place.outside.meet
+    for _, s in ipairs(place.stops) do whole = whole and s.boss and s.name and s.x and s.y and s.z end
+    expect(whole, key .. ": every stop has its boss, name and place")
+    if place.outside.map >= 0 then
+      local d, m = place.outside.door, place.outside.meet
+      expect((d.x - m.x) ^ 2 + (d.y - m.y) ^ 2 > 20 ^ 2, key .. ": gathered clear of the way in")
+    end
+  end
+end
+
+-- No begin while many lack a buff, however long it takes; the word lets it go.
+start("Maldan", 1, { "Defensive Stance" })
+do
+  data = include("data")
+  data.instances.mc.arrive = { x = 1000, y = -900, z = -180 }
+  members = {}
+  for i, n in ipairs(data.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local lack = 1
+  local buffs = include("raid/buffs")
+  buffs.lacking = function() return lack end
+  buffs.missing = function() return "Kings 40" end
+  for tick = 1, 1200 do inside(tick, {}) end
+  expect(not memory.begun, "five minutes without Kings and it has not begun")
+  local told_it = 0
+  for _, t in ipairs(said) do if string.find(t, "100%% lack a buff: Kings 40") then told_it = told_it + 1 end end
+  expect(told_it >= 4 and told_it <= 6, "and says so once a minute", told_it)
+  on_input("pull")
+  for tick = 1201, 1300 do inside(tick, {}) end
+  expect(not memory.begun, "pull does not pass over it")
+  lack = 0.1
+  for tick = 1301, 1303 do inside(tick, {}) end
+  expect(memory.begun, "one in ten is let be")
+  on_input("hold")
+  lack = 1
+  on_input("pull") on_input("unbuffed")
+  for tick = 1304, 1330 do inside(tick, {}) end
+  expect(memory.begun, "told so, it goes without")
+  on_input("hold")
+  expect(not memory.unbuffed, "and that holds for one time")
+end
+
+-- Zul'Gurub: Arlokk comes when the gong is struck, with all there and buffed.
+start("Maldan", 1, { "Defensive Stance" })
+do
+  on_input("raid first")
+  data = include("data")
+  local lack = 1
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return lack end, function() return "Kings 20" end
+  members = {}
+  for i, n in ipairs(data.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at, stop
+  for i, s in ipairs(data.instances.zg.stops) do if s.strike then at, stop = i, s end end
+  on_input("stop " .. at)
+  on_input("unbuffed") on_input("pull")
+  local used, picked, away, menu, here_she = 0, nil, 5, nil, nil
+  wb.use_object = function(g) if g == "gong" then used = used + 1 end return true end
+  wb.dialog = function() return menu end
+  wb.gossip_select = function(g, n) picked = n return true end
+  local function by_gong(from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x + away, stop.y, stop.z, m.name)) end
+      decide(look(tick, 1, { map = 309, x = stop.x + 2, y = stop.y, z = stop.z, units = here_she and { here_she } or {},
+        objects = { { guid = "gong", entry = 180526, type = 2, name = "Gong of Bethekk", x = stop.x, y = stop.y, z = stop.z, distance = 2 } } }))
+    end
+  end
+  away = 200
+  by_gong(1, 30)
+  expect(memory.begun, "it has begun")
+  on_input("stop " .. at)
+  memory.unbuffed, away = nil, 5
+  by_gong(31, 60)
+  expect(used == 0, "the gong is not struck while buffs are missing", used)
+  lack, away = 0, 30
+  by_gong(61, 90)
+  expect(used == 0, "nor while the others are thirty yards off", used)
+  away = 5
+  by_gong(91, 110)
+  expect(used == 1, "with all there it is struck, once", used)
+  menu = { npc = "gong", options = { { index = 3, text = "Strike it" } } }
+  by_gong(111, 114)
+  expect(picked == 3, "a menu it opens is answered", picked)
+  menu = nil
+  by_gong(115, 700)
+  expect(used == 3, "nobody comes: three times, and no more", used)
+  expect(string.find(table.concat(said, "|"), "struck three times, nobody came", 1, true), "and it is said")
+  -- She stands there, come this moment and not yet to be fought: nobody goes on.
+  on_input("stop " .. at)
+  here_she = foe(7, nil, 300000, stop.boss)
+  here_she.hostile = false
+  by_gong(701, 760)
+  expect(memory.stop == at, "she has come: not passed by", memory.stop)
+  local walked, move = 0, wb.move_to
+  wb.move_to = function(...) walked = walked + 1 return move(...) end
+  here_she.distance = 47
+  for tick = 761, 780 do
+    memory.now = tick / 4
+    for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x + 50, stop.y, stop.z, m.name)) end
+    decide(look(tick, 1, { map = 309, x = stop.x + 47, y = stop.y, z = stop.z, units = { here_she } }))
+  end
+  wb.move_to = move
+  expect(walked > 0, "seen from farther off she is walked up to", walked)
+  here_she = nil
+  by_gong(781, 1400)
+  expect(memory.stop > at, "with nobody there it goes on", memory.stop)
+end
+
+-- Mandokir watches one of us: that one does nothing, unless he is on it.
+follower("Malbel", 3, { "Auto Shot" })
+do
+  data = include("data")
+  include("data").instances.mc.map = 409
+  on_input("raid first")
+  local hit, blows = 0, 0
+  include("combat").fight = function() hit = hit + 1 end
+  wb.stop_attack = function() blows = blows + 1 return true end
+  local him = foe(1, "m1", 300000, 11382)
+  local function scene(from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs fight 309 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 maldan=%s", him.guid, him.guid))
+      decide(look(tick, 3, { map = 309, in_combat = true, attacking = true, units = { him } }))
+    end
+  end
+  scene(1, 40)
+  local before = hit
+  auras["0000000000000001"] = { { spell = 24314, harmful = true, remaining = 6, stacks = 1 } }
+  scene(41, 60)
+  expect(before > 0 and hit == before and blows > 0, "watched, it stops", before .. " " .. hit .. " " .. blows)
+  local off
+  wb.cancel = function(id) off = id return true end
+  decide(look(61, 1, { in_combat = true, casting_spell = 77, units = { him } }))
+  expect(off == 77, "and the cast under way is called off", off)
+  him.target = "0000000000000001"
+  scene(61, 80)
+  expect(memory.watched == nil, "whom he strikes defends itself")
+  auras["0000000000000001"], him.target = nil, "m1"
+  local again = hit
+  scene(81, 120)
+  expect(hit > again, "and it goes on when he looks away", hit)
+end
+
+-- Hakkar's poison is not taken off, another is.
+follower("Garmir", 11, { "Abolish Poison" })
+do
+  local d = include("dispel")
+  NAMES[24321], NAMES[901] = "Poisonous Blood", "Venom"
+  local spell = wb.spell
+  wb.spell = function(id) if id == 24321 or id == 901 then return { name = NAMES[id], dispel = 4 } end return spell(id) end
+  auras["0000000000000001"] = { { spell = 24321, harmful = true, remaining = 60, stacks = 1 } }
+  expect(not d.run(look(1, 11), 0), "Poisonous Blood stays")
+  auras["0000000000000001"] = { { spell = 901, harmful = true, remaining = 60, stacks = 1 } }
+  expect(d.run(look(2, 11), 0), "another poison does not")
+end
+
+-- Venoxis: those who heal and shoot stand off while his cobras live, and his
+-- poison is walked out of, by whoever he is at and by the blades.
+do
+  local cx, cy, z = -11990, -1691, 32
+  local function scene(name, class, dist, target, units, from, to)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs fight 309 %d %d %d f130000000000001 %d %d %d %d %d %d m1 maldan=f130000000000001", cx, cy, z, cx, cy, z, cx + 20, cy, z))
+      local him = foe(1, target, 213000, 14507)
+      him.x, him.y, him.z, him.distance = cx, cy, z, dist
+      local list = { him }
+      if units then local c = foe(2, "m1", 40000, 11373) c.x, c.y, c.z, c.distance = cx + 1, cy, z, dist list[2] = c end
+      decide(look(tick, class, { map = 309, x = cx + dist, y = cy, z = z, in_combat = true, units = list }))
+    end
+    return done("move")
+  end
+  local function off(m) return m and math.sqrt((m[1] - cx) ^ 2 + (m[2] - cy) ^ 2) end
+  follower("Malmir", 5, { "Flash Heal" })
+  on_input("raid first")
+  local m = scene("Malmir", 5, 14, "m1", true, 1, 40)
+  expect(m and off(m) >= 24, "a healer goes out to 24 yards, cobras or not", off(m))
+  follower("Ventok", 4, { "Sinister Strike" })
+  on_input("raid first")
+  NAMES[902] = "Poison Cloud"
+  auras["0000000000000001"] = { { spell = 902, harmful = true, remaining = 9, stacks = 1 } }
+  m = scene("Ventok", 4, 3, "m1", false, 1, 8)
+  expect(m and off(m) >= 10, "a rogue steps out of the poison", off(m))
+  follower("Vendan", 1, { "Defensive Stance", "Taunt" })
+  on_input("raid first")
+  NAMES[902] = "Poison Cloud"
+  auras["0000000000000001"] = { { spell = 902, harmful = true, remaining = 9, stacks = 1 } }
+  m = scene("Vendan", 1, 2, "0000000000000001", false, 1, 8)
+  expect(m and off(m) >= 13 and m[1] < cx, "whoever he is at takes him out of it, towards his own place", off(m))
+  auras["0000000000000001"] = nil
+  for tick = 60, 70 do scene("Vendan", 1, 2, "0000000000000001", false, tick, tick) end
+  expect(memory.cloud == nil, "and that is over with the poison")
+end
+-- "boss home": told by the dead leader once he is whole, out of the fight and still.
+start("Maldan", 1, { "Defensive Stance" })
+on_input("raid first")
+do
+  local him = foe(1, nil, 213000, 14507)
+  him.name = "High Priest Venoxis"
+  local function scene(from, to, fight, health, step)
+    for tick = from, to do
+      memory.now = tick / 4
+      him.in_combat, him.health, him.x = fight, health, him.x + (step or 0)
+      decide(look(tick, 1, { map = 309, dead = true, health = 0, units = { him } }))
+    end
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "boss home: High Priest Venoxis", 1, true) then n = n + 1 end end
+    return n
+  end
+  expect(scene(1, 20, false, 213000) == 0, "no word of a boss nobody fought")
+  expect(scene(21, 40, true, 80000) == 0, "none while he fights")
+  expect(scene(41, 60, false, 80000) == 0, "none while he is hurt")
+  expect(scene(61, 80, false, 213000, 2) == 0, "none while he walks")
+  expect(scene(81, 100, false, 213000) == 1, "home: told", scene(101, 101, false, 213000))
+  expect(scene(102, 200, false, 213000) == 1, "and once")
+end
+-- Never seen in the fight (a load, a hold): he stands there whole, and it is said all the same, once.
+start("Maldan", 1, { "Defensive Stance" })
+on_input("raid first")
+do
+  local him = foe(1, nil, 300000, 14834)
+  him.name, him.in_combat = "Hakkar", false
+  local function told()
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "boss home: Hakkar", 1, true) then n = n + 1 end end
+    return n
+  end
+  for tick = 1, 40 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, units = { him } })) end
+  expect(told() == 0, "alive, nothing is said of a boss at home", told())
+  for tick = 41, 120 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, dead = true, health = 0, units = { him } })) end
+  expect(told() == 1, "dead, he is told to be home, once", told())
+end
+-- A door that lets nobody in, and an invitation turned down: both are said, and why.
+do
+  local function heard(what) local n = 0 for _, l in ipairs(said) do if string.find(l, what, 1, true) then n = n + 1 end end return n end
+  start("Maldan", 1, { "Defensive Stance" })
+  local out = data.instances.mc.outside.meet
+  memory.phase, memory.since = "enter", 1
+  for tick = 2, 250 do memory.now = tick / 4 decide(look(tick, 1, { map = 0, x = out.x, y = out.y, z = out.z })) end
+  expect(heard("still outside") == 2, "still outside: said every thirty seconds", heard("still outside"))
+  follower("Garmir", 11, { "Healing Touch" })
+  on_input("rest")
+  on_invite("Maldan")
+  expect(heard("declined: told to rest") == 1 and done("decline"), "resting: declined, and said")
+  on_input("go")
+  did = {}
+  on_invite("Maldan")
+  expect(done("accept") and not done("decline"), "awake: accepted")
+  on_invite("Stranger")
+  expect(heard("declined: our leader is maldan") == 1, "a stranger: declined, and said")
+end
+
+-- A boss near the next pack who only stands there is not waited for three
+-- minutes; one who walks about is.
+for _, kind in ipairs({ "stands", "walks", "roams" }) do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  said = {}
+  local at
+  for _, s in ipairs(h.instances.mc.stops) do if s.boss == 12259 and kind == "roams" then s.roams = true end end
+  for tick = 1, 400 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local guard, boss = foe(1, nil, 50000, 11661), foe(2, nil, 800000, 12259)
+    guard.x, guard.y, guard.distance = 1000, -858, 42
+    boss.x, boss.y, boss.distance = 1000 + (kind == "walks" and tick * 0.05 or 0), -835, 65
+    decide(look(tick, 1, { units = { guard, boss } }))
+    for _, x in ipairs(said) do if not at and string.find(x, "pulling", 1, true) then at = tick end end
+  end
+  if kind == "stands" then expect(at and at >= 80 and at < 140, "he only stands there: twenty seconds, then the next pack", at)
+  else expect(not at, "he " .. kind .. ": waited for", at) end
+end
+
+-- "hold" far inside: the leader stays where he is, and nobody is sent to the door.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  on_input("hold")
+  local door, moved = false, 0
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -500 -180 100 100 0 0 g" .. i .. " 90") end
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -500, z = -180 }))
+    if done("move") then moved = moved + 1 end
+    door = door or memory.phase == "door"
+  end
+  expect(not door and moved == 0, "hold far inside: stays there", tostring(memory.phase) .. " " .. moved)
+end
+
+-- Venoxis: a shooter in range and out of his reach stays and shoots.
+do
+  local function go_from(dist)
+    follower("Malbel", 3, { "Steady Shot" })
+    on_input("raid first")
+    local moved = 0
+    for tick = 1, 30 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 309 -11990 -1691 32 f130000000000001 -11990 -1691 32 -11960 -1691 32 m1 maldan=f130000000000001")
+      local him = foe(1, "m1", 213000, 14507)
+      him.x, him.y, him.z, him.distance = -11990, -1691, 32, dist
+      did = {}
+      decide(look(tick, 3, { map = 309, x = -11990 + dist, y = -1691, z = 32, in_combat = true, units = { him } }))
+      if done("move") then moved = moved + 1 end
+    end
+    return moved
+  end
+  expect(go_from(30) == 0, "a hunter at thirty yards stays")
+  expect(go_from(15) > 0, "at fifteen goes out")
+end
+
+-- What each did with a boss's time is said once, when he is gone.
+do
+  follower("Maltok", 8, { "Frostbolt" })
+  on_input("raid first")
+  for tick = 1, 160 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 309 -11990 -1691 32 f130000000000001 -11990 -1691 32 -11964 -1691 32 m1 maldan=f130000000000001")
+    local him = foe(1, "m1", 213000, 14507)
+    him.name, him.x, him.y, him.z, him.distance = "High Priest Venoxis", -11990, -1691, 32, 30
+    decide(look(tick, 8, { map = 309, x = -11960, y = -1691, z = 32, in_combat = true, moving = tick <= 20, casting_spell = tick > 60 and 1 or nil, units = tick <= 80 and { him } or {} }))
+  end
+  local lines = {}
+  for _, l in ipairs(said) do if string.find(l, "^HOURS") then lines[#lines + 1] = l end end
+  expect(#lines == 1 and lines[1] == "HOURS High Priest Venoxis seconds=20 walking=25% casting=25%", "a boss's time is told once", table.concat(lines, "|"))
+end
+
+-- One who hangs over the leader is taunted from one side, and from the next when
+-- not seen from there; one on the same floor is walked to.
+for _, kind in ipairs({ "up", "blind", "level" }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "pull", 1
+  local x, y, spots, off, last = 1000, -900, {}, 0, nil
+  for tick = 2, 100 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local her = foe(1, nil, 333000, h.instances.mc.stops[1].boss)
+    her.x, her.y, her.z = kind == "level" and 1012 or 1001, -900, kind == "level" and -180 or -168
+    her.distance = math.sqrt((her.x - x) ^ 2 + (her.y - y) ^ 2 + (her.z + 180) ^ 2)
+    memory.pulling = her.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
+    did = {}
+    decide(look(tick, 1, { x = x, y = y, units = { her }, presses = kind == "blind" and last and tick - last < 6 and { { spell = 2, stage = "failed", reason = 47, age = (tick - last) / 4 } } or {} }))
+    if done("cast", "Taunt") then spots[#spots + 1] = { x, y } off, last = math.sqrt((x - her.x) ^ 2 + (y - her.y) ^ 2), tick end
+    local m = done("move")
+    if m then x, y = m[1], m[2] end
+    if done("approach") then spots.walked = true end
+  end
+  if kind == "level" then expect(spots.walked and #spots == 0, "on our floor: walked to", #spots)
+  else
+    expect(#spots > 0 and off > 14 and off < 22 and not spots.walked, "she hangs over us: taunted from one side", #spots .. " " .. off)
+    if kind == "blind" then
+      local a, b = spots[1], spots[2]
+      expect(b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 100, "not seen: from another side", #spots)
+    end
+  end
+end
+
+-- The ground burns on after the fight: off it. One blow, or one who is well, is no reason.
+do
+  local function scene(blows)
+    follower("Malmir", 5, { "Flash Heal" })
+    local hp, moved = 3400, false
+    for tick = 1, 40 do
+      memory.now = tick / 4 order("ready", "none")
+      if blows[tick] then hp = hp - 700 end
+      did = {}
+      decide(look(tick, 5, { health = hp, max_health = 3400 }))
+      moved = moved or done("move") ~= nil
+    end
+    return moved
+  end
+  expect(scene({ [20] = true, [24] = true }), "burnt twice after the fight: off that spot")
+  expect(not scene({ [20] = true }), "one blow moves nobody")
+  expect(not scene({}), "and none")
+end
+
+-- Not fetched in half a minute: those beside it are left alone too, others are not.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.phase, memory.since, memory.pulling = true, { n = 1, at = 0 }, "pull", 1, "f130000000000001"
+  memory.anchor, memory.behind = { x = 1000, y = -900, z = -180 }, { x = 990, y = -900, z = -180 }
+  local pulled = {}
+  for tick = 100, 220 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local a, b, c = foe(1, nil, 5000, 11661), foe(2, nil, 5000, 11661), foe(3, nil, 5000, 11661)
+    a.guid, b.guid, c.guid = "f130000000000001", "f130000000000002", "f130000000000003"
+    a.x, a.distance, b.x, b.distance = 1041, 41, 1043, 43
+    c.x, c.distance = 958, 42
+    decide(look(tick, 1, { units = { a, b, c } }))
+    if memory.pulling then pulled[memory.pulling] = true end
+  end
+  expect(memory.skip and (memory.skip["f130000000000002"] or 0) > 2000 and not (memory.skip["f130000000000003"] and memory.skip["f130000000000003"] > 2000), "its neighbour is left alone, the one across is not", tostring(memory.skip and memory.skip["f130000000000002"]))
+  expect(pulled["f130000000000003"] and not pulled["f130000000000002"], "and the next pull is the one across")
+end
+
+-- Left behind on a spot no way leads from: a step aside, then another way.
+do
+  local function scene(gap, rooted)
+    follower("Malmir", 5, { "Flash Heal" })
+    local steps = {}
+    for tick = 1, 160 do
+      memory.now = tick / 4 order("ready", "none")
+      did = {}
+      decide(look(tick, 5, { x = 1000 + gap, rooted = rooted }))
+      local m = done("move")
+      if m then local d = math.sqrt((m[1] - 1000 - gap) ^ 2 + (m[2] + 900) ^ 2) if math.abs(d - 10) < 0.1 then steps[string.format("%.0f %.0f", m[1], m[2])] = true end end
+    end
+    local n = 0
+    for _ in pairs(steps) do n = n + 1 end
+    return n
+  end
+  expect(scene(50) >= 2, "left behind: steps aside, each time another way", scene(50))
+  expect(scene(5) == 0, "beside the leader: none", scene(5))
+  expect(scene(50, true) == 0, "rooted: no step, it is told")
+end
+
+-- On a mount: down at a fight, a refusal or a stand; not while riding.
+do
+  local down = 0
+  local function scene(o)
+    follower("Malmir", 5, { "Flash Heal" })
+    down = 0
+    wb.mounted = function() return true end
+    wb.dismount = function() down = down + 1 return true end
+    for tick = 1, 40 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 5, o)) end
+    return down
+  end
+  expect(scene({ moving = true }) == 0, "riding on: stays up", scene({ moving = true }))
+  expect(scene({ moving = true, in_combat = true }) >= 1, "in a fight: down", scene({ moving = true, in_combat = true }))
+  local refused = { moving = true, presses = { { id = 1, spell = 0, stage = "failed", reason = 64, age = 0.2 } } }
+  expect(scene(refused) >= 1, "a press refused for it: down", scene(refused))
+  wb.mounted, wb.dismount = nil, nil
+end
+
+-- Those behind: once stopped for, they come well up before the leader goes on.
+do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 5, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  local function scene(from, to, gap)
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %d -900 -180 100 100 0 0 g%d 90", i == 5 and 1000 + gap or 1000, i)) end
+      decide(look(tick, 1, { units = {} }))
+    end
+    return memory.phase
+  end
+  scene(1, 30, 0)
+  expect(scene(31, 60, 44) == "walk", "44 yards behind: on he goes", memory.phase)
+  expect(scene(61, 80, 47) == "ready", "47: he stops", memory.phase)
+  expect(scene(81, 100, 40) == "ready", "and still at 40", memory.phase)
+  expect(scene(101, 130, 20) == "walk", "well up: on", memory.phase)
+
+  -- Arlokk and her panthers without end: she, until four of them are up.
+  h.instances.mc.stops[#h.instances.mc.stops + 1] = { boss = 14515, name = "Arlokk", small = { [15101] = true }, x = 0, y = 0, z = 0 }
+  local function chosen(n)
+    memory.target, memory.phase = nil, "fight"
+    local units = { foe(1, ME, 300000, 14515) }
+    for i = 2, n + 1 do units[i] = foe(i, "g3", 6000, 15101) end
+    for tick = 131, 150 do memory.now = tick / 4 decide(look(tick, 1, { in_combat = true, units = units })) end
+    return memory.target
+  end
+  expect(chosen(2) == "f130000000000001", "two panthers: Arlokk", memory.target)
+  expect(chosen(5) ~= "f130000000000001", "five: the panthers", memory.target)
+  table.remove(h.instances.mc.stops)
+end
+
+-- Jin'do's shades: whoever sees one strikes it, whatever the leader's target.
+for _, case in ipairs({ { "Maltok", 8, true }, { "Malmir", 5, false } }) do
+  follower(case[1], case[2], { "Frostbolt", "Flash Heal" })
+  local hit = {}
+  include("combat").fight = function(_, u) hit[u.guid] = true end
+  for tick = 1, 30 do
+    memory.now = tick / 4
+    order("fight", "f130000000000001")
+    decide(look(tick, case[2], { in_combat = true, units = { foe(1, "m1", 300000, 11380), foe(2, ME, 3000, 14986) } }))
+  end
+  expect((hit["f130000000000002"] or false) == case[3], case[3] and "its shade is its own to kill" or "a healer heals on")
+end
+
+-- Where nothing burns the tanks wear stamina, not fire resistance; no one else changes.
+do
+  local was = { somebody = "Fire Resistance Aura" }
+  local function dressed(name, class, aura)
+    follower(name, class, {})
+    include("data").instances.mc.aura = aura
+    local worn = {}
+    wb.items = function() return { { entry = 12905, guid = "fire", worn = true, slot = 14, count = 1 }, { entry = 13397, guid = "cape", count = 1, slot = 24 },
+      { entry = 17982, guid = "core", count = 1, slot = 25 }, { entry = 13373, guid = "band", count = 1, slot = 26 } } end
+    wb.equip = function(g, slot) worn[#worn + 1] = g .. slot return true end
+    for tick = 1, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, class, { units = {} })) end
+    return table.concat(worn, " ")
+  end
+  expect(string.find(dressed("Vendan", 1, {}), "^cape14") and not string.find(dressed("Vendan", 1, {}), "core"), "no fire: the cape", dressed("Vendan", 1, {}))
+  expect(string.find(dressed("Vendan", 1, was), "core10"), "fire: the core", dressed("Vendan", 1, was))
+  expect(dressed("Maltok", 8, {}) == "", "a mage: nothing", dressed("Maltok", 8, {}))
+end
+-- A tank beside a Gurubashi Berserker as it dies says so once, and that it is rooted.
+do
+  follower("Vendan", 1, {})
+  local it = foe(4, "0000000000000001", 60000, 11352)
+  auras["0000000000000001"] = { { spell = 16508, name = "Intimidating Roar", harmful = true } }
+  for tick = 1, 30 do memory.now = tick / 4 it.dead = tick > 20 order("fight", it.guid) decide(look(tick, 1, { rooted = tick > 20, units = { it } })) end
+  local _, n = string.gsub(table.concat(said, "|"), "died beside me, it was on me; rooted=true, on me: 16508 Intimidating Roar", "")
+  expect(n == 1, "the tank says how it stands as the Berserker dies", n)
+end
+-- Jin'do's ward and totems look at nobody: the leader names one, and it is struck though no tank has it.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  on_input("raid first") on_input("pull")
+  local him, ward = foe(1, "0000000000000001", 319800, 11380), foe(2, nil, 1000, 14987)
+  data = include("data")
+  members = {}
+  for i, n in ipairs(data.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local function lead(units, from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 1000 -900 -180 100 100 0 0 g%s 90", m.name)) end
+      decide(look(tick, 1, { map = 309, in_combat = true, units = units }))
+    end
+  end
+  memory.begun = true
+  lead({ him, ward }, 1, 40)
+  expect(memory.target == ward.guid, "the ward is named first", memory.target)
+  expect(not (memory.holds or {})[ward.guid] and (memory.holds or {})[him.guid], "and is no tank's")
+  follower("Maltok", 8, { "Frostbolt" })
+  local at = {}
+  include("combat").fight = function(_, u) at[u.guid] = (at[u.guid] or 0) + 1 end
+  him.target = "m1"
+  for tick = 1, 40 do memory.now = tick / 4 order("fight", ward.guid) decide(look(tick, 8, { in_combat = true, units = { him, ward } })) end
+  expect((at[ward.guid] or 0) > 10, "a mage strikes the ward", at[ward.guid])
+  at = {}
+  for tick = 41, 80 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 8, { units = { ward } })) end
+  expect(not at[ward.guid], "with nobody at us it is left", at[ward.guid])
+end
+-- Hakkar's poison: a hunter fetches a son in time, it is kept, dies shortly before he drinks, and all step in.
+do
+  follower("Malbel", 3, { "Arcane Shot" })
+  data = include("data")
+  local blood, b = include("raid/blood"), nil
+  for _, s in ipairs(data.instances.zg.stops) do b = s.blood or b end
+  local left, n = blood.due(4 * 75 + 100, 100, b)
+  expect(left == 15 and n == 1, "a quarter minute before the first", left)
+  left, n = blood.due(4 * 100 + 100, 100, b)
+  expect(left == 80 and n == 2, "and after it the second is next", left)
+  local him, son = foe(1, "m1", 700000, 14834), foe(2, "m2", 15260, 11357)
+  expect(#blood.order({ him, son }, b, 60) == 1 and blood.order({ him, son }, b, 60)[1] == him, "sixty seconds before, the son is left")
+  expect(blood.order({ him, son }, b, 15)[1] == son, "fifteen before, it goes first")
+  expect(blood.order({ son }, b, 60)[1] == son, "alone it is fought")
+  him.x, him.y, him.z = 1000, -900, -180
+  local went, how = nil, nil
+  how = { me = "malbel", go = function(p) went = p end, stand = function() end, say = function() end, alive = function() return true end }
+  local function at(sec, x, y, foes, more)
+    went, did = nil, {}
+    local o = look(100 + sec * 4, 3, { x = x, y = y, z = -180, units = foes })
+    for k, v in pairs(more or {}) do o[k] = v end
+    return blood.run(o, foes, him, b, 100, how)
+  end
+  local posts = b.posts
+  b.posts = { { x = 1080, y = -900, z = -180 } }
+  local turn = b.fetchers[2] == "malbel" and 0 or 90      -- the first is the second one's
+  expect(not at(turn + 5, 1000, -900, { him }), "eighty-five before nobody goes")
+  expect(at(turn + 50, 1000, -900, { him }) and went and went.x == b.posts[1].x, "forty before, one goes for it", went and went.x)
+  local kept = memory.fetch
+  how.me = "paxsyn"
+  expect(not at(turn + 51, 1000, -900, { him }), "the other stays")
+  how.me, memory.fetch = "malbel", kept
+  son.distance, son.target, son.x = 25, nil, 1092
+  local all = { him, son }
+  local o = look(100 + (turn + 55) * 4, 3, { x = 1070, y = -900, z = -180, units = all })
+  did = {}
+  expect(blood.run(o, { him }, him, b, 100, how) and #did > 0 and did[#did].what ~= "move", "one in reach is shot at", #did)
+  -- Not one on the floor below, nor one with others beside it.
+  local z = son.z
+  son.z, did = -200, {}
+  went = nil
+  expect(blood.run(o, { him }, him, b, 100, how) and #did == 0 and went and went.x == 1080, "one on the floor below is left: on to the place", went and went.x)
+  son.z, went = z, nil
+  local beside = foe(3, nil, 40000, 11359)
+  beside.x, beside.y, beside.z = son.x + 4, son.y, son.z
+  o.units = { him, son, beside }
+  expect(blood.run(o, { him }, him, b, 100, how) and #did == 0, "nor one with company", #did)
+  o.units = all
+  son.target = "0000000000000001"
+  expect(at(turn + 58, 1070, -900, all) and went == him, "and led back to him")
+  son.target, son.dead = "m2", false
+  -- A corpse from the try before, in sight on the way: no cloud, on to the place.
+  local other = foe(6, nil, 15260, 11357)
+  other.x, other.y, other.z, other.dead, other.distance = 1040, -900, -180, true, 20
+  memory.son_up = { guid = other.guid, tick = 40, met = 60 }
+  how.me = b.fetchers[turn == 0 and 2 or 1]
+  memory.fetch, went = nil, nil
+  o = look(100 + (turn + 52) * 4, 3, { x = 1020, y = -900, z = -180, units = { him, other } })
+  expect(blood.run(o, { him }, him, b, 100, how) and went and went.x == 1080, "a corpse from before is no cloud", went and went.x)
+  at(turn + 76, 1005, -900, all)
+  son.dead, son.x, son.y = true, 1010, -900
+  went = nil
+  o = look(100 + (turn + 78) * 4, 3, { x = 1000, y = -900, z = -180, units = all })
+  expect(blood.run(o, { him }, him, b, 100, how) and went and went.x == 1010, "it is dead: into the cloud", went and went.x)
+  auras["0000000000000001"] = { { spell = 24321, name = "Poisonous Blood", harmful = true } }
+  expect(not blood.run(o, { him }, him, b, 100, how), "with the poison on us we fight on")
+  auras["0000000000000001"], how.holds = nil, true
+  expect(not blood.run(o, { him }, him, b, 100, how), "his tank stays with him")
+  b.posts = posts
+end
+
+-- A place near by with a long way to it is on another floor: to the leader instead, or nowhere.
+do
+  local function walk(long, more)
+    start("Vensyn", 8, { "Frostbolt" })
+    include("data")
+    local asked = {}
+    wb.path = function(x, y)
+      local key = math.floor(x) .. " " .. math.floor(y)
+      if asked.last ~= key then asked.last = key return nil, "planning" end
+      asked.last = nil
+      return { length = (x == 1020 and y == -900) and long.leader or long.place, points = {} }
+    end
+    for tick = 1, 60 do
+      memory.now = tick / 4
+      on_message("maldan", "rs walk 409 1020 -900 -180 none 1020 -900 -180 1020 -900 -180 m1 none")
+      decide(look(tick, 8, more))
+    end
+    local at
+    for _, d in ipairs(did) do if d.what == "move" then at = d end end
+    return at
+  end
+  local at = walk({ place = 25, leader = 22 })
+  expect(at and at[1] ~= 1020, "a fair way: to our own place", at and at[1])
+  at = walk({ place = 480, leader = 22 })
+  expect(at and at[1] == 1020 and at[2] == -900, "a long way round: to the leader himself", at and at[1])
+  expect(string.find(table.concat(said, "\n"), "480 to walk", 1, true), "and it is said")
+  expect(not walk({ place = 480, leader = 480 }), "both a long way: we stand")
+end
+
+-- Two lie dead far behind while a boss is in reach: back to them, no pull; stood by until up; then on to him.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at = #D.instances.zg.stops
+  local stop = D.instances.zg.stops[at]
+  on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local down = { malmir = true, garmir = true }
+  local function scene(from, to, dx)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do
+        local lies = down[m.name]
+        on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 %d 0 g%s 90", stop.x + (lies and 200 or dx), stop.y, stop.z, lies and 1 or 0, m.name))
+      end
+      local him = foe(9, nil, 700000, stop.boss)
+      him.x, him.y, him.z, him.distance = stop.x, stop.y, stop.z, dx
+      decide(look(tick, 1, { map = 309, x = stop.x + dx, y = stop.y, z = stop.z, units = dx < 100 and { him } or {} }))
+    end
+    local last
+    for _, d in ipairs(did) do if d.what == "move" then last = d end end
+    return last, table.concat(said, "|")
+  end
+  local last, all = scene(1, 60, 40)
+  expect(memory.begun and memory.phase == "walk" and last and math.abs(last[1] - stop.x - 200) < 1, "two dead far behind: back to them", tostring(memory.phase) .. " " .. tostring(last and last[1]))
+  expect(not string.find(all, "pulling", 1, true), "and the boss in reach is left alone", all)
+  last, all = scene(61, 300, 190)
+  expect(memory.phase == "ready" and not last, "there we stand by them", memory.phase)
+  down = {}
+  last, all = scene(301, 330, 190)
+  expect(memory.phase == "walk" and last and last[1] < stop.x + 100, "up again: on to him", tostring(memory.phase) .. " " .. tostring(last and last[1]))
+  -- He has a last round before him: along the edge, and only then he.
+  last = scene(331, 520, 40)
+  expect(last and math.abs(last[1] - stop.sweep.x) < 1 and not string.find(table.concat(said, "|"), "pulling", 1, true), "first the round to where the pack comes from", last and last[1])
+  memory.cleared = stop.boss
+  scene(521, 600, 40)
+  expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "then he is pulled", table.concat(said, "|"))
+end
+-- He takes the leader's mind: for some seconds no foe is seen, and the fight goes on. Whole again: over.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at = #D.instances.zg.stops
+  local stop = D.instances.zg.stops[at]
+  on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local function scene(from, to, target, shown, health, dx)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x, stop.y, stop.z, m.name)) end
+      local him = foe(9, target, 700000, stop.boss)
+      him.x, him.y, him.z, him.health = stop.x, stop.y, stop.z, health or 500000
+      decide(look(tick, 1, { map = 309, x = stop.x + (dx or 4), y = stop.y, z = stop.z, in_combat = target ~= nil, units = shown and { him } or {} }))
+    end
+    return string.find(table.concat(said, "|"), "over seconds", 1, true) ~= nil
+  end
+  scene(1, 60, nil, false, nil, 90)
+  expect(memory.begun, "begun")
+  expect(not scene(61, 80, "0000000000000001", true) and memory.phase == "fight", "he is fought", memory.phase)
+  expect(not scene(81, 116, nil, false) and memory.phase == "fight", "nine seconds of nobody: still the fight", memory.phase)
+  expect(not scene(117, 130, "0000000000000001", true) and memory.phase == "fight", "and on")
+  expect(scene(131, 145, nil, true, 700000), "home and whole: over", memory.phase)
+end
 if bad > 0 then error("failed: " .. bad) end

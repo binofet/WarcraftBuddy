@@ -56,8 +56,10 @@ class Advisor {
     return true;
   }
 
-  // The policy's own account of what became of it: wb.advised("pressed").
-  static constexpr std::array<const char*, 5> kNotes = {"pressed", "refused", "fell_back", "rotation", "rotation_refused"};
+  // The policy's own account of what became of it: wb.advised("pressed"). "masked": advice at a unit out
+  // of sight, left to the rotation.
+  static constexpr std::array<const char*, 6> kNotes = {"pressed", "refused", "fell_back", "rotation", "rotation_refused",
+                                                             "masked"};
   bool note(std::string_view what) {
     for (size_t i = 0; i < kNotes.size(); ++i)
       if (what == kNotes[i]) return ++notes_[i], true;

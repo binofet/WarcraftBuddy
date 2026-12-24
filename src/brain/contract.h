@@ -154,7 +154,7 @@ struct ObsObject {          // 32 bytes
   uint8_t type;             // 3 chest, 10 a thing to click, 2 quest giver...
   uint8_t ready;            // In its resting state: not already opened or in use.
   uint8_t marked;           // The server marks it as usable by this character now (a quest wants it).
-  uint8_t pad;
+  uint8_t flags;            // The low byte of its own flags: 1 in use, 2 locked, 4 only under a condition, 16 not selectable.
 };
 
 struct ObsUnit {            // 152 bytes
@@ -311,6 +311,7 @@ enum ActionKind : uint8_t {
   kAuctionCancel = 53, // spell: auction id, one of ours
   kStandState = 70,    // spell: 0 stand, 1 sit. The server stands us again when we move.
   kSwimTo = 90,        // x, y, z: straight through water to a point in it
+  kSplitItem = 91, // guid: a stack we hold; param: how many to move into an empty bag slot as a new stack.
   kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
   kActionKinds = 58
 };

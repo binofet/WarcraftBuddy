@@ -285,6 +285,19 @@ end
 M.recover = recover   -- for dev/brain-checks/revive.lua
 
 -- Three deaths in ten minutes: this is no place for us. The hearthstone, once an hour.
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function escape(obs)
   local s = store()
@@ -332,7 +345,7 @@ local function escape(obs)
     wb.stop()
     return true
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
       wb.log("taking the hearthstone home")
       s.leaving, s.hearth_at, s.fallen, s.falls, s.stay = obs.tick, obs.tick, s.falls, nil, nil
@@ -461,7 +474,7 @@ local function loot(obs)
   -- obs.free_slots counts a quiver's slots too: a loot that ends with nothing
   -- taken and something left says the bags are full, until something is gone.
   local packed = 0                       -- The backpack itself, slots 23 to 38.
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
   end
   if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id and
@@ -752,6 +765,20 @@ local function flee(obs, side)
     end
   end
   if not to then return false end
+  -- Outclassed alone (no rally plan, not caught short, not outnumbered) and
+  -- nothing of ours within 600 yd: stand and fight here. Tirion, 00:35-01:15,
+  -- outclassed runs with no guard within 100 yd, died within 90 s: refuge
+  -- 300-600 yd 7/75 (9%), over 600 yd 24/49 (49%); slowed made no difference.
+  if outclassed and not run and not short and not (foes >= 3 * friends or levels >= 3 * obs.level * friends)
+     and to.distance > 600 then
+    if not s.stood_out or obs.tick - s.stood_out > 80 then
+      wb.log(string.format("outclassed by a player of level %d, %d over us: %s %.0f yd off, too far to run: standing",
+        top, top - obs.level, to.name or "refuge", to.distance) .. nearest_guard(obs, s))
+    end
+    s.stood_out = obs.tick
+    if s.fleeing then s.fleeing = nil end
+    return false
+  end
   -- Dazed (1604) or slowed below a walker's run speed, for Tirion's join:
   -- on the run line, and on the death line if we fall in flight.
   local hurt = {}

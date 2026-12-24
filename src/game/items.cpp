@@ -67,6 +67,7 @@ Holdings holdings(const World& world, uint64_t self) {
     uint64_t guid = me->u64(static_cast<uint16_t>(field::PLAYER_INV_SLOTS + 2 * slot));
     if (!guid) {
       out.free_slots += slot >= 23;
+      if (slot >= 23 && !out.has_free) out.has_free = true, out.free_bag = 255, out.free_slot = slot;
       continue;
     }
     const Entity* e = add(guid, 255, slot);
@@ -76,7 +77,10 @@ Holdings holdings(const World& world, uint64_t self) {
     for (uint8_t i = 0; i < slots && i < 36; ++i) {
       uint64_t inside = e->u64(static_cast<uint16_t>(field::CONTAINER_SLOTS + 2 * i));
       if (inside) add(inside, slot, i);
-      else out.free_slots += general;
+      else {
+        out.free_slots += general;
+        if (general && !out.has_free) out.has_free = true, out.free_bag = slot, out.free_slot = i;
+      }
     }
   }
   return out;

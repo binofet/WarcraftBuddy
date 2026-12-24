@@ -73,6 +73,7 @@ local function scene(entry, name, held)
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 60, down = {} }
   memory.stop = 9
   local door = { guid = "F110000000000D00", entry = entry, name = name, type = 0, ready = true, x = 1311.5, y = -343.1, z = -92 }
+  door.flags = DOOR_FLAGS
   memory.door = { guid = door.guid, entry = entry, name = name, x = door.x, y = door.y, z = door.z, at = 1, tried = {}, stop = 9 }
   for tick = 1, 40 do
     local o = at_door(tick + 100)
@@ -116,6 +117,23 @@ scene(170577, "Doodad_BlackRockDoors03")
 expect(#used == 0 and said_n("what a script does (lock 85)") == 1, "wb.lock: a lock with no way a player has, not used", #used .. " " .. table.concat(said, " | "))
 scene(180000, "A plain door")
 expect(#used >= 1, "wb.lock: no lock, used", #used)
+-- 6. A "quick open" lock (type 10, Opening): The Final Chamber (142207, lock
+-- 86, flags 32) is a player's click (dga Gnomeregan 08:21: left shut, and
+-- Thermaplugg with it); one flagged locked (34) stays shut, and so does the
+-- Lyceum (its lock has a type-10 way too) while flags are not seen.
+with_lock[142207] = { id = 86, ways = { { lock_type = 10, skill = 0 } } }
+with_lock[90858] = { id = 86, ways = { { lock_type = 10, skill = 0 } } }
+scene(142207, "The Final Chamber")
+expect(#used >= 1 and said_n("is locked") == 0, "a quick-open lock, The Final Chamber by name: used", #used .. " " .. table.concat(said, " | "))
+DOOR_FLAGS = 32
+scene(90858, "Workshop Door")
+expect(#used >= 1, "a quick-open lock on an object not flagged locked (32): used", #used .. " " .. table.concat(said, " | "))
+DOOR_FLAGS = 34
+scene(90858, "Workshop Door")
+expect(#used == 0 and said_n("what a script does (lock 86)") == 1, "a quick-open lock on an object flagged locked (34): not used", #used .. " " .. table.concat(said, " | "))
+DOOR_FLAGS = nil
+scene(170558, "The Lyceum")
+expect(#used == 0, "the Lyceum's quick-open way, no flags seen: not used", #used)
 with_lock = nil
 
 if bad > 0 then error("failed: " .. bad) end

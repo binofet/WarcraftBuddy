@@ -1,12 +1,12 @@
 -- Advice is taken only in reach: closing on something out of reach, the walk
 -- comes first, as for the rotation. In reach, the advised press goes out
--- tagged 1.
+-- tagged 1. At somebody out of sight it is masked: the rotation chooses.
 local inc
 function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
 local NAMES = { [116] = "Frostbolt" }
-local function run(distance)
+local function run(distance, blind)
   inc, memory = {}, {}
-  local got = { approach = 0, pressed = 0, tagged = 0, fell_back = 0 }
+  local got = { approach = 0, pressed = 0, tagged = 0, fell_back = 0, masked = 0 }
   local none = function() return true end
   wb = setmetatable({
     spell_count = function() return 1 end,
@@ -16,7 +16,8 @@ local function run(distance)
     combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end, pet = function() return nil end,
     auras = function() return {} end, channeling = function() return false end,
     advice = function() return { spell = 116, target = "foe", age_ticks = 0, confidence = 0.9 } end,
-    advised = function(what) if got[what] then got[what] = got[what] + 1 end end,
+    advised = function(what) if got[what] then got[what] = got[what] + 1 end return true end,
+    sight = function() return not blind end,
     approach = function() got.approach = got.approach + 1 return true end,
     cast = function(id, guid, tag) if tag == 1 then got.tagged = got.tagged + 1 end return true end }, { __index = function() return none end })
   local class = include("class")
@@ -34,4 +35,6 @@ expect(far.tagged == 0 and far.pressed == 0, "28 yards: no advised press", far.t
 local near = run(15)
 expect(near.approach == 0, "15 yards: no walk", near.approach)
 expect(near.tagged == 1 and near.pressed == 1, "15 yards: the advised Frostbolt, tagged", near.tagged)
+local hidden = run(15, true)
+expect(hidden.tagged == 0 and hidden.masked == 1, "15 yards out of sight: masked, no advised press", hidden.tagged .. " " .. hidden.masked)
 if bad > 0 then error("failed: " .. bad) end

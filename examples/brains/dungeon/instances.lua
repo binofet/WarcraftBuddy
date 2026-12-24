@@ -129,7 +129,10 @@ M.instances.sfk = {
 M.instances.bfd = {
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
-  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true },
+  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
+              -- Every walk from outside ends on the cliff at 4189 789 80
+              -- until the walking map is mended there (Thrall, 2026-12-24 09:47).
+              cut_off = "every walk to the door ends on the cliff above it, a gap in the walking map" },
   exit = { x = -148.6, y = 121.1, z = -33.4 },
   stops = {
     { boss = 4887, name = "Ghamoo-ra", x = -442.4, y = 211.8, z = -52.6 },
@@ -163,7 +166,13 @@ M.instances.stocks = {
 M.instances.gnomer = {
   levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Gnomeregan", map = 90,
-  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true },
+  -- Callers that bring many: not pulled while others stand within these
+  -- yards of them; those cleared first (Thrall, 2026-12-24 11:45).
+  clear_first = { [7849] = 55 },   -- Mobile Alert System: the first joiners 10-14 s after the pull
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
+              -- Under the hill: reached from the surface only by the lift,
+              -- which the walking map lacks (Thrall, 2026-12-24 09:36).
+              cut_off = "the door is under the hill, its lift not on the walking map" },
   exit = { x = -312.2, y = -4.6, z = -148.7 },
   stops = {
     { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },

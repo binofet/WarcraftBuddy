@@ -124,6 +124,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // Would the server find the line from us clear, to that unit (`at` null) or to that spot on
   // the ground: 1 yes, 0 no, -1 when the realm's vmaps are not at hand or the unit is not in view.
   std::function<int(uint64_t, const Vec3*)> sight;
+  // The same between two places: somebody of our size at each.
+  std::function<int(const Vec3&, const Vec3&)> sight_between;
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
   std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
   std::function<std::vector<TransportView>()> transports;
@@ -142,6 +144,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::vector<brain::ObsItem>()> all_items;   // Everything held, worn first: no 64-entry limit.
   std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
   std::function<bool(int, uint64_t)> trade_do;
+  // trade_side(side, gold, entry[7], count[7]): what side 0 (ours) or 1 (theirs) shows in the open
+  // trade window, as the server last sent it. False when no window is open.
+  std::function<bool(int, uint32_t*, uint32_t*, uint32_t*)> trade_side;
   std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.
   std::function<uint32_t(uint32_t)> self_field;          // One of our own update fields; 0 when not known.
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.
@@ -152,7 +157,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint32_t(uint32_t)> button;                // Action-bar slot 0-143: id | type << 24; 0 empty.              // That faction template is an enemy of ours.
   std::function<std::pair<uint32_t, uint32_t>()> xp;     // Experience now, and what the next level takes.
   std::function<void(const std::vector<std::array<float, 3>>&)> avoid;   // x, y, radius: routes go round these.
-  std::function<bool(const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
+  // From a point (nullptr: from where we stand) to a goal on this map.
+  std::function<bool(const Vec3* from, const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
   std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;

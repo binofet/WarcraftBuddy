@@ -209,4 +209,99 @@ do
   expect(not twice, "a beast whose taming was refused is not tried again", all)
   expect(held_at > 0 and held_at < 3000 and #pressed <= 8, "after six refusals the errand lets the policy go, and stays quiet", held_at .. " / " .. all)
 end
+-- Thrall, 2026-12-24 11:58: Ragsyn, level 27, Tame Beast known, petless all
+-- day; Call and Revive refused for "no pet" (84) six at a time, ten minutes'
+-- rest, 106 times. A world where the server says 84 to Call and Revive.
+local function world84(beasts, path)
+  inc, memory = { bars = false }, {}
+  local names, book, pressed, moved, presses, mode = {}, {}, {}, {}, {}, nil
+  for i, name in ipairs(NAMES) do names[200 + i] = name; book[i] = { id = 200 + i, name = name, level = 10 } end
+  local none = function() return nil end
+  local pet = nil
+  wb = setmetatable({
+    spell_count = function() return #book end, spellbook = function() return book end,
+    spell = function(i) return names[i] and { name = names[i], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0,
+                                              range = 30, range_friend = 40, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    creature = function(e) return KINDS[e] end, pet = function() return pet end, combo_points = function() return 0 end, cooldown = function() return 0 end,
+    mounted = function() return false end, auras = function() return {} end, item = function() return nil end, spawns = function() return nil end,
+    pet_mode = function(m) mode = m end,
+    path = path,
+    cast = function(id, guid)
+      pressed[#pressed + 1] = names[id] .. (guid and guid ~= "me" and " on " .. guid or "")
+      if names[id] ~= "Tame Beast" then table.insert(presses, 1, { id = #pressed, spell = id, stage = "failed", reason = 84, age = 0 }) end
+      return #pressed
+    end,
+    approach = function(g) moved[#moved + 1] = "approach " .. g end, move_to = function() moved[#moved + 1] = "move" end,
+    stop = function() moved[#moved + 1] = "stop" end,
+    log = function(t) moved[#moved + 1] = "log " .. t end,
+  }, { __index = function() return none end })
+  local class = include("class")
+  local function o(t)
+    local list = {}
+    for _, b in ipairs(type(beasts) == "function" and beasts(t) or beasts) do
+      list[#list + 1] = { guid = b.guid, entry = b.entry, level = b.level, hostile = true, dead = false, health = 100, max_health = 100, is_player = false,
+                          x = b.x, y = b.y, z = 0, distance = math.sqrt(b.x ^ 2 + b.y ^ 2), bearing = 0 }
+    end
+    return { guid = "me", class = 3, tick = t, time = t / 4, level = 27, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0,
+             base_mana = 600, x = 0, y = 0, z = 0, in_combat = false, units = list, auras = {}, presses = presses, items = {}, moving = false }
+  end
+  return class, o, pressed, moved, function(p) pet = p end, function() return mode end
+end
+do
+  -- No beast in sight for the first 2000 ticks (the party inside), one after.
+  local LONE = { { guid = "crab", entry = 1, level = 24, x = 0, y = 20 } }
+  local class, o, pressed, moved = world84(function(t) return t > 2000 and LONE or {} end)
+  local before
+  for t = 1, 3000 do class.rest(o(t)) if t == 2000 then before = #pressed end end
+  local all = table.concat(pressed, ", ")
+  local log = table.concat(moved, " | ")
+  local after = table.concat(pressed, ", ", before + 1)
+  expect(log:find("there is none; taming one", 1, true) ~= nil and not log:find("resting the errand", 1, true),
+         "six refusals for no pet (84): none, straight to taming, no ten minutes' rest", log)
+  expect(all:find("Tame Beast on crab", 1, true) ~= nil and not after:find("Call Pet", 1, true) and not after:find("Revive Pet", 1, true),
+         "no calling or reviving once there is none", all)
+end
+do
+  -- A lone beast 120 yards off, reachable: gone to. One 7 below: not taken.
+  local class, o, pressed, moved = world84({ { guid = "far", entry = 1, level = 25, x = 120, y = 0 }, { guid = "low", entry = 1, level = 20, x = 0, y = 15 } },
+                                          function() return { points = {}, length = 125, partial = false } end)
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  for t = 2, 20 do class.rest(o(t)) end
+  local mv = table.concat(moved, ",")
+  expect(mv:find("approach far", 1, true) ~= nil and not table.concat(pressed, ","):find("on low", 1, true),
+         "a lone beast 120 yards off, reachable: gone to; one seven levels below: not taken", mv .. " / " .. table.concat(pressed, ","))
+end
+do
+  -- Level 40, only a level 3 boar near: tamed (a poor pet beats none).
+  local class, o, pressed, moved = world84({ { guid = "boar", entry = 1, level = 3, x = 15, y = 0 } })
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  for t = 2, 20 do local ob = o(t) ob.level = 40 class.rest(ob) end
+  expect(table.concat(pressed, ","):find("Tame Beast on boar", 1, true) ~= nil and not table.concat(moved, ","):find("move", 1, true),
+         "level 40, only a level 3 boar near: tamed, no walk to the starting zones", table.concat(pressed, ",") .. " / " .. table.concat(moved, ","))
+end
+do
+  -- The way still planning: waits, does not set off to the starting zones.
+  local class, o, pressed, moved = world84({ { guid = "far", entry = 1, level = 25, x = 100, y = 0 } }, function() return nil, "planning" end)
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  wb.spawns = function() return { { x = 300, y = 0, z = 0, distance = 300 } } end
+  for t = 2, 20 do class.rest(o(t)) end
+  expect(#moved == 0 and #pressed == 0, "the way to a beast still planning: waits, no walk elsewhere", table.concat(moved, ",") .. " / " .. table.concat(pressed, ","))
+end
+do
+  -- The way to it partial: left alone.
+  local class, o, pressed, moved = world84({ { guid = "ledge", entry = 1, level = 25, x = 80, y = 0 } },
+                                          function() return { points = {}, length = 60, partial = true } end)
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  for t = 2, 20 do class.rest(o(t)) end
+  expect(not table.concat(moved, ","):find("approach ledge", 1, true) and memory.tame_skip and memory.tame_skip.ledge,
+         "a beast with no whole way to it: left alone", table.concat(moved, ","))
+end
+do
+  -- Tamed: the new pet put on defensive.
+  local class, o, pressed, moved, set_pet, mode = world84({})
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  set_pet("crab")
+  for t = 2, 6 do class.rest(o(t)) end
+  expect(mode() == "defensive" and memory.no_pet == nil, "tamed: the pet on defensive, calling allowed again", tostring(mode()))
+end
 if bad > 0 then error("failed: " .. bad) end

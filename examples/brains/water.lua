@@ -597,6 +597,12 @@ end
 -- one we are done with, rests ten minutes.
 local function buy(obs)
   if not wb.vendor or not wb.vendor_items or obs.free_slots == 0 then return false end
+  -- One owner per purchase: an errand that came for drink buys it, to the
+  -- same mark (Tirion, 24 Dec: Gorfay, back from Warsong Gulch, spent 1,026 c
+  -- of 1,308 in 50 s at Undercity, both buying from Ronald Burch at once).
+  local e = memory.errands
+  local job = type(e) == "table" and type(e.job) == "table" and e.job
+  if job and type(job.wanted) == "table" and job.wanted.drink then return false end
   local have, need = M.stock(obs), M.need(obs)
   local shop = memory.water_shop
   if shop and (obs.tick < shop.at or obs.tick - shop.at > 2400) then shop, memory.water_shop = nil, nil end
@@ -664,5 +670,7 @@ function M.keep(obs)
   if obs.class == MAGE and known("Conjure Water") then return conjure(obs) end
   return ask_mage(obs) or buy(obs) or ask(obs)
 end
+
+M.known = known                 -- a spell we know, by name: its id (errands: role lessons we lack)
 
 return M

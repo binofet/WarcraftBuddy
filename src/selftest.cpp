@@ -1,4 +1,5 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <ctime>
 #include <filesystem>
 
 extern "C" {
@@ -383,6 +384,20 @@ static void test_mover() {
   loop.after(900, [&] { loop.stop(); });
   loop.run();
   CHECK(finished == "arrived" && mover.position().x == at.x + 3);
+
+  // Stunned, then feared: the release comes in the creatures' form, unacknowledged.
+  // Another's changes nothing here.
+  Writer own, other, fast;
+  own.u8(1).u8(7);
+  other.u8(1).u8(9);
+  fast.u8(1).u8(7).f32(4.5f);
+  CHECK(mover.handle(op::SMSG_FORCE_MOVE_ROOT, root) && mover.rooted());
+  sent.clear();
+  CHECK(!mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, other) && mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, own) && !mover.rooted() && sent.empty());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_ROOT, own) && mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, own) && !mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_SET_RUN_SPEED, fast) && sent.empty());
 }
 
 static void test_caster() {
@@ -831,9 +846,12 @@ static void test_lua_brain() {
         elseif text == "empty" then
           assert(next(wb.kept()) == nil)
           wb.stop()
+        elseif text == "clock" then
+          assert(seen > 49990 and seen < 50012)   -- Carried on across a restart of the machine.
+          wb.stop()
         end
       end
-      function decide(obs) end
+      function decide(obs) seen = obs.time end
     )", f);
     fclose(f);
     Sink kept_sink;
@@ -849,6 +867,11 @@ static void test_lua_brain() {
     CHECK(kept_sink.got.size() == 4);
     std::unique_ptr<Brain> other = make_brain("lua:" + keeper, heir, &error);
     CHECK(other && other->input("empty", kept_sink, &error) && kept_sink.got.size() == 5);
+    Observation early{};
+    early.magic = kObservationMagic, early.version = kVersion, early.size = sizeof(early);
+    early.guid = 9, early.health = 60, early.tick = 1, early.time_ms = 1000;
+    other->decide(early, kept_sink);
+    CHECK(other->input("clock", kept_sink, &error) && kept_sink.got.size() == 6);
     unsetenv("WB_KEPT_DIR");
   }
 
@@ -2779,8 +2802,17 @@ static void test_sight() {
   write_file(dir + "/policy.lua",
              "function decide(obs) assert(wb.sight('a1') == false) assert(wb.sight('a2') == true) assert(wb.sight('a3') == nil) "
              "assert(wb.sight(-8833, 628, 93.99) == false) assert(wb.sight(-8809, 667, 95.42) == true) "
+             "assert(wb.sight(-8809, 667, 95.42, -8833, 628, 93.99) == false) "
+             "assert(wb.sight(-8833, 628, 93.99, -8832, 627, 93.99) == true) "
              "assert(not pcall(wb.sight)) wb.cast(116, 'f130000123000001', 1) end");
   BookView book;
+  book.sight_between = [&](const Vec3& p, const Vec3& q) {
+    float a[3], b[3];
+    bool sure = false;
+    sight_line(SightBody{true, p.x, p.y, p.z, 2.0f, 1.5f}, SightBody{true, q.x, q.y, q.z, 2.0f, 1.5f}, a, b);
+    bool clear = sight(data, 0, a, b, &sure);
+    return sure ? (clear ? 1 : 0) : -1;
+  };
   book.sight = [&](uint64_t guid, const Vec3* at) {
     SightBody me{true, -8816, 660, 95.42f, human, 1.5f};   // We stand in the auction house.
     float a[3], b[3];
@@ -2807,6 +2839,39 @@ static void test_sight() {
   std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
   CHECK(lua != nullptr);
   Observation o{};   // Zeroed: a policy reads its counts.
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
+// wb.path starts where we stand, wb.path_from where the policy says; both answer alike.
+static void test_path_from() {
+  using namespace brain;
+  std::string dir = "/tmp/wb-selftest-path-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) local a = wb.path(5, 6, 7) assert(a.points[1][1] == 1 and a.length == 10 and not a.partial) "
+             "local b = wb.path_from(2, 3, 4, 5, 6, 7) assert(b.points[1][1] == 2 and b.points[2][3] == 7 and b.partial) "
+             "local no, why = wb.path_from(9, 9, 9, 5, 6, 7) assert(no == nil and why == 'planning') "
+             "assert(not pcall(wb.path_from, 1, 2, 3)) wb.cast(116, 'f130000123000001', 1) end");
+  BookView book;
+  book.path = [&](const Vec3* from, const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
+    if (from && from->x == 9) { *why = "planning"; return false; }
+    *points = {from ? *from : Vec3{1, 1, 1}, goal};
+    *length = 10, *partial = from != nullptr;
+    return true;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o{};
   if (lua) lua->decide(o, sink);
   CHECK(sink.said == 1);
   unlink((dir + "/policy.lua").c_str());
@@ -3169,6 +3234,15 @@ static void bench_brain() {
 
 static void test_example_policies_compile();
 int main() {
+  // As after a restart of the machine: the clock written down began 50,000 seconds before this one.
+  std::string clock_file = "/tmp/wb_selftest_clock_" + std::to_string(getpid());
+  {
+    timespec wall{}, up{};
+    clock_gettime(CLOCK_REALTIME, &wall), clock_gettime(CLOCK_MONOTONIC, &up);
+    if (FILE* f = fopen(clock_file.c_str(), "w")) fprintf(f, "%ld.0\n", static_cast<long>(wall.tv_sec - up.tv_sec) - 50000), fclose(f);
+    setenv("WB_CLOCK_FILE", clock_file.c_str(), 1);
+  }
+
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
   test_primitives();
@@ -3191,6 +3265,7 @@ int main() {
   test_spell_data();
   test_transports();
   test_spectator();
+  test_path_from();
   test_recorder();
   test_advice();
   test_nav();
@@ -3198,6 +3273,7 @@ int main() {
   test_sight();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
+  unlink(clock_file.c_str());
   return failures ? 1 : 0;
 }
 

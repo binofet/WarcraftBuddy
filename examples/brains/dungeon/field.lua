@@ -194,7 +194,6 @@ function M.plan(obs, pack, others)
   for _, unit in ipairs(others) do
     if M.gap(unit, pack[1]) < 25 then crowd = crowd + 1 end
   end
-  if crowd == 0 and #pack <= 2 then return "hold", here end
   local trail = memory.trail or {}
   if casters > 0 and crowd > 0 then
     local walked, from = 0, here
@@ -208,7 +207,41 @@ function M.plan(obs, pack, others)
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
   local far = crowd >= 3 and obs.map == memory.inside_map and M.back(obs, 25)
   if far then return "far", far end
+  -- Others not in the pull within reach of where we would fight join it:
+  -- back along our trail to ground with none of them in reach (dga
+  -- Gnomeregan 06:03, Dark Iron Agents from 11 yards; dgh BFD 06:47,
+  -- Twilight Shadowmages from 27-32 yards over half a minute; both wiped).
+  local clear = obs.map == memory.inside_map and M.clear_back(obs, others, M.REACH, 15, 50)
+  if clear then return "far", clear end
+  if crowd == 0 and #pack <= 2 then return "hold", here end
   return "back", here
+end
+
+-- How far others not in a pull reach to join it: 39 yards, Blindlight
+-- murlocs by Gelihast (dgh BFD 2026-12-24 08:48, the wipe).
+M.REACH = 42
+
+-- Whether any of `others` stands within `reach` of `at` (on its level).
+local function reached(at, others, reach)
+  for _, unit in ipairs(others) do
+    if living(unit) and math.abs((unit.z or at.z or 0) - (at.z or unit.z or 0)) < 10 and M.gap(unit, at) < reach then return true end
+  end
+  return false
+end
+M.reached = reached
+
+-- With others in reach of where we stand: the first place back along our
+-- trail, `least` to `most` yards walked, with none of them in reach; nil when
+-- none is in reach here, or no such place is found.
+function M.clear_back(obs, others, reach, least, most)
+  if not reached(obs, others, reach) then return nil end
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked > most then return nil end
+    if walked >= least and not reached(from, others, reach) then return from end
+  end
 end
 
 -- Of the enemies on us, those that have come to where we fight (or have got
@@ -246,7 +279,11 @@ end
 -- on a spot). What we pull must come round it to reach us, and close: the
 -- casters among them cannot cast from where they stand. Nil when there is
 -- none, or no geometry to ask.
-function M.corner(obs, from, to)
+-- With `seen_by` (a unit): out of its sight, not ours. The crumb is asked
+-- first, then the unit's place: a build that knows only one place answers
+-- from where we stand to the crumb, as without it (Thrall, 2026-12-24 13:35:
+-- wb.sight(x, y, z, x2, y2, z2) between two places).
+function M.corner(obs, from, to, seen_by)
   if not wb.sight then return nil end
   local trail, at, walked, asked = memory.trail or {}, obs, 0, 0
   for i = #trail, 1, -1 do
@@ -255,7 +292,13 @@ function M.corner(obs, from, to)
     if walked > to or asked >= 10 then return nil end
     if walked >= from then
       asked = asked + 1
-      if wb.sight(at.x, at.y, at.z) == false then return at end
+      local sees
+      if type(seen_by) == "table" and type(seen_by.x) == "number" then
+        sees = wb.sight(at.x, at.y, at.z, seen_by.x, seen_by.y, seen_by.z or at.z)
+      else
+        sees = wb.sight(at.x, at.y, at.z)
+      end
+      if sees == false then return at end
     end
   end
 end

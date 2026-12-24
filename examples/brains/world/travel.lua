@@ -201,6 +201,19 @@ end
 -- far apart: Elnfay walked in place in southern Westfall for forty minutes).
 -- The hearthstone is the way out. True while it is being cast.
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local function trapped(obs, s)
   local t = s.trap
   if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
@@ -220,7 +233,7 @@ function M.home(obs, why)
     local map, x, y = wb.home()
     if map == obs.map and x and flat(x, y, obs.x, obs.y) < 500 then return false end
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
       wb.log(why .. ": the hearthstone")
       wb.stop()
@@ -566,6 +579,13 @@ function M.to(obs, place, within)
       if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then
+        -- Said once a goal in ten minutes: a trip that ended in seconds
+        -- with no word of why (the residents, 24 Dec).
+        local said = s.no_way
+        if not (type(said) == "table" and flat(said.x, said.y, place.x, place.y) < 40 and obs.tick >= said.at and obs.tick - said.at < 2400) then
+          s.no_way = { x = place.x, y = place.y, at = obs.tick }
+          wb.log(string.format("no way to %.0f %.0f %.0f: %s", place.x, place.y, z, tostring(why)))
+        end
         s.x = nil
         return "stuck"
       end
@@ -677,7 +697,10 @@ end
 -- x, y, radius.
 local CAPITALS = {
   alliance = { { 0, -8900, 560, 900 }, { 0, -4900, -950, 700 }, { 1, 9900, 2350, 900 }, { 530, -3950, -11650, 900 } },
-  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
+  -- Brill too: its trainers came to Alliance residents from the reference
+  -- (Gildan, 40, killed in Brill walking to Austil de Mon; Calsyn, 39, set
+  -- out for Marion Call; 24 Dec).
+  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 0, 2260, 290, 250 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
 }
 function M.enemy_town(side, map, x, y)
   for _, c in ipairs(CAPITALS[side == "alliance" and "horde" or "alliance"]) do

@@ -3,6 +3,7 @@
 -- yd. Never into an enemy capital or what only a lift reaches (Undercity: the
 -- next nearest), never dead, sick, in a battleground, in a party or with a
 -- rally call open; one per two levels; a failed one not again for an hour.
+-- A trip given up at once tries the next nearest, three an hour.
 -- One line when it sets out, one when it ends; at the trainer, what it offers
 -- and what was spent and left unbought.
 local inc = {}
@@ -20,6 +21,10 @@ local SPELLS = {
   [71] = { name = "Defensive Stance", effects = { 6 }, auras = { 17 } },
   [355] = { name = "Taunt", effects = { 114 }, auras = {} },
   [78] = { name = "Heroic Strike", effects = { 2 }, auras = {} },
+  [5504] = { name = "Conjure Water", effects = { 24 }, auras = {} },
+  [587] = { name = "Conjure Food", effects = { 24 }, auras = {} },
+  [116] = { name = "Frostbolt", effects = { 2 }, auras = {} },
+  [5506] = { name = "Conjure Water", effects = { 24 }, auras = {} },
 }
 local list, learned = {}, {}
 wb = setmetatable({ log = function(t) said[#said + 1] = t end, name = "Caldan",
@@ -42,10 +47,11 @@ local function told(t) for _, l in ipairs(said) do if l:find(t, 1, true) then re
 -- are 2,000 yd off: one in Undercity (a lift), one in Brill.
 local function obs(t, o)
   o = o or {}
-  local r = { map = 0, x = 1650, y = 2250, z = 50, tick = t, level = o.level or 39, class = 1, race = 2,
+  local r = { map = 0, x = 1650, y = 2250, z = 50, tick = t, level = o.level or 39, class = o.class or 1, race = o.race or 2,
               money = o.money or 665581, objects = {}, items = {}, units = o.units or {}, quests = {}, errands = {},
               party = o.party or {}, auras = o.auras or {}, free_slots = 10, health = 100, max_health = 100,
               power = 0, max_power = 100 }
+  if o.health then r.health = o.health end
   return r
 end
 local trainers = {
@@ -126,6 +132,51 @@ expect(m.job and m.job.trip and not told("dropped"), "a 5,800 yd way to a traine
 m = walk(7000)
 expect(not m.job and told("yards on foot"), "a 7,000 yd way: dropped", table.concat(said, " | "))
 
+-- Given up at once ("cannot get there": no ground to walk to): that trainer
+-- passed for an hour and the next nearest tried, three an hour at most; the
+-- two-level allowance not spent (the residents, 24 Dec: 12 of 22 so).
+trainers[4] = { entry = 4, map = 0, x = 1650, y = -500, z = 40, teaches = true, met = true }
+m = try()
+local t = 8
+local function walk_on(n)
+  for _ = 1, n do t = t + 4 errands.step(obs(t), {}, 900) if not m.job then return end end
+end
+walk_on(10)
+expect(not m.job and told("failed (cannot get there), 0 min; the next nearest"), "no way there, at once: the next nearest", said[#said])
+expect(told("no way to 2250 270"), "the way's refusal said, with where", table.concat(said, " | "))
+t = t + 724                                          -- past the lesson's three-minute cool
+said = {}
+errands.step(obs(t), {}, 900)
+expect(m.job and m.job.trip and m.job.entry == 4, "the next nearest: a trip to it, the allowance not spent", m.job and m.job.entry)
+walk_on(10)
+t = t + 724
+errands.step(obs(t), {}, 900)
+expect(not (m.job and m.job.trip), "no trainer left: no trip", m.job and m.job.entry)
+m.cool = {}
+errands.step(obs(t + 4), {}, 900)
+expect(m.job and m.job.trip, "the cool over, a third try", m.job and m.job.entry)
+walk_on(10)
+m.cool = {}
+t = t + 724
+errands.step(obs(t), {}, 900)
+expect(not (m.job and m.job.trip) and told("no more trips for an hour"), "three quick failures: no more trips for an hour", m.job and m.job.entry)
+trainers[4] = nil
+
+-- Once, the failures before the planner's fix are forgotten: the hour's block
+-- and the two levels; a trip that trained keeps its level.
+m = fresh()
+m.trip_failed, m.trip_level = 4, 39
+try(nil, m)
+expect(m.job and m.job.trip and m.trip_reset == 1, "a failure from before the fix: cleared once, a trip now", m.job and m.job.entry)
+m = fresh()
+m.trip_level = 39
+try(nil, m)
+expect(not (m.job and m.job.trip), "a trip that trained at 39: still none before 41", m.job and m.job.entry)
+m = fresh()
+m.trip_reset, m.trip_failed, m.trip_level = 1, 4, 39
+try(nil, m)
+expect(not (m.job and m.job.trip), "after the once: a failure blocks as before", m.job and m.job.entry)
+
 -- At the trainer: what it offers, what was bought, what is left.
 m = try()
 list = { { spell = 71, cost = 1000, level = 10, state = "available" }, { spell = 355, cost = 1000, level = 10, state = "available" },
@@ -138,5 +189,102 @@ end
 expect(told("trainer offers: Defensive Stance 1000, Taunt 1000"), "the trainer's offer said", told("trainer offers"))
 expect(told("training visit: spent 2000 c on 2 lessons") and told("unbought: none"), "spent and left unbought said", told("training visit"))
 expect(told("training trip ended: trained 2 for 2000 c"), "the trip's last line: trained", told("training trip ended"))
+
+-- A role lesson we lack sends us when the purse covers it, not level^2 x 10:
+-- a mage of 35 without Conjure Water, 9 silver (Thrall and Tirion, 24 Dec:
+-- 13 of 16 resident mages, purses about 9 s). Water first, then food, ahead
+-- of damage; neither keeps a floor back.
+local mage = { class = 8, level = 35, money = 900 }
+m = try(mage)
+expect(m.job and m.job.trip, "a mage without its water, 9 s: a trip", m.job and m.job.entry)
+expect(errands.lacking(obs(8, mage), m) == "Conjure Water", "the cheapest lacked: the water (level 4)", errands.lacking(obs(8, mage), m))
+m = fresh(mage)
+m.prices = { ["Conjure Water"] = 1000, ["Conjure Food"] = 1200 }
+try(mage, m)
+expect(not (m.job and m.job.trip), "the trainer's own price, 10 s, over the purse: no trip", m.job and m.job.entry)
+m = try({ class = 1, level = 35, money = 900 })
+expect(not (m.job and m.job.trip), "a warrior with 9 s: no trip (a stance and its floor cost more)", m.job and m.job.entry)
+m = try(mage)
+said, learned = {}, {}
+list = { { spell = 116, cost = 100, level = 34, state = "available" }, { spell = 587, cost = 150, level = 6, state = "available" },
+         { spell = 5504, cost = 600, level = 4, state = "available" } }
+local here8 = { { guid = TG, entry = 1, distance = 2, x = 2250, y = 270, z = 40, npc_flags = 49 } }
+local spent = 0
+for t = 28, 400 do
+  errands.step(obs(t, { units = here8, class = 8, level = 35, money = 900 - spent }), {}, 900)
+  spent = 0
+  for _, n in ipairs(learned) do spent = spent + (n == "Conjure Water" and 600 or n == "Conjure Food" and 150 or 100) end
+  if not m.job then break end
+end
+expect(learned[1] == "Conjure Water" and learned[2] == "Conjure Food", "at the trainer: water, then food, before Frostbolt", table.concat(learned, ","))
+expect(m.prices and m.prices["Conjure Water"] == 600, "the trainer's price kept", m.prices and m.prices["Conjure Water"])
+-- A role lesson no trainer lists (a quest's reward) is not looked for again.
+m = fresh({ class = 1, level = 35 })
+said, learned = {}, {}
+list = { { spell = 78, cost = 100, level = 8, state = "available" } }
+m.job = { entry = 1, since = 8, wanted = { train = "strong" }, name = "Brill trainer" }
+for t = 28, 200 do
+  errands.step(obs(t, { units = here8, level = 35 }), {}, 900)
+  if not m.job then break end
+end
+expect(m.untaught and m.untaught["Defensive Stance"] and m.untaught["Taunt"], "stances and Taunt not listed: not looked for again", m.untaught and next(m.untaught))
+
+-- Brill is a Horde town: an Alliance warrior is not sent to its trainer
+-- (Gildan, 40, killed in Brill walking to Austil de Mon, 24 Dec).
+list = {}
+keep = trainers
+trainers = { [1] = keep[1] }
+m = try({ race = 1 })
+expect(not (m.job and m.job.trip), "an Alliance warrior, only Brill's trainer: no trip", m.job and m.job.entry)
+m = try()
+expect(m.job and m.job.trip and m.job.entry == 1, "a Horde warrior: Brill's trainer still", m.job and m.job.entry)
+trainers = keep
+
+-- A trip not seen for over five minutes (a battleground: the resident walks
+-- no errands there) ends as dropped, not failed, and may set out again (eight
+-- residents died 5-20 times in Warsong Gulch and Arathi Basin with a trip
+-- open, then "timed out (40 minutes)", 24 Dec). A minute was too short: a
+-- rally call or a flee dropped it (Thrall).
+m = try()
+errands.see(obs(8 + 1000))
+expect(m.job and m.job.trip, "unseen four minutes: still on the trip", m.job and m.job.entry)
+said = {}
+errands.see(obs(1008 + 1300))
+expect(not m.job and told("training trip ended: dropped (away 5 min)"), "unseen over five minutes: dropped, said", said[#said])
+expect(not m.trip_failed, "dropped is not failed: no hour's wait", m.trip_failed)
+errands.step(obs(2312), {}, 900)
+expect(m.job and m.job.trip, "back from the battleground: the trip sets out again", m.job and m.job.entry)
+
+-- Once, everyone never met is struck from the kept list (the other side's
+-- trainers came in by a look before our faction was known): the met stay.
+memory = { errands = { npcs = { [1] = { entry = 1, map = 0, x = 2250, y = 270, teaches = true, met = true },
+                                [9] = { entry = 9, map = 0, x = 2260, y = 280, teaches = true } } } }
+errands.see(obs(4))
+expect(memory.errands.npcs[1] and not memory.errands.npcs[9], "the kept list: the met trainer stays, the unmet one goes",
+       memory.errands.npcs[9] and "9 kept")
+memory.errands.npcs[9] = { entry = 9, map = 0, x = 2260, y = 280, teaches = true }
+errands.see(obs(5))
+expect(memory.errands.npcs[9], "once only: one looked up since stays", "9 struck again")
+
+-- On a trip at 40% health, or sick: it waits.
+m = try()
+local walked = errands.step(obs(12), {}, 900)
+local waited = errands.step(obs(16, { health = 40 }), {}, 900)
+expect(walked and waited == false and m.job and m.job.trip, "a trip at 40% health: waits, still on it", tostring(walked) .. " " .. tostring(waited))
+waited = errands.step(obs(20, { auras = { { spell = 15007 } } }), {}, 900)
+expect(waited == false and m.job and m.job.trip, "a trip with resurrection sickness: waits", tostring(waited))
+
+-- Conjure Water known, its next rank dear: Conjure Food is bought, not held
+-- back saving for the rank (Calzin, mage 36, 138 c, 24 Dec).
+m = fresh({ class = 8, level = 36 })
+said, learned = {}, {}
+list = { { spell = 5504, cost = 100, level = 4, state = "known" }, { spell = 5506, cost = 1900, level = 30, state = "available" },
+         { spell = 587, cost = 95, level = 6, state = "available" } }
+m.job = { entry = 1, since = 8, wanted = { train = "strong" }, name = "Brill trainer" }
+for t = 28, 200 do
+  errands.step(obs(t, { units = here8, class = 8, level = 36, money = 138 }), {}, 900)
+  if not m.job then break end
+end
+expect(learned[1] == "Conjure Food", "water known, its next rank 1,900 c, 138 c held: Conjure Food bought", table.concat(learned, ",") .. " " .. tostring(told("saving for")))
 
 if bad > 0 then error(bad .. " wrong", 0) end

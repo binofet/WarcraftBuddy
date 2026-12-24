@@ -155,6 +155,19 @@ function M.in_town(obs)
   return #obs.quests == 0
 end
 
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 function M.keep(obs)
   local keep = {}
   for _, quest in ipairs(obs.quests) do
@@ -162,7 +175,7 @@ function M.keep(obs)
       if o.kind == "item" then keep[o.id] = true end
     end
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local facts = wb.item(item.entry)
     if facts and facts.class == 12 then keep[item.entry] = true end   -- quest items
   end
@@ -240,7 +253,7 @@ local function learn_drops(obs, q)
   local entry = q.corpses and q.corpses[loot.guid]
   for _, need in ipairs(unfinished_items(obs)) do
     local have = 0
-    for _, item in ipairs(obs.items) do
+    for _, item in ipairs(holdings(obs)) do
       if item.entry == need.item then have = have + item.count end
     end
     q.held = q.held or {}
@@ -778,8 +791,17 @@ end
 -- Walks to the nearest ground around `anchor` not yet looked at. Rings grow
 -- outward; when all within `limit` yards has been seen it starts over.
 -- `once`: a single look around, leaving the record of what was seen alone.
+-- The ring grows by a round each time all within it is seen, up to
+-- EXPLORE_ROUNDS; never wider than EXPLORE_FAR. With nothing open in it (all
+-- closed by deaths or strong creatures) it grew on every call, and the grid
+-- of cells with it, several times a tick: Fustok, 21, in the Wetlands, ran
+-- out of instruction budget twice a minute for 15 hours (23-24 Dec).
+local EXPLORE_ROUNDS = 5
+local EXPLORE_FAR = 220 + 160 * EXPLORE_ROUNDS
+
 function M.explore(obs, go, anchor, limit, once)
   local q = store()
+  limit = math.min(limit, EXPLORE_FAR)
   local goal = q.look
   if goal and goal.map == obs.map then
     local key = goal.key
@@ -800,6 +822,9 @@ function M.explore(obs, go, anchor, limit, once)
     if state ~= "there" and obs.tick - goal.asked < 3 then q.refusals = (q.refusals or 0) + 1 else q.refusals = 0 end
     q.look = nil
   end
+  -- One fruitless look round a place a tick: each unplaced quest asks again.
+  local ask = obs.tick .. ":" .. obs.map .. ":" .. math.floor(anchor.x) .. ":" .. math.floor(anchor.y) .. ":" .. limit
+  if q.empty_at == ask then return false end
   local best, least
   local n = math.ceil(limit / CELL)
   local ax, ay = math.floor(anchor.x / CELL), math.floor(anchor.y / CELL)
@@ -838,10 +863,11 @@ function M.explore(obs, go, anchor, limit, once)
       end
     end
   end
+  if not best then q.empty_at = ask end
   if not best and once then return false end
   if not best then
     q.cells = {}
-    q.rounds = (q.rounds or 0) + 1
+    q.rounds = math.min((q.rounds or 0) + 1, EXPLORE_ROUNDS)
     return false
   end
   q.look = best
@@ -1585,7 +1611,7 @@ end
 local function tool(obs, quest)
   local facts = wb.quest(quest.id)
   if not facts or quest.complete then return nil end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.use_spell and not item.worn and item.name and
        string.find(string.lower(facts.objectives or ""), string.lower(item.name), 1, true) then
       return item
@@ -1616,7 +1642,7 @@ local function use_rod(obs, go)
     if TAMING_CHAIN[quest.id] and not quest.complete then open = true end
   end
   if not open then return false end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     local f = item.use_spell and not item.worn and item.name and string.find(item.name, "Taming Rod", 1, true) and wb.spell(item.use_spell)
     local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
     -- "No charges remain" (76): the rod is spent. Drop the quest; the trainer

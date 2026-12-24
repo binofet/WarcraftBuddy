@@ -96,6 +96,213 @@ for tick = 261, 300 do
 end
 expect(#takes == 1 and memory.resident.post.due == false, "an empty inbox ends the visit", memory.resident.post.due)
 
+-- A parcel with a charge (supply.lua): taken only when it answers an order of
+-- ours and the purse can pay; supply.taken told once the take is done.
+do
+  local sup = inc.supply
+  local real_ours, real_taken = sup.ours, sup.taken
+  local told = {}
+  sup.ours = function(m) if m.id == 21 or m.id == 23 then return { entry = 858 }, 5 end end
+  sup.taken = function(_, m) told[#told + 1] = m.id end
+  local function round(list, money, from)
+    takes, mails, errs = {}, list, {}
+    memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending, memory.resident.post.skip = true, false, nil, {}
+    for tick = from, from + 40 do
+      if lists >= 1 then errs[1] = { id = 70 + lists, kind = "mail_list", stage = "done", code = 0, age = 0 } end
+      if #takes >= 1 then errs[2] = { id = 90 + #takes, kind = "mail_take", stage = "done", code = 0, age = 0 } mails = {} end
+      local o = at(tick, box.x, box.y, { keeper }, errs)
+      o.objects, o.money = { box }, money
+      decide(o)
+    end
+  end
+  round({ { id = 21, money = 0, cod = 400, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3001)
+  expect(#takes == 1 and takes[1] == 21 and told[1] == 21, "a parcel that answers our order, the purse able: taken, and supply told", #takes .. " " .. tostring(told[1]))
+  told = {}
+  round({ { id = 22, money = 0, cod = 400, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3101)
+  expect(#takes == 0 and #told == 0, "a charge that answers no order of ours: left", #takes)
+  round({ { id = 23, money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3201)
+  expect(#takes == 0 and #told == 0, "our order's parcel, the purse short of the charge: left", #takes)
+  told = {}
+  round({ { id = 24, money = 0, cod = 0, subject = "Auction won: Lesser Mana Potion", items = { { entry = 3385, count = 5 } } } }, 1000, 3301)
+  expect(#takes == 1 and told[1] == 24, "a letter from the auction house (no charge): taken, and supply told too", #takes .. " " .. tostring(told[1]))
+  sup.ours, sup.taken = real_ours, real_taken
+  memory.resident.post.due = false
+end
+
+-- A trade for a potion we ordered goes to supply.hand before anything else
+-- (water's hand would answer any trade); any other trade goes on as before.
+do
+  local sup, real_hand, real_log = inc.supply, inc.supply.hand, wb.log
+  local said = {}
+  wb.log = function(t) said[#said + 1] = t end
+  -- At the mailbox with the post due: the round runs only when the tick is not the trade's.
+  local function visit(from)
+    local before = lists
+    mails, errs = {}, {}
+    memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending = true, false, nil
+    for tick = from, from + 3 do
+      local q = at(tick, box.x, box.y, { keeper }, errs)
+      q.objects = { box }
+      decide(q)
+    end
+    return lists - before
+  end
+  local calls = 0
+  sup.hand = function() calls = calls + 1 return true end
+  expect(visit(5001) == 0 and calls == 4, "a potion trade of ours: supply.hand has every tick, nothing after it runs", calls)
+  sup.hand = function() return false end
+  expect(visit(5011) > 0, "no trade of ours: the tick goes on (the post round runs)", "")
+  sup.hand = real_hand
+  -- Our parcel, the purse short: left, and said once.
+  local real_ours = sup.ours
+  sup.ours = function(m) if m.id == 31 then return { entry = 858 }, 5 end end
+  takes, mails, errs = {}, { { id = 31, sender = "f00d", money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, {}
+  memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending, memory.resident.post.skip = true, false, nil, {}
+  for tick = 5101, 5160 do
+    if lists >= 1 then errs[1] = { id = 70 + lists, kind = "mail_list", stage = "done", code = 0, age = 0 } end
+    local q = at(tick, box.x, box.y, { keeper }, errs)
+    q.objects, q.money = { box }, 1000
+    decide(q)
+    if tick == 5130 then memory.resident.post.due, memory.resident.post.listed = true, false end
+  end
+  local n = 0
+  for _, t in ipairs(said) do if string.find(t, "parcel of ours from f00d, 4000 c due, purse 1000 c: left", 1, true) then n = n + 1 end end
+  expect(#takes == 0 and n == 1, "our parcel, the purse short: left, and said once over two visits", #takes .. " " .. n)
+  sup.ours, wb.log = real_ours, real_log
+  memory.resident.post.due = false
+end
+
+-- on_input: trades.lua's words first (#478); our own words as before.
+do
+  local tr = inc.trades or include("trades")
+  local real, heard = tr.input, {}
+  tr.input = function(t) heard[#heard + 1] = t return t == "trade alchemist" end
+  memory.resting = nil
+  on_input("trade alchemist")
+  on_input("rest")
+  expect(#heard == 2 and heard[1] == "trade alchemist" and memory.resting == true, "a trade word goes to trades.input; 'rest' still rests", #heard)
+  memory.resting = nil
+  tr.input = nil
+  on_input("rest")
+  expect(memory.resting == true, "without trades.input (before #478): no error, 'rest' rests", "")
+  tr.input, memory.resting = real, nil
+end
+
+-- The auction house: market.buy every tick while it says a purchase is under
+-- way, even away from the inn; near the inn otherwise; its walk mapped to
+-- there / going / stuck.
+do
+  local mk = inc.market
+  local real, calls, states = mk.buy, 0, {}
+  local real_to = inc.travel.to
+  mk.buy = function(obs, wants, go)
+    calls = calls + 1
+    states[#states + 1] = go(obs, { x = 0, y = 0, z = 0 }, 5)
+    return calls <= 2
+  end
+  local plan = { "planning", "there", "hot" }
+  inc.travel.to = function() return table.remove(plan, 1) or "going" end
+  memory.resident.post.due = false
+  decide(at(6001, INN.x, INN.y, { keeper }))
+  decide(at(6002, INN.x + 900, INN.y, { keeper }))      -- walked away by the purchase: still called
+  decide(at(6003, INN.x + 900, INN.y, { keeper }))      -- it said done: no more far from the inn
+  decide(at(6004, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 3 and states[1] == "going" and states[2] == "there" and states[3] == "stuck",
+    "market.buy: called on while under way, then only near the inn; planning is going, hot is stuck", calls .. " " .. table.concat(states, ","))
+  mk.buy, inc.travel.to = real, real_to
+  memory.resident.buying = nil
+end
+
+-- Gear by order: supply.want gets gear(entry), a number for a piece we would
+-- put on (combat.fits and combat.upgrade), nil otherwise.
+do
+  local sup, cb = inc.supply, inc.combat or include("combat")
+  local real_want, real_fits, real_up, real_item = sup.want, cb.fits, cb.upgrade, wb.item
+  local gear
+  sup.want = function(_, wants) gear = wants.gear end
+  wb.item = function(e) return ({ [1] = { quality = 1, inventory_type = 5, item_level = 12 }, [2] = { quality = 1, inventory_type = 5, item_level = 9 }, [3] = { quality = 2, inventory_type = 20, item_level = 15 } })[e] end
+  cb.fits = function(_, f) return f.inventory_type ~= 20 end
+  cb.upgrade = function(_, item, plain) return item.entry == 1 and plain == true end
+  local er, dresses = inc.errands, true
+  local real_betters = er.betters
+  er.betters = function() if dresses then return 4, 1 end end
+  memory.resident.ordered = nil
+  local o = at(6040, INN.x, INN.y, { keeper })
+  o.time = 90000
+  decide(o)
+  expect(gear and gear(1) == 12 and gear(2) == nil and gear(3) == nil,
+    "gear(entry): the item level when it fits and is better, nil when no better or not worn by us", gear and tostring(gear(1)) .. " " .. tostring(gear(2)) .. " " .. tostring(gear(3)))
+  dresses = nil
+  expect(gear and gear(1) == nil, "and nil where the rule that dresses us would leave it in the bag", gear and gear(1))
+  er.betters = real_betters
+  sup.want, cb.fits, cb.upgrade, wb.item = real_want, real_fits, real_up, real_item
+  memory.supply, memory.resident.ordered = nil, nil
+end
+
+-- An alchemist's spare time: artisan.step once both trades are known, never
+-- in a fight; "artisan ..." words go to artisan.input.
+do
+  local ar = inc.artisan or include("artisan")
+  local real_step, real_input, real_skills = ar.step, ar.input, wb.skills
+  local steps, words = 0, {}
+  ar.step = function() steps = steps + 1 return true end
+  ar.input = function(t) words[#words + 1] = t return true end
+  memory.resident.post.due, memory.resident.home_done = false, true
+  local real_days, real_watch = inc.days.step, inc.watch.step
+  inc.days.step, inc.watch.step = function() return false end, function() return false end
+  wb.skills = function() return { { id = 182, value = 1 } } end
+  decide(at(6101, INN.x + 2000, INN.y + 2000))
+  local one = steps
+  wb.skills = function() return { { id = 182, value = 1 }, { id = 171, value = 1 } } end
+  local real_up, real_life, lifes, ups = inc.combat.upkeep, inc.life.decide, 0, false
+  inc.combat.upkeep = function() return ups end
+  inc.life.decide = function() lifes = lifes + 1 end
+  local function tick(n, time, f)
+    local o = at(n, INN.x + 2000, INN.y + 2000)
+    o.time = time
+    if f then f(o) end
+    decide(o)
+  end
+  tick(6102, 3600)                                         -- our half hour, fit: artisan
+  tick(6103, 3600, function(o) o.in_combat = true end)     -- a fight: life
+  tick(6104, 5400)                                         -- the off half hour: life
+  local before_life = lifes
+  ups = true
+  tick(6105, 3600)                                         -- eating first: upkeep, not artisan
+  ups = false
+  expect(one == 0 and steps == 1 and before_life == 2, "artisan.step: not with Herbalism alone, yes with both in our half hour; a fight and the off half hour go to life", one .. " " .. steps .. " " .. before_life)
+  expect(steps == 1, "upkeep (eating, drinking) before artisan.step", steps)
+  memory.bags_full = true
+  tick(6106, 3600)                                         -- full bags: life (errands), not artisan
+  memory.bags_full = nil
+  expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  inc.combat.upkeep, inc.life.decide = real_up, real_life
+  on_input("artisan on")
+  on_input("rest")
+  expect(#words == 1 and words[1] == "artisan on" and memory.resting == true, "'artisan ...' to artisan.input; other words as before", #words)
+  ar.step, ar.input, wb.skills, memory.resting = real_step, real_input, real_skills, nil
+  inc.days.step, inc.watch.step = real_days, real_watch
+end
+
+-- One new order an hour, at most, whatever supply.lua would send.
+do
+  local sup = inc.supply
+  local real_want, asks = sup.want, 0
+  sup.want = function() asks = asks + 1 memory.supply = memory.supply or { orders = {} } table.insert(memory.supply.orders, { kind = "heal" }) end
+  memory.resident.ordered = nil
+  for i = 0, 9 do
+    local o = at(4000 + 40 * i, INN.x, INN.y, { keeper })
+    o.time = 20000 + 10 * i
+    decide(o)
+  end
+  local o = at(4400, INN.x, INN.y, { keeper })
+  o.time = 20000 + 3700
+  decide(o)
+  sup.want = real_want
+  memory.supply = nil
+  expect(asks == 2, "in town every ten seconds, but one order an hour", asks)
+end
+
 -- Resurrection Sickness near the inn (within 400 yd): it walks home, not a stand at the graveyard.
 local SICK = { { spell = 15007 } }
 local errand_calls = 0
@@ -158,6 +365,23 @@ local hearthed = 0
 for _, g in ipairs(uses) do if g == stone.guid then hearthed = hearthed + 1 end end
 expect(hearthed == 1, "no way on foot: the hearthstone, once", hearthed)
 memory.resident.sick = nil
+-- The stone past obs.items' 64 (24 Dec): found in wb.items(), all we hold.
+do
+  inc.travel.to = function() return "stuck" end
+  rawset(wb, "items", function() return { stone } end)
+  uses = {}
+  for tick = 406, 411 do
+    local o = at(tick, INN.x + 900, INN.y + 300)
+    o.auras, o.items = SICK, {}
+    decide(o)
+  end
+  rawset(wb, "items", nil)
+  inc.travel.to = real_to
+  local n = 0
+  for _, g in ipairs(uses) do if g == stone.guid then n = n + 1 end end
+  expect(n == 1, "a hearthstone held past obs.items' 64: still found", n)
+  memory.resident.sick = nil
+end
 
 -- Sick 1,500 yd from the inn, no hearthstone: no walk through the wilds; life.lua sits it out.
 memory.resident.bound, memory.resident.home_done = true, true   -- Bound and home long since: only the sickness is in question.
@@ -243,6 +467,27 @@ do
   decide(orc)
   expect(memory.resident.inn.name == "Innkeeper Shay" and kept.resident and kept.resident.inn and kept.resident.inn.name == "Innkeeper Shay",
          "a home named by its entry is named again, and kept so", memory.resident.inn.name)
+  -- Homecoming done is kept with the home: a restart does not send us home again;
+  -- a new town does.
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" }, home = 2388 } }
+  memory.resident = {}
+  decide(orc)
+  expect(memory.resident.home_done == true, "after a restart: home already done in the kept town, no homecoming", tostring(memory.resident.home_done))
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" } } }
+  memory.resident = {}
+  decide(orc)
+  expect(not memory.resident.home_done, "a kept town never reached (no home kept): homecoming as before", tostring(memory.resident.home_done))
+  kept = { resident = { inn = { entry = 6739, map = 0, x = 511, y = 1636, z = 126, name = "Innkeeper Bates" }, home = 6739 } }
+  memory.resident = {}
+  decide(orc)
+  expect(memory.resident.inn.name == "Innkeeper Shay" and not memory.resident.home_done and kept.resident.home == nil,
+    "a kept home outside the residents' town: given up, and its homecoming with it", tostring(kept.resident.home))
+  -- Home done in memory from before the keeping (#538): written to the kept file once.
+  wb.services = function() return { SHAY_FAR } end
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" } } }
+  memory.resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" }, inn_checked = 2, home_done = true, kept_read = true }
+  decide(orc)
+  expect(kept.resident.home == 2388, "home done in memory before it was kept: written to the kept file", tostring(kept.resident.home))
   wb.keep, wb.kept = real_keep, real_kept
   wb.services, wb.creature = real_services, real_creature
 end

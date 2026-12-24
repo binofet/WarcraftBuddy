@@ -20,6 +20,7 @@ local F = {
   [5099] = { class = 12, quality = 1, sell_price = 0 },    -- Hoof of Lakota'mani
   [6265] = { class = 12, quality = 1, sell_price = 0 },    -- Soul Shard
   [5107] = { class = 4, quality = 1, sell_price = 139, inventory_type = 4 },  -- Deckhand's Shirt
+  [2447] = { class = 7, subclass = 9, quality = 1, sell_price = 10 },          -- Peacebloom
   [1205] = { class = 0, quality = 1, sell_price = 25, use_spell = 432 },      -- Melon Juice
 }
 local VG = "F130000ABC000001"
@@ -98,4 +99,19 @@ items = { it("paw5", 5134, 5, 19, 3), it("shard5", 5075, 10, 20, 2) }
 visit({ { id = 1, objectives = { { kind = "item", id = 5134, have = 5, need = 8, done = false } } } }, 0)
 expect(not sold.paw5, "paws a quest in the log asks for: kept")
 expect(sold.shard5, "beside them, the shards: sold")
+-- An artisan's herbs stay (memory.artisan.keep, from artisan.keeps), until the bags are all but full.
+local function herbs(free, on)
+  items = { it("h", 2447, 20, 0, 25), it("t", 5470, 2, 0, 26) }
+  memory.artisan = { on = on, keep = { [2447] = true } }
+  visit({}, free)
+  return sold.h, sold.t
+end
+local h, t = herbs(12, true)
+expect(not h and t, "an artisan's herbs are not sold, other goods are")
+h = herbs(0, true)
+expect(h, "with the bags full they go")
+h = herbs(12, nil)
+expect(h, "and from one switched off")
+memory.artisan = nil
+
 if bad > 0 then error("failed: " .. bad) end
