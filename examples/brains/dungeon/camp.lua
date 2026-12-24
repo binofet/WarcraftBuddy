@@ -248,6 +248,10 @@ local function restock(obs)
   -- the run (Thrall, 2026-12-24 11:50: Ragtok held some 270 conjured water,
   -- Ragmir 40, and the leader set off on a supply trip).
   if stock(obs, 85) >= (M.run_drinks or 40) then memory.water_tries = nil return false end
+  -- No room for what the mage would give: not asked (dga Kharanos
+  -- 2026-12-24 12:10-12:16: Degmir, 0 free slots, asked Degzan a dozen
+  -- times; each pair of stacks could not land).
+  if type(obs.free_slots) == "number" and obs.free_slots < 1 then return false end
   -- Water came by trade lately: it may lie past what we are shown. Not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
   local mage = mage_near(obs)
