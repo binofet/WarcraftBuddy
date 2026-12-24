@@ -8,6 +8,13 @@
 -- A skill is in `want` once it is known and its tool is in the bags. `keep` is
 -- never sold. First comes skinning: beasts are most of what we kill, it costs
 -- coppers, and the leather is money.
+--
+-- A character set to another path learns that instead, and no skinning, so
+-- both profession slots stay free for it:
+--   trades.input("trade alchemist")   -- Herbalism and Alchemy, first rank each
+--   trades.input("trade none")        -- back to skinning
+-- The setting is kept in wb.kept().trades.path, over a restart. Only the
+-- first rank: artisan.lua (Malfurion) trains the rest, brews and sells.
 
 local travel = include("travel")
 local M = {}
@@ -20,7 +27,39 @@ local CRAFTS = {
                  ["Eladriel"] = true, ["Gurf"] = true, ["Thuwd"] = true, ["Rand Rhobart"] = true, ["Yonn Deepcut"] = true,
                  ["Dranh"] = true, ["Mooranta"] = true, ["Killian Hagey"] = true, ["Mathreyn"] = true } },
 }
+-- By skill line, and the trainer by the title under his name: a rank once
+-- learned replaces the spell before it, so the name alone can mislead.
+local HERBALISM = { line = 182, spell = "Herb Gathering", lesson = "Apprentice Herbalist", level = 5, title = "Herbalism" }
+local ALCHEMY = { line = 171, spell = "Alchemy", lesson = "Apprentice Alchemist", level = 5, title = "Alchemy" }
+local PATHS = { alchemist = { HERBALISM, ALCHEMY } }
 local PROFESSION_TRAINER = 0x40
+
+-- The path set for this character, or nil (skinning).
+function M.path()
+  local k = wb.kept and wb.kept()
+  local p = type(k) == "table" and type(k.trades) == "table" and k.trades.path
+  return PATHS[p] and p or nil
+end
+
+-- "trade alchemist" or "trade none": true when the text was ours.
+function M.input(text)
+  local p = type(text) == "string" and text:match("^trade (%a+)$")
+  if not p or not (PATHS[p] or p == "none") then return false end
+  if not (wb.keep and wb.kept) then return false end
+  local k = wb.kept() or {}
+  k.trades = type(k.trades) == "table" and k.trades or {}
+  k.trades.path = p ~= "none" and p or nil
+  wb.keep(k)
+  if memory.trades then memory.trades.job = nil end
+  wb.log("trade: path " .. p)
+  return true
+end
+
+local function has_line(line)
+  for _, s in ipairs(wb.skills and wb.skills() or {}) do
+    if s.id == line then return true end
+  end
+end
 local SPARE = 60              -- coppers left over once lesson and tool are paid
 
 local function state()
@@ -61,7 +100,9 @@ local function find(obs, craft, need, reach)
   local best, least
   local rows = need == "learn" and wb.services(PROFESSION_TRAINER, 0, 60) or need == "tool" and wb.sellers(craft.tool, 6) or {}
   for _, r in ipairs(rows) do
-    local right = need == "tool" or craft.teachers[wb.creature_name(r.entry) or ""]
+    local c = craft.title and wb.creature and wb.creature(r.entry)
+    local right = need == "tool" or (craft.teachers and craft.teachers[wb.creature_name(r.entry) or ""]) or
+                  (c and string.find(c.subname or "", craft.title, 1, true))
     if right and r.x and not (state().later[r.entry] and obs.tick < state().later[r.entry]) then
       local far = travel.distance(obs, { x = r.x, y = r.y })
       if far <= reach and (not least or far < least) then
@@ -95,17 +136,20 @@ end
 function M.step(obs, reach)
   local t = state()
   if not wb.services or not wb.sellers then return false end
-  for _, craft in ipairs(CRAFTS) do
-    local able, tooled = known(craft.spell), carries(obs, craft.tool)
-    t.want[craft.line] = able and tooled or nil
-    t.keep[craft.tool] = true
+  for _, craft in ipairs(PATHS[M.path() or ""] or CRAFTS) do
+    local able = known(craft.spell) or has_line(craft.line)
+    local tooled = not craft.tool or carries(obs, craft.tool)
+    if craft.tool then
+      t.want[craft.line] = able and tooled or nil
+      t.keep[craft.tool] = true
+    end
     if t.job and t.job.craft == craft.spell and (not t.job.lesson or t.job.need == "learn" and able or t.job.need == "tool" and tooled) then t.job = nil end
     local job = t.job
     if not job and obs.tick % 40 == 0 and not (able and tooled) and obs.level >= craft.level then
       local e = memory.errands or {}
       local need = able and "tool" or "learn"
-      local f = wb.item(craft.tool)
-      local price = f and f.buy_price or 100
+      local f = craft.tool and wb.item(craft.tool)
+      local price = f and f.buy_price or (craft.tool and 100 or 0)
       local cost = (tooled and 0 or price) + (able and 0 or 10)
       -- Repairs and the lessons of our class come first.
       if not e.broken and not e.ragged and obs.free_slots > 0 and obs.money >= cost + SPARE + (e.owed or 0) and
