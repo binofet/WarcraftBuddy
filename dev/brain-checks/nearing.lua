@@ -293,6 +293,42 @@ do
          (route and #route or "-") .. " cells; first " .. (first and string.format("%.0f %.0f", first.x, first.y) or "-") .. " | " .. table.concat(said, " | "))
   base = real_base
 end
+-- 3j. The same lake with wb.path_from, "planning" once for each question:
+--     the shore nearest the stop has only a partial way to it, the next a
+--     whole one: that one is swum to.
+do
+  local swims, asked, pending = {}, 0, {}
+  local function wet(x, y)
+    return (y > 2213 and y < 2228 and x > -235 and x < -185)
+        or (x > -235 and x < -215 and y > 2213 and y < 2278)
+        or (y > 2260 and y < 2278 and x > -235 and x < -195)
+  end
+  local water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+  local path_from = function(fx, fy)
+    local key = string.format("%.0f:%.0f", fx, fy)
+    if not pending[key] then pending[key] = true return nil, "planning" end
+    asked = asked + 1
+    -- A wall between the stop and all but the north arm's west end.
+    if fy < 2260 or math.abs(fx + 202.6) < 1 then return { points = {}, length = 30, partial = true } end
+    return { points = {}, length = 15, partial = false }
+  end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.path_from = path_from
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(300, function() return -202.6, 2233, 25, false end)
+  local ld = memory.landing
+  local route = type(ld) == "table" and ld.route
+  local last = route and route[#route]
+  expect(not gave and route and last and math.abs(last.x + 202.6) > 5 and last.y > 2260 and asked >= 2 and has("a whole way from its shore"),
+         "the same lake with wb.path_from: the shore with a whole way swum to, not the nearest",
+         asked .. " asked; last " .. (last and string.format("%.0f %.0f", last.x, last.y) or "-") .. " | " .. table.concat(said, " | "))
+  base = real_base
+end
 -- 3g. No water on the way: given up after thirty seconds, as before.
 
 gave = walk(200, function() return -202.6, 2233, 25, false end)

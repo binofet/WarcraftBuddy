@@ -314,24 +314,47 @@ local function flood_step(obs, key)
   return f
 end
 
--- The wet cell to land from: with wb.path_from, one whose shore has a whole
--- way on foot to the goal, nearest it; without, the nearest the goal in a
--- straight line. The swim is the cells it was reached by, from the first.
+-- The wet cell to land from. With wb.path_from (Thrall, 2026-12-24 11:45:
+-- one question at a time, nil,"planning" until it answers): the eight cells
+-- nearest the goal asked in turn, from each its shore's way on foot to the
+-- goal; of those with a whole way, the least swim plus walk. Without it, or
+-- no whole way from any: the nearest the goal in a straight line. Returns
+-- "wait" while a question is out. The swim is the cells it was reached by.
 local function flood_way(f, goal)
-  local list = {}
-  for _, c in pairs(f.cells) do
-    if not c.dry and type(c.x) == "number" then list[#list + 1] = c end
-  end
-  table.sort(list, function(a, b) return (a.x - goal.x) ^ 2 + (a.y - goal.y) ^ 2 < (b.x - goal.x) ^ 2 + (b.y - goal.y) ^ 2 end)
-  local best = list[1]
-  local from = rawget(wb, "path_from")
-  if from then
-    for k = 1, math.min(8, #list) do
-      local c = list[k]
-      local way = from(c.x, c.y, f.z, goal.x, goal.y, goal.z or f.z)
-      if type(way) == "table" and not way.partial then best = c break end
+  if not f.pick then
+    local list = {}
+    for id, c in pairs(f.cells) do
+      if not c.dry and type(c.x) == "number" then list[#list + 1] = id end
     end
+    table.sort(list, function(a, b)
+      local ca, cb = f.cells[a], f.cells[b]
+      return (ca.x - goal.x) ^ 2 + (ca.y - goal.y) ^ 2 < (cb.x - goal.x) ^ 2 + (cb.y - goal.y) ^ 2
+    end)
+    f.pick = { list = list, k = 1, asked = 0, whole = 0 }
   end
+  local pk = f.pick
+  local from = rawget(wb, "path_from")
+  if from and not pk.done then
+    local tries = 0
+    while pk.k <= math.min(8, #pk.list) and tries < 4 do
+      local c = f.cells[pk.list[pk.k]]
+      local way, why = from(c.x, c.y, f.z, goal.x, goal.y, goal.z or f.z)
+      tries = tries + 1
+      if way == nil and why == "planning" then return "wait" end
+      pk.asked = pk.asked + 1
+      if type(way) == "table" and not way.partial then
+        local swim, d = 0, c
+        while d and d.from and swim < FLOOD_MAX do swim, d = swim + 1, f.cells[d.from] end
+        local cost = swim * FLOOD_STEP + (type(way.length) == "number" and way.length or 0)
+        pk.whole = pk.whole + 1
+        if not pk.cost or cost < pk.cost then pk.cost, pk.best = cost, pk.list[pk.k] end
+      end
+      pk.k = pk.k + 1
+    end
+    if pk.k <= math.min(8, #pk.list) then return "wait" end
+    pk.done = true
+  end
+  local best = f.cells[pk.best or pk.list[1] or ""]
   if not best then return nil end
   local route, c, n = {}, best, 0
   while c and n < FLOOD_MAX do
@@ -3833,11 +3856,20 @@ local function clear(obs, foes, goal)
           return
         end
         local best, route = nil, nil
-        if f and f.z then best, route = flood_way(f, stop) end
-        if best and route and #route > 0 and field.gap(best, stop) < d - 10 then
+        if f and f.z then
+          best, route = flood_way(f, stop)
+          if best == "wait" then
+            if obs.moving then wb.stop() end
+            return
+          end
+        end
+        if best and route and #route > 0 and ((f.pick and f.pick.best) or field.gap(best, stop) < d - 10) then
           w.still, w.best_gap, w.best_left = 0, nil, nil
-          say(obs, string.format("no way on foot to %s: round by the water, %d cells of %d flooded (%d asked), to %.0f %.0f, %.0f yards short of it, then on foot",
-                                 stop.name or "stop", #route, f.n, f.asked, best.x, best.y, field.gap(best, stop)))
+          local pk = f.pick or {}
+          say(obs, string.format("no way on foot to %s: round by the water, %d cells of %d flooded (%d asked), to %.0f %.0f, %.0f yards short of it, then on foot (%s)",
+                                 stop.name or "stop", #route, f.n, f.asked, best.x, best.y, field.gap(best, stop),
+                                 pk.best and string.format("a whole way from its shore, %.0f yards swim and walk; %d of %d shores whole", pk.cost, pk.whole, pk.asked)
+                                 or (pk.asked or 0) > 0 and string.format("no shore of %d asked with a whole way: the nearest", pk.asked) or "the nearest"))
           memory.landing = { x = best.x, y = best.y, z = f.z - 0.5, stop = memory.stop, tick = obs.tick, tries = tried + 1,
                              run = memory.run and memory.run.n, route = route, at = 1 }
           set_phase(obs, "walk")
