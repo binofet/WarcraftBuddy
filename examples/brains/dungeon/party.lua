@@ -4828,6 +4828,15 @@ local LACK_LINE = { d = 5000, a = 3000, p = POTION_PURSE, b = 10000 }
 local LACK_WORD = { d = "water", a = "ammunition", p = "potion", b = "repair" }
 local function fund(obs)
   if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_gold or #obs.party == 0 then return false end
+  -- Only at a shop stop, out of the dungeon: nothing is bought inside, and a
+  -- trade holds both still (Thrall, 2026-12-24 15:25: Ragdan funding Ragmir
+  -- inside Gnomeregan at 15:22:31, the run's first minute).
+  local orders = memory.orders
+  if not here or obs.map == here.map or
+     not (memory.phase == "shop" or type(orders) == "table" and orders.phase == "shop") then
+    memory.funding = nil
+    return false
+  end
   local mine = obs.money or 0
   if type(memory.funded) ~= "table" then memory.funded = {} end
   local f = memory.funding
@@ -4855,6 +4864,8 @@ local function fund(obs)
   end
   for name, p in pairs(purses) do
     local last = memory.funded[name]
+    local heard = type(memory.funded_heard) == "table" and memory.funded_heard[name]
+    if type(heard) == "number" and now >= heard and now - heard < 600 then p = nil end
     local need, line = 0, "potion"
     if type(p) == "table" and type(p.money) == "number" then
       if p.role == "healer" and p.money < FUND_LINE then need = FUND_GIFT end
@@ -4872,6 +4883,9 @@ local function fund(obs)
       if m and m.in_view and not m.dead and (m.distance or 99) < 30 then
         memory.funded[name] = obs.tick
         memory.funding = { guid = m.guid, name = name, amount = gift, tick = obs.tick }
+        -- Said to the party, so that no second purse gives the same (dgh
+        -- 15:22:31 and 15:22:34: Ragdan and Ragbol both funding Ragmir).
+        tell_all("fd " .. name)
         say(obs, string.format("funding %s: %d c in the purse, under the %s line; %d c from our %d c", name, p.money, line, gift, mine))
         return true
       end
@@ -5215,6 +5229,9 @@ function on_message(peer, text)
     memory.oom_at = memory.now or 0
     if memory.run and memory.fighting then count("oom_calls") end
     wb.log(string.format("DG %.1f %s: out of mana", memory.now or 0, peer))
+  elseif words[1] == "fd" and type(words[2]) == "string" then   -- another of us funds them: not twice
+    if type(memory.funded_heard) ~= "table" then memory.funded_heard = {} end
+    memory.funded_heard[string.lower(words[2])] = memory.now or 0
   elseif words[1] == "disband" and party and peer == party[1] then
     wb.leave_party()
   end

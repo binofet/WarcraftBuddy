@@ -36,7 +36,7 @@ end
 
 local MIR = "0000000000000201"
 local function rogue(tick, money)
-  local o = obs_of(tick, "0000000000000205", 90, -400, 50, -208)
+  local o = obs_of(tick, "0000000000000205", OUT_MAP or 0, -400, 50, -208)
   o.money, o.class = money, 4
   o.party[1] = { name = "Degmir", guid = MIR, unit = 255, in_view = true, online = true, distance = 5, x = -403, y = 50, z = -208,
                  health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 28, dead = false }
@@ -53,6 +53,7 @@ local function setup(mine, others)
   memory.now = 10000
   on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 4233")
   on_message("Degdan", "hi 90 tank 0 0 0 1 0 0 - 0 " .. tostring(others or 124551))
+  memory.orders = { time = memory.now, phase = SHOP_PHASE or "shop", map = 0, x = -400, y = 50, z = -208 }
   return mine
 end
 -- 1. The richest of us, the healer under the line: said, asked, gold put once, accepted.
@@ -122,6 +123,22 @@ on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 500 - 0 p")
 o = hunter_in(rogue(40000, mine))
 memory.now = o.time decide(o)
 expect(not has("funding ragsyn"), "a mana potion is the healer's: nothing", table.concat(said, " | "))
+-- 5. Inside the dungeon, or out of it but not at a shop stop: no funding
+--    (dgh Gnomeregan 15:22:31: Ragdan funding Ragmir in the run's first minute).
+OUT_MAP = 90
+mine = setup(225823)
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding"), "inside the dungeon: no funding", table.concat(said, " | "))
+OUT_MAP, SHOP_PHASE = 0, "travel"
+mine = setup(225823)
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding"), "outside, not at a shop stop: no funding", table.concat(said, " | "))
+SHOP_PHASE = nil
+-- 6. Another of us said "fd degmir": not funded twice.
+mine = setup(225823)
+on_message("Degdan", "fd Degmir")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding degmir"), "funded by another already: not twice", table.concat(said, " | "))
 -- 4. Old-shape memory: no error.
 setup(225823)
 memory.purses, memory.funded, memory.funding = "x", 5, { tick = "no" }
