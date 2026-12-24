@@ -9,15 +9,16 @@ function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
-local DAZE, FROST, ROOT = 1604, 9001, 9002
-local AURAS = { [DAZE] = { "Dazed", 33 }, [FROST] = { "Frostbolt", 33 }, [ROOT] = { "Entangling Roots", 26 } }
+local DAZE, FROST, ROOT, CHEETAH = 1604, 9001, 9002, 9003
+local AURAS = { [DAZE] = { "Dazed", 33 }, [FROST] = { "Frostbolt", 33 }, [ROOT] = { "Entangling Roots", 26 }, [CHEETAH] = { "Aspect of the Cheetah", 0 } }
 local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue" }
 
 -- spells: { name = { range, range_min } }; how: hp, on_me (auras on us), on_it (auras on the chaser),
 -- dist (chaser), more (a second enemy on us), combo, behind (the chaser at our back, as on the run)
--- none (no chaser in range: class.lua passes nil, the enemies still about)
+-- none (no chaser in range: class.lua passes nil, the enemies still about),
+-- why (life.lua's why: struck, slowed, dazed, rooted), memory (kept from earlier ticks)
 local function flee(class_id, spells, how)
-  inc, memory = { bars = false }, {}
+  inc, memory = { bars = false }, how.memory or {}
   local names, book, pressed = {}, {}, {}
   local id = 100
   for name in pairs(spells) do id = id + 1; names[id] = name; book[#book + 1] = { id = id, name = name, level = 10 } end
@@ -54,7 +55,7 @@ local function flee(class_id, spells, how)
               power = 100, max_power = 100, moving = true, move_remaining = 80, power_type = class_id == 4 and 3 or class_id == 1 and 1 or 0,
               base_mana = 500, x = 0, y = 0, z = 0, in_combat = true, units = units, items = {}, auras = {}, presses = {}, party = {} }
   local travel = cls.travel
-  cls.travel = function(c) return cls.escape(c, (not how.none) and chaser or nil) end
+  cls.travel = function(c) return cls.escape(c, (not how.none) and chaser or nil, how.why) end
   class.travel(o, { remaining = 80 })
   cls.travel = travel
   return table.concat(pressed, ",")
@@ -104,6 +105,23 @@ expect(flee(2, { ["Hammer of Justice"] = { 10 } }, { on_me = { ROOT }, none = tr
 expect(flee(4, ROG, { on_me = { FROST }, combo = 2, none = true }) == "Sprint", "rogue, no chaser: Sprint, no Kidney Shot", flee(4, ROG, { on_me = { FROST }, combo = 2, none = true }))
 expect(flee(3, HUN, { on_me = { FROST }, dist = 3, none = true }) == "Frost Trap", "hunter, no chaser, an enemy within 10 yd: Frost Trap", flee(3, HUN, { on_me = { FROST }, dist = 3, none = true }))
 expect(flee(3, HUN, { on_me = { FROST }, dist = 20, none = true }) == "", "hunter, no chaser, none within 10 yd: nothing", flee(3, HUN, { on_me = { FROST }, dist = 20, none = true }))
+
+-- Hunter struck by a player at full speed (life.lua's why.struck): a turn to
+-- shoot only in a flight's first two seconds; Cheetah while none is within 35.
+local STRUCK = { struck = true }
+local LATER = function() return { hunter_flight = { at = 80, seen = 99 } } end
+local function hunt(spells, how) how.why = how.why or STRUCK; return flee(3, spells, how) end
+expect(hunt(HUN, { dist = 20 }) == "Concussive Shot", "hunter struck, a flight's first tick: Concussive Shot", hunt(HUN, { dist = 20 }))
+expect(hunt(HUN, { dist = 20, memory = LATER() }) == "", "hunter struck, five seconds into the flight: no turn to shoot", hunt(HUN, { dist = 20, memory = LATER() }))
+expect(hunt(HUN, { dist = 6, more = true, memory = LATER() }) == "Frost Trap", "hunter struck, later, two at 6 yd: Frost Trap all the same", hunt(HUN, { dist = 6, more = true, memory = LATER() }))
+expect(hunt(HUN, { dist = 20, memory = { hunter_flight = { at = 80, seen = 50 } } }) == "Concussive Shot", "hunter struck, ten seconds since the last call: a new flight, Concussive Shot", hunt(HUN, { dist = 20, memory = { hunter_flight = { at = 80, seen = 50 } } }))
+expect(hunt(HUN, { dist = 20, memory = { hunter_flight = 7 } }) == "Concussive Shot", "hunter struck, an old-shape memory: a new flight", hunt(HUN, { dist = 20, memory = { hunter_flight = 7 } }))
+expect(hunt(HUN, { on_me = { DAZE }, why = { dazed = true, struck = true }, dist = 20, memory = LATER() }) == "Concussive Shot", "hunter dazed, later in the flight: Concussive Shot as before", hunt(HUN, { on_me = { DAZE }, why = { dazed = true, struck = true }, dist = 20, memory = LATER() }))
+local HC = { ["Concussive Shot"] = { 35, 5 }, ["Aspect of the Cheetah"] = { 0 }, ["Aspect of the Hawk"] = { 0 } }
+expect(hunt(HC, { dist = 40, memory = LATER() }) == "Aspect of the Cheetah", "hunter struck, none within 35 yd: Cheetah", hunt(HC, { dist = 40, memory = LATER() }))
+expect(hunt(HC, { dist = 20, memory = LATER() }) == "", "hunter struck, one at 20 yd, not in Cheetah: no Cheetah", hunt(HC, { dist = 20, memory = LATER() }))
+expect(hunt(HC, { on_me = { CHEETAH }, dist = 20, memory = LATER() }) == "Aspect of the Hawk", "hunter in Cheetah, one at 20 yd: Hawk back on", hunt(HC, { on_me = { CHEETAH }, dist = 20, memory = LATER() }))
+expect(hunt(HC, { on_me = { CHEETAH }, dist = 40, memory = LATER() }) == "", "hunter in Cheetah, none within 35 yd: kept", hunt(HC, { on_me = { CHEETAH }, dist = 40, memory = LATER() }))
 expect(flee(1, WAR, { on_me = { DAZE }, none = true }) == "", "warrior, no chaser, one enemy about: nothing", flee(1, WAR, { on_me = { DAZE }, none = true }))
 expect(flee(1, WAR, { on_me = { FROST }, more = true, none = true }) == "Piercing Howl", "warrior, no chaser, two close: Piercing Howl", flee(1, WAR, { on_me = { FROST }, more = true, none = true }))
 
