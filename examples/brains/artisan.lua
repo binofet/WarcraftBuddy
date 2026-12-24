@@ -92,6 +92,7 @@ local function store()
     s.made, s.failed, s.later = type(k.made) == "table" and k.made or {}, {}, {}
     if s.on == nil then s.on = k.on and true or nil end
     if s.market == nil then s.market = k.market and true or nil end
+    s.purse, s.allowance = s.purse or tonumber(k.purse), s.allowance or tonumber(k.xp)
   end
   -- memory outlives a reload: whatever an earlier version's store lacks is filled in.
   for _, f in ipairs({ "tried", "visited", "gain", "stat", "made", "failed", "later" }) do s[f] = s[f] or {} end
@@ -106,6 +107,7 @@ local function keep(s)
   if type(k) ~= "table" then k = {} end
   k.artisan = type(k.artisan) == "table" and k.artisan or {}
   k.artisan.on, k.artisan.made, k.artisan.market = s.on and true or nil, s.made, s.market
+  k.artisan.purse, k.artisan.xp = s.purse, s.allowance
   if wb.keep then wb.keep(k) end
 end
 
@@ -394,7 +396,12 @@ function M.input(text)
   elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) supply.close() wb.stop() wb.log("artisan: off")
   elseif string.match(text, "^artisan xp ") then
     s.allowance = tonumber(string.match(text, "^artisan xp ([%d%.]+)")) or 0
+    keep(s)
     wb.log(string.format("artisan: experience allowance %.2f%% of a level a day", s.allowance))
+  elseif string.match(text, "^artisan purse %d+$") then            -- copper never spent on trade; kept over a restart, as the allowance is
+    s.purse = tonumber(string.match(text, "%d+"))
+    keep(s)
+    wb.log(string.format("artisan: %dc stay in the purse", s.purse))
   elseif text == "artisan report" then
     local kinds = {}
     for name, g in pairs(s.gain) do kinds[#kinds + 1] = string.format("%s=%.4f", name, g) end

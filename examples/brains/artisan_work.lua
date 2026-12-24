@@ -17,10 +17,11 @@ local M = {}
 local travel = include("world/travel")
 local mailed = include("mailed")
 
-M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party
+M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party ("artisan purse N" sets another)
 -- What the purse must keep; a tool may take it below the floor, never into gold that is not ours (mailed.lua).
 function M.floor(tool)
-  return (tool and 0 or M.FLOOR) + mailed.copper()
+  local own = memory.artisan and tonumber(memory.artisan.purse)
+  return (tool and 0 or own or M.FLOOR) + mailed.copper()
 end
 local TICKS = 4               -- a second
 local CRAFTS = {              -- professions, by skill line
