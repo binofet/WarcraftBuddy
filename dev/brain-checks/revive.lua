@@ -107,4 +107,21 @@ expect(not idle_ten(function() memory.rally = { defending = true } end), "answer
 expect(not idle_ten(function() memory.resting = true end), "resting at the inn: stays")
 expect(not idle_ten(function() wb.home = function() return 1, 2450, -2950 end end), "by the hearth's home: stays")
 expect(idle_ten(function() wb.home = function() return 1, 0, 0 end end) == "hs", "home far off: the hearthstone")
+-- The ground round the body is judged for our own side, by race: a human
+-- resident with no side set is not judged as the Horde.
+do
+  local asked
+  life = setup()
+  wb.ground_levels = function(map, x, y, faction) asked = faction return 20, 20 end
+  memory.life.ghost_at = 500
+  local o = body({}) o.race = 1
+  life.recover(o)
+  expect(asked == "alliance", "a human: judged as the Alliance", asked)
+  life = setup()
+  wb.ground_levels = function(map, x, y, faction) asked = faction return 20, 20 end
+  memory.life.ghost_at = 500
+  o = body({}) o.race = 2
+  life.recover(o)
+  expect(asked == "horde", "an orc: judged as the Horde", asked)
+end
 if bad > 0 then error(bad .. " wrong") end
