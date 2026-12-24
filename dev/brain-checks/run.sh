@@ -113,5 +113,6 @@ check "ten minutes with no pull, kill or stop: an alarm; no spare bag without a 
 check "a door opened by a death is no reason to give up a stop; a shut door counts only with the stop beyond it" "$here/event_doors.lua"
 check "a walk getting no nearer is given up in thirty seconds, standing or pacing; a long way round is not" "$here/nearing.lua"
 check "a place fills again only when one stands there: not a walker, not just after the boss falls" "$here/refill_walkers.lua"
+check "on a death or a foe joining on one of us: the tank's last ten seconds of presses, its rage, whom each foe is on" "$here/tank_story.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad
