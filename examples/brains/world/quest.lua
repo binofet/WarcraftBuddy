@@ -1379,10 +1379,26 @@ end
 -- A hunter's Taming Rod ("Tame Dire Mottled Boar"): its quest shows only the
 -- rod, already carried. Use it on the beast its spell names and let the channel
 -- run; the quest is done when it ends.
+-- Tame Beast in the book (read every ten minutes): the chain has nothing left
+-- to give, and the rod is not used (Thrall, 24 Dec: Fentok, 164 presses).
+local function knows_tame(obs, q)
+  if not q.tame_at or obs.tick - q.tame_at > 2400 then
+    q.tame_at, q.tame = obs.tick, false
+    for _, sp in ipairs(wb.spellbook and wb.spellbook() or {}) do
+      if sp.id == 1515 or sp.name == "Tame Beast" then q.tame = true end
+    end
+  end
+  return q.tame == true
+end
+M.knows_tame = knows_tame
+
 local function use_rod(obs, go)
   local q = store()
   q.used = q.used or {}
   if obs.class ~= 3 or obs.casting_spell then return false end
+  if knows_tame(obs, q) then return false end
+  -- Three refusals for the same reason: no more beasts until it is seen to.
+  if type(q.rod_stop) == "number" and obs.tick < q.rod_stop then return false end
   -- The beast tamed, the quest is done: the rod waits for the next step's hand-in.
   local open = false
   for _, quest in ipairs(obs.quests) do
@@ -1394,7 +1410,31 @@ local function use_rod(obs, go)
     local beast = f and f.name and string.match(f.name, "^Tame (.+)$")
     -- "No charges remain" (76): the rod is spent. Drop the quest; the trainer
     -- gives it again, with a new rod.
+    -- Every other refusal, once per beast and reason; three of one reason
+    -- stop the rod for an hour (64 on a mount, 7 a pet out: Fentok's, 10:55).
     if beast then
+      q.rod_why = type(q.rod_why) == "table" and q.rod_why or {}
+      q.rod_said = type(q.rod_said) == "table" and q.rod_said or {}
+      for _, p in ipairs(obs.presses) do
+        if p.spell == item.use_spell and p.id > (q.rod_seen or 0) and (p.stage == "failed" or p.stage == "launched") then
+          q.rod_seen = p.id
+          if p.stage == "launched" then q.rod_why = {}
+          elseif p.reason ~= 76 then
+            local r = tostring(p.reason)
+            local key = tostring(q.rod_beast) .. ":" .. r
+            if not q.rod_said[key] then
+              q.rod_said[key] = true
+              wb.log("the Taming Rod refused on " .. beast .. ": server reason " .. r .. " " .. tostring(p.reason_name or ""))
+            end
+            q.rod_why[r] = (q.rod_why[r] or 0) + 1
+            if q.rod_why[r] >= 3 then
+              q.rod_why, q.rod_stop = {}, obs.tick + 14400
+              wb.log("the Taming Rod refused three times for reason " .. r .. ": no more beasts for an hour")
+              return false
+            end
+          end
+        end
+      end
       for _, p in ipairs(obs.presses) do
         if p.spell == item.use_spell and p.stage == "failed" and p.reason == 76 and p.id > (q.rod_spent or 0) then
           q.rod_spent = p.id                     -- The new rod's spell is the same: this press is settled.
@@ -1421,9 +1461,12 @@ local function use_rod(obs, go)
         if walked == "no" then q.used[best.guid] = obs.tick + 2400 return false end
         if walked == "there" then
           if obs.moving then wb.stop() return true end
+          -- On foot: off the mount, and the press on the next tick we are
+          -- down, before anything mounts us again (reason 64, Fentok).
+          if wb.mounted and wb.mounted() then wb.dismount() return true end
           wb.log("using the Taming Rod on " .. beast)
           wb.use_item(item.guid, best.guid)
-          q.used[best.guid], q.using = obs.tick + 240, obs.tick
+          q.used[best.guid], q.using, q.rod_beast = obs.tick + 240, obs.tick, best.guid
         end
         return true
       end
@@ -1445,6 +1488,8 @@ local function use_rod(obs, go)
   end
   return false
 end
+
+M.use_rod = use_rod   -- for dev/brain-checks/rod_on_foot.lua
 
 local function use_tools(obs)
   local q = store()
