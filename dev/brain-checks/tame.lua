@@ -272,6 +272,22 @@ do
          "a lone beast 120 yards off, reachable: gone to; one seven levels below: not taken", mv .. " / " .. table.concat(pressed, ","))
 end
 do
+  -- Level 40, only a level 3 boar near: tamed (a poor pet beats none).
+  local class, o, pressed, moved = world84({ { guid = "boar", entry = 1, level = 3, x = 15, y = 0 } })
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  for t = 2, 20 do local ob = o(t) ob.level = 40 class.rest(ob) end
+  expect(table.concat(pressed, ","):find("Tame Beast on boar", 1, true) ~= nil and not table.concat(moved, ","):find("move", 1, true),
+         "level 40, only a level 3 boar near: tamed, no walk to the starting zones", table.concat(pressed, ",") .. " / " .. table.concat(moved, ","))
+end
+do
+  -- The way still planning: waits, does not set off to the starting zones.
+  local class, o, pressed, moved = world84({ { guid = "far", entry = 1, level = 25, x = 100, y = 0 } }, function() return nil, "planning" end)
+  memory.no_pet, memory.no_call, memory.petless = true, true, 1
+  wb.spawns = function() return { { x = 300, y = 0, z = 0, distance = 300 } } end
+  for t = 2, 20 do class.rest(o(t)) end
+  expect(#moved == 0 and #pressed == 0, "the way to a beast still planning: waits, no walk elsewhere", table.concat(moved, ",") .. " / " .. table.concat(pressed, ","))
+end
+do
   -- The way to it partial: left alone.
   local class, o, pressed, moved = world84({ { guid = "ledge", entry = 1, level = 25, x = 80, y = 0 } },
                                           function() return { points = {}, length = 60, partial = true } end)

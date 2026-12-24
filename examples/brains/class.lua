@@ -1217,21 +1217,28 @@ end
 -- and no more than five below, not elite, alone, within some 150 yards and
 -- reachable on foot. The highest such level, then the nearest (Thrall,
 -- 2026-12-24 11:58: Ragsyn, level 27, petless all day with Tame Beast
--- known; 24 such hunters online). One the way to which is not whole is
--- left alone; nil while the way is still being planned.
+-- known; 24 such hunters online). Within five levels is a preference, not
+-- a bar: with none such in sight, any lower one within 60 yards, as before
+-- (a poor pet beats none, and one far below its hunter gains levels up to
+-- five below by itself). One the way to which is not whole is left alone;
+-- "wait" while the way is still being planned.
 local function wild_beast()
   local best
   local skip = memory.tame_skip or {}
-  for _, u in ipairs(obs.units) do
-    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.level >= obs.level - 5 and u.distance < 150 and
-       not skip[u.guid] and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
-      local kind = wb.creature(u.entry)
-      if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
+  for pass = 1, 2 do
+    for _, u in ipairs(obs.units) do
+      local fits = pass == 1 and u.level and u.level >= obs.level - 5 and u.distance < 150 or pass == 2 and u.distance < 60
+      if fits and not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and
+         not skip[u.guid] and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
+        local kind = wb.creature(u.entry)
+        if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
+      end
     end
+    if best then break end
   end
   if best and best.distance > 24 and rawget(wb, "path") and type(best.x) == "number" then
     local way, why = wb.path(best.x, best.y, best.z)
-    if way == nil and why == "planning" then return nil end
+    if way == nil and why == "planning" then return "wait" end
     if type(way) ~= "table" or way.partial or (type(way.length) == "number" and way.length > 2 * best.distance + 20) then
       memory.tame_skip = skip
       skip[best.guid] = true
@@ -1400,6 +1407,7 @@ local function pet_up()
     memory.taming = nil
   end
   local beast = wild_beast()
+  if beast == "wait" then return true end
   if not beast then
     -- Nothing tameable in sight (a hunter waiting in a town): walk to where the
     -- nearest starting-zone beasts stand, from the reference spawn data.
