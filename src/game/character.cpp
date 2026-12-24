@@ -2076,6 +2076,13 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       conn_->send(op::CMSG_PET_ACTION, w);
       return 1;
     }
+    case brain::kStandState: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      Writer w(4);
+      w.u32(a.spell ? 1 : 0);
+      conn_->send(op::CMSG_STANDSTATECHANGE, w);
+      return 1;
+    }
     case brain::kDestroyItem: {
       if (!conn_ || state_ != State::in_world) return refused("not in the world");
       Holdings held = holdings(world_, self_.guid);

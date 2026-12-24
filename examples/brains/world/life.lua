@@ -1135,6 +1135,34 @@ local function shun(obs)
   return false
 end
 
+-- Resurrection Sickness: away from the nearest hostile, then sat down and
+-- waited out (see the call in live). True while it lasts.
+local function sit_out(obs, s)
+  for _, a in ipairs(obs.auras or {}) do
+    if a.spell == 15007 then
+      -- Not among those that killed us (Duntok sat down by the raptors and
+      -- died in 5 s): away from the nearest hostile first.
+      if away(obs) then s.sick_sat = nil return true end
+      if obs.moving then wb.stop() s.sick_sat = nil return true end
+      if obs.tick - (s.sick_said or -9999) > 2400 then
+        s.sick_said = obs.tick
+        wb.log("sitting out Resurrection Sickness")
+      end
+      -- Sat down, once each time the wait begins (wb.sit, where the binary has
+      -- it): a wait that reads as a wait, not as stuck. The server stands us
+      -- up when we move or are hit; a step away or a stop begins a new wait.
+      if wb.sit and not s.sick_sat then
+        s.sick_sat = obs.tick
+        wb.sit()
+      end
+      return true
+    end
+  end
+  s.sick_sat = nil
+  return false
+end
+M.sit_out = sit_out   -- for dev/brain-checks/sick_sit.lua
+
 local function live(obs, side)
   local s = store()
   quest.save(obs)
@@ -1196,19 +1224,7 @@ local function live(obs, side)
   -- bear of 12 killed it at 16. Resurrection Sickness: three-quarters of our strength gone for up to ten
   -- minutes. Out fighting in it, we die and take it again (Dundan, 18, seven
   -- deaths in twenty minutes round the Crossroads at 179 health). Sit it out.
-  for _, a in ipairs(obs.auras or {}) do
-    if a.spell == 15007 then
-      -- Not among those that killed us (Duntok sat down by the raptors and
-      -- died in 5 s): away from the nearest hostile first.
-      if away(obs) then return "rest" end
-      if obs.moving then wb.stop() end
-      if obs.tick - (s.sick_said or -9999) > 2400 then
-        s.sick_said = obs.tick
-        wb.log("sitting out Resurrection Sickness")
-      end
-      return "rest"
-    end
-  end
+  if sit_out(obs, s) then return "rest" end
   if errands.step(obs, quest.keep(obs), quest.in_town(obs) and 900 or 100) then return "errand" end
   if earn(obs, side) then return "earn" end
   local prey = quest.target(obs)
