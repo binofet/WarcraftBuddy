@@ -1424,9 +1424,9 @@ end
 -- he is taken began anew each time our tank went after a whelp (20:57).
 local function at_door(obs, s)
   local m = s.march
-  if near(obs, s, m.near) then memory.arrived = s.boss
-  elseif memory.arrived == s.boss and not near(obs, s, m.near + 25) then memory.arrived = nil end
-  return memory.arrived == s.boss
+  if near(obs, s, m.near) then memory.door_of = s.boss
+  elseif memory.door_of == s.boss and not near(obs, s, m.near + 25) then memory.door_of = nil end
+  return memory.door_of == s.boss
 end
 -- On the march, with none but the small ones at us.
 local function marching(obs, foes)
@@ -1865,7 +1865,10 @@ local function homeward(obs)
     end
     return false
   end
-  if obs.in_combat then memory.stranded = nil return false end   -- what fights us would come along (Magmadar, 11:58)
+  -- What fights us would come along (Magmadar, 11:58). But a few steps are
+  -- nothing: five stood for minutes thirty yards up the ramp, at the hall's
+  -- mouth, and the hall came down (21:25).
+  if obs.in_combat and (apart == 10 or far > 45) then memory.stranded = nil return false end
   if far > 80 then
     memory.stranded = memory.stranded and obs.tick >= memory.stranded and memory.stranded or obs.tick
     if obs.tick - memory.stranded < 480 then return false end
@@ -2775,7 +2778,7 @@ function decide(obs)
   if memory.gathering and obs.map == here.map and near(obs, arrival(obs), 60) then
     local at = arrival(obs)
     for i = #foes, 1, -1 do
-      if foes[i].distance > 8 and (foes[i].x - at.x) ^ 2 + (foes[i].y - at.y) ^ 2 > 30 ^ 2 then table.remove(foes, i) end
+      if foes[i].distance > 8 and (foes[i].x - at.x) ^ 2 + (foes[i].y - at.y) ^ 2 > (before and 20 or 30) ^ 2 then table.remove(foes, i) end
     end
   end
   -- By the back door: near the bridge, everyone goes through, fight or not.
