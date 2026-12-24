@@ -96,4 +96,12 @@ spawns = { [3169] = { { map = 0, x = -4900, y = -950, z = 0 } }, [913] = {} }
 local io = obs(1000) io.map = 0
 expect(ct.step(io, go) == false and has("1 in hot ground"), "a giver in Ironforge for a Horde warrior: not chosen", said[#said])
 cur_map = 1
+-- A giver inside Undercity: waits on transport (the lift), not tried.
+ct = setup()
+cur_map = 0
+spawns = { [3169] = { { map = 0, x = 1712, y = 57, z = -60 } }, [913] = {} }
+local uc = obs(1000) uc.map = 0
+expect(ct.step(uc, go) == false and has("givers only on a lift's (Undercity) map: not walked (transport)") and not memory.class_trip.tried[1505],
+       "a giver in Undercity: waits on transport, not tried", said[#said])
+cur_map = 1
 if bad > 0 then error(bad .. " wrong") end
