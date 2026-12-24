@@ -155,4 +155,18 @@ memory.quest.mobbed = { map = 1, x = 0, y = 0, tick = 100, till = 3700 }
 expect(quest.deadly(obs(200, 500, 500, {}), { x = 111, y = 0 }) == true, "111 yd from a mobbed spot: closed")
 expect(quest.deadly(obs(200, 500, 500, {}), { x = 160, y = 0 }) == false, "160 yd: open")
 
+-- Guards far over us ahead on a trip: given up, not walked into.
+quest = setup()
+where[1483] = { x = 3000, y = 0, done = true }
+quest.round(obs(100, 0, 0, { done(1483) }), go)
+local o = obs(200, 1000, 0, { done(1483) }, {
+  { guid = "s1", name = "Astranaar Sentinel", hostile = true, level = 40, distance = 20, bearing = 0, x = 1020, y = 0, z = 0, entry = 6087 },
+  { guid = "s2", name = "Astranaar Sentinel", hostile = true, level = 40, distance = 22, bearing = 0.1, x = 1022, y = 2, z = 0, entry = 6087 } })
+o.moving, o.health, o.max_health, o.power, o.max_power, o.power_type, o.auras = true, 100, 100, 0, 100, 1, {}
+quest.round(o, go)
+expect(memory.quest.trip == nil and has("given up for an hour: enemies of level 40 ahead around 1021 1"), "level-40 guards ahead: the trip given up", said[#said])
+went = nil
+memory.quest.goal = nil
+quest.round(obs(210, 1000, 0, { done(1483) }), go)
+expect(not (went and went.x == 3000), "not taken again within the hour", went and went.x)
 if bad > 0 then error(bad .. " wrong") end
