@@ -1780,6 +1780,23 @@ local function go_back(obs)
   return true
 end
 
+-- Elsewhere, somebody dead out of reach: the raid walks back to the nearest and
+-- stands there until they are up; three times in one try, five minutes each.
+-- Nil: nobody to go for. True: standing by them. Else the place to walk to.
+local function back_to_dead(obs)
+  local r, b = memory.run, memory.dead_behind
+  local n, _, body = fallen(obs, 1000)
+  if n == 0 or b and (obs.tick < b.at or obs.tick - b.at > 1200) then memory.dead_behind = nil return nil end
+  if not b then
+    if (r.back_for or 0) >= 3 or fallen(obs, 40) > 0 then return nil end
+    r.back_for = (r.back_for or 0) + 1
+    b = { at = obs.tick }
+    memory.dead_behind = b
+    say(obs, string.format("back for %s, who lies at %.0f %.0f: %d dead behind us", body.name, body.x, body.y, n))
+  end
+  return near(obs, body, 20) or body
+end
+
 -- Whoever leads the march: six seconds of walking, two of standing; only with
 -- three healers close by, most of the raid with us and half our health.
 local function step_on(obs, stop)
@@ -2157,7 +2174,7 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- four minutes stood beside one body (21:44). Ten seconds, then on.
   if obs.in_combat and waited >= 10 then return end
   -- (It may be the healers alone who are held, and he not: one or two dead are worth half a minute.)
-  if #down > 0 and waited < ((big and not fetches or #down > 2) and 240 or 30) then return "dead", down end
+  if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 30) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (big and 150 or 90) then return "mana", drink end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
@@ -2903,7 +2920,14 @@ local function lead_inside(obs, foes)
   local small = m and m.small or {}                    -- back as fast as they fall: never fetched
   local pack, others = field.pack(obs, 45, function(u) return small[u.entry] or skip(u) end)
   for i = #(others or {}), 1, -1 do if small[others[i].entry] then table.remove(others, i) end end
+  local lying = nil
+  if not march and not stop.before and not obs.in_combat then lying = back_to_dead(obs) end
+  if type(lying) == "table" then      -- on the way: what stands close by is fought, a boss never begun
+    pack, others = field.pack(obs, 28, function(u) return is_boss(u.entry) or skip(u) end)
+    boss = nil
+  end
   local why, who = unready(obs, boss ~= nil, stop.before)
+  if type(lying) == "table" and not why and not pack then set_phase(obs, "walk") return go(obs, lying) end
   -- Near him there is no quiet either: a minute to drink, then he is taken.
   if not m or march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end

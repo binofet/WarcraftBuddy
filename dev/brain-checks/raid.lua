@@ -3256,4 +3256,45 @@ do
   expect(string.find(table.concat(said, "\n"), "480 to walk", 1, true), "and it is said")
   expect(not walk({ place = 480, leader = 480 }), "both a long way: we stand")
 end
+
+-- Two lie dead far behind while a boss is in reach: back to them, no pull; stood by until up; then on to him.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at = #D.instances.zg.stops
+  local stop = D.instances.zg.stops[at]
+  on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local down = { malmir = true, garmir = true }
+  local function scene(from, to, dx)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do
+        local lies = down[m.name]
+        on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 %d 0 g%s 90", stop.x + (lies and 200 or dx), stop.y, stop.z, lies and 1 or 0, m.name))
+      end
+      local him = foe(9, nil, 700000, stop.boss)
+      him.x, him.y, him.z, him.distance = stop.x, stop.y, stop.z, dx
+      decide(look(tick, 1, { map = 309, x = stop.x + dx, y = stop.y, z = stop.z, units = dx < 100 and { him } or {} }))
+    end
+    local last
+    for _, d in ipairs(did) do if d.what == "move" then last = d end end
+    return last, table.concat(said, "|")
+  end
+  local last, all = scene(1, 60, 40)
+  expect(memory.begun and memory.phase == "walk" and last and math.abs(last[1] - stop.x - 200) < 1, "two dead far behind: back to them", tostring(memory.phase) .. " " .. tostring(last and last[1]))
+  expect(not string.find(all, "pulling", 1, true), "and the boss in reach is left alone", all)
+  last, all = scene(61, 300, 190)
+  expect(memory.phase == "ready" and not last, "there we stand by them", memory.phase)
+  down = {}
+  last, all = scene(301, 330, 190)
+  expect(memory.phase == "walk" and last and last[1] < stop.x + 100, "up again: on to him", tostring(memory.phase) .. " " .. tostring(last and last[1]))
+  scene(331, 420, 40)
+  expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "who is then pulled", table.concat(said, "|"))
+end
 if bad > 0 then error("failed: " .. bad) end
