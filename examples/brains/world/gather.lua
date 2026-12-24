@@ -9,7 +9,17 @@
 
 local M = {}
 
-local SKINNING_LINE, SKINNING = 393, 8613
+local SKINNING_LINE = 393
+-- A rank learned takes the place of the one before: the server does not even
+-- answer a press of the old one (Rook, a Journeyman, got one hide from 31 wolves, 24 Dec).
+local RANKS = { [8613] = 1, [8617] = 2, [8618] = 3, [10768] = 4, [32678] = 5, [50305] = 6 }
+local function skinning()
+  local best = 8613
+  for _, s in ipairs(wb.spellbook and wb.spellbook() or {}) do
+    if (RANKS[s.id] or 0) > RANKS[best] then best = s.id end
+  end
+  return best
+end
 local SKINNABLE = 0x04000000            -- unit flag: emptied, and its hide is still on
 
 local function store()
@@ -21,9 +31,9 @@ end
 local function skin(obs)
   local g = store()
   local last = obs.presses[1]
-  if g.at and obs.tick - g.at < 24 and last and last.spell == SKINNING then
+  if g.at and obs.tick - g.at < 24 and last and last.spell == g.spell then
     if last.stage == "sent" or last.stage == "started" then g.why = "cast-" .. last.stage return true end
-    if g.press ~= last.id and last.stage ~= "failed" then
+    if g.press ~= last.id and last.stage ~= "failed" and last.stage ~= "unknown" then
       g.press, g.skinned = last.id, g.skinned + 1
       wb.log("skinned one, " .. g.skinned .. " so far")
       if g.hide then                    -- The hide is a second loot on the same corpse.
@@ -55,7 +65,8 @@ local function skin(obs)
       else
         g.tried[unit.guid], g.at = (g.tried[unit.guid] or 0) + 1, obs.tick
         g.hide = unit.guid
-        wb.cast(SKINNING, unit.guid)
+        g.spell = skinning()
+        wb.cast(g.spell, unit.guid)
       end
       return true
     end
