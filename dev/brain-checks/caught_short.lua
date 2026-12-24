@@ -59,4 +59,12 @@ expect(life.rest_off(r, memory.life) == false, "the player 60 yd off: rest as be
 life = setup()
 r = o(200, 95, 95, { player(30, 25) }) r.in_combat = false
 expect(life.rest_off(r, memory.life) == false, "no need to rest: nothing")
+-- By a guard, or at our inn: stay, not walked away from it.
+life = setup()
+r = o(200, 60, 90, { player(30, 25), { guid = "g", is_player = false, hostile = false, level = 60, distance = 12, x = 12, y = 0, z = 0 } }) r.in_combat = false
+expect(life.rest_off(r, memory.life) == false and #moved == 0, "a guard 12 yd off: stays", #moved)
+life = setup()
+wb.home = function() return 0, 40, 0, 0 end
+r = o(200, 60, 90, { player(30, 25) }) r.in_combat = false
+expect(life.rest_off(r, memory.life) == false and #moved == 0, "at our inn (40 yd): stays", #moved)
 if bad > 0 then error(bad .. " wrong") end

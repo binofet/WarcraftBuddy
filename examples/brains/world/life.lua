@@ -1102,6 +1102,17 @@ local function rest_off(obs, s)
     for _, u in ipairs(obs.units) do
       if u.is_player and u.hostile and not u.dead and (u.distance or 99) < 40 and (not near or u.distance < near.distance) then near = u end
     end
+    -- Already by a guard (within 30 yd) or at our inn (within 100, where
+    -- errands rests and does not walk there): stay; walking off would leave it.
+    if near then
+      for _, u in ipairs(obs.units) do
+        if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and (u.distance or 99) < 30 then near = nil break end
+      end
+    end
+    if near and wb.home then
+      local hm, hx, hy = wb.home()
+      if hm == obs.map and hx and hy and math.sqrt((hx - obs.x) ^ 2 + (hy - obs.y) ^ 2) < 100 then near = nil end
+    end
     if near and away(obs, near) then
       if s.rest_off ~= near.guid or obs.tick - (s.rest_off_at or -999) > 480 then
         wb.log(string.format("an enemy player in sight (level %d, %.0f yd): moving off before resting", near.level or 0, near.distance))
