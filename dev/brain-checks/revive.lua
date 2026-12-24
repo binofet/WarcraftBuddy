@@ -47,6 +47,24 @@ memory.life.ghost_at, memory.life.no_healer = 500, true
 life.recover(body(mob(4, 22)))
 expect(not has("hostile within 20 yd"), "no healer to be had: not sent to it")
 
+-- A goal picked before the closing is dropped once its ground is closed; a
+-- spot closed among three reaches 150 yd (Dundan at Bael'dun, goal 111 yd off).
+do
+  local life, quest = setup()
+  wb.quest = function() return { level = 26 } end
+  wb.quest_poi = function() return { { objective = 0, map = 0, x = 211, y = 100, points = {} } } end
+  local o = { tick = 2000, map = 0, x = 300, y = 300, z = 0, level = 26, moving = false, errands = {}, party = {}, objects = {}, items = {}, units = {},
+              quests = { { id = 843, objectives = { { kind = "creature", id = 9843, have = 0, need = 10, done = false } } } } }
+  quest.round(o, function() return "going" end)
+  expect(memory.quest.goal and memory.quest.goal.quest == 843, "the goal picked while open", memory.quest.goal)
+  memory.quest.mobbed = { map = 0, x = 100, y = 100, tick = 2001, till = 2001 + 3600 }
+  o.tick = 2002
+  local went
+  quest.round(o, function(_, g) went = g return "going" end)
+  expect(not (went and went.quest == 843), "closed after it was picked: not kept", went and went.quest)
+  expect(quest.deadly(o, { x = 211, y = 100 }) == true, "111 yd from the spot: closed")
+  expect(quest.deadly(o, { x = 260, y = 100 }) == false, "160 yd: open")
+end
 -- Killed among three: that spot closed fifteen minutes, open with a partner.
 local quest
 life, quest = setup()

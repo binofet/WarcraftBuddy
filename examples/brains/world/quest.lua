@@ -611,7 +611,9 @@ local function deadly(obs, place, within)
   end
   -- Killed among three or more: fifteen minutes away, unless a partner is with us.
   local m = store().mobbed
-  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < (within or DANGER) and
+  -- A camp reaches further than one spot: 150 yd (Dundan, 26, died again at
+  -- Bael'dun 33 yd from a spot closed 14 minutes before, its goal 111 yd off).
+  if m and obs.tick < m.till and obs.tick >= m.tick and m.map == obs.map and apart(m, place) < math.max(within or DANGER, 150) and
      not company(obs) then return true end
   return false
 end
@@ -1112,7 +1114,10 @@ local function round(obs, go)
   local goal = q.goal
   if goal then
     local quest = in_log(obs, goal.quest)
-    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) then
+    -- A goal picked before a death closed its ground is not kept (Dundan,
+    -- 26, died at Bael'dun again 14 minutes after the first, 23 Dec).
+    if goal.map ~= obs.map or not quest or quest.complete ~= goal.complete or shelved(obs, quest) or
+       deadly(obs, goal, goal.complete and DANGER / 2) then
       goal, q.goal = nil, nil
     end
   end
