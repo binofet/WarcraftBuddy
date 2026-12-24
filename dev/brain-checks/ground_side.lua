@@ -38,4 +38,10 @@ travel.faction = "alliance"
 expect(not judged(nil), "no race, travel.faction alliance: fair")
 travel.faction = "horde"
 expect(judged(nil), "no race, travel.faction horde: ground of level 45")
+travel.faction = nil
+expect(not judged(nil), "no race, no travel.faction: not judged, not guessed")
+local told = 0
+for _, t in ipairs(said) do if t:find("not judged", 1, true) then told = told + 1 end end
+expect(told == 1, "and said once")
+expect(travel.side({ race = 1 }) == "alliance" and travel.side({ race = 8 }) == "horde", "travel.side by race, for life.lua")
 if bad > 0 then error("failed: " .. bad) end
