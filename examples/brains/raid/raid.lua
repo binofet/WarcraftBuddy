@@ -3742,6 +3742,17 @@ local function follow(obs, foes)
   -- To drink is refused then; to mend and to buff is not.
   local flagged = obs.in_combat
   if flagged and role == "healer" and mend(obs, o) then return end
+  -- Far behind our leader, with nothing to fight and nobody to raise: to him first, and only there
+  -- to drink and to buff. Three stood sixty yards back at some duty, stepped aside every ten
+  -- seconds and were waited for at every stop (24 Dec 16:23).
+  if (o.phase == "ready" or o.phase == "walk") and not o.down and not flagged and field.gap(obs, o) > 40 and
+     not obs.casting_spell and not camp.aura(obs.guid, "Drink") then
+    if not memory.caught_up or obs.tick - memory.caught_up > 240 or obs.tick < memory.caught_up then
+      memory.caught_up = obs.tick
+      say(obs, string.format("%.0f yards behind our leader: to him first", field.gap(obs, o)))
+    end
+    return go(obs, combat.spot(obs, o, 10))
+  end
   if o.phase == "ready" or o.phase == "door" then
     obs.in_combat = false
     local done = buffs.run(obs, o.phase == "door")
