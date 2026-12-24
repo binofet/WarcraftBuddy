@@ -10,6 +10,10 @@
 --   order.rank(class_id, name)       -> its place in the list, or nil
 --   order.skip(class_id, name, known) -> true when not worth buying now;
 --                                        known(name) says whether we know a spell
+--   order.merit(spell_id)            -> 0 hurts, 1 heals/guards/escapes, 2 the rest
+--   order.key(class_id, s)           -> sort key for a trainer list entry {spell, name, cost}
+--   order.floor(class_id, s, level)  -> copper to keep back when buying it
+--   order.ESCAPES                    -> names the class files flee with
 local M = {}
 
 M.lists = {
@@ -39,6 +43,34 @@ M.lists = {
 -- Not worth a rank once the better spell is known (Jaina: no Lesser Heal once Heal is known).
 M.replaced = { [5] = { ["Lesser Heal"] = "Heal" } }
 
+-- Merit by what a spell does (Muradin, #338, for the residents' errands; one
+-- rule for both): 0 hurts, 1 heals, guards or gets us away, 2 the rest. Used
+-- for names not on the class's list. A spell id; wb.spell gives its name and
+-- effects. dev/brain-checks/escapes.lua keeps ESCAPES in step with the class files.
+local HURTS = { [2] = true, [9] = true, [17] = true, [31] = true, [58] = true, [121] = true }
+M.ESCAPES = {
+  ["Cat Form"] = true, ["Travel Form"] = true, ["Dash"] = true,
+  ["Wing Clip"] = true, ["Frost Trap"] = true, ["Concussive Shot"] = true, ["Aspect of the Cheetah"] = true,
+  ["Blink"] = true, ["Frost Nova"] = true,
+  ["Divine Shield"] = true, ["Hammer of Justice"] = true, ["Hand of Freedom"] = true,
+  ["Psychic Scream"] = true, ["Fade"] = true,
+  ["Sprint"] = true, ["Vanish"] = true, ["Gouge"] = true, ["Kidney Shot"] = true, ["Evasion"] = true,
+  ["Earthbind Totem"] = true, ["Frost Shock"] = true, ["Ghost Wolf"] = true,
+  ["Fear"] = true, ["Howl of Terror"] = true, ["Death Coil"] = true,
+  ["Hamstring"] = true, ["Intimidating Shout"] = true, ["Piercing Howl"] = true,
+}
+function M.merit(id)
+  local f = wb.spell(id)
+  if not f then return 2 end
+  local best = M.ESCAPES[f.name or ""] and 1 or 2
+  for i = 1, 3 do
+    local effect, aura = f.effects and f.effects[i], f.auras and f.auras[i]
+    if HURTS[effect] or aura == 3 or aura == 53 then return 0 end
+    if effect == 10 or aura == 8 or aura == 22 or aura == 69 or aura == 99 or aura == 13 then best = 1 end
+  end
+  return best
+end
+
 local index = {}
 for cls, list in pairs(M.lists) do
   index[cls] = {}
@@ -52,6 +84,24 @@ end
 function M.skip(cls, name, known)
   local by = M.replaced[cls] and name and M.replaced[cls][name]
   return by ~= nil and known ~= nil and known(by) and true or false
+end
+
+-- One order for a trainer's list (both callers): a name on the class's list
+-- by its place; then merit 1 (escape, heal), then 2, then 0 (damage); ties the
+-- cheapest. Smaller sorts first.
+function M.key(cls, s)
+  local place = M.rank(cls, s.name)
+  if place then return place end
+  local m = M.merit(s.spell)
+  return 1000 + (m == 1 and 0 or m == 2 and 1 or 2)
+end
+
+-- What may be spent on it (Muradin's floors): money above level^2 copper for a
+-- name on the list or merit 0-1, above five times that for an unlisted merit 2.
+function M.floor(cls, s, level)
+  local base = level * level
+  if M.rank(cls, s.name) then return base end
+  return M.merit(s.spell) == 2 and base * 5 or base
 end
 
 return M

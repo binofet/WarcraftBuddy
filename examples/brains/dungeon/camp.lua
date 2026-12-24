@@ -588,8 +588,8 @@ function M.trainer_for(obs, cls, place, yards)
     if (p.x - place.x) ^ 2 + (p.y - place.y) ^ 2 < yards * yards then return p end
   end
 end
--- A trainer of our class within 40 yards: learn what the purse bears, cheapest
--- first, keeping 20 silver for water and mending. True while at it.
+-- A trainer of our class within 40 yards: learn what the purse bears, in the
+-- shared order (training_order.lua). True while at it.
 function M.train(obs)
   if obs.in_combat or not (memory.training or M.untrained(obs)) then return false end
   local t = memory.training
@@ -635,25 +635,26 @@ function M.train(obs)
     wb.trainer(unit.guid)
     return true
   end
-  -- What to buy first, by name: the shared training order (Jaina's and
-  -- Varian's lists, training_order.lua), then anything else, cheapest first.
-  -- With 33-58 silver the first visit buys Renew and Heal, not Smite and Inner
-  -- Fire. Lesser Heal is not bought once Heal is known.
+  -- What to buy first: the shared order (training_order.lua: the leads'
+  -- lists by name, then Muradin's merit, ties the cheapest), each bought from
+  -- the money above its floor (level^2 copper, five times that for an
+  -- unlisted spell that neither hurts, heals nor gets us away). Lesser Heal
+  -- is not bought once Heal is known.
   local order = include("training_order")
   local open = {}
   for _, s in ipairs(list.spells or {}) do
     if s.state == "available" and not order.skip(obs.class, s.name, M.known) then
-      s.place = order.rank(obs.class, s.name) or 1000
+      s.key = order.key(obs.class, s)
       open[#open + 1] = s
     end
   end
   table.sort(open, function(a, b)
-    if a.place ~= b.place then return a.place < b.place end
+    if a.key ~= b.key then return a.key < b.key end
     return (a.cost or 0) < (b.cost or 0)
   end)
-  local money, names, left = (obs.money or 0) - 2000, {}, 0
+  local money, names, left = obs.money or 0, {}, 0
   for _, s in ipairs(open) do
-    if (s.cost or 0) <= money then
+    if (s.cost or 0) <= money - order.floor(obs.class, s, obs.level) then
       wb.learn(s.spell)
       money = money - (s.cost or 0)
       names[#names + 1] = s.name or tostring(s.spell)

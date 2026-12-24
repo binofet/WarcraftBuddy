@@ -78,7 +78,7 @@ local LIST = { npc = TR, spells = { { spell = 2055, cost = 3000, state = "availa
 local camp, o = priest(25, 6100, 18, LIST, 3)
 expect(camp.untrained(o) and string.find(camp.short_kinds(o), "t", 1, true), "a level past the last training: short of it", camp.short_kinds(o))
 local busy = camp.train(o)
-expect(not busy and #learned == 2 and learned[1] == 6075 and learned[2] == 2061, "Renew first; Heal does not fit the purse, Flash Heal does",
+expect(not busy and #learned == 2 and learned[1] == 6075 and learned[2] == 2055, "Renew, then Heal; Flash Heal left for want of money (floor 625 c)",
        table.concat(learned, ","))
 expect(type(kept) == "table" and kept.trained == 18 and has("1 left for want of money") and not camp.untrained(o),
        "one left for want of money: not kept as trained, not asked again this trip", kept and tostring(kept.trained))
@@ -106,7 +106,7 @@ local HLIST = { npc = TR, spells = { { spell = 8102, cost = 600, state = "availa
                                      { spell = 2055, cost = 1500, state = "available", name = "Heal" },
                                      { spell = 6075, cost = 1200, state = "available", name = "Renew" },
                                      { spell = 600, cost = 1000, state = "available", name = "Power Word: Shield" } } }
-camp, o = priest(27, 5800, 18, HLIST, 3)
+camp, o = priest(27, 4500, 18, HLIST, 3)
 camp.train(o)
 expect(table.concat(learned, ",") == "6075,2055,600", "the priest: Renew, Heal, the shield; Mind Blast and Inner Fire left", table.concat(learned, ","))
 -- 6b. Lesser Heal is not bought once Heal is known.
@@ -115,6 +115,17 @@ camp, o = priest(27, 50000, 18, { npc = TR, spells = { { spell = 2053, cost = 10
 camp.known = function(n) return n == "Heal" end
 camp.train(o)
 expect(table.concat(learned, ",") == "6075", "Heal known: no Lesser Heal", table.concat(learned, ","))
+-- 6d. Not on the list: escape or heal first, then the rest, damage last (Muradin's merit).
+local MERIT = { [586] = { name = "Fade", effects = { 6, 0, 0 }, auras = { 0, 0, 0 } },
+                [15407] = { name = "Mind Flay", effects = { 6, 0, 0 }, auras = { 3, 0, 0 } },
+                [1706] = { name = "Levitate", effects = { 6, 0, 0 }, auras = { 0, 0, 0 } } }
+camp, o = priest(27, 50000, 18, { npc = TR, spells = { { spell = 15407, cost = 100, state = "available", name = "Mind Flay" },
+                                                       { spell = 1706, cost = 200, state = "available", name = "Levitate" },
+                                                       { spell = 586, cost = 300, state = "available", name = "Fade" } } }, 3)
+wb.spell = function(id) local m = MERIT[id] return m and { name = m.name, effects = m.effects, points = { 0, 0, 0 }, auras = m.auras } or nil end
+camp.train(o)
+expect(table.concat(learned, ",") == "586,1706,15407", "unlisted: the escape, then the rest, the damage last", table.concat(learned, ","))
+
 -- 6c. Training before potions: a healer due to train is not short of potions.
 camp, o = priest(25, 20000, 18, LIST, nil)
 camp.potions = 3
