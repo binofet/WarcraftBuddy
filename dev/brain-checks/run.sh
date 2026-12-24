@@ -89,6 +89,7 @@ check "revive: the healer with three by the body; a spot closed after a death am
 check "escape: a press at the chaser behind us turns only when asked" "$here/escape_turn.lua"
 check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
 check "errand deaths: no errand way within 150 yd of one for half an hour" "$here/errand_deaths.lua"
+check "class quests: taken at our trainer whatever the level, never grey, never dropped for room" "$here/class_quest.lua"
 check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "low ground: up to level 5 a route rounds ground four levels over us" "$here/low_ground.lua"
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"

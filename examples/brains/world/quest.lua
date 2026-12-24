@@ -365,8 +365,62 @@ local function ends_aloft(id)
   return any and all
 end
 
-local function acceptable(obs, id, level)
+-- Class quests (Thrall, 23 Dec: none of the 18 resident warriors had
+-- Defensive Stance, the level-10 quest; shamans no totems, druids no Bear
+-- Form, paladins no Redemption, 8 hunters no Tame Beast). A quest taken from
+-- one of our class's trainers, or from the ender of one such, is a class
+-- quest: taken whatever its level, never grey, never dropped for room. The
+-- trainer shows a low quest as "low level" (status 2), not as an offer: it is
+-- talked to all the same.
+local trainers = {}        -- map -> { entry -> true }, our class's trainers there
+local function class_trainer(obs, entry)
+  if not entry or not wb.services then return false end
+  local key = obs.map .. ":" .. tostring(obs.class)
+  local set = trainers[key]
+  if not set then
+    set = {}
+    for _, npc in ipairs(wb.services(0x20, obs.class or 0) or {}) do set[npc.entry] = true end
+    trainers[key] = set
+  end
+  return set[entry] == true
+end
+
+-- Whether this giver hands out our class's quests: one of our trainers, or
+-- the ender of a class quest of ours (the chain goes on from it).
+local function class_giver(obs, unit)
+  if not unit or not unit.entry then return false end
+  if class_trainer(obs, unit.entry) then return true end
   local q = store()
+  return q.class_enders ~= nil and q.class_enders[unit.entry] == true
+end
+M.class_giver = class_giver
+
+local function class_quest(id)
+  local q = store()
+  return q.classq ~= nil and q.classq[id] == true
+end
+M.class_quest = class_quest
+
+local function mark_class(id)
+  local q = store()
+  q.classq = q.classq or {}
+  if q.classq[id] then return end
+  q.classq[id] = true
+  q.class_enders = q.class_enders or {}
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+    if who.ender and who.kind == "creature" then q.class_enders[who.entry] = true end
+  end
+  wb.log("quest " .. id .. " is a class quest")
+end
+
+local function acceptable(obs, id, level, cls)
+  local q = store()
+  if cls then
+    -- Whatever its level and wherever its work: what it teaches is ours.
+    if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
+    if q.asked and (q.asked[id] or 0) >= 3 then return false end
+    return not (level and level > obs.level + 3)
+  end
   if obs.map == 1 and ends_aloft(id) then return false end
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
@@ -424,12 +478,15 @@ local function talk_to(obs, unit)
       return turn_in(obs, unit.guid, row.id)
     end
   end
-  if dialog.offered and acceptable(obs, dialog.offered) then
+  local cls = class_giver(obs, unit)
+  if dialog.offered and acceptable(obs, dialog.offered, nil, cls) then
+    if cls then mark_class(dialog.offered) end
     accept(obs, unit.guid, dialog.offered)
     return true
   end
   for _, row in ipairs(dialog.quests) do
-    if row.on_offer and acceptable(obs, row.id, row.level) then
+    if row.on_offer and acceptable(obs, row.id, row.level, cls) then
+      if cls then mark_class(row.id) end
       accept(obs, unit.guid, row.id)
       return true
     end
@@ -478,7 +535,8 @@ local function talk(obs)
   end
   for _, unit in ipairs(obs.units) do
     local skip = q.skip[unit.guid]
-    local marked = unit.quest == "reward" or (unit.quest == "offer" and #obs.quests < LOG_FULL)
+    local marked = unit.quest == "reward" or (unit.quest == "offer" and #obs.quests < LOG_FULL) or
+                   (unit.quest_status == 2 and #obs.quests < LOG_FULL and not unit.hostile and class_giver(obs, unit))
     if marked and not unit.hostile and not (skip and obs.tick < skip) then
       if not best or (unit.quest == "reward" and best.quest ~= "reward") then best = unit end
     end
@@ -975,7 +1033,7 @@ local function shelved(obs, quest)
   if e.spent > 2400 then                        -- Ten minutes on the way to it and nothing gained.
     e.till, e.spent = obs.tick + 14400, 0
     e.times = (e.times or 0) + 1
-    if e.times >= 2 and wb.quest_drop then      -- Twice in vain: make room in the log.
+    if e.times >= 2 and wb.quest_drop and not class_quest(quest.id) then      -- Twice in vain: make room in the log.
       wb.log("dropping quest " .. quest.id)
       wb.quest_drop(quest.id)
       q.dropped = q.dropped or {}
@@ -1126,7 +1184,7 @@ local function round(obs, go)
     for _, quest in ipairs(obs.quests) do
       local facts = not quest.complete and wb.quest(quest.id)
       -- Grey work pays next to nothing: not worth a walk across a spent zone.
-      local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6
+      local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6 and not class_quest(quest.id)
       if not quest.failed and not grey and not shelved(obs, quest) then
         -- Work above our level waits while there is easier work: 60 yards a level.
         -- A finished one draws us back, more with every minute it is carried about.
@@ -1715,7 +1773,7 @@ local function make_room(obs, q)
   if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
   local pick, low
   for _, quest in ipairs(obs.quests) do
-    if not quest.complete and elsewhere(obs, quest) then
+    if not quest.complete and elsewhere(obs, quest) and not class_quest(quest.id) then
       local facts = wb.quest(quest.id)
       local level = facts and facts.level or 0
       if not low or level < low then pick, low = quest, level end
@@ -1729,7 +1787,8 @@ local function make_room(obs, q)
   if not pick then
     for _, quest in ipairs(obs.quests) do
       local fresh = q.taken and q.taken[quest.id] and obs.tick >= q.taken[quest.id] and obs.tick - q.taken[quest.id] < 3600
-      if not quest.complete and not quest.failed and not fresh and not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
+      if not quest.complete and not quest.failed and not fresh and not class_quest(quest.id) and
+         not (q.toil and q.toil.quest == quest.id and obs.tick - q.toil.tick < 2400) then
         local facts = wb.quest(quest.id)
         local level = facts and facts.level or 0
         local grey = level > 0 and level <= obs.level - 6
