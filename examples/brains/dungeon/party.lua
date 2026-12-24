@@ -2136,6 +2136,13 @@ local function start_seek(obs, stop)
       end
     end
   end
+  -- Never a place by the way out: walking there leaves (dgh SFK 21:48:24,
+  -- the leader seeking Rethilgore at -235 2093, past the exit at -231 2105).
+  if here.exit then
+    for i = #s.points, 1, -1 do
+      if field.gap(s.points[i], here.exit) < 15 then table.remove(s.points, i) end
+    end
+  end
   memory.seek = s
   say(obs, string.format("seeking %s: %d places", stop.name, #s.points))
 end
@@ -2956,6 +2963,12 @@ end
 local function follow(obs, foes, role)
   local st = memory.orders
   if st and (obs.time - st.time > 6 or obs.time < st.time) then st = nil end
+  -- Word from before we came through a door tells of the leader's map as it
+  -- was: all five through the door together read the leader as still on the
+  -- other side and walked back through, every four seconds (dgh SFK,
+  -- 2026-12-23 21:48:12-21:48:40, eight times through each way). We wait for
+  -- word sent since.
+  if st and type(memory.arrived_time) == "number" and st.time < memory.arrived_time and obs.time >= memory.arrived_time then st = nil end
   local leader
   for _, m in ipairs(obs.party) do
     if string.lower(m.name) == party[1] and m.in_view then leader = m end
@@ -3101,7 +3114,7 @@ function decide(obs)
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
-    memory.on_map, memory.arrived = obs.map, obs.tick
+    memory.on_map, memory.arrived, memory.arrived_time = obs.map, obs.tick, obs.time
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
