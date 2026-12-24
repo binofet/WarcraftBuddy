@@ -570,7 +570,7 @@ local function hold(obs, foes, holds, tanks)
   if boss and stop.rooted and go_up(obs, boss, stop, holder ~= me) then return true end
   -- One who blinks is led home by whichever tank he is at: by blinks and taunts
   -- Shazzrah came 60 yards east, where three more joined at 20% (13:44).
-  if boss and stop.wide and not stop.rooted and boss.target == obs.guid then
+  if boss and stop.wide and not stop.rooted and not stop.before and boss.target == obs.guid then
     local off = (boss.x - stop.x) ^ 2 + (boss.y - stop.y) ^ 2
     if off > 20 ^ 2 then memory.home = true elseif off < 8 ^ 2 then memory.home = nil end
     if memory.home and not near(obs, stop, 4) then
@@ -1508,6 +1508,20 @@ local function fight(obs, foes, orders)
   local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
   if settled and role ~= "tank" and specials(obs, foes) then return true end
   if settled and place(obs, lone, orders) then spent.place = spent.place + 1 return true end
+  -- Small ones about while he is fetched and settled: those are for all but his
+  -- tank. Idle, the raid was bitten down before he came (22:12).
+  if lone and not mine_to_hold and stop.before and role ~= "healer" and
+     (orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
+    local near_by = {}
+    for _, u in ipairs(foes) do if small_one(u.entry) and u.distance < 25 and field.gap(u, lone) > 12 then near_by[#near_by + 1] = u end end
+    if #near_by > 0 then
+      if role == "tank" then return hold(obs, near_by, orders.holds or {}, tanks) end
+      table.sort(near_by, function(a, b) return a.distance < b.distance end)
+      if memory.going then stand(obs) end
+      if not crowd(obs, near_by, tanks) then combat.fight(obs, near_by[1]) end
+      return true
+    end
+  end
   -- The other tanks as well: he is not to be won from the one who fetches him.
   if role == "tank" and lone and not mine_to_hold and staged(orders) and
      (orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
@@ -1811,6 +1825,25 @@ local function lead_fight(obs, foes)
         end
         if not tank.raid(obs, u) then combat.fight(obs, u) end
         return
+      end
+    end
+  end
+  -- No taunt takes him back: his anger is won before he is led anywhere. Woken
+  -- and led off without a blow, he went for a hunter in four seconds (22:12).
+  if memory.phase == "pull" and memory.anchor then
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.before then
+        local won = memory.won
+        if not won or won.guid ~= u.guid or obs.tick < won.last or obs.tick - won.last > 120 then won = { guid = u.guid, n = 0, last = obs.tick } memory.won = won end
+        if won.n < 28 then
+          if u.distance < 7 then won.n = won.n + 1 end
+          won.last, memory.since = obs.tick, obs.tick
+          if obs.moving and memory.going then stand(obs) end
+          if not tank.raid(obs, u) then combat.fight(obs, u) end
+          return
+        end
+        won.last = obs.tick
       end
     end
   end

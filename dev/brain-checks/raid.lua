@@ -1293,6 +1293,33 @@ do
   fetched = {}
   at_him(372, 6, b.wait.x, b.wait.y, "g7")
   expect(memory.phase == "pull" and fetched.broodlord, "nor does a whelp call it off", memory.phase)
+  -- Awake: first his tank strikes him for seven seconds, then it leads him to the corner.
+  local function met(from, n)
+    did = {}
+    for tick = from, from + n do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+      local him = foe(5, "0000000000000001", 400000, 12017)
+      him.guid, him.x, him.y, him.z = "broodlord", b.x - 10, b.y, b.z
+      decide(look(tick, 1, { map = 469, in_combat = true, x = b.x - 15, y = b.y, z = 449.3, units = { him } }))
+    end
+    return done("move")
+  end
+  local first = met(379, 24)
+  expect(not (first and first[1] == b.stand.x) and memory.phase == "pull", "met, he is struck first", memory.phase)
+  local led = met(404, 10)
+  expect(led and led[1] == b.stand.x, "then led to the corner", led and led[1])
+  -- And stays there: he is not led home again, as one who blinks is.
+  did = {}
+  for tick = 415, 425 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", b.wait.x, b.wait.y, i)) end
+    local him = foe(4, "0000000000000001", 400000, 12017)
+    him.guid, him.x, him.y, him.z = "broodlord", b.stand.x + 4, b.stand.y - 2, b.z
+    decide(look(tick, 1, { map = 469, in_combat = true, x = b.stand.x, y = b.stand.y, z = 449.5, units = { him } }))
+  end
+  local away = done("move")
+  expect(memory.phase == "fight" and not (away and away[1] == b.x), "in the corner he is held", away and away[1])
   rawset(wb, "approach", approach)
   -- A few steps back from his door his tank is still at it; a whelp is brought to the raid.
   memory.phase, memory.fighting, memory.anchor, memory.behind, memory.pulling, memory.staging = "ready", nil, nil, nil, nil, nil
@@ -1306,11 +1333,11 @@ do
     end
     return done("move")
   end
-  aside(380, b.wait.x, b.wait.y)
+  aside(426, b.wait.x, b.wait.y)
   local since = memory.at_him
-  aside(384, -7634, -1060)
+  aside(430, -7634, -1060)
   expect(since and memory.at_him == since, "sixty yards from him the minute is not begun anew", tostring(since) .. " " .. tostring(memory.at_him))
-  local back = aside(388, -7634, -1060, "0000000000000001")
+  local back = aside(434, -7634, -1060, "0000000000000001")
   expect(back and back[1] == b.wait.x, "a whelp is brought to where the raid waits", back and back[1])
   -- The spare tanks wait with the raid: about him stand eight more.
   follower("Paxdan", 2, { "Hand of Reckoning" })
