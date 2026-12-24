@@ -13,9 +13,10 @@ local CURES = {
 }
 
 -- What is on this one that `cures` takes off: the spell to press, or nil.
+M.keep = {}      -- never taken off, by spell (raid/data.lua)
 local function cure(guid, cures, only)
   for _, a in ipairs(wb.auras(guid) or {}) do
-    if a.harmful and (not only or only[a.spell]) then
+    if a.harmful and not M.keep[a.spell] and (not only or only[a.spell]) then
       local f = wb.spell(a.spell)
       for _, c in ipairs(cures) do
         if f and c[2][f.dispel] and camp.known(c[1]) then return c[1] end

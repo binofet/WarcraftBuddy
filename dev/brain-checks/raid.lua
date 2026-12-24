@@ -2659,4 +2659,94 @@ do
   on_input("hold")
   expect(not memory.unbuffed, "and that holds for one time")
 end
+
+-- Zul'Gurub: Arlokk comes when the gong is struck, with all there and buffed.
+start("Maldan", 1, { "Defensive Stance" })
+do
+  on_input("raid first")
+  data = include("data")
+  local lack = 1
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return lack end, function() return "Kings 20" end
+  members = {}
+  for i, n in ipairs(data.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at, stop
+  for i, s in ipairs(data.instances.zg.stops) do if s.strike then at, stop = i, s end end
+  on_input("stop " .. at)
+  on_input("unbuffed") on_input("pull")
+  local used, picked, away, menu, here_she = 0, nil, 60, nil, nil
+  wb.use_object = function(g) if g == "gong" then used = used + 1 end return true end
+  wb.dialog = function() return menu end
+  wb.gossip_select = function(g, n) picked = n return true end
+  local function by_gong(from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x + away, stop.y, stop.z, m.name)) end
+      decide(look(tick, 1, { map = 309, x = stop.x + 2, y = stop.y, z = stop.z, units = here_she and { here_she } or {},
+        objects = { { guid = "gong", entry = 180526, type = 2, name = "Gong of Bethekk", x = stop.x, y = stop.y, z = stop.z, distance = 2 } } }))
+    end
+  end
+  by_gong(1, 30)
+  on_input("stop " .. at)
+  memory.unbuffed = nil
+  by_gong(31, 60)
+  expect(used == 0, "the gong is not struck while buffs are missing", used)
+  lack = 0
+  by_gong(61, 90)
+  expect(used == 0, "nor while the others are sixty yards off", used)
+  away = 5
+  by_gong(91, 110)
+  expect(used == 1, "with all there it is struck, once", used)
+  menu = { npc = "gong", options = { { index = 3, text = "Strike it" } } }
+  by_gong(111, 114)
+  expect(picked == 3, "a menu it opens is answered", picked)
+  menu = nil
+  by_gong(115, 700)
+  expect(used == 3, "nobody comes: three times, and no more", used)
+  expect(string.find(table.concat(said, "|"), "struck three times, nobody came", 1, true), "and it is said")
+end
+
+-- Mandokir watches one of us: that one does nothing, unless he is on it.
+follower("Malbel", 3, { "Auto Shot" })
+do
+  data = include("data")
+  include("data").instances.mc.map = 409
+  on_input("raid first")
+  local hit, blows = 0, 0
+  include("combat").fight = function() hit = hit + 1 end
+  wb.stop_attack = function() blows = blows + 1 return true end
+  local him = foe(1, "m1", 300000, 11382)
+  local function scene(from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs fight 309 1000 -900 -180 %s 1000 -900 -180 1000 -900 -180 m1 maldan=%s", him.guid, him.guid))
+      decide(look(tick, 3, { map = 309, in_combat = true, attacking = true, units = { him } }))
+    end
+  end
+  scene(1, 40)
+  local before = hit
+  auras["0000000000000001"] = { { spell = 24314, harmful = true, remaining = 6, stacks = 1 } }
+  scene(41, 60)
+  expect(before > 0 and hit == before and blows > 0, "watched, it stops", before .. " " .. hit .. " " .. blows)
+  him.target = "0000000000000001"
+  scene(61, 80)
+  expect(memory.watched == nil, "whom he strikes defends itself")
+  auras["0000000000000001"], him.target = nil, "m1"
+  local again = hit
+  scene(81, 120)
+  expect(hit > again, "and it goes on when he looks away", hit)
+end
+
+-- Hakkar's poison is not taken off, another is.
+follower("Garmir", 11, { "Abolish Poison" })
+do
+  local d = include("dispel")
+  NAMES[24321], NAMES[901] = "Poisonous Blood", "Venom"
+  local spell = wb.spell
+  wb.spell = function(id) if id == 24321 or id == 901 then return { name = NAMES[id], dispel = 4 } end return spell(id) end
+  auras["0000000000000001"] = { { spell = 24321, harmful = true, remaining = 60, stacks = 1 } }
+  expect(not d.run(look(1, 11), 0), "Poisonous Blood stays")
+  auras["0000000000000001"] = { { spell = 901, harmful = true, remaining = 60, stacks = 1 } }
+  expect(d.run(look(2, 11), 0), "another poison does not")
+end
 if bad > 0 then error("failed: " .. bad) end
