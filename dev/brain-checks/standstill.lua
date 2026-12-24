@@ -83,4 +83,11 @@ memory.settle = { at = { x = -546, y = 159, z = -196 }, since = 7000 }
 for t = 7001, 7001 + 4 * 100 do low_tick(t) end
 expect(not has("standing still") and memory.wait_why, "settling until ready: a wait, not a standstill",
        tostring(memory.wait_why) .. " " .. table.concat(said, " | "))
+-- At a shop stop: a wait, not a standstill; a line at 4 minutes.
+said = {}
+memory.still, memory.still_wait, memory.settle = nil, nil, nil
+memory.run = { n = 1 }
+for t = 9001, 9001 + 4 * 245 do memory.shop = { x = -4900, y = -950, z = 501, map = 0 } memory.reset = nil tick(t) end
+expect(not has("standing still") and has("waiting 4 minutes") and has("shopping"), "at a shop stop: a wait, a line at 4 minutes",
+       table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
