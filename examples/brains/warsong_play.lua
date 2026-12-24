@@ -560,7 +560,50 @@ local function escort(obs, field, mine, carrier, foes, units)
   go(obs, combat.spot(obs, carrier, 7), 3)
 end
 
+-- A thief we cannot hit from here: the class gave up on it for sight, or the
+-- server's map puts a wall between us (wsg at 60, 24 Dec: a caster stood
+-- twelve minutes casting at a carrier behind a wall, 439 refusals for sight).
+local HIDDEN_WAIT = 60   -- seconds hidden in its own base before we go in only with company
+local function hidden(obs, unit)
+  if class.avoided and class.avoided(obs, unit.guid) then return true end
+  return wb.sight ~= nil and wb.sight(unit.guid) == false
+end
+
+-- The nearest teammate who could come in with us, and how far.
+local function partner(obs, team)
+  local best, gap = nil, math.huge
+  for _, mate in ipairs(team or {}) do
+    if not mate.me and not mate.carry and mate.hp > 0 then
+      local d = apart(obs.x, obs.y, mate.x, mate.y)
+      if d < gap then best, gap = mate, d end
+    end
+  end
+  return best, gap
+end
+
+-- A hidden thief: walk the way to it, pressing nothing. One that has stood in
+-- its own base out of our sight for a minute is gone in for only with a
+-- teammate beside us; with nobody near, back to the rally on our side, where
+-- the hunters gather and go in together.
+local function stalk(obs, mine, thief_unit, team)
+  local h = W.hidden
+  if not h or h.guid ~= thief_unit.guid or obs.time < h.since then
+    h = { guid = thief_unit.guid, since = obs.time }
+    W.hidden = h
+  end
+  local room = BASE[not mine].flag
+  if apart(thief_unit.x, thief_unit.y, room.x, room.y) < 110 and obs.time - h.since > HIDDEN_WAIT then
+    local mate, gap = partner(obs, team)
+    if not mate or gap > 60 then go(obs, BASE[mine].rally, 8) return end
+    if gap > 12 then go(obs, mate, 4) return end
+  end
+  if thief_unit.distance > 25 and hurry(obs, { chasing = true }, thief_unit) then return end
+  go(obs, thief_unit, 3)
+end
+
 local function hunt(obs, field, mine, thief_unit, foes, team)
+  if thief_unit and hidden(obs, thief_unit) then stalk(obs, mine, thief_unit, team) return end
+  W.hidden = nil
   if thief_unit then
     -- Nearer than this we are fighting it, and a druid would drop the form to cast.
     if thief_unit.distance > 25 and hurry(obs, { chasing = true }, thief_unit) then return end
@@ -738,7 +781,7 @@ local function match(obs, field)
     if friend and obs.time >= friend.at and obs.time - friend.at < 6 then carrier = friend end
   end
   -- The thief within reach is everybody's target.
-  if thief_unit and thief_unit.distance < 45 then W.duty = "hunt" return hunt(obs, field, mine, thief_unit, foes) end
+  if thief_unit and thief_unit.distance < 45 then W.duty = "hunt" return hunt(obs, field, mine, thief_unit, foes, team) end
 
   local duty = duty_of(obs, team, carrier, ours, theirs, mine)
   W.duty = duty
