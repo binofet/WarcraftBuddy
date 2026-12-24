@@ -1245,6 +1245,21 @@ do
   T.raid, C.fight = raid_was, fight_was
 end
 
+-- Raised and set down at the entrance while the leader still lies by the boss: we stay.
+do
+  follower("Maltok", 8, {})
+  local function word(tick, phase, down)
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs %s 469 -7475 -1019 408 none -7475 -1019 408 -7475 -1019 408 m1 none none %d", phase, down))
+    decide(look(tick, 8, { map = 469, x = -7664, y = -1100, z = 400, units = {} }))
+  end
+  for tick = 1, 40 do word(tick, "ready", 0) end
+  expect(done("move"), "to a living leader we go")
+  did = {}
+  for _, phase in ipairs({ "ready", "lost", "fight" }) do for tick = 41, 80 do word(tick, phase, 1) end end
+  expect(not done("move"), "never to a dead one far off")
+end
+
 -- Nobody gathers at the way out: three walked through it into the Spire.
 for _, place in pairs(include("data").instances) do
   if place.out then expect((place.arrive.x - place.out.x) ^ 2 + (place.arrive.y - place.out.y) ^ 2 > 25 ^ 2, "we gather well off the way out of " .. place.name) end

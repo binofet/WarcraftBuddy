@@ -217,8 +217,8 @@ local function broadcast(obs)
   for guid, name in pairs(memory.holds or {}) do held[#held + 1] = name .. "=" .. guid end
   local g = guest()
   local at = memory.phase == "door" and here.arrive or obs
-  local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s", memory.phase or "gather", obs.map, at.x, at.y, at.z,
-    memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none", g and g.guid or "none")
+  local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s %d", memory.phase or "gather", obs.map, at.x, at.y, at.z,
+    memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none", g and g.guid or "none", (obs.dead or obs.ghost) and 1 or 0)
   for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end
   if memory.guest then wb.tell(memory.guest, text) end   -- heard only while this policy runs it
 end
@@ -2143,6 +2143,14 @@ local function follow(obs, foes)
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
   if #foes > 0 then return fight(obs, foes, o) end
+  -- Our leader lies dead far off, and we were raised and set down elsewhere:
+  -- not back to the body, which lies by the boss (16:46: each batch ran from
+  -- the entrance to Vaelastrasz as it was raised, and he came after them).
+  if o.down and o.map == obs.map and field.gap(obs, o) > 60 then
+    if raise.run(obs, place_in(data.members, me)) or camp.consume(obs, true) or combat.upkeep(obs) then return end
+    if obs.moving then stand(obs) end
+    return
+  end
   -- Our leader away (at the smith's, say): inside we stay inside.
   if o.phase == "door" and o.map ~= obs.map then
     if obs.map == here.outside.map then return through(obs, here.outside.door, here.outside.meet) end
@@ -2323,7 +2331,7 @@ function on_message(peer, text)
     for name, guid in string.gmatch(w[15] or "", "(%a+)=(%w+)") do holds[guid] = name end
     memory.orders = { time = memory.now or 0, phase = w[2], map = tonumber(w[3]), x = tonumber(w[4]), y = tonumber(w[5]), z = tonumber(w[6]), target = w[7],
                       anchor = { x = tonumber(w[8]), y = tonumber(w[9]), z = tonumber(w[10]) },
-                      behind = { x = tonumber(w[11]), y = tonumber(w[12]), z = tonumber(w[13]) }, leader = w[14], holds = holds, guest = with }
+                      behind = { x = tonumber(w[11]), y = tonumber(w[12]), z = tonumber(w[13]) }, leader = w[14], holds = holds, guest = with, down = w[17] == "1" }
   end
 end
 
