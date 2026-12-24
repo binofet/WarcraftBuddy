@@ -567,8 +567,12 @@ function c.cast(name, target, opts)
   end
   -- Behind us: the server refuses nearly everything at what we do not face. On
   -- the run it has to wait; standing, turn first and press on the next tick.
+  -- An escape's press at the chaser ({ turn = true }, class files' escape):
+  -- stop and turn even on the run, and press on the next tick (Varian, 23 Dec:
+  -- in flight the chaser is behind us, so a stun or snare never fired).
   if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
-    if obs.moving then return false end
+    if obs.moving and not (opts and opts.turn) then return false end
+    if obs.moving then wb.stop() memory.halted = obs.tick end
     wb.face_unit(unit.guid)
     return true
   end
