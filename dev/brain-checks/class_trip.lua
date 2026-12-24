@@ -154,9 +154,58 @@ inc["class_chains"].warrior[2].by = { { kind = "creature", entry = 3169 } }
 spawns = { [3169] = { { map = 1, x = 1000, y = 0, z = 0 } } }
 state = "going"
 ct.step(obs(1000), go)
+memory.class_trip.trip.walked = 9601
 ct.step(obs(1000 + 9601), go)
 said = {}
 memory.class_trip.looked = nil
 ct.step(obs(1000 + 9900), go)
 expect(not has("set out for quest 1638"), "forty minutes: the same giver not walked to by another chain", said[#said])
+-- The clock counts walking only: an hour away from the walk (dead, fighting,
+-- on another map) does not end the trip.
+ct = setup()
+state = "going"
+ct.step(obs(1000), go)
+local fight = obs(1001) fight.in_combat = true
+for k = 1, 10 do ct.step(fight, go) end
+local bg = obs(12000) bg.map = 489
+state = "stuck"
+expect(ct.step(bg, go) == false and not has("stuck") and not has("forty minutes"), "on another map: the trip held, no stuck counted, no clock", said[#said])
+state = "going"
+expect(ct.step(obs(12001), go) == true and memory.class_trip.trip ~= nil and not has("forty minutes"), "back on our map an hour later: still on the way", said[#said])
+-- At the giver, half a minute ends it even while talking says busy.
+ct = setup()
+state = "going"
+ct.step(obs(1000), go)
+state = "there"
+inc["quest"].talk_to = function() return true end
+local u = { guid = "g", entry = 3169, hostile = false, distance = 3, x = 998, y = 0, z = 0 }
+ct.step(obs(1001, 995, {}, { u }), go)
+ct.step(obs(1200, 995, {}, { u }), go)
+expect(has("gave up: nothing offered at the giver"), "talking busy for a minute at the giver: given up all the same", said[#said])
+-- Nothing offered: posted for our race; another of our race skips that chain,
+-- one of another race does not.
+local board = {}
+local function boards()
+  wb.post = function(b, e) board[b] = board[b] or {} board[b][string.lower(wb.name)] = e return true end
+  wb.posters = function(b) local n = {} for k in pairs(board[b] or {}) do n[#n + 1] = k end return n end
+  wb.posted = function(b, name) return (board[b] or {})[name] or {} end
+end
+ct = setup() boards()
+state = "going"
+local o1 = obs(1000) o1.race = 3
+ct.step(o1, go)
+state = "there"
+local o2 = obs(1001, 995) o2.race = 3 ct.step(o2, go)
+local o3 = obs(1200, 995) o3.race = 3 ct.step(o3, go)
+expect(board.classchainclosed and board.classchainclosed.gromtok and board.classchainclosed.gromtok.closed["1505:3"],
+       "nothing offered: chain 1505 closed for race 3 on the board")
+ct = setup() boards() wb.name = "Other"
+state = "going"
+local o4 = obs(1000) o4.race = 3
+ct.step(o4, go)
+expect(not has("set out for quest 1505"), "another of race 3: 1505 skipped", said[#said])
+ct = setup() boards() wb.name = "Third"
+local o5 = obs(1000) o5.race = 2
+ct.step(o5, go)
+expect(has("set out for quest 1505"), "one of race 2: 1505 still tried", said[#said])
 if bad > 0 then error(bad .. " wrong") end

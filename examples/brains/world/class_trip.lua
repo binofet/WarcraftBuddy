@@ -108,12 +108,44 @@ local function enemy_home(side, map, x, y)
 end
 M.enemy_home = enemy_home
 
+-- Chains a race was offered nothing for, shared: one Dwarf hunter's "nothing
+-- offered" spares every other Dwarf hunter the walk (Thrall, 24 Dec). The
+-- board holds each poster's { closed = { ["head:race"] = true } }; it lasts
+-- across restarts, as a race's chains do. Read every ten minutes.
+local BOARD = "classchainclosed"
+local function shared_closed(obs, s)
+  if not (wb.posters and wb.posted) then return {} end
+  if type(s.shared) ~= "table" or type(s.shared.set) ~= "table" or obs.tick - (s.shared.at or -1e9) > 2400 then
+    local set = {}
+    for _, name in ipairs(wb.posters(BOARD) or {}) do
+      local entry = wb.posted(BOARD, name)
+      if type(entry) == "table" and type(entry.closed) == "table" then
+        for k in pairs(entry.closed) do set[k] = true end
+      end
+    end
+    s.shared = { at = obs.tick, set = set }
+  end
+  return s.shared.set
+end
+local function close_for_race(obs, s, head)
+  if not wb.post then return end
+  if type(s.mine) ~= "table" then
+    local had = wb.posted and wb.posted(BOARD, string.lower(wb.name or "")) or nil
+    s.mine = type(had) == "table" and type(had.closed) == "table" and had.closed or {}
+  end
+  s.mine[head .. ":" .. (obs.race or 0)] = true
+  wb.post(BOARD, { closed = s.mine })
+  if type(s.shared) == "table" and type(s.shared.set) == "table" then s.shared.set[head .. ":" .. (obs.race or 0)] = true end
+end
+M.close_for_race = close_for_race
+
 local function nearest(obs, s, chains, teach)
   local best, elsewhere
   local n = { spawns = 0, far = 0, hot = 0, heads = 0 }
   local side = travel.side and travel.side(obs) or "horde"
+  local closed = shared_closed(obs, s)
   for _, c in ipairs(chains) do
-    if c.teach == teach and c.min <= obs.level and not s.tried[c.head] then
+    if c.teach == teach and c.min <= obs.level and not s.tried[c.head] and not closed[c.head .. ":" .. (obs.race or 0)] then
       n.heads = n.heads + 1
       for _, who in ipairs(c.by) do
         local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
@@ -185,12 +217,26 @@ function M.step(obs, go)
     -- closed by every chain for four hours, as one with no way to it
     -- (residents 05:35-06:35: Bartok, a Dwarf hunter, asked five chains at
     -- three trainers that offer Dwarves nothing; 13 forty-minute walks).
-    if obs.tick - t.at > LONG then
+    -- The clock counts walking only, not deaths, fights, rest or pauses, and
+    -- holds while we are on another map (a battleground): Zagdan arrived
+    -- after 33 minutes, Ardtok after 36 with two deaths on the way.
+    if (t.walked or 0) > LONG then
       s.noway[t.entry] = obs.tick + 14400
       give_up(obs, s, "forty minutes on the way")
       return false
     end
     if t.again and obs.tick < t.again then return false end
+    if t.map ~= obs.map then return false end
+    -- At the giver, the half minute for an offer ends it whatever talking
+    -- says (Zagdan, Orc, at Brill's Undead chain: held 34 minutes by a talk
+    -- that never ended, then "forty minutes").
+    if t.there and obs.tick - t.there > WAIT then
+      s.noway[t.entry] = obs.tick + 14400
+      close_for_race(obs, s, t.head)
+      give_up(obs, s, "nothing offered at the giver")
+      return false
+    end
+    if not t.there then t.walked = (t.walked or 0) + 1 end
     local where = go(obs, { map = t.map, x = t.x, y = t.y, z = t.z }, 20)
     if where == "there" then
       if not t.there then
@@ -201,10 +247,6 @@ function M.step(obs, go)
         if u.entry == t.entry and not u.dead and not u.hostile then
           if quest.talk_to(obs, u) then return true end
         end
-      end
-      if obs.tick - t.there > WAIT then
-        s.noway[t.entry] = obs.tick + 14400
-        give_up(obs, s, "nothing offered at the giver")
       end
       return true
     elseif where == "going" or where == "planning" or where == "bend" then
