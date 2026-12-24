@@ -206,15 +206,15 @@ local function trader(p)
     local you = 3 - me
     if not win.open then return { with = (me == 1 and win.b or win.a).guid, stage = me == 1 and "asking" or "asked" } end
     return { with = (me == 1 and win.b or win.a).guid, stage = "open", we_accepted = win.ok[me], they_accepted = win.ok[you],
-             our_gold = win.gold[me], their_gold = win.gold[you], our_items = win.items[me], their_items = win.items[you] }
+             our_gold = 0, their_gold = win.gold[you], our_items = {}, their_items = win.items[you] }   -- as the client has it: our own side is not shown
   end
 end
 trader(seller) trader(buyer)
-local gap, fighting, walked = 20, false, nil
+local gap, fighting, walked, unseen = 20, false, nil, false
 seller.wb.approach = function() gap = 4 end
 local function look(p, q)
   local o = obs(p)
-  o.units = { { guid = q.guid, is_player = true, hostile = false, distance = gap } }
+  o.units = unseen and {} or { { guid = q.guid, is_player = true, hostile = false, distance = gap } }
   o.in_combat = p == buyer and fighting
   return o
 end
@@ -302,6 +302,22 @@ end
 beside(30, true)
 expect(cuts == 1 and potions(buyer) == 10 and potions(seller) == 10 and buyer.money == 10500, "a stack is cut to what was ordered", cuts .. " " .. potions(buyer))
 seller.wb.split = nil
+
+-- A crowd: the customer stands where it said, but obs.units has no room for it.
+fresh(5)
+unseen, place = true, { map = 0, x = 1, y = 0, z = 0 }
+local riding = true
+seller.wb.mounted, seller.wb.dismount = function() return riding end, function() riding = false end
+for _ = 1, 60 do
+  clock = clock + 0.5
+  local so, bo = look(seller, buyer), look(buyer, seller)
+  as(seller, function(s) s.shop(so, work) return s.hand(so, work) or s.meet(so, work, function() return "there" end) end)
+  as(buyer, function(s) if s.hand(bo) then return end s.want(bo, { mana = 10, meet = place }) end)
+  talk()
+end
+expect(potions(buyer) == 10 and buyer.money == 10500 and not riding, "in a crowd, unseen at its place: asked by its guid, off the mount, and sold to", potions(buyer))
+seller.wb.mounted, seller.wb.dismount, unseen, place = nil, nil, false, nil
+fresh(5)
 
 -- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
 do

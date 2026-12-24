@@ -491,6 +491,16 @@ local function missed(s, j, why)
 end
 
 -- Up to a customer in view, and ask; or to the place it said it stays at.
+-- Beside the customer: on foot, standing, the count cut, and the trade asked for.
+local function ask_trade(obs, s, j, guid)
+  if wb.mounted and wb.mounted() then wb.dismount() return end
+  if obs.moving then wb.stop() return end
+  if s.asked_at and obs.time >= s.asked_at and obs.time - s.asked_at < 5 then return end
+  if not exact(obs, s, j.entry, j.count, 6) then return end
+  s.asked_at = obs.time
+  wb.trade_ask(guid)
+end
+
 function M.meet(obs, a, go)
   local s = store()
   s.now = obs.time
@@ -506,12 +516,7 @@ function M.meet(obs, a, go)
         if not obs.moving then wb.approach(u.guid, 4) end
         return true
       end
-      if obs.moving then wb.stop() return true end
-      if not (s.asked_at and obs.time >= s.asked_at and obs.time - s.asked_at < 5) then
-        if not exact(obs, s, j.entry, j.count, 6) then return true end
-        s.asked_at = obs.time
-        wb.trade_ask(u.guid)
-      end
+      ask_trade(obs, s, j, u.guid)
       return true
     end
   end
@@ -527,7 +532,10 @@ function M.meet(obs, a, go)
       else
         a.doing = "to meet a customer"
         if not j.going then j.going = true wb.log(string.format("supply: off to meet %s, %.0f yd", j.to, math.sqrt(dx * dx + dy * dy))) end
-        if go(obs, p, 5) == "stuck" then j.stuck = (j.stuck or 0) + 1 if j.stuck > 5 then j.post = true keep(s) end end
+        local how = go(obs, p, 5)
+        if how == "stuck" then j.stuck = (j.stuck or 0) + 1 if j.stuck > 5 then j.post = true keep(s) end
+        -- There, and nobody seen: in a crowd obs.units (24) leaves strangers out, so the customer is asked by its guid.
+        elseif how == "there" and j.guid and not (j.wait and obs.time < j.wait and j.wait - obs.time < HOUR) then ask_trade(obs, s, j, j.guid) end
         return true
       end
     end
@@ -546,7 +554,10 @@ local function shown(items, entry)
 end
 
 -- A trade of ours, answered every tick. Each side accepts only what it sees:
--- the artisan the whole price, the customer the thing it ordered.
+-- the artisan the whole price, the customer the thing it ordered. The server
+-- shows each the other's side only (seen live, 24 Dec: our_gold stayed 0), so
+-- what we put in ourselves is known by having put it in; if it did not go in,
+-- the other side does not see it and does not accept.
 function M.hand(obs, a)
   if not wb.trade then return false end
   local s = store()
@@ -606,10 +617,10 @@ function M.hand(obs, a)
     end
     if h.put < #h.guids then
       if not wb.trade_put(h.guids[h.put + 1]) then return no("a stack would not go in") end
-      h.put = h.put + 1
+      h.put, h.put_at = h.put + 1, obs.time
       return true
     end
-    if shown(t.our_items, h.job.entry) == h.count and t.their_gold == h.due then return accept() end
+    if t.their_gold == h.due and obs.time - h.put_at >= 1 then return accept() end
     if t.their_gold > h.due or t.they_accepted and t.their_gold ~= h.due then return no("not the price: " .. t.their_gold .. "c for " .. h.due) end
     return true
   end
@@ -621,13 +632,12 @@ function M.hand(obs, a)
   if n ~= o.count then return no(string.format("%d where %d were ordered", n, o.count)) end
   h.due = n * o.price
   if h.due > (obs.money or 0) then return no("too dear for the purse") end
-  if t.our_gold ~= h.due then
-    if h.paid ~= h.due then
-      if wb.trade_gold(h.due) == false then return no("the money would not go in") end
-      h.paid = h.due
-    end
+  if h.paid ~= h.due then
+    if wb.trade_gold(h.due) == false then return no("the money would not go in") end
+    h.paid, h.paid_at = h.due, obs.time
     return true
   end
+  if obs.time - h.paid_at < 1 then return true end
   return accept()
 end
 
