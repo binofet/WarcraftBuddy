@@ -3869,6 +3869,15 @@ function decide(obs)
   local left, full
   if breath and not obs.dead and not obs.ghost then left, full = breath() end
   if type(left) == "number" and type(full) == "number" then
+    -- Our own count from the dive's first reading, and the lower of the two:
+    -- a reading that holds at full while we drown is not trusted (dgh BFD
+    -- 2026-12-24 03:52-03:53: four drowned about 185 s after their first
+    -- "180 of 180" line, none of them going up; the tank's reading stayed at
+    -- 180 where the rogue drowned). The count starts afresh only after two
+    -- seconds with no timer running.
+    if type(memory.dive_at) ~= "number" or obs.tick < memory.dive_at then memory.dive_at = obs.tick end
+    memory.dry_ticks = 0
+    left = math.min(left, full - (obs.tick - memory.dive_at) / 4)
     if memory.breath_said ~= true then
       memory.breath_said = true
       say(obs, string.format("breath: %.0f of %.0f s, at %.0f %.0f %.0f", left, full, obs.x, obs.y, obs.z))
@@ -3887,7 +3896,8 @@ function decide(obs)
       return go(obs, g, "out of the water for air")
     end
   elseif breath then
-    memory.breath_said, memory.breath_out = nil, nil
+    memory.dry_ticks = (type(memory.dry_ticks) == "number" and memory.dry_ticks or 0) + 1
+    if memory.dry_ticks >= 8 then memory.breath_said, memory.breath_out, memory.dive_at = nil, nil, nil end
   end
   if wb.swimming and not obs.dead and not obs.ghost then
     if not wb.swimming() then
