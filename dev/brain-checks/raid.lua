@@ -2565,4 +2565,98 @@ expect(done("release"), "and release when all is lost")
 follower("Malbel", 3)
 on_invite("Vendan")
 expect(done("decline") and not done("accept"), "only the leader's invitation is taken")
+
+-- Two raids out of one: each knows its own people and its own leader.
+follower("Tibmir", 5)
+do
+  data = include("data")
+  local held = data.members
+  on_input("raid second")
+  expect(data.leader == "tibdan" and #data.members == 20 and #data.tanks == 4 and #data.healers == 4, "a half has twenty, four tanks, four healers", #data.members)
+  expect(held == data.members and #data.priests == 2 and #data.paladins == 2, "the lists stay the same tables", #data.priests)
+  on_invite("Maldan")
+  expect(done("decline") and not done("accept"), "the other raid's leader is not followed")
+  on_invite("Tibdan")
+  expect(done("accept"), "its own is")
+  members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Tibdan" } }
+  did = {}
+  for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  expect(done("leave"), "a group with the other raid's people in it is left")
+  did = {}
+  for tick = 25, 64 do memory.now = tick / 4 decide(look(tick, 5, { map = 509, x = -8446, y = 1522, z = 31.9 })) end
+  expect(not done("leave"), "but not inside, where it would put us out")
+  members = { { guid = "m2", name = "Tibdan" }, { guid = "m3", name = "Hoxmir" } }
+  did = {}
+  for tick = 65, 104 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  expect(not done("leave"), "our own group is kept")
+  local ok = pcall(on_input, "raid first")
+  expect(not ok and data.leader == "tibdan" and memory.raid == "second", "nobody is put in a raid that does not have it", data.leader)
+  expect(not pcall(on_input, "raid none"), "nor in one that is none")
+  local kept = memory
+  for k in pairs(inc) do inc[k] = nil end
+  memory = kept
+  assert(loadfile(BRAINS .. "/raid/raid.lua"))()
+  expect(include("data").leader == "tibdan", "and after a load it is in the same one")
+  on_input("raid forty")
+  expect(include("data").leader == "maldan" and #include("data").members == 40, "and back again")
+end
+start("Hoxdan", 1)
+do
+  on_input("raid second")
+  on_input("leader hoxdan")
+  data = include("data")
+  expect(data.leader == "hoxdan" and data.tanks[2] == "tibdan" and #data.tanks == 4, "another tank of the half leads it", data.leader)
+end
+
+-- What stands in the data is whole.
+do
+  data = include("data")
+  local seen, twice = {}, nil
+  for _, key in ipairs({ "first", "second" }) do
+    data.take(key)
+    for _, n in ipairs(data.members) do twice = twice or seen[n] and n seen[n] = true end
+  end
+  local n = 0 for _ in pairs(seen) do n = n + 1 end
+  expect(not twice and n == 40, "nobody is in both halves, and all are in one", twice or n)
+  for key, place in pairs(data.instances) do
+    local whole = place.name and place.map and place.arrive and place.exit and place.outside and place.outside.door and place.outside.meet
+    for _, s in ipairs(place.stops) do whole = whole and s.boss and s.name and s.x and s.y and s.z end
+    expect(whole, key .. ": every stop has its boss, name and place")
+    if place.outside.map >= 0 then
+      local d, m = place.outside.door, place.outside.meet
+      expect((d.x - m.x) ^ 2 + (d.y - m.y) ^ 2 > 20 ^ 2, key .. ": gathered clear of the way in")
+    end
+  end
+end
+
+-- No begin while many lack a buff, however long it takes; the word lets it go.
+start("Maldan", 1, { "Defensive Stance" })
+do
+  data = include("data")
+  data.instances.mc.arrive = { x = 1000, y = -900, z = -180 }
+  members = {}
+  for i, n in ipairs(data.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local lack = 1
+  local buffs = include("raid/buffs")
+  buffs.lacking = function() return lack end
+  buffs.missing = function() return "Kings 40" end
+  for tick = 1, 1200 do inside(tick, {}) end
+  expect(not memory.begun, "five minutes without Kings and it has not begun")
+  local told_it = 0
+  for _, t in ipairs(said) do if string.find(t, "100%% lack a buff: Kings 40") then told_it = told_it + 1 end end
+  expect(told_it >= 4 and told_it <= 6, "and says so once a minute", told_it)
+  on_input("pull")
+  for tick = 1201, 1300 do inside(tick, {}) end
+  expect(not memory.begun, "pull does not pass over it")
+  lack = 0.1
+  for tick = 1301, 1303 do inside(tick, {}) end
+  expect(memory.begun, "one in ten is let be")
+  on_input("hold")
+  lack = 1
+  on_input("pull") on_input("unbuffed")
+  for tick = 1304, 1330 do inside(tick, {}) end
+  expect(memory.begun, "told so, it goes without")
+  on_input("hold")
+  expect(not memory.unbuffed, "and that holds for one time")
+end
 if bad > 0 then error("failed: " .. bad) end
