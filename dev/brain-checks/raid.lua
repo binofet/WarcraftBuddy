@@ -24,7 +24,7 @@ local function start(name, class, spells)
   wb = setmetatable({ name = name, log = function(t) said[#said + 1] = t end,
     tell = function(n, t) told[n] = t return true end, group = function() return members end,
     spellbook = function() return book end, spell_count = function() return #book end,
-    spell = function(id) return { name = NAMES[id], cost = 0, cost_percent = 0, power_type = 0, cast_time = 0, range = 40, dispel = id == 900 and 2 or 0, auras = {}, effects = {}, targets = {} } end,
+    spell = function(id) return { name = NAMES[id], cost = 0, cost_percent = 0, power_type = 0, cast_time = 0, range = 40, range_min = 0, range_friend = 0, dispel = id == 900 and 2 or 0, auras = {}, effects = {}, targets = {} } end,
     auras = function(g) return auras[g] or {} end,
     invite = act("invite"), raid_convert = act("raid"), roster = function() return { raid = #members > 5 } end, move_to = act("move"), approach = act("approach"), cast = act("cast"), attack = act("attack"),
     release = act("release"), accept_resurrect = act("raised"), leave_party = act("leave"), accept_invite = act("accept"), decline_invite = act("decline"),
@@ -1489,7 +1489,7 @@ do
       on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 g1 none")
       local units = {}
       for i = 1, 8 do
-        local u = foe(i + 5, "g1", 2400, i == 1 and hatcher and 12468 or 14022)
+        local u = foe(i + 5, "g1", 2400, i == 1 and hatcher and (hatcher == true and 12468 or hatcher) or 14022)
         u.guid, u.x, u.y, u.z = i == 1 and "hatcher" or "whelp" .. i, -7650 + i, -1000, 440
         units[i] = u
       end
@@ -1500,6 +1500,28 @@ do
   end
   expect(rains(3, "Malsyn", "Volley", false), "a hunter rains on whelps")
   expect(not rains(3, "Malsyn", "Volley", true), "but not with a Hatcher among them")
+  expect(not rains(3, "Malsyn", "Volley", 12017), "nor with Broodlord among them")
+  expect(rains(8, "Garsyn", "Blizzard", 12017), "a mage does, with Broodlord there")
+
+  -- The rogue goes in to him through any number of whelps.
+  follower("Malbel", 4, { "Sinister Strike" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malbel" } }
+  local struck
+  did = {}
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7582 -1041 449 hatcher -7582 -1041 449 -7580 -1068 449 g1 none")
+    local units = {}
+    for i = 1, 11 do
+      local u = foe(i + 12, "g1", 2400, i == 1 and 12017 or 14022)
+      u.guid, u.x, u.y, u.z = i == 1 and "hatcher" or "whelp" .. i, -7582 + i, -1046, 449
+      units[i] = u
+    end
+    decide(look(tick, 4, { map = 469, in_combat = true, x = -7580, y = -1064, z = 449, units = units }))
+  end
+  for _, d in ipairs(did) do for i = 1, 3 do if d[i] == "hatcher" then struck = d.what end end end
+  expect(struck, "a rogue goes in to him though whelps are many", tostring(struck))
 end
 
 -- He stands beyond the twenty-four we are shown: he is shot at all the same.

@@ -854,7 +854,8 @@ local function crowd(obs, foes, tanks)
   if obs.class ~= 8 then
     local first, small = false, false
     for _, u in ipairs(foes) do
-      first = first or data.first[u.entry] and u.distance < 45
+      local boss = is_boss(u.entry)       -- nor where they never cease and he is the one to strike: 20 a second into him, 100 into them (01:23)
+      first = first or (data.first[u.entry] or boss and boss.before) and u.distance < 45
       small = small or small_one(u.entry)
     end
     if first and small then return false end
@@ -1613,7 +1614,10 @@ local function fight(obs, foes, orders)
   if dispel.cures[obs.class] and dispel.run(obs, place_in(data.members, me)) then return true end
   if orders.phase == "fight" and crowd(obs, foes, tanks) then return true end
   local guarded = false
-  for _, u in ipairs(foes) do guarded = guarded or data.guarded[u.entry] end
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    guarded = guarded or data.guarded[u.entry] or s and s.before      -- whelps about him never cease: the blades go in all the same
+  end
   if #foes >= MANY and not guarded and (obs.class == 1 or obs.class == 4) and not (mine and mine.distance < 8) then
     local p = combat.spot(obs, orders.behind, 7)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
