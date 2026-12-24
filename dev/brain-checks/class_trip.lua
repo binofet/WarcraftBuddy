@@ -104,4 +104,9 @@ local uc = obs(1000) uc.map = 0
 expect(ct.step(uc, go) == false and has("givers only on a lift's (Undercity) map: not walked (transport)") and not memory.class_trip.tried[1505],
        "a giver in Undercity: waits on transport, not tried", said[#said])
 cur_map = 1
+-- Defensive Stance (71) from the trainer, looked for as 8121 "Path of Defense": known, no trip.
+ct = setup()
+book = { { id = 71, name = "Defensive Stance" } }
+wb.spell = function(id) return id == 8121 and { name = "Path of Defense" } or nil end
+expect(ct.step(obs(1000), go) == false and has("8121 known"), "Defensive Stance from the trainer: 8121 known by what it grants", said[#said])
 if bad > 0 then error(bad .. " wrong") end
