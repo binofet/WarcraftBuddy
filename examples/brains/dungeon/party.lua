@@ -3771,6 +3771,55 @@ end
 
 -- ---------------------------------------------------------- entry points
 
+-- A healer short of gold for her potions is funded by the one of us with the
+-- most: a trade of a gold piece, out of a fight, ten minutes apart at most
+-- (Thrall, dga 2026-12-24 03:38: Degmir 42 s, under the 50 s potion line,
+-- while three of the party held 12 to 22 gold; "a real party fixes that in
+-- ten seconds"). The trade itself is camp.hand's (memory.funding).
+local FUND_LINE, FUND_GIFT, FUND_KEEP = 6000, 10000, 30000
+local function fund(obs)
+  if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_gold or #obs.party == 0 then return false end
+  local mine = obs.money or 0
+  if type(memory.funded) ~= "table" then memory.funded = {} end
+  local f = memory.funding
+  if type(f) == "table" and type(f.tick) == "number" and obs.tick >= f.tick and obs.tick - f.tick < 160 then
+    local m
+    for _, x in ipairs(obs.party) do if x.guid == f.guid then m = x end end
+    if not m or not m.in_view then memory.funding = nil return false end
+    if (m.distance or 99) > 8 then
+      if not obs.moving then wb.approach(m.guid, 3) end
+      return true
+    end
+    if not f.asked and not (wb.trade and wb.trade()) then
+      if obs.moving then wb.stop() end
+      f.asked = true
+      wb.trade_ask(m.guid)
+    end
+    return true
+  end
+  memory.funding = nil
+  if mine < FUND_KEEP + FUND_GIFT then return false end
+  local purses = type(memory.purses) == "table" and memory.purses or {}
+  local now = memory.now or 0
+  for _, p in pairs(purses) do
+    if type(p) == "table" and type(p.money) == "number" and now - (p.time or 0) < 60 and p.money > mine then return false end
+  end
+  for name, p in pairs(purses) do
+    local last = memory.funded[name]
+    if type(p) == "table" and p.role == "healer" and type(p.money) == "number" and p.money < FUND_LINE and now - (p.time or 0) < 60 and
+       not (type(last) == "number" and obs.tick >= last and obs.tick - last < 2400) then
+      local m = member(obs, name)
+      if m and m.in_view and not m.dead and (m.distance or 99) < 30 then
+        memory.funded[name] = obs.tick
+        memory.funding = { guid = m.guid, name = name, amount = FUND_GIFT, tick = obs.tick }
+        say(obs, string.format("funding %s: %d c in the purse, under the potion line; a gold piece from our %d c", name, p.money, mine))
+        return true
+      end
+    end
+  end
+  return false
+end
+
 function decide(obs)
   if not party then return end
   -- Loot rolls are answered every tick, whatever else we do.
@@ -3786,6 +3835,7 @@ function decide(obs)
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
+  if fund(obs) then return end   -- gold to a healer short of it
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
@@ -3873,7 +3923,8 @@ function decide(obs)
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
                             (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
-                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0))
+                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
+             " " .. tostring(math.floor(obs.money or 0)))
   end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
@@ -3989,6 +4040,11 @@ function on_message(peer, text)
     end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1" }
+    -- Purses kept apart: the frames rebuild what is heard every tick.
+    if tonumber(words[12]) then
+      if type(memory.purses) ~= "table" then memory.purses = {} end
+      memory.purses[peer] = { money = tonumber(words[12]), time = memory.now or 0, role = words[3] }
+    end
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
                       z = tonumber(words[6]), target = words[7],
