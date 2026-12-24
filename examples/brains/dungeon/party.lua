@@ -290,8 +290,34 @@ end
 -- (dgh BFD 2026-12-24 05:46-06:00: Ragdan 8 yards under at -824 -86 -39,
 -- Ragmir's Resurrection refused for want of sight from the ledge above,
 -- again and again). Refused, the raise steps up on foot. True while swimming.
+-- A body our raise has been refused for want of sight three minutes on end,
+-- every way to it tried: told to release, and why (dgh BFD 2026-12-24
+-- 05:46-06:07: Ragdan lay twenty minutes 8 yards under the ledge; Joel's
+-- rule holds a release while a healer can raise, and this one could not).
+local function give_up_raise(obs)
+  if type(memory.hidden) ~= "table" then return end
+  local stuck = type(memory.unraised) == "table" and memory.unraised or {}
+  memory.unraised = stuck
+  for _, p in ipairs(obs.party or {}) do
+    local at, u = memory.hidden[p.guid], stuck[p.guid]
+    if type(u) ~= "table" then u = nil end
+    if p.dead and type(at) == "number" and obs.tick >= at and obs.tick - at < 240 then
+      if not u or obs.tick < u.since then u = { since = at } stuck[p.guid] = u end
+      if obs.tick - u.since >= 720 and not u.told and type(p.name) == "string" then
+        u.told = true
+        wb.tell(string.lower(p.name), "release")
+        say(obs, string.format("cannot reach %s's body: the raise refused for want of sight three minutes, %.0f yards off, %.0f above or below: told to release",
+                               p.name, p.distance or 0, math.abs((p.z or obs.z or 0) - (obs.z or 0))))
+      end
+    elseif not p.dead or (u and not (type(at) == "number" and obs.tick >= at and obs.tick - at < 240)) then
+      stuck[p.guid] = nil
+    end
+  end
+end
+
 local function swim_to_hidden(obs)
   if type(memory.hidden) ~= "table" or type(obs.z) ~= "number" then return false end
+  give_up_raise(obs)
   if type(memory.swim_at) == "number" and obs.tick >= memory.swim_at and obs.tick - memory.swim_at < 8 then return obs.moving end
   for _, p in ipairs(obs.party or {}) do
     local at = memory.hidden[p.guid]
