@@ -126,7 +126,7 @@ local function to_box(obs, s, within, go)
   end
   -- The one we were on our way to, or the nearest from here: a walk broken off is not taken up again
   -- (from Stormwind an artisan rode 2000 yd back to the box it had used before, 24 Dec).
-  if not s.box or s.box.map ~= obs.map or obs.time < s.box.used or obs.time - s.box.used > 30 then s.box = nearest_box(obs, s, within) end
+  if not s.box or s.box.map ~= obs.map or not s.box.used or obs.time < s.box.used or obs.time - s.box.used > 30 then s.box = nearest_box(obs, s, within) end
   if not s.box then return nil end
   s.box.used = obs.time
   local how = go(obs, s.box, 5)
