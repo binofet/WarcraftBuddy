@@ -4075,9 +4075,15 @@ function on_input(text)
   elseif text == "start" then memory.start = true
   elseif text == "pull" then memory.called, memory.on_hold = true, nil
   elseif text == "unbuffed" then memory.unbuffed = true
+  -- Between raids: "free" hands us to the life policy, "raid" calls us back. This file only keeps
+  -- the sign (memory.free); world/raider.lua reads it and gives the tick to one half or the other.
+  -- Run alone, as today, the raid goes on as if nothing were said.
+  elseif text == "free" then memory.free = true wb.log("RAID free: released to life between raids")
+  elseif text == "raid" then memory.free = nil wb.log("RAID raid: called back")
   elseif string.match(text, "^raid %a+$") then
     local ok, why = join_raid(string.match(text, "^raid (%a+)$"))
     if not ok then error(why) end
+    memory.free = nil
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
     memory.on_hold, memory.called, memory.unbuffed = true, nil, nil
     memory.resting, memory.begun, memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil, nil, nil
