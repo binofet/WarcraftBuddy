@@ -21,6 +21,9 @@ local SPELLS = {
   [71] = { name = "Defensive Stance", effects = { 6 }, auras = { 17 } },
   [355] = { name = "Taunt", effects = { 114 }, auras = {} },
   [78] = { name = "Heroic Strike", effects = { 2 }, auras = {} },
+  [5504] = { name = "Conjure Water", effects = { 24 }, auras = {} },
+  [587] = { name = "Conjure Food", effects = { 24 }, auras = {} },
+  [116] = { name = "Frostbolt", effects = { 2 }, auras = {} },
 }
 local list, learned = {}, {}
 wb = setmetatable({ log = function(t) said[#said + 1] = t end, name = "Caldan",
@@ -43,7 +46,7 @@ local function told(t) for _, l in ipairs(said) do if l:find(t, 1, true) then re
 -- are 2,000 yd off: one in Undercity (a lift), one in Brill.
 local function obs(t, o)
   o = o or {}
-  local r = { map = 0, x = 1650, y = 2250, z = 50, tick = t, level = o.level or 39, class = 1, race = 2,
+  local r = { map = 0, x = 1650, y = 2250, z = 50, tick = t, level = o.level or 39, class = o.class or 1, race = 2,
               money = o.money or 665581, objects = {}, items = {}, units = o.units or {}, quests = {}, errands = {},
               party = o.party or {}, auras = o.auras or {}, free_slots = 10, health = 100, max_health = 100,
               power = 0, max_power = 100 }
@@ -184,5 +187,44 @@ end
 expect(told("trainer offers: Defensive Stance 1000, Taunt 1000"), "the trainer's offer said", told("trainer offers"))
 expect(told("training visit: spent 2000 c on 2 lessons") and told("unbought: none"), "spent and left unbought said", told("training visit"))
 expect(told("training trip ended: trained 2 for 2000 c"), "the trip's last line: trained", told("training trip ended"))
+
+-- A role lesson we lack sends us when the purse covers it, not level^2 x 10:
+-- a mage of 35 without Conjure Water, 9 silver (Thrall and Tirion, 24 Dec:
+-- 13 of 16 resident mages, purses about 9 s). Water first, then food, ahead
+-- of damage; neither keeps a floor back.
+local mage = { class = 8, level = 35, money = 900 }
+m = try(mage)
+expect(m.job and m.job.trip, "a mage without its water, 9 s: a trip", m.job and m.job.entry)
+expect(errands.lacking(obs(8, mage), m) == "Conjure Water", "the cheapest lacked: the water (level 4)", errands.lacking(obs(8, mage), m))
+m = fresh(mage)
+m.prices = { ["Conjure Water"] = 1000, ["Conjure Food"] = 1200 }
+try(mage, m)
+expect(not (m.job and m.job.trip), "the trainer's own price, 10 s, over the purse: no trip", m.job and m.job.entry)
+m = try({ class = 1, level = 35, money = 900 })
+expect(not (m.job and m.job.trip), "a warrior with 9 s: no trip (a stance and its floor cost more)", m.job and m.job.entry)
+m = try(mage)
+said, learned = {}, {}
+list = { { spell = 116, cost = 100, level = 34, state = "available" }, { spell = 587, cost = 150, level = 6, state = "available" },
+         { spell = 5504, cost = 600, level = 4, state = "available" } }
+local here8 = { { guid = TG, entry = 1, distance = 2, x = 2250, y = 270, z = 40, npc_flags = 49 } }
+local spent = 0
+for t = 28, 400 do
+  errands.step(obs(t, { units = here8, class = 8, level = 35, money = 900 - spent }), {}, 900)
+  spent = 0
+  for _, n in ipairs(learned) do spent = spent + (n == "Conjure Water" and 600 or n == "Conjure Food" and 150 or 100) end
+  if not m.job then break end
+end
+expect(learned[1] == "Conjure Water" and learned[2] == "Conjure Food", "at the trainer: water, then food, before Frostbolt", table.concat(learned, ","))
+expect(m.prices and m.prices["Conjure Water"] == 600, "the trainer's price kept", m.prices and m.prices["Conjure Water"])
+-- A role lesson no trainer lists (a quest's reward) is not looked for again.
+m = fresh({ class = 1, level = 35 })
+said, learned = {}, {}
+list = { { spell = 78, cost = 100, level = 8, state = "available" } }
+m.job = { entry = 1, since = 8, wanted = { train = "strong" }, name = "Brill trainer" }
+for t = 28, 200 do
+  errands.step(obs(t, { units = here8, level = 35 }), {}, 900)
+  if not m.job then break end
+end
+expect(m.untaught and m.untaught["Defensive Stance"] and m.untaught["Taunt"], "stances and Taunt not listed: not looked for again", m.untaught and next(m.untaught))
 
 if bad > 0 then error(bad .. " wrong", 0) end
