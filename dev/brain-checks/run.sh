@@ -156,4 +156,5 @@ check "rest by the inn when it is 100-600 yd off" "$here/rest_inn.lua"
 for f in "$here"/*.lua; do
   grep -q "/$(basename "$f")\"" "$0" || check "$(basename "$f" .lua) (not listed in run.sh)" "$f"
 done
+check "lesson order: role buttons first; a dear lesson no longer holds back cheaper ones" "$here/lesson_order.lua"
 exit $bad

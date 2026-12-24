@@ -853,6 +853,28 @@ local function lesson_usable(obs, name)
   return false
 end
 
+-- Buttons that make the class what it is in a fight, bought before anything
+-- else and from the same floor as a heal (Thrall, 24 Dec: resident warriors
+-- 0 of 18 with a stance or Taunt). Escapes and heals already lead the lists.
+local ROLE = {
+  [1] = { ["Defensive Stance"] = true, ["Berserker Stance"] = true, ["Taunt"] = true },
+  [11] = { ["Dire Bear Form"] = true },
+}
+-- The lesson to learn now, or the one to save for. In order, the first we can
+-- pay; a role lesson we cannot pay yet is saved for, but any other dear one is
+-- passed over for the cheaper ones after it (Zuldan and Vokdan, warriors of
+-- 33, saved for Heroic Strike at 14,000 c with everything behind it waiting).
+local function next_lesson(obs, open)
+  local passed
+  for _, o in ipairs(open) do
+    if o.cost <= obs.money - o.floor then return o end
+    if o.role then return o end
+    passed = passed or o
+  end
+  return passed
+end
+M.next_lesson = next_lesson     -- for dev/brain-checks/lesson_order.lua
+
 local function take_lesson(obs, job, unit)
   local m = state()
   local list = wb.trainer_spells()
@@ -892,7 +914,8 @@ local function take_lesson(obs, job, unit)
   for _, s in ipairs(list.spells) do
     if not s.name then local f = wb.spell(s.spell) s.name = f and f.name end
     local skip = order.skip(obs.class, s.name, knows) or not lesson_usable(obs, s.name)
-    local worthy = order.rank(obs.class, s.name) or order.merit(s.spell) < 2
+    local role = ROLE[obs.class] and s.name and ROLE[obs.class][s.name]
+    local worthy = role or order.rank(obs.class, s.name) or order.merit(s.spell) < 2
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
     end
@@ -906,10 +929,10 @@ local function take_lesson(obs, job, unit)
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
       -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
-      local floor = order.floor(obs.class, s, obs.level)
+      local floor = role and obs.level * obs.level or order.floor(obs.class, s, obs.level)
       if worthy or s.cost <= obs.money - floor then
         open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = order.merit(s.spell),
-                            key = order.key(obs.class, s, true), floor = floor }
+                            key = role and -1 or order.key(obs.class, s, true), floor = floor, role = role }
       else
         later = true
       end
@@ -929,8 +952,7 @@ local function take_lesson(obs, job, unit)
     if a.cost ~= b.cost then return a.cost < b.cost end
     return a.spell < b.spell
   end)
-  -- The first one we cannot pay is saved for, not passed over for a lesser one.
-  local s = open[1]
+  local s = next_lesson(obs, open)
   if s and s.cost <= obs.money - s.floor then
     job.learned = job.learned or {}
     job.learned[s.spell] = true
