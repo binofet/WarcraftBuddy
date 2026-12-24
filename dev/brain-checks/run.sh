@@ -140,4 +140,5 @@ check "fight over: how far from the anchor the tank fought, after six seconds to
 check "one out of reach eight minutes on end is left behind ten minutes, said once" "$here/left_behind.lua"
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
+check "rest by the inn when it is 100-600 yd off" "$here/rest_inn.lua"
 exit $bad

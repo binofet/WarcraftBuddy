@@ -1254,6 +1254,8 @@ end
 
 -- ---------------------------------------------------------------- eating and drinking
 
+local INN_NEAR, INN_WALK = 100, 600   -- rest by the inn when it is this near, walk there from this far
+
 local function consuming(obs, wanted)
   for _, a in ipairs(obs.auras) do
     local s = not a.harmful and wb.spell(a.spell)
@@ -1275,6 +1277,33 @@ function M.rest(obs)
     if hp >= 0.8 and mana >= 0.6 then return false end
     r = { since = obs.tick }
     m.resting = r
+  end
+  -- Rest by our inn when it is near: residents killed by players while resting
+  -- (53 in 17:51-20:15, 23 Dec) all ate where the fight ended, none within
+  -- 100 yd of an inn, 43 of them within 600 (Tirion, between Southshore and
+  -- Tarren Mill). Home (the hearth's inn) 100-600 yd off: walked to first,
+  -- for two minutes at most; the rest's clock starts there.
+  if r.inn == nil then
+    r.inn = false
+    local hm, hx, hy, hz
+    if wb.home then hm, hx, hy, hz = wb.home() end
+    local failed = m.inn_failed and obs.tick >= m.inn_failed and obs.tick - m.inn_failed < 2400
+    if hm == obs.map and hx and not failed then
+      local d = math.sqrt((obs.x - hx) ^ 2 + (obs.y - hy) ^ 2)
+      if d > INN_NEAR and d <= INN_WALK then
+        r.inn = { map = hm, x = hx, y = hy, z = hz or obs.z, until_tick = obs.tick + 480 }
+        wb.log(string.format("resting at the inn, %.0f yd off", d))
+      end
+    end
+  end
+  if r.inn then
+    local how = obs.tick < r.inn.until_tick and travel.to(obs, r.inn, INN_NEAR - 40) or "late"
+    if how == "going" or how == "planning" or how == "bend" then return true end
+    if how ~= "there" then
+      wb.log("resting where we stand: the inn " .. how)
+      m.inn_failed = obs.tick                    -- not tried again for ten minutes
+    end
+    r.inn, r.since = false, obs.tick
   end
   if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
   -- Not within reach of an enemy that could come or cast at us: Westfall's
