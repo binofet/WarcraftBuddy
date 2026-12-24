@@ -890,6 +890,19 @@ end
 -- without asking (22:30 and 22:43 in Blackrock Depths it did, the Bar Door and
 -- the Lyceum, keyless): the real client refuses that click, and so do we.
 -- Returns true, or false and what the lock wants.
+-- A "quick open" lock (type 10, the Opening every character knows) is a
+-- player's click unless the object itself is flagged locked (flag 2): The
+-- Final Chamber in Gnomeregan (142207, lock 86, flags 32) opens to a click;
+-- the Lyceum and the Workshop Door (flags 34) do not (Thrall, from
+-- AzerothCore's files, 2026-12-24: dga run 1 stood at its door 08:21:38,
+-- "what a script does (lock 86)", and left Thermaplugg). Until the objects
+-- we see carry their flags, those known to be unflagged by name.
+local QUICK_OPEN = { [142207] = true }   -- The Final Chamber
+local function quick_open(object)
+  if type(object.flags) == "number" then return object.flags % 4 < 2 end
+  return QUICK_OPEN[object.entry] == true
+end
+
 function M.may_use(obs, object)
   -- The server's own answer, where this build has it (wb.lock): any object in
   -- view, in any instance. Keys and Lockpicking are the ways a player has;
@@ -908,6 +921,8 @@ function M.may_use(obs, object)
       elseif w.lock_type == 1 then
         if M.lockpicking() >= (w.skill or 0) then return true end
         wants[#wants + 1] = "Lockpicking " .. (w.skill or 0)
+      elseif w.lock_type == 10 and quick_open(object) then
+        return true
       end
     end
     if #wants == 0 then return false, string.format("what a script does (lock %d)", l.id) end
