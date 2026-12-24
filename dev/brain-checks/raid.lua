@@ -1549,6 +1549,39 @@ do
   expect(shot(true), "an enemy beyond the twenty-four is fought", tostring(shot(true)))
 end
 
+-- He turned to one of us who is no tank: to a tank, not away; a hunter plays dead. And the warlocks
+-- leave him for the whelps after a minute and a half, until the very end.
+do
+  local function scene(who, class, spells, him_on, from, till, health)
+    follower(who, class, spells)
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = who } }
+    for tick = 1, till do
+      if tick == from then did = {} end
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      local him, whelp = foe(20, him_on, 900000, 12017), foe(21, "g1", 2400, 14022)
+      him.guid, him.x, him.y, him.z, him.health = "him", -7584, -1045, 449, 900000 * health
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7580, -1078, 449
+      decide(look(tick, class, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him, whelp },
+        party = { { guid = "g1", name = "Maldan", class = 1, x = -7582, y = -1041, z = 449, distance = 25, health = 100, max_health = 100 } } }))
+    end
+    local hits = {}
+    for _, d in ipairs(did) do for i = 1, 3 do if d[i] then hits[NAMES[d[i]] or d[i]] = d.what end end end
+    return hits
+  end
+  expect(scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "0000000000000001", 60, 90, 0.5)["Feign Death"], "a hunter he turns to plays dead")
+  scene("Malsyn", 3, { "Arcane Shot" }, "0000000000000001", 60, 90, 0.5)
+  local m = done("move")
+  expect(m and math.abs(m[2] + 1041) < 6, "without that he goes to the tank", m and m[2])
+  local h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 200, 260, 0.5)
+  expect(h.him, "a warlock strikes him at first")
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 420, 460, 0.5)
+  expect(h.whelp and not h.him, "then the whelps", tostring(h.whelp) .. " " .. tostring(h.him) .. " " .. tostring(memory.spent and memory.spent.all))
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 420, 460, 0.05)
+  expect(h.him, "and him again at the end")
+end
+
 -- A tank with a Hatcher at it does not leave it for a loose whelp far ahead, though both are its.
 do
   follower("Vendan", 1, { "Defensive Stance", "Devastate", "Taunt" })

@@ -1540,6 +1540,54 @@ local function step_on(obs, stop)
   return false
 end
 
+-- He turned to one of us who is no tank. That one goes to a tank and never away:
+-- a hunter ran from him backwards, off the ledge into the hall below, he could
+-- not follow, and was whole again from 22% (01:48). A hunter plays dead.
+local SHED = { [3] = "Feign Death", [4] = "Feint", [5] = "Fade" }
+local function shed(obs, him, tanks)
+  local f = memory.feigned
+  if f and (obs.tick < f or obs.tick - f > 40) then f, memory.feigned = nil, nil end
+  if f then
+    if obs.tick - f < 8 then return true end
+    local a = camp.aura(obs.guid, "Feign Death")
+    if a then wb.cancel_aura(a.spell) end
+    memory.feigned = nil
+  end
+  if him.target ~= obs.guid then return false end
+  local name = SHED[obs.class]
+  if name and camp.press(obs, name) then
+    if obs.class == 3 then stand(obs) memory.feigned = obs.tick say(obs, "plays dead") end
+    return true
+  end
+  local to, best
+  for _, u in ipairs(allies.list(obs, 60)) do
+    if tanks[u.guid] and not u.dead and u.x then
+      local d = (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2
+      if not best or d < best then to, best = u, d end
+    end
+  end
+  if not to then return false end
+  if best > 5 ^ 2 then go(obs, to) return true end
+  if role == "healer" then return false end
+  stand(obs)
+  return true
+end
+-- Ninety seconds in: each paladin takes a fifth off what a warlock has drawn on itself.
+local function salve(obs, spent)
+  local mine, since = place_in(data.paladins, me), obs.tick - (spent.from or obs.tick)
+  if obs.class ~= 2 or not mine or since < 340 or not camp.known("Hand of Salvation") then return false end
+  local all = {}
+  for _, u in ipairs(allies.list(obs, 60)) do if u.class == 9 and not u.dead then all[#all + 1] = u end end
+  table.sort(all, function(a, b) return a.guid < b.guid end)
+  local u = all[(spent.salved or 0) * #data.paladins + mine]
+  if not u or u.distance and u.distance > 29 or spent.salved_at and since - spent.salved_at < 490 then return false end
+  if camp.press(obs, "Hand of Salvation", u.guid) then
+    spent.salved, spent.salved_at = (spent.salved or 0) + 1, since
+    return true
+  end
+  return false
+end
+
 local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
@@ -1560,23 +1608,35 @@ local function fight(obs, foes, orders)
   local lone, stop = alone_with(foes)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
   local spent = memory.spent
-  if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then spent = { all = 0, fire = 0, place = 0, cast = 0 } memory.spent = spent end
+  if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then spent = { all = 0, fire = 0, place = 0, cast = 0, from = obs.tick } memory.spent = spent end
   if lone then spent.all, spent.seen = spent.all + 1, obs.tick if obs.casting_spell then spent.cast = spent.cast + 1 end end
   if not mine_to_hold and burning(obs, foes) then if lone then spent.fire = spent.fire + 1 end return true end
+  if lone and stop.before and orders.phase == "fight" and role ~= "tank" and shed(obs, lone, tanks) then return true end
+  if lone and stop.before and orders.phase == "fight" and not mine_to_hold and salve(obs, spent) then return true end
   local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
   if settled and role ~= "tank" and specials(obs, foes) then return true end
   if settled and place(obs, lone, orders) then spent.place = spent.place + 1 return true end
+  -- The warlocks draw more than any tank of his: after two minutes, with a
+  -- quarter of him left, he went from one to the next (01:47). A minute and a
+  -- half they strike him, then the whelps, and him again at the very end.
+  local eased = lone and stop.before and obs.class == 9 and obs.tick - (spent.from or obs.tick) > 400 and lone.health > lone.max_health * 0.08
+  local burner = obs.class == 8 or eased
   -- Small ones about while he is fetched and settled: those are for all but his
   -- tank. Idle, the raid was bitten down before he came (22:12).
   if lone and not mine_to_hold and stop.before and role ~= "healer" and
-     (obs.class == 8 or orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
+     (burner or orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
     local near_by = {}
-    for _, u in ipairs(foes) do if small_one(u.entry) and u.distance < (obs.class == 8 and 30 or 25) and field.gap(u, lone) > 12 then near_by[#near_by + 1] = u end end
+    for _, u in ipairs(foes) do if small_one(u.entry) and u.distance < (burner and 30 or 25) and field.gap(u, lone) > 12 then near_by[#near_by + 1] = u end end
     if #near_by > 0 then
       if role == "tank" then return hold(obs, near_by, orders.holds or {}, tanks) end
       table.sort(near_by, function(a, b) return a.distance < b.distance end)
       if memory.going then stand(obs) end
       if not crowd(obs, near_by, tanks) then combat.fight(obs, near_by[1]) end
+      return true
+    end
+    if eased then      -- nothing else about: the wand, which draws next to nothing
+      if not near(obs, post(obs, orders), 12) then go(obs, post(obs, orders)) return true end
+      if not obs.casting_spell and obs.tick % 8 == 0 then camp.press(obs, "Shoot", lone.guid) end
       return true
     end
   end
