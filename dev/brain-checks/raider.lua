@@ -37,6 +37,8 @@ files["brains/raid/tank"] = shared("brains/raid/tank")
 files["raid/data"] = function() return { role = { leader = "tank" } } end
 files["brains/raid/raid"] = function()
   memory.run = memory.run or { n = 0 }             -- Written at load, as raid.lua does.
+  memory.raid = "forty"                            -- Which raid we belong to: set for good, no sign of a call.
+  memory.free = FREE_AT_LOAD                       -- Released between raids (Uther's "free"); nil when called.
   local combat, tank, tank2 = include("combat"), include("tank"), include("raid/tank")
   function decide(obs)
     memory.run.n = memory.run.n + 1
@@ -48,11 +50,11 @@ files["brains/raid/raid"] = function()
   end
   function on_input(text)
     inputs.raid[#inputs.raid + 1] = text
-    if text == "raid mc" then memory.raid = "mc" elseif text == "raid over" then memory.raid = nil
+    if text == "raid mc" then memory.free = nil elseif text == "free" then memory.free = true
     elseif text ~= "rest" and text ~= "go" and text ~= "wind down" then error("unknown input: " .. text) end
   end
   function on_invite(name) wb.accept_invite() end
-  function on_message(peer, text) heard.raid[#heard.raid + 1] = text if text == "ro call mc" then memory.raid = "mc" end end
+  function on_message(peer, text) heard.raid[#heard.raid + 1] = text if text == "ro call mc" then memory.free = nil end end
 end
 files["resident"] = function()
   local combat = include("combat")
@@ -78,11 +80,11 @@ files["resident"] = function()
   end
   decide, on_input, on_message = nil, nil, nil
   return { decide = d,
-           on_input = function(text) inputs.life[#inputs.life + 1] = text if text == "raid mc" or text == "raid over" or text == "nonsense" then error("unknown input: " .. text) end end,
+           on_input = function(text) inputs.life[#inputs.life + 1] = text if text == "raid mc" or text == "free" or text == "nonsense" then error("unknown input: " .. text) end end,
            on_invite = function(name) invites[#invites + 1] = "life hears " .. name end,
            on_message = function(peer, text) heard.life[#heard.life + 1] = text end }
 end
-local inc = {}
+inc = {}
 function include(name)
   if inc[name] == nil then
     if not files[name] then error("include: cannot read " .. name .. ".lua", 0) end
@@ -92,7 +94,15 @@ function include(name)
 end
 local harness_include = include
 
-memory = nil
+-- A raid.lua that knows no "free" (before Uther's order): never released, the raid half has every tick.
+memory, FREE_AT_LOAD = nil, nil
+assert(loadfile(BRAINS .. "/world/raider.lua"))()
+expect(decide({ tick = 1, map = 0, items = {} }) == "raid" and memory.life_side.ticks == nil, "a raid half that never says 'free': life never ticks")
+inc, raider_base, inputs.life, inputs.raid = {}, nil, {}, {}
+for k in pairs(wb) do if k == "resident_use_item" then wb[k] = nil end end
+wb.use_item = harness_use
+
+memory, FREE_AT_LOAD = nil, true
 assert(loadfile(BRAINS .. "/world/raider.lua"))()
 local root = memory
 local function obs(tick, map, more)
@@ -107,7 +117,8 @@ end
 expect(type(root.raid_side.run) == "table" and root.life_side.run == nil, "what the raid half writes at load is in its own table", tostring(root.life_side.run))
 expect(memory == root and include == harness_include, "after loading: memory and include are raider.lua's again")
 local took = decide(obs(1))
-expect(took == "life" and root.life_side.ticks == 1 and root.raid_side.run.n == 0, "no raid called, on a continent: life has the tick", tostring(took))
+expect(took == "life" and root.life_side.ticks == 1 and root.raid_side.run.n == 0 and root.raid_side.raid == "forty",
+       "released (memory.free), on a continent: life has the tick, though memory.raid is set", tostring(took))
 expect(root.life_side.use == "guarded" and wb.use_item == harness_use and rawget(wb, "resident_use_item") == nil,
        "life's hearthstone guard is in wb only while life runs", tostring(root.life_side.use))
 expect(heard.life[1] == nil and inputs.life[1] == "wind down", "battlegrounds off: life is told 'wind down' once", tostring(inputs.life[1]))
@@ -126,9 +137,9 @@ expect(#gold == 0 and l.gold_out[1] == nil, "life: no gold into a trade, no lett
 -- A call reaches the raid half while life ticks; life never sees the raid's lines.
 on_message("Leader", "rh 409 1 2 3")
 on_message("Friend", "hello")
-expect(#heard.raid == 2 and #heard.life == 1 and heard.life[1] == "hello", "messages to both halves, the raid's own lines to the raid half only", #heard.raid .. " " .. #heard.life)
+expect(#heard.raid == 1 and #heard.life == 1 and heard.life[1] == "hello", "life has the tick: the raid's own lines to the raid half, any other to life only", #heard.raid .. " " .. #heard.life)
 on_message("Leader", "ro call mc")
-expect(root.raider.called == true and root.raid_side.raid == "mc" and root.life_side.raid == nil, "the call is kept by raider.lua, outside both halves")
+expect(root.raider.called == true and root.raid_side.free == nil and root.life_side.raid == nil, "the call is kept by raider.lua, outside both halves")
 
 -- Life gives the tick up at a safe point, or after two minutes.
 took = decide(obs(10, 0, { in_combat = true }))
@@ -141,9 +152,11 @@ expect(root.raid_side.seen == 1 and root.life_side.seen == 3, "a module both inc
 expect(root.raid_side.tanks[1] == 1 and root.raid_side.tanks[2] == 1, "the raid's 'tank' and 'raid/tank' stay two, as from raid/", table.concat(root.raid_side.tanks, " "))
 decide(obs(12, 0, { sell = true }))
 expect(#sold == 1 and sold[1] == "r1", "the raid half sells as ever", #sold)
+on_message("Mage", "water ask")
+expect(heard.raid[#heard.raid] == "water ask" and heard.life[#heard.life] == "hello", "the raid has the tick: another's line to the raid half only", tostring(heard.life[#heard.life]))
 
 -- The raid over: life again, told 'go'.
-on_input("raid over")
+on_input("free")
 took = decide(obs(20, 0))
 expect(took == "life" and #inputs.life == 1, "the raid over: life has the tick again, told nothing", tostring(took) .. " " .. #inputs.life)
 expect(root.raid_side.run.n == 2 and root.life_side.ticks == 4, "each half's memory untouched by the other's ticks", root.raid_side.run.n .. " " .. root.life_side.ticks)
@@ -174,7 +187,7 @@ took = decide(obs(40 + 480, 0, { in_combat = true }))
 expect(took == "raid", "after two minutes the raid has the tick all the same", tostring(took))
 
 -- The raid's orders reach the raid half only; life's words are "life ..." or its own.
-on_input("raid over")
+on_input("free")
 local raid_n, life_n = #inputs.raid, #inputs.life
 on_input("rest") on_input("go")
 expect(#inputs.raid == raid_n + 2 and #inputs.life == life_n, "'rest' and 'go' are the raid's: life hears neither", #inputs.life - life_n)
@@ -188,7 +201,7 @@ expect(not pcall(on_input, "nonsense"), "an input life does not know: an error")
 on_invite("Stranger")
 on_invite("Leader")
 expect(invites[1] == "life hears Stranger" and invites[2] == "raid accepts", "an invitation from the roster is the raid's, another is life's", table.concat(invites, ", "))
-on_input("raid mc") on_invite("Stranger") on_input("raid over")
+on_input("raid mc") on_invite("Stranger") on_input("free")
 expect(invites[3] == "raid accepts", "while a raid is called every invitation is the raid's", tostring(invites[3]))
 
 -- A half that fails: the error goes on, and memory, include and wb are put back.
