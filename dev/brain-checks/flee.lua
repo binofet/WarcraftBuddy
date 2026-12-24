@@ -8,6 +8,7 @@ end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, approached, moved, refuse = {}, nil, {}, nil
+local escapes, escape_press = {}, nil
 local function has(t) for _, l in ipairs(said) do if l:find(t, 1, true) then return true end end return false end
 local function obs_with(units)
   return { tick = 100, map = 0, x = 0, y = 0, z = 0, level = 20, in_combat = true, moving = false, units = units, objects = {} }
@@ -19,7 +20,14 @@ local function setup()
     approach = function(g) approached = g return true end,
     move_to = function(x, y, z) moved[#moved + 1] = { x = x, y = y } return refuse == nil or not refuse(x, y) end },
     { __index = function() return function() end end })
-  return include("life")
+  local life = include("life")
+  escapes, escape_press = {}, nil
+  inc["class"].escape = function(o, chaser, why)          -- The class side is the class files' own check.
+    escapes[#escapes + 1] = { chaser = chaser, why = why }
+    if escape_press then memory.pressed_at, memory.pressed_spell = o.tick, escape_press return true end
+    return false
+  end
+  return life
 end
 local life = setup()
 local flee = life.flee
@@ -146,6 +154,33 @@ do
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
   flee(obs_with({ foe(1), { guid = "g", name = "Darthalia", is_player = false, hostile = false, level = 60, distance = 40 } }), side)
   expect(has("running to Darthalia (a guard)"), "a guard flight says so", said[#said])
+end
+-- Slowed, dazed or rooted in flight: class.escape first, told which and how
+-- many are on us; a press takes the tick, none lets the flight go on.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local o = obs_with({ foe(1), foe(2) }) o.run_speed = 3.5
+  expect(flee(o, side) == true and #escapes == 1 and escapes[1].why.slowed and escapes[1].why.foes == 2 and escapes[1].chaser,
+    "slowed: escape asked, with two on us", #escapes)
+  expect(#moved == 1, "nothing pressed: the flight goes on the same tick", #moved)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  wb.spell = function(id) return { name = "Sprint" } end
+  escape_press = 2983
+  local r = obs_with({ foe(1) }) r.rooted = true
+  expect(flee(r, side) == true and #moved == 0 and has("breaking free: Sprint"), "a press takes the tick, logged once", said[#said])
+  r.tick = r.tick + 1
+  flee(r, side)
+  local n = 0 for _, l in ipairs(said) do if l == "breaking free: Sprint" then n = n + 1 end end
+  expect(n == 1, "the same spell not logged twice in a flight", n)
+  escape_press = nil
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local full = obs_with({ foe(1) }) full.run_speed = 7
+  flee(full, side)
+  expect(#escapes == 0, "at full speed, not rooted: no escape asked", #escapes)
 end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()
