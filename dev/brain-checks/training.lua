@@ -78,7 +78,7 @@ local LIST = { npc = TR, spells = { { spell = 2055, cost = 3000, state = "availa
 local camp, o = priest(25, 6100, 18, LIST, 3)
 expect(camp.untrained(o) and string.find(camp.short_kinds(o), "t", 1, true), "a level past the last training: short of it", camp.short_kinds(o))
 local busy = camp.train(o)
-expect(not busy and #learned == 2 and learned[1] == 6075 and learned[2] == 2061, "Renew and Flash Heal learned, cheapest first, Heal left for the reserve",
+expect(not busy and #learned == 2 and learned[1] == 6075 and learned[2] == 2061, "Renew first; Heal does not fit the purse, Flash Heal does",
        table.concat(learned, ","))
 expect(type(kept) == "table" and kept.trained == 18 and has("1 left for want of money") and not camp.untrained(o),
        "one left for want of money: not kept as trained, not asked again this trip", kept and tostring(kept.trained))
@@ -99,25 +99,27 @@ camp, o = priest(25, 6100, 18, LIST, nil)
 expect(not camp.train(o) and string.find(camp.short_kinds(o), "t", 1, true), "no trainer here: short, nothing done", camp.short_kinds(o))
 -- 5. The trainer for the trip: within the yards from the smith.
 expect(camp.trainer_for(o, 5, { x = 0, y = 0 }, 100) and not camp.trainer_for(o, 5, { x = 500, y = 0 }, 100), "the trainer near the smith found", "-")
--- 6. The party's healer: heals first, then shields, then the rest, each cheapest first (Jaina).
-local HEALS = { [2055] = { effects = { 10, 0, 0 }, auras = { 0, 0, 0 } }, [6075] = { effects = { 6, 0, 0 }, auras = { 8, 0, 0 } },
-                [600] = { effects = { 6, 0, 0 }, auras = { 69, 0, 0 } }, [8102] = { effects = { 2, 0, 0 }, auras = { 0, 0, 0 } },
-                [7128] = { effects = { 6, 0, 0 }, auras = { 22, 0, 0 } } }
+-- 6. The shared order by name (Jaina's priest list): Renew, Heal, the shield,
+--    then Inner Fire and Mind Blast, whatever they cost.
 local HLIST = { npc = TR, spells = { { spell = 8102, cost = 600, state = "available", name = "Mind Blast" },
                                      { spell = 7128, cost = 700, state = "available", name = "Inner Fire" },
                                      { spell = 2055, cost = 1500, state = "available", name = "Heal" },
                                      { spell = 6075, cost = 1200, state = "available", name = "Renew" },
                                      { spell = 600, cost = 1000, state = "available", name = "Power Word: Shield" } } }
 camp, o = priest(27, 5800, 18, HLIST, 3)
-wb.spell = function(id) local h = HEALS[id] return h and { name = "x", effects = h.effects, points = { 0, 0, 0 }, auras = h.auras } or nil end
-camp.role = "healer"
 camp.train(o)
-expect(table.concat(learned, ",") == "6075,2055,600", "the healer: Renew, Heal, then the shield; Mind Blast and Inner Fire left", table.concat(learned, ","))
-camp, o = priest(27, 5800, 18, HLIST, 3)
-wb.spell = function(id) local h = HEALS[id] return h and { name = "x", effects = h.effects, points = { 0, 0, 0 }, auras = h.auras } or nil end
-camp.role = "damage"
+expect(table.concat(learned, ",") == "6075,2055,600", "the priest: Renew, Heal, the shield; Mind Blast and Inner Fire left", table.concat(learned, ","))
+-- 6b. Lesser Heal is not bought once Heal is known.
+camp, o = priest(27, 50000, 18, { npc = TR, spells = { { spell = 2053, cost = 100, state = "available", name = "Lesser Heal" },
+                                                       { spell = 6075, cost = 1200, state = "available", name = "Renew" } } }, 3)
+camp.known = function(n) return n == "Heal" end
 camp.train(o)
-expect(learned[1] == 8102 and learned[2] == 7128, "not the healer: cheapest first", table.concat(learned, ","))
+expect(table.concat(learned, ",") == "6075", "Heal known: no Lesser Heal", table.concat(learned, ","))
+-- 6c. Training before potions: a healer due to train is not short of potions.
+camp, o = priest(25, 20000, 18, LIST, nil)
+camp.potions = 3
+expect(not string.find(camp.short_kinds(o), "p", 1, true) and string.find(camp.short_kinds(o), "t", 1, true), "training first, then potions",
+       camp.short_kinds(o))
 
 -- 7. A kept value of another shape: trained once.
 camp, o = priest(25, 6100, nil, LIST, 3)

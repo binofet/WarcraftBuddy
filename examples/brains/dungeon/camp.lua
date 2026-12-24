@@ -540,7 +540,8 @@ function M.short(obs)
   end
   -- Below one, up to M.potions; only with a purse that bears it (a potion costs a few silver).
   local want = type(M.potions) == "number" and M.potions or 0
-  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 then
+  -- Training first: a purse that is short goes to the trainer before potions (Thrall).
+  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 and not M.untrained(obs) then
     list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
   return list
@@ -634,25 +635,20 @@ function M.train(obs)
     wb.trainer(unit.guid)
     return true
   end
-  -- The party's healer learns what heals first (a heal, a heal over time or
-  -- a shield), then the rest, each cheapest first: with 33-58 silver the
-  -- first visit buys Renew and Heal, not Smite and Mind Blast (Jaina).
-  -- Tiers: 1 heals (a heal or a heal over time), 2 shields, 3 the rest.
-  local function tier(s)
-    if M.role ~= "healer" then return 3 end
-    local f = wb.spell(s.spell)
-    if not f then return 3 end
-    local t = 3
-    for i = 1, 3 do
-      if (f.effects and (f.effects[i] == 10 or f.effects[i] == 136)) or (f.auras and f.auras[i] == 8) then return 1 end
-      if f.auras and f.auras[i] == 69 then t = 2 end
-    end
-    return t
-  end
+  -- What to buy first, by name: the shared training order (Jaina's and
+  -- Varian's lists, training_order.lua), then anything else, cheapest first.
+  -- With 33-58 silver the first visit buys Renew and Heal, not Smite and Inner
+  -- Fire. Lesser Heal is not bought once Heal is known.
+  local order = include("training_order")
   local open = {}
-  for _, s in ipairs(list.spells or {}) do if s.state == "available" then s.tier = tier(s) open[#open + 1] = s end end
+  for _, s in ipairs(list.spells or {}) do
+    if s.state == "available" and not order.skip(obs.class, s.name, M.known) then
+      s.place = order.rank(obs.class, s.name) or 1000
+      open[#open + 1] = s
+    end
+  end
   table.sort(open, function(a, b)
-    if a.tier ~= b.tier then return a.tier < b.tier end
+    if a.place ~= b.place then return a.place < b.place end
     return (a.cost or 0) < (b.cost or 0)
   end)
   local money, names, left = (obs.money or 0) - 2000, {}, 0
