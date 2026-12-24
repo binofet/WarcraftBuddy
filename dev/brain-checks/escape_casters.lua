@@ -171,6 +171,9 @@ do
   memory = {}
   c = fake({ "Travel Form", "Cat Form" }, { units = { foe(10) } })
   expect(d.escape(c, c.obs.units[1], { outclassed = true, foes = 1 }) and c.pressed[1] == "Travel Form", "druid in flight from one far above, not slowed: Travel Form", c.pressed[1])
+  memory = {}
+  c = fake({ "Travel Form", "Cat Form" }, { units = { foe(10) } })
+  expect(d.escape(c, c.obs.units[1], { struck = true, foes = 1 }) and c.pressed[1] == "Travel Form", "druid in flight, struck by a player, not slowed: Travel Form", c.pressed[1])
 end
 
 for _, k in ipairs(seen) do
