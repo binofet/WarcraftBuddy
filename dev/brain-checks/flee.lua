@@ -202,6 +202,21 @@ do
   expect(escapes[1] and escapes[1].why.foes == 2 and escapes[1].chaser == wolf and has("(from a creature)"), "a wolf on us: counted, the chaser, named", escapes[1] and escapes[1].why.foes)
   escape_press = nil
 end
+-- The run line names the nearest guard known: in sight, or seen before here.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  flee(obs_with({ foe(1) }), side)
+  expect(has("running to the inn, 300 yd, no guard known"), "no guard seen: said", said[#said])
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  local o = obs_with({ foe(1) })
+  o.tick = 800
+  o.units[#o.units + 1] = { guid = "g", name = "Guard", is_player = false, hostile = false, level = 60, distance = 350, x = -350, y = 0, z = 0 }
+  flee(o, side)
+  expect(has("nearest guard 350 yd"), "a guard in sight past 300 yd: its distance", said[#said])
+end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()
 local o = obs_with({})
