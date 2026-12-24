@@ -553,14 +553,15 @@ local function hold(obs, foes, holds, tanks)
     memory.home = nil
   end
   if boss and holder and data.role[holder] == "tank" then
-    if holder == me then
+    -- One no taunt holds has chosen his tank himself: that one goes to the place.
+    if holder == me or stop.from and boss.target == obs.guid then
       -- He is held where he was brought: the raid goes round him, not he round
       -- the raid. After a fear (his Panic) back to that spot before anything else.
       if stop.fears and camp.known("Berserker Rage") and camp.aura(obs.guid, "Panic") and camp.press(obs, "Berserker Rage") then return true end
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
       if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
-        if not near(obs, spot, 12) then memory.back = true end
+        if not near(obs, spot, stop.from and 6 or 12) then memory.back = true end
         if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
@@ -1013,6 +1014,29 @@ end
 -- Out of a boss's burst, and with a bomb on us away from everybody: before
 -- anything else, tank or healer. A way that is closed: another after two seconds.
 local function clear_off(obs, foes)
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.burn then
+      for _, a in ipairs(wb.auras(obs.guid) or {}) do
+        if data.bomb[a.spell] then
+          if role == "tank" and u.target == obs.guid then return false end      -- he comes along with his tank: stay
+          if near(obs, s.burn, 5) then
+            if memory.burning_off then memory.burning_off = nil stand(obs) end
+            return false
+          end
+          if not near(obs, s.burn, 9) or memory.burning_off then
+            if not memory.burning_off then count("cleared_off") end
+            memory.burning_off = true
+            go(obs, s.burn)
+            return true
+          end
+          return false
+        end
+      end
+      memory.burning_off = nil
+      return false
+    end
+  end
   local from, yards
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
@@ -1525,6 +1549,19 @@ local function lead_fight(obs, foes)
   r.most = math.max(r.most or 0, #foes)
   assign(obs, foes)
   relieve(obs, foes)
+  -- No taunt holds him: whichever tank he looks at has him, and is healed.
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.from then
+      for name, guid in pairs(grouped()) do
+        if guid == u.target and data.role[name] == "tank" and memory.holds[u.guid] ~= name then
+          say(obs, string.format("%s has %s now", name, s.name))
+          memory.holds[u.guid], memory.changed = name, true
+        end
+      end
+      if u.target == obs.guid then memory.holds[u.guid] = me end
+    end
+  end
   local target = kill_order(foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- One who stays where he is: the tank goes up to him and the raid stands

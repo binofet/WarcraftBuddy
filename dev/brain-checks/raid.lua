@@ -1278,7 +1278,36 @@ do
   expect(blows == 0, "another tank keeps its hands off while he is fetched", blows)
   for tick = 66, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
   expect(blows > 0, "and joins once he is held", blows)
+  -- He turned to this one when the first fell: it goes to the first one's place, so that he looks away from us again.
+  local function turned(tick, who, x, y, burning)
+    memory.now = tick / 4
+    on_message("maldan", string.format("rs fight 469 %.1f %.1f %.1f vael %.1f %.1f %.1f %.1f %.1f %.1f m1 vendan=vael", v.stand.x, v.stand.y, v.z, v.stand.x, v.stand.y, v.z, v.wait.x, v.wait.y, v.z))
+    auras["0000000000000001"] = burning and { { spell = 18173, harmful = true, remaining = 18, stacks = 1 } } or nil
+    local him = foe(9, who, 999300, 13020)
+    him.guid, him.max_health, him.x, him.y, him.z, him.reach = "vael", 3331000, -7490, -1015, v.z, 13
+    him.distance = math.sqrt((-7490 - x) ^ 2 + (-1015 - y) ^ 2)
+    decide(look(tick, burning and burning or 1, { map = 469, in_combat = true, x = x, y = y, z = v.z, units = { him } }))
+  end
+  did = {}
+  for tick = 111, 116 do turned(tick, "0000000000000001", -7480, -1015) end
+  local m = done("move")
+  expect(m and math.abs(m[1] - v.stand.x) < 2 and math.abs(m[2] - v.stand.y) < 2, "the next tank goes to the first one's place", m and m[1])
   T.raid, C.fight = raid_was, fight_was
+  follower("Maltok", 8, { "Frostbolt" })
+  did = {}
+  for tick = 1, 16 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
+  m = done("move")
+  expect(m and m[1] == v.burn.x and m[2] == v.burn.y, "whoever burns goes to the burning place at once", m and m[1])
+  C = include("combat")
+  local cast = 0
+  C.fight = function() cast = cast + 1 end
+  did = {}
+  for tick = 17, 60 do turned(tick, "m1", v.burn.x, v.burn.y, 8) end
+  expect(cast > 0, "and fights on from there", cast)
+  auras["0000000000000001"] = nil
+  C.fight = fight_was
+  local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+  expect(gap(v.burn, v.wait) > 24 and gap(v.burn, v.stand) < 36, "off the raid, in reach of the tank", gap(v.burn, v.wait))
 end
 
 -- Raised and set down at the entrance while the leader still lies by the boss: we stay.
