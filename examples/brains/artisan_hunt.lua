@@ -21,7 +21,6 @@ local TAILORING, SKINNING = 197, 393
 local CLOTH = { 2589, 2592, 4306, 4338 }                    -- Linen, Wool, Silk, Mageweave
 local HIDES = { 2934, 2318, 2319, 4234, 4304 }              -- Ruined Scraps, Light, Medium, Heavy, Thick Leather
 local MEAT = { 2672, 769, 3173, 729, 723 }                  -- Stringy Wolf, Boar, Bear, Vulture, Goretusk Liver
-local ENOUGH = 200                                          -- of one trade's materials held: no more of them
 local ROAM = 3000                                           -- yards from where free time began
 local AGAIN = 600 * TICKS                                   -- a place found empty rests ten minutes
 local SEEN = 60                                             -- yards
@@ -43,16 +42,17 @@ local function held(counts, list)
   return n
 end
 
+-- However much we hold: what is over a hundred of a kind is sold (artisan_work.lua), and nobody stands idle.
 -- What we hunt: { [creature type] = the highest level worth killing }, and the items that lead there.
 local function game(obs)
-  local kinds, leads, counts = {}, {}, work.counts(obs)
+  local kinds, leads = {}, {}
   local top = M.grey(obs.level)
-  if work.skill(TAILORING) and held(counts, CLOTH) < ENOUGH then
+  if work.skill(TAILORING) then
     kinds[HUMANOID] = top
     for _, item in ipairs(CLOTH) do leads[#leads + 1] = item end
   end
   local skin = work.skill(SKINNING)
-  if skin and work.has_knife(obs) and held(counts, HIDES) < ENOUGH then
+  if skin and work.has_knife(obs) then
     -- To level 20 a hide asks ten points a level past ten, above it five a level.
     kinds[BEAST] = math.min(top, skin < 100 and 10 + math.floor(skin / 10) or math.floor(skin / 5))
     for _, item in ipairs(MEAT) do leads[#leads + 1] = item end
