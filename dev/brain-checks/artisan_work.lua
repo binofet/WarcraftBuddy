@@ -87,7 +87,7 @@ do
   put(858, 1) put(118, -1) put(2450, -1)
   step()
   expect(memory.artisan.made[858] == 1 and memory.artisan.made[118] == 0, "a potion brewed from our own lesser one uses it up", memory.artisan.made[118])
-  expect(string.find(table.concat(said, "\n"), "made Lesser Healing Potion", 1, true), "and is named, even before the client knows the item", said[#said])
+  expect(string.find(table.concat(said, "\n"), "made 1 Lesser Healing Potion", 1, true), "and is named, even before the client knows the item", said[#said])
   recipes = before
 end
 

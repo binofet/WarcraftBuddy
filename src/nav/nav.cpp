@@ -331,6 +331,7 @@ bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::stri
       const float wide[3] = {45.0f, 20.0f, 45.0f}, narrow[3] = {4.0f, 6.0f, 4.0f};
       const float* around = in_liquid ? wide : narrow;
       const float apart = in_liquid ? 6.0f : 0.5f;
+      constexpr float kStepYards = 1.5f;
       dtPolyRef near[512];
       int found = 0;
       query_->queryPolygons(start, around, filter_, near, &found, 512);
@@ -340,6 +341,12 @@ bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::stri
         Shore c{0, near[i], {0, 0, 0}};
         if (dtStatusFailed(query_->closestPointOnPoly(near[i], start, c.at, nullptr))) continue;
         c.d = dtVdist(start, c.at);
+        // Dry, no further than a step: four yards reached through the wall of a building into a sealed gap beside it,
+        // and seven yards down through a floor, whenever a goal lay in there (Ruins of Ahn'Qiraj, 24 Dec 2026: a rogue stood in it twice).
+        // Up is another matter: under a ramp's true surface lies a strip of ground that joins nothing (a priest, 2.5 yards).
+        if (!in_liquid && (std::hypot(c.at[0] - start[0], c.at[2] - start[2]) > kStepYards ||
+                           c.at[1] < start[1] - kStepYards || c.at[1] > start[1] + 4.0f))
+          continue;
         shores.push_back(c);
       }
       std::sort(shores.begin(), shores.end(), [](const Shore& l, const Shore& r) { return l.d < r.d; });

@@ -47,6 +47,14 @@ local P = { guid = "0000000000000157", is_player = true, x = 0, y = 0, z = 0, di
 memory.seen_units = { P }
 wb.approach(P.guid, 4)
 expect(#raw == 1, "a player: approached whatever the way", #raw)
+-- 3b. A smith (npc flags) 38 yards off and 135 by the way, a town's
+--     ramps: approached (dgh Orgrimmar 14:51, Urtharo set aside by four).
+way, raw = 135, {}
+local U = { guid = "F130000D35000001", entry = 3355, name = "Urtharo", npc_flags = 4224, hostile = false, is_player = false,
+            x = 1634, y = -4348, z = 5, distance = 38 }
+memory.seen_units = { U }
+wb.approach(U.guid, 3)
+expect(#raw == 1 and not has("set aside for the run: Urtharo"), "a smith a long way round: approached, not set aside", #raw)
 -- 4. Through the loot: the body is marked and not walked to again.
 way, raw = 58, {}
 memory.aside, memory.looted = nil, nil

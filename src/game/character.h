@@ -191,6 +191,20 @@ class Character : public ActionSink {
   uint64_t puppet_guid_ = 0;
   bool mover_placed_ = false;
   std::string last_move_;
+  // Where we were, once a second for the last minute, and what moved us other than our own legs. Written to the log
+  // when a route finds us shut in (route_shut_in), so that a fall through the ground can be traced to its cause.
+  struct Trail { uint64_t ms; Vec3 at; std::string what; };
+  std::deque<Trail> trail_;
+  uint64_t trail_said_ms_ = 0;
+  void trail(const Vec3& at, const std::string& what);
+  void route_shut_in(const NavMap::Path& path);
+  // Shut in (thrown onto a rim, dropped into a gap): a way off without the mesh. True when *path now leads
+  // straight to ground nearby from which the goal is reached, and on from there.
+  bool route_way_off(NavMap::Path* path);
+  // A plain step: straight to a point within 25 yards, without the mesh, when nothing stands between. For one
+  // whom the mesh has left no way (a gap in it, a spot under an edge). "moving: ..." or why not.
+  std::string step_to(const Vec3& goal);
+  uint64_t way_off_ms_ = 0;
   Caster caster_;
   Party party_;
   Looter looter_;

@@ -36,7 +36,7 @@ end
 
 local MIR = "0000000000000201"
 local function rogue(tick, money)
-  local o = obs_of(tick, "0000000000000205", 90, -400, 50, -208)
+  local o = obs_of(tick, "0000000000000205", OUT_MAP or 0, -400, 50, -208)
   o.money, o.class = money, 4
   o.party[1] = { name = "Degmir", guid = MIR, unit = 255, in_view = true, online = true, distance = 5, x = -403, y = 50, z = -208,
                  health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 28, dead = false }
@@ -53,12 +53,13 @@ local function setup(mine, others)
   memory.now = 10000
   on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 4233")
   on_message("Degdan", "hi 90 tank 0 0 0 1 0 0 - 0 " .. tostring(others or 124551))
+  memory.orders = { time = memory.now, phase = SHOP_PHASE or "shop", map = 0, x = -400, y = 50, z = -208 }
   return mine
 end
 -- 1. The richest of us, the healer under the line: said, asked, gold put once, accepted.
 local mine = setup(225823)
 local o = rogue(40000, mine) memory.now = o.time decide(o)
-expect(has("funding degmir: 4233 c in the purse, under the potion line"), "the richest funds the healer, said", table.concat(said, " | "))
+expect(has("funding degmir: 4233 c in the purse, under the potion line; 10000 c"), "the richest funds the healer, said", table.concat(said, " | "))
 o = rogue(40001, mine) decide(o)
 expect(ASKED == MIR, "and asks her to trade", tostring(ASKED))
 TRADE = { with = MIR, stage = "open", they_accepted = false, we_accepted = false }
@@ -72,6 +73,72 @@ expect(not has("funding") and not ASKED, "not the richest: nothing", table.conca
 mine = setup(20000, 1000)
 o = rogue(40000, mine) memory.now = o.time decide(o)
 expect(not has("funding"), "with under four gold: nothing", table.concat(said, " | "))
+-- 3b. The healer short of potions ("p") with 3 g 27: up to two gold... she
+--     has more; with 1 g 20 and "p": the rest to two gold, a third at most.
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 bp 0 12000")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(has("funding degmir: 12000 c in the purse, under the potion line; 8000 c from our 124000 c"), "short of potions under two gold: the rest to two",
+       table.concat(said, " | "))
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 bp 0 32664")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding"), "short of potions with 3 g 27: she pays", table.concat(said, " | "))
+mine = setup(36000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 p 0 500")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(has("12000 c from our 36000 c"), "a third of our purse at most", table.concat(said, " | "))
+-- 3c. The hunter short of arrows ("a") with 18 silver: the rest to 30 silver.
+local function hunter_in(o)
+  o.party[3] = { name = "Ragsyn", guid = "0000000000000207", unit = 253, in_view = true, online = true, distance = 5, x = -401, y = 50, z = -208,
+                 health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 27, dead = false }
+  return o
+end
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 a 0 1803")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(has("funding ragsyn: 1803 c in the purse, under the ammunition line; 1197 c from our 124000 c"), "a hunter short of arrows: the rest to 30 silver",
+       table.concat(said, " | "))
+-- 3d. Too poor to say "a" in his wants, but lacking it (the 15th word): funded.
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 200 - 0 da")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(has("funding ragsyn: 200 c in the purse, under the water line; 4800 c"), "lacking water and arrows, 2 silver: the larger need, water",
+       table.concat(said, " | "))
+-- 3e. Lacking nothing, poor, not the healer: nothing.
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 500 - 0 -")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(not has("funding ragsyn"), "lacking nothing: nothing", table.concat(said, " | "))
+-- 3f. Not the healer: a "p" is not funded.
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 50000")
+on_message("Ragsyn", "hi 90 ranged 0 0 0 1 0 0 - 0 500 - 0 p")
+o = hunter_in(rogue(40000, mine))
+memory.now = o.time decide(o)
+expect(not has("funding ragsyn"), "a mana potion is the healer's: nothing", table.concat(said, " | "))
+-- 5. Inside the dungeon, or out of it but not at a shop stop: no funding
+--    (dgh Gnomeregan 15:22:31: Ragdan funding Ragmir in the run's first minute).
+OUT_MAP = 90
+mine = setup(225823)
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding"), "inside the dungeon: no funding", table.concat(said, " | "))
+OUT_MAP, SHOP_PHASE = 0, "travel"
+mine = setup(225823)
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding"), "outside, not at a shop stop: no funding", table.concat(said, " | "))
+SHOP_PHASE = nil
+-- 6. Another of us said "fd degmir": not funded twice.
+mine = setup(225823)
+on_message("Degdan", "fd Degmir")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding degmir"), "funded by another already: not twice", table.concat(said, " | "))
 -- 4. Old-shape memory: no error.
 setup(225823)
 memory.purses, memory.funded, memory.funding = "x", 5, { tick = "no" }

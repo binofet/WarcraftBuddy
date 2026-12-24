@@ -151,6 +151,7 @@ void World::remove(uint64_t guid, uint64_t now_ms) {
     index_[entities_[at].guid] = at;
   }
   entities_.pop_back();
+  threat_.erase(guid);
   ++stats_.destroys;
   if (listener_) listener_->on_destroy(guid, now_ms);
 }
@@ -158,6 +159,7 @@ void World::remove(uint64_t guid, uint64_t now_ms) {
 void World::clear(uint64_t now_ms) {
   entities_.clear();
   index_.clear();
+  threat_.clear();
   counts_.fill(0);
   if (listener_) listener_->on_clear(now_ms);
 }
@@ -501,6 +503,43 @@ bool World::apply_auras(ByteView body, bool all, uint64_t now_ms) {
   }
   ++stats_.aura_updates;
   if (listener_) listener_->on_auras(*e, now_ms);
+  return true;
+}
+
+bool World::apply_threat(uint16_t opcode, ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t creature = r.packed_guid();
+  if (!r.ok() || !creature) return false;
+  if (opcode == op::SMSG_THREAT_CLEAR) {
+    threat_.erase(creature);
+    return true;
+  }
+  if (opcode == op::SMSG_THREAT_REMOVE) {
+    uint64_t who = r.packed_guid();
+    if (!r.ok()) return false;
+    auto it = threat_.find(creature);
+    if (it == threat_.end()) return true;
+    std::erase_if(it->second.list, [who](const auto& row) { return row.first == who; });
+    if (it->second.holder == who) it->second.holder = 0;
+    it->second.at_ms = now_ms;
+    return true;
+  }
+  uint64_t holder = opcode == op::SMSG_HIGHEST_THREAT_UPDATE ? r.packed_guid() : 0;
+  uint32_t count = r.u32();
+  if (!r.ok() || count > 1000) return false;
+  std::vector<std::pair<uint64_t, uint32_t>> list;
+  list.reserve(count);
+  for (uint32_t i = 0; i < count && r.ok(); ++i) {
+    uint64_t who = r.packed_guid();
+    list.emplace_back(who, r.u32());
+  }
+  if (!r.ok()) return false;
+  std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+  if (threat_.size() > 400) threat_.clear();   // Never in play; a bound all the same.
+  Threat& t = threat_[creature];
+  if (holder) t.holder = holder;
+  t.at_ms = now_ms;
+  t.list = std::move(list);
   return true;
 }
 

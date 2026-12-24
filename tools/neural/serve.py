@@ -23,7 +23,7 @@ import torch
 
 import features
 import wbrec
-from model import Policy
+from model import Policy, sizes
 
 BUS = struct.Struct("<IHHIQ")
 BUS_MAGIC, K_OBSERVATION, K_ADVICE = 0x31424257, 40, 42
@@ -39,7 +39,8 @@ class Adviser:
         if saved["contract"] != wbrec.CONTRACT or saved["senses"] != wbrec.SENSES or saved["last_target"]:
             raise SystemExit("this policy was not trained on what a service is sent")
         self.names = features.SpellNames(dbc, saved["names"])
-        self.net = Policy(len(saved["names"])).to(self.device)
+        self.sight = bool(saved.get("sight", False))
+        self.net = Policy(len(saved["names"]), sizes=sizes(self.sight)).to(self.device)
         self.net.load_state_dict(saved["model"])
         self.net.eval()
         self.at_self = set(saved["at_self"])
@@ -62,7 +63,7 @@ class Adviser:
         if not len(rows):
             return out
         o, s = o[rows], s[rows]
-        x = features.build(o, s, self.names)
+        x = features.build(o, s, self.names, sight=self.sight)
         x = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")).to(self.device) for k, v in x.items()}
         buttons, targets = self.net(x)
         sure, slot = buttons[:, 1:].softmax(1).max(1)      # Given that something is pressed.

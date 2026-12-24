@@ -10,7 +10,7 @@ local M = {}
 -- stands in another; `need`: with fewer the leader does not go in unless told.
 M.rosters = {
   forty = { place = "mc", need = 35, tanks = { "maldan", "vendan", "hoxdan", "gardan", "tibdan", "sevdan", "nordan", "paxdan" } },
-  first = { place = "zg", need = 18, tanks = { "maldan", "vendan", "gardan", "paxdan" } },
+  first = { place = "aq", need = 18, tanks = { "maldan", "vendan", "gardan", "paxdan" } },
   second = { place = "aq", need = 18, tanks = { "tibdan", "hoxdan", "sevdan", "nordan" } },
 }
 local PRIESTS = { "malmir", "venmir", "tibmir", "sevmir" }
@@ -48,6 +48,20 @@ function M.take(key)
   return true
 end
 M.take("forty")
+
+-- Which half is a group of, going by its names? Nil for the forty, and for too few to tell.
+function M.half(name, names)
+  for key, roster in pairs(M.rosters) do
+    if key ~= "forty" then
+      local mine, n, others = {}, 0, false
+      for _, tank in ipairs(roster.tanks) do for _, who in ipairs(instances.party_of(tank) or {}) do mine[who] = true end end
+      for who in pairs(names) do
+        if mine[who] then n = n + 1 elseif M.everyone[who] then others = true end
+      end
+      if mine[name] and n >= 10 and not others then return key end
+    end
+  end
+end
 
 -- Those that stand up again unless the whole pack falls within about ten
 -- seconds: worn down evenly, the healthiest first (Core Hound, five a pack).
@@ -91,7 +105,8 @@ M.burst = { [19695] = 24, [20478] = 30 }
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 -- Flamegor's and Chromaggus' are called so too (23342, 23128).
-M.calmed = { [19451] = true, [23342] = true, [23128] = true }
+-- Hakkar's (24318) by his script, 60 seconds in; whether the shot ends it is not yet seen.
+M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true }
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.
@@ -101,7 +116,7 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true }
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
 M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
-M.first = { [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
+M.first = { [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
@@ -144,7 +159,7 @@ M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
 -- A voice, not an enemy (Nefarian's Troops); the trolls in Jin'do's pit, back every twenty seconds.
-M.never = { [14459] = true, [14826] = true }
+M.never = { [15514] = true, [15505] = true, [14459] = true, [14826] = true }
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -313,7 +328,7 @@ M.instances = {
       -- Every 90 seconds he drinks from up to twenty of us, and is healed by all who do not carry
       -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two
       -- are back after a minute. One is fetched and killed among us in time (raid/blood.lua).
-      { boss = 14834, name = "Hakkar", blood = { every = 90, son = 11357, cloud = 14989, aura = 24321, fetchers = { "malbel", "paxsyn" },
+      { boss = 14834, name = "Hakkar", blood = { every = 90, son = 11357, cloud = 14989, aura = 24321, fetchers = { "malbel", "paxsyn", "tibtok", "sevsyn", "hoxtok" },
           -- Only the eastern one: the raid comes up that way and clears it. (The other: -11836 -1597 40.8.)
           posts = { { x = -11740.1, y = -1587.8, z = 40.8 } } },
         -- Below 52 he goes home whole: held on his platform, flat for 36 yards about him (53 to 55), and never led down the ramps.
@@ -324,27 +339,33 @@ M.instances = {
     },
   },
   aq = {
-    name = "Ruins of Ahn'Qiraj", map = 509, aura = {},
-    outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8393.0, y = 1490.0, z = 31.8 } },
+    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
+    outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {
+      -- raid/ruins.lua does what each `ruins` names. None of it seen in play yet (24 Dec 2026).
       -- Sand traps under one of us, five seconds before they burst. Enraged from 30%.
-      { boss = 15348, name = "Kurinnaxx", still = true, x = -8822.2, y = 1625.8, z = 19.8 },
-      -- Seven officers with their men, one lot after another, then he. They begin when Lieutenant
-      -- General Andorov (15471), who comes once Kurinnaxx is dead, is spoken to. NOT BUILT: speaking to
-      -- him. His Thundercrash takes half of everyone's health, and all anger is forgotten.
-      { boss = 15341, name = "General Rajaxx", x = -9129.7, y = 1602.5, z = 26.5 },
-      -- Drinks our mana; when his is full, he bursts. Stone after 90 seconds, with three Mana Fiends:
-      -- they dead, he wakes. NOT BUILT: draining him.
-      { boss = 15340, name = "Moam", still = true, x = -8845.5, y = 2260.1, z = 21.5 },
-      -- Runs after one of us, faster and faster. An egg (15514) broken beside him takes 7% of his
-      -- health, until 20%. NOT BUILT: leading him to the eggs. As he is he cannot be fought in earnest.
-      { boss = 15370, name = "Buru the Gorger", x = -9236.0, y = 1234.1, z = -63.7 },
+      { boss = 15348, name = "Kurinnaxx", still = true, ruins = "trap", x = -8822.2, y = 1625.8, z = 19.8 },
+      -- Seven officers with their men, one lot after another, then he. Whichever lot is met calls
+      -- the next when it is dead, or after two minutes: Lieutenant General Andorov (15471) need not be
+      -- spoken to. His Thundercrash takes half of everyone's health, and all anger is forgotten.
+      -- He comes by himself after the last lot. Held where the lots are met: 45 yards farther west
+      -- two Qiraji Gladiators came into it, 50,000 health each (24 Dec 14:42).
+      { boss = 15341, name = "General Rajaxx", comes = true, thrift = 0.4, clear = 105, own = 8,
+        lots = { [15391] = true, [15392] = true, [15389] = true, [15390] = true, [15386] = true, [15388] = true, [15385] = true },
+        stand = { x = -8982.0, y = 1554.0, z = 22.5 }, wait = { x = -8962.0, y = 1554.0, z = 22.5 }, x = -9129.7, y = 1602.5, z = 26.5 },
+      -- Drinks our mana from nothing; when his is full, he bursts. Stone every 90 seconds, with three
+      -- Mana Fiends: they dead, he wakes. Mana Burn and Drain Mana hold it down.
+      { boss = 15340, name = "Moam", still = true, ruins = "mana", x = -8845.5, y = 2260.1, z = 21.5 },
+      -- Runs after one of us, faster and faster. An egg (15514) broken beside him by us takes 7% of
+      -- his health, until 20%: then his shell is off and he is fought like any other.
+      { boss = 15370, name = "Buru the Gorger", still = true, ruins = "eggs", x = -9236.0, y = 1234.1, z = -63.7 },
       -- In the air until 70%: only bows and spells reach. Then all anger is forgotten.
       { boss = 15369, name = "Ayamiss the Hunter", x = -9719.6, y = 1514.8, z = 27.6 },
       -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
-      -- wears off. NOT BUILT: the crystals.
-      { boss = 15339, name = "Ossirian the Unscarred", x = -9502.8, y = 2042.7, z = 105.3 },
+      -- wears off. One of the runners uses them, his tank leads him from one to the next.
+      { boss = 15339, name = "Ossirian the Unscarred", still = true, ruins = "crystals", runners = { "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },
+        stand = { x = -9407.7, y = 1960.2, z = 85.6 }, wait = { x = -9388.4, y = 1940.2, z = 85.6 }, x = -9502.8, y = 2042.7, z = 105.3 },
     },
   },
 }
