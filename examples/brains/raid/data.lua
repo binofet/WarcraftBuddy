@@ -314,7 +314,13 @@ M.instances = {
       -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two
       -- are back after a minute. One is fetched and killed among us in time (raid/blood.lua).
       { boss = 14834, name = "Hakkar", blood = { every = 90, son = 11357, cloud = 14989, aura = 24321, fetchers = { "malbel", "paxsyn" },
-          posts = { { x = -11740.1, y = -1587.8, z = 40.8 }, { x = -11836.1, y = -1597.4, z = 40.8 } } }, x = -11787.4, y = -1649.3, z = 54.1 },
+          -- Only the eastern one: the raid comes up that way and clears it. (The other: -11836 -1597 40.8.)
+          posts = { { x = -11740.1, y = -1587.8, z = 40.8 } } },
+        -- Below 52 he goes home whole: held on his platform, flat for 36 yards about him (53 to 55), and never led down the ramps.
+        -- The pack at the head of the western ramp walks across his platform: it came into the fight at
+        -- 80 seconds and killed two tanks (24 Dec 11:58). Along the southern edge to it, before him.
+        clear = 60, own = 14, sweep = { x = -11812.0, y = -1688.0, z = 53.2 },
+        stand = { x = -11781.0, y = -1667.0, z = 53.1 }, wait = { x = -11774.0, y = -1683.0, z = 53.0 }, x = -11787.4, y = -1649.3, z = 54.1 },
     },
   },
   aq = {

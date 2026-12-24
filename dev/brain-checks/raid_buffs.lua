@@ -81,6 +81,29 @@ do
   step(100, 300)
   expect(walks > 0 and walks <= 11, "ten seconds at most", walks)
 end
+-- Without a symbol the plain blessing; it counts as Kings.
+do
+  local camp = include("dungeon/camp")
+  local pressed, holdings = {}, camp.holdings
+  NAMES[5] = "Blessing of Kings"
+  buffs.paladins, on = { "hoxmir" }, { 1, 2 }
+  wb.auras = function() local l = {} for i, id in ipairs(on) do l[i] = { spell = id } end return l end
+  include("raid/allies").list = function() return {} end
+  camp.known = function(n) return n == "Greater Blessing of Kings" and 4 or n == "Blessing of Kings" and 5 or nil end
+  camp.press = function(_, n) pressed[n] = (pressed[n] or 0) + 1 return true end
+  local function with(symbols)
+    camp.holdings = function() return symbols > 0 and { { entry = 21177, count = symbols, guid = "s" } } or {} end
+    memory, pressed = {}, {}
+    for tick = 1, 8 do buffs.run(look(tick, 2)) end
+  end
+  with(3)
+  expect(pressed["Greater Blessing of Kings"] and not pressed["Blessing of Kings"], "with symbols the greater one")
+  with(0)
+  expect(pressed["Blessing of Kings"] and not pressed["Greater Blessing of Kings"], "without, the plain one")
+  on = { 1, 2, 5 }
+  expect(buffs.lacking(look(9, 2)) == 0, "and that is Kings too", buffs.lacking(look(9, 2)))
+  camp.holdings = holdings
+end
 -- A mage makes a mana stone when there is none, and uses it in a fight.
 do
   local camp = include("dungeon/camp")

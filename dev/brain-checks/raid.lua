@@ -2856,6 +2856,22 @@ do
   expect(scene(81, 100, false, 213000) == 1, "home: told", scene(101, 101, false, 213000))
   expect(scene(102, 200, false, 213000) == 1, "and once")
 end
+-- Never seen in the fight (a load, a hold): he stands there whole, and it is said all the same, once.
+start("Maldan", 1, { "Defensive Stance" })
+on_input("raid first")
+do
+  local him = foe(1, nil, 300000, 14834)
+  him.name, him.in_combat = "Hakkar", false
+  local function told()
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "boss home: Hakkar", 1, true) then n = n + 1 end end
+    return n
+  end
+  for tick = 1, 40 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, units = { him } })) end
+  expect(told() == 0, "alive, nothing is said of a boss at home", told())
+  for tick = 41, 120 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, dead = true, health = 0, units = { him } })) end
+  expect(told() == 1, "dead, he is told to be home, once", told())
+end
 -- A door that lets nobody in, and an invitation turned down: both are said, and why.
 do
   local function heard(what) local n = 0 for _, l in ipairs(said) do if string.find(l, what, 1, true) then n = n + 1 end end return n end
@@ -3190,9 +3206,9 @@ do
   left, n = blood.due(4 * 100 + 100, 100, b)
   expect(left == 80 and n == 2, "and after it the second is next", left)
   local him, son = foe(1, "m1", 700000, 14834), foe(2, "m2", 15260, 11357)
-  expect(#blood.order({ him, son }, b, 40) == 1 and blood.order({ him, son }, b, 40)[1] == him, "forty seconds before, the son is left")
+  expect(#blood.order({ him, son }, b, 60) == 1 and blood.order({ him, son }, b, 60)[1] == him, "sixty seconds before, the son is left")
   expect(blood.order({ him, son }, b, 15)[1] == son, "fifteen before, it goes first")
-  expect(blood.order({ son }, b, 40)[1] == son, "alone it is fought")
+  expect(blood.order({ son }, b, 60)[1] == son, "alone it is fought")
   him.x, him.y, him.z = 1000, -900, -180
   local went, how = nil, nil
   how = { me = "malbel", go = function(p) went = p end, stand = function() end, say = function() end, alive = function() return true end }
@@ -3202,22 +3218,43 @@ do
     for k, v in pairs(more or {}) do o[k] = v end
     return blood.run(o, foes, him, b, 100, how)
   end
+  local posts = b.posts
+  b.posts = { { x = 1080, y = -900, z = -180 } }
   local turn = b.fetchers[2] == "malbel" and 0 or 90      -- the first is the second one's
-  expect(not at(turn + 30, 1000, -900, { him }), "a minute before nobody goes")
-  expect(at(turn + 50, 1000, -900, { him }) and went and (went.x == b.posts[1].x or went.x == b.posts[2].x), "forty before, one goes for it", went and went.x)
+  expect(not at(turn + 5, 1000, -900, { him }), "eighty-five before nobody goes")
+  expect(at(turn + 50, 1000, -900, { him }) and went and went.x == b.posts[1].x, "forty before, one goes for it", went and went.x)
   local kept = memory.fetch
   how.me = "paxsyn"
   expect(not at(turn + 51, 1000, -900, { him }), "the other stays")
   how.me, memory.fetch = "malbel", kept
-  son.distance, son.target = 25, nil
+  son.distance, son.target, son.x = 25, nil, 1092
   local all = { him, son }
   local o = look(100 + (turn + 55) * 4, 3, { x = 1070, y = -900, z = -180, units = all })
   did = {}
   expect(blood.run(o, { him }, him, b, 100, how) and #did > 0 and did[#did].what ~= "move", "one in reach is shot at", #did)
+  -- Not one on the floor below, nor one with others beside it.
+  local z = son.z
+  son.z, did = -200, {}
+  went = nil
+  expect(blood.run(o, { him }, him, b, 100, how) and #did == 0 and went and went.x == 1080, "one on the floor below is left: on to the place", went and went.x)
+  son.z, went = z, nil
+  local beside = foe(3, nil, 40000, 11359)
+  beside.x, beside.y, beside.z = son.x + 4, son.y, son.z
+  o.units = { him, son, beside }
+  expect(blood.run(o, { him }, him, b, 100, how) and #did == 0, "nor one with company", #did)
+  o.units = all
   son.target = "0000000000000001"
   expect(at(turn + 58, 1070, -900, all) and went == him, "and led back to him")
   son.target, son.dead = "m2", false
-  at(turn + 60, 1005, -900, all)
+  -- A corpse from the try before, in sight on the way: no cloud, on to the place.
+  local other = foe(6, nil, 15260, 11357)
+  other.x, other.y, other.z, other.dead, other.distance = 1040, -900, -180, true, 20
+  memory.son_up = { guid = other.guid, tick = 40, met = 60 }
+  how.me = b.fetchers[turn == 0 and 2 or 1]
+  memory.fetch, went = nil, nil
+  o = look(100 + (turn + 52) * 4, 3, { x = 1020, y = -900, z = -180, units = { him, other } })
+  expect(blood.run(o, { him }, him, b, 100, how) and went and went.x == 1080, "a corpse from before is no cloud", went and went.x)
+  at(turn + 76, 1005, -900, all)
   son.dead, son.x, son.y = true, 1010, -900
   went = nil
   o = look(100 + (turn + 78) * 4, 3, { x = 1000, y = -900, z = -180, units = all })
@@ -3226,5 +3263,109 @@ do
   expect(not blood.run(o, { him }, him, b, 100, how), "with the poison on us we fight on")
   auras["0000000000000001"], how.holds = nil, true
   expect(not blood.run(o, { him }, him, b, 100, how), "his tank stays with him")
+  b.posts = posts
+end
+
+-- A place near by with a long way to it is on another floor: to the leader instead, or nowhere.
+do
+  local function walk(long, more)
+    start("Vensyn", 8, { "Frostbolt" })
+    include("data")
+    local asked = {}
+    wb.path = function(x, y)
+      local key = math.floor(x) .. " " .. math.floor(y)
+      if asked.last ~= key then asked.last = key return nil, "planning" end
+      asked.last = nil
+      return { length = (x == 1020 and y == -900) and long.leader or long.place, points = {} }
+    end
+    for tick = 1, 60 do
+      memory.now = tick / 4
+      on_message("maldan", "rs walk 409 1020 -900 -180 none 1020 -900 -180 1020 -900 -180 m1 none")
+      decide(look(tick, 8, more))
+    end
+    local at
+    for _, d in ipairs(did) do if d.what == "move" then at = d end end
+    return at
+  end
+  local at = walk({ place = 25, leader = 22 })
+  expect(at and at[1] ~= 1020, "a fair way: to our own place", at and at[1])
+  at = walk({ place = 480, leader = 22 })
+  expect(at and at[1] == 1020 and at[2] == -900, "a long way round: to the leader himself", at and at[1])
+  expect(string.find(table.concat(said, "\n"), "480 to walk", 1, true), "and it is said")
+  expect(not walk({ place = 480, leader = 480 }), "both a long way: we stand")
+end
+
+-- Two lie dead far behind while a boss is in reach: back to them, no pull; stood by until up; then on to him.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at = #D.instances.zg.stops
+  local stop = D.instances.zg.stops[at]
+  on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local down = { malmir = true, garmir = true }
+  local function scene(from, to, dx)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do
+        local lies = down[m.name]
+        on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 %d 0 g%s 90", stop.x + (lies and 200 or dx), stop.y, stop.z, lies and 1 or 0, m.name))
+      end
+      local him = foe(9, nil, 700000, stop.boss)
+      him.x, him.y, him.z, him.distance = stop.x, stop.y, stop.z, dx
+      decide(look(tick, 1, { map = 309, x = stop.x + dx, y = stop.y, z = stop.z, units = dx < 100 and { him } or {} }))
+    end
+    local last
+    for _, d in ipairs(did) do if d.what == "move" then last = d end end
+    return last, table.concat(said, "|")
+  end
+  local last, all = scene(1, 60, 40)
+  expect(memory.begun and memory.phase == "walk" and last and math.abs(last[1] - stop.x - 200) < 1, "two dead far behind: back to them", tostring(memory.phase) .. " " .. tostring(last and last[1]))
+  expect(not string.find(all, "pulling", 1, true), "and the boss in reach is left alone", all)
+  last, all = scene(61, 300, 190)
+  expect(memory.phase == "ready" and not last, "there we stand by them", memory.phase)
+  down = {}
+  last, all = scene(301, 330, 190)
+  expect(memory.phase == "walk" and last and last[1] < stop.x + 100, "up again: on to him", tostring(memory.phase) .. " " .. tostring(last and last[1]))
+  -- He has a last round before him: along the edge, and only then he.
+  last = scene(331, 520, 40)
+  expect(last and math.abs(last[1] - stop.sweep.x) < 1 and not string.find(table.concat(said, "|"), "pulling", 1, true), "first the round to where the pack comes from", last and last[1])
+  memory.cleared = stop.boss
+  scene(521, 600, 40)
+  expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "then he is pulled", table.concat(said, "|"))
+end
+-- He takes the leader's mind: for some seconds no foe is seen, and the fight goes on. Whole again: over.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at = #D.instances.zg.stops
+  local stop = D.instances.zg.stops[at]
+  on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local function scene(from, to, target, shown, health, dx)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x, stop.y, stop.z, m.name)) end
+      local him = foe(9, target, 700000, stop.boss)
+      him.x, him.y, him.z, him.health = stop.x, stop.y, stop.z, health or 500000
+      decide(look(tick, 1, { map = 309, x = stop.x + (dx or 4), y = stop.y, z = stop.z, in_combat = target ~= nil, units = shown and { him } or {} }))
+    end
+    return string.find(table.concat(said, "|"), "over seconds", 1, true) ~= nil
+  end
+  scene(1, 60, nil, false, nil, 90)
+  expect(memory.begun, "begun")
+  expect(not scene(61, 80, "0000000000000001", true) and memory.phase == "fight", "he is fought", memory.phase)
+  expect(not scene(81, 116, nil, false) and memory.phase == "fight", "nine seconds of nobody: still the fight", memory.phase)
+  expect(not scene(117, 130, "0000000000000001", true) and memory.phase == "fight", "and on")
+  expect(scene(131, 145, nil, true, 700000), "home and whole: over", memory.phase)
 end
 if bad > 0 then error("failed: " .. bad) end
