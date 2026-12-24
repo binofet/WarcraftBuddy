@@ -1323,6 +1323,26 @@ function M.decide(obs, side)
 end
 
 M.flee = flee      -- for the brain checks
+
+-- The nearest guard known: in sight now, or seen before on this map (the
+-- memory flee keeps). { x, y, z, distance, guid (in sight only) } or nil.
+-- For errands.rest too (Muradin's "rest by a guard", after #356's window).
+function M.nearest_guard(obs)
+  local best
+  for _, u in ipairs(obs.units) do
+    if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and u.distance and
+       (not best or u.distance < best.distance) then
+      best = { x = u.x, y = u.y, z = u.z, distance = u.distance, guid = u.guid }
+    end
+  end
+  for _, g in pairs(memory.life and memory.life.guards or {}) do
+    if g.map == obs.map then
+      local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
+      if not best or d < best.distance then best = { x = g.x, y = g.y, z = g.z, distance = d } end
+    end
+  end
+  return best
+end
 M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
 M.settle = settle
 M.shun = shun      -- for dev/brain-checks/flee.lua
