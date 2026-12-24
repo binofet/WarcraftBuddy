@@ -200,7 +200,10 @@ M.worth = worth
 -- take off the better of the two. Where both pieces' stats are known, what they
 -- are worth to us decides instead of the level, and a ring or trinket goes in
 -- the place of the worse one: the slot is then the second value.
-function M.upgrade(obs, item)
+-- plain: the piece is white (M.gear_up has checked the class wears its kind).
+-- Then every worn piece holds its place, and one green or better is taken
+-- off only where both are scored and the white is worth more by the score.
+function M.upgrade(obs, item, plain)
   local slots = SLOTS[item.inventory_type or 0]
   -- Not wearable, or a bag already in its slot. The backpack (slots 23 up)
   -- also reports bag 255, so the slot has to be looked at as well.
@@ -209,7 +212,7 @@ function M.upgrade(obs, item)
   for _, other in ipairs(obs.items) do
     if other.worn then
       -- White and grey starting gear does not hold a slot against a green.
-      if other.quality >= 2 then taken[other.slot] = other end
+      if other.quality >= 2 or plain then taken[other.slot] = other end
       if other.slot == 15 and other.inventory_type == 17 then two_hander = true end
     end
   end
@@ -234,11 +237,14 @@ function M.upgrade(obs, item)
   if item.inventory_type == 17 and taken[16] then return false end
   local old_worth = worth(obs, worn.entry)
   if new_worth and old_worth then return new_worth > old_worth * 1.03 end
+  if plain and (worn.quality or 0) >= 2 then return false end
   local new, old = item_level(item.entry), item_level(worn.entry)
   return new ~= nil and old ~= nil and new > old
 end
 
--- Puts on what M.upgrade says, green or better, one piece a call. A piece that
+-- Puts on what M.upgrade says, green or better, one piece a call; a white
+-- one too where the class wears its kind (M.fits), unless a policy asked for
+-- a least quality (raid/raid.lua). A piece that
 -- stays in the bags was refused: it is tried again after a minute, then four
 -- minutes, then sixteen, and so on.
 local function gear_up(obs, least)
@@ -247,7 +253,10 @@ local function gear_up(obs, least)
   memory.tried, memory.tries = memory.tried or {}, memory.tries or {}
   for _, item in ipairs(holdings(obs)) do
     local better, slot = false, nil
-    if not item.worn and (item.quality or 0) >= (least or 2) then better, slot = M.upgrade(obs, item) end
+    if not item.worn and (item.quality or 0) >= (least or 2) then better, slot = M.upgrade(obs, item)
+    elseif not item.worn and not least and item.quality == 1 and M.fits(obs, wb.item(item.entry)) then
+      better, slot = M.upgrade(obs, item, true)
+    end
     if better then
       local at, tries = memory.tried[item.guid], memory.tries[item.guid] or 0
       if not at or obs.tick - at > 60 * 4 ^ math.min(tries, 6) or obs.tick < at then
@@ -283,14 +292,13 @@ local function heaviest(obs)
   return best
 end
 
-local function wants(obs, entry)
-  local facts = wb.item(entry)
-  if not facts or not facts.inventory_type then return nil end        -- not described yet
+-- Whether the class wears a piece of this kind, by its facts (wb.item): our
+-- level, the class's heaviest armour, and only a weapon of a kind we already
+-- hold, so a rogue's or hunter's weapon never gives way to one it cannot use.
+function M.fits(obs, facts)
+  if not facts or not facts.inventory_type then return false end
   if (facts.required_level or 0) > obs.level or (facts.inventory_type or 0) == 0 then return false end
   if not class_bit(facts, obs.class) then return false end
-  -- An epic that names nothing we use (a trinket's own spell): not for an empty place alone.
-  if (facts.quality or 0) >= 4 and facts.stats and facts.classes and facts.classes % 2048 == 2047 and
-     facts.class == 4 and (memory.job or JOB[obs.class]) and not worth(obs, entry) then return false end
   if facts.class == 4 then
     local from = ARMOR[facts.subclass] and ARMOR[facts.subclass][obs.class]
     if facts.subclass == 0 then from = 1 end                           -- rings, necks, trinkets, cloaks
@@ -310,6 +318,16 @@ local function wants(obs, entry)
   else
     return false
   end
+  return true
+end
+
+local function wants(obs, entry)
+  local facts = wb.item(entry)
+  if not facts or not facts.inventory_type then return nil end        -- not described yet
+  -- An epic that names nothing we use (a trinket's own spell): not for an empty place alone.
+  if (facts.quality or 0) >= 4 and facts.stats and facts.classes and facts.classes % 2048 == 2047 and
+     facts.class == 4 and (memory.job or JOB[obs.class]) and not worth(obs, entry) then return false end
+  if not M.fits(obs, facts) then return false end
   return M.upgrade(obs, { entry = entry, inventory_type = facts.inventory_type, quality = facts.quality })
 end
 
