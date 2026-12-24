@@ -6,6 +6,7 @@ local M = {}
 
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 local NOW = { off_gcd = true }
+local ANY_FACING = { off_gcd = true, any_facing = true }   -- Taunt: the server takes it at any facing
 -- Attacks that wait for the next swing are never answered before it lands,
 -- so like Auto Shot they must not hold the other buttons back.
 local NEXT_SWING = { off_gcd = true, repeating = true }
@@ -175,7 +176,7 @@ local function tank(c, e)
   local demo = c.aura(e, "Demoralizing Shout") == nil and e.distance <= 10
   return (c.hp < 0.3 and c.cast("Last Stand", nil, NOW))
       or (c.hp < 0.2 and c.cast("Shield Wall", nil, NOW))
-      or (away and c.cast("Taunt", away, NOW))
+      or (away and c.cast("Taunt", away, ANY_FACING))
       or (close_astray >= 2 and c.cast("Challenging Shout"))
       or (close_astray >= 1 and near >= 2 and c.cast("Thunder Clap"))
       or (close_astray >= 1 and demo and c.cast("Demoralizing Shout"))
