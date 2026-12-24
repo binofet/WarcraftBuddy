@@ -1449,6 +1449,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     probe_.ready = false;   // Asked again, it is planned again from where we stand then.
     return ok;
   };
+  caster_.data_cooldown_ms = [this](uint32_t spell) -> uint32_t {
+    SpellInfo info;
+    return spells_ && spells_->find(spell, &info) ? info.cooldown_ms : 0;
+  };
   caster_.stance = [this](uint64_t unit, float* facing, float* angle, float* yards) {
     const Entity* it = world_.find(unit);
     if (!it || !it->has_position || !mover_.placed() || unit == self_.guid) return;
