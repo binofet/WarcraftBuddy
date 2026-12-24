@@ -642,7 +642,10 @@ local function flee(obs, side)
       end
     end
     local before = memory.pressed_at
-    if class.escape(obs, chaser, { rooted = obs.rooted or false, dazed = dazed, slowed = slowed, foes = n }) then
+    -- Nobody on us (a snare outlasting its caster): nothing to break from, and
+    -- the class files read the chaser (9 errors in hunter, paladin, rogue and
+    -- warrior after 17:47, "attempt to index local 'chaser'": Tirion, 23 Dec).
+    if chaser and class.escape(obs, chaser, { rooted = obs.rooted or false, dazed = dazed, slowed = slowed, foes = n }) then
       local spell = memory.pressed_at == obs.tick and before ~= obs.tick and memory.pressed_spell
       -- Logged once a spell a flight: ten quiet seconds start a new one.
       if not s.broke or obs.tick - s.broke.at > 40 or obs.tick < s.broke.at then s.broke = { spells = {} } end

@@ -181,6 +181,11 @@ do
   local full = obs_with({ foe(1) }) full.run_speed = 7
   flee(full, side)
   expect(#escapes == 0, "at full speed, not rooted: no escape asked", #escapes)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  local alone = obs_with({}) alone.run_speed = 4
+  flee(alone, side)
+  expect(#escapes == 0, "slowed with nobody on us: no escape asked (no chaser to give)", #escapes)
 end
 -- A creature on us counts: chaser and foes, and the kind in the line.
 do
