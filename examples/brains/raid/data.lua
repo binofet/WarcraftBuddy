@@ -67,7 +67,7 @@ M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 -- heal each other. And who breaks one: spell, from how far.
 M.broken = { ["Dark Mending"] = true, ["Flamestrike"] = true }
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
-             [8] = { { "Counterspell", 29 } } }
+             [8] = { { "Counterspell", 29 } }, [2] = { { "Hammer of Justice", 9 } } }
 
 -- Held by a tank and let be while their master lives (Core Rager).
 -- `aside`: how far from where their master is fought they are held.

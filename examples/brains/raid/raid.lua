@@ -411,7 +411,17 @@ local function kill_order(foes)
   end
   local first = {}
   for _, u in ipairs(foes) do if data.first[u.entry] then first[#first + 1] = u end end
-  if #first > 0 then foes = first end
+  if #first > 0 then foes = first
+  else                                                   -- those who come back in half a minute: last
+    for _, s in ipairs(here.stops) do
+      local small = s.march and s.march.small
+      if small then
+        local big = {}
+        for _, u in ipairs(foes) do if not small[u.entry] then big[#big + 1] = u end end
+        if #big > 0 then foes = big end
+      end
+    end
+  end
   local now = find(foes, memory.target)
   local most
   for _, u in ipairs(foes) do
@@ -1353,7 +1363,24 @@ local function uncurse(obs, foes)
 end
 
 -- A cast that must not end (data.broken) is broken by whoever is in reach, one
--- after another a quarter of a second apart: a break that misses has a next.
+-- after another half a second apart: a break that misses has a next. Who is
+-- first changes with every tenth of the caster's health, which all see alike:
+-- five spent theirs on one cast, and the next one burned everybody (19:17).
+local function break_turn(obs, u)
+  local mine, n = 0, 1
+  for _, m in ipairs(allies.list(obs, 60)) do
+    local ways = not m.dead and m.x and m.guid ~= obs.guid and data.breaks[m.class or 0]
+    if ways then
+      local reach = 0
+      for _, w in ipairs(ways) do reach = math.max(reach, w[2]) end
+      if u.x and (m.x - u.x) ^ 2 + (m.y - u.y) ^ 2 <= reach ^ 2 then
+        n = n + 1
+        if m.guid < obs.guid then mine = mine + 1 end
+      end
+    end
+  end
+  return (mine + math.floor(u.health / math.max(u.max_health, 1) * 10) * 3) % n
+end
 local function break_cast(obs, foes)
   local ways = data.breaks[obs.class]
   if not ways then return false end
@@ -1363,7 +1390,7 @@ local function break_cast(obs, foes)
       local c = memory.breaking
       if not c or c.guid ~= u.guid or obs.tick < c.seen or obs.tick - c.seen > 2 then c = { guid = u.guid, at = obs.tick } memory.breaking = c end
       c.seen = obs.tick
-      if obs.tick - c.at >= place_in(data.members, me) % 5 then
+      if obs.tick - c.at >= math.min(break_turn(obs, u) * 2, 6) then
         for _, w in ipairs(ways) do
           if u.distance <= w[2] and camp.known(w[1]) and (wb.cooldown(camp.known(w[1])) or 0) == 0 then
             if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end

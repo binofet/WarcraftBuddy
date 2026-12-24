@@ -1369,6 +1369,33 @@ do
   end
   scene("Hoxsyn", 4, { "Sinister Strike", "Kick" })
   expect(done("cast", "Kick") and done("cast", "Kick")[2] == "hatcher", "his Flamestrike is broken")
+  -- In turns: with others in reach not everybody at once.
+  local A, now = include("raid/allies"), {}
+  local list = A.list
+  for _, before in ipairs({ 0, 1, 2 }) do
+    follower("Hoxsyn", 4, { "Sinister Strike", "Kick" })
+    memory.instance = "bwl"
+    local spell = wb.spell
+    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" end return t end
+    include("raid/allies").list = function()
+      local l = {}
+      for i = 1, 2 do l[i] = { guid = (i <= before and "0000000000000000" or "z") .. i, name = "x" .. i, class = 4, x = -7650, y = -1000, z = 440, distance = 3, health = 100, max_health = 100 } end
+      return l
+    end
+    local first
+    for tick = 1, 40 do
+      memory.now, did = tick / 4, {}
+      on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 m1 none")
+      local h = foe(9, "m1", 60000, 12468)
+      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, tick > 20 and 22275 or 0
+      decide(look(tick, 4, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { h } }))
+      if done("cast", "Kick") and not first then first = tick end
+    end
+    now[#now + 1] = first or -1
+    wb.spell = spell
+  end
+  include("raid/allies").list = list
+  expect(now[1] > 0 and now[2] > 0 and now[3] > 0 and now[1] ~= now[2] and now[2] ~= now[3], "one after another", table.concat(now, " "))
   scene("Ventok", 8, { "Frostbolt" }, true, -7630)
   expect(done("move"), "out of the fire, though a whelp is at us and no boss is here")
   start("Maldan", 1, {})
