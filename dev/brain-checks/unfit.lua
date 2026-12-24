@@ -167,7 +167,7 @@ end
 --     above Gnomeregan's door): the stall line names the door as its goal.
 do
   base("Ragdan", { items = function() return {} end, move_to = function() return true end,
-                   path = function() return { points = { { 0, 0, 0 } }, length = 0, partial = true } end })
+                   path = function(x, y, z) return { points = { { x, y, z } }, length = 140, partial = false } end })
   on_input("instance sfk")
   memory.run = { n = 3, at = 0, last_fight = 0, pulls = 20, kills = 30, down = {} }
   memory.stop, memory.phase = 1, "walk"
