@@ -821,6 +821,26 @@ local function flee(obs, side)
   if planned then ok = true end
   -- A guard seen before with no way to it: that spot closed for an hour, and
   -- the refuge asked at once, not a fight here.
+  -- First the nearest walkable point within 25 yd of it (wb.walkable, where the
+  -- binary has it): the guard stood on a ledge or in a building, and the spot
+  -- kept is off the mesh (Tirion, 22:35-23:15: closed spots all in Tarren
+  -- Mill and Refuge Pointe). Kept there for the next run, said.
+  if not ok and to.key and to.refuge and wb.walkable and not (type(why) == "string" and string.find(why, "server is moving us", 1, true)) then
+    local x, y, z = wb.walkable(to.x, to.y, to.z, 25)
+    if x and y and (math.abs(x - to.x) > 0.5 or math.abs(y - to.y) > 0.5 or math.abs((z or to.z) - to.z) > 0.5) then
+      local ok2, why2 = wb.move_to(x, y, z)
+      local planned2 = ok2 == true and why2 == 2 or not ok2 and planning(why2)
+      if ok2 or planned2 then
+        wb.log(string.format("the guard seen at %.0f %.0f is off the walkable ground: to %.0f %.0f %.0f, %.0f yd aside", to.x, to.y, x, y, z or to.z,
+          math.sqrt((x - to.x) ^ 2 + (y - to.y) ^ 2)))
+        local g = s.guards and s.guards[to.key]
+        if type(g) == "table" then g.x, g.y, g.z = x, y, z or g.z end
+        s.guards_dirty = true
+        to = { x = x, y = y, z = z, map = to.map, name = to.name, distance = to.distance }
+        ok, why, planned = true, why2, planned2
+      end
+    end
+  end
   if not ok and to.key and to.refuge and not (type(why) == "string" and string.find(why, "server is moving us", 1, true)) then
     s.guards_noway = type(s.guards_noway) == "table" and s.guards_noway or {}
     s.guards_noway[to.key] = obs.tick + 14400

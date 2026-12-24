@@ -16,6 +16,7 @@ local travel = include("travel")
 local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local trades = include("trades")
+local order = include("training_order")  -- what to buy first, and the money kept back
 local M = {}
 
 -- The server shows the trainer flag only on a trainer who will teach us;
@@ -73,6 +74,24 @@ end
 
 -- "food", "drink" or nil, from what using the item does.
 local eats = {}
+-- What one of a food or drink restores per tick (its aura's points), or nil.
+local function restores(entry)
+  local f = wb.item(entry)
+  local s = f and f.use_spell and wb.spell(f.use_spell)
+  if not s then return nil end
+  for i = 1, 3 do
+    local a = s.auras and s.auras[i]
+    if (a == 84 or a == 85) and s.points and (s.points[i] or 0) > 0 then return s.points[i] end
+  end
+end
+
+-- Food held between towns.
+local FOOD_HELD = 6
+-- Health and mana below which a rest eats or drinks. Eating only below 60%
+-- and drinking below 50% made aw's rests longer (15% to 25% of the time,
+-- 23 Dec): held until resting by the inn (#356) shows it safe.
+local REST_EAT_BELOW, REST_DRINK_BELOW = 0.95, 0.9
+
 local function provision(entry)
   local known = eats[entry]
   if known ~= nil then return known or nil end
@@ -324,7 +343,7 @@ end
 
 -- Of what a vendor has, the best this character can use of each kind.
 local function take_stock(obs, npc, list)
-  local sub, s, unknown, arms, cheap = ammunition(obs), {}, false, {}, {}
+  local sub, s, unknown, arms, cheap, tiers = ammunition(obs), {}, false, {}, {}, {}
   for _, item in ipairs(list.items) do
     local f = wb.item(item.entry)
     if not f or not f.sell_price then unknown = true end
@@ -341,10 +360,15 @@ local function take_stock(obs, npc, list)
         local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name, stack = item.stack or 1 }
         if better then s[kind] = this end
         if not cheap[kind] or this.price < cheap[kind].price then cheap[kind] = this end
+        if kind == "food" or kind == "drink" then
+          tiers[kind] = tiers[kind] or {}
+          table.insert(tiers[kind], this)
+        end
       end
     end
   end
-  npc.stock, npc.arms, npc.cheap = s, arms, cheap
+  for _, list in pairs(tiers) do table.sort(list, function(a, b) return a.level > b.level end) end
+  npc.stock, npc.arms, npc.cheap, npc.tiers = s, arms, cheap, tiers
   return not unknown
 end
 
@@ -417,6 +441,12 @@ end
 function M.see(obs)
   local m = state()
   m.tick = obs.tick
+  -- When an enemy player was last about: one in sight, or a rally run call
+  -- going on near us. errands.rest walks to the inn only then.
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player and u.hostile and not u.dead then m.players_seen = obs.tick break end
+  end
+  if memory.rally and memory.rally.run then m.players_seen = obs.tick end
   -- Killed on the way to a trader, well short of him: not chosen from afar
   -- again at this level (Dunbel, 16, died twice walking 900 yd to one).
   if (obs.dead or obs.ghost) and m.job and not m.job.fell then
@@ -646,6 +676,45 @@ end
 -- cheapest, if the purse allows. Food and drink may take a third of the purse,
 -- ammunition most of it.
 local SHARE = { ammo = 0.9, bag = 0.7, food = 0.34, drink = 0.34 }
+
+-- How many of a drink to buy, `short` of enough: up to enough in one go, as
+-- the purse allows (one at a time, three buys a visit, left Elnbel with six
+-- and Elnmir with three).
+local function drink_count(obs, item, short)
+  local afford = math.floor(obs.money * 0.5 / math.max(item.price, 1))
+  return math.max(1, math.min(math.ceil(short / (item.stack or 1)), afford, obs.free_slots))
+end
+
+-- Of a vendor's tiers (best first), what to buy within `money`.
+local function tier(obs, list, money)
+  local cheapest
+  for _, it in ipairs(list) do
+    local p = restores(it.entry)
+    it.per = p and p > 0 and it.price / p or nil
+    if it.per and (not cheapest or it.per < cheapest) then cheapest = it.per end
+  end
+  local thin = obs.money < obs.level * obs.level * 5
+  local pick
+  for _, it in ipairs(list) do
+    if it.price <= money then
+      if not cheapest or not it.per then
+        if not pick then pick = it end                               -- facts not here: the best, as before
+      elseif thin then
+        if it.per == cheapest then return it end
+      elseif it.per <= cheapest * 2 then
+        return it
+      end
+    end
+  end
+  if thin then
+    for _, it in ipairs(list) do if it.price <= money and it.per then return it end end
+  end
+  if pick then return pick end
+  -- Never none when something is affordable: no caster without water (Joel).
+  local low
+  for _, it in ipairs(list) do if it.price <= money and (not low or it.price < low.price) then low = it end end
+  return low
+end
 local function offer(obs, npc, kind)
   local m = state()
   -- Drink comes before any reserve (Joel's rule), and food when there is
@@ -653,11 +722,33 @@ local function offer(obs, npc, kind)
   -- a purse of 0, so no trader served it, and rested 70% of twenty minutes.
   local whole = kind == "ammo" or kind == "drink" or (kind == "food" and stock(obs, "food") == 0)
   local money = (whole and obs.money or purse(obs, m)) * SHARE[kind]
+  -- Food and drink by price per point restored: the best tier costs several
+  -- times the cheapest per point (Sweet Nectar 950 c against Refreshing
+  -- Spring Water's 25), and food and water emptied the residents' purses
+  -- (Thrall, 23 Dec). The highest tier within twice the cheapest's price per
+  -- point; the cheapest per point when the purse is under level^2 x 5.
+  local list = (kind == "food" or kind == "drink") and npc.tiers and npc.tiers[kind]
+  if list then
+    local item = tier(obs, list, money)
+    -- No caster without water (Joel): cheaper stock, never smaller. A tier
+    -- the purse cannot buy enough of steps down until one it can.
+    if item and kind == "drink" then
+      local short = select(2, drink_marks(obs)) - stock(obs, "drink")
+      local i = 0
+      for k, it in ipairs(list) do if it == item then i = k end end
+      while short > 0 and drink_count(obs, item, short) * (item.stack or 1) < short and list[i + 1] do
+        i = i + 1
+        if list[i].price <= money then item = list[i] end
+      end
+    end
+    return item
+  end
   for _, item in ipairs({ npc.stock and npc.stock[kind] or false, npc.cheap and npc.cheap[kind] or false }) do
     if item and item.price <= money then return item end
   end
   return nil
 end
+M.offer, M.take_stock, M.drink_count = offer, take_stock, drink_count   -- for dev/brain-checks/upkeep.lua
 
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
@@ -733,39 +824,22 @@ local function give_up(obs, job, why)
   return homeward(obs, job)
 end
 
--- What to spend scarce coppers on first: 0 for what hurts, 1 for what heals or
--- protects, 2 for the rest. By the effects, so it holds for every class.
-local HURTS = { [2] = true, [9] = true, [17] = true, [31] = true, [58] = true, [121] = true }
--- What a class flees with (classes/*.lua, M.escape and the flight): learned
--- like a heal, from money a poor character has. No resident shaman knew
--- Earthbind Totem or Ghost Wolf and no resident mage Blink (0 of 25, 23 Dec):
--- ranked "neither hurts, heals nor guards", they waited for money to spare.
--- dev/brain-checks/escapes.lua keeps this list in step with the class files.
-M.ESCAPES = {
-  ["Cat Form"] = true, ["Travel Form"] = true, ["Dash"] = true,
-  ["Wing Clip"] = true, ["Frost Trap"] = true, ["Concussive Shot"] = true, ["Aspect of the Cheetah"] = true,
-  ["Blink"] = true, ["Frost Nova"] = true,
-  ["Divine Shield"] = true, ["Hammer of Justice"] = true, ["Hand of Freedom"] = true,
-  ["Psychic Scream"] = true, ["Fade"] = true,
-  ["Sprint"] = true, ["Vanish"] = true, ["Gouge"] = true, ["Kidney Shot"] = true, ["Evasion"] = true,
-  ["Earthbind Totem"] = true, ["Frost Shock"] = true, ["Ghost Wolf"] = true,
-  ["Fear"] = true, ["Howl of Terror"] = true, ["Death Coil"] = true,
-  ["Hamstring"] = true, ["Intimidating Shout"] = true, ["Piercing Howl"] = true,
-}
+-- What to buy first and what to keep back: training_order.lua, one rule with
+-- the dungeon parties (Bolvar, #337): the class's escapes first, then its list
+-- (Jaina's and Varian's orders), then by merit (heal or guard, the rest,
+-- damage last), the cheapest first; level^2 copper kept back, five times that
+-- for an unlisted lesson that neither hurts, heals nor guards.
+M.merit = order.merit
 
-local function merit(id)
-  local f = wb.spell(id)
-  if not f then return 2 end
-  local best = M.ESCAPES[f.name or ""] and 1 or 2
-  for i = 1, 3 do
-    local effect, aura = f.effects and f.effects[i], f.auras and f.auras[i]
-    if HURTS[effect] or aura == 3 or aura == 53 then return 0 end
-    if effect == 10 or aura == 8 or aura == 22 or aura == 69 or aura == 99 or aura == 13 then best = 1 end
-  end
-  return best
+-- A totem is cast from its element's totem in the bags: Earthbind is no use
+-- before the Earth Totem from the level-4 quest (Jaina, 23 Dec).
+local NEEDS_ITEM = { ["Earthbind Totem"] = 5175 }
+local function lesson_usable(obs, name)
+  local need = NEEDS_ITEM[name or ""]
+  if not need then return true end
+  for _, it in ipairs(obs.items or {}) do if it.entry == need then return true end end
+  return false
 end
-
-M.merit = merit            -- 0 hurts, 1 heals, guards or gets us away, 2 the rest (Bolvar's dungeon trainer)
 
 local function take_lesson(obs, job, unit)
   local m = state()
@@ -800,28 +874,30 @@ local function take_lesson(obs, job, unit)
     return true
   end
   local owed, next_level, next_cost, open, later, ahead = nil, nil, nil, {}, false, {}
+  local known = {}
+  for _, s in ipairs(list.spells) do if s.state == "known" and s.name then known[s.name] = true end end
+  local function knows(name) return known[name] end
   for _, s in ipairs(list.spells) do
+    if not s.name then local f = wb.spell(s.spell) s.name = f and f.name end
+    local skip = order.skip(obs.class, s.name, knows) or not lesson_usable(obs, s.name)
+    local worthy = order.rank(obs.class, s.name) or order.merit(s.spell) < 2
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
     end
     -- Kept for the next trip: what we may learn now or at a later level. One
     -- still closed at our level waits on something else (an earlier rank).
     if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and
-       not (job.learned and job.learned[s.spell]) and merit(s.spell) < 2 then
+       not (job.learned and job.learned[s.spell]) and worthy and not skip then
       ahead[#ahead + 1] = { spell = s.spell, level = s.level, cost = s.cost }
     end
-    if s.state == "available" and not (job.learned and job.learned[s.spell]) then
+    if s.state == "available" and not (job.learned and job.learned[s.spell]) and not skip then
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
       -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
-      local worth = merit(s.spell)
-      if worth < 2 or s.cost <= obs.money - obs.level * obs.level * 5 then
-        -- Bought in this order: what gets us away, then heals and guards, then
-        -- the rest, damage last (a priest of 19 had bought Smite ranks and
-        -- still had no Psychic Scream).
-        local f = wb.spell(s.spell)
-        local place = (f and M.ESCAPES[f.name or ""]) and 0 or worth == 1 and 1 or worth == 2 and 2 or 3
-        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = worth, place = place }
+      local floor = order.floor(obs.class, s, obs.level)
+      if worthy or s.cost <= obs.money - floor then
+        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = order.merit(s.spell),
+                            key = order.key(obs.class, s, true), floor = floor }
       else
         later = true
       end
@@ -837,13 +913,13 @@ local function take_lesson(obs, job, unit)
     return true
   end
   table.sort(open, function(a, b)
-    if a.place ~= b.place then return a.place < b.place end
+    if a.key ~= b.key then return a.key < b.key end
     if a.cost ~= b.cost then return a.cost < b.cost end
     return a.spell < b.spell
   end)
   -- The first one we cannot pay is saved for, not passed over for a lesser one.
   local s = open[1]
-  if s and s.cost <= obs.money - floor_money(obs) then
+  if s and s.cost <= obs.money - s.floor then
     job.learned = job.learned or {}
     job.learned[s.spell] = true
     wb.log(string.format("learning %s for %d (merit %d)", s.name or s.spell, s.cost, s.merit))
@@ -867,7 +943,7 @@ local function buy(obs, job, npc)
     return true
   end
   local want = { ammo = function() return (shots(obs) or 9999) < 600 end,
-                 food = function() return stock(obs, "food") < 10 end,
+                 food = function() return stock(obs, "food") < FOOD_HELD end,
                  drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < select(2, drink_marks(obs)) end,
                  bag = function() return bag_wanted(obs) end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
@@ -878,14 +954,11 @@ local function buy(obs, job, npc)
       job.bought[kind] = times + 1
       local count = 1
       if kind == "drink" then
-        -- Up to enough in one go, as the purse allows (one at a time, three
-        -- buys a visit, left Elnbel with six and Elnmir with three).
-        local stack = item.stack or 1
-        local short = select(2, drink_marks(obs)) - stock(obs, "drink")
-        local afford = math.floor(obs.money * 0.5 / math.max(item.price, 1))
-        count = math.max(1, math.min(math.ceil(short / stack), afford, obs.free_slots))
+        count = drink_count(obs, item, select(2, drink_marks(obs)) - stock(obs, "drink"))
       end
-      wb.log(string.format("buying %s x%d for %d", item.name, count, item.price * count))
+      local per = restores(item.entry)
+      wb.log(string.format("buying %s x%d for %d%s", item.name, count, item.price * count,
+                           per and string.format(" (%.1f a tick per 10 c)", per * 10 / math.max(item.price, 1)) or ""))
       wb.buy(item.entry, count)
       return true
     end
@@ -1254,6 +1327,9 @@ end
 
 -- ---------------------------------------------------------------- eating and drinking
 
+local INN_NEAR, INN_WALK = 100, 400   -- rest by the inn when it is this near, walk there from this far
+local PLAYERS_FOR = 1200              -- an enemy player seen this long ago (5 min) still counts
+
 local function consuming(obs, wanted)
   for _, a in ipairs(obs.auras) do
     local s = not a.harmful and wb.spell(a.spell)
@@ -1275,6 +1351,42 @@ function M.rest(obs)
     if hp >= 0.8 and mana >= 0.6 then return false end
     r = { since = obs.tick }
     m.resting = r
+  end
+  -- Rest by our inn when it is near and enemy players are about: residents
+  -- killed by players while resting (53 in 17:51-20:15, 23 Dec) all ate where
+  -- the fight ended, none within 100 yd of an inn (Tirion, between Southshore
+  -- and Tarren Mill). Walked to (100-400 yd, two minutes at most) only with an
+  -- enemy player seen in the last five minutes: on aw, with none about, every
+  -- rest walked, 55 walks of 400 yd in two hours (Elnnus every 3-4 minutes).
+  -- The rest's clock starts at the inn. One line per rest says which.
+  if r.inn == nil then
+    r.inn = false
+    local hm, hx, hy, hz
+    if wb.home then hm, hx, hy, hz = wb.home() end
+    local d = hm == obs.map and hx and math.sqrt((obs.x - hx) ^ 2 + (obs.y - hy) ^ 2)
+    local seen = m.players_seen and obs.tick >= m.players_seen and obs.tick - m.players_seen < PLAYERS_FOR and
+                 (obs.tick - m.players_seen) / 4
+    local failed = m.inn_failed and obs.tick >= m.inn_failed and obs.tick - m.inn_failed < 2400
+    if d and d <= INN_NEAR then
+      wb.log("rest: at inn")
+    elseif d and d <= INN_WALK and seen and not failed then
+      r.inn = { map = hm, x = hx, y = hy, z = hz or obs.z, until_tick = obs.tick + 480 }
+      wb.log(string.format("rest: walk %.0f yd (players seen %.0f s ago)", d, seen))
+    elseif seen then
+      wb.log(string.format("rest: here (players seen %.0f s ago; inn %s)", seen,
+                           failed and "not reached lately" or d and string.format("%.0f yd", d) or "not on this map"))
+    else
+      wb.log("rest: here (no players)")
+    end
+  end
+  if r.inn then
+    local how = obs.tick < r.inn.until_tick and travel.to(obs, r.inn, INN_NEAR - 40) or "late"
+    if how == "going" or how == "planning" or how == "bend" then return true end
+    if how ~= "there" then
+      wb.log("resting where we stand: the inn " .. how)
+      m.inn_failed = obs.tick                    -- not tried again for ten minutes
+    end
+    r.inn, r.since = false, obs.tick
   end
   if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
   -- Not within reach of an enemy that could come or cast at us: Westfall's
@@ -1304,7 +1416,9 @@ function M.rest(obs)
   if obs.moving then wb.stop() return true end
   if hp < 0.7 and mana > 0.4 and class.rest(obs) then return true end   -- a healer mends itself
   if obs.casting_spell then return true end
-  for _, want in ipairs({ { "food", 84, hp < 0.95 }, { "drink", 85, mana < 0.9 } }) do
+  local eat = hp < REST_EAT_BELOW or (r.food and hp < 0.95)
+  local drink = mana < REST_DRINK_BELOW or (r.drink and mana < 0.9)
+  for _, want in ipairs({ { "food", 84, eat }, { "drink", 85, drink } }) do
     local kind, aura, wanted = want[1], want[2], want[3]
     if wanted and not consuming(obs, aura) and not (r[kind] and obs.tick - r[kind] < 12) then
       for _, item in ipairs(obs.items) do

@@ -183,6 +183,30 @@ bool NavMap::ground(Vec3* p, float reach) {
   return true;
 }
 
+bool NavMap::nearest(Vec3* p, float radius) {
+  if (!ok() || !ground_query_) return false;
+  std::shared_lock<std::shared_mutex> reading(mesh_lock_, std::try_to_lock);
+  if (!reading) return false;
+  float center[3];
+  to_detour(*p, center);
+  const float extents[3] = {radius, radius, radius};
+  dtPolyRef around[128];
+  int found = 0;
+  ground_query_->queryPolygons(center, extents, filter_, around, &found, 128);
+  float best = 1e9f, at_best[3] = {};
+  for (int i = 0; i < found; ++i) {
+    float at[3];
+    if (dtStatusFailed(ground_query_->closestPointOnPoly(around[i], center, at, nullptr))) continue;
+    float side = std::hypot(at[0] - center[0], at[2] - center[2]), up = std::fabs(at[1] - center[1]);
+    if (side > radius || up > radius) continue;
+    float cost = side + 2.0f * up;   // As in ground(): a floor above or below is a worse answer than a step aside.
+    if (cost < best) best = cost, dtVcopy(at_best, at);
+  }
+  if (best > 1e8f) return false;
+  *p = from_detour(at_best);
+  return true;
+}
+
 namespace {
 // The map's own filter, with ground inside the avoided circles made dearer.
 class AvoidFilter : public dtQueryFilter {

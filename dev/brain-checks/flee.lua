@@ -224,6 +224,27 @@ do
   expect(life.nearest_guard(o) == nil, "nearest_guard skips it too")
   refuse = nil
 end
+-- Off the walkable ground: the nearest walkable point instead, and kept there.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { ["0:-7:0"] = { map = 0, x = -250, y = 0, z = 10 } }
+  refuse = function(x) return x == -250 end
+  wb.walkable = function(x, y, z, r) if x == -250 then return -244, 3, 2 end end
+  flee(obs_with({ foe(1) }), side)
+  expect(has("off the walkable ground: to -244 3 2") and moved[#moved].x == -244 and not has("not asked for an hour"),
+         "the walkable point near it: run to that", moved[#moved] and moved[#moved].x)
+  expect(memory.life.guards["0:-7:0"].x == -244, "kept there for the next run", memory.life.guards["0:-7:0"].x)
+  -- None near: closed for an hour as before.
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { ["0:-7:0"] = { map = 0, x = -250, y = 0, z = 10 } }
+  wb.walkable = function() return nil end
+  flee(obs_with({ foe(1) }), side)
+  expect(has("not asked for an hour") and moved[#moved].x == 900, "no walkable point: closed, the refuge", moved[#moved] and moved[#moved].x)
+  refuse = nil
+end
 -- A creature on us counts: chaser and foes, and the kind in the line.
 do
   local side = { hubs = {} }

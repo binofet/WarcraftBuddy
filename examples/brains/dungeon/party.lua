@@ -92,13 +92,28 @@ local function tank_story(obs, why)
   local r = memory.run
   if type(r) ~= "table" or (type(r.story_at) == "number" and obs.time - r.story_at < 5 and obs.time >= r.story_at) then return end
   r.story_at = obs.time
-  local pressed = {}
+  -- The whole fight, not its last ten seconds (Thrall, dgh SFK 22:48: "pressed
+  -- in 10 s: Sunder" read as one press, where Bloodrage, Thunder Clap,
+  -- Demoralizing Shout and Taunt had all gone earlier in it). Counted by
+  -- spell and target; refused ones listed with their reason.
+  local f = memory.fighting
+  local since = (type(f) == "number" and f <= obs.time and obs.time - f < 180) and f or obs.time - 10
+  local order, n, refused = {}, {}, {}
   for _, k in ipairs(type(r.pressed) == "table" and r.pressed or {}) do
-    if obs.time - k.at <= 10 then
-      pressed[#pressed + 1] = string.format("%s on %s %.1fs ago %s%s", k.name, k.on, obs.time - k.at, tostring(k.stage or "?"),
-                                            (k.reason or 0) ~= 0 and (" r" .. tostring(k.reason)) or "")
+    if k.at >= since then
+      if (k.reason or 0) ~= 0 or k.stage == "failed" then
+        refused[#refused + 1] = string.format("%s on %s r%s", k.name, k.on, tostring(k.reason or "?"))
+      else
+        local key = k.name .. " on " .. tostring(k.on)
+        if not n[key] then order[#order + 1] = key end
+        n[key] = (n[key] or 0) + 1
+      end
     end
   end
+  local pressed = {}
+  for _, name in ipairs(order) do pressed[#pressed + 1] = n[name] > 1 and string.format("%s x%d", name, n[name]) or name end
+  if #refused > 0 then pressed[#pressed + 1] = "refused: " .. table.concat(refused, ", ") end
+  local span = string.format("in the fight's %.0f s", obs.time - since)
   local names = { [obs.guid] = "tank" }
   for _, m in ipairs(obs.party) do names[m.guid] = string.lower(m.name or "?") end
   local on = {}
@@ -109,7 +124,7 @@ local function tank_story(obs, why)
   end
   local rage = obs.power_type == 1 and string.format("rage %d", math.floor((obs.power or 0) / 10)) or
                string.format("power %d/%d", obs.power or 0, obs.max_power or 0)
-  say(obs, string.format("tank story (%s): %s; pressed in 10 s: %s; foes: %s", why, rage,
+  say(obs, string.format("tank story (%s): %s; pressed " .. span .. ": %s; foes: %s", why, rage,
                          #pressed > 0 and table.concat(pressed, ", ") or "nothing", #on > 0 and table.concat(on, ", ") or "none"))
 end
 
@@ -283,8 +298,19 @@ end
 -- `why` names the caller; the first step toward a door is said, once in
 -- twenty seconds a caller (dgh SFK 21:48:03: the leader walked 125 yards
 -- out of the keep and no line said why).
+-- On our way out: the leader leaving or for supplies; a member with word,
+-- sent since we came in, of the leader leaving or on the other side.
+local function going_out(obs)
+  if leading then return memory.phase == "leave" or memory.resupply and true or false end
+  local st = memory.orders
+  if type(st) ~= "table" or type(st.time) ~= "number" or obs.time - st.time > 6 or obs.time < st.time then return false end
+  if type(memory.arrived_time) == "number" and st.time < memory.arrived_time then return false end
+  return st.phase == "leave" or (st.map ~= nil and st.map ~= obs.map)
+end
+
 local function through(obs, door, back, why)
   why = why or "through a door"
+  if here and door == here.exit then memory.out_at = obs.tick end
   local key = why .. string.format(" %.0f %.0f", door.x, door.y)
   -- Said when the caller or door changes, or after twenty seconds with no
   -- walk to a door.
@@ -303,6 +329,39 @@ local function through(obs, door, back, why)
 end
 
 -- ------------------------------------------------------------------ dead
+
+-- The healer's word to release: one dead on another map from ours for four
+-- minutes is one we cannot come to and raise (dgh SFK 22:45-22:50: the
+-- priest sent out by a trigger onto the wall above the door, the tank dead
+-- inside). The leader's word is the same when it lives and the healer
+-- does not.
+local function release_word(obs)
+  if not party then return end
+  local speaker = role_of(obs) == "healer" and raise.can(obs.class)
+  if not speaker and leading then
+    speaker = true
+    for _, h in pairs(memory.heard or {}) do
+      if type(h) == "table" and h.role == "healer" and not h.dead then speaker = false end
+    end
+  end
+  if not speaker then return end
+  local apart = type(memory.apart) == "table" and memory.apart or {}
+  memory.apart = apart
+  for peer, h in pairs(memory.heard or {}) do
+    if type(h) == "table" and h.dead and h.map and h.map ~= obs.map then
+      local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
+      apart[peer] = a
+      if obs.tick < a.since then a.since = obs.tick end
+      if obs.tick - a.since > 960 and not a.told then
+        a.told = true
+        wb.tell(peer, "release")
+        say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
+      end
+    else
+      apart[peer] = nil
+    end
+  end
+end
 
 local function recover(obs)
   if not memory.died then
@@ -340,8 +399,17 @@ local function recover(obs)
       if m.online ~= false and not m.dead and not (h and h.dead) and (unit and raise.can(unit.class) or h and h.role == "healer") then raiser = true end
     end
     if fighting then memory.died.quiet = nil else memory.died.quiet = memory.died.quiet or obs.tick end
-    if raiser and obs.tick - (memory.died.quiet or obs.tick) < 480 and waited < 960 then return end
-    if (not fighting and waited > 12) or waited > 240 then wb.release() end
+    -- Owner's rule: no release while a living raiser can bring us back,
+    -- unless the healer or the leader says so (dgh SFK 2026-12-23 22:50:
+    -- the tank released after two quiet minutes with the priest alive).
+    if raiser and not memory.died.told then
+      if not memory.died.said then
+        memory.died.said = true
+        say(obs, "dead: waiting to be raised, a raiser lives")
+      end
+      return
+    end
+    if (not fighting and waited > 12) or waited > 240 or memory.died.told then wb.release() end
     return
   end
   -- The way to the body ends short (Blackrock Depths, 22:55: the ground maps
@@ -3150,6 +3218,19 @@ function decide(obs)
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
+  -- Come in by the door: the first steps go twelve yards in, clear of the
+  -- way out, unless we are on our way out (dgh SFK 2026-12-23 22:34:55 and
+  -- 22:02:14: the landing lies half a yard outside the exit's trigger, and
+  -- a member's first small step, on any order, took it back out).
+  if here and here.exit and obs.map == here.map and not obs.in_combat and type(memory.arrived) == "number" and
+     obs.tick >= memory.arrived and obs.tick - memory.arrived < 160 and field.gap(obs, here.exit) < 10 and
+     not (type(memory.out_at) == "number" and obs.tick - memory.out_at < 8 and obs.tick >= memory.out_at) and not going_out(obs) then
+    local dx, dy = obs.x - here.exit.x, obs.y - here.exit.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 0.5)
+    local clear = { x = here.exit.x + dx / d * 12, y = here.exit.y + dy / d * 12, z = obs.z }
+    go(obs, clear, "clear of the way out")
+    return
+  end
   -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
   if memory.resting_order then
     if obs.dead or obs.ghost then return end
@@ -3236,6 +3317,7 @@ function decide(obs)
     broadcast(obs)
   end
   if obs.dead or obs.ghost then return recover(obs) end
+  release_word(obs)
   -- Between dying and being a ghost we look alive for a moment: be sure first.
   if memory.died then
     memory.died.alive = (memory.died.alive or 0) + 1
@@ -3268,6 +3350,12 @@ function on_message(peer, text)
   end
   local words = {}
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
+  if words[1] == "release" and party and (peer == party[1] or peer == party.healer or
+     type(memory.heard[peer]) == "table" and memory.heard[peer].role == "healer") then
+    if type(memory.died) == "table" then memory.died.told = peer end
+    wb.log(string.format("DG %.1f told to release by %s", memory.now or 0, peer))
+    return
+  end
   if words[1] == "hi" then
     local before = memory.heard[peer]
     if leading and before and not before.dead and words[4] == "1" and tonumber(words[2]) == here.map then
@@ -3305,6 +3393,21 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- Input "flags <part of a name>": the unit_flags of each unit so named in
+  -- sight, said once (Thrall, 2026-12-23: is the caged Sorcerer Ashcrombe
+  -- attackable? No ctl command prints flags).
+  if type(memory.flags_ask) == "string" then
+    local found = 0
+    for _, u in ipairs(obs.units) do
+      if u.name and string.find(string.lower(u.name), memory.flags_ask, 1, true) then
+        found = found + 1
+        say(obs, string.format("flags: %s (entry %s) unit_flags=0x%x hostile=%s %.0f yards", u.name, tostring(u.entry), tonumber(u.unit_flags) or 0,
+                               tostring(u.hostile), u.distance or -1))
+      end
+    end
+    if found == 0 then say(obs, "flags: no unit named like " .. memory.flags_ask .. " in sight") end
+    memory.flags_ask = nil
+  end
   if obs.in_combat then memory.fought_at = obs.time end
   if party and party.raid then talents.role = role_of(obs) end   -- a raid's tanks and healers fill the trees of their part
   memory.branch = "before following"   -- the steps of follow() name themselves
@@ -3354,6 +3457,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
