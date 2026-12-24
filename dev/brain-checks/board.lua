@@ -24,4 +24,18 @@ quest.round(obs({}), function() return "going" end)      -- the store made
 expect(quest.board_has(obs({ { id = 894, complete = true, objectives = {} } }), 4141) == "reward", "894 done: a hand-in, though offers come first")
 expect(quest.board_has(obs({ { id = 894, complete = false, objectives = {} } }), 4141) == "offer", "894 not done: the offers")
 expect(quest.board_has(obs({}), 4142) == nil, "an object with no quests: nothing")
+-- At such an object with 894 done: opened (as the game does), not greeted;
+-- the server answers a greeting from creatures only (Dunbel, 24 Dec).
+do
+  local used, hello = {}, {}
+  wb.use_object = function(g) used[#used + 1] = g return 1 end
+  wb.quest_hello = function(g) hello[#hello + 1] = g return 1 end
+  wb.dialog = function() return nil end
+  wb.approach = function() return true end
+  local o = obs({ { id = 894, complete = true, objectives = {} } })
+  o.objects = { { guid = "console", entry = 4141, type = 2, distance = 3, x = 3, y = 0, z = 0, name = "Control Console" } }
+  o.presses, o.moving = {}, false
+  quest.talk(o)
+  expect(used[1] == "console" and #hello == 0, "the console is opened, not greeted", tostring(used[1]) .. " / " .. #hello)
+end
 if bad > 0 then error(bad .. " wrong") end
