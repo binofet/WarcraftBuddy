@@ -240,15 +240,20 @@ local function at_npc(p, kind, extra)
   return job
 end
 
+-- The nearest of a list of traders not lately found missing.
+local function trader(obs, s, list)
+  for _, p in ipairs(list or {}) do if not waits(s, obs, "trader " .. p.entry) then return p end end
+end
+
 -- The next errand, or nil. Room first, then tools, training and vials.
 local function choose(obs, s)
   if obs.free_slots < 10 and junk(obs) and not waits(s, obs, "selling") then
-    local p = (wb.services(VENDOR, 0, 1) or {})[1]
+    local p = trader(obs, s, wb.services(VENDOR, 0, 8))
     if p then return at_npc(p, "sell") end
   end
   if skill_of(186) and not waits(s, obs, "a mining pick") then
     if not M.has_pick(obs) and (obs.money or 0) >= 100 then
-      local p = (wb.sellers(PICK, 1) or {})[1]
+      local p = trader(obs, s, wb.sellers(PICK, 4))
       if p then return at_npc(p, "buy", { item = PICK, count = 1, key = "a mining pick" }) end
       later(s, obs, "a mining pick", 60, "no vendor of one on this map")
     end
@@ -263,7 +268,7 @@ local function choose(obs, s)
   for item, n in pairs(blocked) do
     local key = "buying " .. item
     if n >= 5 and not waits(s, obs, key) then
-      local p = (wb.sellers(item, 1) or {})[1]
+      local p = trader(obs, s, wb.sellers(item, 4))
       if p then return at_npc(p, "buy", { item = item, count = math.min(n, 20), key = key }) end
     end
   end
@@ -400,7 +405,8 @@ function M.town(obs, s)
     end
     local how = M.go(obs, s, job.at, 6)
     if how == "going" then return true end
-    later(s, obs, job.kind == "train" and ("trainer " .. job.entry) or job.key or "selling", 60, how == "there" and "nobody there" or "no way there")
+    -- This one is not to be had: another may be, so only it is put off.
+    later(s, obs, (job.kind == "train" and "trainer " or "trader ") .. job.entry, 60, how == "there" and "nobody there" or "no way there")
     s.job = nil
     return false
   end

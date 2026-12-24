@@ -124,6 +124,15 @@ expect(#sold == 1 and sold[1] == "grey", "it is sold", sold[1])
 table.remove(bag, 71)
 for _ = 1, 12 do step({ free_slots = 5, units = { VENDOR } }) end
 expect(#sold == 1 and memory.artisan.job == nil, "and nothing that is not grey", #sold)
+-- A vendor the data has and the town has not: the next one, not an hour's wait.
+bag = { { guid = "grey2", entry = 7, count = 3, quality = 0, sell_price = 5 } }
+memory.artisan.later, memory.artisan.job, memory.travel = {}, nil, nil
+local services = wb.services
+wb.services = function(flag) return flag == 0x40 and {} or { { entry = 13, x = 2, y = 0, z = 0 }, { entry = 12, x = 40, y = 0, z = 0 } } end
+for _ = 1, 45 do step({ free_slots = 5 }) end
+expect(memory.artisan.job and memory.artisan.job.entry == 12, "nobody at the first vendor: off to the second", memory.artisan.job and memory.artisan.job.entry)
+wb.services, memory.artisan.job, memory.artisan.later = services, nil, {}
+
 -- Conjured water is stock for casters who ask: never thrown away.
 bag = {}
 for i = 1, 32 do bag[i] = { guid = "c" .. i, entry = 8079, count = 20, name = NAMES[8079], quality = 1 } end
