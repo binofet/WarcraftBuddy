@@ -223,7 +223,7 @@ M.instances = {
         -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
         -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his
         -- Blast Wave (20 yards all round, 2700 to each: thirty stood in it, 20:00). No taunt takes him; until all are there nobody goes to him.
-        before = { x = -7606.0, y = -1047.0, z = 449.3 }, stand = { x = -7633.0, y = -1037.0, z = 449.5 }, wait = { x = -7611.0, y = -1060.0, z = 449.3 } },
+        before = { x = -7606.0, y = -1047.0, z = 449.3 }, stand = { x = -7606.0, y = -1047.0, z = 449.3 }, wait = { x = -7632.0, y = -1066.0, z = 449.3 } },
     },
   },
 }

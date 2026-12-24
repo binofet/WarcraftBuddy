@@ -428,8 +428,10 @@ local function kill_order(foes)
     for _, u in ipairs(foes) do
       if small_one(u.entry) then small[#small + 1] = u else big[#big + 1] = u only = only and is_boss(u.entry) end
     end
-    -- But four and more of them before a boss: they are at the healers.
-    if #big > 0 and #small > 0 then foes = only and #small >= 8 and small or big end
+    -- But a crowd of them before a boss: they are at the healers. Not for a few:
+    -- at Broodlord all were after whelps, which never cease, and a tenth of what
+    -- the raid can do went into him (22:37). What rains, rains on them anyway.
+    if #big > 0 and #small > 0 then foes = only and #small >= 14 and small or big end
   end
   local now = find(foes, memory.target)
   local most
@@ -712,12 +714,13 @@ local function mend(obs, orders)
   local have = grouped()
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
+  local awake = false
   -- One with no taunt goes from tank to tank: the first five mend whoever has him.
   if HEALER <= 5 then
     for guid, name in pairs(orders and orders.holds or {}) do
       local u = find(obs.units, guid)
       local s = u and is_boss(u.entry)
-      if s and s.before and name ~= "guest" and have[name] then charge = name end
+      if s and s.before and name ~= "guest" and have[name] then charge, awake = name, true end
     end
   end
   -- Mana without end (Vaelastrasz's gift): the first four keep a big heal under
@@ -743,7 +746,7 @@ local function mend(obs, orders)
       if not obs.moving then wb.approach(unit.guid, 30) end
       return true
     end
-    if orders and orders.phase == "pull" and hp > 0.8 then return false end   -- not for a scratch: healing brings the pack to us
+    if orders and orders.phase == "pull" and hp > 0.8 and not awake then return false end   -- not for a scratch: healing brings the pack to us
     if hp > 0.5 and dispel.run(obs, HEALER, tank_guids(obs), data.deadly) then return true end
     if hp < 0.7 then return press_one(obs, BIG[obs.class], unit.guid) or true end
     local first = tank_guids(obs)
@@ -1819,7 +1822,7 @@ local function lead_fight(obs, foes)
       if u.target == obs.guid then memory.holds[u.guid] = me end
     end
   end
-  -- Awake before he was fetched: the same, won first and then led to his corner.
+  -- Awake before he was fetched: the same, won first where he is met.
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
     if s and s.before and memory.led ~= (r.n or 0) then
@@ -1848,7 +1851,7 @@ local function lead_fight(obs, foes)
     for _, u in ipairs(foes) do only = only and small_one(u.entry) end
     if only then
       memory.anchor, memory.behind = s.wait, s.wait
-      if memory.home_to or not near(obs, s.wait, 12) then
+      if memory.home_to or not near(obs, s.wait, 12) and not (s.before and near(obs, s.before, 8)) then
         memory.home_to = not near(obs, s.wait, 4) or nil
         set_phase(obs, "fight")
         if memory.home_to then return go(obs, s.wait) end
@@ -1889,7 +1892,7 @@ local function lead_fight(obs, foes)
       if s and s.before then
         local won = memory.won
         if not won or won.guid ~= u.guid or obs.tick < won.last or obs.tick - won.last > 120 then won = { guid = u.guid, n = 0, last = obs.tick } memory.won = won end
-        if won.n < 28 then
+        if won.n < 16 then
           if u.distance < 7 then won.n = won.n + 1 end
           won.last, memory.since = obs.tick, obs.tick
           if obs.moving and memory.going then stand(obs) end
