@@ -996,6 +996,13 @@ local function advised()
       if unit.guid == a.target and not unit.dead then target = unit end
     end
   end
+  -- Masked: the net named somebody the map says we cannot see. The rotation
+  -- chooses instead, and the service's count keeps these apart (nn, 24 Dec:
+  -- an advised priest had 16 sight refusals in one match, its twin none).
+  if type(target) == "table" and c.sees(target) == false then
+    if not wb.advised("masked") then wb.advised("fell_back") end
+    return false
+  end
   local used = false
   if s and s.id == a.spell and (target or not a.target) and not OURS[f.name] and not string.find(f.name, "Totem", 1, true) then
     press_tag = 1
