@@ -450,10 +450,10 @@ local function side(inn)
   return { hubs = { place }, home = setmetatable({}, { __index = function() return place end }) }
 end
 
-function decide(obs)
-  if memory.resting then return end
+local function steps(obs)
+  if memory.resting then return "resting" end
   watch.tell(obs)                         -- Tells others we are on watch, even while eating or fighting.
-  if class.taming(obs) then return end      -- A step or a press breaks Tame Beast's channel.
+  if class.taming(obs) then return "taming" end      -- A step or a press breaks Tame Beast's channel.
   local s = store()
   if not s.checked then                    -- Once: what this harness build lacks of what the world files call.
     s.checked = true
@@ -474,7 +474,7 @@ function decide(obs)
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
   if in_field(obs) then                         -- In a match: nothing of the town's here.
     days.step(obs, open_fields(obs), fit(obs))
-    return
+    return "in_field"
   end
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
@@ -491,27 +491,39 @@ function decide(obs)
   -- reached life's flee: answering, settling, walking to a quest giver (Rexxar).
   local own = memory.rally and memory.rally.run
   if own and not obs.dead and not obs.ghost then
-    local fled = life.flee(obs, inn and side(inn) or { hubs = {}, home = {} })
-    local id = memory.rally.call and memory.rally.call.id
-    if id and s.own_said ~= id then
-      s.own_said = id
-      if not fled then wb.log(string.format("resident: our call %s says run, but flee did not run", id)) end
-    end
-    if fled then return end
+    if life.flee(obs, inn and side(inn) or { hubs = {}, home = {} }) then return "flee" end
   end
-  if answering then return end
+  if answering then return "answering" end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
-  if inn and settle(obs, inn) then return end
-  if inn and post(obs, inn) then return end
-  if inn and convalesce(obs, inn) then return end
+  if inn and settle(obs, inn) then return "settle" end
+  if inn and post(obs, inn) then return "post" end
+  if inn and convalesce(obs, inn) then return "convalesce" end
   if inn and not store().home_done then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
-    if homecoming(obs, inn) then return end
+    if homecoming(obs, inn) then return "homecoming" end
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
-  if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return end
-  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return end
+  if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return "watch" end
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return "days" end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
+  return "life"
+end
+
+-- While our own call says run, which step took each tick: a line when it changes
+-- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
+function decide(obs)
+  local took = steps(obs)
+  local r = memory.rally
+  local id = r and r.run and r.call and r.call.id
+  local s = store()
+  if id then
+    if s.run_took ~= id .. " " .. tostring(took) then
+      s.run_took = id .. " " .. tostring(took)
+      wb.log(string.format("resident: our run call %s: the tick went to %s", id, tostring(took)))
+    end
+  else
+    s.run_took = nil
+  end
 end
 
 function on_input(text)
