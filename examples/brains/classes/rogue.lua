@@ -210,13 +210,14 @@ end
 
 -- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
 -- calls this each tick of the flight). One instant press, or nothing and the
--- flight goes on. A lone chaser in reach is stunned or gouged; otherwise
+-- flight goes on. With no chaser in range (nil), only what needs no
+-- target goes. A lone chaser in reach is stunned or gouged; otherwise
 -- Sprint, and Vanish when hurt and Sprint is spent.
 function M.escape(c, chaser)
   local o = c.obs
   local daze = only_dazed(o.guid)
-  local it = afflicted(chaser.guid)
-  local alone = lone(c, chaser) and not (it.stun or it.lost)
+  local it = chaser and afflicted(chaser.guid) or {}
+  local alone = chaser and lone(c, chaser) and not (it.stun or it.lost)
   return (alone and c.combo(chaser) > 0 and c.cast("Kidney Shot", chaser, TURN))
       or (alone and c.cast("Gouge", chaser, TURN))
       or (not daze and c.cast("Sprint", nil, NOW))
