@@ -248,11 +248,29 @@ do
   decide(at(6101, INN.x + 2000, INN.y + 2000))
   local one = steps
   wb.skills = function() return { { id = 182, value = 1 }, { id = 171, value = 1 } } end
-  decide(at(6102, INN.x + 2000, INN.y + 2000))
-  local o = at(6103, INN.x + 2000, INN.y + 2000)
-  o.in_combat = true
-  decide(o)
-  expect(one == 0 and steps == 1, "artisan.step: not with Herbalism alone, yes with both, never in a fight", one .. " " .. steps)
+  local real_up, real_life, lifes, ups = inc.combat.upkeep, inc.life.decide, 0, false
+  inc.combat.upkeep = function() return ups end
+  inc.life.decide = function() lifes = lifes + 1 end
+  local function tick(n, time, f)
+    local o = at(n, INN.x + 2000, INN.y + 2000)
+    o.time = time
+    if f then f(o) end
+    decide(o)
+  end
+  tick(6102, 3600)                                         -- our half hour, fit: artisan
+  tick(6103, 3600, function(o) o.in_combat = true end)     -- a fight: life
+  tick(6104, 5400)                                         -- the off half hour: life
+  local before_life = lifes
+  ups = true
+  tick(6105, 3600)                                         -- eating first: upkeep, not artisan
+  ups = false
+  expect(one == 0 and steps == 1 and before_life == 2, "artisan.step: not with Herbalism alone, yes with both in our half hour; a fight and the off half hour go to life", one .. " " .. steps .. " " .. before_life)
+  expect(steps == 1, "upkeep (eating, drinking) before artisan.step", steps)
+  memory.bags_full = true
+  tick(6106, 3600)                                         -- full bags: life (errands), not artisan
+  memory.bags_full = nil
+  expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  inc.combat.upkeep, inc.life.decide = real_up, real_life
   on_input("artisan on")
   on_input("rest")
   expect(#words == 1 and words[1] == "artisan on" and memory.resting == true, "'artisan ...' to artisan.input; other words as before", #words)

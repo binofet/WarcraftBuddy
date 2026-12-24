@@ -658,8 +658,14 @@ local function steps(obs)
   if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return "days" end
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
-  -- character is switched on ("artisan on"); never in a fight.
-  if not obs.in_combat and both_trades() and artisan.step(obs, {}) then return "artisan" end
+  -- character is switched on ("artisan on"); never in a fight; only when fit
+  -- (errands for torn gear or full bags go to life); and every other half hour,
+  -- so life still has quests, lessons and repairs. Eating and drinking first:
+  -- artisan.step does not rest us.
+  if not obs.in_combat and fit(obs) and obs.time and math.floor(obs.time / 1800) % 2 == 0 and both_trades() then
+    if combat.upkeep(obs) then return "upkeep" end
+    if artisan.step(obs, {}) then return "artisan" end
+  end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
   return "life"
 end
