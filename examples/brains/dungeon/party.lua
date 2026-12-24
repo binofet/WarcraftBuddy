@@ -3286,6 +3286,28 @@ local function clear(obs, foes, goal)
     local unfit = unfit_ones(obs)
     if #unfit > 0 then
       memory.waited = obs.tick
+      -- No waiting for good (Joel: no stop states; Thrall 2026-12-24): ten
+      -- minutes unfit, the shops once more; ten more, the run is ended and
+      -- said, so that somebody acts.
+      local u = memory.unfit_wait
+      if type(u) ~= "table" or u.run ~= memory.run.n or type(u.since) ~= "number" or obs.tick < u.since then
+        u = { run = memory.run.n, since = obs.tick }
+        memory.unfit_wait = u
+      end
+      if obs.tick - u.since >= 2400 then
+        if not u.retried then
+          u.retried, u.since = true, obs.tick
+          memory.resupply, memory.shop = true, nil
+          memory.resupply_why = "out to mend and buy: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken), the second time"
+          say(obs, "not fit ten minutes: to the shops once more: " .. table.concat(unfit, " "))
+          return
+        end
+        say(obs, "not fit twenty minutes, the shops tried twice: " .. table.concat(unfit, " ") ..
+                 " (a: no ammunition, b: a worn piece broken); ending the run, somebody must act")
+        memory.unfit_wait = nil
+        memory.stop = #here.stops + 1
+        return
+      end
       if type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 480 or obs.tick < memory.unfit_said then
         memory.unfit_said = obs.tick
         say(obs, "not pulling: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); waiting")
