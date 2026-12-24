@@ -3246,7 +3246,15 @@ do
   son.target = "0000000000000001"
   expect(at(turn + 58, 1070, -900, all) and went == him, "and led back to him")
   son.target, son.dead = "m2", false
-  at(turn + 60, 1005, -900, all)
+  -- A corpse from the try before, in sight on the way: no cloud, on to the place.
+  local other = foe(6, nil, 15260, 11357)
+  other.x, other.y, other.z, other.dead, other.distance = 1040, -900, -180, true, 20
+  memory.son_up = { guid = other.guid, tick = 40, met = 60 }
+  how.me = b.fetchers[turn == 0 and 2 or 1]
+  memory.fetch, went = nil, nil
+  o = look(100 + (turn + 52) * 4, 3, { x = 1020, y = -900, z = -180, units = { him, other } })
+  expect(blood.run(o, { him }, him, b, 100, how) and went and went.x == 1080, "a corpse from before is no cloud", went and went.x)
+  at(turn + 76, 1005, -900, all)
   son.dead, son.x, son.y = true, 1010, -900
   went = nil
   o = look(100 + (turn + 78) * 4, 3, { x = 1000, y = -900, z = -180, units = all })
@@ -3330,5 +3338,34 @@ do
   memory.cleared = stop.boss
   scene(521, 600, 40)
   expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "then he is pulled", table.concat(said, "|"))
+end
+-- He takes the leader's mind: for some seconds no foe is seen, and the fight goes on. Whole again: over.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Sunder Armor" })
+  on_input("raid first")
+  local D = include("data")
+  local buffs = include("raid/buffs")
+  buffs.lacking, buffs.missing = function() return 0 end, function() return "" end
+  members = {}
+  for i, n in ipairs(D.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local at = #D.instances.zg.stops
+  local stop = D.instances.zg.stops[at]
+  on_input("stop " .. at) on_input("unbuffed") on_input("pull")
+  local function scene(from, to, target, shown, health, dx)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 %.0f %.0f %.0f 100 100 0 0 g%s 90", stop.x, stop.y, stop.z, m.name)) end
+      local him = foe(9, target, 700000, stop.boss)
+      him.x, him.y, him.z, him.health = stop.x, stop.y, stop.z, health or 500000
+      decide(look(tick, 1, { map = 309, x = stop.x + (dx or 4), y = stop.y, z = stop.z, in_combat = target ~= nil, units = shown and { him } or {} }))
+    end
+    return string.find(table.concat(said, "|"), "over seconds", 1, true) ~= nil
+  end
+  scene(1, 60, nil, false, nil, 90)
+  expect(memory.begun, "begun")
+  expect(not scene(61, 80, "0000000000000001", true) and memory.phase == "fight", "he is fought", memory.phase)
+  expect(not scene(81, 116, nil, false) and memory.phase == "fight", "nine seconds of nobody: still the fight", memory.phase)
+  expect(not scene(117, 130, "0000000000000001", true) and memory.phase == "fight", "and on")
+  expect(scene(131, 145, nil, true, 700000), "home and whole: over", memory.phase)
 end
 if bad > 0 then error("failed: " .. bad) end

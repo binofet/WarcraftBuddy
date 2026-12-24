@@ -2758,6 +2758,15 @@ local function lead_inside(obs, foes)
     for _, u in ipairs(foes) do fetching = fetching and small_one(u.entry) end
   end
   if #foes > 0 and not fetching then return lead_fight(obs, foes) end
+  -- Hakkar takes the mind of his tank: for some seconds he is no foe of the leader's, the fight was
+  -- called over and begun anew, and who was out for a son came back (24 Dec 12:19). Fifteen
+  -- seconds from when he was last seen fighting, unless he is dead or whole again.
+  if memory.fighting and memory.phase == "fight" and #foes == 0 then
+    for guid, at in pairs(memory.boss_on or {}) do
+      local u = find(obs.units, guid)
+      if obs.tick >= at and obs.tick - at < 60 and not (u and (u.dead or u.health >= u.max_health)) then return end
+    end
+  end
   if memory.fighting and memory.phase ~= "pull" then          -- ended during a fetch, it called the fetch off (00:02)
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 5 then memory.quiet = memory.quiet or obs.time return end
     memory.quiet = nil

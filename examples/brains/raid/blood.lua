@@ -41,14 +41,19 @@ end
 function M.run(obs, foes, boss, b, met, how)
   local left, n = M.due(obs.tick, met, b)
   local spot, engaged
+  -- Only one that fell in this fight, before our eyes: the hunters came in sight of a son dead since
+  -- the try before, took it for the cloud and turned back, twice (24 Dec 12:19).
+  local up = memory.son_up
+  if type(up) ~= "table" or up.met ~= met or obs.tick < up.tick then up = nil memory.son_up = nil end
+  if memory.cloud_met ~= met then memory.cloud_met, memory.cloud_at = met, nil end
   for _, u in ipairs(obs.units) do
     if u.entry == b.cloud and not u.dead and u.x then memory.cloud_at = { x = u.x, y = u.y, z = u.z, tick = obs.tick } end
-    if u.entry == b.son and u.dead and u.x and memory.son_up == u.guid then
+    if u.entry == b.son and u.dead and u.x and up and up.guid == u.guid and obs.tick - up.tick < 40 then
       memory.son_up = nil
       memory.cloud_at = { x = u.x, y = u.y, z = u.z, tick = obs.tick }
     end
   end
-  for _, u in ipairs(foes) do if u.entry == b.son and not u.dead then engaged = u memory.son_up = u.guid end end
+  for _, u in ipairs(foes) do if u.entry == b.son and not u.dead then engaged = u memory.son_up = { guid = u.guid, tick = obs.tick, met = met } end end
   local c = memory.cloud_at
   if c and obs.tick >= c.tick and obs.tick - c.tick < 80 then spot = c end
   if spot and left <= M.STEP and not how.holds then
