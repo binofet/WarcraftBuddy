@@ -1425,6 +1425,7 @@ local function clear_off(obs, foes)
   if not from then
     for _, a in ipairs(wb.auras(obs.guid) or {}) do
       local left = data.bomb[a.spell]
+      if left and data.kept[a.spell] then for _, u in ipairs(foes) do if u.target == obs.guid then left = nil end end end
       if left and (left == true or (a.remaining or 0) <= left) then
         local n, x, y = 0, 0, 0
         for _, m in ipairs(allies.list(obs, 25)) do if not m.dead and m.x then n, x, y = n + 1, x + m.x, y + m.y end end

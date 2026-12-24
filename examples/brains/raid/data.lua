@@ -96,15 +96,19 @@ M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Ji
 -- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
 -- A number: carried away only when so many seconds are left. Vaelastrasz's burns
 -- for twenty and doubles what its bearer does, and he is a race.
-M.bomb = { [20475] = true, [18173] = 7, [23620] = 7 }
+-- Plague (22997, an Anubisath Guardian's): forty seconds, and all about its bearer suffer.
+M.bomb = { [20475] = true, [18173] = 7, [23620] = 7, [22997] = true }
+M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he would bring it along
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
-M.burst = { [19695] = 24, [20478] = 30, [25698] = 30 }
+M.burst = { [19695] = 24, [20478] = 30, [25698] = 22 }
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
 -- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
-M.dying = { [15355] = 30 }
+-- From the client's spell data: the mark (25698) stands on him seven seconds, he is stunned, then
+-- 25699 strikes for about 4,690 within 20 yards.
+M.dying = { [15355] = 22 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
