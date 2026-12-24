@@ -77,6 +77,20 @@ for _ = 1, 50 do step() end
 expect(kept.artisan.made[3385] == 2, "what is ours is kept", kept.artisan.made[3385])
 expect(#casts == 2, "no herbs left: no more pressing", #casts)
 
+-- One brewed from a lesser one of our own uses it up; a name the client lacks comes from the recipe.
+do
+  local before = recipes
+  recipes = { { spell = 2337, name = "Lesser Healing Potion", makes = 858, reagents = { { item = 118, count = 1 }, { item = 2450, count = 1 } } } }
+  casts, bag, memory.artisan.made[118], memory.artisan.brew = {}, {}, 1, nil
+  put(118, 1) put(2450, 1)
+  step() step()
+  put(858, 1) put(118, -1) put(2450, -1)
+  step()
+  expect(memory.artisan.made[858] == 1 and memory.artisan.made[118] == 0, "a potion brewed from our own lesser one uses it up", memory.artisan.made[118])
+  expect(string.find(table.concat(said, "\n"), "made Lesser Healing Potion", 1, true), "and is named, even before the client knows the item", said[#said])
+  recipes = before
+end
+
 -- A potion that never comes rests after three tries.
 casts, bag = {}, {}
 put(785, 5) put(3820, 5) put(3371, 5)

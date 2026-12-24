@@ -158,11 +158,13 @@ function M.craft(obs, s)
     if have > b.had then
       local n = have - b.had
       s.made[b.makes] = (s.made[b.makes] or 0) + n
+      -- A potion brewed from a lesser one of our own uses that one up.
+      for _, g in ipairs(b.from or {}) do if s.made[g.item] then s.made[g.item] = math.max(s.made[g.item] - g.count * n, 0) end end
       s.stat.crafted = (s.stat.crafted or 0) + n
       s.dirty = true
       s.failed[b.spell] = nil
       if b.run == 0 or (s.made[b.makes] % 5) == 0 then
-        wb.log(string.format("artisan: made %s, %d of our own in stock", wb.item_name(b.makes) or b.makes, s.made[b.makes]))
+        wb.log(string.format("artisan: made %s, %d of our own in stock", b.name or wb.item_name(b.makes) or b.makes, s.made[b.makes]))
       end
       s.brew = nil
     elseif obs.tick < b.tick or obs.tick - b.tick > 10 * TICKS then
@@ -185,7 +187,8 @@ function M.craft(obs, s)
       s.doing = "crafting"
       if obs.moving then wb.stop() return true end
       if wb.mounted and wb.mounted() then wb.dismount() return true end
-      s.brew = { spell = p.spell, makes = p.makes, had = have[p.makes] or 0, tick = obs.tick, run = s.made[p.makes] or 0 }
+      s.brew = { spell = p.spell, makes = p.makes, had = have[p.makes] or 0, tick = obs.tick, run = s.made[p.makes] or 0,
+                  name = p.recipe.name, from = p.recipe.reagents }
       s.crafted_at = obs.tick
       wb.cast(p.spell)
       return true
