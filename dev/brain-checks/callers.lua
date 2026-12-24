@@ -87,6 +87,16 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert 
 expect(memory.target == BOT, "the alarm bot 50 yards off is the target, not the Defender at 4", memory.target)
 expect(has("caller staying back: going to Mobile Alert System, 50 yards") and moved and moved.x > 20, "going to it, and said", table.concat(said, " | "))
 expect(memory.anchor and memory.anchor.x == 40 and memory.plan == "hold", "the party's anchor moves to it", memory.anchor and memory.anchor.x)
+-- 1c. The bot among others not in the fight (dga Gnomeregan 09:55: a
+--     Mobile Alert System 42 yards off among the Leprous ones; fifteen joined,
+--     four died): not gone to, said; we hold.
+base()
+local IDLE = "f1300007ac000003"
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 5, { late = IDLE })
+expect(not has("caller staying back: going to") and has("caller staying back among 1 not in the fight: not going to Mobile Alert System"),
+       "the bot among others not in the fight: not gone to, said", table.concat(said, " | "))
+expect(not (memory.anchor and memory.anchor.x == 40), "the anchor stays", memory.anchor and memory.anchor.x)
 -- 2. A caller on the move toward us is not gone to; one that patrolled before
 --    (far 30 from where first seen) and stands now is (dga, 01:12).
 base()
