@@ -194,7 +194,6 @@ function M.plan(obs, pack, others)
   for _, unit in ipairs(others) do
     if M.gap(unit, pack[1]) < 25 then crowd = crowd + 1 end
   end
-  if crowd == 0 and #pack <= 2 then return "hold", here end
   local trail = memory.trail or {}
   if casters > 0 and crowd > 0 then
     local walked, from = 0, here
@@ -208,7 +207,40 @@ function M.plan(obs, pack, others)
   -- Beside a crowd each one that runs or shouts brings the next lot: well away from it.
   local far = crowd >= 3 and obs.map == memory.inside_map and M.back(obs, 25)
   if far then return "far", far end
+  -- Others not in the pull within reach of where we would fight join it:
+  -- back along our trail to ground with none of them in reach (dga
+  -- Gnomeregan 06:03, Dark Iron Agents from 11 yards; dgh BFD 06:47,
+  -- Twilight Shadowmages from 27-32 yards over half a minute; both wiped).
+  local clear = obs.map == memory.inside_map and M.clear_back(obs, others, M.REACH, 15, 50)
+  if clear then return "far", clear end
+  if crowd == 0 and #pack <= 2 then return "hold", here end
   return "back", here
+end
+
+-- How far others not in a pull reach to join it.
+M.REACH = 35
+
+-- Whether any of `others` stands within `reach` of `at` (on its level).
+local function reached(at, others, reach)
+  for _, unit in ipairs(others) do
+    if living(unit) and math.abs((unit.z or at.z or 0) - (at.z or unit.z or 0)) < 10 and M.gap(unit, at) < reach then return true end
+  end
+  return false
+end
+M.reached = reached
+
+-- With others in reach of where we stand: the first place back along our
+-- trail, `least` to `most` yards walked, with none of them in reach; nil when
+-- none is in reach here, or no such place is found.
+function M.clear_back(obs, others, reach, least, most)
+  if not reached(obs, others, reach) then return nil end
+  local trail, from, walked = memory.trail or {}, obs, 0
+  for i = #trail, 1, -1 do
+    walked = walked + M.gap(from, trail[i])
+    from = trail[i]
+    if walked > most then return nil end
+    if walked >= least and not reached(from, others, reach) then return from end
+  end
 end
 
 -- Of the enemies on us, those that have come to where we fight (or have got
