@@ -24,7 +24,6 @@ import collections, glob, json, math, os, re, shutil, sqlite3, subprocess, sys, 
 
 HERE = os.path.dirname(os.path.abspath(__file__)) + '/'
 ROOT = (os.environ.get('WB_ROOT') or os.path.dirname(HERE.rstrip('/'))).rstrip('/') + '/'   # where build/wb and local/ are
-OWNER = {'joel': 'Owner'}
 GROUPS = {'wsg': ('Warsong Gulch 10v10, level 30s', 'battleground'), 'ab': ('Arathi Basin 15v15', 'battleground'),
           'av': ('Alterac Valley 40v40, level 80', 'battleground'), 'lab1': ('Warsong lab, level 30', 'battleground'),
           'lab2': ('Warsong lab, level 40', 'battleground'), 'lab3': ('Warsong lab, level 50', 'battleground'),
@@ -87,10 +86,24 @@ ECON = {                                              # the same lines dev/econo
 BG_MAPS = {489: 'Warsong Gulch', 529: 'Arathi Basin', 30: 'Alterac Valley', 566: 'Eye of the Storm'}
 
 
+def private():
+    """What must not be published, from local/stats/private.json (never in the repository):
+    {"rename": {"a character's name in lower case": "Owner"}, "owner_logs": ["first part of a log file's name"],
+     "companions": "a roster file under the root whose characters are not to be named"}. With no file, nothing is renamed."""
+    p = {'rename': {}, 'owner_logs': [], 'companions': ''}
+    try: p.update(json.load(open(ROOT + 'local/stats/private.json')))
+    except (OSError, ValueError): pass
+    p['rename'] = {k.lower(): v for k, v in p['rename'].items()}; p['owner_logs'] = set(p['owner_logs']) | {'owner'}
+    return p
+
+
+PRIVATE = private()
+
+
 def group_of(fname):
     b = os.path.basename(fname)[:-4].split('-')[0]
     if b.startswith('born'): return 'born'
-    if b in ('joel', 'joelwar', 'owner'): return 'owner'
+    if b in PRIVATE['owner_logs']: return 'owner'
     return b
 
 
@@ -105,7 +118,7 @@ class Collector:
             except sqlite3.OperationalError: pass
         self.xp_last, self.match_over, self.scenes = {}, {}, {}
         self.companions = set()
-        try: self.companions = {r['name'].lower() for r in json.load(open(ROOT + 'local/roster-joel.json'))} - set(OWNER)
+        try: self.companions = {r['name'].lower() for r in json.load(open(ROOT + PRIVATE['companions']))} - set(PRIVATE['rename'])
         except (OSError, ValueError, KeyError, TypeError): pass
         self.epoch0 = None
         self.pending = collections.defaultdict(lambda: collections.Counter())     # (table, bucket, grp) -> counts
@@ -438,7 +451,7 @@ class Collector:
         if not s: return s
         low = str(s).lower()
         if low in self.companions: return "Owner's companion"
-        return OWNER.get(low, str(s)[:1].upper() + str(s)[1:])
+        return PRIVATE['rename'].get(low, str(s)[:1].upper() + str(s)[1:])
 
     def write_live(self, extra):
         q = self.db.execute

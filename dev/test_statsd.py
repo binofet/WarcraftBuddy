@@ -53,6 +53,7 @@ def main():
 
     c = statsd.Collector(tmp + '/data/', run)
     c.companions = {'pal'}
+    statsd.PRIVATE['rename']['boss'] = 'Owner'
     c.find_epoch0(); c.follow(); c.db.commit()
     bosses = {b['boss']: b for b in c.boss_fights(c.runs('raid'))}
     one, two = bosses['Bossone'], bosses['Bosstwo']
@@ -71,6 +72,7 @@ def main():
     assert got[1:] == (2, 600, 60, 'Brewer') and int(got[0]) == int(stamp('2026-01-03', '00:30:00')), got
     assert c.db.execute("select sum(qty) from econ where kind='made'").fetchone()[0] == 3
     assert c.nm('pal') == "Owner's companion" and c.nm('walker') == 'Walker'
+    assert c.nm('Boss') == 'Owner' and statsd.group_of('owner-alliance.log') == 'owner'
     c.write_history()
     out = ''.join(open(tmp + '/data/site/data/' + f).read() for f in os.listdir(tmp + '/data/site/data'))
     assert '"Pal"' not in out, 'a companion is named in the data files'
