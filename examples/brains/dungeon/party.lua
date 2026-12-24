@@ -5383,6 +5383,7 @@ function on_input(text)
     memory.resupply = nil
   elseif text == "shop" then   -- to anyone: go to the smith again now, even if just there
     memory.traded, memory.drew, memory.shop = nil, nil, nil
+    memory.aside = nil   -- a smith set aside at the last stop is tried again (dgh Orgrimmar 14:51)
   elseif text == "shops" then   -- logs the smith nearest us and who sells water and arrows by it
     local smith = (wb.services(4096, 0, 1) or {})[1]
     if not smith then wb.log("shops: no smith on this map") return end
