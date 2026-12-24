@@ -1290,6 +1290,36 @@ local function ender_spot(obs, ids, x, y)
   return best
 end
 
+-- Before a hand-in trip: the planned way, every 40 yd past the first 60,
+-- through travel's own ground test. True when it passes; false and why when
+-- ground over us lies on it or there is no way; nil while it is planned.
+-- On hw, 12:00-14:20, 9 of 18 trips begun were refused by travel's judge on
+-- the way and 4 more found no way on, some in fifteen seconds (Thrall:
+-- begin no trip whose way is not passed).
+local function way_passes(obs, goal)
+  local tv = include("travel")
+  if not (wb.path and wb.ground_levels and tv.hot) then return true end
+  local route, no = wb.path(goal.x, goal.y, goal.z)
+  if not route then
+    if no and string.find(no, "planning", 1, true) then return nil end
+    if no == nil then return true end                -- unknown, as travel's judge: the walk's business
+    return false, "no way there (" .. tostring(no) .. ")"
+  end
+  local ax, ay, walked, at = obs.x, obs.y, 0, 60
+  for _, p in ipairs(route.points or {}) do
+    local len = math.sqrt((p[1] - ax) ^ 2 + (p[2] - ay) ^ 2)
+    while len > 0 and at <= walked + len do
+      local f = (at - walked) / len
+      local x, y = ax + f * (p[1] - ax), ay + f * (p[2] - ay)
+      if tv.hot(obs, obs.map, x, y) then return false, string.format("ground over us on the way at %.0f %.0f", x, y) end
+      at = at + 40
+    end
+    walked, ax, ay = walked + len, p[1], p[2]
+  end
+  return true
+end
+M.way_passes = way_passes   -- for dev/brain-checks/trip.lua
+
 local function begin_trip(obs, q, goal, d)
   local ids = trip_quests(obs, goal.map, goal.x, goal.y)
   if #ids == 0 then ids = { goal.quest } end
@@ -1473,6 +1503,20 @@ local function round(obs, go)
     q.goal = goal
     if goal and goal.complete and not q.trip then
       local d = apart(goal, obs)
+      local passes, why = true, nil
+      if d > TRIP_FROM then passes, why = way_passes(obs, goal) end
+      if passes == nil and obs.tick - (q.judging or obs.tick) < 20 then
+        q.judging = q.judging or obs.tick
+        return true                                   -- planned in a second or two
+      end
+      q.judging = nil
+      if d > TRIP_FROM and not passes then
+        q.trip_off = q.trip_off or {}
+        q.trip_off[trip_key(goal.map, goal.x, goal.y)] = obs.tick + 14400
+        wb.log(string.format("hand-in trip to %.0f %.0f for quest %d not begun: %s", goal.x, goal.y, goal.quest, why or "no way planned"))
+        q.goal = nil
+        return false
+      end
       if d > TRIP_FROM then
         begin_trip(obs, q, goal, d)
         goal.trip = true
