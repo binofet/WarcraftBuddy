@@ -3688,6 +3688,16 @@ function decide(obs)
     if not memory.met or obs.tick < memory.met_seen or obs.tick - memory.met_seen > 80 then memory.met = obs.tick end
     memory.met_seen = obs.tick
   end
+  -- A new login remembers no raid: taken for one of the forty, a tank of the second half
+  -- left its group in the middle of Zul'Gurub (24 Dec 13:10). The group it wakes in tells.
+  if not memory.raid and not visitor and not memory.woke then
+    local have = grouped()
+    if next(have) then
+      memory.woke = true
+      local half = data.half(me, have)
+      if half and join_raid(half) then say(obs, "woke in a raid of our half: " .. half) end
+    end
+  end
   if combat.rolls then combat.rolls(obs) end
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil

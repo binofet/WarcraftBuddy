@@ -2620,6 +2620,18 @@ do
   end
   expect(done("leave") and not done("invite") and not done("move") and memory.phase ~= "enter", "by the door the leader first leaves the old raid", memory.phase)
 end
+-- A new login in the middle of a half's raid: it stays in the group and knows its leader.
+for _, mixed in ipairs({ false, true }) do
+  start("Hoxdan", 1)
+  data = include("data")
+  members = { { guid = "g0", name = "Visitor" } }
+  for i, n in ipairs({ "Tibdan", "Tibmir", "Tibtok", "Tibsyn", "Tibbel", "Sevdan", "Sevmir", "Sevtok", "Nordan", "Normir", "Hoxmir" }) do members[i + 1] = { guid = "g" .. i, name = n } end
+  if mixed then members[#members + 1] = { guid = "g99", name = "Maldan" } end
+  did = {}
+  for tick = 1, 60 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, x = -12040, y = -1730, z = 51 })) end
+  if mixed then expect(memory.raid == nil and data.leader == "maldan", "with both halves in it, it is the forty", data.leader)
+  else expect(memory.raid == "second" and data.leader == "tibdan" and not done("leave"), "a new login knows its half and stays", data.leader) end
+end
 start("Hoxdan", 1)
 do
   on_input("raid second")

@@ -49,6 +49,20 @@ function M.take(key)
 end
 M.take("forty")
 
+-- Which half is a group of, going by its names? Nil for the forty, and for too few to tell.
+function M.half(name, names)
+  for key, roster in pairs(M.rosters) do
+    if key ~= "forty" then
+      local mine, n, others = {}, 0, false
+      for _, tank in ipairs(roster.tanks) do for _, who in ipairs(instances.party_of(tank) or {}) do mine[who] = true end end
+      for who in pairs(names) do
+        if mine[who] then n = n + 1 elseif M.everyone[who] then others = true end
+      end
+      if mine[name] and n >= 10 and not others then return key end
+    end
+  end
+end
+
 -- Those that stand up again unless the whole pack falls within about ten
 -- seconds: worn down evenly, the healthiest first (Core Hound, five a pack).
 -- High Priest Thekal and his two zealots: each stands up again after ten seconds
