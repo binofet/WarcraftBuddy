@@ -375,6 +375,9 @@ class Character : public ActionSink {
   uint64_t spells_removed_ = 0;
 
   std::unordered_map<uint64_t, std::string> names_;
+  // From the same name answers: race, gender and class of each player named, for a viewer's party frames.
+  struct NameFacts { uint8_t race = 0, gender = 0, cls = 0; };
+  std::unordered_map<uint64_t, NameFacts> name_facts_;
   std::unordered_map<uint64_t, std::vector<std::function<void(const std::string&)>>> name_waiters_;
 
   Bus bus_;

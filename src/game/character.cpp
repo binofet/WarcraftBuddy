@@ -798,6 +798,7 @@ void Character::on_char_enum(ByteView body) {
 void Character::on_login_verify(ByteView body) {
   Reader r(body);
   self_.map = r.u32();
+  spectator_.set_identity(self_.guid, self_.map);   // The server may place us on another map than the character list said.
   self_.x = r.f32();
   self_.y = r.f32();
   self_.z = r.f32();
@@ -950,6 +951,9 @@ void Character::on_name_query(ByteView body) {
   auto node = name_waiters_.extract(guid);
   if (unknown || player_name.empty()) return;
   names_[guid] = player_name;
+  r.cstr();   // The realm name, empty on one realm.
+  NameFacts facts{r.u8(), r.u8(), r.u8()};
+  if (r.ok()) name_facts_[guid] = facts;
   if (!node.empty())
     for (auto& fn : node.mapped()) fn(player_name);
 }
@@ -3820,14 +3824,22 @@ std::string Character::ctl(std::string_view command) {
     for (const PartyMember& m : party_.members) {
       const Entity* e = world_.find(m.guid);
       uint8_t type = e ? e->power_type() : m.power_type;
+      auto known = name_facts_.find(m.guid);
+      NameFacts facts = known != name_facts_.end() ? known->second : NameFacts{};
+      if (known == name_facts_.end() && state_ == State::in_world) {   // Asked once; the next read has it.
+        names_.erase(m.guid);
+        with_name(m.guid, [](const std::string&) {});
+      }
       out += strf("member guid=%llx name=%s online=%d in_view=%d leader=%d class=%u level=%u health=%u max_health=%u "
-                  "power_type=%u power=%u max_power=%u dead=%d subgroup=%u flags=%u\n",
+                  "power_type=%u power=%u max_power=%u dead=%d subgroup=%u flags=%u race=%u gender=%u\n",
                   static_cast<unsigned long long>(m.guid), m.name.c_str(), m.online ? 1 : 0, e ? 1 : 0,
-                  m.guid == party_.leader ? 1 : 0, e ? e->unit_class() : 0u, e ? e->level() : static_cast<uint32_t>(m.level),
+                  m.guid == party_.leader ? 1 : 0, e ? e->unit_class() : static_cast<uint32_t>(facts.cls),
+                  e ? e->level() : static_cast<uint32_t>(m.level),
                   e ? e->health() : m.health, e ? e->max_health() : m.max_health, static_cast<unsigned>(type),
                   e ? e->power(type) : m.power, e ? e->max_power(type) : m.max_power,
                   m.online && (e ? e->dead() : (m.has_stats && m.health == 0)) ? 1 : 0,
-                  static_cast<unsigned>(m.subgroup), static_cast<unsigned>(m.flags));
+                  static_cast<unsigned>(m.subgroup), static_cast<unsigned>(m.flags), static_cast<unsigned>(facts.race),
+                  static_cast<unsigned>(facts.gender));
     }
     return out;
   }
