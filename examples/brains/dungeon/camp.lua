@@ -1,6 +1,7 @@
 -- Between fights: loot, eat and drink, mend each other, and come back from
 -- the dead. Each function returns true when it used the tick.
 local class = include("class")
+local field = include("field")
 -- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
 local holdings_obs, holdings_list
 local function holdings(obs)
@@ -62,7 +63,7 @@ end
 -- Whether a body lies where fetching it would wake somebody.
 local function guarded(obs, body)
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.dead and not unit.is_player and unit.health > 1 and
+    if field.real(unit) and
        (unit.x - body.x) ^ 2 + (unit.y - body.y) ^ 2 < 20 ^ 2 and math.abs(unit.z - body.z) < 10 then return true end
   end
   return false
