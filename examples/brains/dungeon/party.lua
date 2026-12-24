@@ -4591,6 +4591,13 @@ local function follow(obs, foes, role)
     memory.branch = "raising the dead"
     if swim_to_hidden(obs) then return end
     if raise.run(obs) then return end
+    -- Outside, a smith (or with full bags any vendor) within reach: trade
+    -- first. Drinking, water asked of the mage and its conjuring held the
+    -- tick ahead of it (dga Kharanos 2026-12-24 12:09-12:18: placed 26
+    -- yards from the smith, only the leader traded; Degmir, 0 free, asked
+    -- Degzan for water every few seconds, and he conjured and gave).
+    memory.branch = "trade first"
+    if obs.map == here.outside.map and #foes == 0 and not obs.in_combat and camp.trade(obs) then return end
     memory.branch = "dress, bags or loot"
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
     memory.branch = "rest by the leader"
