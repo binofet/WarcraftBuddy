@@ -2342,7 +2342,8 @@ local function trace(obs, foes)
   if boss.target == obs.guid then at = me end
   local h = memory.holds and memory.holds[boss.guid]
   wb.log(string.format("BOSS %.1f hp=%.0f%% at %.0f %.0f on %s %.0f %.0f holder=%s pile=%d", obs.time, boss.health / math.max(boss.max_health, 1) * 100, boss.x, boss.y,
-    at, t and t.x or 0, t and t.y or 0, h or "none", (pile(boss.target))))
+    at, t and t.x or 0, t and t.y or 0, h or "none", (pile(boss.target))) ..
+    ((boss.max_power or 0) > 0 and boss.power_type == 0 and string.format(" mana=%.0f%%", (boss.power or 0) / boss.max_power * 100) or ""))
 end
 
 -- At the door of one whose small ones never cease there is no quiet to wait
