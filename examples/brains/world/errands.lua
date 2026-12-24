@@ -18,6 +18,7 @@ local water = include("water")         -- how much drink is enough, conjuring, b
 local trades = include("trades")
 local trip_trainer                      -- a training trip's trainer (below)
 local lacking                           -- the cheapest role lesson we lack (below)
+local drink_marks                       -- how many drinks are low and how many enough (below)
 local order = include("training_order")  -- what to buy first, and the money kept back
 local M = {}
 
@@ -299,7 +300,11 @@ local function junk(obs, item, keep)
   if f.class == 0 then
     local kind = provision(item.entry)
     if not kind then return false end
-    return (kind == "drink" and not USES_MANA[obs.class]) or stock(obs, kind) - item.count >= 20
+    -- What is left must still be enough: for drink, the mark it is bought to
+    -- (40 before a battleground). Above 20 alone, Gorfay bought 20 waters and
+    -- sold them back three times in four seconds (Malfurion, 24 Dec).
+    local enough = kind == "drink" and math.max(20, (select(2, drink_marks(obs)))) or 20
+    return (kind == "drink" and not USES_MANA[obs.class]) or stock(obs, kind) - item.count >= enough
   elseif f.class == 1 then return bag_room(obs) == 0
   elseif f.class == 6 then return f.subclass ~= ammunition(obs)
   elseif f.class == 2 or f.class == 4 then
@@ -315,6 +320,8 @@ end
 -- are free, the cheapest stack first: Okra and Rethban Ore drop before their
 -- quests are taken (Elndan sold nine ore and Okra for Westfall Stew, 23 Dec),
 -- and a character merely short of room keeps the dearest of them.
+M.junk = junk                    -- for dev/brain-checks/drink_not_sold.lua
+
 local function junk_item(obs, keep)
   local m = state()
   local free = obs.free_slots or 0
@@ -701,7 +708,7 @@ end
 -- nearest seller we know is over 400 yd away (30) or life.lua's drink_floor
 -- (Rexxar's, from how far the next goal is from a town) asks more. A name
 -- set there by others (a battleground, a dungeon) is left alone.
-local function drink_marks(obs)
+drink_marks = function(obs)
   local m, near = state(), math.huge
   for _, npc in pairs(m.npcs or {}) do
     if npc.map == obs.map and npc.stock and npc.stock.drink then near = math.min(near, travel.distance(obs, npc)) end
