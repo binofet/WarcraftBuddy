@@ -1596,28 +1596,29 @@ do
   expect(c and c[2] == "g1", "the hurt are mended though we count as fighting", c and c[2])
 end
 
--- Out of sight of him, a hunter walks up, and no nearer than 21 yards.
+-- At Broodlord those who shoot stand 27 yards off, and one refused sight goes to the side where our place is.
 do
-  local function up(yards, presses)
-    follower("Malsyn", 3, { "Arcane Shot" })
+  local function up(x, y, presses)
+    follower("Maltok", 9, { "Shadow Bolt" })
     memory.instance = "bwl"
-    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malsyn" } }
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Maltok" } }
     for tick = 1, 60 do
       if tick == 40 then did = {} end
       memory.now = tick / 4
       on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
-      local him = foe(yards, "g1", 900000, 12017)
-      him.guid, him.x, him.y, him.z, him.distance = "him", -7580, -1066 + yards, 449, yards
-      decide(look(tick, 3, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him }, presses = presses }))
+      local him = foe(20, "g1", 900000, 12017)
+      him.guid, him.x, him.y, him.z, him.distance = "him", -7582, -1041, 449, math.sqrt((x + 7582) ^ 2 + (y + 1041) ^ 2)
+      decide(look(tick, 9, { map = 469, in_combat = true, x = x, y = y, z = 449, units = { him }, presses = presses }))
     end
-    return done("approach")
+    return done("move"), done("cast")
   end
-  local a = up(27, { { stage = "failed", reason = 47, age = 0.2, spell = 1 } })
-  expect(a and a[1] == "him" and a[2] < 22 and a[2] >= 20.5, "a hunter who does not see him walks up", a and a[2])
-  a = up(33.5, {})
-  expect(a and a[1] == "him" and a[2] > 26, "and one at the end of its reach", a and a[2])
-  up(25, {})
-  expect(not memory.blind, "one who sees him stays")
+  local function off(m) return m and math.sqrt((m[1] + 7582) ^ 2 + (m[2] + 1041) ^ 2) or 0 end
+  local m = up(-7582, -1075, {})
+  expect(off(m) > 25 and off(m) < 28.5, "from 34 yards a warlock comes in to 27", off(m))
+  local n, c = up(-7582, -1068, {})
+  expect(not n and c, "and there it stays and shoots", n and n[1])
+  m = up(-7556, -1048, { { stage = "failed", reason = 47, age = 0.2, spell = 1 } })
+  expect(m and m[2] < -1062 and off(m) > 25 and off(m) < 28.5, "refused sight it goes round to our place", m and m[2])
 end
 
 -- The seventh tank keeps the whelps off the casters, 27 yards from him; and goes up when three before it are dead.

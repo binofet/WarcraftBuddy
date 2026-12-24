@@ -1325,7 +1325,7 @@ local function wide(obs, foes, orders)
   end
   local dx, dy = obs.x - boss.x, obs.y - boss.y
   local d = math.sqrt(dx * dx + dy * dy)
-  if not waits and role ~= "healer" then return band(obs, boss, d, math.atan2(dy, dx)) end
+  if not waits and role ~= "healer" then return band(obs, boss, d, math.atan2(dy, dx), s) end
   local w = memory.wide
   if w and (obs.tick < w.tick or obs.tick - w.tick > 24) then w = nil memory.wide = nil end
   if w and (near(obs, w, 3) or d > s.wide + 1) then memory.wide = nil stand(obs) return waits end
@@ -1360,10 +1360,10 @@ local function reach_of(class)
   end
   return math.min(math.max((least or 30) - 1, EDGE), 35.5)
 end
-band = function(obs, boss, d, angle)
+band = function(obs, boss, d, angle, s)
   local edge = memory.edge
   if not edge then
-    edge = reach_of(obs.class)
+    edge = s and s.edge or reach_of(obs.class)
     say(obs, string.format("stands at %.1f yards from him", edge))
   end
   local seen = memory.edge_seen
@@ -1377,6 +1377,26 @@ band = function(obs, boss, d, angle)
     end
   end
   memory.edge = edge
+  -- Refused for want of sight: round to the side where our own place is, from
+  -- which he is seen (at 33 yards behind the wall two hunters shot at nothing
+  -- for a minute, 02:59).
+  local unseen = memory.unseen_at
+  if unseen and (obs.tick < unseen or obs.tick - unseen > 40) then unseen, memory.unseen_at = nil, nil end
+  if s and s.edge and s.wait and not unseen then
+    for _, p in ipairs(obs.presses or {}) do
+      if p.stage == "failed" and p.reason == 47 and (p.age or 9) < 1 then unseen, memory.unseen_at, memory.band = obs.tick, obs.tick, nil break end
+    end
+  end
+  local clear = unseen and math.atan2(s.wait.y - boss.y, s.wait.x - boss.x) + (place_in(data.members, me) % 5 - 2) * 0.1
+  if clear then
+    local x, y = boss.x + edge * math.cos(clear), boss.y + edge * math.sin(clear)
+    if near(obs, { x = x, y = y }, 2.5) then
+      if obs.moving then stand(obs) end
+      return false
+    end
+    go(obs, { x = x, y = y, z = obs.z })
+    return true
+  end
   local b = memory.band
   if b and (obs.tick < b.tick or obs.tick - b.tick > 24) then b = nil end
   local ok = d > edge - 0.7 and d < edge + 0.9
@@ -1593,7 +1613,9 @@ local function ward(obs, him, tanks)
   if obs.tick - w.blow >= 100 + turn * 4 and not camp.aura(t.guid, "Pain Suppression") and not camp.aura(t.guid, "Shield Wall") and
      not camp.aura(t.guid, "Last Stand") then
     local id = camp.known("Pain Suppression")
-    if id and (wb.cooldown(id) or 0) == 0 and camp.press(obs, "Pain Suppression", t.guid) then
+    local last = memory.suppressed      -- three minutes; the client did not say so, and one priest asked every two seconds (03:55)
+    if id and (not last or obs.tick < last or obs.tick - last > 720) and camp.press(obs, "Pain Suppression", t.guid) then
+      memory.suppressed = obs.tick
       say(obs, "WARD Pain Suppression")
       return true
     end
@@ -1802,26 +1824,6 @@ local function fight(obs, foes, orders)
   end
   if s and s.rooted and (MELEE[obs.class] or role == "tank") and go_up(obs, target, s) then return true end
   if memory.going then stand(obs) end
-  -- He is out of our sight, or at the end of our reach: up until we have him, but no nearer than his Blast Wave goes.
-  if lone and stop.before and target.guid == lone.guid and role == "damage" and not MELEE[obs.class] then
-    local b = memory.blind
-    if b and (obs.tick < b.at or obs.tick - b.at > 24) then b, memory.blind = nil, nil end
-    if not b then
-      for _, p in ipairs(obs.presses or {}) do
-        if p.stage == "failed" and (p.reason == 47 or p.reason == 97) and (p.age or 9) < 1 then b = { at = obs.tick, to = math.max(21.5, target.distance - 6) } end
-      end
-      if not b and target.distance > 31 then b = { at = obs.tick, to = 28 } end
-      memory.blind = b
-    end
-    if b then
-      if target.distance > b.to then
-        if not obs.moving then wb.approach(target.guid, b.to - 0.5) end
-        return true
-      end
-      memory.blind = nil
-      if obs.moving then wb.stop() end
-    end
-  end
   -- From the band he is in reach: the class files would walk in first.
   if lone and stop.wide and target.guid == lone.guid and memory.edge and target.distance > 20 and target.distance < memory.edge + 1.8 then target.distance = 21 end
   combat.fight(obs, target)
