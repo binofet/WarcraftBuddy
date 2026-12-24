@@ -4,6 +4,7 @@
 --
 --   buffs.run(obs)            out of a fight: true when it pressed or drank
 --   buffs.lacking(obs)        the part of those in view who lack a buff that is to be had, 0 .. 1
+--   buffs.missing(obs)        in words, how many lack which
 --   buffs.fight(obs, holder)  at a boss: true when it drank
 local camp = include("dungeon/camp")
 local allies = include("raid/allies")
@@ -112,13 +113,35 @@ function M.run(obs, fire)
   return false
 end
 
-function M.lacking(obs)
-  local list, without = people(obs, 45), 0
+-- Kings by itself, while the paladin who gives it is here: Might or Wisdom in
+-- its place hid that nobody had it (24 Dec 04:53, "0% lack a buff").
+local function lacks(obs, list)
+  local kings, n = false, { fortitude = 0, gift = 0, blessing = 0 }
   for _, m in ipairs(list) do
-    if not (has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude") and has(m.guid, "Gift of the Wild", "Mark of the Wild")
-            and has(m.guid, KINGS, MIGHT, WISDOM)) then without = without + 1 end
+    local name = string.lower(m == obs and wb.name or m.name or "")
+    kings = kings or name ~= "" and name == M.paladins[1]
   end
-  return without / #list
+  local without = 0
+  for _, m in ipairs(list) do
+    local f = has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude")
+    local g = has(m.guid, "Gift of the Wild", "Mark of the Wild")
+    local b
+    if kings then b = has(m.guid, KINGS) else b = has(m.guid, KINGS, MIGHT, WISDOM) end
+    if not f then n.fortitude = n.fortitude + 1 end
+    if not g then n.gift = n.gift + 1 end
+    if not b then n.blessing = n.blessing + 1 end
+    if not (f and g and b) then without = without + 1 end
+  end
+  return without, n, kings
+end
+function M.lacking(obs)
+  local list = people(obs, 45)
+  return lacks(obs, list) / #list
+end
+-- In words: how many are without which.
+function M.missing(obs)
+  local _, n, kings = lacks(obs, people(obs, 45))
+  return string.format("Fortitude %d, Gift of the Wild %d, %s %d", n.fortitude, n.gift, kings and "Kings" or "a blessing", n.blessing)
 end
 
 -- One potion a fight is all the server gives: what is needed first takes it.
