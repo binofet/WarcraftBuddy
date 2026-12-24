@@ -36,6 +36,7 @@ local tank = include("tank")
 local dispel = include("dispel")
 local druid = include("raid/mend")
 local raise = include("raise")
+local gift = include("gift")
 local allies = include("raid/allies")
 local talents = include("talents")
 local orb = include("raid/orb")
@@ -3641,6 +3642,7 @@ function decide(obs)
     return town(obs)
   end
   if other_raid(obs) then return end
+  if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return end
   if watched(obs) then return end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
@@ -3709,5 +3711,6 @@ function on_input(text)
     memory.call = nil
     memory.run.down = memory.run.down or {}      -- those before it are dead, in later tries too
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
+  elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end
