@@ -2185,8 +2185,8 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- Still held in a fight by something out of sight, nobody can raise or drink:
   -- four minutes stood beside one body (21:44). Ten seconds, then on.
   if obs.in_combat and waited >= 10 then return end
-  -- (It may be the healers alone who are held, and he not: one or two dead are worth half a minute.)
-  if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 30) then return "dead", down end
+  -- (It may be the healers alone who are held, and he not: one or two dead are worth a minute and a half: thirty seconds were one cast, 24 Dec 13:19.)
+  if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 90) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (big and 150 or 90) then return "mana", drink end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
