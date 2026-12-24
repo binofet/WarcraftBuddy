@@ -82,6 +82,16 @@ local function recover(obs)
            math.sqrt((unit.x - obs.x) ^ 2 + (unit.y - obs.y) ^ 2) < 20 then mob = mob + 1 end
       end
       s.mob = mob >= 3 and mob or nil
+      -- Whoever stood on us when we fell, where it stood: one in stealth is
+      -- not seen from the body (Duntok, 29, killed by a Wildthorn Lurker of
+      -- 29, got up by the body and was killed again there, twice, 23 Dec).
+      s.killers = {}
+      for _, unit in ipairs(obs.units) do
+        if unit.hostile and not unit.dead and not unit.is_player and #s.killers < 4 and
+           math.sqrt((unit.x - obs.x) ^ 2 + (unit.y - obs.y) ^ 2) < 15 then
+          s.killers[#s.killers + 1] = { guid = unit.guid, x = unit.x, y = unit.y }
+        end
+      end
       quest.fell(obs, mob)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
@@ -182,6 +192,16 @@ local function recover(obs)
     wb.log("no spirit healer to be had: up by the body")
   end
   -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
+  -- A killer not in sight now is taken to stand where it stood, for five
+  -- minutes after the death: unseen in stealth, or just past our view.
+  local unseen = {}
+  if type(s.killers) == "table" and s.died_at and obs.tick - s.died_at < 1200 then
+    local seen = {}
+    for _, unit in ipairs(obs.units) do seen[unit.guid] = true end
+    for _, k in ipairs(s.killers) do
+      if type(k) == "table" and k.x and k.y and not seen[k.guid] then unseen[#unseen + 1] = k end
+    end
+  end
   local function clear(x, y)
     local least = 99
     for _, unit in ipairs(obs.units) do
@@ -189,7 +209,12 @@ local function recover(obs)
         least = math.min(least, math.sqrt((unit.x - x) ^ 2 + (unit.y - y) ^ 2))
       end
     end
+    for _, k in ipairs(unseen) do least = math.min(least, math.sqrt((k.x - x) ^ 2 + (k.y - y) ^ 2)) end
     return least
+  end
+  if #unseen > 0 and not s.unseen_said then
+    s.unseen_said = true
+    wb.log(string.format("what killed us is not in sight: up away from where it stood (%d)", #unseen))
   end
   -- Three or more hostiles within 20 yd of the body, of any level: the healer
   -- (Thrall, 23 Dec). Unless there is no healer to be had.
@@ -1031,7 +1056,7 @@ local function live(obs, side)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
-  s.crowded, s.ground_said, s.body_said = nil, nil, nil
+  s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
   if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
