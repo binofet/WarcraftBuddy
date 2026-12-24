@@ -143,7 +143,7 @@ M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 -- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
-M.never = { [14459] = true }      -- a voice, not an enemy (Nefarian's Troops)
+M.never = { [14826] = true, [14459] = true }      -- a voice, not an enemy (Nefarian's Troops)
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -307,7 +307,8 @@ M.instances = {
       -- and more are up. At 30 seconds she vanishes for nearly a minute; they keep coming.
       { boss = 14515, strike = 180526, small = { [15101] = true }, name = "High Priestess Arlokk", x = -11569.2, y = -1627.9, z = 41.3 },
       -- Not needed for Hakkar. Shades that only the bewitched see: that one kills them (M.seen_alone).
-      { boss = 11380, small = { [14986] = true }, name = "Jin'do the Hexxer", x = -11515.8, y = -1275.5, z = 79.7 },
+      -- Who stands about comes first: nine of them, 99 yards off, joined in when he was fought by the pit (24 Dec).
+      { boss = 11380, clear = 75, own = 25, small = { [14986] = true }, name = "Jin'do the Hexxer", x = -11515.8, y = -1275.5, z = 79.7 },
       -- Every 90 seconds he drinks from up to twenty of us, and is healed by all who do not carry
       -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two
       -- are back after a minute. One is fetched and killed among us in time (raid/blood.lua).
