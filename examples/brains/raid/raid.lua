@@ -3331,6 +3331,15 @@ local function unstick(obs, foes, o)
   end
   if obs.casting_spell or camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 9 then k.x, k.y, k.since = obs.x, obs.y, obs.tick return false end
   if obs.tick - k.since < 32 then return false end
+  -- Rooted out of any fight, for good: two were left so when a Gurubashi Berserker
+  -- died (24 Dec). No step helps, a new login does: said each minute, for whoever watches.
+  if obs.rooted then
+    if not k.told or obs.tick - k.told >= 240 then
+      k.told = obs.tick
+      say(obs, string.format("ROOTED at %.0f %.0f %.0f for %d s: needs a new login", obs.x, obs.y, obs.z, (obs.tick - k.since) / 4))
+    end
+    return false
+  end
   k.n = k.n + 1
   k.to, k.by = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }, obs.tick + 16
   say(obs, string.format("left behind at %.0f %.0f %.0f: a step aside", obs.x, obs.y, obs.z))

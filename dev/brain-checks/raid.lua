@@ -3020,13 +3020,13 @@ end
 
 -- Left behind on a spot no way leads from: a step aside, then another way.
 do
-  local function scene(gap)
+  local function scene(gap, rooted)
     follower("Malmir", 5, { "Flash Heal" })
     local steps = {}
     for tick = 1, 160 do
       memory.now = tick / 4 order("ready", "none")
       did = {}
-      decide(look(tick, 5, { x = 1000 + gap }))
+      decide(look(tick, 5, { x = 1000 + gap, rooted = rooted }))
       local m = done("move")
       if m then local d = math.sqrt((m[1] - 1000 - gap) ^ 2 + (m[2] + 900) ^ 2) if math.abs(d - 10) < 0.1 then steps[string.format("%.0f %.0f", m[1], m[2])] = true end end
     end
@@ -3036,6 +3036,7 @@ do
   end
   expect(scene(50) >= 2, "left behind: steps aside, each time another way", scene(50))
   expect(scene(5) == 0, "beside the leader: none", scene(5))
+  expect(scene(50, true) == 0, "rooted: no step, it is told")
 end
 
 -- On a mount: down at a fight, a refusal or a stand; not while riding.
