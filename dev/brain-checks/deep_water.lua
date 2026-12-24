@@ -19,7 +19,7 @@ local function base(name, path)
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end,
     mounted = function() return false end, move_to = function() return true end, approach = function() return true end,
-    path = path or function() return { length = 10, points = 2 } end, swimming = function() return SWIM end, breath = function() if BREATH and (SWIM or BED) then return BREATH[1], BREATH[2] end end,
+    path = path or function() return { length = 10, points = 2 } end, swimming = function() return SWIM end, water = function(x) if DEEP and x < -360 then return 9, -56, -65 end end, breath = function() if BREATH and (SWIM or BED) then return BREATH[1], BREATH[2] end end,
     move_to = function(x, y, z) MOVED = { x = x, y = y, z = z } return true end, sight = function() return true end, spell = function() return nil end,
   }, { __index = function() return none end })
   for k in pairs(inc) do inc[k] = nil end
@@ -126,5 +126,20 @@ memory.airs = "x"
 m = member(41001, -373, -65) memory.now = m.time
 local ok, err = pcall(decide, m)
 expect(ok, "a trail of another shape: no error", tostring(err))
+-- 11. Not swimming, no breath timer, but deep water over us (the surface of
+--     a lake, client 441b460): no ground kept there (dgh BFD 04:27).
 BREATH = nil
+DEEP = true
+base("Ragsyn")
+memory.woke, memory.on_map, memory.arrived = "used", 48, 0
+on_input("instance bfd")
+for t = 1, 30 do
+  SWIM = false
+  local m = member(40000 + t, t >= 11 and -373 or -340, t >= 11 and -56 or -60)
+  memory.now = m.time
+  on_message("Ragdan", "st walk 48 -370.0 220.0 -65.0 none -370.0 220.0 -65.0 none 0 0 0")
+  decide(m)
+end
+expect(memory.ground and memory.ground.x == -340, "on the surface of deep water: no ground kept there", memory.ground and memory.ground.x)
+DEEP = nil
 if bad > 0 then error("failed: " .. bad) end

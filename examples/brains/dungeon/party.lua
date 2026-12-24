@@ -3999,7 +3999,12 @@ function decide(obs)
     if memory.dry_ticks >= 8 then memory.breath_said, memory.breath_out, memory.dive_at = nil, nil, nil end
   end
   if wb.swimming and not obs.dead and not obs.ghost then
-    if not wb.swimming() and type(left) ~= "number" then
+    -- Ground only where no deep water lies over us (client 441b460:
+    -- wb.water; dgh BFD 04:27: "ground" kept at the surface of the lake, and
+    -- every fifteen seconds "out of the water ... to the ground" swam on the spot).
+    local water = rawget(wb, "water")
+    local depth = water and water(obs.x, obs.y, obs.z)
+    if not wb.swimming() and type(left) ~= "number" and not (type(depth) == "number" and depth >= 1.4) then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil
     elseif not obs.in_combat and not obs.moving then
       if type(memory.wet_since) ~= "number" or obs.tick < memory.wet_since then memory.wet_since = obs.tick end
