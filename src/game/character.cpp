@@ -1266,6 +1266,8 @@ std::string Character::status_text() {
       out += strf("played_seconds=%u\nplayed_level_seconds=%u\n", played_total_ + static_cast<uint32_t>((now - played_at_ms_) / 1000),
                   played_level_ + static_cast<uint32_t>((now - played_at_ms_) / 1000));
     if (!last_move_.empty()) out += "last_move=" + last_move_ + "\n";
+    if (mover_.rooted()) out += "rooted=1\n";
+    if (std::string orders = mover_.orders(); !orders.empty()) out += "server_moves=" + orders + "\n";
     out += strf("attacking=%s\n", attacking_ ? "yes" : "no");
     if (attack_target_) out += strf("attack_target=%llx\n", static_cast<unsigned long long>(attack_target_));
     if (!last_swing_error_.empty()) out += "last_swing_error=" + last_swing_error_ + "\n";

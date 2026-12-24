@@ -68,6 +68,7 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool n
 }
 
 void Mover::carry(const Entity& self) {
+  order("carried");
   if (!placed()) return;
   if (moving()) end(false, "moved by the server");
   flags_ &= moveflag::kRoot;
@@ -80,6 +81,22 @@ void Mover::carry(const Entity& self) {
 
 // Control taken away and never given back would hold us for ever, so it is
 // believed for 45 s at most (the longest fear or charm is shorter).
+void Mover::order(const char* what) {
+  if (orders_.size() >= 10) orders_.erase(orders_.begin());
+  orders_.push_back({what, Loop::clock_ms(), flags_});
+}
+
+std::string Mover::orders() const {
+  std::string out;
+  uint64_t now = Loop::clock_ms();
+  for (const Order& o : orders_) {
+    char line[64];
+    snprintf(line, sizeof line, "%s%s %.1fs ago (0x%x)", out.empty() ? "" : ", ", o.what, (now - o.ms) / 1000.0, o.flags);
+    out += line;
+  }
+  return out;
+}
+
 bool Mover::held() {
   advance();
   if (control_lost_ms_ && Loop::clock_ms() - control_lost_ms_ > 45000) control_lost_ms_ = 0;
@@ -363,6 +380,7 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     bool ours = r.u8() != 0;
     if (!r.ok() || guid != guid_) return true;
     advance();
+    order(ours ? "control back" : "control taken");
     if (!ours && moving()) end(false, "the server took control");
     bool back = ours && control_lost_ms_ != 0;
     control_lost_ms_ = ours ? 0 : Loop::clock_ms();
@@ -377,6 +395,7 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     if (!r.done() || guid != guid_) return true;
     advance();
     bool root = opcode == op::SMSG_FORCE_MOVE_ROOT;
+    order(root ? "root" : "unroot");
     // A rooted body states no moving flags. The path is kept and resumes
     // when the root ends.
     flags_ = root ? (flags_ | moveflag::kRoot) & ~0x1ffu : flags_ & ~moveflag::kRoot;
@@ -396,7 +415,7 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     Reader r(body);
     uint64_t guid = r.packed_guid();
     uint32_t counter = r.u32();
-    if (r.ok() && guid == guid_) on_knockback(r, counter);
+    if (r.ok() && guid == guid_) order("knock back"), on_knockback(r, counter);
     return true;
   }
   return false;

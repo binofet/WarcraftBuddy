@@ -92,6 +92,9 @@ class Mover {
   bool placed() const { return guid_ != 0; }
   bool moving() const { return !path_.empty(); }
   bool rooted() const { return flags_ & moveflag::kRoot; }
+  // The last orders the server gave our body (root, unroot, control, carry, knock back),
+  // oldest first, each with how long ago: for a root that never ends.
+  std::string orders() const;
   Vec3 position();  // Advances to now first.
   float orientation() const { return orientation_; }
   float remaining_yards() const;
@@ -108,12 +111,15 @@ class Mover {
   void on_knockback(Reader& r, uint32_t counter);
 
   void ride_tick();
+  void order(const char* what);
 
   Loop& loop_;
   Hooks hooks_;
   uint64_t ride_guid_ = 0, ride_timer_ = 0;
   Vec3 ride_offset_;
   std::function<bool(Vec3*, float*)> ride_where_;
+  struct Order { const char* what; uint64_t ms; uint32_t flags; };
+  std::vector<Order> orders_;  // At most ten.
   uint64_t guid_ = 0;
   Vec3 position_;
   float orientation_ = 0;
