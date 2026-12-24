@@ -3391,12 +3391,21 @@ local function start_seek(obs, stop)
   -- A boss with one or two known places may roam out of sight of them (Kresh
   -- swims): six more around each, 35 yards out. One we cannot reach is given
   -- up after ten seconds standing.
-  if #s.points <= 2 then
-    for i = 1, #s.points do
+  -- Several places all in one spot are one place (dga Gnomeregan 2026-12-24
+  -- 14:54-14:56: Viscous Fallout "came into sight", walked off while we
+  -- rested, and "seeking: 4 places" ended in seven seconds, all four within
+  -- nine yards of where we stood; the boss missed for the run): then a
+  -- ring around the first at 35 yards and one at 70.
+  local bunched = #s.points > 2
+  for i = 2, #s.points do if field.gap(s.points[1], s.points[i]) > 20 then bunched = false end end
+  if #s.points <= 2 or bunched then
+    for i = 1, bunched and 1 or #s.points do
       local c = s.points[i]
-      for k = 0, 5 do
-        local a = k * math.pi / 3
-        s.points[#s.points + 1] = { x = c.x + 35 * math.cos(a), y = c.y + 35 * math.sin(a), z = c.z }
+      for _, out in ipairs(bunched and { 35, 70 } or { 35 }) do
+        for k = 0, 5 do
+          local a = k * math.pi / 3
+          s.points[#s.points + 1] = { x = c.x + out * math.cos(a), y = c.y + out * math.sin(a), z = c.z }
+        end
       end
     end
   end
