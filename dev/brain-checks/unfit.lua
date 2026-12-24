@@ -77,6 +77,25 @@ expect(has("out to mend and buy: ragdan:b"), "a worn piece of ours broken: out t
 -- 3. Out for it this run already and still unfit: no pull, said.
 scene(8, "a", 60, true)
 expect(has("not pulling: ragsyn:a") and not memory.resupply and memory.phase == "ready", "still unfit after going out: not pulling", table.concat(said, " | "))
+-- 3b. Ten minutes still unfit: the shops once more; ten more: the run ended,
+--     said (Joel: no stop states).
+scene(2410, "a", 60, true)
+expect(has("not fit ten minutes: to the shops once more: ragsyn:a") and memory.resupply == true, "ten minutes unfit: the shops once more",
+       table.concat(said, " | "))
+memory.resupply = nil
+for tick = 2411, 4830 do
+  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2233, z = 77, in_combat = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2233, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+    memory.now = o.time
+    on_message(n, string.format("hi 33 %s 0 0 0 1 0 0 - 0 5000 %s", n == "Ragmir" and "healer" or "dps", n == "Ragsyn" and "a" or "-"))
+  end
+  memory.resupply = nil
+  decide(o)
+end
+expect(has("not fit twenty minutes, the shops tried twice: ragsyn:a") and has("ending the run, somebody must act"), "twenty minutes unfit: the run ended, said",
+       table.concat(said, " | "))
 -- 4. All fit: neither.
 scene(8, "-", 60)
 expect(not has("out to mend") and not has("not pulling"), "all fit: on as before", table.concat(said, " | "))
