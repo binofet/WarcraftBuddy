@@ -3330,6 +3330,23 @@ local function unstick(obs, foes, o)
   return true
 end
 
+-- Down from the saddle. Zul'Gurub is open to the sky: the main tank and two of
+-- five healers sat mounted through a fight, every press refused (64), and all
+-- twenty died (24 Dec 09:24). What a raid presses does not pass class.lua,
+-- which gets down only for its own.
+local function saddle(obs, foes)
+  if not wb.mounted or not wb.mounted() then memory.rode = nil return false end
+  if obs.moving or not memory.rode or obs.tick < memory.rode then memory.rode = obs.tick end
+  local refused = false
+  for _, p in ipairs(obs.presses or {}) do refused = refused or p.stage == "failed" and p.reason == 64 and (p.age or 9) < 2 end
+  if not (#foes > 0 or obs.in_combat or refused or memory.phase == "pull" or memory.orders and memory.orders.phase == "pull" or
+          obs.tick - memory.rode > 8) then return false end
+  if memory.got_down and obs.tick >= memory.got_down and obs.tick - memory.got_down < 4 then return false end
+  memory.got_down, memory.unsaddled, memory.mounting = obs.tick, obs.tick, nil      -- no mounting for half a minute (class.lua)
+  wb.dismount()
+  return true
+end
+
 local function follow(obs, foes)
   hours(obs, foes)
   if unstick(obs, foes, memory.orders) then return end
@@ -3642,6 +3659,7 @@ function decide(obs)
     return town(obs)
   end
   if other_raid(obs) then return end
+  if saddle(obs, foes) then return end
   if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return end
   if watched(obs) then return end
   if leading then

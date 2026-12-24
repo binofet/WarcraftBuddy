@@ -3032,4 +3032,22 @@ do
   expect(scene(50) >= 2, "left behind: steps aside, each time another way", scene(50))
   expect(scene(5) == 0, "beside the leader: none", scene(5))
 end
+
+-- On a mount: down at a fight, a refusal or a stand; not while riding.
+do
+  local down = 0
+  local function scene(o)
+    follower("Malmir", 5, { "Flash Heal" })
+    down = 0
+    wb.mounted = function() return true end
+    wb.dismount = function() down = down + 1 return true end
+    for tick = 1, 40 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 5, o)) end
+    return down
+  end
+  expect(scene({ moving = true }) == 0, "riding on: stays up", scene({ moving = true }))
+  expect(scene({ moving = true, in_combat = true }) >= 1, "in a fight: down", scene({ moving = true, in_combat = true }))
+  local refused = { moving = true, presses = { { id = 1, spell = 0, stage = "failed", reason = 64, age = 0.2 } } }
+  expect(scene(refused) >= 1, "a press refused for it: down", scene(refused))
+  wb.mounted, wb.dismount = nil, nil
+end
 if bad > 0 then error("failed: " .. bad) end
