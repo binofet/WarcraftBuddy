@@ -70,7 +70,8 @@ local function store()
   if not s then
     local k = wb.kept and wb.kept()
     k = type(k) == "table" and type(k.supply) == "table" and k.supply or {}
-    s = { orders = type(k.orders) == "table" and k.orders or {}, jobs = type(k.jobs) == "table" and k.jobs or {}, asked = {}, refused = {} }
+    s = { orders = type(k.orders) == "table" and k.orders or {}, jobs = type(k.jobs) == "table" and k.jobs or {}, asked = {}, refused = {},
+          sent = type(k.sent) == "table" and k.sent or {} }
     memory.supply = s
   end
   return s
@@ -78,7 +79,7 @@ end
 local function keep(s)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  k.supply = { orders = s.orders, jobs = s.jobs }
+  k.supply = { orders = s.orders, jobs = s.jobs, sent = s.sent }
   if wb.keep then wb.keep(k) end
 end
 local function now(s) return s.now or 0 end
@@ -402,6 +403,21 @@ function M.heard(peer, text)
   return true
 end
 
+-- The parcel of ours a mail answers: its price come back, or the parcel itself,
+-- untaken. Any other mail is not ours to open: our owner's companions keep gold
+-- and spare supplies in theirs (all four boxes were emptied, 24 Dec).
+local function parcel_of(s, m)
+  if m.type ~= 0 or (m.cod or 0) > 0 then return nil end
+  local n, entry = 0, nil
+  for _, i in ipairs(m.items or {}) do
+    if entry and i.entry ~= entry then return nil end
+    entry, n = i.entry, n + i.count
+  end
+  for i, p in ipairs(s.sent) do
+    if m.subject == p.subject and (entry == nil and m.money == p.cod or entry == p.entry and n == p.count and (m.money or 0) == 0) then return i end
+  end
+end
+
 -- Parcels out, payments in. `go(obs, place, within)` walks.
 function M.deliver(obs, a, go)
   local s = store()
@@ -416,7 +432,7 @@ function M.deliver(obs, a, go)
   if not s.pending and not s.round then
     if s.rest and obs.time < s.rest and s.rest - obs.time < HOUR then return false end
     local paid = wb.mail_waiting and wb.mail_waiting() and not (s.fetched and obs.time >= s.fetched and obs.time - s.fetched < 1800)
-    if #s.jobs == 0 and not paid then return false end
+    if #s.jobs == 0 and not (paid and #s.sent > 0) then return false end
     s.round = { at = obs.time, skip = {} }
     wb.log(string.format("supply: to the post with %d parcels", #s.jobs))
   end
@@ -438,6 +454,8 @@ function M.deliver(obs, a, go)
       -- No answer is not a no: what the bags say decides, and it is never sent twice.
       if stage == "done" or stage == "unknown" and gone >= p.count then
         a.made[j.entry] = math.max((a.made[j.entry] or 0) - p.count, 0)
+        s.sent[#s.sent + 1] = { to = j.to, entry = j.entry, count = p.count, cod = p.cod, subject = p.subject }
+        if #s.sent > 40 then table.remove(s.sent, 1) end
         a.stat.delivered, a.dirty = (a.stat.delivered or 0) + p.count, true
         wb.tell(j.to, string.format("supply:sent %d %d", j.entry, p.count))
         wb.log(string.format("supply: posted %d %s to %s for %dc, %.0f minutes after the order", p.count, name_of(j.entry), j.to, p.cod, (obs.time - j.at) / 60))
@@ -449,6 +467,8 @@ function M.deliver(obs, a, go)
       keep(s)
     elseif p.what == "take" then
       if stage == "done" then
+        local which = parcel_of(s, p.mail)
+        if which then table.remove(s.sent, which) keep(s) end
         if p.mail.money > 0 then
           a.stat.earned = (a.stat.earned or 0) + p.mail.money
           wb.log(string.format("supply: paid %dc", p.mail.money))
@@ -475,7 +495,7 @@ function M.deliver(obs, a, go)
     end
     local cod, had = n * j.price, count_of(obs, j.entry)
     local ok, id = wb.mail_send(box, capital(j.to), name_of(j.entry), "", 0, guids, cod)
-    if not ask(obs, s, "send", ok, id, { job = j, count = n, cod = cod, had = had }) then return over(600) end
+    if not ask(obs, s, "send", ok, id, { job = j, count = n, cod = cod, had = had, subject = name_of(j.entry) }) then return over(600) end
     return true
   end
   if not round.listed then
@@ -484,7 +504,7 @@ function M.deliver(obs, a, go)
     return true
   end
   for _, m in ipairs(wb.mail() or {}) do
-    if (m.cod or 0) == 0 and not round.skip[m.id] and ((m.money or 0) > 0 or #(m.items or {}) > 0) and #(m.items or {}) <= obs.free_slots then
+    if parcel_of(s, m) and not round.skip[m.id] and #(m.items or {}) <= obs.free_slots then
       local ok, id = wb.mail_take(box, m.id)
       if not ask(obs, s, "take", ok, id, { mail = m }) then return over(600) end
       return true

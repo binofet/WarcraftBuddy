@@ -245,7 +245,7 @@ function M.step(obs, foes)
     if s.place then s.visited[s.place.key] = obs.tick + AGAIN end
     s.place, s.pending, s.job, s.brew = nil, nil, nil, nil
   end
-  s.asked = obs.tick
+  s.asked, s.grows = obs.tick, NODES
   settle(obs, s)
   hourly(obs, s)
   if s.dirty and obs.tick % 40 == 0 then keep(s) end
