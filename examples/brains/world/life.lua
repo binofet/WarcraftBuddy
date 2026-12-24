@@ -667,10 +667,11 @@ local function flee(obs, side)
   -- deaths within a few yards of where the run began). Asked again every two
   -- seconds, as the attackers move.
   local f = s.flight
-  -- Moving on this flight: no new ask, which would cancel and replan the
-  -- route. Asked, not yet moving: up to two seconds for a planned walk to
-  -- begin, under a second for a direct one.
-  if f and f.ok and obs.tick >= f.at and (obs.moving or obs.tick - f.at < (f.planning and 8 or 3)) then return true end
+  -- Asked again every two seconds even while moving, as #305 had it: after
+  -- #306 held one plan for the whole run, run calls died in every distance
+  -- band (Tirion, 23 Dec: 150-300 yd 7% to 27%, 300-600 19% to 28%, 600-
+  -- 1000 35% to 54%; runs that started at once 21% to 42%). A test window.
+  if f and f.ok and obs.tick >= f.at and obs.tick - f.at < 8 and (obs.moving or obs.tick - f.at < (f.planning and 8 or 3)) then return true end
   -- wb.move_to answers nil, "planning: ..." while a route is worked out off the
   -- loop and the walk begins a moment later: that is a yes (as raid, quest,
   -- errands and travel read it), not "no way" (Thrall, 23 Dec: 2,366 such
@@ -684,8 +685,10 @@ local function flee(obs, side)
   local planned = ok == true and why == 2 or not ok and planning(why)
   if planned then ok = true end
   local how = "to " .. (to.name or "?")
-  if not ok then
-    -- No way there: forty yards straight away from them.
+  if not ok and not obs.in_combat then
+    -- No way there, and out of combat: forty yards straight away from them.
+    -- In combat it died every time (13 of 13, 17:01-17:41, most of them
+    -- charged or knocked back mid-step): fight instead (Thrall, 23 Dec).
     local ax, ay, n = 0, 0, 0
     for _, u in ipairs(obs.units) do
       if u.is_player and u.hostile and not u.dead and u.x and (u.distance or 99) < 40 then ax, ay, n = ax + u.x, ay + u.y, n + 1 end
