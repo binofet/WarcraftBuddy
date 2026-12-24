@@ -65,6 +65,7 @@ local HOT_ABOVE = 4           -- ground whose creatures reach this far over our 
 local function above(level) return (level or 1) <= 5 and 3 or HOT_ABOVE end
 local HOT_RADIUS, HOT_STEP = 75, 75
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
+local JUDGE_AGAIN = 200       -- a way cut short is judged again this near its end
 
 local function closed(obs)
   local list = {}
@@ -322,7 +323,18 @@ local function judge(obs, s, place, z)
   -- A goal found hot stays so for ten minutes, asked again or not.
   local r = s.too_hot
   if r and r.map == obs.map and flat(r.x, r.y, place.x, place.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then return "hot" end
-  if s.judged then return "fair" end
+  -- Judged as far as a way cut short by the planner's search (a table, where
+  -- it ended): the rest is judged once we come near that end. Dundan (26,
+  -- Horde) was judged fair at Splintertree for 3,215 yd to Ratchet on a way
+  -- that stopped short of Astranaar, and died to two level-40 Sentinels
+  -- (23 Dec).
+  local j = s.judged
+  if type(j) == "table" then
+    if j.map == obs.map and flat(obs.x, obs.y, j.x, j.y) > JUDGE_AGAIN then return "fair" end
+    s.judged, s.bends = nil, 0
+  elseif j then
+    return "fair"
+  end
   if M.distance(obs, place) < JUDGE_FROM then s.judged = true return "fair" end
   local route, no = wb.path(place.x, place.y, z)
   if not route then
@@ -331,7 +343,15 @@ local function judge(obs, s, place, z)
     return "fair"                                    -- Unwalkable is M.to's own business.
   end
   local x, y, high = hottest(obs, route.points, place)
-  if not x then s.judged = true return "fair" end
+  if not x then
+    local last = route.points[#route.points]
+    if route.partial and last and flat(last[1], last[2], place.x, place.y) > JUDGE_FROM then
+      s.judged = { map = obs.map, x = last[1], y = last[2] }
+    else
+      s.judged = true
+    end
+    return "fair"
+  end
   s.bends = (s.bends or 0) + 1
   if s.bends > 3 then
     s.judged = true
