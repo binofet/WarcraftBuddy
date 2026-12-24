@@ -201,16 +201,17 @@ end
 
 -- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
 -- calls this each tick of the flight). One instant press, or nothing and the
--- flight goes on. A lone chaser in reach is hamstrung; two or more close by
+-- flight goes on. With no chaser in range (nil), only what needs no
+-- target goes. A lone chaser in reach is hamstrung; two or more close by
 -- are sent running with Intimidating Shout, or slowed with Piercing Howl.
 function M.escape(c, chaser)
   local o = c.obs
   local daze = only_dazed(o.guid)
-  local it = afflicted(chaser.guid)
-  local alone = lone(c, chaser)
+  local it = chaser and afflicted(chaser.guid) or {}
+  local alone = chaser and lone(c, chaser)
   local free = not (it.slow or it.root or it.stun or it.lost)
   return (alone and free and c.cast("Hamstring", chaser, TURN))
-      or (not alone and not daze and c.enemies(8) >= 2 and c.cast("Intimidating Shout", chaser, TURN))
+      or (chaser and not alone and not daze and c.enemies(8) >= 2 and c.cast("Intimidating Shout", chaser, TURN))
       or (not alone and c.enemies(10) >= 2 and c.cast("Piercing Howl", nil))
       or false
 end

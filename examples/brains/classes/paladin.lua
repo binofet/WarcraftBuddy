@@ -189,16 +189,17 @@ end
 
 -- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
 -- calls this each tick of the flight). One instant press, or nothing and the
--- flight goes on. Shield first under a quarter, then free the legs, then put
+-- flight goes on. With no chaser in range (nil), only what needs no
+-- target goes. Shield first under a quarter, then free the legs, then put
 -- a lone chaser down.
 function M.escape(c, chaser)
   local o = c.obs
   local me = afflicted(o.guid)
   local daze = only_dazed(o.guid)
-  local it = afflicted(chaser.guid)
+  local it = chaser and afflicted(chaser.guid) or {}
   return (c.hp < 0.25 and not daze and not carrying(c) and not c.has("Forbearance") and c.cast("Divine Shield"))
       or ((me.root or me.slow) and c.cast("Hand of Freedom", "self"))
-      or (not daze and lone(c, chaser) and not (it.stun or it.lost) and c.cast("Hammer of Justice", chaser, TURN))
+      or (chaser and not daze and lone(c, chaser) and not (it.stun or it.lost) and c.cast("Hammer of Justice", chaser, TURN))
       or false
 end
 

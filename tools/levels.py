@@ -7,8 +7,8 @@ The file answers "how strong are the creatures that would attack me here":
 "WBLEVEL1", u32 cell count, then cells sorted by (map, cx, cy): u32 map, i16 cx,
 i16 cy (50 yd squares, floor(x / 50)), then u8 typical and highest level of the
 creatures hostile to the Alliance, and the same two for the Horde (0 = none).
-Creatures that offer a service, critters, those that attack neither side and
-spawns outside the ordinary phase are left out. Reference data, not the live realm.
+Creatures that offer a service, critters, those that attack neither side, rares
+and spawns outside the ordinary phase are left out. Reference data, not the live realm.
 """
 import os, re, struct, sys, statistics
 spawn_sql, template_sql, dbc = sys.argv[1:4]
@@ -44,10 +44,15 @@ for line in open(template_sql, encoding='utf8', errors='replace'):
     f = split(line.rstrip().rstrip(',;')[1:-1])
     try:
         entry, low, high, faction, npcflag, kind = int(f[0]), int(f[10]), int(f[11]), int(f[13]), int(f[14]), int(f[32])
+        rank = int(f[20])
     except (ValueError, IndexError):
         continue
     a, h = hostile.get(faction, (False, False))
     if npcflag or kind in (8, 10, 11, 12) or not (a or h): continue   # critter, not specified, totem, companion
+    # A rare (rank 2 or 4) is one creature that is seldom up, listed at every place it may appear: the Sewer Beast
+    # (level 50, six points in Stormwind's canals) made six cells of Stormwind "ground of level 50" for a level-20
+    # Alliance character on its way to a trainer (Elndan, 23 Dec). It is a thing to meet, not the ground's level.
+    if rank in (2, 4): continue
     kinds[entry] = (min(255, (low + high) // 2), a, h)
 
 # guid, id1-3, map, zone, area, spawnMask, phaseMask, equipment, x, y. Only spawns

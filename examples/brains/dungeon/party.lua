@@ -1073,7 +1073,30 @@ local function unready(obs, yards, all, big)
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
     if m.dead or h.dead then return name .. " dead" end
-    if not m.in_view or m.distance > yards then return name .. " far" end
+    if not m.in_view or m.distance > yards then
+      -- Out of reach eight minutes on end, gone to and still not got to: left
+      -- behind ten minutes, said once (dgh at the SFK gate, 2026-12-23
+      -- 18:45-19:05: Ragsyn on a ledge 21 yards above us with no way down, the
+      -- leader going to him every two minutes for twenty). Within reach again,
+      -- waited for as before.
+      if type(memory.far_since) ~= "table" then memory.far_since = {} end
+      if type(memory.left_behind) ~= "table" then memory.left_behind = {} end
+      local since, till = memory.far_since[name], memory.left_behind[name]
+      if type(since) ~= "number" or since > obs.time then since = obs.time memory.far_since[name] = since end
+      if type(till) == "number" and obs.time < till then
+        -- left behind: not waited for
+      elseif obs.time - since > 480 then
+        memory.left_behind[name], memory.far_since[name] = obs.time + 600, nil
+        count("left_behind")
+        say(obs, string.format("%s: out of reach for eight minutes, %.0f yards off, no way there; going on without them for ten minutes",
+                               name, m.distance or -1))
+      else
+        return name .. " far"
+      end
+    else
+      if type(memory.far_since) == "table" then memory.far_since[name] = nil end
+      if type(memory.left_behind) == "table" then memory.left_behind[name] = nil end
+    end
     if m.health < m.max_health * (full and 0.85 or 0.7) then return name .. " hurt" end
     -- The healer's mana is waited for; anyone else's for half a minute per
     -- fight, since one without water left would hold us up for good.
@@ -1239,6 +1262,7 @@ local function start_run(obs)
   memory.run = { n = (memory.run.n or 0) + 1, at = obs.time, last_fight = obs.time, down = {} }
   memory.stop, memory.skip, memory.seen, memory.trail, memory.door, memory.shop = 1, {}, {}, nil, nil, nil
   memory.sap, memory.shut = nil, nil
+  memory.gave_up_at, memory.unstick = nil, nil
   if resume(obs) then return end
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
 end
@@ -1325,12 +1349,12 @@ local function finish_run(obs)
   local out = {}
   for _, e in ipairs(kinds) do out[#out + 1] = string.format("%s=%.0f(%.0f%%)", e.k, e.s, 100 * e.s / math.max(total, 1)) end
   if #out > 0 then say(obs, string.format("time budget %.0f s: %s", total, table.concat(out, " "))) end
-  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d tank_deaths=%d oom_calls=%d healer_start=%.0f dry_starts=%d retreats=%d tails=%d settles=%d", r.n, party.instance,
+  say(obs, string.format("run %d end %s seconds=%.0f pulls=%d kills=%d bosses=%d gap=%.1f deaths=%d wipes=%d mana_wait=%.0f dry=%.0f late_joins=%d late_fights=%d alone_fights=%d far_s=%.0f short_rests=%d short_rest_deaths=%d sleepers=%d tank_deaths=%d oom_calls=%d healer_start=%.0f dry_starts=%d retreats=%d tails=%d settles=%d stuck=%d", r.n, party.instance,
                          obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0,
                          (r.gaps or 0) / math.max(r.pulls or 0, 1), r.deaths or 0, r.wipes or 0, (r.mana_ticks or 0) / 4, (r.dry_ticks or 0) / 4, r.late_joins or 0, r.late_fights or 0,
                          r.alone_fights or 0, ((r.budget or {})["wait far"] or 0) + ((r.budget or {})["big wait far"] or 0),
                          r.short_rests or 0, r.short_rest_deaths or 0, r.sleepers or 0, r.tank_deaths or 0, r.oom_calls or 0,
-                         100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0))
+                         100 * (r.start_mana or 0) / math.max(r.start_fights or 0, 1), r.dry_starts or 0, r.retreats or 0, r.tails or 0, r.settles or 0, r.stuck or 0))
 end
 
 local function tally(obs)
@@ -2426,14 +2450,42 @@ local function clear(obs, foes, goal)
   -- between two floors). Said, and the stop given up, rather than standing
   -- or pacing there for good. Only ticks spent here count. A kept entry of
   -- another shape starts again.
+  -- Stepping back after being stuck: ten seconds to a place behind us, then the way is planned afresh.
+  local u = memory.unstick
+  if type(u) == "table" then
+    if type(u.to) == "table" and type(u.tick) == "number" and obs.tick >= u.tick and obs.tick - u.tick < 40 and not near(obs, u.to, 3) then
+      set_phase(obs, "walk")
+      return go(obs, u.to)
+    end
+    memory.unstick = nil
+  end
   local w = memory.nearing
   if type(w) ~= "table" or w.stop ~= memory.stop or type(w.still) ~= "number" then w = { stop = memory.stop, still = 0 } memory.nearing = w end
   if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
   if w.still > 120 and not goal then
     local dx, dy = stop.x - obs.x, stop.y - obs.y
-    say(obs, string.format("no nearer to %s in thirty seconds (%s): %.0f yards off, going on without it", stop.name or "stop",
-                           obs.moving and "walking, no nearer" or "standing", math.sqrt(dx * dx + dy * dy)))
     memory.nearing = nil
+    -- A second stop given up from where the first was: our footing, not the
+    -- stops (dgh, SFK 2026-12-23 18:33-18:41: seven bosses given up one a
+    -- minute, 36 to 128 yards off, "walking, no nearer" each time, and the
+    -- run ended with one boss of eight). Step back, plan afresh, and take
+    -- the first one back; the fourth time from there it is given up for good.
+    local at = memory.gave_up_at
+    if type(at) == "table" and type(at.x) == "number" and type(at.stop) == "number" and (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 < 400 and   -- within 20 yards: the pacing spans 14
+       (at.n or 1) < 4 then
+      at.n = (at.n or 1) + 1
+      count("stuck")
+      say(obs, string.format("stuck at %.0f %.0f %.0f: no nearer to %s either (%d stops from here, %s); stepping back to plan afresh, back to stop %d",
+                             obs.x, obs.y, obs.z, stop.name or "stop", at.n, obs.moving and "walking" or "standing", at.stop))
+      memory.stop = at.stop
+      local back = field.back(obs, 20)
+      memory.unstick = back and { tick = obs.tick, to = { x = back.x, y = back.y, z = back.z } } or nil
+      if obs.moving then wb.stop() end
+      return
+    end
+    memory.gave_up_at = { x = obs.x, y = obs.y, z = obs.z, stop = memory.stop, n = 1 }
+    say(obs, string.format("no nearer to %s in thirty seconds (%s): %.0f yards off at %.0f %.0f %.0f, going on without it", stop.name or "stop",
+                           obs.moving and "walking, no nearer" or "standing", math.sqrt(dx * dx + dy * dy), obs.x, obs.y, obs.z))
     memory.stop = memory.stop + 1
     return
   end
