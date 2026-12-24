@@ -16,7 +16,8 @@
 -- What raider.lua itself keeps is in memory.raider: the raid's call and who
 -- has the tick, outside both halves.
 --
--- Who has the tick: the raid half while a raid is called (its memory.raid) or
+-- Who has the tick: the raid half unless it has released us (its memory.free is
+-- true: Uther's "free" order; nil again at his "raid" order), and always
 -- inside (a dungeon or raid by wb.map_kind; on a build without it, any map that
 -- is no continent, battleground or the Deeprun Tram), dead or a ghost too. Else
 -- life. Life gives the tick up at a safe point (out of combat), or after two
@@ -24,11 +25,11 @@
 -- Battlegrounds are off for raiders ("wind down", once).
 --
 -- Inputs (Thrall, #584): the raid's orders (raid, guest, leader, stop, go, hold,
--- pull, release, rest, start, unbuffed) go to the raid half only, always. For
+-- pull, release, rest, start, unbuffed, free) go to the raid half only, always. For
 -- life: "life rest", "life go", "life why" and so on, the word after "life"
 -- handed on; any other input (trade ..., artisan ...) is life's as it stands.
--- Messages go to both halves, the raid's own lines (rd rg rh ri rn ro rs rt) to
--- the raid half only. An invitation is the raid's while a raid is called, inside,
+-- The raid's own lines (rd rg rh ri rn ro rs rt) go to the raid half, always;
+-- any other message to the half that has the tick. An invitation is the raid's while a raid is called, inside,
 -- or from one of the raid's roster; else life's.
 --
 -- While life ticks the raid half's on_message and on_invite still run, with the
@@ -69,7 +70,7 @@ local OPEN = { [0] = true, [1] = true, [530] = true, [571] = true,           -- 
 local RAID_WORDS = { rd = true, rg = true, rh = true, ri = true, rn = true, ro = true, rs = true, rt = true }
 -- The first word of each order raid.lua's on_input takes.
 local RAID_ORDERS = { raid = true, guest = true, leader = true, stop = true, go = true, hold = true, pull = true,
-                      release = true, rest = true, start = true, unbuffed = true }
+                      release = true, rest = true, start = true, unbuffed = true, free = true }
 local PURSE = 10000                       -- Copper a letter of life's may carry.
 local FOOD_DRINK, BANDAGE = 5, 7          -- Consumable subclasses life may use.
 
@@ -77,7 +78,9 @@ local FOOD_DRINK, BANDAGE = 5, 7          -- Consumable subclasses life may use.
 -- here, and under names life never uses. From raid/, "tank" and "raid/tank" are
 -- one file held twice; they stay two here ("raid/tank" and "brains/raid/tank").
 local raid_names = {}
+base.raid_asked = {}                      -- Every name asked for; for dev/brain-checks/raider_real.lua.
 local function raid_include(name)
+  base.raid_asked[name] = true
   local real = raid_names[name]
   if not real then
     if string.find(name, "/") then
@@ -154,6 +157,9 @@ local function within(h, fn, ...)
   return unpack(res, 2)
 end
 
+-- For dev/brain-checks/raider_real.lua: an include as the raid half makes it.
+base.raid_include = function(name) return within(halves.raid, function() return include(name) end) end
+
 -- Loading a half: its policy file defines decide and the on_ handlers as globals;
 -- taken from there (or from what the file returns), then the globals are cleared.
 local function load(h, file)
@@ -177,10 +183,12 @@ end
 -- The raid's call, kept here, outside both halves.
 local function look_at_raid()
   local r = root.raider
-  local called = root.raid_side.raid ~= nil
+  -- memory.raid names a raider's raid for good, so it is no sign (Uther, #584): called
+  -- unless released. A raid.lua without "free" never releases, and life never ticks.
+  local called = root.raid_side.free ~= true
   if called ~= (r.called or false) then
     r.called = called or nil
-    wb.log("raider: " .. (called and ("called: " .. tostring(root.raid_side.raid)) or "the raid is over"))
+    wb.log("raider: " .. (called and ("called: " .. tostring(root.raid_side.raid)) or "released"))
   end
 end
 
@@ -242,11 +250,16 @@ function on_input(text)
   end
 end
 
+-- The raid's own lines to the raid half, always. Any other line to the half that
+-- has the tick only: both hold a water.lua, and one "water ask" answered by both
+-- would be two answers and two trades (Uther, #584).
 function on_message(peer, text)
-  call(halves.raid, "on_message", peer, text)
-  look_at_raid()
-  if RAID_WORDS[string.match(text, "^(%S+)") or ""] then return end
-  call(halves.life, "on_message", peer, text)
+  if RAID_WORDS[string.match(text, "^(%S+)") or ""] or root.raider.owner == "raid" then
+    call(halves.raid, "on_message", peer, text)
+    look_at_raid()
+  else
+    call(halves.life, "on_message", peer, text)
+  end
 end
 
 function on_invite(name)
