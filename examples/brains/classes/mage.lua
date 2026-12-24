@@ -64,4 +64,11 @@ function M.fight(c)
       or c.cast("Ice Lance", e)
 end
 
+-- On the run and caught (class.lua M.escape, from the flight): freeze what is
+-- at our heels, then Blink on along the way we run, twenty yards out of a
+-- root or a slow. Both need no facing.
+function M.escape(c, chaser, why)
+  return (c.enemies(10) > 0 and c.cast("Frost Nova")) or c.cast("Blink") or false
+end
+
 return M

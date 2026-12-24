@@ -113,4 +113,11 @@ function M.fight(c)
       or ((alone or c.mana > 0.3) and (c.cast("Holy Fire", e) or c.cast("Penance", e, { still = true }) or c.cast("Smite", e)))
 end
 
+-- On the run and caught (class.lua M.escape, from the flight): scatter what
+-- is at our heels, else a shield to run under. Both need no facing.
+function M.escape(c, chaser, why)
+  if c.enemies(8) > 0 and c.cast("Psychic Scream") then return true end
+  return shield(c, "self") or false
+end
+
 return M

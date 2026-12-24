@@ -196,4 +196,16 @@ function M.fight(c)
       or c.cast("Wrath", e)
 end
 
+-- On the run and caught (class.lua M.escape, from the flight): a shift sheds
+-- roots and slows. Travel Form under the sky, Cat Form under a roof; a form we
+-- are already in is left first (shift does that over two ticks). Not for a
+-- daze alone, which a shift does not shed, and not again within six seconds.
+function M.escape(c, chaser, why)
+  if not why or not (why.rooted or (why.slowed and not why.dazed)) then return false end
+  if lately(memory.shifted, c.obs.tick, 24) then return false end
+  local roof = c.indoors and c.indoors()
+  local name = (not roof and c.known("Travel Form")) and "Travel Form" or (c.known("Cat Form") and "Cat Form")
+  return name and shift(c, name) or false
+end
+
 return M
