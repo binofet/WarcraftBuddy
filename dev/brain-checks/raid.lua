@@ -2851,4 +2851,165 @@ do
   on_invite("Stranger")
   expect(heard("declined: our leader is maldan") == 1, "a stranger: declined, and said")
 end
+
+-- A boss near the next pack who only stands there is not waited for three
+-- minutes; one who walks about is.
+for _, kind in ipairs({ "stands", "walks", "roams" }) do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  said = {}
+  local at
+  for _, s in ipairs(h.instances.mc.stops) do if s.boss == 12259 and kind == "roams" then s.roams = true end end
+  for tick = 1, 400 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local guard, boss = foe(1, nil, 50000, 11661), foe(2, nil, 800000, 12259)
+    guard.x, guard.y, guard.distance = 1000, -858, 42
+    boss.x, boss.y, boss.distance = 1000 + (kind == "walks" and tick * 0.05 or 0), -835, 65
+    decide(look(tick, 1, { units = { guard, boss } }))
+    for _, x in ipairs(said) do if not at and string.find(x, "pulling", 1, true) then at = tick end end
+  end
+  if kind == "stands" then expect(at and at >= 80 and at < 140, "he only stands there: twenty seconds, then the next pack", at)
+  else expect(not at, "he " .. kind .. ": waited for", at) end
+end
+
+-- "hold" far inside: the leader stays where he is, and nobody is sent to the door.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  on_input("hold")
+  local door, moved = false, 0
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -500 -180 100 100 0 0 g" .. i .. " 90") end
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -500, z = -180 }))
+    if done("move") then moved = moved + 1 end
+    door = door or memory.phase == "door"
+  end
+  expect(not door and moved == 0, "hold far inside: stays there", tostring(memory.phase) .. " " .. moved)
+end
+
+-- Venoxis: a shooter in range and out of his reach stays and shoots.
+do
+  local function go_from(dist)
+    follower("Malbel", 3, { "Steady Shot" })
+    on_input("raid first")
+    local moved = 0
+    for tick = 1, 30 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 309 -11990 -1691 32 f130000000000001 -11990 -1691 32 -11960 -1691 32 m1 maldan=f130000000000001")
+      local him = foe(1, "m1", 213000, 14507)
+      him.x, him.y, him.z, him.distance = -11990, -1691, 32, dist
+      did = {}
+      decide(look(tick, 3, { map = 309, x = -11990 + dist, y = -1691, z = 32, in_combat = true, units = { him } }))
+      if done("move") then moved = moved + 1 end
+    end
+    return moved
+  end
+  expect(go_from(30) == 0, "a hunter at thirty yards stays")
+  expect(go_from(15) > 0, "at fifteen goes out")
+end
+
+-- What each did with a boss's time is said once, when he is gone.
+do
+  follower("Maltok", 8, { "Frostbolt" })
+  on_input("raid first")
+  for tick = 1, 160 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 309 -11990 -1691 32 f130000000000001 -11990 -1691 32 -11964 -1691 32 m1 maldan=f130000000000001")
+    local him = foe(1, "m1", 213000, 14507)
+    him.name, him.x, him.y, him.z, him.distance = "High Priest Venoxis", -11990, -1691, 32, 30
+    decide(look(tick, 8, { map = 309, x = -11960, y = -1691, z = 32, in_combat = true, moving = tick <= 20, casting_spell = tick > 60 and 1 or nil, units = tick <= 80 and { him } or {} }))
+  end
+  local lines = {}
+  for _, l in ipairs(said) do if string.find(l, "^HOURS") then lines[#lines + 1] = l end end
+  expect(#lines == 1 and lines[1] == "HOURS High Priest Venoxis seconds=20 walking=25% casting=25%", "a boss's time is told once", table.concat(lines, "|"))
+end
+
+-- One who hangs over the leader is taunted from one side, and from the next when
+-- not seen from there; one on the same floor is walked to.
+for _, kind in ipairs({ "up", "blind", "level" }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "pull", 1
+  local x, y, spots, off, last = 1000, -900, {}, 0, nil
+  for tick = 2, 100 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local her = foe(1, nil, 333000, h.instances.mc.stops[1].boss)
+    her.x, her.y, her.z = kind == "level" and 1012 or 1001, -900, kind == "level" and -180 or -168
+    her.distance = math.sqrt((her.x - x) ^ 2 + (her.y - y) ^ 2 + (her.z + 180) ^ 2)
+    memory.pulling = her.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
+    did = {}
+    decide(look(tick, 1, { x = x, y = y, units = { her }, presses = kind == "blind" and last and tick - last < 6 and { { spell = 2, stage = "failed", reason = 47, age = (tick - last) / 4 } } or {} }))
+    if done("cast", "Taunt") then spots[#spots + 1] = { x, y } off, last = math.sqrt((x - her.x) ^ 2 + (y - her.y) ^ 2), tick end
+    local m = done("move")
+    if m then x, y = m[1], m[2] end
+    if done("approach") then spots.walked = true end
+  end
+  if kind == "level" then expect(spots.walked and #spots == 0, "on our floor: walked to", #spots)
+  else
+    expect(#spots > 0 and off > 14 and off < 22 and not spots.walked, "she hangs over us: taunted from one side", #spots .. " " .. off)
+    if kind == "blind" then
+      local a, b = spots[1], spots[2]
+      expect(b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 100, "not seen: from another side", #spots)
+    end
+  end
+end
+
+-- The ground burns on after the fight: off it. One blow, or one who is well, is no reason.
+do
+  local function scene(blows)
+    follower("Malmir", 5, { "Flash Heal" })
+    local hp, moved = 3400, false
+    for tick = 1, 40 do
+      memory.now = tick / 4 order("ready", "none")
+      if blows[tick] then hp = hp - 700 end
+      did = {}
+      decide(look(tick, 5, { health = hp, max_health = 3400 }))
+      moved = moved or done("move") ~= nil
+    end
+    return moved
+  end
+  expect(scene({ [20] = true, [24] = true }), "burnt twice after the fight: off that spot")
+  expect(not scene({ [20] = true }), "one blow moves nobody")
+  expect(not scene({}), "and none")
+end
+
+-- Not fetched in half a minute: those beside it are left alone too, others are not.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.phase, memory.since, memory.pulling = true, { n = 1, at = 0 }, "pull", 1, "f130000000000001"
+  memory.anchor, memory.behind = { x = 1000, y = -900, z = -180 }, { x = 990, y = -900, z = -180 }
+  local pulled = {}
+  for tick = 100, 220 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local a, b, c = foe(1, nil, 5000, 11661), foe(2, nil, 5000, 11661), foe(3, nil, 5000, 11661)
+    a.guid, b.guid, c.guid = "f130000000000001", "f130000000000002", "f130000000000003"
+    a.x, a.distance, b.x, b.distance = 1041, 41, 1043, 43
+    c.x, c.distance = 958, 42
+    decide(look(tick, 1, { units = { a, b, c } }))
+    if memory.pulling then pulled[memory.pulling] = true end
+  end
+  expect(memory.skip and (memory.skip["f130000000000002"] or 0) > 2000 and not (memory.skip["f130000000000003"] and memory.skip["f130000000000003"] > 2000), "its neighbour is left alone, the one across is not", tostring(memory.skip and memory.skip["f130000000000002"]))
+  expect(pulled["f130000000000003"] and not pulled["f130000000000002"], "and the next pull is the one across")
+end
 if bad > 0 then error("failed: " .. bad) end

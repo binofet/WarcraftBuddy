@@ -1505,8 +1505,12 @@ band = function(obs, boss, d, angle, s)
   local b = memory.band
   if b and (obs.tick < b.tick or obs.tick - b.tick > 24) then b = nil end
   local turned, astray = sided(s, boss, angle)
-  local ok = d > edge - 0.7 and d < edge + 0.9 and not astray
-  if ok and (not b or math.abs(d - edge) < 0.5 or not obs.moving) then
+  -- Where his reach ends well short of ours (`packed`), any place between will do:
+  -- one yard more was fifty round a wall, and a hunter walked a whole fight
+  -- without a shot (Venoxis, 24 Dec 08:42).
+  local least = s and s.packed and math.min(s.packed, edge - 0.7) or edge - 0.7
+  local ok = d > least and d < edge + 0.9 and not astray
+  if ok and (not b or s and s.packed or math.abs(d - edge) < 0.5 or not obs.moving) then
     if b or obs.moving then stand(obs) end
     memory.band = nil
     return false
@@ -1854,6 +1858,8 @@ local function fight(obs, foes, orders)
   if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
+  memory.unpressed = obs.tick      -- classes/mage.lua
+  for _, u in ipairs(foes) do if u.target == obs.guid then memory.unpressed = nil end end
   memory.no_bounce = lone and stop.before and true or nil      -- a thrown shield sprang on to Firemaw, sixty yards off (02:09)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
   local spent = memory.spent
@@ -2640,6 +2646,13 @@ local function lead_inside(obs, foes)
     few = few or bad
     if memory.called then few, home = false, true end      -- told "pull": with whoever is here, wherever
     if few or not home then r.buffing = nil else r.buffing = r.buffing or obs.tick end
+    -- Told "hold" far in: all stay with the leader. They walked 250 yards back to
+    -- the door, from before a boss (24 Dec 08:35).
+    if memory.on_hold and not home then
+      set_phase(obs, "ready")
+      if obs.moving then stand(obs) end
+      return buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs) or true
+    end
     if few or not home or obs.tick - r.buffing < 12 or unbuffed(obs, here.name) then
       set_phase(obs, "door")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
@@ -2685,7 +2698,18 @@ local function lead_inside(obs, foes)
     local hidden = not u and stop.before and memory.pulling == memory.pulled_boss and obs.tick >= (memory.pull_seen or 0) and obs.tick - (memory.pull_seen or 0) < 160
     if hidden and not memory.staging then return go(obs, stop) end
     if not hidden and (not u or u.dead) or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
-      if u then memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240 end
+      if u then
+        memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240
+        -- Not fetched in half a minute and no boss: those beside it stand just as
+        -- far out of reach (five bats in the air, each tried in turn, 24 Dec 09:03).
+        if not at and not u.dead and #foes == 0 then
+          local n = 0
+          for _, v in ipairs(obs.units) do
+            if v.hostile and not v.dead and not is_boss(v.entry) and v.x and u.x and (v.x - u.x) ^ 2 + (v.y - u.y) ^ 2 < 15 ^ 2 then memory.skip[v.guid], n = obs.tick + 2400, n + 1 end
+          end
+          say(obs, string.format("%s cannot be fetched: %d left alone", u.name or "it", n))
+        end
+      end
       memory.anchor, memory.behind = nil, nil
       return set_phase(obs, "ready")
     end
@@ -2710,6 +2734,28 @@ local function lead_inside(obs, foes)
     end
     if not u then return end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
+    -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
+    -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
+    -- her, and from the next side when she is not seen from there.
+    if u.x and u.distance < 34 and (u.z or obs.z) - obs.z > 6 then
+      local c = memory.called_down
+      if not c or c.guid ~= u.guid or obs.tick < c.at then
+        c = { guid = u.guid, at = obs.tick, side = math.atan2(obs.y - u.y, obs.x - u.x), n = 0 }
+        memory.called_down, memory.since = c, obs.tick
+        say(obs, (u.name or "the boss") .. " hangs over us: called down")
+      end
+      local spot = { x = u.x + 18 * math.cos(c.side), y = u.y + 18 * math.sin(c.side), z = obs.z }
+      local there = near(obs, spot, 3)
+      if there and raise.unseen(obs, camp.known("Taunt")) or obs.tick - c.at > (there and 48 or 28) then
+        c.n, c.at, c.side = c.n + 1, obs.tick, c.side + math.pi / 3
+        return stand(obs)
+      end
+      if not there then return go(obs, spot) end
+      if obs.moving then return stand(obs) end
+      camp.press(obs, "Taunt", u.guid)
+      return
+    end
+    memory.called_down = nil
     if not obs.moving then
       local ok, why = wb.approach(u.guid, 3)
       if not ok and why and not string.find(why, "planning") then
@@ -2849,6 +2895,15 @@ local function lead_inside(obs, foes)
       -- One a floor below or above is no matter (Golemagg, 25 yards under the way to Sulfuron).
       if is_boss(u.entry) and u.hostile and not u.dead and math.abs((u.z or obs.z) - obs.z) < 18 and (u.distance < 80 or field.gap(u, pack[1]) < 80) then
         memory.boss_wait = (memory.boss_wait or 0) + 1
+        -- One who only stands there will not walk off: twenty seconds, not three
+        -- minutes (Venoxis, 24 Dec 08:33). One known to walk about may be resting.
+        local p = memory.boss_stood
+        if not p or p.guid ~= u.guid or memory.boss_wait == 1 or (p.x - u.x) ^ 2 + (p.y - u.y) ^ 2 > 4 then memory.boss_stood = { guid = u.guid, x = u.x, y = u.y, from = memory.boss_wait }
+        elseif memory.boss_wait - p.from >= 80 and not is_boss(u.entry).roams then
+          memory.boss_wait = 720
+          say(obs, string.format("%s only stands there: the next pack all the same", u.name or "the boss"))
+          break
+        end
         if memory.boss_wait % 80 == 1 then say(obs, string.format("%s is %.0f yards off: the next pack waits", u.name or "a boss", u.distance)) end
         stand(obs)
         set_phase(obs, "ready")
@@ -3209,7 +3264,52 @@ local function keep_off(obs)
   return false
 end
 
+-- What each of us did with a boss's time, said once when he is done or we are:
+-- a hunter walked through half a fight without a shot, and nobody saw it.
+local function hours(obs, foes)
+  local t, on = memory.hours, nil
+  if t and obs.tick < t.seen then t = nil end
+  if not obs.dead and not obs.ghost then for _, u in ipairs(foes) do if is_boss(u.entry) then on = u end end end
+  if on then
+    if t and t.boss ~= on.entry then t = nil end
+    t = t or { boss = on.entry, name = on.name, all = 0, cast = 0, walk = 0 }
+    t.all, t.seen = t.all + 1, obs.tick
+    if obs.moving then t.walk = t.walk + 1
+    elseif obs.casting_spell or wb.channeling and wb.channeling() then t.cast = t.cast + 1 end
+  elseif t and obs.tick - t.seen > 20 then
+    if t.all >= 40 then
+      wb.log(string.format("HOURS %s seconds=%.0f walking=%.0f%% casting=%.0f%%", t.name or t.boss, t.all / 4, t.walk / t.all * 100, t.cast / t.all * 100))
+    end
+    t = nil
+  end
+  memory.hours = t
+end
+
+-- The fight is over and the ground still burns: hurt twice within four seconds
+-- with nobody at us, off that spot, ten yards, each time another way. One died
+-- so with the boss already dead (Jeklik, 24 Dec 09:01).
+local function embers(obs, foes)
+  local e = memory.embers
+  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick then memory.embers = nil return false end
+  e = e or { hp = obs.health, turn = place_in(data.members, me) }
+  if obs.health < e.hp - obs.max_health * 0.05 then
+    if not e.to and e.hurt and obs.tick - e.hurt <= 16 then
+      e.turn = e.turn + 1
+      e.to, e.by = { x = obs.x + 10 * math.cos(e.turn * 2.4), y = obs.y + 10 * math.sin(e.turn * 2.4), z = obs.z }, obs.tick + 16
+      say(obs, "the ground burns here: off it")
+    end
+    e.hurt = obs.tick
+  end
+  e.hp, e.tick, memory.embers = obs.health, obs.tick, e
+  if not e.to then return false end
+  if near(obs, e.to, 2) or obs.tick > e.by then e.to = nil stand(obs) return false end
+  go(obs, e.to)
+  return true
+end
+
 local function follow(obs, foes)
+  hours(obs, foes)
+  if embers(obs, foes) then return end
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end
   -- In a group without our leader (a five from before): leave it, so the invitation can land.

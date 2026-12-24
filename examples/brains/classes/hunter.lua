@@ -100,7 +100,8 @@ M.nuke = "Arcane Shot"
 
 -- Chooses what we shoot: the hardest-hitting ammunition in the bags that fits
 -- the weapon (arrows for bows and crossbows, bullets for guns), looked for
--- again every five minutes.
+-- every ten seconds, so that what is brought is shot at once; loaded when it is
+-- another than before, or after none, and again every five minutes.
 local GUN, BULLET = 3, 3
 -- Vendor ammunition by the level it asks for, to name in the log when there is
 -- none (somebody supplies it); each is checked with wb.item before it is named.
@@ -115,7 +116,8 @@ local function wanted(gun, level)
 end
 local function ammo(c)
   local o = c.obs
-  if memory.ammo_at and o.tick >= memory.ammo_at and o.tick - memory.ammo_at < 1200 then return false end
+  if memory.ammo_at and o.tick >= memory.ammo_at and o.tick - memory.ammo_at < 40 then return false end
+  memory.ammo_at = o.tick
   local gun
   for _, item in ipairs(o.items) do
     if item.worn and item.slot == 17 then
@@ -134,13 +136,20 @@ local function ammo(c)
   end
   if not best then
     -- Auto Shot stops with the last arrow. Somebody has to bring more.
-    memory.ammo_at = o.tick
+    -- Looked for every ten seconds, so that what is brought is shot at once;
+    -- said every five minutes.
+    memory.ammo_set = nil
+    local told = memory.ammo_told
+    if told and o.tick >= told and o.tick - told < 1200 then return false end
+    memory.ammo_told = o.tick
     local need = wanted(gun, o.level)
     wb.log(string.format("hunter: no ammunition left for the ranged weapon: needs %s%s", gun and "bullets" or "arrows",
-                         need and string.format(", item %d", need) or ""))
+                         need and string.format(", item %d or any that fit", need) or ""))
     return false
   end
-  memory.ammo_at = o.tick
+  local set = memory.ammo_set
+  if type(set) == "table" and set.item == best and o.tick >= set.tick and o.tick - set.tick < 1200 then return false end
+  memory.ammo_set = { item = best, tick = o.tick }
   wb.set_ammo(best)
   return true
 end

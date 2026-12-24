@@ -33,7 +33,8 @@ local function channelling(c)
 end
 
 function M.rest(c)
-  return channelling(c) or armor(c) or c.buff("Arcane Intellect") or (c.mana < 0.4 and evocate(c))
+  -- Brilliance on us refuses the smaller one: 33 presses of 34 (24 Dec 09:09).
+  return channelling(c) or armor(c) or (not c.has("Arcane Brilliance") and c.buff("Arcane Intellect")) or (c.mana < 0.4 and evocate(c))
 end
 
 function M.fight(c)
@@ -43,6 +44,14 @@ function M.fight(c)
   local melee = c.pressed_by_melee(9)
   local frozen = c.aura(e, "Frost Nova") or c.aura(e, "Frostbite")
   local dying = e.health < e.max_health * 0.2
+  -- In a raid (memory.unpressed: a tank has them all) what bursts about us is for
+  -- three and more: at one boss it drank the mana, and the wand did the rest.
+  local burst = c.dist <= 9
+  if burst and memory.unpressed == c.obs.tick then
+    local n = 0
+    for _, u in ipairs(c.obs.units) do if u.hostile and not u.dead and u.in_combat ~= false and (u.distance or 99) <= 9 then n = n + 1 end end
+    burst = n >= 3
+  end
   return c.interrupt("Counterspell")
       or (c.hp < 0.2 and (c.cast("Ice Block") or (c.known("Ice Block") and c.cast("Cold Snap"))))
       or (c.obs.in_combat and c.buff("Ice Barrier"))
@@ -51,9 +60,9 @@ function M.fight(c)
       -- a step every three seconds leaves no time to cast.
       or (frozen and c.dist < 10 and c.back_off(15))
       or (dying and c.cast("Fire Blast", e))
-      or (c.dist <= 9 and c.cast("Cone of Cold"))
+      or (burst and c.cast("Cone of Cold"))
       -- In melee, an instant that moves with us. Not at what is frozen: it breaks the Nova.
-      or (c.dist <= 9 and not frozen and c.cast("Arcane Explosion"))
+      or (burst and not frozen and c.cast("Arcane Explosion"))
       or (not c.closing and (c.cast("Summon Water Elemental") or c.cast("Icy Veins")))
       or (frozen and (c.cast("Deep Freeze", e) or c.cast("Ice Lance", e)))
       or (c.mana < 0.1 and not melee and evocate(c))
