@@ -1601,15 +1601,21 @@ local function member_fight(obs, foes, role, orders)
   -- the leader holds too (#510; dga Gnomeregan 2026-12-24 09:55-09:59: most
   -- of fifteen joiners came on Degbel and Degmir, out by the Mobile Alert
   -- System among the Leprous ones; Thrall). Another within it is taken, or
-  -- we keep to our place. A ranged one, standing within it, first finishes
-  -- one nearly dead (under 30%) it can reach from there.
+  -- we keep to our place. A ranged one, standing within it, shoots one in
+  -- the fight it can reach from there.
   local anchor = orders.anchor
-  if anchor and type(anchor.x) == "number" and type(target.x) == "number" and target ~= on_me and field.gap(target, anchor) > 20 then
+  -- What the tank is in melee with is always ours to fight: the leash there
+  -- is his (#510) (Thrall: a boss, or one that will not come, 21 yards out).
+  local tank_on = lead and type(lead.x) == "number" and type(target.x) == "number" and
+                  (field.gap(target, lead) <= 8 or target.target == lead.guid and field.gap(target, lead) <= 10)
+  if anchor and type(anchor.x) == "number" and type(target.x) == "number" and target ~= on_me and not tank_on and field.gap(target, anchor) > 20 then
+    -- A ranged one shoots it from our ground (within 20 yards of the anchor,
+    -- 30 yards' reach): what we must not do is walk out, not shoot out.
     local ranged = obs.class ~= 1 and obs.class ~= 4
-    if ranged and target.health < target.max_health * 0.3 and target.distance <= 30 and field.gap(obs, anchor) <= 20 then
+    if ranged and target.distance <= 30 and field.gap(obs, anchor) <= 20 then
       if memory.finishing ~= target.guid then
         memory.finishing = target.guid
-        say(obs, string.format("finishing %s from our ground: %.0f%%, %.0f yards from the anchor", target.name or target.entry,
+        say(obs, string.format("shooting %s from our ground: %.0f%%, %.0f yards from the anchor", target.name or target.entry,
                                target.health / target.max_health * 100, field.gap(target, anchor)))
       end
       return engage(obs, target)

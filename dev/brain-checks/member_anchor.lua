@@ -14,7 +14,8 @@ local said, cast, moved = {}, {}, {}
 local none = function() end
 local LEAD, FOE = "000000000000015B", "F130000600000041"
 local SPELLS = { [133] = "Fireball", [116] = "Frostbolt" }
-local function scene(name, class, foe_x, foe_hp)
+local function scene(name, class, foe_x, foe_hp, lead_x, foe_on)
+  lead_x, foe_on = lead_x or 1, foe_on or LEAD
   said, cast, moved = {}, {}, {}
   for k in pairs(inc) do inc[k] = nil end
   wb = setmetatable({
@@ -41,14 +42,18 @@ local function scene(name, class, foe_x, foe_hp)
                 class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {},
                 objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     o.units[1] = { guid = FOE, entry = 7849, name = "Mobile Alert System", hostile = true, dead = false, is_player = false,
-                   health = foe_hp, max_health = 1000, x = foe_x, y = 0, z = 0, distance = foe_x - 2, unit_flags = 0, target = LEAD,
+                   health = foe_hp, max_health = 1000, x = foe_x, y = 0, z = 0, distance = foe_x - 2, unit_flags = 0, target = foe_on,
                    targeting_me = false, moving = false }
-    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 1, y = 0, z = 0, distance = 1,
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = lead_x, y = 0, z = 0, distance = math.abs(lead_x - 2),
                    health = 900, max_health = 900 }
-    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 1, x = 1, y = 0, z = 0,
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = math.abs(lead_x - 2), x = lead_x, y = 0, z = 0,
                    health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 28, dead = false }
+    o.party[2] = { name = "Degmir", guid = "0000000000000401", unit = 3, in_view = true, online = true, distance = 4, x = -2, y = 0, z = 0,
+                   health = 900, max_health = 900, power = 900, max_power = 1000, power_type = 0, level = 28, dead = false }
+    o.units[3] = { guid = "0000000000000401", name = "Degmir", class = 5, is_player = true, hostile = false, dead = false, x = -2, y = 0, z = 0, distance = 4,
+                   health = 900, max_health = 900 }
     memory.now = o.time
-    on_message("Degdan", string.format("st fight 90 1.0 0.0 0.0 %s 0.0 0.0 0.0 none 0 0 0", FOE))
+    on_message("Degdan", string.format("st fight 90 %.1f 0.0 0.0 %s 0.0 0.0 0.0 none 0 0 0", lead_x, FOE))
     decide(o)
   end
 end
@@ -61,12 +66,24 @@ expect(has("not after Mobile Alert System: 22 yards from where we fight; keeping
 -- 2. Within 20: fought as before.
 scene("Degbel", 4, 15, 900)
 expect(not has("not after"), "a rogue, the target 15 yards out: fought", table.concat(said, " | "))
--- 3. A mage, the caller 28 yards out at 20%: finished from our ground.
+-- 3. A mage, the caller 28 yards out at 20%: shot from our ground.
 scene("Degzan", 8, 28, 200)
-expect(has("finishing Mobile Alert System from our ground: 20%"), "a mage, the caller 28 yards out at 20%: finished from where we stand",
+expect(has("shooting Mobile Alert System from our ground: 20%"), "a mage, the caller 28 yards out at 20%: shot from where we stand",
        table.concat(said, " | "))
--- 4. The same at 90%: not after it.
-scene("Degzan", 8, 28, 900)
-expect(has("not after Mobile Alert System: 28 yards") and not has("finishing"), "a mage, the caller 28 yards out at 90%: not after it",
+-- 4. A caster at 25 yards at 80%, on someone else (Thrall): the mage and the
+--    hunter shoot it from our ground; the rogue keeps back.
+local OTHER = "0000000000000401"
+scene("Degzan", 8, 25, 800, 1, OTHER)
+expect(has("shooting Mobile Alert System from our ground: 80%") and not has("not after"), "a mage, a caster 25 yards out at 80%: shot from our ground",
        table.concat(said, " | "))
+scene("Degvar", 3, 25, 800, 1, OTHER)
+expect(has("shooting Mobile Alert System from our ground: 80%") and not has("not after"), "a hunter, the same: shot from our ground",
+       table.concat(said, " | "))
+scene("Degbel", 4, 25, 800, 1, OTHER)
+expect(has("not after Mobile Alert System: 25 yards"), "a rogue, the same: keeps back", table.concat(said, " | "))
+-- 5. A boss the tank is in melee with, 25 yards from the anchor: all help.
+scene("Degbel", 4, 26, 900, 25)
+expect(not has("not after"), "a rogue, the tank at a boss 25 yards out: helps", table.concat(said, " | "))
+scene("Degzan", 8, 26, 900, 25)
+expect(not has("not after") and not has("shooting"), "a mage, the same: helps as ever (the tank's fight)", table.concat(said, " | "))
 if bad > 0 then error(bad .. " wrong") end
