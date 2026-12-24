@@ -561,8 +561,41 @@ end
 -- Ganked (Tirion's rally.lua calls for help): three enemy players to one of
 -- us or worse, by count or by summed levels: no stand, a run to the nearest
 -- town guard or innkeeper of ours, else the nearest town, while the call goes out.
+-- Guards seen, for the run line's "nearest guard": in sight now, or seen
+-- before on this map (Thrall, 23 Dec: is a guard worth preferring to a far
+-- refuge?). One a 40-yard cell, looked for every two seconds.
+local function guards_seen(obs, s)
+  if obs.tick % 8 ~= 0 then return end
+  s.guards = s.guards or {}
+  for _, u in ipairs(obs.units) do
+    if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and u.x then
+      local key = obs.map .. ":" .. math.floor(u.x / 40) .. ":" .. math.floor(u.y / 40)
+      if not s.guards[key] then
+        s.guard_count = (s.guard_count or 0) + 1
+        if s.guard_count > 400 then s.guards, s.guard_count = {}, 1 end
+        s.guards[key] = { map = obs.map, x = u.x, y = u.y }
+      end
+    end
+  end
+end
+
+local function nearest_guard(obs, s)
+  local best
+  for _, u in ipairs(obs.units) do
+    if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and (not best or u.distance < best) then best = u.distance end
+  end
+  for _, g in pairs(s.guards or {}) do
+    if g.map == obs.map then
+      local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
+      if not best or d < best then best = d end
+    end
+  end
+  return best and string.format(", nearest guard %.0f yd", best) or ", no guard known"
+end
+
 local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
+  guards_seen(obs, memory.life)
   if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
   local foes, levels, friends = 0, 0, 1
   for _, u in ipairs(obs.units) do
@@ -619,7 +652,7 @@ local function flee(obs, side)
   if not s.fleeing or obs.tick - s.fleeing > 80 or (tag ~= "" and tag ~= s.flight_tag) then
     s.fleeing, s.flight_tag = obs.tick, tag
     wb.log(string.format("%s: running to %s, %.0f yd" .. tag, run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
-      or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance))
+      or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance) .. nearest_guard(obs, s))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
   -- A flight not touched for ten seconds is over: the next is new and says
