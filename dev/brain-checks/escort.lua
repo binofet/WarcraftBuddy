@@ -40,6 +40,20 @@ on_input("leader Stonehoof")
 on_invite("Somebody")
 on_invite("Stonehoof")
 expect(count("accept") == 1 and count("decline") == 2, "then only the leader's", count("accept") .. "/" .. count("decline"))
+-- A restart: he is remembered, with whatever else is kept; "leader none" forgets him.
+do
+  local file, had, was = { artisan = { on = true } }, memory, acts
+  wb.kept, wb.keep = function() return file end, function(k) file = k end
+  on_input("leader Stonehoof")
+  memory, acts = {}, {}
+  on_invite("Stonehoof")
+  expect(count("accept") == 1 and file.artisan.on, "after a restart the leader's invitation is still taken", count("accept"))
+  on_input("leader none")
+  memory, acts = {}, {}
+  on_invite("Stonehoof")
+  expect(count("accept") == 0, "and no longer once told none", count("accept"))
+  wb.kept, wb.keep, memory, acts = nil, nil, had, was
+end
 
 local LEAD, MOB = "0000000000000a01", "f130000000000b01"
 local function obs(tick, units, party)

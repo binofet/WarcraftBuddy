@@ -37,6 +37,15 @@ end
 local function trusted(name)
   if not name then return false end
   name = string.lower(name)
+  -- Named once, kept over a restart: without it his invitation was declined.
+  if memory.leader == nil and not memory.leader_read then
+    memory.leader_read = true
+    local k = wb.kept and wb.kept()
+    if type(k) == "table" and type(k.leader) == "string" then
+      memory.leader = k.leader
+      wb.log("leader: " .. k.leader .. " (kept)")
+    end
+  end
   if memory.leader and name == memory.leader then return true end
   for _, n in ipairs(LEADERS) do if n == name then return true end end
   return false
@@ -454,6 +463,11 @@ function on_input(text)
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
   if words[1] == "leader" and words[2] then
     memory.leader = words[2] ~= "none" and string.lower(words[2]) or nil
+    memory.leader_read = true
+    local k = wb.kept and wb.kept()
+    if type(k) ~= "table" then k = {} end
+    k.leader = memory.leader
+    if wb.keep then wb.keep(k) end
     wb.log("leader: " .. (memory.leader or "none"))
   elseif words[1] == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif words[1] == "go" then memory.resting, memory.hold_until = nil, nil

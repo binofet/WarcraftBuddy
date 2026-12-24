@@ -17,6 +17,23 @@ local M = {}
 local travel = include("world/travel")
 
 M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party
+-- FOR NOW: gold and things kept in these four's own mailboxes, which a fault in
+-- supply.lua took out on 24 Dec (#444). Not theirs to spend, use up, sell or
+-- throw away until their owner says whether it goes back; then this table goes.
+-- [item] = count, by character in lower case.
+M.MAILED = {
+  arlen = { copper = 1212800, [785] = 20, [3820] = 20, [3371] = 20, [2453] = 20 },   -- Mageroyal, Stranglekelp, Empty Vial, Bruiseweed
+  mira = { copper = 1168500, [414] = 2, [814] = 2, [1529] = 1, [2287] = 1, [2723] = 1, [2776] = 2, [4340] = 1, [4470] = 1, [4982] = 1,
+           [6530] = 2, [7847] = 5, [7848] = 5, [11137] = 1 },
+  rook = { copper = 1165700, [5199] = 1 },
+  nixwick = { copper = 375500 },
+}
+local function mailed() return type(wb.name) == "string" and M.MAILED[string.lower(wb.name)] or nil end
+-- What the purse must keep; a tool may take it below the floor, never into the mailed gold.
+function M.floor(tool)
+  local m = mailed()
+  return (tool and 0 or M.FLOOR) + (m and m.copper or 0)
+end
 local TICKS = 4               -- a second
 local CRAFTS = {              -- professions, by skill line
   [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering", [182] = "Herbalism",
@@ -97,6 +114,9 @@ function M.plan(obs, s)
   local list, known = {}, {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = r end
   local have = M.counts(obs)
+  for item, n in pairs(mailed() or {}) do
+    if have[item] then have[item] = math.max(have[item] - n, 0) end
+  end
   for _, w in ipairs(M.WANTED) do
     local r = known[w.spell]
     if r and r.makes then
@@ -232,6 +252,7 @@ end
 
 -- What a vendor may have of us: poor (grey) things, never worn, nothing else.
 local function junk(obs)
+  if mailed() then return nil end                  -- a grey out of the mail looks like any other
   for _, item in ipairs(M.holdings(obs)) do
     if not item.worn and item.quality == 0 and (item.sell_price or 0) > 0 then return item end
   end
@@ -255,7 +276,7 @@ local function choose(obs, s)
     if p then return at_npc(p, "sell") end
   end
   if skill_of(186) and not waits(s, obs, "a mining pick") then
-    if not M.has_pick(obs) and (obs.money or 0) >= 100 then
+    if not M.has_pick(obs) and (obs.money or 0) >= M.floor(true) + 100 then
       local p = trader(obs, s, wb.sellers(PICK, 4))
       if p then return at_npc(p, "buy", { item = PICK, count = 1, key = "a mining pick" }) end
       later(s, obs, "a mining pick", 60, "no vendor of one on this map")
@@ -312,7 +333,7 @@ local function serve(obs, s, job, unit)
       end
       return true
     end
-    local sp = rank_up(list.spells, job.craft, (obs.money or 0) - M.FLOOR)
+    local sp = rank_up(list.spells, job.craft, (obs.money or 0) - M.floor())
     if not sp then
       later(s, obs, "trainer " .. job.entry, 240, "no next rank of " .. job.craft .. " that we may learn or can pay")
       return false
@@ -360,7 +381,7 @@ local function serve(obs, s, job, unit)
       local stack = math.max(row.stack or 1, 1)
       local lots = math.ceil(job.count / stack)
       if (row.available or 0) > 0 and row.available < 1000 then lots = math.min(lots, row.available) end
-      local spare = (obs.money or 0) - (job.item == PICK and 0 or M.FLOOR)
+      local spare = (obs.money or 0) - M.floor(job.item == PICK)
       if row.price > 0 then lots = math.min(lots, math.floor(spare / row.price)) end
       if lots < 1 then later(s, obs, job.key, 60, "more than the purse bears") return false end
       job.had, job.bought = have, obs.tick
