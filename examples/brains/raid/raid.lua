@@ -1019,8 +1019,10 @@ end
 local function dress(obs)
   -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
   if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
-  -- What a boss dropped and we won goes on at once, in here as well (epic; combat.upgrade judges).
-  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and combat.gear_up(obs, 4) then return true end
+  -- What a boss dropped and we won goes on at once, in here as well (combat.upgrade
+  -- judges; for a tank only epics, whose other sets are chosen below).
+  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and
+     combat.gear_up(obs, data.role[me] == "tank" and 4 or 3) then return true end
   if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map then return false end
   if not next(here.aura or {}) then
     -- The tanks stood in Zul'Gurub in all their fire resistance, 400 health the less (24 Dec).
