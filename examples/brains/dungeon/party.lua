@@ -3811,6 +3811,34 @@ function decide(obs)
   -- us back to the last place we stood on the ground, sixty yards at most
   -- (dgh Blackfathom Deeps 2026-12-24 03:20-03:24: five deaths with no fight
   -- at one spot in the water, two of them after being raised there).
+  -- With the breath timer read (wb.breath, client a8cdf32; rawget so older
+  -- builds run on): half of it gone out of a fight, or fifteen seconds left
+  -- in one, sends us back to the ground at once. The first reading of each
+  -- dive is said, so the numbers can be checked against the server's.
+  local breath = rawget(wb, "breath")
+  local left, full
+  if breath and not obs.dead and not obs.ghost then left, full = breath() end
+  if type(left) == "number" and type(full) == "number" then
+    if memory.breath_said ~= true then
+      memory.breath_said = true
+      say(obs, string.format("breath: %.0f of %.0f s, at %.0f %.0f %.0f", left, full, obs.x, obs.y, obs.z))
+    end
+    local g = memory.ground
+    -- No ground known near: straight up, toward the surface.
+    if not (type(g) == "table" and type(g.x) == "number" and g.map == obs.map and field.gap(obs, g) < 80) then
+      g = { x = obs.x, y = obs.y, z = obs.z + 15, map = obs.map }
+    end
+    if left < 15 or (not obs.in_combat and left < full / 2) then
+      if memory.breath_out ~= true then
+        memory.breath_out = true
+        if type(memory.run) == "table" then count("breath_outs") end
+        say(obs, string.format("out of the water for air: %.0f of %.0f s left, to %.0f %.0f %.0f", left, full, g.x, g.y, g.z))
+      end
+      return go(obs, g, "out of the water for air")
+    end
+  elseif breath then
+    memory.breath_said, memory.breath_out = nil, nil
+  end
   if wb.swimming and not obs.dead and not obs.ghost then
     if not wb.swimming() then
       memory.ground, memory.wet_since = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }, nil

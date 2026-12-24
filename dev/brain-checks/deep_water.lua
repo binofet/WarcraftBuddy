@@ -2,7 +2,7 @@
 -- back to the last place we stood on the ground (dgh Blackfathom Deeps
 -- 2026-12-24 03:20-03:24: five deaths with no fight in one spot in the water;
 -- the client cannot read our breath yet).
-SWIM, MOVED = false, nil
+SWIM, MOVED, BREATH = false, nil, nil
 local inc = {}
 function include(n)
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -19,7 +19,7 @@ local function base(name, path)
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end,
     mounted = function() return false end, move_to = function() return true end, approach = function() return true end,
-    path = path or function() return { length = 10, points = 2 } end, swimming = function() return SWIM end,
+    path = path or function() return { length = 10, points = 2 } end, swimming = function() return SWIM end, breath = function() if BREATH and SWIM then return BREATH[1], BREATH[2] end end,
     move_to = function(x, y, z) MOVED = { x = x, y = y, z = z } return true end, sight = function() return true end, spell = function() return nil end,
   }, { __index = function() return none end })
   for k in pairs(inc) do inc[k] = nil end
@@ -65,4 +65,26 @@ expect(not has("out of the water"), "ten seconds: not yet", table.concat(said, "
 -- 3. In a fight: never.
 run(11, 100, true)
 expect(not has("out of the water"), "in a fight: stays", table.concat(said, " | "))
+-- 4. The breath timer read: the first reading said; under half of it out of
+--    a fight, back to the ground at once, though moving.
+BREATH = { 170, 180 }
+run(11, 14)
+expect(has("breath: 170 of 180 s") and not has("out of the water for air"), "the first reading said, nothing more with most of it left",
+       table.concat(said, " | "))
+BREATH = { 80, 180 }
+run(11, 14)
+expect(has("out of the water for air: 80 of 180 s left, to -340 220 -60") and MOVED and MOVED.x == -340, "half gone: to the ground",
+       table.concat(said, " | "))
+-- 5. In a fight: only under fifteen seconds.
+BREATH = { 60, 180 }
+run(11, 14, true)
+expect(not has("for air"), "in a fight with a minute left: stays", table.concat(said, " | "))
+BREATH = { 12, 180 }
+run(11, 14, true)
+expect(has("out of the water for air: 12 of 180 s left"), "in a fight with twelve seconds: out", table.concat(said, " | "))
+-- 6. No ground known: straight up.
+BREATH = { 12, 180 }
+run(1, 4, true)  -- in the water from the first tick
+expect(MOVED and MOVED.z == -65 + 15, "no ground known: up fifteen yards", MOVED and MOVED.z)
+BREATH = nil
 if bad > 0 then error("failed: " .. bad) end
