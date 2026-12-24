@@ -729,6 +729,9 @@ local function tier(obs, list, money)
 end
 local function offer(obs, npc, kind)
   local m = state()
+  -- Water asked of a mage (Joel, 23 Dec): no drink bought while the ask is
+  -- out or the trade under way; water.asking ends within 20 s, never dry.
+  if kind == "drink" and water.asking and water.asking(obs) then return nil end
   -- Drink comes before any reserve (Joel's rule), and food when there is
   -- none: Dunbel (priest 17, 12 silver, all of it put by for training) had
   -- a purse of 0, so no trader served it, and rested 70% of twenty minutes.

@@ -95,4 +95,13 @@ for id, s in pairs(SPELLS) do if s.auras[1] == 85 then s.points = { 0, 0 } end e
 it = errands.offer(o, npc, "drink")
 expect(it and it.name == "Refreshing Spring Water", "no drink facts, a thin purse: the cheapest", it and it.name)
 
+-- Asking a mage for water: no drink bought meanwhile; food still is.
+local water = include("water")
+local asking = water.asking
+water.asking = function() return true end
+expect(errands.offer(obs(9000, 100, 100), npc, "drink") == nil, "water asked of a mage: no drink bought meanwhile", "bought")
+water.asking = function() return false end
+expect(errands.offer(obs(9000, 100, 100), npc, "drink") ~= nil, "the ask over: a drink bought again", "none")
+water.asking = asking
+
 if bad > 0 then error("failed: " .. bad) end
