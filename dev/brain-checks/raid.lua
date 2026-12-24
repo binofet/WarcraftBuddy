@@ -32,7 +32,7 @@ local function start(name, class, spells)
   for _, name in ipairs({ "uses", "skills", "talents", "sellers", "services", "spawns" }) do wb[name] = function() return {} end end
   for _, name in ipairs({ "combo_points", "cooldown", "talent_points" }) do wb[name] = function() return 0 end end
   assert(loadfile(BRAINS .. "/raid/raid.lua"))()
-  include("data").rosters.first.place = "zg"      -- where these scenes play, wherever the half is bound now
+  include("data").rosters.first.place, include("data").rosters.second.place = "zg", "zg"      -- where these scenes play, wherever the halves are bound now
   return class
 end
 local function done(what, first)
