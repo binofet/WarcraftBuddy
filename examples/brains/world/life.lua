@@ -564,7 +564,47 @@ end
 -- Guards seen, for the run line's "nearest guard": in sight now, or seen
 -- before on this map (Thrall, 23 Dec: is a guard worth preferring to a far
 -- refuge?). One a 40-yard cell, looked for every two seconds.
+-- Guards seen survive a process restart in the kept table (wb.keep, under
+-- k.life.guards; other files' keys are left as they are). Tirion, 23 Dec:
+-- across the 20:21 restart, runs to a guard fell from 25 to 11 and calls
+-- over 1,000 yd rose from 42 to 133. Read once, each entry checked; written at
+-- most once a minute, only when a guard was added: places only, whole yards.
+local function guards_load(s)
+  s.guards_loaded = true
+  s.guards = s.guards or {}
+  if not wb.kept then return end
+  local k = wb.kept()
+  local kept = type(k) == "table" and type(k.life) == "table" and type(k.life.guards) == "table" and k.life.guards or {}
+  local n = 0
+  for _ in pairs(s.guards) do n = n + 1 end
+  for key, g in pairs(kept) do
+    if n >= 400 then break end
+    if type(key) == "string" and type(g) == "table" and type(g.map) == "number" and type(g.x) == "number" and
+       type(g.y) == "number" and (g.z == nil or type(g.z) == "number") and not s.guards[key] then
+      s.guards[key] = { map = g.map, x = g.x, y = g.y, z = g.z }
+      n = n + 1
+    end
+  end
+  s.guard_count = n
+end
+
+local function guards_keep(obs, s)
+  if not (s.guards_dirty and wb.keep and wb.kept) or obs.tick - (s.guards_kept or -9999) < 240 then return end
+  local k = wb.kept()
+  if type(k) ~= "table" then k = {} end
+  k.life = type(k.life) == "table" and k.life or {}
+  local out = {}
+  for key, g in pairs(s.guards) do
+    out[key] = { map = g.map, x = math.floor(g.x + 0.5), y = math.floor(g.y + 0.5), z = g.z and math.floor(g.z + 0.5) }
+  end
+  k.life.guards = out
+  if pcall(wb.keep, k) then s.guards_dirty = nil end
+  s.guards_kept = obs.tick
+end
+
 local function guards_seen(obs, s)
+  if not s.guards_loaded then guards_load(s) end
+  guards_keep(obs, s)
   if obs.tick % 8 ~= 0 then return end
   s.guards = s.guards or {}
   for _, u in ipairs(obs.units) do
@@ -574,6 +614,7 @@ local function guards_seen(obs, s)
         s.guard_count = (s.guard_count or 0) + 1
         if s.guard_count > 400 then s.guards, s.guard_count = {}, 1 end
         s.guards[key] = { map = obs.map, x = u.x, y = u.y, z = u.z }
+        s.guards_dirty = true
       end
     end
   end
