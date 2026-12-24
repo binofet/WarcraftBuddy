@@ -923,6 +923,27 @@ local function staying_caller(obs, foes)
       best = u
     end
   end
+  -- Not among others not yet in the fight: going to it takes the party into
+  -- them (dga Gnomeregan 2026-12-24 09:55-09:59: to a Mobile Alert System 42
+  -- yards off, among the Leprous ones; fifteen joined in three minutes, all
+  -- but one died). We hold where we chose; what it calls comes to us.
+  if best then
+    local fighting = {}
+    for _, u in ipairs(foes) do fighting[u.guid] = true end
+    local others = 0
+    for _, u in ipairs(obs.units or {}) do
+      if u.hostile and not u.dead and not fighting[u.guid] and u.guid ~= best.guid and
+         type(u.x) == "number" and field.gap(u, best) < 25 then others = others + 1 end
+    end
+    if others > 0 then
+      if memory.caller_held ~= best.guid then
+        memory.caller_held = best.guid
+        say(obs, string.format("caller staying back among %d not in the fight: not going to %s, %.0f yards; holding here", others,
+                               best.name or "?", best.distance))
+      end
+      return nil
+    end
+  end
   return best
 end
 
