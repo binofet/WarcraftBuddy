@@ -27,6 +27,7 @@ local OPEN = 3 * HOUR               -- seconds an order stays open: residents se
 local ANSWER = 120                  -- seconds to wait for a yes or a no
 local FRESH = 900                   -- seconds: an older price list is of one who is not at work
 local SHARE = 0.2                   -- of the purse, at most, for one order
+local READS = 100                   -- small files read a call: 1753 characters have one, and a resident calls every ten seconds
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
@@ -138,7 +139,7 @@ end
 
 -- ---------------------------------------------------------------- the customer
 
--- Artisans at work on our side with something for us, read one file a tick
+-- Artisans at work on our side with something for us, read a hundred files a call
 -- and only while something is wanted: the list is kept an hour.
 local function look_round(obs, s)
   local d = s.sellers
@@ -147,11 +148,13 @@ local function look_round(obs, s)
     s.sellers = d
   end
   if d.names then
-    d.i = d.i + 1
-    local name = d.names[d.i]
-    if not name then d.names = nil return d.list end
-    local k = wb.kept_shared and wb.kept_shared(name)
-    if type(k) == "table" and type(k.shop) == "table" and k.shop.side == side(obs) then d.list[#d.list + 1] = name end
+    for _ = 1, READS do
+      d.i = d.i + 1
+      local name = d.names[d.i]
+      if not name then d.names = nil return d.list end
+      local k = wb.kept_shared and wb.kept_shared(name)
+      if type(k) == "table" and type(k.shop) == "table" and k.shop.side == side(obs) then d.list[#d.list + 1] = name end
+    end
     return nil
   end
   return d.list
