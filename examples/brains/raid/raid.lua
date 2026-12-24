@@ -716,7 +716,7 @@ local MELEE = { [1] = true, [4] = true }
 local function staged(orders)
   local a = orders.anchor
   for _, s in ipairs(a and here.stops or {}) do
-    if s.stand and s.wait and not s.rooted and (a.x - s.stand.x) ^ 2 + (a.y - s.stand.y) ^ 2 < 4 then return s end
+    if s.stand and s.wait and not s.rooted and (a.x - s.stand.x) ^ 2 + (a.y - s.stand.y) ^ 2 < 20 ^ 2 then return s end
   end
 end
 local function post(obs, orders)
@@ -1521,6 +1521,20 @@ local function lead_fight(obs, foes)
     memory.behind = s.wait
     set_phase(obs, "fight")
   end
+  -- Held where we meet him, struck from the first step: nobody else has his eye.
+  if memory.phase == "pull" then
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.from then
+        if u.distance <= 6 then
+          memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
+          set_phase(obs, "fight")
+        end
+        if not tank.raid(obs, u) then combat.fight(obs, u) end
+        return
+      end
+    end
+  end
   -- Coming back with them: to where the raid waits, fifteen seconds at most.
   if memory.phase == "pull" and memory.anchor and not near(obs, memory.anchor, 4) and obs.tick - memory.since < 100 then
     return go(obs, memory.anchor)
@@ -1814,8 +1828,9 @@ local function lead_inside(obs, foes)
           if (h.x - s.wait.x) ^ 2 + (h.y - s.wait.y) ^ 2 < 14 ^ 2 then there = there + 1 end
         end
       end
-      if not near(obs, s.stand, 3) then go(obs, s.stand) else stand(obs) end
-      if near(obs, s.stand, 3) and there >= all * 0.95 or obs.tick - memory.staging > 110 or obs.tick < memory.staging then
+      local from = s.from or s.stand
+      if not near(obs, from, 3) then go(obs, from) else stand(obs) end
+      if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > 110 or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
         memory.staging, memory.since = nil, obs.tick
       end

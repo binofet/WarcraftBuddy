@@ -1168,7 +1168,8 @@ do
   local turn = math.acos((tx * wx + ty * wy) / math.sqrt((tx ^ 2 + ty ^ 2) * (wx ^ 2 + wy ^ 2)))
   expect(turn > 1.2, "the raid stands well out of his breath", turn)
   expect(math.sqrt(wx ^ 2 + wy ^ 2) > 20 and math.sqrt(wx ^ 2 + wy ^ 2) < 33, "off his cleave, in reach of heals", math.sqrt(wx ^ 2 + wy ^ 2))
-  expect((v.wait.x + 7484) ^ 2 + (v.wait.y + 1016) ^ 2 > 40 ^ 2, "and too far from his place to wake him")
+  expect((v.wait.x + 7484) ^ 2 + (v.wait.y + 1016) ^ 2 > 32 ^ 2, "and too far from his place to wake him")
+  expect((v.from.x + 7484) ^ 2 + (v.from.y + 1016) ^ 2 > 35 ^ 2, "as his tank is until all are ready")
 
   start("Maldan", 1, {})
   local D = include("data")
@@ -1213,19 +1214,31 @@ do
     for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f %.0f 100 100 0 0 g%d 90", px, py, v.z, i)) end
     local him = foe(9, nil, 999300, 13020)
     him.guid, him.hostile, him.max_health, him.distance, him.x, him.y, him.z = "vael", true, 3331000, 44, -7484, -1016, v.z
-    decide(look(tick, 1, { map = 469, x = v.stand.x, y = v.stand.y, z = v.z, units = { him } }))
+    decide(look(tick, 1, { map = 469, x = v.from.x, y = v.from.y, z = v.z, units = { him } }))
   end
-  for tick = 301, 330 do lie(tick, v.stand.x, v.stand.y) end
+  for tick = 301, 330 do lie(tick, v.from.x, v.from.y) end
   expect(went == 0 and memory.phase == "pull", "nobody fetches him while the others are not in place", went)
   for tick = 331, 336 do lie(tick, v.wait.x, v.wait.y) end
   expect(went > 0, "all in place: he is fetched", went)
   rawset(wb, "approach", approach)
+  -- Met half way: struck at once, and held there.
+  local T, C, blows = include("tank"), include("combat"), 0
+  local raid_was, fight_was = T.raid, C.fight
+  T.raid = function() blows = blows + 1 return true end
+  for tick = 337, 340 do
+    memory.now = tick / 4
+    local him = foe(9, "0000000000000001", 999300, 13020)
+    him.guid, him.max_health, him.distance, him.x, him.y, him.z = "vael", 3331000, 4, -7500, -1015, v.z
+    did = {}
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7504, y = -1015, z = v.z, units = { him } }))
+  end
+  expect(blows > 0 and memory.phase == "fight" and memory.anchor and memory.anchor.x == -7504, "his tank strikes at once and holds him where they met", tostring(memory.phase) .. " " .. blows)
+  T.raid, C.fight = raid_was, fight_was
 
   -- Another tank keeps off until the first has had him there for eight seconds.
-  local T, C = include("tank"), include("combat")
   follower("Vendan", 1, {})
   T, C = include("tank"), include("combat")
-  local raid_was, fight_was, blows = T.raid, C.fight, 0
+  raid_was, fight_was, blows = T.raid, C.fight, 0
   T.raid = function() blows = blows + 1 return true end
   C.fight = function() blows = blows + 1 end
   local function scene(tick, phase, bx, by)
@@ -1236,8 +1249,8 @@ do
     him.distance = math.sqrt((bx - v.wait.x) ^ 2 + (by - v.wait.y) ^ 2)
     decide(look(tick, 1, { map = 469, in_combat = true, x = v.wait.x, y = v.wait.y, z = v.z, units = { him } }))
   end
-  for tick = 1, 20 do scene(tick, "pull", -7495, -1014) end
-  for tick = 21, 40 do scene(tick, "fight", -7505, -1014) end
+  for tick = 1, 20 do scene(tick, "pull", -7484, -1014) end
+  for tick = 21, 40 do scene(tick, "fight", -7470, -1014) end
   for tick = 41, 65 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end
   expect(blows == 0, "another tank keeps its hands off while he is fetched", blows)
   for tick = 66, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y) end

@@ -189,8 +189,9 @@ M.instances = {
       -- 15 seconds, two with mana and then his tank (M.bomb).
       { boss = 13020, name = "Vaelastrasz the Corrupt", talk = 13020, x = -7498.0, y = -1016.0, z = 408.7,
         -- His breath took seventeen at once (16:35), and no taunt holds him: all but his tank wait on his
-        -- flank before he is pulled, and he is brought to where his tank stood (raid.lua, `staged`).
-        stand = { x = -7528.0, y = -1011.5, z = 408.8 }, wait = { x = -7518.0, y = -984.0, z = 408.8 } },
+        -- flank before he is pulled (raid.lua, `staged`). His tank sets out from `from` and holds him where
+        -- they meet: walked back with him unstruck, and he went for the first who healed (17:06).
+        from = { x = -7526.0, y = -1012.0, z = 408.8 }, stand = { x = -7497.0, y = -1015.0, z = 408.7 }, wait = { x = -7494.0, y = -983.0, z = 408.8 } },
     },
   },
 }
