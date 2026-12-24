@@ -161,8 +161,8 @@ function M.step(obs, go)
   -- with no giver in reach; or a chain under way, or the log too full.
   local why = {}
   local function say()
-    if obs.tick - (s.why_at or -99999) > 14400 then
-      s.why_at = obs.tick
+    if obs.tick - (s.why_said or -99999) > 14400 then
+      s.why_said = obs.tick
       wb.log(string.format("class trip: none for the %s now: %s", cls, table.concat(why, ", ")))
     end
   end
