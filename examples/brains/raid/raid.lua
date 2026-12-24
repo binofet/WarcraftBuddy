@@ -2721,6 +2721,16 @@ local function lead_inside(obs, foes)
     end
     if not u then return end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
+    -- One who hangs in the air over us is walked to by nobody: called down from
+    -- below (High Priestess Jeklik, eleven yards up, 24 Dec 08:52).
+    if u.x and u.distance < 28 and (u.z or obs.z) - obs.z > 6 and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < 9 ^ 2 then
+      if obs.moving then stand(obs) return end
+      if not memory.called_down then memory.called_down = true say(obs, (u.name or "the boss") .. " hangs over us: called down") end
+      wb.target(u.guid)
+      for _, name in ipairs({ "Taunt", "Shoot", "Throw" }) do if camp.press(obs, name, u.guid) then return end end
+      return
+    end
+    memory.called_down = nil
     if not obs.moving then
       local ok, why = wb.approach(u.guid, 3)
       if not ok and why and not string.find(why, "planning") then
@@ -3229,7 +3239,29 @@ local function keep_off(obs)
   return false
 end
 
+-- What each of us did with a boss's time, said once when he is done or we are:
+-- a hunter walked through half a fight without a shot, and nobody saw it.
+local function hours(obs, foes)
+  local t, on = memory.hours, nil
+  if t and obs.tick < t.seen then t = nil end
+  if not obs.dead and not obs.ghost then for _, u in ipairs(foes) do if is_boss(u.entry) then on = u end end end
+  if on then
+    if t and t.boss ~= on.entry then t = nil end
+    t = t or { boss = on.entry, name = on.name, all = 0, cast = 0, walk = 0 }
+    t.all, t.seen = t.all + 1, obs.tick
+    if obs.moving then t.walk = t.walk + 1
+    elseif obs.casting_spell or wb.channeling and wb.channeling() then t.cast = t.cast + 1 end
+  elseif t and obs.tick - t.seen > 20 then
+    if t.all >= 40 then
+      wb.log(string.format("HOURS %s seconds=%.0f walking=%.0f%% casting=%.0f%%", t.name or t.boss, t.all / 4, t.walk / t.all * 100, t.cast / t.all * 100))
+    end
+    t = nil
+  end
+  memory.hours = t
+end
+
 local function follow(obs, foes)
+  hours(obs, foes)
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end
   -- In a group without our leader (a five from before): leave it, so the invitation can land.

@@ -2917,4 +2917,44 @@ do
   expect(go_from(30) == 0, "a hunter at thirty yards stays")
   expect(go_from(15) > 0, "at fifteen goes out")
 end
+
+-- What each did with a boss's time is said once, when he is gone.
+do
+  follower("Maltok", 8, { "Frostbolt" })
+  on_input("raid first")
+  for tick = 1, 160 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 309 -11990 -1691 32 f130000000000001 -11990 -1691 32 -11964 -1691 32 m1 maldan=f130000000000001")
+    local him = foe(1, "m1", 213000, 14507)
+    him.name, him.x, him.y, him.z, him.distance = "High Priest Venoxis", -11990, -1691, 32, 30
+    decide(look(tick, 8, { map = 309, x = -11960, y = -1691, z = 32, in_combat = true, moving = tick <= 20, casting_spell = tick > 60 and 1 or nil, units = tick <= 80 and { him } or {} }))
+  end
+  local lines = {}
+  for _, l in ipairs(said) do if string.find(l, "^HOURS") then lines[#lines + 1] = l end end
+  expect(#lines == 1 and lines[1] == "HOURS High Priest Venoxis seconds=20 walking=25% casting=25%", "a boss's time is told once", table.concat(lines, "|"))
+end
+
+-- One who hangs over the leader is called down with what reaches; one on the
+-- same floor is walked to.
+for _, up in ipairs({ true, false }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "pull", 1
+  for tick = 2, 20 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local her = foe(1, nil, 333000, h.instances.mc.stops[1].boss)
+    her.x, her.y, her.z, her.distance = 1002, -900, up and -168 or -180, up and 12 or 12
+    if not up then her.x = 1012 end
+    memory.pulling = her.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
+    decide(look(tick, 1, { units = { her } }))
+  end
+  local taunt = done("cast", "Taunt")
+  expect(up == (taunt ~= nil) and up == (done("approach") == nil), up and "she hangs over us: taunted, not walked to" or "on our floor: walked to", tostring(taunt ~= nil) .. " " .. tostring(done("approach") ~= nil) .. " " .. tostring(memory.phase))
+end
 if bad > 0 then error("failed: " .. bad) end
