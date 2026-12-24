@@ -160,6 +160,19 @@ end
 expect(not has("stalled") and not has("giving up") and memory.stop == 2, "three minutes settling is waiting, not a stall: the stop kept",
        has("stalled") or tostring(memory.stop))
 
+-- 2c. The ground last cleared 700 yards off (cleared before a wipe and the
+--     walk in from the door, dga Gnomeregan 05:14): rest here, said.
+base("Degdan")
+memory.phase, memory.run = "ready", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+memory.stop, memory.since = 2, 1000
+memory.settle = { at = { x = 700, y = 0, z = 0 }, since = 12000 }
+for tick = 1, 20 do
+  local o2 = obs_of(12000 + tick, "0000000000000300", 1, { in_combat = false })
+  party_of(o2, 0.9)
+  decide(o2)
+end
+expect(has("settling: the ground last cleared is 700 yards off; resting here") and memory.settle and memory.settle.at.x == 0,
+       "the ground last cleared far off: rest here", table.concat(said, " | ") .. " settle=" .. tostring(memory.settle and memory.settle.at and memory.settle.at.x))
 -- 3. The mage in a retreat fight with two on it: Frost Nova.
 base("Degzan", { spellbook = function() return { { id = 122, name = "Frost Nova", level = 10 } } end, spell_count = function() return 1 end })
 for tick = 1, 4 do

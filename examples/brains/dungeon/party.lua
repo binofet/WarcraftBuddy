@@ -2956,6 +2956,13 @@ local function settle(obs)
     memory.settle = nil
     return false
   end
+  -- Ground last cleared far off is no place to rest: it was cleared before
+  -- a wipe and a walk in from the door (dga Gnomeregan 2026-12-24 05:14:08:
+  -- "back 761 yards to -743 615 to rest", the spot of the 05:09 wipe).
+  if type(st.at) == "table" and type(st.at.x) == "number" and field.gap(obs, st.at) > 60 then
+    say(obs, string.format("settling: the ground last cleared is %.0f yards off; resting here", field.gap(obs, st.at)))
+    st.at = { x = obs.x, y = obs.y, z = obs.z }
+  end
   if not st.counted then st.counted = true count("settles") end
   -- Waiting, as stalled() reads it: two minutes settled in place were taken
   -- for a stall and the stop given up (dga, run 7, 13:53: Targorr the Dread).
