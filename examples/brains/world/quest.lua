@@ -483,7 +483,11 @@ local function talk_to(obs, unit)
       q.skip[unit.guid], q.greeted = obs.tick + 4800, nil        -- It does not answer.
       return false
     end
-    wb.quest_hello(unit.guid)
+    -- An object that takes quests (a console, a crate, a boat) is opened, not
+    -- greeted: the server answers a greeting from creatures only, and Dunbel
+    -- and Dunsyn stood at the Control Console four times with 894 done, the
+    -- console skipped as one that "does not answer" (hw, 24 Dec).
+    if unit.object then wb.use_object(unit.guid) else wb.quest_hello(unit.guid) end
     q.greeted = unit.guid
     return true
   end
@@ -559,7 +563,7 @@ local function talk(obs)
       local what = board_has(obs, object.entry)
       -- Skipped after an offer that came to nothing; a hand-in is still tried.
       if what and not (skip and obs.tick < skip and what ~= "reward") then
-        best = { guid = object.guid, distance = object.distance, quest = what } break
+        best = { guid = object.guid, distance = object.distance, quest = what, object = true, name = object.name } break
       end
     end
   end
@@ -573,6 +577,8 @@ local function talk(obs)
   end
   return best ~= nil and talk_to(obs, best)
 end
+
+M.talk = talk   -- for dev/brain-checks/board.lua
 
 -- ---------------------------------------------------------------- doing
 
