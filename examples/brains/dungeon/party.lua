@@ -36,7 +36,13 @@ local talents = include("talents")
 local me = string.lower(wb.name)
 local party = data.party_of(me)
 local leading = party ~= nil and party[1] == me
--- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads.
+-- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads,
+-- and across a restart, which empties memory, through what is kept (dgh, 2026-12-23 17:10: a
+-- restart sent the party back to its default, the Wailing Caverns on another continent).
+if party and not memory.instance and wb.kept then
+  local k = wb.kept()
+  if type(k) == "table" and type(k.assigned) == "string" and data.instances[k.assigned] then memory.instance = k.assigned end
+end
 if party and memory.instance and data.instances[memory.instance] then party.instance = memory.instance end
 local here = party and data.instances[party.instance]
 -- A run's worth of drink for a mana user: more stops, more rests.
@@ -136,16 +142,85 @@ wb.approach = function(guid, yards)
   return wb.raw_approach(guid, yards)
 end
 
--- Walks to a place. A refusal is reported, at most every ten seconds.
+-- Walks to a place. A refusal is reported, at most every ten seconds; the
+-- third "no path" to the same place is said once and marks it unreachable
+-- (memory.unreachable), for the leader to do something else.
 local function go(obs, place)
   if obs.moving and memory.going == place.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, place.x
   local ok, why = wb.move_to(place.x, place.y, place.z)
+  if not ok and why and string.find(why, "no path", 1, true) then
+    local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
+    local np = memory.nopath
+    if type(np) ~= "table" or np.key ~= key or type(np.n) ~= "number" then np = { key = key, n = 0 } memory.nopath = np end
+    np.n = np.n + 1
+    if np.n == 3 then
+      memory.unreachable = key
+      say(obs, string.format("no way to %.0f %.0f %.0f: three refusals (%s)", place.x, place.y, place.z, why))
+    end
+  elseif ok then
+    memory.nopath = nil
+  end
   if not ok and why and not string.find(why, "planning") and (not memory.moaned or obs.tick - memory.moaned > 40) then
     memory.moaned = obs.tick
     say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", place.x, place.y, place.z, why))
   end
+end
+
+-- The party's instance, from the input or a fallback: kept, so that a
+-- restart takes it up again.
+local function set_instance(key)
+  memory.instance, party.instance, here = key, key, data.instances[key]
+  camp.run_drinks = 20 + 10 * #here.stops
+  memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
+  memory.run.done, memory.phase = true, "travel"
+  memory.unreachable, memory.nopath, memory.stranded = nil, nil, nil
+  -- A shop picked for the old place is no shop for the new one: dga, sent
+  -- to the Stockade, walked 1,700 yards back to Westfall for the drink
+  -- seller queued behind its smith (2026-12-23 09:04). Asked again here.
+  memory.shop = nil
+  if wb.keep and wb.kept then
+    local k = wb.kept()
+    if type(k) ~= "table" then k = {} end
+    k.assigned = key
+    wb.keep(k)
+  end
+end
+
+-- Companions never stop: the instance's door on another continent, with no
+-- way there from here (three "no path" refusals), the party goes to the
+-- nearest instance on this continent its level suits, said once; with none,
+-- it waits at the nearest inn and says so. The no-progress alarm is the
+-- backstop, not the handler.
+local function stranded(obs)
+  if not here or party.escort or obs.map == here.map or here.outside.map == obs.map then return false end   -- Joel's party: hands off
+  local door, meet = here.outside.door, here.outside.meet
+  local function key(p) return string.format("%d:%d", math.floor(p.x), math.floor(p.y)) end
+  if memory.unreachable ~= key(door) and memory.unreachable ~= key(meet) then return false end
+  local best, far
+  for k, inst in pairs(data.instances) do
+    local lv = inst.levels
+    if k ~= party.instance and inst.outside and inst.outside.map == obs.map and type(lv) == "table" and obs.level >= lv[1] and obs.level <= lv[2] then
+      local d = field.gap(obs, inst.outside.door)
+      if not far or d < far then best, far = k, d end
+    end
+  end
+  if best then
+    say(obs, string.format("no way to %s from here (map %d, its door on map %d): %s instead, %.0f yards off", here.name or party.instance,
+                           obs.map, here.outside.map, data.instances[best].name or best, far))
+    set_instance(best)
+    return true
+  end
+  local inn = (wb.services and wb.services(0x10000, 0, 1) or {})[1]
+  if type(memory.stranded) ~= "table" then
+    memory.stranded = {}
+    say(obs, string.format("no way to %s from here and no instance for level %d on this map: waiting at the inn%s", here.name or party.instance,
+                           obs.level, inn and string.format(", %.0f yards off", field.gap(obs, inn)) or " (none known here)"))
+  end
+  memory.waited = obs.tick
+  if inn and not near(obs, inn, 5) then go(obs, inn) elseif obs.moving then wb.stop() end
+  return true
 end
 
 -- A fight ends a walk: what is on us runs along otherwise.
@@ -870,12 +945,13 @@ end
 -- we are inside, one who is still far from the door is not waited for; they
 -- come in when they get there, and are waited for from then on. The dead
 -- run back quickly and are always waited for.
-local function expected(obs, all)
+-- `gather`: everyone heard lately, wherever they are (the run's first pull).
+local function expected(obs, all, gather)
   local list = {}
   for _, name in ipairs(party) do
     local h = memory.heard[name]
-    if name ~= me and h and obs.time - h.time < 15 and (h.map == here.map or h.map == here.outside.map) and
-       (all or h.close or h.dead or obs.map ~= here.map) then
+    if name ~= me and h and obs.time - h.time < 15 and
+       (gather or (h.map == here.map or h.map == here.outside.map) and (all or h.close or h.dead or obs.map ~= here.map)) then
       list[#list + 1] = name
     end
   end
@@ -960,12 +1036,39 @@ local function unready(obs, yards, all, big)
   local crowd = full and not big and full_why(obs) == "crowd"
   memory.rest_cut = nil
   if obs.health < obs.max_health * (full and 0.9 or 0.75) then return "tank hurt" end
-  for _, name in ipairs(expected(obs)) do
+  -- The run's first pull waits for everyone in the party who is heard, on
+  -- whatever map: one who is neither inside nor near the door is otherwise not
+  -- waited for (dgh, SFK 2026-12-23 17:44: the four stood outside, bound for
+  -- another instance after a restart; Ragdan started "with 5", pulled alone
+  -- and died). After three minutes one who has not come is left behind, said
+  -- once, when the healer and two more stand here; never the tank alone.
+  local r = memory.run
+  local gather = obs.map == here.map and type(r) == "table" and (r.pulls or 0) == 0 and r.at ~= nil
+  for _, name in ipairs(expected(obs, nil, gather)) do
     local m, h = member(obs, name), memory.heard[name]
     -- On the last stretch to the door one who is still far behind is not waited for.
     local behind = not all and obs.map ~= here.map and (not m or h.map ~= obs.map or (m.distance or 999) > 250)
     -- A full party (a guest who left is still in it) cannot take them: not waited for.
     if not m and #obs.party >= 4 then behind = true end
+    if gather and not behind and not (h.close or h.dead) then
+      if type(r.gather) ~= "number" then r.gather = obs.time end
+      if obs.time - r.gather > 180 then
+        local healer, others = false, 0
+        for peer, p in pairs(memory.heard) do
+          if p.map == obs.map and not p.dead and obs.time - p.time < 15 and member(obs, peer) then
+            if p.role == "healer" then healer = true else others = others + 1 end
+          end
+        end
+        if healer and others >= 2 then
+          behind = true
+          if type(r.left) ~= "table" then r.left = {} end
+          if not r.left[name] then
+            r.left[name] = true
+            say(obs, string.format("first pull without %s: not here after three minutes", name))
+          end
+        end
+      end
+    end
     if not behind then
     if not m then return name .. " not grouped" end
     if h.map ~= obs.map then return name .. " elsewhere" end
@@ -2471,6 +2574,7 @@ end
 local function lead(obs, foes)
   if stalled(obs) then return end
   if no_progress(obs) then return end
+  if stranded(obs) then return end
   -- Asked twice a minute, once there is a place in the party.
   if memory.guest and not memory.reset and #obs.party < 4 and #obs.party > 0 and obs.tick % 120 == 0 and not member(obs, memory.guest) then
     wb.invite((string.gsub(memory.guest, "^%l", string.upper)))
@@ -3036,14 +3140,7 @@ function on_input(text)
   elseif string.match(text, "^instance %S+$") then   -- to the leader: the next run is there; the one under way ends
     local key = string.match(text, "^instance (%S+)$")
     if not data.instances[key] then error("no such instance: " .. key) end
-    memory.instance, party.instance, here = key, key, data.instances[key]
-    camp.run_drinks = 20 + 10 * #here.stops
-    memory.stop, memory.door, memory.inside, memory.seek, memory.halt = 1, nil, nil, nil, nil
-    memory.run.done, memory.phase = true, "travel"
-    -- A shop picked for the old place is no shop for the new one: dga, sent
-    -- to the Stockade, walked 1,700 yards back to Westfall for the drink
-    -- seller queued behind its smith (2026-12-23 09:04). Asked again here.
-    memory.shop = nil
+    set_instance(key)
   elseif string.match(text, "^stop %d+$") then   -- the leader takes up the route there
     memory.stop, memory.door = tonumber(string.match(text, "%d+")), nil
   else error("unknown input: " .. text) end

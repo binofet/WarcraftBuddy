@@ -24,6 +24,7 @@ M.instances = {
 }
 
 M.instances.wc = {
+  levels = { 17, 24 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Wailing Caverns", map = 43,
   outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
   exit = { x = -172.2, y = 139.0, z = -72 },
@@ -40,6 +41,7 @@ M.instances.wc = {
 }
 
 M.instances.dm = {
+  levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
   exit = { x = -14.4, y = -393.4, z = 62.5 },
@@ -66,6 +68,7 @@ M.instances.dm = {
 -- unchecked until a run has walked it. Rares left out: Earthcaller Halmgar,
 -- Blind Hunter, Roogug.
 M.instances.rfk = {
+  levels = { 29, 38 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Razorfen Kraul", map = 47,
   outside = { map = 1, door = { x = -4456.7, y = -1656.0, z = 86.1 }, meet = { x = -4464.9, y = -1666.2, z = 81.9 }, unchecked = true },
   exit = { x = 1936.4, y = 1534.5, z = 86.9 },
@@ -91,6 +94,7 @@ M.instances.rfk = {
 -- the run says so and goes on to what it can reach. Fenrus's death opens
 -- Arugal's way by itself. Unchecked until a run has walked it.
 M.instances.sfk = {
+  levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Shadowfang Keep", map = 33,
   outside = { map = 0, door = { x = -229.5, y = 1576.3, z = 78.9 }, meet = { x = -232.8, y = 1568.3, z = 76.9 }, unchecked = true },
   exit = { x = -231.0, y = 2105.1, z = 79.8 },
@@ -113,6 +117,7 @@ M.instances.sfk = {
 }
 
 M.instances.stocks = {
+  levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
   exit = { x = 39.4, y = 0.8, z = -12.8 },
@@ -126,6 +131,7 @@ M.instances.stocks = {
 }
 
 M.instances.brd = {
+  levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
     -- Lock, 112 yards off: Lock.dbc 680 takes the Shadowforge Key or Lockpicking 250.
@@ -170,6 +176,7 @@ M.instances.brd = {
 -- Left out: Gizrul and Bijou (event), rare spawns (Bannok, Ghok, Crystal Fang,
 -- the Spirestone lords, Burning Felguard).
 M.instances.lbrs = {
+  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
   name = "Lower Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
@@ -189,6 +196,7 @@ M.instances.lbrs = {
 -- comes down after the gauntlet, so either may be given up. Left out:
 -- Solakar Flamewreath (event), Jed Runewatcher and Goraluk Anvilcrack (rare).
 M.instances.ubrs = {
+  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
   name = "Upper Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
@@ -205,6 +213,7 @@ M.instances.ubrs = {
 -- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
 -- Blackwood (event).
 M.instances.scholo = {
+  levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Scholomance", map = 289,
   outside = { map = 0, door = { x = 1282.1, y = -2548.7, z = 85.4 }, meet = { x = 1275.1, y = -2552.0, z = 90.4 }, unchecked = true },
   exit = { x = 182.3, y = 126.4, z = 143.7 },
@@ -228,6 +237,7 @@ M.instances.scholo = {
 -- No way out of the living side is known: `exit` below is the service gate's
 -- (trigger 2221), so a finished run may stall on its way there.
 M.instances.strat = {
+  levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme", map = 329,
   outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
@@ -244,6 +254,7 @@ M.instances.strat = {
 -- 2221. The gate inside takes the Key to the City (12382) or Lockpicking 300. Baron Rivendare's door
 -- opens when the three ziggurats are done; Ramstein comes before him.
 M.instances.strat_ud = {
+  levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme (service gate)", map = 329,
   outside = { map = 0, door = { x = 3237.5, y = -4060.6, z = 112.0 }, meet = { x = 3235.5, y = -4050.6, z = 108.5 } },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
