@@ -1368,7 +1368,10 @@ local function buy(obs, job, npc)
     end
   end
   -- At the counter with nothing here for the pet: its need rests half an hour.
-  if pet_diet(obs) and pet_stock(obs) < PET_HIGH and stock(obs, "food") >= FOOD_HELD and not (job.bought and job.bought.food) then
+  -- Only a visit made for food, at a vendor whose wares we know (not a smith
+  -- seen for a repair: Muradin, #553 review).
+  if job.wanted and job.wanted.food and npc.tiers and pet_diet(obs) and pet_stock(obs) < PET_HIGH
+     and stock(obs, "food") >= FOOD_HELD and not (job.bought and job.bought.food) then
     local m2 = state()
     if not (type(m2.pet_rest) == "number" and obs.tick < m2.pet_rest) then
       m2.pet_rest = obs.tick + PET_REST

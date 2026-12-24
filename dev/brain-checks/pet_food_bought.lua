@@ -99,4 +99,11 @@ for t = 700, 760 do
   errands.buy_goods(obs(t), v2, bakery)
 end
 expect(#buys == 1 and buys[1].entry == BREAD, "bread seller, wolf, no food: bread bought once, for us", #buys)
+-- At a smith for a repair: the pet's need does not rest.
+memory, kept, buys, held = {}, {}, {}, { [BREAD] = 20 }
+local smith = { entry = 3, mends = true }
+memory.errands = { job = { entry = 3, wanted = { repair = "strong" } } }
+errands.buy_goods(obs(900), memory.errands.job, smith)
+n = errands.needs(obs(950), {})
+expect(n.food ~= nil, "a repair at a smith: the pet's food need stays", n.food)
 if bad > 0 then error(bad .. " wrong") end
