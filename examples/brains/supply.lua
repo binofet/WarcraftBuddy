@@ -398,6 +398,8 @@ function M.collect(obs, within)
     return ask(obs, s, "list", ok, id)
   end
   if p.what == "take" then
+    -- No answer, but the purse is lighter by the charge: it was taken (Degmir's order stood open an hour and a half, 24 Dec).
+    if stage == "unknown" and p.mail.cod > 0 and p.purse and p.purse - (obs.money or 0) >= p.mail.cod then stage = "done" end
     if stage == "done" then M.taken(obs, p.mail)
     else wb.log(string.format("supply: parcel %d: %s%s", p.mail.id, stage, e and e.code ~= 0 and " code " .. e.code or "")) end
     s.tries = stage == "done" and 0 or (s.tries or 0) + 1
@@ -409,7 +411,7 @@ function M.collect(obs, within)
     for _, m in ipairs(wb.mail() or {}) do
       if (M.ours(m) or auction_of(s.bought, m, WON)) and #(m.items or {}) <= obs.free_slots and m.cod <= (obs.money or 0) then
         local ok, id = wb.mail_take(box, m.id)
-        return ask(obs, s, "take", ok, id, { mail = m })
+        return ask(obs, s, "take", ok, id, { mail = m, purse = obs.money or 0 })
       end
     end
   end
@@ -555,6 +557,18 @@ function M.heard(peer, text)
     wb.log(string.format("supply: %s has the %s", peer, name_of(entry)))
     return true
   end
+  if word == "paid" then                             -- count, and the seconds since the parcel was posted: an order made since is another one
+    local age = price
+    for i, o in ipairs(s.orders) do
+      if o.seller == peer and o.entry == entry and o.stage ~= "asked" and age and now(s) - o.at >= age then
+        table.remove(s.orders, i)
+        keep(s)
+        wb.log(string.format("supply: %s has our money for %d %s: the order is closed", peer, count or 0, name_of(entry)))
+        break
+      end
+    end
+    return true
+  end
   for i, o in ipairs(s.orders) do
     if o.seller == peer and o.entry == entry then
       if word == "no" and o.stage ~= "sent" then
@@ -585,9 +599,14 @@ local function parcel_of(s, m)
     if entry and i.entry ~= entry then return nil end
     entry, n = i.entry, n + i.count
   end
+  local first
   for i, p in ipairs(s.sent) do
-    if m.subject == p.subject and (entry == nil and m.money == p.cod or entry == p.entry and n == p.count and (m.money or 0) == 0) then return i, s.sent end
+    if m.subject == p.subject and (entry == nil and m.money == p.cod or entry == p.entry and n == p.count and (m.money or 0) == 0) then
+      if p.guid and p.guid == m.sender then return i, s.sent end          -- two may owe the same sum: whose money it is, says the letter
+      first = first or i
+    end
   end
+  if first then return first, s.sent end
 end
 
 -- ---------------------------------------------------------------- by hand, when the two are near
@@ -811,7 +830,7 @@ function M.deliver(obs, a, go)
       -- No answer is not a no: what the bags say decides, and it is never sent twice.
       if stage == "done" or stage == "unknown" and gone >= p.count then
         a.made[j.entry] = math.max((a.made[j.entry] or 0) - p.count, 0)
-        s.sent[#s.sent + 1] = { to = j.to, entry = j.entry, count = p.count, cod = p.cod, subject = p.subject }
+        s.sent[#s.sent + 1] = { to = j.to, entry = j.entry, count = p.count, cod = p.cod, subject = p.subject, guid = j.guid, at = obs.time }
         if #s.sent > 40 then table.remove(s.sent, 1) end
         a.stat.delivered, a.dirty = (a.stat.delivered or 0) + p.count, true
         wb.tell(j.to, string.format("supply:sent %d %d", j.entry, p.count))
@@ -830,6 +849,10 @@ function M.deliver(obs, a, go)
         if p.mail.money > 0 then
           a.stat.earned = (a.stat.earned or 0) + p.mail.money
           wb.log(string.format("supply: paid %dc", p.mail.money))
+          -- Paid is delivered, whatever answer the customer got from its mailbox: told so, with how long ago it was posted.
+          if was and was.guid and was.guid == p.mail.sender and was.at and obs.time >= was.at then
+            wb.tell(was.to, string.format("supply:paid %d %d %d", was.entry, was.count, math.floor(obs.time - was.at)))
+          end
         end
         for _, i in ipairs(p.mail.items or {}) do           -- a parcel nobody took, back again
           if was and (M.GOODS[i.entry] or was.made) then a.made[i.entry], a.dirty = (a.made[i.entry] or 0) + i.count, true end

@@ -46,7 +46,7 @@ local function person(name, race, bag, money)
           if m.cod > 0 then local s = m.from s.inbox[#s.inbox + 1] = { id = 500 + mid, type = 0, money = m.cod, cod = 0, subject = m.subject, sender = p.guid, items = {} } end
         end
       end
-      return errand()
+      return errand(p.mute and "unknown")
     end,
   }, { __index = function() return none end })
   p.supply = nil
@@ -104,6 +104,39 @@ expect(#buyer.memory.supply.orders == 0, "the order is closed, and with ten in t
 clock = clock + 1900
 run(20)
 expect(work.stat.earned == 1500, "the artisan fetches the payment", work.stat.earned)
+
+-- The answer to taking a parcel is lost: the order closes by the money, on whichever side sees it first.
+do
+  local stock, made, orders = seller.bag, work.made[3385], buyer.bag
+  local function fresh()
+    buyer.bag, buyer.memory.supply.orders = {}, {}
+    buyer.memory.supply.look_again, buyer.memory.supply.asked = nil, {}
+    buyer.money, work.made[3385] = 12000, 10
+    seller.bag = { stack("n1" .. clock, 5), stack("n2" .. clock, 5) }
+  end
+  fresh()
+  clock = clock + 4000
+  run(30)
+  expect(#buyer.memory.supply.orders == 1 and buyer.memory.supply.orders[1].stage == "sent", "another ten on the road", #buyer.memory.supply.orders)
+  clock = clock + 3600
+  carry()
+  buyer.mute = true
+  run(25)
+  expect(potions(buyer) == 10 and #buyer.memory.supply.orders == 0, "no answer, but the purse is lighter: closed", #buyer.memory.supply.orders)
+  buyer.mute = nil
+  -- A mail round of its own never tells supply.lua: the artisan's word does, but not about an order made since.
+  local at = clock
+  buyer.memory.supply.orders = { { kind = "mana", entry = 3385, count = 10, price = 150, seller = "brewer", at = at - 100, stage = "sent" } }
+  as(buyer, function(m) m.stock(obs(buyer), "mana") buyer.memory.supply.now = clock m.heard("Brewer", "supply:paid 3385 10 500") end)
+  expect(#buyer.memory.supply.orders == 1, "money for an older parcel closes no newer order", #buyer.memory.supply.orders)
+  as(buyer, function(m) m.heard("Brewer", "supply:paid 3385 10 60") end)
+  expect(#buyer.memory.supply.orders == 0, "money for this one does", #buyer.memory.supply.orders)
+  clock = clock + 1900
+  local told = #wires
+  run(20)
+  expect(string.find(table.concat(buyer.said, "\n") .. table.concat(seller.said, "\n"), "paid 1500c", 1, true), "the artisan has the second payment", told)
+  seller.bag, work.made[3385], work.stat.earned, buyer.bag = stock, made, 1500, orders
+end
 
 -- Its own mail besides is left alone: gold and things kept there are not payments.
 seller.inbox = { { id = 700, type = 0, money = 1212778, cod = 0, subject = "Sold bag clutter", items = {} },
