@@ -66,8 +66,16 @@ def _stack(columns):
     return np.nan_to_num(np.stack([np.asarray(c, "f4") for c in columns], -1), posinf=0, neginf=0)
 
 
-def build(o, s, names, last_target=None):
+def sight_of(u):
+    """Line of sight to each unit: ObsUnit.in_sight, 0 unknown, 1 in sight, 2 blocked (0 in every recording made
+    before the client filled it)."""
+    return u["in_sight"] if "in_sight" in u.dtype.names else u["_"][..., 0]
+
+
+def build(o, s, names, last_target=None, sight=False):
     """o, s: rows of wbrec.OBSERVATION and wbrec.SENSE.
+
+    sight: give each unit its line of sight (sight_of) as two inputs, in sight and blocked.
 
     last_target: guid of each row's last cast target. Only a recording knows
     it: a service is not told whom a policy pressed at, so a model to be
@@ -99,6 +107,9 @@ def build(o, s, names, last_target=None):
               (u["guid"] == last_target[:, None]) & (last_target[:, None] != 0), u["moving"], u["casting_spell"] != 0,
               np.minimum(u["cast_remaining"], 5) / 5, (u["level"].astype("f4") - o["level"][:, None]) / 5,
               np.minimum(focus, 5) / 5, u["npc_flags"] != 0]
+    if sight:
+        seen = sight_of(u)
+        unit_x += [seen == 1, seen == 2]
     known = q["spell"] != 0
     price = np.where(q["cost"] == 0, 0, q["cost"] / np.maximum(o["max_power"][:, None], 1))
     spell_x = [np.minimum(q["cooldown"], 60) / 60, q["cooldown"] == 0, price,

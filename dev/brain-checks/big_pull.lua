@@ -336,7 +336,7 @@ expect(went7e and went7e.x < 7 and has("off Goblin Land Mine, planted 6 yards fr
 
 -- 7g. The tank too, when they plant at his feet (dga 07:46): off them, and
 --     what is at him follows.
-do
+local function tank_mine(IDLE, check)
   local went
   base("Degdan", { move_to = function(x, y, z) went = { x = x, y = y } return true end })
   memory.phase, memory.run = "fight", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
@@ -355,6 +355,11 @@ do
                      health = 500, max_health = 500, x = -1.5, y = 0.5, z = 0, distance = 1.6, moving = false, power_type = 1, max_power = 0, power = 0,
                      unit_flags = 0, target = o.guid }
     end
+    if IDLE then
+      o.units[4] = { guid = "F130000600000077", entry = 6229, name = "Mechanized Guardian", hostile = true, dead = false, is_player = false,
+                     health = 2000, max_health = 2000, x = 26, y = 0, z = 0, distance = 26, moving = false, power_type = 1, max_power = 0, power = 0,
+                     unit_flags = 0 }
+    end
     for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 14,
                      x = -14, y = 0, z = 0, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 25, dead = false }
@@ -363,9 +368,20 @@ do
     end
     decide(o)
   end
+  check(went)
+end
+tank_mine(false, function(went)
   expect(went and (went.x - -1.5) ^ 2 + (went.y - 0.5) ^ 2 >= 100 and has("off Dark Iron Land Mine, planted 2 yards from us: out of their reach"),
          "the tank, a mine planted at his feet: off it out of its reach, said", tostring(went and went.x) .. " " .. tostring(went and went.y) .. " | " .. table.concat(said, " | "))
-end
+end)
+-- 7g. One we have not woken stands 26 yards off the way straight away from
+--     the mine: the step is not toward it (dga Gnomeregan 16:07:49-16:09:10,
+--     five steps off mines into the next packs; a wipe).
+tank_mine(true, function(went)
+  expect(went and (went.x - -1.5) ^ 2 + (went.y - 0.5) ^ 2 >= 100 and (went.x - 26) ^ 2 + went.y ^ 2 >= 24 * 24,
+         "a pack not woken on the straight way off the mine: out of its reach, not nearer the pack",
+         tostring(went and went.x) .. " " .. tostring(went and went.y))
+end)
 
 -- 8. A sleeper marked before the pull is kept until it comes, with one foe in.
 base("Degdan")

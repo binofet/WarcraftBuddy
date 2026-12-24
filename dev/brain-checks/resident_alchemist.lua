@@ -55,10 +55,55 @@ expect(memory.artisan.made[118] == 1, "after ten seconds unasked a potion found 
 
 -- What no trader gets.
 bag = { { guid = "e", entry = 2449, count = 9 }, { guid = "f", entry = 3371, count = 7 }, { guid = "g", entry = 2589, count = 3 } }
-artisan.keeps({ tick = tick + 1, items = bag })
+artisan.keeps({ tick = tick + 1, items = bag, level = 40 })
 local k = memory.artisan.keep or {}
 expect(k[2449] and k[3371] and k[765] and not k[2589], "herbs and the parts of known potions are kept, cloth is not", "")
 artisan.input("artisan off")
-artisan.keeps({ tick = tick + 2, items = bag })
+artisan.keeps({ tick = tick + 2, items = bag, level = 40 })
 expect(memory.artisan.keep == nil, "switched off: nothing is", "kept")
+
+-- Potions brewed before anyone counted: a level 40's Minor Healing is its own to sell; a level 5's is its own to drink.
+bag = { { guid = "h", entry = 118, count = 34 } }
+memory.artisan.brew = nil
+artisan.input("artisan on")
+local function owned(level)
+  memory.artisan.made = {}
+  artisan.keeps({ tick = tick + 3, items = bag, level = level })
+  return memory.artisan.made[118] or 0
+end
+expect(owned(40) == 34, "potions of ours from before are counted", owned(40))
+expect(owned(5) == 0, "those it still drinks itself are not", owned(5))
+
+-- The floor does not hold back what pays: vials at 4c for a potion at 60c, with 271c under a floor of 1500.
+FACTS[3371] = { class = 7, subclass = 0, sell_price = 1, buy_price = 4 }
+FACTS[2447], FACTS[765], FACTS[118] = { class = 7, subclass = 9, sell_price = 10 }, { class = 7, subclass = 9, sell_price = 10 }, { class = 0, subclass = 1, sell_price = 5 }
+local work = include("artisan_work")
+expect(work.pays(memory.artisan, 3371, 4), "a vial pays", "no")
+expect(not work.pays(memory.artisan, 3371, 400), "one at four silver does not", "yes")
+expect(not work.pays(memory.artisan, 2589, 1), "nor what goes into nothing we make", "yes")
+do
+  local recipes, sellers = wb.recipes, wb.sellers
+  local supply = include("supply")
+  local real = supply.price
+  supply.price = function() return 60 end
+  FACTS[4] = { sell_price = 1, buy_price = 40 }
+  wb.recipes = function() return { { spell = 2330, makes = 118, reagents = { { item = 3371, count = 1 }, { item = 4, count = 1 } } } } end
+  wb.sellers = function() return { { entry = 12, x = 2, y = 0, z = 0 } } end
+  expect(work.pays(memory.artisan, 3371, 15) and not work.pays(memory.artisan, 3371, 25), "two bought parts are added up: 15 and 40 for 60 pays, 25 and 40 does not", "")
+  supply.price, wb.recipes, wb.sellers = real, recipes, sellers
+end
+local bought = {}
+wb.sellers = function(i) return i == 3371 and { { entry = 12, x = 2, y = 0, z = 0, map = 0 } } or {} end
+wb.vendor = function() return true end
+wb.vendor_items = function() return { npc = "v", items = { { entry = 3371, price = 20, stack = 5, available = 0 } } } end
+wb.buy = function(e, n) bought[#bought + 1] = { e, n } return true end
+artisan.input("artisan purse 1500")
+local function buys(money)
+  bought, bag = {}, { { guid = "a", entry = 2447, count = 10 }, { guid = "b", entry = 765, count = 10 } }
+  memory.artisan.made, memory.artisan.job, memory.artisan.later, memory.artisan.brew = {}, nil, {}, nil
+  for _ = 1, 60 do step(1, { money = money, units = { { guid = "v", entry = 12, distance = 3, x = 2, y = 0, z = 0 } } }) end
+  return bought[1] and bought[1][2] or 0
+end
+expect(buys(271) == 4, "twenty vials with 271c", buys(271))
+expect(buys(60) == 1, "with 60c five, the postage kept", buys(60))
 if bad > 0 then error(bad .. " wrong") end

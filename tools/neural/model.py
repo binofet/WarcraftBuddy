@@ -6,6 +6,10 @@ from torch import nn
 SIZES = dict(self_x=28, unit_x=23, spell_x=13)
 
 
+def sizes(sight=False):
+    return dict(SIZES, unit_x=SIZES["unit_x"] + 2 * bool(sight))
+
+
 class Policy(nn.Module):
     def __init__(self, names, width=128, layers=3, heads=4, drop=0.1, sizes=SIZES):
         super().__init__()

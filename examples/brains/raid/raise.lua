@@ -40,6 +40,14 @@ function M.run(obs, own)
   -- yards off, refused for want of sight again and again): step up to that one.
   local hidden, one = memory.hidden, memory.raising
   if one and M.unseen(obs, camp.known(spell)) then hidden[one], memory.raised[one], memory.raising = obs.tick, nil, nil end
+  -- Cast to the end and nobody rose: the server drops an unseen body without a word
+  -- (24 Dec 13:18, seven casts by five of us from twenty-five yards). Up to it as well.
+  local since = one and memory.raised[one]
+  if since and not obs.casting_spell and obs.tick >= since + 52 then
+    for _, u in ipairs(dead) do
+      if u.guid == one and u.distance > 5 then hidden[one], memory.raised[one], memory.raising = obs.tick, nil, nil end
+    end
+  end
   for i = 0, #dead - 1 do
     local u = dead[((own or 0) + i) % #dead + 1]
     local at = memory.raised[u.guid]

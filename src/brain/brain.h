@@ -188,6 +188,13 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
     bool is_player = false, dead = false, in_combat = false, on_group = false, hostile = false;
   };
   std::function<std::vector<Foe>(float)> foes;
+  // A creature's threat list as the server sent it, most first; false when it has sent none.
+  struct Threat {
+    uint64_t holder = 0;
+    float age_s = 0;
+    std::vector<std::pair<uint64_t, uint32_t>> list;
+  };
+  std::function<bool(uint64_t, Threat*)> threat;
   std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
   std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.

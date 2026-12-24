@@ -254,4 +254,21 @@ ct.step(obs(1001, 995, done), go)
 ct.step(obs(1200, 995, done), go)
 expect(has("gave up: not taken at the ender") and memory.class_trip.handin_off[1506] and not memory.class_trip.tried[1505],
        "not taken: rests four hours, the head not closed", said[#said])
+-- A middle step of the chain in the log (Mertok held 6084, 6064 done): the
+-- chain is under way, no trip to its head; and our own wrong post for it
+-- is taken back (Wyntok's and Fustok's 6064:3 closed it for every Dwarf).
+do
+  ct = setup()
+  wb.quest = function(id) return ({ [1505] = { next = 1506 }, [1506] = { next = 1498 } })[id] end
+  local posted
+  wb.posted = function() return { closed = { ["1505:2"] = true, ["9:2"] = true } } end
+  wb.post = function(b, v) posted = v end
+  wb.posters = function() return {} end
+  state = "going"
+  local mid = { { id = 1506, complete = false, objectives = {} } }
+  expect(ct.step(obs(1000, 0, mid), go) == false and not has("set out") and has("a class chain under way"),
+         "the second step held: under way, no trip to the head", said[#said])
+  expect(posted and posted.closed["1505:2"] == nil and posted.closed["9:2"] == true and has("took back our post"),
+         "our post for that chain taken back, others kept", posted and tostring(posted.closed["1505:2"]))
+end
 if bad > 0 then error(bad .. " wrong") end

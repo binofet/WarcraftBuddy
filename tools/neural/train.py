@@ -21,7 +21,7 @@ import torch.nn.functional as F
 
 import features
 import wbrec
-from model import Policy
+from model import Policy, sizes
 
 ALLIANCE = (1, 3, 4, 7, 11)
 
@@ -49,11 +49,26 @@ def ticks_left_out(path, rules):
     return spans
 
 
-def read(path, spans=()):
+def sight_file(folder, path):
+    """Where the sight labels of a recording are: <folder>/<the recording's folder>/<name>.sight.npy."""
+    return os.path.join(folder, os.path.basename(os.path.dirname(path)), os.path.basename(path)[:-len(".wbrec")] + ".sight.npy")
+
+
+def read(path, spans=(), sight=None):
     """One recording: the fight rows, their labels, and what it was not possible to label.
-    Ticks in spans, (from, up to) pairs, are not learned from."""
+    Ticks in spans, (from, up to) pairs, are not learned from. sight: a file of sightlabels.py's labels for it,
+    put where a client's sight bit goes (features.sight_of: 0 unknown, 1 in sight, 2 blocked)."""
     rec = wbrec.load(path)
     o, s = rec.obs, rec.senses
+    if sight:
+        labels = np.load(sight)
+        if labels.shape != o["units"]["guid"].shape:
+            raise SystemExit(f"{sight} does not fit {path}")
+        o = o.copy()
+        if "in_sight" in o["units"].dtype.names:
+            o["units"]["in_sight"] = np.array([2, 1, 0], "u1")[labels]
+        else:
+            o["units"]["_"][..., 0] = np.array([2, 1, 0], "u1")[labels]
     n = len(o)
     button, target = np.zeros(n, "i8"), np.full(n, -1, "i8")
     last_target, previous = np.zeros(n + 1, "u8"), np.zeros(n + 1, "u4")
@@ -140,6 +155,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--last-target", action="store_true", help="also show whom we last cast at; such a model cannot be served")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--sight", help="a folder of sightlabels.py's labels, as <recording's folder>/<name>.sight.npy")
     ap.add_argument("--leave-out", help="a file naming recordings, or ticks of them, not to learn from; see leave_out()")
     args = ap.parse_args()
     torch.manual_seed(args.seed), np.random.seed(args.seed)
@@ -154,7 +170,8 @@ def main():
     print(f"recordings {len(paths)}, left out whole {len(glob.glob(args.recordings + '/**/*.wbrec', recursive=True)) - len(paths)}, "
           f"cut {sum(1 for c in spans if c)}", flush=True)
     with ProcessPoolExecutor(6) as pool:
-        recs = [r for r in pool.map(read, paths, spans) if not wanted or r["info"]["cls"] in wanted]
+        sights = [sight_file(args.sight, p) if args.sight else None for p in paths]
+        recs = [r for r in pool.map(read, paths, spans, sights) if not wanted or r["info"]["cls"] in wanted]
     # A match ends when the first of its scoreboards says so; the others follow within seconds.
     ends = []
     for t in sorted(t for r in recs for t in r["ends"]):
@@ -178,11 +195,11 @@ def main():
     names = features.SpellNames(args.dbc)
     seen = [d["s"]["spells"]["spell"][fit], d["o"]["auras"]["spell"][fit], d["s"]["unit_auras"]["spell"][fit]]
     names.learn(np.unique(np.concatenate([np.unique(x) for x in seen])))
-    x = features.build(d["o"], d["s"], names, d["last_target"] if args.last_target else None)
+    x = features.build(d["o"], d["s"], names, d["last_target"] if args.last_target else None, sight=bool(args.sight))
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     x = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")).to(device) for k, v in x.items()}
     y, t = torch.as_tensor(d["button"]).to(device), torch.as_tensor(d["target"]).to(device)
-    net = Policy(len(names.names)).to(device)
+    net = Policy(len(names.names), sizes=sizes(bool(args.sight))).to(device)
     opt = torch.optim.AdamW(net.parameters(), 3e-4, weight_decay=0.05)
     rows = np.flatnonzero(fit)
     steps = args.epochs * (len(rows) // 512 + 1)
@@ -258,7 +275,7 @@ def main():
             count[1] += nobody
     torch.save(dict(model=net.state_dict(), names=names.names, gate=gate, contract=wbrec.CONTRACT, senses=wbrec.SENSES,
                     last_target=args.last_target, at_self=sorted(k for k, (own, nobody) in aimed_at_self.items() if own > nobody),
-                    classes=sorted(wanted)), os.path.join(args.out, "policy.pt"))
+                    classes=sorted(wanted), sight=bool(args.sight)), os.path.join(args.out, "policy.pt"))
     with open(os.path.join(args.out, "report.json"), "w") as f:
         json.dump(report, f, indent=1)
     print(json.dumps({k: v for k, v in report.items() if k != "characters"}, indent=1))

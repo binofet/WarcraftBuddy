@@ -505,6 +505,8 @@ end
 function M.gain(o, new, old, off)
   local nf = wb.item(new)
   if not nf then return nil end
+  -- The server said we can never use it (errands, equip refusal 10 or 11).
+  if memory.never_wear and memory.never_wear[new] then return -1 end
   local nw = worth(o, new)
   if nw == 0 then return -1 end
   if not old and not off then return M.value(o, nf) end

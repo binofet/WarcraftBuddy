@@ -200,9 +200,8 @@ function M.craft(obs, s)
       s.stat.crafted = (s.stat.crafted or 0) + n
       s.dirty = true
       s.failed[b.spell] = nil
-      if b.run == 0 or (s.made[b.makes] % 5) == 0 then
-        wb.log(string.format("artisan: made %s, %d of our own in stock", b.name or wb.item_name(b.makes) or b.makes, s.made[b.makes]))
-      end
+      -- Each one: dev/economy.py counts what was made from these lines.
+      wb.log(string.format("artisan: made %d %s, %d of our own in stock", n, b.name or wb.item_name(b.makes) or b.makes, s.made[b.makes]))
       s.brew = nil
     elseif obs.tick < b.tick or obs.tick - b.tick > 10 * TICKS then
       -- Nothing came of it: three times, and that potion rests ten minutes.
@@ -383,6 +382,30 @@ local function rank_up(list, craft, budget)
 end
 
 -- At the one we came to see: true while it takes the tick, false when over.
+-- Whether a thing at `each` copper goes into something that brings more than it costs. The floor does not hold
+-- such a purchase back: Gorfay with 271c bought no vials at 4c under a floor of 1500 (24 Dec). A parcel's postage stays.
+local POSTAGE = 30
+function M.pays(s, item, each)
+  local wanted = {}
+  for _, w in ipairs(M.WANTED) do wanted[w.spell] = true end
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    if wanted[r.spell] and r.makes then
+      -- All that is bought for one of it, together; what grows is picked and costs nothing.
+      local cost, uses = 0, false
+      for _, g in ipairs(r.reagents or {}) do
+        if g.item == item then cost, uses = cost + each * g.count, true
+        elseif not (s.grows and s.grows[wb.item_name and wb.item_name(g.item) or ""]) and wb.sellers and #(wb.sellers(g.item, 1) or {}) > 0 then
+          local f = wb.item and wb.item(g.item)
+          cost = cost + (f and f.buy_price or 0) * g.count
+        end
+      end
+      local price = uses and supply.price(r.makes, r, s.grows)
+      if price and price > cost then return true end
+    end
+  end
+  return false
+end
+
 local function serve(obs, s, job, unit)
   if job.kind == "train" then
     local _, max = skill_of(job.line)
@@ -467,8 +490,9 @@ local function serve(obs, s, job, unit)
       local lots = math.ceil(job.count / stack)
       if (row.available or 0) > 0 and row.available < 1000 then lots = math.min(lots, row.available) end
       local spare = (obs.money or 0) - M.floor(job.item == PICK or job.item == KNIFE)
+      if M.pays(s, job.item, row.price / stack) then spare = math.max(spare, (obs.money or 0) - POSTAGE) end
       if row.price > 0 then lots = math.min(lots, math.floor(spare / row.price)) end
-      if lots < 1 then later(s, obs, job.key, 60, "more than the purse bears") return false end
+      if lots < 1 then later(s, obs, job.key, 10, "more than the purse bears") return false end
       job.had, job.bought = have, obs.tick
       wb.buy(job.item, lots)
       return true

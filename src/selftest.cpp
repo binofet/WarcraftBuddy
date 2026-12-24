@@ -612,6 +612,30 @@ static void test_auras_and_combat() {
   packed(swing, wolf);
   swing.u32(13).u32(0xffffffff).u8(1);
   CHECK(world.apply_combat(op::SMSG_ATTACKERSTATEUPDATE, swing, 4000));
+  {  // Threat: two on the list, the second overtakes, the first drops off, then peace.
+    CHECK(!world.threat(wolf));
+    Writer list, high, gone, peace, cut;
+    packed(list, wolf);
+    list.u32(2);
+    packed(list, 7); list.u32(100);
+    packed(list, 9); list.u32(250);
+    CHECK(world.apply_threat(op::SMSG_THREAT_UPDATE, list, 4000));
+    CHECK(world.threat(wolf) && world.threat(wolf)->list.size() == 2 && world.threat(wolf)->list[0].first == 9 &&
+          world.threat(wolf)->holder == 0);
+    packed(high, wolf); packed(high, 7);
+    high.u32(2);
+    packed(high, 7); high.u32(400);
+    packed(high, 9); high.u32(260);
+    CHECK(world.apply_threat(op::SMSG_HIGHEST_THREAT_UPDATE, high, 4100));
+    CHECK(world.threat(wolf)->holder == 7 && world.threat(wolf)->list[0].second == 400);
+    packed(cut, wolf); cut.u32(3); packed(cut, 7);   // A list cut short changes nothing.
+    CHECK(!world.apply_threat(op::SMSG_THREAT_UPDATE, cut, 4150) && world.threat(wolf)->list.size() == 2);
+    packed(gone, wolf); packed(gone, 7);
+    CHECK(world.apply_threat(op::SMSG_THREAT_REMOVE, gone, 4200));
+    CHECK(world.threat(wolf)->list.size() == 1 && world.threat(wolf)->holder == 0);
+    packed(peace, wolf);
+    CHECK(world.apply_threat(op::SMSG_THREAT_CLEAR, peace, 4300) && !world.threat(wolf));
+  }
   Writer heal;
   packed(heal, 7);
   packed(heal, 9);
@@ -2106,6 +2130,14 @@ static void test_spell_data() {
   CHECK(spells->find(78, &strike) && strike.name == "Heroic Strike" && strike.power_type == 1 &&
         strike.cost == 150 && strike.cast_time_ms == 0);
   CHECK(!spells->find(2000000, &none) && spells->label(635) == "Holy Light (Rank 1)" && spells->label(2000000).empty());
+  CHECK(spells->map_kind(0) == 0 && spells->map_kind(369) == 0 && spells->map_kind(33) == 1 && spells->map_kind(509) == 2 &&
+        spells->map_kind(489) == 3 && spells->map_kind(559) == 4 && spells->map_kind(99999) == -1);
+  {  // How far, how long, and what follows: a bomb's mark and its burst, and a tick every three seconds.
+    SpellInfo mark, burst, rot;
+    CHECK(spells->find(25698, &mark) && mark.duration_ms == 7000 && mark.triggers[0] == 25699 && mark.radius[0] == 0);
+    CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
+    CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
+  }
   // Factions, locks and trigger volumes from the same files.
   CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&
         spells->hostile(2, 12) && !spells->hostile(1, 0));
@@ -2529,6 +2561,17 @@ static void test_nav() {
       CHECK(shifted > 0 && most < 3.5f && wide.length < tight.length * 1.25f);
       printf("nav: lane of 2 yd moved %zu of %zu waypoints, at most %.1f yd; %.0f yd against %.0f\n", shifted,
              wide.points.size(), most, wide.length, tight.length);
+    }
+  }
+  {  // A spot in the sealed gap beside the ramp to General Rajaxx (24 Dec 2026): no route may lead in through the wall.
+    NavMap ruins(dir, 509);
+    if (ruins.ok()) {
+      NavMap::Path in, over;
+      CHECK(!ruins.find_path({-8844.5f, 1570.2f, 39.5f}, {-8844.5f, 1554.2f, 39.5f}, &in, &error) || in.partial);
+      CHECK(!ruins.find_path({-8884.4f, 1566.8f, 28.4f}, {-8880.0f, 1549.2f, 24.9f}, &in, &error) || in.partial);
+      CHECK(ruins.find_path({-8429.7f, 1512.1f, 31.9f}, {-8982.0f, 1554.0f, 22.5f}, &over, &error) && !over.partial);
+      // Under the ramp's edge, on a strip that joins nothing: up onto the ramp and on.
+      CHECK(ruins.find_path({-8725.3f, 1564.5f, 23.3f}, {-8765.2f, 1601.1f, 21.5f}, &over, &error) && !over.partial);
     }
   }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};

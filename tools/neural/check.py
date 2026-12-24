@@ -217,3 +217,15 @@ with tempfile.TemporaryDirectory() as folder:
     assert s[:, 0].tolist() == [1, 0] and s[:, 1].tolist() == [2, 2] and (s[:, 2:] == 2).all(), s[:, :3]
     assert sightlabels.against_refusals(rec, s) == ([1, 1], [1, 1])
 print("sightlabels.py asks wb sights for units in reach and scores its labels against the server's refusals")
+
+# Sight as an input: the spare byte of each unit (0 unknown, 1 in sight, 2 blocked) becomes two inputs, and
+# train.py puts sightlabels.py's labels (1 in sight, 0 blocked, 2 unknown) there.
+f = frame(1)
+plain = features.build(f["obs"], f["senses"], names)["unit_x"]
+f["obs"]["units"]["in_sight"][0, 0] = 2
+seen = features.build(f["obs"], f["senses"], names, sight=True)["unit_x"]
+assert seen.shape[-1] == plain.shape[-1] + 2 == __import__("model").sizes(True)["unit_x"]
+assert seen[0, 0, -2:].tolist() == [0, 1] and seen[0, 1, -2:].tolist() == [0, 0]
+with tempfile.TemporaryDirectory() as folder:
+    assert train.sight_file(folder, "/r/vps/kornus.wbrec") == os.path.join(folder, "vps", "kornus.sight.npy")
+print("features give each unit its line of sight when asked, from where the client's sight bit goes")

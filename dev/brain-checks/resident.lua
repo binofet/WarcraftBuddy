@@ -32,7 +32,7 @@ wb = setmetatable({
   mail_take = function(box, id) takes[#takes + 1] = id return true, 90 + #takes end,
 }, { __index = function() return none end })
 memory = {}
-assert(loadfile(BRAINS .. "/world/resident.lua"))()
+local as_half = assert(loadfile(BRAINS .. "/world/resident.lua"))()
 
 local function at(tick, x, y, units, errands)
   return { tick = tick, time = tick / 4, guid = "0000000000000169", map = 0, x = x, y = y, z = 50, facing = 0, race = 1,
@@ -276,6 +276,20 @@ do
   tick(6106, 3600)                                         -- full bags: life (errands), not artisan
   memory.bags_full = nil
   expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  -- Battlegrounds: held in the half hour and just before it, for one switched on; not otherwise.
+  local fits
+  inc.days.step = function(_, _, f) fits = f return false end
+  memory.artisan = { on = true }
+  local real_keeps = ar.keeps
+  ar.keeps = nil
+  local function bg(n, time) fits = nil tick(n, time) return fits end
+  local during, before, off = bg(6107, 3600), bg(6108, 7000), bg(6109, 5400)
+  memory.artisan.on = nil
+  local other = bg(6110, 3600)
+  expect(during == false and before == false and off == true and other == true, "no battleground in an alchemist's half hour or five minutes before it; else as ever",
+    tostring(during) .. " " .. tostring(before) .. " " .. tostring(off) .. " " .. tostring(other))
+  ar.keeps, memory.artisan = real_keeps, nil
+  inc.days.step = function() return false end
   inc.combat.upkeep, inc.life.decide = real_up, real_life
   on_input("artisan on")
   on_input("rest")
@@ -541,4 +555,10 @@ do
   wb.services, wb.creature, wb.kept, wb.keep = real_services, real_creature, real_kept, real_keep
 end
 
+-- Held as a half by another policy: include("resident") hands back the same four.
+expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
+       and as_half.on_invite == on_invite and as_half.on_message == on_message,
+       "included as a half: the same decide, on_input, on_invite and on_message", type(as_half))
+
 if bad > 0 then error(bad .. " wrong") end
+
