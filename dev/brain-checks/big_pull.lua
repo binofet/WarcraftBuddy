@@ -216,6 +216,56 @@ end
 expect(has("no sight of the tank, 14 yards: stepping up") and toward[1] == "000000000000015B", "no sight of the tank: she steps up before any heal fails",
        table.concat(said, " | "))
 
+-- 7b. The tank 8 yards down in deep water (dgh BFD 05:45, Ragdan under a
+--     Threshfin): she swims to him, not a walk along the bank above.
+local function under(water)
+  local swam
+  toward = {}
+  base("Degmir", { sight = function() return false end, approach = function(g) toward[#toward + 1] = g return true end,
+                   water = water and function(x, y, z) return 12, 0, -14 end or nil,
+                   swim_to = function(x, y, z) swam = { x = x, y = y, z = z } return true end, path = function() return { length = 14 } end })
+  if not water then wb.water = nil end
+  for tick = 1, 8 do
+    local LEAD = "000000000000015B"
+    local o = obs_of(7100 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500 })
+    o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
+                   health = 1400, max_health = 1400, x = 16, y = 0, z = -8, distance = 18, unit_flags = 0, target = LEAD }
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 14, y = 0, z = -8, distance = 16,
+                   health = 800, max_health = 900 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 16, x = 14, y = 0, z = -8,
+                   health = 800, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st fight 34 14.0 0.0 -8.0 %s 14.0 0.0 -8.0 none 0 0", o.units[1].guid))
+    decide(o)
+  end
+  return swam
+end
+local swam = under(true)
+expect(swam and swam.x == 14 and swam.z == -8 and has("swim: to 14 0 -8"), "the tank down in deep water out of sight: she swims to him",
+       tostring(swam and swam.x) .. " | " .. table.concat(said, " | "))
+expect(not under(false) and toward[1] == "000000000000015B", "no water there: she steps up on foot as before", table.concat(said, " | "))
+
+-- 7c. The tank's body 8 yards down in deep water, the Resurrection refused
+--     for want of sight (dgh BFD 05:46-06:00): she swims to the body.
+do
+  local swam
+  base("Degmir", { water = function() return 12, 0, -14 end, swim_to = function(x, y, z) swam = { x = x, y = y, z = z } return true end,
+                   path = function() return { length = 14 } end })
+  local LEAD = "000000000000015B"
+  memory.on_map, memory.arrived = 34, 0
+  for tick = 1, 12 do
+    local o = obs_of(7200 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500, in_combat = false })
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 7, x = 3, y = 0, z = -6.5,
+                   health = 0, max_health = 900, power = 0, max_power = 1000, power_type = 1, level = 25, dead = true, is_leader = true }
+    o.party_leader = LEAD
+    memory.hidden = { [LEAD] = 7200 }
+    memory.now = o.time
+    on_message("Degdan", "st ready 34 3.0 0.0 -6.5 none 3.0 0.0 -6.5 none 0 0")
+    decide(o)
+  end
+  expect(swam and swam.z == -6.5, "the body down in deep water out of sight: she swims to it", table.concat(said, " | "))
+end
+
 -- 8. A sleeper marked before the pull is kept until it comes, with one foe in.
 base("Degdan")
 memory.phase, memory.run = "fight", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
