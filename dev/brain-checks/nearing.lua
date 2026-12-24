@@ -223,6 +223,32 @@ for t = 300, 340 do tick_at(t) end
 local later = 0 for i = before + 1, #said do if string.find(said[i], "trace:", 1, true) then later = later + 1 end end
 expect(traced and later == 0, "trace: the orders said with their caller, and not after a minute", tostring(traced) .. " | later " .. later)
 
+-- 3f. A stop across water the way on foot does not reach (Lady Sarevess,
+--     dgh BFD 08:09): standing at the edge 30 s, across the water to the deep
+--     water nearest the stop on the line to it, then on foot; given up only
+--     after two such tries.
+do
+  local swam
+  local water = function(x, y, z) if y > 2238 and y < 2252 then return 6, z + 3, z - 3 end end   -- a lake 6-20 yards before the stop
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.swim_to = function(x, y, z) swam = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  local function at() return -202.6, 2233, 25, false end   -- 25 yards short, standing
+  gave = walk(200, at)
+  expect(not gave and swam and swam.y > 2238 and swam.y < 2252 and (2258 - swam.y) <= 9 and has("no way on foot to Razorclaw the Butcher: across the water"),
+         "a stop across water: swum to the deep water nearest it, not given up", tostring(swam and swam.y) .. " | " .. table.concat(said, " | "))
+  gave = walk(900, at)
+  expect((gave ~= nil or has("giving up Razorclaw")) and select(2, table.concat(said, "|"):gsub("no way on foot to Razorclaw", "")) == 2, "two swims and still no nearer: given up", table.concat(said, " | "))
+  base = real_base
+end
+-- 3g. No water on the way: given up after thirty seconds, as before.
+gave = walk(200, function() return -202.6, 2233, 25, false end)
+expect(gave and not has("across the water"), "no water on the way: given up as before", table.concat(said, " | "))
+
 -- 4. Values of another shape in the new keys: no error.
 OLD = true
 local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)

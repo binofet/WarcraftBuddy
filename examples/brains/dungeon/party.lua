@@ -3489,6 +3489,42 @@ local function clear(obs, foes, goal)
   end
   w.last = obs.tick
   if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
+  -- A stop across water, on ground the way on foot does not reach (Lady
+  -- Sarevess on her shore across the lake: dgh BFD 2026-12-24 04:01, 07:14 and
+  -- 08:09, "no nearer ... 147 yards", the leader standing at the edge and sent
+  -- back to the ground by the water rule): the deep water nearest the stop
+  -- on the straight line to it, swum to, then the rest on foot. Twice a stop.
+  if w.still > 120 and not goal then
+    local water = rawget(wb, "water")
+    local was = memory.landing
+    local tried = type(was) == "table" and was.stop == memory.stop and was.run == (memory.run and memory.run.n) and type(was.tries) == "number" and was.tries or 0
+    if water and rawget(wb, "swim_to") and tried < 2 and type(stop.z) == "number" then
+      local dx, dy = obs.x - stop.x, obs.y - stop.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      local landing
+      for along = 3, math.min(d - 3, 120), 3 do
+        local p = { x = stop.x + dx / d * along, y = stop.y + dy / d * along, z = stop.z + (obs.z - stop.z) * along / d }
+        local depth = water(p.x, p.y, p.z)
+        if type(depth) == "number" and depth >= 1.4 then landing = p break end
+      end
+      if landing and field.gap(obs, landing) > 4 then
+        w.still, w.best_gap, w.best_left = 0, nil, nil
+        say(obs, string.format("no way on foot to %s: across the water to %.0f %.0f %.0f, %.0f yards short of it, then on foot",
+                               stop.name or "stop", landing.x, landing.y, landing.z, field.gap(landing, stop)))
+        memory.landing = { x = landing.x, y = landing.y, z = landing.z, stop = memory.stop, tick = obs.tick, tries = tried + 1,
+                           run = memory.run and memory.run.n }
+        set_phase(obs, "walk")
+        return go(obs, landing, "across the water")
+      end
+    end
+  end
+  -- On the way across: to the landing, a minute at most, then on to the stop.
+  local ld = memory.landing
+  if type(ld) == "table" and ld.stop == memory.stop and type(ld.tick) == "number" and obs.tick >= ld.tick and obs.tick - ld.tick < 240 and
+     type(ld.x) == "number" and not near(obs, ld, 3) and not goal then
+    set_phase(obs, "walk")
+    return go(obs, ld, "across the water")
+  end
   if w.still > 120 and not goal then
     local dx, dy = stop.x - obs.x, stop.y - obs.y
     memory.nearing = nil
