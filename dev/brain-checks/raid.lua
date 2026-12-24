@@ -1205,11 +1205,26 @@ do
   memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
   local m = hall(80, -7653, -1000, 40)
   expect(m and m[1] == b.x and memory.phase == "walk", "in the hall the raid walks on, past the whelps", tostring(memory.phase))
+  -- And with whelps at us: on the way all the same, unless too many are left behind.
+  local function through(from, behind)
+    did = {}
+    for tick = from, from + 40 do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f -1000 440 100 100 0 0 g%d 90", -7653 + (i < behind and 40 or 0), i)) end
+      local whelp = foe(4, "0000000000000001", 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp } }))
+    end
+    return done("move")
+  end
+  m = through(104, 0)
+  expect(m and m[1] == b.x and memory.fighting, "the leader walks on through the whelps", m and m[1])
+  expect(not through(160, 20), "but not away from half the raid")
 end
 
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.
 do
-  follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap" })
+  follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
   memory.instance = "bwl"
   local function by(tick, yards)
     memory.now = tick / 4
@@ -1219,6 +1234,9 @@ do
     decide(look(tick, 4, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp },
       objects = { { guid = "dev", entry = 179784, ready = true, distance = yards, x = -7653, y = -1000 + yards, z = 440 } } }))
   end
+  local spell = wb.spell
+  wb.spell = function(id) return id == 1784 and { id = id, name = "Stealth" } or spell(id) end
+  auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
   local gone = 0
   local approach = wb.approach
   rawset(wb, "approach", function(guid) if guid == "dev" then gone = gone + 1 end return true end)
@@ -1228,6 +1246,7 @@ do
   did = {}
   for tick = 9, 16 do by(tick, 3) end
   expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off")
+  auras["0000000000000001"], wb.spell = nil, spell
 end
 
 -- Vaelastrasz: spoken to he stands there a minute more, no enemy yet, and his
