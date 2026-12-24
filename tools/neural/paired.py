@@ -9,7 +9,7 @@ so every match it counts is whole. It stops after --matches, after --hours, on S
 fires, and turns advice off on every twin before it exits, whatever the reason:
 
 - a twin's Lua reports errors (lua_errors above what it had when the window began);
-- a twin reaches a level above the one it began at;
+- a twin rises more than --drift levels above the one it began at (smaller drift is logged at each match);
 - the service's socket is gone;
 - at a match end, an advised twin's refused presses are over twice its twin's and over 25% of its presses.
 
@@ -53,10 +53,10 @@ def refused_share(text):
 
 class Window:
     def __init__(self, pairs, socket_path, matches=12, swap=6, hours=6.0, log=None, ctl=ctl, clock=time.monotonic,
-                 sleep=time.sleep, poll=10.0):
+                 sleep=time.sleep, poll=10.0, drift=1):
         self.pairs, self.socket, self.matches, self.swap, self.hours = pairs, socket_path, matches, swap, hours
         self.ctl, self.clock, self.sleep, self.poll = ctl, clock, sleep, poll
-        self.log_file, self.stopped, self.count = log, None, 0
+        self.log_file, self.stopped, self.count, self.drift = log, None, 0, drift
         self.everyone = [n for p in pairs for n in p]
 
     def log(self, **event):
@@ -85,7 +85,7 @@ class Window:
             if errors is not None and int(errors) > self.errors[n]:
                 return f"{n}: lua_errors {errors}"
             level = field(self.ctl(n, "status"), "level")
-            if level is not None and int(level) > self.level[n]:
+            if level is not None and int(level) > self.level[n] + self.drift:
                 return f"{n}: level {level}"
         return None
 
@@ -125,7 +125,8 @@ class Window:
                     self.count += 1
                     on = self.advised(self.count)
                     self.switch(on)
-                    self.log(event="match", match=self.count, advised=on)
+                    levels = {n: int(field(self.ctl(n, "status"), "level") or 0) for n in self.everyone}
+                    self.log(event="match", match=self.count, advised=on, level=levels)
                 was, elapsed = now, seconds
                 self.stopped = self.stopped or self.check()
         finally:
@@ -143,10 +144,11 @@ def main():
     ap.add_argument("--matches", type=int, default=12)
     ap.add_argument("--swap", type=int, default=6)
     ap.add_argument("--hours", type=float, default=6)
+    ap.add_argument("--drift", type=int, default=1, help="levels a twin may rise before the window stops")
     ap.add_argument("--log")
     args = ap.parse_args()
     pairs = [tuple(p.split(":")) for p in args.pairs.split(",")]
-    window = Window(pairs, args.socket, args.matches, args.swap, args.hours, args.log)
+    window = Window(pairs, args.socket, args.matches, args.swap, args.hours, args.log, drift=args.drift)
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: setattr(window, "stopped", "signal"))
     window.run()
