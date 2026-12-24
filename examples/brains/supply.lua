@@ -27,8 +27,6 @@
 -- the sender, the thing, the count, and no more than the price agreed.
 local M = {}
 
-local mailed = include("mailed")
-
 local TICKS = 4
 local HOUR = 3600
 local OPEN = 3 * HOUR               -- seconds an order stays open: residents see their mailbox about once an hour or more
@@ -406,7 +404,7 @@ function M.shop(obs, a)
   local goods = {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
     if r.makes and M.GOODS[r.makes] and (a.made[r.makes] or 0) > 0 then
-      local free = math.min(a.made[r.makes], count_of(obs, r.makes) - mailed.count(r.makes)) - promised(s, r.makes)
+      local free = math.min(a.made[r.makes], count_of(obs, r.makes)) - promised(s, r.makes)
       local price = free > 0 and M.price(r.makes, r, a.grows)
       if price then
         local lot = nil
@@ -696,6 +694,13 @@ local function worth_a_walk(obs, s)
   if s.boxed and obs.time >= s.boxed and obs.time - s.boxed < 10 then return false end
   s.boxed = obs.time
   return nearest_box(obs, s, 200) ~= nil
+end
+
+-- For another errand at the post: nil while one of ours is under way, else as to_box.
+function M.box(obs, go)
+  local s = store()
+  if s.pending or s.round then return nil end
+  return to_box(obs, s, 5000, go)
 end
 
 -- Parcels out, payments in. `go(obs, place, within)` walks.

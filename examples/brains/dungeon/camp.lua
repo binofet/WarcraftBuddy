@@ -100,11 +100,10 @@ local function restores(item, aura)
   return f ~= nil and (f.auras[1] == aura or f.auras[2] == aura)
 end
 
--- M.held(entry), where a policy sets it: how many of a thing are not ours to eat or drink.
 local function stock(obs, aura)
   local n, one = 0, nil
   for _, item in ipairs(holdings(obs)) do
-    if (item.required_level or 0) <= obs.level and not (M.held and (tonumber(M.held(item.entry)) or 0) > 0) and restores(item, aura) then n, one = n + item.count, item end
+    if (item.required_level or 0) <= obs.level and restores(item, aura) then n, one = n + item.count, item end
   end
   return n, one
 end

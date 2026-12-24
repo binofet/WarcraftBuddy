@@ -18,7 +18,6 @@ local LEADERS = {}   -- lower-case names whose invitations are taken, besides me
 
 local field = include("field")
 local camp = include("camp")
-camp.held = include("mailed").count   -- food out of the mail, held back for now
 local combat = include("combat")
 local class = include("class")
 -- Free time out of his party: Tirion's artisan (artisan.lua), switched on by

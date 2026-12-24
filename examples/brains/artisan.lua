@@ -34,6 +34,7 @@ local combat = include("combat")
 local work = include("artisan_work")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
+local mailed = include("mailed")            -- once only, see there
 
 local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- A node is opened with wb.use_object, as quest objects are. Whether the server
@@ -279,7 +280,8 @@ function M.step(obs, foes)
   -- Then parcels ordered of us, and what was paid.
   supply.shop(obs, s)
   local function go(o, place, within) return work.go(o, s, place, within) end
-  if not s.brew and (supply.meet(obs, s, go) or supply.deliver(obs, s, go)) then return true end
+  if not s.brew and (supply.meet(obs, s, go) or mailed.step(obs, s, function() return supply.box(obs, go) end)
+     or supply.deliver(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
   if obs.free_slots <= 2 then

@@ -438,18 +438,16 @@ do
   fresh(5)
 end
 
--- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
+-- The list comes down when there is nothing to sell, or no more selling.
 do
-  local list = include("mailed").LIST
   local m = person("Brewer", 1, { stack("q", 12) }, 1000)
   local w = { made = { [3385] = 12 }, stat = {} }
   local function shop() clock = clock + 61 as(m, function(s) s.shop(obs(m), w) end) return boards.sellers.brewer end
-  list.brewer = { [3385] = 8 }
   local shown = shop()
-  expect(shown and shown.goods[1].stock == 4, "potions held back are not for sale, the rest is", shown and shown.goods[1].stock)
-  list.brewer[3385] = 12
+  expect(shown and shown.goods[1].stock == 12, "all it made is for sale", shown and shown.goods[1].stock)
+  w.made[3385] = 0
   expect(shop() == nil, "nothing left to sell: off the board", boards.sellers.brewer)
-  list.brewer = nil
+  w.made[3385] = 12
   expect(shop() ~= nil, "back on it with stock", nil)
   as(m, function(s) s.close() end)
   expect(boards.sellers.brewer == nil, "and off it when it stops", nil)

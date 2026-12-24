@@ -15,15 +15,12 @@
 local M = {}
 
 local travel = include("world/travel")
-local mailed_list = include("mailed")
+local mailed = include("mailed")
 
 M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party
-M.MAILED = mailed_list.LIST  -- held back for now, see mailed.lua
-local mailed = mailed_list.ours
--- What the purse must keep; a tool may take it below the floor, never into the mailed gold.
+-- What the purse must keep; a tool may take it below the floor, never into gold that is not ours (mailed.lua).
 function M.floor(tool)
-  local m = mailed()
-  return (tool and 0 or M.FLOOR) + (m and m.copper or 0)
+  return (tool and 0 or M.FLOOR) + mailed.copper()
 end
 local TICKS = 4               -- a second
 local CRAFTS = {              -- professions, by skill line
@@ -119,9 +116,6 @@ function M.plan(obs, s)
   local list, known = {}, {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = r end
   local have = M.counts(obs)
-  for item, n in pairs(mailed() or {}) do
-    if have[item] then have[item] = math.max(have[item] - n, 0) end
-  end
   for _, w in ipairs(M.WANTED) do
     local r = known[w.spell]
     if r and r.makes then
@@ -265,7 +259,6 @@ end
 
 -- What a vendor may have of us: poor (grey) things, never worn, nothing else.
 local function junk(obs)
-  if mailed() then return nil end                  -- a grey out of the mail looks like any other
   for _, item in ipairs(M.holdings(obs)) do
     if not item.worn and item.quality == 0 and (item.sell_price or 0) > 0 then return item end
   end
