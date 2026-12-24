@@ -634,9 +634,27 @@ function M.train(obs)
     wb.trainer(unit.guid)
     return true
   end
+  -- The party's healer learns what heals first (a heal, a heal over time or
+  -- a shield), then the rest, each cheapest first: with 33-58 silver the
+  -- first visit buys Renew and Heal, not Smite and Mind Blast (Jaina).
+  -- Tiers: 1 heals (a heal or a heal over time), 2 shields, 3 the rest.
+  local function tier(s)
+    if M.role ~= "healer" then return 3 end
+    local f = wb.spell(s.spell)
+    if not f then return 3 end
+    local t = 3
+    for i = 1, 3 do
+      if (f.effects and (f.effects[i] == 10 or f.effects[i] == 136)) or (f.auras and f.auras[i] == 8) then return 1 end
+      if f.auras and f.auras[i] == 69 then t = 2 end
+    end
+    return t
+  end
   local open = {}
-  for _, s in ipairs(list.spells or {}) do if s.state == "available" then open[#open + 1] = s end end
-  table.sort(open, function(a, b) return (a.cost or 0) < (b.cost or 0) end)
+  for _, s in ipairs(list.spells or {}) do if s.state == "available" then s.tier = tier(s) open[#open + 1] = s end end
+  table.sort(open, function(a, b)
+    if a.tier ~= b.tier then return a.tier < b.tier end
+    return (a.cost or 0) < (b.cost or 0)
+  end)
   local money, names, left = (obs.money or 0) - 2000, {}, 0
   for _, s in ipairs(open) do
     if (s.cost or 0) <= money then

@@ -2951,6 +2951,7 @@ function decide(obs)
   end
   local role = role_of(obs)
   camp.potions = role == "healer" and 3 or nil   -- the healer carries three mana potions, bought on the way
+  camp.role = role                                 -- the healer trains its heals first
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
