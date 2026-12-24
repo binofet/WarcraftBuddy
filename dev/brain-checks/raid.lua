@@ -1362,9 +1362,18 @@ do
     local w = foe(4, "0000000000000001", 2400, 14022)
     w.guid, w.x, w.y, w.z = "whelp", -7628, -1066, 449
     local at = { map = 469, x = b.wait.x, y = b.wait.y, z = 449.3, in_combat = true, units = { w } }
+    -- But not while Firemaw is on his way past: as he goes.
+    local foes, off = wb.foes, 80
+    rawset(wb, "foes", function() return { { guid = "fire", entry = 11983, x = b.stand.x + off, y = b.stand.y, z = 449, hostile = true, distance = off } } end)
+    for tick = 431, 434 do off = off - 6 memory.now = tick / 4 decide(look(tick, 1, at)) end
+    local waits = memory.phase
+    for tick = 435, 438 do off = off + 6 memory.now = tick / 4 end
+    expect(waits ~= "pull", "not while another boss comes by", waits)
+    off, memory.no_take, memory.at_him = 86, nil, 200
     did = {}
     decide(look(439, 1, at))
     local begun = memory.phase
+    rawset(wb, "foes", foes)
     for tick = 440, 452 do memory.now = tick / 4 decide(look(tick, 1, at)) end
     local to = done("move")
     expect(begun == "pull" and memory.phase == "pull" and to and to[1] == b.before.x, "at his door he is taken, whelps or none", begun .. " " .. tostring(to and to[1]))

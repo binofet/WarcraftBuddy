@@ -221,7 +221,7 @@ M.instances = {
           -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.
-        device = 179784, wide = 23, edge = 27,
+        device = 179784, wide = 23, edge = 27, passer = 11983,
         -- His tank has the room's north-west corner at its back (he throws it off, and half his anger is gone
         -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
         -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his

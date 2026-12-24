@@ -1942,6 +1942,38 @@ end
 -- At the door of one whose small ones never cease there is no quiet to wait
 -- for, and he may be hidden among them: with the raid whole he is taken from
 -- where we know him to be (nineteen minutes at his door, 23:49 to 00:09).
+-- Another boss walks past him (data.lua, `passer`): Firemaw came by in the
+-- fifty-fifth second of the best start we had, and eight died in four (04:49).
+-- So he is let come and go, and ours is taken as he walks off. Five minutes.
+local function passing(obs, s)
+  if not s.passer then return false end
+  local w = memory.pass_wait
+  if not w or obs.tick < w.at or obs.tick - w.last > 400 then
+    w = { at = obs.tick } memory.pass_wait = w
+    say(obs, "waiting for the one who walks past " .. s.name)
+  end
+  w.last = obs.tick
+  if obs.tick - w.at > 1200 then return false end
+  local p = memory.passer
+  return not (p and p.away and obs.tick >= p.tick and obs.tick - p.tick < 60 and (p.d > 45 or obs.tick - p.tick > 8))
+end
+local function watch_passer(obs)
+  if me ~= data.leader or obs.map ~= here.map or not wb.foes then return end
+  for _, s in ipairs(here.stops) do
+    if s.passer and near(obs, s, 90) then
+      for _, u in ipairs(wb.foes(150) or {}) do
+        if u.entry == s.passer and not u.dead then
+          local d = math.sqrt((u.x - s.stand.x) ^ 2 + (u.y - s.stand.y) ^ 2)
+          local p = memory.passer
+          if not p or obs.tick < p.tick or obs.tick - p.tick > 40 then p = { d = d } memory.passer = p end
+          p.tick = obs.tick
+          if math.abs(d - p.d) > 2 then p.away, p.d = d > p.d, d end
+          if obs.tick % 12 == 0 then say(obs, string.format("PASSER at %.0f %.0f %.0f, %.0f yards%s", u.x, u.y, u.z or 0, d, p.away and ", going" or "")) end
+        end
+      end
+    end
+  end
+end
 local function take_him(obs, s)
   if not s or not s.before or not memory.begun or not memory.at_him or obs.tick - memory.at_him < 60 or not near(obs, s, 80) then return false end
   if memory.phase == "pull" or memory.run and memory.run.down and memory.run.down[s.boss] then return false end
@@ -1955,6 +1987,7 @@ local function take_him(obs, s)
     end
   end
   if dead > 2 or hurt > 5 or healers < 6 or mana / healers < 80 then return false end
+  if passing(obs, s) then return false end
   say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana / healers))
   memory.anchor, memory.behind, memory.home_to = s.stand, s.wait, nil
   memory.pulling, memory.pulled_boss, memory.pull_seen, memory.staging, memory.no_take = "him", "him", obs.tick, obs.tick, obs.tick
@@ -3000,6 +3033,7 @@ function decide(obs)
   if not role then return end
   memory.now, memory.now_tick = obs.time, obs.tick
   whole_sight(obs)
+  watch_passer(obs)
   -- When a boss with a clock of his own was met: first seen fighting one of us.
   local up = false
   for _, u in ipairs(obs.units) do
