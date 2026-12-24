@@ -3736,8 +3736,13 @@ local function stalled(obs)
       say(obs, "giving up " .. (here.stops[memory.stop].name or "the stop"))
       memory.stop = memory.stop + 1
     elseif obs.map ~= here.map and memory.shop then
-      say(obs, "giving up the shopping")
+      say(obs, "giving up the shopping" .. (memory.resupply and ": the supply trip with it, back in as we are" or ""))
       memory.shop = false
+      -- The trip ends with it: else it sends us out again from inside, and
+      -- outside there is nothing left to shop (dga 09:08-09:10, in and out
+      -- of the Gnomeregan door every 20 s, the tank's piece still broken).
+      -- Unfit inside, "not pulling" waits, and tries again in ten minutes.
+      memory.resupply = nil
     end
     st.times[key] = 0
   end
@@ -3788,8 +3793,13 @@ local function no_progress(obs)
       say(obs, "giving up " .. (stop.name or "the stop"))
       memory.stop = memory.stop + 1
     elseif obs.map ~= here.map and memory.shop then
-      say(obs, "giving up the shopping")
+      say(obs, "giving up the shopping" .. (memory.resupply and ": the supply trip with it, back in as we are" or ""))
       memory.shop = false
+      -- The trip ends with it: else it sends us out again from inside, and
+      -- outside there is nothing left to shop (dga 09:08-09:10, in and out
+      -- of the Gnomeregan door every 20 s, the tank's piece still broken).
+      -- Unfit inside, "not pulling" waits, and tries again in ten minutes.
+      memory.resupply = nil
     end
   end
   set_phase(obs, "ready")

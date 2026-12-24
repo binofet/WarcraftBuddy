@@ -96,6 +96,26 @@ for tick = 2411, 4830 do
 end
 expect(has("not fit twenty minutes, the shops tried twice: ragsyn:a") and has("ending the run, somebody must act"), "twenty minutes unfit: the run ended, said",
        table.concat(said, " | "))
+-- 3c. The shopping given up outside on a supply trip (dga 09:08-09:10: in and
+--     out of the door every 20 s): the trip ends with it.
+do
+  base("Ragdan", { items = function() return {} end, move_to = function() return true end })
+  on_input("instance sfk")
+  memory.run = { n = 3, at = 0, last_fight = 0, pulls = 20, kills = 30, down = {} }
+  memory.stop, memory.phase, memory.resupply, memory.resupplied_unfit = 2, "walk", true, 3
+  memory.shop = { x = 900, y = 900, z = 50, wait = 0 }
+  for tick = 1, 1200 do
+    local o = obs_of(60000 + tick, "0000000000000156", 1, { map = 0, x = -230, y = 1570, z = 77, in_combat = false, moving = false })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = -232, y = 1570, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+    end
+    decide(o)
+    if memory.shop == false then break end
+  end
+  expect(memory.shop == false and memory.resupply == nil and has("giving up the shopping: the supply trip with it"),
+         "the shopping given up on a supply trip: the trip ends with it", tostring(memory.shop) .. " " .. tostring(memory.resupply) .. " | " .. table.concat(said, " | "))
+end
 -- 4. All fit: neither.
 scene(8, "-", 60)
 expect(not has("out to mend") and not has("not pulling"), "all fit: on as before", table.concat(said, " | "))
