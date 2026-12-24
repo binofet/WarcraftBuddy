@@ -3227,4 +3227,33 @@ do
   auras["0000000000000001"], how.holds = nil, true
   expect(not blood.run(o, { him }, him, b, 100, how), "his tank stays with him")
 end
+
+-- A place near by with a long way to it is on another floor: to the leader instead, or nowhere.
+do
+  local function walk(long, more)
+    start("Vensyn", 8, { "Frostbolt" })
+    include("data")
+    local asked = {}
+    wb.path = function(x, y)
+      local key = math.floor(x) .. " " .. math.floor(y)
+      if asked.last ~= key then asked.last = key return nil, "planning" end
+      asked.last = nil
+      return { length = (x == 1020 and y == -900) and long.leader or long.place, points = {} }
+    end
+    for tick = 1, 60 do
+      memory.now = tick / 4
+      on_message("maldan", "rs walk 409 1020 -900 -180 none 1020 -900 -180 1020 -900 -180 m1 none")
+      decide(look(tick, 8, more))
+    end
+    local at
+    for _, d in ipairs(did) do if d.what == "move" then at = d end end
+    return at
+  end
+  local at = walk({ place = 25, leader = 22 })
+  expect(at and at[1] ~= 1020, "a fair way: to our own place", at and at[1])
+  at = walk({ place = 480, leader = 22 })
+  expect(at and at[1] == 1020 and at[2] == -900, "a long way round: to the leader himself", at and at[1])
+  expect(string.find(table.concat(said, "\n"), "480 to walk", 1, true), "and it is said")
+  expect(not walk({ place = 480, leader = 480 }), "both a long way: we stand")
+end
 if bad > 0 then error("failed: " .. bad) end

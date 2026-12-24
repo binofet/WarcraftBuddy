@@ -140,10 +140,55 @@ local function way_clear(obs, p)
   end
   return true
 end
+-- A place near by with a long way to it lies on another floor: on a walkway above
+-- the water two healers' places in the ring fell beside it, and they walked 130
+-- yards into the crocolisks and died (Zul'Gurub, 24 Dec 11:42). Then to the
+-- leader's own place, or nowhere. Never asked in a fight: there a step is at once.
+-- True with the length and the distance, false when the way is fair, nil while it is planned.
+local function long_way(obs, p)
+  local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+  if d > 45 then return false end
+  local way, why = wb.path(p.x, p.y, p.z)
+  if not way then
+    if why and string.find(why, "planning") then return nil end
+    return false
+  end
+  local long = way.length or 0
+  return long > 3 * d + 40, long, d
+end
+-- Where to go instead of `p`: `p` itself, the leader's place, or nil and whether to stand.
+local function detour(obs, p)
+  local o = memory.orders
+  if leading or not (o and o.x and o.map == obs.map) or obs.in_combat or obs.dead or obs.ghost or not wb.path then return p end
+  -- One route is planned at a time, so a place found bad is remembered while the leader's is asked for.
+  local b = memory.far_off
+  if not (b and obs.tick >= b.tick and obs.tick - b.tick < 40 and (b.x - p.x) ^ 2 + (b.y - p.y) ^ 2 < 9) then
+    local bad, long, d = long_way(obs, p)
+    if bad == nil then return nil, false end
+    if not bad then return p end
+    memory.far_off = { x = p.x, y = p.y, tick = obs.tick }
+    if not memory.detour_told or obs.tick < memory.detour_told or obs.tick - memory.detour_told > 240 then
+      memory.detour_told = obs.tick
+      say(obs, string.format("not to %.0f %.0f %.0f: %.0f yards off, and %.0f to walk", p.x, p.y, p.z or 0, d, long))
+    end
+  end
+  local bad = long_way(obs, o)
+  if bad == false then return { x = o.x, y = o.y, z = o.z } end
+  return nil, bad == true
+end
 local function go(obs, p)
   p = off_coals(obs, p)
   if obs.moving and memory.going == p.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
+  local wait
+  p, wait = detour(obs, p)
+  if not p then
+    if wait then
+      memory.gone, memory.going = obs.tick, nil
+      if obs.moving then wb.stop() end
+    end
+    return
+  end
   memory.gone, memory.going = obs.tick, p.x
   local ok, why = wb.move_to(p.x, p.y, p.z)
   if not ok and why and not string.find(why, "planning") and (not memory.moaned or obs.tick - memory.moaned > 80) then
@@ -2082,7 +2127,7 @@ end
 -- ------------------------------------------------------------- leading
 
 -- Why the raid cannot move on, or nil. `big`: a boss is next.
-local function unready(obs, big)
+local function unready(obs, big, fetches)   -- fetches: he goes back for the dead himself (go_back)
   local far, low, drink, down = {}, {}, {}, {}
   -- Stopped for those behind, he waits until they are well up: one step brought
   -- them within reach, the next out of it, twice a second (24 Dec 09:22, 10:12).
@@ -2094,7 +2139,9 @@ local function unready(obs, big)
     if not with[h.name] then   -- sits out: nothing to wait for
     elseif h.map ~= obs.map then far[#far + 1] = h.name
     elseif h.dead or h.ghost then   -- one out of the healers' reach is raised when we get there
-      if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 40 ^ 2 then down[#down + 1] = h.name end
+      -- But no boss is begun while somebody lies dead anywhere here: two healers
+      -- lay 140 yards behind and he was pulling Hakkar (24 Dec 11:44).
+      if big and not fetches or (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 40 ^ 2 then down[#down + 1] = h.name end
     elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > reach ^ 2 then far[#far + 1] = h.name
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
@@ -2110,7 +2157,7 @@ local function unready(obs, big)
   -- four minutes stood beside one body (21:44). Ten seconds, then on.
   if obs.in_combat and waited >= 10 then return end
   -- (It may be the healers alone who are held, and he not: one or two dead are worth half a minute.)
-  if #down > 0 and waited < (#down > 2 and 240 or 30) then return "dead", down end
+  if #down > 0 and waited < ((big and not fetches or #down > 2) and 240 or 30) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (big and 150 or 90) then return "mana", drink end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
@@ -2856,7 +2903,7 @@ local function lead_inside(obs, foes)
   local small = m and m.small or {}                    -- back as fast as they fall: never fetched
   local pack, others = field.pack(obs, 45, function(u) return small[u.entry] or skip(u) end)
   for i = #(others or {}), 1, -1 do if small[others[i].entry] then table.remove(others, i) end end
-  local why, who = unready(obs, boss ~= nil)
+  local why, who = unready(obs, boss ~= nil, stop.before)
   -- Near him there is no quiet either: a minute to drink, then he is taken.
   if not m or march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
