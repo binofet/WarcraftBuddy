@@ -2464,7 +2464,9 @@ local function disarm(obs, foes)
   for _, o in ipairs(obs.objects or {}) do
     if o.entry == entry and o.ready then
       local gap = l and l.map == obs.map and field.gap(o, l) or o.distance
-      if gap < 65 then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
+      -- No farther ahead than the healers reach: 45 yards out all four were
+      -- bitten to death within the minute, and nobody switched off the rest (20:27).
+      if gap < (before and 65 or 32) then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
     end
   end
   table.sort(open, function(a, b) return a.rank < b.rank end)
