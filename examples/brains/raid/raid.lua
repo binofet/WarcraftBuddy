@@ -3082,7 +3082,8 @@ local function homes(obs)
     elseif u.dead then memory.away[u.guid] = nil
     elseif u.in_combat then memory.away[u.guid] = { x = u.x, y = u.y, at = obs.tick }
     elseif was then
-      if u.health < u.max_health or obs.tick < was.at or (u.x - was.x) ^ 2 + (u.y - was.y) ^ 2 > 1 then
+      -- (Jin'do stood at home with 319,386 of 319,800, and nobody was fetched, 24 Dec 10:58.)
+      if u.health < u.max_health * 0.99 or obs.tick < was.at or (u.x - was.x) ^ 2 + (u.y - was.y) ^ 2 > 1 then
         was.x, was.y, was.at = u.x, u.y, obs.tick
       elseif obs.tick - was.at >= 12 then
         memory.away[u.guid] = nil
