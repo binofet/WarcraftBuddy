@@ -386,7 +386,10 @@ end
 -- One of those who come back as fast as they fall (data.lua, `small`): with a
 -- boss they count for nothing, or he would never be fought as one (20:00).
 local function small_one(entry)
-  for _, s in ipairs(here.stops) do if s.march and s.march.small and s.march.small[entry] then return true end end
+  for _, s in ipairs(here.stops) do
+    local small = s.small or s.march and s.march.small
+    if small and small[entry] then return true end
+  end
   return false
 end
 local function alone_with(foes)
@@ -2026,6 +2029,10 @@ end
 -- Why the raid cannot move on, or nil. `big`: a boss is next.
 local function unready(obs, big)
   local far, low, drink, down = {}, {}, {}, {}
+  -- Stopped for those behind, he waits until they are well up: one step brought
+  -- them within reach, the next out of it, twice a second (24 Dec 09:22, 10:12).
+  local reach = memory.far_wait and 30 or 45
+  memory.far_wait = nil
   if obs.health < obs.max_health * 0.85 then low[#low + 1] = me end
   local with = grouped()
   for _, h in ipairs(present(obs)) do
@@ -2033,7 +2040,7 @@ local function unready(obs, big)
     elseif h.map ~= obs.map then far[#far + 1] = h.name
     elseif h.dead or h.ghost then   -- one out of the healers' reach is raised when we get there
       if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 40 ^ 2 then down[#down + 1] = h.name end
-    elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > 45 ^ 2 then far[#far + 1] = h.name
+    elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > reach ^ 2 then far[#far + 1] = h.name
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then drink[#drink + 1] = h.name end
   end
@@ -2051,7 +2058,7 @@ local function unready(obs, big)
   if #down > 0 and waited < (#down > 2 and 240 or 30) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (big and 150 or 90) then return "mana", drink end
-  if #far > 0 and waited < 60 then return "far", far end
+  if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
 end
 
 local function tally(obs)

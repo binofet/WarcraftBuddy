@@ -292,7 +292,9 @@ M.instances = {
       { boss = 11382, name = "Bloodlord Mandokir", x = -12196.3, y = -1948.4, z = 130.4 },
       { boss = 14509, name = "High Priest Thekal", x = -11700.8, y = -1998.9, z = 62.4 },
       -- Only once the Gong of Bethekk is struck. Her Mark calls panthers to whoever has it.
-      { boss = 14515, strike = 180526, name = "High Priestess Arlokk", x = -11569.2, y = -1627.9, z = 41.3 },
+      -- Prowlers (15101) come every six seconds without end, fifteen a side: she first, they when four
+      -- and more are up. At 30 seconds she vanishes for nearly a minute; they keep coming.
+      { boss = 14515, strike = 180526, small = { [15101] = true }, name = "High Priestess Arlokk", x = -11569.2, y = -1627.9, z = 41.3 },
       -- Not needed for Hakkar. Shades that only the bewitched see. NOT BUILT: that one kills them.
       { boss = 11380, name = "Jin'do the Hexxer", x = -11515.8, y = -1275.5, z = 79.7 },
       -- Every 90 seconds he drinks from up to twenty of us, and is healed by all who do not carry

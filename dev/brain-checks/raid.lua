@@ -3056,4 +3056,39 @@ do
   expect(scene(refused) >= 1, "a press refused for it: down", scene(refused))
   wb.mounted, wb.dismount = nil, nil
 end
+
+-- Those behind: once stopped for, they come well up before the leader goes on.
+do
+  follower("Maldan", 1, {})
+  local h = include("data")
+  memory.begun, memory.stop, memory.run = true, 5, { n = 1, at = 0 }
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  local function scene(from, to, gap)
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(h.members[i], string.format("rh 409 %d -900 -180 100 100 0 0 g%d 90", i == 5 and 1000 + gap or 1000, i)) end
+      decide(look(tick, 1, { units = {} }))
+    end
+    return memory.phase
+  end
+  scene(1, 30, 0)
+  expect(scene(31, 60, 44) == "walk", "44 yards behind: on he goes", memory.phase)
+  expect(scene(61, 80, 47) == "ready", "47: he stops", memory.phase)
+  expect(scene(81, 100, 40) == "ready", "and still at 40", memory.phase)
+  expect(scene(101, 130, 20) == "walk", "well up: on", memory.phase)
+
+  -- Arlokk and her panthers without end: she, until four of them are up.
+  h.instances.mc.stops[#h.instances.mc.stops + 1] = { boss = 14515, name = "Arlokk", small = { [15101] = true }, x = 0, y = 0, z = 0 }
+  local function chosen(n)
+    memory.target, memory.phase = nil, "fight"
+    local units = { foe(1, ME, 300000, 14515) }
+    for i = 2, n + 1 do units[i] = foe(i, "g3", 6000, 15101) end
+    for tick = 131, 150 do memory.now = tick / 4 decide(look(tick, 1, { in_combat = true, units = units })) end
+    return memory.target
+  end
+  expect(chosen(2) == "f130000000000001", "two panthers: Arlokk", memory.target)
+  expect(chosen(5) ~= "f130000000000001", "five: the panthers", memory.target)
+  table.remove(h.instances.mc.stops)
+end
 if bad > 0 then error("failed: " .. bad) end
