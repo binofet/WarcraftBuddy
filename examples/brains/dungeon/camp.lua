@@ -523,6 +523,15 @@ local function potions(obs)
 end
 M.potion_count = potions
 
+-- Copper water leaves in the purse: 5000 while we want mana potions and have
+-- none, or have a level to train; else nil.
+function M.purse_keep(obs)
+  local want = type(M.potions) == "number" and M.potions or 0
+  if want > 0 and obs.power_type == 0 and potions(obs) < 1 then return 5000 end
+  if M.untrained and M.untrained(obs) then return 5000 end
+  return nil
+end
+
 -- What we are short of: { kind, list, have, want }, those below their low mark.
 function M.short(obs)
   local list = {}
@@ -531,7 +540,13 @@ function M.short(obs)
     -- A healer drank 40 in one Wailing Caverns run. A run's worth scales with
     -- the dungeon (M.run_drinks, set by the party): below it, buy up to twice it.
     local run = M.run_drinks or 40
-    if n < run then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2 } end
+    -- With potions or a lesson still to buy, water stops at a run's worth once
+    -- the purse is down to 50 silver, and leaves that for them (dga 18:47,
+    -- 2026-12-23: Degmir bought 90 Sweet Nectar, 11962c down to 562c, at the
+    -- water seller before the potion seller; then dry with no potion twice).
+    local keep = M.purse_keep(obs)
+    if n < run then list[#list + 1] = { kind = "d", list = DRINKS, have = function(o) return (stock(o, 85)) end, want = run * 2,
+                                        keep = keep, enough = run } end
   end
   local sub, kinds = nil, nil
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
@@ -744,6 +759,7 @@ function M.draw(obs)
   end
   t.n = t.n + 1
   if t.n > 24 + (M.run_drinks or 40) or obs.free_slots == 0 or (obs.money or 0) < 200 or t.need.have(obs) >= t.need.want then return done() end
+  if t.need.keep and (obs.money or 0) < t.need.keep and t.need.have(obs) >= (t.need.enough or 0) then return done() end
   -- Six buys that add nothing: the seller refuses us (Paxdan's five, 09:26 to
   -- 09:43: a drink dearer than their purse, asked for again without end).
   local have = t.need.have(obs)
