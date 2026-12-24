@@ -63,6 +63,12 @@ calls, memory = {}, {}
 dew = { { guid = "i1", entry = 8766, count = 5, use_spell = 430, required_level = 45 } }
 camp.consume(me(1, 5, dew))
 expect(n("ask") == 1, "five of its own, a mage beside her: asks", n("ask"))
+-- Bags full: not asked, the stacks could not land (dga Kharanos 12:10-12:16).
+calls, memory = {}, {}
+local full = me(1, 5, dew)
+full.free_slots = 0
+camp.consume(full)
+expect(n("ask") == 0, "bags full: no asking", n("ask"))
 
 -- Arlen's side of the trade: puts nothing, accepts once Mira has.
 calls, memory = {}, {}

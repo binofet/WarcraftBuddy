@@ -305,4 +305,36 @@ expect(t ~= nil, "gear worn, the smith 1445 yards off: the trip", table.concat(s
 t = trip_for("d", 1445)
 expect(t ~= nil, "no water, the smith 1445 yards off: the trip", table.concat(said, " | "))
 
+-- At the smith, more stops to follow: one who said "b" is waited for; one
+-- who said only "d" is not (dga Kharanos 12:09:36: "done trading" after 15
+-- s, Degzan worn and Degmir's bags full).
+local function at_smith(short, ticks)
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function() return { { entry = 1669, x = -735, y = -2214, z = 16.1, distance = 5 } } end
+  wb.sellers = function() return { { entry = 8931, x = -735 + 60, y = -2214, z = 16.1 } } end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  for tick = 1, ticks do
+    local o = at(tick, -740.1, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.trained_at = o.level
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    decide(o)
+  end
+  wb.services = function() return {} end
+  wb.sellers = function() return {} end
+  for _, t in ipairs(said) do if string.find(t, "done trading", 1, true) then return true end end
+  return false
+end
+expect(at_smith("d", 200), "at the smith, only water wanted: on to the next stop after a while", table.concat(said, " | "))
+expect(not at_smith("db", 400), "at the smith, gear worn: waited for there though more stops follow", table.concat(said, " | "))
+expect(at_smith("db", 900), "gear worn and never mended: three minutes, then on", table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

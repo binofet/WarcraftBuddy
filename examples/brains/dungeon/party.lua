@@ -4283,9 +4283,19 @@ local function lead(obs, foes)
     if camp.trade(obs) or camp.draw(obs) or camp.train(obs) then return end
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
-    local someone = false
-    for _, h in pairs(memory.heard) do if h.needs and obs.time - h.time < 15 then someone = true end end
-    if (waited < 60 or someone and not memory.shop.after) and waited < 720 then return combat.upkeep(obs) end
+    local someone, gear = false, false
+    for _, h in pairs(memory.heard) do
+      if h.needs and obs.time - h.time < 15 then
+        someone = true
+        if type(h.short) == "string" and string.find(h.short, "b", 1, true) then gear = true end
+      end
+    end
+    -- At the smith, one who said "b" (gear worn, bags full) is waited for
+    -- there, though more stops follow: three minutes at most (dga Kharanos
+    -- 2026-12-24 12:09:36: "done trading" after 15 s with Degzan worn and
+    -- Degmir's bags full, both 40-56 yards back; then on to the innkeeper).
+    local at_smith = type(memory.shop.smith) == "table" and memory.shop.smith.x == memory.shop.x
+    if (waited < 60 or someone and not memory.shop.after or gear and at_smith) and waited < 720 then return combat.upkeep(obs) end
     say(obs, "done trading")
     memory.shop = memory.shop.after or false   -- false: until the next run
     if memory.shop then return end
