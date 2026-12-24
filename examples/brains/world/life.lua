@@ -1310,6 +1310,7 @@ local function live(obs, side)
   -- Whatever stands alone by the way is experience too.
   local game = quest.game(obs)
   if game and game.distance < (quest.searching(obs) and 25 or 30) and game.level >= obs.level - 2 and engage(obs, game) then return "fight" end
+  if include("class_trip").step(obs, walk) then return "quest" end
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
   if hub then

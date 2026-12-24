@@ -154,6 +154,10 @@ check "the tank's threat is the class file's: no Sunder of party.lua's own" "$he
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 check "rest by the inn when it is 100-600 yd off" "$here/rest_inn.lua"
+check "at a quest object, a finished quest's hand-in comes before an offer" "$here/board.lua"
+check "guards seen are kept across a restart, checked on read" "$here/guards_kept.lua"
+check "slowed with nobody on us: no class escape asked" "$here/escape_nochaser.lua"
+check "the trip to a class's own quest giver: once per chain, our side, capped" "$here/class_trip.lua"
 # Any check file nobody listed above still runs, so a new one cannot be forgotten.
 for f in "$here"/*.lua; do
   grep -q "/$(basename "$f")\"" "$0" || check "$(basename "$f" .lua) (not listed in run.sh)" "$f"
