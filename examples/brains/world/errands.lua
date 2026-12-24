@@ -286,6 +286,9 @@ end
 local function junk(obs, item, keep)
   if not carried(item) or (item.sell_price or 0) == 0 then return false end
   if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
+  -- An artisan's herbs and vials (artisan.keeps), unless the bags are all but full.
+  local ours = memory.artisan and memory.artisan.on and memory.artisan.keep
+  if ours and ours[item.entry] and (obs.free_slots or 0) > 2 then return false end
   local f = wb.item(item.entry)
   if not f or not f.sell_price or f.class == 13 or item.quality >= 3 then return false end
   if f.class == 12 then return spare_quest_item(obs, item, f) end
