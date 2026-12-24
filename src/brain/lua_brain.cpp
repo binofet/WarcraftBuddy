@@ -2737,6 +2737,14 @@ class LuaBrain final : public Brain {
     lua_setfield(L, -2, "ways");
     return 1;
   }
+  static int l_map_kind(lua_State* L) {  // wb.map_kind(map) -> "world", "dungeon", "raid", "battleground", "arena", or nil.
+    LuaBrain* brain = self(L);
+    static const char* const kNames[] = {"world", "dungeon", "raid", "battleground", "arena"};
+    int kind = brain->context_.spells ? brain->context_.spells->map_kind(static_cast<uint32_t>(luaL_checknumber(L, 1))) : -1;
+    if (kind < 0 || kind > 4) return 0;
+    lua_pushstring(L, kNames[kind]);
+    return 1;
+  }
   static int l_spell(lua_State* L) {  // wb.spell(id) -> facts from the client data, or nil.
     LuaBrain* brain = self(L);
     SpellInfo info;
@@ -2859,7 +2867,7 @@ class LuaBrain final : public Brain {
         {"roster", l_roster}, {"foes", l_foes}, {"threat", l_threat}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
-        {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
+        {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
         {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},

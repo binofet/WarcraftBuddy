@@ -95,6 +95,7 @@ SpellData::SpellData(const std::string& dir) {
   map(dir + "/SpellRange.dbc", 5, &ranges_);
   map(dir + "/SpellRadius.dbc", 2, &radii_);
   map(dir + "/SpellDuration.dbc", 2, &durations_);
+  map(dir + "/Map.dbc", 3, &maps_);
   map(dir + "/Lock.dbc", 33, &locks_);
   map(dir + "/AreaTrigger.dbc", 10, &areas_);
   map(dir + "/FactionTemplate.dbc", 14, &factions_);
@@ -106,7 +107,7 @@ SpellData::SpellData(const std::string& dir) {
 }
 
 SpellData::~SpellData() {
-  for (Table* t : {&spell_, &cast_times_, &ranges_, &radii_, &durations_, &locks_, &areas_, &factions_})
+  for (Table* t : {&maps_, &spell_, &cast_times_, &ranges_, &radii_, &durations_, &locks_, &areas_, &factions_})
     if (t->base) munmap(const_cast<uint8_t*>(t->base), t->size);
 }
 
@@ -311,6 +312,11 @@ std::vector<TalentInfo> SpellData::talents(uint32_t class_id) const {
     if (!found) t.needs = 0, t.requires_ranks = 0;
   }
   return out;
+}
+
+int SpellData::map_kind(uint32_t map) const {
+  const uint8_t* r = maps_.records ? maps_.find(map) : nullptr;
+  return r ? static_cast<int>(u32_at(r, 2)) : -1;
 }
 
 }  // namespace wb

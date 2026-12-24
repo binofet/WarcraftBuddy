@@ -2130,6 +2130,8 @@ static void test_spell_data() {
   CHECK(spells->find(78, &strike) && strike.name == "Heroic Strike" && strike.power_type == 1 &&
         strike.cost == 150 && strike.cast_time_ms == 0);
   CHECK(!spells->find(2000000, &none) && spells->label(635) == "Holy Light (Rank 1)" && spells->label(2000000).empty());
+  CHECK(spells->map_kind(0) == 0 && spells->map_kind(369) == 0 && spells->map_kind(33) == 1 && spells->map_kind(509) == 2 &&
+        spells->map_kind(489) == 3 && spells->map_kind(559) == 4 && spells->map_kind(99999) == -1);
   {  // How far, how long, and what follows: a bomb's mark and its burst, and a tick every three seconds.
     SpellInfo mark, burst, rot;
     CHECK(spells->find(25698, &mark) && mark.duration_ms == 7000 && mark.triggers[0] == 25699 && mark.radius[0] == 0);

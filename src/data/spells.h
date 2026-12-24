@@ -75,6 +75,8 @@ class SpellData {
 
   bool ok() const { return spell_.records != 0; }
   size_t count() const { return spell_.records; }
+  // Map.dbc: 0 open world, 1 dungeon, 2 raid, 3 battleground, 4 arena; -1 when the map is unknown.
+  int map_kind(uint32_t map) const;
   bool find(uint32_t id, SpellInfo* out) const;
   std::vector<AreaTrigger> area_triggers(uint32_t map) const;
   // Whether a unit of faction template `mine` treats one of `theirs` as an enemy (FactionTemplate.dbc).
@@ -117,6 +119,7 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
+  Table maps_;
   Table spell_, cast_times_, ranges_, radii_, durations_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_;
   std::unordered_map<uint32_t, uint32_t> ability_of_;   // spell -> its SkillLineAbility record
 };
