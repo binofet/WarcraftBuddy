@@ -79,6 +79,10 @@ def main():
     assert tmp not in out and '/home/' not in out, 'a path is in the data files'
     eco = json.load(open(tmp + '/data/site/data/economy.json'))['hours']
     assert sum(h['sold'] for h in eco) == 2 and sum(h['made'] for h in eco) == 3, eco
+    full = json.load(open(tmp + '/data/site/data/economy.json'))
+    assert full['sellers'][0]['name'] == 'Brewer' and full['sellers'][0]['sold'] == 2 and full['sellers'][0]['copper'] == 600, full['sellers']
+    assert full['prices'][0]['item'] == 'Healing Potion' and full['prices'][0]['median'] == 300.0, full['prices']
+    assert full['makers'][0]['made'] == 3, full['makers']
     # a second pass reads nothing twice
     c.follow(); c.db.commit()
     assert c.db.execute("select count(*) from ev where kind='boss_down'").fetchone()[0] == 2
