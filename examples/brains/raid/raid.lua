@@ -1411,12 +1411,14 @@ local function clear_off(obs, foes)
   end
   local from, yards
   for _, u in ipairs(foes) do
-    local s = is_boss(u.entry)
-    if s then
+    local s, dying = is_boss(u.entry), data.dying[u.entry]
+    if s or dying and not u.dead then
       local far = data.burst[u.casting_spell or 0]
       -- Or he looks at nobody: that is how his Inferno shows if nothing else does.
-      if not far and s.burst and (not u.target or not string.find(u.target, "[1-9a-f]")) then far = s.burst end
+      if not far and s and s.burst and (not u.target or not string.find(u.target, "[1-9a-f]")) then far = s.burst end
       if not far then for _, a in ipairs(wb.auras(u.guid) or {}) do far = far or data.burst[a.spell] end end
+      if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
+      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.1 then far = dying end
       if far and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < far * far then from, yards = u, far + 3 end
     end
   end

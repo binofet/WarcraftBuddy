@@ -789,6 +789,24 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   expect(go_from(4, 1001, -868, 18173, "0000000000000001"), who .. " carries the burning one away at the end")
   local stays = go_from(4, 1001, -868, 18173, "0000000000000001", 15)
   expect(not stays or (stays[1] - 1002) ^ 2 + (stays[2] + 871) ^ 2 < 28 ^ 2, who .. " fights on with it until then")
+  -- An Anubisath Guardian nearly dead bursts: only his tank stays (24 Dec 15:25).
+  local at = 0
+  local function guardian(health, target, casting)
+    at = at + 60
+    auras, did, memory.clearing_off, memory.going = {}, {}, nil, nil
+    for tick = at, at + 3 do
+      memory.now = tick / 4 order("fight", boss)
+      local u = foe(1, target, 61503, 15355)
+      u.x, u.y, u.distance, u.health, u.casting_spell = 1000, -876, 6, health, casting
+      decide(look(tick, class, { in_combat = true, x = 1001, y = -868, units = { u } }))
+    end
+    local m = done("move")
+    return m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 30 ^ 2
+  end
+  expect(guardian(5000, "m1"), who .. " leaves a dying Guardian")
+  expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
+  expect(not guardian(40000, "m1"), who .. " stays while he is well")
+  memory.clearing_off = nil
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
   -- Looking at nobody, as he does in it: he is still at us, and it is left all the same.

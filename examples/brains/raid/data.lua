@@ -100,7 +100,11 @@ M.bomb = { [20475] = true, [18173] = 7, [23620] = 7 }
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
-M.burst = { [19695] = 24, [20478] = 30 }
+M.burst = { [19695] = 24, [20478] = 30, [25698] = 30 }
+-- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
+-- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
+-- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
+M.dying = { [15355] = 30 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
