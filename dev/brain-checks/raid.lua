@@ -1178,6 +1178,35 @@ do
   expect(chose == 1 and told.maldan and string.find(told.maldan, "rd 12018") or chose == 1, "the one asked says it once", chose .. " " .. tostring(told.maldan))
 end
 
+-- The hall before Broodlord: the hurt are waited for where it begins, and no longer once the raid is on its way.
+do
+  start("Maldan", 1, {})
+  local D = include("data")
+  include("raid/buffs").lacking = function() return 0 end
+  local b, at
+  for i, s in ipairs(D.instances.bwl.stops) do if s.boss == 12017 then b, at = s, i end end
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local function hall(from, x, y, hp)
+    did = {}
+    for tick = from, from + 20 do
+      memory.now = tick / 4
+      if tick == 20 then memory.instance, memory.begun, memory.stop, memory.run = "bwl", true, at, { n = 1, at = 0, down = {} } end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 440 %d 100 0 0 g%d 90", x, y, i < 9 and hp or 100, i)) end
+      local whelp = foe(9, nil, 2400, 14022)
+      whelp.guid, whelp.distance, whelp.x, whelp.y, whelp.z = "whelp", 30, x + 30, y, 440
+      decide(look(tick, 1, { map = 469, x = x, y = y, z = 440, units = { whelp } }))
+    end
+    return done("move")
+  end
+  hall(1, b.march.x, b.march.y, 100)
+  memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
+  expect(not hall(40, b.march.x, b.march.y, 40), "where the hall begins the hurt are waited for")
+  memory.phase, memory.pulling, memory.anchor, memory.behind = "ready", nil, nil, nil
+  local m = hall(80, -7653, -1000, 40)
+  expect(m and m[1] == b.x and memory.phase == "walk", "in the hall the raid walks on, past the whelps", tostring(memory.phase))
+end
+
 -- Vaelastrasz: spoken to he stands there a minute more, no enemy yet, and his
 -- menu is gone. That is his answer: the tank goes beyond him, the rest behind.
 do

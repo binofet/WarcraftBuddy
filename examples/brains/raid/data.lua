@@ -206,6 +206,9 @@ M.instances = {
         blades = 22 },
       -- A place on the way: the two packs on the ramp are fought before the hall of whelps and devices.
       { boss = -2, name = "the top of the ramp", x = -7578.0, y = -920.0, z = 428.6 },
+      -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
+      -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
+      { boss = 12017, name = "Broodlord Lashlayer", x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7578.0, y = -920.0, z = 428.6, near = 50 } },
     },
   },
 }

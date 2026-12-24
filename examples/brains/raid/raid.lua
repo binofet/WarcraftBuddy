@@ -1969,11 +1969,20 @@ local function lead_inside(obs, foes)
   local c = memory.call
   if stop.talk and c and c.boss == stop.boss and (c.said or c.chosen) and obs.tick >= c.at and obs.tick - c.at < 1200 and
      near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
-  if tank.rest(obs) or camp.shield(obs) or camp.loot(obs) or buffs.run(obs) then return end
+  -- On the march: past where it begins, and not yet at him.
+  local m = stop.march
+  local march = m and not near(obs, m, 25) and not near(obs, stop, m.near)
+  if march and not memory.marching then say(obs, "marching to " .. stop.name) end
+  memory.marching = march or nil
+  if tank.rest(obs) or not march and (camp.shield(obs) or camp.loot(obs) or buffs.run(obs)) then return end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
   local pack, others = field.pack(obs, 45, skip)
   local why, who = unready(obs, boss ~= nil)
+  if march then      -- three and more dead, or some left behind: for them we stop
+    if why and not (why == "dead" and #who > 2 or why == "far") then why = nil end
+    pack, others = nil, nil
+  end
   if why then
     r.waits = r.waits or {}
     r.waits[why] = (r.waits[why] or 0) + 1
