@@ -79,10 +79,11 @@ void Mover::carry(const Entity& self) {
   last_ms_ = Loop::clock_ms();
 }
 
-// Control taken away and never given back would hold us for ever, so it is
-// believed for 45 s at most (the longest fear or charm is shorter).
+// A fear carries us leg after leg: only the newest of a run is kept, so that a
+// root before it stays in the list.
 void Mover::order(const char* what) {
-  if (orders_.size() >= 10) orders_.erase(orders_.begin());
+  if (!orders_.empty() && std::string_view(what) == "carried" && std::string_view(orders_.back().what) == "carried") orders_.pop_back();
+  if (orders_.size() >= 16) orders_.erase(orders_.begin());
   orders_.push_back({what, Loop::clock_ms(), flags_});
 }
 
@@ -97,6 +98,8 @@ std::string Mover::orders() const {
   return out;
 }
 
+// Control taken away and never given back would hold us for ever, so it is
+// believed for 45 s at most (the longest fear or charm is shorter).
 bool Mover::held() {
   advance();
   if (control_lost_ms_ && Loop::clock_ms() - control_lost_ms_ > 45000) control_lost_ms_ = 0;
