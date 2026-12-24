@@ -7,7 +7,7 @@ function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/"
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
-local function scene(turn)
+local function scene(turn, aura)
   inc, memory = { bars = false }, {}
   local pressed, stopped, faced = {}, 0, nil
   local book = { { id = 101, name = "Hamstring", level = 10 } }
@@ -17,7 +17,7 @@ local function scene(turn)
     spell = function(i)
       if i ~= 101 then return nil end
       return { name = "Hamstring", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 5, range_friend = 5,
-               range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } }
+               range_min = 0, effects = { 6, 0, 0 }, points = { 0, 0, 0 }, auras = { aura or 33, 0, 0 }, targets = { 0, 0, 0 } }
     end,
     cooldown = function() return 0 end, mounted = function() return false end, auras = function() return {} end,
     pet = function() return nil end, item = function() return nil end,
@@ -38,4 +38,6 @@ local spent, n, stopped = scene(false)
 expect(not spent and n == 0 and stopped == 0, "behind us on the run, no turn asked: refused, the run goes on", tostring(spent) .. "/" .. n)
 spent, n, stopped, faced = scene(true)
 expect(spent and n == 0 and stopped == 1 and faced == "foe", "with turn: stopped and turned, the press next tick", tostring(spent) .. "/" .. n .. "/" .. stopped)
+spent, n, stopped = scene(true, 3)      -- periodic damage: no stop for it
+expect(not spent and n == 0 and stopped == 0, "with turn, but damage only: refused, the run goes on", tostring(spent) .. "/" .. stopped)
 if bad > 0 then error(bad .. " wrong") end

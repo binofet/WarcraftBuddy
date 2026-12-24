@@ -170,10 +170,10 @@ do
   wb.spell = function(id) return { name = "Sprint" } end
   escape_press = 2983
   local r = obs_with({ foe(1) }) r.rooted = true
-  expect(flee(r, side) == true and #moved == 0 and has("breaking free: Sprint"), "a press takes the tick, logged once", said[#said])
+  expect(flee(r, side) == true and #moved == 0 and has("breaking free: Sprint (from a player)"), "a press takes the tick, logged once, with the kind", said[#said])
   r.tick = r.tick + 1
   flee(r, side)
-  local n = 0 for _, l in ipairs(said) do if l == "breaking free: Sprint" then n = n + 1 end end
+  local n = 0 for _, l in ipairs(said) do if l:find("breaking free: Sprint", 1, true) then n = n + 1 end end
   expect(n == 1, "the same spell not logged twice in a flight", n)
   escape_press = nil
   life = setup() flee = life.flee
@@ -181,6 +181,19 @@ do
   local full = obs_with({ foe(1) }) full.run_speed = 7
   flee(full, side)
   expect(#escapes == 0, "at full speed, not rooted: no escape asked", #escapes)
+end
+-- A creature on us counts: chaser and foes, and the kind in the line.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
+  wb.spell = function() return { name = "Sprint" } end
+  escape_press = 2983
+  local wolf = { guid = "w", is_player = false, hostile = true, targeting_me = true, level = 20, distance = 2, x = -2, y = 0, z = 0 }
+  local o = obs_with({ foe(1), wolf }) o.run_speed = 3.5
+  flee(o, side)
+  expect(escapes[1] and escapes[1].why.foes == 2 and escapes[1].chaser == wolf and has("(from a creature)"), "a wolf on us: counted, the chaser, named", escapes[1] and escapes[1].why.foes)
+  escape_press = nil
 end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()

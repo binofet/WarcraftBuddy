@@ -488,6 +488,14 @@ local function held()
   return held_now
 end
 
+-- A spell that stops whom it hits: an aura of confuse (5), fear (7), stun
+-- (12), root (26) or snare (33).
+local STOPS = { [5] = true, [7] = true, [12] = true, [26] = true, [33] = true }
+local function stops_it(f)
+  for i = 1, 3 do if f and f.auras and STOPS[f.auras[i]] then return true end end
+  return false
+end
+
 function c.cast(name, target, opts)
   if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
@@ -567,11 +575,13 @@ function c.cast(name, target, opts)
   end
   -- Behind us: the server refuses nearly everything at what we do not face. On
   -- the run it has to wait; standing, turn first and press on the next tick.
-  -- An escape's press at the chaser ({ turn = true }, class files' escape):
+  -- An escape's press at the chaser ({ turn = true }, class files' escape),
+  -- only one that stops it (a snare, root, stun, fear or daze-like confuse),
+  -- never damage (Thrall, 23 Dec):
   -- stop and turn even on the run, and press on the next tick (Varian, 23 Dec:
   -- in flight the chaser is behind us, so a stun or snare never fired).
   if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
-    if obs.moving and not (opts and opts.turn) then return false end
+    if obs.moving and not (opts and opts.turn and stops_it(f)) then return false end
     if obs.moving then wb.stop() memory.halted = obs.tick end
     wb.face_unit(unit.guid)
     return true
