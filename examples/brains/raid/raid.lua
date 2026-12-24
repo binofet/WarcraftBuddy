@@ -1019,9 +1019,31 @@ end
 local function dress(obs)
   -- Room for what is handed out: the starting clothes and weapons go (camp.room); never a guest's.
   if arm(obs) or shed(obs) or data.role[me] and camp.room(obs) then return true end
-  -- What a boss dropped and we won goes on at once, in here as well (epic; combat.upgrade judges).
-  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and combat.gear_up(obs, 4) then return true end
-  if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map or not here.aura then return false end
+  -- What a boss dropped and we won goes on at once, in here as well (combat.upgrade
+  -- judges; for a tank only epics, whose other sets are chosen below).
+  if data.role[me] and obs.map == here.map and obs.tick % 8 == 7 and combat.gear_up and
+     combat.gear_up(obs, 4, data.role[me] ~= "tank" and 3 or nil) then return true end
+  if obs.in_combat or obs.tick % 8 ~= 5 or obs.map ~= here.map then return false end
+  if not next(here.aura or {}) then
+    -- The tanks stood in Zul'Gurub in all their fire resistance, 400 health the less (24 Dec).
+    if data.role[me] ~= "tank" then return false end
+    memory.cool_tried = memory.cool_tried or {}
+    local hot = {}
+    for _, item in ipairs(camp.holdings(obs)) do
+      for _, w in ipairs(data.fire_gear) do if item.worn and item.entry == w[1] then hot[item.slot] = true end end
+    end
+    for _, want in ipairs(data.cool_gear) do
+      for _, item in ipairs(camp.holdings(obs)) do
+        local n = memory.cool_tried[item.guid] or 0
+        if hot[want[2]] and item.entry == want[1] and not item.worn and n < 3 then
+          memory.cool_tried[item.guid] = n + 1
+          wb.equip(item.guid, want[2])
+          return true
+        end
+      end
+    end
+    return false
+  end
   memory.fire_tried = memory.fire_tried or {}
   local epic = {}                                   -- what a boss dropped is not taken off for it
   for _, item in ipairs(camp.holdings(obs)) do
@@ -2996,6 +3018,8 @@ local function lead_inside(obs, foes)
   end
   if stop.chest and (near(obs, stop, 5) or memory.chest and memory.chest.tries > 0 and near(obs, stop, 25) or memory.chest and memory.chest.near) and chest(obs, stop) then return end
   if stop.orb and near(obs, stop, 9) and not memory.orb then return orb.begin(obs, say) end
+  -- Here he is, come this very moment (Arlokk at her gong, 24 Dec 10:27): not passed by.
+  for _, u in ipairs(obs.units) do if u.entry == stop.boss and not u.dead then return stand(obs) end end
   if near(obs, stop, 9) then
     memory.home_wait = nil
     say(obs, string.format("no %s at its place, going on", stop.name))

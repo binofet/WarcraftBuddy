@@ -2726,6 +2726,15 @@ do
   by_gong(115, 700)
   expect(used == 3, "nobody comes: three times, and no more", used)
   expect(string.find(table.concat(said, "|"), "struck three times, nobody came", 1, true), "and it is said")
+  -- She stands there, come this moment and not yet to be fought: nobody goes on.
+  on_input("stop " .. at)
+  here_she = foe(7, nil, 300000, stop.boss)
+  here_she.hostile = false
+  by_gong(701, 760)
+  expect(memory.stop == at, "she has come: not passed by", memory.stop)
+  here_she = nil
+  by_gong(761, 1400)
+  expect(memory.stop > at, "with nobody there it goes on", memory.stop)
 end
 
 -- Mandokir watches one of us: that one does nothing, unless he is on it.
@@ -3103,5 +3112,23 @@ for _, case in ipairs({ { "Maltok", 8, true }, { "Malmir", 5, false } }) do
     decide(look(tick, case[2], { in_combat = true, units = { foe(1, "m1", 300000, 11380), foe(2, ME, 3000, 14986) } }))
   end
   expect((hit["f130000000000002"] or false) == case[3], case[3] and "its shade is its own to kill" or "a healer heals on")
+end
+
+-- Where nothing burns the tanks wear stamina, not fire resistance; no one else changes.
+do
+  local was = { somebody = "Fire Resistance Aura" }
+  local function dressed(name, class, aura)
+    follower(name, class, {})
+    include("data").instances.mc.aura = aura
+    local worn = {}
+    wb.items = function() return { { entry = 12905, guid = "fire", worn = true, slot = 14, count = 1 }, { entry = 13397, guid = "cape", count = 1, slot = 24 },
+      { entry = 17982, guid = "core", count = 1, slot = 25 }, { entry = 13373, guid = "band", count = 1, slot = 26 } } end
+    wb.equip = function(g, slot) worn[#worn + 1] = g .. slot return true end
+    for tick = 1, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, class, { units = {} })) end
+    return table.concat(worn, " ")
+  end
+  expect(string.find(dressed("Vendan", 1, {}), "^cape14") and not string.find(dressed("Vendan", 1, {}), "core"), "no fire: the cape", dressed("Vendan", 1, {}))
+  expect(string.find(dressed("Vendan", 1, was), "core10"), "fire: the core", dressed("Vendan", 1, was))
+  expect(dressed("Maltok", 8, {}) == "", "a mage: nothing", dressed("Maltok", 8, {}))
 end
 if bad > 0 then error("failed: " .. bad) end
