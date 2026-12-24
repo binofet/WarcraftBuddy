@@ -97,6 +97,13 @@ fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert 
 expect(not has("caller staying back: going to") and has("caller staying back among 1 not in the fight: not going to Mobile Alert System"),
        "the bot among others not in the fight: not gone to, said", table.concat(said, " | "))
 expect(not (memory.anchor and memory.anchor.x == 40), "the anchor stays", memory.anchor and memory.anchor.x)
+-- 1d. The same, the fight 12 s on: one that summons is gone to after all
+--     (dga Gnomeregan 13:16-13:18: held 77 s, a Leprous pair every ~10 s, a wipe).
+base()
+fight({ foe(NEAR, 6223, "Leprous Defender", 4, 0), foe(BOT, 7849, "Mobile Alert System", 40, 30),
+        foe(IDLE, 6223, "Leprous Defender", 48, 36, { target = "0000000000000000", in_combat = false }) }, 13, { late = IDLE })
+expect(has("Mobile Alert System summons while it lives: going to it") and memory.target == BOT,
+       "a summoner among others, the fight 12 s on: gone to", table.concat(said, " | "))
 -- 2. A caller on the move toward us is not gone to; one that patrolled before
 --    (far 30 from where first seen) and stands now is (dga, 01:12).
 base()

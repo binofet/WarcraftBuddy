@@ -1072,6 +1072,20 @@ local function staying_caller(obs, foes)
       if u.hostile and not u.dead and not fighting[u.guid] and u.guid ~= best.guid and
          type(u.x) == "number" and field.gap(u, best) < 25 then others = others + 1 end
     end
+    -- One that summons is held only the fight's first twelve seconds: its
+    -- calls keep coming while it lives, and holding is a standoff we lose
+    -- (dga Gnomeregan 2026-12-24 13:16:37-13:17:59: held 77 s at a Mobile
+    -- Alert System 31 yards off, a Leprous pair at it every ~10 s, the
+    -- healer dry, four died). Gone to at once, it fell in seconds (03:43, 05:49).
+    local d = callers_data()
+    local summons = d and type(d[best.entry]) == "table" and d[best.entry].how == "summons"
+    if others > 0 and summons and obs.time - memory.fighting >= 12 then
+      if memory.caller_summoner ~= best.guid then
+        memory.caller_summoner = best.guid
+        say(obs, string.format("%s summons while it lives: going to it, %.0f yards, among %d not in the fight", best.name or "?", best.distance, others))
+      end
+      others = 0
+    end
     if others > 0 then
       if memory.caller_held ~= best.guid then
         memory.caller_held = best.guid
