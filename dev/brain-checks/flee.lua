@@ -122,6 +122,20 @@ do
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
   expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run to the inn: no path: off the mesh: fighting here"), "a real refusal says why", said[#said])
 end
+-- One player four or more levels over us: run from the first hit.
+do
+  life = setup() flee = life.flee
+  local f = foe(1) f.level = 24
+  local hub = { hubs = { { map = 0, x = 300, y = 0, z = 0, name = "the inn" } } }
+  flee(obs_with({ f }), hub)
+  expect(has("outclassed by a player of level 24, 4 over us"), "one player 4 over us: runs, said", said[#said])
+  life = setup() flee = life.flee
+  f = foe(1) f.level = 23
+  expect(flee(obs_with({ f }), hub) == false and not has("outclassed"), "one player 3 over us: stands", said[#said])
+  life = setup() flee = life.flee
+  local g = foe(2) g.level = 24 g.targeting_me = false g.distance = 60
+  expect(flee(obs_with({ g }), hub) == false, "one 4 over us passing by, not on us: stands", said[#said])
+end
 -- Dazed or slowed in flight: on the run line, and on the death line.
 do
   local side = { hubs = {} }
