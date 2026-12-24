@@ -1809,7 +1809,8 @@ local function member_fight(obs, foes, role, orders)
   -- lives it calls (Thrall, 2026-12-24 13:28; dga 13:24:10: "not following
   -- Mobile Alert System: 32 yards from the tank").
   local d = callers_data()
-  local summoner = orders.target == target.guid and d and type(d[target.entry]) == "table" and d[target.entry].how == "summons"
+  -- Not the healer: she keeps her own range (Thrall, 13:40).
+  local summoner = role ~= "healer" and orders.target == target.guid and d and type(d[target.entry]) == "table" and d[target.entry].how == "summons"
   if summoner and target.distance > 5 then
     if not obs.moving then wb.approach(target.guid, (obs.class == 1 or obs.class == 4) and 3 or 25) end
     if obs.class == 1 or obs.class == 4 or target.distance > 30 then return end
