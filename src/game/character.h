@@ -191,6 +191,13 @@ class Character : public ActionSink {
   uint64_t puppet_guid_ = 0;
   bool mover_placed_ = false;
   std::string last_move_;
+  // Where we were, once a second for the last minute, and what moved us other than our own legs. Written to the log
+  // when a route finds us shut in (route_shut_in), so that a fall through the ground can be traced to its cause.
+  struct Trail { uint64_t ms; Vec3 at; std::string what; };
+  std::deque<Trail> trail_;
+  uint64_t trail_said_ms_ = 0;
+  void trail(const Vec3& at, const std::string& what);
+  void route_shut_in(const NavMap::Path& path);
   Caster caster_;
   Party party_;
   Looter looter_;

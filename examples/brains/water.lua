@@ -151,7 +151,7 @@ local function spare(obs, level)
   local id = water_for(level)
   if not id then return 0, nil end
   local have = conjured(obs, id)
-  if id == water_for(obs.level) then have = have - M.need(obs) end
+  if id == water_for(obs.level) then have = have - (memory.water_low or M.need(obs)) end
   return math.max(have, 0), id
 end
 -- A town: a friendly seller or trainer within 30 yd, no hostile player in
@@ -168,10 +168,14 @@ end
 -- ("rakmir"), the name book with its capital ("Rakmir").
 local function same(a, b) return a ~= nil and b ~= nil and string.lower(a) == string.lower(b) end
 
+-- In a raid (memory.water_low: ask below this many) the mages are there to give: they
+-- keep that many for themselves, and nobody waits ten minutes for a second word.
+local function pause(ticks) return memory.water_low and math.min(ticks, 240) or ticks end
+
 local function given_lately(obs, key)
   if not key then return false end
   for k, at in pairs(memory.water_given or {}) do
-    if (k == key or (type(k) == "string" and type(key) == "string" and same(k, key))) and obs.tick >= at and obs.tick - at < AGAIN then return true end
+    if (k == key or (type(k) == "string" and type(key) == "string" and same(k, key))) and obs.tick >= at and obs.tick - at < pause(AGAIN) then return true end
   end
   return false
 end
@@ -459,9 +463,10 @@ end
 
 local function ask_failed(obs, why, soon)
   local a = memory.water_ask
+  memory.water_no = a and a.guid
   wb.log("water: " .. why .. ": vendor")
   -- A mage with none spare yet ("dry") starts conjuring: ask again in 30 s.
-  memory.water_ask, memory.water_ask_off = nil, soon and obs.tick - AFTER_FAIL + 120 or obs.tick
+  memory.water_ask, memory.water_ask_off = nil, soon and not memory.water_low and obs.tick - AFTER_FAIL + 120 or obs.tick
   if a and a.state == "trading" and wb.trade and wb.trade() then wb.trade_cancel() end
   return false
 end
@@ -471,20 +476,22 @@ local function ask_mage(obs)
   local a = memory.water_ask
   if a and (obs.tick < a.at) then a = nil memory.water_ask = nil end
   if not a then
-    if M.stock(obs) >= M.need(obs) then return false end
+    if M.stock(obs) >= (memory.water_low or M.need(obs)) then return false end
     local off = memory.water_ask_off
-    if off and obs.tick >= off and obs.tick - off < AFTER_FAIL then return false end
-    if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
+    if off and obs.tick >= off and obs.tick - off < pause(AFTER_FAIL) / (memory.water_low and 2 or 1) then return false end
+    if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < pause(2400) then return false end
     local full = memory.water_full
     if full and (obs.free_slots or 0) <= full.free and obs.tick >= full.at and obs.tick - full.at < 2400 then return false end
     if BATTLEGROUND[obs.map] then return false end
     local mage
     for _, u in ipairs(obs.units) do
       local name = u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= ASK_NEAR and name_of(u)
-      if name and ours(u.guid, name) and (not mage or u.distance < mage.distance) then mage = { guid = u.guid, name = name, distance = u.distance } end
+      if name and ours(u.guid, name) and (not mage or (u.distance + (u.guid == memory.water_no and 100 or 0)) < mage.distance) then
+        mage = { guid = u.guid, name = name, distance = u.distance + (u.guid == memory.water_no and 100 or 0) }   -- the other one, after a no
+      end
     end
     if not mage then return false end
-    local want = math.min(M.need(obs) - M.stock(obs), 40)
+    local want = memory.water_low and 40 or math.min(M.need(obs) - M.stock(obs), 40)
     wb.tell(mage.name, string.format("water ask %d %d", obs.level, want))
     memory.water_ask = { guid = mage.guid, name = mage.name, at = obs.tick, state = "asked", want = want }
     wb.log("water: asked " .. mage.name .. " for water")

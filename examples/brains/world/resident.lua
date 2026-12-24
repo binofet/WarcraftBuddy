@@ -772,3 +772,7 @@ function on_message(peer, text)
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end
+
+-- For a policy that holds this one as a half (raider.lua, Uther and Tirion, 24 Dec): the
+-- same four, returned from include("resident"). Run as a policy, the return is ignored.
+return { decide = decide, on_input = on_input, on_invite = on_invite, on_message = on_message }

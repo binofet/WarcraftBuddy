@@ -32,7 +32,7 @@ wb = setmetatable({
   mail_take = function(box, id) takes[#takes + 1] = id return true, 90 + #takes end,
 }, { __index = function() return none end })
 memory = {}
-assert(loadfile(BRAINS .. "/world/resident.lua"))()
+local as_half = assert(loadfile(BRAINS .. "/world/resident.lua"))()
 
 local function at(tick, x, y, units, errands)
   return { tick = tick, time = tick / 4, guid = "0000000000000169", map = 0, x = x, y = y, z = 50, facing = 0, race = 1,
@@ -555,4 +555,10 @@ do
   wb.services, wb.creature, wb.kept, wb.keep = real_services, real_creature, real_kept, real_keep
 end
 
+-- Held as a half by another policy: include("resident") hands back the same four.
+expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
+       and as_half.on_invite == on_invite and as_half.on_message == on_message,
+       "included as a half: the same decide, on_input, on_invite and on_message", type(as_half))
+
 if bad > 0 then error(bad .. " wrong") end
+

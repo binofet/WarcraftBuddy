@@ -1836,6 +1836,26 @@ class LuaBrain final : public Brain {
   // wb.foes([yards=60]) -> every unit in sight that is hostile and attackable, or is targeting us or one
   // of our group, nearest first, with no slot limit: { guid, target, entry, level, health, max_health,
   // casting_spell, cast_remaining, x, y, z, distance, is_player, dead, in_combat, on_group, hostile }.
+  // wb.threat(guid) -> { holder = guid or nil, age = seconds, { guid=, threat= }, ... } most first, or nil when the server
+  // has sent no list for it. The unit of threat is the server's own; compare, do not count.
+  static int l_threat(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    BookView::Threat t;
+    if (!book || !book->threat || !book->threat(check_guid(L, 1), &t)) return 0;
+    lua_newtable(L);
+    if (t.holder) set_guid(L, "holder", t.holder);
+    lua_pushnumber(L, t.age_s);
+    lua_setfield(L, -2, "age");
+    int i = 0;
+    for (const auto& [who, how] : t.list) {
+      lua_createtable(L, 0, 2);
+      set_guid(L, "guid", who);
+      lua_pushnumber(L, how);
+      lua_setfield(L, -2, "threat");
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
   static int l_foes(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     float range = static_cast<float>(luaL_optnumber(L, 1, 60));
@@ -2717,6 +2737,14 @@ class LuaBrain final : public Brain {
     lua_setfield(L, -2, "ways");
     return 1;
   }
+  static int l_map_kind(lua_State* L) {  // wb.map_kind(map) -> "world", "dungeon", "raid", "battleground", "arena", or nil.
+    LuaBrain* brain = self(L);
+    static const char* const kNames[] = {"world", "dungeon", "raid", "battleground", "arena"};
+    int kind = brain->context_.spells ? brain->context_.spells->map_kind(static_cast<uint32_t>(luaL_checknumber(L, 1))) : -1;
+    if (kind < 0 || kind > 4) return 0;
+    lua_pushstring(L, kNames[kind]);
+    return 1;
+  }
   static int l_spell(lua_State* L) {  // wb.spell(id) -> facts from the client data, or nil.
     LuaBrain* brain = self(L);
     SpellInfo info;
@@ -2738,11 +2766,13 @@ class LuaBrain final : public Brain {
     set(L, "passive", info.passive);
     set(L, "companion", info.companion);
     set(L, "level", static_cast<double>(info.level));
+    set(L, "duration", static_cast<double>(info.duration_ms) / 1000.0);
+    set(L, "radius", static_cast<double>(std::max({info.radius[0], info.radius[1], info.radius[2]})));   // The widest.
     lua_createtable(L, 3, 0);
     for (int i = 0; i < 3; ++i) lua_pushnumber(L, info.points[i]), lua_rawseti(L, -2, i + 1);
     lua_setfield(L, -2, "points");
     for (const auto& [key, values] : {std::pair<const char*, const uint32_t*>{"effects", info.effect},
-                                      {"auras", info.aura}, {"targets", info.target}}) {
+                                      {"auras", info.aura}, {"targets", info.target}, {"triggers", info.triggers}}) {
       lua_createtable(L, 3, 0);
       for (int i = 0; i < 3; ++i) lua_pushnumber(L, values[i]), lua_rawseti(L, -2, i + 1);
       lua_setfield(L, -2, key);
@@ -2834,10 +2864,10 @@ class LuaBrain final : public Brain {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept}, {"shared_list", l_shared_list}, {"post", l_post}, {"posters", l_posters}, {"posted", l_posted},
-        {"roster", l_roster}, {"foes", l_foes}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
+        {"roster", l_roster}, {"foes", l_foes}, {"threat", l_threat}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
-        {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
+        {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},
         {"use_item", l_use_item}, {"use_object", l_use_object}, {"equip", l_equip}, {"vendor", l_vendor}, {"sell", l_sell},
         {"buy", l_buy}, {"repair", l_repair}, {"quest_hello", l_quest_hello}, {"gossip_select", l_gossip_select},
         {"quest_accept", l_quest_accept}, {"quest_turn_in", l_quest_turn_in},

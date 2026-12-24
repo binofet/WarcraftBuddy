@@ -32,6 +32,7 @@ local function start(name, class, spells)
   for _, name in ipairs({ "uses", "skills", "talents", "sellers", "services", "spawns" }) do wb[name] = function() return {} end end
   for _, name in ipairs({ "combo_points", "cooldown", "talent_points" }) do wb[name] = function() return 0 end end
   assert(loadfile(BRAINS .. "/raid/raid.lua"))()
+  include("data").rosters.first.place, include("data").rosters.second.place = "zg", "zg"      -- where these scenes play, wherever the halves are bound now
   return class
 end
 local function done(what, first)
@@ -2564,8 +2565,8 @@ expect(not done("release"), "the dead wait while the raid stands")
 for tick = 101, 120 do memory.now = tick / 4 order("wipe", "none") decide(look(tick, 3, { dead = true, health = 0 })) end
 expect(done("release"), "and release when all is lost")
 follower("Malbel", 3)
-on_invite("Vendan")
-expect(done("decline") and not done("accept"), "only the leader's invitation is taken")
+on_invite("Stranger")
+expect(done("decline") and not done("accept"), "a stranger's invitation is not taken")
 
 -- Two raids out of one: each knows its own people and its own leader.
 follower("Tibmir", 5)
@@ -2581,16 +2582,16 @@ do
   expect(done("accept"), "its own is")
   members = { { guid = "m1", name = "Maldan" }, { guid = "m2", name = "Tibdan" } }
   did = {}
-  for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 5, { map = 0, x = -11916.3, y = -1208.4, z = 92.3 })) end
   expect(done("leave"), "a group with the other raid's people in it is left")
   did = {}
   for tick = 25, 64 do memory.now = tick / 4 decide(look(tick, 5, { map = 469, x = -7540, y = -953, z = 428.2 })) end
   expect(not done("leave"), "but not in another raid's place, where it would put us out")
-  for tick = 65, 88 do memory.now = tick / 4 decide(look(tick, 5, { map = 509, x = -8446, y = 1522, z = 31.9 })) end
+  for tick = 65, 88 do memory.now = tick / 4 decide(look(tick, 5, { map = 309, x = -11916, y = -1230, z = 92.5 })) end
   expect(done("leave"), "in our own place it is")
   members = { { guid = "m2", name = "Tibdan" }, { guid = "m3", name = "Hoxmir" } }
   did = {}
-  for tick = 89, 128 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  for tick = 89, 128 do memory.now = tick / 4 decide(look(tick, 5, { map = 0, x = -11916.3, y = -1208.4, z = 92.3 })) end
   expect(not done("leave"), "our own group is kept")
   local ok = pcall(on_input, "raid first")
   expect(not ok and data.leader == "tibdan" and memory.raid == "second", "nobody is put in a raid that does not have it", data.leader)
@@ -2620,6 +2621,60 @@ do
   end
   expect(done("leave") and not done("invite") and not done("move") and memory.phase ~= "enter", "by the door the leader first leaves the old raid", memory.phase)
 end
+-- A new login in the middle of a half's raid: it stays in the group and knows its leader.
+for _, mixed in ipairs({ false, true }) do
+  start("Hoxdan", 1)
+  data = include("data")
+  members = { { guid = "g0", name = "Visitor" } }
+  for i, n in ipairs({ "Tibdan", "Tibmir", "Tibtok", "Tibsyn", "Tibbel", "Sevdan", "Sevmir", "Sevtok", "Nordan", "Normir", "Hoxmir" }) do members[i + 1] = { guid = "g" .. i, name = n } end
+  if mixed then members[#members + 1] = { guid = "g99", name = "Maldan" } end
+  did = {}
+  for tick = 1, 60 do memory.now = tick / 4 decide(look(tick, 1, { map = 309, x = -12040, y = -1730, z = 51 })) end
+  if mixed then expect(memory.raid == nil and data.leader == "maldan", "with both halves in it, it is the forty", data.leader)
+  else expect(memory.raid == "second" and data.leader == "tibdan" and not done("leave"), "a new login knows its half and stays", data.leader) end
+end
+-- A word about water reaches the one who gives it.
+follower("Maltok", 8, { "Frostbolt" })
+do
+  local heard
+  include("water").heard = function(peer, text) if string.find(text, "^water ") then heard = peer return true end end
+  on_message("Tibtok", "water ask 60 40")
+  expect(heard == "tibtok", "a mage hears that one of ours is thirsty", heard)
+  heard = nil on_message("Stranger", "water ask 60 40")
+  expect(heard == nil, "and not a stranger", heard)
+end
+-- Only the one who leads the group can invite: our leader asks that one.
+for _, case in ipairs({ "g1", "me" }) do
+  start("Tibdan", 1)
+  on_input("raid second")
+  members = { { guid = "g1", name = "Hoxmir" } }
+  for i, n in ipairs({ "Sevdan", "Nordan", "Tibmir", "Tibtok" }) do members[i + 1] = { guid = "h" .. i, name = n } end
+  local was, tell, asked = wb.roster, wb.tell, nil
+  wb.tell = function(n, t) if string.sub(t, 1, 3) == "ri " then asked = n .. " " .. t end return true end
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("hoxdan", "rh 0 -11916 -1219 92 100 100 0 0 g9 100")
+    local o = look(tick, 1, { map = 309, x = -11916, y = -1240, z = 92.5 })
+    wb.roster = function() return { raid = true, in_group = true, leader = case == "me" and o.guid or case } end
+    decide(o)
+  end
+  if case == "me" then expect(done("invite"), "the leader of the group invites", asked)
+  else expect(asked == "hoxmir ri hoxdan" and not done("invite"), "one who does not lead the group asks the one who does", asked) end
+  wb.roster, wb.tell = was, tell
+end
+follower("Hoxmir", 2)
+on_input("raid second")
+did = {} on_message("tibdan", "ri hoxdan")
+expect(done("invite"), "asked by our leader it invites")
+did = {} on_message("malmir", "ri hoxdan")
+expect(not done("invite"), "and by nobody else")
+follower("Hoxdan", 1)
+on_input("raid second")
+did = {} on_invite("Hoxmir")
+expect(done("accept"), "an invitation of any of our own is taken")
+did = {} on_invite("Malmir")
+expect(done("decline"), "one of the other half is not")
 start("Hoxdan", 1)
 do
   on_input("raid second")
@@ -2935,6 +2990,32 @@ do
     door = door or memory.phase == "door"
   end
   expect(not door and moved == 0, "hold far inside: stays there", tostring(memory.phase) .. " " .. moved)
+  local fought
+  for tick = 61, 90 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -500 -180 100 100 0 0 g" .. i .. " 90") end
+    local o = look(tick, 1, { x = 1000, y = -500, z = -180, in_combat = true })
+    o.units = { foe(3, o.guid, 60000) }
+    decide(o)
+    door, fought = door or memory.phase == "door", fought or memory.phase == "fight"
+  end
+  expect(not door and fought, "a passing pack is fought there, nobody sent to the door", memory.phase)
+  start("Maldan", 1, { "Defensive Stance" })
+  h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  on_input("hold")
+  said = {}
+  for tick = 1, 130 do
+    memory.now = tick / 4
+    for i = 2, 39 do on_message(h.members[i], "rh 409 " .. (i == 5 and 1150 or 1000) .. " -500 -180 100 100 " .. (i == 7 and 1 or 0) .. " 0 g" .. i .. " 90") end
+    decide(look(tick, 1, { x = 1000, y = -500, z = -180 }))
+  end
+  local line
+  for _, t in ipairs(said) do line = string.match(t, "ON HOLD, astray: (.*)") or line end
+  expect(line and string.find(line, h.members[5] .. " 150 yards off", 1, true) and string.find(line, h.members[7] .. " dead at", 1, true) and string.find(line, h.members[40] .. " not heard from", 1, true)
+         and not string.find(line, h.members[6], 1, true), "on hold the leader names the dead, the far and the silent", line)
 end
 
 -- Venoxis: a shooter in range and out of his reach stays and shoots.
@@ -3218,7 +3299,8 @@ do
     for k, v in pairs(more or {}) do o[k] = v end
     return blood.run(o, foes, him, b, 100, how)
   end
-  local posts = b.posts
+  local posts, fetchers = b.posts, b.fetchers
+  b.fetchers = { "malbel", "paxsyn" }
   b.posts = { { x = 1080, y = -900, z = -180 } }
   local turn = b.fetchers[2] == "malbel" and 0 or 90      -- the first is the second one's
   expect(not at(turn + 5, 1000, -900, { him }), "eighty-five before nobody goes")
@@ -3263,7 +3345,7 @@ do
   expect(not blood.run(o, { him }, him, b, 100, how), "with the poison on us we fight on")
   auras["0000000000000001"], how.holds = nil, true
   expect(not blood.run(o, { him }, him, b, 100, how), "his tank stays with him")
-  b.posts = posts
+  b.posts, b.fetchers = posts, fetchers
 end
 
 -- A place near by with a long way to it is on another floor: to the leader instead, or nowhere.
@@ -3368,4 +3450,26 @@ do
   expect(not scene(117, 130, "0000000000000001", true) and memory.phase == "fight", "and on")
   expect(scene(131, 145, nil, true, 700000), "home and whole: over", memory.phase)
 end
+-- General Rajaxx's officers: his fight already, and mana is spared in it (24 Dec 14:43)
+do
+  start("malmir", 5, {})
+  local ruins, data = include("raid/ruins"), include("data")
+  local lots, stop = data.instances.aq.stops, nil
+  for _, s in ipairs(lots) do if s.boss == 15341 then stop = s end end
+  expect(stop.comes and stop.thrift == 0.4 and stop.stand and stop.wait and true, "Rajaxx comes by himself, to a place of ours", stop.thrift)
+  local n = 0
+  for _ in pairs(stop.lots) do n = n + 1 end
+  expect(n == 7, "seven officers before him", n)
+  expect(ruins.lot({ { entry = 15391, in_combat = true } }) == nil, "elsewhere nothing of it", "a lot")
+  data.rosters.first.place = "aq"
+  on_input("raid first")
+  local s, u = ruins.lot({ { entry = 15391, in_combat = true } })
+  expect(s and s.name == "General Rajaxx" and u.entry == 15391, "an officer in the fight counts as his", s and s.name)
+  expect(ruins.lot({ { entry = 15391, in_combat = false } }) == nil, "not one who still stands there", "a lot")
+  expect(ruins.lot({ { entry = 15391, in_combat = true, dead = true } }) == nil, "nor a dead one", "a lot")
+  expect(ruins.thrift({ power = 5, max_power = 10, units = { { entry = 15341, in_combat = true } } }) == 0.4, "mana is spared at him too", "no")
+  expect(ruins.thrift({ power = 9, max_power = 10, units = { { entry = 15341, in_combat = true } } }) == nil, "not while there is plenty", "yes")
+  expect(ruins.thrift({ power = 5, max_power = 10, units = { { entry = 15348, in_combat = true } } }) == nil, "not at Kurinnaxx", "yes")
+end
+
 if bad > 0 then error("failed: " .. bad) end
