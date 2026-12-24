@@ -2674,7 +2674,7 @@ do
   for i, s in ipairs(data.instances.zg.stops) do if s.strike then at, stop = i, s end end
   on_input("stop " .. at)
   on_input("unbuffed") on_input("pull")
-  local used, picked, away, menu, here_she = 0, nil, 60, nil, nil
+  local used, picked, away, menu, here_she = 0, nil, 5, nil, nil
   wb.use_object = function(g) if g == "gong" then used = used + 1 end return true end
   wb.dialog = function() return menu end
   wb.gossip_select = function(g, n) picked = n return true end
@@ -2686,14 +2686,16 @@ do
         objects = { { guid = "gong", entry = 180526, type = 2, name = "Gong of Bethekk", x = stop.x, y = stop.y, z = stop.z, distance = 2 } } }))
     end
   end
+  away = 200
   by_gong(1, 30)
+  expect(memory.begun, "it has begun")
   on_input("stop " .. at)
-  memory.unbuffed = nil
+  memory.unbuffed, away = nil, 5
   by_gong(31, 60)
   expect(used == 0, "the gong is not struck while buffs are missing", used)
-  lack = 0
+  lack, away = 0, 30
   by_gong(61, 90)
-  expect(used == 0, "nor while the others are sixty yards off", used)
+  expect(used == 0, "nor while the others are thirty yards off", used)
   away = 5
   by_gong(91, 110)
   expect(used == 1, "with all there it is struck, once", used)
