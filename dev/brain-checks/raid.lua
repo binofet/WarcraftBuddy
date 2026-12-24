@@ -3104,4 +3104,22 @@ for _, case in ipairs({ { "Maltok", 8, true }, { "Malmir", 5, false } }) do
   end
   expect((hit["f130000000000002"] or false) == case[3], case[3] and "its shade is its own to kill" or "a healer heals on")
 end
+
+-- Where nothing burns the tanks wear stamina, not fire resistance; no one else changes.
+do
+  local was = { somebody = "Fire Resistance Aura" }
+  local function dressed(name, class, aura)
+    follower(name, class, {})
+    include("data").instances.mc.aura = aura
+    local worn = {}
+    wb.items = function() return { { entry = 12905, guid = "fire", worn = true, slot = 14, count = 1 }, { entry = 13397, guid = "cape", count = 1, slot = 24 },
+      { entry = 17982, guid = "core", count = 1, slot = 25 }, { entry = 13373, guid = "band", count = 1, slot = 26 } } end
+    wb.equip = function(g, slot) worn[#worn + 1] = g .. slot return true end
+    for tick = 1, 60 do memory.now = tick / 4 order("ready", "none") decide(look(tick, class, { units = {} })) end
+    return table.concat(worn, " ")
+  end
+  expect(string.find(dressed("Vendan", 1, {}), "^cape14") and not string.find(dressed("Vendan", 1, {}), "core"), "no fire: the cape", dressed("Vendan", 1, {}))
+  expect(string.find(dressed("Vendan", 1, was), "core10"), "fire: the core", dressed("Vendan", 1, was))
+  expect(dressed("Maltok", 8, {}) == "", "a mage: nothing", dressed("Maltok", 8, {}))
+end
 if bad > 0 then error("failed: " .. bad) end
