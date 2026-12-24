@@ -382,6 +382,38 @@ do
   fresh(5)
 end
 
+-- Each round begins at the nearest box from where it stands, not at the one used before.
+do
+  fresh(5)
+  local at, went = 0, nil
+  local spawns = seller.wb.object_spawns
+  seller.wb.object_spawns = function(entry)
+    if entry ~= 32349 then return {} end
+    return { { x = 0, y = 0, z = 0, distance = math.abs(at) }, { x = 2000, y = 0, z = 0, distance = math.abs(2000 - at) } }
+  end
+  local function round(x)
+    at = x
+    seller.memory.supply = nil
+    kept.Brewer = { supply = { jobs = { { to = "buyer", entry = 3385, count = 5, price = 150, at = clock } } } }
+  end
+  local function ride(n)
+    for _ = 1, n do
+      clock = clock + 1
+      as(seller, function(s) local o = obs(seller) o.objects = {} return s.deliver(o, work, function(_, p) went = p.x return "going" end) end)
+    end
+  end
+  round(100) ride(3)
+  expect(went == 0, "to the nearest box", went)
+  at = 1500
+  ride(3)
+  expect(went == 0, "and on to it, though another comes nearer", went)
+  clock = clock + 400
+  ride(3)
+  expect(went == 2000, "after other business, the nearest from there", went)
+  seller.wb.object_spawns = spawns
+  fresh(5)
+end
+
 -- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
 do
   local list = include("mailed").LIST
