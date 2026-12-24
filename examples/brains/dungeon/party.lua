@@ -5209,6 +5209,12 @@ end
 local function standstill(obs)
   local k = memory.tick_kind
   local waiting = type(k) == "string" and (string.find(k, "mana", 1, true) or string.find(k, "hurt", 1, true) or string.find(k, "busy", 1, true))
+  -- At a shop stop the party trades, mends and trains: a wait, counted apart
+  -- (dgh Orgrimmar 2026-12-24 14:52-14:55: "standing still" at the smith
+  -- while four traded, and the way dropped at 3 minutes).
+  if memory.phase == "shop" and not waiting then
+    waiting, memory.wait_why = true, "shopping: the party at a stop"
+  end
   local someone_dead = false
   for _, m in ipairs(obs.party or {}) do if m.dead then someone_dead = true end end
   local drinking = false
