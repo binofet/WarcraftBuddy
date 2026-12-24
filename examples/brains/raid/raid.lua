@@ -2811,6 +2811,20 @@ local function lead_inside(obs, foes)
     -- Told "hold" far in: all stay with the leader. They walked 250 yards back to
     -- the door, from before a boss (24 Dec 08:35).
     if memory.on_hold and not home then
+      -- Whoever is dead or far off meanwhile is named every half minute: one lay dead for
+      -- eight minutes and nobody read it anywhere (24 Dec 13:31).
+      if obs.tick % 120 == 0 then
+        local names, heard = {}, {}
+        for _, h in ipairs(present(obs)) do
+          heard[h.name] = true
+          local off = h.map == obs.map and math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2) or nil
+          if h.dead or h.ghost then names[#names + 1] = string.format("%s dead at %.0f %.0f", h.name, h.x, h.y)
+          elseif not off then names[#names + 1] = h.name .. " in another place"
+          elseif off > 100 then names[#names + 1] = string.format("%s %.0f yards off", h.name, off) end
+        end
+        for name in pairs(grouped()) do if name ~= me and data.role[name] and not heard[name] then names[#names + 1] = name .. " not heard from" end end
+        if #names > 0 then say(obs, "ON HOLD, astray: " .. table.concat(names, ", ")) end
+      end
       set_phase(obs, "ready")
       if obs.moving then stand(obs) end
       return buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs) or true

@@ -2999,6 +2999,22 @@ do
     door, fought = door or memory.phase == "door", fought or memory.phase == "fight"
   end
   expect(not door and fought, "a passing pack is fought there, nobody sent to the door", memory.phase)
+  start("Maldan", 1, { "Defensive Stance" })
+  h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  on_input("hold")
+  said = {}
+  for tick = 1, 130 do
+    memory.now = tick / 4
+    for i = 2, 39 do on_message(h.members[i], "rh 409 " .. (i == 5 and 1150 or 1000) .. " -500 -180 100 100 " .. (i == 7 and 1 or 0) .. " 0 g" .. i .. " 90") end
+    decide(look(tick, 1, { x = 1000, y = -500, z = -180 }))
+  end
+  local line
+  for _, t in ipairs(said) do line = string.match(t, "ON HOLD, astray: (.*)") or line end
+  expect(line and string.find(line, h.members[5] .. " 150 yards off", 1, true) and string.find(line, h.members[7] .. " dead at", 1, true) and string.find(line, h.members[40] .. " not heard from", 1, true)
+         and not string.find(line, h.members[6], 1, true), "on hold the leader names the dead, the far and the silent", line)
 end
 
 -- Venoxis: a shooter in range and out of his reach stays and shoots.
