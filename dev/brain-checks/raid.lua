@@ -1406,6 +1406,15 @@ do
     decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -921, z = 430, units = { whelp } }))
   end
   expect(went == 0 and not done("attack"), "still drinking there, none goes up either", went)
+  -- But halfway up, their leader waiting for a body: what comes at them there is fought.
+  for tick = 91, 130 do
+    memory.now = tick / 4
+    on_message("maldan", "rs " .. (tick < 100 and "ready" or "fight") .. " 469 -7612 -897 433 whelp -7612 -897 433 -7612 -897 433 m1 none")
+    local whelp = foe(4, "0000000000000001", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z, whelp.distance = "whelp", -7625, -905, 436, 16
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7612, y = -897, z = 433, units = { whelp } }))
+  end
+  expect(went > 0 or done("attack"), "forty yards on, what comes is fought", went)
   rawset(wb, "approach", approach)
 end
 

@@ -2776,18 +2776,21 @@ function decide(obs)
   -- came, forty went up after others and brought six Hatchers down (20:38).
   local before = false
   for _, s in ipairs(obs.map == here.map and here.stops or {}) do
-    before = before or s.march and near(obs, s.march, 45) and not (memory.run and memory.run.down and memory.run.down[s.boss])
+    -- Only at the very place: forty yards on, waiting for one body, the raid let
+    -- the whole hall come at it and lifted no hand (21:53).
+    before = before or s.march and near(obs, s.march, 25) and not (memory.run and memory.run.down and memory.run.down[s.boss])
   end
   if leading then
     if not memory.begun or before and memory.phase == "ready" then memory.gathering = true
     elseif memory.phase ~= "fight" or not before then memory.gathering = nil end
   elseif word == "door" or before and word == "ready" then memory.gathering = true
-  elseif word ~= "fight" then memory.gathering = nil end
+  elseif word ~= "fight" or memory.gathering and not before and not near(obs, arrival(obs), 60) then memory.gathering = nil end
   raise.reach = memory.gathering and 25 or 45
+  if memory.gathering and word == "ready" and not before then memory.gathering = nil end
   if memory.gathering and obs.map == here.map and near(obs, arrival(obs), 60) then
     local at = arrival(obs)
     for i = #foes, 1, -1 do
-      if foes[i].distance > 8 and (foes[i].x - at.x) ^ 2 + (foes[i].y - at.y) ^ 2 > (before and 20 or 30) ^ 2 then table.remove(foes, i) end
+      if foes[i].distance > 8 and (foes[i].x - at.x) ^ 2 + (foes[i].y - at.y) ^ 2 > (before and 25 or 30) ^ 2 and foes[i].distance > 15 then table.remove(foes, i) end
     end
   end
   -- By the back door: near the bridge, everyone goes through, fight or not.
