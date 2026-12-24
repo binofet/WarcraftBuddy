@@ -2801,7 +2801,7 @@ end
 -- left out is put in: a boss, and those who are at us. Not those who sleep:
 -- shown forty of them below the ramp, we woke them (00:18).
 local function whole_sight(obs)
-  if not wb.foes or obs.map ~= here.map then return end
+  if not wb.foes or obs.map ~= here.map or memory.gathering then return end      -- gathering, only what is near is fought (00:50)
   local seen = {}
   memory.names = memory.names or {}
   for _, u in ipairs(obs.units) do
