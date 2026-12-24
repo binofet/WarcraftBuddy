@@ -15,6 +15,7 @@
 local M = {}
 
 local travel = include("world/travel")
+local supply = include("supply")
 
 M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party ("artisan purse N" sets another)
 -- What the purse must keep; a tool may take it below the floor.
@@ -50,7 +51,8 @@ M.WANTED = {
 -- Made on the way to something wanted: bolts from cloth, leather from scraps.
 local PARTS = { [2996] = 2963, [2997] = 2964, [2318] = 2881 }
 -- What a trainer teaches of the above, by skill line.
-local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757 }, [165] = { 2152, 2881 } }
+local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757, 2387, 12044, 2401, 3843 },
+  [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 } }
 
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
 -- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).
@@ -93,6 +95,10 @@ local function our_mount()
   end
   return best
 end
+
+-- What may be used up in making something else: not what is promised to a customer
+-- (four orders for Minor Healing were broken in an hour: brewed into Lesser, 24 Dec).
+local function to_use(have, item) return math.max((have[item] or 0) - supply.promised(item), 0) end
 
 function M.go(obs, s, place, within)
   local far = travel.distance(obs, place)
@@ -142,7 +148,7 @@ end
 function M.short(obs, s)
   local list, have = M.plan(obs, s)
   local left, short, blocked = {}, {}, {}
-  for item, n in pairs(have) do left[item] = n end
+  for item in pairs(have) do left[item] = to_use(have, item) end
   for _, p in ipairs(list) do
     for _, g in ipairs(p.recipe.reagents) do
       local need = p.missing * g.count
@@ -154,7 +160,7 @@ function M.short(obs, s)
     if p.missing > 0 then
       local lacks, most = {}, p.missing
       for _, g in ipairs(p.recipe.reagents) do
-        local can = math.floor((have[g.item] or 0) / g.count)
+        local can = math.floor(to_use(have, g.item) / g.count)
         if can < 1 then lacks[#lacks + 1] = g else most = math.min(most, can) end
       end
       if #lacks == 1 then blocked[lacks[1].item] = math.max(blocked[lacks[1].item] or 0, most * lacks[1].count) end
@@ -176,7 +182,7 @@ end
 -- ---------------------------------------------------------------- making it
 
 local function makeable(p, have)
-  for _, g in ipairs(p.recipe.reagents) do if (have[g.item] or 0) < g.count then return false end end
+  for _, g in ipairs(p.recipe.reagents) do if to_use(have, g.item) < g.count then return false end end
   return true
 end
 
@@ -267,11 +273,27 @@ local function plain(item)
   if not info then return false end
   return info.class == 2 and info.subclass ~= 14 and info.subclass ~= 20 or info.class == 4 and (info.subclass or 0) >= 1 and info.subclass <= 6
 end
-local function junk(obs)
-  for _, item in ipairs(M.holdings(obs)) do
-    if not item.worn and (item.sell_price or 0) > 0 and (item.quality == 0 or plain(item)) then return item end
-  end
+-- Trade goods of no use to our own crafts and of little worth (meat, stones, stray herbs): sold once
+-- the bags are nearly full. Mira stood idle with 181 things in the bags and nothing grey (24 Dec).
+local CHEAP = 250             -- copper a piece: dearer ones are kept, for the auction house
+local CRAFT_GOODS = { [5] = { 197 }, [6] = { 165 }, [7] = { 186, 164, 202 }, [9] = { 171, 182 }, [12] = { 333 } }     -- cloth, leather, metal, herbs, enchanting
+local function stray(item, uses)
+  local info = item.quality == 1 and (item.sell_price or 0) <= CHEAP and not uses[item.entry] and wb.item and wb.item(item.entry)
+  if not info or info.class ~= 7 then return false end
+  for _, line in ipairs(CRAFT_GOODS[info.subclass] or {}) do if skill_of(line) then return false end end
+  return true
 end
+-- The first thing to sell, and how many there are. all: stray goods too.
+local function junk(obs, all)
+  local uses, first, n = {}, nil, 0
+  local made = memory.artisan and memory.artisan.made or {}
+  if all then for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end end
+  for _, item in ipairs(M.holdings(obs)) do
+    if not item.worn and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses))) then first, n = first or item, n + 1 end
+  end
+  return first, n
+end
+local FULL, TRIP = 3, 4       -- free slots at which anything goes; else so many grey stacks are worth the way
 
 local function at_npc(p, kind, extra)
   local job = { kind = kind, at = { x = p.x, y = p.y, z = p.z }, entry = p.entry }
@@ -302,9 +324,11 @@ end
 
 -- The next errand, or nil. Room first, then tools, training and vials.
 local function choose(obs, s)
-  if obs.free_slots < 10 and junk(obs) and not waits(s, obs, "selling") then
-    local p = trader(obs, s, wb.services(VENDOR, 0, 8))
-    if p then return at_npc(p, "sell") end
+  if obs.free_slots < 10 and not waits(s, obs, "selling") then
+    local full = obs.free_slots <= FULL
+    local item, n = junk(obs, full)
+    local p = item and (full or n >= TRIP) and trader(obs, s, wb.services(VENDOR, 0, 8))
+    if p then return at_npc(p, "sell", { all = full }) end
   end
   if skill_of(186) and not waits(s, obs, "a mining pick") then
     if not M.has_pick(obs) and (obs.money or 0) >= M.floor(true) + 100 then
@@ -413,14 +437,14 @@ local function serve(obs, s, job, unit)
   end
   if job.kind == "sell" then
     if job.sold and obs.tick - job.sold < 2 then return true end
-    local item = junk(obs)
+    local item = junk(obs, job.all)
     if not item or item.guid == job.last then
       if item then
         job.again = (job.again or 0) + 1
         if job.again < 8 then return true end
         later(s, obs, "selling", 30, "the vendor would not take " .. tostring(item.name))
       end
-      wb.log(string.format("artisan: sold %d grey stacks, %d slots free", job.n or 0, obs.free_slots))
+      wb.log(string.format("artisan: sold %d stacks, %d slots free", job.n or 0, obs.free_slots))
       return false
     end
     job.last, job.sold, job.n, job.again = item.guid, obs.tick, (job.n or 0) + 1, 0

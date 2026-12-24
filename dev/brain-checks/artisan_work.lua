@@ -132,18 +132,20 @@ bag = {}
 for i = 1, 70 do bag[i] = { guid = "w" .. i, entry = 100000 + i, count = 1, quality = 1, sell_price = 50 } end
 bag[71] = { guid = "grey", entry = 7, count = 3, quality = 0, sell_price = 5 }
 for _ = 1, 21 do step({ free_slots = 5 }) end
+expect(not memory.artisan.job, "one grey stack is not worth the way while there is some room", memory.artisan.job and memory.artisan.job.kind)
+for _ = 1, 21 do step({ free_slots = 3 }) end
 expect(memory.artisan.job and memory.artisan.job.kind == "sell", "a grey past the sixty-fourth thing held is seen", memory.artisan.job and memory.artisan.job.kind)
-step({ free_slots = 5, units = { VENDOR } }) step({ free_slots = 5, units = { VENDOR } })
+step({ free_slots = 3, units = { VENDOR } }) step({ free_slots = 3, units = { VENDOR } })
 expect(#sold == 1 and sold[1] == "grey", "it is sold", sold[1])
 table.remove(bag, 71)
-for _ = 1, 12 do step({ free_slots = 5, units = { VENDOR } }) end
+for _ = 1, 12 do step({ free_slots = 3, units = { VENDOR } }) end
 expect(#sold == 1 and memory.artisan.job == nil, "and nothing that is not grey", #sold)
 -- A vendor the data has and the town has not: the next one, not an hour's wait.
 bag = { { guid = "grey2", entry = 7, count = 3, quality = 0, sell_price = 5 } }
 memory.artisan.later, memory.artisan.job, memory.travel = {}, nil, nil
 local services = wb.services
 wb.services = function(flag) return flag == 0x40 and {} or { { entry = 13, x = 2, y = 0, z = 0 }, { entry = 12, x = 40, y = 0, z = 0 } } end
-for _ = 1, 45 do step({ free_slots = 5 }) end
+for _ = 1, 45 do step({ free_slots = 3 }) end
 expect(memory.artisan.job and memory.artisan.job.entry == 12, "nobody at the first vendor: off to the second", memory.artisan.job and memory.artisan.job.entry)
 wb.services, memory.artisan.job, memory.artisan.later = services, nil, {}
 
@@ -236,7 +238,44 @@ do
   bag[#bag + 1] = { guid = "white", entry = 11, quality = 1, sell_price = 5, count = 1, inventory_type = 7 }
   for t = 1, 30 do work.town(look(95100 + t), s) end
   expect(s.job and s.job.kind == "sell", "a white piece in the bags is", s.job and s.job.kind)
-  wb.item, bag = item, was
+  local before = memory.artisan
+  memory.artisan, s.job, s.later = { made = { [11] = 1 } }, nil, {}
+  for t = 1, 30 do work.town(look(95200 + t), s) end
+  expect(not s.job, "but not one we made to sell", s.job and s.job.kind)
+  -- Trade goods without a use to us, once the bags are nearly full: meat goes; cloth stays with a tailor, a reagent with who uses it, a dear thing with anybody.
+  memory.artisan = before
+  local cooking = recipes
+  recipes = { { spell = 1, makes = 900, reagents = { { item = 21, count = 1 } } } }
+  skills = { { id = 197, value = 150, max = 150 } }
+  KIND = { [20] = { class = 7, subclass = 5 }, [21] = { class = 7, subclass = 8 }, [22] = { class = 7, subclass = 10 }, [23] = { class = 7, subclass = 8 } }
+  bag = { { guid = "cloth", entry = 20, quality = 1, sell_price = 5, count = 1 }, { guid = "reagent", entry = 21, quality = 1, sell_price = 5, count = 1 }, { guid = "dear", entry = 22, quality = 1, sell_price = 400, count = 1 } }
+  s.job, s.later = nil, { ["recipes of Tailoring"] = 1e9, Tailoring = 1e9 }
+  for t = 1, 30 do work.town(look(95300 + t), s) end
+  expect(not (s.job and s.job.kind == "sell"), "cloth of a tailor, a reagent and a dear thing are kept", s.job and s.job.kind)
+  bag[#bag + 1], s.job = { guid = "meat", entry = 23, quality = 1, sell_price = 5, count = 1 }, nil
+  local roomy = look(95400) roomy.free_slots = 9
+  for _ = 1, 5 do work.town(roomy, s) end
+  expect(not (s.job and s.job.kind == "sell"), "meat is kept while there is room", s.job and s.job.kind)
+  for t = 1, 30 do work.town(look(95410 + t), s) end
+  expect(s.job and s.job.kind == "sell" and s.job.all, "and sold when there is none", s.job and s.job.kind)
+  wb.item, bag, recipes, skills = item, was, cooking, {}
+end
+
+-- What a customer was promised is not brewed into something better.
+do
+  local work = include("artisan_work")
+  local r0, b0, m0 = recipes, bag, memory.supply
+  recipes = { { spell = 2337, name = "Lesser Healing Potion", makes = 858, reagents = { { item = 118, count = 1 }, { item = 2450, count = 1 } } } }
+  bag = { { guid = "h", entry = 2450, count = 9 }, { guid = "p", entry = 118, count = 3 } }
+  memory.supply = { jobs = { { to = "x", entry = 118, count = 3, price = 60, at = 0 } } }
+  local s = { made = { [118] = 3 }, failed = {}, later = {}, stat = {} }
+  local function look(t) return { tick = t, time = t / 4, money = 0, free_slots = 9, x = 0, y = 0, z = 0, map = 0, units = {} } end
+  work.craft(look(97000), s)
+  expect(not s.brew, "three promised, three held: not used up", s.brew)
+  memory.supply.jobs[1].count = 2
+  work.craft(look(97100), s)
+  expect(s.brew ~= nil, "one to spare: brewed", s.brew)
+  recipes, bag, memory.supply = r0, b0, m0
 end
 
 if bad > 0 then error(bad .. " wrong") end
