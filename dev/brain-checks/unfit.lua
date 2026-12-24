@@ -135,7 +135,7 @@ do
     decide(o)
     if has("set aside") then break end
   end
-  expect(has("stall at -230.0 1570.0 77.0 map 0: goal to the smith at 900.0 900.0") and has("partial path, 2 points, 42 yards, ends -260.0 1600.0 80.0") and
+  expect(has("stall at -230.0 1570.0 77.0 map 0: goal ") and has("partial path, 2 points, 42 yards, ends -260.0 1600.0 80.0") and
          has("the smith at 900 900 set aside: another sought") and type(memory.shop_bad) == "table" and #memory.shop_bad == 1,
          "the first stall on the way to a smith: said where and how far the path goes; that smith set aside", table.concat(said, " | "))
 end
@@ -162,6 +162,54 @@ do
   end
   local after = type(memory.shop) == "table" and memory.shop.after
   expect(after and after.x == 4000, "no arrows by the smith: the seller 1000 yards off in town is a stop", tostring(after and after.x) .. " | " .. table.concat(said, " | "))
+end
+-- 3g. A walk outside to the door, stalled high above it (dga 09:22-09:34,
+--     above Gnomeregan's door): the stall line names the door as its goal.
+do
+  base("Ragdan", { items = function() return {} end, move_to = function() return true end,
+                   path = function() return { points = { { 0, 0, 0 } }, length = 0, partial = true } end })
+  on_input("instance sfk")
+  memory.run = { n = 3, at = 0, last_fight = 0, pulls = 20, kills = 30, down = {} }
+  memory.stop, memory.phase = 1, "walk"
+  for tick = 1, 400 do
+    local o = obs_of(90000 + tick, "0000000000000156", 1, { map = 0, x = -230, y = 1600, z = 217, in_combat = false, moving = false })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = -232, y = 1600, z = 217, health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, level = 27, dead = false }
+    end
+    decide(o)
+    if has("stall at") then break end
+  end
+  expect(has("stall at") and not has("no goal known"), "a walk to the door stalled high above it: the stall line names its goal", table.concat(said, " | "))
+end
+-- 3h. Shopping given up by a door, then in a town far off: asked again
+--     (dga 09:15, Ironforge left unmended). Near where it was given up, or
+--     an old-shape memory with no place: not.
+do
+  local function town(quit, x)
+    base("Ragdan", { items = function() return {} end, move_to = function() return true end,
+                     services = function() return { { entry = 6028, x = x + 30, y = 1000, z = 10 } } end,
+                     sellers = function() return {} end })
+    on_input("instance sfk")
+    memory.run = { n = 3, at = 0, last_fight = 0, pulls = 20, kills = 30, down = {} }
+    memory.stop, memory.phase, memory.resupply = 2, "walk", true
+    memory.shop, memory.shop_quit = false, quit
+    for tick = 1, 40 do
+      local o = obs_of(95000 + tick, "0000000000000156", 1, { map = 0, x = x, y = 1000, z = 10, in_combat = false, moving = false, level = 27 })
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                       x = x + 2, y = 1000, z = 10, health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, level = 27, dead = false }
+        memory.now = o.time
+        if tick % 8 == 1 then on_message(n, string.format("hi 0 dps 0 0 0 1 %d 0 %s 0 5000 -", n == "Ragsyn" and 1 or 0, n == "Ragsyn" and "a" or "-")) end
+      end
+      decide(o)
+      if type(memory.shop) == "table" then break end
+    end
+    return type(memory.shop) == "table"
+  end
+  expect(town({ map = 0, x = 0, y = 1000 }, 3000), "shopping given up 3000 yards off: asked again in the town here", table.concat(said, " | "))
+  expect(not town({ map = 0, x = 2900, y = 1000 }, 3000), "shopping given up 100 yards off: not asked again", table.concat(said, " | "))
+  expect(not town(nil, 3000), "given up with no place kept (old shape): not asked again", table.concat(said, " | "))
 end
 -- 4. All fit: neither.
 scene(8, "-", 60)

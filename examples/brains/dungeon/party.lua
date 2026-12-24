@@ -350,6 +350,10 @@ end
 
 local function go(obs, place, why)
   note_flip(obs, place, why)
+  -- The last order anywhere, for the stall line (note_flip keeps only those
+  -- inside; dga 09:22, a minute's stalls above Gnomeregan's door said "no
+  -- goal known").
+  memory.go_any = { x = place.x, y = place.y, z = place.z, why = why or "?" }
   if obs.moving and memory.going == place.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, place.x
@@ -3660,6 +3664,14 @@ end
 local function shopping(obs)
   if memory.run.at and not memory.run.done and not memory.resupply then return nil end   -- wiped, and on the way back in
   if memory.shop then return memory.shop end
+  -- Shopping given up there is not given up here: once on another map or
+  -- 500 yards off, asked again (dga 2026-12-24 09:15: given up by
+  -- Gnomeregan's door, then placed in Ironforge, and left it unmended).
+  local q = memory.shop_quit
+  if memory.shop == false and type(q) == "table" and type(q.x) == "number" and
+     (q.map ~= obs.map or (q.x - obs.x) ^ 2 + (q.y - obs.y) ^ 2 > 250000) then
+    memory.shop, memory.shop_quit = nil, nil
+  end
   if memory.shop == false or memory.reset or memory.phase == "leave" or not wb.services or #obs.party == 0 or form(obs) then return nil end
   local need = camp.needs(obs) or camp.thirsty(obs)
   local kinds = camp.short_kinds(obs)
@@ -3733,7 +3745,7 @@ end
 -- Where a walk stalled, for whoever looks into the walking map: our spot,
 -- the goal, whether we moved, and how far the path reaches (Thrall).
 local function stall_detail(obs)
-  local g = memory.go_last
+  local g = obs.map ~= here.map and memory.go_any or memory.go_last
   if type(g) ~= "table" or type(g.x) ~= "number" then
     say(obs, string.format("stall at %.1f %.1f %.1f map %d: no goal known; moving=%s", obs.x, obs.y, obs.z, obs.map, tostring(obs.moving)))
     return
@@ -3791,6 +3803,7 @@ local function stalled(obs)
     elseif obs.map ~= here.map and memory.shop then
       say(obs, "giving up the shopping" .. (memory.resupply and ": the supply trip with it, back in as we are" or ""))
       memory.shop = false
+      memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
       -- The trip ends with it: else it sends us out again from inside, and
       -- outside there is nothing left to shop (dga 09:08-09:10, in and out
       -- of the Gnomeregan door every 20 s, the tank's piece still broken).
@@ -3848,6 +3861,7 @@ local function no_progress(obs)
     elseif obs.map ~= here.map and memory.shop then
       say(obs, "giving up the shopping" .. (memory.resupply and ": the supply trip with it, back in as we are" or ""))
       memory.shop = false
+      memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
       -- The trip ends with it: else it sends us out again from inside, and
       -- outside there is nothing left to shop (dga 09:08-09:10, in and out
       -- of the Gnomeregan door every 20 s, the tank's piece still broken).
