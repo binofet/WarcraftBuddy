@@ -285,6 +285,19 @@ end
 M.recover = recover   -- for dev/brain-checks/revive.lua
 
 -- Three deaths in ten minutes: this is no place for us. The hearthstone, once an hour.
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function escape(obs)
   local s = store()
@@ -332,7 +345,7 @@ local function escape(obs)
     wb.stop()
     return true
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
       wb.log("taking the hearthstone home")
       s.leaving, s.hearth_at, s.fallen, s.falls, s.stay = obs.tick, obs.tick, s.falls, nil, nil
@@ -461,7 +474,7 @@ local function loot(obs)
   -- obs.free_slots counts a quiver's slots too: a loot that ends with nothing
   -- taken and something left says the bags are full, until something is gone.
   local packed = 0                       -- The backpack itself, slots 23 to 38.
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.bag == 255 and item.slot >= 23 and item.slot <= 38 then packed = packed + 1 end
   end
   if last and last.stage == "done" and (last.left or 0) > 0 and (last.taken or 0) == 0 and last.id ~= s.full_id and

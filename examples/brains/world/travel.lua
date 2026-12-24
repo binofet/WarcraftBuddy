@@ -201,6 +201,19 @@ end
 -- far apart: Elnfay walked in place in southern Westfall for forty minutes).
 -- The hearthstone is the way out. True while it is being cast.
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local function trapped(obs, s)
   local t = s.trap
   if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
@@ -220,7 +233,7 @@ function M.home(obs, why)
     local map, x, y = wb.home()
     if map == obs.map and x and flat(x, y, obs.x, obs.y) < 500 then return false end
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
       wb.log(why .. ": the hearthstone")
       wb.stop()

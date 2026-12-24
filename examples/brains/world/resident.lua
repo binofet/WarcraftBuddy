@@ -419,11 +419,24 @@ local function sickness_left(obs)
   return 0
 end
 
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 -- The hearthstone home, once, bound there and the stone ready.
 local function hearth(obs, c, inn, why)
   local s = store()
   if c.hearth_done or not (s.bound or at_home(inn)) or (wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 0) > 0) then return false end
-  for _, item in ipairs(obs.items or {}) do
+  for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
       if obs.moving then wb.stop() end
       wb.log("resident: sick, " .. string.format(why, apart(obs, inn)) .. ": the hearthstone")

@@ -158,6 +158,23 @@ local hearthed = 0
 for _, g in ipairs(uses) do if g == stone.guid then hearthed = hearthed + 1 end end
 expect(hearthed == 1, "no way on foot: the hearthstone, once", hearthed)
 memory.resident.sick = nil
+-- The stone past obs.items' 64 (24 Dec): found in wb.items(), all we hold.
+do
+  inc.travel.to = function() return "stuck" end
+  rawset(wb, "items", function() return { stone } end)
+  uses = {}
+  for tick = 406, 411 do
+    local o = at(tick, INN.x + 900, INN.y + 300)
+    o.auras, o.items = SICK, {}
+    decide(o)
+  end
+  rawset(wb, "items", nil)
+  inc.travel.to = real_to
+  local n = 0
+  for _, g in ipairs(uses) do if g == stone.guid then n = n + 1 end end
+  expect(n == 1, "a hearthstone held past obs.items' 64: still found", n)
+  memory.resident.sick = nil
+end
 
 -- Sick 1,500 yd from the inn, no hearthstone: no walk through the wilds; life.lua sits it out.
 memory.resident.bound, memory.resident.home_done = true, true   -- Bound and home long since: only the sickness is in question.
