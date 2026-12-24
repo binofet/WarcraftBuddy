@@ -1596,6 +1596,30 @@ do
   expect(c and c[2] == "g1", "the hurt are mended though we count as fighting", c and c[2])
 end
 
+-- Out of sight of him, a hunter walks up, and no nearer than 21 yards.
+do
+  local function up(yards, presses)
+    follower("Malsyn", 3, { "Arcane Shot" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malsyn" } }
+    for tick = 1, 60 do
+      if tick == 40 then did = {} end
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      local him = foe(yards, "g1", 900000, 12017)
+      him.guid, him.x, him.y, him.z, him.distance = "him", -7580, -1066 + yards, 449, yards
+      decide(look(tick, 3, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him }, presses = presses }))
+    end
+    return done("approach")
+  end
+  local a = up(27, { { stage = "failed", reason = 47, age = 0.2, spell = 1 } })
+  expect(a and a[1] == "him" and a[2] < 22 and a[2] >= 20.5, "a hunter who does not see him walks up", a and a[2])
+  a = up(33.5, {})
+  expect(a and a[1] == "him" and a[2] > 26, "and one at the end of its reach", a and a[2])
+  up(25, {})
+  expect(not memory.blind, "one who sees him stays")
+end
+
 -- The seventh tank keeps the whelps off the casters, 27 yards from him; and goes up when three before it are dead.
 do
   local function at(dead)

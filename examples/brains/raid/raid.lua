@@ -618,8 +618,10 @@ local function hold(obs, foes, holds, tanks)
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
       if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
-        if not near(obs, spot, (stop.from or stop.before) and 6 or 12) then memory.back = true end
-        if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
+        -- Six yards were too many: he stood at the far side of it, and half of
+        -- those who shoot had him out of reach or behind the wall (02:59).
+        if not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
+        if memory.back and near(obs, spot, stop.before and 1.8 or 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
       if not tank.raid(obs, boss) then combat.fight(obs, boss) end
@@ -1797,6 +1799,26 @@ local function fight(obs, foes, orders)
   end
   if s and s.rooted and (MELEE[obs.class] or role == "tank") and go_up(obs, target, s) then return true end
   if memory.going then stand(obs) end
+  -- He is out of our sight, or at the end of our reach: up until we have him, but no nearer than his Blast Wave goes.
+  if lone and stop.before and target.guid == lone.guid and role == "damage" and not MELEE[obs.class] then
+    local b = memory.blind
+    if b and (obs.tick < b.at or obs.tick - b.at > 24) then b, memory.blind = nil, nil end
+    if not b then
+      for _, p in ipairs(obs.presses or {}) do
+        if p.stage == "failed" and (p.reason == 47 or p.reason == 97) and (p.age or 9) < 1 then b = { at = obs.tick, to = math.max(21.5, target.distance - 6) } end
+      end
+      if not b and target.distance > 31 then b = { at = obs.tick, to = 28 } end
+      memory.blind = b
+    end
+    if b then
+      if target.distance > b.to then
+        if not obs.moving then wb.approach(target.guid, b.to - 0.5) end
+        return true
+      end
+      memory.blind = nil
+      if obs.moving then wb.stop() end
+    end
+  end
   -- From the band he is in reach: the class files would walk in first.
   if lone and stop.wide and target.guid == lone.guid and memory.edge and target.distance > 20 and target.distance < memory.edge + 1.8 then target.distance = 21 end
   combat.fight(obs, target)
