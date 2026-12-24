@@ -2809,4 +2809,27 @@ do
   for tick = 60, 70 do scene("Vendan", 1, 2, "0000000000000001", false, tick, tick) end
   expect(memory.cloud == nil, "and that is over with the poison")
 end
+-- "boss home": told by the dead leader once he is whole, out of the fight and still.
+start("Maldan", 1, { "Defensive Stance" })
+on_input("raid first")
+do
+  local him = foe(1, nil, 213000, 14507)
+  him.name = "High Priest Venoxis"
+  local function scene(from, to, fight, health, step)
+    for tick = from, to do
+      memory.now = tick / 4
+      him.in_combat, him.health, him.x = fight, health, him.x + (step or 0)
+      decide(look(tick, 1, { map = 309, dead = true, health = 0, units = { him } }))
+    end
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "boss home: High Priest Venoxis", 1, true) then n = n + 1 end end
+    return n
+  end
+  expect(scene(1, 20, false, 213000) == 0, "no word of a boss nobody fought")
+  expect(scene(21, 40, true, 80000) == 0, "none while he fights")
+  expect(scene(41, 60, false, 80000) == 0, "none while he is hurt")
+  expect(scene(61, 80, false, 213000, 2) == 0, "none while he walks")
+  expect(scene(81, 100, false, 213000) == 1, "home: told", scene(101, 101, false, 213000))
+  expect(scene(102, 200, false, 213000) == 1, "and once")
+end
 if bad > 0 then error("failed: " .. bad) end
