@@ -63,6 +63,7 @@ create table if not exists chars(name text primary key, grp text, side text, rac
 create table if not exists rate(ts int, grp text, damage int, healing int, n int, primary key(ts, grp));
 create table if not exists econ(ts real, who text, grp text, kind text, item text, qty int, copper int, wait int, other text);
 create index if not exists econ_ts on econ(ts);
+create table if not exists offer(ts int primary key, sellers int, items int, stock int, low int, high int);
 create table if not exists notable(ts real, who text, kind text, text text);
 create table if not exists bgm(scene text, first int, last int, map int, players int, lvl_min int, lvl_max int, damage int, healing int,
   deaths int, objectives int, winner text, byclass text, primary key(scene, first));
@@ -387,7 +388,7 @@ class Collector:
             g = party.get(r['character'])
             if g: a = grp_rate[g]; a[0] += r.get('damage_done', 0); a[1] += r.get('healing_done', 0); a[2] += 1
         for g, a in grp_rate.items(): self.db.execute('insert or replace into rate values(?,?,?,?,?)', (now, g, a[0], a[1], a[2]))
-        self.battlegrounds(rows, now)
+        self.battlegrounds(rows, now); self.boards(now)
         j = {'levels': levels, 'classes': classes, 'races': races, 'kinds': kinds, 'sides': sides, 'srv_cpu': srv[0], 'srv_mem_mb': srv[1],
              'maps': dict(sorted(maps.items(), key=lambda x: -x[1])[:24])}
         self.db.execute('insert or replace into samples values(?,?,?,?,?,?,?,?,?,?)',
@@ -433,6 +434,17 @@ class Collector:
             winner = wins.most_common(1)[0][0] if wins else None
             self.db.execute('insert or replace into bgm values(?,?,?,?,?,?,?,?,?,?,?,?,?)', (sc, st['first'], st['last'], st['map'], len(st['names']), st['lv'][0],
                             st['lv'][1], st['dmg'], st['heal'], st['deaths'], st['obj'], winner, json.dumps(st['cls'])))
+
+    def boards(self, now):
+        """What the sellers' boards offer at this moment: boards, kinds of goods, pieces in stock, lowest and highest price."""
+        n = 0; items = set(); stock = 0; prices = []
+        for path in glob.glob(os.path.expanduser('~/.local/state/wb/kept/board-sellers/*.pub')):
+            try: text = open(path).read()
+            except OSError: continue
+            goods = re.findall(r'\["entry"\]=(\d+),\["price"\]=(\d+),\["stock"\]=(\d+)', text)
+            if goods: n += 1
+            for e, p, k in goods: items.add(e); stock += int(k); prices.append(int(p))
+        self.db.execute('insert or replace into offer values(?,?,?,?,?,?)', (now, n, len(items), stock, min(prices) if prices else None, max(prices) if prices else None))
 
     def rebuild(self):
         """Forget everything read from the logs and read them again from the start. The minute samples are kept."""
@@ -619,6 +631,38 @@ class Collector:
             elif kind == 'look': n['looks'] += 1; n['no_seller'] += qty == 0
             elif kind == 'hour': h['purse'][who] = copper
             else: n[kind] += 1
+        side = {n.lower(): (sd, cl) for n, sd, cl in q('select name, side, class from chars')}
+        sellers = {}; makers = {}; price = collections.defaultdict(list)
+        for ts, who, kind, item, qty, copper, other in q("select ts, who, kind, item, qty, copper, other from econ where kind in ('got','made') order by ts"):
+            if kind == 'made':
+                m = makers.setdefault(who.lower(), {'name': self.nm(who), 'side': side.get(who.lower(), ('', ''))[0], 'made': 0, 'items': collections.Counter(), 'first': int(ts)})
+                m['made'] += qty; m['items'][item] += qty; continue
+            sl = sellers.setdefault(other.lower(), {'name': self.nm(other), 'side': side.get(other.lower(), ('', ''))[0], 'class': side.get(other.lower(), ('', ''))[1],
+                                                    'sold': 0, 'lots': 0, 'copper': 0, 'items': collections.Counter(), 'first': int(ts)})
+            sl['sold'] += qty; sl['lots'] += 1; sl['copper'] += copper; sl['items'][item] += qty; sl['last'] = int(ts)
+            if qty: price[item].append((int(ts), round(copper / qty, 1), qty))
+            hours[int(ts // 3600) * 3600]['n']['sold_' + (sl['side'] or 'unknown')] += qty
+        merged = {}                                   # the owner's companions are one row
+        for v in list(sellers.values()):
+            m = merged.setdefault(v['name'], v)
+            if m is not v:
+                for k in ('sold', 'lots', 'copper'): m[k] += v[k]
+                m['items'] += v['items']; m['first'] = min(m['first'], v['first']); m['last'] = max(m['last'], v['last'])
+        for v in merged.values():
+            v['items'] = v['items'].most_common(6)
+            if v['name'].lower() in self.companions or v['name'] == "Owner's companion": v['class'] = ''
+        mk = {}
+        for v in makers.values():
+            m = mk.setdefault(v['name'], v)
+            if m is not v: m['made'] += v['made']; m['items'] += v['items']; m['first'] = min(m['first'], v['first'])
+        for v in mk.values(): v['items'] = v['items'].most_common(6)
+        prices = []
+        for item, pts in sorted(price.items(), key=lambda kv: -sum(p[2] for p in kv[1])):
+            u = sorted(p[1] for p in pts)
+            prices.append({'item': item, 'lots': len(pts), 'pieces': sum(p[2] for p in pts), 'low': u[0], 'median': u[len(u) // 2], 'high': u[-1], 'points': [[p[0], p[1]] for p in pts][-400:]})
+        try: notes = json.load(open(HERE + 'stats_site/economy_notes.json'))
+        except (OSError, ValueError): notes = {}
+        offer = [list(r) for r in q('select ts, sellers, items, stock, low, high from offer order by ts')]
         econ = []
         for t in sorted(hours):
             h = hours[t]; n = h['n']; w = sorted(h['waits']); pu = sorted(h['purse'].values())
@@ -626,9 +670,12 @@ class Collector:
                          'refused': n['no'], 'never_came': n['lost'], 'posted': n['posted'], 'wait_median': round((w[(len(w) - 1) // 2] + w[len(w) // 2]) / 2) if w else None, 'wait_max': w[-1] if w else None,
                          'buyers': len(h['buyers']), 'sellers': len(h['sellers']), 'looks': n['looks'], 'no_seller': n['no_seller'], 'gathered': sum(h['gathered'].values()),
                          'purse_median': round((pu[(len(pu) - 1) // 2] + pu[len(pu) // 2]) / 2) if pu else None, 'artisans': len(pu), 'top_made': h['made'].most_common(5), 'top_sold': h['sold'].most_common(5),
-                         'top_gathered': h['gathered'].most_common(5), 'top_sellers': h['sellers'].most_common(5)})
+                         'top_gathered': h['gathered'].most_common(5), 'top_sellers': h['sellers'].most_common(5),
+                         'sold_alliance': n['sold_alliance'], 'sold_horde': n['sold_horde']})
         tot = lambda kind: [list(r) for r in q('select item, sum(qty) from econ where kind=? group by item order by 2 desc limit 15', (kind,))]
-        self.put('economy.json', {'hours': econ[:-1] if econ and econ[-1]['t'] + 3600 > now else econ, 'made': tot('made'), 'gathered': tot('node'),
+        self.put('economy.json', {'sellers': sorted(merged.values(), key=lambda v: -v['sold']), 'makers': sorted(mk.values(), key=lambda v: -v['made']),
+                                  'prices': prices[:20], 'notes': notes, 'offer': offer, 'now_hour': econ[-1] if econ and econ[-1]['t'] + 3600 > now else None,
+                                  'hours': econ[:-1] if econ and econ[-1]['t'] + 3600 > now else econ, 'made': tot('made'), 'gathered': tot('node'),
                                   'sold': [list(r) for r in q("select item, sum(qty) from econ where kind in ('got','won') group by item order by 2 desc limit 15")]})
         # world and people
         killers = [list(r) for r in q("select killer, count(*), round(avg(level),1) from deaths where killer<>'' group by killer order by 2 desc limit 40")]
