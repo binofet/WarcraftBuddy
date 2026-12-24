@@ -2796,7 +2796,8 @@ end
 -- We are shown the nearest twenty-four, our own forty and their pets among
 -- them: with a dozen whelps about, a boss 32 yards off was shown to hardly
 -- anyone, and lost a hundredth in eighty seconds (23:05). Every enemy that is
--- left out is put in.
+-- left out is put in: a boss, and those who are at us. Not those who sleep:
+-- shown forty of them below the ramp, we woke them (00:18).
 local function whole_sight(obs)
   if not wb.foes or obs.map ~= here.map then return end
   local seen = {}
@@ -2807,7 +2808,7 @@ local function whole_sight(obs)
   end
   local n = 0
   for _, u in ipairs(wb.foes(60) or {}) do
-    if not seen[u.guid] and not u.is_player and not u.dead and u.hostile and (u.entry or 0) ~= 0 then
+    if not seen[u.guid] and not u.is_player and not u.dead and u.hostile and (u.entry or 0) ~= 0 and (is_boss(u.entry) or u.on_group and u.in_combat) then
       u.name = memory.names[u.entry]
       u.moving, u.unit_flags, u.npc_flags, u.dynamic_flags, u.power, u.max_power = false, 0, 0, 0, 0, 0
       u.targeting_me = u.target == obs.guid
