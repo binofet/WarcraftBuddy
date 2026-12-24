@@ -44,6 +44,17 @@ local function lifted(map, x, y)
   end
   return false
 end
+-- The spell a teach spell grants, where its name differs (hand table: the
+-- data has the quest's teaching spell, not what it leaves in the book). On
+-- hw both warriors knew Defensive Stance (71) from the trainer while 8121,
+-- "Path of Defense", was looked for: a trip to Sorek for nothing.
+M.GIVES = {
+  [8121] = { 71 },     -- Path of Defense: Defensive Stance
+  [5300] = { 5149 },   -- Beast Training
+  [11520] = { 697 },   -- Teach Summon Voidwalker
+  [11519] = { 712 },   -- Teach Summon Succubus
+  [1373] = { 691 },    -- Teach Summon Felhunter
+}
 local FAR = 6000          -- yd on our own map; further, or on another map: not walked
 local WAIT = 120          -- ticks at the giver for its offer
 local LONG = 9600         -- forty minutes on the way: given up
@@ -75,6 +86,9 @@ end
 local function knows(obs, s, teach)
   local book = known(obs, s)
   if book.ids[teach] then return true end
+  for _, id in ipairs(M.GIVES[teach] or {}) do
+    if book.ids[id] then return true end
+  end
   local sp = wb.spell and wb.spell(teach)
   return sp ~= nil and sp.name ~= nil and book.names[sp.name] == true
 end
