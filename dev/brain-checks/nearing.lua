@@ -245,7 +245,24 @@ do
   expect((gave ~= nil or has("giving up Razorclaw")) and select(2, table.concat(said, "|"):gsub("no way on foot to Razorclaw", "")) == 2, "two swims and still no nearer: given up", table.concat(said, " | "))
   base = real_base
 end
+-- 3h. The water read only a little under the line's height (dgh BFD 10:09,
+--     no water found, Sarevess given up): found a yard and a half lower, swum.
+do
+  local swam
+  local water = function(x, y, z) if y > 2238 and y < 2252 and z < 76.5 then return 6, z + 3, z - 3 end end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.swim_to = function(x, y, z) swam = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(200, function() return -202.6, 2233, 25, false end)
+  expect(not gave and swam and has("across the water"), "water just under the line: found lower, swum", table.concat(said, " | "))
+  base = real_base
+end
 -- 3g. No water on the way: given up after thirty seconds, as before.
+
 gave = walk(200, function() return -202.6, 2233, 25, false end)
 expect(gave and not has("across the water"), "no water on the way: given up as before", table.concat(said, " | "))
 
