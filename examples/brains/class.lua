@@ -1213,16 +1213,29 @@ local function crowded(u, yards)
   return false
 end
 
--- A beast this hunter may tame: its kind allows it, it is no higher than we
--- are, not elite, and alone. The highest such level, then the nearest.
+-- A beast this hunter may tame: its kind allows it, no higher than we are
+-- and no more than five below, not elite, alone, within some 150 yards and
+-- reachable on foot. The highest such level, then the nearest (Thrall,
+-- 2026-12-24 11:58: Ragsyn, level 27, petless all day with Tame Beast
+-- known; 24 such hunters online). One the way to which is not whole is
+-- left alone; nil while the way is still being planned.
 local function wild_beast()
   local best
   local skip = memory.tame_skip or {}
   for _, u in ipairs(obs.units) do
-    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.distance < 60 and not skip[u.guid]
-       and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
+    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.level >= obs.level - 5 and u.distance < 150 and
+       not skip[u.guid] and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
       local kind = wb.creature(u.entry)
       if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
+    end
+  end
+  if best and best.distance > 24 and rawget(wb, "path") and type(best.x) == "number" then
+    local way, why = wb.path(best.x, best.y, best.z)
+    if way == nil and why == "planning" then return nil end
+    if type(way) ~= "table" or way.partial or (type(way.length) == "number" and way.length > 2 * best.distance + 20) then
+      memory.tame_skip = skip
+      skip[best.guid] = true
+      return nil
     end
   end
   return best
@@ -1333,7 +1346,12 @@ local function pet_up()
   end
   if obs.class ~= 3 or not c.known("Call Pet") then return false end
   if pet then
-    memory.petless, memory.pet_fails, memory.no_call = nil, 0, nil
+    memory.petless, memory.pet_fails, memory.no_call, memory.no_pet, memory.no_pet84 = nil, 0, nil, nil, nil
+    -- A pet newly out (a tame, a call): on defensive, as in a fight.
+    if memory.pet_mode ~= pet and rawget(wb, "pet_mode") then
+      wb.pet_mode("defensive")
+      memory.pet_mode = pet
+    end
     for _, u in ipairs(obs.units) do
       if u.guid == pet and u.dead and not lately("revived", 120) then return press("Revive Pet", nil, "revived") end
     end
@@ -1355,16 +1373,26 @@ local function pet_up()
       memory.tame_skip[memory.taming.guid] = true
       memory.taming = nil
     end
-    if memory.pet_fails >= 6 then
+    -- The server says there is no pet at all (84, SPELL_FAILED_NO_PET):
+    -- calling and reviving are over until a tame takes; straight to taming,
+    -- no rest (Thrall, 2026-12-24 11:58: Ragsyn pressed six refused calls
+    -- and rested ten minutes 106 times in a day).
+    if last.reason == 84 and f.name ~= "Tame Beast" then memory.no_pet84 = (memory.no_pet84 or 0) + 1 end
+    if (memory.no_pet84 or 0) >= 6 and not memory.no_pet then
+      memory.no_pet, memory.no_call, memory.pet_fails = true, true, 0
+      wb.log("pet: six refusals for no pet (reason 84): there is none; taming one, no more calling")
+    elseif memory.pet_fails >= 6 and not memory.no_pet then
       memory.pet_rest, memory.pet_fails = obs.tick, 0
       wb.log("pet: six refusals in a row (last reason " .. tostring(last.reason) .. "), resting the errand ten minutes")
     end
   end
-  if pet_resting() then return false end
-  if not memory.no_call and not lately("called", 120) and press("Call Pet", nil, "called") then return true end
-  if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
+  if pet_resting() and not memory.no_pet then return false end
+  if not memory.no_pet then
+    if not memory.no_call and not lately("called", 120) and press("Call Pet", nil, "called") then return true end
+    if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
+  end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
-  if obs.tick - memory.petless < 60 or not c.known("Tame Beast") then return false end
+  if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
   local taming = memory.taming
   if taming and obs.tick - taming.tick > 120 then   -- that one did not take
     memory.tame_skip = memory.tame_skip or {}
@@ -1452,7 +1480,7 @@ function M.pet_errand(o)
     if not is_mounted() then feed_pet(wb.pet()) end   -- a moment's press: nothing to hold the policy for
     return false
   end
-  if not c.known("Tame Beast") or pet_resting() then return false end
+  if not c.known("Tame Beast") or (pet_resting() and not memory.no_pet) then return false end
   -- Asked again after a pause (a match was played in between): a fresh window,
   -- or the time spent in the match uses the whole hold up.
   if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end

@@ -4344,6 +4344,27 @@ local function lead(obs, foes)
         say(obs, "going in with " .. table.concat(dry, ", ") .. " dry: no water to be had")
       end
     end
+    -- A hunter of ours taming a pet near the door: waited for, five minutes
+    -- at most a run (Thrall, 2026-12-24 11:58).
+    if not why then
+      local tamer
+      for peer, h in pairs(memory.heard) do
+        if type(h) == "table" and h.taming and type(h.time) == "number" and (memory.now or 0) - h.time < 15 then tamer = peer end
+      end
+      local tw = memory.tame_wait
+      if tamer then
+        if type(tw) ~= "table" or tw.run ~= (memory.run.n or 0) or type(tw.since) ~= "number" or obs.tick < tw.since then
+          tw = { run = memory.run.n or 0, since = obs.tick }
+          memory.tame_wait = tw
+          say(obs, tamer .. " has no pet: waiting by the door while they tame one, five minutes at most")
+        end
+        if obs.tick - tw.since < 1200 then why = tamer .. " taming a pet"
+        elseif not tw.said then
+          tw.said = true
+          say(obs, tamer .. " still taming after five minutes: going in")
+        end
+      end
+    end
     if why or #obs.party == 0 then
       memory.waited = obs.tick 
       if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
@@ -4581,6 +4602,16 @@ local function follow(obs, foes, role)
     -- Before a big pull the leader asks for everything full.
     memory.branch = "drink, care or upkeep"
     if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) or combat.upkeep(obs) then return end
+  end
+  -- A hunter with no pet, outside by the door and out of a fight: tames one
+  -- there, the leader waiting by the door (Thrall, 2026-12-24 11:58: Ragsyn,
+  -- Tame Beast known, had no pet all day). Not in a town on a supply trip,
+  -- nor once the leader has said enter.
+  memory.branch = "tame"
+  if obs.map == here.outside.map and #foes == 0 and not obs.in_combat and orders.phase ~= "enter" and orders.phase ~= "shop" and
+     field.gap(obs, here.outside.meet) < 150 and combat.pet_errand(obs) then
+    memory.taming_out = obs.tick
+    return
   end
   memory.branch = "trade or buy"
   if obs.map == here.outside.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs)) then return end
@@ -4862,7 +4893,8 @@ function decide(obs)
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
                             (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
                            class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
-             " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs))
+             " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
+             " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0"))
   end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
@@ -4979,7 +5011,7 @@ function on_message(peer, text)
     end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
-                           unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil }
+                           unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1" }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
