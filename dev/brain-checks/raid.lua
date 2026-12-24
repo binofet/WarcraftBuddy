@@ -1349,6 +1349,16 @@ do
     decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -921, z = 430, units = { whelp } }))
   end
   expect(went == 0 and not done("attack"), "gathering, none goes up at a whelp in the hall", went)
+  -- The same when it has been said that we begin, but we still drink there.
+  memory.gathering = nil
+  for tick = 61, 90 do
+    memory.now = tick / 4
+    on_message("maldan", "rs " .. (tick < 70 and "ready" or "fight") .. " 469 -7578 -920 429 whelp -7578 -920 429 -7578 -920 429 m1 none")
+    local whelp = foe(4, "g3", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z, whelp.distance = "whelp", -7622, -938, 437, 45
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -921, z = 430, units = { whelp } }))
+  end
+  expect(went == 0 and not done("attack"), "still drinking there, none goes up either", went)
   rawset(wb, "approach", approach)
 end
 

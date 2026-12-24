@@ -2709,8 +2709,16 @@ function decide(obs)
   -- A fight there does not end the gathering: one whelp answered, and a dozen
   -- were up in the hall after others (19:37).
   local word = memory.orders and memory.orders.phase
-  if leading then memory.gathering = not memory.begun or nil
-  elseif word == "door" then memory.gathering = true
+  -- Nor does "beginning" while we still drink where a hall begins: one whelp
+  -- came, forty went up after others and brought six Hatchers down (20:38).
+  local before = false
+  for _, s in ipairs(obs.map == here.map and here.stops or {}) do
+    before = before or s.march and near(obs, s.march, 45) and not (memory.run and memory.run.down and memory.run.down[s.boss])
+  end
+  if leading then
+    if not memory.begun or before and memory.phase == "ready" then memory.gathering = true
+    elseif memory.phase ~= "fight" or not before then memory.gathering = nil end
+  elseif word == "door" or before and word == "ready" then memory.gathering = true
   elseif word ~= "fight" then memory.gathering = nil end
   raise.reach = memory.gathering and 25 or 45
   if memory.gathering and obs.map == here.map and near(obs, arrival(obs), 60) then
