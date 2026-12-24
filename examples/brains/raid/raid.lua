@@ -290,14 +290,20 @@ local function watched(obs)
 end
 
 -- Two raids were one: somebody of ours who is in the other is still in our
--- group. Out of it, once, outside: inside it would put us out of the door.
+-- group. Out of it before anything else: the leader stood by the door, counted
+-- the old raid as enough, was inside before it had left, and called each who had
+-- left back into it (24 Dec 07:47). Not in a place that is not where we are
+-- bound, though: there it would put us out of the door.
 local function other_raid(obs)
-  if obs.tick % 20 ~= 0 or obs.in_combat then return false end
-  for _, place in pairs(data.instances) do if place.map == obs.map then return false end end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  for _, place in pairs(data.instances) do if place.map == obs.map and place ~= data.instances[data.place] then return false end end
   for name in pairs(grouped()) do
     if name ~= me and data.everyone[name] and not data.role[name] then
-      say(obs, "leaving the group: " .. name .. " is in the other raid")
-      wb.leave_party()
+      if obs.tick % 20 == 0 then
+        say(obs, "leaving the group: " .. name .. " is in the other raid")
+        wb.leave_party()
+      end
+      if obs.moving then stand(obs) end
       return true
     end
   end
