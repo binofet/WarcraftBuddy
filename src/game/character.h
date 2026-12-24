@@ -200,6 +200,8 @@ class Character : public ActionSink {
   void check_area_triggers();
   std::vector<AreaTrigger> triggers_;
   uint32_t triggers_map_ = ~0u;
+  uint32_t last_trigger_id_ = 0;   // The last area trigger reported to the server, and when.
+  uint64_t last_trigger_ms_ = 0;
   std::vector<uint32_t> inside_triggers_;
   // An approach keeps following its unit while that unit moves.
   uint64_t chase_guid_ = 0, chase_replans_ = 0, corpse_asked_ms_ = 0;
