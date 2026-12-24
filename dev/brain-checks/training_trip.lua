@@ -3,6 +3,7 @@
 -- yd. Never into an enemy capital or what only a lift reaches (Undercity: the
 -- next nearest), never dead, sick, in a battleground, in a party or with a
 -- rally call open; one per two levels; a failed one not again for an hour.
+-- A trip given up at once tries the next nearest, three an hour.
 -- One line when it sets out, one when it ends; at the trainer, what it offers
 -- and what was spent and left unbought.
 local inc = {}
@@ -125,6 +126,51 @@ m = walk(5800)
 expect(m.job and m.job.trip and not told("dropped"), "a 5,800 yd way to a trainer 2,000 yd off: still on the trip", told("dropped"))
 m = walk(7000)
 expect(not m.job and told("yards on foot"), "a 7,000 yd way: dropped", table.concat(said, " | "))
+
+-- Given up at once ("cannot get there": no ground to walk to): that trainer
+-- passed for an hour and the next nearest tried, three an hour at most; the
+-- two-level allowance not spent (the residents, 24 Dec: 12 of 22 so).
+trainers[4] = { entry = 4, map = 0, x = 1650, y = -500, z = 40, teaches = true, met = true }
+m = try()
+local t = 8
+local function walk_on(n)
+  for _ = 1, n do t = t + 4 errands.step(obs(t), {}, 900) if not m.job then return end end
+end
+walk_on(10)
+expect(not m.job and told("failed (cannot get there), 0 min; the next nearest"), "no way there, at once: the next nearest", said[#said])
+expect(told("no way to 2250 270"), "the way's refusal said, with where", table.concat(said, " | "))
+t = t + 724                                          -- past the lesson's three-minute cool
+said = {}
+errands.step(obs(t), {}, 900)
+expect(m.job and m.job.trip and m.job.entry == 4, "the next nearest: a trip to it, the allowance not spent", m.job and m.job.entry)
+walk_on(10)
+t = t + 724
+errands.step(obs(t), {}, 900)
+expect(not (m.job and m.job.trip), "no trainer left: no trip", m.job and m.job.entry)
+m.cool = {}
+errands.step(obs(t + 4), {}, 900)
+expect(m.job and m.job.trip, "the cool over, a third try", m.job and m.job.entry)
+walk_on(10)
+m.cool = {}
+t = t + 724
+errands.step(obs(t), {}, 900)
+expect(not (m.job and m.job.trip) and told("no more trips for an hour"), "three quick failures: no more trips for an hour", m.job and m.job.entry)
+trainers[4] = nil
+
+-- Once, the failures before the planner's fix are forgotten: the hour's block
+-- and the two levels; a trip that trained keeps its level.
+m = fresh()
+m.trip_failed, m.trip_level = 4, 39
+try(nil, m)
+expect(m.job and m.job.trip and m.trip_reset == 1, "a failure from before the fix: cleared once, a trip now", m.job and m.job.entry)
+m = fresh()
+m.trip_level = 39
+try(nil, m)
+expect(not (m.job and m.job.trip), "a trip that trained at 39: still none before 41", m.job and m.job.entry)
+m = fresh()
+m.trip_reset, m.trip_failed, m.trip_level = 1, 4, 39
+try(nil, m)
+expect(not (m.job and m.job.trip), "after the once: a failure blocks as before", m.job and m.job.entry)
 
 -- At the trainer: what it offers, what was bought, what is left.
 m = try()

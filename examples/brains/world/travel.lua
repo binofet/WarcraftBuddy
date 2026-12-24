@@ -566,6 +566,13 @@ function M.to(obs, place, within)
       if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then
+        -- Said once a goal in ten minutes: a trip that ended in seconds
+        -- with no word of why (the residents, 24 Dec).
+        local said = s.no_way
+        if not (type(said) == "table" and flat(said.x, said.y, place.x, place.y) < 40 and obs.tick >= said.at and obs.tick - said.at < 2400) then
+          s.no_way = { x = place.x, y = place.y, at = obs.tick }
+          wb.log(string.format("no way to %.0f %.0f %.0f: %s", place.x, place.y, z, tostring(why)))
+        end
         s.x = nil
         return "stuck"
       end
