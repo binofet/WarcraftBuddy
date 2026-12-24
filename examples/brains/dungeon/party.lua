@@ -4018,7 +4018,7 @@ local function fund(obs)
   return false
 end
 
--- The healer's potions from our artisans: twenty mana and five healing
+-- The healer's potions from our artisans: twenty mana and ten healing
 -- potions wanted, 3000 copper kept for repairs, a quarter of the purse at
 -- most (Degmir's 1 g 23 s: the default fifth does not buy Arlen's stack).
 -- Out of a fight and of the water only; the order is a word every ten
@@ -4032,10 +4032,12 @@ local function buy(obs)
   local meet = type(memory.meet) == "table" and type(memory.meet.x) == "number" and memory.meet.map == obs.map and memory.meet or nil
   if type(memory.want_at) ~= "number" or obs.tick - memory.want_at >= 40 or obs.tick < memory.want_at then
     memory.want_at = obs.tick
-    local ok, err = pcall(supply.want, obs, { mana = 20, heal = 5, keep = 3000, share = 0.25, meet = meet })
+    local ok, err = pcall(supply.want, obs, { mana = 20, heal = 10, keep = 3000, share = 0.25, meet = meet })
     if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
   end
   if meet and supply.waiting and supply.waiting(obs) then
+    -- Away from the place (to the post, after a run): back to it first.
+    if not near(obs, meet, 4) then go(obs, meet, "to the meeting place") return true end
     if obs.moving then wb.stop() end
     if not memory.meet.said then
       memory.meet.said = true
