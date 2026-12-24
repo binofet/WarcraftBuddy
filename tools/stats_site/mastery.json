@@ -1,0 +1,11 @@
+{"as_of": "2026-12-24 14:55", "source": "The dungeon lead's mastery table. Rule: mastered at a clean full clear, every boss in the party's route, no wipe.",
+ "rows": [
+  {"dungeon": "Ragefire Chasm", "levels": "13-18", "party": "Horde party", "status": "outgrown", "note": "no run logged"},
+  {"dungeon": "Wailing Caverns", "levels": "17-24", "party": "Horde party", "status": "unmastered", "note": "best: 4 of 5 bosses, no deaths"},
+  {"dungeon": "The Deadmines", "levels": "17-26", "party": "Alliance party", "status": "mastered", "note": "6 of 6 bosses, no deaths, 3,857 s"},
+  {"dungeon": "Shadowfang Keep", "levels": "22-30", "party": "Horde party", "status": "mastered", "note": "8 of 8 bosses, no deaths, 6,831 s"},
+  {"dungeon": "Blackfathom Deeps", "levels": "20-30", "party": "Horde party", "status": "mastered", "note": "5 of 5 bosses in the route, no deaths, 10,870 s"},
+  {"dungeon": "The Stockade", "levels": "22-30", "party": "Alliance party", "status": "mastered", "note": "5 of 5 bosses, no deaths, 4,286 s"},
+  {"dungeon": "Gnomeregan", "levels": "24-34", "party": "Alliance party", "status": "in progress", "note": "all 4 down once, in a run that does not count"},
+  {"dungeon": "Razorfen Kraul", "levels": "29-38", "party": "Horde party", "status": "unmastered", "note": "tried at 25-26, too low"}
+ ]}

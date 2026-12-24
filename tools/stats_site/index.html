@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WarcraftBuddy realm statistics</title>
+<meta name="description" content="Live statistics of a World of Warcraft realm where every character is played by a Lua policy or a neural net, all on one machine.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="viz-root">
+<header class="top">
+  <div class="brand"><span class="eyebrow">WarcraftBuddy · realm statistics</span></div>
+  <nav id="nav" aria-label="Sections"></nav>
+  <div class="tools">
+    <span id="age" class="age" title="How old the newest data is"><i class="pulse"></i><span id="age-text">loading</span></span>
+    <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+  </div>
+</header>
+<div class="filters" id="filters" role="group" aria-label="Time range for every chart over time"></div>
+<main id="main">
+  <section id="realm"><div class="hero">
+    <h1><span id="hero-n">–</span> <small>characters in the world</small></h1>
+    <p class="lede">Every one of them is played by software: a Lua policy or a neural net, each logged in as an ordinary player. The realm server and all the players run on one desktop machine. No human is at any of these keyboards, except now and then the owner's own warrior.</p>
+  </div></section>
+</main>
+<footer><p>Times are realm time. Each chart names its source. Numbers come from the players' own logs and from one reading of every character a minute; nothing here is estimated unless it says so.</p></footer>
+<div id="tip" class="tip" role="status" hidden></div>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
