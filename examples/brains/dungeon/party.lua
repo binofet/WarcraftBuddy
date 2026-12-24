@@ -3725,7 +3725,7 @@ local function clear(obs, foes, goal)
   -- of a run (08:14, 06:28-06:38).
   if why and not stop and not party.once and string.find(why, " far$") then why = nil end
   if why then
-    memory.tick_kind = wait_kind(why)
+    memory.tick_kind, memory.wait_why = wait_kind(why), why
     memory.waited = obs.tick 
     set_phase(obs, "ready")
     -- Not beside the next lot: once a fight we go back the way we came first.
@@ -3799,7 +3799,7 @@ local function clear(obs, foes, goal)
       -- The rogue gone to sap is not waited for: the wait would call it back.
       local why = not (type(memory.sap) == "table" and not memory.sap.done) and unready(obs, 30, false, true)
       if why then
-        memory.tick_kind = "big " .. wait_kind(why)
+        memory.tick_kind, memory.wait_why = "big " .. wait_kind(why), why
         memory.big_wait = (memory.big_wait or 0) + 1
         if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
         memory.waited = obs.tick 
@@ -5199,10 +5199,39 @@ local function standstill(obs)
   for _, a in ipairs(obs.auras or {}) do
     if a.name == "Drink" or a.name == "Food" or a.name == "Refreshment" then drinking = true end
   end
-  if obs.dead or obs.ghost or obs.in_combat or memory.fighting or memory.resting_order or waiting or someone_dead or drinking then
-    memory.still = nil
+  if obs.dead or obs.ghost or obs.in_combat or memory.fighting or memory.resting_order then
+    memory.still, memory.still_wait = nil, nil
     return
   end
+  -- Waits have an end too: for mana, the hurt, the busy, or one dead.
+  -- Counted apart: one line at 4 minutes with who and what, PLACE US at 10
+  -- (Thrall, 14:30: a caster without water, or one dead nobody can raise,
+  -- would stand for ever and say nothing).
+  if waiting or someone_dead or drinking then
+    memory.still = nil
+    local w = memory.still_wait
+    if type(w) ~= "table" or type(w.tick) ~= "number" or obs.tick < w.tick then
+      memory.still_wait = { tick = obs.tick }
+      return
+    end
+    local secs = (obs.tick - w.tick) / 4
+    if secs >= 240 or secs >= 600 then
+      local dead = {}
+      for _, m in ipairs(obs.party or {}) do if m.dead then dead[#dead + 1] = m.name or "?" end end
+      local what = (#dead > 0 and ("dead: " .. table.concat(dead, ", ") .. "; ") or "") ..
+                   tostring(memory.wait_why or (drinking and "drinking" or k or "?"))
+      if secs >= 240 and not w.said then
+        w.said = true
+        say(obs, string.format("waiting 4 minutes at %.0f %.0f %.0f map %d: %s", obs.x, obs.y, obs.z, obs.map, what))
+      end
+      if secs >= 600 and not w.placed then
+        w.placed = true
+        say(obs, place_us() .. string.format("waiting 10 minutes at %.0f %.0f %.0f map %d (%s): place us, please", obs.x, obs.y, obs.z, obs.map, what))
+      end
+    end
+    return
+  end
+  memory.still_wait = nil
   local st = memory.still
   if type(st) ~= "table" or type(st.x) ~= "number" or st.map ~= obs.map or field.gap(obs, st) > 5 or obs.tick < st.tick then
     memory.still = { x = obs.x, y = obs.y, z = obs.z, map = obs.map, tick = obs.tick }
