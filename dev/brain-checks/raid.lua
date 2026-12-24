@@ -1744,6 +1744,18 @@ do
     end
     expect((gone > 0) == (phase == "walk"), "to the first device when the raid sets out, not before", phase .. " " .. gone)
   end
+  -- The one beside Broodlord is let be while he sleeps, and switched off once he fights.
+  for _, awake in ipairs({ false, true }) do
+    gone = 0
+    for tick = 33, 40 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7590 -1052 449 whelp -7590 -1052 449 -7590 -1052 449 m1 none")
+      local u = foe(9, "m1", awake and 900000 or 2400, awake and 12017 or 14022)
+      u.guid, u.x, u.y, u.z = "whelp", -7584, -1048, 449
+      decide(look(tick, 4, { map = 469, in_combat = true, x = -7592, y = -1050, z = 449, units = { u }, objects = { { guid = "dev", entry = 179784, ready = true, distance = 20, x = -7595, y = -1030, z = 449 } } }))
+    end
+    expect((gone > 0) == awake, "the device beside him only once he fights", tostring(awake) .. " " .. gone)
+  end
   auras["0000000000000001"], wb.spell = nil, spell
   rawset(wb, "approach", approach)
 end

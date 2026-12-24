@@ -2812,9 +2812,21 @@ local function disarm(obs, foes)
   if before and l.phase ~= "walk" then return false end   -- the raid still gathers
   memory.devices = memory.devices or {}
   -- Those that reach our leader first (20 yards), then those ahead.
+  -- One beside a boss who sleeps is let be until he fights: a rogue went to it
+  -- alone, was struck dead, and he was loose among the healers for forty
+  -- seconds before a tank had him (04:11).
+  local roused = false
+  for _, u in ipairs(foes) do roused = roused or is_boss(u.entry) ~= nil and is_boss(u.entry) ~= false end
+  local function asleep_by(o)
+    if roused then return false end
+    for _, s in ipairs(here.stops) do
+      if s.device and s.boss > 0 and not (memory.run and memory.run.down and memory.run.down[s.boss]) and near(o, s, 27) then return true end
+    end
+    return false
+  end
   local open = {}
   for _, o in ipairs(obs.objects or {}) do
-    if o.entry == entry and o.ready then
+    if o.entry == entry and o.ready and not asleep_by(o) then
       local gap = l and l.map == obs.map and field.gap(o, l) or o.distance
       -- No farther ahead than the healers reach: 45 yards out all four were
       -- bitten to death within the minute, and nobody switched off the rest (20:27).
