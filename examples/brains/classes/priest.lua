@@ -107,6 +107,25 @@ local function spread(c, name)
   return false
 end
 
+-- Whether a friend in reach (or we) is under `share` of its health.
+local function hurt_friend(c, share)
+  if c.hp < share then return true end
+  for _, u in ipairs(c.obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and u.max_health > 0 and u.distance <= 40 and
+       u.health / u.max_health < share then return true end
+  end
+  return false
+end
+
+-- How many enemies are in the fight: alive, near, and on one of us.
+local function in_fight(c)
+  local n = 0
+  for _, u in ipairs(c.obs.units) do
+    if u.hostile and not u.dead and u.health > 1 and u.target and u.distance <= 40 then n = n + 1 end
+  end
+  return n
+end
+
 -- Whether there is anybody but ourselves to save mana for.
 local function company(c)
   for _, u in ipairs(c.obs.units) do
@@ -134,6 +153,12 @@ function M.fight(c)
   -- run, and the healer dry with the tank under four.) A spell only near full,
   -- or with no wand to shoot.
   if not alone and not e.is_player and c.mana < 0.9 and c.wand(e) then return true end
+  -- A party's healer against creatures: no damage spell while a friend is
+  -- under 80% or three or more are in the fight; the wand, or nothing, and
+  -- the mana waits for heals (Thrall, 23 Dec; dga 17:59 and 18:19, dgh
+  -- 18:00: the priest 100% to 34% in thirty seconds under four, dry, the
+  -- tank dead).
+  if not alone and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
   return c.cast("Power Infusion", "self")
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)
