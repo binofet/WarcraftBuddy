@@ -122,6 +122,9 @@ do
   expect(#takes == 0 and #told == 0, "a charge that answers no order of ours: left", #takes)
   round({ { id = 23, money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3201)
   expect(#takes == 0 and #told == 0, "our order's parcel, the purse short of the charge: left", #takes)
+  told = {}
+  round({ { id = 24, money = 0, cod = 0, subject = "Auction won: Lesser Mana Potion", items = { { entry = 3385, count = 5 } } } }, 1000, 3301)
+  expect(#takes == 1 and told[1] == 24, "a letter from the auction house (no charge): taken, and supply told too", #takes .. " " .. tostring(told[1]))
   sup.ours, sup.taken = real_ours, real_taken
   memory.resident.post.due = false
 end

@@ -375,7 +375,7 @@ local function post(obs, inn)
     if (m.money > 0 or things > 0) and paid and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
       local ok, id = wb.mail_take(p.box.guid, m.id)
       if not ok then wb.log("resident: mail take refused: " .. tostring(id)) p.due = false return false end
-      p.takes, p.taking, p.parcel = p.takes + 1, m.id, m.cod > 0 and m or nil
+      p.takes, p.taking, p.parcel = p.takes + 1, m.id, m     -- supply.taken: a parcel, or a lot from the auction house
       p.pending = { id = id, at = obs.tick, what = string.format("take %d (%s, %d c, %d things)", m.id, m.subject or "", m.money, things) }
       return true
     end
@@ -612,7 +612,7 @@ local function steps(obs)
   -- eight times the vendor's price, from an auctioneer within 400 yd. Every
   -- tick while a purchase is under way, even once it has walked us from the inn.
   if inn and (r.buying or apart(obs, inn) < 300) then
-    local keep = errands.repair_estimate and errands.repair_estimate(obs) or 0
+    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
     r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
       local st = travel.to(o, place, within)
       if st == "planning" then return "going" end
