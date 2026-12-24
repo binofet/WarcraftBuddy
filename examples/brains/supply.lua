@@ -97,6 +97,16 @@ local function store()
   end
   -- memory outlives a reload: a store made by an earlier version lacks what was added since (24 Dec, twice).
   for _, f in ipairs({ "orders", "jobs", "asked", "refused", "sent", "lots", "bought" }) do s[f] = s[f] or {} end
+  -- The clock is the machine's uptime: after it was restarted, every time kept from before lies ahead, and an
+  -- order would be given up with its parcel still on the road. Such a one counts from now. Looked at once, when the time is first known.
+  if s.now and not s.clocked then
+    s.clocked = true
+    for _, f in ipairs({ "orders", "jobs", "sent", "lots", "bought" }) do
+      for _, x in ipairs(s[f]) do
+        for _, k in ipairs({ "at", "met_at", "placed" }) do if tonumber(x[k]) and x[k] > s.now + 5 then x[k] = s.now end end
+      end
+    end
+  end
   return s
 end
 local function keep(s)
@@ -248,6 +258,7 @@ end
 function M.want(obs, wants)
   local s = store()
   s.now = obs.time
+  store()                                            -- the time is known now: see there about a restart of the machine
   for i = #s.orders, 1, -1 do
     local o = s.orders[i]
     local age = obs.time - o.at
