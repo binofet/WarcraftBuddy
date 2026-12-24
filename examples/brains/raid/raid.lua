@@ -2220,6 +2220,7 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   memory.far_wait = nil
   if obs.health < obs.max_health * 0.85 then low[#low + 1] = me end
   local with = grouped()
+  local seen_far, stuck = {}, nil
   for _, h in ipairs(present(obs)) do
     if not with[h.name] then   -- sits out: nothing to wait for
     elseif h.map ~= obs.map then far[#far + 1] = h.name
@@ -2227,7 +2228,11 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
       -- But no boss is begun while somebody lies dead anywhere here: two healers
       -- lay 140 yards behind and he was pulling Hakkar (24 Dec 11:44).
       if big and not fetches or (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 40 ^ 2 then down[#down + 1] = h.name end
-    elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > reach ^ 2 then far[#far + 1] = h.name
+    elseif (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 > reach ^ 2 then
+      -- One we have waited a whole minute for and who stands where it stood is shut in there:
+      -- not waited for again at every stop (Garbel, 24 Dec 16:18). It says so itself, each minute.
+      local l = memory.left_far and memory.left_far[h.name]
+      if l and (l.x - h.x) ^ 2 + (l.y - h.y) ^ 2 < 9 then stuck = (stuck or 0) + 1 else far[#far + 1], seen_far[h.name] = h.name, h end
     elseif h.hp < 80 then low[#low + 1] = h.name
     elseif h.mana < (data.role[h.name] == "healer" and (big and 90 or 75) or big and 80 or 40) then
       drink[#drink + 1], healers = h.name, healers or data.role[h.name] == "healer"
@@ -2255,6 +2260,13 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
     if big and waited < 60 or not big and obs.tick - d.tick < 80 then return "water", dry end
   end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
+  if #far > 0 then
+    memory.left_far = memory.left_far or {}
+    for name, h in pairs(seen_far) do
+      if not memory.left_far[name] then say(obs, string.format("%s is left at %.0f %.0f %.0f: a minute waited, it does not come", name, h.x, h.y, h.z or 0)) end
+      memory.left_far[name] = { x = h.x, y = h.y }
+    end
+  end
 end
 
 local function tally(obs)
