@@ -93,6 +93,7 @@ check "class quests: taken at our trainer whatever the level, never grey, never 
 check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "low ground: up to level 5 a route rounds ground four levels over us" "$here/low_ground.lua"
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
+check "upkeep: food and drink by price per point; never fewer drinks" "$here/upkeep.lua"
 check "rejudge: a way cut short is judged again near its end" "$here/rejudge.lua"
 check "cut off: three places cut short from one spot, the hearthstone" "$here/cut_off.lua"
 check "ground judged for our own side, by race" "$here/ground_side.lua"

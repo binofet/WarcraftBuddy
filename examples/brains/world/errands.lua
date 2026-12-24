@@ -74,6 +74,24 @@ end
 
 -- "food", "drink" or nil, from what using the item does.
 local eats = {}
+-- What one of a food or drink restores per tick (its aura's points), or nil.
+local function restores(entry)
+  local f = wb.item(entry)
+  local s = f and f.use_spell and wb.spell(f.use_spell)
+  if not s then return nil end
+  for i = 1, 3 do
+    local a = s.auras and s.auras[i]
+    if (a == 84 or a == 85) and s.points and (s.points[i] or 0) > 0 then return s.points[i] end
+  end
+end
+
+-- Food held between towns.
+local FOOD_HELD = 6
+-- Health and mana below which a rest eats or drinks. Eating only below 60%
+-- and drinking below 50% made aw's rests longer (15% to 25% of the time,
+-- 23 Dec): held until resting by the inn (#356) shows it safe.
+local REST_EAT_BELOW, REST_DRINK_BELOW = 0.95, 0.9
+
 local function provision(entry)
   local known = eats[entry]
   if known ~= nil then return known or nil end
@@ -325,7 +343,7 @@ end
 
 -- Of what a vendor has, the best this character can use of each kind.
 local function take_stock(obs, npc, list)
-  local sub, s, unknown, arms, cheap = ammunition(obs), {}, false, {}, {}
+  local sub, s, unknown, arms, cheap, tiers = ammunition(obs), {}, false, {}, {}, {}
   for _, item in ipairs(list.items) do
     local f = wb.item(item.entry)
     if not f or not f.sell_price then unknown = true end
@@ -342,10 +360,15 @@ local function take_stock(obs, npc, list)
         local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name, stack = item.stack or 1 }
         if better then s[kind] = this end
         if not cheap[kind] or this.price < cheap[kind].price then cheap[kind] = this end
+        if kind == "food" or kind == "drink" then
+          tiers[kind] = tiers[kind] or {}
+          table.insert(tiers[kind], this)
+        end
       end
     end
   end
-  npc.stock, npc.arms, npc.cheap = s, arms, cheap
+  for _, list in pairs(tiers) do table.sort(list, function(a, b) return a.level > b.level end) end
+  npc.stock, npc.arms, npc.cheap, npc.tiers = s, arms, cheap, tiers
   return not unknown
 end
 
@@ -647,6 +670,45 @@ end
 -- cheapest, if the purse allows. Food and drink may take a third of the purse,
 -- ammunition most of it.
 local SHARE = { ammo = 0.9, bag = 0.7, food = 0.34, drink = 0.34 }
+
+-- How many of a drink to buy, `short` of enough: up to enough in one go, as
+-- the purse allows (one at a time, three buys a visit, left Elnbel with six
+-- and Elnmir with three).
+local function drink_count(obs, item, short)
+  local afford = math.floor(obs.money * 0.5 / math.max(item.price, 1))
+  return math.max(1, math.min(math.ceil(short / (item.stack or 1)), afford, obs.free_slots))
+end
+
+-- Of a vendor's tiers (best first), what to buy within `money`.
+local function tier(obs, list, money)
+  local cheapest
+  for _, it in ipairs(list) do
+    local p = restores(it.entry)
+    it.per = p and p > 0 and it.price / p or nil
+    if it.per and (not cheapest or it.per < cheapest) then cheapest = it.per end
+  end
+  local thin = obs.money < obs.level * obs.level * 5
+  local pick
+  for _, it in ipairs(list) do
+    if it.price <= money then
+      if not cheapest or not it.per then
+        if not pick then pick = it end                               -- facts not here: the best, as before
+      elseif thin then
+        if it.per == cheapest then return it end
+      elseif it.per <= cheapest * 2 then
+        return it
+      end
+    end
+  end
+  if thin then
+    for _, it in ipairs(list) do if it.price <= money and it.per then return it end end
+  end
+  if pick then return pick end
+  -- Never none when something is affordable: no caster without water (Joel).
+  local low
+  for _, it in ipairs(list) do if it.price <= money and (not low or it.price < low.price) then low = it end end
+  return low
+end
 local function offer(obs, npc, kind)
   local m = state()
   -- Drink comes before any reserve (Joel's rule), and food when there is
@@ -654,11 +716,33 @@ local function offer(obs, npc, kind)
   -- a purse of 0, so no trader served it, and rested 70% of twenty minutes.
   local whole = kind == "ammo" or kind == "drink" or (kind == "food" and stock(obs, "food") == 0)
   local money = (whole and obs.money or purse(obs, m)) * SHARE[kind]
+  -- Food and drink by price per point restored: the best tier costs several
+  -- times the cheapest per point (Sweet Nectar 950 c against Refreshing
+  -- Spring Water's 25), and food and water emptied the residents' purses
+  -- (Thrall, 23 Dec). The highest tier within twice the cheapest's price per
+  -- point; the cheapest per point when the purse is under level^2 x 5.
+  local list = (kind == "food" or kind == "drink") and npc.tiers and npc.tiers[kind]
+  if list then
+    local item = tier(obs, list, money)
+    -- No caster without water (Joel): cheaper stock, never smaller. A tier
+    -- the purse cannot buy enough of steps down until one it can.
+    if item and kind == "drink" then
+      local short = select(2, drink_marks(obs)) - stock(obs, "drink")
+      local i = 0
+      for k, it in ipairs(list) do if it == item then i = k end end
+      while short > 0 and drink_count(obs, item, short) * (item.stack or 1) < short and list[i + 1] do
+        i = i + 1
+        if list[i].price <= money then item = list[i] end
+      end
+    end
+    return item
+  end
   for _, item in ipairs({ npc.stock and npc.stock[kind] or false, npc.cheap and npc.cheap[kind] or false }) do
     if item and item.price <= money then return item end
   end
   return nil
 end
+M.offer, M.take_stock, M.drink_count = offer, take_stock, drink_count   -- for dev/brain-checks/upkeep.lua
 
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
@@ -853,7 +937,7 @@ local function buy(obs, job, npc)
     return true
   end
   local want = { ammo = function() return (shots(obs) or 9999) < 600 end,
-                 food = function() return stock(obs, "food") < 10 end,
+                 food = function() return stock(obs, "food") < FOOD_HELD end,
                  drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < select(2, drink_marks(obs)) end,
                  bag = function() return bag_wanted(obs) end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
@@ -864,14 +948,11 @@ local function buy(obs, job, npc)
       job.bought[kind] = times + 1
       local count = 1
       if kind == "drink" then
-        -- Up to enough in one go, as the purse allows (one at a time, three
-        -- buys a visit, left Elnbel with six and Elnmir with three).
-        local stack = item.stack or 1
-        local short = select(2, drink_marks(obs)) - stock(obs, "drink")
-        local afford = math.floor(obs.money * 0.5 / math.max(item.price, 1))
-        count = math.max(1, math.min(math.ceil(short / stack), afford, obs.free_slots))
+        count = drink_count(obs, item, select(2, drink_marks(obs)) - stock(obs, "drink"))
       end
-      wb.log(string.format("buying %s x%d for %d", item.name, count, item.price * count))
+      local per = restores(item.entry)
+      wb.log(string.format("buying %s x%d for %d%s", item.name, count, item.price * count,
+                           per and string.format(" (%.1f a tick per 10 c)", per * 10 / math.max(item.price, 1)) or ""))
       wb.buy(item.entry, count)
       return true
     end
@@ -1290,7 +1371,9 @@ function M.rest(obs)
   if obs.moving then wb.stop() return true end
   if hp < 0.7 and mana > 0.4 and class.rest(obs) then return true end   -- a healer mends itself
   if obs.casting_spell then return true end
-  for _, want in ipairs({ { "food", 84, hp < 0.95 }, { "drink", 85, mana < 0.9 } }) do
+  local eat = hp < REST_EAT_BELOW or (r.food and hp < 0.95)
+  local drink = mana < REST_DRINK_BELOW or (r.drink and mana < 0.9)
+  for _, want in ipairs({ { "food", 84, eat }, { "drink", 85, drink } }) do
     local kind, aura, wanted = want[1], want[2], want[3]
     if wanted and not consuming(obs, aura) and not (r[kind] and obs.tick - r[kind] < 12) then
       for _, item in ipairs(obs.items) do
