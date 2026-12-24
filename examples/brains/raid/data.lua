@@ -217,10 +217,11 @@ M.instances = {
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.
         device = 179784, wide = 23,
-        -- His tank has the wall at its back (he throws it off, and half his anger is gone with it), four yards
-        -- from where he stands: farther east are eight more. The raid west of him, off his cleave and his
+        -- His tank has the room's north-west corner at its back (he throws it off, and half his anger is gone
+        -- with it), sixty yards from where he stands: east of him are eight more, and fought at his own place they
+        -- came as well, 90,000 of fire in fifteen seconds (20:58). The raid south of him, off his cleave and his
         -- Blast Wave (20 yards all round, 2700 to each: thirty stood in it, 20:00). No taunt takes him; until all are there nobody goes to him.
-        before = { x = -7606.0, y = -1047.0, z = 449.3 }, stand = { x = -7577.0, y = -1028.0, z = 449.3 }, wait = { x = -7600.0, y = -1042.0, z = 449.3 } },
+        before = { x = -7606.0, y = -1047.0, z = 449.3 }, stand = { x = -7633.0, y = -1037.0, z = 449.5 }, wait = { x = -7611.0, y = -1060.0, z = 449.3 } },
     },
   },
 }

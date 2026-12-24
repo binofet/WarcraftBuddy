@@ -1244,6 +1244,9 @@ local function wide(obs, foes, orders)
     -- The six spread about the ring, so that one is near wherever he lands.
     local angle = place_in(data.tanks, me) * math.pi / 4
     local p = { x = boss.x + (s.wide + 2) * math.cos(angle), y = boss.y + (s.wide + 2) * math.sin(angle), z = obs.z }
+    -- Not about one with others beside him: the ring's east side was in among
+    -- eight more, and woke them (20:58). With the raid, where it waits.
+    if s.before then p = { x = s.wait.x + 4 * math.cos(angle), y = s.wait.y + 4 * math.sin(angle), z = obs.z } end
     local r = memory.ring_at
     if not r or obs.tick < r.tick or obs.tick - r.tick > 40 then
       r = { x = p.x, y = p.y, z = p.z, tick = obs.tick, from = { x = obs.x, y = obs.y } }
@@ -1417,12 +1420,20 @@ local function break_cast(obs, foes)
   return false
 end
 
+-- At him, the end of a march; and still so a few steps back: the minute before
+-- he is taken began anew each time our tank went after a whelp (20:57).
+local function at_door(obs, s)
+  local m = s.march
+  if near(obs, s, m.near) then memory.arrived = s.boss
+  elseif memory.arrived == s.boss and not near(obs, s, m.near + 25) then memory.arrived = nil end
+  return memory.arrived == s.boss
+end
 -- On the march, with none but the small ones at us.
 local function marching(obs, foes)
   if obs.map ~= here.map then return nil end
   for _, s in ipairs(here.stops) do
     local m = s.march
-    if m and m.small and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not near(obs, s, m.near) and not (memory.run and memory.run.down and memory.run.down[s.boss]) then
+    if m and m.small and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not at_door(obs, s) and not (memory.run and memory.run.down and memory.run.down[s.boss]) then
       for _, u in ipairs(foes) do if not m.small[u.entry] then return nil end end
       return s
     end
@@ -1754,6 +1765,21 @@ local function lead_fight(obs, foes)
     -- tank on through the first Hatcher into the second, to his death (20:41).
     memory.on_the_way = nil
     stand(obs)
+  end
+  -- At his door, small ones about us: brought to where the raid waits, not gone after.
+  local s = here.stops[memory.stop or 0]
+  if memory.begun and memory.at_him and s and s.march and s.wait then
+    local only = true
+    for _, u in ipairs(foes) do only = only and small_one(u.entry) end
+    if only then
+      memory.anchor, memory.behind = s.wait, s.wait
+      if memory.home_to or not near(obs, s.wait, 12) then
+        memory.home_to = not near(obs, s.wait, 4) or nil
+        set_phase(obs, "fight")
+        if memory.home_to then return go(obs, s.wait) end
+        stand(obs)
+      end
+    end
   end
   -- One who stays where he is: the tank goes up to him and the raid stands
   -- about that spot, spells and healing well back of it.
@@ -2111,7 +2137,7 @@ local function lead_inside(obs, foes)
      near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
   -- On the march: past where it begins, and not yet at him.
   local m = stop.march
-  local march = m and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not near(obs, stop, m.near)
+  local march = m and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not at_door(obs, stop)
   if march and not memory.marching then say(obs, "marching to " .. stop.name) end
   memory.marching = march or nil
   if tank.rest(obs) or not march and (camp.shield(obs) or camp.loot(obs) or buffs.run(obs)) then return end
@@ -2122,7 +2148,7 @@ local function lead_inside(obs, foes)
   for i = #(others or {}), 1, -1 do if small[others[i].entry] then table.remove(others, i) end end
   local why, who = unready(obs, boss ~= nil)
   -- Near him there is no quiet either: a minute to drink, then he is taken.
-  if not m or march or not near(obs, stop, m.near) then memory.at_him = nil
+  if not m or march or not at_door(obs, stop) then memory.at_him = nil
   elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
   if memory.at_him and obs.tick - memory.at_him > 240 and why ~= "dead" and why ~= "far" then why = nil end
   if march then      -- three and more dead, or some left behind: for them we stop

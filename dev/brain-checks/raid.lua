@@ -1294,6 +1294,38 @@ do
   at_him(372, 6, b.wait.x, b.wait.y, "g7")
   expect(memory.phase == "pull" and fetched.broodlord, "nor does a whelp call it off", memory.phase)
   rawset(wb, "approach", approach)
+  -- A few steps back from his door his tank is still at it; a whelp is brought to the raid.
+  memory.phase, memory.fighting, memory.anchor, memory.behind, memory.pulling, memory.staging = "ready", nil, nil, nil, nil, nil
+  local function aside(from, x, y, biting)
+    did = {}
+    for tick = from, from + 3 do
+      memory.now = tick / 4
+      local whelp = foe(4, biting, 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", x + 3, y, 449
+      decide(look(tick, 1, { map = 469, x = x, y = y, z = 449.3, units = { whelp } }))
+    end
+    return done("move")
+  end
+  aside(380, b.wait.x, b.wait.y)
+  local since = memory.at_him
+  aside(384, -7634, -1060)
+  expect(since and memory.at_him == since, "sixty yards from him the minute is not begun anew", tostring(since) .. " " .. tostring(memory.at_him))
+  local back = aside(388, -7634, -1060, "0000000000000001")
+  expect(back and back[1] == b.wait.x, "a whelp is brought to where the raid waits", back and back[1])
+  -- The spare tanks wait with the raid: about him stand eight more.
+  follower("Paxdan", 2, { "Hand of Reckoning" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Paxdan" } }
+  did = {}
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7633 -1037 449 broodlord -7633 -1037 449 -7611 -1060 449 g1 maldan=broodlord")
+    local him = foe(30, "g1", 400000, 12017)
+    him.guid, him.x, him.y, him.z = "broodlord", -7629, -1040, 449
+    decide(look(tick, 2, { map = 469, in_combat = true, x = -7600, y = -1040, z = 449, units = { him } }))
+  end
+  local spot = done("move")
+  expect(spot and math.abs(spot[1] - b.wait.x) < 9 and math.abs(spot[2] - b.wait.y) < 9, "a spare tank waits with the raid", spot and spot[1])
   -- The leader dead: the next tank leads on.
   follower("Vendan", 1, {})
   memory.instance = "bwl"
