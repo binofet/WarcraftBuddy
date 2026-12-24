@@ -1568,7 +1568,9 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   };
   book_view_.unfriendly = [this](uint32_t theirs) {
     const Entity* me = world_.find(self_.guid);
-    return me && spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
+    // Before our own unit is known nothing can be judged: say unfriendly, so no enemy's trainer is handed out.
+    if (!me || !me->u32(field::UNIT_FACTION_TEMPLATE)) return true;
+    return spells_ && spells_->hostile(me->u32(field::UNIT_FACTION_TEMPLATE), theirs);
   };
   book_view_.friendly = [this](uint32_t theirs) {
     const Entity* me = world_.find(self_.guid);
