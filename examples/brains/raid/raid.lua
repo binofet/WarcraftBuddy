@@ -1572,6 +1572,31 @@ local function shed(obs, him, tanks)
   stand(obs)
   return true
 end
+-- His Mortal Strike and a Cleave a second later are more than a whole tank
+-- (5,758 and 1,255 of 6,379, 02:07). A shield on whoever has him, from the
+-- priests in turn; and from 25 seconds after one Mortal Strike until the next
+-- has come, Pain Suppression, one priest after another.
+local function ward(obs, him, tanks)
+  if obs.class ~= 5 or not tanks[him.target] then return false end
+  local t = find(allies.list(obs, 40), him.target)
+  if not t or t.dead then return false end
+  local w = memory.ward
+  if not w or obs.tick < w.seen or obs.tick - w.seen > 80 then w = { seen = obs.tick, blow = obs.tick - 30 } memory.ward = w end      -- the first comes 20 s in
+  w.seen = obs.tick
+  if camp.aura(t.guid, "Mortal Strike") then w.blow = obs.tick end
+  local turn = (place_in(data.priests, me) or 1) - 1
+  if obs.tick - w.blow >= 100 + turn * 4 and not camp.aura(t.guid, "Pain Suppression") and not camp.aura(t.guid, "Shield Wall") and
+     not camp.aura(t.guid, "Last Stand") then
+    local id = camp.known("Pain Suppression")
+    if id and (wb.cooldown(id) or 0) == 0 and camp.press(obs, "Pain Suppression", t.guid) then
+      say(obs, "WARD Pain Suppression")
+      return true
+    end
+  end
+  if math.floor(obs.tick / 4) % #data.priests == turn and not camp.aura(t.guid, "Weakened Soul") and not camp.aura(t.guid, "Power Word: Shield") and
+     camp.press(obs, "Power Word: Shield", t.guid) then return true end
+  return false
+end
 -- Ninety seconds in: each paladin takes a fifth off what a warlock has drawn on itself.
 local function salve(obs, spent)
   local mine, since = place_in(data.paladins, me), obs.tick - (spent.from or obs.tick)
@@ -1606,6 +1631,7 @@ local function fight(obs, foes, orders)
   if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
+  memory.no_bounce = lone and stop.before and true or nil      -- a thrown shield sprang on to Firemaw, sixty yards off (02:09)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
   local spent = memory.spent
   if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then spent = { all = 0, fire = 0, place = 0, cast = 0, from = obs.tick } memory.spent = spent end
@@ -1667,6 +1693,7 @@ local function fight(obs, foes, orders)
         return true
       end
     end
+    if lone and stop.before and ward(obs, lone, tanks) then return true end
     if mend(obs, orders) then return true end
     if orders.phase == "pull" then local p = post(obs, orders) if not near(obs, p, 6) then go(obs, p) end end
     return true
@@ -1871,7 +1898,7 @@ local function take_him(obs, s)
       if data.role[h.name] == "healer" then healers, mana = healers + 1, mana + (h.mana or 0) end
     end
   end
-  if dead > 2 or hurt > 5 or healers < 6 or mana / healers < 60 then return false end
+  if dead > 2 or hurt > 5 or healers < 6 or mana / healers < 80 then return false end
   say(obs, string.format("pulling %s from his door: %d dead, %d hurt, healers' mana %.0f%%", s.name, dead, hurt, mana / healers))
   memory.anchor, memory.behind, memory.home_to = s.stand, s.wait, nil
   memory.pulling, memory.pulled_boss, memory.pull_seen, memory.staging, memory.no_take = "him", "him", obs.tick, obs.tick, obs.tick

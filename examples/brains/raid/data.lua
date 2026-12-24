@@ -18,6 +18,7 @@ for i, tank in ipairs(M.tanks) do
     M.role[name] = slot == 1 and "tank" or slot == 2 and "healer" or "damage"
   end
 end
+M.priests = { "malmir", "venmir", "tibmir", "sevmir" }
 M.paladins = { "hoxmir", "normir", "paxdan" }   -- Kings on all; Might; Wisdom (raid/buffs.lua)
 M.healers = {}
 for _, name in ipairs(M.members) do if M.role[name] == "healer" then M.healers[#M.healers + 1] = name end end

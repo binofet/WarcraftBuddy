@@ -121,7 +121,7 @@ end
 local function as_paladin(obs, target)
   if camp.known("Righteous Fury") and not camp.aura(obs.guid, "Righteous Fury") and press(obs, "Righteous Fury") then return true end
   if not M.spare and target.target ~= obs.guid and target.distance < 28 and press(obs, "Hand of Reckoning", target.guid) then return true end
-  if target.distance > 6 and target.distance < 28 and press(obs, "Avenger's Shield", target.guid) then return true end
+  if not memory.no_bounce and target.distance > 6 and target.distance < 28 and press(obs, "Avenger's Shield", target.guid) then return true end
   if obs.health < obs.max_health * 0.3 and press(obs, "Divine Protection") then return true end
   if target.target == obs.guid and target.distance < 8 and not camp.aura(obs.guid, "Holy Shield") and press(obs, "Holy Shield") then return true end
   if target.distance < 5 and press(obs, "Hammer of the Righteous", target.guid) then return true end

@@ -1563,8 +1563,7 @@ do
       local him, whelp = foe(20, him_on, 900000, 12017), foe(21, "g1", 2400, 14022)
       him.guid, him.x, him.y, him.z, him.health = "him", -7584, -1045, 449, 900000 * health
       whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7580, -1078, 449
-      decide(look(tick, class, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him, whelp },
-        party = { { guid = "g1", name = "Maldan", class = 1, x = -7582, y = -1041, z = 449, distance = 25, health = 100, max_health = 100 } } }))
+      decide(look(tick, class, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him, whelp, { guid = "g1", name = "Maldan", class = 1, x = -7582, y = -1041, z = 449, distance = 25, health = 100, max_health = 100, is_player = true, hostile = false } } }))
     end
     local hits = {}
     for _, d in ipairs(did) do for i = 1, 3 do if d[i] then hits[NAMES[d[i]] or d[i]] = d.what end end end
@@ -1580,6 +1579,32 @@ do
   expect(h.whelp and not h.him, "then the whelps", tostring(h.whelp) .. " " .. tostring(h.him) .. " " .. tostring(memory.spent and memory.spent.all))
   h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 420, 460, 0.05)
   expect(h.him, "and him again at the end")
+end
+
+-- Whoever has him is shielded, and from 25 seconds after a Mortal Strike Pain Suppression is on that tank.
+do
+  local function ward(blow, from, till)
+    follower("Malmir", 5, { "Pain Suppression", "Power Word: Shield", "Flash Heal" })
+    memory.instance = "bwl"
+    members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
+    local spell = wb.spell
+    wb.spell = function(id) return id == 24573 and { id = id, name = "Mortal Strike" } or spell(id) end
+    local first
+    for tick = 1, till do
+      if tick == from then did = {} end
+      auras.g1 = blow and tick >= blow and tick < blow + 20 and { { spell = 24573, stacks = 1 } } or nil
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 g1 none")
+      local him = foe(20, "g1", 900000, 12017)
+      him.guid, him.x, him.y, him.z = "him", -7584, -1045, 449
+      decide(look(tick, 5, { map = 469, in_combat = true, x = -7580, y = -1066, z = 449, units = { him, { guid = "g1", name = "Maldan", class = 1, x = -7582, y = -1041, z = 449, distance = 25, health = 100, max_health = 100, is_player = true, hostile = false } } }))
+      if not first and done("cast", "Pain Suppression") then first = tick end
+    end
+    return first, done("cast", "Power Word: Shield")
+  end
+  local first, shield = ward(60, 80, 220)
+  expect(shield and shield[2] == "g1", "the tank who has him is shielded")
+  expect(first and first >= 170 and first <= 190, "Pain Suppression 25 seconds after his Mortal Strike", first)
 end
 
 -- A tank with a Hatcher at it does not leave it for a loose whelp far ahead, though both are its.
