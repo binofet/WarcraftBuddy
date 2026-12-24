@@ -3587,8 +3587,15 @@ local function follow(obs, foes, role)
       if camp.aura(unit.guid, "Sap") then try.held = true end
       -- Seen mostly from the front: in stealth, round to the spot behind it
       -- first, by its side when we stand before it (Thrall, after the
-      -- Insurgent at 22:35 saw our rogue walk in from the front).
-      if camp.aura(obs.guid, "Stealth") and unit.distance > 5 and not unit.moving and (try.round or 0) < 80 then
+      -- Insurgent at 22:35 saw our rogue walk in from the front). Not once
+      -- within Sap's reach (it has no facing), and five seconds of it at
+      -- most: the leader calls a Sap failed at eight (dga Gnomeregan,
+      -- 2026-12-24 01:38-01:46: three Saps, each "round behind", each failed
+      -- with the rogue 4 to 8 yards from the target, twice seen while circling).
+      local sap_id = camp.known("Sap")
+      local sap_spell = sap_id and wb.spell(sap_id)
+      local reach = sap_spell and (sap_spell.range or 0) > 0 and sap_spell.range or 10
+      if camp.aura(obs.guid, "Stealth") and unit.distance > math.max(5, reach - 1.5) and not unit.moving and (try.round or 0) < 20 then
         local back = behind(unit, 3.5)
         if not near(obs, back, 2) then
           try.round = (try.round or 0) + 1
