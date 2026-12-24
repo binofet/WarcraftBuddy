@@ -2802,8 +2802,17 @@ static void test_sight() {
   write_file(dir + "/policy.lua",
              "function decide(obs) assert(wb.sight('a1') == false) assert(wb.sight('a2') == true) assert(wb.sight('a3') == nil) "
              "assert(wb.sight(-8833, 628, 93.99) == false) assert(wb.sight(-8809, 667, 95.42) == true) "
+             "assert(wb.sight(-8809, 667, 95.42, -8833, 628, 93.99) == false) "
+             "assert(wb.sight(-8833, 628, 93.99, -8832, 627, 93.99) == true) "
              "assert(not pcall(wb.sight)) wb.cast(116, 'f130000123000001', 1) end");
   BookView book;
+  book.sight_between = [&](const Vec3& p, const Vec3& q) {
+    float a[3], b[3];
+    bool sure = false;
+    sight_line(SightBody{true, p.x, p.y, p.z, 2.0f, 1.5f}, SightBody{true, q.x, q.y, q.z, 2.0f, 1.5f}, a, b);
+    bool clear = sight(data, 0, a, b, &sure);
+    return sure ? (clear ? 1 : 0) : -1;
+  };
   book.sight = [&](uint64_t guid, const Vec3* at) {
     SightBody me{true, -8816, 660, 95.42f, human, 1.5f};   // We stand in the auction house.
     float a[3], b[3];

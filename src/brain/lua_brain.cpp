@@ -2223,7 +2223,11 @@ class LuaBrain final : public Brain {
   static int l_sight(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     int answer = -1;
-    if (lua_gettop(L) >= 3) {
+    if (lua_gettop(L) >= 6) {   // wb.sight(x, y, z, x2, y2, z2): from one place to another.
+      Vec3 a{static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3))};
+      Vec3 b{static_cast<float>(luaL_checknumber(L, 4)), static_cast<float>(luaL_checknumber(L, 5)), static_cast<float>(luaL_checknumber(L, 6))};
+      if (book && book->sight_between) answer = book->sight_between(a, b);
+    } else if (lua_gettop(L) >= 3) {
       Vec3 at{static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3))};
       if (book && book->sight) answer = book->sight(0, &at);
     } else {

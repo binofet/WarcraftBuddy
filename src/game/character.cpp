@@ -1772,6 +1772,19 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return nav && nav->nearest(at, radius);
   };
   book_view_.sight = [this](uint64_t guid, const Vec3* at) { return sight_to(guid, at, nullptr); };
+  book_view_.sight_between = [this](const Vec3& a, const Vec3& b) {
+    const Entity* me = world_.find(self_.guid);
+    if (config_.nav_dir.empty() || !me || !me->is_unit()) return -1;
+    bool known = false;
+    SightBody one{true, a.x, a.y, a.z, 0, me->f32(field::UNIT_COMBAT_REACH)}, two{true, b.x, b.y, b.z, 0, one.reach};
+    one.height = two.height = collision_height(config_.dbc_dir, me->u32(field::UNIT_NATIVE_DISPLAY_ID), 0,
+                                               me->f32(field::OBJECT_SCALE_X), &known);
+    if (!known) return -1;
+    float from[3], to[3];
+    sight_line(one, two, from, to);
+    bool clear = wb::sight(config_.nav_dir + "/..", self_.map, from, to, &known);
+    return known ? (clear ? 1 : 0) : -1;
+  };
   book_view_.channel = [this](uint64_t guid) {
     const Entity* e = world_.find(guid ? guid : self_.guid);
     return e ? e->u32(field::UNIT_CHANNEL_SPELL) : 0u;
