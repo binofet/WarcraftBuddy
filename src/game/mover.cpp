@@ -30,6 +30,13 @@ constexpr SpeedOrder kSpeedOrders[] = {
     {op::SMSG_FORCE_PITCH_RATE_CHANGE, op::CMSG_FORCE_PITCH_RATE_CHANGE_ACK, kPitch},
 };
 
+constexpr std::pair<uint16_t, Speed> kSplineSpeeds[] = {
+    {op::SMSG_SPLINE_SET_WALK_SPEED, kWalk},     {op::SMSG_SPLINE_SET_RUN_SPEED, kRun},
+    {op::SMSG_SPLINE_SET_RUN_BACK_SPEED, kRunBack}, {op::SMSG_SPLINE_SET_SWIM_SPEED, kSwim},
+    {op::SMSG_SPLINE_SET_SWIM_BACK_SPEED, kSwimBack}, {op::SMSG_SPLINE_SET_FLIGHT_SPEED, kFlight},
+    {op::SMSG_SPLINE_SET_FLIGHT_BACK_SPEED, kFlightBack},
+};
+
 void write_packed(Writer& w, uint64_t guid) {
   uint8_t mask = 0, bytes[8];
   size_t n = 0;
@@ -411,6 +418,37 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
       flags_ |= moveflag::kForward;
       send_move(op::MSG_MOVE_START_FORWARD);
     }
+    if (moving()) schedule();
+    return true;
+  }
+  // While the server moves us (a fear), orders about our own body come in the
+  // form meant for creatures: no counter, no acknowledgement. A stun that ends
+  // inside a fear is released this way only; missed, we stood rooted for good
+  // (a Gurubashi Berserker's roar, 24 Dec 2026).
+  if (opcode == op::SMSG_SPLINE_MOVE_ROOT || opcode == op::SMSG_SPLINE_MOVE_UNROOT) {
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    if (!r.done() || guid != guid_) return false;
+    advance();
+    bool root = opcode == op::SMSG_SPLINE_MOVE_ROOT;
+    order(root ? "root (carried)" : "unroot (carried)");
+    flags_ = root ? (flags_ | moveflag::kRoot) & ~0x1ffu : flags_ & ~moveflag::kRoot;
+    if (!root && moving()) {
+      flags_ |= moveflag::kForward;
+      send_move(op::MSG_MOVE_START_FORWARD);
+    }
+    if (moving()) schedule();
+    return true;
+  }
+  for (const auto& [spline, which] : kSplineSpeeds) {
+    if (opcode != spline) continue;
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    float value = r.f32();
+    if (!r.done() || guid != guid_) return false;
+    if (!(value >= 0) || value > 1000) return true;
+    advance();
+    speeds_[which] = value;
     if (moving()) schedule();
     return true;
   }

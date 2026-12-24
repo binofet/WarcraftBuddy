@@ -384,6 +384,20 @@ static void test_mover() {
   loop.after(900, [&] { loop.stop(); });
   loop.run();
   CHECK(finished == "arrived" && mover.position().x == at.x + 3);
+
+  // Stunned, then feared: the release comes in the creatures' form, unacknowledged.
+  // Another's changes nothing here.
+  Writer own, other, fast;
+  own.u8(1).u8(7);
+  other.u8(1).u8(9);
+  fast.u8(1).u8(7).f32(4.5f);
+  CHECK(mover.handle(op::SMSG_FORCE_MOVE_ROOT, root) && mover.rooted());
+  sent.clear();
+  CHECK(!mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, other) && mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, own) && !mover.rooted() && sent.empty());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_ROOT, own) && mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, own) && !mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_SET_RUN_SPEED, fast) && sent.empty());
 }
 
 static void test_caster() {
