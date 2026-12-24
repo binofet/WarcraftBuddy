@@ -239,7 +239,7 @@ local function note_flip(obs, place, why)
   end
 end
 
--- A place in water that the way on foot falls short of: a straight swim to it
+-- A place in deep water: a straight swim to it
 -- (client 441b460: wb.water and wb.swim_to; rawget so older builds run on).
 -- Any mover goes this way, so the others follow the leader into the water
 -- as they follow him on land; the breath rule above decides when to come up
@@ -250,15 +250,10 @@ local function swim_leg(obs, place)
   if not water or not swim_to or not wb.path or type(place.z) ~= "number" then return false end
   local depth = water(place.x, place.y, place.z)
   if type(depth) ~= "number" or depth < 1.4 then return false end
-  local p = wb.path(place.x, place.y, place.z)
-  if type(p) ~= "table" then return false end   -- planning, or no way at all: as before
-  local pts = type(p.points) == "table" and p.points or {}
-  local last = pts[#pts]
-  local short = p.partial and true or false
-  if type(last) == "table" and type(last[1]) == "number" then
-    short = short or field.gap({ x = last[1], y = last[2], z = last[3] }, place) > 5
-  end
-  if not short then return false end
+  -- Swim first, whatever the way on foot says: a whole route along the lake
+  -- bed cannot be followed by one who floats (dgh BFD 2026-12-24 04:25:48:
+  -- a whole route of 141 yards to Lady Sarevess, and the leader stood
+  -- thirty seconds and went on without her). Refused, we walk.
   local ok, why = swim_to(place.x, place.y, place.z)
   local key = string.format("%d:%d:%d", math.floor(place.x), math.floor(place.y), math.floor(place.z))
   if ok then
