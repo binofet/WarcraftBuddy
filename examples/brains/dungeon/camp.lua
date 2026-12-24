@@ -505,6 +505,24 @@ local function ammo_left(obs, sub)
   return n
 end
 
+-- Mana potions, best first by the level each asks for, bought for the
+-- party's healer (M.potions: how many to carry, set by the party). dga's
+-- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";
+-- the party earns its own, so it buys them on the way like water.
+local MANA_POTIONS = { { 49, 13444 }, { 41, 13443 }, { 31, 6149 }, { 22, 3827 }, { 14, 3385 }, { 5, 2455 } }
+local function potions(obs)
+  local n = 0
+  for _, item in ipairs(holdings(obs)) do
+    local info = item.use_spell and (item.required_level or 0) <= obs.level and wb.item(item.entry)
+    if info and info.class == 0 and info.subclass == 1 then
+      local f = wb.spell(item.use_spell)
+      for i = 1, 3 do if f and f.effects and f.effects[i] == 30 then n = n + (item.count or 1) break end end
+    end
+  end
+  return n
+end
+M.potion_count = potions
+
 -- What we are short of: { kind, list, have, want }, those below their low mark.
 function M.short(obs)
   local list = {}
@@ -519,6 +537,11 @@ function M.short(obs)
   if obs.class == 3 then sub, kinds = ammo_kind(obs) end
   if sub and (obs.money or 0) > 300 and ammo_left(obs, sub) < 1000 then   -- a run takes up to about 650
     list[#list + 1] = { kind = "a", list = kinds, have = function(o) return ammo_left(o, sub) end, want = 2000 }
+  end
+  -- Below one, up to M.potions; only with a purse that bears it (a potion costs a few silver).
+  local want = type(M.potions) == "number" and M.potions or 0
+  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 then
+    list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
   return list
 end
@@ -536,7 +559,7 @@ function M.dry(obs)
   return obs.power_type == 0 and obs.max_power > 0 and (stock(obs, 85)) == 0
 end
 
--- Letters for what we are short of ("d" water, "a" ammunition), "-" for nothing.
+-- Letters for what we are short of ("d" water, "a" ammunition, "p" mana potions), "-" for nothing.
 function M.short_kinds(obs)
   if not M.thirsty(obs) then return "-" end
   local s = ""
@@ -568,6 +591,7 @@ function M.shop_for(obs, place, yards, kind)   -- for the leader, whose own weap
   return seller_of(obs, kind == "a" and (ARROWS) or DRINKS, place, yards)
 end
 function M.shop_for_shot(obs, place, yards) return seller_of(obs, SHOT, place, yards) end
+function M.shop_for_potions(obs, place, yards) return seller_of(obs, MANA_POTIONS, place, yards) end
 
 -- Buys what we are short of from who sells it here. True while at it.
 function M.draw(obs)

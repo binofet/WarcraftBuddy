@@ -48,6 +48,19 @@ local function renew(c, who)
   return not c.aura(who, "Renew", true) and c.cast("Renew", who)
 end
 
+-- Whether creatures, and no player, are on this friend (a unit or "self").
+local function creatures_only(c, who)
+  local guid = who == "self" and c.obs.guid or who.guid
+  local any = false
+  for _, e in ipairs(c.obs.units) do
+    if e.hostile and not e.dead and e.target == guid then
+      if e.is_player then return false end
+      any = true
+    end
+  end
+  return any
+end
+
 function M.support(c)
   local who, part, foes, danger = triage(c)
   if part > 0.5 and foes == 0 and not c.obs.in_combat and c.mana < 0.9 and c.has("Drink") then return false end   -- a scratch can wait
@@ -56,12 +69,22 @@ function M.support(c)
     if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
   end
   -- Shield what is being hit before it is hurt: it costs a heal and saves two.
-  if foes > 0 and part < 0.95 and c.mana > 0.15 and shield(c, who) then return true end
+  -- Not a warrior or a bear under creatures: a shield takes the rage the hits
+  -- would give, the rage that holds them, for less healing per mana than Renew
+  -- or Heal (dungeon parties, 23 Dec: Degmir shielded the tank 29 times in a
+  -- run and went dry in thirty seconds under four).
+  local pve = creatures_only(c, who)
+  local rage = who ~= "self" and who.power_type == 1
+  if foes > 0 and part < 0.95 and c.mana > 0.15 and not (pve and rage) and shield(c, who) then return true end
   local extra = c.favour(who)
   if part < 0.65 + extra then
+    -- Under creatures, Flash Heal for the dying only: it heals least for its
+    -- mana. Under players, quick heals first, as before.
     return c.cast("Penance", who, { still = true })
-        or c.cast("Flash Heal", who)
+        or ((not pve or part < 0.4) and c.cast("Flash Heal", who))
         or renew(c, who)
+        or c.cast("Heal", who)
+        or c.cast("Flash Heal", who)
         or c.cast("Lesser Heal", who)
   end
   return part < 0.9 + extra / 2 and renew(c, who) or false
@@ -106,6 +129,11 @@ function M.fight(c)
   local dying = e.health < e.max_health * 0.2
   if alone and c.mana < 0.25 and not dying and (c.wand(e) or c.swing(e)) then return true end
   if c.mana < 0.25 and c.wand(e) then return true end
+  -- With others to heal, against a creature: the wand, and mana for heals.
+  -- (Dungeon parties, 23 Dec: 14 Shadow Word: Pain, 7 Mind Blast, 5 Smite a
+  -- run, and the healer dry with the tank under four.) A spell only near full,
+  -- or with no wand to shoot.
+  if not alone and not e.is_player and c.mana < 0.9 and c.wand(e) then return true end
   return c.cast("Power Infusion", "self")
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)

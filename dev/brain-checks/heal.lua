@@ -1,6 +1,6 @@
 -- Healers: hold still for their own heals, shield the tank, drink. Expected presses and orders.
 local inc={} function include(n) if inc[n]==nil then inc[n]=assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
-local N={"Flash Heal","Renew","Power Word: Shield","Penance","Lesser Heal","Smite","Shadow Word: Pain","Inner Fire","Power Word: Fortitude","Drink","Regrowth","Healing Touch","Wrath","Rejuvenation","Cat Form","Moonkin Form","Mark of the Wild","Thorns"}
+local N={"Flash Heal","Renew","Power Word: Shield","Penance","Lesser Heal","Smite","Shadow Word: Pain","Inner Fire","Power Word: Fortitude","Drink","Regrowth","Healing Touch","Wrath","Rejuvenation","Cat Form","Moonkin Form","Mark of the Wild","Thorns","Heal","Shoot","Mind Blast"}
 local ID={} for i,n in ipairs(N) do ID[n]=i end
 local CT={["Flash Heal"]=1.5,["Lesser Heal"]=2.5,Smite=2.5,Regrowth=2,["Healing Touch"]=3,Wrath=2}
 local log,chan,auras
@@ -55,6 +55,17 @@ T("human at 70%: a real heal","Penance joel +hold",{call="support",combat=true,m
 T("bot at 70%: Renew","Renew mate +hold",{call="support",combat=true,mate=mate(.7)})
 T("druid: near tie, human","Rejuvenation joel +hold",{class=11,auras={},call="support",combat=true,mate=mate(.7),man=mate(.75)})
 T("druid: bot below half","Regrowth mate +hold",{class=11,auras={},call="support",combat=true,mate=mate(.45),man=mate(.49)})
+-- Dungeon parties, 23 Dec: the priest went dry in thirty seconds under four,
+-- shielding the warrior tank every cooldown and casting at the creatures.
+local function tank(h) local u=mate(h) u.power_type=1 return u end
+T("a warrior under a creature: Renew, no shield","Renew mate +hold",{call="support",combat=true,mate=tank(.8),foe=foe(12,"mate",false)})
+T("a warrior under a player: shield","Power Word: Shield mate +hold",{call="support",combat=true,mate=tank(.8),foe=foe(12,"mate")})
+T("a warrior in danger under creatures: shield","Power Word: Shield mate +hold",{call="support",combat=true,mate=tank(.3),foe=foe(12,"mate",false)})
+T("no Penance or Renew, at 55%: Heal, not Flash Heal","Heal mate +hold",{call="support",combat=true,mate=tank(.55),foe=foe(12,"mate",false),memory={cool={[ID.Penance]=1100,[ID.Renew]=1100}}})
+T("no Penance or Renew, at 38%: Flash Heal","Flash Heal mate +hold",{call="support",combat=true,mate=tank(.38),foe=foe(12,nil,false),memory={cool={[ID.Penance]=1100,[ID.Renew]=1100}},auras={"Inner Fire","Power Word: Fortitude"}})
+local wand={guid="wand",worn=true,slot=17,inventory_type=26}
+T("with others, a creature, half mana: the wand","Shoot foe",{call="fight",combat=true,mana=.6,mate=mate(1,10),foe=foe(20,"mate",false),items={wand}})
+T("with others, a player: spells","Shadow Word: Pain foe",{call="fight",combat=true,mana=.6,mate=mate(1,10),foe=foe(20,"mate"),items={wand}})
 local is_ours=wb.is_ours wb.is_ours=false
 T("a build without is_ours: worst first","Penance mate +hold",{call="support",combat=true,mate=mate(.55),man=mate(.6)})
 wb.is_ours=is_ours
