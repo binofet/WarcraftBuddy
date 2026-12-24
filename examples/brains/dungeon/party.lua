@@ -2475,6 +2475,8 @@ local function shopping(obs)
   -- Deadmines party bought none from 300 (20:29, Degmir and Degvar short of a run's worth).
   if string.find(kinds, "d", 1, true) then add(camp.shop_for(obs, place, 600, "d")) end
   if string.find(kinds, "a", 1, true) then add(camp.shop_for(obs, place, 300, "a")) add(camp.shop_for_shot(obs, place, 300)) end
+  -- Mana potions for the healer, from whoever sells them within 600 yards of the smith.
+  if string.find(kinds, "p", 1, true) then add(camp.shop_for_potions(obs, place, 600)) end
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
   memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1] }
   table.sort(who)
@@ -2923,6 +2925,7 @@ function decide(obs)
     return
   end
   local role = role_of(obs)
+  camp.potions = role == "healer" and 3 or nil   -- the healer carries three mana potions, bought on the way
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
