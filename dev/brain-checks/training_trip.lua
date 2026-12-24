@@ -46,10 +46,11 @@ local function told(t) for _, l in ipairs(said) do if l:find(t, 1, true) then re
 -- are 2,000 yd off: one in Undercity (a lift), one in Brill.
 local function obs(t, o)
   o = o or {}
-  local r = { map = 0, x = 1650, y = 2250, z = 50, tick = t, level = o.level or 39, class = o.class or 1, race = 2,
+  local r = { map = 0, x = 1650, y = 2250, z = 50, tick = t, level = o.level or 39, class = o.class or 1, race = o.race or 2,
               money = o.money or 665581, objects = {}, items = {}, units = o.units or {}, quests = {}, errands = {},
               party = o.party or {}, auras = o.auras or {}, free_slots = 10, health = 100, max_health = 100,
               power = 0, max_power = 100 }
+  if o.health then r.health = o.health end
   return r
 end
 local trainers = {
@@ -226,5 +227,49 @@ for t = 28, 200 do
   if not m.job then break end
 end
 expect(m.untaught and m.untaught["Defensive Stance"] and m.untaught["Taunt"], "stances and Taunt not listed: not looked for again", m.untaught and next(m.untaught))
+
+-- Brill is a Horde town: an Alliance warrior is not sent to its trainer
+-- (Gildan, 40, killed in Brill walking to Austil de Mon, 24 Dec).
+list = {}
+keep = trainers
+trainers = { [1] = keep[1] }
+m = try({ race = 1 })
+expect(not (m.job and m.job.trip), "an Alliance warrior, only Brill's trainer: no trip", m.job and m.job.entry)
+m = try()
+expect(m.job and m.job.trip and m.job.entry == 1, "a Horde warrior: Brill's trainer still", m.job and m.job.entry)
+trainers = keep
+
+-- A trip not seen for over a minute (a battleground: the resident walks no
+-- errands there) ends as dropped, not failed, and may set out again (eight
+-- residents died 5-20 times in Warsong Gulch and Arathi Basin with a trip
+-- open, then "timed out (40 minutes)", 24 Dec).
+m = try()
+errands.see(obs(8 + 200))
+expect(m.job and m.job.trip, "unseen under a minute: still on the trip", m.job and m.job.entry)
+said = {}
+errands.see(obs(208 + 300))
+expect(not m.job and told("training trip ended: dropped (away 1 min)"), "unseen over a minute: dropped, said", said[#said])
+expect(not m.trip_failed, "dropped is not failed: no hour's wait", m.trip_failed)
+errands.step(obs(512), {}, 900)
+expect(m.job and m.job.trip, "back from the battleground: the trip sets out again", m.job and m.job.entry)
+
+-- Once, everyone never met is struck from the kept list (the other side's
+-- trainers came in by a look before our faction was known): the met stay.
+memory = { errands = { npcs = { [1] = { entry = 1, map = 0, x = 2250, y = 270, teaches = true, met = true },
+                                [9] = { entry = 9, map = 0, x = 2260, y = 280, teaches = true } } } }
+errands.see(obs(4))
+expect(memory.errands.npcs[1] and not memory.errands.npcs[9], "the kept list: the met trainer stays, the unmet one goes",
+       memory.errands.npcs[9] and "9 kept")
+memory.errands.npcs[9] = { entry = 9, map = 0, x = 2260, y = 280, teaches = true }
+errands.see(obs(5))
+expect(memory.errands.npcs[9], "once only: one looked up since stays", "9 struck again")
+
+-- On a trip at 40% health, or sick: it waits.
+m = try()
+local walked = errands.step(obs(12), {}, 900)
+local waited = errands.step(obs(16, { health = 40 }), {}, 900)
+expect(walked and waited == false and m.job and m.job.trip, "a trip at 40% health: waits, still on it", tostring(walked) .. " " .. tostring(waited))
+waited = errands.step(obs(20, { auras = { { spell = 15007 } } }), {}, 900)
+expect(waited == false and m.job and m.job.trip, "a trip with resurrection sickness: waits", tostring(waited))
 
 if bad > 0 then error(bad .. " wrong", 0) end

@@ -47,6 +47,16 @@ local function state()
   end
   -- "Trained" by a teacher with nothing left for us, before that was told apart: ask again.
   if not m.outgrown then m.outgrown, m.trained, m.next_level, m.next_cost = true, nil, nil, nil end
+  -- Once: everyone never met is struck from the list, which refills from the
+  -- reference, enemies filtered out. A look before our own faction was known
+  -- let the other side's trainers in for good (Thrall, 24 Dec: Gildan and
+  -- Calsyn, Alliance, set out for Brill's Austil de Mon and Marion Call).
+  if m.npcs_v ~= 1 then
+    for entry, n in pairs(m.npcs) do
+      if type(n) ~= "table" or not n.met then m.npcs[entry] = nil end
+    end
+    m.npcs_v, m.looked = 1, nil
+  end
   return m
 end
 
@@ -448,8 +458,24 @@ local function keep_boxes(p)
   wb.keep(k)
 end
 
+-- Ticks unseen (one minute) after which an open training trip is dropped; see M.see.
+local TRIP_AWAY = 240
+
 function M.see(obs)
   local m = state()
+  -- A training trip whose walk stopped for over a minute: away in a battleground
+  -- (the resident does not walk errands there) or on other work. It ends as
+  -- dropped, not failed, and the level goes back so it may set out again.
+  -- Before this, eight residents kept a trip open through 5-20 deaths in
+  -- Warsong Gulch and Arathi Basin and came back to "timed out (40 minutes)"
+  -- (Thrall, 24 Dec: counted as deaths on a training trip).
+  local job = m.job
+  if type(job) == "table" and type(job.trip) == "table" and type(m.tick) == "number" and
+     obs.tick >= m.tick and obs.tick - m.tick > TRIP_AWAY then
+    wb.log(string.format("training trip ended: dropped (away %.0f min); it may set out again", (obs.tick - m.tick) / 240))
+    m.trip_level = job.trip.level
+    m.job = nil
+  end
   m.tick = obs.tick
   -- When an enemy player was last about: one in sight, or a rally run call
   -- going on near us. errands.rest walks to the inn only then.
@@ -1424,6 +1450,12 @@ function M.step(obs, keep, reach)
   -- Found in an enemy camp on the way: not a step further (Elnfay died twice
   -- more walking on to Defias Profiteer after seeing his camp).
   if npc.camp then return give_up(obs, job, "he stands in an enemy camp") end
+  -- Sick or under half health: the trip waits, rest first (Thrall, 24 Dec:
+  -- one in three trips met death on the way).
+  if job.trip then
+    if obs.health / math.max(obs.max_health or 1, 1) < 0.5 then return false end
+    for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end
+  end
   if job.trip and obs.tick - job.since > TRIP_LONG then return give_up(obs, job, "timed out (40 minutes)") end
   if not job.trip and obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
   local unit
