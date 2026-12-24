@@ -143,6 +143,7 @@ check "fight over: how far from the anchor the tank fought, after six seconds to
 check "one out of reach eight minutes on end is left behind ten minutes, said once" "$here/left_behind.lua"
 check "a [DND] marker or an untouchable unit is no enemy in any count" "$here/real_foes.lua"
 check "through a door, the word from before it does not send us back through" "$here/door_bounce.lua"
+check "a thing far longer to walk to than its distance, or no nearer after two approaches, is set aside for the run" "$here/approach_aside.lua"
 check "the tank walking back taunts what is on one of us, not the sheep; the walk goes on" "$here/walk_taunt.lua"
 check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"

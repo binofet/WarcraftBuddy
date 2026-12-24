@@ -148,12 +148,59 @@ wb.move_to = function(x, y, z)
   memory.asked = string.format("go to %.0f %.0f, by %s", x or 0, y or 0, memory.branch or "?")
   return wb.raw_move_to(x, y, z)
 end
+-- A thing (a body, an object, a vendor; not a player or a living enemy)
+-- whose way there is over 1.8 times the straight line and 15 yards more, or
+-- that two approaches in a row brought no nearer, is set aside for the run:
+-- the approach is refused (false, as for a refused walk), and said once.
+-- (dgh SFK courtyard, 2026-12-23 21:21-23:32, Thrall's client trace: every
+-- six seconds a bare approach from the foot of the steps to something on the
+-- walkway at -209 2242, 28 yards off and 58 by the way back up the steps,
+-- then our walk to the next stop back down: the "orders taking turns" and
+-- "stuck at" there.)
+local function set_aside(guid, seen, why)
+  memory.aside[guid] = true
+  wb.log(string.format("DG %.1f set aside for the run: %s at %.0f %.0f, %s", memory.now or 0, seen.name or tostring(seen.entry or guid),
+                       seen.x or 0, seen.y or 0, why))
+end
+local function aside(guid, seen)
+  if type(memory.aside) ~= "table" then memory.aside = {} end
+  local a = memory.aside[guid]
+  if a == true then return true end
+  if not seen or seen.is_player or (seen.hostile and not seen.dead) or type(seen.x) ~= "number" or (seen.distance or 0) <= 8 then return false end
+  if rawget(wb, "path") then
+    local route = wb.path(seen.x, seen.y, seen.z)
+    if type(route) == "table" and (route.partial or (route.length or 0) > 1.8 * seen.distance and (route.length or 0) - seen.distance > 15) then
+      set_aside(guid, seen, string.format("%.0f yards off, %s", seen.distance,
+                                          route.partial and "no whole way" or string.format("%.0f by the way there", route.length)))
+      return true
+    end
+  end
+  if type(a) ~= "table" or type(a.d) ~= "number" then
+    memory.aside[guid] = { d = seen.distance, n = 0 }
+  elseif seen.distance >= a.d - 1 then
+    a.n = (a.n or 0) + 1
+    if a.n >= 2 then
+      set_aside(guid, seen, string.format("%.0f yards off, no nearer after two approaches", seen.distance))
+      return true
+    end
+  else
+    a.d, a.n = seen.distance, 0
+  end
+  return false
+end
 wb.approach = function(guid, yards)
   local seen
   for _, u in ipairs(memory.seen_units or {}) do if u.guid == guid then seen = u end end
+  if not seen then for _, o in ipairs(memory.seen_objects or {}) do if o.guid == guid then seen = o end end end
   local who = memory.leader_guid == guid and "the leader" or tostring(guid)
   memory.asked = seen and string.format("approach %s, in view at %.0f %.0f, by %s", who, seen.x or 0, seen.y or 0, memory.branch or "?")
                  or string.format("approach %s, not in view, by %s", who, memory.branch or "?")
+  if type(memory.trace_till) == "number" and type(memory.last_tick) == "number" and memory.last_tick <= memory.trace_till then
+    wb.log(string.format("DG %.1f trace: approach %s%s, %s yards, by %s", memory.now or 0, seen and (seen.name or tostring(seen.entry)) or who,
+                         seen and string.format(" at %.0f %.0f %.0f", seen.x or 0, seen.y or 0, seen.z or 0) or "",
+                         seen and seen.distance and string.format("%.0f", seen.distance) or "?", memory.branch or "?"))
+  end
+  if guid ~= memory.leader_guid and aside(guid, seen) then return false end
   return wb.raw_approach(guid, yards)
 end
 
@@ -1640,6 +1687,7 @@ local function start_run(obs)
   memory.gave_up_at, memory.unstick = nil, nil
   if resume(obs) then return end
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
+  memory.aside = nil   -- what was set aside, for the run
 end
 
 -- A tick of waiting on someone's mana, by who and to what bar (unready).
@@ -3608,6 +3656,8 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- What the approach wrapper looks the target up in (the leader too).
+  memory.seen_units, memory.seen_objects = obs.units, obs.objects
   -- Input "flags <part of a name>": the unit_flags of each unit so named in
   -- sight, said once (Thrall, 2026-12-23: is the caged Sorcerer Ashcrombe
   -- attackable? No ctl command prints flags).
