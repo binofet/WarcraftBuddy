@@ -93,6 +93,7 @@ check "artisan: gathering, switched off, within skill, safe, experience kept" "$
 check "artisan: brews, buys vials, trains, sells greys only, goes for what is lacking" "$here/artisan_work.lua"
 check "artisan: hunts grey creatures for cloth and hides, learns and sews bags" "$here/artisan_hunt.lua"
 check "skinning: the rank we know is the one pressed, no answer is no hide" "$here/skinning.lua"
+check "trades: \"trade alchemist\" learns Herbalism and Alchemy, no skinning; kept over a restart" "$here/trades_alchemist.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
 check "supply: a store from before a reload is completed" "$here/supply_reload.lua"
 check "gold back: out to a partner and home again, once each, whatever answer is lost" "$here/gold_back.lua"
