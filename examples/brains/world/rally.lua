@@ -334,6 +334,7 @@ local function answer(obs, s)
     s.answer = nil
   end
   if obs.dead or obs.ghost then finish("dead") return false end
+  if s.run then finish("left") return false end   -- Our own call says run: our own life first (Rexxar, 23 Dec).
   if obs.map ~= a.map or obs.tick - a.at > LONGEST or obs.tick < a.at then finish("left") return false end
   if a.ended and not obs.in_combat then finish(a.arrived and "won" or "left") return false end   -- The caller's call is over.
   local enemy

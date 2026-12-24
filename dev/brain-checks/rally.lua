@@ -246,6 +246,21 @@ for _, c in pairs(chars) do if c.memory.rally then c.memory.rally.answer = nil c
 local p20 = again(20, 6800)
 expect(p20 == "fight", "help due in 3 s of about 12 s left: within the margin, fight", p20)
 
+-- Answering another's call when our own call says run: the answer is dropped ("left"),
+-- so flee is not held by defending (Rexxar, 23 Dec: 17 run calls never reached flee).
+do
+  local d = make("busy", 2, 30, 0, 0, true)
+  d.memory.rally = { n = 0, offers = {}, said = {}, stat = { calls = 0, answered = 0, arrived = 0, lived = 0, offered = 0 },
+                     answer = { id = "other:1", peer = "other", map = 0, x = 100, y = 0, at = tick },
+                     run = { map = 0, x = 500, y = 0, z = 0, name = "the inn" } }
+  queue = {}
+  local busy = step(d)
+  local told = false
+  for _, m in ipairs(queue) do if m.to == "other" and m.text == "rally done other:1 left" then told = true end end
+  expect(d.memory.rally.answer == nil and not d.memory.rally.defending and not busy and told,
+         "our own call says run: the answer to another's is dropped, the caller told, defending off", tostring(d.memory.rally.answer))
+end
+
 -- A call made by the code before #190 (memory survives a reload): it ends without an error.
 victim.memory.rally.call = { id = "victim:old", sent = 4000, need = 2, offers = {}, arrived = 0, chosen = { "near" } }
 tick = 5100

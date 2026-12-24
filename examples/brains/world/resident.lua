@@ -485,7 +485,21 @@ function decide(obs)
     local t = days.temperament(obs.guid)
     rally.about = { town = inn.name, keen = t.name == "soldier" or t.name == "duelist" }
   end
-  if rally.step(obs) then return end
+  local answering = rally.step(obs)
+  -- Our own call says run: flee before anything of the town's (an answer to
+  -- another's call is dropped in rally.step). In 16:17-16:57, 17 run calls never
+  -- reached life's flee: answering, settling, walking to a quest giver (Rexxar).
+  local own = memory.rally and memory.rally.run
+  if own and not obs.dead and not obs.ghost then
+    local fled = life.flee(obs, inn and side(inn) or { hubs = {}, home = {} })
+    local id = memory.rally.call and memory.rally.call.id
+    if id and s.own_said ~= id then
+      s.own_said = id
+      if not fled then wb.log(string.format("resident: our call %s says run, but flee did not run", id)) end
+    end
+    if fled then return end
+  end
+  if answering then return end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   if inn and settle(obs, inn) then return end
   if inn and post(obs, inn) then return end
