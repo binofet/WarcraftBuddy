@@ -2996,7 +2996,14 @@ local function lead(obs, foes)
   memory.target, memory.holds = nil, nil
   if obs.map ~= here.map and memory.run.at and not memory.begun then memory.run.at = nil end
   if obs.map ~= here.outside.map then return combat.upkeep(obs) end
-  if memory.phase == "enter" then return through(obs, here.outside.door, here.outside.meet) end
+  if memory.phase == "enter" then
+    -- Minutes at a door that let nobody in, and not a word (24 Dec 08:11).
+    local waited = obs.tick - memory.since
+    if waited > 0 and waited % 120 == 0 then
+      say(obs, string.format("still outside: the door has not let us in for %d s (the client's log says why: transfer refused)", waited / 4))
+    end
+    return through(obs, here.outside.door, here.outside.meet)
+  end
   set_phase(obs, "gather")
   if not near(obs, here.outside.meet, 6) then return go(obs, here.outside.meet) end
   local at, have = 0, grouped()
@@ -3479,7 +3486,10 @@ function on_message(peer, text)
 end
 
 function on_invite(name)
-  if string.lower(name) == data.leader and not memory.resting then wb.accept_invite() else wb.decline_invite() end
+  if string.lower(name) == data.leader and not memory.resting then return wb.accept_invite() end
+  wb.log(string.format("RAID %.1f invitation from %s declined: %s", memory.now or 0, name,
+                       memory.resting and "told to rest (say go)" or "our leader is " .. tostring(data.leader)))
+  wb.decline_invite()
 end
 
 function on_input(text)

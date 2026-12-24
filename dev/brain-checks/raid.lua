@@ -2770,4 +2770,24 @@ do
   auras["0000000000000001"] = { { spell = 901, harmful = true, remaining = 60, stacks = 1 } }
   expect(d.run(look(2, 11), 0), "another poison does not")
 end
+
+-- A door that lets nobody in, and an invitation turned down: both are said, and why.
+do
+  local function heard(what) local n = 0 for _, l in ipairs(said) do if string.find(l, what, 1, true) then n = n + 1 end end return n end
+  start("Maldan", 1, { "Defensive Stance" })
+  local out = data.instances.mc.outside.meet
+  memory.phase, memory.since = "enter", 1
+  for tick = 2, 250 do memory.now = tick / 4 decide(look(tick, 1, { map = 0, x = out.x, y = out.y, z = out.z })) end
+  expect(heard("still outside") == 2, "still outside: said every thirty seconds", heard("still outside"))
+  follower("Garmir", 11, { "Healing Touch" })
+  on_input("rest")
+  on_invite("Maldan")
+  expect(heard("declined: told to rest") == 1 and done("decline"), "resting: declined, and said")
+  on_input("go")
+  did = {}
+  on_invite("Maldan")
+  expect(done("accept") and not done("decline"), "awake: accepted")
+  on_invite("Stranger")
+  expect(heard("declined: our leader is maldan") == 1, "a stranger: declined, and said")
+end
 if bad > 0 then error("failed: " .. bad) end
