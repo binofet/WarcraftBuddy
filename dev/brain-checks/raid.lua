@@ -140,7 +140,7 @@ end
 do
   local hound, walker = foe(6, "0", 47000, 11671), foe(7, "0", 800000, 12118)
   hound.x, hound.distance, walker.x, walker.distance = 1040, 40, 1060, 60
-  memory.phase, memory.begun, memory.held, memory.stop, memory.anchor = "ready", true, nil, 1, nil
+  memory.phase, memory.begun, memory.on_hold, memory.stop, memory.anchor = "ready", true, nil, 1, nil
   for tick = 109, 110 do inside(tick, { hound, walker }) end
   expect(memory.phase == "ready", "a pack beside a walking boss waits", memory.phase)
   for tick = 111, 112 do inside(tick, { hound }) end
@@ -1243,6 +1243,37 @@ do
   include("raid/allies").list = list_of
   m = done("move")
   expect(m and m[1] == b.x, "the leader dead, the next tank leads on", m and m[1])
+end
+
+-- The hall lies thirty yards over the way in: raised below, nobody goes back up
+-- to the whelps or to the dead there; what comes down is fought.
+do
+  local floor = include("raid/raise").other_floor
+  local me_at = { x = -7640, y = -1080, z = 408.7 }
+  expect(floor(me_at, { x = -7630, y = -1060, z = 440 }), "right overhead is another floor")
+  expect(not floor(me_at, { x = -7600, y = -1080, z = 422 }), "forty yards up a ramp is not")
+  start("Maldan", 1, {})
+  local D = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = D.members[i] } end
+  local approach, up = wb.approach, 0
+  rawset(wb, "approach", function(guid) if guid == "whelp" then up = up + 1 end return true end)
+  local function below(from, z)
+    did = {}
+    for tick = from, from + 20 do
+      memory.now = tick / 4
+      if tick == from then memory.instance, memory.on_hold, memory.begun, memory.fighting = "bwl", true, nil, nil end
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 -7640 -1080 409 100 100 0 0 g%d 90", i)) end
+      local whelp = foe(math.max(5, z - 408), "g5", 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7636, -1078, z
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7640, y = -1080, z = 408.7, units = { whelp } }))
+    end
+  end
+  below(1, 440)
+  expect(up == 0 and not memory.fighting, "a whelp overhead is not gone after", up)
+  below(40, 409)
+  expect(memory.fighting, "one that came down is fought")
+  rawset(wb, "approach", approach)
 end
 
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.

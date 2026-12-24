@@ -70,6 +70,8 @@ local function place_in(list, name)
   return 0
 end
 local HEALER = place_in(data.healers, me)
+-- `held` is the class code's (a cast kept back); ours went by that name until 18:51, and broke it.
+if memory.held == true then memory.on_hold, memory.held = true, nil end
 local buffs = include("raid/buffs")
 buffs.paladins = data.paladins
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
@@ -1673,7 +1675,7 @@ local function lead_fight(obs, foes)
   local target = kill_order(foes)
   if target and target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
   -- Through the small ones, walking.
-  local on = marching(obs, foes)
+  local on = memory.begun and marching(obs, foes)
   if on then
     memory.anchor, memory.behind = { x = obs.x, y = obs.y, z = obs.z }, { x = obs.x, y = obs.y, z = obs.z }
     if step_on(obs, on) then set_phase(obs, "fight") return end
@@ -1920,7 +1922,7 @@ local function lead_inside(obs, foes)
   tally(obs)
   -- Before a try begins all gather at the way in, not at the leader: raised
   -- beside the boss, it drew seventeen through the imps one by one (11:52).
-  local home = field.gap(obs, here.arrive) < 60
+  local home = field.gap(obs, here.arrive) < 60 and math.abs((obs.z or here.arrive.z) - here.arrive.z) < 20
   if #foes > 0 and not memory.begun and not home then
     set_phase(obs, "door")
     -- Awake but not at us: let him be, he goes home.
@@ -1937,14 +1939,14 @@ local function lead_inside(obs, foes)
   -- Everyone in first: they come through the door a few at a time.
   local inside = 1
   for _, h in ipairs(present(obs, obs.map)) do
-    if not h.dead and not h.ghost and (memory.begun or (h.x - here.arrive.x) ^ 2 + (h.y - here.arrive.y) ^ 2 < 80 ^ 2) then inside = inside + 1 end
+    if not h.dead and not h.ghost and (memory.begun or (h.x - here.arrive.x) ^ 2 + (h.y - here.arrive.y) ^ 2 < 80 ^ 2 and math.abs((h.z or here.arrive.z) - here.arrive.z) < 25) then inside = inside + 1 end
   end
   if not memory.begun then
     -- All of us, or enough of us and nobody new for fifteen seconds.
     local all = 1
     for name in pairs(grouped()) do if name ~= me and data.role[name] then all = all + 1 end end
     if inside ~= memory.inside or obs.tick < (memory.inside_at or 0) then memory.inside, memory.inside_at = inside, obs.tick end
-    local few = inside < data.need or memory.held or inside < all and obs.tick - memory.inside_at < 60
+    local few = inside < data.need or memory.on_hold or inside < all and obs.tick - memory.inside_at < 60
     local bad, worst, name = worn_out(obs)
     if not few and home and not r.gear_told then r.gear_told = true say(obs, string.format("gear: worst %s %.0f%%", name, worst)) end
     few = few or bad
@@ -2564,6 +2566,10 @@ function decide(obs)
     end
     if obs.attacking and #foes == 0 then wb.stop_attack() end
   end
+  -- One on another floor is not gone after: he comes to us, or he does not.
+  for i = #foes, 1, -1 do
+    if not is_boss(foes[i].entry) and raise.other_floor(obs, foes[i]) then table.remove(foes, i) end
+  end
   -- By the back door: near the bridge, everyone goes through, fight or not.
   local b = here.bridge
   if b and obs.map == b.map and not (obs.dead or obs.ghost) and (obs.x - b.door.x) ^ 2 + (obs.y - b.door.y) ^ 2 < 120 ^ 2 then
@@ -2630,9 +2636,9 @@ function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true
-  elseif text == "pull" then memory.begun, memory.held = true, nil
+  elseif text == "pull" then memory.begun, memory.on_hold = true, nil
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
-    memory.held = true
+    memory.on_hold = true
     memory.resting, memory.begun, memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil, nil, nil
     memory.run.at, memory.phase, memory.since, memory.changed = nil, "ready", memory.now_tick or 0, true
   elseif string.match(text, "^guest %a+$") then

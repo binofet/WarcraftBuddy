@@ -19,11 +19,20 @@ function M.unseen(obs, spell)
   return last ~= nil and last.stage == "failed" and last.reason == 47
 end
 
+-- On another floor: far more over or under us than beside us. The way there may
+-- be the whole round (Blackwing Lair: the hall lies thirty yards over the way
+-- in, and the raised climbed back up to it by the ramp, 18:44).
+function M.other_floor(obs, u)
+  if not (u.z and obs.z and u.x and obs.x) then return false end
+  local up = math.abs(u.z - obs.z)
+  return up > 12 and up > 0.6 * math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+end
+
 function M.run(obs, own)
   local spell = SPELL[obs.class]
   if not spell or obs.in_combat or not camp.known(spell) then return false end
   local dead = {}
-  for _, u in ipairs(allies.list(obs, M.reach or 60)) do if u.dead then dead[#dead + 1] = u end end
+  for _, u in ipairs(allies.list(obs, M.reach or 60)) do if u.dead and not M.other_floor(obs, u) then dead[#dead + 1] = u end end
   if #dead == 0 then return false end
   table.sort(dead, function(a, b) return a.guid < b.guid end)
   memory.raised, memory.hidden = memory.raised or {}, memory.hidden or {}
