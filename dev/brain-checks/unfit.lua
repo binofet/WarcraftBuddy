@@ -1,0 +1,86 @@
+-- Not fit to pull (dgh BFD 2026-12-24 08:48: Ragsyn with no arrows, gear
+-- unmended, the party pulled on and wiped): out to mend and buy, once a
+-- run; still unfit after that, no pull.
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, told, used, cast = {}, nil, {}, {}, {}
+local none = function() end
+local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal" }
+local function base(name, extra)
+  said, kept, told, used, cast = {}, nil, {}, {}, {}
+  local t = {
+    name = name,
+    log = function(s) said[#said + 1] = s end,
+    keep = function(k) kept = k return true end, kept = function() return kept end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = 7, rank = 1 } end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    move_to = function() return true end, approach = function() return true end,
+    tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
+    use_item = function(g) used[#used + 1] = g end,
+    cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0,
+                              range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+  }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  wb = setmetatable(t, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance stocks")
+  memory.woke, memory.inside = "used", true
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function obs_of(tick, guid, class, extra)
+  local o = { tick = tick, time = tick / 4, guid = guid, map = 34, x = 0, y = 0, z = 0, facing = 0,
+              health = 900, max_health = 900, power = 300, max_power = 1000, power_type = class == 1 and 1 or 0, base_mana = 300,
+              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+              auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+local function scene(ticks, heard_unfit, worn_dur, tried)
+  base("Ragdan", { items = function()
+    return { { entry = 2000, count = 1, worn = true, slot = 5, durability = worn_dur, max_durability = 60, guid = "40000000000000A1" } }
+  end })
+  on_input("instance sfk")
+  memory.run = { n = 3, at = 0, last_fight = 0, pulls = 20, kills = 30, down = {} }
+  memory.stop, memory.phase = 2, "walk"
+  memory.on_map, memory.arrived = 33, 0
+  if tried then memory.resupplied_unfit = 3 end
+  for tick = 1, ticks do
+    local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2233, z = 77, in_combat = false })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = -183, y = 2233, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0,
+                     level = 26, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi 33 %s 0 0 0 1 0 0 - 0 5000", n == "Ragmir" and "healer" or "dps") .. (heard_unfit and (" " .. (n == "Ragsyn" and heard_unfit or "-")) or ""))
+    end
+    decide(o)
+  end
+end
+-- 1. The hunter heard with no ammunition: out to mend and buy, said with who.
+scene(8, "a", 60)
+expect(has("out to mend and buy: ragsyn:a") and memory.resupply == true, "the hunter with no ammunition: out to mend and buy", table.concat(said, " | "))
+-- 2. Our own worn piece broken: the same.
+scene(8, "-", 0)
+expect(has("out to mend and buy: ragdan:b"), "a worn piece of ours broken: out to mend and buy", table.concat(said, " | "))
+-- 3. Out for it this run already and still unfit: no pull, said.
+scene(8, "a", 60, true)
+expect(has("not pulling: ragsyn:a") and not memory.resupply and memory.phase == "ready", "still unfit after going out: not pulling", table.concat(said, " | "))
+-- 4. All fit: neither.
+scene(8, "-", 60)
+expect(not has("out to mend") and not has("not pulling"), "all fit: on as before", table.concat(said, " | "))
+-- 5. A peer of the old shape (twelve words, no fit word): fit.
+scene(8, nil, 60)
+expect(not has("out to mend"), "a hello with no fit word: taken as fit", table.concat(said, " | "))
+if bad > 0 then error("failed: " .. bad) end

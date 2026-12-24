@@ -217,8 +217,9 @@ function M.plan(obs, pack, others)
   return "back", here
 end
 
--- How far others not in a pull reach to join it.
-M.REACH = 35
+-- How far others not in a pull reach to join it: 39 yards, Blindlight
+-- murlocs by Gelihast (dgh BFD 2026-12-24 08:48, the wipe).
+M.REACH = 42
 
 -- Whether any of `others` stands within `reach` of `at` (on its level).
 local function reached(at, others, reach)
