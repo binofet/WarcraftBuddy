@@ -270,7 +270,9 @@ local function choose(obs, s)
   local _, blocked = M.short(obs, s)
   for item, n in pairs(blocked) do
     local key = "buying " .. item
-    if n >= 5 and not waits(s, obs, key) then
+    -- What grows is picked, not bought (Arlen rode 2862 yd for Silverleaf, 24 Dec).
+    local grows = s.grows and s.grows[wb.item_name(item) or ""]
+    if n >= 5 and not grows and not waits(s, obs, key) then
       local p = trader(obs, s, wb.sellers(item, 4))
       if p then return at_npc(p, "buy", { item = item, count = math.min(n, 20), key = key }) end
     end

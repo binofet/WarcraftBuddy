@@ -38,7 +38,7 @@ local function person(name, race, bag, money)
           table.remove(p.inbox, i)
           p.money = p.money + m.money - m.cod
           for _, it in ipairs(m.items) do p.bag[#p.bag + 1] = it end
-          if m.cod > 0 then local s = m.from s.inbox[#s.inbox + 1] = { id = 500 + mid, type = 0, money = m.cod, cod = 0, items = {} } end
+          if m.cod > 0 then local s = m.from s.inbox[#s.inbox + 1] = { id = 500 + mid, type = 0, money = m.cod, cod = 0, subject = m.subject, sender = p.guid, items = {} } end
         end
       end
       return errand()
@@ -99,6 +99,24 @@ expect(#buyer.memory.supply.orders == 0, "the order is closed, and with ten in t
 clock = clock + 1900
 run(20)
 expect(work.stat.earned == 1500, "the artisan fetches the payment", work.stat.earned)
+
+-- Its own mail besides is left alone: gold and things kept there are not payments.
+seller.inbox = { { id = 700, type = 0, money = 1212778, cod = 0, subject = "Sold bag clutter", items = {} },
+                 { id = 701, type = 0, money = 0, cod = 0, subject = "Alchemy supplies", items = { stack("kept", 20) } },
+                 { id = 702, type = 0, money = 1500, cod = 0, subject = "Lesser Mana Potion", items = {} } }
+local purse = seller.money
+clock = clock + 1900
+run(20)
+expect(#seller.inbox == 3 and seller.money == purse, "gold, supplies and a price already paid once stay in the box", #seller.inbox)
+-- A parcel nobody took comes back, and is stock again.
+seller.memory.supply.sent = { { to = "buyer", entry = 3385, count = 5, cod = 750, subject = "Lesser Mana Potion" } }
+seller.inbox = { { id = 703, type = 0, money = 0, cod = 0, subject = "Lesser Mana Potion", items = { stack("back", 5) } } }
+local before = work.made[3385]
+clock = clock + 1900
+run(20)
+expect(#seller.inbox == 0 and work.made[3385] == before + 5, "a parcel come back is stock again", work.made[3385])
+work.made[3385] = before
+for i = #seller.bag, 1, -1 do if seller.bag[i].guid == "back" then table.remove(seller.bag, i) end end
 
 -- The post says nothing, but the bags show it gone: counted as sent, never sent twice.
 buyer.bag, buyer.inbox, seller.silent = {}, {}, true
