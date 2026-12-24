@@ -1613,6 +1613,32 @@ local function salve(obs, spent)
   return false
 end
 
+-- The tanks beyond the first five living, where whelps never cease: by those
+-- who heal and cast, 27 yards behind him, and the whelps there are theirs. They
+-- were at him instead, and the casters bitten down one after another (02:33).
+local function guard(obs, foes, him, stop, tanks)
+  local up, have = 0, grouped()
+  for _, t in ipairs(data.tanks) do
+    if t == me then break end
+    local u = have[t] and allies.find(obs, have[t])
+    if u and not u.dead then up = up + 1 end
+  end
+  if up < FIRST or him.target == obs.guid then return false end
+  local best, score
+  for _, u in ipairs(foes) do
+    if small_one(u.entry) and field.gap(u, stop.wait) < 28 and field.gap(u, him) > 10 then
+      local v = u.distance + (u.target == obs.guid and 30 or tanks[u.target] and 45 or 0)
+      if not best or v < score then best, score = u, v end
+    end
+  end
+  if best then
+    if memory.going then stand(obs) end
+    if not tank.raid(obs, best) then combat.fight(obs, best) end
+  elseif not near(obs, stop.wait, 8) then go(obs, stop.wait)
+  else stand(obs) end
+  return true
+end
+
 local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
@@ -1637,6 +1663,7 @@ local function fight(obs, foes, orders)
   if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then spent = { all = 0, fire = 0, place = 0, cast = 0, from = obs.tick } memory.spent = spent end
   if lone then spent.all, spent.seen = spent.all + 1, obs.tick if obs.casting_spell then spent.cast = spent.cast + 1 end end
   if not mine_to_hold and burning(obs, foes) then if lone then spent.fire = spent.fire + 1 end return true end
+  if lone and stop.before and orders.phase == "fight" and role == "tank" and not mine_to_hold and guard(obs, foes, lone, stop, tanks) then return true end
   if lone and stop.before and orders.phase == "fight" and role ~= "tank" and shed(obs, lone, tanks) then return true end
   if lone and stop.before and orders.phase == "fight" and not mine_to_hold and salve(obs, spent) then return true end
   local settled = lone and not stop.still and not mine_to_hold and orders.phase == "fight"
@@ -1645,8 +1672,10 @@ local function fight(obs, foes, orders)
   -- The warlocks draw more than any tank of his: after two minutes, with a
   -- quarter of him left, he went from one to the next (01:47). A minute and a
   -- half they strike him, then the whelps, and him again at the very end.
-  local eased = lone and stop.before and obs.class == 9 and obs.tick - (spent.from or obs.tick) > 400 and lone.health > lone.max_health * 0.08
-  local burner = obs.class == 8 or eased
+  local eased = lone and stop.before and obs.class == 9 and obs.tick - (spent.from or obs.tick) > 460 and lone.health > lone.max_health * 0.08
+  -- And the rogues: a hundred a second into him each, and every Blast Wave of
+  -- his took 2,900 from each of them, which the healers had not got (02:34).
+  local burner = obs.class == 8 or eased or obs.class == 4 and stop and stop.before
   -- Small ones about while he is fetched and settled: those are for all but his
   -- tank. Idle, the raid was bitten down before he came (22:12).
   if lone and not mine_to_hold and stop.before and role ~= "healer" and
@@ -2871,7 +2900,17 @@ local function follow(obs, foes)
   end
   if speak_for(obs) then return end
   if tank.rest(obs) or raise.run(obs, place_in(data.members, me)) or dispel.run(obs, place_in(data.members, me)) then return end
-  if (o.phase == "ready" or o.phase == "door") and buffs.run(obs, o.phase == "door") then return end
+  -- Raised before those who killed us had let go, we count as fighting for
+  -- minutes with nobody near: nobody was mended, nobody buffed (02:13, 02:37).
+  -- To drink is refused then; to mend and to buff is not.
+  local flagged = obs.in_combat
+  if flagged and role == "healer" and mend(obs, o) then return end
+  if o.phase == "ready" or o.phase == "door" then
+    obs.in_combat = false
+    local done = buffs.run(obs, o.phase == "door")
+    obs.in_combat = flagged
+    if done then return end
+  end
   if o.phase == "door" then
     if camp.consume(obs, true) or camp.care(obs, role) or combat.upkeep(obs) then return end
     homeward(obs)

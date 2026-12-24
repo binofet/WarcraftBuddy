@@ -1575,10 +1575,56 @@ do
   expect(m and math.abs(m[2] + 1041) < 6, "without that he goes to the tank", m and m[2])
   local h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 200, 260, 0.5)
   expect(h.him, "a warlock strikes him at first")
-  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 420, 460, 0.5)
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 480, 520, 0.5)
   expect(h.whelp and not h.him, "then the whelps", tostring(h.whelp) .. " " .. tostring(h.him) .. " " .. tostring(memory.spent and memory.spent.all))
-  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 420, 460, 0.05)
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 480, 520, 0.05)
   expect(h.him, "and him again at the end")
+end
+
+-- Raised with the fight still counting, and nobody near: the hurt are mended all the same.
+do
+  follower("Malmir", 5, { "Flash Heal", "Greater Heal" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    on_message("maldan", "rs door 469 -7540 -953 428 none -7540 -953 428 -7540 -953 428 g1 none")
+    decide(look(tick, 5, { map = 469, in_combat = true, x = -7540, y = -955, z = 428, units = { { guid = "g1", name = "Maldan", class = 1,
+      x = -7545, y = -960, z = 428, distance = 8, health = 2700, max_health = 5969, is_player = true, hostile = false } } }))
+  end
+  local c = done("cast")
+  expect(c and c[2] == "g1", "the hurt are mended though we count as fighting", c and c[2])
+end
+
+-- The seventh tank keeps the whelps off the casters, 27 yards from him; and goes up when three before it are dead.
+do
+  local function at(dead)
+    follower("Nordan", 1, { "Defensive Stance", "Devastate", "Taunt" })
+    memory.instance = "bwl"
+    members = { { guid = "0000000000000001", name = "Nordan" }, { guid = "healer", name = "Malmir" } }
+    local men = {}
+    for i, n in ipairs({ "Maldan", "Vendan", "Hoxdan", "Gardan", "Tibdan", "Sevdan" }) do
+      members[#members + 1] = { guid = "t" .. i, name = n }
+      men[i] = { guid = "t" .. i, name = n, class = 1, x = -7582, y = -1041, z = 449, distance = 20, health = 100, max_health = 100, is_player = true, hostile = false, dead = i > 6 - dead }
+    end
+    for tick = 1, 60 do
+      if tick == 30 then did = {} end
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 469 -7582 -1041 449 him -7582 -1041 449 -7580 -1068 449 t1 maldan=him")
+      local him, whelp = foe(20, "t1", 900000, 12017), foe(9, "healer", 2400, 14022)
+      him.guid, him.x, him.y, him.z = "him", -7584, -1045, 449
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7580, -1072, 449
+      local units = { him, whelp }
+      for _, m in ipairs(men) do units[#units + 1] = m end
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7580, y = -1063, z = 449, units = units }))
+    end
+    local hits = {}
+    for _, d in ipairs(did) do for i = 1, 3 do if d[i] == "him" or d[i] == "whelp" then hits[d[i] ] = true end end end
+    return hits
+  end
+  local h = at(0)
+  expect(h.whelp and not h.him, "a spare tank guards the casters", tostring(h.whelp) .. " " .. tostring(h.him))
+  expect(at(3).him, "and goes up to him when others have died")
 end
 
 -- Whoever has him is shielded, and from 25 seconds after a Mortal Strike Pain Suppression is on that tank.
