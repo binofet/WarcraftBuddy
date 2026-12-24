@@ -298,8 +298,19 @@ end
 -- `why` names the caller; the first step toward a door is said, once in
 -- twenty seconds a caller (dgh SFK 21:48:03: the leader walked 125 yards
 -- out of the keep and no line said why).
+-- On our way out: the leader leaving or for supplies; a member with word,
+-- sent since we came in, of the leader leaving or on the other side.
+local function going_out(obs)
+  if leading then return memory.phase == "leave" or memory.resupply and true or false end
+  local st = memory.orders
+  if type(st) ~= "table" or type(st.time) ~= "number" or obs.time - st.time > 6 or obs.time < st.time then return false end
+  if type(memory.arrived_time) == "number" and st.time < memory.arrived_time then return false end
+  return st.phase == "leave" or (st.map ~= nil and st.map ~= obs.map)
+end
+
 local function through(obs, door, back, why)
   why = why or "through a door"
+  if here and door == here.exit then memory.out_at = obs.tick end
   local key = why .. string.format(" %.0f %.0f", door.x, door.y)
   -- Said when the caller or door changes, or after twenty seconds with no
   -- walk to a door.
@@ -3207,6 +3218,19 @@ function decide(obs)
     if obs.moving then wb.stop() end
   end
   if obs.tick >= (memory.arrived or 0) and obs.tick - (memory.arrived or 0) < 12 and not obs.in_combat then return end
+  -- Come in by the door: the first steps go twelve yards in, clear of the
+  -- way out, unless we are on our way out (dgh SFK 2026-12-23 22:34:55 and
+  -- 22:02:14: the landing lies half a yard outside the exit's trigger, and
+  -- a member's first small step, on any order, took it back out).
+  if here and here.exit and obs.map == here.map and not obs.in_combat and type(memory.arrived) == "number" and
+     obs.tick >= memory.arrived and obs.tick - memory.arrived < 160 and field.gap(obs, here.exit) < 10 and
+     not (type(memory.out_at) == "number" and obs.tick - memory.out_at < 8 and obs.tick >= memory.out_at) and not going_out(obs) then
+    local dx, dy = obs.x - here.exit.x, obs.y - here.exit.y
+    local d = math.max(math.sqrt(dx * dx + dy * dy), 0.5)
+    local clear = { x = here.exit.x + dx / d * 12, y = here.exit.y + dy / d * 12, z = obs.z }
+    go(obs, clear, "clear of the way out")
+    return
+  end
   -- Told to stand by: nothing of our own, but we do not let ourselves be killed.
   if memory.resting_order then
     if obs.dead or obs.ghost then return end
