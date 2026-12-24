@@ -120,6 +120,9 @@ M.leave = { [11672] = true }
 -- These burst as they die (Firesworn): one at a time, no rain on them all.
 M.apart = { [12099] = true }
 
+-- These left a tank rooted as they died (Gurubashi Berserker): said in the log.
+M.binds = { [11352] = true }
+
 -- Fire does nothing to these (Flame Imp, Firesworn).
 M.fireproof = { [12143] = true, [11669] = true, [12099] = true }
 
@@ -127,6 +130,8 @@ M.fireproof = { [12143] = true, [11669] = true, [12099] = true }
 -- when a big fire pack or a fire boss is on us.
 M.fire_gear = { { 16309, 1 }, { 12905, 14 }, { 17982, 10 }, { 18398, 11 } }
 M.fire_potion = 13457
+-- And where nothing burns (no fire aura in M.instances), in its place: stamina.
+M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 
 -- A stop's marks: `clear`, so many yards short of him we stand and kill what
 -- walks by or stands about before going in, but what is within `own` yards of
