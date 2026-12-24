@@ -57,7 +57,10 @@ local EGG, HATCHLING = 15514, 15521
 M.BREAK, M.READY = 12, 0.3      -- broken when he is this near; worn down to so much before
 local function eggs(obs)
   local list = {}
-  for _, u in ipairs(obs.units) do if u.entry == EGG and not u.dead and u.x then list[#list + 1] = u end end
+  local seen = {}
+  for _, from in ipairs({ obs.units, wb.foes and wb.foes(90) or {} }) do      -- the second looks farther and leaves nobody out
+    for _, u in ipairs(from) do if u.entry == EGG and not u.dead and u.x and not seen[u.guid] then seen[u.guid] = true list[#list + 1] = u end end
+  end
   return list
 end
 function M.eggs(obs, foes, boss, how)
