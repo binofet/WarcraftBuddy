@@ -1305,6 +1305,16 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
         path_last_us_ = us;
         path_total_us_ += us;
         if (us > path_max_us_) path_max_us_ = us;
+        if (Loop::clock_ms() < trace_moves_until_ms_) {
+          Vec3 at = mover_.placed() ? mover_.position() : Vec3{};
+          std::string way;
+          for (size_t i = 0; i < path.points.size() && i < 6; ++i)
+            way += strf(" (%.1f %.1f %.1f)", path.points[i].x, path.points[i].y, path.points[i].z);
+          WB_INFO(name(), "trace: %s route to (%.1f %.1f %.1f), we are at (%.1f %.1f %.1f): %s, %zu points, %.1f yd%s%s:%s",
+                  route_kind_ == kRouteApproach ? "approach" : "goto", route_goal_.x, route_goal_.y, route_goal_.z, at.x, at.y,
+                  at.z, ok ? "ok" : error.c_str(), path.points.size(), path.length, path.partial ? ", partial" : "",
+                  *late ? ", planned off the loop" : "", way.c_str());
+        }
         if (*late) {
           ++routes_late_;
           // We may have walked on along the old route meanwhile: start from here.
@@ -1327,6 +1337,10 @@ void Character::cancel_route() {
 }
 
 void Character::halt(const std::string& why) {
+  if (Loop::clock_ms() < trace_moves_until_ms_ && mover_.placed()) {
+    Vec3 at = mover_.position();
+    WB_INFO(name(), "trace: halt (%s) at (%.1f %.1f %.1f)", why.c_str(), at.x, at.y, at.z);
+  }
   cancel_route();
   mover_.stop(why);
 }
@@ -3160,6 +3174,13 @@ std::string Character::ctl(std::string_view command) {
                     state == 0xc1 ? "autocast on" : state == 0x81 ? "autocast off" : "passive");
       }
     return out;
+  }
+  if (verb == "trace") {   // trace [seconds]: log every route we take and every halt, for that long (60 s).
+    int seconds = rest.empty() ? 60 : atoi(std::string(rest).c_str());
+    if (seconds < 0) seconds = 0;
+    if (seconds > 600) seconds = 600;
+    trace_moves_until_ms_ = Loop::clock_ms() + static_cast<uint64_t>(seconds) * 1000;
+    return strf("tracing routes and halts for %d s\n", seconds);
   }
   if (verb == "avoid" && rest.empty()) {   // avoid: show the circles.
     std::string out = strf("avoiding %zu area(s)\n", avoid_.size());
