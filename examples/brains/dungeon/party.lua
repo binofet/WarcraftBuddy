@@ -182,6 +182,14 @@ local function go(obs, place, why)
   if obs.moving and memory.going == place.x then return end
   if memory.gone and obs.tick >= memory.gone and obs.tick - memory.gone < 4 then return end
   memory.gone, memory.going = obs.tick, place.x
+  -- Input "trace": for a minute every order is said with its caller ("?" for
+  -- one not named) and where we stood (dgh SFK 22:12: the leader walked down
+  -- the courtyard steps toward Razorclaw and back up, and no line said which
+  -- order took it up).
+  if type(memory.trace_till) == "number" and obs.tick <= memory.trace_till then
+    say(obs, string.format("trace: %s to %.0f %.0f %.0f, %.0f yards; at %.0f %.0f %.0f", why or "?", place.x, place.y, place.z or 0,
+                           field.gap(obs, place), obs.x, obs.y, obs.z))
+  end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
     local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
@@ -3296,6 +3304,7 @@ end
 local think = decide
 function decide(obs)
   memory.now = obs.time
+  memory.last_tick = obs.tick
   if obs.in_combat then memory.fought_at = obs.time end
   if party and party.raid then talents.role = role_of(obs) end   -- a raid's tanks and healers fill the trees of their part
   memory.branch = "before following"   -- the steps of follow() name themselves
@@ -3345,6 +3354,7 @@ function on_invite(name)
 end
 
 function on_input(text)
+  if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time
