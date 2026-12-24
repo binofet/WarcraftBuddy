@@ -1302,7 +1302,8 @@ local function way_passes(obs, goal)
   local route, no = wb.path(goal.x, goal.y, goal.z)
   if not route then
     if no and string.find(no, "planning", 1, true) then return nil end
-    return false, "no way there"
+    if no == nil then return true end                -- unknown, as travel's judge: the walk's business
+    return false, "no way there (" .. tostring(no) .. ")"
   end
   local ax, ay, walked, at = obs.x, obs.y, 0, 60
   for _, p in ipairs(route.points or {}) do
