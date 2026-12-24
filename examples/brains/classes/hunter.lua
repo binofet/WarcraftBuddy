@@ -246,19 +246,42 @@ function M.control(c, unit)
   return true
 end
 
--- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
--- calls this each tick of the flight). One instant press, or nothing and the
--- flight goes on. With no chaser in range (nil), only what needs no
--- target goes. A lone chaser not yet slowed is shot or clipped; Frost Trap
--- at our feet holds any number once they are close.
+-- The first two seconds of a flight: escape calls ten seconds apart are
+-- separate flights.
+local function flight_start(c)
+  local tick, f = c.obs.tick, memory.hunter_flight
+  if type(f) ~= "table" or type(f.at) ~= "number" or type(f.seen) ~= "number"
+      or tick < f.seen or tick - f.seen > 40 then
+    f = { at = tick, seen = tick }
+    memory.hunter_flight = f
+  end
+  f.seen = tick
+  return tick - f.at <= 8
+end
+
+-- Running from a chaser (world/life.lua calls this each tick of the flight
+-- while we are slowed, dazed, rooted or struck by a player). One instant
+-- press, or nothing and the flight goes on. With no chaser in range (nil),
+-- only what needs no target goes. A lone chaser not yet slowed is shot or
+-- clipped; Frost Trap at our feet holds any number once they are close.
+-- Only struck, still at full speed: the turn for a shot costs the ground the
+-- run is for, so it goes in the first two seconds and not after (Tirion,
+-- 23 Dec: 10 of 16 hunter flights died after struck called this, against
+-- 36% before; Concussive Shot 9). Cheetah while nobody is within 35 yards,
+-- off again once one is: a hit in it dazes (Thrall).
 function M.escape(c, chaser, why)
   local it = chaser and afflicted(chaser.guid) or {}
   local free = not (it.slow or it.root or it.stun or it.lost)
-  local alone = chaser and free and lone(c, chaser)
+  local struck_only = why ~= nil and why.struck and not (why.slowed or why.dazed or why.rooted)
+  local turn_ok = not struck_only or flight_start(c)
+  local alone = chaser and free and turn_ok and lone(c, chaser)
   local close = chaser and chaser.distance <= 10 or (not chaser and c.enemies(10) > 0)
+  local near = (chaser and chaser.distance <= 35) or c.enemies(35) > 0
   return (alone and c.cast("Concussive Shot", chaser, TURN))
       or (alone and c.cast("Wing Clip", chaser, TURN))
       or (free and close and ice(c, "Frost Trap"))
+      or (near and c.has("Aspect of the Cheetah") and aspect(c))
+      or (struck_only and not near and c.buff("Aspect of the Cheetah"))
       or false
 end
 
