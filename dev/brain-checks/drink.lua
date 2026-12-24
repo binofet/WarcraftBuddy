@@ -34,7 +34,7 @@ local function world(how)
     buy = function(e, n) did[#did + 1] = "buy " .. e return true end,
     cast = function(id) did[#did + 1] = "cast " .. id return true end,
     is_ours = function(name) return not (how.people and how.people[name]) end,
-    player_name = function() return nil end,
+    player_name = how.names and function(guid) return how.names[guid] end or function() return nil end,
     mounted = function() return how.mounted or false end,
     vendor_stock = function(entry) return how.stock and how.stock[entry] or { 159, 1179, 1205, 1708 } end,
     path = function(x, y, z) if how.walls and how.walls[x] then return { points = {}, length = 60, partial = true } end return { points = {}, length = x, partial = false } end,
@@ -218,6 +218,11 @@ do
   local mem, logs = {}, {}
   p = world({ items = drinks(10), units = { unit("mage", 40, { is_player = true, hostile = false, class = 8, name = "Mage" }) }, tell = tell, memory = mem, logs = logs })
   expect(told[1] == "Mage: water ask 20 10" and mem.water_ask and mem.water_ask.state == "asked", "short of water, our mage in sight at 60 yd or less: asked by word", told[1])
+  -- A player unit carries no name (the client gives creatures one): the
+  -- name book's, by guid (none asked in the first hours of 24 Dec).
+  told, mem = {}, {}
+  p = world({ items = drinks(10), units = { unit("mage", 40, { is_player = true, hostile = false, class = 8 }) }, names = { mage = "Mage" }, tell = tell, memory = mem })
+  expect(told[1] == "Mage: water ask 20 10", "our mage with no name on its unit: its name from the name book, and asked", tostring(told[1]))
   told = {}
   local near = { unit("mage", 50, { is_player = true, hostile = false, class = 8, name = "Mage" }), unit("shop", 3, { vendor = true, hostile = false, is_player = false, name = "Grocer" }) }
   mem, logs = {}, {}

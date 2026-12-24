@@ -169,6 +169,12 @@ local function given_lately(obs, key)
   return at ~= nil and obs.tick >= at and obs.tick - at < AGAIN
 end
 
+-- A player's name: units carry none for players (only creatures have one),
+-- so the client's name book, which knows it once the server has told us.
+local function name_of(u)
+  return u.name or (wb.player_name and wb.player_name(u.guid)) or nil
+end
+
 -- Who may trade with us: a party member, or a friendly player in view (a
 -- battleground raid, a passer-by in town). Name and level, or nil.
 local function friend(obs, guid)
@@ -176,7 +182,7 @@ local function friend(obs, guid)
     if m.guid == guid then return { name = m.name, level = m.level, party = true } end
   end
   for _, u in ipairs(obs.units) do
-    if u.guid == guid and u.is_player and u.hostile == false then return { name = u.name, level = u.level } end
+    if u.guid == guid and u.is_player and u.hostile == false then return { name = name_of(u), level = u.level } end
   end
 end
 
@@ -208,7 +214,7 @@ local function mage_near(obs)
   local best
   for _, u in ipairs(obs.units) do
     if u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= 30 and
-       (not best or u.distance < best.distance) and askable(obs, u.guid, u.name, false) then best = u end
+       (not best or u.distance < best.distance) and askable(obs, u.guid, name_of(u), false) then best = u end
   end
   return best
 end
@@ -464,8 +470,8 @@ local function ask_mage(obs)
     if BATTLEGROUND[obs.map] then return false end
     local mage
     for _, u in ipairs(obs.units) do
-      if u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= ASK_NEAR and u.name and
-         ours(u.guid, u.name) and (not mage or u.distance < mage.distance) then mage = u end
+      local name = u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= ASK_NEAR and name_of(u)
+      if name and ours(u.guid, name) and (not mage or u.distance < mage.distance) then mage = { guid = u.guid, name = name, distance = u.distance } end
     end
     if not mage then return false end
     local want = math.min(M.need(obs) - M.stock(obs), 40)
@@ -532,11 +538,11 @@ local function ask(obs)
   tries.n, tries.at, memory.water_walk = tries.n + 1, obs.tick, nil
   if obs.moving then wb.stop() end
   wb.trade_ask(mage.guid)
-  if not ours(mage.guid, mage.name) then
+  if not ours(mage.guid, name_of(mage)) then
     memory.water_people = memory.water_people or {}
     memory.water_people[mage.guid] = obs.tick
   end
-  wb.log("water: asking " .. (mage.name or "a mage"))
+  wb.log("water: asking " .. (name_of(mage) or "a mage"))
   return true
 end
 
