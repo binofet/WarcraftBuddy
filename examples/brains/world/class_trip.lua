@@ -78,7 +78,8 @@ local function nearest(obs, s, chains, teach)
         local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
         for _, p in ipairs(list and list(who.entry, 8) or {}) do
           n.spawns = n.spawns + 1
-          if p.map ~= obs.map then
+          -- wb.spawns lists our own map's spawns only, without a map field.
+          if p.map and p.map ~= obs.map then
             elsewhere = elsewhere or p.map
           else
             local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
@@ -93,6 +94,8 @@ local function nearest(obs, s, chains, teach)
       end
     end
   end
+  -- Givers there are, but none on this map: across the sea.
+  if not best and not elsewhere and n.heads > 0 and n.spawns == 0 then elsewhere = "another" end
   return best, elsewhere, n
 end
 
@@ -188,7 +191,7 @@ function M.step(obs, go)
           return true
         elseif elsewhere then
           s.blocked[teach] = obs.tick + 14400
-          wb.log(string.format("class trip for spell %d: givers only on map %d or too far: not walked (transport)", teach, elsewhere))
+          wb.log(string.format("class trip for spell %d: givers only on %s map: not walked (transport)", teach, tostring(elsewhere)))
         else
           why[#why + 1] = string.format("%d no giver in reach (%d chains, %d spawns, %d far, %d in hot ground)", teach, n.heads, n.spawns, n.far, n.hot)
         end

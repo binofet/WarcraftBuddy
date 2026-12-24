@@ -8,6 +8,7 @@ end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local said, book, spawns, ground, talked
+cur_map = 1
 local function has(t) for _, l in ipairs(said) do if l:find(t, 1, true) then return true end end return false end
 local function setup()
   inc, memory, said, book, talked = {}, { quest = {} }, {}, {}, nil
@@ -16,7 +17,11 @@ local function setup()
   wb = setmetatable({ name = "Gromtok", log = function(t) said[#said + 1] = t end,
     spellbook = function() return book end,
     spell = function(id) return id == 8121 and { name = "Defensive Stance" } or nil end,
-    spawns = function(entry) return spawns[entry] or {} end,
+    spawns = function(entry)                 -- as the binary: our map only, no map field
+      local out = {}
+      for _, p in ipairs(spawns[entry] or {}) do if p.map == cur_map then out[#out + 1] = { x = p.x, y = p.y, z = p.z } end end
+      return out
+    end,
     ground_levels = function(map, x, y) return 0, ground[x] or 10 end },
     { __index = function() return function() end end })
   inc["class_chains"] = { warrior = {
@@ -65,7 +70,11 @@ expect(has("class trip for quest 1505 gave up: nothing offered at the giver") an
 ct = setup()
 ground[1000] = 70
 state = "going"
-expect(ct.step(obs(1000), go) == false and has("givers only on map 0 or too far"), "the giver in an enemy town, the other on another map: not walked", said[#said])
+expect(ct.step(obs(1000), go) == false and has("1 in hot ground") and not has("set out"), "the only giver here in an enemy town: not walked, said why", said[#said])
+-- No giver on our map at all: across the sea, said as transport.
+ct = setup()
+spawns = { [3169] = { { map = 0, x = 1, y = 1, z = 0 } }, [913] = { { map = 0, x = 50, y = 50, z = 0 } } }
+expect(ct.step(obs(1000), go) == false and has("givers only on another map: not walked (transport)"), "no giver on our map: transport, said", said[#said])
 
 -- Died twice on the way: given up.
 ct = setup()
