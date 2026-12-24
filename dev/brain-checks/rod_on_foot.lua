@@ -68,4 +68,21 @@ expect(ct.GIVES[1579] and ct.GIVES[1579][1] == 1515, "Tame Beast's teach is met 
 local ok = false
 for _, id in ipairs(ct.GIVES[5300] or {}) do if id == 1515 then ok = true end end
 expect(ok, "Beast Training, gone from 3.3.5, is met by Tame Beast")
+-- A beast never seen, far off: by the table to its nearest spawn (Mertok
+-- held 6084 for hours far from the leopards); one in ground over us is not
+-- walked to.
+do
+  memory, presses, used, mounted, book, said = {}, {}, {}, false, {}, {}
+  local went
+  local walk = function(o, place) went = place return "going" end
+  wb.spell = function(id) return id == 19674 and { name = "Tame Snow Leopard" } or nil end
+  wb.spawns = function(entry) return entry == 1201 and { { x = 3000, y = 0, z = 5 }, { x = 900, y = 0, z = 5 } } or {} end
+  wb.ground_levels = function(map, x) return 0, x == 900 and 60 or 8 end
+  local far = obs(2000) far.units = {}
+  expect(quest.use_rod(far, walk) == true and went and went.x == 3000, "no leopard seen: walks to the nearest spawn not in hot ground", went and went.x)
+  local ok = false
+  for _, l in ipairs(said) do if l:find("to tame a Snow Leopard: the nearest at 3000 0", 1, true) then ok = true end end
+  expect(ok, "said once where")
+  expect(quest.TAMED["Nightsaber Stalker"] == 2043 and quest.TAMED["Mistbat"] == 16353 and quest.TAMED["Swoop"] == 2970, "the table covers the other races")
+end
 if bad > 0 then error(bad .. " wrong") end
