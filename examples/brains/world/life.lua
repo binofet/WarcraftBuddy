@@ -597,11 +597,11 @@ local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
   guards_seen(obs, memory.life)
   if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
-  local foes, levels, friends = 0, 0, 1
+  local foes, levels, friends, top = 0, 0, 1, 0
   for _, u in ipairs(obs.units) do
     if u.is_player and not u.dead then
       if u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat)) then     -- not a band passing by
-        foes, levels = foes + 1, levels + u.level
+        foes, levels, top = foes + 1, levels + u.level, math.max(top, u.level)
       elseif u.hostile == false and u.distance < 40 then
         friends = friends + 1
       end
@@ -616,7 +616,11 @@ local function flee(obs, side)
   -- 14:57 on 180 residents, standing died 49% of calls (42/86) and running 39%
   -- (40/103); no window favoured standing, and 50 of 88 standers fell under
   -- 25% and ran anyway. The arm is gone; running stays the rule.
-  if not run and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
+  -- One player four or more levels over us is reason enough, from the first
+  -- hit: the sum above lets a single 70 on a 36 through, and residents so
+  -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
+  local outclassed = top >= obs.level + 4
+  if not run and not outclassed and (foes == 0 or (foes < 3 * friends and levels < 3 * obs.level * friends)) then
     if s.fleeing then s.fleeing = nil wb.log("no longer outnumbered") end
     return false
   end
@@ -652,6 +656,7 @@ local function flee(obs, side)
   if not s.fleeing or obs.tick - s.fleeing > 80 or (tag ~= "" and tag ~= s.flight_tag) then
     s.fleeing, s.flight_tag = obs.tick, tag
     wb.log(string.format("%s: running to %s, %.0f yd" .. tag, run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
+      or outclassed and not (foes >= 3 * friends or levels >= 3 * obs.level * friends) and string.format("outclassed by a player of level %d, %d over us", top, top - obs.level)
       or string.format("outnumbered by %d players (levels %d)", foes, levels), to.name or "?", to.distance) .. nearest_guard(obs, s))
   end
   if to.distance < 8 then return false end      -- Among the guards: fight beside them.
