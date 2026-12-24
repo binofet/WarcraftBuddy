@@ -274,4 +274,22 @@ fresh(5)
 win = { a = other, b = buyer, items = { {}, {} }, gold = { 0, 0 }, ok = {} }
 expect(as(buyer, function(s) return s.hand(look(buyer, seller)) end) == false and win and not win.open, "a trade with no order behind it is somebody else's to answer", win)
 
+-- Not the whole order in the window: no money for it either.
+fresh(5)
+seller.wb.trade_put = function(g) if g == "q" then return true end return put(g) end
+beside(30, true)
+expect(buyer.money == 12000 and potions(buyer) == 0, "half of what was ordered: refused", buyer.money)
+seller.wb.trade_put = put
+
+-- One stack of twenty, ten ordered: it is cut, and exactly ten are sold.
+fresh(5)
+seller.bag, work.made[3385] = { stack("big", 20) }, 20
+local cuts = 0
+seller.wb.split = function(g, n)
+  for _, i in ipairs(seller.bag) do if i.guid == g then i.count = i.count - n cuts = cuts + 1 seller.bag[#seller.bag + 1] = stack("cut" .. cuts, n) return true end end
+end
+beside(30, true)
+expect(cuts == 1 and potions(buyer) == 10 and potions(seller) == 10 and buyer.money == 10500, "a stack is cut to what was ordered", cuts .. " " .. potions(buyer))
+seller.wb.split = nil
+
 if bad > 0 then error(bad .. " wrong") end

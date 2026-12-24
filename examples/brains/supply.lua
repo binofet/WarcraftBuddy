@@ -35,6 +35,7 @@ local FRESH = 900                   -- seconds: an older price list is of one wh
 local SHARE = 0.2                   -- of the purse, at most, for one order
 local READS = 100                   -- small files read a call: 1753 characters have one, and a resident calls every ten seconds
 local MEETING = 900                 -- seconds a customer waits at the place it named, and an artisan tries for it
+local FEW = 5                       -- the least of a potion sold at once
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
@@ -346,6 +347,25 @@ local function stacks(obs, entry, count, most)
   return guids, n
 end
 
+-- The same, with a stack cut to make the count exact: nil while the cut is awaited.
+local function exact(obs, s, entry, count, most)
+  local guids, n = stacks(obs, entry, count, most)
+  local cut = s.cut
+  if cut and (cut.entry ~= entry or cut.count ~= count) then cut = nil end
+  if n == count or not wb.split or (obs.free_slots or 0) < 1 or #guids >= (most or 12) or cut and cut.tries >= 3 then return guids, n end
+  if cut and obs.time >= cut.at and obs.time - cut.at < 2 then return nil end
+  local used = {}
+  for _, g in ipairs(guids) do used[g] = true end
+  for _, i in ipairs(holdings(obs)) do
+    if i.entry == entry and not i.worn and not used[i.guid] and i.count > count - n then
+      s.cut = { entry = entry, count = count, at = obs.time, tries = (cut and cut.tries or 0) + 1 }
+      wb.split(i.guid, count - n)
+      return nil
+    end
+  end
+  return guids, n
+end
+
 function M.shop(obs, a)
   local s = store()
   s.now, s.selling, s.me = obs.time, true, obs.guid
@@ -359,6 +379,7 @@ function M.shop(obs, a)
       if price then
         local lot = nil
         for _, i in ipairs(holdings(obs)) do if i.entry == r.makes and (not lot or i.count < lot) then lot = i.count end end
+        if lot and wb.split then lot = math.min(lot, FEW, free) end     -- a stack can be cut
         if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, price = price, stock = free, lot = lot } end
       end
     end
@@ -484,6 +505,7 @@ function M.meet(obs, a, go)
       end
       if obs.moving then wb.stop() return true end
       if not (s.asked_at and obs.time >= s.asked_at and obs.time - s.asked_at < 5) then
+        if not exact(obs, s, j.entry, j.count, 6) then return true end
         s.asked_at = obs.time
         wb.trade_ask(u.guid)
       end
@@ -584,7 +606,8 @@ function M.hand(obs, a)
       h.put = h.put + 1
       return true
     end
-    if shown(t.our_items, h.job.entry) == h.count and t.their_gold >= h.due then return accept() end
+    if shown(t.our_items, h.job.entry) == h.count and t.their_gold == h.due then return accept() end
+    if t.their_gold > h.due or t.they_accepted and t.their_gold ~= h.due then return no("not the price: " .. t.their_gold .. "c for " .. h.due) end
     return true
   end
   local o, n = h.order, shown(t.their_items, h.order.entry)
@@ -592,6 +615,7 @@ function M.hand(obs, a)
   if n == 0 then return true end
   if n ~= h.count then h.count, h.since = n, obs.time return true end   -- still being put in
   if obs.time - h.since < 1.5 then return true end
+  if n ~= o.count then return no(string.format("%d where %d were ordered", n, o.count)) end
   h.due = n * o.price
   if h.due > (obs.money or 0) then return no("too dear for the purse") end
   if t.our_gold ~= h.due then
@@ -672,7 +696,8 @@ function M.deliver(obs, a, go)
   end
   local j = s.jobs[1]
   if j then
-    local guids, n = stacks(obs, j.entry, j.count)
+    local guids, n = exact(obs, s, j.entry, j.count)
+    if not guids then return true end
     if n < 1 then
       wb.tell(j.to, "supply:no " .. j.entry)
       wb.log(string.format("supply: no whole stack of %s for %s any more", name_of(j.entry), j.to))
