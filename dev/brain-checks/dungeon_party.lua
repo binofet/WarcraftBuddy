@@ -266,4 +266,43 @@ expect(memory.shop and memory.shop.after and math.abs(memory.shop.after.x - (-72
 wb.services = function() return {} end
 wb.sellers = function() return {} end
 
+-- A trip is made for gear worn or broken, no water or no arrows, not for
+-- potions and training alone unless a smith is in reach of a town (Thrall,
+-- 2026-12-24 11:50: dgh set off at 11:45 for Ragmir's "pt" on a 1445-yard
+-- walk, everyone stocked). Ragmir heard each tick with `short`; the smith
+-- `far` yards from the leader.
+local function trip_for(short, far)
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function() return { { entry = 1669, x = -740.1 + far, y = -2214, z = 16.1, distance = far } } end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  for tick = 1, 30 do
+    local o = at(tick, -740.1, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.trained_at = o.level
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = short, map = o.map }
+    decide(o)
+  end
+  local trip
+  for _, t in ipairs(said) do if string.find(t, "off to the smith") then trip = t end end
+  wb.services = function() return {} end
+  return trip
+end
+local t = trip_for("pt", 1445)
+expect(t == nil, "potions and training alone, the smith 1445 yards off: no trip", t)
+t = trip_for("pt", 200)
+expect(t ~= nil, "potions and training, a smith 200 yards off (a town): the trip", table.concat(said, " | "))
+t = trip_for("b", 1445)
+expect(t ~= nil, "gear worn, the smith 1445 yards off: the trip", table.concat(said, " | "))
+t = trip_for("d", 1445)
+expect(t ~= nil, "no water, the smith 1445 yards off: the trip", table.concat(said, " | "))
+
 if bad > 0 then error("failed: " .. bad) end

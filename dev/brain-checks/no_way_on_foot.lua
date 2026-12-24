@@ -104,6 +104,15 @@ memory.resupply = true
 memory.shop = { x = -600, y = 1500, z = 60, map = 0, made_gap = 1400, after = nil }
 run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 10, true)
 expect(not has("made elsewhere dropped") and type(memory.shop) == "table" and memory.shop.x == -600, "on the way to its town: kept", table.concat(said, " | "))
+-- 11b. A smith across Blackfathom's cliff from its door (dgh 11:46): the
+--      ask names the smith, not the dungeon.
+base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
+on_input("instance bfd")
+memory.resupply = true
+memory.shop = { x = 5096, y = -360, z = 357, map = 1, made_gap = 1445, after = nil }
+run("Ragdan", "bfd", { map = 1, x = 4249, y = 748, z = -24 }, 40, true)
+expect(has("PLACE US ragdan the smith at 5096 -360 map 1 (shopping): no way on foot to the smith"),
+       "a smith across the cliff: the ask names the smith", table.concat(said, " | "))
 -- 12. An old-shape list (no map, no made_gap): kept as before.
 base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
 on_input("instance sfk")

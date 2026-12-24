@@ -244,7 +244,10 @@ local function restock(obs)
     end
     return false
   end
-  if stock(obs, 85) > 0 then memory.water_tries = nil return false end
+  -- Below a run's worth, not only when dry: a mage beside us gives before
+  -- the run (Thrall, 2026-12-24 11:50: Ragtok held some 270 conjured water,
+  -- Ragmir 40, and the leader set off on a supply trip).
+  if stock(obs, 85) >= (M.run_drinks or 40) then memory.water_tries = nil return false end
   -- Water came by trade lately: it may lie past what we are shown. Not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
   local mage = mage_near(obs)
@@ -448,7 +451,7 @@ M.wear = wear      -- what is left of what we wear, 0 .. 1
 function M.needs(obs)
   local at = memory.traded
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
-  return wear(obs) < 0.7 or (obs.free_slots < 8 and goods(obs) ~= nil)
+  return wear(obs) < 0.7 or (type(obs.free_slots) == "number" and obs.free_slots < 8 and goods(obs) ~= nil)
 end
 
 -- With a smith at hand who also buys: sell, then mend. True while at it.
@@ -729,6 +732,9 @@ function M.short_kinds(obs)
     for _, need in ipairs(M.short(obs)) do s = s .. need.kind end
   end
   if M.untrained(obs) then s = s .. "t" end
+  -- Gear worn or broken, or the bags full: said, so that the leader can tell
+  -- it from potions and training (a trip is made for it, not for those).
+  if M.needs(obs) then s = s .. "b" end
   return s == "" and "-" or s
 end
 
