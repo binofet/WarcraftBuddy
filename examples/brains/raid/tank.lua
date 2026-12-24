@@ -18,6 +18,23 @@ local BEARS = { "Dire Bear Form", "Bear Form" }
 -- half all abilities share, but for these:
 local FREE = { ["Taunt"] = true, ["Shield Block"] = true, ["Last Stand"] = true, ["Shield Wall"] = true, ["Growl"] = true, ["Hand of Reckoning"] = true,
   ["Maul"] = true, ["Heroic Strike"] = true, ["Barkskin"] = true, ["Survival Instincts"] = true, ["Frenzied Regeneration"] = true }
+-- One laid on the next swing waits for it up to three seconds, and nothing else
+-- was pressed meanwhile: seven Shield Slams a minute (Maldan, 17:32). They are
+-- looked past, and are not laid on twice.
+local SWING = { ["Heroic Strike"] = true, ["Cleave"] = true, ["Maul"] = true }
+local function press_past(obs, name, guid)
+  local all, kept, laid = obs.presses, {}, false
+  for _, p in ipairs(all) do
+    local f = p.spell and wb.spell(p.spell)
+    if f and SWING[f.name] and (p.stage == "sent" or p.stage == "started") then laid = laid or (p.age or 9) < 3 else kept[#kept + 1] = p end
+  end
+  if laid and SWING[name] then return false end
+  obs.presses = kept
+  local pressed = camp.press(obs, name, guid)
+  obs.presses = all
+  return pressed
+end
+
 local function press(obs, name, guid)
   local id = camp.known(name)
   if not id or (wb.cooldown and wb.cooldown(id) or 0) > 0 then return false end
@@ -37,7 +54,7 @@ local function press(obs, name, guid)
   if not FREE[name] and seen.shared and obs.tick - seen.shared < 6 then return false end
   local at, wait = seen.at[id], (wb.spell(id) or {}).cooldown or 0
   if at and wait > 1.5 and obs.tick - at < wait * 4 then return false end
-  return camp.press(obs, name, guid)
+  return press_past(obs, name, guid)
 end
 
 local function bear(obs)

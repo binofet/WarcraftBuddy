@@ -197,7 +197,11 @@ M.instances = {
         flank = { x = -7493.0, y = -1027.0, z = 408.8 },
         -- Whoever burns goes here at once, behind him and well off everyone, and fights on from there:
         -- they die of it sooner than its twenty seconds, and nine died of one (17:20).
-        burn = { x = -7470.0, y = -1000.0, z = 408.8 } },
+        -- The next one burns before the last is dead, and the one's end was the other's (17:32): two places.
+        burn = { x = -7470.0, y = -1000.0, z = 408.8 }, burn2 = { x = -7466.0, y = -1028.0, z = 408.8 },
+        -- His first Cleave comes ten seconds after he is met, just as the blades ran past his tank: three dead of
+        -- it in each of three tries. They come after it.
+        blades = 22 },
     },
   },
 }

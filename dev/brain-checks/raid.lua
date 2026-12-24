@@ -1283,6 +1283,7 @@ do
   expect(over and over[1] == v.flank.x and over[2] == v.flank.y, "then goes to the flank away from the raid", over and over[1])
   for tick = 101, 110 do scene(tick, "fight", v.stand.x + 4, v.stand.y, v.flank.x, v.flank.y) end
   expect(blows > 0, "and joins once he is held", blows)
+  local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
   -- He turned to this one when the first fell: it goes to the first one's place, so that he looks away from us again.
   local function turned(tick, who, x, y, burning)
     memory.now = tick / 4
@@ -1317,6 +1318,17 @@ do
   for tick = 1, 16 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
   m = done("move")
   expect(m and m[1] == v.burn.x and m[2] == v.burn.y, "whoever burns goes to the burning place at once", m and m[1])
+  -- Somebody burns there already: the second place.
+  follower("Maltok", 8, { "Frostbolt" })
+  did = {}
+  local list_was = include("raid/allies").list
+  include("raid/allies").list = function() return { { guid = "m7", name = "Paxsyn", x = v.burn.x, y = v.burn.y, z = v.z, health = 100, max_health = 4000, distance = 30 } } end
+  for tick = 1, 6 do turned(tick, "m1", v.wait.x, v.wait.y, 8) end
+  include("raid/allies").list = list_was
+  m = done("move")
+  expect(m and m[1] == v.burn2.x and m[2] == v.burn2.y, "the second place when somebody burns at the first", m and m[1])
+  expect(gap(v.burn, v.burn2) > 24 and gap(v.burn2, v.flank) > 24, "the second is off the others as well")
+  follower("Maltok", 8, { "Frostbolt" })
   C = include("combat")
   local cast = 0
   C.fight = function() cast = cast + 1 end
@@ -1325,7 +1337,6 @@ do
   expect(cast > 0, "and fights on from there", cast)
   auras["0000000000000001"] = nil
   C.fight = fight_was
-  local function gap(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
   expect(gap(v.burn, v.wait) > 24 and gap(v.burn, v.stand) < 36, "off the raid, in reach of the tank", gap(v.burn, v.wait))
 end
 

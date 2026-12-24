@@ -576,11 +576,16 @@ local function hold(obs, foes, holds, tanks)
     local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
     if stop.from then spare = true end                     -- no taunt holds him
     if stop.flank then
-      if near(obs, stop.flank, 3) then
+      -- The tank he looks at burns and stands there: the others are not beside it when it ends.
+      local flank, one = stop.flank, find(allies.list(obs, 60), boss.target)
+      if one and one.x and (one.x - flank.x) ^ 2 + (one.y - flank.y) ^ 2 < 12 ^ 2 then
+        for _, a in ipairs(wb.auras(one.guid) or {}) do if data.bomb[a.spell] then flank = stop.stand end end
+      end
+      if near(obs, flank, 3) then
         if memory.to_flank then memory.to_flank = nil stand(obs) end
-      elseif memory.to_flank or not near(obs, stop.flank, 6) then
+      elseif memory.to_flank or not near(obs, flank, 6) then
         memory.to_flank = true
-        go(obs, stop.flank)
+        go(obs, flank)
         return true
       end
     end
@@ -911,6 +916,10 @@ local function front_of(obs, boss)
   if t and t ~= obs then return math.atan2(t.y - boss.y, t.x - boss.x) end
 end
 local SETTLE = 20      -- ticks after the pull: his tank has him and has turned him
+local function settle(obs, boss)      -- the blades come later to some (data.lua, `blades`)
+  local s = is_boss(boss.entry)
+  return SETTLE + (s and s.blades and role ~= "tank" and role ~= "healer" and MELEE[obs.class] and s.blades or 0)
+end
 local function place(obs, boss, orders)
   local s = memory.place
   if not s or s.guid ~= boss.guid or obs.tick < s.seen or obs.tick - s.seen > 40 then s = { guid = boss.guid, since = obs.tick } memory.place = s end
@@ -919,7 +928,7 @@ local function place(obs, boss, orders)
   s.first = s.first or obs.tick
   local a = orders.anchor
   if staged(orders) and obs.tick - s.first < 80 and (boss.x - a.x) ^ 2 + (boss.y - a.y) ^ 2 > 12 ^ 2 then s.since = obs.tick + 12 end
-  local ready = obs.tick - s.since - SETTLE
+  local ready = obs.tick - s.since - settle(obs, boss)
   if ready < 0 then return false end
   local front = front_of(obs, boss)
   local holder = orders.holds and orders.holds[boss.guid]
@@ -1023,6 +1032,20 @@ end
 
 -- Out of a boss's burst, and with a bomb on us away from everybody: before
 -- anything else, tank or healer. A way that is closed: another after two seconds.
+-- Where one goes who burns: the first place, or the second when somebody stands at the first.
+local function burn_place(obs, s)
+  if memory.burn_to and memory.burning_off then return memory.burn_to end
+  if not s.burn2 or near(obs, s.burn, 5) then return s.burn end
+  if near(obs, s.burn2, 5) then return s.burn2 end
+  local function at(p)
+    local n = 0
+    for _, m in ipairs(allies.list(obs, 80)) do
+      if not m.dead and m.x and (m.x - p.x) ^ 2 + (m.y - p.y) ^ 2 < 12 ^ 2 then n = n + 1 end
+    end
+    return n
+  end
+  return at(s.burn2) < at(s.burn) and s.burn2 or s.burn
+end
 local function clear_off(obs, foes)
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
@@ -1030,20 +1053,22 @@ local function clear_off(obs, foes)
       for _, a in ipairs(wb.auras(obs.guid) or {}) do
         if data.bomb[a.spell] then
           if role == "tank" and u.target == obs.guid then return false end      -- he comes along with his tank: stay
-          if near(obs, s.burn, 5) then
+          local to = burn_place(obs, s)
+          memory.burn_to = to
+          if near(obs, to, 5) then
             if memory.burning_off then memory.burning_off = nil stand(obs) end
             return false
           end
-          if not near(obs, s.burn, 9) or memory.burning_off then
+          if not near(obs, to, 9) or memory.burning_off then
             if not memory.burning_off then count("cleared_off") end
             memory.burning_off = true
-            go(obs, s.burn)
+            go(obs, to)
             return true
           end
           return false
         end
       end
-      memory.burning_off = nil
+      memory.burning_off, memory.burn_to = nil, nil
       return false
     end
   end
@@ -1346,7 +1371,10 @@ local function fight(obs, foes, orders)
   if role == "tank" and lone and not mine_to_hold and staged(orders) and
      (orders.phase == "pull" or memory.place and memory.place.guid == lone.guid and obs.tick - memory.place.since < SETTLE) then
     local p = post(obs, orders)
-    if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+    -- Met and held: over to the far flank already, hands still off him.
+    local a = orders.anchor
+    if stop.flank and orders.phase == "fight" and (lone.x - a.x) ^ 2 + (lone.y - a.y) ^ 2 < 12 ^ 2 and tanks[lone.target] then p = stop.flank end
+    if not near(obs, p, p == stop.flank and 3 or 7) then go(obs, p) else stand(obs) end
     return true
   end
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
@@ -1383,7 +1411,7 @@ local function fight(obs, foes, orders)
   end
   local held = target and tanks[target.target]
   -- The tank has it first: no blow until it looks at a tank and is a little hurt.
-  local early = settled and obs.tick - memory.place.since < SETTLE   -- five seconds for his tank
+  local early = settled and obs.tick - memory.place.since < settle(obs, lone)   -- five seconds for his tank
   if early and not (mine and mine.distance < 8) or not target or orders.phase == "pull" or not lone and not held and target.health > target.max_health * 0.9 then
     if mine and mine.distance < 8 and mine.health < mine.max_health * 0.2 then combat.fight(obs, mine) return true end
     local p = post(obs, orders)
