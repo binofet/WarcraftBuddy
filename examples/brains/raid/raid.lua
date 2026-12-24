@@ -1774,11 +1774,14 @@ local function fight(obs, foes, orders)
   -- The warlocks draw more than any tank of his: after two minutes, with a
   -- quarter of him left, he went from one to the next (01:47). A minute and a
   -- half they strike him, then the whelps, and him again at the very end.
-  -- (At 05:50 it came at two minutes again: so from 65 seconds on they
-  -- strike him by turns of ten, half of them at a time.)
+  -- (At 05:50 it came at two minutes again: so from a minute on they
+  -- strike him by turns of forty, half of them at a time: in turns of ten their
+  -- curses burned on through the pause, 263 a second as before, 06:08.) And none
+  -- while he is loose from his tanks.
   local at_it = lone and spent and obs.tick - (spent.from or obs.tick) or 0
-  local eased = lone and stop.before and obs.class == 9 and at_it > 260 and (math.floor(at_it / 40) + place_in(data.members, me)) % 2 == 0 and
-    lone.health > lone.max_health * 0.08
+  local eased = lone and stop.before and obs.class == 9 and at_it > 80 and
+    (at_it > 240 and (math.floor(at_it / 160) + place_in(data.members, me)) % 2 == 0 or lone.target and lone.target ~= "" and not tanks[lone.target]) and
+    lone.health > lone.max_health * 0.1
   -- And the rogues: a hundred a second into him each, and every Blast Wave of
   -- his took 2,900 from each of them, which the healers had not got (02:34).
   local burner = obs.class == 8 or eased or obs.class == 4 and stop and stop.before

@@ -1604,7 +1604,7 @@ do
   expect(m and math.abs(m[2] + 1041) < 6, "without that he goes to the tank", m and m[2])
   local h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 200, 260, 0.5)
   expect(h.him, "a warlock strikes him at first")
-  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 480, 570, 0.5)
+  h = scene("Maltok", 9, { "Shadow Bolt" }, "g1", 330, 660, 0.5)
   expect(h.whelp and h.him, "then the whelps and him by turns", tostring(h.whelp) .. " " .. tostring(h.him))
   expect(scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "g1", 250, 420, 0.5)["Feign Death"], "a hunter plays dead before he turns, too")
   expect(not scene("Malsyn", 3, { "Arcane Shot", "Feign Death" }, "g1", 60, 200, 0.5)["Feign Death"], "but not in the first minute")
