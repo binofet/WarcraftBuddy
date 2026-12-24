@@ -224,11 +224,11 @@ local function recover(obs)
   -- The ground round the body far above us (wb.ground_levels, from the spawn
   -- data, sees the stealthed too: Dunnus by Syndicate Spies of 36): the healer.
   if not only_body and not s.ground_said and wb.ground_levels then
-    -- Our side by race: Tirion's residents set no side, and an Alliance one
+    -- Our side, by race (travel.side; nil when it cannot tell): Tirion's residents set no side, and an Alliance one
     -- was judged as the Horde, its own guards "creatures of level 45" (Muradin, 23 Dec).
-    local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
-    local faction = obs.race and obs.race > 0 and (ALLIANCE[obs.race] and "alliance" or "horde") or (M.side and M.side.faction) or "horde"
-    local _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, faction)
+    local faction = travel.side(obs)
+    local _, top
+    if faction then _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, faction) end
     if top and top > obs.level + 4 then
       s.ground_said = true
       wb.log(string.format("the body lies among creatures of level %d: to the spirit healer", top))
