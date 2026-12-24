@@ -2272,6 +2272,42 @@ end
 
 -- ------------------------------------------------------------- following
 
+-- A thing that slows all about it (data.lua, `device`): the rogues switch it
+-- off, the first the nearest, the second the next. Three tries at each.
+local function disarm(obs, foes)
+  if obs.class ~= 4 or obs.map ~= here.map then return false end
+  local entry
+  for _, s in ipairs(here.stops) do entry = entry or s.device end
+  if not entry or not camp.known("Disarm Trap") then return false end
+  for _, u in ipairs(foes) do if is_boss(u.entry) or u.target == obs.guid and u.distance < 6 then return false end end
+  memory.devices = memory.devices or {}
+  local open = {}
+  for _, o in ipairs(obs.objects or {}) do
+    local t = memory.devices[o.guid]
+    if t and obs.tick - t.at > 240 then t = nil memory.devices[o.guid] = nil end
+    if o.entry == entry and o.ready and o.distance < 22 and not (t and t.n >= 3) then open[#open + 1] = o end
+  end
+  table.sort(open, function(a, b) return a.distance < b.distance end)
+  local mine = 1
+  for _, m in ipairs(allies.list(obs, 30)) do
+    if m.class == 4 and not m.dead and m.guid < obs.guid then mine = mine + 1 end
+  end
+  local o = open[mine] or mine == 1 and open[1]
+  if not o then return false end
+  if o.distance > 4 then
+    if not obs.moving then wb.approach(o.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  local t = memory.devices[o.guid] or { n = 0, at = -99 }
+  if obs.tick >= t.at and obs.tick - t.at < 14 then return true end
+  t.n, t.at = t.n + 1, obs.tick
+  memory.devices[o.guid] = t
+  wb.log(string.format("DEVICE at %.0f %.0f, try %d", o.x or 0, o.y or 0, t.n))
+  camp.press(obs, "Disarm Trap", o.guid)
+  return true
+end
+
 local function follow(obs, foes)
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end
@@ -2284,6 +2320,7 @@ local function follow(obs, foes)
     if obs.map == here.outside.map and not near(obs, here.outside.meet, 14) then return go(obs, combat.spot(obs, here.outside.meet, 10)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  if disarm(obs, foes) then return end
   if #foes > 0 then return fight(obs, foes, o) end
   -- Our leader lies dead far off, and we were raised and set down elsewhere:
   -- not back to the body, which lies by the boss (16:46: each batch ran from

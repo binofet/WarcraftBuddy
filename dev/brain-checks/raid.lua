@@ -1207,6 +1207,29 @@ do
   expect(m and m[1] == b.x and memory.phase == "walk", "in the hall the raid walks on, past the whelps", tostring(memory.phase))
 end
 
+-- A device in the hall: the rogue goes to it and switches it off, though whelps are about.
+do
+  follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap" })
+  memory.instance = "bwl"
+  local function by(tick, yards)
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7653 -1000 440 whelp -7653 -1000 440 -7653 -1000 440 m1 none")
+    local whelp = foe(9, "m1", 2400, 14022)
+    whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+    decide(look(tick, 4, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp },
+      objects = { { guid = "dev", entry = 179784, ready = true, distance = yards, x = -7653, y = -1000 + yards, z = 440 } } }))
+  end
+  local gone = 0
+  local approach = wb.approach
+  rawset(wb, "approach", function(guid) if guid == "dev" then gone = gone + 1 end return true end)
+  for tick = 1, 8 do by(tick, 15) end
+  rawset(wb, "approach", approach)
+  expect(gone > 0, "a rogue goes to the device", gone)
+  did = {}
+  for tick = 9, 16 do by(tick, 3) end
+  expect(done("cast", "Disarm Trap") and done("cast", "Disarm Trap")[2] == "dev", "and switches it off")
+end
+
 -- Vaelastrasz: spoken to he stands there a minute more, no enemy yet, and his
 -- menu is gone. That is his answer: the tank goes beyond him, the rest behind.
 do
