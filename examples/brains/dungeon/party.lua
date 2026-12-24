@@ -4813,7 +4813,15 @@ end
 -- five, is funded up to two gold, a third of our purse at most (Thrall,
 -- 2026-12-24 14:30: Degmir 3 g 27 and three minor potions, the others 12
 -- to 17 gold).
+-- Generally (Thrall, 2026-12-24 15:20: "a party with 57 gold between them
+-- and a hunter who cannot pay for arrows is a rule missing"): anyone who
+-- lacks what the run needs and has under its line is funded up to it, by
+-- the richest, a third of that purse at most. The lines, in copper: water
+-- 50 silver, ammunition 30 silver (2000 arrows), the healer's mana potions
+-- 2 gold, repairs 1 gold.
 local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE = 6000, 10000, 30000, 20000
+local LACK_LINE = { d = 5000, a = 3000, p = POTION_PURSE, b = 10000 }
+local LACK_WORD = { d = "water", a = "ammunition", p = "potion", b = "repair" }
 local function fund(obs)
   if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_gold or #obs.party == 0 then return false end
   local mine = obs.money or 0
@@ -4843,21 +4851,24 @@ local function fund(obs)
   end
   for name, p in pairs(purses) do
     local last = memory.funded[name]
-    local need = 0
+    local need, line = 0, "potion"
     if type(p) == "table" and type(p.money) == "number" then
-      if p.money < FUND_LINE then need = FUND_GIFT end
-      if type(p.short) == "string" and string.find(p.short, "p", 1, true) and p.money < POTION_PURSE then
-        need = math.max(need, POTION_PURSE - p.money)
+      if p.role == "healer" and p.money < FUND_LINE then need = FUND_GIFT end
+      local lacks = type(p.lacks) == "string" and p.lacks or type(p.short) == "string" and p.short or ""
+      for k, l in pairs(LACK_LINE) do
+        if string.find(lacks, k, 1, true) and (k ~= "p" or p.role == "healer") and p.money < l and l - p.money > need then
+          need, line = l - p.money, LACK_WORD[k]
+        end
       end
     end
     local gift = math.min(need, math.floor(mine / 3))
-    if type(p) == "table" and p.role == "healer" and gift >= 1000 and now - (p.time or 0) < 60 and
+    if type(p) == "table" and gift >= 1000 and now - (p.time or 0) < 60 and
        not (type(last) == "number" and obs.tick >= last and obs.tick - last < 2400) then
       local m = member(obs, name)
       if m and m.in_view and not m.dead and (m.distance or 99) < 30 then
         memory.funded[name] = obs.tick
         memory.funding = { guid = m.guid, name = name, amount = gift, tick = obs.tick }
-        say(obs, string.format("funding %s: %d c in the purse, under the potion line; %d c from our %d c", name, p.money, gift, mine))
+        say(obs, string.format("funding %s: %d c in the purse, under the %s line; %d c from our %d c", name, p.money, line, gift, mine))
         return true
       end
     end
@@ -5057,7 +5068,8 @@ function decide(obs)
                             (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
                            class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
              " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
-             " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0"))
+             " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
+             " " .. camp.lacks(obs))
   end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
@@ -5178,7 +5190,7 @@ function on_message(peer, text)
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
-      memory.purses[peer] = { money = tonumber(words[12]), time = memory.now or 0, role = words[3], short = words[10] }
+      memory.purses[peer] = { money = tonumber(words[12]), time = memory.now or 0, role = words[3], short = words[10], lacks = words[15] }
     end
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
