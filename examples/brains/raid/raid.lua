@@ -1854,6 +1854,18 @@ local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
   if clear_off(obs, foes) then return true end
+  -- What we alone can see is ours (Jin'do's shades): nobody else can strike it.
+  if role ~= "healer" and not (memory.orders and memory.orders.holds and next(memory.orders.holds) and role == "tank") then
+    local shade
+    for _, u in ipairs(foes) do
+      if data.seen_alone[u.entry] and not u.dead and (not shade or u.distance < shade.distance) then shade = u end
+    end
+    if shade and shade.distance < 40 then
+      if obs.moving and memory.going then stand(obs) end
+      combat.fight(obs, shade)
+      return true
+    end
+  end
   -- Our leader walks on through them: we stay close, and fight from there.
   if marching(obs, foes) and orders.map == obs.map then
     -- Apart from each other: a Flamestrike burns five yards about, and in one

@@ -3091,4 +3091,17 @@ do
   expect(chosen(5) ~= "f130000000000001", "five: the panthers", memory.target)
   table.remove(h.instances.mc.stops)
 end
+
+-- Jin'do's shades: whoever sees one strikes it, whatever the leader's target.
+for _, case in ipairs({ { "Maltok", 8, true }, { "Malmir", 5, false } }) do
+  follower(case[1], case[2], { "Frostbolt", "Flash Heal" })
+  local hit = {}
+  include("combat").fight = function(_, u) hit[u.guid] = true end
+  for tick = 1, 30 do
+    memory.now = tick / 4
+    order("fight", "f130000000000001")
+    decide(look(tick, case[2], { in_combat = true, units = { foe(1, "m1", 300000, 11380), foe(2, ME, 3000, 14986) } }))
+  end
+  expect((hit["f130000000000002"] or false) == case[3], case[3] and "its shade is its own to kill" or "a healer heals on")
+end
 if bad > 0 then error("failed: " .. bad) end
