@@ -1836,6 +1836,26 @@ class LuaBrain final : public Brain {
   // wb.foes([yards=60]) -> every unit in sight that is hostile and attackable, or is targeting us or one
   // of our group, nearest first, with no slot limit: { guid, target, entry, level, health, max_health,
   // casting_spell, cast_remaining, x, y, z, distance, is_player, dead, in_combat, on_group, hostile }.
+  // wb.threat(guid) -> { holder = guid or nil, age = seconds, { guid=, threat= }, ... } most first, or nil when the server
+  // has sent no list for it. The unit of threat is the server's own; compare, do not count.
+  static int l_threat(lua_State* L) {
+    const BookView* book = self(L)->context_.book;
+    BookView::Threat t;
+    if (!book || !book->threat || !book->threat(check_guid(L, 1), &t)) return 0;
+    lua_newtable(L);
+    if (t.holder) set_guid(L, "holder", t.holder);
+    lua_pushnumber(L, t.age_s);
+    lua_setfield(L, -2, "age");
+    int i = 0;
+    for (const auto& [who, how] : t.list) {
+      lua_createtable(L, 0, 2);
+      set_guid(L, "guid", who);
+      lua_pushnumber(L, how);
+      lua_setfield(L, -2, "threat");
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
   static int l_foes(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     float range = static_cast<float>(luaL_optnumber(L, 1, 60));
@@ -2834,7 +2854,7 @@ class LuaBrain final : public Brain {
         {"move_to", l_move_to}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept}, {"shared_list", l_shared_list}, {"post", l_post}, {"posters", l_posters}, {"posted", l_posted},
-        {"roster", l_roster}, {"foes", l_foes}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
+        {"roster", l_roster}, {"foes", l_foes}, {"threat", l_threat}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"creature_name", l_creature_name}, {"item_name", l_item_name},

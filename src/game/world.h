@@ -173,6 +173,17 @@ class World {
   bool apply_auras(ByteView body, bool all, uint64_t now_ms);
   // SMSG_ATTACKERSTATEUPDATE, SMSG_SPELLNONMELEEDAMAGELOG, SMSG_SPELLHEALLOG.
   bool apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms);
+  // SMSG_THREAT_UPDATE, SMSG_HIGHEST_THREAT_UPDATE, SMSG_THREAT_REMOVE, SMSG_THREAT_CLEAR: a creature's own list of whom
+  // it is angry with, most first. `holder` is whom the last change of its mind named (0 until one is seen).
+  struct Threat {
+    uint64_t holder = 0, at_ms = 0;
+    std::vector<std::pair<uint64_t, uint32_t>> list;
+  };
+  bool apply_threat(uint16_t opcode, ByteView body, uint64_t now_ms);
+  const Threat* threat(uint64_t creature) const {
+    auto it = threat_.find(creature);
+    return it == threat_.end() ? nullptr : &it->second;
+  }
   // A unit began a timed cast.
   void begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t cast_time_ms, uint64_t now_ms);
   // A cast launched or failed. The unit's active cast is cleared only when
@@ -190,6 +201,7 @@ class World {
 
   const Entity* find(uint64_t guid) const;
   const std::vector<Entity>& entities() const { return entities_; }
+  std::unordered_map<uint64_t, Threat> threat_;
   size_t count(ObjectType type) const { return counts_[static_cast<size_t>(type)]; }
   const Stats& stats() const { return stats_; }
 

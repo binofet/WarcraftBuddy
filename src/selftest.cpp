@@ -612,6 +612,30 @@ static void test_auras_and_combat() {
   packed(swing, wolf);
   swing.u32(13).u32(0xffffffff).u8(1);
   CHECK(world.apply_combat(op::SMSG_ATTACKERSTATEUPDATE, swing, 4000));
+  {  // Threat: two on the list, the second overtakes, the first drops off, then peace.
+    CHECK(!world.threat(wolf));
+    Writer list, high, gone, peace, cut;
+    packed(list, wolf);
+    list.u32(2);
+    packed(list, 7); list.u32(100);
+    packed(list, 9); list.u32(250);
+    CHECK(world.apply_threat(op::SMSG_THREAT_UPDATE, list, 4000));
+    CHECK(world.threat(wolf) && world.threat(wolf)->list.size() == 2 && world.threat(wolf)->list[0].first == 9 &&
+          world.threat(wolf)->holder == 0);
+    packed(high, wolf); packed(high, 7);
+    high.u32(2);
+    packed(high, 7); high.u32(400);
+    packed(high, 9); high.u32(260);
+    CHECK(world.apply_threat(op::SMSG_HIGHEST_THREAT_UPDATE, high, 4100));
+    CHECK(world.threat(wolf)->holder == 7 && world.threat(wolf)->list[0].second == 400);
+    packed(cut, wolf); cut.u32(3); packed(cut, 7);   // A list cut short changes nothing.
+    CHECK(!world.apply_threat(op::SMSG_THREAT_UPDATE, cut, 4150) && world.threat(wolf)->list.size() == 2);
+    packed(gone, wolf); packed(gone, 7);
+    CHECK(world.apply_threat(op::SMSG_THREAT_REMOVE, gone, 4200));
+    CHECK(world.threat(wolf)->list.size() == 1 && world.threat(wolf)->holder == 0);
+    packed(peace, wolf);
+    CHECK(world.apply_threat(op::SMSG_THREAT_CLEAR, peace, 4300) && !world.threat(wolf));
+  }
   Writer heal;
   packed(heal, 7);
   packed(heal, 9);

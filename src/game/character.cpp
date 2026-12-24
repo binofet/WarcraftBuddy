@@ -444,6 +444,12 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
           world_.combat_log().back().kind == CombatEvent::melee)
         last_swing_error_.clear();  // A swing landed, so the earlier complaint is over.
       return;
+    case op::SMSG_THREAT_UPDATE:
+    case op::SMSG_HIGHEST_THREAT_UPDATE:
+    case op::SMSG_THREAT_REMOVE:
+    case op::SMSG_THREAT_CLEAR:
+      world_.apply_threat(opcode, body, Loop::clock_ms());
+      return;
     case op::SMSG_MONSTER_MOVE:
       if (!world_.apply_monster_move(body, Loop::clock_ms())) {
         WB_DEBUG(name(), "undecodable monster move (%zu bytes)", body.size());
@@ -1822,6 +1828,14 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.channel = [this](uint64_t guid) {
     const Entity* e = world_.find(guid ? guid : self_.guid);
     return e ? e->u32(field::UNIT_CHANNEL_SPELL) : 0u;
+  };
+  book_view_.threat = [this](uint64_t guid, BookView::Threat* out) {
+    const World::Threat* t = world_.threat(guid);
+    if (!t) return false;
+    out->holder = t->holder;
+    out->age_s = static_cast<float>(Loop::clock_ms() - t->at_ms) / 1000.0f;
+    out->list = t->list;
+    return true;
   };
   book_view_.foes = [this](float range) {
     std::vector<BookView::Foe> out;
@@ -4056,6 +4070,14 @@ std::string Character::ctl(std::string_view command) {
     uint64_t guid = self_.guid;
     if (!rest.empty() && !parse_guid(rest, &guid)) return "usage: auras [guid]\n";
     return auras_text(guid);
+  }
+  if (verb == "threat") {   // threat <guid>: whom a creature is angry with, most first.
+    const World::Threat* t = world_.threat(strtoull(std::string(rest).c_str(), nullptr, 16));
+    if (!t) return "no threat list seen\n";
+    std::string out = strf("holder %llx, %.1f s ago\n", static_cast<unsigned long long>(t->holder),
+                           static_cast<double>(Loop::clock_ms() - t->at_ms) / 1000.0);
+    for (const auto& [who, how] : t->list) out += strf("  %llx %u\n", static_cast<unsigned long long>(who), how);
+    return out;
   }
   if (verb == "combat") return combat_text(rest.empty() ? 15 : static_cast<size_t>(atoi(std::string(rest).c_str())));
   if (verb == "target" || verb == "attack") {
