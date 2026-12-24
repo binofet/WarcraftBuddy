@@ -248,6 +248,15 @@ end
 -- walk it. Dunnus (21) went from the Undercity to Tarren Mill straight over
 -- the Alterac foothills, which read 35-36, and died there eleven times.
 M.faction = M.faction or "horde"
+-- Whose enemies the ground is counted for: by our race when the observation
+-- has it, else M.faction. Tirion's residents never set M.faction, so the
+-- Alliance among them were judged as the Horde: Southshore's own guards made
+-- the inn's doorstep "ground of level 45" for level-30 residents (23 Dec).
+local ALLIANCE_RACE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local function side(obs)
+  if obs.race and obs.race > 0 then return ALLIANCE_RACE[obs.race] and "alliance" or "horde" end
+  return M.faction
+end
 
 -- The hottest point of a route more than above(level) over our level, leaving out
 -- the first and last HOT_RADIUS yards (where we are and where we go are the
@@ -262,7 +271,7 @@ local function hottest(obs, points, place)
       local f = (next_at - walked) / len
       local x, y = ax + dx * f, ay + dy * f
       if flat(x, y, obs.x, obs.y) > HOT_RADIUS and flat(x, y, place.x, place.y) > HOT_RADIUS then
-        local _, high = wb.ground_levels(obs.map, x, y, M.faction)
+        local _, high = wb.ground_levels(obs.map, x, y, side(obs))
         if high and high > obs.level + above(obs.level) and (not worst or high > worst) then worst, wx, wy = high, x, y end
       end
       next_at = next_at + HOT_STEP
