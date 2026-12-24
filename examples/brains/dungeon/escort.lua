@@ -434,6 +434,7 @@ end
 
 -- The leader's requests over the peer bus (a lock to pick).
 function on_message(peer, text)
+  if artisan and artisan.heard and artisan.heard(peer, text) then return end   -- an order for potions; nothing else is claimed
   camp.heard(peer, text)
 end
 

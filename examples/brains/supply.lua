@@ -1,0 +1,497 @@
+-- Potions from an artisan to whoever needs them: the price list, the order,
+-- the parcel (cash on delivery) and the payment. Both sides are in this file.
+--
+--   local supply = include("supply")
+--   supply.heard(peer, text)      -- from on_message: true when the word was about an order
+--
+-- The customer:
+--   supply.want(obs, { mana = 10, heal = 5, keep = 500 })   -- orders when under half of that, leaving `keep`
+--                                 -- copper (repairs, a lesson) in the purse; never uses the tick
+--   supply.collect(obs)           -- true while it walks to a mailbox and takes a parcel that is due
+--   supply.ours(mail)             -- for a policy with a post round of its own: the order a mail with a
+--   supply.taken(obs, mail)       --   charge answers, or nil; and, once taken, that it was
+--
+-- The artisan (artisan.lua calls these):
+--   supply.shop(obs, s)           -- keeps the price list up to date
+--   supply.deliver(obs, s, go)    -- true while on the way to, or at, a mailbox with parcels or payments
+--
+-- The price list is a notice others can read (wb.keep_shared); the order and
+-- its answer are words between the two (wb.tell); goods and money go by the
+-- game's own post. A parcel is paid for only when it matches an order of ours:
+-- the sender, the thing, the count, and no more than the price agreed.
+local M = {}
+
+local TICKS = 4
+local HOUR = 3600
+local OPEN = 3 * HOUR               -- seconds an order stays open: residents see their mailbox about once an hour or more
+local ANSWER = 120                  -- seconds to wait for a yes or a no
+local FRESH = 900                   -- seconds: an older price list is of one who is not at work
+local SHARE = 0.2                   -- of the purse, at most, for one order
+local LEAST = 100                   -- copper: a purse under this orders nothing
+local POSTAGE = 30                  -- copper the server takes for each thing sent
+local MAILBOX = 19                  -- a game object's type
+local BY_POST = { [0] = true, [1] = true }
+
+-- Mailboxes of the old world by entry (reference data): each stands in one place.
+local BOXES = { 32349, 142075, 142089, 142093, 142094, 142095, 142102, 142103, 142109, 142110, 142111, 142117, 142119, 143981, 143982,
+  143983, 143984, 143985, 143986, 143987, 143988, 143989, 143990, 144011, 144112, 144125, 144126, 144127, 144128, 144129, 144130, 144131,
+  153578, 153716, 157637, 163313, 163645, 164618, 164840, 171556, 171699, 171752, 173047, 173221, 176319, 176324, 176404, 177044, 178864,
+  179895, 179896, 188123, 195218, 195219 }
+
+-- What we deal in: what it gives, and from what level it is drunk.
+M.GOODS = {
+  [118] = { "heal", 1 }, [858] = { "heal", 3 }, [929] = { "heal", 12 }, [1710] = { "heal", 21 }, [3928] = { "heal", 35 }, [13446] = { "heal", 45 },
+  [2455] = { "mana", 5 }, [3385] = { "mana", 14 }, [3827] = { "mana", 22 }, [6149] = { "mana", 31 }, [13443] = { "mana", 41 }, [13444] = { "mana", 49 },
+}
+
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local function side(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
+local function name_of(entry) return wb.item_name and wb.item_name(entry) or "item " .. entry end
+local function capital(name) return string.upper(string.sub(name, 1, 1)) .. string.lower(string.sub(name, 2)) end
+
+local held_obs, held_list
+local function holdings(obs)
+  if held_obs ~= obs then held_obs, held_list = obs, wb.items and wb.items() or obs.items or {} end
+  return held_list
+end
+local function count_of(obs, entry)
+  local n = 0
+  for _, i in ipairs(holdings(obs)) do if i.entry == entry and not i.worn then n = n + (i.count or 1) end end
+  return n
+end
+
+local function receipt(obs, id)
+  for _, e in ipairs(obs.errands or {}) do if e.id == id then return e end end
+end
+
+-- State: memory.supply; the open orders of both sides outlast a restart.
+local function store()
+  local s = memory.supply
+  if not s then
+    local k = wb.kept and wb.kept()
+    k = type(k) == "table" and type(k.supply) == "table" and k.supply or {}
+    s = { orders = type(k.orders) == "table" and k.orders or {}, jobs = type(k.jobs) == "table" and k.jobs or {}, asked = {}, refused = {} }
+    memory.supply = s
+  end
+  return s
+end
+local function keep(s)
+  local k = wb.kept and wb.kept()
+  if type(k) ~= "table" then k = {} end
+  k.supply = { orders = s.orders, jobs = s.jobs }
+  if wb.keep then wb.keep(k) end
+end
+local function now(s) return s.now or 0 end
+
+-- ---------------------------------------------------------------- a visit to the post, shared by both sides
+
+-- The nearest mailbox on this map within `within` yards.
+local function nearest_box(obs, s, within)
+  local best, least = nil, within
+  s.shut = s.shut or {}
+  for _, entry in ipairs(BOXES) do
+    for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 1) or {}) do
+      local key = obs.map .. ":" .. entry
+      if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
+    end
+  end
+  return best
+end
+
+-- To a mailbox: its guid once beside it, true while going, nil when there is none.
+local function to_box(obs, s, within, go)
+  for _, o in ipairs(obs.objects or {}) do
+    if o.type == MAILBOX and o.distance < 25 then
+      if o.distance <= 4 then
+        if obs.moving then wb.stop() return true end
+        return o.guid
+      end
+      if not obs.moving then wb.approach(o.guid, 2) end
+      return true
+    end
+  end
+  if not s.box or s.box.map ~= obs.map then s.box = nearest_box(obs, s, within) end
+  if not s.box then return nil end
+  local how = go(obs, s.box, 5)
+  if how == "going" then return true end
+  s.shut[s.box.key], s.box = obs.time + 1800, nil          -- nobody's box there, or no way: another
+  return nil
+end
+
+-- One request to the post at a time. nil while its answer is awaited, else the stage.
+local function answered(obs, s)
+  local p = s.pending
+  if not p then return "none" end
+  local e = receipt(obs, p.id)
+  local age = obs.time - p.at
+  if (not e or e.stage == "sent") and age >= 0 and age < 12 then return nil end
+  s.pending = nil
+  return e and e.stage or "unknown", p, e
+end
+local function ask(obs, s, what, ok, id, extra)
+  if not ok then wb.log("supply: the post would not take it: " .. tostring(id)) return false end
+  s.pending = { id = id, at = obs.time, what = what }
+  for k, v in pairs(extra or {}) do s.pending[k] = v end
+  return true
+end
+
+-- ---------------------------------------------------------------- the customer
+
+-- Artisans at work on our side with something for us, read one file a tick
+-- and only while something is wanted: the list is kept an hour.
+local function look_round(obs, s)
+  local d = s.sellers
+  if not d or obs.time - d.at > HOUR or obs.time < d.at then
+    d = { at = obs.time, names = wb.kept_list and wb.kept_list() or {}, i = 0, list = {} }
+    s.sellers = d
+  end
+  if d.names then
+    d.i = d.i + 1
+    local name = d.names[d.i]
+    if not name then d.names = nil return d.list end
+    local k = wb.kept_shared and wb.kept_shared(name)
+    if type(k) == "table" and type(k.shop) == "table" and k.shop.side == side(obs) then d.list[#d.list + 1] = name end
+    return nil
+  end
+  return d.list
+end
+
+-- The best thing of a kind we may drink that somebody has for sale.
+local function offer(obs, s, kind, most)
+  local best
+  for _, name in ipairs(s.sellers and s.sellers.list or {}) do
+    local k = wb.kept_shared(name)
+    local shop = type(k) == "table" and k.shop
+    if type(shop) == "table" and math.abs(obs.time - (shop.at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") then
+      for _, g in ipairs(shop.goods or {}) do
+        local what = M.GOODS[g.entry]
+        if what and what[1] == kind and what[2] <= obs.level and (g.lot or 1) * g.price <= most and
+           not (s.refused[name .. g.entry] and obs.time < s.refused[name .. g.entry]) and
+           (not best or what[2] > best.level or what[2] == best.level and g.price < best.price) then
+          best = { seller = name, entry = g.entry, price = g.price, stock = g.stock, lot = g.lot or 1, level = what[2] }
+        end
+      end
+    end
+  end
+  return best
+end
+
+function M.stock(obs, kind)
+  local n = 0
+  for _, i in ipairs(holdings(obs)) do
+    local g = M.GOODS[i.entry]
+    if g and g[1] == kind and g[2] <= obs.level then n = n + (i.count or 1) end
+  end
+  return n
+end
+
+function M.want(obs, wants)
+  local s = store()
+  s.now = obs.time
+  for i = #s.orders, 1, -1 do
+    local o = s.orders[i]
+    local age = obs.time - o.at
+    if age < 0 or age > OPEN then
+      wb.log(string.format("supply: order of %d %s from %s never came", o.count, name_of(o.entry), o.seller))
+      table.remove(s.orders, i) keep(s)
+    elseif o.stage == "asked" and age > ANSWER then
+      s.refused[o.seller .. o.entry] = obs.time + 1800
+      table.remove(s.orders, i) keep(s)
+    end
+  end
+  if obs.dead or obs.ghost then return end
+  for _, kind in ipairs({ "mana", "heal" }) do
+    local want = wants[kind] or 0
+    if kind == "mana" and obs.power_type ~= 0 then want = 0 end
+    local open = false
+    for _, o in ipairs(s.orders) do if o.kind == kind then open = true end end
+    if want > 0 and not open and M.stock(obs, kind) < want / 2 then
+      local money = obs.money or 0
+      if money < LEAST then return end
+      if not look_round(obs, s) then return end
+      local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
+      local g = offer(obs, s, kind, most)
+      if g then
+        local n = math.min(want - M.stock(obs, kind), g.stock, math.floor(most / g.price))
+        n = math.max(n, g.lot)
+        s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked" }
+        keep(s)
+        wb.tell(string.lower(g.seller), string.format("supply:order %d %d %d", g.entry, n, g.price))
+        wb.log(string.format("supply: ordered %d %s of %s at %dc each", n, name_of(g.entry), g.seller, g.price))
+        return
+      end
+    end
+  end
+end
+
+-- The order of ours a mail answers: from the one who said yes, the thing, no more of it than ordered, no dearer than agreed.
+function M.ours(mail)
+  if (mail.cod or 0) <= 0 then return nil end
+  local entry, n = nil, 0
+  for _, i in ipairs(mail.items or {}) do
+    if entry and i.entry ~= entry then return nil end
+    entry, n = i.entry, n + (i.count or 1)
+  end
+  for _, o in ipairs(store().orders) do
+    if o.entry == entry and o.stage ~= "asked" and o.from and o.from == mail.sender and n >= 1 and n <= o.count and mail.cod <= n * o.price then return o, n end
+  end
+end
+
+function M.taken(obs, mail)
+  local s = store()
+  local o, n = M.ours(mail)
+  if not o then return end
+  wb.log(string.format("supply: got %d %s from %s for %dc, %.0f minutes after the order", n, name_of(o.entry), o.seller, mail.cod, (obs.time - o.at) / 60))
+  wb.tell(o.seller, string.format("supply:got %d %d", o.entry, n))
+  for i, x in ipairs(s.orders) do if x == o then table.remove(s.orders, i) break end end
+  keep(s)
+end
+
+local travel
+local function walk(obs, place, within)
+  travel = travel or include("world/travel")
+  return travel.to(obs, place, within)
+end
+
+function M.collect(obs, within)
+  local s = store()
+  s.now = obs.time
+  if obs.in_combat or obs.dead or obs.ghost or not BY_POST[obs.map] then return false end
+  if not s.pending then
+    local due = false
+    for _, o in ipairs(s.orders) do if o.stage == "sent" then due = true end end
+    if not due or (s.look_again and obs.time < s.look_again and s.look_again - obs.time < HOUR) then return false end
+  end
+  local box = to_box(obs, s, within or 600, walk)
+  if box == true then return true end
+  if not box then s.look_again = obs.time + 120 return false end
+  local stage, p, e = answered(obs, s)
+  if not stage then return true end
+  if stage == "none" then
+    local ok, id = wb.mail_list(box)
+    return ask(obs, s, "list", ok, id)
+  end
+  if p.what == "take" then
+    if stage == "done" then M.taken(obs, p.mail)
+    else wb.log(string.format("supply: parcel %d: %s%s", p.mail.id, stage, e and e.code ~= 0 and " code " .. e.code or "")) end
+    s.tries = stage == "done" and 0 or (s.tries or 0) + 1
+    if s.tries >= 3 then s.tries, s.look_again = 0, obs.time + 900 return false end
+    local ok, id = wb.mail_list(box)                        -- what the inbox still shows decides, never the same take again
+    return ask(obs, s, "list", ok, id)
+  end
+  if stage == "done" then
+    for _, m in ipairs(wb.mail() or {}) do
+      if M.ours(m) and #(m.items or {}) <= obs.free_slots and m.cod <= (obs.money or 0) then
+        local ok, id = wb.mail_take(box, m.id)
+        return ask(obs, s, "take", ok, id, { mail = m })
+      end
+    end
+  end
+  s.look_again = obs.time + 300
+  return false
+end
+
+-- ---------------------------------------------------------------- the artisan
+
+-- What one costs: what its reagents cost at a vendor, or would have fetched
+-- there, a seventh on top, and the postage. Never under what a vendor pays.
+function M.price(entry, recipe)
+  local cost = 0
+  for _, g in ipairs(recipe.reagents) do
+    local f = wb.item(g.item)
+    if not f or not f.sell_price then return nil end
+    local sold = wb.sellers and #(wb.sellers(g.item, 1) or {}) > 0
+    cost = cost + g.count * (sold and (f.buy_price or 0) or f.sell_price)
+  end
+  local f = wb.item(entry)
+  if not f or not f.sell_price then return nil end
+  return math.max(math.ceil((cost * 1.15 + POSTAGE / 5) / 10) * 10, f.sell_price + 10)
+end
+
+local function promised(s, entry)
+  local n = 0
+  for _, j in ipairs(s.jobs) do if j.entry == entry then n = n + j.count end end
+  return n
+end
+
+-- Whole stacks that make up a count: the post takes stacks as they lie.
+local function stacks(obs, entry, count)
+  local list = {}
+  for _, i in ipairs(holdings(obs)) do if i.entry == entry and not i.worn then list[#list + 1] = i end end
+  table.sort(list, function(a, b) return a.count > b.count end)
+  local guids, n = {}, 0
+  for _, i in ipairs(list) do
+    if n + i.count <= count and #guids < 12 then guids[#guids + 1], n = i.guid, n + i.count end
+  end
+  return guids, n
+end
+
+function M.shop(obs, a)
+  local s = store()
+  s.now, s.selling, s.me = obs.time, true, obs.guid
+  if s.listed and obs.time >= s.listed and obs.time - s.listed < 60 then return end
+  s.listed = obs.time
+  local goods = {}
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    if r.makes and M.GOODS[r.makes] and (a.made[r.makes] or 0) > 0 then
+      local free = math.min(a.made[r.makes], count_of(obs, r.makes)) - promised(s, r.makes)
+      local price = free > 0 and M.price(r.makes, r)
+      if price then
+        local lot = nil
+        for _, i in ipairs(holdings(obs)) do if i.entry == r.makes and (not lot or i.count < lot) then lot = i.count end end
+        if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, price = price, stock = free, lot = lot } end
+      end
+    end
+  end
+  s.goods = goods
+  if not (wb.keep_shared and wb.kept_shared) then return end
+  local k = wb.kept_shared()
+  if type(k) ~= "table" then k = {} end
+  k.shop = { side = side(obs), at = math.floor(obs.time), goods = goods }
+  wb.keep_shared(k)
+end
+
+-- An order heard: yes with a count and a price, or no.
+local function take_order(s, peer, entry, count, most)
+  local function no(why) wb.tell(peer, "supply:no " .. entry) wb.log(string.format("supply: %s asked for %d %s: no, %s", peer, count, name_of(entry), why)) end
+  for _, j in ipairs(s.jobs) do if j.to == peer and j.entry == entry then return no("one of theirs is open") end end
+  local good
+  for _, g in ipairs(s.goods or {}) do if g.entry == entry then good = g end end
+  local n = good and math.min(count, good.stock) or 0
+  if not good then return no("none in stock") end
+  if n < good.lot then return no("fewer than a stack") end
+  if good.price > most then return no("the price has risen") end
+  s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s) }
+  good.stock, s.listed = good.stock - n, nil
+  keep(s)
+  wb.tell(peer, string.format("supply:yes %d %d %s", entry, n, s.me or ""))
+  wb.log(string.format("supply: order from %s: %d %s at %dc each", peer, n, name_of(entry), good.price))
+end
+
+function M.heard(peer, text)
+  local word, rest = string.match(text or "", "^supply:(%a+) ?(.*)$")
+  if not word then return false end
+  peer = string.lower(peer)
+  local s = store()
+  local a, b, c = string.match(rest, "^(%d+) ?(%d*) ?(%x*)$")
+  local entry, count, price = tonumber(a), tonumber(b), tonumber(c)
+  if not entry then return true end
+  if word == "order" then
+    if s.selling and count and price and count > 0 then take_order(s, peer, entry, count, price) else wb.tell(peer, "supply:no " .. entry) end
+    return true
+  end
+  if word == "got" then
+    wb.log(string.format("supply: %s has the %s", peer, name_of(entry)))
+    return true
+  end
+  for i, o in ipairs(s.orders) do
+    if o.seller == peer and o.entry == entry then
+      if word == "no" and o.stage ~= "sent" then
+        s.refused[o.seller .. o.entry] = now(s) + 1800
+        table.remove(s.orders, i)
+      elseif word == "yes" and o.stage == "asked" then
+        o.stage, o.count, o.from = "agreed", math.min(count or o.count, o.count), c
+      elseif word == "sent" and o.stage ~= "asked" then
+        o.stage = "sent"
+        wb.log(string.format("supply: %s has posted %d %s", peer, count or 0, name_of(entry)))
+      end
+      keep(s)
+      break
+    end
+  end
+  return true
+end
+
+-- Parcels out, payments in. `go(obs, place, within)` walks.
+function M.deliver(obs, a, go)
+  local s = store()
+  s.now = obs.time
+  if obs.in_combat or not BY_POST[obs.map] then return false end
+  if wb.mail_check and not (s.checked and obs.time >= s.checked and obs.time - s.checked < 600) then
+    s.checked = obs.time
+    wb.mail_check()
+  end
+  -- Parcels are worth a walk from anywhere; a payment is fetched with the next
+  -- parcel, or on its own once in half an hour.
+  if not s.pending and not s.round then
+    if s.rest and obs.time < s.rest and s.rest - obs.time < HOUR then return false end
+    local paid = wb.mail_waiting and wb.mail_waiting() and not (s.fetched and obs.time >= s.fetched and obs.time - s.fetched < 1800)
+    if #s.jobs == 0 and not paid then return false end
+    s.round = { at = obs.time, skip = {} }
+    wb.log(string.format("supply: to the post with %d parcels", #s.jobs))
+  end
+  local round = s.round or { at = obs.time, skip = {} }
+  s.round = round
+  local function over(rest) s.round, s.rest = nil, rest and obs.time + rest or nil return false end
+  a.doing = "the post"
+  if obs.time - round.at > 1200 or obs.time < round.at then return over(600) end
+  local box = to_box(obs, s, 5000, go)
+  if box == true then return true end
+  if not box then round.none = (round.none or 0) + 1 if round.none > 5 then return over(600) end return true end
+  if wb.mounted and wb.mounted() then wb.dismount() return true end
+  local stage, p, e = answered(obs, s)
+  if not stage then return true end
+  if stage ~= "none" then
+    if p.what == "send" then
+      local j = p.job
+      local gone = p.had - count_of(obs, j.entry)
+      -- No answer is not a no: what the bags say decides, and it is never sent twice.
+      if stage == "done" or stage == "unknown" and gone >= p.count then
+        a.made[j.entry] = math.max((a.made[j.entry] or 0) - p.count, 0)
+        a.stat.delivered, a.dirty = (a.stat.delivered or 0) + p.count, true
+        wb.tell(j.to, string.format("supply:sent %d %d", j.entry, p.count))
+        wb.log(string.format("supply: posted %d %s to %s for %dc, %.0f minutes after the order", p.count, name_of(j.entry), j.to, p.cod, (obs.time - j.at) / 60))
+      else
+        wb.tell(j.to, "supply:no " .. j.entry)
+        wb.log(string.format("supply: parcel to %s: %s%s", j.to, stage, e and e.code ~= 0 and " code " .. e.code or ""))
+      end
+      for i, x in ipairs(s.jobs) do if x == j or x.to == j.to and x.entry == j.entry then table.remove(s.jobs, i) break end end
+      keep(s)
+    elseif p.what == "take" then
+      if stage == "done" then
+        if p.mail.money > 0 then
+          a.stat.earned = (a.stat.earned or 0) + p.mail.money
+          wb.log(string.format("supply: paid %dc", p.mail.money))
+        end
+        for _, i in ipairs(p.mail.items or {}) do           -- a parcel nobody took, back again
+          if M.GOODS[i.entry] and p.mail.type == 0 then a.made[i.entry], a.dirty = (a.made[i.entry] or 0) + i.count, true end
+        end
+      else
+        round.skip[p.mail.id] = true
+      end
+      round.listed = nil
+    elseif p.what == "list" then
+      if stage ~= "done" then round.lists = (round.lists or 0) + 1 round.listed = round.lists >= 3 or nil else round.listed = true end
+    end
+  end
+  local j = s.jobs[1]
+  if j then
+    local guids, n = stacks(obs, j.entry, j.count)
+    if n < 1 then
+      wb.tell(j.to, "supply:no " .. j.entry)
+      wb.log(string.format("supply: no whole stack of %s for %s any more", name_of(j.entry), j.to))
+      table.remove(s.jobs, 1) keep(s)
+      return true
+    end
+    local cod, had = n * j.price, count_of(obs, j.entry)
+    local ok, id = wb.mail_send(box, capital(j.to), name_of(j.entry), "", 0, guids, cod)
+    if not ask(obs, s, "send", ok, id, { job = j, count = n, cod = cod, had = had }) then return over(600) end
+    return true
+  end
+  if not round.listed then
+    local ok, id = wb.mail_list(box)
+    if not ask(obs, s, "list", ok, id) then return over(600) end
+    return true
+  end
+  for _, m in ipairs(wb.mail() or {}) do
+    if (m.cod or 0) == 0 and not round.skip[m.id] and ((m.money or 0) > 0 or #(m.items or {}) > 0) and #(m.items or {}) <= obs.free_slots then
+      local ok, id = wb.mail_take(box, m.id)
+      if not ask(obs, s, "take", ok, id, { mail = m }) then return over(600) end
+      return true
+    end
+  end
+  s.fetched = obs.time
+  return over()
+end
+
+return M

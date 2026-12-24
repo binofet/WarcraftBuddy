@@ -1,5 +1,5 @@
 -- An artisan's free time (artisan.lua): gathering, crafting and the errands
--- that keep both going. Selling is to come (supply.lua).
+-- that keep both going. Its shop, orders and parcels are supply.lua's.
 --
 -- For the owner's companions when he is not playing with them. Their party policy
 -- (dungeon/escort.lua) calls it when they are not in his party, and it does
@@ -7,6 +7,7 @@
 --
 --   local artisan = include("artisan")
 --   if artisan.step(obs, foes) then return end   -- true: the tick went to the artisan's work
+--   artisan.heard(peer, text)                    -- from on_message: true when it was an order
 --   artisan.input(text)                          -- "artisan on" | "artisan off" | "artisan xp <percent>" | "artisan report"
 --
 -- The switch is kept (wb.keep): on stays on through a restart.
@@ -31,6 +32,7 @@ local M = {}
 
 local combat = include("combat")
 local work = include("artisan_work")
+local supply = include("supply")
 
 local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- A node is opened with wb.use_object, as quest objects are. Whether the server
@@ -222,7 +224,8 @@ local function hourly(obs, s)
   local stock = 0
   for _, n in pairs(s.made) do stock = stock + n end
   local st = s.stat
-  wb.log(string.format("artisan: hour picked=%d crafted=%d own_stock=%d money=%d", st.picked or 0, st.crafted or 0, stock, obs.money or 0))
+  wb.log(string.format("artisan: hour picked=%d crafted=%d delivered=%d earned=%d own_stock=%d money=%d", st.picked or 0,
+    st.crafted or 0, st.delivered or 0, st.earned or 0, stock, obs.money or 0))
 end
 
 -- One tick of free time. foes: those engaged with us (from escort.lua's field.engaged).
@@ -266,6 +269,9 @@ function M.step(obs, foes)
   -- 2 and 3. Brewing, then errands: these make room, so before the bags are looked at.
   -- An errand begun is ended first: a purchase is told by what the bags gained.
   if s.job and work.town(obs, s) then return true end
+  -- Then parcels ordered of us, and what was paid.
+  supply.shop(obs, s)
+  if not s.brew and supply.deliver(obs, s, function(o, place, within) return work.go(o, s, place, within) end) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
   if obs.free_slots <= 2 then
@@ -350,6 +356,8 @@ function M.back(obs)
   if work.go(obs, s, o, 12) == "stuck" and not obs.moving then wb.move_to(o.x, o.y, o.z) end
   return true
 end
+
+function M.heard(peer, text) return supply.heard(peer, text) end
 
 function M.input(text)
   local s = store()
