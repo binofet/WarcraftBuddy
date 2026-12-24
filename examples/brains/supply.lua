@@ -39,6 +39,7 @@ local BOARD = "sellers"             -- the board the price lists hang on (wb.pos
 local LOOK = 60                     -- seconds a look at it is good for
 local MEETING = 900                 -- seconds a customer waits at the place it named, and an artisan tries for it
 local FEW = 5                       -- the least of a potion sold at once
+local BATCH, RIPE = 5, 900           -- orders, or seconds since the first of them, that are worth a ride to the post
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
@@ -685,6 +686,18 @@ function M.hand(obs, a)
   return accept()
 end
 
+-- One ride for several parcels: five of them, or one ordered a quarter of an
+-- hour ago, or a mailbox close by. An hour with a ride for each order left
+-- twenty minutes less for gathering (Arlen, 24 Dec); the post takes far longer than the wait.
+local function worth_a_walk(obs, s)
+  if #s.jobs >= BATCH then return true end
+  for _, j in ipairs(s.jobs) do if obs.time - j.at >= RIPE or obs.time < j.at then return true end end
+  for _, o in ipairs(obs.objects or {}) do if o.type == MAILBOX and o.distance < 25 then return true end end
+  if s.boxed and obs.time >= s.boxed and obs.time - s.boxed < 10 then return false end
+  s.boxed = obs.time
+  return nearest_box(obs, s, 200) ~= nil
+end
+
 -- Parcels out, payments in. `go(obs, place, within)` walks.
 function M.deliver(obs, a, go)
   local s = store()
@@ -700,6 +713,7 @@ function M.deliver(obs, a, go)
     if s.rest and obs.time < s.rest and s.rest - obs.time < HOUR then return false end
     local paid = wb.mail_waiting and wb.mail_waiting() and not (s.fetched and obs.time >= s.fetched and obs.time - s.fetched < 1800)
     if #s.jobs == 0 and not (paid and #s.sent > 0) then return false end
+    if #s.jobs > 0 and not worth_a_walk(obs, s) then return false end
     s.round = { at = obs.time, skip = {} }
     wb.log(string.format("supply: to the post with %d parcels", #s.jobs))
   end
