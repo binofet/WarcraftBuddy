@@ -2770,4 +2770,43 @@ do
   auras["0000000000000001"] = { { spell = 901, harmful = true, remaining = 60, stacks = 1 } }
   expect(d.run(look(2, 11), 0), "another poison does not")
 end
+
+-- Venoxis: those who heal and shoot stand off while his cobras live, and his
+-- poison is walked out of, by whoever he is at and by the blades.
+do
+  local cx, cy, z = -11990, -1691, 32
+  local function scene(name, class, dist, target, units, from, to)
+    did = {}
+    for tick = from, to do
+      memory.now = tick / 4
+      on_message("maldan", string.format("rs fight 309 %d %d %d f130000000000001 %d %d %d %d %d %d m1 maldan=f130000000000001", cx, cy, z, cx, cy, z, cx + 20, cy, z))
+      local him = foe(1, target, 213000, 14507)
+      him.x, him.y, him.z, him.distance = cx, cy, z, dist
+      local list = { him }
+      if units then local c = foe(2, "m1", 40000, 11373) c.x, c.y, c.z, c.distance = cx + 1, cy, z, dist list[2] = c end
+      decide(look(tick, class, { map = 309, x = cx + dist, y = cy, z = z, in_combat = true, units = list }))
+    end
+    return done("move")
+  end
+  local function off(m) return m and math.sqrt((m[1] - cx) ^ 2 + (m[2] - cy) ^ 2) end
+  follower("Malmir", 5, { "Flash Heal" })
+  on_input("raid first")
+  local m = scene("Malmir", 5, 14, "m1", true, 1, 40)
+  expect(m and off(m) >= 24, "a healer goes out to 24 yards, cobras or not", off(m))
+  follower("Ventok", 4, { "Sinister Strike" })
+  on_input("raid first")
+  NAMES[902] = "Poison Cloud"
+  auras["0000000000000001"] = { { spell = 902, harmful = true, remaining = 9, stacks = 1 } }
+  m = scene("Ventok", 4, 3, "m1", false, 1, 8)
+  expect(m and off(m) >= 10, "a rogue steps out of the poison", off(m))
+  follower("Vendan", 1, { "Defensive Stance", "Taunt" })
+  on_input("raid first")
+  NAMES[902] = "Poison Cloud"
+  auras["0000000000000001"] = { { spell = 902, harmful = true, remaining = 9, stacks = 1 } }
+  m = scene("Vendan", 1, 2, "0000000000000001", false, 1, 8)
+  expect(m and off(m) >= 13 and m[1] < cx, "whoever he is at takes him out of it, towards his own place", off(m))
+  auras["0000000000000001"] = nil
+  for tick = 60, 70 do scene("Vendan", 1, 2, "0000000000000001", false, tick, tick) end
+  expect(memory.cloud == nil, "and that is over with the poison")
+end
 if bad > 0 then error("failed: " .. bad) end

@@ -275,8 +275,11 @@ M.instances = {
     arrive = { x = -11916.5, y = -1248.5, z = 92.5 }, exit = { x = -11917.0, y = -1221.0, z = 97.6 },
     stops = {
       -- Each of the five priests dead takes a strength from Hakkar.
-      -- Four cobras by him. At half he is a snake: all anger forgotten, poison clouds on the ground.
-      { boss = 14507, name = "High Priest Venoxis", x = -12029.8, y = -1707.9, z = 39.4 },
+      -- Four cobras by him. His Holy Wrath (23979) springs from his tank to the next, up to fifty, each
+      -- 1.3 times the last: thirteen who healed and shot stood fourteen yards behind and died of one (08:08).
+      -- So they stand off from the first (`packed`: so far behind where he is brought, his cobras up or not).
+      -- At half he is a snake: all anger forgotten, and a cloud of poison where he stands, ten seconds.
+      { boss = 14507, name = "High Priest Venoxis", wide = 24, packed = 26, stays = true, cloud = { yards = 8, ticks = 44 }, x = -12029.8, y = -1707.9, z = 39.4 },
       -- Flies first, six bats every half minute; at half she lands, all anger forgotten: fear, and a
       -- heal every 25 seconds, broken (M.broken).
       { boss = 14517, name = "High Priestess Jeklik", fears = true, x = -12291.9, y = -1380.1, z = 144.9 },

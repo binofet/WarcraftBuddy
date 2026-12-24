@@ -638,7 +638,9 @@ local function brace(obs)
   if camp.press(obs, name) then b.n = b.n + 1 say(obs, "BRACE " .. name) return true end
   return false
 end
+local cloud
 local function hold(obs, foes, holds, tanks)
+  if cloud(obs, foes) then return true end
   if hold_aside(obs, foes, holds) then return true end
   local mine
   local boss, stop = alone_with(foes)
@@ -651,7 +653,7 @@ local function hold(obs, foes, holds, tanks)
   if boss and stop.rooted and go_up(obs, boss, stop, holder ~= me) then return true end
   -- One who blinks is led home by whichever tank he is at: by blinks and taunts
   -- Shazzrah came 60 yards east, where three more joined at 20% (13:44).
-  if boss and stop.wide and not stop.rooted and not stop.before and boss.target == obs.guid then
+  if boss and stop.wide and not stop.stays and not stop.rooted and not stop.before and boss.target == obs.guid then
     local off = (boss.x - stop.x) ^ 2 + (boss.y - stop.y) ^ 2
     if off > 20 ^ 2 then memory.home = true elseif off < 8 ^ 2 then memory.home = nil end
     if memory.home and not near(obs, stop, 4) then
@@ -1111,6 +1113,43 @@ local function in_rain(obs)
   end
   return false
 end
+-- A cloud he leaves where he stands (data.lua, `cloud`: it burns so far about,
+-- so many ticks). Whoever he is at walks him out of it, towards his own place and
+-- the next time back to ours; the other blades wait beside it until he is out.
+-- Six stood in one until they were dead (Venoxis, 24 Dec 08:09).
+function cloud(obs, foes)
+  local boss, s
+  for _, u in ipairs(foes) do local b = is_boss(u.entry) if b and b.cloud and u.x then boss, s = u, b end end
+  if not boss then memory.cloud = nil return false end
+  local function far(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
+  local c, wide = memory.cloud, s.cloud.yards + 2
+  if c and (obs.tick < c.at or obs.tick - c.at >= s.cloud.ticks) then c = nil end
+  if in_rain(obs) and (not c or far(boss, c) > wide and far(obs, c) > wide) then
+    local ours = leading and memory.anchor or memory.orders and memory.orders.anchor or obs
+    c = { x = boss.x, y = boss.y, at = obs.tick }
+    local to = far(c, ours) >= wide + 2 and ours or s
+    local d = math.max(far(c, to), 1)
+    local step = math.min(wide + 5, d)
+    c.to = { x = c.x + (to.x - c.x) / d * step, y = c.y + (to.y - c.y) / d * step, z = obs.z }
+    count("clouds")
+  end
+  memory.cloud = c
+  if not c then return false end
+  if boss.target == obs.guid then
+    if not near(obs, c.to, 2) then tank.raid(obs, boss) go(obs, c.to) return true end
+    stand(obs)
+    if not tank.raid(obs, boss) then combat.fight(obs, boss) end
+    return true
+  end
+  if far(boss, c) > wide then return false end
+  local d = far(obs, c)
+  if d >= wide - 0.5 then stand(obs) return true end
+  local ux, uy = (obs.x - c.x) / math.max(d, 0.1), (obs.y - c.y) / math.max(d, 0.1)
+  if d < 0.5 then local a = place_in(data.members, me) ux, uy = math.cos(a), math.sin(a) end
+  go(obs, { x = c.x + ux * (wide + 0.5), y = c.y + uy * (wide + 0.5), z = obs.z })
+  return true
+end
+
 local function burning(obs, foes)
   local before = memory.hp_was
   memory.hp_was = obs.health
@@ -1347,6 +1386,10 @@ local function sided(s, boss, angle)
 end
 local function wide(obs, foes, orders)
   local boss, s = alone_with(foes)
+  -- Those with him do not make it safe to stand close (`packed`).
+  if not boss and role ~= "tank" and not MELEE[obs.class] then
+    for _, u in ipairs(foes) do local b = is_boss(u.entry) if b and b.packed and u.x then boss, s = u, b end end
+  end
   if not boss or not s.wide then return false end
   if s.arc then
     if role == "tank" then return false end        -- all up at him, clear of the clumps, and at hand for his Sons
@@ -1807,6 +1850,7 @@ local function fight(obs, foes, orders)
       stand(obs)
     end
   end
+  if orders.phase == "fight" and role ~= "tank" and MELEE[obs.class] and cloud(obs, foes) then return true end
   if orders.phase == "fight" and (strip(obs, foes) or uncurse(obs, foes) or step_out(obs, foes, orders) or wide(obs, foes, orders)) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
@@ -2847,8 +2891,10 @@ local function lead_inside(obs, foes)
       say(obs, string.format("%d within 40 of %s: %s; %.0f%% lack a buff", #by, stop.name, #by > 0 and table.concat(by, ", ") or "nobody", lack * 100))
     end
     memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
-    memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
-    local at = is_boss(pack[1].entry)
+    local at
+    for _, u in ipairs(pack) do at = at or is_boss(u.entry) end
+    memory.behind = field.back(obs, at and at.packed or RANGED_BACK) or memory.anchor
+    at = is_boss(pack[1].entry)
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait then memory.anchor, memory.behind = at.stand, at.wait end
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
