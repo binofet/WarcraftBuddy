@@ -2985,7 +2985,9 @@ local function lead_inside(obs, foes)
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
     -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
     -- her, and from the next side when she is not seen from there.
-    if u.x and u.distance < 34 and (u.z or obs.z) - obs.z > 6 then
+    -- A boss only: a Flesh Hunter of the Ruins stands on higher ground, was "called down" from
+    -- eighteen yards to one side, and our first tank died there twice, alone (24 Dec 16:41).
+    if at and u.x and u.distance < 34 and (u.z or obs.z) - obs.z > 6 then
       local c = memory.called_down
       if not c or c.guid ~= u.guid or obs.tick < c.at then
         c = { guid = u.guid, at = obs.tick, side = math.atan2(obs.y - u.y, obs.x - u.x), n = 0 }
