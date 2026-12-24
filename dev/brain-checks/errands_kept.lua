@@ -74,4 +74,19 @@ end
 memory, kept = {}, {}
 local ok, err = pcall(errands.see, obs(40, nil))
 expect(ok and next(kept) == nil, "no obs.time: nothing kept or read", err)
+
+-- Memory from before the keeping (savings, a mark, nothing in the kept file):
+-- written once at the first look, without waiting for a trip's end or a
+-- visit, also where the kept file was already read before this loaded.
+memory, kept = { errands = { trained = 30, owed = 19000, cool = { [7] = 1000 + 14000 }, kept_read = true } }, { quest = { spots = 1 } }
+errands.see(obs(1000, 95000))
+t = kept.errands and kept.errands.training
+expect(t and t.owed == 19000 and t.cool[1] and t.cool[1].entry == 7, "memory from before: written at the first look", t and t.owed)
+expect(kept.quest and kept.quest.spots == 1, "and the other keys left alone", kept.quest)
+local writes = 0
+local keep = wb.keep
+wb.keep = function(k) writes = writes + 1 keep(k) end
+errands.see(obs(1004, 95001))
+expect(writes == 0, "once a process: not again at the next look", writes)
+wb.keep = keep
 if bad > 0 then error(bad .. " wrong", 0) end
