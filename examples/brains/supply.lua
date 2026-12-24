@@ -88,6 +88,8 @@ local function store()
           bought = type(k.bought) == "table" and k.bought or {} }
     memory.supply = s
   end
+  -- memory outlives a reload: a store made by an earlier version lacks what was added since (24 Dec, twice).
+  for _, f in ipairs({ "orders", "jobs", "asked", "refused", "sent", "lots", "bought" }) do s[f] = s[f] or {} end
   return s
 end
 local function keep(s)

@@ -25,9 +25,20 @@ bad=0
 cc -O1 -I "$lua" "$here/globals.c" $(ls "$lua"/*.c | grep -v -e '/lua\.c$' -e '/luac\.c$') -o "$t/globals" -lm 2>/dev/null || exit 2
 if "$t/globals" $(find "$B" -name '*.lua') > "$t/out" 2>&1; then echo "ok    no undeclared names"
 else echo "FAIL  undeclared names"; head -12 "$t/out"; bad=1; fi
+# Eight at a time, reported in the order written; a check's own output and exit code are kept apart.
+n=0
 check() {   # check <name> <script>
-  if timeout 120 "$t/runner" "$2" "$B" > "$t/out" 2>&1; then echo "ok    $1"
-  else echo "FAIL  $1"; grep -E 'ERROR|WRONG|failed|\.lua:' "$t/out" | head -8; bad=1; fi
+  while [ "$(jobs -rp | wc -l)" -ge "${CHECK_JOBS:-8}" ]; do wait -n; done
+  n=$((n+1)); printf '%s' "$1" > "$t/c$n.name"
+  ( timeout 120 "$t/runner" "$2" "$B" > "$t/c$n.out" 2>&1; echo $? > "$t/c$n.rc" ) &
+}
+report() {
+  wait
+  local i
+  for i in $(seq 1 $n); do
+    if [ "$(cat "$t/c$i.rc" 2>/dev/null)" = 0 ]; then echo "ok    $(cat "$t/c$i.name")"
+    else echo "FAIL  $(cat "$t/c$i.name")"; grep -E 'ERROR|WRONG|failed|\.lua:' "$t/c$i.out" | head -8; bad=1; fi
+  done
 }
 check "random fights, all classes" "$t/random.lua"
 check "random fights, low levels" "$here/random_low.lua"
@@ -83,6 +94,7 @@ check "artisan: brews, buys vials, trains, sells greys only, goes for what is la
 check "artisan: hunts grey creatures for cloth and hides, learns and sews bags" "$here/artisan_hunt.lua"
 check "skinning: the rank we know is the one pressed, no answer is no hide" "$here/skinning.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
+check "supply: a store from before a reload is completed" "$here/supply_reload.lua"
 check "gold back: out to a partner and home again, once each, whatever answer is lost" "$here/gold_back.lua"
 check "market: lots put up, one bought and fetched, no other mail opened" "$here/market.lua"
 check "rally: a call for help, offers, the nearest chosen, caps" "$here/rally.lua"
@@ -179,4 +191,5 @@ for f in "$here"/*.lua; do
 done
 check "lesson order: role buttons first; a dear lesson no longer holds back cheaper ones" "$here/lesson_order.lua"
 check "trades: the skinning knife seen past the 64 things obs.items holds" "$here/trades_items.lua"
+report
 exit $bad
