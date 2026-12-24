@@ -110,6 +110,32 @@ local function drink(obs, entry, wait)
   return false
 end
 
+-- The one we asked for last was refused for want of sight: over to them, ten
+-- seconds at most, asking again on the way. Three stood behind the wall of the
+-- entrance and Kings was asked for from one spot, until somebody outside walked
+-- the paladin over (Zul'Gurub, 24 Dec 08:24).
+local function come_to(obs)
+  local last = memory.buff_last
+  if not last then return false end
+  if obs.tick < last.tick or obs.tick - last.tick > 40 then memory.buff_last = nil return false end
+  if not last.blind then
+    for _, p in ipairs(obs.presses or {}) do
+      local f = p.stage == "failed" and p.reason == 47 and (p.age or 9) < 2 and wb.spell(p.spell)
+      if f and f.name == last.buff then last.blind, last.tick = true, obs.tick end
+    end
+    if not last.blind then return false end
+  end
+  for _, m in ipairs(people(obs, 40)) do
+    if m.guid == last.guid and m.guid ~= obs.guid and wanted(obs, m) == last.buff then
+      if not camp.press(obs, last.buff, m.guid) and obs.tick % 4 == 0 then wb.approach(m.guid, 3) end
+      return true
+    end
+  end
+  memory.buff_last = nil
+  wb.stop()
+  return false
+end
+
 -- Of one class the later ones start later (by guid), so that three priests do
 -- not press for the same forty.
 function M.run(obs, fire)
@@ -119,6 +145,7 @@ function M.run(obs, fire)
   local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
   if not flask then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
   if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
+  if come_to(obs) then return true end
   if obs.tick % 4 ~= 0 then return false end
   local need, rank = nil, 0
   for _, m in ipairs(people(obs, 30)) do
@@ -135,6 +162,7 @@ function M.run(obs, fire)
     local at = w and memory.buffed[m.guid .. w]
     if w and not (at and obs.tick >= at and obs.tick - at < 60) and camp.press(obs, w, m.guid) then
       memory.buffed[m.guid .. w] = obs.tick
+      memory.buff_last = { guid = m.guid, buff = w, tick = obs.tick }
       return true
     end
   end
