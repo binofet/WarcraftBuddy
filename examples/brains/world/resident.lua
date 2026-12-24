@@ -578,9 +578,16 @@ local function steps(obs)
   -- Potions by order from our artisans (supply.lua, Malfurion): looked at in
   -- town every ten seconds; it never takes the tick. Kept back: the repair and
   -- the next lesson, where errands can say.
-  if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 then
+  -- At most one new order an hour each (Thrall: 90 Alliance residents could
+  -- otherwise ask one artisan faster than his stock); an open order and a no
+  -- are supply.lua's own limits besides.
+  local r = store()
+  if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
+     not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
     local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
     supply.want(obs, { heal = 5, mana = 5, keep = keep })
+    if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
   end
   if inn and post(obs, inn) then return "post" end
   if inn and convalesce(obs, inn) then return "convalesce" end

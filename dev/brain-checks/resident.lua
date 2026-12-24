@@ -126,6 +126,25 @@ do
   memory.resident.post.due = false
 end
 
+-- One new order an hour, at most, whatever supply.lua would send.
+do
+  local sup = inc.supply
+  local real_want, asks = sup.want, 0
+  sup.want = function() asks = asks + 1 memory.supply = memory.supply or { orders = {} } table.insert(memory.supply.orders, { kind = "heal" }) end
+  memory.resident.ordered = nil
+  for i = 0, 9 do
+    local o = at(4000 + 40 * i, INN.x, INN.y, { keeper })
+    o.time = 20000 + 10 * i
+    decide(o)
+  end
+  local o = at(4400, INN.x, INN.y, { keeper })
+  o.time = 20000 + 3700
+  decide(o)
+  sup.want = real_want
+  memory.supply = nil
+  expect(asks == 2, "in town every ten seconds, but one order an hour", asks)
+end
+
 -- Resurrection Sickness near the inn (within 400 yd): it walks home, not a stand at the graveyard.
 local SICK = { { spell = 15007 } }
 local errand_calls = 0
