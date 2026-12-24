@@ -1978,6 +1978,13 @@ void Character::brain_tick() {
                          observation_, observation_.time_ms, senses_.get());
     brain_->sense(*senses_);
   }
+  if (recorder_ || advisor_) {   // A test of the realm's walls for each unit: only for those that read it.
+    for (uint32_t i = 0; i < observation_.unit_count; ++i) {
+      brain::ObsUnit& u = observation_.units[i];
+      int clear = u.distance <= 45 ? sight_to(u.guid, nullptr, nullptr) : -1;
+      u.in_sight = clear < 0 ? 0 : clear ? 1 : 2;
+    }
+  }
   auto built = std::chrono::steady_clock::now();
   if (recorder_) {
     // What came of earlier ticks, then what the brain is shown now; its actions follow.
@@ -3360,7 +3367,7 @@ std::string Character::ctl(std::string_view command) {
     if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]\n";
     uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
     if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
-    return book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
+    return book_view_.trade_do && book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
   }
   if (verb == "split") {     // split <item guid> <count>: move part of a stack into an empty bag slot.
     brain::Action act{};
@@ -3394,7 +3401,8 @@ std::string Character::ctl(std::string_view command) {
     if (!pet) return "no pet\n";
     std::string out = strf("pet %llx\n", static_cast<unsigned long long>(pet));
     if (const Entity* p = world_.find(pet); p && p->max_power(4))
-      out += strf("  happiness %u of %u (mood %d)\n", p->power(4), p->max_power(4), book_view_.pet_mood());
+      out += strf("  happiness %u of %u (mood %d)\n", p->power(4), p->max_power(4),
+                  book_view_.pet_mood ? book_view_.pet_mood() : 0);
     if (pet == pet_guid_)
       for (const auto& [id, state] : pet_spells_) {
         SpellInfo info;
@@ -3426,6 +3434,7 @@ std::string Character::ctl(std::string_view command) {
       circles.push_back({x, y, r});
       at += used;
     }
+    if (!book_view_.avoid) return "no policy is attached yet\n";
     book_view_.avoid(circles);
     return strf("avoiding %zu area(s)\n", avoid_.size());
   }
