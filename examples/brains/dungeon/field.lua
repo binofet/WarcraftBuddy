@@ -85,13 +85,34 @@ function M.patrols(unit)
   return t ~= nil and t.far > 12
 end
 
+-- A foe that targets none of us and that we have no full way to stands
+-- apart: behind a locked door or bars, it is no part of a pack, of what a
+-- pull brings or of what is put to sleep, until it turns on one of us (Joel's
+-- rule; dgh SFK 2026-12-23 22:47: the caged Sorcerer Ashcrombe counted as
+-- one of four and chosen for the sheep, and the fight was three). The way
+-- is asked once a minute a unit; one still being planned counts as a way.
+local walled = {}
+function M.walled(obs, unit, ours)
+  if unit.distance <= 5 or not rawget(wb, "path") then return false end
+  if unit.target and (ours or M.ours(obs))[unit.target] then return false end
+  local seen = walled[unit.guid]
+  if seen and obs.tick >= seen.tick and obs.tick - seen.tick < 240 then return seen.out end
+  local route, why = wb.path(unit.x, unit.y, unit.z)
+  local out
+  if route == nil then out = why ~= nil and string.find(why, "no path", 1, true) ~= nil
+  else out = route.partial == true or (route.length or 0) > 2 * unit.distance + 10 end
+  walled[unit.guid] = { tick = obs.tick, out = out }
+  return out
+end
+
 -- The nearest enemy worth pulling and those that would come with it. `skip`
 -- answers whether a unit is out of the question for now.
 function M.pack(obs, reach, skip)
   local lead
+  local ours = M.ours(obs)
   for _, unit in ipairs(obs.units) do
     if living(unit) and unit.hostile and unit.distance <= reach and math.abs(unit.z - obs.z) < 12 and
-       not skip(unit) and (not lead or unit.distance < lead.distance) then
+       not skip(unit) and (not lead or unit.distance < lead.distance) and not M.walled(obs, unit, ours) then
       lead = unit
     end
   end
@@ -99,7 +120,7 @@ function M.pack(obs, reach, skip)
   -- Each calls those within ten yards of it, and they call theirs.
   local pack, others, rest = { lead }, {}, {}
   for _, unit in ipairs(obs.units) do
-    if living(unit) and unit.hostile and unit.guid ~= lead.guid then rest[#rest + 1] = unit end
+    if living(unit) and unit.hostile and unit.guid ~= lead.guid and not M.walled(obs, unit, ours) then rest[#rest + 1] = unit end
   end
   local i = 1
   while pack[i] do
