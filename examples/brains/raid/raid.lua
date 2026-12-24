@@ -98,6 +98,7 @@ end
 -- `held` is the class code's (a cast kept back); ours went by that name until 18:51, and broke it.
 if memory.held == true then memory.on_hold, memory.held = true, nil end
 local buffs = include("raid/buffs")
+local blood = include("raid/blood")
 buffs.paladins = data.paladins
 dispel.keep = data.keep
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
@@ -395,7 +396,7 @@ end
 local function alone_with(foes)
   local one
   for _, u in ipairs(foes) do
-    if not data.leave[u.entry] and not data.idle[u.entry] and not small_one(u.entry) then if one then return end one = u end
+    if not data.leave[u.entry] and not data.idle[u.entry] and not data.sons[u.entry] and not small_one(u.entry) then if one then return end one = u end
   end
   local s = one and is_boss(one.entry)
   if s then return one, s end
@@ -472,6 +473,10 @@ end
 -- One at a time: the smallest first, a boss last; the one under way until it is dead.
 local function kill_order(foes)
   local master, let
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.blood and memory.met then foes = blood.order(foes, s.blood, (blood.due(memory.now_tick or 0, memory.met, s.blood))) break end
+  end
   for _, u in ipairs(foes) do
     if data.leave[u.entry] then let = true elseif is_boss(u.entry) then master = u end
   end
@@ -1878,6 +1883,20 @@ local function fight(obs, foes, orders)
   caught(obs, foes)
   if break_cast(obs, foes) then return true end
   if clear_off(obs, foes) then return true end
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.blood and memory.met and orders.phase == "fight" then
+      local have = grouped()
+      if blood.run(obs, foes, u, s.blood, memory.met, { me = me, holds = u.target == obs.guid or orders.holds and orders.holds[u.guid] == me,
+        go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
+        alive = function(name)
+          if name == me then return true end
+          local o = have[name] and allies.find(obs, have[name])
+          return have[name] ~= nil and not (o and (o.dead or o.ghost))
+        end }) then return true end
+      break
+    end
+  end
   -- What we alone can see is ours (Jin'do's shades): nobody else can strike it.
   if role ~= "healer" and not (memory.orders and memory.orders.holds and next(memory.orders.holds) and role == "tank") then
     local shade
@@ -3577,7 +3596,7 @@ function decide(obs)
   local up = false
   for _, u in ipairs(obs.units) do
     local s = not u.dead and not u.is_player and is_boss(u.entry)
-    up = up or s and s.before and u.target and string.find(u.target, "[^0]") and u.in_combat ~= false
+    up = up or s and (s.before or s.blood) and u.target and string.find(u.target, "[^0]") and u.in_combat ~= false
   end
   if up then
     if not memory.met or obs.tick < memory.met_seen or obs.tick - memory.met_seen > 80 then memory.met = obs.tick end

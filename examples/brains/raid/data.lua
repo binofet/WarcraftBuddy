@@ -75,6 +75,7 @@ M.watched = { [24314] = true }
 -- On one of us, and it is to stay: Poisonous Blood, or Hakkar drinks and is healed.
 -- And Delusions of Jin'do: only who has it sees his shades, and can kill them.
 M.keep = { [24321] = true, [24306] = true }
+M.sons = { [11357] = true }            -- kept by a tank until it is time (raid/blood.lua)
 M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Jin'do)
 
 -- On one of us, and it bursts among all near (Living Bomb): away from the rest.
@@ -99,7 +100,7 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true }
 -- Jin'do's Powerful Healing Ward and Brain Wash Totem; the larva that eats whom Ayamiss paralysed.
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
-M.idle = { [14987] = true, [15112] = true }
+M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
 M.first = { [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
@@ -142,7 +143,8 @@ M.cool_gear = { { 19871, 1 }, { 13397, 14 }, { 13373, 10 }, { 18522, 11 } }
 -- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
-M.never = { [14459] = true }      -- a voice, not an enemy (Nefarian's Troops)
+-- A voice, not an enemy (Nefarian's Troops); the trolls in Jin'do's pit, back every twenty seconds.
+M.never = { [14459] = true, [14826] = true }
 M.instances = {
   mc = {
     name = "Molten Core", map = 409,
@@ -306,11 +308,13 @@ M.instances = {
       -- and more are up. At 30 seconds she vanishes for nearly a minute; they keep coming.
       { boss = 14515, strike = 180526, small = { [15101] = true }, name = "High Priestess Arlokk", x = -11569.2, y = -1627.9, z = 41.3 },
       -- Not needed for Hakkar. Shades that only the bewitched see: that one kills them (M.seen_alone).
-      { boss = 11380, small = { [14986] = true }, name = "Jin'do the Hexxer", x = -11515.8, y = -1275.5, z = 79.7 },
+      -- Who stands about comes first: nine of them, 99 yards off, joined in when he was fought by the pit (24 Dec).
+      { boss = 11380, clear = 75, own = 25, small = { [14986] = true }, name = "Jin'do the Hexxer", x = -11515.8, y = -1275.5, z = 79.7 },
       -- Every 90 seconds he drinks from up to twenty of us, and is healed by all who do not carry
-      -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two,
-      -- at -11740 -1588 and -11836 -1597, are back after a minute. NOT BUILT: killing one among us in time.
-      { boss = 14834, name = "Hakkar", x = -11787.4, y = -1649.3, z = 54.1 },
+      -- Poisonous Blood (M.keep). A Son of Hakkar (11357) leaves a cloud of it where he falls; two
+      -- are back after a minute. One is fetched and killed among us in time (raid/blood.lua).
+      { boss = 14834, name = "Hakkar", blood = { every = 90, son = 11357, cloud = 14989, aura = 24321, fetchers = { "malbel", "paxsyn" },
+          posts = { { x = -11740.1, y = -1587.8, z = 40.8 }, { x = -11836.1, y = -1597.4, z = 40.8 } } }, x = -11787.4, y = -1649.3, z = 54.1 },
     },
   },
   aq = {

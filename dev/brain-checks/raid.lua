@@ -3179,4 +3179,52 @@ do
   for tick = 41, 80 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 8, { units = { ward } })) end
   expect(not at[ward.guid], "with nobody at us it is left", at[ward.guid])
 end
+-- Hakkar's poison: a hunter fetches a son in time, it is kept, dies shortly before he drinks, and all step in.
+do
+  follower("Malbel", 3, { "Arcane Shot" })
+  data = include("data")
+  local blood, b = include("raid/blood"), nil
+  for _, s in ipairs(data.instances.zg.stops) do b = s.blood or b end
+  local left, n = blood.due(4 * 75 + 100, 100, b)
+  expect(left == 15 and n == 1, "a quarter minute before the first", left)
+  left, n = blood.due(4 * 100 + 100, 100, b)
+  expect(left == 80 and n == 2, "and after it the second is next", left)
+  local him, son = foe(1, "m1", 700000, 14834), foe(2, "m2", 15260, 11357)
+  expect(#blood.order({ him, son }, b, 40) == 1 and blood.order({ him, son }, b, 40)[1] == him, "forty seconds before, the son is left")
+  expect(blood.order({ him, son }, b, 15)[1] == son, "fifteen before, it goes first")
+  expect(blood.order({ son }, b, 40)[1] == son, "alone it is fought")
+  him.x, him.y, him.z = 1000, -900, -180
+  local went, how = nil, nil
+  how = { me = "malbel", go = function(p) went = p end, stand = function() end, say = function() end, alive = function() return true end }
+  local function at(sec, x, y, foes, more)
+    went, did = nil, {}
+    local o = look(100 + sec * 4, 3, { x = x, y = y, z = -180, units = foes })
+    for k, v in pairs(more or {}) do o[k] = v end
+    return blood.run(o, foes, him, b, 100, how)
+  end
+  local turn = b.fetchers[2] == "malbel" and 0 or 90      -- the first is the second one's
+  expect(not at(turn + 30, 1000, -900, { him }), "a minute before nobody goes")
+  expect(at(turn + 50, 1000, -900, { him }) and went and (went.x == b.posts[1].x or went.x == b.posts[2].x), "forty before, one goes for it", went and went.x)
+  local kept = memory.fetch
+  how.me = "paxsyn"
+  expect(not at(turn + 51, 1000, -900, { him }), "the other stays")
+  how.me, memory.fetch = "malbel", kept
+  son.distance, son.target = 25, nil
+  local all = { him, son }
+  local o = look(100 + (turn + 55) * 4, 3, { x = 1070, y = -900, z = -180, units = all })
+  did = {}
+  expect(blood.run(o, { him }, him, b, 100, how) and #did > 0 and did[#did].what ~= "move", "one in reach is shot at", #did)
+  son.target = "0000000000000001"
+  expect(at(turn + 58, 1070, -900, all) and went == him, "and led back to him")
+  son.target, son.dead = "m2", false
+  at(turn + 60, 1005, -900, all)
+  son.dead, son.x, son.y = true, 1010, -900
+  went = nil
+  o = look(100 + (turn + 78) * 4, 3, { x = 1000, y = -900, z = -180, units = all })
+  expect(blood.run(o, { him }, him, b, 100, how) and went and went.x == 1010, "it is dead: into the cloud", went and went.x)
+  auras["0000000000000001"] = { { spell = 24321, name = "Poisonous Blood", harmful = true } }
+  expect(not blood.run(o, { him }, him, b, 100, how), "with the poison on us we fight on")
+  auras["0000000000000001"], how.holds = nil, true
+  expect(not blood.run(o, { him }, him, b, 100, how), "his tank stays with him")
+end
 if bad > 0 then error("failed: " .. bad) end
