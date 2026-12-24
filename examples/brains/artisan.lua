@@ -32,6 +32,7 @@ local M = {}
 
 local combat = include("combat")
 local work = include("artisan_work")
+local hunt = include("artisan_hunt")
 local supply = include("supply")
 
 local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
@@ -224,7 +225,7 @@ local function hourly(obs, s)
   local stock = 0
   for _, n in pairs(s.made) do stock = stock + n end
   local st = s.stat
-  wb.log(string.format("artisan: hour picked=%d crafted=%d delivered=%d earned=%d own_stock=%d money=%d", st.picked or 0,
+  wb.log(string.format("artisan: hour picked=%d hunted=%d crafted=%d delivered=%d earned=%d own_stock=%d money=%d", st.picked or 0, st.kills or 0,
     st.crafted or 0, st.delivered or 0, st.earned or 0, stock, obs.money or 0))
 end
 
@@ -281,6 +282,9 @@ function M.step(obs, foes)
   end
   local have = skills()
   if have.mine and not work.has_pick(obs) then have.mine = nil end
+  -- Cloth and hides, for who has a use for them and nothing to pick.
+  local function go(o, place, within) return work.go(o, s, place, within) end
+  if not next(have) and hunt.step(obs, s, go) then return true end
   if not next(have) then
     if s.doing ~= "unskilled" then wb.log("artisan: no gathering profession") end
     s.doing = "unskilled"
@@ -332,7 +336,8 @@ function M.step(obs, foes)
     return true
   end
   if s.looked == obs.tick then s.doing = "nothing near" end
-  return s.doing ~= "nothing near"
+  if s.doing == "nothing near" then return hunt.step(obs, s, go) end
+  return true
 end
 
 -- Back to where free time began, for the party side to call once invited

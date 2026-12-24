@@ -43,6 +43,8 @@ local RANKS = { "Journeyman", "Expert", "Artisan" }
 local PROFESSION_TRAINER, VENDOR = 0x40, 0x80
 local PICKS = { [2901] = true, [40772] = true, [40892] = true, [40893] = true, [20723] = true }
 local PICK = 2901
+local KNIVES = { [7005] = true, [12709] = true, [19901] = true, [40772] = true, [40893] = true }
+local KNIFE = 7005
 
 -- Potions for those who level: the spell that makes each and how many to keep.
 -- Healing and mana in turn, lowest first; a rank we don't know is passed over.
@@ -51,7 +53,13 @@ M.WANTED = {
   { spell = 3173, stock = 20 }, { spell = 2337, stock = 20 },     -- Lesser Mana (14), Lesser Healing (3)
   { spell = 3447, stock = 20 }, { spell = 3452, stock = 20 },     -- Healing (12), Mana (22)
   { spell = 7181, stock = 10 }, { spell = 11448, stock = 10 },    -- Greater Healing (21), Greater Mana (31)
+  { spell = 3757, stock = 4 }, { spell = 3755, stock = 4 },       -- Woolen Bag, Linen Bag
+  { spell = 2152, stock = 10 },                                   -- Light Armor Kit
 }
+-- Made on the way to something wanted: bolts from cloth, leather from scraps.
+local PARTS = { [2996] = 2963, [2997] = 2964, [2318] = 2881 }
+-- What a trainer teaches of the above, by skill line.
+local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757 }, [165] = { 2152, 2881 } }
 
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
 -- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).
@@ -76,6 +84,12 @@ end
 
 local function skill_of(line)
   for _, k in ipairs(wb.skills and wb.skills() or {}) do if k.id == line then return k.value, k.max end end
+end
+M.skill = skill_of
+
+function M.has_knife(obs)
+  for _, item in ipairs(M.holdings(obs)) do if KNIVES[item.entry] then return true end end
+  return false
 end
 
 -- ---------------------------------------------------------------- walking
@@ -121,6 +135,14 @@ function M.plan(obs, s)
     local r = known[w.spell]
     if r and r.makes then
       local ours = math.min(s.made[r.makes] or 0, have[r.makes] or 0)
+      -- Its parts first, as many as are lacking.
+      for _, g in ipairs(r.reagents) do
+        local part = known[PARTS[g.item] or 0]
+        local lack = math.max(w.stock - ours, 0) * g.count - (have[g.item] or 0)
+        if part and lack > 0 then
+          list[#list + 1] = { recipe = part, spell = part.spell, makes = g.item, stock = 0, missing = lack }
+        end
+      end
       list[#list + 1] = { recipe = r, spell = w.spell, makes = r.makes, stock = w.stock, missing = math.max(w.stock - ours, 0) }
     end
   end
@@ -269,6 +291,22 @@ local function trader(obs, s, list)
   for _, p in ipairs(list or {}) do if not waits(s, obs, "trader " .. p.entry) then return p end end
 end
 
+-- Wanted recipes a trainer teaches that we do not know yet: the skill line, and { [name] = true }.
+local function unlearned(s, obs)
+  local known = {}
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = true end
+  for line, spells in pairs(LESSONS) do
+    if skill_of(line) and not waits(s, obs, "recipes of " .. CRAFTS[line]) then
+      local names = {}
+      for _, id in ipairs(spells) do
+        local sp = not known[id] and wb.spell(id)
+        if sp and sp.name then names[sp.name] = true end
+      end
+      if next(names) then return line, names end
+    end
+  end
+end
+
 -- The next errand, or nil. Room first, then tools, training and vials.
 local function choose(obs, s)
   if obs.free_slots < 10 and junk(obs) and not waits(s, obs, "selling") then
@@ -282,6 +320,18 @@ local function choose(obs, s)
       later(s, obs, "a mining pick", 60, "no vendor of one on this map")
     end
   end
+  if skill_of(393) and not M.has_knife(obs) and not waits(s, obs, "a skinning knife") and (obs.money or 0) >= M.floor(true) + 200 then
+    local p = trader(obs, s, wb.sellers(KNIFE, 4))
+    if p then return at_npc(p, "buy", { item = KNIFE, count = 1, key = "a skinning knife" }) end
+    later(s, obs, "a skinning knife", 60, "no vendor of one on this map")
+  end
+  local line, names = unlearned(s, obs)
+  if line and (obs.money or 0) > M.floor() then
+    local key = "recipes of " .. CRAFTS[line]
+    local p, unknown = trainer_of(CRAFTS[line], s, obs)
+    if p then return at_npc(p, "train", { craft = CRAFTS[line], recipes = names, tried = {}, key = key }) end
+    if not unknown then later(s, obs, key, 60, "no trainer of it on this map") end
+  end
   local craft, k = capped()
   if craft and not waits(s, obs, craft) then
     local p, unknown = trainer_of(craft, s, obs)
@@ -293,7 +343,7 @@ local function choose(obs, s)
     local key = "buying " .. item
     -- What grows is picked, not bought (Arlen rode 2862 yd for Silverleaf, 24 Dec).
     local grows = s.grows and s.grows[wb.item_name(item) or ""]
-    if n >= 5 and not grows and not waits(s, obs, key) then
+    if n >= 3 and not grows and not waits(s, obs, key) then
       local p = trader(obs, s, wb.sellers(item, 4))
       if p then return at_npc(p, "buy", { item = item, count = math.min(n, 20), key = key }) end
     end
@@ -314,7 +364,7 @@ end
 local function serve(obs, s, job, unit)
   if job.kind == "train" then
     local _, max = skill_of(job.line)
-    if max and max > job.max then
+    if job.max and max and max > job.max then
       wb.log(string.format("artisan: %s trained, now to %d", job.craft, max))
       return false
     end
@@ -332,6 +382,19 @@ local function serve(obs, s, job, unit)
         wb.trainer(unit.guid)
       end
       return true
+    end
+    if job.recipes then
+      if job.took and obs.tick - job.took < 2 * TICKS then return true end
+      for _, sp in ipairs(list.spells) do
+        if sp.state == "available" and job.recipes[sp.name or ""] and not job.tried[sp.spell] and sp.cost <= (obs.money or 0) - M.floor() then
+          job.tried[sp.spell], job.took = true, obs.tick
+          wb.log(string.format("artisan: learning %s for %d", sp.name, sp.cost))
+          wb.learn(sp.spell)
+          return true
+        end
+      end
+      later(s, obs, job.key, 240)                  -- what is left asks more skill, or is not taught here
+      return false
     end
     local sp = rank_up(list.spells, job.craft, (obs.money or 0) - M.floor())
     if not sp then
@@ -381,7 +444,7 @@ local function serve(obs, s, job, unit)
       local stack = math.max(row.stack or 1, 1)
       local lots = math.ceil(job.count / stack)
       if (row.available or 0) > 0 and row.available < 1000 then lots = math.min(lots, row.available) end
-      local spare = (obs.money or 0) - M.floor(job.item == PICK)
+      local spare = (obs.money or 0) - M.floor(job.item == PICK or job.item == KNIFE)
       if row.price > 0 then lots = math.min(lots, math.floor(spare / row.price)) end
       if lots < 1 then later(s, obs, job.key, 60, "more than the purse bears") return false end
       job.had, job.bought = have, obs.tick
