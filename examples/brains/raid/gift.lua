@@ -2,6 +2,10 @@
 --
 --   gift.order(text)   "give <item id> <name>" to who has it, "take <name>" to who gets it,
 --                      "item <item id>": its numbers in the log. True when it was one of these
+--                      "junk": vendor junk out of full bags: grey things (quality 0), and wolf meat.
+--                      Nothing white or better, nothing worn; each is named in the log
+--                      By itself too, grey only, with fewer than five slots free (gift.full)
+--                      "drop <item id> <guid>": that very copy, while another unworn one stays
 --   gift.run(obs, group)   out of a fight, every tick; group: name -> guid. True when it used the tick
 local M = {}
 local LONG = 360      -- ticks: a minute and a half, then it is given up, and said
@@ -27,6 +31,50 @@ function M.order(text)
   if name then memory.gift = { name = string.lower(name) } return true end
   entry = string.match(text, "^item (%d+)$")
   if entry then numbers(tonumber(entry)) return true end
+  if text == "junk" then memory.junk = "all" return true end
+  local id, guid = string.match(text, "^drop (%d+) (%x+)$")
+  if id then
+    memory.drops = memory.drops or {}
+    memory.drops[#memory.drops + 1] = { entry = tonumber(id), guid = guid }
+    return true
+  end
+  return false
+end
+
+local MEAT = { [12203] = true, [12208] = true }      -- white, and nobody cooks here
+-- Bags nearly full: the grey things go, looked at every ten minutes at most.
+function M.full(obs)
+  local at = memory.junk_at
+  if (obs.free_slots or 99) >= 5 or at and obs.tick >= at and obs.tick - at < 2400 then return end
+  memory.junk_at = obs.tick
+  memory.junk = memory.junk or "grey"
+end
+-- A copy too many of what the tanks were outfitted with, again and again.
+function M.drop(held)
+  local d = table.remove(memory.drops, 1)
+  if #memory.drops == 0 then memory.drops = nil end
+  if not d then return false end
+  local it, others = nil, 0
+  for _, item in ipairs(held) do
+    if item.entry == d.entry and not item.worn then if item.guid == d.guid then it = item else others = others + 1 end end
+  end
+  local ok = it and others > 0 and wb.destroy(it.guid)
+  local f = wb.item(d.entry)
+  wb.log(string.format("DROP %s %s (item %d) %s, %d more in the bags", ok and "thrown away:" or "refused:", f and f.name or "?", d.entry, d.guid, others))
+  return ok and true or false
+end
+-- One thing a tick; `held`: what we carry (camp.holdings).
+function M.junk(held)
+  for _, item in ipairs(held) do
+    local f = not item.worn and wb.item(item.entry)
+    if f and (f.quality == 0 or memory.junk == "all" and MEAT[item.entry]) then
+      if not wb.destroy(item.guid) then break end
+      wb.log(string.format("JUNK thrown away: %d %s (item %d)", item.count or 1, f.name or "?", item.entry))
+      return true
+    end
+  end
+  memory.junk = nil
+  wb.log("JUNK done")
   return false
 end
 
