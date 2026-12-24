@@ -155,6 +155,7 @@ check "a fight outside on the way out: still on the way out, the run ends, nobod
 check "idle in deep water fifteen seconds out of a fight: back to the last ground" "$here/deep_water.lua"
 check "a healer short of gold for potions: the richest of us trades her a gold piece" "$here/fund.lua"
 check "a place in water the way on foot falls short of: a straight swim" "$here/swim.lua"
+check "the healer's potions from our artisans: orders, a meeting place, words and trades to supply first" "$here/party_supply.lua"
 check "a ghost held on rest: the walk to the body starts afresh" "$here/ghost_hold.lua"
 check "the kept run is kept outside while we carry Resurrection Sickness, after a spirit healer's res" "$here/kept_sickness.lua"
 check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"

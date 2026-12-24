@@ -32,6 +32,11 @@ local tank = include("raid/tank")
 local raise = include("raid/raise")
 local mend = include("raid/mend")
 local talents = include("talents")
+-- Potions from our own artisans (Malfurion's supply.lua): an order by word,
+-- a sale by hand at a meeting place or a parcel by post. Without the file,
+-- or with it broken, the party goes on as before.
+local has_supply, supply = pcall(include, "supply")
+if not has_supply or type(supply) ~= "table" then supply = nil end
 
 local me = string.lower(wb.name)
 local party = data.party_of(me)
@@ -3987,6 +3992,35 @@ local function fund(obs)
   return false
 end
 
+-- The healer's potions from our artisans: twenty mana and five healing
+-- potions wanted, 3000 copper kept for repairs, a quarter of the purse at
+-- most (Degmir's 1 g 23 s: the default fifth does not buy Arlen's stack).
+-- Out of a fight and of the water only; the order is a word every ten
+-- seconds at most. At a meeting place given by hand ("meet <map> x y z") we
+-- stand there while the artisan is on the way (supply.waiting, 15 minutes at
+-- most); the post only between runs and never under a hand "rest".
+local function buy(obs)
+  if not supply or not supply.want or role_of(obs) ~= "healer" or obs.in_combat or obs.dead or obs.ghost then return false end
+  local swimming = rawget(wb, "swimming")
+  if swimming and swimming() then return false end
+  local meet = type(memory.meet) == "table" and type(memory.meet.x) == "number" and memory.meet.map == obs.map and memory.meet or nil
+  if type(memory.want_at) ~= "number" or obs.tick - memory.want_at >= 40 or obs.tick < memory.want_at then
+    memory.want_at = obs.tick
+    local ok, err = pcall(supply.want, obs, { mana = 20, heal = 5, keep = 3000, share = 0.25, meet = meet })
+    if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
+  end
+  if meet and supply.waiting and supply.waiting(obs) then
+    if obs.moving then wb.stop() end
+    if not memory.meet.said then
+      memory.meet.said = true
+      say(obs, string.format("supply: waiting at %.0f %.0f %.0f for the artisan", meet.x, meet.y, meet.z))
+    end
+    return true
+  end
+  if supply.collect and not memory.resting_order and here and obs.map ~= here.map and supply.collect(obs) then return true end
+  return false
+end
+
 function decide(obs)
   if not party then return end
   swim_end(obs)
@@ -4000,10 +4034,14 @@ function decide(obs)
     memory.rolls = {}
   end
   if combat.rolls then combat.rolls(obs) end
+  -- A sale by hand of ours first: camp.hand takes any trade the other side
+  -- accepts, and this one pays only for what was ordered (supply.hand).
+  if supply and supply.hand and supply.hand(obs) then return end
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   if fund(obs) then return end   -- gold to a healer short of it
+  if buy(obs) then return end   -- potions from our artisans
   -- Just through a door: stand for three seconds. A step taken at once, on
   -- what was planned on the other side, has carried members straight back in.
   if memory.on_map ~= obs.map then
@@ -4218,6 +4256,7 @@ end
 
 function on_message(peer, text)
   peer = string.lower(peer)
+  if supply and supply.heard and supply.heard(peer, text) then return end   -- words about an order ("supply:")
   if camp.heard(peer, text) then return end
   if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
     local l = memory.door and memory.door.lock
@@ -4347,6 +4386,12 @@ end
 function on_input(text)
   if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
+  local mm, mx, my, mz = string.match(text, "^meet (%d+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
+  if mm then   -- the healer: where an artisan comes to sell by hand; "meet off" ends it
+    memory.meet = { map = tonumber(mm), x = tonumber(mx), y = tonumber(my), z = tonumber(mz) }
+    wb.log(string.format("supply: meet set at map %s %s %s %s", mm, mx, my, mz))
+    return
+  elseif text == "meet off" then memory.meet = nil return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time

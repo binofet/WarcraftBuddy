@@ -1,0 +1,88 @@
+-- dungeon/party.lua and our artisans' potions (supply.lua, stubbed here):
+-- the healer orders, out of a fight; stands at a meeting place given by hand
+-- while the artisan comes; words and trades of an order go to supply first;
+-- without the file the party goes on as before.
+local inc = {}
+local SUPPLY, WANTED, HEARD, HANDED = nil, {}, {}, 0
+function include(n)
+  if n == "supply" then if SUPPLY == "broken" then error("broken") end return SUPPLY end
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, STOPPED = {}, 0
+local none = function() end
+local function stub(waiting)
+  return {
+    want = function(obs, w) WANTED[#WANTED + 1] = w end,
+    waiting = function() return waiting end,
+    collect = function() return false end,
+    heard = function(peer, text) HEARD[#HEARD + 1] = text return string.sub(text, 1, 7) == "supply:" end,
+    hand = function() HANDED = HANDED + 1 return false end,
+  }
+end
+local function base(name, sup)
+  said, WANTED, HEARD, HANDED, STOPPED, SUPPLY = {}, {}, {}, 0, 0, sup
+  wb = setmetatable({
+    name = name, log = function(s) said[#said + 1] = s end, keep = function() return true end, kept = function() return nil end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end,
+    mounted = function() return false end, move_to = function() return true end, approach = function() return true end,
+    path = function() return { length = 10, points = 2 } end, sight = function() return true end, spell = function() return nil end,
+    stop = function() STOPPED = STOPPED + 1 end,
+  }, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function tick(t, extra)
+  local o = { tick = t, time = t / 4, guid = "000000000000015C", map = 0, x = 10, y = 10, z = 0, facing = 0, health = 800, max_health = 800,
+              power = 900, max_power = 1000, power_type = 0, base_mana = 300, level = 29, class = 5, race = 1, money = 12354, free_slots = 16,
+              items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false, moving = true,
+              move_remaining = 0, dead = false, ghost = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  memory.now = o.time
+  decide(o)
+end
+
+-- 1. The healer out of a fight: an order of 20 mana, 5 healing, 3000 kept, a quarter of the purse.
+base("Degmir", stub(false))
+memory.on_map, memory.arrived = 0, 0
+for t = 1, 8 do tick(100 + t) end
+local w = WANTED[1]
+expect(#WANTED == 1 and w.mana == 20 and w.heal == 5 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
+       "the healer out of a fight: one order, 20 mana, 5 healing, 3000 kept, a quarter", #WANTED .. " " .. tostring(w and w.mana))
+expect(HANDED > 0, "a sale by hand of ours is looked at every tick", HANDED)
+-- 2. In a fight: no order.
+base("Degmir", stub(false))
+memory.on_map, memory.arrived = 0, 0
+for t = 1, 8 do tick(200 + t, { in_combat = true }) end
+expect(#WANTED == 0, "in a fight: no order", #WANTED)
+-- 3. Not the healer: no order.
+base("Degbel", stub(false))
+memory.on_map, memory.arrived = 0, 0
+for t = 1, 8 do tick(300 + t, { class = 4, power_type = 3, guid = "000000000000015E" }) end
+expect(#WANTED == 0, "not the healer: no order", #WANTED)
+-- 4. A meeting place given by hand, the artisan on the way: the order names it, and we stand there.
+base("Degmir", stub(true))
+memory.on_map, memory.arrived = 0, 0
+on_input("meet 0 -8833.4 628.6 94.4")
+for t = 1, 8 do tick(400 + t) end
+w = WANTED[1]
+expect(w and w.meet and w.meet.x == -8833.4 and w.meet.map == 0, "the meeting place given: in the order", tostring(w and w.meet))
+expect(STOPPED > 0 and has("supply: waiting at -8833 629 94 for the artisan"), "the artisan on the way: we stand there, said once", table.concat(said, " | "))
+on_input("meet off")
+expect(memory.meet == nil, "meet off: no meeting place", tostring(memory.meet))
+-- 5. Words about an order go to supply first; others go on as before.
+base("Degmir", stub(false))
+on_message("Arlen", "supply:yes 3385 20 150")
+on_message("Degdan", "release")
+expect(HEARD[1] == "supply:yes 3385 20 150" and #HEARD == 2 and has("told to release by degdan") ~= nil, "words of an order to supply first; others on to the party as before", table.concat(HEARD, " | ") .. " || " .. table.concat(said, " | "))
+-- 6. No supply.lua, or a broken one: the party as before, no error.
+local ok, err = pcall(function() base("Degmir", nil) memory.on_map, memory.arrived = 0, 0 for t = 1, 8 do tick(500 + t) end end)
+expect(ok, "no supply.lua: no error", tostring(err))
+ok, err = pcall(function() base("Degmir", "broken") memory.on_map, memory.arrived = 0, 0 for t = 1, 8 do tick(600 + t) end end)
+expect(ok, "a broken supply.lua: no error", tostring(err))
+if bad > 0 then error("failed: " .. bad) end
