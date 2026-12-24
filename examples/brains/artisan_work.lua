@@ -1,0 +1,434 @@
+-- The artisan's work besides gathering: what to make, making it, and the
+-- errands in town that keep it going (training, vials, room in the bags).
+--
+--   local work = include("artisan_work")
+--   work.lacking(obs, s)   -- { [herb name] = how many the wanted potions still need }
+--   work.craft(obs, s)     -- true while a potion is brewed
+--   work.town(obs, s)      -- true while on an errand in town
+--   work.go(obs, s, place, within)   -- a walk, mounted when it is long: "there" | "going" | "stuck"
+--
+-- `s` is artisan.lua's own store. Nothing here is about one character: what
+-- each can make comes from its own recipes, what it lacks from its own bags.
+--
+-- What is ours to sell: only what we made ourselves, counted in s.made. The
+-- potions a companion carries for its party are neither sold nor counted as stock.
+local M = {}
+
+local travel = include("world/travel")
+
+M.FLOOR = 200000              -- copper never spent on trade: a companion's purse for its party
+local TICKS = 4               -- a second
+local CRAFTS = {              -- professions, by skill line
+  [171] = "Alchemy", [164] = "Blacksmithing", [333] = "Enchanting", [202] = "Engineering", [182] = "Herbalism",
+  [165] = "Leatherworking", [186] = "Mining", [393] = "Skinning", [197] = "Tailoring",
+}
+local RANKS = { "Journeyman", "Expert", "Artisan" }
+local PROFESSION_TRAINER, VENDOR = 0x40, 0x80
+local PICKS = { [2901] = true, [40772] = true, [40892] = true, [40893] = true, [20723] = true }
+local PICK = 2901
+
+-- Potions for those who level: the spell that makes each and how many to keep.
+-- Healing and mana in turn, lowest first; a rank we don't know is passed over.
+M.WANTED = {
+  { spell = 2330, stock = 10 }, { spell = 2331, stock = 10 },     -- Minor Healing, Minor Mana (level 1, 5)
+  { spell = 3173, stock = 20 }, { spell = 2337, stock = 20 },     -- Lesser Mana (14), Lesser Healing (3)
+  { spell = 3447, stock = 20 }, { spell = 3452, stock = 20 },     -- Healing (12), Mana (22)
+  { spell = 7181, stock = 10 }, { spell = 11448, stock = 10 },    -- Greater Healing (21), Greater Mana (31)
+}
+
+-- Everything held: obs.items stops at 64, and an artisan holds well over a
+-- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).
+local held_obs, held_list
+function M.holdings(obs)
+  if held_obs ~= obs then held_obs, held_list = obs, wb.items and wb.items() or obs.items or {} end
+  return held_list
+end
+
+function M.counts(obs)
+  local n = {}
+  for _, item in ipairs(M.holdings(obs)) do
+    if not item.worn then n[item.entry] = (n[item.entry] or 0) + (item.count or 1) end
+  end
+  return n
+end
+
+function M.has_pick(obs)
+  for _, item in ipairs(M.holdings(obs)) do if PICKS[item.entry] then return true end end
+  return false
+end
+
+local function skill_of(line)
+  for _, k in ipairs(wb.skills and wb.skills() or {}) do if k.id == line then return k.value, k.max end end
+end
+
+-- ---------------------------------------------------------------- walking
+
+local function our_mount()
+  local best, speed
+  for _, sp in ipairs(wb.spellbook and wb.spellbook() or {}) do
+    local f = not sp.passive and wb.spell(sp.id)
+    if f and f.auras and f.auras[1] == 78 and f.auras[2] == 32 and (not speed or f.points[2] > speed) then best, speed = sp.id, f.points[2] end
+  end
+  return best
+end
+
+function M.go(obs, s, place, within)
+  local far = travel.distance(obs, place)
+  if far > 120 and not obs.in_combat and not (wb.mounted and wb.mounted()) and wb.outdoors and wb.outdoors() and
+     not (s.saddled and obs.tick >= s.saddled and obs.tick - s.saddled < 30 * TICKS) then
+    if s.mount == nil then s.mount = our_mount() or false end
+    if s.mount then
+      if obs.moving then wb.stop() return "going" end
+      s.saddled = obs.tick
+      wb.cast(s.mount)
+      return "going"
+    end
+  end
+  -- The mount takes three seconds of standing still.
+  if s.saddled and obs.tick >= s.saddled and obs.tick - s.saddled < 4 * TICKS and not (wb.mounted and wb.mounted()) then return "going" end
+  return travel.to(obs, place, within)
+end
+
+-- ---------------------------------------------------------------- what to make
+
+-- The wanted potions we know, each with the recipe and how many are missing.
+-- Only our own make counts as stock.
+function M.plan(obs, s)
+  local list, known = {}, {}
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = r end
+  local have = M.counts(obs)
+  for _, w in ipairs(M.WANTED) do
+    local r = known[w.spell]
+    if r and r.makes then
+      local ours = math.min(s.made[r.makes] or 0, have[r.makes] or 0)
+      list[#list + 1] = { recipe = r, spell = w.spell, makes = r.makes, stock = w.stock, missing = math.max(w.stock - ours, 0) }
+    end
+  end
+  return list, have, known
+end
+
+-- Reagents the missing potions still need, by item: herbs already held are
+-- given to the first on the list, then to the next.
+function M.short(obs, s)
+  local list, have = M.plan(obs, s)
+  local left, short, blocked = {}, {}, {}
+  for item, n in pairs(have) do left[item] = n end
+  for _, p in ipairs(list) do
+    for _, g in ipairs(p.recipe.reagents) do
+      local need = p.missing * g.count
+      local take = math.min(need, left[g.item] or 0)
+      left[g.item] = (left[g.item] or 0) - take
+      if need > take then short[g.item] = (short[g.item] or 0) + need - take end
+    end
+    -- Held up by one thing alone? Then that is worth an errand of its own.
+    if p.missing > 0 then
+      local lacks, most = {}, p.missing
+      for _, g in ipairs(p.recipe.reagents) do
+        local can = math.floor((have[g.item] or 0) / g.count)
+        if can < 1 then lacks[#lacks + 1] = g else most = math.min(most, can) end
+      end
+      if #lacks == 1 then blocked[lacks[1].item] = math.max(blocked[lacks[1].item] or 0, most * lacks[1].count) end
+    end
+  end
+  return short, blocked
+end
+
+-- The same by name: a herb and the plant it is picked from share their name.
+function M.lacking(obs, s)
+  local out = {}
+  for item, n in pairs((M.short(obs, s))) do
+    local name = wb.item_name and wb.item_name(item)
+    if name then out[name] = n end
+  end
+  return out
+end
+
+-- ---------------------------------------------------------------- making it
+
+local function makeable(p, have)
+  for _, g in ipairs(p.recipe.reagents) do if (have[g.item] or 0) < g.count then return false end end
+  return true
+end
+
+function M.craft(obs, s)
+  if obs.in_combat or not wb.recipes then return false end
+  local b = s.brew
+  if b then
+    local have = M.counts(obs)[b.makes] or 0
+    if have > b.had then
+      local n = have - b.had
+      s.made[b.makes] = (s.made[b.makes] or 0) + n
+      s.stat.crafted = (s.stat.crafted or 0) + n
+      s.dirty = true
+      s.failed[b.spell] = nil
+      if b.run == 0 or (s.made[b.makes] % 5) == 0 then
+        wb.log(string.format("artisan: made %s, %d of our own in stock", wb.item_name(b.makes) or b.makes, s.made[b.makes]))
+      end
+      s.brew = nil
+    elseif obs.tick < b.tick or obs.tick - b.tick > 10 * TICKS then
+      -- Nothing came of it: three times, and that potion rests ten minutes.
+      local f = s.failed[b.spell] or { n = 0 }
+      f.n, f.at = f.n + 1, obs.tick
+      s.failed[b.spell], s.brew = f, nil
+      if f.n == 3 then wb.log(string.format("artisan: three tries at %s made nothing: left for ten minutes", wb.item_name(b.makes) or b.makes)) end
+    else
+      return true
+    end
+  end
+  if s.crafted_at and obs.tick >= s.crafted_at and obs.tick < s.crafted_at + 2 then return true end
+  if obs.free_slots < 1 then return false end
+  local list, have = M.plan(obs, s)
+  for _, p in ipairs(list) do
+    local f = s.failed[p.spell]
+    if f and f.n >= 3 and (obs.tick < f.at or obs.tick - f.at > 600 * TICKS) then s.failed[p.spell], f = nil, nil end
+    if p.missing > 0 and not (f and f.n >= 3) and makeable(p, have) then
+      s.doing = "crafting"
+      if obs.moving then wb.stop() return true end
+      if wb.mounted and wb.mounted() then wb.dismount() return true end
+      s.brew = { spell = p.spell, makes = p.makes, had = have[p.makes] or 0, tick = obs.tick, run = s.made[p.makes] or 0 }
+      s.crafted_at = obs.tick
+      wb.cast(p.spell)
+      return true
+    end
+  end
+  return false
+end
+
+-- ---------------------------------------------------------------- errands in town
+
+local function later(s, obs, key, minutes, why)
+  s.later[key] = obs.tick + minutes * 60 * TICKS
+  if why then wb.log("artisan: " .. key .. " put off: " .. why) end
+end
+local function waits(s, obs, key)
+  local at = s.later[key]
+  -- Ticks start over with a restart: a date far ahead of any we set is not ours.
+  if at and at - obs.tick > 241 * 60 * TICKS then s.later[key], at = nil, nil end
+  return at ~= nil and obs.tick < at
+end
+
+-- A trainer of a profession, by the title under the name; the reference data
+-- says only that somebody teaches some craft. Titles arrive as the server
+-- answers, so nil, true means some are still unknown.
+local function trainer_of(craft, s, obs)
+  local unknown = false
+  for _, p in ipairs(wb.services and wb.services(PROFESSION_TRAINER, 0, 64) or {}) do
+    local c = wb.creature and wb.creature(p.entry)
+    if not c then unknown = true
+    elseif string.find(c.subname or "", craft, 1, true) and not waits(s, obs, "trainer " .. p.entry) then return p end
+  end
+  return nil, unknown
+end
+
+-- A profession at its cap, below the highest rank a trainer in the old world gives.
+local function capped()
+  for _, k in ipairs(wb.skills and wb.skills() or {}) do
+    if CRAFTS[k.id] and k.max < 300 and k.value >= k.max then return CRAFTS[k.id], k end
+  end
+end
+
+-- What a vendor may have of us: poor (grey) things, never worn, nothing else.
+local function junk(obs)
+  for _, item in ipairs(M.holdings(obs)) do
+    if not item.worn and item.quality == 0 and (item.sell_price or 0) > 0 then return item end
+  end
+end
+
+-- Conjured water past what one drinks in a day costs nothing and fills bags
+-- (Mira held 640, thirty-two slots): thrown away a stack at a time.
+local WATER_KEPT = 100
+function M.shed(obs, s)
+  if obs.free_slots >= 12 or obs.in_combat or (s.shed and obs.tick >= s.shed and obs.tick - s.shed < 4) then return false end
+  local total, least = {}, nil
+  for _, item in ipairs(M.holdings(obs)) do
+    local name = item.name or wb.item_name and wb.item_name(item.entry) or ""
+    if string.find(name, "^Conjured ") then
+      total[item.entry] = (total[item.entry] or 0) + item.count
+      if total[item.entry] >= WATER_KEPT + item.count then least = item end
+    end
+  end
+  if not least then return false end
+  s.shed = obs.tick
+  if not s.shed_said then s.shed_said = true wb.log("artisan: bags near full: throwing away conjured water past " .. WATER_KEPT) end
+  wb.destroy(least.guid)
+  return true
+end
+
+local function at_npc(p, kind, extra)
+  local job = { kind = kind, at = { x = p.x, y = p.y, z = p.z }, entry = p.entry }
+  for k, v in pairs(extra or {}) do job[k] = v end
+  return job
+end
+
+-- The next errand, or nil. Room first, then tools, training and vials.
+local function choose(obs, s)
+  if obs.free_slots < 10 and junk(obs) and not waits(s, obs, "selling") then
+    local p = (wb.services(VENDOR, 0, 1) or {})[1]
+    if p then return at_npc(p, "sell") end
+  end
+  if skill_of(186) and not waits(s, obs, "a mining pick") then
+    if not M.has_pick(obs) and (obs.money or 0) >= 100 then
+      local p = (wb.sellers(PICK, 1) or {})[1]
+      if p then return at_npc(p, "buy", { item = PICK, count = 1, key = "a mining pick" }) end
+      later(s, obs, "a mining pick", 60, "no vendor of one on this map")
+    end
+  end
+  local craft, k = capped()
+  if craft and not waits(s, obs, craft) then
+    local p, unknown = trainer_of(craft, s, obs)
+    if p then return at_npc(p, "train", { craft = craft, line = k.id, max = k.max, key = craft }) end
+    if not unknown then later(s, obs, craft, 60, "no trainer of it on this map") end
+  end
+  local _, blocked = M.short(obs, s)
+  for item, n in pairs(blocked) do
+    local key = "buying " .. item
+    if n >= 5 and not waits(s, obs, key) then
+      local p = (wb.sellers(item, 1) or {})[1]
+      if p then return at_npc(p, "buy", { item = item, count = math.min(n, 20), key = key }) end
+    end
+  end
+end
+
+local function rank_up(list, craft, budget)
+  for _, sp in ipairs(list) do
+    if sp.state == "available" and sp.cost <= budget then
+      for _, r in ipairs(RANKS) do
+        if string.find(sp.name or "", "^" .. r) or sp.name == craft then return sp end
+      end
+    end
+  end
+end
+
+-- At the one we came to see: true while it takes the tick, false when over.
+local function serve(obs, s, job, unit)
+  if job.kind == "train" then
+    local _, max = skill_of(job.line)
+    if max and max > job.max then
+      wb.log(string.format("artisan: %s trained, now to %d", job.craft, max))
+      return false
+    end
+    if job.learned then
+      if obs.tick - job.learned < 5 * TICKS then return true end
+      later(s, obs, job.key, 60, "the lesson did not take")
+      return false
+    end
+    local list = wb.trainer_spells()
+    if not list or list.npc ~= unit.guid then
+      if not job.asked or obs.tick - job.asked > 8 * TICKS then
+        job.asks = (job.asks or 0) + 1
+        if job.asks > 3 then later(s, obs, "trainer " .. job.entry, 240, "no lessons shown") return false end
+        job.asked = obs.tick
+        wb.trainer(unit.guid)
+      end
+      return true
+    end
+    local sp = rank_up(list.spells, job.craft, (obs.money or 0) - M.FLOOR)
+    if not sp then
+      later(s, obs, "trainer " .. job.entry, 240, "no next rank of " .. job.craft .. " that we may learn or can pay")
+      return false
+    end
+    wb.log(string.format("artisan: learning %s for %d", sp.name, sp.cost))
+    wb.learn(sp.spell)
+    job.learned = obs.tick
+    return true
+  end
+  -- A vendor: its list first.
+  local list = wb.vendor_items()
+  if not job.asked or not list or list.npc ~= unit.guid then
+    if not job.asked or obs.tick - job.asked > 6 * TICKS then
+      job.asks = (job.asks or 0) + 1
+      if job.asks > 3 then later(s, obs, job.key or "selling", 30, "the vendor showed nothing") return false end
+      job.asked = obs.tick
+      wb.vendor(unit.guid)
+    end
+    return true
+  end
+  if job.kind == "sell" then
+    if job.sold and obs.tick - job.sold < 2 then return true end
+    local item = junk(obs)
+    if not item or item.guid == job.last then
+      if item then
+        job.again = (job.again or 0) + 1
+        if job.again < 8 then return true end
+        later(s, obs, "selling", 30, "the vendor would not take " .. tostring(item.name))
+      end
+      wb.log(string.format("artisan: sold %d grey stacks, %d slots free", job.n or 0, obs.free_slots))
+      return false
+    end
+    job.last, job.sold, job.n, job.again = item.guid, obs.tick, (job.n or 0) + 1, 0
+    wb.sell(item.guid)
+    return true
+  end
+  local have = M.counts(obs)[job.item] or 0
+  if job.bought then
+    if obs.tick - job.bought < 8 * TICKS then return true end
+    later(s, obs, job.key, 30, "bought, and it did not come")
+    return false
+  end
+  for _, row in ipairs(list.items or {}) do
+    if row.entry == job.item then
+      local stack = math.max(row.stack or 1, 1)
+      local lots = math.ceil(job.count / stack)
+      if (row.available or 0) > 0 and row.available < 1000 then lots = math.min(lots, row.available) end
+      local spare = (obs.money or 0) - (job.item == PICK and 0 or M.FLOOR)
+      if row.price > 0 then lots = math.min(lots, math.floor(spare / row.price)) end
+      if lots < 1 then later(s, obs, job.key, 60, "more than the purse bears") return false end
+      job.had, job.bought = have, obs.tick
+      wb.buy(job.item, lots)
+      return true
+    end
+  end
+  later(s, obs, job.key, 60, "not sold here")
+  return false
+end
+
+function M.town(obs, s)
+  if obs.in_combat then return false end
+  if M.shed(obs, s) then return true end
+  local job = s.job
+  if not job then
+    if obs.tick % 20 ~= 0 then return false end
+    job = choose(obs, s)
+    if not job then return false end
+    job.since, job.at.map = obs.tick, obs.map
+    s.job = job
+    wb.log(string.format("artisan: off to %s%s, %.0f yd", job.kind, job.craft and (" " .. job.craft) or
+                         job.item and (" " .. (wb.item_name(job.item) or job.item)) or "", travel.distance(obs, job.at)))
+  end
+  if job.at.map ~= obs.map or obs.tick < job.since then s.job = nil return false end
+  s.doing = "errand: " .. job.kind
+  if job.bought then                               -- In the bags: done, wherever we stand.
+    local gained = (M.counts(obs)[job.item] or 0) - job.had
+    if gained > 0 then
+      wb.log(string.format("artisan: bought %d %s", gained, wb.item_name and wb.item_name(job.item) or job.item))
+      s.job = nil
+      return false
+    end
+  end
+  if obs.tick - job.since > 1200 * TICKS then
+    later(s, obs, job.key or "selling", 60, "twenty minutes and not done")
+    s.job = nil
+    return false
+  end
+  local unit
+  for _, u in ipairs(obs.units or {}) do
+    if u.entry == job.entry and not u.dead and (not unit or u.distance < unit.distance) then unit = u end
+  end
+  if not unit or unit.distance > 4.5 then
+    if unit and unit.distance < 25 then
+      if not obs.moving then wb.approach(unit.guid, 3) end
+      return true
+    end
+    local how = M.go(obs, s, job.at, 6)
+    if how == "going" then return true end
+    later(s, obs, job.kind == "train" and ("trainer " .. job.entry) or job.key or "selling", 60, how == "there" and "nobody there" or "no way there")
+    s.job = nil
+    return false
+  end
+  if obs.moving then wb.stop() return true end
+  if serve(obs, s, job, unit) then return true end
+  s.job = nil
+  return false
+end
+
+return M

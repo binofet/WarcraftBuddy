@@ -26,7 +26,7 @@ wb = setmetatable({
   object_spawns = function(entry) return spawns[entry] or {} end,
   sellers = function(item) return item == 2901 and { { entry = 3000, x = 50, y = 50, z = 0, distance = 70 } } or {} end,
   vendor = function(g) listed = listed + 1 return true, 3 end,
-  vendor_items = function() return listed > 0 and { npc = "vendor" } or nil end,
+  vendor_items = function() return listed > 0 and { npc = "vendor", items = { { entry = 2901, price = 81, stack = 1, available = 0 } } } or nil end,
   buy = function(entry, n) bought[#bought + 1] = entry return true, 4 end,
   approach = function() return true, 5 end,
 }, { __index = function() return none end })
@@ -108,19 +108,21 @@ spawns[1731] = { { x = 200, y = 0, z = 0 }, { x = 300, y = 0, z = 0 } }
 artisan.step(obs({}))
 expect(#moves == 0, "an entry not confirmed by the server is not walked to", #moves)
 confirmed[1731] = { name = "Copper Vein" }
+memory.artisan.looked = nil                   -- having found nothing, it looks again only after two seconds
 artisan.step(obs({}))
 expect(#moves == 1 and moves[1].x == 200, "walks to the nearest place copper grows", moves[1] and moves[1].x)
 artisan.step(obs({}, { x = 190 }))
 artisan.step(obs({}, { x = 190 }))
 expect(moves[#moves].x == 300, "and from there to the next", moves[#moves].x)
 
--- Never farther than 600 yd from where free time began.
+-- Never farther than 3000 yd from where free time began.
 moves = {}
 memory.artisan.visited, memory.artisan.place = {}, nil
 memory.artisan.asked = nil                    -- a fresh start of free time, here at 0
-spawns[1731] = { { x = 650, y = 0, z = 0 }, { x = 500, y = 0, z = 0 } }
+spawns[1731] = { { x = 3050, y = 0, z = 0 }, { x = 2900, y = 0, z = 0 } }
+memory.artisan.looked = nil
 artisan.step(obs({}))
-expect(#moves == 1 and moves[1].x == 500, "a place 650 yd from where free time began is too far", moves[1] and moves[1].x)
+expect(#moves == 1 and moves[1].x == 2900, "a place 3050 yd from where free time began is too far", moves[1] and moves[1].x)
 
 -- Invited while far away: back to where free time began, then done.
 moves = {}
@@ -137,7 +139,8 @@ expect(artisan.step(obs({ vein("Copper Vein", 20, "f110000000000033") }, { free_
 -- Mining with no pick: off to the nearest seller, its wares listed, one pick bought; then mining again.
 items = {}
 memory.artisan.tried, memory.artisan.place, moves = {}, nil, {}
-artisan.step(obs({ vein("Copper Vein", 3, "f110000000000055") }))
+-- (Errands are thought of every five seconds.)
+for _ = 1, 20 do if #moves == 0 then artisan.step(obs({ vein("Copper Vein", 3, "f110000000000055") })) end end
 expect(#opened == 3 and #moves == 1 and moves[1].x == 50, "no pick: no ore, but off to the vendor that sells one", #moves)
 local seller = { entry = 3000, guid = "vendor", distance = 4 }
 artisan.step(obs({}, { units = { seller } }))
