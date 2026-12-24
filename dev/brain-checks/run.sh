@@ -182,6 +182,7 @@ check "a place in water the way on foot falls short of: a straight swim" "$here/
 check "a pull fought back out of reach of others that would join it" "$here/joiners.lua"
 check "not fit to pull: out to mend and buy; still unfit, no pull" "$here/unfit.lua"
 check "no way on foot: a partial path short of its goal, or a door cut off, not walked; placement asked" "$here/no_way_on_foot.lua"
+check "a caller that brings many is not pulled while others stand within its yards; those cleared first" "$here/clear_first.lua"
 check "the healer's potions from our artisans: orders, a meeting place, words and trades to supply first" "$here/party_supply.lua"
 check "a ghost held on rest: the walk to the body starts afresh" "$here/ghost_hold.lua"
 check "the kept run is kept outside while we carry Resurrection Sickness, after a spirit healer's res" "$here/kept_sickness.lua"

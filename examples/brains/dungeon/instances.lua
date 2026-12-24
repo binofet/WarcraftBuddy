@@ -166,6 +166,9 @@ M.instances.stocks = {
 M.instances.gnomer = {
   levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Gnomeregan", map = 90,
+  -- Callers that bring many: not pulled while others stand within these
+  -- yards of them; those cleared first (Thrall, 2026-12-24 11:45).
+  clear_first = { [7849] = 55 },   -- Mobile Alert System: the first joiners 10-14 s after the pull
   outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
               -- Under the hill: reached from the surface only by the lift,
               -- which the walking map lacks (Thrall, 2026-12-24 09:36).
