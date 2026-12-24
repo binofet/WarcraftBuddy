@@ -212,4 +212,13 @@ do
   for _, v in pairs(memory.quest.trip_off or {}) do rest = v end
   expect(has("still planned after half a minute") and rest and rest < 230 + 2500, "still planned at half a minute: rests ten minutes", rest)
 end
+-- The taker known and not on this map (no spawn of it near the point): no trip.
+do
+  local quest = setup()
+  where[438] = { x = 3000, y = 0, done = true }
+  wb.quest_givers = function(id) return { { kind = "object", entry = 1593, ender = true } } end
+  wb.object_spawns = function() return {} end
+  quest.round(obs(100, 0, 0, { done(438) }), go)
+  expect(memory.quest.trip == nil and has("not begun: its taker is not near that point on this map"), "the taker on another continent: not begun", said[#said])
+end
 if bad > 0 then error(bad .. " wrong") end
