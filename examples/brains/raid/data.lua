@@ -162,6 +162,8 @@ M.instances = {
   },
   bwl = {
     name = "Blackwing Lair", map = 469,
+    -- The hall before Broodlord burns, he does and the three after him: two, should one fall.
+    aura = { hoxmir = "Fire Resistance Aura", normir = "Fire Resistance Aura" },
     -- No way in on foot yet: nobody outside is sent anywhere. The place where one
     -- comes in (-7673 -1107) is also the way out: nobody gathers there (15:42).
     out = { x = -7673.0, y = -1107.0 },
