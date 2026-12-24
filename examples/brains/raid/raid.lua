@@ -1848,14 +1848,29 @@ end
 -- To the way in. From far off only after two minutes: alone it is a way
 -- through what has come back, and somebody may fetch us.
 local function homeward(obs)
-  local far = field.gap(obs, arrival(obs))
-  if far < 14 then memory.stranded = nil return false end
+  local at = arrival(obs)
+  local far = field.gap(obs, at)
+  -- Where a hall begins, wider apart: one who burns the ground came down after
+  -- those just raised, and in one heap they were dead again (21:00).
+  local apart = 10
+  for _, s in ipairs(here.stops) do if s.march and field.gap(at, s.march) < 5 then apart = 18 end end
+  if far < apart + 4 then
+    memory.stranded = nil
+    -- All are set down on one point: each to its own place, five seconds for it.
+    if apart > 10 and not obs.in_combat then
+      local spot, t = combat.spot(obs, at, apart), memory.apart
+      if near(obs, spot, 3) then memory.apart = nil return false end
+      if not t or obs.tick < t or obs.tick - t > 240 then t = obs.tick memory.apart = t end
+      if obs.tick - t < 20 then go(obs, spot) return true end
+    end
+    return false
+  end
   if obs.in_combat then memory.stranded = nil return false end   -- what fights us would come along (Magmadar, 11:58)
   if far > 80 then
     memory.stranded = memory.stranded and obs.tick >= memory.stranded and memory.stranded or obs.tick
     if obs.tick - memory.stranded < 480 then return false end
   end
-  go(obs, combat.spot(obs, arrival(obs), 10))
+  go(obs, combat.spot(obs, at, apart))
   return true
 end
 
