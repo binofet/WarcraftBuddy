@@ -119,5 +119,6 @@ check "on a death or a foe joining on one of us: the tank's last ten seconds of 
 check "the instance kept across a restart; a door with no way there: the nearest that suits, or the inn" "$here/kept_instance.lua"
 check "the run's first pull waits for everyone heard, wherever; three minutes on, the healer and two more go without; never the tank alone" "$here/gather.lua"
 check "the party's healer carries mana potions, bought on the way like water" "$here/potions.lua"
+check "fight over: how far from the anchor the tank fought, after six seconds to get there" "$here/anchor_gap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad

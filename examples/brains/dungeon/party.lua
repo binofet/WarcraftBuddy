@@ -1380,6 +1380,14 @@ end
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 local function lead_fight(obs, foes)
   memory.fought = memory.fought or {}
+  -- How far from the anchor the tank fought, after six seconds to get back
+  -- there: a pull of four fought 31 yards out takes ranged hits and gives the
+  -- healer nothing to stand behind (dga fight 42, 2026-12-23 18:18; the lines
+  -- showed him walking back, and nothing after). Told on "fight N over".
+  if memory.fighting and memory.anchor and memory.plan ~= "hold" and obs.time - memory.fighting > 6 then
+    local gap = field.gap(obs, memory.anchor)
+    if type(memory.fight_gap) ~= "number" or gap > memory.fight_gap then memory.fight_gap = gap end
+  end
   -- Who joins a fight under way, and where: that is what loses fights.
   for _, unit in ipairs(foes) do
     if memory.fighting and not memory.fought[unit.guid] then
@@ -1477,6 +1485,7 @@ local function lead_fight(obs, foes)
   if not memory.fighting then
     sap_spoiled(obs, foes)
     memory.fighting, memory.thirst, memory.guest_wait = obs.time, 0, 0
+    memory.fight_gap = nil
     memory.leash = { ticks = 0 }
     if not memory.plan or not memory.anchor then
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
@@ -2158,7 +2167,9 @@ local function clear(obs, foes, goal)
     emptied(obs)
     if memory.late_fight then count("late_fights") memory.late_fight = nil end
     memory.short_fight, memory.rest_cut = nil, nil
-    say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0))
+    say(obs, string.format("fight %d over seconds=%.1f hp=%.2f most=%d%s", memory.run.pulls or 0, obs.time - memory.fighting, obs.health / obs.max_health, memory.run.most or 0,
+                           type(memory.fight_gap) == "number" and string.format(" anchor_gap=%.0f", memory.fight_gap) or ""))
+    memory.fight_gap = nil
     if memory.pull_spot then
       memory.spots = memory.spots or {}
       memory.spots[memory.pull_spot] = math.max(memory.spots[memory.pull_spot] or 0, memory.run.most or 0)
