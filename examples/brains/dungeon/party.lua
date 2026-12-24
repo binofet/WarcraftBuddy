@@ -1079,6 +1079,16 @@ local function staying_caller(obs, foes)
     -- healer dry, four died). Gone to at once, it fell in seconds (03:43, 05:49).
     local d = callers_data()
     local summons = d and type(d[best.entry]) == "table" and d[best.entry].how == "summons"
+    -- What it called is dead and at most one other is in the fight: all go
+    -- for it at once; while it lives it calls again (Thrall, 13:25).
+    if memory.caller_corner == best.guid then memory.caller_peak = math.max(memory.caller_peak or 0, #foes) end
+    if others > 0 and #foes <= 2 and memory.caller_corner == best.guid and (memory.caller_peak or 0) > #foes then
+      if memory.caller_summoner ~= best.guid then
+        memory.caller_summoner = best.guid
+        say(obs, string.format("%s: what it called is down, %d other in the fight: going to it, %.0f yards", best.name or "?", #foes - 1, best.distance))
+      end
+      others = 0
+    end
     if others > 0 and summons and obs.time - memory.fighting >= 12 then
       if memory.caller_summoner ~= best.guid then
         memory.caller_summoner = best.guid
@@ -1087,6 +1097,19 @@ local function staying_caller(obs, foes)
       others = 0
     end
     if others > 0 then
+      -- Held round a corner, out of its sight and of those by it: what it
+      -- calls shoots from where it stands and does not come while it sees
+      -- us (dga Gnomeregan 13:16:51-13:17:59: Leprous Defenders, Shoot
+      -- 40-50 a hit, 25-32 yards off for 77 s; Thrall).
+      if memory.caller_corner ~= best.guid then
+        memory.caller_corner = best.guid
+        memory.caller_peak = #foes
+        local corner = field.corner(obs, 12, 40)
+        if corner then
+          memory.anchor, memory.changed = { x = corner.x, y = corner.y, z = corner.z }, true
+          say(obs, string.format("holding out of %s's sight: round a corner %.0f yards back", best.name or "?", field.gap(obs, corner)))
+        end
+      end
       if memory.caller_held ~= best.guid then
         memory.caller_held = best.guid
         say(obs, string.format("caller staying back among %d not in the fight: not going to %s, %.0f yards; holding here", others,
@@ -2833,9 +2856,12 @@ local function lead_fight(obs, foes)
         if obs.moving then wb.stop() end
         return
       end
-      if leash.ticks % 50 == 0 and leash.ticks <= 100 then
-        local place = field.back(obs, 18)
-        if place then memory.anchor = place say(obs, "falling back") end
+      if (leash.ticks == 20 or leash.ticks % 50 == 0) and leash.ticks <= 100 then
+        -- Five seconds in, then at 50 and 100. Round a corner where there is one: one that shoots and does not come
+        -- comes only once it cannot see us (Thrall, 2026-12-24 13:25).
+        local corner = field.corner(obs, 8, 35)
+        local place = corner or field.back(obs, 18)
+        if place then memory.anchor = place say(obs, corner and "falling back round a corner" or "falling back") end
       end
       memory.changed = memory.changed or memory.phase ~= "pull"
       set_phase(obs, "pull")
