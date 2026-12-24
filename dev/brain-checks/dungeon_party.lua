@@ -313,7 +313,15 @@ local function at_smith(short, ticks, absent)
   memory = {}
   for k in pairs(inc) do inc[k] = nil end
   wb.name = "Ragdan"
-  wb.services = function() return { { entry = 1669, x = -735, y = -2214, z = 16.1, distance = 5 } } end
+  wb.services = function(_, _, n)
+    local list = { { entry = 1669, x = -735, y = -2214, z = 16.1, distance = 5 } }
+    if crowd then   -- four more of the same holiday, together, then the town's smith
+      for k = 1, 4 do list[#list + 1] = { entry = 1669 + k, x = -735 + k * 3, y = -2214, z = 16.1, distance = 5 + k * 3 } end
+      list[#list + 1] = { entry = 1700, x = -735, y = -2160, z = 16.1, distance = 55 }
+    end
+    while #list > (n or 99) do table.remove(list) end
+    return list
+  end
   wb.sellers = function() return { { entry = 8931, x = -735 + 60, y = -2214, z = 16.1 } } end
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
   for tick = 1, ticks do
@@ -347,5 +355,13 @@ at_smith("db", 40, true)
 local set_aside = false
 for _, t in ipairs(said) do if string.find(t, "no smith at", 1, true) then set_aside = true end end
 expect(set_aside and type(memory.shop_bad) == "table" and #memory.shop_bad == 1, "no smith standing at its place: set aside for the next", table.concat(said, " | "))
+-- Set aside, and the next four stand within 20 yards of it (a holiday's):
+-- the town's smith past them is still found (dga Kharanos 12:35:06).
+crowd = true
+at_smith("db", 120, true)
+crowd = nil
+local on = false
+for _, t in ipairs(said) do if string.find(t, "off to the smith, 54 yards", 1, true) then on = true end end
+expect(on, "smiths set aside stand together: the town's one past them is found", table.concat(said, " | "))
 
 if bad > 0 then error("failed: " .. bad) end

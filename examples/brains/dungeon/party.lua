@@ -4066,14 +4066,25 @@ local function shopping(obs)
   -- placement).
   local bad = type(memory.shop_bad) == "table" and memory.shop_bad or {}
   local place
-  for _, p in ipairs(wb.services(4096, 0, 4) or {}) do
+  -- Twelve asked, not four: those set aside may stand together, a holiday's
+  -- (dga Kharanos 2026-12-24 12:35:06: one crossed off, then no list made
+  -- and straight to the door; Thrall: a smith can also be dead or away).
+  local skipped = 0
+  for _, p in ipairs(wb.services(4096, 0, 12) or {}) do
     local skip = false
     for _, b in ipairs(bad) do
       if type(b) == "table" and type(b.x) == "number" and b.map == obs.map and (b.x - p.x) ^ 2 + (b.y - p.y) ^ 2 < 400 then skip = true end
     end
     if not skip then place = p break end
+    skipped = skipped + 1
   end
-  if not place or field.gap(obs, place) > 2500 then memory.shop = false return nil end
+  if not place or field.gap(obs, place) > 2500 then
+    say(obs, string.format("no smith within 2500 yards%s: on without the shopping",
+                           skipped > 0 and string.format(" (%d set aside)", skipped) or ""))
+    memory.shop = false
+    memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
+    return nil
+  end
   if not need and field.gap(obs, place) > 300 then return nil end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
