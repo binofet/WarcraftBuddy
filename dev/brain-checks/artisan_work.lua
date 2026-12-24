@@ -104,7 +104,7 @@ put(785, 8) put(3820, 8)
 for _ = 1, 21 do step() end
 expect(memory.artisan.job and memory.artisan.job.kind == "buy" and moves[1] ~= nil, "eight herbs and no vial: off to a vendor", memory.artisan.job and memory.artisan.job.kind)
 step({ units = { VENDOR } }) step({ units = { VENDOR } })
-expect(#bought == 1 and bought[1][1] == 3371 and bought[1][2] == 8, "buys as many as it has herbs for", bought[1] and bought[1][2])
+expect(#bought == 1 and bought[1][1] == 3371 and bought[1][2] == 20, "buys a stack at a time, not eight", bought[1] and bought[1][2])
 put(3371, 8)
 step({ units = { VENDOR } })
 expect(memory.artisan.job == nil, "and is done", "")
@@ -183,6 +183,27 @@ riding = true
 for _ = 1, 20 do back(0) end
 expect(#moves > 0 and moves[1].x > 1980, "then the ride", moves[1] and moves[1].x)
 expect(back(1995) == false and string.find(said[#said], "back after 2000 yd in", 1, true), "and the log says how far and how long", said[#said])
+
+-- A better plant within reach goes before the commonest nearer by; too far off, it does not.
+do
+  local was = recipes
+  NAMES[2447], NAMES[118] = "Peacebloom", "Minor Healing Potion"
+  recipes = { { spell = 2330, makes = 118, reagents = { { item = 2447, count = 1 }, { item = 3371, count = 1 } } },
+              { spell = 3447, makes = 929, reagents = { { item = 2453, count = 1 }, { item = 2450, count = 1 }, { item = 3372, count = 1 } } } }
+  skills = { { id = 182, name = "Herbalism", category = 11, value = 150, max = 225 } }
+  local function off_to(far)
+    spawns = { [1618] = { { x = 100, y = 0, z = 11 } }, [1621] = { { x = far, y = 0, z = 11 } } }
+    memory, bag, moves, riding = { artisan = nil }, {}, {}, true
+    artisan.input("artisan on")
+    for _ = 1, 12 do step() end
+    return memory.artisan.place and memory.artisan.place.name
+  end
+  local got = off_to(500)
+  expect(got == "Briarthorn", "Briarthorn 500 yd off before Peacebloom at 100", got)
+  got = off_to(1500)
+  expect(got == "Peacebloom", "but not 1500 yd for it", got)
+  recipes, spawns, skills = was, {}, {}
+end
 
 -- What came out of the mail by mistake is kept: not brewed with, not spent, nothing sold.
 do

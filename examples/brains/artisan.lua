@@ -41,6 +41,7 @@ local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- for the first live test (Thrall's list, point 2).
 local NEAR = 4                                       -- yards to stand from a node to open it
 local ROAM = 3000                                    -- yards from where free time began: the farthest it goes (four minutes' ride back)
+local WORTH = 800                                    -- yards a better plant is gone for before a common one nearer by
 local SEEN = 60                                      -- yards: a growing place passed this near, with nothing up, is visited
 local AGAIN = 2400                                   -- ticks (10 min) before a visited place is tried again
 local TRIED = 120                                    -- ticks before a node that gave nothing is tried again
@@ -182,8 +183,8 @@ local function node_in_sight(obs, s, have)
 end
 
 -- The nearest place not visited lately where one of the kinds `want` picks grows.
-local function nearest(obs, s, have, want)
-  local best, far = nil, math.huge
+local function nearest(obs, s, have, want, within)
+  local best, far = nil, within or math.huge
   for name, kind in pairs(NODES) do
     local value = have[kind[1]]
     if value and value >= kind[2] and want(name, kind, value) and allowed(obs, s, name) then
@@ -208,9 +209,14 @@ local function nearest(obs, s, have, want)
 end
 
 -- Where to gather next: what the potions lack, else what teaches, else anything.
+-- What the better potions lack (a plant that asks some skill) goes before the
+-- commonest within WORTH yards: 23 of 29 plants picked in an hour were
+-- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
+-- Whatever stands in sight on the way is picked all the same.
 local function next_place(obs, s, have)
   local lacking = work.lacking(obs, s)
-  return nearest(obs, s, have, function(name) return lacking[name] ~= nil end)
+  return nearest(obs, s, have, function(name, kind) return kind[2] >= 50 and lacking[name] ~= nil end, WORTH)
+      or nearest(obs, s, have, function(name) return lacking[name] ~= nil end)
       or nearest(obs, s, have, function(_, kind, value) return value < kind[2] + GREY end)
       or nearest(obs, s, have, function() return true end)
 end

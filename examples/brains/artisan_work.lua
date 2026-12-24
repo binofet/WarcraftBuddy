@@ -41,9 +41,9 @@ local KNIFE = 7005
 -- Healing and mana in turn, lowest first; a rank we don't know is passed over.
 M.WANTED = {
   { spell = 2330, stock = 10 }, { spell = 2331, stock = 10 },     -- Minor Healing, Minor Mana (level 1, 5)
-  { spell = 3173, stock = 20 }, { spell = 2337, stock = 20 },     -- Lesser Mana (14), Lesser Healing (3)
-  { spell = 3447, stock = 20 }, { spell = 3452, stock = 20 },     -- Healing (12), Mana (22)
-  { spell = 7181, stock = 10 }, { spell = 11448, stock = 10 },    -- Greater Healing (21), Greater Mana (31)
+  { spell = 3173, stock = 40 }, { spell = 2337, stock = 40 },     -- Lesser Mana (14), Lesser Healing (3)
+  { spell = 3447, stock = 40 }, { spell = 3452, stock = 40 },     -- Healing (12), Mana (22)
+  { spell = 7181, stock = 20 }, { spell = 11448, stock = 20 },    -- Greater Healing (21), Greater Mana (31)
   { spell = 3757, stock = 4 }, { spell = 3755, stock = 4 },       -- Woolen Bag, Linen Bag
   { spell = 2152, stock = 10 },                                   -- Light Armor Kit
 }
@@ -334,9 +334,10 @@ local function choose(obs, s)
     local key = "buying " .. item
     -- What grows is picked, not bought (Arlen rode 2862 yd for Silverleaf, 24 Dec).
     local grows = s.grows and s.grows[wb.item_name(item) or ""]
+    -- A stack at a time: five vials a trip was five trips in an hour.
     if n >= 3 and not grows and not waits(s, obs, key) then
       local p = trader(obs, s, wb.sellers(item, 4))
-      if p then return at_npc(p, "buy", { item = item, count = math.min(n, 20), key = key }) end
+      if p then return at_npc(p, "buy", { item = item, count = 20, key = key }) end
     end
   end
 end

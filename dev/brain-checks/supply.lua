@@ -414,6 +414,30 @@ do
   fresh(5)
 end
 
+-- One ride for several parcels: not for each order, unless it is close by or has waited.
+do
+  local away, went, spawns = nil, 0, seller.wb.object_spawns
+  seller.wb.object_spawns = function(entry) return entry == 32349 and { { x = away, y = 0, z = 0, distance = away } } or {} end
+  local function rides(far, orders, age)
+    fresh(5)
+    away, went = far, 0
+    local jobs = {}
+    for i = 1, orders do jobs[i] = { to = "one" .. i, entry = 3385, count = 5, price = 150, at = clock - age } end
+    kept.Brewer = { supply = { jobs = jobs } }
+    for _ = 1, 3 do
+      clock = clock + 1
+      as(seller, function(s) local o = obs(seller) o.objects = {} return s.deliver(o, work, function() went = went + 1 return "going" end) end)
+    end
+    return went > 0
+  end
+  expect(not rides(1500, 1, 60), "one fresh order, the box far off: it waits for more", went)
+  expect(rides(1500, 5, 60), "five: a ride", went)
+  expect(rides(1500, 1, 1000), "or one that has waited a quarter of an hour", went)
+  expect(rides(100, 1, 60), "or a box close by", went)
+  seller.wb.object_spawns = spawns
+  fresh(5)
+end
+
 -- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
 do
   local list = include("mailed").LIST
