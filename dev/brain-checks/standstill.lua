@@ -63,4 +63,24 @@ expect(has("waiting 4 minutes at -4900 -950 501 map 0: dead: Degmir") and not ha
        table.concat(said, " | "))
 for t = 5982, 5001 + 4 * 605 do dead_tick(t) end
 expect(has("waiting 10 minutes") and has("PLACE US"), "10 minutes: PLACE US", table.concat(said, " | "))
+-- Settling after a fight until we are ready (here the tank hurt): a wait,
+-- not a standstill (dga Gnomeregan 14:45-14:48: 220 s settling on a
+-- member, taken for one).
+said = {}
+memory.still, memory.still_wait = nil, nil
+local function low_tick(t)
+  decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 90, x = -546, y = 159, z = -196, facing = 0,
+           health = 400, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 29, class = 1, money = 10000, free_slots = 20,
+           items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {},
+           party = { { name = "Degzan", guid = "0000000000000403", unit = 0, in_view = true, online = true, distance = 3, x = -545, y = 157, z = -196,
+                       health = 900, max_health = 900, power = 200, max_power = 1000, power_type = 0, level = 29, dead = false } },
+           in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+end
+on_input("instance gnomer")
+memory.woke, memory.on_map, memory.arrived = "used", 90, 0
+low_tick(7000)
+memory.settle = { at = { x = -546, y = 159, z = -196 }, since = 7000 }
+for t = 7001, 7001 + 4 * 100 do low_tick(t) end
+expect(not has("standing still") and memory.wait_why, "settling until ready: a wait, not a standstill",
+       tostring(memory.wait_why) .. " " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

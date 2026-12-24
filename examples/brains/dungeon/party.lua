@@ -3513,6 +3513,10 @@ local function settle(obs)
   if why or new or not st.quiet then st.quiet = obs.tick end
   if new then say(obs, string.format("settling: %s came into sight, twenty seconds more", new.name or new.entry)) end
   if why then
+    -- A wait like any other, for the standstill alarm and the time budget
+    -- (dga Gnomeregan 2026-12-24 14:45-14:48: settled 220 s on a member's
+    -- mana, taken for a standstill and the way dropped).
+    memory.tick_kind, memory.wait_why = wait_kind(why), why
     if camp.consume(obs, true) then return true end
     combat.upkeep(obs)
     return true
