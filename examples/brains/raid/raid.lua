@@ -1859,7 +1859,7 @@ local function lead_fight(obs, foes)
     for _, u in ipairs(foes) do only = only and small_one(u.entry) end
     if only then
       memory.anchor, memory.behind = s.wait, s.wait
-      if memory.home_to or not near(obs, s.wait, 12) and not (s.before and near(obs, s.before, 8)) then
+      if memory.home_to or not near(obs, s.wait, s.before and 36 or 12) then   -- one we go on to from there: no whelp calls us back (eight minutes at his door, 23:49)
         memory.home_to = not near(obs, s.wait, 4) or nil
         set_phase(obs, "fight")
         if memory.home_to then return go(obs, s.wait) end

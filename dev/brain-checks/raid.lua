@@ -1335,9 +1335,9 @@ do
   end
   aside(426, b.wait.x, b.wait.y)
   local since = memory.at_him
-  aside(430, -7612, -1064)
+  aside(430, -7590, -1066)
   expect(since and memory.at_him == since, "sixty yards from him the minute is not begun anew", tostring(since) .. " " .. tostring(memory.at_him))
-  local back = aside(434, -7612, -1064, "0000000000000001")
+  local back = aside(434, -7590, -1066, "0000000000000001")
   expect(back and back[1] == b.wait.x, "a whelp is brought to where the raid waits", back and back[1])
   -- A Hatcher joins on the way: the walk is called off.
   do
@@ -1345,8 +1345,8 @@ do
     rawset(wb, "stop", function() stops = stops + 1 return true end)
     memory.now = 438 / 4
     local h = foe(6, "0000000000000001", 90000, 12468)
-    h.guid, h.x, h.y, h.z = "hatcher", -7608, -1066, 449
-    decide(look(438, 1, { map = 469, x = -7612, y = -1064, z = 449.3, moving = true, in_combat = true, units = { h } }))
+    h.guid, h.x, h.y, h.z = "hatcher", -7586, -1068, 449
+    decide(look(438, 1, { map = 469, x = -7590, y = -1066, z = 449.3, moving = true, in_combat = true, units = { h } }))
     rawset(wb, "stop", stop)
     expect(stops > 0 and not memory.home_to and not memory.going, "a Hatcher on the way there: the walk is called off", stops)
   end
