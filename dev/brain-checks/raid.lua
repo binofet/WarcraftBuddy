@@ -1231,6 +1231,28 @@ do
   m = through(104, 0)
   expect(m and m[1] == b.x and memory.fighting, "the leader walks on through the whelps", m and m[1])
   expect(not through(160, 20), "but not away from half the raid")
+  -- Slowed, and rogues up: ten seconds for them, and then on.
+  crowd_at = 0
+  local spread = include("raid/allies").list
+  include("raid/allies").list = function() local l = spread() l[1].class = 4 return l end
+  local spell = wb.spell
+  wb.spell = function(id) local t = spell(id) if id == 22247 then t.name = "Suppression Aura" end return t end
+  auras["0000000000000001"] = { { spell = 22247, name = "Suppression Aura", harmful = true, stacks = 1 } }
+  local function slowed(from, to)
+    did, crowd_at = {}, 0
+    for tick = from, to do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 -7653 -1000 440 100 100 0 0 g%d 90", i)) end
+      local whelp = foe(4, "0000000000000001", 2400, 14022)
+      whelp.guid, whelp.x, whelp.y, whelp.z = "whelp", -7650, -1000, 440
+      decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { whelp } }))
+    end
+    return done("move")
+  end
+  expect(not slowed(201, 235), "slowed, the leader waits for the rogues")
+  expect(slowed(236, 279), "ten seconds, and then on")
+  auras["0000000000000001"], wb.spell = nil, spell
+  include("raid/allies").list = spread
   -- At Broodlord: no whelp is fetched; he is, once all stand west of him, and is held at the wall.
   memory.phase, memory.fighting, memory.anchor, memory.behind, memory.pulling, memory.staging = "ready", nil, nil, nil, nil, nil
   include("raid/allies").list = list_of
@@ -1247,10 +1269,10 @@ do
       decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { whelp, him } }))
     end
   end
-  at_him(210, 40, -7625, -1055)
+  at_him(290, 40, -7625, -1055)
   expect(not fetched.whelp and not fetched.broodlord, "neither a whelp nor he is fetched while the raid is not in place")
   expect(memory.anchor and memory.anchor.x == b.stand.x and memory.behind.x == b.wait.x, "his tank has the wall, the raid its place", memory.phase)
-  at_him(251, 40, b.wait.x, b.wait.y)
+  at_him(331, 40, b.wait.x, b.wait.y)
   expect(fetched.broodlord and not fetched.whelp, "all in place: he is fetched", memory.phase)
   rawset(wb, "approach", approach)
   -- The leader dead: the next tank leads on.
@@ -1346,29 +1368,45 @@ do
     decide(look(tick, 4, { map = 469, x = -7580, y = -922, z = 428.6 }))
   end
   expect(done("cast", "Stealth"), "hidden before the hall begins")
+  -- Hidden, but he does not go in alone while the raid still gathers.
+  local spell, approach, gone = wb.spell, wb.approach, 0
+  wb.spell = function(id) return id == 1784 and { id = id, name = "Stealth" } or spell(id) end
+  auras["0000000000000001"] = { { spell = 1784, name = "Stealth", stacks = 1 } }
+  rawset(wb, "approach", function(guid) if guid == "dev" then gone = gone + 1 end return true end)
+  for _, phase in ipairs({ "door", "walk" }) do
+    gone = 0
+    for tick = 25, 32 do
+      memory.now = tick / 4
+      on_message("maldan", "rs " .. phase .. " 469 -7578 -920 428.6 none -7578 -920 428.6 -7578 -920 428.6 m1 none")
+      decide(look(tick, 4, { map = 469, x = -7580, y = -922, z = 428.6, objects = { { guid = "dev", entry = 179784, ready = true, distance = 40, x = -7612, y = -940, z = 440 } } }))
+    end
+    expect((gone > 0) == (phase == "walk"), "to the first device when the raid sets out, not before", phase .. " " .. gone)
+  end
+  auras["0000000000000001"], wb.spell = nil, spell
+  rawset(wb, "approach", approach)
 end
 
--- A Hatcher among whelps: he dies first, his Flamestrike is broken, and nobody stays in it.
+-- A Hatcher among whelps: he dies first, and nobody stays in it.
 do
   local function scene(name, class, spells, burning, x)
     follower(name, class, spells)
     memory.instance = "bwl"
     local spell = wb.spell
-    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" end return t end
+    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" elseif id == 77777 then t.name = "Dark Mending" end return t end
     if burning then auras["0000000000000001"] = { { spell = 22275, name = "Flamestrike", harmful = true, stacks = 1 } } end
     did = {}
     for tick = 1, 40 do
       memory.now = tick / 4
       on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 m1 none")
       local h, w = foe(9, "m1", 60000, 12468), foe(8, "0000000000000001", 4500, 14022)
-      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, 22275
+      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, 77777
       w.guid, w.x, w.y, w.z = "whelp", -7651, -1001, 440
       decide(look(tick, class, { map = 469, in_combat = true, x = x or -7653, y = -1000, z = 440, units = { h, w } }))
     end
     auras["0000000000000001"], wb.spell = nil, spell
   end
   scene("Hoxsyn", 4, { "Sinister Strike", "Kick" })
-  expect(done("cast", "Kick") and done("cast", "Kick")[2] == "hatcher", "his Flamestrike is broken")
+  expect(done("cast", "Kick") and done("cast", "Kick")[2] == "hatcher", "a cast that must not end is broken")
   -- In turns: with others in reach not everybody at once.
   local A, now = include("raid/allies"), {}
   local list = A.list
@@ -1376,7 +1414,7 @@ do
     follower("Hoxsyn", 4, { "Sinister Strike", "Kick" })
     memory.instance = "bwl"
     local spell = wb.spell
-    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" end return t end
+    wb.spell = function(id) local t = spell(id) t.range_min, t.range_friend = 0, 0 if id == 22275 then t.name = "Flamestrike" elseif id == 77777 then t.name = "Dark Mending" end return t end
     include("raid/allies").list = function()
       local l = {}
       for i = 1, 2 do l[i] = { guid = (i <= before and "0000000000000000" or "z") .. i, name = "x" .. i, class = 4, x = -7650, y = -1000, z = 440, distance = 3, health = 100, max_health = 100 } end
@@ -1387,7 +1425,7 @@ do
       memory.now, did = tick / 4, {}
       on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 m1 none")
       local h = foe(9, "m1", 60000, 12468)
-      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, tick > 20 and 22275 or 0
+      h.guid, h.x, h.y, h.z, h.distance, h.casting_spell = "hatcher", -7650, -1000, 440, 4, tick > 20 and 77777 or 0
       decide(look(tick, 4, { map = 469, in_combat = true, x = -7653, y = -1000, z = 440, units = { h } }))
       if done("cast", "Kick") and not first then first = tick end
     end

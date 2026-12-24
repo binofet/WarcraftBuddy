@@ -65,7 +65,7 @@ M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
 -- Casts that are always broken, whoever is fought: the priests about Sulfuron
 -- heal each other. And who breaks one: spell, from how far.
-M.broken = { ["Dark Mending"] = true, ["Flamestrike"] = true }
+M.broken = { ["Dark Mending"] = true }
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
              [8] = { { "Counterspell", 29 } }, [2] = { { "Hammer of Justice", 9 } } }
 

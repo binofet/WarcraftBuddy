@@ -774,7 +774,9 @@ end
 local function post(obs, orders)
   if staged(orders) then return combat.spot(obs, orders.behind, 7) end
   local back = role == "healer" or not (role == "tank" or MELEE[obs.class] or obs.class == 2)
-  return combat.spot(obs, back and orders.behind or orders.anchor, back and 7 or 4)
+  local wide = 7
+  for _, s in ipairs(here.stops) do if s.march and obs.map == here.map and (obs.z or 0) > s.march.z + 5 then wide = 12 end end
+  return combat.spot(obs, back and orders.behind or orders.anchor, back and wide or 4)
 end
 
 -- A crowd (imps come fourteen at once, and all but one tenth of what they do
@@ -1418,6 +1420,18 @@ local function marching(obs, foes)
   end
 end
 
+-- Slowed by the devices, and rogues up to see to them: ten seconds for them, then
+-- on for ten all the same.
+local function hush(obs)
+  if not camp.aura(obs.guid, "Suppression Aura") then memory.hush = nil return false end
+  local rogue = false
+  for _, m in ipairs(allies.list(obs, 60)) do rogue = rogue or m.class == 4 and not m.dead end
+  if not rogue then return false end
+  local h = memory.hush
+  if not h or obs.tick < h or obs.tick - h > 80 then h = obs.tick memory.hush = h end
+  return obs.tick - h < 40
+end
+
 -- Whoever leads the march: six seconds of walking, two of standing; only with
 -- three healers close by, most of the raid with us and half our health.
 local function step_on(obs, stop)
@@ -1432,7 +1446,7 @@ local function step_on(obs, stop)
       end
     end
   end
-  if obs.tick % 32 < 24 and back <= all * 0.25 and heal >= math.min(3, healers) and obs.health > obs.max_health * 0.5 then
+  if not hush(obs) and obs.tick % 32 < 24 and back <= all * 0.25 and heal >= math.min(3, healers) and obs.health > obs.max_health * 0.5 then
     memory.on_the_way = true
     go(obs, stop)
     return true
@@ -1447,10 +1461,12 @@ local function fight(obs, foes, orders)
   if clear_off(obs, foes) then return true end
   -- Our leader walks on through them: we stay close, and fight from there.
   if marching(obs, foes) and orders.map == obs.map then
-    local yards = role == "healer" and 16 or 12
-    if memory.catching_up or not near(obs, orders, yards) then
-      memory.catching_up = not near(obs, orders, 7) or nil
-      if memory.catching_up then go(obs, combat.spot(obs, orders, 5)) return true end
+    -- Apart from each other: a Flamestrike burns five yards about, and in one
+    -- heap it burned everybody (19:25).
+    if memory.catching_up or not near(obs, orders, 16) then
+      local spot = combat.spot(obs, orders, 12)
+      memory.catching_up = not near(obs, spot, 3) or nil
+      if memory.catching_up then go(obs, spot) return true end
       stand(obs)
     end
   end
@@ -2256,6 +2272,7 @@ local function lead_inside(obs, foes)
     memory.way = "clear"
     say(obs, string.format("the way to %s keeps off the coals", stop.name))
   end
+  if march and hush(obs) then set_phase(obs, "walk") if obs.moving then stand(obs) end return end
   -- A minute standing on the walk: said, so that somebody looks.
   memory.still = obs.moving and 0 or (memory.still or 0) + 1
   if memory.still == 240 then say(obs, string.format("no way on to %s from %.0f %.0f %.0f", stop.name, obs.x, obs.y, obs.z)) memory.still = 0 end
@@ -2385,36 +2402,47 @@ local function disarm(obs, foes)
   if not entry or not camp.known("Disarm Trap") then return false end
   for _, u in ipairs(foes) do if is_boss(u.entry) or u.target == obs.guid and u.distance < 6 then return false end end
   local hidden = camp.aura(obs.guid, "Stealth")
-  -- Hidden before the hall begins: once in it something is on them at once (19:06, not one device).
-  local on, l = marching(obs, {}) ~= nil, memory.orders
-  if not on and l and l.phase == "walk" then
-    for _, s in ipairs(here.stops) do on = on or s.march and s.device and near(obs, s.march, 60) end
+  -- What it does (22247): four fifths off all walking and casting, and a blow
+  -- where there were five. So this is the rogues' whole work in there. Hidden
+  -- while the raid still gathers: once in the hall something is on them at once.
+  local l = memory.orders
+  local on = marching(obs, {}) ~= nil
+  local before = false
+  if not on and l and l.phase ~= "fight" and l.phase ~= "pull" then
+    for _, s in ipairs(here.stops) do before = before or s.march and s.device and near(obs, s.march, 40) end
   end
+  if not (on or before) then return false end
   if not hidden then
-    if not on then return false end
     if obs.in_combat then
-      if not camp.known("Vanish") or memory.vanished and obs.tick >= memory.vanished and obs.tick - memory.vanished < 480 then return false end
+      if not on or not camp.known("Vanish") or memory.vanished and obs.tick >= memory.vanished and obs.tick - memory.vanished < 480 then return false end
       if camp.press(obs, "Vanish") then memory.vanished = obs.tick return true end
       return false
     end
-    if camp.press(obs, "Stealth") then return true end
-    return false
+    if before and obs.health < obs.max_health * 0.9 then return false end
+    return camp.press(obs, "Stealth") or false
   end
+  if before and l.phase ~= "walk" then return false end   -- the raid still gathers
   memory.devices = memory.devices or {}
+  -- Those that reach our leader first (20 yards), then those ahead.
   local open = {}
   for _, o in ipairs(obs.objects or {}) do
-    local t = memory.devices[o.guid]
-    if t and obs.tick - t.at > 240 then t = nil memory.devices[o.guid] = nil end
-    if o.entry == entry and o.ready and o.distance < 40 and not (t and t.n >= 3) then open[#open + 1] = o end
+    if o.entry == entry and o.ready then
+      local gap = l and l.map == obs.map and field.gap(o, l) or o.distance
+      if gap < 55 then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
+    end
   end
-  table.sort(open, function(a, b) return a.distance < b.distance end)
+  table.sort(open, function(a, b) return a.rank < b.rank end)
   local mine = 1
-  for _, m in ipairs(allies.list(obs, 30)) do
+  for _, m in ipairs(allies.list(obs, 60)) do
     if m.class == 4 and not m.dead and m.guid < obs.guid then mine = mine + 1 end
   end
-  local o = open[mine] or mine == 1 and open[1]
+  local pick = open[mine] or open[1]
+  -- The one begun is finished, though another comes nearer meanwhile.
+  for _, c in ipairs(open) do if c.o.guid == memory.device and c.o.distance < 12 then pick = c end end
+  local o = pick and pick.o
+  memory.device = o and o.guid
   if not o then      -- none in sight: hidden beside our leader, not out among them
-    if on and l and l.map == obs.map then
+    if l and l.map == obs.map then
       if not near(obs, l, 10) then go(obs, combat.spot(obs, l, 5)) elseif obs.moving then stand(obs) end
       return true
     end
@@ -2426,7 +2454,7 @@ local function disarm(obs, foes)
   end
   if obs.moving then wb.stop() return true end
   local t = memory.devices[o.guid] or { n = 0, at = -99 }
-  if obs.tick >= t.at and obs.tick - t.at < 14 then return true end
+  if obs.tick >= t.at and obs.tick - t.at < 7 then return true end
   t.n, t.at = t.n + 1, obs.tick
   memory.devices[o.guid] = t
   wb.log(string.format("DEVICE at %.0f %.0f, try %d", o.x or 0, o.y or 0, t.n))
