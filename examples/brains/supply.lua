@@ -770,13 +770,6 @@ local function worth_a_walk(obs, s)
   return nearest_box(obs, s, 200) ~= nil
 end
 
--- For another errand at the post: nil while one of ours is under way, else as to_box.
-function M.box(obs, go)
-  local s = store()
-  if s.pending or s.round or visiting(obs, s.stall, 1200) then return nil end
-  return to_box(obs, s, 5000, go)
-end
-
 -- Parcels out, payments in. `go(obs, place, within)` walks.
 function M.deliver(obs, a, go)
   local s = store()

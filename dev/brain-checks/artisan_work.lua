@@ -239,13 +239,4 @@ do
   wb.item, bag = item, was
 end
 
--- Gold that goes back to its mailbox is not spent, not even on a tool.
-do
-  local work, list = include("artisan_work"), include("mailed").LIST
-  list.brewer, memory.mailed = { copper = 1212800, with = "nobody" }, nil
-  expect(work.floor() == 1262800 and work.floor(true) == 1212800, "gold that is not ours is not spent, not even on a tool", work.floor(true))
-  list.brewer, memory.mailed = nil, nil
-  expect(work.floor() == 50000, "anybody else keeps five gold", work.floor())
-end
-
 if bad > 0 then error(bad .. " wrong") end

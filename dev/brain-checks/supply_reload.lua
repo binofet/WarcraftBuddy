@@ -29,7 +29,7 @@ local SHAPES = {
   ["from before crafting"] = { artisan = { on = true, tried = {}, visited = {}, gain = {}, stat = { nodes = 0, xp = 0, fights = 0 } }, supply = { orders = {}, jobs = {} } },
   ["from before the auction house"] = { artisan = { on = true, tried = {}, visited = {}, gain = {}, stat = { nodes = 1, xp = 0, fights = 0 }, made = { [7277] = 1 }, failed = {}, later = {}, hunt = { tried = {}, looted = {}, kills = 3 } },
     supply = { orders = { { kind = "mana", entry = 3385, count = 5, price = 150, seller = "smith", at = 1000, stage = "sent" } }, jobs = {}, asked = {}, refused = {}, sent = { { to = "a", entry = 3385, count = 5, cod = 750, subject = "x" } }, box = { x = 0, y = 0, z = 0, map = 0, key = "0:1" } } },
-  ["with nothing in them"] = { artisan = { on = true, market = true, hunt = {} }, supply = {}, mailed = {} },
+  ["with nothing in them"] = { artisan = { on = true, market = true, hunt = {} }, supply = {} },
 }
 local bad = 0
 for name, shape in pairs(SHAPES) do

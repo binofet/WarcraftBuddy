@@ -96,7 +96,6 @@ check "artisan: its own purse floor and experience allowance, kept over a restar
 check "skinning: the rank we know is the one pressed, no answer is no hide" "$here/skinning.lua"
 check "supply: price list, order, parcel with a charge, payment, and what is refused" "$here/supply.lua"
 check "supply: a store from before a reload is completed" "$here/supply_reload.lua"
-check "gold back: out to a partner and home again, once each, whatever answer is lost" "$here/gold_back.lua"
 check "market: lots put up, one bought and fetched, no other mail opened" "$here/market.lua"
 check "rally: a call for help, offers, the nearest chosen, caps" "$here/rally.lua"
 check "skip: a battleground left alone for a while, a match under way played out" "$here/skip.lua"
