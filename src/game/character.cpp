@@ -502,6 +502,26 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_SUMMON_CANCEL:
       summon_from_ = 0;
       return;
+    case op::SMSG_TRADE_STATUS_EXTENDED: {
+      // u8 whose (1 theirs, 0 ours) | u32 id | u32 slots | u32 slots | u32 gold | u32 spell, then
+      // per slot: u8 index, u32 entry, u32 display, u32 count and 60 bytes we do not use.
+      if (body.size() < 21) return;
+      Reader r(body);
+      TradeSide& side = trade_side_[r.u8() ? 1 : 0];
+      r.u32(); r.u32(); r.u32();
+      side = TradeSide();
+      side.gold = r.u32();
+      r.u32();
+      for (size_t at = 21; at + 73 <= body.size(); at += 73) {
+        Reader slot(body.subspan(at, 73));
+        uint8_t index = slot.u8();
+        uint32_t entry = slot.u32();
+        slot.u32();
+        uint32_t count = slot.u32();
+        if (index < 7) side.entry[index] = entry, side.count[index] = entry ? count : 0;
+      }
+      return;
+    }
     case op::SMSG_TRADE_STATUS: {        // u32 status; with 1 (they ask to trade): their guid
       if (body.size() < 4) return;
       Reader r(body);
@@ -510,6 +530,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         trade_with_ = r.u64(), trade_stage_ = 1, trade_they_ = trade_we_ = false, trade_slots_ = 0;
       } else if (status == 2) {
         trade_stage_ = 3, trade_they_ = trade_we_ = false, trade_slots_ = 0;
+        trade_side_[0] = trade_side_[1] = TradeSide();
       } else if (status == 4) {
         trade_they_ = true;
       } else if (status == 7) {
@@ -1607,6 +1628,12 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.trade_state = [this](uint64_t* with, int* stage, bool* they, bool* we, int* last) {
     *with = trade_with_, *stage = trade_stage_, *they = trade_they_, *we = trade_we_, *last = trade_last_;
     return trade_stage_ != 0;
+  };
+  book_view_.trade_side = [this](int side, uint32_t* gold, uint32_t* entry, uint32_t* count) {
+    if (trade_stage_ != 3 || side < 0 || side > 1) return false;
+    *gold = trade_side_[side].gold;
+    for (int i = 0; i < 7; ++i) entry[i] = trade_side_[side].entry[i], count[i] = trade_side_[side].count[i];
+    return true;
   };
   book_view_.trade_do = [this](int verb, uint64_t arg) {
     if (!conn_ || state_ != State::in_world) return false;
@@ -3245,16 +3272,24 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
-  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | accept | cancel]: the trade window.
+  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]: the trade window.
     std::string text(rest);
     size_t space = text.find(' ');
     std::string what = text.substr(0, space), arg = space == std::string::npos ? "" : text.substr(space + 1);
     if (what.empty()) {
-      return strf("with %016llx stage %d they_accepted %d we_accepted %d slots %d last %d\n",
+      std::string out = strf("with %016llx stage %d they_accepted %d we_accepted %d slots %d last %d\n",
                   static_cast<unsigned long long>(trade_with_), trade_stage_, trade_they_, trade_we_, trade_slots_, trade_last_);
+      for (int side = 0; trade_stage_ == 3 && side < 2; ++side) {
+        out += strf("%s gold %u items", side ? "theirs" : "ours", trade_side_[side].gold);
+        for (int i = 0; i < 7; ++i)
+          if (trade_side_[side].entry[i]) out += strf(" %ux%u", trade_side_[side].entry[i], trade_side_[side].count[i]);
+        out += "\n";
+      }
+      return out;
     }
-    int v = what == "ask" ? 0 : what == "agree" ? 1 : what == "put" ? 2 : what == "accept" ? 3 : what == "cancel" ? 4 : -1;
-    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | accept | cancel]\n";
+    int v = what == "ask" ? 0 : what == "agree" ? 1 : what == "put" ? 2 : what == "accept" ? 3 : what == "cancel" ? 4
+          : what == "gold" ? 5 : -1;
+    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]\n";
     uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
     if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
     return book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";

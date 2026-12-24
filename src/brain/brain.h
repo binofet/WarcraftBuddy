@@ -142,6 +142,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::vector<brain::ObsItem>()> all_items;   // Everything held, worn first: no 64-entry limit.
   std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
   std::function<bool(int, uint64_t)> trade_do;
+  // trade_side(side, gold, entry[7], count[7]): what side 0 (ours) or 1 (theirs) shows in the open
+  // trade window, as the server last sent it. False when no window is open.
+  std::function<bool(int, uint32_t*, uint32_t*, uint32_t*)> trade_side;
   std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.
   std::function<uint32_t(uint32_t)> self_field;          // One of our own update fields; 0 when not known.
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.

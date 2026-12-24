@@ -1323,6 +1323,24 @@ class LuaBrain final : public Brain {
     lua_pushstring(L, stage == 1 ? "asked" : stage == 2 ? "asking" : "open"), lua_setfield(L, -2, "stage");
     lua_pushboolean(L, they), lua_setfield(L, -2, "they_accepted");
     lua_pushboolean(L, we), lua_setfield(L, -2, "we_accepted");
+    // While the window is open: what each side shows, as the server last sent it. their_gold and
+    // our_gold are copper; their_items and our_items are { {entry=, count=, slot=}, ... }.
+    for (int side = 0; stage == 3 && book->trade_side && side < 2; ++side) {
+      uint32_t gold = 0, entry[7] = {}, count[7] = {};
+      if (!book->trade_side(side, &gold, entry, count)) break;
+      lua_pushnumber(L, gold), lua_setfield(L, -2, side ? "their_gold" : "our_gold");
+      lua_newtable(L);
+      int n = 0;
+      for (int i = 0; i < 7; ++i) {
+        if (!entry[i]) continue;
+        lua_newtable(L);
+        lua_pushnumber(L, entry[i]), lua_setfield(L, -2, "entry");
+        lua_pushnumber(L, count[i]), lua_setfield(L, -2, "count");
+        lua_pushnumber(L, i), lua_setfield(L, -2, "slot");
+        lua_rawseti(L, -2, ++n);
+      }
+      lua_setfield(L, -2, side ? "their_items" : "our_items");
+    }
     return 1;
   }
   static int l_trade_last(lua_State* L) {

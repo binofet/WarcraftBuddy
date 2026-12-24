@@ -366,6 +366,9 @@ class Character : public ActionSink {
   int trade_stage_ = 0, trade_last_ = 0, trade_slots_ = 0;
   bool trade_they_ = false, trade_we_ = false;
   uint64_t trade_put_[6] = {};
+  // What each side has put in the open trade window, as the server last showed it
+  // (SMSG_TRADE_STATUS_EXTENDED): [0] ours, [1] theirs.
+  struct TradeSide { uint32_t gold = 0; uint32_t entry[7] = {}; uint32_t count[7] = {}; } trade_side_[2];
   std::string rez_name_;
   uint64_t unhandled_packets_ = 0;
   size_t book_peak_ = 0;          // Most spells known this login; see the empty-book check.
