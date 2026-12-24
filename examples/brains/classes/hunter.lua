@@ -142,7 +142,7 @@ local function ammo(c)
     memory.ammo_told = o.tick
     local need = wanted(gun, o.level)
     wb.log(string.format("hunter: no ammunition left for the ranged weapon: needs %s%s", gun and "bullets" or "arrows",
-                         need and string.format(", item %d", need) or ""))
+                         need and string.format(", item %d or any that fit", need) or ""))
     return false
   end
   memory.ammo_at = o.tick
