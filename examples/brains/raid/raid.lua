@@ -646,15 +646,23 @@ local function hold(obs, foes, holds, tanks)
     if not tank.raid(obs, boss, spare, stop.from ~= nil or stop.before ~= nil) then combat.fight(obs, boss) end
     return true
   end
+  -- A big one before any small one; and while one is up, no small one is gone
+  -- after far from where we stand: our first tank left a Hatcher for whelps
+  -- ahead, one after the other, 70 yards on, and the healers died behind (23:19).
+  local big = false
+  for _, u in ipairs(foes) do big = big or not small_one(u.entry) end
+  local post = leading and memory.anchor or memory.orders and memory.orders.anchor or obs
+  local function strays(u) return big and small_one(u.entry) and u.distance > 6 and field.gap(u, post) > 18 end
+  local function worth(u) return (small_one(u.entry) and 0 or 2) + (u.target ~= obs.guid and 1 or 0) end
   for guid, name in pairs(holds or {}) do
     if name == me then
       local u = find(foes, guid)
-      if u and (not mine or u.target ~= obs.guid and mine.target == obs.guid) then mine = u end
+      if u and not strays(u) and (not mine or worth(u) > worth(mine)) then mine = u end
     end
   end
   if not mine then
     for _, u in ipairs(foes) do
-      if not tanks[u.target] and (not mine or u.distance < mine.distance) then mine = u end
+      if not tanks[u.target] and not strays(u) and (not mine or u.distance < mine.distance) then mine = u end
     end
   end
   mine = mine or find(foes, memory.orders and memory.orders.target) or foes[1]

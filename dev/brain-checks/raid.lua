@@ -1472,6 +1472,25 @@ do
   expect(not rains(3, "Malsyn", "Volley", true), "but not with a Hatcher among them")
 end
 
+-- A tank with a Hatcher at it does not leave it for a loose whelp far ahead, though both are its.
+do
+  follower("Vendan", 1, { "Defensive Stance", "Devastate", "Taunt" })
+  memory.instance = "bwl"
+  members = { { guid = "g1", name = "Maldan" }, { guid = "0000000000000001", name = "Vendan" } }
+  local went
+  did = {}
+  for tick = 1, 12 do
+    memory.now = tick / 4
+    on_message("maldan", "rs fight 469 -7653 -1000 440 hatcher -7653 -1000 440 -7653 -1000 440 g1 vendan=whelp,vendan=hatcher")
+    local h, w = foe(4, "0000000000000001", 90000, 12468), foe(30, "g1", 2400, 14022)
+    h.guid, h.x, h.y, h.z = "hatcher", -7650, -1000, 440
+    w.guid, w.x, w.y, w.z = "whelp", -7672, -1021, 440
+    decide(look(tick, 1, { map = 469, in_combat = true, x = -7653, y = -1003, z = 440, units = { h, w } }))
+  end
+  for _, d in ipairs(did) do if d[1] == "hatcher" or d[1] == "whelp" then went = d[1] end end
+  expect(went == "hatcher", "a tank stays with the Hatcher", went)
+end
+
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.
 do
   follower("Hoxsyn", 4, { "Sinister Strike", "Disarm Trap", "Stealth" })
