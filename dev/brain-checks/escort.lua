@@ -325,4 +325,18 @@ do
   expect(not off, "the best mana potion for every level is the vendor list's", off)
 end
 
+-- A trade with no potion order behind it (water, gold) is camp.hand's, the same tick.
+do
+  local camp, artisan, was = include("camp"), include("artisan"), memory
+  local real, reached, answered = camp.hand, 0, nil
+  camp.hand = function() reached = reached + 1 return true end
+  wb.trade = function() return { with = LEAD, stage = "asked" } end
+  memory = { leader = "stonehoof" }
+  local o = obs(2000, {}, party)
+  decide(o)
+  answered = artisan.hand(o)
+  expect(reached == 1 and answered == false, "a plain trade reaches camp.hand in the same tick", reached .. " " .. tostring(answered))
+  camp.hand, wb.trade, memory = real, nil, was
+end
+
 if bad > 0 then error("failed: " .. bad) end

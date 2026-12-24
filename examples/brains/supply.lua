@@ -6,13 +6,19 @@
 --
 -- The customer:
 --   supply.want(obs, { mana = 10, heal = 5, keep = 500 })   -- orders when under half of that, leaving `keep`
---                                 -- copper (repairs, a lesson) in the purse; never uses the tick
+--                                 -- copper (repairs, a lesson) in the purse; never uses the tick.
+--                                 -- meet = { map =, x =, y =, z = }: a place it stays at, to be sold to by hand
+--   supply.waiting(obs)           -- true while an artisan is on the way to that place (15 minutes at most)
 --   supply.collect(obs)           -- true while it walks to a mailbox and takes a parcel that is due
 --   supply.ours(mail)             -- for a policy with a post round of its own: the order a mail with a
 --   supply.taken(obs, mail)       --   charge answers, or nil; and, once taken, that it was
+--   supply.hand(obs)              -- every tick, BEFORE any other answer to a trade (camp.hand, water.hand):
+--                                 -- true while a sale by hand of ours is under way, false for any other trade
 --
 -- The artisan (artisan.lua calls these):
 --   supply.shop(obs, s)           -- keeps the price list up to date
+--   supply.meet(obs, s)           -- true while it walks up to a customer in view and asks for a trade
+--   supply.hand(obs, s)           -- as for the customer
 --   supply.deliver(obs, s, go)    -- true while on the way to, or at, a mailbox with parcels or payments
 --
 -- The price list is a notice others can read (wb.keep_shared); the order and
@@ -28,6 +34,8 @@ local ANSWER = 120                  -- seconds to wait for a yes or a no
 local FRESH = 900                   -- seconds: an older price list is of one who is not at work
 local SHARE = 0.2                   -- of the purse, at most, for one order
 local READS = 100                   -- small files read a call: 1753 characters have one, and a resident calls every ten seconds
+local MEETING = 900                 -- seconds a customer waits at the place it named, and an artisan tries for it
+local FEW = 5                       -- the least of a potion sold at once
 local LEAST = 100                   -- copper: a purse under this orders nothing
 local POSTAGE = 30                  -- copper the server takes for each thing sent
 local MAILBOX = 19                  -- a game object's type
@@ -189,6 +197,15 @@ function M.stock(obs, kind)
   return n
 end
 
+local function place_text(p) return p and string.format(" %d %.1f %.1f %.1f", p.map, p.x, p.y, p.z) or "" end
+function M.waiting(obs)
+  for _, o in ipairs(store().orders) do
+    local age = obs.time - o.at
+    if o.meet and (o.stage == "asked" or o.stage == "agreed") and age >= 0 and age < MEETING then return true end
+  end
+  return false
+end
+
 function M.want(obs, wants)
   local s = store()
   s.now = obs.time
@@ -218,9 +235,9 @@ function M.want(obs, wants)
       if g then
         local n = math.min(want - M.stock(obs, kind), g.stock, math.floor(most / g.price))
         n = math.max(n, g.lot)
-        s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked" }
+        s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked", meet = wants.meet and true or nil }
         keep(s)
-        wb.tell(string.lower(g.seller), string.format("supply:order %d %d %d", g.entry, n, g.price))
+        wb.tell(string.lower(g.seller), string.format("supply:order %d %d %d %s%s", g.entry, n, g.price, obs.guid or "", place_text(wants.meet)))
         wb.log(string.format("supply: ordered %d %s of %s at %dc each", n, name_of(g.entry), g.seller, g.price))
         return
       end
@@ -319,13 +336,32 @@ local function promised(s, entry)
 end
 
 -- Whole stacks that make up a count: the post takes stacks as they lie.
-local function stacks(obs, entry, count)
+local function stacks(obs, entry, count, most)
   local list = {}
   for _, i in ipairs(holdings(obs)) do if i.entry == entry and not i.worn then list[#list + 1] = i end end
   table.sort(list, function(a, b) return a.count > b.count end)
   local guids, n = {}, 0
   for _, i in ipairs(list) do
-    if n + i.count <= count and #guids < 12 then guids[#guids + 1], n = i.guid, n + i.count end
+    if n + i.count <= count and #guids < (most or 12) then guids[#guids + 1], n = i.guid, n + i.count end
+  end
+  return guids, n
+end
+
+-- The same, with a stack cut to make the count exact: nil while the cut is awaited.
+local function exact(obs, s, entry, count, most)
+  local guids, n = stacks(obs, entry, count, most)
+  local cut = s.cut
+  if cut and (cut.entry ~= entry or cut.count ~= count) then cut = nil end
+  if n == count or not wb.split or (obs.free_slots or 0) < 1 or #guids >= (most or 12) or cut and cut.tries >= 3 then return guids, n end
+  if cut and obs.time >= cut.at and obs.time - cut.at < 2 then return nil end
+  local used = {}
+  for _, g in ipairs(guids) do used[g] = true end
+  for _, i in ipairs(holdings(obs)) do
+    if i.entry == entry and not i.worn and not used[i.guid] and i.count > count - n then
+      s.cut = { entry = entry, count = count, at = obs.time, tries = (cut and cut.tries or 0) + 1 }
+      wb.split(i.guid, count - n)
+      return nil
+    end
   end
   return guids, n
 end
@@ -343,6 +379,7 @@ function M.shop(obs, a)
       if price then
         local lot = nil
         for _, i in ipairs(holdings(obs)) do if i.entry == r.makes and (not lot or i.count < lot) then lot = i.count end end
+        if lot and wb.split then lot = math.min(lot, FEW, free) end     -- a stack can be cut
         if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, price = price, stock = free, lot = lot } end
       end
     end
@@ -356,7 +393,7 @@ function M.shop(obs, a)
 end
 
 -- An order heard: yes with a count and a price, or no.
-local function take_order(s, peer, entry, count, most)
+local function take_order(s, peer, entry, count, most, guid, place)
   local function no(why) wb.tell(peer, "supply:no " .. entry) wb.log(string.format("supply: %s asked for %d %s: no, %s", peer, count, name_of(entry), why)) end
   for _, j in ipairs(s.jobs) do if j.to == peer and j.entry == entry then return no("one of theirs is open") end end
   local good
@@ -365,11 +402,19 @@ local function take_order(s, peer, entry, count, most)
   if not good then return no("none in stock") end
   if n < good.lot then return no("fewer than a stack") end
   if good.price > most then return no("the price has risen") end
-  s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s) }
+  s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
   good.stock, s.listed = good.stock - n, nil
   keep(s)
   wb.tell(peer, string.format("supply:yes %d %d %s", entry, n, s.me or ""))
   wb.log(string.format("supply: order from %s: %d %s at %dc each", peer, n, name_of(entry), good.price))
+end
+
+-- After the count and the price: the customer's guid, and the place it stays at.
+local function who_where(rest)
+  local guid, more = string.match(rest, "^%d+ %d+ %d+ (%x+) ?(.*)$")
+  local map, x, y, z = string.match(more or "", "^(%d+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
+  if not (tonumber(x) and tonumber(y) and tonumber(z)) then return guid end
+  return guid, { map = tonumber(map), x = tonumber(x), y = tonumber(y), z = tonumber(z) }
 end
 
 function M.heard(peer, text)
@@ -377,11 +422,11 @@ function M.heard(peer, text)
   if not word then return false end
   peer = string.lower(peer)
   local s = store()
-  local a, b, c = string.match(rest, "^(%d+) ?(%d*) ?(%x*)$")
+  local a, b, c = string.match(rest, "^(%d+) ?(%d*) ?(%x*)")
   local entry, count, price = tonumber(a), tonumber(b), tonumber(c)
   if not entry then return true end
   if word == "order" then
-    if s.selling and count and price and count > 0 then take_order(s, peer, entry, count, price) else wb.tell(peer, "supply:no " .. entry) end
+    if s.selling and count and price and count > 0 then take_order(s, peer, entry, count, price, who_where(rest)) else wb.tell(peer, "supply:no " .. entry) end
     return true
   end
   if word == "got" then
@@ -419,6 +464,168 @@ local function parcel_of(s, m)
   for i, p in ipairs(s.sent) do
     if m.subject == p.subject and (entry == nil and m.money == p.cod or entry == p.entry and n == p.count and (m.money or 0) == 0) then return i end
   end
+end
+
+-- ---------------------------------------------------------------- by hand, when the two are near
+
+local NEAR, REACH = 60, 6           -- yards: how far off a customer is walked up to; and near enough to trade
+local AFOOT = 3000                  -- yards: a customer who named a place farther off is served by post
+local TRIES = 3                     -- trades that came to nothing before the order goes by post
+local PATIENCE = 40                 -- seconds a trade, or the walk to it, may take
+
+local function job_of(s, guid)
+  for _, j in ipairs(s.jobs) do if j.guid and j.guid == guid then return j end end
+end
+local function order_of(s, guid)
+  for _, o in ipairs(s.orders) do if o.from and o.from == guid and o.stage == "agreed" then return o end end
+end
+local function missed(s, j, why)
+  j.missed = (j.missed or 0) + 1
+  if j.missed >= TRIES then j.post = true end
+  s.met = nil
+  keep(s)
+  wb.log(string.format("supply: no trade with %s: %s%s", j.to, why, j.post and "; by post then" or ""))
+end
+
+-- Up to a customer in view, and ask; or to the place it said it stays at.
+function M.meet(obs, a, go)
+  local s = store()
+  s.now = obs.time
+  if obs.in_combat or obs.dead or obs.ghost or s.pending or not wb.trade_ask or wb.trade() then return false end
+  for _, u in ipairs(obs.units or {}) do
+    local j = u.is_player and not u.dead and u.hostile == false and u.distance <= NEAR and job_of(s, u.guid)
+    if j and not j.post and not (j.wait and obs.time < j.wait and j.wait - obs.time < HOUR) then
+      if not s.met or s.met.guid ~= u.guid then s.met = { guid = u.guid, at = obs.time } end
+      a.doing = "to a customer"
+      if obs.time - s.met.at > PATIENCE then j.wait = obs.time + 60 missed(s, j, "not reached") return false end
+      if wb.mounted and wb.mounted() then wb.dismount() return true end
+      if u.distance > REACH then
+        if not obs.moving then wb.approach(u.guid, 4) end
+        return true
+      end
+      if obs.moving then wb.stop() return true end
+      if not (s.asked_at and obs.time >= s.asked_at and obs.time - s.asked_at < 5) then
+        if not exact(obs, s, j.entry, j.count, 6) then return true end
+        s.asked_at = obs.time
+        wb.trade_ask(u.guid)
+      end
+      return true
+    end
+  end
+  s.met = nil
+  for _, j in ipairs(s.jobs) do
+    local p = j.place
+    if p and not j.post then
+      local age = obs.time - j.at
+      local dx, dy = p.x - obs.x, p.y - obs.y
+      if age < 0 or age > MEETING or p.map ~= obs.map or dx * dx + dy * dy > AFOOT * AFOOT then
+        j.post = true keep(s)
+        wb.log(string.format("supply: no meeting with %s; by post then", j.to))
+      else
+        a.doing = "to meet a customer"
+        if not j.going then j.going = true wb.log(string.format("supply: off to meet %s, %.0f yd", j.to, math.sqrt(dx * dx + dy * dy))) end
+        if go(obs, p, 5) == "stuck" then j.stuck = (j.stuck or 0) + 1 if j.stuck > 5 then j.post = true keep(s) end end
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- What the other side's window holds of a thing; nil when anything else lies there.
+local function shown(items, entry)
+  local n = 0
+  for _, i in ipairs(items or {}) do
+    if i.entry ~= entry then return nil end
+    n = n + i.count
+  end
+  return n
+end
+
+-- A trade of ours, answered every tick. Each side accepts only what it sees:
+-- the artisan the whole price, the customer the thing it ordered.
+function M.hand(obs, a)
+  if not wb.trade then return false end
+  local s = store()
+  s.now = obs.time
+  local t = wb.trade()
+  local h = s.hand
+  if not t then
+    if not h then return false end
+    s.hand, s.met = nil, nil
+    -- The server's word decides; after a no of ours, or before a price was settled, an older word is not read.
+    local done = not h.why and h.due and wb.trade_last and wb.trade_last() == "complete"
+    if h.job then
+      local j = h.job
+      if not done then j.wait = obs.time + 15 missed(s, j, h.why or wb.trade_last and tostring(wb.trade_last()) or "ended") return false end
+      a.made[j.entry] = math.max((a.made[j.entry] or 0) - h.count, 0)
+      a.stat.delivered, a.stat.earned, a.dirty = (a.stat.delivered or 0) + h.count, (a.stat.earned or 0) + h.due, true
+      wb.log(string.format("supply: sold %d %s to %s by hand for %dc, %.0f minutes after the order", h.count, name_of(j.entry), j.to, h.due, (obs.time - j.at) / 60))
+      for i, x in ipairs(s.jobs) do if x == j then table.remove(s.jobs, i) break end end
+      s.listed = nil
+    elseif done then
+      local o = h.order
+      wb.log(string.format("supply: got %d %s from %s by hand for %dc, %.0f minutes after the order", h.count, name_of(o.entry), o.seller, h.due, (obs.time - o.at) / 60))
+      for i, x in ipairs(s.orders) do if x == o then table.remove(s.orders, i) break end end
+    end
+    keep(s)
+    return false
+  end
+  if not h or h.with ~= t.with then
+    local job, order = a and job_of(s, t.with), order_of(s, t.with)
+    if t.stage == "asked" then job = nil else order = nil end      -- the artisan asks, the customer is asked
+    if h then s.hand = nil end
+    if not job and not order then return false end
+    h = { with = t.with, at = obs.time, job = job, order = order }
+    s.hand = h
+  end
+  local function no(why)
+    h.why = why
+    wb.trade_cancel()
+    return false
+  end
+  if obs.in_combat then return no("in a fight") end
+  if obs.dead or obs.ghost then return no("dead") end
+  if obs.time < h.at or obs.time - h.at > PATIENCE then return no("open too long") end
+  if obs.moving then wb.stop() end
+  if t.stage == "asked" then wb.trade_agree() return true end
+  if t.stage ~= "open" then return true end
+  if not t.their_gold then return no("the client does not show the other side") end
+  local function accept()
+    if not t.we_accepted and not (h.said and obs.time - h.said < 2) then h.said = obs.time wb.trade_accept() end
+    return true
+  end
+  if h.job then
+    if not h.guids then
+      h.guids, h.count = stacks(obs, h.job.entry, h.job.count, 6)
+      h.put, h.due = 0, h.count * h.job.price
+      if h.count < 1 then return no("no whole stack") end
+    end
+    if h.put < #h.guids then
+      if not wb.trade_put(h.guids[h.put + 1]) then return no("a stack would not go in") end
+      h.put = h.put + 1
+      return true
+    end
+    if shown(t.our_items, h.job.entry) == h.count and t.their_gold == h.due then return accept() end
+    if t.their_gold > h.due or t.they_accepted and t.their_gold ~= h.due then return no("not the price: " .. t.their_gold .. "c for " .. h.due) end
+    return true
+  end
+  local o, n = h.order, shown(t.their_items, h.order.entry)
+  if not n or n > o.count then return no("not what was ordered") end
+  if n == 0 then return true end
+  if n ~= h.count then h.count, h.since = n, obs.time return true end   -- still being put in
+  if obs.time - h.since < 1.5 then return true end
+  if n ~= o.count then return no(string.format("%d where %d were ordered", n, o.count)) end
+  h.due = n * o.price
+  if h.due > (obs.money or 0) then return no("too dear for the purse") end
+  if t.our_gold ~= h.due then
+    if h.paid ~= h.due then
+      if wb.trade_gold(h.due) == false then return no("the money would not go in") end
+      h.paid = h.due
+    end
+    return true
+  end
+  return accept()
 end
 
 -- Parcels out, payments in. `go(obs, place, within)` walks.
@@ -489,7 +696,8 @@ function M.deliver(obs, a, go)
   end
   local j = s.jobs[1]
   if j then
-    local guids, n = stacks(obs, j.entry, j.count)
+    local guids, n = exact(obs, s, j.entry, j.count)
+    if not guids then return true end
     if n < 1 then
       wb.tell(j.to, "supply:no " .. j.entry)
       wb.log(string.format("supply: no whole stack of %s for %s any more", name_of(j.entry), j.to))
