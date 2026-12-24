@@ -201,8 +201,13 @@ local function stranded(obs)
   local best, far
   for k, inst in pairs(data.instances) do
     local lv = inst.levels
-    if k ~= party.instance and inst.outside and inst.outside.map == obs.map and type(lv) == "table" and obs.level >= lv[1] and obs.level <= lv[2] then
-      local d = field.gap(obs, inst.outside.door)
+    -- The one we stand inside counts first (dgh, 2026-12-23 21:40: restarted
+    -- inside Shadowfang Keep with Wailing Caverns kept, "no instance for
+    -- level 26 on this map", off to the inn).
+    local inside = inst.map == obs.map
+    if k ~= party.instance and inst.outside and (inside or inst.outside.map == obs.map) and type(lv) == "table" and
+       obs.level >= lv[1] and obs.level <= lv[2] then
+      local d = inside and 0 or field.gap(obs, inst.outside.door)
       if not far or d < far then best, far = k, d end
     end
   end
