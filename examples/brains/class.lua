@@ -173,7 +173,20 @@ local function went_blind(on)
     memory.avoided[on] = times
     memory.avoid[on] = obs.tick + 120 * 2 ^ times
     memory.blind = nil
+    memory.sight_lost = { guid = on, x = obs.x, y = obs.y }
   end
+end
+
+-- An enemy given up on for sight that a policy still has us fight (warsong's
+-- flag thief): nothing pressed at it until we have walked 5 yards from where
+-- it was last refused, or the map says it is in sight. Each refusal starts the
+-- 5 yards again (wsg at 60, 24 Dec: a warlock stood twelve minutes casting at a
+-- carrier behind a wall, 439 refusals for sight).
+local function unseen(unit)
+  local u = memory.sight_lost
+  if not u or u.guid ~= unit.guid then return false end
+  if not M.avoided(obs, unit.guid) then memory.sight_lost = nil return false end
+  return (obs.x - u.x) ^ 2 + (obs.y - u.y) ^ 2 < 25 and c.sees(unit) ~= true
 end
 
 local function settle()
@@ -250,7 +263,10 @@ local function settle()
         memory.avoid = memory.avoid or {}
         memory.avoid[on] = obs.tick + 2400
       end
-      if last.reason == 47 and on then went_blind(on) end
+      if last.reason == 47 and on then
+        local u = memory.sight_lost
+        if u and u.guid == on then u.x, u.y = obs.x, obs.y else went_blind(on) end
+      end
       -- A refusal costs no global cooldown, but the one from the press before
       -- it still runs: back to that, not to none (wsg, 22 Dec: a priest
       -- refused "not ready" pressed every spell it had into the same global
@@ -550,6 +566,7 @@ function c.cast(name, target, opts)
   -- No line of sight to this unit in the last three seconds, and we have not
   -- moved since: nothing else at it either (47: heals went at the same
   -- teammate behind a pillar one spell after another, a global cooldown apart).
+  if unit and unit.hostile ~= false and unseen(unit) then return false end
   local blind = memory.blind
   if unit and blind and blind.guid == unit.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 12 and
      blind.x and (obs.x - blind.x) ^ 2 + (obs.y - blind.y) ^ 2 < 9 then return false end
@@ -1026,7 +1043,7 @@ function M.fight(o, e)
   local reach = 4
   if ranged then reach = math.max((cls.nuke and c.range(cls.nuke) or 30) - 4, 8) end
   local blind = memory.blind
-  if blind and blind.guid == e.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 24 then
+  if blind and blind.guid == e.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 24 or unseen(e) then
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
