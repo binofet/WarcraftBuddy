@@ -697,7 +697,10 @@ end
 -- x, y, radius.
 local CAPITALS = {
   alliance = { { 0, -8900, 560, 900 }, { 0, -4900, -950, 700 }, { 1, 9900, 2350, 900 }, { 530, -3950, -11650, 900 } },
-  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
+  -- Brill too: its trainers came to Alliance residents from the reference
+  -- (Gildan, 40, killed in Brill walking to Austil de Mon; Calsyn, 39, set
+  -- out for Marion Call; 24 Dec).
+  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 0, 2260, 290, 250 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
 }
 function M.enemy_town(side, map, x, y)
   for _, c in ipairs(CAPITALS[side == "alliance" and "horde" or "alliance"]) do
