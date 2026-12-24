@@ -604,8 +604,26 @@ local function recover(obs)
   local gap = field.gap(obs, aim)
   if not died.best or gap < died.best - 2 or obs.tick < (died.best_at or 0) then died.best, died.best_at = gap, obs.tick end
   if obs.tick - died.best_at > 720 then
+    -- A body in the instance, or at its door: the way there ends short (the
+    -- ground maps miss a stair or a portal), and the spirit healer costs ten
+    -- minutes of sickness and a walk from the graveyard that fails the same
+    -- way. We wait where we are to be placed, and say so once (Thrall,
+    -- 2026-12-24: dgh BFD 06:53, dga Gnomeregan 07:53, four ghosts each,
+    -- 99 and 31 yards short). Half an hour with nobody to place us: the
+    -- spirit healer after all. One alone (the warrior above Blackrock
+    -- Mountain's portal, 22:55) has nobody to place it: as before.
+    local inside = #obs.party > 0 and (died.map == here.map or died.inside or field.gap(aim, here.outside.door) < 150)
+    if inside and obs.tick - died.best_at <= 720 + 7200 then
+      if died.placing ~= died.best_at then
+        died.placing = died.best_at
+        say(obs, string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door); waiting here to be placed",
+                               gap, field.gap(obs, here.outside.door)))
+      end
+      if obs.moving then wb.stop() end
+      return
+    end
     died.healer = obs.tick
-    say(obs, string.format("no nearer the body in three minutes (%.0f yards): to the spirit healer", gap))
+    say(obs, string.format("no nearer the body in %s (%.0f yards): to the spirit healer", inside and "half an hour, nobody placed us" or "three minutes", gap))
     return
   end
   -- A body inside is shown to us as lying at the door, sometimes on the ground

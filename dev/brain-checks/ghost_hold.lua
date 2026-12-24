@@ -67,10 +67,26 @@ local function start()
   on_input("instance bfd")
   wb.move_to = function() return false, "no path: test" end
 end
--- 1. Three minutes walking without getting nearer: the spirit healer (as before).
+-- 1. Three minutes walking without getting nearer to a body at the door of
+--    our instance: waiting there to be placed, said once, not the spirit
+--    healer (dgh BFD 06:53, dga Gnomeregan 07:53); half an hour of it with
+--    nobody placing us: the spirit healer after all.
 start()
-for t = 1, 740 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
-expect(has("no nearer the body in three minutes"), "three minutes with no nearer: the spirit healer", table.concat(said, " | "))
+for t = 1, 1400 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
+local n_said = 0
+for _, s in ipairs(said) do if string.find(s, "waiting here to be placed", 1, true) then n_said = n_said + 1 end end
+expect(n_said == 1 and not has("to the spirit healer") and memory.died.healer == nil, "three minutes no nearer a body at our door: waiting to be placed, said once",
+       n_said .. " | " .. table.concat(said, " | "))
+for t = 1401, 8000 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
+expect(has("no nearer the body in half an hour, nobody placed us"), "half an hour and nobody placed us: the spirit healer", table.concat(said, " | "))
+-- 1b. A body out in the world, far from the door: the spirit healer after three minutes, as before.
+start()
+for t = 1, 740 do
+  local m = ghost(50000 + t)
+  m.corpse = { same_map = true, x = 3600, y = 649, z = -27, distance = 656 }
+  memory.now = m.time decide(m)
+end
+expect(has("no nearer the body in three minutes"), "a body out in the world: the spirit healer after three minutes, as before", table.concat(said, " | "))
 -- 2. Ten seconds, then held three minutes and more: on "go", not the spirit healer.
 start()
 for t = 1, 40 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
