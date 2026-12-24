@@ -339,4 +339,23 @@ do
   camp.hand, wb.trade, memory = real, nil, was
 end
 
+-- Food that came out of the mail is not eaten; other food is.
+do
+  local camp, list = include("camp"), include("mailed").LIST
+  local was, items, spell, use, name, item = memory, wb.items, wb.spell, wb.use_item, wb.name, wb.item
+  local eaten
+  wb.name, wb.use_item = "Brewer", function(g) eaten = g end
+  wb.spell = function() return { name = "Food", auras = { 84 }, effects = {}, points = {} } end
+  wb.items = function() return { { guid = "mail", entry = 414, count = 2, use_spell = 434 } } end
+  wb.item = function() return { class = 0, subclass = 5 } end
+  list.brewer, memory = { [414] = 2 }, {}
+  local function hungry(t) local o = obs(t, {}, {}) o.health, o.max_health, o.in_combat, o.moving = 10, 100, false, false return o end
+  camp.consume(hungry(3000))
+  expect(eaten == nil, "food out of the mail is left alone", eaten)
+  list.brewer, memory = nil, {}
+  camp.consume(hungry(3100))
+  expect(eaten == "mail", "any other food is eaten", eaten)
+  memory, wb.items, wb.spell, wb.use_item, wb.name, wb.item = was, items, spell, use, name, item
+end
+
 if bad > 0 then error("failed: " .. bad) end

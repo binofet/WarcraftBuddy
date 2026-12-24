@@ -15,20 +15,11 @@
 local M = {}
 
 local travel = include("world/travel")
+local mailed_list = include("mailed")
 
 M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party
--- FOR NOW: gold and things kept in these four's own mailboxes, which a fault in
--- supply.lua took out on 24 Dec (#444). Not theirs to spend, use up, sell or
--- throw away until their owner says whether it goes back; then this table goes.
--- [item] = count, by character in lower case.
-M.MAILED = {
-  arlen = { copper = 1212800, [785] = 20, [3820] = 20, [3371] = 20, [2453] = 20 },   -- Mageroyal, Stranglekelp, Empty Vial, Bruiseweed
-  mira = { copper = 1168500, [414] = 2, [814] = 2, [1529] = 1, [2287] = 1, [2723] = 1, [2776] = 2, [4340] = 1, [4470] = 1, [4982] = 1,
-           [6530] = 2, [7847] = 5, [7848] = 5, [11137] = 1 },
-  rook = { copper = 1165700, [5199] = 1 },
-  nixwick = { copper = 375500 },
-}
-local function mailed() return type(wb.name) == "string" and M.MAILED[string.lower(wb.name)] or nil end
+M.MAILED = mailed_list.LIST  -- held back for now, see mailed.lua
+local mailed = mailed_list.ours
 -- What the purse must keep; a tool may take it below the floor, never into the mailed gold.
 function M.floor(tool)
   local m = mailed()

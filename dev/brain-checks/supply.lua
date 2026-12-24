@@ -1,12 +1,14 @@
 -- Potions by order (supply.lua), both sides against each other: the price list,
 -- an order, the parcel with its charge, the payment; and what is refused.
+local inc = {}
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/" .. n .. ".lua"))() end return inc[n] end
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 local none = function() end
 local NAMES = { [3385] = "Lesser Mana Potion", [785] = "Mageroyal", [3820] = "Stranglekelp", [3371] = "Empty Vial" }
 local COST = { [3385] = { 30, 0 }, [785] = { 20, 0 }, [3820] = { 100, 0 }, [3371] = { 1, 4 } }
 local clock, post, shared, kept, wires = 1000, {}, {}, {}, {}
-local people = {}
+local people, boards, reads = {}, {}, 0
 
 -- Two characters, each with its own memory, bags and mailbox at its feet.
 local function person(name, race, bag, money)
@@ -19,7 +21,10 @@ local function person(name, race, bag, money)
     sellers = function(i) return i == 3371 and { {} } or {} end,
     recipes = function() return name == "Brewer" and { { spell = 3173, makes = 3385, reagents = { { item = 785, count = 1 }, { item = 3820, count = 1 }, { item = 3371, count = 1 } } } } or {} end,
     kept = function() return kept[name] or {} end, keep = function(k) kept[name] = k end,
-    kept_list = function() return { "nobody", "brewer", "buyer" } end,
+    post = function(b, t) boards[b] = boards[b] or {} boards[b][string.lower(name)] = t return true end,
+    posters = function(b) local l = {} for n in pairs(boards[b] or {}) do l[#l + 1] = n end return l end,
+    posted = function(b, n) reads = reads + 1 return (boards[b] or {})[n] or {} end,
+    kept_list = function() error("no reading of everybody's files") end,
     kept_shared = function(n) return shared[string.lower(n or name)] or {} end, keep_shared = function(k) shared[string.lower(name)] = k end,
     tell = function(to, text) wires[#wires + 1] = { from = string.lower(name), to = to, text = text } return true end,
     object_spawns = function() return {} end, mail_waiting = function() return #p.inbox > 0 end,
@@ -75,7 +80,7 @@ local function buy() as(buyer, function(s) s.want(obs(buyer), { mana = 10, heal 
 local function run(seconds) for _ = 1, seconds do clock = clock + 1 sell() buy() talk() end end
 
 sell()
-local good = shared.brewer.shop.goods[1]
+local good = boards.sellers.brewer.goods[1]
 expect(good and good.price == 150 and good.stock == 19 and good.lot == 4, "the price list: cost, a seventh and postage", good and good.price)
 run(20)
 expect(#post == 1 and post[1].to == "Buyer" and post[1].mail.cod == 1500, "ten ordered, posted with 15 silver to pay", post[1] and post[1].mail.cod)
@@ -141,10 +146,10 @@ local poor = person("Poor", 1, {}, 500)
 for _ = 1, 10 do clock = clock + 1 sell() as(poor, function(s) s.want(obs(poor), { mana = 10 }) end) end
 expect(#wires == 0, "nor one that a fifth of the purse does not bear", #wires)
 
--- Among 1753 characters, asked only every ten seconds (a resident): ordered within five minutes.
+-- Asked only every ten seconds (a resident).
 do
   local far = person("Far", 1, {}, 50000)
-  far.wb.kept_list = function() local l = {} for i = 1, 1752 do l[i] = "somebody" .. i end l[1753] = "brewer" return l end
+  reads = 0
   local asked
   for i = 1, 30 do
     clock = clock + 10
@@ -152,7 +157,13 @@ do
     as(far, function(s) s.want(obs(far), { mana = 10 }) end)
     if #wires > 0 then asked = asked or i end
   end
-  expect(asked, "one seller among 1753, asked every ten seconds: found", asked)
+  expect(asked and asked <= 2, "the seller on the board: found at once", asked)
+  expect(reads <= 6, "and only the board's entries read, once a minute", reads)
+  local posters = far.wb.posters
+  far.wb.posters, far.memory, kept.Far, wires = false, {}, nil, {}
+  for _ = 1, 5 do clock = clock + 61 as(far, function(s) s.want(obs(far), { mana = 10 }) end) end
+  expect(#wires == 0, "a client without the board finds nobody", #wires)
+  far.wb.posters = posters
   wires = {}
 end
 
@@ -291,5 +302,22 @@ end
 beside(30, true)
 expect(cuts == 1 and potions(buyer) == 10 and potions(seller) == 10 and buyer.money == 10500, "a stack is cut to what was ordered", cuts .. " " .. potions(buyer))
 seller.wb.split = nil
+
+-- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
+do
+  local list = include("mailed").LIST
+  local m = person("Brewer", 1, { stack("q", 12) }, 1000)
+  local w = { made = { [3385] = 12 }, stat = {} }
+  local function shop() clock = clock + 61 as(m, function(s) s.shop(obs(m), w) end) return boards.sellers.brewer end
+  list.brewer = { [3385] = 8 }
+  local shown = shop()
+  expect(shown and shown.goods[1].stock == 4, "potions held back are not for sale, the rest is", shown and shown.goods[1].stock)
+  list.brewer[3385] = 12
+  expect(shop() == nil, "nothing left to sell: off the board", boards.sellers.brewer)
+  list.brewer = nil
+  expect(shop() ~= nil, "back on it with stock", nil)
+  as(m, function(s) s.close() end)
+  expect(boards.sellers.brewer == nil, "and off it when it stops", nil)
+end
 
 if bad > 0 then error(bad .. " wrong") end
