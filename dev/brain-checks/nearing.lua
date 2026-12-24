@@ -200,6 +200,29 @@ for _, p in ipairs(memory.seek and memory.seek.points or {}) do
 end
 expect(memory.seek and places > 0 and not exitp, "seeking: no place within 15 yards of the exit", places .. " places, by the exit: " .. tostring(exitp) .. " | " .. table.concat(said, " | "))
 
+-- 3d2. Four known places all in one spot (dga Gnomeregan 14:56: "seeking
+--      Viscous Fallout: 4 places", all within nine yards of the leader,
+--      given up in seven seconds): rings at 35 and 70 yards are sought too.
+OLD = nil
+base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -252, y = 2123, z = 81 }, { x = -253, y = 2124, z = 81 },
+                                                                      { x = -251, y = 2122, z = 81 }, { x = -252, y = 2125, z = 81 } } or {} end })
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+memory.stop, memory.phase, memory.await = 1, "walk", 80
+memory.on_map, memory.arrived = 33, 0
+for tick = 1, 40 do
+  local o = obs_of(41000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local gave = false
+for _, l in ipairs(said) do if string.find(l, "at any of its places, going on", 1, true) then gave = true end end
+expect(memory.seek and #memory.seek.points >= 10 and not gave and memory.stop == 1, "four places in one spot: rings sought, not given up in ten seconds",
+       tostring(memory.seek and #memory.seek.points) .. " | " .. table.concat(said, " | "))
+
 -- 3e. Input "trace": each order said with its caller, for a minute only.
 OLD = nil
 base("Ragdan")
