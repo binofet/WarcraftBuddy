@@ -279,7 +279,9 @@ end
 
 -- A boss watches one of us (data.watched): whoever angers him meanwhile is
 -- charged. No blow, no new spell, no healing until he looks away; not for his
--- tank. (A cast already begun ends: nothing in wb calls one off.)
+-- tank. A cast under way is called off: any threat of ours while he looks is
+-- enough, and six of eight watched were killed (24 Dec 09:44). What our curses
+-- and burns still do to him cannot be taken back.
 local function watched(obs)
   local seen
   for _, a in ipairs(wb.auras(obs.guid) or {}) do seen = seen or data.watched[a.spell] end
@@ -287,6 +289,9 @@ local function watched(obs)
   for _, u in ipairs(obs.units) do if u.target == obs.guid and is_boss(u.entry) then memory.watched = nil return false end end
   if not memory.watched then memory.watched = true say(obs, "watched: nothing is done until he looks away") end
   if obs.attacking then wb.stop_attack() end
+  local cast = obs.casting_spell or 0
+  if cast == 0 then cast = wb.channeling and wb.channeling() or 0 end
+  if cast ~= 0 and wb.cancel then wb.cancel(cast) end
   return true
 end
 
@@ -1594,7 +1599,9 @@ local function break_cast(obs, foes)
   local ways = data.breaks[obs.class]
   if not ways then return false end
   for _, u in ipairs(foes) do
-    local s = (u.casting_spell or 0) ~= 0 and wb.spell(u.casting_spell)
+    local cast = u.casting_spell or 0
+    if cast == 0 then cast = wb.channeling and wb.channeling(u.guid) or 0 end      -- channelled: not among the casts
+    local s = cast ~= 0 and wb.spell(cast)
     if s and data.broken[s.name or ""] then
       local c = memory.breaking
       if not c or c.guid ~= u.guid or obs.tick < c.seen or obs.tick - c.seen > 2 then c = { guid = u.guid, at = obs.tick } memory.breaking = c end
@@ -3324,6 +3331,15 @@ local function unstick(obs, foes, o)
   end
   if obs.casting_spell or camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 9 then k.x, k.y, k.since = obs.x, obs.y, obs.tick return false end
   if obs.tick - k.since < 32 then return false end
+  -- Rooted out of any fight, for good: two were left so when a Gurubashi Berserker
+  -- died (24 Dec). No step helps, a new login does: said each minute, for whoever watches.
+  if obs.rooted then
+    if not k.told or obs.tick - k.told >= 240 then
+      k.told = obs.tick
+      say(obs, string.format("ROOTED at %.0f %.0f %.0f for %d s: needs a new login", obs.x, obs.y, obs.z, (obs.tick - k.since) / 4))
+    end
+    return false
+  end
   k.n = k.n + 1
   k.to, k.by = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }, obs.tick + 16
   say(obs, string.format("left behind at %.0f %.0f %.0f: a step aside", obs.x, obs.y, obs.z))

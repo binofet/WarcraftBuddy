@@ -991,15 +991,16 @@ for _, scene in ipairs({ { 65, false }, { 40, true } }) do
 end
 
 -- A priest's healing is broken by a mage in reach, whoever is being fought.
-for _, case in ipairs({ { 901, true }, { 902, false } }) do
+for _, case in ipairs({ { 901, true }, { 902, false }, { 906, true, true } }) do
   follower("Maltok", 8, { "Counterspell", "Frostbolt" })
-  NAMES[901], NAMES[902] = "Dark Mending", "Shadow Bolt"
+  NAMES[901], NAMES[902], NAMES[906] = "Dark Mending", "Shadow Bolt", "Drain Life"
+  if case[3] then wb.channeling = function(g) return g == "f130000000000002" and case[1] or nil end end      -- channelled: no cast to see
   include("combat").fight = function() end
   for tick = 1, 8 do
     memory.now = tick / 4
     order("fight", "f130000000000001")
     local one, two = foe(1, "m1", 60000, 11662), foe(2, "m6", 60000, 11662)
-    one.distance, two.distance, two.casting_spell = 20, 25, case[1]
+    one.distance, two.distance, two.casting_spell = 20, 25, not case[3] and case[1] or 0
     decide(look(tick, 8, { in_combat = true, units = { one, two } }))
   end
   local c = done("cast", "Counterspell")
@@ -2749,6 +2750,10 @@ do
   auras["0000000000000001"] = { { spell = 24314, harmful = true, remaining = 6, stacks = 1 } }
   scene(41, 60)
   expect(before > 0 and hit == before and blows > 0, "watched, it stops", before .. " " .. hit .. " " .. blows)
+  local off
+  wb.cancel = function(id) off = id return true end
+  decide(look(61, 1, { in_combat = true, casting_spell = 77, units = { him } }))
+  expect(off == 77, "and the cast under way is called off", off)
   him.target = "0000000000000001"
   scene(61, 80)
   expect(memory.watched == nil, "whom he strikes defends itself")
@@ -3015,13 +3020,13 @@ end
 
 -- Left behind on a spot no way leads from: a step aside, then another way.
 do
-  local function scene(gap)
+  local function scene(gap, rooted)
     follower("Malmir", 5, { "Flash Heal" })
     local steps = {}
     for tick = 1, 160 do
       memory.now = tick / 4 order("ready", "none")
       did = {}
-      decide(look(tick, 5, { x = 1000 + gap }))
+      decide(look(tick, 5, { x = 1000 + gap, rooted = rooted }))
       local m = done("move")
       if m then local d = math.sqrt((m[1] - 1000 - gap) ^ 2 + (m[2] + 900) ^ 2) if math.abs(d - 10) < 0.1 then steps[string.format("%.0f %.0f", m[1], m[2])] = true end end
     end
@@ -3031,6 +3036,7 @@ do
   end
   expect(scene(50) >= 2, "left behind: steps aside, each time another way", scene(50))
   expect(scene(5) == 0, "beside the leader: none", scene(5))
+  expect(scene(50, true) == 0, "rooted: no step, it is told")
 end
 
 -- On a mount: down at a fight, a refusal or a stand; not while riding.

@@ -101,7 +101,8 @@ M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
 -- Casts that are always broken, whoever is fought: the priests about Sulfuron
 -- heal each other. And who breaks one: spell, from how far.
-M.broken = { ["Dark Mending"] = true, ["Great Heal"] = true }     -- the second: Jeklik, and Thekal's zealot
+-- Drain Life: a Blood Drinker mends 4,200 a second of it, a quarter of its health (Zul'Gurub).
+M.broken = { ["Dark Mending"] = true, ["Great Heal"] = true, ["Drain Life"] = true }     -- the second: Jeklik, and Thekal's zealot
 M.breaks = { [1] = { { "Shield Bash", 5 }, { "Pummel", 5 } }, [4] = { { "Kick", 5 } }, [7] = { { "Wind Shear", 24 }, { "Earth Shock", 19 } },
              [8] = { { "Counterspell", 29 } }, [2] = { { "Hammer of Justice", 9 } } }
 
