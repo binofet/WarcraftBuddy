@@ -112,6 +112,19 @@ local function keep_inn(inn)
   local k = wb.kept() or {}
   k.resident = type(k.resident) == "table" and k.resident or {}
   k.resident.inn = inn and { entry = inn.entry, map = inn.map, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = inn.faction } or nil
+  if not inn or k.resident.home ~= inn.entry then k.resident.home = nil end   -- a new town: home again
+  wb.keep(k)
+end
+
+-- Homecoming done, kept across restarts: the inn's entry (k.resident.home).
+-- After the 11:10 restart (24 Dec) all residents walked home again: 46 -> 414
+-- homecoming lines in the hour, class trips 2 -> 0, deaths +27%.
+local function keep_home(inn)
+  if not (wb.keep and wb.kept and inn and inn.entry) then return end
+  local k = wb.kept() or {}
+  k.resident = type(k.resident) == "table" and k.resident or {}
+  if k.resident.home == inn.entry then return end
+  k.resident.home = inn.entry
   wb.keep(k)
 end
 
@@ -124,6 +137,7 @@ local function town(obs)
     if type(i) == "table" and i.entry and i.map and i.x and i.y and i.z then
       s.inn = { entry = i.entry, map = i.map, x = i.x, y = i.y, z = i.z, name = i.name or inn_name(i.entry), faction = i.faction }
       s.inn_checked = nil
+      if k.resident.home == i.entry then s.home_done = true end
     end
   end
   if s.inn and s.inn_checked ~= CHECK and obs.race and not obs.dead and not obs.ghost and obs.map == s.inn.map then
@@ -256,6 +270,7 @@ local function homecoming(obs, inn)
     if state ~= "there" then
       wb.log("resident: no way home (" .. tostring(state) .. ")")
       s.home_done = true
+      keep_home(inn)
       return false
     end
     wb.log("resident: home in " .. inn.name)
@@ -267,6 +282,7 @@ local function homecoming(obs, inn)
     return true
   end
   s.home_done = true
+  keep_home(inn)
   wb.log(string.format("resident: looked round %s, %d quests taken", inn.name, #obs.quests))
   return false
 end
