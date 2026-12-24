@@ -97,6 +97,9 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true }
 -- And Death Talon Hatchers: left for last among 74 whelps, their Flamestrike
 -- burned 30 of the raid to death in 50 seconds (19:08).
 -- Jin'do's Powerful Healing Ward and Brain Wash Totem; the larva that eats whom Ayamiss paralysed.
+-- These two look at nobody, so no count of who fights us had them: eight totems and
+-- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
+M.idle = { [14987] = true, [15112] = true }
 M.first = { [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
