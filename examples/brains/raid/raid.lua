@@ -3252,7 +3252,12 @@ local function homes(obs)
   -- Lying dead we say it of any boss in view who stands there whole, once each time:
   -- Hakkar stood at home and nobody was fetched, five minutes (24 Dec 12:02).
   if not obs.dead then memory.home_said = nil else memory.home_said = memory.home_said or {} end
-  for _, u in ipairs(obs.units) do
+  -- Dead, farther than the list of those about us goes: General Rajaxx stood whole at his place,
+  -- 73 yards from the leader's body, and nobody was fetched for three minutes (24 Dec 14:44).
+  local list = {}
+  for _, u in ipairs(obs.units) do list[#list + 1] = u list[u.guid or ""] = true end
+  for _, u in ipairs(obs.dead and wb.foes and wb.foes(150) or {}) do if not list[u.guid] and is_boss(u.entry) then list[#list + 1] = u end end
+  for _, u in ipairs(list) do
     local was = memory.away[u.guid]
     if not is_boss(u.entry) then
     elseif u.dead then memory.away[u.guid] = nil
@@ -3266,7 +3271,7 @@ local function homes(obs)
       elseif obs.tick - was.at >= 12 then
         memory.away[u.guid] = nil
         if obs.dead then memory.home_said[u.guid] = true end
-        say(obs, string.format("boss home: %s at %.0f %.0f", u.name or u.entry, u.x, u.y))
+        say(obs, string.format("boss home: %s at %.0f %.0f", u.name or is_boss(u.entry).name, u.x, u.y))
       end
     end
   end
