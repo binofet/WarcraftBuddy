@@ -4,6 +4,7 @@
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
+local used, worn, gold, invites = {}, {}, {}, {}
 local log, sold, sent, inputs, heard = {}, {}, {}, { raid = {}, life = {} }, { raid = {}, life = {} }
 wb = {
   log = function(t) log[#log + 1] = t end,
@@ -12,7 +13,14 @@ wb = {
   trade_put = function() sold[#sold + 1] = "trade" return true end,
   destroy = function() sold[#sold + 1] = "destroy" return true end,
   mail_send = function(box, to, s, b, money, items) sent[#sent + 1] = items and #items or 0 return true end,
-  use_item = function() return "harness" end,
+  use_item = function(g) used[#used + 1] = g return "harness" end,
+  equip = function(g) worn[#worn + 1] = g return true end,
+  trade_gold = function(c) gold[#gold + 1] = c return true end,
+  mail_return = function() gold[#gold + 1] = "return" return true end,
+  mail_delete = function() gold[#gold + 1] = "delete" return true end,
+  item = function(entry) return ({ [100] = { class = 0, subclass = 5 }, [101] = { class = 0, subclass = 1 }, [102] = { class = 0, subclass = 7 },
+                                  [6948] = { class = 15, subclass = 0 }, [103] = { class = 0, subclass = 2 } })[entry] end,
+  accept_invite = function() invites[#invites + 1] = "raid accepts" end,
 }
 local harness_use = wb.use_item
 
@@ -26,7 +34,7 @@ files["combat"] = shared("combat")                 -- As life finds it, from wor
 files["brains/combat"] = shared("brains/combat")   -- As the raid half is given it.
 files["raid/tank"] = shared("raid/tank")
 files["brains/raid/tank"] = shared("brains/raid/tank")
-files["raid/raid"] = nil
+files["raid/data"] = function() return { role = { leader = "tank" } } end
 files["brains/raid/raid"] = function()
   memory.run = memory.run or { n = 0 }             -- Written at load, as raid.lua does.
   local combat, tank, tank2 = include("combat"), include("tank"), include("raid/tank")
@@ -43,19 +51,25 @@ files["brains/raid/raid"] = function()
     if text == "raid mc" then memory.raid = "mc" elseif text == "raid over" then memory.raid = nil
     elseif text ~= "rest" and text ~= "go" and text ~= "wind down" then error("unknown input: " .. text) end
   end
+  function on_invite(name) wb.accept_invite() end
   function on_message(peer, text) heard.raid[#heard.raid + 1] = text if text == "ro call mc" then memory.raid = "mc" end end
 end
 files["resident"] = function()
   local combat = include("combat")
   wb.resident_use_item = wb.use_item               -- As resident.lua's hearthstone guard does.
-  wb.use_item = function() return "guarded" end
+  local under = wb.use_item
+  wb.use_item = function(g) if g == "hearth" then return "guarded" end return under(g) end
   local function d(obs)
     if obs.fail then error("life fell over") end
     memory.ticks = (memory.ticks or 0) + 1
     memory.seen = combat.bump()
-    memory.use = wb.use_item()
+    memory.use = wb.use_item("hearth")
     if obs.sell then
       memory.sold = { wb.sell("l1") }
+      memory.wear = { wb.equip("g1") }
+      memory.uses = { food = wb.use_item("food"), potion = wb.use_item("potion"), bandage = wb.use_item("bandage"),
+                      flask = wb.use_item("flask"), unknown = wb.use_item("nowhere") }
+      memory.gold_out = { wb.trade_gold(5), wb.mail_return(1, 2), wb.mail_delete(1, 2), wb.mail_send(1, "X", "s", "", 10001, {}) }
       memory.goods = { wb.mail_send(1, "X", "s", "", 0, { "g1" }) }
       memory.gold = { wb.mail_send(1, "X", "s", "", 50, {}) }
       memory.other = { wb.auction_sell(), wb.trade_put(), wb.destroy() }
@@ -65,6 +79,7 @@ files["resident"] = function()
   decide, on_input, on_message = nil, nil, nil
   return { decide = d,
            on_input = function(text) inputs.life[#inputs.life + 1] = text if text == "raid mc" or text == "raid over" or text == "nonsense" then error("unknown input: " .. text) end end,
+           on_invite = function(name) invites[#invites + 1] = "life hears " .. name end,
            on_message = function(peer, text) heard.life[#heard.life + 1] = text end }
 end
 local inc = {}
@@ -81,7 +96,9 @@ memory = nil
 assert(loadfile(BRAINS .. "/world/raider.lua"))()
 local root = memory
 local function obs(tick, map, more)
-  local o = { tick = tick, map = map or 0, in_combat = false }
+  local o = { tick = tick, map = map or 0, in_combat = false,
+              items = { { guid = "hearth", entry = 6948 }, { guid = "food", entry = 100 }, { guid = "potion", entry = 101 },
+                        { guid = "bandage", entry = 102 }, { guid = "flask", entry = 103 } } }
   for k, v in pairs(more or {}) do o[k] = v end
   return o
 end
@@ -99,7 +116,12 @@ expect(heard.life[1] == nil and inputs.life[1] == "wind down", "battlegrounds of
 decide(obs(2, 0, { sell = true }))
 local l = root.life_side
 expect(#sold == 0 and l.sold[1] == nil and l.other[1] == nil, "life: selling, auction, trade and destroying refused", #sold)
-expect(l.goods[1] == nil and l.gold[1] == true and #sent == 1 and sent[1] == 0, "life: a letter with goods refused, gold alone sent", tostring(l.goods[1]) .. " " .. #sent)
+expect(l.goods[1] == nil and l.gold[1] == true and #sent == 1 and sent[1] == 0, "life: a letter with goods refused, 50 copper alone sent", tostring(l.goods[1]) .. " " .. #sent)
+expect(#worn == 0 and l.wear[1] == nil, "life: nothing worn changes (wb.equip refused)", #worn)
+expect(l.uses.food == "harness" and l.uses.bandage == "harness" and l.uses.potion == nil and l.uses.flask == nil and l.uses.unknown == nil,
+       "life: food and a bandage used; a potion, a flask and what is not in the bags refused", tostring(l.uses.potion) .. " " .. tostring(l.uses.flask))
+expect(l.use == "guarded", "life's own hearthstone guard still wraps wb.use_item, over raider's", tostring(l.use))
+expect(#gold == 0 and l.gold_out[1] == nil, "life: no gold into a trade, no letter returned or deleted, none over 1 gold sent", #gold .. " " .. #sent)
 
 -- A call reaches the raid half while life ticks; life never sees the raid's lines.
 on_message("Leader", "rh 409 1 2 3")
@@ -112,7 +134,7 @@ expect(root.raider.called == true and root.raid_side.raid == "mc" and root.life_
 took = decide(obs(10, 0, { in_combat = true }))
 expect(took == "life" and root.raider.owner == "life", "called while life fights: life keeps the tick", tostring(took))
 took = decide(obs(11, 0))
-expect(took == "raid" and root.raider.owner == "raid" and inputs.life[#inputs.life] == "rest", "out of combat: the raid has the tick, life told 'rest'", tostring(took))
+expect(took == "raid" and root.raider.owner == "raid" and inputs.life[#inputs.life] == "wind down", "out of combat: the raid has the tick; life is told nothing", tostring(inputs.life[#inputs.life]))
 expect(root.raid_side.use == "harness", "the raid half's wb is the harness's own, not life's guard", tostring(root.raid_side.use))
 expect(root.raid_side.seen == 1 and root.life_side.seen == 3, "a module both include is held twice: file locals not shared",
        tostring(root.raid_side.seen) .. " " .. tostring(root.life_side.seen))
@@ -123,7 +145,7 @@ expect(#sold == 1 and sold[1] == "r1", "the raid half sells as ever", #sold)
 -- The raid over: life again, told 'go'.
 on_input("raid over")
 took = decide(obs(20, 0))
-expect(took == "life" and inputs.life[#inputs.life] == "go", "the raid over: life has the tick, told 'go'", tostring(took) .. " " .. tostring(inputs.life[#inputs.life]))
+expect(took == "life" and #inputs.life == 1, "the raid over: life has the tick again, told nothing", tostring(took) .. " " .. #inputs.life)
 expect(root.raid_side.run.n == 2 and root.life_side.ticks == 4, "each half's memory untouched by the other's ticks", root.raid_side.run.n .. " " .. root.life_side.ticks)
 
 -- Inside an instance the raid half ticks always, dead too, call or not.
@@ -131,6 +153,8 @@ took = decide(obs(30, 409, { dead = true }))
 expect(took == "raid", "inside an instance, dead, no call: the raid half", tostring(took))
 took = decide(obs(31, 489))
 expect(took == "life", "a battleground map is not an instance", tostring(took))
+took = decide(obs(32, 369))
+expect(took == "life", "nor is the Deeprun Tram", tostring(took))
 
 -- Two minutes at most.
 on_input("raid mc")
@@ -139,14 +163,27 @@ expect(took == "life", "called in a fight: life for two minutes", tostring(took)
 took = decide(obs(40 + 480, 0, { in_combat = true }))
 expect(took == "raid", "after two minutes the raid has the tick all the same", tostring(took))
 
--- An input neither half takes is an error; one that either takes is not.
-expect(not pcall(on_input, "nonsense"), "an input neither half knows: an error")
-expect(pcall(on_input, "rest"), "an input one half knows: none")
+-- The raid's orders reach the raid half only; life's words are "life ..." or its own.
+on_input("raid over")
+local raid_n, life_n = #inputs.raid, #inputs.life
+on_input("rest") on_input("go")
+expect(#inputs.raid == raid_n + 2 and #inputs.life == life_n, "'rest' and 'go' are the raid's: life hears neither", #inputs.life - life_n)
+on_input("life rest")
+expect(#inputs.raid == raid_n + 2 and inputs.life[#inputs.life] == "rest", "'life rest' is life's 'rest': the raid hears nothing", tostring(inputs.life[#inputs.life]))
+on_input("artisan on")
+expect(#inputs.raid == raid_n + 2 and inputs.life[#inputs.life] == "artisan on", "any other input is life's as it stands", tostring(inputs.life[#inputs.life]))
+expect(not pcall(on_input, "nonsense"), "an input life does not know: an error")
+
+-- Invitations: the raid's from its roster or while called; else life's.
+on_invite("Stranger")
+on_invite("Leader")
+expect(invites[1] == "life hears Stranger" and invites[2] == "raid accepts", "an invitation from the roster is the raid's, another is life's", table.concat(invites, ", "))
+on_input("raid mc") on_invite("Stranger") on_input("raid over")
+expect(invites[3] == "raid accepts", "while a raid is called every invitation is the raid's", tostring(invites[3]))
 
 -- A half that fails: the error goes on, and memory, include and wb are put back.
-on_input("raid over")
 local ok = pcall(decide, obs(600, 0, { sell = true, fail = true }))
-expect(not ok and memory == root and include == harness_include and wb.use_item == harness_use and select(1, wb.sell("x")) == true,
+expect(not ok and memory == root and include == harness_include and wb.use_item == harness_use and select(1, wb.sell("x")) == true and wb.equip("x") == true,
        "a half that fails: the error goes on; memory, include and wb are the harness's again", tostring(ok))
 
 if bad > 0 then error(bad .. " wrong") end

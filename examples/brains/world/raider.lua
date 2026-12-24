@@ -17,17 +17,35 @@
 -- has the tick, outside both halves.
 --
 -- Who has the tick: the raid half while a raid is called (its memory.raid) or
--- in any map that is no continent or battleground, dead or a ghost too. Else
--- life. A call reaches the raid half while life ticks: every input and message
--- goes to both halves (the raid's own lines, rd rg rh ri rn ro rs rt, to the raid
--- half only). Life gives the tick up at a safe point (out of combat), or after
--- two minutes all the same, and is told "rest"; it is told "go" when the raid
--- ends. Battlegrounds are off for raiders ("wind down", once).
+-- inside (any map that is no continent, battleground or the Deeprun Tram: a
+-- stopgap until obs says what kind of map it is), dead or a ghost too. Else
+-- life. Life gives the tick up at a safe point (out of combat), or after two
+-- minutes all the same; while the raid has the tick, life simply is not run.
+-- Battlegrounds are off for raiders ("wind down", once).
 --
--- Until Malfurion's protected list exists, nothing leaves a raider's bags while
--- life ticks: wb.sell, wb.auction_sell, wb.trade_put, wb.destroy and a letter
--- with goods are refused in the life half. Gathering, crafting and the watch
--- go on.
+-- Inputs (Thrall, #584): the raid's orders (raid, guest, leader, stop, go, hold,
+-- pull, release, rest, start, unbuffed) go to the raid half only, always. For
+-- life: "life rest", "life go", "life why" and so on, the word after "life"
+-- handed on; any other input (trade ..., artisan ...) is life's as it stands.
+-- Messages go to both halves, the raid's own lines (rd rg rh ri rn ro rs rt) to
+-- the raid half only. An invitation is the raid's while a raid is called, inside,
+-- or from one of the raid's roster; else life's.
+--
+-- While life ticks the raid half's on_message and on_invite still run, with the
+-- raid's wb. What they can press from there (raid.lua, 24 Dec): wb.invite (the
+-- leader's "ri"), wb.tell ("rn" to the leader, when the build cannot speak to an
+-- NPC), wb.accept_invite and wb.decline_invite. Nothing that moves, casts or
+-- touches a bag.
+--
+-- Until Malfurion's protected list exists, a raider's bags, gear and gold are
+-- kept while life ticks. Refused in the life half:
+--   wb.sell, wb.auction_sell, wb.trade_put, wb.destroy    nothing leaves a bag
+--   wb.equip                                              nothing worn changes
+--   wb.use_item on a consumable (item class 0) that is no food, drink or bandage,
+--     and on anything not in the bags this tick           potions, flasks, elixirs, runes stay
+--   wb.mail_return, wb.mail_delete                        no letter is lost
+--   wb.trade_gold; wb.mail_send with goods or above 1 gold   the repair money stays
+-- Gathering, crafting and the watch go on.
 
 memory = memory or {}
 memory.raider = memory.raider or {}
@@ -40,14 +58,20 @@ raider_base = raider_base or { include = include, wb = {} }
 local base = raider_base
 if not base.taken then
   for k, v in pairs(wb) do base.wb[k] = v end
-  base.mail_send = wb.mail_send
+  base.mail_send, base.use_item = wb.mail_send, wb.use_item
   base.taken = true
 end
 
 local SAFE_WAIT = 480                     -- Ticks (two minutes) life may take to reach a safe point.
 local OPEN = { [0] = true, [1] = true, [530] = true, [571] = true,           -- Continents ...
-               [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }  -- ... and battlegrounds.
+               [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true,  -- ... battlegrounds ...
+               [369] = true }                                                -- ... and the Deeprun Tram.
 local RAID_WORDS = { rd = true, rg = true, rh = true, ri = true, rn = true, ro = true, rs = true, rt = true }
+-- The first word of each order raid.lua's on_input takes.
+local RAID_ORDERS = { raid = true, guest = true, leader = true, stop = true, go = true, hold = true, pull = true,
+                      release = true, rest = true, start = true, unbuffed = true }
+local PURSE = 10000                       -- Copper a letter of life's may carry.
+local FOOD_DRINK, BANDAGE = 5, 7          -- Consumable subclasses life may use.
 
 -- The raid half's names: the files raid/raid.lua finds from raid/, found from
 -- here, and under names life never uses. From raid/, "tank" and "raid/tank" are
@@ -72,19 +96,36 @@ end
 local function refused(what)
   return function()
     local r = root.raider
-    if not r.refused_said or r.refused_said ~= what then
+    if r.refused_said ~= what then
       r.refused_said = what
-      wb.log("raider: " .. what .. " refused: nothing leaves the bags before the protected list")
+      wb.log("raider: " .. what .. " refused: a raider's bags, gear and gold are kept while life ticks")
     end
     return nil, "a raider keeps its bags"
   end
 end
-local KEEP_BAGS = {
+local carried = {}                        -- guid -> entry, of this tick's bags.
+local no_use, no_letter = refused("using a consumable"), refused("a letter with goods or over 1 gold")
+local LIFE_GUARD = {
   sell = refused("selling"),
   auction_sell = refused("an auction"),
   trade_put = refused("a trade"),
+  trade_gold = refused("gold in a trade"),
   destroy = refused("destroying"),
+  equip = refused("wearing"),
+  mail_return = refused("returning a letter"),
+  mail_delete = refused("deleting a letter"),
+  use_item = function(guid, ...)
+    local entry = carried[guid]
+    local f = entry and wb.item and wb.item(entry)
+    if not f or (f.class == 0 and f.subclass ~= FOOD_DRINK and f.subclass ~= BANDAGE) then return no_use() end
+    return base.use_item(guid, ...)
+  end,
+  mail_send = function(box, to, subject, body, money, items, ...)
+    if not base.mail_send or (type(items) == "table" and next(items)) or (tonumber(money) or 0) > PURSE then return no_letter() end
+    return base.mail_send(box, to, subject, body, money, items, ...)
+  end,
 }
+local NO_GUARD = {}
 
 local halves = {
   raid = { name = "raid", side = "raid_side", include = raid_include, own = {} },
@@ -95,26 +136,20 @@ local halves = {
 -- afterwards, also when fn fails (and the error then goes on).
 local function within(h, fn, ...)
   local w = wb
+  local guard = h.name == "life" and LIFE_GUARD or NO_GUARD
+  -- The guards first, the half's own on top: what life wrapped (its hearthstone
+  -- guard round wb.use_item) wraps the guard, never the harness's function.
+  for k, v in pairs(guard) do w[k] = v end
   for k, v in pairs(h.own) do w[k] = v end
-  if h.name == "life" then
-    for k, v in pairs(KEEP_BAGS) do w[k] = v end
-    local send = base.mail_send
-    w.mail_send = function(box, to, subject, body, money, items, ...)
-      if not send or (type(items) == "table" and next(items)) then return refused("a letter with goods")() end
-      return send(box, to, subject, body, money, items, ...)
-    end
-  end
   memory, include = root[h.side], h.include
   local res = { pcall(fn, ...) }
   memory, include = root, base.include
   -- What the half put into wb is its own from now on; wb goes back to the harness's.
-  local guard = h.name == "life" and KEEP_BAGS or {}
   for k, v in pairs(w) do
-    if base.wb[k] ~= v and not guard[k] and not (h.name == "life" and k == "mail_send") then h.own[k] = v end
+    if base.wb[k] ~= v and guard[k] ~= v then h.own[k] = v end
   end
   for k in pairs(h.own) do w[k] = base.wb[k] end
   for k in pairs(guard) do w[k] = base.wb[k] end
-  if h.name == "life" then w.mail_send = base.wb.mail_send end
   if not res[1] then error(res[2], 0) end
   return unpack(res, 2)
 end
@@ -149,6 +184,15 @@ local function look_at_raid()
   end
 end
 
+local raid_data
+local function on_roster(name)
+  if raid_data == nil then
+    local ok, d = pcall(raid_include, "data")
+    raid_data = ok and type(d) == "table" and d or false
+  end
+  return raid_data and type(raid_data.role) == "table" and raid_data.role[string.lower(name)] ~= nil
+end
+
 local function tell_life(text)
   local ok, err = pcall(call, halves.life, "on_input", text)
   if not ok then wb.log("raider: life did not take '" .. text .. "': " .. tostring(err)) end
@@ -158,7 +202,10 @@ function decide(obs)
   local r = root.raider
   if not r.wound then r.wound = true tell_life("wind down") end
   look_at_raid()
+  for k in pairs(carried) do carried[k] = nil end
+  for _, item in ipairs(obs.items or {}) do if item.guid then carried[item.guid] = item.entry end end
   local inside = not OPEN[obs.map]
+  r.inside = inside or nil
   local want = (r.called or inside) and "raid" or "life"
   if want == "raid" and r.owner ~= "raid" and not inside then
     -- Life finishes at a safe point first, two minutes at most.
@@ -169,8 +216,6 @@ function decide(obs)
     end
   end
   if want ~= r.owner then
-    if want == "raid" then tell_life("rest") end
-    if want == "life" and r.owner == "raid" then tell_life("go") end
     wb.log(string.format("raider: the tick to %s%s", want, inside and " (inside)" or ""))
     r.owner, r.asked = want, nil
   end
@@ -180,12 +225,17 @@ function decide(obs)
   return took
 end
 
--- An input goes to both halves; it is wrong only when neither takes it.
+-- The raid's orders to the raid half only; "life <word>" and everything else to life only.
 function on_input(text)
-  local raid_ok, raid_err = pcall(call, halves.raid, "on_input", text)
-  look_at_raid()
-  local life_ok, life_err = pcall(call, halves.life, "on_input", text)
-  if not raid_ok and not life_ok then error("raid: " .. tostring(raid_err) .. "; life: " .. tostring(life_err), 0) end
+  local first = string.match(text, "^(%S+)") or ""
+  if first == "life" then
+    return call(halves.life, "on_input", string.match(text, "^life%s+(.+)$") or "")
+  elseif RAID_ORDERS[first] then
+    call(halves.raid, "on_input", text)
+    look_at_raid()
+  else
+    return call(halves.life, "on_input", text)
+  end
 end
 
 function on_message(peer, text)
@@ -196,5 +246,7 @@ function on_message(peer, text)
 end
 
 function on_invite(name)
-  call(halves.raid, "on_invite", name)
+  local r = root.raider
+  if r.called or r.inside or on_roster(name) then return call(halves.raid, "on_invite", name) end
+  return call(halves.life, "on_invite", name)
 end
