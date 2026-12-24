@@ -22,7 +22,7 @@ wb = setmetatable({
 }, { __index = function() return none end })
 memory = {}
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-on_input("instance gnomer")
+on_input("instance stocks")
 memory.woke = "used"
 local function tick(t)
   decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 0, x = -4900, y = -950, z = 501, facing = 0,
