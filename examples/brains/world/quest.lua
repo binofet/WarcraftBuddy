@@ -513,24 +513,33 @@ local function board_has(obs, entry)
     list = wb.quests_of and wb.quests_of(entry, "object") or {}
     boards[entry] = list
   end
+  -- A hand-in first, whatever order the rows come in: the Control Console
+  -- starts 900 and 901 and ends 894, and "offer" came first, so 894 was
+  -- never handed in (hw, 23 Dec: three trips there, nothing handed in).
+  local offer
   for _, row in ipairs(list) do
     local mine = in_log(obs, row.quest)
     if row.ender and mine and mine.complete then return "reward" end
-    if not row.ender and not mine and not (q.finished and q.finished[row.quest]) and #obs.quests < LOG_FULL then
+    if not offer and not row.ender and not mine and not (q.finished and q.finished[row.quest]) and #obs.quests < LOG_FULL then
       local facts = wb.quest(row.quest)
-      if facts and facts.level <= obs.level + 3 then return "offer" end
+      if facts and facts.level <= obs.level + 3 then offer = "offer" end
     end
   end
+  return offer
 end
+M.board_has = board_has   -- for dev/brain-checks/board.lua
 
 local function talk(obs)
   local q = store()
   local best
   for _, object in ipairs(obs.objects) do
     local skip = q.skip[object.guid]
-    if object.type == 2 and object.distance < 60 and not (skip and obs.tick < skip) then
+    if object.type == 2 and object.distance < 60 then
       local what = board_has(obs, object.entry)
-      if what then best = { guid = object.guid, distance = object.distance, quest = what } break end
+      -- Skipped after an offer that came to nothing; a hand-in is still tried.
+      if what and not (skip and obs.tick < skip and what ~= "reward") then
+        best = { guid = object.guid, distance = object.distance, quest = what } break
+      end
     end
   end
   for _, unit in ipairs(obs.units) do
