@@ -68,12 +68,12 @@ local GRAVES = {
   horde    = { "firstaid", "stormpike_grave" },
 }
 local CAPTAIN = {
-  alliance = { name = "Galvangar", x = -545.2, y = -165.4, z = 57.8 },
-  horde    = { name = "Balinda",   x = -57.8,  y = -286.6, z = 15.6 },
+  alliance = { name = "Galvangar", entry = 11947, x = -545.2, y = -165.4, z = 57.8 },
+  horde    = { name = "Balinda",   entry = 11949, x = -57.8,  y = -286.6, z = 15.6 },
 }
 local GENERAL = {
-  alliance = { name = "Drek'Thar", x = -1370.9, y = -219.8, z = 98.4 },
-  horde    = { name = "Vanndar",   x = 722.4,   y = -11.0,  z = 50.6 },
+  alliance = { name = "Drek'Thar", entry = 11946, x = -1370.9, y = -219.8, z = 98.4 },
+  horde    = { name = "Vanndar",   entry = 11948, x = 722.4,   y = -11.0,  z = 50.6 },
 }
 local RALLY = { alliance = "frostwolf_hut", horde = "firstaid" }
 
@@ -566,6 +566,30 @@ local function named(obs, name, yards)
   end
 end
 
+-- We are shown only the nearest twenty-four units, and in a push our own
+-- raid fills them: the general twenty yards off is then shown to almost
+-- nobody. When the list is full, put back in from wb.foes() the boss we are
+-- sent for and whoever is fighting one of ours. Not the others: an idle
+-- guard put in would be pulled.
+local function whole_sight(obs, boss)
+  if not wb.foes or #obs.units < 24 then return end
+  local seen = {}
+  for _, u in ipairs(obs.units) do seen[u.guid] = true end
+  for _, u in ipairs(wb.foes(60) or {}) do
+    local wanted = boss and u.entry == boss.entry
+    if not seen[u.guid] and not u.dead and u.hostile and (wanted or u.on_group and u.in_combat) then
+      u.name = wanted and boss.name or nil
+      u.moving, u.unit_flags, u.npc_flags, u.dynamic_flags, u.power, u.max_power = false, 0, 0, 0, 0, 0
+      u.auras, u.combat_reach = {}, 1.5
+      u.targeting_me = u.target == obs.guid
+      if u.casting_spell == 0 then u.casting_spell = nil end
+      local b = math.atan2(u.y - obs.y, u.x - obs.x) - (obs.orientation or 0)
+      u.bearing = math.atan2(math.sin(b), math.cos(b))
+      obs.units[#obs.units + 1] = u
+    end
+  end
+end
+
 -- Whom to fight, if anyone, on the way to or at a place.
 local function threat(obs, place, task, there)
   local riding = wb.mounted()
@@ -631,6 +655,7 @@ function decide(obs)
   remember_guides(obs, field.alliance)
   local order = command(obs, me, them, not obs.dead and not obs.ghost)
   if dead(obs, field.alliance) then return end
+  whole_sight(obs, order and (order.key == "general" and GENERAL[me] or order.key == "captain" and CAPTAIN[me]) or nil)
   if obs.casting_spell and obs.casting_spell ~= memory.repeating then return end   -- Taking a banner, or mid-spell.
   -- The start is a cave: no mount can be called there, and each refusal makes
   -- the class engine wait longer before it asks again. Run out first.
