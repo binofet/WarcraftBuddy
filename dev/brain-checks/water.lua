@@ -54,9 +54,15 @@ local o = me(1, 5) o.in_combat = true
 camp.consume(o)
 expect(n("ask") == 0, "in a fight: no asking", n("ask"))
 calls, memory = {}, {}
-local dew = { { guid = "i1", entry = 8766, count = 5, use_spell = 430, required_level = 45 } }
+local dew = { { guid = "i1", entry = 8766, count = 40, use_spell = 430, required_level = 45 } }
 camp.consume(me(1, 5, dew))
-expect(n("ask") == 0, "with water of its own: no asking", n("ask"))
+expect(n("ask") == 0, "with a run's worth of water of its own: no asking", n("ask"))
+-- Below a run's worth, the mage beside her: asks before the run (Thrall,
+-- 2026-12-24 11:50: Ragmir held 40 of a run's worth, Ragtok some 270).
+calls, memory = {}, {}
+dew = { { guid = "i1", entry = 8766, count = 5, use_spell = 430, required_level = 45 } }
+camp.consume(me(1, 5, dew))
+expect(n("ask") == 1, "five of its own, a mage beside her: asks", n("ask"))
 
 -- Arlen's side of the trade: puts nothing, accepts once Mira has.
 calls, memory = {}, {}

@@ -55,8 +55,8 @@ if here then camp.run_drinks = 20 + 10 * #here.stops end
 
 -- The fixed head of every ask to be placed, for whoever watches the logs
 -- (Thrall, 2026-12-24 09:50: "a party must not stand unseen").
-local function place_us()
-  return string.format("PLACE US %s %s: ", me, tostring(memory.instance or (party and party.instance) or "?"))
+local function place_us(what)
+  return string.format("PLACE US %s %s: ", me, what or tostring(memory.instance or (party and party.instance) or "?"))
 end
 
 local function say(obs, text)
@@ -509,7 +509,19 @@ local function no_way_on_foot(obs, place, why)
       end
     end
     if c.no then
-      say(obs, place_us() .. string.format("no way on foot to %s at %.0f %.0f %.0f, %.0f yards: %s; not walking it: place us there, please",
+      -- A stop of the shopping list is named as such, not the dungeon
+      -- (Thrall, 2026-12-24 11:50: dgh's ask at 11:46 named bfd and "stop 6"
+      -- for a smith 1433 yards off).
+      local what, sh, n = nil, memory.shop, 0
+      while type(sh) == "table" and n < 12 do
+        if type(sh.x) == "number" and math.abs(sh.x - place.x) < 2 and math.abs(sh.y - place.y) < 2 then
+          what = string.format("%s at %.0f %.0f map %d (shopping)", n == 0 and "the smith" or "a shop stop", place.x, place.y, obs.map)
+          why = n == 0 and "the smith" or "a shop stop"
+          break
+        end
+        sh, n = sh.after, n + 1
+      end
+      say(obs, place_us(what) .. string.format("no way on foot to %s at %.0f %.0f %.0f, %.0f yards: %s; not walking it: place us there, please",
                              tostring(why or "?"), place.x, place.y, place.z or 0, straight, c.no))
     end
     memory.cutoff = c
@@ -4019,20 +4031,36 @@ local function shopping(obs)
     memory.shop, memory.shop_quit = nil, nil
   end
   if memory.shop == false or memory.reset or memory.phase == "leave" or not wb.services or #obs.party == 0 or form(obs) then return nil end
-  local need = camp.needs(obs) or camp.thirsty(obs)
+  -- A trip is made for gear worn or broken (or full bags), no water or no
+  -- ammunition: "b", "d", "a". Potions and training ("p", "t") go along when
+  -- it is made anyway, or start one only in a town, a smith within 300
+  -- yards (Thrall, 2026-12-24 11:50: dgh set off at 11:45 on a 1445-yard
+  -- trip for Ragmir's "pt", with 270 conjured water, 1296 arrows and every
+  -- piece near full).
+  local function urgent(letters) return type(letters) == "string" and string.find(letters, "[abd]") ~= nil end
+  local function minor(letters) return type(letters) == "string" and string.find(letters, "[pt]") ~= nil end
   local kinds = camp.short_kinds(obs)
+  local need, small = urgent(kinds), minor(kinds)
   local who = {}
   -- A mana user in the frames: the trip takes in the drink seller whether or
-  -- not anyone has said so. At Sentinel Hill (21:00, 21:03) the leader heard
-  -- no one short with Degmir at 28 and Degvar at 48 of a run's 100, and went
-  -- to the smith alone. Each buys only what it lacks there.
+  -- not anyone has said so (Sentinel Hill, 21:00, 21:03: no one said short
+  -- with Degmir at 28 and Degvar at 48 of a run's 100). Each buys only what
+  -- it lacks there. It does not start one by itself.
   for _, m in ipairs(obs.party or {}) do
-    if m.power_type == 0 and (m.max_power or 0) > 0 then need = true kinds = kinds .. "d" who[#who + 1] = "(" .. string.lower(m.name or "?") .. " casts)" break end
+    if m.power_type == 0 and (m.max_power or 0) > 0 then kinds = kinds .. "d" who[#who + 1] = "(" .. string.lower(m.name or "?") .. " casts)" break end
   end
   for peer, h in pairs(memory.heard) do
-    if h.needs and obs.time - h.time < 15 then need = true kinds = kinds .. (h.short or "") who[#who + 1] = peer .. ":" .. (h.short or "?") end
+    if h.needs and obs.time - h.time < 15 then
+      if urgent(h.short) then need = true elseif minor(h.short) then small = true end
+      kinds = kinds .. (h.short or "") who[#who + 1] = peer .. ":" .. (h.short or "?")
+    end
   end
-  if not need then return nil end
+  if not need and not small then return nil end
+  -- Only potions or training: asked of the town a minute at a time.
+  if not need then
+    if type(memory.shop_small) == "number" and obs.tick >= memory.shop_small and obs.tick - memory.shop_small < 240 then return nil end
+    memory.shop_small = obs.tick
+  end
   -- A smith whose walk stalled is set aside for the next nearest (Thrall,
   -- 2026-12-24: two supply walks stalled within ten minutes, each cost a
   -- placement).
@@ -4046,6 +4074,7 @@ local function shopping(obs)
     if not skip then place = p break end
   end
   if not place or field.gap(obs, place) > 2500 then memory.shop = false return nil end
+  if not need and field.gap(obs, place) > 300 then return nil end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
   local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end
