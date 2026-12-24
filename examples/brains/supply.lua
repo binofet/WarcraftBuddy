@@ -875,6 +875,7 @@ end
 
 M.piece = piece
 -- For market.lua, which shares the store, the bags and the one request at a time.
+M.promised = function(entry) return promised(store(), entry) end      -- ordered of us and not yet handed over
 M.own = { store = store, keep = keep, exact = exact, count_of = count_of, holdings = holdings, answered = answered, ask = ask, name_of = name_of }
 
 return M
