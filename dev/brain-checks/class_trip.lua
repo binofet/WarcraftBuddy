@@ -208,4 +208,18 @@ ct = setup() boards() wb.name = "Third"
 local o5 = obs(1000) o5.race = 2
 ct.step(o5, go)
 expect(has("set out for quest 1505"), "one of race 2: 1505 still tried", said[#said])
+-- A chain for other races is not walked to: the Dwarves' (mask 4) skipped by
+-- an Orc (race 2), taken by a Dwarf (race 3).
+ct = setup()
+inc["class_chains"].warrior[1].races = 4
+local orc = obs(1000) orc.race = 2
+ct.step(orc, go)
+expect(not has("set out for quest 1505"), "a Dwarf chain, an Orc: not walked to", said[#said])
+ct = setup()
+inc["class_chains"].warrior[1].races = 4
+local dwarf = obs(1000) dwarf.race = 3
+ct.step(dwarf, go)
+expect(has("set out for quest 1505"), "a Dwarf chain, a Dwarf: walked to", said[#said])
+expect(ct.race_ok({ races = 690 }, 2) and not ct.race_ok({ races = 690 }, 1) and ct.race_ok({ races = 0 }, 1) and ct.race_ok({}, 7),
+       "masks: 690 takes an Orc, not a Human; 0 or none any race")
 if bad > 0 then error(bad .. " wrong") end

@@ -139,13 +139,23 @@ local function close_for_race(obs, s, head)
 end
 M.close_for_race = close_for_race
 
+-- The chain's races (class_chains.lua, from quest_template's masks, the
+-- strictest along the chain): bit 1 << (race - 1), 0 or none any race.
+local function race_ok(c, race)
+  local mask = c.races or 0
+  if mask == 0 or not race or race < 1 then return true end
+  return math.floor(mask / 2 ^ (race - 1)) % 2 == 1
+end
+M.race_ok = race_ok
+
 local function nearest(obs, s, chains, teach)
   local best, elsewhere
   local n = { spawns = 0, far = 0, hot = 0, heads = 0 }
   local side = travel.side and travel.side(obs) or "horde"
   local closed = shared_closed(obs, s)
   for _, c in ipairs(chains) do
-    if c.teach == teach and c.min <= obs.level and not s.tried[c.head] and not closed[c.head .. ":" .. (obs.race or 0)] then
+    if c.teach == teach and c.min <= obs.level and not s.tried[c.head] and not closed[c.head .. ":" .. (obs.race or 0)]
+       and race_ok(c, obs.race) then
       n.heads = n.heads + 1
       for _, who in ipairs(c.by) do
         local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
