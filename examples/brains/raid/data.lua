@@ -109,6 +109,12 @@ M.burst = { [19695] = 24, [20478] = 30, [25698] = 22 }
 -- From the client's spell data: the mark (25698) stands on him seven seconds, he is stunned, then
 -- 25699 strikes for about 4,690 within 20 yards.
 M.dying = { [15355] = 22 }
+-- Pulled only while no other foe is within so many yards of him: a second Guardian on his round
+-- joined after 24 s, and both called Warriors, eleven in a minute (24 Dec 15:35).
+M.alone = { [15355] = 60 }
+-- By an aura on him: how far behind the tanks the others stand. His Thunderclap reaches 25 yards
+-- and did more than all else, his Shadow Storm strikes those who stand far off.
+M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
@@ -124,7 +130,7 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true }
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
 M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
-M.first = { [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
+M.first = { [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 

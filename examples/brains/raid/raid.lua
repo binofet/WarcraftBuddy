@@ -65,6 +65,7 @@ else
 end
 local DRINKS = 20         -- fewer than this many: two stacks from a mage
 local FRESH = 10          -- seconds a word from someone holds
+local APART = 25          -- yards back from where we stood: a pack with others near it is fought there
 local RANGED_BACK = 14    -- yards behind the anchor where healers and casters stand
 
 local function say(obs, text) wb.log(string.format("RAID %.1f %s", obs.time, text)) end
@@ -824,7 +825,12 @@ local function hold(obs, foes, holds, tanks)
   local big = false
   for _, u in ipairs(foes) do big = big or not small_one(u.entry) end
   local post = leading and memory.anchor or memory.orders and memory.orders.anchor or obs
-  local function strays(u) return big and small_one(u.entry) and u.distance > 6 and field.gap(u, post) > 18 end
+  -- And one that is on its way to a tank is let come: at the wasps of the Ruins two tanks
+  -- went thirty yards ahead of us, two packs more joined there, and all died (24 Dec 15:32).
+  local function strays(u)
+    if u.distance <= 6 or field.gap(u, post) <= 18 then return false end
+    return big and small_one(u.entry) or u.moving and tanks[u.target] and field.gap(obs, post) < 25 or false
+  end
   local function worth(u) return (small_one(u.entry) and 0 or 2) + (u.target ~= obs.guid and 1 or 0) end
   for guid, name in pairs(holds or {}) do
     if name == me then
@@ -839,6 +845,10 @@ local function hold(obs, foes, holds, tanks)
   end
   mine = mine or find(foes, memory.orders and memory.orders.target) or foes[1]
   if not mine then return false end
+  if strays(mine) and mine.moving and tanks[mine.target] then
+    if not near(obs, post, 6) then go(obs, post) elseif obs.moving then stand(obs) end
+    return true
+  end
   if not tank.raid(obs, mine) then combat.fight(obs, mine) end
   return true
 end
@@ -3177,6 +3187,33 @@ local function lead_inside(obs, foes)
     for _, u in ipairs(pack) do at = at or is_boss(u.entry) end
     memory.behind = field.back(obs, at and at.packed or RANGED_BACK) or memory.anchor
     at = is_boss(pack[1].entry)
+    -- Others near this pack, and it no boss: fought farther back, where they do not notice us.
+    if not at then
+      local alone = data.alone[pack[1].entry]
+      local by, wide = 0, alone or 40
+      for _, u in ipairs(others or {}) do if field.gap(u, pack[1]) < wide and not is_boss(u.entry) and not skip(u) then by = by + 1 end end
+      -- One who patrols with others like him: until he is by himself, a minute at most.
+      local w = memory.alone_wait
+      if not w or obs.tick < w.tick or obs.tick - w.tick > 480 then w = { tick = obs.tick } end
+      if alone and by > 0 and obs.tick - w.tick < 240 then
+        if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
+        memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
+        set_phase(obs, "ready")
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+      memory.alone_wait = nil
+      -- Where the others stand goes by what he carries: out of a Thunderclap, inside a Shadow Storm.
+      local ranged = RANGED_BACK
+      for name, yards in pairs(data.stand_off) do if camp.aura(pack[1].guid, name) then ranged = yards end end
+      local yards = (by > 0 or alone) and (alone and 40 or APART) or 0
+      if yards > 0 or ranged ~= RANGED_BACK then
+        local spot = yards > 0 and field.back(obs, yards)
+        if not spot then spot, yards = memory.anchor, 0 end
+        memory.anchor, memory.behind = spot, ranged > 0 and field.back(obs, yards + ranged) or spot
+        say(obs, string.format("%d more within %d of %s: fought %d yards back, the others %d behind", by, wide, pack[1].name or "it", yards, ranged))
+      end
+    end
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait and not at.comes then memory.anchor, memory.behind = at.stand, at.wait end      -- `comes`: that place is for when he comes by himself, too far to fetch him to (14:57)
     memory.pulling, memory.target = pack[1].guid, pack[1].guid

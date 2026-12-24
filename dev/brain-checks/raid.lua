@@ -981,8 +981,36 @@ do
     return { far }
   end)
   expect(string.find(table.concat(said, "|"), "pulling foe7", 1, true), "the pack east of him is fetched", table.concat(said, "|"))
-  memory.phase, memory.clearing.quiet, memory.pulling, memory.target = "ready", 264, nil, nil
-  at(g.sweep.x, g.sweep.y, 265, 330)
+  -- With others near it, it is fought back along our trail, not out there (24 Dec 15:32).
+  local function pull_at(from, to, one, two, dx)
+    memory.phase, memory.pulling, memory.target, memory.anchor, memory.behind = "ready", nil, nil, nil, nil
+    memory.trail = { map = 409 }
+    for i = 1, 20 do memory.trail[i] = { x = g.sweep.x + (20 - i) * 5, y = g.sweep.y, z = g.z } end
+    said = {}
+    at(g.sweep.x, g.sweep.y, from, to, function()
+      local a, b = foe(7, nil, 90000, one), foe(8, nil, 90000, two)
+      a.x, a.y, a.z, a.distance = g.sweep.x - 25, g.sweep.y, g.z, 25
+      b.x, b.y, b.z, b.distance = a.x - dx, a.y, g.z, 25 + dx
+      return { a, b }
+    end)
+    return table.concat(said, "|")
+  end
+  memory.clearing.quiet = 264
+  local text = pull_at(265, 268, 11667, 11667, 30)
+  expect(string.find(text, "fought 25 yards back", 1, true) and memory.anchor and memory.anchor.x >= g.sweep.x + 20, "a pack with another near is fought back", text)
+  text = pull_at(269, 272, 11667, 11667, 60)
+  expect(string.find(text, "pulling foe7", 1, true) and not string.find(text, "yards back", 1, true), "a pack by itself where we stand", text)
+  text = pull_at(273, 276, 15355, 15355, 50)
+  expect(string.find(text, "waited for until he is alone", 1, true) and not string.find(text, "pulling", 1, true), "a Guardian with another near is waited for", text)
+  local spell = wb.spell
+  wb.spell = function(id) return id == 2834 and { id = id, name = "Periodic Thunderclap" } or spell(id) end
+  auras["foe7"] = { { spell = 2834, remaining = 0, stacks = 1 } }
+  local f7 = foe(7, nil, 90000, 15355) auras[f7.guid] = auras["foe7"]
+  text = pull_at(277, 280, 15355, 11667, 70)
+  expect(string.find(text, "fought 40 yards back, the others 27 behind", 1, true), "alone he is fought far back, the others out of his Thunderclap", text)
+  auras["foe7"], auras[f7.guid], wb.spell, memory.trail = nil, nil, spell, nil
+  memory.phase, memory.clearing.quiet, memory.pulling, memory.target, memory.anchor, memory.behind = "ready", 264, nil, nil, nil, nil
+  at(g.sweep.x, g.sweep.y, 281, 346)
   expect(memory.cleared == 12264, "and then in to him", table.concat(said, "|"))
 end
 
