@@ -2726,6 +2726,15 @@ do
   by_gong(115, 700)
   expect(used == 3, "nobody comes: three times, and no more", used)
   expect(string.find(table.concat(said, "|"), "struck three times, nobody came", 1, true), "and it is said")
+  -- She stands there, come this moment and not yet to be fought: nobody goes on.
+  on_input("stop " .. at)
+  here_she = foe(7, nil, 300000, stop.boss)
+  here_she.hostile = false
+  by_gong(701, 760)
+  expect(memory.stop == at, "she has come: not passed by", memory.stop)
+  here_she = nil
+  by_gong(761, 1400)
+  expect(memory.stop > at, "with nobody there it goes on", memory.stop)
 end
 
 -- Mandokir watches one of us: that one does nothing, unless he is on it.
