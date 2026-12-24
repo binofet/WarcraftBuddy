@@ -1594,7 +1594,9 @@ local function break_cast(obs, foes)
   local ways = data.breaks[obs.class]
   if not ways then return false end
   for _, u in ipairs(foes) do
-    local s = (u.casting_spell or 0) ~= 0 and wb.spell(u.casting_spell)
+    local cast = u.casting_spell or 0
+    if cast == 0 then cast = wb.channeling and wb.channeling(u.guid) or 0 end      -- channelled: not among the casts
+    local s = cast ~= 0 and wb.spell(cast)
     if s and data.broken[s.name or ""] then
       local c = memory.breaking
       if not c or c.guid ~= u.guid or obs.tick < c.seen or obs.tick - c.seen > 2 then c = { guid = u.guid, at = obs.tick } memory.breaking = c end

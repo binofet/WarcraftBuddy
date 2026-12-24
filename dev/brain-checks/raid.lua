@@ -991,15 +991,16 @@ for _, scene in ipairs({ { 65, false }, { 40, true } }) do
 end
 
 -- A priest's healing is broken by a mage in reach, whoever is being fought.
-for _, case in ipairs({ { 901, true }, { 902, false } }) do
+for _, case in ipairs({ { 901, true }, { 902, false }, { 906, true, true } }) do
   follower("Maltok", 8, { "Counterspell", "Frostbolt" })
-  NAMES[901], NAMES[902] = "Dark Mending", "Shadow Bolt"
+  NAMES[901], NAMES[902], NAMES[906] = "Dark Mending", "Shadow Bolt", "Drain Life"
+  if case[3] then wb.channeling = function(g) return g == "f130000000000002" and case[1] or nil end end      -- channelled: no cast to see
   include("combat").fight = function() end
   for tick = 1, 8 do
     memory.now = tick / 4
     order("fight", "f130000000000001")
     local one, two = foe(1, "m1", 60000, 11662), foe(2, "m6", 60000, 11662)
-    one.distance, two.distance, two.casting_spell = 20, 25, case[1]
+    one.distance, two.distance, two.casting_spell = 20, 25, not case[3] and case[1] or 0
     decide(look(tick, 8, { in_combat = true, units = { one, two } }))
   end
   local c = done("cast", "Counterspell")
