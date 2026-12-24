@@ -2934,9 +2934,9 @@ do
   expect(#lines == 1 and lines[1] == "HOURS High Priest Venoxis seconds=20 walking=25% casting=25%", "a boss's time is told once", table.concat(lines, "|"))
 end
 
--- One who hangs over the leader is called down with what reaches; one on the
--- same floor is walked to.
-for _, up in ipairs({ true, false }) do
+-- One who hangs over the leader is taunted from one side, and from the next when
+-- not seen from there; one on the same floor is walked to.
+for _, kind in ipairs({ "up", "blind", "level" }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })
   local h = include("data")
   members = {}
@@ -2944,17 +2944,29 @@ for _, up in ipairs({ true, false }) do
   include("raid/buffs").lacking = function() return 0 end
   memory.begun, memory.run = true, { n = 1, at = 0 }
   memory.phase, memory.since = "pull", 1
-  for tick = 2, 20 do
+  local x, y, spots, off, last = 1000, -900, {}, 0, nil
+  for tick = 2, 100 do
     memory.now = tick / 4
     for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
     local her = foe(1, nil, 333000, h.instances.mc.stops[1].boss)
-    her.x, her.y, her.z, her.distance = 1002, -900, up and -168 or -180, up and 12 or 12
-    if not up then her.x = 1012 end
+    her.x, her.y, her.z = kind == "level" and 1012 or 1001, -900, kind == "level" and -180 or -168
+    her.distance = math.sqrt((her.x - x) ^ 2 + (her.y - y) ^ 2 + (her.z + 180) ^ 2)
     memory.pulling = her.guid
     memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
-    decide(look(tick, 1, { units = { her } }))
+    did = {}
+    decide(look(tick, 1, { x = x, y = y, units = { her }, presses = kind == "blind" and last and tick - last < 6 and { { spell = 2, stage = "failed", reason = 47, age = (tick - last) / 4 } } or {} }))
+    if done("cast", "Taunt") then spots[#spots + 1] = { x, y } off, last = math.sqrt((x - her.x) ^ 2 + (y - her.y) ^ 2), tick end
+    local m = done("move")
+    if m then x, y = m[1], m[2] end
+    if done("approach") then spots.walked = true end
   end
-  local taunt = done("cast", "Taunt")
-  expect(up == (taunt ~= nil) and up == (done("approach") == nil), up and "she hangs over us: taunted, not walked to" or "on our floor: walked to", tostring(taunt ~= nil) .. " " .. tostring(done("approach") ~= nil) .. " " .. tostring(memory.phase))
+  if kind == "level" then expect(spots.walked and #spots == 0, "on our floor: walked to", #spots)
+  else
+    expect(#spots > 0 and off > 14 and off < 22 and not spots.walked, "she hangs over us: taunted from one side", #spots .. " " .. off)
+    if kind == "blind" then
+      local a, b = spots[1], spots[2]
+      expect(b and (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 > 100, "not seen: from another side", #spots)
+    end
+  end
 end
 if bad > 0 then error("failed: " .. bad) end

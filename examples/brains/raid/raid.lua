@@ -2721,13 +2721,25 @@ local function lead_inside(obs, foes)
     end
     if not u then return end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
-    -- One who hangs in the air over us is walked to by nobody: called down from
-    -- below (High Priestess Jeklik, eleven yards up, 24 Dec 08:52).
-    if u.x and u.distance < 28 and (u.z or obs.z) - obs.z > 6 and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < 9 ^ 2 then
-      if obs.moving then stand(obs) return end
-      if not memory.called_down then memory.called_down = true say(obs, (u.name or "the boss") .. " hangs over us: called down") end
-      wb.target(u.guid)
-      for _, name in ipairs({ "Taunt", "Shoot", "Throw" }) do if camp.press(obs, name, u.guid) then return end end
+    -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
+    -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
+    -- her, and from the next side when she is not seen from there.
+    if u.x and u.distance < 34 and (u.z or obs.z) - obs.z > 6 then
+      local c = memory.called_down
+      if not c or c.guid ~= u.guid or obs.tick < c.at then
+        c = { guid = u.guid, at = obs.tick, side = math.atan2(obs.y - u.y, obs.x - u.x), n = 0 }
+        memory.called_down, memory.since = c, obs.tick
+        say(obs, (u.name or "the boss") .. " hangs over us: called down")
+      end
+      local spot = { x = u.x + 18 * math.cos(c.side), y = u.y + 18 * math.sin(c.side), z = obs.z }
+      local there = near(obs, spot, 3)
+      if there and raise.unseen(obs, camp.known("Taunt")) or obs.tick - c.at > (there and 48 or 28) then
+        c.n, c.at, c.side = c.n + 1, obs.tick, c.side + math.pi / 3
+        return stand(obs)
+      end
+      if not there then return go(obs, spot) end
+      if obs.moving then return stand(obs) end
+      camp.press(obs, "Taunt", u.guid)
       return
     end
     memory.called_down = nil
