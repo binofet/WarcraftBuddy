@@ -4025,8 +4025,15 @@ end
 -- seconds at most. At a meeting place given by hand ("meet <map> x y z") we
 -- stand there while the artisan is on the way (supply.waiting, 15 minutes at
 -- most); the post only between runs and never under a hand "rest".
+local buy_from   -- the tick of our first look after a load or restart
 local function buy(obs)
   if not supply or not supply.want or role_of(obs) ~= "healer" or obs.in_combat or obs.dead or obs.ghost then return false end
+  -- Two minutes after a load or restart for a meeting place to be given by
+  -- hand, unless one ("meet", "meet off") has been: dga in Stormwind,
+  -- 2026-12-24 06:23:01, Degmir ordered by post a second after her load, and
+  -- "meet" came eleven seconds later, after the order had gone without it.
+  if type(buy_from) ~= "number" or obs.tick < buy_from then buy_from = obs.tick end
+  if not memory.meet_given and obs.tick - buy_from < 480 then return false end
   local swimming = rawget(wb, "swimming")
   if swimming and swimming() then return false end
   local meet = type(memory.meet) == "table" and type(memory.meet.x) == "number" and memory.meet.map == obs.map and memory.meet or nil
@@ -4415,9 +4422,10 @@ function on_input(text)
   local mm, mx, my, mz = string.match(text, "^meet (%d+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
   if mm then   -- the healer: where an artisan comes to sell by hand; "meet off" ends it
     memory.meet = { map = tonumber(mm), x = tonumber(mx), y = tonumber(my), z = tonumber(mz) }
+    memory.meet_given = true
     wb.log(string.format("supply: meet set at map %s %s %s %s", mm, mx, my, mz))
     return
-  elseif text == "meet off" then memory.meet = nil return end
+  elseif text == "meet off" then memory.meet, memory.meet_given = nil, true return end
   if text == "rest" then memory.resting_order = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting_order, memory.halt = nil, nil
   elseif text == "noshop" then   -- to the leader: no trip to the smith this time

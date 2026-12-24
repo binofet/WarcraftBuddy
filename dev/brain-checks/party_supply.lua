@@ -47,9 +47,18 @@ local function tick(t, extra)
   decide(o)
 end
 
+-- 0. Just loaded, no meeting place given yet: no order for two minutes (dga
+--    Stormwind 06:23:01: the order went by post eleven seconds before "meet").
+base("Degmir", stub(false))
+memory.on_map, memory.arrived = 0, 0
+for t = 1, 400 do tick(50 + t) end
+expect(#WANTED == 0, "just loaded, no meeting place given: no order yet", #WANTED)
+for t = 401, 500 do tick(50 + t) end
+expect(#WANTED >= 1 and WANTED[1].meet == nil, "two minutes on: the order, by post", #WANTED)
 -- 1. The healer out of a fight: an order of 20 mana, 5 healing, 3000 kept, a quarter of the purse.
 base("Degmir", stub(false))
 memory.on_map, memory.arrived = 0, 0
+on_input("meet off")
 for t = 1, 8 do tick(100 + t) end
 local w = WANTED[1]
 expect(#WANTED == 1 and w.mana == 20 and w.heal == 5 and w.keep == 3000 and w.share == 0.25 and w.meet == nil,
@@ -58,6 +67,7 @@ expect(HANDED > 0, "a sale by hand of ours is looked at every tick", HANDED)
 -- 2. In a fight: no order.
 base("Degmir", stub(false))
 memory.on_map, memory.arrived = 0, 0
+on_input("meet off")
 for t = 1, 8 do tick(200 + t, { in_combat = true }) end
 expect(#WANTED == 0, "in a fight: no order", #WANTED)
 -- 3. Not the healer: no order.
