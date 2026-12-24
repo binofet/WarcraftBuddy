@@ -2207,6 +2207,21 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
+  static const char* quest_sort_class(int32_t sort) {
+    switch (sort) {
+      case -61: return "warlock";
+      case -81: return "warrior";
+      case -82: return "shaman";
+      case -141: return "paladin";
+      case -161: return "mage";
+      case -162: return "rogue";
+      case -261: return "hunter";
+      case -262: return "priest";
+      case -263: return "druid";
+      case -372: return "death knight";
+    }
+    return nullptr;
+  }
   static int l_quest(lua_State* L) {  // wb.quest(id) -> title and objective text, once known.
     const QuestInfo* info = Names::get().quest(static_cast<uint32_t>(luaL_checknumber(L, 1)));
     if (!info) return 0;
@@ -2214,6 +2229,15 @@ class LuaBrain final : public Brain {
     set(L, "title", info->title.c_str());
     set(L, "objectives", info->objectives.c_str());
     set(L, "level", static_cast<double>(info->level));
+    // min_level; sort (a zone id, or below zero a quest-log sort); class, when the sort is a class's;
+    // next (the next quest of the chain); reward_spell (taught) and reward_cast (cast on us, which is
+    // how most class quests teach). All 0 or absent when the quest has none.
+    set(L, "min_level", static_cast<double>(info->min_level));
+    set(L, "sort", static_cast<double>(info->sort));
+    if (const char* cls = quest_sort_class(info->sort)) set(L, "class", cls);
+    set(L, "next", static_cast<double>(info->next_in_chain));
+    set(L, "reward_spell", static_cast<double>(info->reward_spell));
+    set(L, "reward_cast", static_cast<double>(info->reward_spell_cast));
     lua_newtable(L);   // needs: what the quest asks for.
     int n = 0;
     for (const QuestObjective& o : info->needs) {

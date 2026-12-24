@@ -3575,6 +3575,17 @@ std::string Character::ctl(std::string_view command) {
     return strf("errand %llu: %s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage),
                 e.note.empty() ? "" : (" (" + e.note + ")").c_str());
   }
+  if (verb == "questfacts") {   // questfacts <from> <to>: asks the server for each, prints those known so far.
+    unsigned from = 0, to = 0;
+    if (sscanf(std::string(rest).c_str(), "%u %u", &from, &to) != 2 || to < from || to - from > 2000)
+      return "usage: questfacts <from id> <to id> (at most 2000 at a time); ask again for the answers\n";
+    std::string out;
+    for (unsigned id = from; id <= to; ++id)
+      if (const QuestInfo* q = Names::get().quest(id))
+        out += strf("%u\t%d\t%d\t%d\t%u\t%u\t%u\t%s\n", id, q->level, q->min_level, q->sort, q->next_in_chain, q->reward_spell,
+                    q->reward_spell_cast, q->title.c_str());
+    return out.empty() ? "none known yet\n" : out;
+  }
   if (verb == "quest") {
     char what[16] = {}, guid_text[32] = {};
     unsigned quest = 0, choice = 0;
