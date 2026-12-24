@@ -19,6 +19,7 @@ local class = include("class")
 local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
+local supply = include("supply")
 local rally = include("rally")
 local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
@@ -138,6 +139,12 @@ local function town(obs)
       if rally then rally.about = nil end
     end
   end
+  -- A home taken before creature names were known is named by its entry
+  -- ("2352"), and rally's refuge and flee's lines say so: named again when known.
+  if s.inn and (not s.inn.name or string.match(s.inn.name, "^%d+$")) then
+    local named = inn_name(s.inn.entry)
+    if named and not string.match(named, "^%d+$") then s.inn.name = named keep_inn(s.inn) end
+  end
   if s.inn then return s.inn end
   if obs.dead or obs.ghost then return nil end
   local n = residents_town(obs)
@@ -152,6 +159,26 @@ local function town(obs)
   keep_inn(s.inn)
   wb.log(string.format("resident: my town's inn is %s at %d %.0f %.0f %.0f", s.inn.name, s.inn.map, s.inn.x, s.inn.y, s.inn.z))
   return s.inn
+end
+
+-- Where a run goes (rally's refuge): our town's inn while it is within FAR; farther
+-- off, the nearest inn of our side if it is nearer. In 20:25-21:25 (23 Dec) 62 run
+-- calls began over 1,000 yd from home, residents questing near Arathi running back
+-- to Southshore or Tarren Mill; 26 died.
+local FAR = 800
+local function refuge(o)
+  local home = town(o)
+  local away = math.huge
+  if home and home.map == o.map then away = math.sqrt((o.x - home.x) ^ 2 + (o.y - home.y) ^ 2) end
+  if home and away <= FAR then return home end
+  local best
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+    if c.distance and ours(o, c.faction, inn_name(c.entry)) and (not best or c.distance < best.distance) then best = c end
+  end
+  if best and best.distance < away then
+    return { entry = best.entry, map = o.map, x = best.x, y = best.y, z = best.z, name = inn_name(best.entry), faction = best.faction }
+  end
+  return home
 end
 
 -- Whether the hearthstone already takes us to the inn: nil when the harness
@@ -310,7 +337,9 @@ local function post(obs, inn)
       p.listed = e and e.stage == "done"
       if not p.listed then p.due, p.wait = false, obs.tick + 480 return false end
     else
-      if not (e and e.stage == "done") then p.skip[p.taking] = (p.skip[p.taking] or 0) + 1 end
+      if not (e and e.stage == "done") then p.skip[p.taking] = (p.skip[p.taking] or 0) + 1
+      elseif p.parcel then supply.taken(obs, p.parcel) end
+      p.parcel = nil
       p.listed = false                               -- Whatever came of it, see the inbox again.
     end
   end
@@ -331,10 +360,13 @@ local function post(obs, inn)
   -- The next mail worth taking: money or things, no charge, room for the things, not refused twice.
   for _, m in ipairs(wb.mail() or {}) do
     local things = #(m.items or {})
-    if (m.money > 0 or things > 0) and m.cod == 0 and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
+    -- A charge only for a parcel that answers an order of ours (supply.lua:
+    -- sender, thing, count, no dearer than agreed) and that the purse can pay.
+    local paid = m.cod == 0 or (supply.ours(m) ~= nil and m.cod <= (obs.money or 0))
+    if (m.money > 0 or things > 0) and paid and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
       local ok, id = wb.mail_take(p.box.guid, m.id)
       if not ok then wb.log("resident: mail take refused: " .. tostring(id)) p.due = false return false end
-      p.takes, p.taking = p.takes + 1, m.id
+      p.takes, p.taking, p.parcel = p.takes + 1, m.id, m.cod > 0 and m or nil
       p.pending = { id = id, at = obs.tick, what = string.format("take %d (%s, %d c, %d things)", m.id, m.subject or "", m.money, things) }
       return true
     end
@@ -375,23 +407,83 @@ end
 -- like a character stuck at the graveyard. A person walks back to town and
 -- sees to things: so to the inn, the errands there (sell, mend, drink), and
 -- then a wait at the inn. Whatever attacks us on the way is life.lua's to fight.
+-- On foot only from within WALK of the inn; farther off, the hearthstone if it is
+-- ready, else life.lua's sit-out by the spirit healer. 23 Dec, 20:21-23:15: deaths
+-- in fights begun while sick rose from ~16 to 48 per 40 minutes, residents at a
+-- quarter strength walking 2 km home through Hillsbrad's farmers and bears
+-- (Zulzin, a mage of 31, six in 40 minutes to creatures of 23-26).
 local SICKNESS = 15007
+local WALK = 400
 local HEARTH_SPELL = 8690
 local function sick(obs)
   for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return true end end
   return false
 end
 
+local function sickness_left(obs)
+  for _, a in ipairs(obs.auras or {}) do if a.spell == SICKNESS then return a.remaining or 0 end end
+  return 0
+end
+
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
+-- The hearthstone home, once, bound there and the stone ready.
+local function hearth(obs, c, inn, why)
+  local s = store()
+  if c.hearth_done or not (s.bound or at_home(inn)) or (wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 0) > 0) then return false end
+  for _, item in ipairs(holdings(obs)) do
+    if item.entry == HEARTHSTONE then
+      if obs.moving then wb.stop() end
+      wb.log("resident: sick, " .. string.format(why, apart(obs, inn)) .. ": the hearthstone")
+      wb.use_item(item.guid)
+      c.hearthed = obs.tick
+      return true
+    end
+  end
+  return false
+end
+
+-- Home far off: an inn of our side, or a guard in sight, within WALK (Thrall: a
+-- companion waits where people are, not alone by the spirit healer). The way is
+-- travel's to find; refused, it waits by the healer.
+local function nearby(obs)
+  local best
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+    if c.distance and c.distance <= WALK and ours(obs, c.faction, inn_name(c.entry)) and (not best or c.distance < best.distance) then
+      best = { x = c.x, y = c.y, z = c.z, map = obs.map, distance = c.distance, name = inn_name(c.entry) }
+    end
+  end
+  if best then return best end
+  local g = life.nearest_guard and life.nearest_guard(obs)
+  if g and g.guid and g.distance <= WALK then
+    return { x = g.x, y = g.y, z = g.z, map = obs.map, distance = g.distance, name = "a guard" }
+  end
+  return nil
+end
+
 local function convalesce(obs, inn)
   local s = store()
   if not sick(obs) then s.sick = nil return false end
-  if obs.in_combat or obs.dead or obs.ghost then return false end
+  if obs.in_combat or obs.dead or obs.ghost then if s.sick then s.sick.sat = nil end return false end
   for _, unit in ipairs(obs.units) do
-    if unit.targeting_me and unit.hostile and not unit.dead then return false end
+    if unit.targeting_me and unit.hostile and not unit.dead then if s.sick then s.sick.sat = nil end return false end
   end
   if not s.sick then
     s.sick = { at = obs.tick }
-    wb.log(string.format("resident: sick: home to %s to wait it out, %.0f yd", inn.name or "the inn", apart(obs, inn)))
+    if (not inn.map or inn.map == obs.map) and apart(obs, inn) <= WALK then
+      wb.log(string.format("resident: sick: home to %s to wait it out, %.0f yd", inn.name or "the inn", apart(obs, inn)))
+    end
   end
   local c = s.sick
   if c.no_way then return false end              -- life.lua sits it out where it is, as before.
@@ -401,34 +493,40 @@ local function convalesce(obs, inn)
     if apart(obs, inn) < 60 and (not inn.map or inn.map == obs.map) then c.arrived = obs.tick end
   end
   if not c.arrived then
-    local state = travel.to(obs, inn, 25)
+    local far = (inn.map and inn.map ~= obs.map) or apart(obs, inn) > WALK
+    if far and not c.near and hearth(obs, c, inn, "home %.0f yd off") then return true end
+    if far and not c.near then
+      c.near = nearby(obs)
+      if c.near then
+        wb.log(string.format("resident: sick, home %.0f yd off: to %s, %.0f yd, to wait it out", apart(obs, inn), c.near.name, c.near.distance))
+      end
+    end
+    local dest = c.near or inn
+    local state = (far and not c.near) and "far" or travel.to(obs, dest, c.near and 8 or 25)
     if state == "going" then return true end
     -- No way on foot (2021-12-22: 4 of the first 6 were "stuck" at once): the
     -- hearthstone, as a person would, once it is bound here and the stone is ready.
-    if state ~= "there" and not c.hearth_done and (s.bound or at_home(inn)) and
-       not (wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 0) > 0) then
-      for _, item in ipairs(obs.items or {}) do
-        if item.entry == HEARTHSTONE then
-          if obs.moving then wb.stop() end
-          wb.log("resident: sick, no way home on foot: the hearthstone")
-          wb.use_item(item.guid)
-          c.hearthed = obs.tick
-          return true
-        end
-      end
-    end
+    if state ~= "there" and state ~= "far" and hearth(obs, c, inn, "no way home on foot") then return true end
     if state ~= "there" then
       c.no_way = true
-      wb.log("resident: sick, and no way home (" .. tostring(state) .. "): waiting here")
+      local left = sickness_left(obs)
+      if state == "far" then
+        wb.log(string.format("resident: sick, home %.0f yd off, no hearthstone ready and nothing of ours within %d yd: waiting by the spirit healer, %.0f s of sickness left", apart(obs, inn), WALK, left))
+      else
+        wb.log(string.format("resident: sick, and no way to %s (%s): waiting here, %.0f s of sickness left", dest.name or "the inn", tostring(state), left))
+      end
       return false
     end
     c.arrived = obs.tick
   end
-  if errands.step(obs, quest.keep(obs), 900) then return true end
-  if obs.moving then wb.stop() end
+  if errands.step(obs, quest.keep(obs), 900) then c.sat = nil return true end
+  if obs.moving then wb.stop() c.sat = nil end
+  -- Seated while it waits (Thrall, for the stream: a wait must not read as a
+  -- character stuck). The server stands us up on a move or a hit: sit again.
+  if not c.sat and rawget(wb, "sit") then wb.sit() c.sat = obs.tick end
   if not c.told then
     c.told = true
-    wb.log(string.format("resident: at the inn till the sickness passes (%.0f s on the way)", (obs.tick - c.at) / 4))
+    wb.log(string.format("resident: at %s till the sickness passes (%.0f s on the way, %.0f s left)", c.near and c.near.name or "the inn", (obs.tick - c.at) / 4, sickness_left(obs)))
   end
   return true
 end
@@ -444,10 +542,10 @@ local function side(inn)
   return { hubs = { place }, home = setmetatable({}, { __index = function() return place end }) }
 end
 
-function decide(obs)
-  if memory.resting then return end
+local function steps(obs)
+  if memory.resting then return "resting" end
   watch.tell(obs)                         -- Tells others we are on watch, even while eating or fighting.
-  if class.taming(obs) then return end      -- A step or a press breaks Tame Beast's channel.
+  if class.taming(obs) then return "taming" end      -- A step or a press breaks Tame Beast's channel.
   local s = store()
   if not s.checked then                    -- Once: what this harness build lacks of what the world files call.
     s.checked = true
@@ -468,30 +566,70 @@ function decide(obs)
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
   if in_field(obs) then                         -- In a match: nothing of the town's here.
     days.step(obs, open_fields(obs), fit(obs))
-    return
+    return "in_field"
   end
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
   rally.defends = true
-  rally.refuge = rally.refuge or function(o) return town(o) end
+  rally.refuge = refuge
   local inn = town(obs)
   if inn and not (rally.about and rally.about.town == inn.name) then   -- For the watch's rota (watch.lua).
     local t = days.temperament(obs.guid)
     rally.about = { town = inn.name, keen = t.name == "soldier" or t.name == "duelist" }
   end
-  if rally.step(obs) then return end
+  local answering = rally.step(obs)
+  -- Our own call says run: flee before anything of the town's (an answer to
+  -- another's call is dropped in rally.step). In 16:17-16:57, 17 run calls never
+  -- reached life's flee: answering, settling, walking to a quest giver (Rexxar).
+  local own = memory.rally and memory.rally.run
+  if own and not obs.dead and not obs.ghost then
+    if life.flee(obs, inn and side(inn) or { hubs = {}, home = {} }) then return "flee" end
+  end
+  if answering then return "answering" end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
-  if inn and settle(obs, inn) then return end
-  if inn and post(obs, inn) then return end
-  if inn and convalesce(obs, inn) then return end
+  if inn and settle(obs, inn) then return "settle" end
+  -- Potions by order from our artisans (supply.lua, Malfurion): looked at in
+  -- town every ten seconds; it never takes the tick. Kept back: the repair and
+  -- the next lesson, where errands can say.
+  -- At most one new order an hour each (Thrall: 90 Alliance residents could
+  -- otherwise ask one artisan faster than his stock); an open order and a no
+  -- are supply.lua's own limits besides.
+  local r = store()
+  if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
+     not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
+    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
+    supply.want(obs, { heal = 5, mana = 5, keep = keep })
+    if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
+  end
+  if inn and post(obs, inn) then return "post" end
+  if inn and convalesce(obs, inn) then return "convalesce" end
   if inn and not store().home_done then
     quest.see(obs)                         -- What the town holds is remembered on the way (life.lua does it after).
-    if homecoming(obs, inn) then return end
+    if homecoming(obs, inn) then return "homecoming" end
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
-  if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return end
-  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return end
+  if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return "watch" end
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return "days" end
   life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
+  return "life"
+end
+
+-- While our own call says run, which step took each tick: a line when it changes
+-- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
+function decide(obs)
+  local took = steps(obs)
+  local r = memory.rally
+  local id = r and r.run and r.call and r.call.id
+  local s = store()
+  if id then
+    if s.run_took ~= id .. " " .. tostring(took) then
+      s.run_took = id .. " " .. tostring(took)
+      wb.log(string.format("resident: our run call %s: the tick went to %s", id, tostring(took)))
+    end
+  else
+    s.run_took = nil
+  end
 end
 
 function on_input(text)
@@ -539,6 +677,8 @@ function on_invite(name) include("band").invited(name) end
 function on_message(peer, text)
   if rally.heard(peer, text) then return end
   if watch.heard(peer, text) then return end
+  if include("water").heard(peer, text) then return end
+  if supply.heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end

@@ -40,6 +40,20 @@ on_input("leader Stonehoof")
 on_invite("Somebody")
 on_invite("Stonehoof")
 expect(count("accept") == 1 and count("decline") == 2, "then only the leader's", count("accept") .. "/" .. count("decline"))
+-- A restart: he is remembered, with whatever else is kept; "leader none" forgets him.
+do
+  local file, had, was = { artisan = { on = true } }, memory, acts
+  wb.kept, wb.keep = function() return file end, function(k) file = k end
+  on_input("leader Stonehoof")
+  memory, acts = {}, {}
+  on_invite("Stonehoof")
+  expect(count("accept") == 1 and file.artisan.on, "after a restart the leader's invitation is still taken", count("accept"))
+  on_input("leader none")
+  memory, acts = {}, {}
+  on_invite("Stonehoof")
+  expect(count("accept") == 0, "and no longer once told none", count("accept"))
+  wb.kept, wb.keep, memory, acts = nil, nil, had, was
+end
 
 local LEAD, MOB = "0000000000000a01", "f130000000000b01"
 local function obs(tick, units, party)
@@ -281,5 +295,93 @@ for t = 3100, 3110 do
   decide(o)
 end
 expect(moved_to_door(), "the leader last seen at an instance door and gone: through it after him", #acts)
+
+-- Words from others: an order for potions goes to the artisan, all else to the camp.
+do
+  local camp, artisan = include("camp"), include("artisan")
+  local told, to_camp = {}, {}
+  local real, tell = camp.heard, rawget(wb, "tell")
+  camp.heard = function(_, text) to_camp[#to_camp + 1] = text end
+  wb.tell = function(to, text) told[#told + 1] = to .. " " .. text return true end
+  on_message("degmir", "supply:order 3385 5 200")
+  expect(#to_camp == 0 and told[1] == "degmir supply:no 3385", "an order is the artisan's: with nothing to sell, a no", told[1])
+  for _, text in ipairs({ "rest", "stop", "go", "shop", "instance 90", "pick 1 2 3 4 5", "water ask 28 20", "supply" }) do on_message("degmir", text) end
+  expect(#to_camp == 8, "every other word still reaches the camp", #to_camp)
+  camp.heard, wb.tell = real, tell
+end
+
+-- The best mana potion for a level: an artisan's (supply.lua) as the parties' own vendor list has it.
+do
+  local camp, goods = include("camp"), include("supply").GOODS
+  local real, off = rawget(wb, "sellers"), nil
+  wb.sellers = function() return { { x = 0, y = 0, z = 0, entry = 1 } } end
+  for level = 1, 60 do
+    local _, theirs = camp.shop_for_potions({ level = level }, { x = 0, y = 0 }, 50)
+    local ours, from
+    for entry, g in pairs(goods) do if g[1] == "mana" and g[2] <= level and (not from or g[2] > from) then ours, from = entry, g[2] end end
+    if ours ~= theirs then off = string.format("level %d: %s, %s", level, tostring(ours), tostring(theirs)) break end
+  end
+  wb.sellers = real
+  expect(not off, "the best mana potion for every level is the vendor list's", off)
+end
+
+-- A trade with no potion order behind it (water, gold) is camp.hand's, the same tick.
+do
+  local camp, artisan, was = include("camp"), include("artisan"), memory
+  local real, reached, answered = camp.hand, 0, nil
+  camp.hand = function() reached = reached + 1 return true end
+  wb.trade = function() return { with = LEAD, stage = "asked" } end
+  memory = { leader = "stonehoof" }
+  local o = obs(2000, {}, party)
+  decide(o)
+  answered = artisan.hand(o)
+  expect(reached == 1 and answered == false, "a plain trade reaches camp.hand in the same tick", reached .. " " .. tostring(answered))
+  camp.hand, wb.trade, memory = real, nil, was
+end
+
+-- Food that came out of the mail is not eaten; other food is.
+do
+  local camp, list = include("camp"), include("mailed").LIST
+  local was, items, spell, use, name, item = memory, wb.items, wb.spell, wb.use_item, wb.name, wb.item
+  local eaten
+  wb.name, wb.use_item = "Brewer", function(g) eaten = g end
+  wb.spell = function() return { name = "Food", auras = { 84 }, effects = {}, points = {} } end
+  wb.items = function() return { { guid = "mail", entry = 414, count = 2, use_spell = 434 } } end
+  wb.item = function() return { class = 0, subclass = 5 } end
+  list.brewer, memory = { [414] = 2 }, {}
+  local function hungry(t) local o = obs(t, {}, {}) o.health, o.max_health, o.in_combat, o.moving = 10, 100, false, false return o end
+  camp.consume(hungry(3000))
+  expect(eaten == nil, "food out of the mail is left alone", eaten)
+  list.brewer, memory = nil, {}
+  camp.consume(hungry(3100))
+  expect(eaten == "mail", "any other food is eaten", eaten)
+  memory, wb.items, wb.spell, wb.use_item, wb.name, wb.item = was, items, spell, use, name, item
+end
+
+-- One who leads the group itself has nobody's name to look up: the kept leader is still read, and said.
+do
+  local was, kept, n = memory, wb.kept, #said
+  wb.kept, memory = function() return { leader = "stonehoof" } end, {}
+  decide(obs(4000, {}, {}))
+  local heard = false
+  for i = n + 1, #said do if said[i] == "leader: stonehoof (kept)" then heard = true end end
+  expect(memory.leader == "stonehoof" and heard, "leading the group ourselves: the kept leader is read at the first tick", memory.leader)
+  wb.kept, memory = kept, was
+end
+
+-- A hold that knows nothing of an item answers nil: it may be eaten, and nothing raises.
+do
+  local camp = include("camp")
+  local was, held, items, spell, use, item, eaten = memory, camp.held, wb.items, wb.spell, wb.use_item, wb.item, nil
+  camp.held, memory, wb.use_item = function() return nil end, {}, function(g) eaten = g end
+  wb.spell = function() return { name = "Food", auras = { 84 }, effects = {}, points = {} } end
+  wb.item = function() return { class = 0, subclass = 5 } end
+  wb.items = function() return { { guid = "bread", entry = 1, count = 2, use_spell = 434 } } end
+  local o = obs(4100, {}, {})
+  o.health, o.max_health, o.in_combat, o.moving = 10, 100, false, false
+  local fine, err = pcall(camp.consume, o)
+  expect(fine and eaten == "bread", "a hold that answers nil holds nothing", err)
+  memory, camp.held, wb.items, wb.spell, wb.use_item, wb.item = was, held, items, spell, use, item
+end
 
 if bad > 0 then error("failed: " .. bad) end

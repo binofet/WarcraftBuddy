@@ -27,12 +27,14 @@ constexpr float kGridSize = 533.3333333f;
 constexpr uint32_t kMmapMagic = 0x4d4d4150;  // "MMAP"
 constexpr uint32_t kMmapVersion = 20;
 constexpr size_t kTileHeaderSize = 56;       // MMAP20: 20-byte header + 36-byte recast config.
-constexpr int kMaxPathPolys = 2048;
+constexpr int kMaxPathPolys = 8192;
 constexpr int kMaxPathPoints = 1024;
-constexpr int kMaxNodes = 32768;
-constexpr int kMaxSpanTiles = 6;             // Longest route planned in one call, in tiles.
+constexpr int kMaxNodes = 65535;
+constexpr int kMaxSpanTiles = 14;            // Longest route planned in one call, in tiles.
 // Polygon flags written by the mesh generator.
 constexpr unsigned short kNavGround = 0x01;
+constexpr unsigned short kNavMagma = 0x02;   // Lava and slime polygons: never walked, used to tell a start is in one.
+constexpr unsigned short kNavSlime = 0x04;   // Molten Core's lava carries this one (read off its tiles: flag 4, area 4).
 constexpr unsigned short kNavWater = 0x08;   // Liquid polygons in these mmaps (read off a ford: flag 8, area 8).
 constexpr int kNavAreaWater = 8;
 
@@ -154,10 +156,23 @@ bool NavMap::ground(Vec3* p, float reach) {
   if (!reading) return false;
   float center[3], nearest[3];
   to_detour(*p, center);
-  const float extents[3] = {0.5f, reach, 0.5f};
+  // Not simply the nearest polygon: Detour prefers one straight below us however far down, and under a
+  // building's floor that is the terrain beneath it. Height counts double against a step sideways.
+  const float extents[3] = {1.5f, reach, 1.5f};
+  dtPolyRef around[16];
+  int found = 0;
+  ground_query_->queryPolygons(center, extents, filter_, around, &found, 16);
   dtPolyRef poly = 0;
-  if (dtStatusFailed(ground_query_->findNearestPoly(center, extents, filter_, &poly, nearest)) || !poly)
-    return false;
+  float best = 1e9f;
+  for (int i = 0; i < found; ++i) {
+    float at[3];
+    if (dtStatusFailed(ground_query_->closestPointOnPoly(around[i], center, at, nullptr))) continue;
+    float side = std::hypot(at[0] - center[0], at[2] - center[2]), up = std::fabs(at[1] - center[1]);
+    if (up > reach) continue;
+    float cost = side + 2.0f * up;
+    if (cost < best) best = cost, poly = around[i], dtVcopy(nearest, at);
+  }
+  if (!poly) return false;
   float height = 0;
   if (dtStatusSucceed(ground_query_->getPolyHeight(poly, center, &height))) {
     p->z = height;
@@ -165,6 +180,30 @@ bool NavMap::ground(Vec3* p, float reach) {
   }
   // Just off the polygon's edge: accept the nearest point's height.
   p->z = nearest[1];
+  return true;
+}
+
+bool NavMap::nearest(Vec3* p, float radius) {
+  if (!ok() || !ground_query_) return false;
+  std::shared_lock<std::shared_mutex> reading(mesh_lock_, std::try_to_lock);
+  if (!reading) return false;
+  float center[3];
+  to_detour(*p, center);
+  const float extents[3] = {radius, radius, radius};
+  dtPolyRef around[128];
+  int found = 0;
+  ground_query_->queryPolygons(center, extents, filter_, around, &found, 128);
+  float best = 1e9f, at_best[3] = {};
+  for (int i = 0; i < found; ++i) {
+    float at[3];
+    if (dtStatusFailed(ground_query_->closestPointOnPoly(around[i], center, at, nullptr))) continue;
+    float side = std::hypot(at[0] - center[0], at[2] - center[2]), up = std::fabs(at[1] - center[1]);
+    if (side > radius || up > radius) continue;
+    float cost = side + 2.0f * up;   // As in ground(): a floor above or below is a worse answer than a step aside.
+    if (cost < best) best = cost, dtVcopy(at_best, at);
+  }
+  if (best > 1e8f) return false;
+  *p = from_detour(at_best);
   return true;
 }
 
@@ -195,12 +234,16 @@ class AvoidFilter : public dtQueryFilter {
   }
 
  private:
-  const std::vector<NavMap::Avoid>& avoid_;
+  // Held by value: find_path hands in a temporary when the caller names nothing to avoid, and a
+  // reference to it dangled for the whole search (a planner thread died in getCost, 23 Dec 19:33).
+  std::vector<NavMap::Avoid> avoid_;
 };
 }  // namespace
 
-bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string* error, float lane,
+bool NavMap::find_path(const Vec3& from, const Vec3& goal, Path* path, std::string* error, float lane,
                        const std::vector<Avoid>* avoid) {
+  Vec3 to = goal;
+  bool leg = false;   // The goal is further than one search spans: this call plans the first leg toward it.
   path->points.clear();
   path->length = 0;
   path->partial = false;
@@ -212,8 +255,16 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   int x0 = std::min(grid(from.x), grid(to.x)), x1 = std::max(grid(from.x), grid(to.x));
   int y0 = std::min(grid(from.y), grid(to.y)), y1 = std::max(grid(from.y), grid(to.y));
   if (x1 - x0 > kMaxSpanTiles || y1 - y0 > kMaxSpanTiles) {
-    *error = "destination is too far for one route";
-    return false;
+    // A long journey (a trainer two zones off, 24 Dec 2026: 14 of 22 training trips ended "cannot get there"
+    // in seconds). Plan to the ground nearest a point on the straight line, five tiles on; the walker asks
+    // again from there. The answer is marked partial, as any route that ends short of its goal is.
+    float reach = (kMaxSpanTiles - 1) * 533.33333f;
+    float far = std::max(std::fabs(goal.x - from.x), std::fabs(goal.y - from.y));
+    float f = reach / far;
+    to = {from.x + (goal.x - from.x) * f, from.y + (goal.y - from.y) * f, from.z + (goal.z - from.z) * f};
+    leg = true;
+    x0 = std::min(grid(from.x), grid(to.x)), x1 = std::max(grid(from.x), grid(to.x));
+    y0 = std::min(grid(from.y), grid(to.y)), y1 = std::max(grid(from.y), grid(to.y));
   }
   for (int x = x0 - 1; x <= x1 + 1; ++x)
     for (int y = y0 - 1; y <= y1 + 1; ++y) load_tile(x, y);
@@ -232,6 +283,10 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
   if (!start_poly) {
     const float wide[3] = {25.0f, 15.0f, 25.0f};
     query_->findNearestPoly(start, wide, filter_, &start_poly, start_on);
+  }
+  if (!end_poly && leg) {   // A point on a line across the map: whatever ground is nearest it, at any height.
+    const float column[3] = {80.0f, 1500.0f, 80.0f};
+    query_->findNearestPoly(end, column, filter_, &end_poly, end_on);
   }
   if (!end_poly) {
     const float wider[3] = {8.0f, 10.0f, 8.0f};
@@ -257,7 +312,57 @@ bool NavMap::find_path(const Vec3& from, const Vec3& to, Path* path, std::string
     *error = "no route";
     return false;
   }
-  path->partial = corridor[corridor_len - 1] != end_poly;
+  path->partial = leg || corridor[corridor_len - 1] != end_poly;
+  // Knocked into lava or slime (Ragnaros, 23 Dec 2026): the lake bed is walkable ground in the mesh but joins no
+  // shore, so a route from it ends at a dead end in the lake. With such a liquid at the start and no whole route,
+  // begin instead at the nearest ground from which the goal can be reached, and wade straight to it.
+  if (path->partial) {
+    dtQueryFilter liquid;
+    liquid.setIncludeFlags(kNavMagma | kNavSlime);
+    liquid.setExcludeFlags(0);
+    const float over[3] = {2.0f, 15.0f, 2.0f};
+    dtPolyRef in_liquid = 0;
+    float liquid_at[3];
+    query_->findNearestPoly(start, over, &liquid, &in_liquid, liquid_at);
+    // The same with a second floor under ours (Shadowfang Keep's courtyard, 23 Dec 2026: the terrain under the
+    // keep's own floor is in the mesh and joins nothing; a body a yard off the floor's edge was started on it and
+    // paced between two routes for ten minutes). There the right ground is within a few yards.
+    {
+      const float wide[3] = {45.0f, 20.0f, 45.0f}, narrow[3] = {4.0f, 6.0f, 4.0f};
+      const float* around = in_liquid ? wide : narrow;
+      const float apart = in_liquid ? 6.0f : 0.5f;
+      dtPolyRef near[512];
+      int found = 0;
+      query_->queryPolygons(start, around, filter_, near, &found, 512);
+      struct Shore { float d; dtPolyRef poly; float at[3]; };
+      std::vector<Shore> shores;
+      for (int i = 0; i < found; ++i) {
+        Shore c{0, near[i], {0, 0, 0}};
+        if (dtStatusFailed(query_->closestPointOnPoly(near[i], start, c.at, nullptr))) continue;
+        c.d = dtVdist(start, c.at);
+        shores.push_back(c);
+      }
+      std::sort(shores.begin(), shores.end(), [](const Shore& l, const Shore& r) { return l.d < r.d; });
+      std::vector<const Shore*> tried;
+      std::vector<dtPolyRef> other(kMaxPathPolys);
+      for (const Shore& c : shores) {
+        if (tried.size() >= (in_liquid ? 12u : 3u)) break;   // Few when dry: a far goal is often only partly reachable.
+        bool close = false;   // Ground beside a start that already failed is the same dead end.
+        for (const Shore* t : tried) close = close || dtVdist(t->at, c.at) < apart;
+        if (close || c.poly == start_poly || dtVdist(c.at, start_on) < apart) continue;
+        tried.push_back(&c);
+        int n = 0;
+        dtStatus got = query_->findPath(c.poly, end_poly, c.at, end_on, costs, other.data(), &n, kMaxPathPolys);
+        if (dtStatusFailed(got) || n == 0 || other[static_cast<size_t>(n - 1)] != end_poly) continue;
+        start_poly = c.poly;
+        dtVcopy(start_on, c.at);
+        std::copy(other.begin(), other.begin() + n, corridor);
+        corridor_len = n;
+        path->partial = false;
+        break;
+      }
+    }
+  }
   float target[3];
   dtVcopy(target, end_on);
   if (path->partial)

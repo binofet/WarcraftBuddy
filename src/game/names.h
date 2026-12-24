@@ -5,6 +5,7 @@
 #pragma once
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "base/bytes.h"
@@ -26,6 +27,10 @@ struct ItemName {
   float damage_min = 0, damage_max = 0;
   uint32_t delay_ms = 0, armor = 0;
   uint32_t use_spell = 0;                  // Cast when the item is used; 0 if it has no use.
+  uint32_t classes = 0xffffffff;           // Who may wear or use it: bit (class - 1).
+  uint32_t resist[6] = {};                 // Holy, fire, nature, frost, shadow, arcane.
+  std::vector<std::pair<uint32_t, int32_t>> stats;  // Stat type (ITEM_MOD) and how much.
+  std::vector<uint32_t> worn_spells;       // On us while it is worn: spell power, mana regeneration...
   // The rest of the packet was read as expected. When false only the name,
   // class and quality above are certain.
   bool complete = false;
@@ -57,6 +62,11 @@ struct QuestObjective {
 struct QuestInfo {
   std::string title, objectives;
   int32_t level = 0;
+  // From the same answer: the lowest level that may take it; the quest log's sort (a zone id, or
+  // below zero a sort such as a class's: -81 warrior, -82 shaman, -263 druid ...); the next quest
+  // of its chain; and the spell it teaches or casts on us when handed in.
+  int32_t min_level = 0, sort = 0;
+  uint32_t next_in_chain = 0, reward_spell = 0, reward_spell_cast = 0;
   std::vector<QuestObjective> needs;
   uint32_t reward_items[4][2] = {};    // Item and count, always given.
   uint32_t reward_choices[6][2] = {};  // Item and count, pick one.

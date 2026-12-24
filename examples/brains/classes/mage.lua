@@ -64,4 +64,32 @@ function M.fight(c)
       or c.cast("Ice Lance", e)
 end
 
+
+-- A player far above us, on us (c.outclassed): Ice Block when nearly dead,
+-- Frost Nova when it is at our feet (the fight then steps away from what is
+-- frozen). Not Blink: in a fight we face it, and Blink would carry us to it.
+function M.evade(c)
+  local p = c.outclassed()
+  if not p then return false end
+  return (c.hp < 0.25 and c.cast("Ice Block"))
+      or (c.enemies(10) > 0 and c.cast("Frost Nova"))
+      or false
+end
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Blink", "Frost Nova", "Ice Block" }
+
+-- On the run and caught (class.lua M.escape, from the flight): freeze what is
+-- at our heels, then Blink on along the way we run, twenty yards out of a
+-- root or a slow. Blink goes the way we face: only with the chaser behind us.
+-- A run begun at the first hit (caught short, outclassed: life.lua) asks on
+-- its first tick, standing, often facing the one who struck us, and Blink
+-- would carry us twenty yards towards it.
+function M.escape(c, chaser, why)
+  return (c.enemies(10) > 0 and c.cast("Frost Nova"))
+      or (math.abs(chaser and chaser.bearing or 0) > 1.6 and c.cast("Blink"))
+      or false
+end
+
 return M

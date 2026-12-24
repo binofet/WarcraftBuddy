@@ -48,6 +48,19 @@ local function renew(c, who)
   return not c.aura(who, "Renew", true) and c.cast("Renew", who)
 end
 
+-- Whether creatures, and no player, are on this friend (a unit or "self").
+local function creatures_only(c, who)
+  local guid = who == "self" and c.obs.guid or who.guid
+  local any = false
+  for _, e in ipairs(c.obs.units) do
+    if e.hostile and not e.dead and e.target == guid then
+      if e.is_player then return false end
+      any = true
+    end
+  end
+  return any
+end
+
 function M.support(c)
   local who, part, foes, danger = triage(c)
   if part > 0.5 and foes == 0 and not c.obs.in_combat and c.mana < 0.9 and c.has("Drink") then return false end   -- a scratch can wait
@@ -56,12 +69,22 @@ function M.support(c)
     if (foes > 0 and c.cast("Pain Suppression", who)) or shield(c, who) then return true end
   end
   -- Shield what is being hit before it is hurt: it costs a heal and saves two.
-  if foes > 0 and part < 0.95 and c.mana > 0.15 and shield(c, who) then return true end
+  -- Not a warrior or a bear under creatures: a shield takes the rage the hits
+  -- would give, the rage that holds them, for less healing per mana than Renew
+  -- or Heal (dungeon parties, 23 Dec: Degmir shielded the tank 29 times in a
+  -- run and went dry in thirty seconds under four).
+  local pve = creatures_only(c, who)
+  local rage = who ~= "self" and who.power_type == 1
+  if foes > 0 and part < 0.95 and c.mana > 0.15 and not (pve and rage) and shield(c, who) then return true end
   local extra = c.favour(who)
   if part < 0.65 + extra then
+    -- Under creatures, Flash Heal for the dying only: it heals least for its
+    -- mana. Under players, quick heals first, as before.
     return c.cast("Penance", who, { still = true })
-        or c.cast("Flash Heal", who)
+        or ((not pve or part < 0.4) and c.cast("Flash Heal", who))
         or renew(c, who)
+        or c.cast("Heal", who)
+        or c.cast("Flash Heal", who)
         or c.cast("Lesser Heal", who)
   end
   return part < 0.9 + extra / 2 and renew(c, who) or false
@@ -82,6 +105,34 @@ local function spread(c, name)
     end
   end
   return false
+end
+
+-- Whether we, or one of our party in reach, is under `share` of its health.
+local function hurt_friend(c, share)
+  if c.hp < share then return true end
+  for _, u in ipairs(c.obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead and u.max_health > 0 and u.distance <= 40 and
+       u.health / u.max_health < share then return true end
+  end
+  return false
+end
+
+-- Whether one of our party is alive within 40 yd: a healer's mana is theirs.
+-- Not a stranger who happens to stand near (a resident questing in a town).
+local function party_near(c)
+  for _, u in ipairs(c.obs.units) do
+    if u.in_party and u.is_player and u.hostile == false and not u.dead and u.distance <= 40 then return true end
+  end
+  return false
+end
+
+-- How many enemies are in the fight: alive, near, and on one of us.
+local function in_fight(c)
+  local n = 0
+  for _, u in ipairs(c.obs.units) do
+    if u.hostile and not u.dead and u.health > 1 and u.target and u.distance <= 40 then n = n + 1 end
+  end
+  return n
 end
 
 -- Whether there is anybody but ourselves to save mana for.
@@ -106,11 +157,47 @@ function M.fight(c)
   local dying = e.health < e.max_health * 0.2
   if alone and c.mana < 0.25 and not dying and (c.wand(e) or c.swing(e)) then return true end
   if c.mana < 0.25 and c.wand(e) then return true end
+  -- With others to heal, against a creature: the wand, and mana for heals.
+  -- (Dungeon parties, 23 Dec: 14 Shadow Word: Pain, 7 Mind Blast, 5 Smite a
+  -- run, and the healer dry with the tank under four.) A spell only near full,
+  -- or with no wand to shoot.
+  -- No wand, no spell instead: Degmir has none, and with the wand rule alone
+  -- she still pressed 12 Smite, 11 Shadow Word: Pain and 8 Mind Blast in dga
+  -- run 11 (a third of her presses), emptying a bar in 40-60 s under four.
+  local party = party_near(c)
+  if party and not e.is_player and c.mana < 0.9 then return c.wand(e) or false end
+  -- A party's healer against creatures: no damage spell while a friend is
+  -- under 80% or three or more are in the fight; the wand, or nothing, and
+  -- the mana waits for heals (Thrall, 23 Dec; dga 17:59 and 18:19, dgh
+  -- 18:00: the priest 100% to 34% in thirty seconds under four, dry, the
+  -- tank dead).
+  if party and not e.is_player and (hurt_friend(c, 0.8) or in_fight(c) >= 3) then return c.wand(e) or false end
   return c.cast("Power Infusion", "self")
       or spread(c, "Shadow Word: Pain")
       or c.dot("Devouring Plague", e)
       or c.cast("Mind Blast", e)
       or ((alone or c.mana > 0.3) and (c.cast("Holy Fire", e) or c.cast("Penance", e, { still = true }) or c.cast("Smite", e)))
+end
+
+
+-- A player far above us, on us (c.outclassed): a shield on ourselves before
+-- the hits land, Psychic Scream when it is at our feet. The heals follow from
+-- support as ever.
+function M.evade(c)
+  local p = c.outclassed()
+  if not p then return false end
+  return shield(c, "self") or (p.distance <= 8 and c.cast("Psychic Scream")) or false
+end
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Psychic Scream", "Power Word: Shield", "Fade" }
+
+-- On the run and caught (class.lua M.escape, from the flight): scatter what
+-- is at our heels, else a shield to run under. Both need no facing.
+function M.escape(c, chaser, why)
+  if c.enemies(8) > 0 and c.cast("Psychic Scream") then return true end
+  return shield(c, "self") or false
 end
 
 return M

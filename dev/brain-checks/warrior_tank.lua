@@ -1,0 +1,117 @@
+-- A warrior tanking for a group (in Defensive Stance, a groupmate in sight):
+-- no stance changes, and what has gone for somebody else is taunted back, or
+-- shouted and clapped at when Taunt is spent (dga Stockade, 23 Dec: two
+-- Taunts and no Demoralizing Shout in 120 presses; a pull of five went for
+-- the healer). An enemy on another tank is left to it.
+local inc
+function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS.."/"..n..".lua"))() end return inc[n] end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local STANCE = 9101
+local AURAS = { [STANCE] = "Defensive Stance" }
+local ALL = { ["Taunt"] = { 30 }, ["Challenging Shout"] = { 0 }, ["Thunder Clap"] = { 0 }, ["Demoralizing Shout"] = { 0 },
+              ["Sunder Armor"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 } }
+
+-- how: spells (names known), foes ({ distance, target, bearing }), grouped, stance, rest, moving,
+-- presses ({ name, stage, age, reason }: the newest first, whoever pressed them), memory
+local function scene(how)
+  inc, memory = { bars = false }, how.memory or {}
+  local spells = {}
+  for _, n in ipairs(how.spells) do spells[n] = ALL[n] end
+  local names, book, pressed = {}, {}, {}
+  local id = 100
+  for name in pairs(spells) do id = id + 1; names[id] = name; book[#book + 1] = { id = id, name = name, level = 10 } end
+  local none = function() return nil end
+  local on = { ["00000000000003A0"] = how.stance == false and {} or { STANCE }, ["00000000000003A2"] = { STANCE } }
+  wb = setmetatable({
+    spell_count = function() return #book end, spellbook = function() return book end,
+    spell = function(i)
+      if AURAS[i] then return { name = AURAS[i], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = 0, range_friend = 0,
+                                range_min = 0, effects = { 6, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end
+      local f = names[i] and spells[names[i]]
+      return f and { name = names[i], cost = 0, cost_percent = 0, power_type = 1, cooldown = 0, cast_time = 0, range = f[1], range_friend = f[1],
+                     range_min = f[2] or 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    cooldown = function() return 0 end, mounted = function() return false end, combo_points = function() return 0 end,
+    auras = function(guid)
+      local out = {}
+      for _, s in ipairs(on[guid] or {}) do out[#out + 1] = { spell = s, harmful = false } end
+      return out
+    end,
+    pet = function() return nil end, item = function() return nil end,
+    cast = function(i) pressed[#pressed + 1] = names[i] return #pressed end }, { __index = function() return none end })
+  local class = include("class")
+  local ids = {}
+  for i, n in pairs(names) do ids[n] = i end
+  local presses = {}
+  for i, q in ipairs(how.presses or {}) do
+    presses[i] = { id = 900 + i, spell = ids[q[1]], stage = q[2], age = q[3], reason = q[4] }
+  end
+  local units = {}
+  for i, f in ipairs(how.foes or {}) do
+    units[i] = { guid = "foe" .. i, hostile = true, dead = false, health = 1000, max_health = 1000, x = f[1], y = 0, z = 0, distance = f[1], bearing = f[3] or 0,
+                 moving = false, target = f[2], targeting_me = f[2] == "00000000000003A0", is_player = false, entry = 500 + i, level = 25, unit_flags = 0x80000 }
+  end
+  local party = how.grouped == false and {} or { { name = "Degmir", guid = "00000000000003A1", in_view = true, online = true, dead = false, distance = 15 } }
+  local o = { guid = "00000000000003A0", class = 1, tick = 100, time = 25, level = 25, health = 900, max_health = 1000, power = 300, max_power = 1000, moving = how.moving or false,
+              power_type = 1, base_mana = 0, x = 0, y = 0, z = 0, in_combat = not how.rest, units = units, items = {}, auras = {}, presses = presses, party = party,
+              attack_target = units[1] and units[1].guid, attacking = true }
+  if how.rest then class.rest(o) else class.fight(o, units[1]) end
+  return table.concat(pressed, ",")
+end
+
+local p
+p = scene{ spells = { "Taunt", "Sunder Armor", "Demoralizing Shout" }, foes = { { 3, "00000000000003A0" }, { 20, "00000000000003A1" } } }
+expect(p == "Taunt", "one on the healer 20 yd off: Taunt", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 20, "00000000000003A2" } } }
+expect(p == "Sunder Armor", "one on another tank: left to it", p)
+p = scene{ spells = { "Challenging Shout", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 6, "00000000000003A1" }, { 7, "00000000000003A1" } } }
+expect(p == "Challenging Shout", "no Taunt, two on the healer close by: Challenging Shout", p)
+p = scene{ spells = { "Thunder Clap", "Demoralizing Shout", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 6, "00000000000003A1" } } }
+expect(p == "Thunder Clap", "no Taunt, one astray at 6 yd, two near: Thunder Clap", p)
+p = scene{ spells = { "Demoralizing Shout", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 9, "00000000000003A1" } } }
+expect(p == "Demoralizing Shout", "no Taunt or Clap, one astray at 9 yd: Demoralizing Shout", p)
+p = scene{ spells = { "Taunt", "Sunder Armor", "Battle Stance", "Charge" }, foes = { { 3, "00000000000003A0" } } }
+expect(p == "Sunder Armor", "all on us: Sunder Armor, no stance change", p)
+p = scene{ spells = { "Taunt", "Sunder Armor", "Battle Stance", "Charge" }, foes = { { 15, "0000000000000000" } } }
+expect(p == "", "a fresh one 15 yd off: no Charge, no Battle Stance", p)
+p = scene{ spells = { "Battle Stance" }, rest = true }
+expect(p == "", "between fights in a group: the stance kept", p)
+p = scene{ spells = { "Battle Stance" }, rest = true, grouped = false }
+expect(p == "Battle Stance", "between fights alone: back to Battle Stance", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 20, "00000000000003A1" } }, grouped = false }
+expect(p ~= "Taunt", "alone in Defensive Stance: no tanking", p)
+
+-- The healer stands behind the tank, and so does what has gone for her. Taunt
+-- needs no facing: pressed on the move, and standing without a turn first
+-- (dga run 11, 23 Dec: 7 tank stories, Taunt in none, 10 s with nothing pressed).
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 12, "00000000000003A1", 3.0 } }, moving = true }
+expect(p == "Taunt", "one on the healer behind us, on the move: Taunt", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 12, "00000000000003A1", 3.0 } } }
+expect(p == "Taunt", "one on the healer behind us, standing: Taunt, no turn first", p)
+p = scene{ spells = { "Sunder Armor" }, foes = { { 3, "00000000000003A0", 3.0 } }, moving = true }
+expect(p == "", "Sunder Armor at one behind us on the move: still not pressed", p)
+
+-- Taunt spent by any press the server took, the party's walk-taunt included
+-- (dgh SFK, 24 Dec: three "not ready" refusals in 30 s while the cooldown
+-- read 0): what is astray gets the shout and the claps instead.
+local HEALER2 = { { 3, "00000000000003A0" }, { 20, "00000000000003A1" } }
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = HEALER2, presses = { { "Taunt", "launched", 3 } } }
+expect(p == "Sunder Armor", "Taunt landed 3 s ago (the party's): no Taunt", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = HEALER2, presses = { { "Taunt", "launched", 9 } } }
+expect(p == "Taunt", "Taunt landed 9 s ago: Taunt", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = HEALER2, presses = { { "Taunt", "sent", 0 } } }
+expect(not p:find("Taunt"), "a Taunt on its way: not another", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = HEALER2, presses = { { "Taunt", "failed", 1, 67 } } }
+expect(p == "Sunder Armor", "Taunt refused not ready 1 s ago: not again yet", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = HEALER2, presses = { { "Taunt", "failed", 3, 67 } } }
+expect(p == "Taunt", "Taunt refused not ready 3 s ago: again", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = HEALER2, memory = { taunt_at = 90 } }
+expect(p == "Sunder Armor", "a landed Taunt remembered from 2.5 s ago, gone from the presses: no Taunt", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = HEALER2, memory = { taunt_at = "old" } }
+expect(p == "Taunt", "an odd taunt_at in memory: ignored", p)
+p = scene{ spells = { "Taunt", "Challenging Shout", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 6, "00000000000003A1" }, { 7, "00000000000003A1" } },
+           presses = { { "Taunt", "launched", 2 } } }
+expect(p == "Challenging Shout", "Taunt spent, two on the healer close by: Challenging Shout", p)
+
+if bad > 0 then error(bad .. " wrong") end

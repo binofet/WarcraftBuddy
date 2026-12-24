@@ -57,12 +57,15 @@ local KEEP_OFF = 60           -- routes are bent round this many yards of where 
 local KEEP_OFF_ONCE = 40      -- and this many of where we died once
 local TOO_NEAR = 45           -- a route still this near leads through it: not taken
 local HOT_ABOVE = 4           -- ground whose creatures reach this far over our level is shunned (wb.ground_levels)
--- Up to level 5, two levels over us is already too far: newcomers of level 1-2
--- walking Northshire to Goldshire met level 5-6 Mangy Wolves and Defias
+-- Up to level 5, three levels over us is already too far: newcomers of level
+-- 1-2 walking Northshire to Goldshire met level 5-6 Mangy Wolves and Defias
 -- Cutpurses by the road; nineteen died there in half an hour (23 December).
-local function above(level) return (level or 1) <= 5 and 2 or HOT_ABOVE end
+-- Two was too tight: a level 2 could not get back into Shadowglen past its
+-- level-5 creatures (Henmir), and ground three over was most refusals.
+local function above(level) return (level or 1) <= 5 and 3 or HOT_ABOVE end
 local HOT_RADIUS, HOT_STEP = 75, 75
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
+local JUDGE_AGAIN = 200       -- a way cut short is judged again this near its end
 
 local function closed(obs)
   local list = {}
@@ -198,6 +201,19 @@ end
 -- far apart: Elnfay walked in place in southern Westfall for forty minutes).
 -- The hearthstone is the way out. True while it is being cast.
 local HEARTHSTONE, HOME_SPELL = 6948, 8690
+-- Everything held: wb.items() has no limit; obs.items stops at 64 (Thrall,
+-- 24 Dec: Nixwick could not find the pick it carried). Once a tick.
+local holdings_obs, holdings_list
+local function holdings(obs)
+  if not wb.items then return obs.items or {} end
+  if holdings_obs ~= obs then
+    local all = wb.items()
+    if type(all) ~= "table" then return obs.items or {} end
+    holdings_obs, holdings_list = obs, all
+  end
+  return holdings_list
+end
+
 local function trapped(obs, s)
   local t = s.trap
   if t and flat(t.x, t.y, obs.x, obs.y) < 40 and obs.tick >= t.at and obs.tick - t.at < 7200 then t.n = t.n + 1
@@ -217,7 +233,7 @@ function M.home(obs, why)
     local map, x, y = wb.home()
     if map == obs.map and x and flat(x, y, obs.x, obs.y) < 500 then return false end
   end
-  for _, item in ipairs(obs.items) do
+  for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
       wb.log(why .. ": the hearthstone")
       wb.stop()
@@ -225,6 +241,30 @@ function M.home(obs, why)
       state().homing = obs.tick
       return true
     end
+  end
+  return false
+end
+
+-- A way planned from here to a near place (errands asks only within 400 yd;
+-- farther, a short way is the planner's search running out) that ends short
+-- of it (wb.path's route.partial). Three different places, all cut short from
+-- the same spot within five minutes: we stand off the walkable ground, and
+-- nothing planned from here will take us anywhere. Home by hearthstone, when
+-- nothing is on us. True when the hearthstone was started.
+function M.cut_off(obs, place)
+  local s = state()
+  local kept = {}
+  for _, c in ipairs(s.cut or {}) do
+    if c.map == obs.map and obs.tick >= c.at and obs.tick - c.at < 1200 and flat(c.x, c.y, obs.x, obs.y) < 30 and
+       flat(c.px, c.py, place.x, place.y) >= 40 then kept[#kept + 1] = c end
+  end
+  if #kept >= 8 then table.remove(kept, 1) end
+  kept[#kept + 1] = { map = obs.map, at = obs.tick, x = obs.x, y = obs.y, px = place.x, py = place.y }
+  s.cut = kept
+  if #kept < 3 or obs.in_combat then return false end
+  if M.home(obs, string.format("every way from %.0f %.0f ends short (%d places)", obs.x, obs.y, #kept)) then
+    s.cut = nil
+    return true
   end
   return false
 end
@@ -245,7 +285,24 @@ end
 -- yd of a point (reference spawns): a long route is judged by them before we
 -- walk it. Dunnus (21) went from the Undercity to Tarren Mill straight over
 -- the Alterac foothills, which read 35-36, and died there eleven times.
-M.faction = M.faction or "horde"
+-- Whose enemies the ground is counted for (wb.ground_levels): by our race
+-- when the observation has it, else M.faction, which a policy may set. With
+-- neither, nil, said once: the caller judges nothing rather than guess. It was
+-- the Horde by default, and Tirion's residents never set M.faction: the
+-- Alliance among them were judged as the Horde, and Southshore's own guards
+-- made the inn's doorstep "ground of level 45" for level-30 residents (23 Dec).
+-- Shared: life.lua's corpse check asks it too.
+local ALLIANCE_RACE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+function M.side(obs)
+  if obs.race and obs.race > 0 then return ALLIANCE_RACE[obs.race] and "alliance" or "horde" end
+  if M.faction then return M.faction end
+  local s = state()
+  if not s.no_side then
+    s.no_side = true
+    wb.log("no race and no travel.faction: the ground is not judged")
+  end
+end
+local side = M.side
 
 -- The hottest point of a route more than above(level) over our level, leaving out
 -- the first and last HOT_RADIUS yards (where we are and where we go are the
@@ -259,8 +316,10 @@ local function hottest(obs, points, place)
     while len > 0 and walked + len >= next_at do
       local f = (next_at - walked) / len
       local x, y = ax + dx * f, ay + dy * f
+      local who = side(obs)
+      if not who then return end
       if flat(x, y, obs.x, obs.y) > HOT_RADIUS and flat(x, y, place.x, place.y) > HOT_RADIUS then
-        local _, high = wb.ground_levels(obs.map, x, y, M.faction)
+        local _, high = wb.ground_levels(obs.map, x, y, who)
         if high and high > obs.level + above(obs.level) and (not worst or high > worst) then worst, wx, wy = high, x, y end
       end
       next_at = next_at + HOT_STEP
@@ -277,7 +336,18 @@ local function judge(obs, s, place, z)
   -- A goal found hot stays so for ten minutes, asked again or not.
   local r = s.too_hot
   if r and r.map == obs.map and flat(r.x, r.y, place.x, place.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then return "hot" end
-  if s.judged then return "fair" end
+  -- Judged as far as a way cut short by the planner's search (a table, where
+  -- it ended): the rest is judged once we come near that end. Dundan (26,
+  -- Horde) was judged fair at Splintertree for 3,215 yd to Ratchet on a way
+  -- that stopped short of Astranaar, and died to two level-40 Sentinels
+  -- (23 Dec).
+  local j = s.judged
+  if type(j) == "table" then
+    if j.map == obs.map and flat(obs.x, obs.y, j.x, j.y) > JUDGE_AGAIN then return "fair" end
+    s.judged, s.bends = nil, 0
+  elseif j then
+    return "fair"
+  end
   if M.distance(obs, place) < JUDGE_FROM then s.judged = true return "fair" end
   local route, no = wb.path(place.x, place.y, z)
   if not route then
@@ -286,10 +356,50 @@ local function judge(obs, s, place, z)
     return "fair"                                    -- Unwalkable is M.to's own business.
   end
   local x, y, high = hottest(obs, route.points, place)
-  if not x then s.judged = true return "fair" end
+  if not x then
+    local last = route.points[#route.points]
+    if route.partial and last and flat(last[1], last[2], place.x, place.y) > JUDGE_FROM then
+      s.judged = { map = obs.map, x = last[1], y = last[2] }
+    else
+      s.judged = true
+    end
+    return "fair"
+  end
   s.bends = (s.bends or 0) + 1
   if s.bends > 3 then
-    s.judged, s.too_hot = true, { map = obs.map, x = place.x, y = place.y, at = obs.tick }
+    s.judged = true
+    -- Already among ground over us, every way out crosses some: past level 5,
+    -- once two other goals were refused in two minutes, the least hot way is
+    -- taken. Dunsyn (19) rose in Ashenvale ground of 25-32 and refused the
+    -- Crossroads, three hubs and thirty quest spots for 47 minutes (23 Dec).
+    local recent, least, others = {}, high, 0
+    for _, r in ipairs(s.refused or {}) do
+      if r.map == obs.map and obs.tick >= r.at and obs.tick - r.at < 480 then
+        recent[#recent + 1] = r
+        if flat(r.x, r.y, place.x, place.y) >= 40 then others = others + 1 end
+        least = math.min(least, r.high)
+      end
+    end
+    -- Once in ten minutes, and never over ground more than five levels over
+    -- us: 396 ways taken in the residents' first hour, 71 by Mugsyn alone, and
+    -- their deaths rose from 28 to 42 in a hundred calls. Boxed in otherwise:
+    -- the hearthstone, when it is ready.
+    if obs.level > 5 and others >= 2 then
+      if high <= least and high - obs.level <= 5 and (not s.way_out_at or obs.tick < s.way_out_at or obs.tick - s.way_out_at >= 2400) then
+        s.refused, s.way_out_at = nil, obs.tick
+        wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f, the least of %d ways out: taken",
+                             place.x, place.y, high, x, y, others + 1))
+        return "fair"
+      end
+      if M.home(obs, string.format("boxed in by ground of level %d and over at %.0f %.0f", least, obs.x, obs.y)) then
+        s.refused = nil
+        return "planning"
+      end
+    end
+    if #recent >= 8 then table.remove(recent, 1) end
+    recent[#recent + 1] = { map = obs.map, x = place.x, y = place.y, at = obs.tick, high = high }
+    s.refused = recent
+    s.too_hot = { map = obs.map, x = place.x, y = place.y, at = obs.tick }
     wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f: not taken", place.x, place.y, high, x, y))
     return "hot"
   end
@@ -469,6 +579,13 @@ function M.to(obs, place, within)
       if ok or (why and string.find(why, "planning", 1, true)) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then
+        -- Said once a goal in ten minutes: a trip that ended in seconds
+        -- with no word of why (the residents, 24 Dec).
+        local said = s.no_way
+        if not (type(said) == "table" and flat(said.x, said.y, place.x, place.y) < 40 and obs.tick >= said.at and obs.tick - said.at < 2400) then
+          s.no_way = { x = place.x, y = place.y, at = obs.tick }
+          wb.log(string.format("no way to %.0f %.0f %.0f: %s", place.x, place.y, z, tostring(why)))
+        end
         s.x = nil
         return "stuck"
       end
@@ -570,6 +687,44 @@ function M.sail(obs)
     wb.log(ok and "aboard the Moonspray" or ("cannot board: " .. tostring(why)))
   end
   return true                            -- At the dock: wait for the boat.
+end
+
+-- Places a trip to a giver or a trainer does not go: the other side's capitals,
+-- ground far above us, and what only a lift reaches. Shared by class_trip.lua
+-- and errands' training trip (Rexxar's tables, #399).
+-- The other side's capitals: the ground index does not count their insides
+-- (Dungor, a Horde shaman, set out for a giver in Ironforge, 24 Dec). Map,
+-- x, y, radius.
+local CAPITALS = {
+  alliance = { { 0, -8900, 560, 900 }, { 0, -4900, -950, 700 }, { 1, 9900, 2350, 900 }, { 530, -3950, -11650, 900 } },
+  -- Brill too: its trainers came to Alliance residents from the reference
+  -- (Gildan, 40, killed in Brill walking to Austil de Mon; Calsyn, 39, set
+  -- out for Marion Call; 24 Dec).
+  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 0, 2260, 290, 250 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
+}
+function M.enemy_town(side, map, x, y)
+  for _, c in ipairs(CAPITALS[side == "alliance" and "horde" or "alliance"]) do
+    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
+  end
+  return false
+end
+-- Reached only by a lift (Undercity, from the ruins above): until the client
+-- rides transports, what is inside waits on transport (Thrall, 24 Dec: Dunfay
+-- gave up "no way on (stuck)" twice there).
+local LIFTED = { { 0, 1650, 250, 350 } }
+function M.lifted(map, x, y)
+  for _, c in ipairs(LIFTED) do
+    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
+  end
+  return false
+end
+-- Ground whose creatures run over our level + 4, or an enemy capital.
+function M.hot(obs, map, x, y, side)
+  side = side or (M.side and M.side(obs)) or "horde"
+  if M.enemy_town(side, map, x, y) then return true end
+  local top
+  if wb.ground_levels then top = select(2, wb.ground_levels(map, x, y, side)) end
+  return top ~= nil and top > obs.level + 4
 end
 
 return M

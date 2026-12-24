@@ -10,6 +10,8 @@
 --   wb ctl <leader> brain input pull          inside: begin with whoever is here
 --   wb ctl <leader> brain input guest <name>  a person who plays along, as a tank for the adds; "guest none"
 --   wb ctl <name> brain input leader <tank>   another tank leads (told to each who is to follow it)
+--   wb ctl <name> brain input raid <roster>   which raid of raid/data.lua we are in: forty, first, second (told to each)
+--   wb ctl <leader> brain input unbuffed      no waiting for buffs, until the next "hold"
 --
 -- What the raid is doing (`phase`):
 --   gather  outside, at the meeting place; the leader invites
@@ -40,6 +42,7 @@ local orb = include("raid/orb")
 
 local me = string.lower(wb.name)
 local leading
+if memory.raid and not data.take(memory.raid) then memory.raid = nil end
 local function follow_leader(name)   -- the one who leads is also the first tank
   for i, t in ipairs(data.tanks) do
     if t == name then table.remove(data.tanks, i) table.insert(data.tanks, 1, name) data.leader = name break end
@@ -49,9 +52,9 @@ end
 follow_leader(memory.leader or data.leader)
 -- Not one of the forty: a person's own character run by this policy while they
 -- watch. It does damage, and its gear, bags and talents are left as they are.
-local visitor = data.role[me] == nil
+local visitor = data.everyone[me] == nil
 local role = data.role[me] or "damage"
-local here = data.instances[memory.instance or "mc"]
+local here = data.instances[memory.instance or data.place] or data.instances.mc
 if visitor then
   talents.spend, talents.arm = function() return false end, function() return false end
 else
@@ -70,6 +73,19 @@ local function place_in(list, name)
   return 0
 end
 local HEALER = place_in(data.healers, me)
+-- Another raid, or the same one split. What was heard in the old one is not of this one.
+local function join_raid(key)
+  if not data.rosters[key] then return false, "no raid called " .. key end
+  local was = data.roster
+  data.take(key)
+  if data.everyone[me] and not data.role[me] then data.take(was) return false, me .. " is not in the raid " .. key end
+  memory.raid, memory.leader, memory.orders, memory.heard, memory.instance = key, nil, nil, {}, nil
+  memory.holds, memory.target, memory.begun, memory.called, memory.fighting, memory.call = nil, nil, nil, nil, nil, nil
+  memory.phase, memory.stop, memory.run, memory.orb, memory.changed = nil, 1, { n = memory.run.n or 0 }, nil, true
+  follow_leader(data.leader)
+  role, HEALER, here = data.role[me] or "damage", place_in(data.healers, me), data.instances[data.place] or here
+  return true
+end
 -- At a boss no taunt holds, the first five tanks are up at him, to be next in turn; the rest have the small ones.
 local FIRST = 5
 -- Where the raid gathers inside: the way in, or a second place nearer to this one.
@@ -82,6 +98,7 @@ end
 if memory.held == true then memory.on_hold, memory.held = true, nil end
 local buffs = include("raid/buffs")
 buffs.paladins = data.paladins
+dispel.keep = data.keep
 raise.reach = 45   -- nobody walks off alone to a body beside the next pack
 
 local function near(obs, p, yards)
@@ -257,6 +274,34 @@ local function is_raid()
   local r = rawget(wb, "roster") and wb.roster()
   if not r then return nil end
   return r.raid and true or false
+end
+
+-- A boss watches one of us (data.watched): whoever angers him meanwhile is
+-- charged. No blow, no new spell, no healing until he looks away; not for his
+-- tank. (A cast already begun ends: nothing in wb calls one off.)
+local function watched(obs)
+  local seen
+  for _, a in ipairs(wb.auras(obs.guid) or {}) do seen = seen or data.watched[a.spell] end
+  if not seen or obs.dead or obs.ghost then memory.watched = nil return false end
+  for _, u in ipairs(obs.units) do if u.target == obs.guid and is_boss(u.entry) then memory.watched = nil return false end end
+  if not memory.watched then memory.watched = true say(obs, "watched: nothing is done until he looks away") end
+  if obs.attacking then wb.stop_attack() end
+  return true
+end
+
+-- Two raids were one: somebody of ours who is in the other is still in our
+-- group. Out of it, once, outside: inside it would put us out of the door.
+local function other_raid(obs)
+  if obs.tick % 20 ~= 0 or obs.in_combat then return false end
+  for _, place in pairs(data.instances) do if place.map == obs.map then return false end end
+  for name in pairs(grouped()) do
+    if name ~= me and data.everyone[name] and not data.role[name] then
+      say(obs, "leaving the group: " .. name .. " is in the other raid")
+      wb.leave_party()
+      return true
+    end
+  end
+  return false
 end
 
 -- One invitation a second, each name again after fifteen. A raid as soon as
@@ -2429,6 +2474,67 @@ local function chest(obs, stop)
   return true
 end
 
+-- Nobody begins, marches or goes to a boss with more than one in ten lacking a
+-- buff. No end to it: seven tries were made without Kings, because it waited a
+-- minute and then went (24 Dec). What is missing is said once a minute; whoever
+-- leads from outside restocks, or says "unbuffed".
+local function unbuffed(obs, what)
+  if memory.unbuffed then return false end
+  local lack = buffs.lacking(obs)
+  if lack <= 0.1 then memory.unbuffed_told = nil return false end
+  local at = memory.unbuffed_told
+  if not at or obs.tick < at or obs.tick - at >= 240 then
+    memory.unbuffed_told = obs.tick
+    say(obs, string.format("no %s yet: %.0f%% lack a buff: %s", what, lack * 100, buffs.missing(obs)))
+  end
+  return true
+end
+
+-- A boss who comes when a thing is struck (data.lua, `strike`: the object). A
+-- door may fall shut behind whoever is there: all of us first, and buffed. Struck
+-- three times at most, half a minute apart; a menu, should one open, is answered.
+local function strike(obs, stop)
+  local g = memory.struck
+  if not g or g.boss ~= stop.boss or obs.tick < g.at then g = { boss = stop.boss, at = obs.tick, tries = 0 } memory.struck = g end
+  for _, u in ipairs(obs.units) do if u.entry == stop.boss and not u.dead then g.tries = 0 return false end end
+  local thing
+  for _, o in ipairs(obs.objects or {}) do if o.entry == stop.strike and (not thing or o.distance < thing.distance) then thing = o end end
+  if g.used and obs.tick - g.used < 120 then
+    local d = wb.dialog and wb.dialog()
+    if thing and d and d.npc == thing.guid and not d.closed and d.options and d.options[1] and not g.picked then
+      g.picked = true
+      wb.gossip_select(thing.guid, d.options[1].index)
+      say(obs, string.format("%s: chose %s", thing.name or stop.strike, d.options[1].text or "the first thing"))
+    end
+    set_phase(obs, "ready")
+    if obs.moving then stand(obs) end
+    return true
+  end
+  if not thing or g.tries >= 3 then
+    if near(obs, stop, 9) and not g.told then g.told = true say(obs, string.format("cannot call %s: %s", stop.name, thing and "struck three times, nobody came" or "nothing there to strike")) end
+    return false
+  end
+  local far = 0
+  for _, h in ipairs(present(obs, obs.map)) do
+    if not h.dead and not h.ghost and (h.x - thing.x) ^ 2 + (h.y - thing.y) ^ 2 > 25 ^ 2 then far = far + 1 end
+  end
+  if thing.distance > 4 then
+    if memory.phase ~= "walk" then set_phase(obs, "walk") end
+    if not obs.moving then wb.approach(thing.guid, 3) end
+    return true
+  end
+  if obs.moving then wb.stop() return true end
+  if far > 0 and obs.tick - (g.here or obs.tick) < 240 or unbuffed(obs, stop.name) then
+    g.here = g.here or obs.tick
+    set_phase(obs, "ready")
+    return buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs) or true
+  end
+  g.tries, g.used, g.picked = g.tries + 1, obs.tick, nil
+  say(obs, string.format("striking %s for %s, %d not here", thing.name or stop.strike, stop.name, far))
+  wb.use_object(thing.guid)
+  return true
+end
+
 local function lead_inside(obs, foes)
   local r = memory.run
   if not r.at or r.over then
@@ -2482,14 +2588,14 @@ local function lead_inside(obs, foes)
     local bad, worst, name = worn_out(obs)
     if not few and home and not r.gear_told then r.gear_told = true say(obs, string.format("gear: worst %s %.0f%%", name, worst)) end
     few = few or bad
+    if memory.called then few, home = false, true end      -- told "pull": with whoever is here, wherever
     if few or not home then r.buffing = nil else r.buffing = r.buffing or obs.tick end
-    -- Buffed too, but a minute at most.
-    if few or not home or obs.tick - r.buffing < 240 and (obs.tick - r.buffing < 12 or buffs.lacking(obs) > 0.1) then
+    if few or not home or obs.tick - r.buffing < 12 or unbuffed(obs, here.name) then
       set_phase(obs, "door")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
       return buffs.run(obs, true) or camp.consume(obs, true) or combat.upkeep(obs) or homeward(obs)
     end
-    memory.begun = true
+    memory.begun, memory.called = true, nil
     say(obs, string.format("beginning with %d, %.0f%% lack a buff", inside, buffs.lacking(obs) * 100))
   end
   local stop = here.stops[memory.stop]
@@ -2571,6 +2677,11 @@ local function lead_inside(obs, foes)
   -- On the march: past where it begins, and not yet at him.
   local m = stop.march
   local march = m and (obs.z or 0) > m.z + 5 and not near(obs, m, 25) and not at_door(obs, stop)
+  if m and not march and near(obs, m, 25) and not at_door(obs, stop) and unbuffed(obs, "march to " .. stop.name) then
+    set_phase(obs, "ready")
+    if obs.moving then stand(obs) end
+    return tank.rest(obs) or buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs)
+  end
   if march and not memory.marching then say(obs, "marching to " .. stop.name) end
   memory.marching = march or nil
   if tank.rest(obs) or not march and (camp.shield(obs) or camp.loot(obs) or buffs.run(obs)) then return end
@@ -2712,9 +2823,11 @@ local function lead_inside(obs, foes)
     end
     memory.patrol_wait = 0
     if with_him then
-      -- Nobody goes to a boss without every buff: half a minute for it.
+      -- Nobody goes to a boss without every buff: half a minute for the last
+      -- of them, and no end while many lack one; but at the end of a march we
+      -- cannot stand about, there it was asked before setting out.
       local lack = buffs.lacking(obs)
-      if lack > 0 and (memory.buff_wait or 0) < (stop.from and 400 or stop.march and 40 or 120) then
+      if lack > 0 and (memory.buff_wait or 0) < (stop.from and 400 or stop.march and 40 or 120) or not stop.march and unbuffed(obs, stop.name) then
         memory.buff_wait = (memory.buff_wait or 0) + 1
         if memory.buff_wait == 1 then say(obs, string.format("before %s: %.0f%% lack a buff, waiting for it", stop.name, lack * 100)) end
         set_phase(obs, "ready")
@@ -2739,6 +2852,7 @@ local function lead_inside(obs, foes)
     return set_phase(obs, "pull")
   end
   if stop.talk and near(obs, stop, stop.wait and 90 or 40) and call_out(obs, stop) then return end
+  if stop.strike and near(obs, stop, 40) and strike(obs, stop) then return end
   if near(obs, stop, 9) and stop.roams and (memory.home_wait or 0) < 720 then   -- out on his round
     memory.home_wait = (memory.home_wait or 0) + 1
     if memory.home_wait == 1 then say(obs, stop.name .. " is out, waiting at his place") end
@@ -3321,6 +3435,8 @@ function decide(obs)
     if leading then set_phase(obs, "door") memory.begun = nil end
     return town(obs)
   end
+  if other_raid(obs) then return end
+  if watched(obs) then return end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
     return lead(obs, foes)
@@ -3364,9 +3480,13 @@ function on_input(text)
   if text == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif text == "go" then memory.resting = nil
   elseif text == "start" then memory.start = true
-  elseif text == "pull" then memory.begun, memory.on_hold = true, nil
+  elseif text == "pull" then memory.called, memory.on_hold = true, nil
+  elseif text == "unbuffed" then memory.unbuffed = true
+  elseif string.match(text, "^raid %a+$") then
+    local ok, why = join_raid(string.match(text, "^raid (%a+)$"))
+    if not ok then error(why) end
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
-    memory.on_hold = true
+    memory.on_hold, memory.called, memory.unbuffed = true, nil, nil
     memory.resting, memory.begun, memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil, nil, nil
     memory.run.at, memory.phase, memory.since, memory.changed = nil, "ready", memory.now_tick or 0, true
   elseif string.match(text, "^guest %a+$") then

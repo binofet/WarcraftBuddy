@@ -1,0 +1,176 @@
+-- Getting up (world/life.lua recover): three or more hostiles within 20 yd of
+-- the body, of any level, send us to the spirit healer; a death among three
+-- or more closes that spot to quests for fifteen minutes, unless a partner is
+-- with us (quest.lua deadly).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, reclaimed
+local function has(t) for _, l in ipairs(said) do if l:find(t, 1, true) then return true end end return false end
+local function setup()
+  inc, memory, said, reclaimed = {}, { life = {}, stats = { deaths = 0 } }, {}, false
+  wb = setmetatable({ name = "Dunnus", log = function(t) said[#said + 1] = t end,
+    reclaim = function() reclaimed = true end, spawns = function() return {} end },
+    { __index = function() return function() end end })
+  return include("life"), include("quest")
+end
+local function mob(n, level)
+  local units = {}
+  for i = 1, n do units[i] = { guid = "m" .. i, hostile = true, level = level, x = 5 + i, y = 0, z = 0, distance = 5 + i } end
+  return units
+end
+local function body(units)
+  return { tick = 500, map = 0, x = 2, y = 0, z = 0, level = 27, ghost = true, errands = {}, party = {}, units = units,
+           objects = {}, moving = false, corpse = { x = 0, y = 0, z = 0, distance = 2, same_map = true, wait = 0 } }
+end
+
+-- Three farmers of 22 round the body of a 27: the healer, not the body.
+local life = setup()
+memory.life.ghost_at = 500
+life.recover(body(mob(3, 22)))
+expect(has("3 hostile within 20 yd of the body") and not reclaimed, "three lower ones by the body: the healer")
+expect(memory.life.crowded == true, "set for the rest of this death")
+-- Two: up by the body (at the edge of the reach, as before).
+life = setup()
+memory.life.ghost_at = 500
+local o = body(mob(2, 22))
+for _, u in ipairs(o.units) do u.x = 40 end
+life.recover(o)
+expect(not has("hostile within 20 yd") and reclaimed, "two, further off: up by the body")
+-- No healer to be had: up by the body whatever stands there.
+life = setup()
+memory.life.ghost_at, memory.life.no_healer = 500, true
+life.recover(body(mob(4, 22)))
+expect(not has("hostile within 20 yd"), "no healer to be had: not sent to it")
+
+-- A goal picked before the closing is dropped once its ground is closed; a
+-- spot closed among three reaches 150 yd (Dundan at Bael'dun, goal 111 yd off).
+do
+  local life, quest = setup()
+  wb.quest = function() return { level = 26 } end
+  wb.quest_poi = function() return { { objective = 0, map = 0, x = 211, y = 100, points = {} } } end
+  local o = { tick = 2000, map = 0, x = 300, y = 300, z = 0, level = 26, moving = false, errands = {}, party = {}, objects = {}, items = {}, units = {},
+              quests = { { id = 843, objectives = { { kind = "creature", id = 9843, have = 0, need = 10, done = false } } } } }
+  quest.round(o, function() return "going" end)
+  expect(memory.quest.goal and memory.quest.goal.quest == 843, "the goal picked while open", memory.quest.goal)
+  memory.quest.mobbed = { map = 0, x = 100, y = 100, tick = 2001, till = 2001 + 3600 }
+  o.tick = 2002
+  local went
+  quest.round(o, function(_, g) went = g return "going" end)
+  expect(not (went and went.quest == 843), "closed after it was picked: not kept", went and went.quest)
+  expect(quest.deadly(o, { x = 211, y = 100 }) == true, "111 yd from the spot: closed")
+  expect(quest.deadly(o, { x = 260, y = 100 }) == false, "160 yd: open")
+end
+-- Killed among three: that spot closed fifteen minutes, open with a partner.
+local quest
+life, quest = setup()
+local alive = { tick = 1000, map = 0, x = 100, y = 100, z = 0, level = 27, ghost = false, errands = {}, party = {}, objects = {},
+                units = { { hostile = true, x = 105, y = 100 }, { hostile = true, x = 100, y = 108 }, { hostile = true, x = 95, y = 95 } } }
+quest.fell(alive, 3)
+expect(has("killed among 3"), "the closing logged")
+local spot = { x = 120, y = 100 }
+alive.tick = 1100
+expect(quest.deadly(alive, spot) == true, "closed a minute later")
+alive.party = { { in_view = true, dead = false, distance = 20 } }
+expect(quest.deadly(alive, spot) == false, "open with a partner beside us")
+alive.party = {}
+alive.tick = 1000 + 3601
+expect(quest.deadly(alive, spot) == false, "open again after fifteen minutes")
+-- Killed among two: nothing closed.
+life, quest = setup()
+quest.fell(alive, 2)
+alive.tick = alive.tick + 10
+expect(quest.deadly(alive, spot) == false and not has("killed among"), "killed among two: nothing closed")
+
+-- Ten minutes within thirty yards, mostly idle: the hearthstone home.
+life = setup()
+local used
+wb.use_item = function(g) used = g end
+wb.cooldown = function() return 0 end
+memory.stats.idle = 0
+local o = { tick = 1000, map = 1, x = 2427, y = -2955, z = 123, items = { { entry = 6948, guid = "hs" } }, in_combat = false, moving = false }
+memory.quest = {}
+expect(life.escape(o) == false, "first tick: nothing")
+o.tick, memory.stats.idle = 1000 + 2401, 2000
+expect(life.escape(o) == true and used == "hs" and has("nowhere to go"), "ten minutes idle on one spot: the hearthstone", used)
+-- Ten minutes on one spot but busy (fighting, resting): stays.
+life = setup()
+used = nil
+wb.use_item = function(g) used = g end
+wb.cooldown = function() return 0 end
+memory.stats.idle, memory.quest = 0, {}
+o.tick = 5000 life.escape(o)
+o.tick, memory.stats.idle = 5000 + 2401, 300
+expect(life.escape(o) == false and not used, "on one spot but busy: stays")
+-- Not on watch, answering a call, resting at the inn, or by the hearth's home.
+local function idle_ten(prep)
+  life = setup()
+  used = nil
+  wb.use_item = function(g) used = g end
+  wb.cooldown = function() return 0 end
+  memory.stats.idle, memory.quest = 0, {}
+  prep()
+  local q = { tick = 9000, map = 1, x = 2427, y = -2955, z = 123, items = { { entry = 6948, guid = "hs" } }, in_combat = false, moving = false }
+  life.escape(q)
+  q.tick, memory.stats.idle = 9000 + 2401, 2000
+  life.escape(q)
+  return used
+end
+expect(not idle_ten(function() memory.rally = {} include("rally").watching = true end), "on watch: stays")
+expect(not idle_ten(function() memory.rally = { defending = true } end), "answering a call: stays")
+expect(not idle_ten(function() memory.resting = true end), "resting at the inn: stays")
+expect(not idle_ten(function() wb.home = function() return 1, 2450, -2950 end end), "by the hearth's home: stays")
+expect(idle_ten(function() wb.home = function() return 1, 0, 0 end end) == "hs", "home far off: the hearthstone")
+-- The ground round the body is judged for our own side, by race: a human
+-- resident with no side set is not judged as the Horde.
+do
+  local asked
+  life = setup()
+  wb.ground_levels = function(map, x, y, faction) asked = faction return 20, 20 end
+  memory.life.ghost_at = 500
+  local o = body({}) o.race = 1
+  life.recover(o)
+  expect(asked == "alliance", "a human: judged as the Alliance", asked)
+  life = setup()
+  wb.ground_levels = function(map, x, y, faction) asked = faction return 20, 20 end
+  memory.life.ghost_at = 500
+  o = body({}) o.race = 2
+  life.recover(o)
+  expect(asked == "horde", "an orc: judged as the Horde", asked)
+end
+-- Killed by one now unseen (in stealth): it is taken to stand where it stood,
+-- and we get up at the far edge of the reach from it (Duntok, 29, twice
+-- killed again by a Wildthorn Lurker by the body, 23 Dec).
+do
+  local life = setup()
+  local moves = {}
+  wb.move_to = function(x, y) moves[#moves + 1] = { x = x, y = y } return true end
+  local dying = { tick = 400, map = 0, x = 0, y = 0, z = 0, level = 29, dead = true, errands = {}, party = {}, objects = {},
+                  units = { { guid = "lurker", hostile = true, level = 29, x = 5, y = 0, z = 0, distance = 5 } } }
+  life.recover(dying)
+  expect(memory.life.killers and memory.life.killers[1] and memory.life.killers[1].x == 5, "the killer's spot kept at the death")
+  memory.life.ghost_at = 500
+  local o = body({}) o.level, o.x = 29, 0
+  life.recover(o)
+  expect(has("what killed us is not in sight") and moves[1] and moves[1].x < -20 and not reclaimed,
+         "it unseen: up at the far side from where it stood", moves[1] and moves[1].x)
+  -- Seen now, away from the body: as before, it is counted where it is.
+  life = setup()
+  life.recover(dying)
+  memory.life.ghost_at = 500
+  o = body({ { guid = "lurker", hostile = true, level = 29, x = 60, y = 0, z = 0, distance = 60 } }) o.level = 29
+  life.recover(o)
+  expect(not has("not in sight") and reclaimed, "it seen far off: up by the body")
+  -- Over five minutes after: not held to its spot.
+  life = setup()
+  life.recover(dying)
+  memory.life.ghost_at = 1700
+  o = body({}) o.level, o.tick = 29, 1700
+  life.recover(o)
+  expect(not has("not in sight") and reclaimed, "five minutes on: up by the body")
+end
+if bad > 0 then error(bad .. " wrong") end

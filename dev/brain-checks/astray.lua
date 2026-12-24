@@ -6,9 +6,9 @@ function include(n)
   return inc[n]
 end
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
-local moves = {}
+local moves, said = {}, {}
 local none = function() end
-wb = setmetatable({ name = "Hoxsyn", move_to = function(x, y, z) moves[#moves + 1] = { x = x, y = y } return true end,
+wb = setmetatable({ name = "Hoxsyn", log = function(s) said[#said + 1] = s end, move_to = function(x, y, z) moves[#moves + 1] = { x = x, y = y } return true end,
   spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
   spawns = function() return {} end }, { __index = function() return none end })
 memory = { shop = false }
@@ -27,6 +27,8 @@ for tick = 1, 50 do step(tick, 230, inside) end
 expect(not went(brd.exit.x), "it waits a while for the invitation")
 for tick = 51, 110 do step(tick, 230, inside) end
 expect(went(brd.exit.x), "then goes out of the copy it is alone in")
+local why_out = 0 for _, l in ipairs(said) do if string.find(l, "to the door at", 1, true) and string.find(l, "out: alone in a copy", 1, true) then why_out = why_out + 1 end end
+expect(why_out == 1, "the walk to the door says why, once", table.concat(said, " | "))
 moves = {}
 for tick = 111, 170 do step(tick, 0, brd.outside.meet) end
 expect(not went(brd.outside.door.x), "outside with no group it stays out")

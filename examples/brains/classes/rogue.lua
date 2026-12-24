@@ -30,6 +30,49 @@ local function afflicted(guid)
   return found
 end
 
+-- In flight: what the server has slowing or holding us is the Daze of a blow
+-- from behind and nothing else. A long cooldown is not spent on that.
+-- A chaser is behind us, and the server refuses what we do not face: `turn`
+-- asks class.lua to stop and face it for that press (until it does, nothing
+-- at the chaser is pressed on the run).
+local TURN = { turn = true }
+
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
+local DAZED = 1604
+local function only_dazed(guid)
+  local dazed = false
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      if a.spell == DAZED then dazed = true
+      else
+        local f = wb.spell(a.spell)
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind == "slow" or kind == "root" then return false end
+        end
+      end
+    end
+  end
+  return dazed
+end
+
+-- The only enemy after us: no other within 30 yards has us as its target.
+local function lone(c, chaser)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.guid ~= chaser.guid and unit.distance <= 30 then
+      return false
+    end
+  end
+  return true
+end
+
 local function carrying(c)
   for _, name in ipairs(FLAGS) do
     if c.has(name) then return true end
@@ -113,8 +156,14 @@ function M.control(c, unit)
     return true
   end
   memory.hid = tick
-  if unit.distance > 4 then
-    if not c.obs.moving or tick % 4 == 0 then wb.approach(unit.guid, 2.5) end
+  -- From the edge of Sap's own reach, not its face: walked in to 2.5 yd, the
+  -- rogue was seen on the way and five Saps in a row failed (dga
+  -- Gnomeregan, 24 Dec 01:38-01:54, Leprous gnomes, 3-8 yd: Bolvar). A
+  -- melee-range Sap still walks in close.
+  local f = wb.spell(c.known("Sap"))
+  local stand = math.min(math.max(f and f.range or 5, 5) - 2, 8)
+  if unit.distance > stand then
+    if not c.obs.moving or tick % 4 == 0 then wb.approach(unit.guid, math.max(stand - 1.5, 2.5)) end
     return true
   end
   if math.abs(unit.bearing or 0) > 1 then wb.face_unit(unit.guid) return true end
@@ -173,6 +222,24 @@ local function bystander(c, e)
   return nil
 end
 
+-- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
+-- calls this each tick of the flight). One instant press, or nothing and the
+-- flight goes on. With no chaser in range (nil), only what needs no
+-- target goes. A lone chaser in reach is stunned or gouged; otherwise
+-- Sprint, and Vanish when hurt and Sprint is spent.
+function M.escape(c, chaser, why)
+  local o = c.obs
+  local daze = only_dazed(o.guid)
+  local it = chaser and afflicted(chaser.guid) or {}
+  local alone = chaser and lone(c, chaser) and not (it.stun or it.lost)
+  return (c.hp < 0.7 and c.pressed_by_melee(8) and c.cast("Evasion", nil, NOW))
+      or (alone and c.combo(chaser) > 0 and c.cast("Kidney Shot", chaser, TURN))
+      or (alone and c.cast("Gouge", chaser, TURN))
+      or (not daze and c.cast("Sprint", nil, NOW))
+      or (not daze and c.hp < 0.5 and not c.ready("Sprint") and not carrying(c) and c.cast("Vanish", nil, NOW))
+      or false
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
@@ -201,7 +268,13 @@ function M.fight(c)
   local it = afflicted(e.guid)
   local second = c.hp < 0.7 and other(c, 9.5)
   local add = add_on_us(c, 5)
+  local big = stronger(c, e)
   return c.interrupt("Kick")
+      -- A stronger player on us: Evasion against its blows, a stun with what
+      -- points we have, Blind before half health, then Vanish (below).
+      or (big and MELEE[e.class] and close and c.cast("Evasion", nil, NOW))
+      or (big and points >= 1 and not it.stun and not it.lost and c.cast("Kidney Shot", e))
+      or (big and c.hp < 0.6 and not it.stun and not it.lost and c.cast("Blind", e))
       or (c.known("Kick") and not c.ready("Kick") and e.casting_spell and (e.cast_remaining or 0) > 0.4 and c.cast("Gouge", e))
       -- Not later: poisons and curses go on ticking, some three per cent a second.
       or (c.hp < 0.4 and (on_us or e.targeting_me) and not carrying(c) and flee(c, "Vanish", nil, NOW))

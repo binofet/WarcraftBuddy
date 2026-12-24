@@ -16,6 +16,9 @@ local travel = include("travel")
 local class = include("class")
 local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
 local trades = include("trades")
+local trip_trainer                      -- a training trip's trainer (below)
+local lacking                           -- the cheapest role lesson we lack (below)
+local order = include("training_order")  -- what to buy first, and the money kept back
 local M = {}
 
 -- The server shows the trainer flag only on a trainer who will teach us;
@@ -44,6 +47,16 @@ local function state()
   end
   -- "Trained" by a teacher with nothing left for us, before that was told apart: ask again.
   if not m.outgrown then m.outgrown, m.trained, m.next_level, m.next_cost = true, nil, nil, nil end
+  -- Once: everyone never met is struck from the list, which refills from the
+  -- reference, enemies filtered out. A look before our own faction was known
+  -- let the other side's trainers in for good (Thrall, 24 Dec: Gildan and
+  -- Calsyn, Alliance, set out for Brill's Austil de Mon and Marion Call).
+  if m.npcs_v ~= 1 then
+    for entry, n in pairs(m.npcs) do
+      if type(n) ~= "table" or not n.met then m.npcs[entry] = nil end
+    end
+    m.npcs_v, m.looked = 1, nil
+  end
   return m
 end
 
@@ -73,6 +86,32 @@ end
 
 -- "food", "drink" or nil, from what using the item does.
 local eats = {}
+-- What one of a food or drink restores per tick (its aura's points), or nil.
+local function restores(entry)
+  local f = wb.item(entry)
+  local s = f and f.use_spell and wb.spell(f.use_spell)
+  if not s then return nil end
+  -- A drink's mana aura (85) may carry 0 and its amount sit on another
+  -- effect of the same spell (a periodic dummy): residents' drinks showed no
+  -- points, so every drink tier fell to "the best" (Tirion, 23 Dec). The
+  -- largest points of a spell that has the food or drink aura.
+  local found, best = false, nil
+  for i = 1, 3 do
+    local a = s.auras and s.auras[i]
+    if a == 84 or a == 85 then found = true end
+    local p = s.points and s.points[i]
+    if p and p > 0 and (not best or p > best) then best = p end
+  end
+  return found and best or nil
+end
+
+-- Food held between towns.
+local FOOD_HELD = 6
+-- Health and mana below which a rest eats or drinks. Eating only below 60%
+-- and drinking below 50% made aw's rests longer (15% to 25% of the time,
+-- 23 Dec): held until resting by the inn (#356) shows it safe.
+local REST_EAT_BELOW, REST_DRINK_BELOW = 0.95, 0.9
+
 local function provision(entry)
   local known = eats[entry]
   if known ~= nil then return known or nil end
@@ -228,11 +267,27 @@ local function shots(obs)
   return n
 end
 
+-- A quest item no quest in our log asks for, that a trader buys: Small Furry
+-- Paw and Blood Shard drop for anyone. Dunfay (priest 23) carried 40 paws and
+-- 90 shards, 17 of 24 slots, and walked to a trader every minute or two to sell
+-- one new grey; the caller's keep holds every quest item, so it is passed over.
+local function spare_quest_item(obs, item, f)
+  if f.class ~= 12 or (f.sell_price or 0) == 0 then return false end
+  for _, q in ipairs(obs.quests or {}) do
+    for _, o in ipairs(q.objectives or {}) do
+      if o.kind == "item" and o.id == item.entry then return false end
+    end
+  end
+  return true
+end
+
 local function junk(obs, item, keep)
-  if not carried(item) or (item.sell_price or 0) == 0 or (keep and keep[item.entry]) then return false end
+  if not carried(item) or (item.sell_price or 0) == 0 then return false end
   if memory.trades and memory.trades.keep and memory.trades.keep[item.entry] then return false end
   local f = wb.item(item.entry)
-  if not f or not f.sell_price or f.class == 12 or f.class == 13 or item.quality >= 3 then return false end
+  if not f or not f.sell_price or f.class == 13 or item.quality >= 3 then return false end
+  if f.class == 12 then return spare_quest_item(obs, item, f) end
+  if keep and keep[item.entry] then return false end
   -- Shirts and tabards are for looks and may be a present: never money for us.
   if f.inventory_type == 4 or f.inventory_type == 19 then return false end
   if item.quality == 0 then return true end
@@ -250,13 +305,29 @@ local function junk(obs, item, keep)
   return true
 end
 
--- The first thing to sell, and how many there are.
+-- The first thing to sell, and how many there are. Spare quest items go only
+-- when the bags are nearly full (two slots or fewer), and then only until six
+-- are free, the cheapest stack first: Okra and Rethban Ore drop before their
+-- quests are taken (Elndan sold nine ore and Okra for Westfall Stew, 23 Dec),
+-- and a character merely short of room keeps the dearest of them.
 local function junk_item(obs, keep)
-  local first, n = nil, 0
+  local m = state()
+  local free = obs.free_slots or 0
+  if free <= 2 then m.clearing = true elseif free >= 6 then m.clearing = nil end
+  local first, n, spare, worth = nil, 0, nil, math.huge
   for _, item in ipairs(obs.items) do
-    if junk(obs, item, keep) then first, n = first or item, n + 1 end
+    if junk(obs, item, keep) then
+      local f = wb.item(item.entry)
+      if f and f.class == 12 then
+        if m.clearing then
+          n = n + 1
+          local w = (item.sell_price or 0) * (item.count or 1)
+          if w < worth then spare, worth = item, w end
+        end
+      else first, n = first or item, n + 1 end
+    end
   end
-  return first, n
+  return first or spare, n
 end
 
 -- Puts on what is better and hangs up spare bags, one piece a call.
@@ -292,7 +363,7 @@ end
 
 -- Of what a vendor has, the best this character can use of each kind.
 local function take_stock(obs, npc, list)
-  local sub, s, unknown, arms, cheap = ammunition(obs), {}, false, {}, {}
+  local sub, s, unknown, arms, cheap, tiers = ammunition(obs), {}, false, {}, {}, {}
   for _, item in ipairs(list.items) do
     local f = wb.item(item.entry)
     if not f or not f.sell_price then unknown = true end
@@ -309,10 +380,15 @@ local function take_stock(obs, npc, list)
         local this = { entry = item.entry, price = item.price or f.buy_price or 0, level = f.item_level or 0, name = f.name, stack = item.stack or 1 }
         if better then s[kind] = this end
         if not cheap[kind] or this.price < cheap[kind].price then cheap[kind] = this end
+        if kind == "food" or kind == "drink" then
+          tiers[kind] = tiers[kind] or {}
+          table.insert(tiers[kind], this)
+        end
       end
     end
   end
-  npc.stock, npc.arms, npc.cheap = s, arms, cheap
+  for _, list in pairs(tiers) do table.sort(list, function(a, b) return a.level > b.level end) end
+  npc.stock, npc.arms, npc.cheap, npc.tiers = s, arms, cheap, tiers
   return not unknown
 end
 
@@ -320,6 +396,9 @@ end
 -- reference table: asked again each minute as we move. It is a hint, not a
 -- promise: whoever is not there when we come is struck off.
 -- Holiday vendors the reference lists all year: never there when we came.
+-- Beyond this, a planned way that ends short only ran out of search.
+local FAR_PLAN = 400
+
 local ABSENT = { [14846] = true, [14847] = true, [32836] = true }
 
 local function look_up(obs, m)
@@ -379,9 +458,31 @@ local function keep_boxes(p)
   wb.keep(k)
 end
 
+-- Ticks unseen (one minute) after which an open training trip is dropped; see M.see.
+local TRIP_AWAY = 240
+
 function M.see(obs)
   local m = state()
+  -- A training trip whose walk stopped for over a minute: away in a battleground
+  -- (the resident does not walk errands there) or on other work. It ends as
+  -- dropped, not failed, and the level goes back so it may set out again.
+  -- Before this, eight residents kept a trip open through 5-20 deaths in
+  -- Warsong Gulch and Arathi Basin and came back to "timed out (40 minutes)"
+  -- (Thrall, 24 Dec: counted as deaths on a training trip).
+  local job = m.job
+  if type(job) == "table" and type(job.trip) == "table" and type(m.tick) == "number" and
+     obs.tick >= m.tick and obs.tick - m.tick > TRIP_AWAY then
+    wb.log(string.format("training trip ended: dropped (away %.0f min); it may set out again", (obs.tick - m.tick) / 240))
+    m.trip_level = job.trip.level
+    m.job = nil
+  end
   m.tick = obs.tick
+  -- When an enemy player was last about: one in sight, or a rally run call
+  -- going on near us. errands.rest walks to the inn only then.
+  for _, u in ipairs(obs.units or {}) do
+    if u.is_player and u.hostile and not u.dead then m.players_seen = obs.tick break end
+  end
+  if memory.rally and memory.rally.run then m.players_seen = obs.tick end
   -- Killed on the way to a trader, well short of him: not chosen from afar
   -- again at this level (Dunbel, 16, died twice walking 900 yd to one).
   if (obs.dead or obs.ghost) and m.job and not m.job.fell then
@@ -450,14 +551,28 @@ end
 -- When to see the trainer: when the level of the next lesson on the last
 -- list is reached and it can be paid, or a lesson then too dear now can be.
 -- Before the first visit, as soon as there is money for a cheap one.
+-- Money kept back from lessons for repairs and water.
+local function floor_money(obs) return obs.level * obs.level end
+
 local function lessons_due(obs, m)
   -- Every class has lessons every other level: a gap this wide came from the wrong teacher.
-  if m.next_level and m.next_level > obs.level + 6 then m.trained, m.owed, m.next_level, m.next_cost = nil, nil, nil, nil end
+  if m.next_level and m.next_level > obs.level + 6 then m.trained, m.owed, m.next_level, m.next_cost, m.ahead = nil, nil, nil, nil, nil end
   if not m.trained then return obs.money >= (obs.level < 4 and 10 or 95) end
-  if m.owed and obs.money >= m.owed then return true end
+  -- A role lesson we lack, once the purse covers it.
+  local role, need = lacking(obs, m)
+  if role and obs.money >= need then return true end
+  -- A lesson that hurts, heals, guards or gets us away, seen at the last visit:
+  -- due as soon as our level and purse reach it, not only every other level.
+  if not m.ahead then return obs.money >= floor_money(obs) + 100 end   -- trained before the list was kept: look once
+  for _, a in ipairs(m.ahead) do
+    if a.level <= obs.level and a.cost <= obs.money - floor_money(obs) then return true end
+  end
+  if m.owed and obs.money >= m.owed + floor_money(obs) then return true end
   if m.next_level then return obs.level >= m.next_level and obs.money >= (m.next_cost or 0) end
   return obs.level >= m.trained + 2 and obs.money >= obs.level * obs.level * 5
 end
+
+M.lessons_due = lessons_due          -- for dev/brain-checks/training.lua
 
 -- Money put by for lessons that are due or nearly so; food comes after.
 local function purse(obs, m)
@@ -600,18 +715,86 @@ end
 -- cheapest, if the purse allows. Food and drink may take a third of the purse,
 -- ammunition most of it.
 local SHARE = { ammo = 0.9, bag = 0.7, food = 0.34, drink = 0.34 }
+
+-- How many of a drink to buy, `short` of enough: up to enough in one go, as
+-- the purse allows (one at a time, three buys a visit, left Elnbel with six
+-- and Elnmir with three).
+local function drink_count(obs, item, short)
+  local afford = math.floor(obs.money * 0.5 / math.max(item.price, 1))
+  return math.max(1, math.min(math.ceil(short / (item.stack or 1)), afford, obs.free_slots))
+end
+
+-- Of a vendor's tiers (best first), what to buy within `money`.
+local function tier(obs, list, money)
+  local cheapest
+  for _, it in ipairs(list) do
+    local p = restores(it.entry)
+    it.per = p and p > 0 and it.price / p or nil
+    if it.per and (not cheapest or it.per < cheapest) then cheapest = it.per end
+  end
+  local thin = obs.money < obs.level * obs.level * 5
+  local pick
+  for _, it in ipairs(list) do
+    if it.price <= money then
+      if not cheapest or not it.per then
+        if not pick then pick = it end                               -- facts not here: the best, as before
+        if thin and it.price < pick.price then pick = it end         -- a thin purse: the cheapest
+      elseif thin then
+        if it.per == cheapest then return it end
+      elseif it.per <= cheapest * 2 then
+        return it
+      end
+    end
+  end
+  if thin then
+    for _, it in ipairs(list) do if it.price <= money and it.per then return it end end
+  end
+  if pick and thin then                    -- no facts: the cheapest affordable
+    for _, it in ipairs(list) do if it.price <= money and it.price < pick.price then pick = it end end
+  end
+  if pick then return pick end
+  -- Never none when something is affordable: no caster without water (Joel).
+  local low
+  for _, it in ipairs(list) do if it.price <= money and (not low or it.price < low.price) then low = it end end
+  return low
+end
 local function offer(obs, npc, kind)
   local m = state()
+  -- Water asked of a mage (Joel, 23 Dec): no drink bought while the ask is
+  -- out or the trade under way; water.asking ends within 20 s, never dry.
+  if kind == "drink" and water.asking and water.asking(obs) then return nil end
   -- Drink comes before any reserve (Joel's rule), and food when there is
   -- none: Dunbel (priest 17, 12 silver, all of it put by for training) had
   -- a purse of 0, so no trader served it, and rested 70% of twenty minutes.
   local whole = kind == "ammo" or kind == "drink" or (kind == "food" and stock(obs, "food") == 0)
   local money = (whole and obs.money or purse(obs, m)) * SHARE[kind]
+  -- Food and drink by price per point restored: the best tier costs several
+  -- times the cheapest per point (Sweet Nectar 950 c against Refreshing
+  -- Spring Water's 25), and food and water emptied the residents' purses
+  -- (Thrall, 23 Dec). The highest tier within twice the cheapest's price per
+  -- point; the cheapest per point when the purse is under level^2 x 5.
+  local list = (kind == "food" or kind == "drink") and npc.tiers and npc.tiers[kind]
+  if list then
+    local item = tier(obs, list, money)
+    -- No caster without water (Joel): cheaper stock, never smaller. A tier
+    -- the purse cannot buy enough of steps down until one it can.
+    if item and kind == "drink" then
+      local short = select(2, drink_marks(obs)) - stock(obs, "drink")
+      local i = 0
+      for k, it in ipairs(list) do if it == item then i = k end end
+      while short > 0 and drink_count(obs, item, short) * (item.stack or 1) < short and list[i + 1] do
+        i = i + 1
+        if list[i].price <= money then item = list[i] end
+      end
+    end
+    return item
+  end
   for _, item in ipairs({ npc.stock and npc.stock[kind] or false, npc.cheap and npc.cheap[kind] or false }) do
     if item and item.price <= money then return item end
   end
   return nil
 end
+M.offer, M.take_stock, M.drink_count = offer, take_stock, drink_count   -- for dev/brain-checks/upkeep.lua
 
 local function serves(obs, npc, need)
   if need == "train" then return npc.teaches end
@@ -637,6 +820,109 @@ local function out_of_reach(npc)
     if npc.map == b.map and npc.x > b.x1 and npc.x < b.x2 and npc.y > b.y1 and npc.y < b.y2 and (npc.z or 0) > b.z then return true end
   end
   return false
+end
+
+-- A training trip (Thrall, 24 Dec): 138 of 180 residents had never trained,
+-- no trainer within 900 yd of where they live (Caldan, warrior 39, 66 gold,
+-- never at a trainer). Lessons overdue (never trained from level 10, or four
+-- levels since the last visit) and money for many: the nearest trainer of our
+-- class on our map, past the usual reach. Not into an enemy capital, ground
+-- far over our level, or what only a lift reaches (Undercity: the next
+-- nearest; Brill has trainers). One trip per two levels; a failed one not
+-- again for an hour; forty minutes at most. Back by the usual rules after.
+local TRIP_FAR, TRIP_LONG, TRIP_AGAIN = 6000, 9600, 14400
+-- Buttons that make the class what it is in a fight, bought before anything
+-- else and from the same floor as a heal (Thrall, 24 Dec: resident warriors
+-- 0 of 18 with a stance or Taunt). Escapes and heals already lead the lists.
+-- Lessons others live on come first of all and from any purse: a mage's water,
+-- then food (Thrall, 24 Dec: 13 of 16 resident mages without Conjure Water,
+-- their purses about 9 s). The value is the order bought in; "shared" ones
+-- keep no floor back.
+local ROLE = {
+  [1] = { ["Defensive Stance"] = 3, ["Berserker Stance"] = 3, ["Taunt"] = 3 },
+  [8] = { ["Conjure Water"] = 1, ["Conjure Food"] = 2 },
+  [11] = { ["Dire Bear Form"] = 3 },
+}
+local SHARED = { ["Conjure Water"] = true, ["Conjure Food"] = true }
+-- The level each is first taught at, and its price where no trainer has said
+-- it yet: level^2 x 10, about what trainers ask (Tardan, 37: 16,000 c a lesson).
+local ROLE_LEVEL = { ["Defensive Stance"] = 10, ["Taunt"] = 10, ["Berserker Stance"] = 30,
+                     ["Dire Bear Form"] = 40, ["Conjure Water"] = 4, ["Conjure Food"] = 6 }
+-- The cheapest role lesson we lack and may learn at our level: its name and
+-- what the purse must hold for it (its price, and the floor kept back).
+lacking = function(obs, m)
+  local best, need
+  for name in pairs(ROLE[obs.class] or {}) do
+    local at = ROLE_LEVEL[name] or 1
+    local untaught = type(m.untaught) == "table" and m.untaught[name]
+    if obs.level >= at and not untaught and not (water.known and water.known(name)) then
+      local paid = type(m.prices) == "table" and type(m.prices[name]) == "number" and m.prices[name] or at * at * 10
+      local n = paid + (SHARED[name] and 0 or obs.level * obs.level)
+      if not need or n < need then best, need = name, n end
+    end
+  end
+  return best, need
+end
+M.lacking = lacking-- A trip given up at once ("cannot get there" within two minutes) is no trip:
+-- that trainer is passed for an hour and the next nearest tried, up to three
+-- an hour. Of the residents' first 22 trips, 12 ended so in 0-1 min, mostly
+-- Ironforge's from Hillsbrad, and each held trips for an hour and two levels.
+local TRIP_QUICK, TRIP_QUICKS = 480, 3
+local BATTLEGROUND = { [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }
+M.trip_gate = nil                -- resident.lua may set function(obs) -> false to hold trips
+local function trip_due(obs, m)
+  -- Once: the trips failed before 04:50 on 24 Dec were the client's planner
+  -- refusing any goal past 6 tiles (Thrall, 44ce4e6); their hour's block and
+  -- spent two levels are cleared so they set out again.
+  if m.trip_reset ~= 1 then
+    m.trip_reset = 1
+    if m.trip_failed then m.trip_failed, m.trip_level = nil, nil end
+  end
+  -- A role lesson we lack: a trip once the purse covers it. Otherwise lessons
+  -- overdue and level^2 x 10 in the purse.
+  local role, need = lacking(obs, m)
+  if role then
+    if obs.money < need then return false end
+  else
+    if not (m.trained and obs.level >= m.trained + 4 or not m.trained and obs.level >= 10) then return false end
+    if obs.money < obs.level * obs.level * 10 then return false end
+  end
+  if m.trip_level and obs.level < m.trip_level + 2 then return false end
+  if m.trip_failed and obs.tick >= m.trip_failed and obs.tick - m.trip_failed < TRIP_AGAIN then return false end
+  local quick = 0
+  for _, at in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do
+    if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then quick = quick + 1 end
+  end
+  if quick >= TRIP_QUICKS then return false end
+  if obs.dead or obs.ghost or BATTLEGROUND[obs.map] or #(obs.party or {}) > 0 then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- resurrection sickness
+  -- A rally call open for us: its "coming" must arrive (Tirion).
+  local r = memory.rally
+  if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false end
+  if M.trip_gate and not M.trip_gate(obs) then return false end
+  return true
+end
+trip_trainer = function(obs, m)
+  if not trip_due(obs, m) then return nil end
+  local side = travel.side and travel.side(obs) or "horde"
+  local best, bd
+  for entry, npc in pairs(m.npcs) do
+    if npc.teaches and npc.map == obs.map and not m.bad[entry] and not out_of_reach(npc) and not cooling(obs, entry) then
+      local d = travel.distance(obs, npc)
+      if d <= TRIP_FAR and (not bd or d < bd) then
+        if travel.lifted(npc.map, npc.x, npc.y) then
+          if not (m.lift_said and m.lift_said[entry]) then
+            m.lift_said = m.lift_said or {}
+            m.lift_said[entry] = true
+            wb.log(string.format("training trip: %s waits on transport (a lift); the next nearest", wb.creature_name(entry) or entry))
+          end
+        elseif not travel.hot(obs, npc.map, npc.x, npc.y, side) then
+          best, bd = npc, d
+        end
+      end
+    end
+  end
+  return best, bd
 end
 
 local function choose(obs, wanted, cap)
@@ -669,6 +955,26 @@ local function finish(obs, job, rest_ticks)
   local m = state()
   m.cool[job.entry] = obs.tick + (rest_ticks or 480)
   m.job = nil
+  local t = job.trip
+  if t then
+    local mins = (obs.tick - t.at) / 240
+    if job.learned_n and job.learned_n > 0 then
+      wb.log(string.format("training trip ended: trained %d for %d c, %.0f min; walking back", job.learned_n, job.spent or 0, mins))
+    elseif t.why == "cannot get there" and obs.tick >= t.at and obs.tick - t.at < TRIP_QUICK then
+      local q = {}
+      for _, at in ipairs(type(m.trip_quick) == "table" and m.trip_quick or {}) do
+        if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then q[#q + 1] = at end
+      end
+      q[#q + 1] = obs.tick
+      m.trip_quick, m.trip_level = q, t.level
+      m.cool[job.entry] = obs.tick + TRIP_AGAIN
+      wb.log(string.format("training trip ended: failed (%s), %.0f min; %s", t.why, mins,
+                           #q >= TRIP_QUICKS and "no more trips for an hour" or "the next nearest, not this one for an hour"))
+    else
+      m.trip_failed = obs.tick
+      wb.log(string.format("training trip ended: failed (%s), %.0f min; not again for an hour", t.why or "dropped on the way", mins))
+    end
+  end
   return true
 end
 
@@ -682,25 +988,43 @@ end
 
 local function give_up(obs, job, why)
   wb.log("errand to " .. (job.name or job.entry) .. " given up: " .. why)
+  if job.trip then job.trip.why = why end
   for need in pairs(job.wanted) do state().cool[need] = obs.tick + 720 end
   finish(obs, job, 2400)
   return homeward(obs, job)
 end
 
--- What to spend scarce coppers on first: 0 for what hurts, 1 for what heals or
--- protects, 2 for the rest. By the effects, so it holds for every class.
-local HURTS = { [2] = true, [9] = true, [17] = true, [31] = true, [58] = true, [121] = true }
-local function merit(id)
-  local f = wb.spell(id)
-  if not f then return 2 end
-  local best = 2
-  for i = 1, 3 do
-    local effect, aura = f.effects and f.effects[i], f.auras and f.auras[i]
-    if HURTS[effect] or aura == 3 or aura == 53 then return 0 end
-    if effect == 10 or aura == 8 or aura == 22 or aura == 69 or aura == 99 or aura == 13 then best = 1 end
-  end
-  return best
+-- What to buy first and what to keep back: training_order.lua, one rule with
+-- the dungeon parties (Bolvar, #337): the class's escapes first, then its list
+-- (Jaina's and Varian's orders), then by merit (heal or guard, the rest,
+-- damage last), the cheapest first; level^2 copper kept back, five times that
+-- for an unlisted lesson that neither hurts, heals nor guards.
+M.merit = order.merit
+
+-- A totem is cast from its element's totem in the bags: Earthbind is no use
+-- before the Earth Totem from the level-4 quest (Jaina, 23 Dec).
+local NEEDS_ITEM = { ["Earthbind Totem"] = 5175 }
+local function lesson_usable(obs, name)
+  local need = NEEDS_ITEM[name or ""]
+  if not need then return true end
+  for _, it in ipairs(obs.items or {}) do if it.entry == need then return true end end
+  return false
 end
+
+-- The lesson to learn now, or the one to save for. In order, the first we can
+-- pay; a role lesson we cannot pay yet is saved for, but any other dear one is
+-- passed over for the cheaper ones after it (Zuldan and Vokdan, warriors of
+-- 33, saved for Heroic Strike at 14,000 c with everything behind it waiting).
+local function next_lesson(obs, open)
+  local passed
+  for _, o in ipairs(open) do
+    if o.cost <= obs.money - o.floor then return o end
+    if o.role then return o end
+    passed = passed or o
+  end
+  return passed
+end
+M.next_lesson = next_lesson     -- for dev/brain-checks/lesson_order.lua
 
 local function take_lesson(obs, job, unit)
   local m = state()
@@ -734,18 +1058,49 @@ local function take_lesson(obs, job, unit)
     job.wanted.train = nil
     return true
   end
-  local owed, next_level, next_cost, open, later = nil, nil, nil, {}, false
+  local owed, next_level, next_cost, open, later, ahead = nil, nil, nil, {}, false, {}
+  local known = {}
+  for _, s in ipairs(list.spells) do if s.state == "known" and s.name then known[s.name] = true end end
+  -- What a role lesson costs, kept for the next trip; one the trainer does not
+  -- teach at all (a quest's reward) is not looked for at trainers again.
+  local listed = {}
   for _, s in ipairs(list.spells) do
+    local name = s.name or (wb.spell(s.spell) or {}).name
+    if name then listed[name] = true end
+    if name and ROLE_LEVEL[name] and type(s.cost) == "number" and s.state ~= "known" then
+      if type(m.prices) ~= "table" then m.prices = {} end
+      if not m.prices[name] or s.cost < m.prices[name] then m.prices[name] = s.cost end
+    end
+  end
+  for name in pairs(ROLE[obs.class] or {}) do
+    if not listed[name] and obs.level >= (ROLE_LEVEL[name] or 1) then
+      if type(m.untaught) ~= "table" then m.untaught = {} end
+      m.untaught[name] = true
+    end
+  end
+  local function knows(name) return known[name] end
+  for _, s in ipairs(list.spells) do
+    if not s.name then local f = wb.spell(s.spell) s.name = f and f.name end
+    local skip = order.skip(obs.class, s.name, knows) or not lesson_usable(obs, s.name)
+    local role = ROLE[obs.class] and s.name and ROLE[obs.class][s.name]
+    local worthy = role or order.rank(obs.class, s.name) or order.merit(s.spell) < 2
     if s.state == "unavailable" and s.level > obs.level and (not next_level or s.level < next_level) then
       next_level, next_cost = s.level, s.cost
     end
-    if s.state == "available" and not (job.learned and job.learned[s.spell]) then
+    -- Kept for the next trip: what we may learn now or at a later level. One
+    -- still closed at our level waits on something else (an earlier rank).
+    if (s.state == "available" or (s.state == "unavailable" and s.level > obs.level)) and
+       not (job.learned and job.learned[s.spell]) and worthy and not skip then
+      ahead[#ahead + 1] = { spell = s.spell, level = s.level, cost = s.cost }
+    end
+    if s.state == "available" and not (job.learned and job.learned[s.spell]) and not skip then
       -- Lessons that neither hurt, heal nor guard (a taunt, a stance for a
       -- tank) only from money to spare: Dunnus paid 54 silver for Righteous
       -- Fury and Hand of Reckoning and was left with 45 copper for repairs.
-      local worth = merit(s.spell)
-      if worth < 2 or s.cost <= obs.money - obs.level * obs.level * 5 then
-        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = worth }
+      local floor = role and (SHARED[s.name] and 0 or obs.level * obs.level) or order.floor(obs.class, s, obs.level)
+      if worthy or s.cost <= obs.money - floor then
+        open[#open + 1] = { spell = s.spell, name = s.name, cost = s.cost, merit = order.merit(s.spell),
+                            key = role and role - 10 or order.key(obs.class, s, true), floor = floor, role = role }
       else
         later = true
       end
@@ -755,28 +1110,43 @@ local function take_lesson(obs, job, unit)
   -- have outgrown (David Trias teaches to level 6; Dunsyn, rogue 12, took that
   -- for "trained" and never looked for another). Strike him off and keep looking.
   if #open == 0 and not next_level and not later then
+    if job.learned_n then
+      wb.log(string.format("training visit: spent %d c on %d lessons, %d c left; unbought: none", job.spent or 0, job.learned_n, obs.money))
+    end
     wb.log((job.name or job.entry) .. " has nothing more for us")
     m.bad[job.entry] = true
     job.wanted.train = nil
     return true
   end
+  if not job.offered then
+    job.offered = true
+    local said = {}
+    for _, s in ipairs(list.spells) do
+      if s.state == "available" then said[#said + 1] = string.format("%s %d", s.name or s.spell, s.cost) end
+    end
+    wb.log("trainer offers: " .. (#said > 0 and table.concat(said, ", ") or "nothing now"))
+  end
   table.sort(open, function(a, b)
-    if a.merit ~= b.merit then return a.merit < b.merit end
+    if a.key ~= b.key then return a.key < b.key end
     if a.cost ~= b.cost then return a.cost < b.cost end
     return a.spell < b.spell
   end)
-  -- The first one we cannot pay is saved for, not passed over for a lesser one.
-  local s = open[1]
-  if s and s.cost <= obs.money then
+  local s = next_lesson(obs, open)
+  if s and s.cost <= obs.money - s.floor then
     job.learned = job.learned or {}
     job.learned[s.spell] = true
     wb.log(string.format("learning %s for %d (merit %d)", s.name or s.spell, s.cost, s.merit))
+    job.learned_n, job.spent = (job.learned_n or 0) + 1, (job.spent or 0) + s.cost
     wb.learn(s.spell)
     job.asked = nil             -- One lesson may open the next: look again.
     return true
   end
   if s then owed = s.cost wb.log(string.format("saving for %s, %d", s.name or s.spell, s.cost)) end
-  m.trained, m.owed, m.next_level, m.next_cost = obs.level, owed, next_level, next_cost
+  local left = {}
+  for _, o in ipairs(open) do left[#left + 1] = string.format("%s %d", o.name or o.spell, o.cost) end
+  wb.log(string.format("training visit: spent %d c on %d lessons, %d c left; unbought: %s", job.spent or 0,
+                       job.learned_n or 0, obs.money, #left > 0 and table.concat(left, ", ") or "none"))
+  m.trained, m.owed, m.next_level, m.next_cost, m.ahead = obs.level, owed, next_level, next_cost, ahead
   job.wanted.train = nil
   return true
 end
@@ -791,7 +1161,7 @@ local function buy(obs, job, npc)
     return true
   end
   local want = { ammo = function() return (shots(obs) or 9999) < 600 end,
-                 food = function() return stock(obs, "food") < 10 end,
+                 food = function() return stock(obs, "food") < FOOD_HELD end,
                  drink = function() return USES_MANA[obs.class] and stock(obs, "drink") < select(2, drink_marks(obs)) end,
                  bag = function() return bag_wanted(obs) end }
   for _, kind in ipairs({ "ammo", "food", "drink", "bag" }) do
@@ -802,14 +1172,11 @@ local function buy(obs, job, npc)
       job.bought[kind] = times + 1
       local count = 1
       if kind == "drink" then
-        -- Up to enough in one go, as the purse allows (one at a time, three
-        -- buys a visit, left Elnbel with six and Elnmir with three).
-        local stack = item.stack or 1
-        local short = select(2, drink_marks(obs)) - stock(obs, "drink")
-        local afford = math.floor(obs.money * 0.5 / math.max(item.price, 1))
-        count = math.max(1, math.min(math.ceil(short / stack), afford, obs.free_slots))
+        count = drink_count(obs, item, select(2, drink_marks(obs)) - stock(obs, "drink"))
       end
-      wb.log(string.format("buying %s x%d for %d", item.name, count, item.price * count))
+      local per = restores(item.entry)
+      wb.log(string.format("buying %s x%d for %d%s", item.name, count, item.price * count,
+                           per and string.format(" (%.1f a tick per 10 c)", per * 10 / math.max(item.price, 1)) or ""))
       wb.buy(item.entry, count)
       return true
     end
@@ -883,6 +1250,12 @@ local function trade(obs, job, npc, unit, keep)
       if job.again % 4 ~= 0 then return true end
     else job.again = 0 end
     job.selling, job.sold = item.guid, (job.sold or 0) + 1
+    -- Said, so a sale just before taking the quest that wants it shows in the log.
+    local f = wb.item(item.entry)
+    if f and f.class == 12 then
+      wb.log(string.format("selling quest item %s x%d (item %d): no quest in the log asks for it",
+                           f.name or "?", item.count or 1, item.entry))
+    end
     wb.sell(item.guid)
     return true
   end
@@ -1049,6 +1422,12 @@ function M.step(obs, keep, reach)
     if obs.tick % 4 ~= 0 then return false end
     local wanted = needs(obs, keep)
     local npc = next(wanted) and choose(obs, wanted, reach)
+    -- Lessons overdue and no trainer near: a training trip (below).
+    local trip
+    if wanted.train and not (npc and npc.teaches) then
+      local far, d = trip_trainer(obs, m)
+      if far then npc, wanted, trip = far, { train = "trip" }, d end
+    end
     if not npc then return trades.step(obs, reach) end
     local why = {}
     for need, how in pairs(wanted) do
@@ -1056,6 +1435,10 @@ function M.step(obs, keep, reach)
     end
     job = { entry = npc.entry, since = obs.tick, wanted = wanted, name = wb.creature_name(npc.entry) }
     m.job = job
+    if trip then
+      job.trip, m.trip_level = { at = obs.tick, level = m.trip_level }, obs.level
+      wb.log(string.format("training trip set out: %s, %.0f yd, level %d, money %d", job.name or npc.entry, trip, obs.level, obs.money))
+    end
     wb.log("errand: " .. table.concat(why, ", ") .. " at " .. (job.name or npc.entry))
   end
   local npc = m.npcs[job.entry]
@@ -1067,7 +1450,14 @@ function M.step(obs, keep, reach)
   -- Found in an enemy camp on the way: not a step further (Elnfay died twice
   -- more walking on to Defias Profiteer after seeing his camp).
   if npc.camp then return give_up(obs, job, "he stands in an enemy camp") end
-  if obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
+  -- Sick or under half health: the trip waits, rest first (Thrall, 24 Dec:
+  -- one in three trips met death on the way).
+  if job.trip then
+    if obs.health / math.max(obs.max_health or 1, 1) < 0.5 then return false end
+    for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end
+  end
+  if job.trip and obs.tick - job.since > TRIP_LONG then return give_up(obs, job, "timed out (40 minutes)") end
+  if not job.trip and obs.tick - job.since > 1600 then return give_up(obs, job, "took too long") end
   local unit
   for _, u in ipairs(obs.units) do
     if u.entry == job.entry and not u.dead then unit = u break end
@@ -1076,21 +1466,33 @@ function M.step(obs, keep, reach)
     -- Near as the crow flies may be a long way round, or up a lift: the route
     -- is looked at before setting out, and one that does not get there, or is
     -- far longer than it looked, is not worth it.
-    if not unit and not job.measured and wb.path and npc.z then
+    if not unit and not job.measured and wb.path and npc.z and
+       not (job.far_at and obs.tick >= job.far_at and obs.tick - job.far_at < 120) then
       local route, why = wb.path(npc.x, npc.y, npc.z)
       if not route and why and string.find(why, "planning", 1, true) then return true end
       job.measured = true
       local last = route and route.points[#route.points]
       local short = last and math.sqrt((last[1] - npc.x) ^ 2 + (last[2] - npc.y) ^ 2 + (last[3] - npc.z) ^ 2) or 0
-      if route and route.partial and short > 10 then
+      -- Far off, a way that ends short is the planner's search running out,
+      -- not a wall: Elnsyn's rogue trainers, 3,300 yd off, "ended 430 yards
+      -- short" (Thrall, 23 Dec). Walked on, and looked at again every half
+      -- minute; judged once the trader is within FAR_PLAN yards.
+      if route and route.partial and short > 10 and travel.distance(obs, npc) > FAR_PLAN then
+        job.measured, job.far_at = nil, obs.tick
+      elseif route and route.partial and short > 10 then
         wb.log(string.format("errand to %s dropped: the way ends %.0f yards short", job.name or job.entry, short))
         finish(obs, job, 14400)                               -- An hour: a mountain does not move.
+        if travel.cut_off(obs, npc) then return true end      -- Or we stand where no way leads anywhere.
         return homeward(obs, job)
       end
+      if job.measured then
       -- A lesson or a repair is worth as long a walk as it would be on a straight road.
       local worth = 0
       for need, how in pairs(job.wanted) do
-        if how ~= "weak" then worth = math.max(worth, REACH[need]) end
+        -- A training trip is worth its own reach: Elnzin's, 1,477 yd off, was
+        -- dropped at "2386 yards on foot" by the usual 900 (aw, 24 Dec).
+        if how == "trip" then worth = math.max(worth, TRIP_FAR)
+        elseif how ~= "weak" then worth = math.max(worth, REACH[need]) end
       end
       -- A way past where we died at this level is not taken for an errand.
       -- An urgent errand goes past a place of one death all the same: dropping
@@ -1122,7 +1524,8 @@ function M.step(obs, keep, reach)
         finish(obs, job, 2400)
         return homeward(obs, job)
       end
-    elseif not unit and not job.measured then
+      end
+    elseif not unit and not job.measured and not job.far_at then
       job.steps = obs.moving and (job.steps or 0) + 1 or 0
       if job.steps >= 4 then
         job.measured = true
@@ -1162,6 +1565,9 @@ end
 
 -- ---------------------------------------------------------------- eating and drinking
 
+local INN_NEAR, INN_WALK = 100, 400   -- rest by the inn when it is this near, walk there from this far
+local PLAYERS_FOR = 1200              -- an enemy player seen this long ago (5 min) still counts
+
 local function consuming(obs, wanted)
   for _, a in ipairs(obs.auras) do
     local s = not a.harmful and wb.spell(a.spell)
@@ -1183,6 +1589,42 @@ function M.rest(obs)
     if hp >= 0.8 and mana >= 0.6 then return false end
     r = { since = obs.tick }
     m.resting = r
+  end
+  -- Rest by our inn when it is near and enemy players are about: residents
+  -- killed by players while resting (53 in 17:51-20:15, 23 Dec) all ate where
+  -- the fight ended, none within 100 yd of an inn (Tirion, between Southshore
+  -- and Tarren Mill). Walked to (100-400 yd, two minutes at most) only with an
+  -- enemy player seen in the last five minutes: on aw, with none about, every
+  -- rest walked, 55 walks of 400 yd in two hours (Elnnus every 3-4 minutes).
+  -- The rest's clock starts at the inn. One line per rest says which.
+  if r.inn == nil then
+    r.inn = false
+    local hm, hx, hy, hz
+    if wb.home then hm, hx, hy, hz = wb.home() end
+    local d = hm == obs.map and hx and math.sqrt((obs.x - hx) ^ 2 + (obs.y - hy) ^ 2)
+    local seen = m.players_seen and obs.tick >= m.players_seen and obs.tick - m.players_seen < PLAYERS_FOR and
+                 (obs.tick - m.players_seen) / 4
+    local failed = m.inn_failed and obs.tick >= m.inn_failed and obs.tick - m.inn_failed < 2400
+    if d and d <= INN_NEAR then
+      wb.log("rest: at inn")
+    elseif d and d <= INN_WALK and seen and not failed then
+      r.inn = { map = hm, x = hx, y = hy, z = hz or obs.z, until_tick = obs.tick + 480 }
+      wb.log(string.format("rest: walk %.0f yd (players seen %.0f s ago)", d, seen))
+    elseif seen then
+      wb.log(string.format("rest: here (players seen %.0f s ago; inn %s)", seen,
+                           failed and "not reached lately" or d and string.format("%.0f yd", d) or "not on this map"))
+    else
+      wb.log("rest: here (no players)")
+    end
+  end
+  if r.inn then
+    local how = obs.tick < r.inn.until_tick and travel.to(obs, r.inn, INN_NEAR - 40) or "late"
+    if how == "going" or how == "planning" or how == "bend" then return true end
+    if how ~= "there" then
+      wb.log("resting where we stand: the inn " .. how)
+      m.inn_failed = obs.tick                    -- not tried again for ten minutes
+    end
+    r.inn, r.since = false, obs.tick
   end
   if (hp >= 0.95 and mana >= 0.9) or obs.tick - r.since > 240 then m.resting = nil return false end
   -- Not within reach of an enemy that could come or cast at us: Westfall's
@@ -1212,7 +1654,9 @@ function M.rest(obs)
   if obs.moving then wb.stop() return true end
   if hp < 0.7 and mana > 0.4 and class.rest(obs) then return true end   -- a healer mends itself
   if obs.casting_spell then return true end
-  for _, want in ipairs({ { "food", 84, hp < 0.95 }, { "drink", 85, mana < 0.9 } }) do
+  local eat = hp < REST_EAT_BELOW or (r.food and hp < 0.95)
+  local drink = mana < REST_DRINK_BELOW or (r.drink and mana < 0.9)
+  for _, want in ipairs({ { "food", 84, eat }, { "drink", 85, drink } }) do
     local kind, aura, wanted = want[1], want[2], want[3]
     if wanted and not consuming(obs, aura) and not (r[kind] and obs.tick - r[kind] < 12) then
       for _, item in ipairs(obs.items) do

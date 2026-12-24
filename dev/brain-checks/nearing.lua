@@ -1,0 +1,230 @@
+-- A walk to a stop that gets no nearer is given up after thirty seconds,
+-- whether the body stands or paces (dgh in Shadowfang Keep, 2026-12-23
+-- 13:40 and 15:49: the body flipped between two floors, the route left
+-- jumping from 36 to 55 yards every three seconds, ten minutes each time).
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, told, used, cast = {}, nil, {}, {}, {}
+local none = function() end
+local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal" }
+local function base(name, extra)
+  said, kept, told, used, cast = {}, nil, {}, {}, {}
+  local t = {
+    name = name,
+    log = function(s) said[#said + 1] = s end,
+    keep = function(k) kept = k return true end, kept = function() return kept end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = 7, rank = 1 } end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    move_to = function() return true end, approach = function() return true end,
+    tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
+    use_item = function(g) used[#used + 1] = g end,
+    cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0,
+                              range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+  }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  wb = setmetatable(t, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance stocks")
+  memory.woke, memory.inside = "used", true
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function obs_of(tick, guid, class, extra)
+  local o = { tick = tick, time = tick / 4, guid = guid, map = 34, x = 0, y = 0, z = 0, facing = 0,
+              health = 900, max_health = 900, power = 300, max_power = 1000, power_type = class == 1 and 1 or 0, base_mana = 300,
+              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+              auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+
+
+local maxstop
+local OLD
+local function walk(ticks, at, skip)
+  base("Ragdan")
+  if OLD then memory.gave_up_at, memory.unstick = "x", 5 end
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+  memory.stop, memory.phase = 3, "walk"
+  memory.on_map, memory.arrived = 33, 0
+  local gave
+  for tick = 1, ticks do
+    if not (skip and skip(tick)) then
+    local x, y, left, moving = at(tick)
+    local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = x, y = y, z = 77, in_combat = false, moving = moving,
+                                                           move_remaining = left })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = x - 2, y = y, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0,
+                     level = 26, dead = false }
+    end
+    decide(o)
+    maxstop = math.max(maxstop or 0, memory.stop)
+    if not gave and has("no nearer to Razorclaw") then gave = tick end
+    end
+  end
+  return gave
+end
+
+-- 1. Pacing between two floors: there and back every twelve ticks, the
+-- route left 36 to 55 yards.
+local gave = walk(400, function(tick)
+  local leg = math.floor(tick / 12) % 2
+  local f = (tick % 12) / 12
+  local y = leg == 0 and 2233 - 14 * f or 2219 + 14 * f
+  return -181, y, 55 - 19 * f, true
+end)
+expect(gave and gave < 200, "pacing, the route left no shorter: given up in about thirty seconds", tostring(gave) .. " " .. table.concat(said, " | "))
+expect(has("walking, no nearer"), "and said as walking, not standing", has("no nearer") or "")
+
+-- 2. A long way round: the straight gap grows (away from the stop) while
+-- the route left shrinks: never given up.
+gave = walk(300, function(tick)
+  return -181 + 0.2 * tick, 2233 - 0.3 * tick, 140 - 0.4 * tick, true
+end)
+expect(not gave, "the long way round, the route shrinking: walked on", has("no nearer") or "")
+
+-- 2b. A fight between (dga Gnomeregan 02:22:22, Thermaplugg given up one
+--     second after a long rest): close in to 36 yards of route, then 300
+--     ticks of something else, then on from 90 yards of route the fight left
+--     us at, shrinking a yard every ten ticks: walked on.
+gave = walk(560, function(tick)
+  if tick <= 60 then return -181, 2233, 60 - 0.4 * tick, true end
+  return -181 + 0.05 * (tick - 360), 2300, 90 - 0.1 * (tick - 360), true
+end, function(tick) return tick > 60 and tick <= 360 end)
+expect(not gave, "a fight between: the count and the best start afresh after it", has("no nearer") or "")
+
+-- 3. Stuck pacing in one place for minutes (dgh, SFK 18:33-18:41: seven
+-- bosses given up one a minute from the same spot): the second give-up
+-- from there is ours, not the stop's: said, a step back, the first stop
+-- taken back; not every stop of the run given up.
+maxstop = 0
+gave = walk(700, function(tick)
+  local leg = math.floor(tick / 12) % 2
+  local f = (tick % 12) / 12
+  local y = leg == 0 and 2233 - 14 * f or 2219 + 14 * f
+  return -181, y, 55 - 19 * f, true
+end)
+local n = 0 for _, s in ipairs(said) do if string.find(s, "stuck at ", 1, true) then n = n + 1 end end
+expect(n >= 2 and has("back to stop 3") and maxstop <= 4 and memory.run.stuck == n,
+       "stuck in one place: said, the first stop taken back, the run not given away", n .. " stuck, stop " .. maxstop .. " | " .. table.concat(said, " | "))
+expect(has("at -181 22"), "the give-up line says where we stood", has("no nearer") or "")
+-- 3b. Pacing there for good: after the fourth time the stops are given up
+--     one by one and the run goes on past them, not round again.
+OLD = nil
+maxstop = 0
+walk(4000, function(tick)
+  local leg = math.floor(tick / 12) % 2
+  local f = (tick % 12) / 12
+  local y = leg == 0 and 2233 - 14 * f or 2219 + 14 * f
+  return -181, y, 55 - 19 * f, true
+end)
+local m = 0 for _, s in ipairs(said) do if string.find(s, "stuck at ", 1, true) then m = m + 1 end end
+expect(m == 3 and maxstop >= 8, "pacing for good: stuck said three times, then every stop given up once", m .. " stuck, stop " .. maxstop)
+-- 3c. Two orders taking turns (dgh SFK 21:24: turned back every 8-10 s):
+--     the stop walked to switched between Razorclaw and Silverlaine, 85
+--     yards apart, each few seconds: said once, both callers named.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived = "walk", 33, 0
+for tick = 1, 200 do
+  memory.stop = (math.floor(tick / 16) % 2 == 0) and 3 or 4
+  memory.nearing = nil
+  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local flips = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns: walk to stop", 1, true) then flips = flips + 1 end end
+expect(flips >= 1 and flips <= 2 and has("then walk to stop"), "two orders taking turns: said at most once in thirty seconds, the callers named", flips .. " | " .. table.concat(said, " | "))
+
+-- 3c2. The same, each switch a moment after a fight ends (the road to the
+--      smith, 21:51: said at every fight's end): not said.
+--     the stop walked to switched between Razorclaw and Silverlaine, 85
+--     yards apart, each few seconds: said once, both callers named.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived = "walk", 33, 0
+for tick = 1, 200 do
+  memory.stop = (math.floor(tick / 16) % 2 == 0) and 3 or 4
+  memory.nearing = nil
+  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = tick % 16 == 15, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local flips2 = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns: walk to stop", 1, true) then flips2 = flips2 + 1 end end
+expect(flips2 == 0, "just after a fight: not said", flips2)
+
+-- 3d. Seeking a boss with a known place by the exit (dgh SFK 21:48:24: the
+--     leader seeking Rethilgore walked to -235 2093, past the exit at -231
+--     2105, and was out): that place is not sought.
+OLD = nil
+base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -235.0, y = 2093.0, z = 77 }, { x = -252.1, y = 2123.1, z = 81.2 } } or {} end })
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+memory.stop, memory.phase, memory.await = 1, "walk", 80
+memory.on_map, memory.arrived = 33, 0
+for tick = 1, 8 do
+  local o = obs_of(40000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local exitp, places = false, memory.seek and #memory.seek.points or 0
+local sfk = include("instances").instances.sfk
+for _, p in ipairs(memory.seek and memory.seek.points or {}) do
+  if (p.x - sfk.exit.x) ^ 2 + (p.y - sfk.exit.y) ^ 2 < 225 then exitp = true end
+end
+expect(memory.seek and places > 0 and not exitp, "seeking: no place within 15 yards of the exit", places .. " places, by the exit: " .. tostring(exitp) .. " | " .. table.concat(said, " | "))
+
+-- 3e. Input "trace": each order said with its caller, for a minute only.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived, memory.stop = "walk", 33, 0, 3
+local function tick_at(t)
+  local o = obs_of(50000 + t, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+tick_at(1)
+on_input("trace")
+for t = 2, 40 do tick_at(t) end
+local traced = has("trace: walk to stop 3 to -203 2258")
+local before = #said
+for t = 300, 340 do tick_at(t) end
+local later = 0 for i = before + 1, #said do if string.find(said[i], "trace:", 1, true) then later = later + 1 end end
+expect(traced and later == 0, "trace: the orders said with their caller, and not after a minute", tostring(traced) .. " | later " .. later)
+
+-- 4. Values of another shape in the new keys: no error.
+OLD = true
+local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)
+expect(ok, "values of another shape: no error", tostring(err))
+if bad > 0 then error("failed: " .. bad) end

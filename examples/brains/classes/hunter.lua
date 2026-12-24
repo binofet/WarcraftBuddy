@@ -34,6 +34,49 @@ local function afflicted(guid)
   return found
 end
 
+-- In flight: what the server has slowing or holding us is the Daze of a blow
+-- from behind and nothing else. A long cooldown is not spent on that.
+-- A chaser is behind us, and the server refuses what we do not face: `turn`
+-- asks class.lua to stop and face it for that press (until it does, nothing
+-- at the chaser is pressed on the run).
+local TURN = { turn = true }
+
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
+local DAZED = 1604
+local function only_dazed(guid)
+  local dazed = false
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      if a.spell == DAZED then dazed = true
+      else
+        local f = wb.spell(a.spell)
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind == "slow" or kind == "root" then return false end
+        end
+      end
+    end
+  end
+  return dazed
+end
+
+-- The only enemy after us: no other within 30 yards has us as its target.
+local function lone(c, chaser)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.guid ~= chaser.guid and unit.distance <= 30 then
+      return false
+    end
+  end
+  return true
+end
+
 -- Raptor Strike goes with the next swing; asking again before then cancels it.
 local function raptor(c, e)
   local tick = c.obs.tick
@@ -203,12 +246,53 @@ function M.control(c, unit)
   return true
 end
 
+-- The first two seconds of a flight: escape calls ten seconds apart are
+-- separate flights.
+local function flight_start(c)
+  local tick, f = c.obs.tick, memory.hunter_flight
+  if type(f) ~= "table" or type(f.at) ~= "number" or type(f.seen) ~= "number"
+      or tick < f.seen or tick - f.seen > 40 then
+    f = { at = tick, seen = tick }
+    memory.hunter_flight = f
+  end
+  f.seen = tick
+  return tick - f.at <= 8
+end
+
+-- Running from a chaser (world/life.lua calls this each tick of the flight
+-- while we are slowed, dazed, rooted or struck by a player). One instant
+-- press, or nothing and the flight goes on. With no chaser in range (nil),
+-- only what needs no target goes. A lone chaser not yet slowed is shot or
+-- clipped; Frost Trap at our feet holds any number once they are close.
+-- Only struck, still at full speed: the turn for a shot costs the ground the
+-- run is for, so it goes in the first two seconds and not after (Tirion,
+-- 23 Dec: 10 of 16 hunter flights died after struck called this, against
+-- 36% before; Concussive Shot 9). Cheetah while nobody is within 35 yards,
+-- off again once one is: a hit in it dazes (Thrall).
+function M.escape(c, chaser, why)
+  local it = chaser and afflicted(chaser.guid) or {}
+  local free = not (it.slow or it.root or it.stun or it.lost)
+  local struck_only = why ~= nil and why.struck and not (why.slowed or why.dazed or why.rooted)
+  local turn_ok = not struck_only or flight_start(c)
+  local alone = chaser and free and turn_ok and lone(c, chaser)
+  local close = chaser and chaser.distance <= 10 or (not chaser and c.enemies(10) > 0)
+  local near = (chaser and chaser.distance <= 35) or c.enemies(35) > 0
+  return (alone and c.cast("Concussive Shot", chaser, TURN))
+      or (alone and c.cast("Wing Clip", chaser, TURN))
+      or (free and close and ice(c, "Frost Trap"))
+      or (near and c.has("Aspect of the Cheetah") and aspect(c))
+      or (struck_only and not near and c.buff("Aspect of the Cheetah"))
+      or false
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
   if me.stun or me.lost then
     return c.cast("Every Man for Himself", nil, NOW) or c.cast("Will of the Forsaken", nil, NOW)
   end
+  -- A stronger player on us: Deterrence before half health, not at 30%.
+  if stronger(c, e) and c.hp < 0.5 and c.cast("Deterrence", nil, NOW) then return true end
   if c.hp >= 0.3 and c.stepping() then return true end   -- a step away runs to its end (below 30%, Deterrence first)
   local it = afflicted(e.guid)
   local held = it.stun or it.root or it.lost

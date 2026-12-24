@@ -1,0 +1,121 @@
+-- The party's healer carries mana potions, bought on the way like water
+-- (dga, 2026-12-23: Degmir dry three times, "no mana potion to drink").
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, kept, told, used, cast = {}, nil, {}, {}, {}
+local none = function() end
+local SPELLS = { [118] = "Polymorph", [12975] = "Last Stand", [2054] = "Heal" }
+local function base(name, extra)
+  said, kept, told, used, cast = {}, nil, {}, {}, {}
+  local t = {
+    name = name,
+    log = function(s) said[#said + 1] = s end,
+    keep = function(k) kept = k return true end, kept = function() return kept end,
+    spellbook = function() return {} end, spell_count = function() return 0 end,
+    services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
+    creature = function() return { type = 7, rank = 1 } end,
+    combo_points = function() return 0 end, cooldown = function() return 0 end, mounted = function() return false end,
+    move_to = function() return true end, approach = function() return true end,
+    tell = function(to, s) told[#told + 1] = to .. ": " .. s end,
+    use_item = function(g) used[#used + 1] = g end,
+    cast = function(id, g) cast[#cast + 1] = SPELLS[id] or id end,
+    spell = function(id)
+      return SPELLS[id] and { name = SPELLS[id], cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 30, range_min = 0,
+                              range_friend = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } or nil
+    end,
+  }
+  for k, v in pairs(extra or {}) do t[k] = v end
+  wb = setmetatable(t, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance stocks")
+  memory.woke, memory.inside = "used", true
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function obs_of(tick, guid, class, extra)
+  local o = { tick = tick, time = tick / 4, guid = guid, map = 34, x = 0, y = 0, z = 0, facing = 0,
+              health = 900, max_health = 900, power = 300, max_power = 1000, power_type = class == 1 and 1 or 0, base_mana = 300,
+              level = 25, class = class, money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {},
+              auras = {}, objects = {}, in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return o
+end
+
+
+local POTION = { [3827] = { class = 0, subclass = 1, use_spell = 2023, required_level = 22 } }
+local function healer(money, items, sellers)
+  base("Degmir", {
+    item = function(e) return POTION[e] end,
+    spell = function(id) return id == 2023 and { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 280, 0, 0 }, auras = { 0, 0, 0 } } or nil end,
+    sellers = function(item) return sellers and sellers[item] or {} end,
+    items = function() return items end,
+  })
+  local camp = include("camp")
+  camp.potions = 3
+  local o = obs_of(50000, "0000000000000401", 5, { money = money, power_type = 0 })
+  return camp, o
+end
+local function kinds(camp, o) local s = "" for _, n in ipairs(camp.short(o)) do s = s .. n.kind end return s end
+
+-- 1. The healer with none, a purse that bears it: short of potions.
+local camp, o = healer(20000, {})
+expect(string.find(kinds(camp, o), "p", 1, true), "the healer with no mana potion: short of them", kinds(camp, o))
+-- 2. One in the bags: not short.
+camp, o = healer(20000, { { entry = 3827, count = 1, use_spell = 2023, required_level = 22, guid = "1" } })
+expect(not string.find(kinds(camp, o), "p", 1, true), "one in the bags: not short", kinds(camp, o))
+-- 3. A thin purse: not short.
+camp, o = healer(1000, {})
+expect(not string.find(kinds(camp, o), "p", 1, true), "a thin purse: none bought", kinds(camp, o))
+-- 4. Not the healer: none.
+camp, o = healer(20000, {})
+camp.potions = nil
+expect(not string.find(kinds(camp, o), "p", 1, true), "not the healer: none", kinds(camp, o))
+-- 5. Who sells them near the smith: the best the level allows.
+camp, o = healer(20000, {}, { [3827] = { { entry = 2812, x = 100, y = 0, z = 0 } }, [3385] = { { entry = 1307, x = 50, y = 0, z = 0 } } })
+local p, item = camp.shop_for_potions(o, { x = 0, y = 0, z = 0 }, 600)
+expect(p and p.entry == 2812 and item == 3827, "the seller of the best potion for level 25 near the smith", tostring(item))
+-- 6. Water leaves 50 silver for the potions: a run's worth held, the purse at
+--    48 silver, no more bought (Degmir, 18:47: 90 nectar, 11962c to 562c).
+local NECTAR = 1708
+local bought
+local function at_seller(money, held_water, want_potions)
+  local items = {}
+  if held_water > 0 then items[1] = { entry = NECTAR, count = held_water, use_spell = 1137, required_level = 25, guid = "9" } end
+  base("Degmir", {
+    item = function(e) return POTION[e] or (e == NECTAR and { class = 0, subclass = 5, use_spell = 1137, required_level = 25 }) or nil end,
+    spell = function(id)
+      if id == 2023 then return { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 280, 0, 0 }, auras = { 0, 0, 0 } } end
+      if id == 1137 then return { name = "Drink", effects = { 6, 0, 0 }, points = { 0, 0, 0 }, auras = { 85, 0, 0 } } end
+    end,
+    items = function() return items end,
+    vendor_items = function() return { npc = "f130000000000777" } end,
+    buy = function(e, n) bought = (bought or 0) + n end,
+  })
+  bought = 0
+  local camp = include("camp")
+  camp.potions = want_potions and 3 or nil
+  camp.run_drinks = 40
+  local o = obs_of(50000, "0000000000000401", 5, { money = money, power_type = 0, in_combat = false, items = items })
+  o.units[1] = { guid = "f130000000000777", entry = 777, distance = 2, dead = false }
+  memory.drawing = { tick = 49990, n = 0, place = { entry = 777, x = 0, y = 0, z = 0 }, item = NECTAR, need = nil }
+  -- Mid-trip (the trip began short of water): the need as short() makes it.
+  local n = held_water
+  memory.drawing.need = { kind = "d", have = function() return n end, want = 80, keep = camp.purse_keep and camp.purse_keep(o), enough = 40 }
+  camp.draw(o)
+  return camp, o
+end
+camp, o = at_seller(4800, 45, true)
+expect(bought == 0, "a run's worth held, 48 silver left, potions wanted: no more water", bought)
+-- 7. Below a run's worth: water still bought, potions or not.
+camp, o = at_seller(4800, 10, true)
+expect(bought == 1, "below a run's worth: water bought", bought)
+-- 8. No potions wanted (not the healer, nothing to train): up to twice a run, as before.
+camp, o = at_seller(4800, 45, false)
+expect(bought == 1, "no potions wanted: water up to twice a run, as before", bought)
+if bad > 0 then error("failed: " .. bad) end

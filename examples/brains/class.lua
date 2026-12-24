@@ -488,6 +488,14 @@ local function held()
   return held_now
 end
 
+-- A spell that stops whom it hits: an aura of confuse (5), fear (7), stun
+-- (12), root (26) or snare (33).
+local STOPS = { [5] = true, [7] = true, [12] = true, [26] = true, [33] = true }
+local function stops_it(f)
+  for i = 1, 3 do if f and f.auras and STOPS[f.auras[i]] then return true end end
+  return false
+end
+
 function c.cast(name, target, opts)
   if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
@@ -567,8 +575,17 @@ function c.cast(name, target, opts)
   end
   -- Behind us: the server refuses nearly everything at what we do not face. On
   -- the run it has to wait; standing, turn first and press on the next tick.
-  if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
-    if obs.moving then return false end
+  -- An escape's press at the chaser ({ turn = true }, class files' escape),
+  -- only one that stops it (a snare, root, stun, fear or daze-like confuse),
+  -- never damage (Thrall, 23 Dec):
+  -- stop and turn even on the run, and press on the next tick (Varian, 23 Dec:
+  -- in flight the chaser is behind us, so a stun or snare never fired).
+  -- A press that needs no facing ({ any_facing = true }: a taunt) goes as it
+  -- is (dga run 11, 23 Dec: what went for the healer stood behind the tank,
+  -- and Taunt was pressed in none of 7 tank stories).
+  if unit and unit.hostile and not (opts and opts.any_facing) and math.abs(unit.bearing or 0) > 1.4 then
+    if obs.moving and not (opts and opts.turn and stops_it(f)) then return false end
+    if obs.moving then wb.stop() memory.halted = obs.tick end
     wb.face_unit(unit.guid)
     return true
   end
@@ -660,6 +677,22 @@ function c.pressed_by_melee(yards)
     if unit.hostile and not unit.dead and unit.targeting_me and unit.distance <= (yards or 8) then return unit end
   end
   return nil
+end
+
+-- The nearest enemy player on us at least `levels` above us (default four),
+-- and how many such are on us; nil when there is none. Such a player kills a
+-- resident in a median 17 s, before any slow lands (Tirion, 23 Dec: 80 deaths
+-- 17:51-20:15): the class files' evade answers it at the first hit.
+function c.outclassed(levels)
+  local near, n = nil, 0
+  for _, u in ipairs(obs.units) do
+    if u.hostile and u.is_player and not u.dead and u.targeting_me and (u.distance or 99) <= 40 and
+       (u.level or 0) >= obs.level + (levels or 4) then
+      n = n + 1
+      if not near or u.distance < near.distance then near = u end
+    end
+  end
+  return near, n
 end
 
 -- Whether a friendly unit is a person at a keyboard: in our group, and not one
@@ -1458,6 +1491,40 @@ function M.travel(o, how)
   if memory.pressed_at ~= o.tick then return true end   -- it stopped us, to cast next tick
   local f = fact(memory.pressed_spell)
   return f ~= nil and f.cast_time > 0
+end
+
+-- Getting away: the policy calls this only while it flees and is slowed,
+-- dazed or rooted (world/life.lua's flight); never from fight(). `why` says
+-- which: { rooted, dazed, slowed, foes } (slowed: run speed under a walker's,
+-- dazed included). One press a call. A potion when badly hurt (drink(), as in
+-- a fight); a racial when rooted, or slowed by more than a daze alone (no
+-- long cooldown on a daze, which most of these do not break: Thrall, 23 Dec);
+-- Will of the Forsaken or Every Man for Himself when feared; then the class's
+-- own escape(c, chaser, why), if it has one. True when this tick went to it.
+local FEARS = { "Fear", "Psychic Scream", "Howl of Terror", "Intimidating Shout", "Scare Beast", "Seduction" }
+function M.escape(o, chaser, why)
+  begin(o, chaser)
+  if is_mounted() then return false end
+  if c.waiting then return casting_still() end
+  why = why or {}
+  if drink() then return true end
+  if why.rooted or (why.slowed and not why.dazed) then
+    if press("Escape Artist", nil, "escape_racial") or press("Every Man for Himself", nil, "escape_racial") then return true end
+  end
+  for _, name in ipairs(FEARS) do
+    if c.aura(nil, name) then
+      if press("Will of the Forsaken", nil, "escape_racial") or press("Every Man for Himself", nil, "escape_racial") then return true end
+      break
+    end
+  end
+  local cls = class_of()
+  if not cls or not cls.escape then return false end
+  -- The class files read the chaser: none in range, nothing to break from
+  -- (9 errors "attempt to index local 'chaser'" after 17:47, 23 Dec). The
+  -- racials above need no attacker and stay.
+  if not chaser then return false end
+  c.closing, c.ranged = false, false
+  return cls.escape(c, chaser, why) and true or false
 end
 
 -- Takes one chosen enemy out of the fight: a rogue saps it, a hunter freezes

@@ -18,6 +18,7 @@ local LEADERS = {}   -- lower-case names whose invitations are taken, besides me
 
 local field = include("field")
 local camp = include("camp")
+camp.held = include("mailed").count   -- food out of the mail, held back for now
 local combat = include("combat")
 local class = include("class")
 -- Free time out of his party: Tirion's artisan (artisan.lua), switched on by
@@ -34,9 +35,23 @@ local function say(obs, text)
   wb.log(string.format("ES %.1f %s", obs.time, text))
 end
 
+-- Named once, kept over a restart: without it his invitation was declined.
+-- Read at the first tick, so the log says it for whoever leads the group too.
+local function recall()
+  if memory.leader == nil and not memory.leader_read then
+    memory.leader_read = true
+    local k = wb.kept and wb.kept()
+    if type(k) == "table" and type(k.leader) == "string" then
+      memory.leader = k.leader
+      wb.log("leader: " .. k.leader .. " (kept)")
+    end
+  end
+end
+
 local function trusted(name)
   if not name then return false end
   name = string.lower(name)
+  recall()
   if memory.leader and name == memory.leader then return true end
   for _, n in ipairs(LEADERS) do if n == name then return true end end
   return false
@@ -348,6 +363,7 @@ end
 -- ---------------------------------------------------------- entry points
 
 function decide(obs)
+  recall()
   memory.now = obs.time
   if memory.resting then return end
   -- Held by hand: no move of our own for a while. Rolls are still answered,
@@ -373,6 +389,7 @@ function decide(obs)
     end
   end
   combat.rolls(obs)
+  if artisan and artisan.hand and artisan.hand(obs) then return end   -- potions sold by hand; any other trade is left to camp.hand
   if camp.hand(obs) then return end   -- a trade of water under way
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
@@ -434,6 +451,7 @@ end
 
 -- The leader's requests over the peer bus (a lock to pick).
 function on_message(peer, text)
+  if artisan and artisan.heard and artisan.heard(peer, text) then return end   -- an order for potions; nothing else is claimed
   camp.heard(peer, text)
 end
 
@@ -453,6 +471,11 @@ function on_input(text)
   for w in string.gmatch(text, "%S+") do words[#words + 1] = w end
   if words[1] == "leader" and words[2] then
     memory.leader = words[2] ~= "none" and string.lower(words[2]) or nil
+    memory.leader_read = true
+    local k = wb.kept and wb.kept()
+    if type(k) ~= "table" then k = {} end
+    k.leader = memory.leader
+    if wb.keep then wb.keep(k) end
     wb.log("leader: " .. (memory.leader or "none"))
   elseif words[1] == "rest" then memory.resting = true wb.stop() wb.stop_attack()
   elseif words[1] == "go" then memory.resting, memory.hold_until = nil, nil

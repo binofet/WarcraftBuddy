@@ -24,6 +24,7 @@ M.instances = {
 }
 
 M.instances.wc = {
+  levels = { 17, 24 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Wailing Caverns", map = 43,
   outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
   exit = { x = -172.2, y = 139.0, z = -72 },
@@ -40,6 +41,7 @@ M.instances.wc = {
 }
 
 M.instances.dm = {
+  levels = { 17, 26 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Deadmines", map = 36,
   outside = { map = 0, door = { x = -11208.5, y = 1685.3, z = 25.8 }, meet = { x = -11208.3, y = 1672.5, z = 24.7 } },
   exit = { x = -14.4, y = -393.4, z = 62.5 },
@@ -66,6 +68,7 @@ M.instances.dm = {
 -- unchecked until a run has walked it. Rares left out: Earthcaller Halmgar,
 -- Blind Hunter, Roogug.
 M.instances.rfk = {
+  levels = { 29, 38 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Razorfen Kraul", map = 47,
   outside = { map = 1, door = { x = -4456.7, y = -1656.0, z = 86.1 }, meet = { x = -4464.9, y = -1666.2, z = 81.9 }, unchecked = true },
   exit = { x = 1936.4, y = 1534.5, z = 86.9 },
@@ -83,7 +86,62 @@ M.instances.rfk = {
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.
 -- Plain kills: the long hall, then the west wing, then the east. Bruegal
 -- Ironknuckle (a rare) left out.
+-- Shadowfang Keep (about 18-26), for the Horde party once Razorfen Kraul
+-- proved too much at 26 (2026-12-23). Door and exit from areatrigger 145/194
+-- and AreaTrigger.dbc; bosses from their spawns. Every boss after Rethilgore
+-- lies behind the Courtyard Door (18895), which Deathstalker Adamant (3849,
+-- the Horde's prisoner) opens once spoken to: a `talk` stop. If he does not,
+-- the run says so and goes on to what it can reach. Fenrus's death opens
+-- Arugal's way by itself. Unchecked until a run has walked it.
+M.instances.sfk = {
+  levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  name = "Shadowfang Keep", map = 33,
+  outside = { map = 0, door = { x = -229.5, y = 1576.3, z = 78.9 }, meet = { x = -232.8, y = 1568.3, z = 76.9 }, unchecked = true },
+  exit = { x = -231.0, y = 2105.1, z = 79.8 },
+  stops = {
+    { boss = 3914, name = "Rethilgore", x = -252.1, y = 2123.1, z = 81.2 },
+    { talk = 3849, says = "door", opens = 18895, name = "free Deathstalker Adamant", x = -243.7, y = 2113.7, z = 81.3 },
+    { boss = 3886, name = "Razorclaw the Butcher", x = -202.6, y = 2258.0, z = 76.3 },
+    { boss = 3887, name = "Baron Silverlaine", x = -275.3, y = 2297.4, z = 76.2 },
+    { boss = 4278, name = "Commander Springvale", x = -222.6, y = 2259.4, z = 102.8 },
+    { boss = 4279, name = "Odo the Blindwatcher", x = -236.7, y = 2146.1, z = 100.1 },
+    { boss = 4274, name = "Fenrus the Devourer", x = -135.6, y = 2168.7, z = 128.8 },
+    { boss = 3927, name = "Wolf Master Nandos", x = -120.7, y = 2162.0, z = 155.8 },
+    { boss = 4275, name = "Archmage Arugal", x = -76.8, y = 2152.4, z = 155.8 },
+  },
+  -- Doors the instance opens on a death: door (its entry, or its name where
+  -- the entry is not yet known) to the creature whose death opens it. Until
+  -- then the door is no reason to give up a stop. (dgh, 2026-12-23 14:57:
+  -- Arugal's Lair, shut until Nandos falls, cost Fenrus, Nandos and Arugal.)
+  opened_by = { ["Arugal's Lair"] = 3927 },
+}
+
+-- Blackfathom Deeps, for the Horde party after its clean Shadowfang Keep run
+-- (Thrall, 2026-12-23). The door on the Ashenvale shore: AreaTrigger.dbc 257
+-- (radius 12). The server's arrival outside (areatrigger_teleport 259, 4247.7
+-- 745.9) lies 11.9 yards from it, inside its radius, so the meeting place is
+-- sixteen yards out along the same line. The exit inside, trigger 259
+-- (radius 12), with arrival 257 fourteen yards from it. Bosses from their
+-- spawns, in the way through. Left out: Old Serra'kis (under water, as
+-- Kresh in the Wailing Caverns, never reached), Baron Aquanis (comes from
+-- the Fathom Stone) and Aku'mai (behind the Moonshrine's four braziers, a
+-- scripted event).
+M.instances.bfd = {
+  levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  name = "Blackfathom Deeps", map = 48,
+  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true },
+  exit = { x = -148.6, y = 121.1, z = -33.4 },
+  stops = {
+    { boss = 4887, name = "Ghamoo-ra", x = -442.4, y = 211.8, z = -52.6 },
+    { boss = 4831, name = "Lady Sarevess", x = -299.9, y = 413.8, z = -57.1 },
+    { boss = 6243, name = "Gelihast", x = -412.7, y = 40.9, z = -48.1 },
+    { boss = 12902, name = "Lorgus Jett", x = -622.4, y = -10.4, z = -22.8 },
+    { boss = 4832, name = "Twilight Lord Kelris", x = -818.8, y = -155.6, z = -25.8 },
+  },
+}
+
 M.instances.stocks = {
+  levels = { 22, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "The Stockade", map = 34,
   outside = { map = 0, door = { x = -8761.8, y = 848.6, z = 87.8 }, meet = { x = -8764.8, y = 846.1, z = 87.5 }, unchecked = true },
   exit = { x = 39.4, y = 0.8, z = -12.8 },
@@ -96,7 +154,27 @@ M.instances.stocks = {
   },
 }
 
+-- Gnomeregan, for the Alliance party after its clean Stockade run (Joel,
+-- 2026-12-23: "make sure we master every dungeon"). The front door in Dun
+-- Morogh, AreaTrigger.dbc 324 (radius 10), arrival from areatrigger_teleport
+-- 322; the exit inside, trigger 322 (radius 14), with arrival 324 twenty yards
+-- from it. Bosses from their spawns, in the order of the way through.
+-- Grubbis comes only with Emi Shortfuse's bomb event, and is left out.
+M.instances.gnomer = {
+  levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
+  name = "Gnomeregan", map = 90,
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true },
+  exit = { x = -312.2, y = -4.6, z = -148.7 },
+  stops = {
+    { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },
+    { boss = 6235, name = "Electrocutioner 6000", x = -552.0, y = 502.9, z = -216.7 },
+    { boss = 6229, name = "Crowd Pummeler 9-60", x = -889.1, y = 360.7, z = -272.5 },
+    { boss = 7800, name = "Mekgineer Thermaplugg", x = -531.3, y = 670.2, z = -325.2 },
+  },
+}
+
 M.instances.brd = {
+  levels = { 52, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackrock Depths", map = 230,
     -- The Giant Doors (157923) on the way to Incendius open from the Shadowforge
     -- Lock, 112 yards off: Lock.dbc 680 takes the Shadowforge Key or Lockpicking 250.
@@ -141,6 +219,7 @@ M.instances.brd = {
 -- Left out: Gizrul and Bijou (event), rare spawns (Bannok, Ghok, Crystal Fang,
 -- the Spirestone lords, Burning Felguard).
 M.instances.lbrs = {
+  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
   name = "Lower Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
@@ -160,6 +239,7 @@ M.instances.lbrs = {
 -- comes down after the gauntlet, so either may be given up. Left out:
 -- Solakar Flamewreath (event), Jed Runewatcher and Goraluk Anvilcrack (rare).
 M.instances.ubrs = {
+  -- No `levels`: the Spires are Joel's; no party of ours falls back into them.
   name = "Upper Blackrock Spire", map = 229,
   outside = { map = 0, door = { x = -7518.2, y = -1239.1, z = 287.2 }, meet = { x = -7524.7, y = -1228.4, z = 287.2 }, unchecked = true },
   exit = { x = 73.5, y = -215.0, z = 52.4 },
@@ -176,6 +256,7 @@ M.instances.ubrs = {
 -- teachers are dead. Left out: Kirtonos (needs the Blood of Innocents), Lord
 -- Blackwood (event).
 M.instances.scholo = {
+  levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Scholomance", map = 289,
   outside = { map = 0, door = { x = 1282.1, y = -2548.7, z = 85.4 }, meet = { x = 1275.1, y = -2552.0, z = 90.4 }, unchecked = true },
   exit = { x = 182.3, y = 126.4, z = 143.7 },
@@ -199,6 +280,7 @@ M.instances.scholo = {
 -- No way out of the living side is known: `exit` below is the service gate's
 -- (trigger 2221), so a finished run may stall on its way there.
 M.instances.strat = {
+  levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme", map = 329,
   outside = { map = 0, door = { x = 3392.5, y = -3396.8, z = 143.1 }, meet = { x = 3370.0, y = -3387.0, z = 144.2 }, unchecked = true },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },
@@ -215,6 +297,7 @@ M.instances.strat = {
 -- 2221. The gate inside takes the Key to the City (12382) or Lockpicking 300. Baron Rivendare's door
 -- opens when the three ziggurats are done; Ramstein comes before him.
 M.instances.strat_ud = {
+  levels = { 58, 60 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Stratholme (service gate)", map = 329,
   outside = { map = 0, door = { x = 3237.5, y = -4060.6, z = 112.0 }, meet = { x = 3235.5, y = -4050.6, z = 108.5 } },
   exit = { x = 3584.8, y = -3632.1, z = 142.1 },

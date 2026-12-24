@@ -55,6 +55,12 @@ bool outdoors(const std::string& data_dir, const std::string& dbc_dir, uint32_t 
 // One line for a person: the answer and what decided it.
 std::string outdoors_text(const OutdoorsInfo& info);
 
+// The liquid a building holds over a point (a canal, a sunken temple, a cave lake that is part of an
+// instance's model): its surface and the building floor under the point, in game coordinates. The
+// terrain grids know nothing of these; the server reads them from the same vmaps (WmoLiquid).
+// False where the room found under the point is dry or no building is there. Loop thread only.
+bool building_liquid(const std::string& data_dir, uint32_t map, float x, float y, float z, float* level, float* floor);
+
 // "Can I see it?", as the server asks before it lets a spell go.
 //
 // AzerothCore refuses a spell with SPELL_FAILED_LINE_OF_SIGHT (reason 47) when

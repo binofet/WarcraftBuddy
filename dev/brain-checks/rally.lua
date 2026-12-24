@@ -228,6 +228,38 @@ expect(victim.memory.rally.call.plan == "run", "help that cannot get there befor
 local why = false
 for _, l in ipairs(said) do if string.find(l, "plan run (nearest 300 yd/45 s, ", 1, true) then why = true end end
 expect(why, "and the call's line says why: the nearest's distance and time, the time left", said[#said])
+-- Help 70 yd away (10 s), the caller with about 12 s left: in time by the raw estimate, but
+-- not within 0.6 of it (callers fall at a median 0.67-0.78 of the estimate): run.
+local function again(yards, t0)
+  victim.memory.rally.call = nil
+  nearer.x, near.x = yards, 2000
+  queue = {}
+  for t = t0, t0 + 8 do tick = t step(victim, { units = one, in_combat = true, health = 1000 - (t - t0) * 15 }) end
+  for _, c in pairs(chars) do if c ~= victim then step(c, c ~= nearer and { health = 300 } or nil) end end
+  deliver()
+  for t = t0 + 9, t0 + 18 do tick = t step(victim, { units = one, in_combat = true, health = 1000 - (t - t0) * 15 }) end
+  return victim.memory.rally.call and victim.memory.rally.call.plan
+end
+local p70 = again(70, 6400)
+expect(p70 == "run", "help due in 10 s of about 12 s left: not within the 0.6 margin, run", p70)
+for _, c in pairs(chars) do if c.memory.rally then c.memory.rally.answer = nil c.memory.rally.answered = nil end end
+local p20 = again(20, 6800)
+expect(p20 == "fight", "help due in 3 s of about 12 s left: within the margin, fight", p20)
+
+-- Answering another's call when our own call says run: the answer is dropped ("left"),
+-- so flee is not held by defending (Rexxar, 23 Dec: 17 run calls never reached flee).
+do
+  local d = make("busy", 2, 30, 0, 0, true)
+  d.memory.rally = { n = 0, offers = {}, said = {}, stat = { calls = 0, answered = 0, arrived = 0, lived = 0, offered = 0 },
+                     answer = { id = "other:1", peer = "other", map = 0, x = 100, y = 0, at = tick },
+                     run = { map = 0, x = 500, y = 0, z = 0, name = "the inn" } }
+  queue = {}
+  local busy = step(d)
+  local told = false
+  for _, m in ipairs(queue) do if m.to == "other" and m.text == "rally done other:1 left" then told = true end end
+  expect(d.memory.rally.answer == nil and not d.memory.rally.defending and not busy and told,
+         "our own call says run: the answer to another's is dropped, the caller told, defending off", tostring(d.memory.rally.answer))
+end
 
 -- A call made by the code before #190 (memory survives a reload): it ends without an error.
 victim.memory.rally.call = { id = "victim:old", sent = 4000, need = 2, offers = {}, arrived = 0, chosen = { "near" } }
@@ -235,5 +267,24 @@ tick = 5100
 enter(victim)
 local ok = pcall(victim.rally.step, obs(victim))
 expect(ok and victim.memory.rally.call.ended, "a call from before the reload ends without an error", ok)
+
+-- After a restart (no directory yet) a pass reads eight names a tick; later passes one a tick.
+do
+  local w = make("warm", 2, 30, 0, 0, true)
+  for i = 1, 40 do kept["filler" .. i] = {} end
+  w.memory.rally = { n = 0, offers = {}, said = {}, stat = { calls = 0, answered = 0, arrived = 0, lived = 0, offered = 0 },
+                     roster_v = 2, read_at = -100000 }
+  local names = 0
+  for _ in pairs(kept) do names = names + 1 end
+  local ticks = 0
+  while not w.memory.rally.dir and ticks < 200 do step(w) ticks = ticks + 1 end
+  expect(w.memory.rally.dir and ticks <= math.ceil(names / 8) + 2, "no directory yet: a pass of " .. names .. " names takes about names/8 ticks", ticks)
+  w.memory.rally.read_at = -100000
+  step(w)
+  local p = w.memory.rally.scan
+  step(w)
+  expect(p and w.memory.rally.scan and w.memory.rally.scan.i == 2, "with a directory: one name a tick", w.memory.rally.scan and w.memory.rally.scan.i)
+  for i = 1, 40 do kept["filler" .. i] = nil end
+end
 
 if bad > 0 then error(bad .. " wrong") end

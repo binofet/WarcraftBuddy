@@ -196,4 +196,33 @@ function M.fight(c)
       or c.cast("Wrath", e)
 end
 
+
+-- A player far above us, on us (c.outclassed): Barkskin, then Entangling
+-- Roots on it if it is not held already. Not a form: in one we cannot heal.
+function M.evade(c)
+  local p = c.outclassed()
+  if not p then return false end
+  if c.cast("Barkskin") then return true end
+  if not c.aura(p, "Entangling Roots") and c.cast("Entangling Roots", p) then return true end
+  return false
+end
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Travel Form", "Cat Form", "Dash", "Entangling Roots", "Barkskin" }
+
+-- On the run and caught (class.lua M.escape, from the flight): a shift sheds
+-- roots and slows. Travel Form under the sky, Cat Form under a roof; a form we
+-- are already in is left first (shift does that over two ticks). Not for a
+-- daze alone, which a shift does not shed, and not again within six seconds.
+-- Outclassed or struck by a player in flight (why.outclassed, why.struck,
+-- world/life.lua #357): at once.
+function M.escape(c, chaser, why)
+  if not why or not (why.rooted or why.outclassed or why.struck or (why.slowed and not why.dazed)) then return false end
+  if lately(memory.shifted, c.obs.tick, 24) then return false end
+  local roof = c.indoors and c.indoors()
+  local name = (not roof and c.known("Travel Form")) and "Travel Form" or (c.known("Cat Form") and "Cat Form")
+  return name and shift(c, name) or false
+end
+
 return M

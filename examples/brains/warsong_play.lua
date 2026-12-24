@@ -523,11 +523,34 @@ local function carry(obs, field, mine, ours, foes)
   go(obs, base.hold, 3)
 end
 
+-- Where a carrier on the move will be by the time we get there: along its way
+-- from the report before to the last, at most LEAD yards on. A carrier heard
+-- from only once, or standing, is where it was.
+local LEAD = 15
+local function ahead(carrier, gap)
+  local dt = carrier.px and carrier.at - carrier.pat
+  if not dt or dt < 0.2 or dt > 3 then return carrier end
+  local vx, vy = (carrier.x - carrier.px) / dt, (carrier.y - carrier.py) / dt
+  local speed = math.sqrt(vx * vx + vy * vy)
+  if speed < 2 or speed > 12 then return carrier end
+  local lead = math.min(gap / 7 * speed, LEAD) / speed
+  return { x = carrier.x + vx * lead, y = carrier.y + vy * lead, z = carrier.z }
+end
+
 local function escort(obs, field, mine, carrier, foes, units)
   local unit = units[carrier.guid]
   local gap = apart(obs.x, obs.y, carrier.x, carrier.y)
   if unit and gap < 40 and HEALER[obs.class] and mend(obs, unit) then return end
-  if gap > (HEALER[obs.class] and 15 or 28) then go(obs, carrier, 5) return end
+  if gap > (HEALER[obs.class] and 15 or 28) then
+    -- Run for where the carrier will be, not where it was: running for where
+    -- it was, at its own speed, never catches it up (lab1, 23 Dec: on the way
+    -- home the Alliance carrier ran 7.2 yd/s, the teammates not with it 5.5-6.8,
+    -- most of them behind).
+    local place = ahead(carrier, gap)
+    if gap > 40 and hurry(obs, { chasing = true }, place) then return end
+    go(obs, place, 5)
+    return
+  end
   -- Whoever is on the carrier, then whoever is near it.
   local enemy = foes(30, function(foe)
     return foe.target == carrier.guid or foe.targeting_me or apart(foe.x, foe.y, carrier.x, carrier.y) < 22
@@ -613,8 +636,13 @@ function M.heard(peer, text)
   if guid == W.guid and guid then
     W.name, W.peers[peer], W.team[peer] = peer, nil, nil
   elseif guid then
+    local was = W.team[peer]
     W.team[peer] = { guid = guid, class = tonumber(class), x = tonumber(x), y = tonumber(y), z = tonumber(z),
                           hp = tonumber(hp), carry = carry == "1", at = now }
+    -- The report before, for which way and how fast a carrier is going.
+    if was and was.guid == guid and now > was.at then
+      W.team[peer].px, W.team[peer].py, W.team[peer].pat = was.x, was.y, was.at
+    end
   end
   if guid then return true end
   local held_by, fx, fy, fz, fhp = string.match(text, "^friend (%x+) (%S+) (%S+) (%S+) (%S+)")

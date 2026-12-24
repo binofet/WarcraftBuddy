@@ -187,17 +187,18 @@ void Mover::advance() {
     const Vec3& target = path_[next_];
     // Speed is measured over the ground; height follows the terrain.
     float leg = flat_distance(position_, target);
+    if (free_) leg = std::sqrt(leg * leg + (target.z - position_.z) * (target.z - position_.z));
     if (budget + kArriveEpsilon < leg) {
       float t = budget / leg;
       position_.x += (target.x - position_.x) * t;
       position_.y += (target.y - position_.y) * t;
       position_.z += (target.z - position_.z) * t;
-      if (hooks_.ground) hooks_.ground(&position_);
+      if (hooks_.ground && !free_) hooks_.ground(&position_);
       return;
     }
     budget -= leg;
     position_ = target;
-    if (hooks_.swims && hooks_.ground) hooks_.ground(&position_);   // A waypoint on a lake is on its surface.
+    if (hooks_.swims && hooks_.ground && !free_) hooks_.ground(&position_);   // A waypoint on a lake is on its surface.
     ++next_;
     if (next_ < path_.size()) {
       if (flat_distance(position_, path_[next_]) > kArriveEpsilon)
@@ -241,8 +242,15 @@ void Mover::on_timer() {
   schedule();
 }
 
+bool Mover::follow_free(std::vector<Vec3> path) {
+  if (!follow(std::move(path))) return false;
+  free_ = true;
+  return true;
+}
+
 bool Mover::follow(std::vector<Vec3> path) {
   if (!placed() || path.size() < 2 || held() || ride_guid_) return false;
+  free_ = false;
   for (const Vec3& p : path)
     if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
   if (moving()) {
@@ -310,6 +318,7 @@ void Mover::end(bool arrived, const std::string& why) {
   timer_ = 0;
   path_.clear();
   next_ = 0;
+  free_ = false;
   flags_ &= ~moveflag::kForward;
   send_move(op::MSG_MOVE_STOP);
   if (hooks_.finished) hooks_.finished(arrived, why);

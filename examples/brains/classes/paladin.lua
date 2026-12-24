@@ -37,6 +37,49 @@ local function afflicted(guid)
   return found
 end
 
+-- In flight: what the server has slowing or holding us is the Daze of a blow
+-- from behind and nothing else. A long cooldown is not spent on that.
+-- A chaser is behind us, and the server refuses what we do not face: `turn`
+-- asks class.lua to stop and face it for that press (until it does, nothing
+-- at the chaser is pressed on the run).
+local TURN = { turn = true }
+
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
+local DAZED = 1604
+local function only_dazed(guid)
+  local dazed = false
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      if a.spell == DAZED then dazed = true
+      else
+        local f = wb.spell(a.spell)
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind == "slow" or kind == "root" then return false end
+        end
+      end
+    end
+  end
+  return dazed
+end
+
+-- The only enemy after us: no other within 30 yards has us as its target.
+local function lone(c, chaser)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.guid ~= chaser.guid and unit.distance <= 30 then
+      return false
+    end
+  end
+  return true
+end
+
 local function carrying(c, unit)
   for _, name in ipairs(FLAGS) do
     if c.aura(unit, name) then return true end
@@ -152,6 +195,22 @@ function M.travel(c)
       or false
 end
 
+-- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
+-- calls this each tick of the flight). One instant press, or nothing and the
+-- flight goes on. With no chaser in range (nil), only what needs no
+-- target goes. Shield first under a quarter, then free the legs, then put
+-- a lone chaser down.
+function M.escape(c, chaser, why)
+  local o = c.obs
+  local me = afflicted(o.guid)
+  local daze = only_dazed(o.guid)
+  local it = chaser and afflicted(chaser.guid) or {}
+  return (c.hp < 0.25 and not daze and not carrying(c) and not c.has("Forbearance") and c.cast("Divine Shield"))
+      or ((me.root or me.slow) and c.cast("Hand of Freedom", "self"))
+      or (chaser and not daze and lone(c, chaser) and not (it.stun or it.lost) and c.cast("Hammer of Justice", chaser, TURN))
+      or false
+end
+
 function M.fight(c)
   local e, o = c.enemy, c.obs
   local me = afflicted(o.guid)
@@ -163,6 +222,10 @@ function M.fight(c)
   return c.interrupt("Arcane Torrent") or stop_cast(c)
       or ((me.root or me.slow and c.dist > 6) and c.cast("Hand of Freedom", "self"))
       or seal(c)
+      -- A stronger player on us: Hammer of Justice at the first blow, and the
+      -- six seconds of its stun spent on our own health.
+      or (stronger(c, e) and free and c.cast("Hammer of Justice", e))
+      or (stronger(c, e) and it.stun and c.hp < 0.7 and c.cast("Holy Light", "self"))
       or (e.is_player and free and (left < 0.5 or HEALER[e.class] or c.dist > 6 and e.moving or c.hp < 0.5) and
           c.cast("Hammer of Justice", e))
       or (left < 0.2 and c.cast("Hammer of Wrath", e))

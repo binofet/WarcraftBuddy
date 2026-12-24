@@ -6,6 +6,7 @@ local M = {}
 
 local HEALER = { [2] = true, [5] = true, [7] = true, [11] = true }
 local NOW = { off_gcd = true }
+local ANY_FACING = { off_gcd = true, any_facing = true }   -- Taunt: the server takes it at any facing
 -- Attacks that wait for the next swing are never answered before it lands,
 -- so like Auto Shot they must not hold the other buttons back.
 local NEXT_SWING = { off_gcd = true, repeating = true }
@@ -31,6 +32,49 @@ local function afflicted(guid)
     end
   end
   return found
+end
+
+-- In flight: what the server has slowing or holding us is the Daze of a blow
+-- from behind and nothing else. A long cooldown is not spent on that.
+-- A chaser is behind us, and the server refuses what we do not face: `turn`
+-- asks class.lua to stop and face it for that press (until it does, nothing
+-- at the chaser is pressed on the run).
+local TURN = { turn = true }
+
+-- A player three or more levels above us, with us as its target: what buys
+-- time goes at the first blow, not once a slow has landed (Tirion, 23 Dec:
+-- players killed some residents in a median 17 s, before any slow, so the
+-- escape never fired).
+local function stronger(c, u)
+  return u ~= nil and u.is_player and u.hostile and not u.dead and u.targeting_me and (u.level or 0) >= c.obs.level + 3
+end
+
+local DAZED = 1604
+local function only_dazed(guid)
+  local dazed = false
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    if a.harmful then
+      if a.spell == DAZED then dazed = true
+      else
+        local f = wb.spell(a.spell)
+        for i = 1, 3 do
+          local kind = f and KIND[f.auras[i]]
+          if kind == "slow" or kind == "root" then return false end
+        end
+      end
+    end
+  end
+  return dazed
+end
+
+-- The only enemy after us: no other within 30 yards has us as its target.
+local function lone(c, chaser)
+  for _, unit in ipairs(c.obs.units) do
+    if unit.hostile and not unit.dead and unit.targeting_me and unit.guid ~= chaser.guid and unit.distance <= 30 then
+      return false
+    end
+  end
+  return true
 end
 
 -- Whether a passive ability has been learned (the engine's book leaves them out).
@@ -90,8 +134,123 @@ local function caster_at_hand(c)
   return nil
 end
 
+-- With another player of our group in sight and alive.
+local function grouped(o)
+  for _, m in ipairs(o.party or {}) do
+    if m.in_view and not m.dead and m.guid ~= o.guid then return true end
+  end
+  return false
+end
+
+-- Whoever holds these is tanking: an enemy on them is where it should be.
+local TANKING = { "Defensive Stance", "Bear Form", "Dire Bear Form", "Righteous Fury" }
+local function tanking(guid)
+  for _, a in ipairs(wb.auras(guid) or {}) do
+    local f = wb.spell(a.spell)
+    if f then
+      for _, name in ipairs(TANKING) do if f.name == name then return true end end
+    end
+  end
+  return false
+end
+
+-- Enemies within `yards` that have somebody other than us, and other than a
+-- tank, as their target: the nearest, and how many.
+local function loose(c, yards)
+  local best, n = nil, 0
+  for _, unit in ipairs(c.obs.units) do
+    local on = unit.target
+    if unit.hostile and not unit.dead and unit.health > 0 and unit.distance <= yards and on and on ~= c.obs.guid and
+       (tonumber(on, 16) or 0) ~= 0 and not tanking(on) then
+      n = n + 1
+      if not best or unit.distance < best.distance then best = unit end
+    end
+  end
+  return best, n
+end
+
+-- Taunt's eight seconds, from any press of it the server took, ours or the
+-- dungeon party's walk-taunt (camp.press goes round class.lua, so c.ready
+-- never hears of it). dgh SFK, 24 Dec 00:12:45-00:13:15: Ragdan's Taunt
+-- refused "not ready" (67) three times in 30 s, two landed, the walk-taunt
+-- 6 s after one of them; Challenging Shout and the claps waited behind it.
+-- A press still on its way holds this tick; a "not ready" holds two seconds.
+local function taunt_spent(c)
+  local o = c.obs
+  local at = memory.taunt_at
+  if type(at) ~= "number" or o.tick < at then at = nil end
+  local held = false
+  for _, p in ipairs(o.presses or {}) do
+    local f = p.spell and wb.spell(p.spell)
+    if f and f.name == "Taunt" then
+      local t = o.tick - math.floor((p.age or 0) * 4)
+      if p.stage == "launched" then
+        if not at or t > at then at = t end
+      elseif p.stage == "sent" or p.stage == "started" then
+        held = true
+      elseif p.stage == "failed" and p.reason == 67 and o.tick - t < 8 then
+        held = true
+      end
+    end
+  end
+  memory.taunt_at = at
+  return held or (at ~= nil and o.tick - at < 32)
+end
+
+-- Tanking for a group (the dungeon party puts us in Defensive Stance): no
+-- stance changes, and threat first. Whatever has gone for someone else is
+-- taunted back from up to 30 yards; with Taunt spent, Challenging Shout for
+-- two or more, and Thunder Clap and Demoralizing Shout, which reach every
+-- enemy near us (dga Stockade, 23 Dec: Degdan pressed Taunt twice and
+-- Demoralizing Shout never in 120 presses, a pull of five went for the healer
+-- and both died).
+local function tank(c, e)
+  local o = c.obs
+  local away, astray = loose(c, 30)
+  local near = c.enemies(8)
+  local _, close_astray = loose(c, 10)
+  local demo = c.aura(e, "Demoralizing Shout") == nil and e.distance <= 10
+  return (c.hp < 0.3 and c.cast("Last Stand", nil, NOW))
+      or (c.hp < 0.2 and c.cast("Shield Wall", nil, NOW))
+      or (away and not taunt_spent(c) and c.cast("Taunt", away, ANY_FACING))
+      or (close_astray >= 2 and c.cast("Challenging Shout"))
+      or (close_astray >= 1 and near >= 2 and c.cast("Thunder Clap"))
+      or (close_astray >= 1 and demo and c.cast("Demoralizing Shout"))
+      or (c.power < 200 and c.hp > 0.5 and c.dist <= 8 and c.cast("Bloodrage", nil, NOW))
+      or (e.targeting_me and c.dist <= 5 and c.cast("Shield Block", nil, NOW))
+      or c.cast("Revenge", e)
+      or c.cast("Shield Slam", e)
+      or (near >= 2 and c.cast("Thunder Clap"))
+      or ((near >= 2 or c.power >= 200) and demo and c.cast("Demoralizing Shout"))
+      or c.cast("Devastate", e)
+      or c.cast("Sunder Armor", e)
+      or (c.power >= 450 and c.dist <= 5 and (near >= 2 and c.cast("Cleave", e, NEXT_SWING) or c.cast("Heroic Strike", e, NEXT_SWING)))
+      or (c.power >= 200 and c.dist <= 8 and c.buff("Battle Shout"))
+      or (c.power >= 200 and e.health > e.max_health * 0.5 and c.dot("Rend", e))
+      or false
+end
+
+-- Back to Battle Stance between fights; a group's tank keeps its stance.
 function M.rest(c)
+  if c.has("Defensive Stance") and grouped(c.obs) then return false end
   return (c.known("Battle Stance") and not c.has("Battle Stance") and c.cast("Battle Stance", nil, NOW)) or false
+end
+
+-- Running from a chaser who has us slowed, dazed or rooted (world/life.lua
+-- calls this each tick of the flight). One instant press, or nothing and the
+-- flight goes on. With no chaser in range (nil), only what needs no
+-- target goes. A lone chaser in reach is hamstrung; two or more close by
+-- are sent running with Intimidating Shout, or slowed with Piercing Howl.
+function M.escape(c, chaser, why)
+  local o = c.obs
+  local daze = only_dazed(o.guid)
+  local it = chaser and afflicted(chaser.guid) or {}
+  local alone = chaser and lone(c, chaser)
+  local free = not (it.slow or it.root or it.stun or it.lost)
+  return (alone and free and c.cast("Hamstring", chaser, TURN))
+      or (chaser and not alone and not daze and c.enemies(8) >= 2 and c.cast("Intimidating Shout", chaser, TURN))
+      or (not alone and c.enemies(10) >= 2 and c.cast("Piercing Howl", nil))
+      or false
 end
 
 function M.fight(c)
@@ -103,6 +262,7 @@ function M.fight(c)
     return c.cast("Berserker Rage") or c.cast("Every Man for Himself", nil, NOW)
         or c.cast("Will of the Forsaken", nil, NOW)
   end
+  if c.has("Defensive Stance") and grouped(o) then return tank(c, e) end
 
   local close = c.dist <= 5
   local it = afflicted(e.guid)
@@ -136,6 +296,17 @@ function M.fight(c)
     return true
   end
 
+  -- A stronger player on us: rage, then its legs, then its blows back at it,
+  -- and the shout before half health.
+  local slowed = it.slow or it.root or it.stun
+  if stronger(c, e) then
+    if (c.power < 100 and c.dist <= 8 and c.cast("Bloodrage", nil, NOW))
+        or (not slowed and in_reach(c, "Hamstring") and c.dot("Hamstring", e))
+        or (battle and close and c.cast("Retaliation"))
+        or (c.hp < 0.5 and c.dist <= 8 and not slowed and c.cast("Intimidating Shout", e)) then
+      return true
+    end
+  end
   -- Staying alive.
   if (c.hp < 0.5 and c.enemies(8) >= 2 or c.hp < 0.3 and close) and c.cast("Intimidating Shout", e) then return true end
   if battle and c.hp < 0.4 and c.pressed_by_melee(8) and c.cast("Retaliation") then return true end
@@ -146,7 +317,6 @@ function M.fight(c)
       return true
     end
   end
-  local slowed = it.slow or it.root or it.stun
   -- Rend, Hamstring on something standing still and the shouts wait while
   -- Mortal Strike is ready and only lacks the rage: they would spend it first, every time.
   local rich = not c.known("Mortal Strike") or c.power >= 400 or on_cooldown("Mortal Strike", c)

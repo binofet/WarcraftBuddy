@@ -24,7 +24,7 @@ struct Errand {
                              spirit_queue, bind,
                              mail_list, mail_send, mail_take, mail_delete, mail_return,
                              auction_hello, auction_list, auction_mine, auction_bids,
-                             auction_sell, auction_bid, auction_cancel, count_ };
+                             auction_sell, auction_bid, auction_cancel, gossip_select, count_ };
   enum class Stage : uint8_t { not_sent, sent, done, failed, unknown };
   uint64_t id = 0;
   Kind kind = Kind::none;
@@ -76,9 +76,18 @@ struct DialogQuest {
   int32_t level = 0;
   std::string title;
 };
+struct GossipOption {
+  uint32_t index = 0;   // What gossip_select takes.
+  uint8_t icon = 0;
+  bool coded = false;   // Wants typed text; not supported.
+  std::string text;
+};
 // The last thing a quest giver showed.
 struct Dialog {
   uint64_t npc = 0, at_ms = 0;
+  uint32_t menu = 0;                 // The gossip menu's id, echoed back when choosing.
+  std::vector<GossipOption> options; // What it offers to talk about, besides quests.
+  bool closed = false;               // The server closed the menu after it was shown.
   std::vector<DialogQuest> quests;
   uint32_t detail_quest = 0;         // A quest it described in full.
   std::string detail_title, detail_objectives;
@@ -129,6 +138,9 @@ class Errands {
   uint64_t buy(uint32_t entry, uint32_t count, uint64_t now_ms);
   uint64_t repair(uint64_t npc, uint64_t now_ms, uint64_t item = 0);   // item 0: everything damaged.
   uint64_t quest_hello(uint64_t npc, uint64_t now_ms);
+  // Chooses one option of the menu the creature last showed. Done when the server closes the menu
+  // or shows the next one (the note says which); what the choice then does is seen in the world.
+  uint64_t gossip_select(uint64_t npc, uint32_t index, uint64_t now_ms);
   uint64_t quest_accept(uint64_t npc, uint32_t quest, uint64_t now_ms);
   uint64_t quest_turn_in(uint64_t npc, uint32_t quest, uint32_t choice, uint64_t now_ms);
   uint64_t trainer_list(uint64_t npc, uint64_t now_ms);

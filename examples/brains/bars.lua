@@ -20,6 +20,12 @@ local MAIN = 12
 -- bottom-left bar, the bottom-right bar, and the main bar's second page.
 local SIDE = { { 1, 12 }, { 61, 72 }, { 49, 60 }, { 13, 24 } }
 
+-- The game shows another page in place of the main bar in a stance, a form
+-- or stealth. Those pages mirror the main bar, so it looks the same in each.
+local PAGES = { [1] = { 73, 85, 97 }, [11] = { 73, 85, 97, 109 }, [4] = { 73 }, [5] = { 73 } }   -- warrior, druid, rogue, priest
+-- In the book, but an effect or a thing the game never shows as a button.
+local HIDDEN = { ["Opening"] = true, ["Opening - No Text"] = true, ["Chilled"] = true }
+
 local last = -EVERY
 
 local function free_slot()
@@ -48,7 +54,9 @@ function M.arrange(obs, book, mount)
 
   -- What the book says we press, by id.
   local wanted, at = {}, {}
-  for _, s in pairs(book) do wanted[s.id] = true end
+  for name, s in pairs(book) do
+    if not HIDDEN[name] and not s.passive then wanted[s.id] = true end
+  end
 
   -- Read the bars: note where each spell sits, drop doubles, and swap an
   -- outgrown rank for the one we cast now.
@@ -57,10 +65,11 @@ function M.arrange(obs, book, mount)
     if id and kind == "spell" and budget > 0 then
       if not wanted[id] then
         local f = wb.spell(id)
-        local now = f and book[f.name]
+        if f and (HIDDEN[f.name] or f.passive) then put(slot, 0); id = nil end
+        local now = id and f and book[f.name]
         if now and now.id ~= id then id = now.id; put(slot, at[id] and 0 or id) end
       end
-      if wanted[id] then
+      if id and wanted[id] then
         if at[id] and at[id] ~= slot then put(slot, 0) else at[id] = slot end
       end
     end
@@ -121,11 +130,25 @@ function M.arrange(obs, book, mount)
   -- book but never shows (Duel, Stuck, Grovel).
   for name, s in pairs(book) do
     if budget <= 0 then break end
-    if not at[s.id] and ((s.level or 0) > 0 or name == mount or (uses[s.id] or 0) > 0) then
+    if wanted[s.id] and not at[s.id] and ((s.level or 0) > 0 or name == mount or (uses[s.id] or 0) > 0) then
       local slot = free_slot()
       if not slot then break end
       put(slot, s.id)
       at[s.id] = slot
+    end
+  end
+
+  -- The stance, form and stealth pages follow the main bar, a few buttons a look.
+  local pages = PAGES[obs.class]
+  local copies = 6
+  for _, first in ipairs(pages or {}) do
+    for i = 0, MAIN - 1 do
+      local id, kind = wb.button(1 + i)
+      local there, there_kind = wb.button(first + i)
+      if copies > 0 and (id or 0) ~= (there or 0) and (kind == "spell" or not id) and (there_kind == "spell" or not there) then
+        wb.set_button(first + i, id or 0)
+        copies = copies - 1
+      end
     end
   end
 end

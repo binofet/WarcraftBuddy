@@ -179,7 +179,7 @@ struct ObsUnit {            // 152 bytes
   uint8_t race;
   uint8_t targeting_me;
   uint8_t in_party;
-  uint8_t quest_status;     // 0 none 5 unfinished quest of ours 8 quest on offer 10 will pay out
+  uint8_t quest_status;     // 0 none 2 low-level quest on offer 5 unfinished quest of ours 8 quest on offer 10 will pay out
   uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
   uint8_t pad[6];
   ObsAura auras[kUnitAuraSlots];
@@ -287,6 +287,8 @@ enum ActionKind : uint8_t {
                      // 18 aggressive; 100 and up: the pet casts that spell of its own (guid: its target, 0 for
                      // none); param 1 or -1 with it: switch that spell's autocast on or off instead.
                      // To the pet or demon we have out; refused when there is none.
+  kPuppetMove = 56,  // x, y, z: walk the creature we control (a Possess, an orb) there. Refused when we control none.
+  kPuppetStop = 57,  // The creature we control stands still.
   kDropQuest = 38,   // spell: a quest id in our log; abandons it
   kSetButton = 39,   // param: action-bar slot 0-143; spell: what to put there (0 clears); flags: 0 spell, 0x80 item
   kDismount = 36,    // get off the mount
@@ -307,7 +309,11 @@ enum ActionKind : uint8_t {
   kAuctionBids = 51, // what we are the high bidder on
   kAuctionBid = 52,  // spell: auction id; target: copper offered (the buyout price or more buys it)
   kAuctionCancel = 53, // spell: auction id, one of ours
-  kActionKinds
+  kStandState = 70,    // spell: 0 stand, 1 sit. The server stands us again when we move.
+  kSwimTo = 90,        // x, y, z: straight through water to a point in it
+  kSplitItem = 91, // guid: a stack we hold; param: how many to move into an empty bag slot as a new stack.
+  kGossipSelect = 55,  // guid: the creature; spell: the option's index from its last menu
+  kActionKinds = 58
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
 

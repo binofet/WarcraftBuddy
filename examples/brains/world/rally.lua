@@ -57,6 +57,7 @@ local ANSWER_EVERY = 1200       -- ticks between answers from one defender
 local LEASH = 150               -- yards from the place a defender fights within
 local LONGEST = 720             -- ticks (three minutes) an answer lasts
 local MOVED = 80                -- ticks between "where" from a caller still attacked (20 s)
+local MARGIN = 0.6              -- share of the measured time left that help must arrive within: callers fell at a median 0.67-0.78 of it (2026-12-23)
 local NEAR_ENOUGH = 150         -- yards a defender may be from a caller whose loss of health is not measured yet
 local SAMPLE = 8                -- ticks of health history for the rate of loss (2 s)
 local QUIET = 80                -- ticks with no enemy player near the place: done
@@ -95,6 +96,21 @@ local function directory(obs, s)
   return s.dir or {}
 end
 
+-- One kept name of a directory pass: whether it defends, and its town.
+local function read_one(p, name)
+  if name ~= me() then
+    -- The small shared file first (a few hundred bytes); the big one only for a
+    -- character on an older harness that has none.
+    local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
+    if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
+    local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
+    if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
+    if r and r.faction == p.mine and r.town then
+      p.roster[#p.roster + 1] = { name = name, town = r.town, keen = r.keen == true, map = r.map }
+    end
+  end
+end
+
 local function scan(obs, s)
   if not (rawget(wb, "kept_list") and rawget(wb, "kept")) then return end
   local p = s.scan
@@ -109,22 +125,18 @@ local function scan(obs, s)
     s.scan = p
   end
   p.roster = p.roster or {}                      -- A pass begun before #208 has none.
-  p.i = p.i + 1
-  local name = p.names[p.i]
-  if name == nil then
-    s.dir, s.roster, s.scan = p.dir, p.roster, nil
-    return
-  end
-  if name ~= me() then
-    -- The small shared file first (a few hundred bytes); the big one only for a
-    -- character on an older harness that has none.
-    local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
-    if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
-    local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
-    if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
-    if r and r.faction == p.mine and r.town then
-      p.roster[#p.roster + 1] = { name = name, town = r.town, keen = r.keen == true, map = r.map }
+  -- With no directory yet (after a restart) a pass reads eight names a tick, small
+  -- files first: about 1,740 kept names at one a tick left every caller unheard
+  -- for nine minutes after the 20:21 restart (23 Dec). Later passes stay one a tick.
+  local n = s.dir and 1 or 8
+  for _ = 1, n do
+    p.i = p.i + 1
+    local name = p.names[p.i]
+    if name == nil then
+      s.dir, s.roster, s.scan = p.dir, p.roster, nil
+      return
     end
+    read_one(p, name)
   end
 end
 
@@ -169,7 +181,7 @@ local function call(obs, s)
   local rate, left = losing(obs, s)
   if c and c.picking and obs.tick - c.sent >= OFFERS then
     -- Who can be there in time comes first, a watcher before others; then the nearest.
-    local function timely(o) return left < math.huge and (o.seconds or o.yards / 7) <= left or left == math.huge and o.yards <= NEAR_ENOUGH end
+    local function timely(o) return left < math.huge and (o.seconds or o.yards / 7) <= left * MARGIN or left == math.huge and o.yards <= NEAR_ENOUGH end
     local function rank(o) return timely(o) and (o.watch and 0 or 1) or 2 end
     table.sort(c.offers, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end return a.yards < b.yards end)
     c.chosen = {}
@@ -333,6 +345,7 @@ local function answer(obs, s)
     s.answer = nil
   end
   if obs.dead or obs.ghost then finish("dead") return false end
+  if s.run then finish("left") return false end   -- Our own call says run: our own life first (Rexxar, 23 Dec).
   if obs.map ~= a.map or obs.tick - a.at > LONGEST or obs.tick < a.at then finish("left") return false end
   if a.ended and not obs.in_combat then finish(a.arrived and "won" or "left") return false end   -- The caller's call is over.
   local enemy

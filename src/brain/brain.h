@@ -112,7 +112,15 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // Would the server call that spot on our map (null: where we stand) outdoors: 1 yes, 0 no,
   // -1 when the realm's vmaps are not at hand. Mounts and travel forms are refused indoors.
   std::function<int(const Vec3*)> outdoors;
+  std::function<bool(Vec3*, float)> walkable;   // Moves the point to the nearest mesh point within the radius.
   std::function<bool()> swimming;   // In water too deep to stand in: no mount stays on here.
+  // A mirror timer while the server runs one (0 fatigue, 1 breath, 2 fire): seconds left and its full length.
+  std::function<bool(int, float*, float*)> mirror;
+  // The liquid over a point (terrain or building): its surface and its bed.
+  std::function<bool(const Vec3&, float*, float*)> water;
+  // The creature the server has given us control of (Possess and the like): its guid, 0 for none, and
+  // where our own movement reports last put it; `moving` while it walks.
+  std::function<uint64_t(Vec3* at, bool* moving)> puppet;
   // Would the server find the line from us clear, to that unit (`at` null) or to that spot on
   // the ground: 1 yes, 0 no, -1 when the realm's vmaps are not at hand or the unit is not in view.
   std::function<int(uint64_t, const Vec3*)> sight;
@@ -134,6 +142,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<std::vector<brain::ObsItem>()> all_items;   // Everything held, worn first: no 64-entry limit.
   std::function<bool(uint64_t*, int*, bool*, bool*, int*)> trade_state;
   std::function<bool(int, uint64_t)> trade_do;
+  // trade_side(side, gold, entry[7], count[7]): what side 0 (ours) or 1 (theirs) shows in the open
+  // trade window, as the server last sent it. False when no window is open.
+  std::function<bool(int, uint32_t*, uint32_t*, uint32_t*)> trade_side;
   std::function<bool(int, bool)> answer_offer;           // Accept or decline it; false when none stands or not sent.
   std::function<uint32_t(uint32_t)> self_field;          // One of our own update fields; 0 when not known.
   std::function<int()> pet_mood;                         // A hunter pet's happiness: 1 unhappy, 2 content, 3 happy; 0 when not known.

@@ -592,7 +592,7 @@ static void test_auras_and_combat() {
         !world.find(wolf)->aura(3333) && world.stats().decode_errors == errors_before + 1);
 
   Writer swing;
-  swing.u32(2);
+  swing.u32(0x202);
   packed(swing, 7);
   packed(swing, wolf);
   swing.u32(13).u32(0xffffffff).u8(1);
@@ -600,14 +600,14 @@ static void test_auras_and_combat() {
   Writer heal;
   packed(heal, 7);
   packed(heal, 9);
-  heal.u32(635).u32(50).u32(20).u32(0).u8(0).u8(0);
+  heal.u32(635).u32(50).u32(20).u32(0).u8(1).u8(0);
   CHECK(world.apply_combat(op::SMSG_SPELLHEALLOG, heal, 4100));
   {
     Writer dot, hot, mana;   // A damage tick, a heal tick, and a mana gain that is neither.
     packed(dot, wolf), packed(dot, 9);
     dot.u32(172).u32(1).u32(3).u32(40).u32(0xffffffff).u32(32).u32(0).u32(0).u8(0);
     packed(hot, 7), packed(hot, 9);
-    hot.u32(139).u32(1).u32(8).u32(30).u32(12).u32(0).u8(0);
+    hot.u32(139).u32(1).u32(8).u32(30).u32(12).u32(0).u8(1);
     packed(mana, 7), packed(mana, 9);
     mana.u32(1454).u32(1).u32(24).u32(0).u32(55);
     World periodic;
@@ -617,13 +617,23 @@ static void test_auras_and_combat() {
     const auto& ticks = periodic.combat_log();
     CHECK(ticks.size() == 2 && ticks[0].kind == CombatEvent::spell_damage && ticks[0].source == 9 &&
           ticks[0].target == wolf && ticks[0].spell == 172 && ticks[0].amount == 40 && ticks[0].over == 0);
+    CHECK(!ticks[0].critical && ticks[1].critical);
     CHECK(ticks[1].kind == CombatEvent::heal && ticks[1].target == 7 && ticks[1].amount == 30 && ticks[1].over == 12);
   }
   const auto& log = world.combat_log();
   CHECK(log.size() == 2 && log[0].kind == CombatEvent::melee && log[0].source == 7 &&
         log[0].target == wolf && log[0].amount == 13 && log[0].over == 0);
+  CHECK(log[0].critical && log[1].critical);
   CHECK(log[1].kind == CombatEvent::heal && log[1].source == 9 && log[1].target == 7 &&
         log[1].spell == 635 && log[1].amount == 50 && log[1].over == 20);
+  for (uint32_t flags : {0u, 2u}) {
+    Writer spell;
+    packed(spell, wolf);
+    packed(spell, 7);
+    spell.u32(172).u32(40).u32(0).u8(32).u32(0).u32(0).u8(0).u8(0).u32(0).u32(flags).u8(0);
+    CHECK(world.apply_combat(op::SMSG_SPELLNONMELEEDAMAGELOG, spell, 4400));
+    CHECK(world.combat_log().back().critical == (flags != 0));
+  }
 }
 
 static void test_brain() {
@@ -1079,18 +1089,18 @@ static void test_names_and_loot() {
   looter.handle(op::SMSG_LOOT_REMOVED, removed(0), 10100);
   CHECK(looter.last()->stage == LootAttempt::Stage::done && looter.last()->taken() == 1 &&
         looter.last()->items.size() == 2);
-  // A full bag: the item never leaves, and the window is closed on timeout.
+  // A full bag: the refused item never leaves; once the rest is taken the window is closed at once,
+  // not on the timeout.
   looter.open(corpse + 4, 20000);
   looter.handle(op::SMSG_LOOT_RESPONSE, response(corpse + 4, 0, false), 20050);
   Writer bag_full;
   bag_full.u8(50).u64(0).u64(0).u8(0);
-  looter.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, bag_full, 20100);
-  looter.handle(op::SMSG_LOOT_REMOVED, removed(1), 20150);
-  CHECK(looter.last()->stage == LootAttempt::Stage::taking && looter.last()->inventory_errors == 1);
   size_t before = sent.size();
-  looter.expire(26000);
+  looter.handle(op::SMSG_INVENTORY_CHANGE_FAILURE, bag_full, 20100);
+  CHECK(looter.last()->stage == LootAttempt::Stage::taking && looter.last()->inventory_errors == 1);
+  looter.handle(op::SMSG_LOOT_REMOVED, removed(1), 20150);
   CHECK(looter.last()->stage == LootAttempt::Stage::done && looter.last()->taken() == 1 &&
-        !looter.last()->note.empty() && sent.size() == before + 1 && sent.back() == op::CMSG_LOOT_RELEASE);
+        looter.last()->inventory_errors == 1 && sent.size() == before + 1 && sent.back() == op::CMSG_LOOT_RELEASE);
 
   // In the observation.
   Loop loop;
@@ -1239,10 +1249,11 @@ static void test_items_and_quests() {
   // What the server says about an item: enough to sell, wear and use it.
   Names& names = Names::get();
   auto item_packet = [](uint32_t entry, const char* name, uint32_t sell, uint32_t inventory_type,
-                        float low, float high, uint32_t delay, uint32_t spell) {
+                        float low, float high, uint32_t delay, uint32_t spell,
+                        uint32_t trigger = 0, uint32_t classes = 0xffffffff) {
     Writer w;
     w.u32(entry).u32(2).u32(8).u32(0xffffffff).cstr(name).u8(0).u8(0).u8(0).u32(1).u32(1);
-    w.u32(0).u32(0).u32(sell * 5).u32(sell).u32(inventory_type).u32(0xffffffff).u32(0xffffffff);
+    w.u32(0).u32(0).u32(sell * 5).u32(sell).u32(inventory_type).u32(classes).u32(0xffffffff);
     w.u32(2).u32(1);                    // Item level, required level.
     for (int i = 0; i < 7; ++i) w.u32(0);
     w.u32(0).u32(1).u32(0);             // Carry limit, stack size, bag slots.
@@ -1252,7 +1263,7 @@ static void test_items_and_quests() {
     w.u32(7);                           // Armor.
     for (int i = 0; i < 6; ++i) w.u32(0);
     w.u32(delay).u32(0).f32(0);
-    for (int i = 0; i < 5; ++i) w.u32(i == 1 ? spell : 0).u32(0).u32(0).u32(0).u32(0).u32(0);
+    for (int i = 0; i < 5; ++i) w.u32(i == 1 ? spell : 0).u32(i == 1 ? trigger : 0).u32(0).u32(0).u32(0).u32(0);
     w.u32(0).cstr("");
     return w;
   };
@@ -1261,7 +1272,12 @@ static void test_items_and_quests() {
   CHECK(sword && sword->complete && sword->sell_price == 9 && sword->inventory_type == 17 &&
         sword->dps() == 2 && sword->armor == 7 && sword->required_level == 1 && !sword->use_spell);
   CHECK(names.apply_item(item_packet(118, "Minor Healing Potion", 5, 0, 0, 0, 0, 439)) &&
-        names.item(118)->use_spell == 439);
+        names.item(118)->use_spell == 439 && names.item(118)->worn_spells.empty());
+  // A mage's trousers: whose they are, what they add, and the spell power on them while worn.
+  CHECK(names.apply_item(item_packet(16915, "Netherwind Pants", 9, 7, 0, 0, 0, 14798, 1, 128)));
+  const ItemName* pants = names.item(16915);
+  CHECK(pants && pants->complete && pants->classes == 128 && pants->stats.size() == 1 && pants->stats[0].first == 4 &&
+        pants->stats[0].second == 1 && pants->worn_spells == std::vector<uint32_t>{14798} && !pants->use_spell);
   Writer short_item;
   short_item.u32(4865).u32(15).u32(0).u32(0xffffffff).cstr("Ruined Pelt").u8(0).u8(0).u8(0).u32(1).u32(0).u32(0);
   CHECK(names.apply_item(short_item) && names.item(4865)->name == "Ruined Pelt" && !names.item(4865)->complete &&
@@ -1420,6 +1436,14 @@ static void test_items_and_quests() {
   CHECK(errands.handle(op::SMSG_GOSSIP_MESSAGE, menu, 10050) && last().stage == Stage::done && last().count == 2);
   CHECK(errands.dialog().npc == npc && errands.dialog().quests.size() == 2 &&
         errands.dialog().quests[0].id == 783 && errands.dialog().quests[0].icon == 2);
+  // The menu's talk option: chosen by index with the menu id echoed, done when the server closes the menu.
+  CHECK(errands.dialog().menu == 0 && errands.dialog().options.size() == 1 && errands.dialog().options[0].text == "Let me browse.");
+  errands.gossip_select(npc, 0, 10060);
+  CHECK(sent.back().opcode == op::CMSG_GOSSIP_SELECT_OPTION && sent.back().body.size() == 16 && last().pending());
+  CHECK(errands.handle(op::SMSG_GOSSIP_COMPLETE, Writer(), 10070) && last().stage == Stage::done && last().note == "menu closed");
+  errands.gossip_select(npc, 0, 10080);
+  CHECK(last().stage == Stage::failed);  // The menu is closed: nothing is sent.
+  CHECK(sent.back().opcode == op::CMSG_GOSSIP_SELECT_OPTION);
   errands.quest_accept(npc, 783, 10100);
   CHECK(sent.back().opcode == op::CMSG_QUESTGIVER_ACCEPT_QUEST && sent.back().body.size() == 16 && last().pending());
   CHECK(change_object(world, me, {{static_cast<uint16_t>(field::PLAYER_QUEST_LOG + 5), 783}}));
@@ -1681,7 +1705,7 @@ static void test_post() {
   const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
-        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 31 &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 32 &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.
@@ -2363,6 +2387,16 @@ static void test_nav() {
   CHECK(!map->ground(&unmapped, 10));  // Heights never map a tile themselves.
   map->load(spawn);
   CHECK(map->ground(&spawn, 10));
+  {
+    // The nearest mesh point: a spot six yards in the air above the spawn comes down onto it, and a
+    // spot on the mesh stays where it is.
+    Vec3 above = spawn; above.z += 6;
+    CHECK(map->nearest(&above, 8) && std::fabs(above.z - spawn.z) < 1.0f && std::hypot(above.x - spawn.x, above.y - spawn.y) < 1.0f);
+    Vec3 on = spawn;
+    CHECK(map->nearest(&on, 8) && std::hypot(on.x - spawn.x, on.y - spawn.y) < 0.5f);
+    Vec3 high = spawn; high.z += 60;
+    CHECK(!map->nearest(&high, 8));
+  }
   CHECK(std::fabs(spawn.z - 83.53f) < 1.5f);
   NavMap::Path path;
   std::string error;
@@ -2591,6 +2625,20 @@ static void test_outdoors() {
   bool known = true;
   // Under the floor of the flag room there is no room: the terrain's area decides, as on the server.
   CHECK(outdoors(data, dbc, 489, 1540, 1481, 345, &known) && known);
+  // Building water (Blackfathom Deeps, 24 Dec 2026): the pool five drowned in is no part of the terrain grid.
+  {
+    float level = 0, floor = 0;
+    struct { float x, y, z; } wet[] = {{-373.5f, 222.2f, -65.5f}, {-416.4f, 284.9f, -68.0f}, {-405.0f, 311.0f, -56.0f}, {-506.0f, 223.0f, -62.0f}};
+    for (auto& w : wet) {
+      bool in = building_liquid(data, 48, w.x, w.y, w.z + 0.5f, &level, &floor);
+      printf("  bfd water at %.0f %.0f %.0f: %s level %.1f floor %.1f\n", w.x, w.y, w.z, in ? "yes" : "no", level, floor);
+    }
+    CHECK(building_liquid(data, 48, -416.4f, 284.9f, -67.5f, &level, &floor) && level > -68.0f);
+    CHECK(!building_liquid(data, 48, -151.9f, 107.0f, -39.4f, &level, &floor));   // The dry entrance.
+    uint64_t t0 = Loop::clock_ms();
+    for (int i = 0; i < 20000; ++i) building_liquid(data, 48, -416.4f + float(i % 50), 284.9f, -67.5f, &level, &floor);
+    printf("  20000 building water lookups: %llu ms\n", (unsigned long long)(Loop::clock_ms() - t0));
+  }
   // High above a roof is still that building's room below; far above everything is open sky.
   CHECK(outdoors(data, dbc, 0, -9449, 64, 5000, &known) && known);
   // A map the realm has no data for at all, and data that is not there: not known, never a guess.

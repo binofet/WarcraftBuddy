@@ -1,55 +1,67 @@
--- An artisan's free time (artisan.lua): gathering for now. Later, crafting
--- and trade. See tirion-artisan-design.md.
+-- An artisan's free time (artisan.lua): gathering, crafting and the errands
+-- that keep both going. Its shop, orders and parcels are supply.lua's.
 --
--- For Joel's companions when he is not playing with them. Their party policy
+-- For the owner's companions when he is not playing with them. Their party policy
 -- (dungeon/escort.lua) calls it when they are not in his party, and it does
 -- nothing until it is switched on:
 --
 --   local artisan = include("artisan")
---   if artisan.step(obs, foes) then return end   -- true: the tick went to gathering
+--   if artisan.step(obs, foes) then return end   -- true: the tick went to the artisan's work
+--   artisan.heard(peer, text)                    -- from on_message: true when it was an order
 --   artisan.input(text)                          -- "artisan on" | "artisan off" | "artisan xp <percent>" | "artisan report"
 --
--- The switch is in memory: off after every restart.
+-- The switch is kept (wb.keep): on stays on through a restart.
 --
--- A gather stretch has these steps:
+-- One tick, first that applies:
 --   1. Whatever attacks us, it fights; it pulls nothing.
---   2. A node in sight that we have the skill for, on safe ground, it opens.
---   3. Otherwise it walks to the nearest known place where such a node grows
---      that it has not visited for 10 minutes, if that place is within 600 yd.
---   4. Bags nearly full: the stretch ends and it stands by.
+--   2. A wanted potion we hold the herbs and vials for, it brews (artisan_work.lua).
+--   3. An errand in town: room in the bags, a mining pick, the next rank of a
+--      profession at its cap, vials.
+--   4. A node in sight that we have the skill for, on safe ground, it opens.
+--   5. Otherwise it goes where a plant grows that the wanted potions lack; with
+--      none in reach, where anything grows that still raises the skill; else
+--      anywhere anything grows. No place twice in ten minutes.
 --
--- Keeping the level (Joel's companions must not outlevel him): wb.xp() before
+-- Keeping the level (the companions must not outlevel him): wb.xp() before
 -- and after every node gives the experience each kind of node gives. Past the
--- day's allowance (0 by default) a kind that gave any is left alone.
+-- day's allowance (2% of a level by default) a kind that gave
+-- any is left alone.
 --
--- State is in memory.artisan.
+-- State is in memory.artisan; what must outlast a restart, under wb.kept().artisan.
 local M = {}
 
 local combat = include("combat")
+local work = include("artisan_work")
+local hunt = include("artisan_hunt")
+local supply = include("supply")
 
 local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- A node is opened with wb.use_object, as quest objects are. Whether the server
 -- takes that for a locked node, or wants the gathering spell cast on it, is
 -- for the first live test (Thrall's list, point 2).
 local NEAR = 4                                       -- yards to stand from a node to open it
-local ROAM = 600                                     -- yards from where free time began: the farthest it goes
+local ROAM = 3000                                    -- yards from where free time began: the farthest it goes (four minutes' ride back)
+local WORTH = 800                                    -- yards a better plant is gone for before a common one nearer by
+local SEEN = 60                                      -- yards: a growing place passed this near, with nothing up, is visited
 local AGAIN = 2400                                   -- ticks (10 min) before a visited place is tried again
 local TRIED = 120                                    -- ticks before a node that gave nothing is tried again
 local SAFE = 5                                       -- the ground's creatures at least this many levels below us
+local GREY = 100                                     -- a node this far below our skill teaches nothing
+local DEEP = 1.5                                     -- yards of water over a node: left alone until we can dive
 local DAY = 86400                                    -- seconds
 
 -- Kinds of node by name: what it is and the skill it needs. Name first,
--- because the object's name comes from the server. The entries are only a
--- start for routes: each is used only once wb.object(entry) confirms its name.
+-- because the object's name comes from the server. The entries (a few kinds
+-- have a second one in Kalimdor) are only a start for routes: each is used only once wb.object(entry) confirms its name.
 local NODES = {
-  ["Copper Vein"] = { "mine", 1, 1731 },          ["Tin Vein"] = { "mine", 65, 1732 },
+  ["Copper Vein"] = { "mine", 1, 1731, 3763 },          ["Tin Vein"] = { "mine", 65, 1732, 3764 },
   ["Silver Vein"] = { "mine", 75, 1733 },         ["Iron Deposit"] = { "mine", 125, 1735 },
   ["Gold Vein"] = { "mine", 155, 1734 },          ["Mithril Deposit"] = { "mine", 175, 2040 },
   ["Truesilver Deposit"] = { "mine", 230, 2047 }, ["Small Thorium Vein"] = { "mine", 245, 324 },
   ["Rich Thorium Vein"] = { "mine", 275, 175404 },
-  ["Peacebloom"] = { "herb", 1, 1618 },           ["Silverleaf"] = { "herb", 1, 1617 },
-  ["Earthroot"] = { "herb", 15, 1619 },           ["Mageroyal"] = { "herb", 50, 1620 },
-  ["Briarthorn"] = { "herb", 70, 1621 },          ["Bruiseweed"] = { "herb", 100, 1622 },
+  ["Peacebloom"] = { "herb", 1, 1618, 3724 },           ["Silverleaf"] = { "herb", 1, 1617, 3725 },
+  ["Earthroot"] = { "herb", 15, 1619, 3726 },           ["Mageroyal"] = { "herb", 50, 1620, 3727 },
+  ["Stranglekelp"] = { "herb", 85, 2045 },       ["Briarthorn"] = { "herb", 70, 1621, 3729 },          ["Bruiseweed"] = { "herb", 100, 1622, 3730 },
   ["Wild Steelbloom"] = { "herb", 115, 1623 },    ["Grave Moss"] = { "herb", 120, 1628 },
   ["Kingsblood"] = { "herb", 125, 1624 },         ["Liferoot"] = { "herb", 150, 2041 },
   ["Fadeleaf"] = { "herb", 160, 2042 },           ["Goldthorn"] = { "herb", 170, 2046 },
@@ -67,8 +79,28 @@ M.NODES = NODES
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 local function store()
-  memory.artisan = memory.artisan or { tried = {}, visited = {}, gain = {}, stat = { nodes = 0, xp = 0, fights = 0 } }
-  return memory.artisan
+  local s = memory.artisan
+  if not s then
+    s = { tried = {}, visited = {}, gain = {}, stat = { nodes = 0, xp = 0, fights = 0 } }
+    memory.artisan = s
+  end
+  if not s.made then                                 -- a fresh start, or a policy from before crafting
+    local k = wb.kept and wb.kept()
+    k = type(k) == "table" and type(k.artisan) == "table" and k.artisan or {}
+    s.made, s.failed, s.later = type(k.made) == "table" and k.made or {}, {}, {}
+    if s.on == nil then s.on = k.on and true or nil end
+  end
+  return s
+end
+
+-- What outlasts a restart: the switch, and what in the bags is our own make.
+local function keep(s)
+  s.dirty = nil
+  local k = wb.kept and wb.kept()
+  if type(k) ~= "table" then k = {} end
+  k.artisan = type(k.artisan) == "table" and k.artisan or {}
+  k.artisan.on, k.artisan.made = s.on and true or nil, s.made
+  if wb.keep then wb.keep(k) end
 end
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
@@ -88,54 +120,6 @@ local function skills()
   return out
 end
 
--- Mining needs a pick in the bags; any of these will do.
-local PICKS = { [2901] = true, [40772] = true, [40892] = true, [40893] = true, [20723] = true }
-local PICK = 2901                                    -- Mining Pick, from a vendor of trade supplies
-local function has_pick(obs)
-  for _, item in ipairs(obs.items or {}) do if PICKS[item.entry] then return true end end
-  return false
-end
-
--- Buys a mining pick at the nearest vendor that sells one: true while about it.
--- Three tries that bring none, and mining is left alone until a restart.
-local function buy_pick(obs, s)
-  local b = s.pick or { tries = 0 }
-  s.pick = b
-  if b.given_up then return false end
-  if b.bought and obs.tick - b.bought < 40 then return true end      -- the pick is on its way into the bags
-  if b.bought then b.bought, b.listed, b.tries = nil, nil, b.tries + 1 end
-  if b.tries >= 3 or (obs.money or 0) < 100 then
-    b.given_up = true
-    wb.log("artisan: no mining pick to be had: mining left alone")
-    return false
-  end
-  if not b.at then
-    local list = wb.sellers and wb.sellers(PICK, 1)
-    b.at = list and list[1]
-    if not b.at then
-      b.given_up = true
-      wb.log("artisan: no vendor of mining picks known on this map: mining left alone")
-      return false
-    end
-    wb.log(string.format("artisan: off to buy a mining pick, %.0f yd", b.at.distance or 0))
-  end
-  local unit
-  for _, u in ipairs(obs.units or {}) do
-    if u.entry == b.at.entry and not u.dead and (not unit or u.distance < unit.distance) then unit = u end
-  end
-  s.doing = "buying a pick"
-  if not unit or unit.distance > 30 then wb.move_to(b.at.x, b.at.y, b.at.z) return true end
-  if unit.distance > 5 then if not obs.moving then wb.approach(unit.guid, 3) end return true end
-  local wares = wb.vendor_items and wb.vendor_items()
-  if not b.listed or not wares or wares.npc ~= unit.guid then
-    if not b.listed or obs.tick - b.listed > 24 then b.listed = obs.tick wb.vendor(unit.guid) end
-    return true
-  end
-  wb.buy(PICK, 1)
-  b.bought = obs.tick
-  return true
-end
-
 -- Ground we may gather on: every creature there that would attack us at least SAFE levels below.
 local function safe(obs, p)
   if not wb.ground_levels then return true end
@@ -149,7 +133,7 @@ local function allowed(obs, s, name)
   if not gain or gain <= 0 then return true end
   local day = math.floor((obs.time or 0) / DAY)
   if s.day ~= day then s.day, s.today = day, 0 end
-  return (s.today or 0) + gain <= (s.allowance or 0) / 100
+  return (s.today or 0) + gain <= (s.allowance or 2) / 100
 end
 
 -- What the last node gave: from the level before it was opened to now, once the loot is over.
@@ -166,6 +150,8 @@ local function settle(obs, s)
   local loot = obs.loot
   wb.log(string.format("artisan: node %s: errand %s %s%s, loot %s taken=%s left=%s", p.name, tostring(p.id), stage,
     code and (" code " .. code) or "", loot and loot.stage or "none", loot and tostring(loot.taken) or "-", loot and tostring(loot.left) or "-"))
+  local took = loot and loot.taken or 0
+  if took > 0 then s.stat.picked = (s.stat.picked or 0) + 1 end
   local got = math.max(level_now(obs) - p.level, 0)
   s.gain[p.name] = math.max(s.gain[p.name] or 0, got)
   local day = math.floor((obs.time or 0) / DAY)
@@ -176,6 +162,12 @@ local function settle(obs, s)
   s.pending = nil
 end
 
+-- Under water: diving for it is not ours yet.
+local function sunk(p)
+  local depth = wb.water and wb.water(p.x, p.y, p.z)
+  return type(depth) == "number" and depth > DEEP
+end
+
 -- The node in sight to open: ready, within our skill, allowed, safe, not just tried.
 local function node_in_sight(obs, s, have)
   local best
@@ -183,29 +175,64 @@ local function node_in_sight(obs, s, have)
     local kind = o.name and NODES[o.name]
     local tried = s.tried[o.guid]
     if kind and o.ready and have[kind[1]] and have[kind[1]] >= kind[2] and not (tried and obs.tick < tried)
-       and allowed(obs, s, o.name) and safe(obs, o) and (not best or o.distance < best.distance) then
+       and allowed(obs, s, o.name) and safe(obs, o) and not sunk(o) and (not best or o.distance < best.distance) then
       best = o
     end
   end
   return best
 end
 
--- The nearest place where a node we can gather grows, not visited lately.
-local function next_place(obs, s, have)
-  local best, far = nil, ROAM
+-- The nearest place not visited lately where one of the kinds `want` picks grows.
+local function nearest(obs, s, have, want, within)
+  local best, far = nil, within or math.huge
   for name, kind in pairs(NODES) do
-    local entry = kind[3]
-    local known = wb.object and wb.object(entry)
-    if have[kind[1]] and have[kind[1]] >= kind[2] and known and known.name == name and allowed(obs, s, name) then
-      for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 16) or {}) do
-        local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
-        local seen = s.visited[key]
-        local d = apart(obs, p)
-        if (not s.origin or apart(s.origin, p) <= ROAM) and d < far and not (seen and obs.tick < seen) and safe(obs, p) then best, far = { x = p.x, y = p.y, z = p.z, key = key }, d end
+    local value = have[kind[1]]
+    if value and value >= kind[2] and want(name, kind, value) and allowed(obs, s, name) then
+      for i = 3, #kind do
+        local known = wb.object and wb.object(kind[i])
+        if known and known.name == name then
+          for _, p in ipairs(wb.object_spawns and wb.object_spawns(kind[i], 64) or {}) do
+            local d = apart(obs, p)
+            if d < far and (not s.origin or apart(s.origin, p) <= ROAM) then
+              local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
+              local seen = s.visited[key]
+              if not (seen and obs.tick < seen) and safe(obs, p) and not sunk(p) then
+                best, far = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = name }, d
+              end
+            end
+          end
+        end
       end
     end
   end
   return best
+end
+
+-- Where to gather next: what the potions lack, else what teaches, else anything.
+-- What the better potions lack (a plant that asks some skill) goes before the
+-- commonest within WORTH yards: 23 of 29 plants picked in an hour were
+-- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
+-- Whatever stands in sight on the way is picked all the same.
+local function next_place(obs, s, have)
+  local lacking = work.lacking(obs, s)
+  return nearest(obs, s, have, function(name, kind) return kind[2] >= 50 and lacking[name] ~= nil end, WORTH)
+      or nearest(obs, s, have, function(name) return lacking[name] ~= nil end)
+      or nearest(obs, s, have, function(_, kind, value) return value < kind[2] + GREY end)
+      or nearest(obs, s, have, function() return true end)
+end
+
+-- One line an hour: what came of it.
+local function hourly(obs, s)
+  local hour = math.floor((obs.time or 0) / 3600)
+  if s.hour == hour then return end
+  local first = s.hour == nil
+  s.hour = hour
+  if first then return end
+  local stock = 0
+  for _, n in pairs(s.made) do stock = stock + n end
+  local st = s.stat
+  wb.log(string.format("artisan: hour picked=%d hunted=%d crafted=%d delivered=%d earned=%d own_stock=%d money=%d", st.picked or 0, st.kills or 0,
+    st.crafted or 0, st.delivered or 0, st.earned or 0, stock, obs.money or 0))
 end
 
 -- One tick of free time. foes: those engaged with us (from escort.lua's field.engaged).
@@ -213,17 +240,25 @@ function M.step(obs, foes)
   local s = store()
   if not s.on then return false end
   if obs.dead or obs.ghost then return false end
-  -- Where free time began: the first tick after a while not asked (left the
-  -- party, switched on, a restart). Gathering stays within ROAM of it, and
+  -- Where free time began: the first tick after ten minutes not asked (left
+  -- the party, switched on, a restart). Gathering stays within ROAM of it, and
   -- M.back walks there when the party wants us again.
-  if not s.asked or obs.tick - s.asked > 8 or obs.tick < s.asked then
+  local gap = s.asked and obs.tick - s.asked
+  if not gap or gap > 2400 or gap < 0 or s.origin and s.origin.map ~= obs.map then
     s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
-  s.asked = obs.tick
+  -- A short gap is most often a death on the way: not there again for a while.
+  if gap and (gap > 8 or gap < 0) then
+    if s.place then s.visited[s.place.key] = obs.tick + AGAIN end
+    s.place, s.pending, s.job, s.brew = nil, nil, nil, nil
+  end
+  s.asked, s.grows = obs.tick, NODES
   settle(obs, s)
+  hourly(obs, s)
+  if s.dirty and obs.tick % 40 == 0 then keep(s) end
   if obs.tick % 240 == 0 then
     wb.log(string.format("artisan: stat nodes=%d xp=%.4f fights=%d today=%.4f allowance=%.2f%% doing=%s",
-      s.stat.nodes, s.stat.xp, s.stat.fights, s.today or 0, s.allowance or 0, s.doing or "none"))
+      s.stat.nodes, s.stat.xp, s.stat.fights, s.today or 0, s.allowance or 2, s.doing or "none"))
   end
   -- 1. Whatever is on us: fought, nothing pulled.
   for _, f in ipairs(foes or {}) do
@@ -238,23 +273,31 @@ function M.step(obs, foes)
     s.doing = "gathering"
     return true                                   -- Hold still while the node is worked.
   end
-  -- 4. Bags nearly full: the stretch is over.
-  if obs.free_slots <= 2 or memory.bags_full then
+  -- 2 and 3. Brewing, then errands: these make room, so before the bags are looked at.
+  -- An errand begun is ended first: a purchase is told by what the bags gained.
+  if s.job and work.town(obs, s) then return true end
+  -- Then parcels ordered of us, and what was paid.
+  supply.shop(obs, s)
+  local function go(o, place, within) return work.go(o, s, place, within) end
+  if not s.brew and (supply.meet(obs, s, go) or supply.deliver(obs, s, go)) then return true end
+  if work.craft(obs, s) then return true end
+  if work.town(obs, s) then return true end
+  if obs.free_slots <= 2 then
     if s.doing ~= "full" then wb.log("artisan: bags full, gathering ends") end
     s.doing = "full"
     return false
   end
   local have = skills()
-  if have.mine and not has_pick(obs) then
-    if buy_pick(obs, s) then return true end
-    have.mine = nil
-  end
+  if have.mine and not work.has_pick(obs) then have.mine = nil end
+  -- Cloth and hides, for who has a use for them and nothing to pick.
+  local function go(o, place, within) return work.go(o, s, place, within) end
+  if not next(have) and hunt.step(obs, s, go) then return true end
   if not next(have) then
     if s.doing ~= "unskilled" then wb.log("artisan: no gathering profession") end
     s.doing = "unskilled"
     return false
   end
-  -- 2. A node in sight.
+  -- 4. A node in sight.
   local node = node_in_sight(obs, s, have)
   if node then
     s.doing = "to " .. node.name
@@ -263,26 +306,45 @@ function M.step(obs, foes)
       return true
     end
     if obs.moving then wb.stop() end
+    if wb.mounted and wb.mounted() then wb.dismount() return true end
     s.tried[node.guid] = obs.tick + TRIED
     local sent, id = wb.use_object(node.guid)
     s.pending = { name = node.name, level = level_now(obs), tick = obs.tick, id = id, sent = sent }
     s.stat.nodes = s.stat.nodes + 1
     return true
   end
-  -- 3. A place where nodes grow.
+  -- 5. A place where something we want grows. With nothing in sight there, every
+  -- growing place about us is as bare: none of them is walked to for ten minutes.
   local place = s.place
+  if place and place.map ~= obs.map then place = nil end
   if place and apart(obs, place) < 30 then
     s.visited[place.key] = obs.tick + AGAIN
-    s.place, place = nil, nil
+    for name, kind in pairs(NODES) do
+      if have[kind[1]] and have[kind[1]] >= kind[2] then
+        for i = 3, #kind do
+          for _, p in ipairs(wb.object_spawns and wb.object_spawns(kind[i], 8) or {}) do
+            if apart(obs, p) < SEEN then s.visited[string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))] = obs.tick + AGAIN end
+          end
+        end
+      end
+    end
+    place = nil
   end
-  place = place or next_place(obs, s, have)
+  if not place and not (s.looked and obs.tick >= s.looked and obs.tick - s.looked < 8) then
+    place = next_place(obs, s, have)
+    s.looked = not place and obs.tick or nil
+  end
+  s.place = place
   if place then
-    s.place, s.doing = place, "walking"
-    wb.move_to(place.x, place.y, place.z)
+    s.doing = "to where " .. place.name .. " grows"
+    if work.go(obs, s, place, 20) == "stuck" then
+      s.visited[place.key], s.place = obs.tick + 4 * AGAIN, nil
+    end
     return true
   end
-  s.doing = "nothing near"
-  return false
+  if s.looked == obs.tick then s.doing = "nothing near" end
+  if s.doing == "nothing near" then return hunt.step(obs, s, go) end
+  return true
 end
 
 -- Back to where free time began, for the party side to call once invited
@@ -292,17 +354,29 @@ function M.back(obs)
   local s = store()
   local o = s.origin
   if not o or o.map ~= obs.map then return false end
-  if apart(obs, o) <= 15 then s.origin = nil return false end
-  if s.doing ~= "back" then wb.log(string.format("artisan: back to where free time began, %.0f yd", apart(obs, o))) end
-  s.doing, s.place = "back", nil
-  wb.move_to(o.x, o.y, o.z)
+  if apart(obs, o) <= 15 then
+    if s.back then wb.log(string.format("artisan: back after %.0f yd in %.0f s", s.back.far, (obs.time or 0) - s.back.at)) end
+    s.origin, s.back = nil, nil
+    return false
+  end
+  if s.doing ~= "back" or not s.back then
+    s.back = { far = apart(obs, o), at = obs.time or 0 }
+    wb.log(string.format("artisan: back to where free time began, %.0f yd", s.back.far))
+  end
+  s.doing, s.place, s.job, s.brew = "back", nil, nil, nil
+  -- Ridden when it is far; if the way there is refused, the plain walk.
+  if work.go(obs, s, o, 12) == "stuck" and not obs.moving then wb.move_to(o.x, o.y, o.z) end
   return true
 end
 
+-- A sale by hand under way: before any other answer to a trade.
+function M.hand(obs) return supply.hand(obs, memory.artisan) end
+function M.heard(peer, text) return supply.heard(peer, text) end
+
 function M.input(text)
   local s = store()
-  if text == "artisan on" then s.on = true wb.log("artisan: on")
-  elseif text == "artisan off" then s.on, s.place = nil, nil wb.stop() wb.log("artisan: off")
+  if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")
+  elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) supply.close() wb.stop() wb.log("artisan: off")
   elseif string.match(text, "^artisan xp ") then
     s.allowance = tonumber(string.match(text, "^artisan xp ([%d%.]+)")) or 0
     wb.log(string.format("artisan: experience allowance %.2f%% of a level a day", s.allowance))
