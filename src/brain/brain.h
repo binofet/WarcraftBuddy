@@ -114,6 +114,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<int(const Vec3*)> outdoors;
   std::function<bool(Vec3*, float)> walkable;   // Moves the point to the nearest mesh point within the radius.
   std::function<bool()> swimming;   // In water too deep to stand in: no mount stays on here.
+  // A mirror timer while the server runs one (0 fatigue, 1 breath, 2 fire): seconds left and its full length.
+  std::function<bool(int, float*, float*)> mirror;
   // The creature the server has given us control of (Possess and the like): its guid, 0 for none, and
   // where our own movement reports last put it; `moving` while it walks.
   std::function<uint64_t(Vec3* at, bool* moving)> puppet;

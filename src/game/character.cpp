@@ -400,6 +400,29 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     }
     case op::SMSG_DESTROY_OBJECT: return world_.apply_destroy(body, Loop::clock_ms());
+    case op::SMSG_START_MIRROR_TIMER: {   // type, value, max, scale, paused, spell.
+      Reader r(body);
+      uint32_t type = r.u32(); int32_t value = int32_t(r.u32()), max = int32_t(r.u32()), rate = int32_t(r.u32());
+      uint8_t paused = r.u8();
+      if (r.ok() && type < 3) mirror_[type] = {true, value, max, rate, paused != 0, Loop::clock_ms()};
+      return;
+    }
+    case op::SMSG_PAUSE_MIRROR_TIMER: {
+      Reader r(body);
+      uint32_t type = r.u32(); uint8_t paused = r.u8();
+      if (r.ok() && type < 3 && mirror_[type].on) {
+        float left = 0, full = 0;
+        mirror_now(int(type), &left, &full);
+        mirror_[type].value = int32_t(left * 1000), mirror_[type].at_ms = Loop::clock_ms(), mirror_[type].paused = paused != 0;
+      }
+      return;
+    }
+    case op::SMSG_STOP_MIRROR_TIMER: {
+      Reader r(body);
+      uint32_t type = r.u32();
+      if (r.ok() && type < 3) mirror_[type] = {};
+      return;
+    }
     case op::SMSG_AURA_UPDATE:
     case op::SMSG_AURA_UPDATE_ALL:
       world_.apply_auras(body, opcode == op::SMSG_AURA_UPDATE_ALL, Loop::clock_ms());
@@ -822,7 +845,18 @@ void Character::on_teleport_ack(ByteView body) {
 }
 
 // A far teleport to another map.
+bool Character::mirror_now(int type, float* left_s, float* max_s) const {
+  if (type < 0 || type > 2 || !mirror_[type].on) return false;
+  const MirrorTimer& m = mirror_[type];
+  double value = m.value;
+  if (!m.paused) value += double(m.rate) * double(Loop::clock_ms() - m.at_ms) / 1000.0;
+  value = std::max(0.0, std::min(value, double(m.max)));
+  *left_s = float(value / 1000.0), *max_s = float(m.max / 1000.0);
+  return true;
+}
+
 void Character::on_new_world(ByteView body) {
+  for (auto& m : mirror_) m = {};   // A new map starts no timer running.
   Reader r(body);
   uint32_t map = r.u32();
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
@@ -1606,6 +1640,7 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
   book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
+  book_view_.mirror = [this](int type, float* left, float* full) { return mirror_now(type, left, full); };
   book_view_.puppet = [this](Vec3* at, bool* moving) -> uint64_t {
     if (!puppet_guid_ || !puppet_.placed()) return 0;
     *at = puppet_.position();
@@ -3354,6 +3389,15 @@ std::string Character::ctl(std::string_view command) {
     Vec3 was = p;
     if (!book_view_.walkable || !book_view_.walkable(&p, radius)) return strf("none within %.0f yd (only mapped ground is searched)\n", radius);
     return strf("%.2f %.2f %.2f, %.1f yd from the point\n", p.x, p.y, p.z, std::sqrt((p.x - was.x) * (p.x - was.x) + (p.y - was.y) * (p.y - was.y) + (p.z - was.z) * (p.z - was.z)));
+  }
+  if (verb == "breath") {
+    std::string out;
+    const char* names[3] = {"fatigue", "breath", "fire"};
+    for (int i = 0; i < 3; ++i) {
+      float left = 0, full = 0;
+      if (mirror_now(i, &left, &full)) out += strf("%s %.1f of %.1f s%s\n", names[i], left, full, mirror_[i].paused ? " (held)" : "");
+    }
+    return out.empty() ? "no timer running\n" : out;
   }
   if (verb == "outdoors") {   // outdoors [x y z]: would the server let us mount there (here, with no point)?
     Vec3 p = mover_.position();
