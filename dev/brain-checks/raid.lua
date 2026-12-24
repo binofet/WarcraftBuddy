@@ -3104,4 +3104,33 @@ for _, case in ipairs({ { "Maltok", 8, true }, { "Malmir", 5, false } }) do
   end
   expect((hit["f130000000000002"] or false) == case[3], case[3] and "its shade is its own to kill" or "a healer heals on")
 end
+-- Jin'do's ward and totems look at nobody: the leader names one, and it is struck though no tank has it.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  on_input("raid first") on_input("pull")
+  local him, ward = foe(1, "0000000000000001", 319800, 11380), foe(2, nil, 1000, 14987)
+  data = include("data")
+  members = {}
+  for i, n in ipairs(data.members) do if n ~= "maldan" then members[#members + 1] = { guid = "m" .. i, name = n } end end
+  local function lead(units, from, to)
+    for tick = from, to do
+      memory.now = tick / 4
+      for _, m in ipairs(members) do on_message(m.name, string.format("rh 309 1000 -900 -180 100 100 0 0 g%s 90", m.name)) end
+      decide(look(tick, 1, { map = 309, in_combat = true, units = units }))
+    end
+  end
+  memory.begun = true
+  lead({ him, ward }, 1, 40)
+  expect(memory.target == ward.guid, "the ward is named first", memory.target)
+  expect(not (memory.holds or {})[ward.guid] and (memory.holds or {})[him.guid], "and is no tank's")
+  follower("Maltok", 8, { "Frostbolt" })
+  local at = {}
+  include("combat").fight = function(_, u) at[u.guid] = (at[u.guid] or 0) + 1 end
+  him.target = "m1"
+  for tick = 1, 40 do memory.now = tick / 4 order("fight", ward.guid) decide(look(tick, 8, { in_combat = true, units = { him, ward } })) end
+  expect((at[ward.guid] or 0) > 10, "a mage strikes the ward", at[ward.guid])
+  at = {}
+  for tick = 41, 80 do memory.now = tick / 4 order("ready", "none") decide(look(tick, 8, { units = { ward } })) end
+  expect(not at[ward.guid], "with nobody at us it is left", at[ward.guid])
+end
 if bad > 0 then error("failed: " .. bad) end

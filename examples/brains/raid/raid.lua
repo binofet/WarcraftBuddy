@@ -395,7 +395,7 @@ end
 local function alone_with(foes)
   local one
   for _, u in ipairs(foes) do
-    if not data.leave[u.entry] and not small_one(u.entry) then if one then return end one = u end
+    if not data.leave[u.entry] and not data.idle[u.entry] and not small_one(u.entry) then if one then return end one = u end
   end
   local s = one and is_boss(one.entry)
   if s then return one, s end
@@ -421,7 +421,7 @@ local function assign(obs, foes)
   end
   if #free == 0 then memory.holds = holds return end
   local list = {}
-  for _, u in ipairs(foes) do list[#list + 1] = u end
+  for _, u in ipairs(foes) do if not data.idle[u.entry] then list[#list + 1] = u end end
   table.sort(list, function(a, b) if a.max_health ~= b.max_health then return a.max_health > b.max_health end return a.guid < b.guid end)
   local queue = false                                    -- one the first five wait their turn at
   for _, u in ipairs(list) do local s = is_boss(u.entry) queue = queue or s and s.before end
@@ -1210,7 +1210,9 @@ end
 local function still_on(obs, foes)
   local on = {}
   for _, u in ipairs(foes) do on[u.guid] = true end
+  local fighting = #foes > 0
   for _, u in ipairs(obs.units) do
+    if fighting and data.idle[u.entry] and not on[u.guid] and not u.dead and u.hostile and u.distance < 50 then foes[#foes + 1] = u end
     if is_boss(u.entry) then
       memory.boss_on = memory.boss_on or {}
       local was = memory.boss_on[u.guid]
@@ -1986,9 +1988,9 @@ local function fight(obs, foes, orders)
       return true
     end
   end
-  local held = target and tanks[target.target]
+  local held = target and (tanks[target.target] or data.idle[target.entry])
   -- The tank has it first: no blow until it looks at a tank and is a little hurt.
-  local early = settled and obs.tick - memory.place.since < settle(obs, lone)   -- five seconds for his tank
+  local early = not (target and data.idle[target.entry]) and settled and obs.tick - memory.place.since < settle(obs, lone)   -- five seconds for his tank
   if early and not (mine and mine.distance < 8) or not target or orders.phase == "pull" or not lone and not held and target.health > target.max_health * 0.9 then
     if mine and mine.distance < 8 and mine.health < mine.max_health * 0.2 then combat.fight(obs, mine) return true end
     local p = post(obs, orders)
@@ -3055,7 +3057,8 @@ local function homes(obs)
     elseif u.dead then memory.away[u.guid] = nil
     elseif u.in_combat then memory.away[u.guid] = { x = u.x, y = u.y, at = obs.tick }
     elseif was then
-      if u.health < u.max_health or obs.tick < was.at or (u.x - was.x) ^ 2 + (u.y - was.y) ^ 2 > 1 then
+      -- (Jin'do stood at home with 319,386 of 319,800, and nobody was fetched, 24 Dec 10:58.)
+      if u.health < u.max_health * 0.99 or obs.tick < was.at or (u.x - was.x) ^ 2 + (u.y - was.y) ^ 2 > 1 then
         was.x, was.y, was.at = u.x, u.y, obs.tick
       elseif obs.tick - was.at >= 12 then
         memory.away[u.guid] = nil
