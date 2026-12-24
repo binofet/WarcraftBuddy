@@ -160,6 +160,26 @@ local function town(obs)
   return s.inn
 end
 
+-- Where a run goes (rally's refuge): our town's inn while it is within FAR; farther
+-- off, the nearest inn of our side if it is nearer. In 20:25-21:25 (23 Dec) 62 run
+-- calls began over 1,000 yd from home, residents questing near Arathi running back
+-- to Southshore or Tarren Mill; 26 died.
+local FAR = 800
+local function refuge(o)
+  local home = town(o)
+  local away = math.huge
+  if home and home.map == o.map then away = math.sqrt((o.x - home.x) ^ 2 + (o.y - home.y) ^ 2) end
+  if home and away <= FAR then return home end
+  local best
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 8) or {}) do
+    if c.distance and ours(o, c.faction, inn_name(c.entry)) and (not best or c.distance < best.distance) then best = c end
+  end
+  if best and best.distance < away then
+    return { entry = best.entry, map = o.map, x = best.x, y = best.y, z = best.z, name = inn_name(best.entry), faction = best.faction }
+  end
+  return home
+end
+
 -- Whether the hearthstone already takes us to the inn: nil when the harness
 -- cannot say (a build before wb.home), and then the server's word on our bind is taken.
 local function at_home(inn)
@@ -529,7 +549,7 @@ local function steps(obs)
   -- Ganked: a call to our own, and every one of us answers when free (rally.lua
   -- keeps the caps and the level floor). Outmatched even so: home to the inn's guards.
   rally.defends = true
-  rally.refuge = rally.refuge or function(o) return town(o) end
+  rally.refuge = refuge
   local inn = town(obs)
   if inn and not (rally.about and rally.about.town == inn.name) then   -- For the watch's rota (watch.lua).
     local t = days.temperament(obs.guid)

@@ -255,4 +255,26 @@ do
   wb.log, wb.tell, wb.kept, wb.keep = real_log, real_tell, real_kept, real_keep
 end
 
+-- A run's refuge (rally.refuge): home within 800 yd; farther off, the nearest inn of
+-- our side if nearer (62 runs began over 1,000 yd from home, 20:25-21:25 23 Dec).
+do
+  local real_services, real_creature, real_kept, real_keep = wb.services, wb.creature, wb.kept, wb.keep
+  local box = {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local ANDERSON = { entry = 2352, x = -857, y = -570, z = 11, distance = 1900 }
+  local POINTE = { entry = 2700, x = -1250, y = -2530, z = 22, distance = 180 }
+  wb.services = function() return { POINTE, ANDERSON } end
+  wb.creature = function(e) return { name = e == 2352 and "Innkeeper Anderson" or "Innkeeper Adams" } end
+  memory.resident = { inn = { entry = 2352, map = 0, x = -857, y = -570, z = 11, name = "Innkeeper Anderson" }, inn_checked = 2, home_done = true, bound = true }
+  local rally = include("rally")
+  decide(at(9200, -1200, -2400))
+  local r = rally.refuge and rally.refuge(at(9200, -1200, -2400))
+  expect(r and r.name == "Innkeeper Adams", "far from home: the nearest inn of our side is the refuge", r and r.name)
+  ANDERSON.distance = 300
+  r = rally.refuge(at(9201, -857, -870))
+  expect(r and r.name == "Innkeeper Anderson", "within 800 yd of home: home is the refuge", r and r.name)
+  wb.services, wb.creature, wb.kept, wb.keep = real_services, real_creature, real_kept, real_keep
+end
+
 if bad > 0 then error(bad .. " wrong") end
