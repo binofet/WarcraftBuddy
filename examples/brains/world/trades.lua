@@ -61,6 +61,31 @@ local function has_line(line)
   end
 end
 local SPARE = 60              -- coppers left over once lesson and tool are paid
+-- A first lesson is 10 coppers: it does not wait behind the savings for a
+-- class lesson (24 Dec: Bardan saving 20900 for Cleave with 2231, Gildan
+-- 19000 for Pummel with 15603, never set out; Gorfay, saving nothing, did).
+local CHEAP = 100
+
+-- The primary professions by skill line: two at most to a character.
+local PRIMARY = { [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [182] = "Herbalism",
+                  [186] = "Mining", [197] = "Tailoring", [202] = "Engineering", [333] = "Enchanting",
+                  [393] = "Skinning", [755] = "Jewelcrafting", [773] = "Inscription" }
+
+-- The professions held that leave no room for the rest of a path, or nil.
+local function no_room(crafts)
+  local mine, held, need, others = {}, 0, 0, {}
+  for _, c in ipairs(crafts) do mine[c.line] = true end
+  for _, s in ipairs(wb.skills and wb.skills() or {}) do
+    if PRIMARY[s.id] then
+      held = held + 1
+      if not mine[s.id] then others[#others + 1] = PRIMARY[s.id] end
+    end
+  end
+  for _, c in ipairs(crafts) do
+    if not has_line(c.line) then need = need + 1 end
+  end
+  if need > 0 and held + need > 2 then return others end
+end
 
 local function state()
   local t = memory.trades or {}
@@ -136,7 +161,22 @@ end
 function M.step(obs, reach)
   local t = state()
   if not wb.services or not wb.sellers then return false end
-  for _, craft in ipairs(PATHS[M.path() or ""] or CRAFTS) do
+  -- Thrall (24 Dec): no free slot for the whole path is said once, and then
+  -- no going round trainers; "trade none", or a slot unlearned, ends it.
+  local path = M.path()
+  if path then
+    local full = no_room(PATHS[path])
+    if full then
+      if t.full ~= path then
+        t.full = path
+        wb.log(string.format("trade: no free profession slot for %s (holds %s): not learning it", path, table.concat(full, ", ")))
+      end
+      t.job = nil
+      return false
+    end
+    t.full = nil
+  end
+  for _, craft in ipairs(PATHS[path or ""] or CRAFTS) do
     local able = known(craft.spell) or has_line(craft.line)
     local tooled = not craft.tool or carries(obs, craft.tool)
     if craft.tool then
@@ -152,7 +192,7 @@ function M.step(obs, reach)
       local price = f and f.buy_price or (craft.tool and 100 or 0)
       local cost = (tooled and 0 or price) + (able and 0 or 10)
       -- Repairs and the lessons of our class come first.
-      if not e.broken and not e.ragged and obs.free_slots > 0 and obs.money >= cost + SPARE + (e.owed or 0) and
+      if not e.broken and not e.ragged and obs.free_slots > 0 and obs.money >= cost + SPARE + (cost > CHEAP and e.owed or 0) and
          not (t.later[craft.spell] and obs.tick < t.later[craft.spell]) then
         local npc = find(obs, craft, need, math.max(reach or 0, 700))
         if npc then
