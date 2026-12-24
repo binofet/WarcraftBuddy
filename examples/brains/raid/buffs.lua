@@ -156,6 +156,23 @@ local function come_to(obs)
   return false
 end
 
+-- A mage's own mana stone (agate, jade, citrine, ruby): one is made whenever
+-- there is none, and used in a fight below seven tenths.
+local GEMS, CONJURE = { 8008, 8007, 5513, 5514 }, "Conjure Mana Gem"
+local function gem(obs)
+  for _, item in ipairs(camp.holdings(obs)) do
+    for _, entry in ipairs(GEMS) do if item.entry == entry then return entry end end
+  end
+end
+local function conjure(obs)
+  if obs.class ~= 8 or not camp.known(CONJURE) or gem(obs) then return false end
+  local at = memory.gem_at
+  if at and obs.tick >= at and obs.tick - at < 60 then return false end
+  if not camp.press(obs, CONJURE) then return false end
+  if not obs.moving then memory.gem_at = obs.tick end      -- moving, it only stood still
+  return true
+end
+
 -- Of one class the later ones start later (by guid), so that three priests do
 -- not press for the same forty.
 function M.run(obs, fire)
@@ -165,7 +182,7 @@ function M.run(obs, fire)
   local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
   if not flask then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
   if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
-  if come_to(obs) then return true end
+  if come_to(obs) or conjure(obs) then return true end
   if obs.tick % 4 ~= 0 then return false end
   local need, rank = nil, 0
   for _, m in ipairs(people(obs, 30)) do
@@ -225,6 +242,8 @@ function M.fight(obs, holder)
   if not obs.in_combat or obs.dead or obs.casting_spell then return false end
   if holder and not has(obs.guid, STONE[2]) and drink(obs, STONE[1], 480) then return true end
   if obs.health < obs.max_health * 0.35 and drink(obs, HEALTH, 240) then return true end
+  local stone = obs.class == 8 and obs.power < obs.max_power * 0.7 and gem(obs)
+  if stone and drink(obs, stone, 480) then return true end
   if obs.power_type == 0 and obs.power < obs.max_power * 0.3 and drink(obs, MANA, 240) then return true end
   return false
 end
