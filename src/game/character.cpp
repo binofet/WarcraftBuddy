@@ -823,6 +823,10 @@ void Character::on_new_world(ByteView body) {
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
   if (!r.done()) return;
   conn_->capture(150);   // The wire around a map change, for `wire`.
+  // Where we stood and the last door trigger we reported, so a move nobody asked for explains itself.
+  WB_INFO(name(), "leaving map %u at (%.1f, %.1f, %.1f); last area trigger %u, %u s ago", self_.map,
+          self_.x, self_.y, self_.z, last_trigger_id_,
+          last_trigger_id_ ? static_cast<uint32_t>((Loop::clock_ms() - last_trigger_ms_) / 1000) : 0u);
   self_.map = map;
   spectator_.set_identity(self_.guid, map);
   self_.x = x;
@@ -1719,6 +1723,8 @@ void Character::check_area_triggers() {
       Writer w(4);
       w.u32(t.id);
       conn_->send(op::CMSG_AREATRIGGER, w);
+      last_trigger_id_ = t.id;
+      last_trigger_ms_ = Loop::clock_ms();
       WB_DEBUG(name(), "entered area trigger %u", t.id);
     } else if (!in && it != inside_triggers_.end()) {
       inside_triggers_.erase(it);

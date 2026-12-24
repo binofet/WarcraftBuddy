@@ -222,6 +222,30 @@ do
   flee(o, side)
   expect(has("nearest guard 350 yd"), "a guard in sight past 300 yd: its distance", said[#said])
 end
+-- The refuge over 600 yd off, a guard seen before within 300: to the guard.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { a = { map = 0, x = -250, y = 0, z = 0 } }
+  flee(obs_with({ foe(1) }), side)
+  expect(moved[1] and moved[1].x == -250 and has("running to a guard seen before, 250 yd"), "refuge 900 yd, a guard seen 250 yd off: to the guard", moved[1] and moved[1].x)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 500, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { a = { map = 0, x = -300, y = 0, z = 0 } }
+  flee(obs_with({ foe(1) }), side)
+  expect(moved[1] and moved[1].x == 500, "refuge 500 yd: the refuge still", moved[1] and moved[1].x)
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { a = { map = 0, x = -350, y = 0, z = 0 } }
+  flee(obs_with({ foe(1) }), side)
+  expect(moved[1] and moved[1].x == 900, "the guard seen 350 yd off: the refuge still", moved[1] and moved[1].x)
+  -- Arrived: the guard in sight within 8 yd, we stand beside it.
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  local by = obs_with({ foe(1), { guid = "g", name = "Guard", is_player = false, hostile = false, level = 60, distance = 5, x = 5, y = 0, z = 0 } })
+  expect(flee(by, side) == false and #moved == 0, "beside the guard: stands and fights there", #moved)
+end
 -- The "ride" input: a watched ride now, only when allowed.
 life = setup()
 local o = obs_with({})
@@ -392,4 +416,15 @@ wb.cooldown = function() return 1 end
 kept = 0
 for i = 0, 400 do wolf.distance = 20 + i * 0.05 if life.shun(at(5000 + i)) then kept = kept + 1 end end
 expect(kept > 380 and not has("got nowhere"), "ground gained: kept off as long as needed", kept)
+-- life.nearest_guard: in sight, or seen before on this map; nil with none.
+do
+  life = setup()
+  expect(life.nearest_guard(obs_with({})) == nil, "no guard known: nil")
+  memory.life.guards = { a = { map = 0, x = -200, y = 0, z = 0 }, b = { map = 1, x = 10, y = 0, z = 0 } }
+  local g = life.nearest_guard(obs_with({}))
+  expect(g and g.x == -200 and math.floor(g.distance) == 200, "seen before on this map: it, 200 yd", g and g.distance)
+  local o = obs_with({ { guid = "g", name = "Guard", is_player = false, hostile = false, level = 60, distance = 50, x = 50, y = 0, z = 0 } })
+  g = life.nearest_guard(o)
+  expect(g and g.guid == "g" and g.distance == 50, "one in sight nearer: it, with its guid", g and g.distance)
+end
 if bad > 0 then error(bad .. " wrong") end

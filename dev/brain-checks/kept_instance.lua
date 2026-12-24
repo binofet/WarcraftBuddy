@@ -55,7 +55,7 @@ end
 -- Kalimdor (y < 0 here) refused; Silverpine walkable.
 local NOPATH = function(x, y) if y < 0 then return false, "no path: destination is too far for one route" end return true end
 local moved_to
-local function outside(name, level, extra, ticks)
+local function outside(name, level, extra, ticks, map)
   extra = extra or {}
   extra.no_input = true
   base(name, extra)
@@ -63,7 +63,7 @@ local function outside(name, level, extra, ticks)
   memory.phase, memory.stop = "travel", 1
   memory.on_map, memory.arrived = 0, 0
   for tick = 1, ticks do
-    local o = obs_of(60000 + tick, "0000000000000300", 1, { map = 0, x = -755, y = 1497, z = 17, level = level, in_combat = false })
+    local o = obs_of(60000 + tick, "0000000000000300", 1, { map = map or 0, x = -755, y = 1497, z = 17, level = level, in_combat = false })
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
                      x = -751, y = 1495, z = 17, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = level, dead = false }
@@ -87,6 +87,13 @@ local went = has("instead")
 expect(went and string.find(went, "Shadowfang", 1, true) and memory.instance == "sfk" and kept and kept.assigned == "sfk",
        "the nearest instance on this continent for level 26, kept", went or table.concat(said, " | "))
 expect(count_said("cannot go to -740 -2214") <= 1, "not asked again every eleven seconds", tostring(count_said("cannot go to -740 -2214")))
+
+-- 2b. Restarted inside Shadowfang Keep (map 33) with the Wailing Caverns
+--     kept: the instance we stand in, not the inn (dgh 21:40).
+outside("Ragdan", 26, { move_to = NOPATH }, 120, 33)
+went = has("instead")
+expect(went and string.find(went, "Shadowfang", 1, true) and memory.instance == "sfk" and not has("waiting at the inn"),
+       "inside Shadowfang Keep: that one, not the inn", went or table.concat(said, " | "))
 
 -- 3. Level 45: nothing here suits; to the inn, said once.
 moved_to = {}

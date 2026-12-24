@@ -196,6 +196,11 @@ function M.fight(c)
       or c.cast("Wrath", e)
 end
 
+
+-- What the flight may press to get away, by name: M.escape's spells and the
+-- run's own. Training (world/errands.lua) buys these ahead of damage ranks.
+M.escapes = { "Travel Form", "Cat Form", "Dash" }
+
 -- On the run and caught (class.lua M.escape, from the flight): a shift sheds
 -- roots and slows. Travel Form under the sky, Cat Form under a roof; a form we
 -- are already in is left first (shift does that over two ticks). Not for a

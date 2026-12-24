@@ -65,6 +65,7 @@ local HOT_ABOVE = 4           -- ground whose creatures reach this far over our 
 local function above(level) return (level or 1) <= 5 and 3 or HOT_ABOVE end
 local HOT_RADIUS, HOT_STEP = 75, 75
 local JUDGE_FROM = 150        -- walks shorter than this are not judged
+local JUDGE_AGAIN = 200       -- a way cut short is judged again this near its end
 
 local function closed(obs)
   local list = {}
@@ -231,6 +232,30 @@ function M.home(obs, why)
   return false
 end
 
+-- A way planned from here to a near place (errands asks only within 400 yd;
+-- farther, a short way is the planner's search running out) that ends short
+-- of it (wb.path's route.partial). Three different places, all cut short from
+-- the same spot within five minutes: we stand off the walkable ground, and
+-- nothing planned from here will take us anywhere. Home by hearthstone, when
+-- nothing is on us. True when the hearthstone was started.
+function M.cut_off(obs, place)
+  local s = state()
+  local kept = {}
+  for _, c in ipairs(s.cut or {}) do
+    if c.map == obs.map and obs.tick >= c.at and obs.tick - c.at < 1200 and flat(c.x, c.y, obs.x, obs.y) < 30 and
+       flat(c.px, c.py, place.x, place.y) >= 40 then kept[#kept + 1] = c end
+  end
+  if #kept >= 8 then table.remove(kept, 1) end
+  kept[#kept + 1] = { map = obs.map, at = obs.tick, x = obs.x, y = obs.y, px = place.x, py = place.y }
+  s.cut = kept
+  if #kept < 3 or obs.in_combat then return false end
+  if M.home(obs, string.format("every way from %.0f %.0f ends short (%d places)", obs.x, obs.y, #kept)) then
+    s.cut = nil
+    return true
+  end
+  return false
+end
+
 -- True while the hearthstone is being cast: the caller holds still.
 function M.homing(obs)
   local s = state()
@@ -247,16 +272,24 @@ end
 -- yd of a point (reference spawns): a long route is judged by them before we
 -- walk it. Dunnus (21) went from the Undercity to Tarren Mill straight over
 -- the Alterac foothills, which read 35-36, and died there eleven times.
-M.faction = M.faction or "horde"
--- Whose enemies the ground is counted for: by our race when the observation
--- has it, else M.faction. Tirion's residents never set M.faction, so the
--- Alliance among them were judged as the Horde: Southshore's own guards made
--- the inn's doorstep "ground of level 45" for level-30 residents (23 Dec).
+-- Whose enemies the ground is counted for (wb.ground_levels): by our race
+-- when the observation has it, else M.faction, which a policy may set. With
+-- neither, nil, said once: the caller judges nothing rather than guess. It was
+-- the Horde by default, and Tirion's residents never set M.faction: the
+-- Alliance among them were judged as the Horde, and Southshore's own guards
+-- made the inn's doorstep "ground of level 45" for level-30 residents (23 Dec).
+-- Shared: life.lua's corpse check asks it too.
 local ALLIANCE_RACE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
-local function side(obs)
+function M.side(obs)
   if obs.race and obs.race > 0 then return ALLIANCE_RACE[obs.race] and "alliance" or "horde" end
-  return M.faction
+  if M.faction then return M.faction end
+  local s = state()
+  if not s.no_side then
+    s.no_side = true
+    wb.log("no race and no travel.faction: the ground is not judged")
+  end
 end
+local side = M.side
 
 -- The hottest point of a route more than above(level) over our level, leaving out
 -- the first and last HOT_RADIUS yards (where we are and where we go are the
@@ -270,8 +303,10 @@ local function hottest(obs, points, place)
     while len > 0 and walked + len >= next_at do
       local f = (next_at - walked) / len
       local x, y = ax + dx * f, ay + dy * f
+      local who = side(obs)
+      if not who then return end
       if flat(x, y, obs.x, obs.y) > HOT_RADIUS and flat(x, y, place.x, place.y) > HOT_RADIUS then
-        local _, high = wb.ground_levels(obs.map, x, y, side(obs))
+        local _, high = wb.ground_levels(obs.map, x, y, who)
         if high and high > obs.level + above(obs.level) and (not worst or high > worst) then worst, wx, wy = high, x, y end
       end
       next_at = next_at + HOT_STEP
@@ -288,7 +323,18 @@ local function judge(obs, s, place, z)
   -- A goal found hot stays so for ten minutes, asked again or not.
   local r = s.too_hot
   if r and r.map == obs.map and flat(r.x, r.y, place.x, place.y) < 40 and obs.tick >= r.at and obs.tick - r.at < 2400 then return "hot" end
-  if s.judged then return "fair" end
+  -- Judged as far as a way cut short by the planner's search (a table, where
+  -- it ended): the rest is judged once we come near that end. Dundan (26,
+  -- Horde) was judged fair at Splintertree for 3,215 yd to Ratchet on a way
+  -- that stopped short of Astranaar, and died to two level-40 Sentinels
+  -- (23 Dec).
+  local j = s.judged
+  if type(j) == "table" then
+    if j.map == obs.map and flat(obs.x, obs.y, j.x, j.y) > JUDGE_AGAIN then return "fair" end
+    s.judged, s.bends = nil, 0
+  elseif j then
+    return "fair"
+  end
   if M.distance(obs, place) < JUDGE_FROM then s.judged = true return "fair" end
   local route, no = wb.path(place.x, place.y, z)
   if not route then
@@ -297,7 +343,15 @@ local function judge(obs, s, place, z)
     return "fair"                                    -- Unwalkable is M.to's own business.
   end
   local x, y, high = hottest(obs, route.points, place)
-  if not x then s.judged = true return "fair" end
+  if not x then
+    local last = route.points[#route.points]
+    if route.partial and last and flat(last[1], last[2], place.x, place.y) > JUDGE_FROM then
+      s.judged = { map = obs.map, x = last[1], y = last[2] }
+    else
+      s.judged = true
+    end
+    return "fair"
+  end
   s.bends = (s.bends or 0) + 1
   if s.bends > 3 then
     s.judged = true

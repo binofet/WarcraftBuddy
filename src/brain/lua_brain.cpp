@@ -353,6 +353,7 @@ void push_observation(lua_State* L, const Observation& o) {
     if (u.quest_status == 8) set(L, "quest", "offer");
     else if (u.quest_status == 10 || u.quest_status == 9) set(L, "quest", "reward");
     else if (u.quest_status == 5) set(L, "quest", "unfinished");
+    else if (u.quest_status == 2) set(L, "quest", "low");   // A quest on offer that is far below our level (class quests).
     set(L, "quest_status", static_cast<double>(u.quest_status));
     if (u.entry)
       if (const CreatureName* name = Names::get().creature(u.entry)) set(L, "name", name->name.c_str());

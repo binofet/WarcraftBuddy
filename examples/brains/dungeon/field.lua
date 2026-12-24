@@ -37,6 +37,15 @@ local function living(unit)
   return true
 end
 
+-- One test for every enemy count (Thrall, 2026-12-23): a living hostile
+-- creature, never a designer's marker or one that cannot be selected or hit.
+-- dgh SFK runs 2 and 3: eight "[DND] Valentine Boss - Vial Bunny" (level 83)
+-- at the courtyard mouth held the walk in a six-yard box; six bosses given
+-- up past them.
+function M.real(unit)
+  return unit.hostile and living(unit) or false
+end
+
 -- Creatures fighting any of us, nearest first.
 function M.engaged(obs, ours)
   local list = {}
@@ -54,7 +63,7 @@ function M.track(obs)
   local seen = memory.seen or {}
   memory.seen = seen
   for _, unit in ipairs(obs.units) do
-    if unit.hostile and not unit.is_player then
+    if M.real(unit) then
       local t = seen[unit.guid]
       if not t then
         seen[unit.guid] = { x = unit.x, y = unit.y, z = unit.z, far = 0, tick = obs.tick }

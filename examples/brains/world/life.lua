@@ -82,6 +82,16 @@ local function recover(obs)
            math.sqrt((unit.x - obs.x) ^ 2 + (unit.y - obs.y) ^ 2) < 20 then mob = mob + 1 end
       end
       s.mob = mob >= 3 and mob or nil
+      -- Whoever stood on us when we fell, where it stood: one in stealth is
+      -- not seen from the body (Duntok, 29, killed by a Wildthorn Lurker of
+      -- 29, got up by the body and was killed again there, twice, 23 Dec).
+      s.killers = {}
+      for _, unit in ipairs(obs.units) do
+        if unit.hostile and not unit.dead and not unit.is_player and #s.killers < 4 and
+           math.sqrt((unit.x - obs.x) ^ 2 + (unit.y - obs.y) ^ 2) < 15 then
+          s.killers[#s.killers + 1] = { guid = unit.guid, x = unit.x, y = unit.y }
+        end
+      end
       quest.fell(obs, mob)
       s.graves = s.graves or {}
       table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
@@ -182,6 +192,16 @@ local function recover(obs)
     wb.log("no spirit healer to be had: up by the body")
   end
   -- Get up away from whatever killed us, as far as the reach of 38 yards allows.
+  -- A killer not in sight now is taken to stand where it stood, for five
+  -- minutes after the death: unseen in stealth, or just past our view.
+  local unseen = {}
+  if type(s.killers) == "table" and s.died_at and obs.tick - s.died_at < 1200 then
+    local seen = {}
+    for _, unit in ipairs(obs.units) do seen[unit.guid] = true end
+    for _, k in ipairs(s.killers) do
+      if type(k) == "table" and k.x and k.y and not seen[k.guid] then unseen[#unseen + 1] = k end
+    end
+  end
   local function clear(x, y)
     local least = 99
     for _, unit in ipairs(obs.units) do
@@ -189,7 +209,12 @@ local function recover(obs)
         least = math.min(least, math.sqrt((unit.x - x) ^ 2 + (unit.y - y) ^ 2))
       end
     end
+    for _, k in ipairs(unseen) do least = math.min(least, math.sqrt((k.x - x) ^ 2 + (k.y - y) ^ 2)) end
     return least
+  end
+  if #unseen > 0 and not s.unseen_said then
+    s.unseen_said = true
+    wb.log(string.format("what killed us is not in sight: up away from where it stood (%d)", #unseen))
   end
   -- Three or more hostiles within 20 yd of the body, of any level: the healer
   -- (Thrall, 23 Dec). Unless there is no healer to be had.
@@ -224,11 +249,11 @@ local function recover(obs)
   -- The ground round the body far above us (wb.ground_levels, from the spawn
   -- data, sees the stealthed too: Dunnus by Syndicate Spies of 36): the healer.
   if not only_body and not s.ground_said and wb.ground_levels then
-    -- Our side by race: Tirion's residents set no side, and an Alliance one
+    -- Our side, by race (travel.side; nil when it cannot tell): Tirion's residents set no side, and an Alliance one
     -- was judged as the Horde, its own guards "creatures of level 45" (Muradin, 23 Dec).
-    local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
-    local faction = obs.race and obs.race > 0 and (ALLIANCE[obs.race] and "alliance" or "horde") or (M.side and M.side.faction) or "horde"
-    local _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, faction)
+    local faction = travel.side(obs)
+    local _, top
+    if faction then _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, faction) end
     if top and top > obs.level + 4 then
       s.ground_said = true
       wb.log(string.format("the body lies among creatures of level %d: to the spirit healer", top))
@@ -573,7 +598,7 @@ local function guards_seen(obs, s)
       if not s.guards[key] then
         s.guard_count = (s.guard_count or 0) + 1
         if s.guard_count > 400 then s.guards, s.guard_count = {}, 1 end
-        s.guards[key] = { map = obs.map, x = u.x, y = u.y }
+        s.guards[key] = { map = obs.map, x = u.x, y = u.y, z = u.z }
       end
     end
   end
@@ -628,6 +653,22 @@ local function flee(obs, side)
   if not to and run then
     to = { x = run.x, y = run.y, z = run.z, map = run.map, name = run.name or "the refuge",
            distance = math.sqrt((run.x - obs.x) ^ 2 + (run.y - obs.y) ^ 2) }
+    -- The refuge over 600 yd off and a guard seen before within 300: to the
+    -- guard (Thrall's bound). Tirion, 23 Dec 19:35-20:15, refuge runs that
+    -- died by the nearest guard known: refuge 600-1000 with a guard 400+ off
+    -- 23/47, 300-600 with one 200-400 off 6/57; runs to a guard 0/34. On
+    -- arriving the guard is in sight: run to it by the guard branch above,
+    -- and within 8 yd we stand and fight beside it, not past it.
+    if to.distance > 600 then
+      local best
+      for _, g in pairs(s.guards or {}) do
+        if g.map == obs.map then
+          local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
+          if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d } end
+        end
+      end
+      if best then to = best end
+    end
   end
   if not to then
     for _, hub in ipairs(side.hubs or {}) do
@@ -1015,7 +1056,7 @@ local function live(obs, side)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
   if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
-  s.crowded, s.ground_said, s.body_said = nil, nil, nil
+  s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
   if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
@@ -1323,6 +1364,26 @@ function M.decide(obs, side)
 end
 
 M.flee = flee      -- for the brain checks
+
+-- The nearest guard known: in sight now, or seen before on this map (the
+-- memory flee keeps). { x, y, z, distance, guid (in sight only) } or nil.
+-- For errands.rest too (Muradin's "rest by a guard", after #356's window).
+function M.nearest_guard(obs)
+  local best
+  for _, u in ipairs(obs.units) do
+    if not u.is_player and not u.dead and u.hostile == false and (u.level or 0) >= 55 and u.distance and
+       (not best or u.distance < best.distance) then
+      best = { x = u.x, y = u.y, z = u.z, distance = u.distance, guid = u.guid }
+    end
+  end
+  for _, g in pairs(memory.life and memory.life.guards or {}) do
+    if g.map == obs.map then
+      local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
+      if not best or d < best.distance then best = { x = g.x, y = g.y, z = g.z, distance = d } end
+    end
+  end
+  return best
+end
 M.ride_away = ride_away     -- for dev/brain-checks/flee.lua
 M.settle = settle
 M.shun = shun      -- for dev/brain-checks/flee.lua

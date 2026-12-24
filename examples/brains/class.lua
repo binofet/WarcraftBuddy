@@ -580,7 +580,10 @@ function c.cast(name, target, opts)
   -- never damage (Thrall, 23 Dec):
   -- stop and turn even on the run, and press on the next tick (Varian, 23 Dec:
   -- in flight the chaser is behind us, so a stun or snare never fired).
-  if unit and unit.hostile and math.abs(unit.bearing or 0) > 1.4 then
+  -- A press that needs no facing ({ any_facing = true }: a taunt) goes as it
+  -- is (dga run 11, 23 Dec: what went for the healer stood behind the tank,
+  -- and Taunt was pressed in none of 7 tank stories).
+  if unit and unit.hostile and not (opts and opts.any_facing) and math.abs(unit.bearing or 0) > 1.4 then
     if obs.moving and not (opts and opts.turn and stops_it(f)) then return false end
     if obs.moving then wb.stop() memory.halted = obs.tick end
     wb.face_unit(unit.guid)
@@ -1500,6 +1503,10 @@ function M.escape(o, chaser, why)
   end
   local cls = class_of()
   if not cls or not cls.escape then return false end
+  -- The class files read the chaser: none in range, nothing to break from
+  -- (9 errors "attempt to index local 'chaser'" after 17:47, 23 Dec). The
+  -- racials above need no attacker and stay.
+  if not chaser then return false end
   c.closing, c.ranged = false, false
   return cls.escape(c, chaser, why) and true or false
 end

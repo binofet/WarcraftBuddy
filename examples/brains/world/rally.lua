@@ -96,6 +96,21 @@ local function directory(obs, s)
   return s.dir or {}
 end
 
+-- One kept name of a directory pass: whether it defends, and its town.
+local function read_one(p, name)
+  if name ~= me() then
+    -- The small shared file first (a few hundred bytes); the big one only for a
+    -- character on an older harness that has none.
+    local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
+    if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
+    local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
+    if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
+    if r and r.faction == p.mine and r.town then
+      p.roster[#p.roster + 1] = { name = name, town = r.town, keen = r.keen == true, map = r.map }
+    end
+  end
+end
+
 local function scan(obs, s)
   if not (rawget(wb, "kept_list") and rawget(wb, "kept")) then return end
   local p = s.scan
@@ -110,22 +125,18 @@ local function scan(obs, s)
     s.scan = p
   end
   p.roster = p.roster or {}                      -- A pass begun before #208 has none.
-  p.i = p.i + 1
-  local name = p.names[p.i]
-  if name == nil then
-    s.dir, s.roster, s.scan = p.dir, p.roster, nil
-    return
-  end
-  if name ~= me() then
-    -- The small shared file first (a few hundred bytes); the big one only for a
-    -- character on an older harness that has none.
-    local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
-    if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
-    local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
-    if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
-    if r and r.faction == p.mine and r.town then
-      p.roster[#p.roster + 1] = { name = name, town = r.town, keen = r.keen == true, map = r.map }
+  -- With no directory yet (after a restart) a pass reads eight names a tick, small
+  -- files first: about 1,740 kept names at one a tick left every caller unheard
+  -- for nine minutes after the 20:21 restart (23 Dec). Later passes stay one a tick.
+  local n = s.dir and 1 or 8
+  for _ = 1, n do
+    p.i = p.i + 1
+    local name = p.names[p.i]
+    if name == nil then
+      s.dir, s.roster, s.scan = p.dir, p.roster, nil
+      return
     end
+    read_one(p, name)
   end
 end
 

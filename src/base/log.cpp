@@ -19,6 +19,14 @@ void logf(LogLevel level, const std::string& who, const char* fmt, ...) {
   clock_gettime(CLOCK_REALTIME, &ts);
   tm local{};
   localtime_r(&ts.tv_sec, &local);
+  // Logs are appended across days and lines carry only a time: say the date at the first line of
+  // each day (and of each process), in the ordinary line shape so readers need no change.
+  static int said_day = -1;
+  if (said_day != local.tm_yday) {
+    said_day = local.tm_yday;
+    fprintf(stderr, "%02d:%02d:%02d.%03ld INF date %04d-%02d-%02d\n", local.tm_hour, local.tm_min,
+            local.tm_sec, ts.tv_nsec / 1000000, local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
+  }
   char line[1024];
   int n = snprintf(line, sizeof line, "%02d:%02d:%02d.%03ld %s %s%s", local.tm_hour, local.tm_min,
                    local.tm_sec, ts.tv_nsec / 1000000, names[static_cast<int>(level)], who.c_str(),

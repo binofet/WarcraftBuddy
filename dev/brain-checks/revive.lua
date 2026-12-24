@@ -142,4 +142,35 @@ do
   life.recover(o)
   expect(asked == "horde", "an orc: judged as the Horde", asked)
 end
+-- Killed by one now unseen (in stealth): it is taken to stand where it stood,
+-- and we get up at the far edge of the reach from it (Duntok, 29, twice
+-- killed again by a Wildthorn Lurker by the body, 23 Dec).
+do
+  local life = setup()
+  local moves = {}
+  wb.move_to = function(x, y) moves[#moves + 1] = { x = x, y = y } return true end
+  local dying = { tick = 400, map = 0, x = 0, y = 0, z = 0, level = 29, dead = true, errands = {}, party = {}, objects = {},
+                  units = { { guid = "lurker", hostile = true, level = 29, x = 5, y = 0, z = 0, distance = 5 } } }
+  life.recover(dying)
+  expect(memory.life.killers and memory.life.killers[1] and memory.life.killers[1].x == 5, "the killer's spot kept at the death")
+  memory.life.ghost_at = 500
+  local o = body({}) o.level, o.x = 29, 0
+  life.recover(o)
+  expect(has("what killed us is not in sight") and moves[1] and moves[1].x < -20 and not reclaimed,
+         "it unseen: up at the far side from where it stood", moves[1] and moves[1].x)
+  -- Seen now, away from the body: as before, it is counted where it is.
+  life = setup()
+  life.recover(dying)
+  memory.life.ghost_at = 500
+  o = body({ { guid = "lurker", hostile = true, level = 29, x = 60, y = 0, z = 0, distance = 60 } }) o.level = 29
+  life.recover(o)
+  expect(not has("not in sight") and reclaimed, "it seen far off: up by the body")
+  -- Over five minutes after: not held to its spot.
+  life = setup()
+  life.recover(dying)
+  memory.life.ghost_at = 1700
+  o = body({}) o.level, o.tick = 29, 1700
+  life.recover(o)
+  expect(not has("not in sight") and reclaimed, "five minutes on: up by the body")
+end
 if bad > 0 then error(bad .. " wrong") end

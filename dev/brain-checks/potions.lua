@@ -80,4 +80,42 @@ expect(not string.find(kinds(camp, o), "p", 1, true), "not the healer: none", ki
 camp, o = healer(20000, {}, { [3827] = { { entry = 2812, x = 100, y = 0, z = 0 } }, [3385] = { { entry = 1307, x = 50, y = 0, z = 0 } } })
 local p, item = camp.shop_for_potions(o, { x = 0, y = 0, z = 0 }, 600)
 expect(p and p.entry == 2812 and item == 3827, "the seller of the best potion for level 25 near the smith", tostring(item))
+-- 6. Water leaves 50 silver for the potions: a run's worth held, the purse at
+--    48 silver, no more bought (Degmir, 18:47: 90 nectar, 11962c to 562c).
+local NECTAR = 1708
+local bought
+local function at_seller(money, held_water, want_potions)
+  local items = {}
+  if held_water > 0 then items[1] = { entry = NECTAR, count = held_water, use_spell = 1137, required_level = 25, guid = "9" } end
+  base("Degmir", {
+    item = function(e) return POTION[e] or (e == NECTAR and { class = 0, subclass = 5, use_spell = 1137, required_level = 25 }) or nil end,
+    spell = function(id)
+      if id == 2023 then return { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 280, 0, 0 }, auras = { 0, 0, 0 } } end
+      if id == 1137 then return { name = "Drink", effects = { 6, 0, 0 }, points = { 0, 0, 0 }, auras = { 85, 0, 0 } } end
+    end,
+    items = function() return items end,
+    vendor_items = function() return { npc = "f130000000000777" } end,
+    buy = function(e, n) bought = (bought or 0) + n end,
+  })
+  bought = 0
+  local camp = include("camp")
+  camp.potions = want_potions and 3 or nil
+  camp.run_drinks = 40
+  local o = obs_of(50000, "0000000000000401", 5, { money = money, power_type = 0, in_combat = false, items = items })
+  o.units[1] = { guid = "f130000000000777", entry = 777, distance = 2, dead = false }
+  memory.drawing = { tick = 49990, n = 0, place = { entry = 777, x = 0, y = 0, z = 0 }, item = NECTAR, need = nil }
+  -- Mid-trip (the trip began short of water): the need as short() makes it.
+  local n = held_water
+  memory.drawing.need = { kind = "d", have = function() return n end, want = 80, keep = camp.purse_keep and camp.purse_keep(o), enough = 40 }
+  camp.draw(o)
+  return camp, o
+end
+camp, o = at_seller(4800, 45, true)
+expect(bought == 0, "a run's worth held, 48 silver left, potions wanted: no more water", bought)
+-- 7. Below a run's worth: water still bought, potions or not.
+camp, o = at_seller(4800, 10, true)
+expect(bought == 1, "below a run's worth: water bought", bought)
+-- 8. No potions wanted (not the healer, nothing to train): up to twice a run, as before.
+camp, o = at_seller(4800, 45, false)
+expect(bought == 1, "no potions wanted: water up to twice a run, as before", bought)
 if bad > 0 then error("failed: " .. bad) end

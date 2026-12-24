@@ -109,6 +109,39 @@ local n = 0 for _, s in ipairs(said) do if string.find(s, "stuck at ", 1, true) 
 expect(n >= 2 and has("back to stop 3") and maxstop <= 4 and memory.run.stuck == n,
        "stuck in one place: said, the first stop taken back, the run not given away", n .. " stuck, stop " .. maxstop .. " | " .. table.concat(said, " | "))
 expect(has("at -181 22"), "the give-up line says where we stood", has("no nearer") or "")
+-- 3b. Pacing there for good: after the fourth time the stops are given up
+--     one by one and the run goes on past them, not round again.
+OLD = nil
+maxstop = 0
+walk(4000, function(tick)
+  local leg = math.floor(tick / 12) % 2
+  local f = (tick % 12) / 12
+  local y = leg == 0 and 2233 - 14 * f or 2219 + 14 * f
+  return -181, y, 55 - 19 * f, true
+end)
+local m = 0 for _, s in ipairs(said) do if string.find(s, "stuck at ", 1, true) then m = m + 1 end end
+expect(m == 3 and maxstop >= 8, "pacing for good: stuck said three times, then every stop given up once", m .. " stuck, stop " .. maxstop)
+-- 3c. Two orders taking turns (dgh SFK 21:24: turned back every 8-10 s):
+--     the stop walked to switched between Razorclaw and Silverlaine, 85
+--     yards apart, each few seconds: said once, both callers named.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived = "walk", 33, 0
+for tick = 1, 200 do
+  memory.stop = (math.floor(tick / 16) % 2 == 0) and 3 or 4
+  memory.nearing = nil
+  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local flips = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns: walk to stop", 1, true) then flips = flips + 1 end end
+expect(flips >= 1 and flips <= 2 and has("then walk to stop"), "two orders taking turns: said at most once in thirty seconds, the callers named", flips .. " | " .. table.concat(said, " | "))
+
 -- 4. Values of another shape in the new keys: no error.
 OLD = true
 local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)

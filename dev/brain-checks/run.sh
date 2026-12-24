@@ -93,8 +93,24 @@ check "class quests: taken at our trainer whatever the level, never grey, never 
 check "spread: each name its own spot beside a trainer; piers exact" "$here/spread.lua"
 check "low ground: up to level 5 a route rounds ground four levels over us" "$here/low_ground.lua"
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
+check "rejudge: a way cut short is judged again near its end" "$here/rejudge.lua"
+check "cut off: three places cut short from one spot, the hearthstone" "$here/cut_off.lua"
 check "ground judged for our own side, by race" "$here/ground_side.lua"
 check "past level 5, among ground over us: the least hot way out is taken" "$here/hot_way_out.lua"
+# The spells each class flees with, read from its M.escape and the warlock's fear(), for escapes.lua.
+python3 - "$B" > "$t/escapes.lua" <<'Q'
+import re,sys,os
+B=sys.argv[1]; out=[]
+for f in sorted(os.listdir(B+'/classes')):
+    text=open(B+'/classes/'+f).read()
+    for body in re.findall(r'\n(?:function M\.escape|local function fear)\b.*?\nend', text, re.S):
+        for line in body.split('\n'):
+            for name in re.findall(r'cast\("([A-Z][^"]*)"', line.split('--')[0]): out.append('{"%s","%s"}' % (f[:-4], name))
+print('FOUND = {' + ','.join(out) + '}')
+Q
+cat "$here/escapes.lua" >> "$t/escapes.lua"
+check "escape spells: every class's in errands.ESCAPES" "$t/escapes.lua"
+check "training: escapes and heals from a thin purse, a floor kept, a trip when one is reachable" "$here/errand_training.lua"
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
@@ -121,7 +137,12 @@ check "on a death or a foe joining on one of us: the tank's last ten seconds of 
 check "the instance kept across a restart; a door with no way there: the nearest that suits, or the inn" "$here/kept_instance.lua"
 check "the run's first pull waits for everyone heard, wherever; three minutes on, the healer and two more go without; never the tank alone" "$here/gather.lua"
 check "the party's healer carries mana potions, bought on the way like water" "$here/potions.lua"
+check "training on the way, like water: a level past the last, a trainer of our class, what the purse bears" "$here/training.lua"
 check "fight over: how far from the anchor the tank fought, after six seconds to get there" "$here/anchor_gap.lua"
 check "one out of reach eight minutes on end is left behind ten minutes, said once" "$here/left_behind.lua"
+check "a [DND] marker or an untouchable unit is no enemy in any count" "$here/real_foes.lua"
+check "the tank walking back taunts what is on one of us, not the sheep; the walk goes on" "$here/walk_taunt.lua"
+check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"
+check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 exit $bad

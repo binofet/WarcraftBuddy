@@ -9,7 +9,14 @@ local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 wb = setmetatable({}, { __index = function() return function() end end })
 
-local function load(name) return assert(loadfile(BRAINS .. "/classes/" .. name .. ".lua"))() end
+-- Every spell an escape presses is in the class's M.escapes, which training
+-- (world/errands.lua) reads to buy them first.
+local seen = {}
+local function load(name)
+  local m = assert(loadfile(BRAINS .. "/classes/" .. name .. ".lua"))()
+  seen[#seen + 1] = { name = name, m = m, pressed = {} }
+  return m
+end
 
 -- A stand-in for class.lua's c: knows `kit`, presses by name, counts foes.
 local function fake(kit, opts)
@@ -33,6 +40,7 @@ local function fake(kit, opts)
     -- As class.lua: at a unit behind us, on the run, nothing is pressed.
     if type(target) == "table" and target.hostile and c.obs.moving and math.abs(target.bearing or 0) > 1.4 then return false end
     c.pressed[#c.pressed + 1] = n
+    seen[#seen].pressed[n] = true
     memory.pressed_at = c.obs.tick
     return true
   end
@@ -110,6 +118,12 @@ do
   memory = {}
   c = fake({ "Travel Form", "Cat Form" }, { units = { foe(10) } })
   expect(d.escape(c, c.obs.units[1], DAZED) == false, "druid dazed only: no shift", c.pressed[1])
+end
+
+for _, k in ipairs(seen) do
+  local list = {}
+  for _, n in ipairs(k.m.escapes or {}) do list[n] = true end
+  for n in pairs(k.pressed) do expect(list[n], k.name .. ": " .. n .. " is in M.escapes", "missing") end
 end
 
 if bad > 0 then error(bad .. " wrong") end

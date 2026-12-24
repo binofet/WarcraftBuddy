@@ -13,7 +13,7 @@ local AURAS = { [STANCE] = "Defensive Stance" }
 local ALL = { ["Taunt"] = { 30 }, ["Challenging Shout"] = { 0 }, ["Thunder Clap"] = { 0 }, ["Demoralizing Shout"] = { 0 },
               ["Sunder Armor"] = { 5 }, ["Battle Stance"] = { 0 }, ["Defensive Stance"] = { 0 }, ["Charge"] = { 25, 8 } }
 
--- how: spells (names known), foes ({ distance, target }), grouped, stance, rest
+-- how: spells (names known), foes ({ distance, target, bearing }), grouped, stance, rest, moving
 local function scene(how)
   inc, memory = { bars = false }, {}
   local spells = {}
@@ -42,11 +42,11 @@ local function scene(how)
   local class = include("class")
   local units = {}
   for i, f in ipairs(how.foes or {}) do
-    units[i] = { guid = "foe" .. i, hostile = true, dead = false, health = 1000, max_health = 1000, x = f[1], y = 0, z = 0, distance = f[1], bearing = 0,
+    units[i] = { guid = "foe" .. i, hostile = true, dead = false, health = 1000, max_health = 1000, x = f[1], y = 0, z = 0, distance = f[1], bearing = f[3] or 0,
                  moving = false, target = f[2], targeting_me = f[2] == "00000000000003A0", is_player = false, entry = 500 + i, level = 25, unit_flags = 0x80000 }
   end
   local party = how.grouped == false and {} or { { name = "Degmir", guid = "00000000000003A1", in_view = true, online = true, dead = false, distance = 15 } }
-  local o = { guid = "00000000000003A0", class = 1, tick = 100, time = 25, level = 25, health = 900, max_health = 1000, power = 300, max_power = 1000, moving = false,
+  local o = { guid = "00000000000003A0", class = 1, tick = 100, time = 25, level = 25, health = 900, max_health = 1000, power = 300, max_power = 1000, moving = how.moving or false,
               power_type = 1, base_mana = 0, x = 0, y = 0, z = 0, in_combat = not how.rest, units = units, items = {}, auras = {}, presses = {}, party = party,
               attack_target = units[1] and units[1].guid, attacking = true }
   if how.rest then class.rest(o) else class.fight(o, units[1]) end
@@ -74,5 +74,15 @@ p = scene{ spells = { "Battle Stance" }, rest = true, grouped = false }
 expect(p == "Battle Stance", "between fights alone: back to Battle Stance", p)
 p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 20, "00000000000003A1" } }, grouped = false }
 expect(p ~= "Taunt", "alone in Defensive Stance: no tanking", p)
+
+-- The healer stands behind the tank, and so does what has gone for her. Taunt
+-- needs no facing: pressed on the move, and standing without a turn first
+-- (dga run 11, 23 Dec: 7 tank stories, Taunt in none, 10 s with nothing pressed).
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 12, "00000000000003A1", 3.0 } }, moving = true }
+expect(p == "Taunt", "one on the healer behind us, on the move: Taunt", p)
+p = scene{ spells = { "Taunt", "Sunder Armor" }, foes = { { 3, "00000000000003A0" }, { 12, "00000000000003A1", 3.0 } } }
+expect(p == "Taunt", "one on the healer behind us, standing: Taunt, no turn first", p)
+p = scene{ spells = { "Sunder Armor" }, foes = { { 3, "00000000000003A0", 3.0 } }, moving = true }
+expect(p == "", "Sunder Armor at one behind us on the move: still not pressed", p)
 
 if bad > 0 then error(bad .. " wrong") end
