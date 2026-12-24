@@ -149,4 +149,8 @@ check "the tank's threat is the class file's: no Sunder of party.lua's own" "$he
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
 check "rest by the inn when it is 100-600 yd off" "$here/rest_inn.lua"
+# Any check file nobody listed above still runs, so a new one cannot be forgotten.
+for f in "$here"/*.lua; do
+  grep -q "/$(basename "$f")\"" "$0" || check "$(basename "$f" .lua) (not listed in run.sh)" "$f"
+done
 exit $bad
