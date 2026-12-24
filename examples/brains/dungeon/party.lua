@@ -1384,6 +1384,13 @@ local function sap_wait_spot(obs, unit, foes)
   return nil
 end
 
+-- Holds against tries this run, for the hold and failure lines.
+local function sap_tally()
+  local r = type(memory.run) == "table" and memory.run or {}
+  local held, failed = tonumber(r.sap_held) or 0, tonumber(r.sap_failed) or 0
+  return string.format("%d of %d held this run", held, held + failed)
+end
+
 -- Why a Sap came to nothing, for the log: seen on the way in (and by whom),
 -- target already fighting, or the rogue not hidden.
 local function sap_spoiled(obs, foes)
@@ -1403,6 +1410,7 @@ local function sap_spoiled(obs, foes)
   say(obs, string.format("sap failed after %.1f s: %s; rogue %.0f yards from target", (obs.tick - s.tick) / 4, why,
                          rogue and unit and field.gap(rogue, unit) or -1))
   count("sap_failed")
+  say(obs, sap_tally())
   memory.sap_failed = { tick = obs.tick, rogue = rogue and rogue.guid }
 end
 
@@ -1512,7 +1520,12 @@ local function sap(obs, pack, others)
     s.done, s.held = true, true
     memory.sapped, memory.sleeper, memory.changed = s.guid, s.mark, true   -- the sheep's mark back in its slot
     count("sap_held")
-    say(obs, string.format("sap holds after %.1f s", waited / 4))
+    -- How far the rogue stood, and holds against tries this run (Thrall:
+    -- "so one success is not taken for the rate").
+    local rogue, unit = nil, find(obs.units, s.guid)
+    for _, m in ipairs(obs.units) do if m.is_player and not m.hostile and m.class == 4 then rogue = m end end
+    say(obs, string.format("sap holds after %.1f s, rogue %.0f yards from target; %s", waited / 4,
+                           rogue and unit and field.gap(rogue, unit) or -1, sap_tally()))
     return false
   end
   local unit = find(obs.units, s.guid)

@@ -125,11 +125,14 @@ local sapname = sapline and string.match(sapline, "sap: (.*)$")
 expect(marked and sapname and marked ~= sapname, "the sheep marked on one, the sap on another", table.concat(said, " | "))
 expect(holds and memory.sapped and memory.sleeper and memory.sapped ~= memory.sleeper,
        "the sap holds: the sapped kept apart, the sheep's mark back in its slot", tostring(memory.sapped) .. " / " .. tostring(memory.sleeper))
+expect(holds and string.find(holds, "rogue %-?[0-9]+ yards from target; 1 of 1 held this run"),
+       "the hold line: the rogue's distance, holds against tries this run", tostring(holds))
 -- 2. The sap spoiled (the target starts fighting): said, the pull goes on with the sheep alone.
 prepull(60, false, true)
 local mark2 = has("to sleep on the pull: ") and string.match(has("to sleep on the pull: "), "pull: (.-),")
 expect(has("sap failed") and at_fail and memory.sap and at_fail ~= memory.sap.guid and has("fight "),
        "a failed sap: said, and the sheep's mark back", table.concat(said, " | "))
+expect(has("0 of 1 held this run"), "a failure counted against the tries", table.concat(said, " | "))
 -- 3. Joel's party: no sap.
 prepull(60, true, false, true)
 expect(not has("sap: "), "Joel's party: no sap", table.concat(said, " | "))
