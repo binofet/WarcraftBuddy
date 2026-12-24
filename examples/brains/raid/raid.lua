@@ -2696,7 +2696,18 @@ local function lead_inside(obs, foes)
     local hidden = not u and stop.before and memory.pulling == memory.pulled_boss and obs.tick >= (memory.pull_seen or 0) and obs.tick - (memory.pull_seen or 0) < 160
     if hidden and not memory.staging then return go(obs, stop) end
     if not hidden and (not u or u.dead) or obs.tick - memory.since > (at and at.rooted and 400 or 120) then
-      if u then memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240 end
+      if u then
+        memory.skip = memory.skip or {} memory.skip[u.guid] = obs.tick + 240
+        -- Not fetched in half a minute and no boss: those beside it stand just as
+        -- far out of reach (five bats in the air, each tried in turn, 24 Dec 09:03).
+        if not at and not u.dead and #foes == 0 then
+          local n = 0
+          for _, v in ipairs(obs.units) do
+            if v.hostile and not v.dead and not is_boss(v.entry) and v.x and u.x and (v.x - u.x) ^ 2 + (v.y - u.y) ^ 2 < 15 ^ 2 then memory.skip[v.guid], n = obs.tick + 2400, n + 1 end
+          end
+          say(obs, string.format("%s cannot be fetched: %d left alone", u.name or "it", n))
+        end
+      end
       memory.anchor, memory.behind = nil, nil
       return set_phase(obs, "ready")
     end
@@ -3272,8 +3283,31 @@ local function hours(obs, foes)
   memory.hours = t
 end
 
+-- The fight is over and the ground still burns: hurt twice within four seconds
+-- with nobody at us, off that spot, ten yards, each time another way. One died
+-- so with the boss already dead (Jeklik, 24 Dec 09:01).
+local function embers(obs, foes)
+  local e = memory.embers
+  if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick then memory.embers = nil return false end
+  e = e or { hp = obs.health, turn = place_in(data.members, me) }
+  if obs.health < e.hp - obs.max_health * 0.05 then
+    if not e.to and e.hurt and obs.tick - e.hurt <= 16 then
+      e.turn = e.turn + 1
+      e.to, e.by = { x = obs.x + 10 * math.cos(e.turn * 2.4), y = obs.y + 10 * math.sin(e.turn * 2.4), z = obs.z }, obs.tick + 16
+      say(obs, "the ground burns here: off it")
+    end
+    e.hurt = obs.tick
+  end
+  e.hp, e.tick, memory.embers = obs.health, obs.tick, e
+  if not e.to then return false end
+  if near(obs, e.to, 2) or obs.tick > e.by then e.to = nil stand(obs) return false end
+  go(obs, e.to)
+  return true
+end
+
 local function follow(obs, foes)
   hours(obs, foes)
+  if embers(obs, foes) then return end
   local o = memory.orders
   if o and (obs.time - o.time > FRESH or obs.time < o.time) then o = nil end
   -- In a group without our leader (a five from before): leave it, so the invitation can land.

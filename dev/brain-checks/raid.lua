@@ -2969,4 +2969,47 @@ for _, kind in ipairs({ "up", "blind", "level" }) do
     end
   end
 end
+
+-- The ground burns on after the fight: off it. One blow, or one who is well, is no reason.
+do
+  local function scene(blows)
+    follower("Malmir", 5, { "Flash Heal" })
+    local hp, moved = 3400, false
+    for tick = 1, 40 do
+      memory.now = tick / 4 order("ready", "none")
+      if blows[tick] then hp = hp - 700 end
+      did = {}
+      decide(look(tick, 5, { health = hp, max_health = 3400 }))
+      moved = moved or done("move") ~= nil
+    end
+    return moved
+  end
+  expect(scene({ [20] = true, [24] = true }), "burnt twice after the fight: off that spot")
+  expect(not scene({ [20] = true }), "one blow moves nobody")
+  expect(not scene({}), "and none")
+end
+
+-- Not fetched in half a minute: those beside it are left alone too, others are not.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.phase, memory.since, memory.pulling = true, { n = 1, at = 0 }, "pull", 1, "f130000000000001"
+  memory.anchor, memory.behind = { x = 1000, y = -900, z = -180 }, { x = 990, y = -900, z = -180 }
+  local pulled = {}
+  for tick = 100, 220 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local a, b, c = foe(1, nil, 5000, 11661), foe(2, nil, 5000, 11661), foe(3, nil, 5000, 11661)
+    a.guid, b.guid, c.guid = "f130000000000001", "f130000000000002", "f130000000000003"
+    a.x, a.distance, b.x, b.distance = 1041, 41, 1043, 43
+    c.x, c.distance = 958, 42
+    decide(look(tick, 1, { units = { a, b, c } }))
+    if memory.pulling then pulled[memory.pulling] = true end
+  end
+  expect(memory.skip and (memory.skip["f130000000000002"] or 0) > 2000 and not (memory.skip["f130000000000003"] and memory.skip["f130000000000003"] > 2000), "its neighbour is left alone, the one across is not", tostring(memory.skip and memory.skip["f130000000000002"]))
+  expect(pulled["f130000000000003"] and not pulled["f130000000000002"], "and the next pull is the one across")
+end
 if bad > 0 then error("failed: " .. bad) end
