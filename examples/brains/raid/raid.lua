@@ -533,6 +533,8 @@ local function go_up(obs, u, s, second_side)
   return true
 end
 
+-- The post of a tank that does not have him: the second, the third and so on by turns.
+local function flank_of(stop) return stop.flank2 and place_in(data.tanks, me) % 2 == 1 and stop.flank2 or stop.flank end
 local function hold(obs, foes, holds, tanks)
   if hold_aside(obs, foes, holds) then return true end
   local mine
@@ -561,7 +563,7 @@ local function hold(obs, foes, holds, tanks)
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
       if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
-        if stop.flank and near(obs, stop.flank, 12) then spot = stop.flank end      -- well placed already: he looks away from the raid
+        if stop.flank and me ~= data.tanks[1] and near(obs, flank_of(stop), 8) then spot = flank_of(stop) end      -- well placed already: he looks away from the raid
         if not near(obs, spot, stop.from and 6 or 12) then memory.back = true end
         if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
@@ -577,9 +579,9 @@ local function hold(obs, foes, holds, tanks)
     if stop.from then spare = true end                     -- no taunt holds him
     if stop.flank then
       -- The tank he looks at burns and stands there: the others are not beside it when it ends.
-      local flank, one = stop.flank, find(allies.list(obs, 60), boss.target)
-      if one and one.x and (one.x - flank.x) ^ 2 + (one.y - flank.y) ^ 2 < 12 ^ 2 then
-        for _, a in ipairs(wb.auras(one.guid) or {}) do if data.bomb[a.spell] then flank = stop.stand end end
+      local flank, one = flank_of(stop), find(allies.list(obs, 60), boss.target)
+      if one and one.x and (one.x - flank.x) ^ 2 + (one.y - flank.y) ^ 2 < 12.5 ^ 2 then
+        for _, a in ipairs(wb.auras(one.guid) or {}) do if data.bomb[a.spell] then flank = flank == stop.flank and stop.flank2 or stop.flank end end
       end
       if near(obs, flank, 3) then
         if memory.to_flank then memory.to_flank = nil stand(obs) end
@@ -1373,8 +1375,8 @@ local function fight(obs, foes, orders)
     local p = post(obs, orders)
     -- Met and held: over to the far flank already, hands still off him.
     local a = orders.anchor
-    if stop.flank and orders.phase == "fight" and (lone.x - a.x) ^ 2 + (lone.y - a.y) ^ 2 < 12 ^ 2 and tanks[lone.target] then p = stop.flank end
-    if not near(obs, p, p == stop.flank and 3 or 7) then go(obs, p) else stand(obs) end
+    if stop.flank and orders.phase == "fight" and (lone.x - a.x) ^ 2 + (lone.y - a.y) ^ 2 < 12 ^ 2 and tanks[lone.target] then p = flank_of(stop) end
+    if not near(obs, p, stop.flank and p == flank_of(stop) and 3 or 7) then go(obs, p) else stand(obs) end
     return true
   end
   if role == "tank" then return hold(obs, foes, orders.holds, tanks) end
