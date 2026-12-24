@@ -70,6 +70,12 @@ local function place_in(list, name)
   return 0
 end
 local HEALER = place_in(data.healers, me)
+-- Where the raid gathers inside: the way in, or a second place nearer to this one.
+local function arrival(obs)
+  local a, b = here.arrive, here.arrive_too
+  if b and obs.x and obs.map == here.map and (obs.x - b.x) ^ 2 + (obs.y - b.y) ^ 2 + (obs.z - b.z) ^ 2 < (obs.x - a.x) ^ 2 + (obs.y - a.y) ^ 2 + (obs.z - a.z) ^ 2 then return b end
+  return a
+end
 -- `held` is the class code's (a cast kept back); ours went by that name until 18:51, and broke it.
 if memory.held == true then memory.on_hold, memory.held = true, nil end
 local buffs = include("raid/buffs")
@@ -218,7 +224,7 @@ local function broadcast(obs)
   local held = {}
   for guid, name in pairs(memory.holds or {}) do held[#held + 1] = name .. "=" .. guid end
   local g = guest()
-  local at = memory.phase == "door" and here.arrive or obs
+  local at = memory.phase == "door" and arrival(obs) or obs
   local text = string.format("rs %s %d %.1f %.1f %.1f %s %.1f %.1f %.1f %.1f %.1f %.1f %s %s %s %d", memory.phase or "gather", obs.map, at.x, at.y, at.z,
     memory.target or "none", a.x, a.y, a.z, b.x, b.y, b.z, obs.guid, #held > 0 and table.concat(held, ",") or "none", g and g.guid or "none", (obs.dead or obs.ghost) and 1 or 0)
   for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, text) end end
@@ -1747,14 +1753,14 @@ end
 -- To the way in. From far off only after two minutes: alone it is a way
 -- through what has come back, and somebody may fetch us.
 local function homeward(obs)
-  local far = field.gap(obs, here.arrive)
+  local far = field.gap(obs, arrival(obs))
   if far < 14 then memory.stranded = nil return false end
   if obs.in_combat then memory.stranded = nil return false end   -- what fights us would come along (Magmadar, 11:58)
   if far > 80 then
     memory.stranded = memory.stranded and obs.tick >= memory.stranded and memory.stranded or obs.tick
     if obs.tick - memory.stranded < 480 then return false end
   end
-  go(obs, combat.spot(obs, here.arrive, 10))
+  go(obs, combat.spot(obs, arrival(obs), 10))
   return true
 end
 
@@ -1922,7 +1928,7 @@ local function lead_inside(obs, foes)
   tally(obs)
   -- Before a try begins all gather at the way in, not at the leader: raised
   -- beside the boss, it drew seventeen through the imps one by one (11:52).
-  local home = field.gap(obs, here.arrive) < 60 and math.abs((obs.z or here.arrive.z) - here.arrive.z) < 20
+  local home = field.gap(obs, arrival(obs)) < 60 and math.abs((obs.z or arrival(obs).z) - arrival(obs).z) < 20
   if #foes > 0 and not memory.begun and not home then
     set_phase(obs, "door")
     -- Awake but not at us: let him be, he goes home.
@@ -1939,7 +1945,7 @@ local function lead_inside(obs, foes)
   -- Everyone in first: they come through the door a few at a time.
   local inside = 1
   for _, h in ipairs(present(obs, obs.map)) do
-    if not h.dead and not h.ghost and (memory.begun or (h.x - here.arrive.x) ^ 2 + (h.y - here.arrive.y) ^ 2 < 80 ^ 2 and math.abs((h.z or here.arrive.z) - here.arrive.z) < 25) then inside = inside + 1 end
+    if not h.dead and not h.ghost and (memory.begun or (h.x - arrival(obs).x) ^ 2 + (h.y - arrival(obs).y) ^ 2 < 80 ^ 2 and math.abs((h.z or arrival(obs).z) - arrival(obs).z) < 25) then inside = inside + 1 end
   end
   if not memory.begun then
     -- All of us, or enough of us and nobody new for fifteen seconds.

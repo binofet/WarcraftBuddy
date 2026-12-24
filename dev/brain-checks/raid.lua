@@ -1274,6 +1274,17 @@ do
   below(40, 409)
   expect(memory.fighting, "one that came down is fought")
   rawset(wb, "approach", approach)
+  -- Set down at the top of the ramp, they gather there and not at the way in.
+  follower("Vendan", 1, {})
+  memory.instance = "bwl"
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("maldan", "rs door 469 -7578 -920 429 none -7578 -920 429 -7578 -920 429 m1 none")
+    decide(look(tick, 1, { map = 469, x = -7550, y = -900, z = 428 }))
+  end
+  local m = done("move")
+  expect(m and math.abs(m[1] + 7578) < 12 and math.abs(m[2] + 920) < 12, "set down on the ramp, they gather there", m and m[1])
 end
 
 -- A device in the hall: the rogue goes to it and switches it off, though whelps are about.

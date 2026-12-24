@@ -164,7 +164,9 @@ M.instances = {
     -- comes in (-7673 -1107) is also the way out: nobody gathers there (15:42).
     out = { x = -7673.0, y = -1107.0 },
     outside = { map = -1, door = { x = 0, y = 0, z = 0 }, meet = { x = 0, y = 0, z = 0 } },
-    arrive = { x = -7640.0, y = -1080.0, z = 408.7 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
+    arrive = { x = -7640.0, y = -1080.0, z = 408.7 },
+    -- Set down here instead once the way up is clear: each gathers at the nearer of the two.
+    arrive_too = { x = -7578.0, y = -920.0, z = 428.6 }, exit = { x = -7672.6, y = -1107.2, z = 396.6 },
     stops = {
       -- Grethok and two guards at the orb first; then the eggs (raid/orb.lua)
       -- while mages, warriors and dragonkin come in from eight places; then he.
