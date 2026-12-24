@@ -2583,11 +2583,13 @@ do
   for tick = 1, 24 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
   expect(done("leave"), "a group with the other raid's people in it is left")
   did = {}
-  for tick = 25, 64 do memory.now = tick / 4 decide(look(tick, 5, { map = 509, x = -8446, y = 1522, z = 31.9 })) end
-  expect(not done("leave"), "but not inside, where it would put us out")
+  for tick = 25, 64 do memory.now = tick / 4 decide(look(tick, 5, { map = 469, x = -7540, y = -953, z = 428.2 })) end
+  expect(not done("leave"), "but not in another raid's place, where it would put us out")
+  for tick = 65, 88 do memory.now = tick / 4 decide(look(tick, 5, { map = 509, x = -8446, y = 1522, z = 31.9 })) end
+  expect(done("leave"), "in our own place it is")
   members = { { guid = "m2", name = "Tibdan" }, { guid = "m3", name = "Hoxmir" } }
   did = {}
-  for tick = 65, 104 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
+  for tick = 89, 128 do memory.now = tick / 4 decide(look(tick, 5, { map = 1, x = -8393, y = 1490, z = 31.8 })) end
   expect(not done("leave"), "our own group is kept")
   local ok = pcall(on_input, "raid first")
   expect(not ok and data.leader == "tibdan" and memory.raid == "second", "nobody is put in a raid that does not have it", data.leader)
@@ -2599,6 +2601,23 @@ do
   expect(include("data").leader == "tibdan", "and after a load it is in the same one")
   on_input("raid forty")
   expect(include("data").leader == "maldan" and #include("data").members == 40, "and back again")
+end
+-- The leader by the door, in the old raid still: it leaves, and does not go in or invite.
+start("Maldan", 1)
+do
+  on_input("raid first")
+  data = include("data")
+  members = {}
+  for i, n in ipairs({ "vendan", "malmir", "tibdan" }) do members[i] = { guid = "m" .. i, name = n } end
+  for i = 6, 20 do members[#members + 1] = { guid = "n" .. i, name = data.members[i] } end
+  local z = data.instances.zg.outside.meet
+  did = {}
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    for _, n in ipairs(data.members) do if n ~= "maldan" then on_message(n, string.format("rh 0 %.0f %.0f %.0f 100 100 0 0 g%s 90", z.x, z.y, z.z, n)) end end
+    decide(look(tick, 1, { map = 0, x = z.x, y = z.y, z = z.z }))
+  end
+  expect(done("leave") and not done("invite") and not done("move") and memory.phase ~= "enter", "by the door the leader first leaves the old raid", memory.phase)
 end
 start("Hoxdan", 1)
 do
