@@ -3,12 +3,13 @@
 that teach a spell, with the quest that begins each chain and who starts it.
 
     dev/class_chains.py <quest_facts.tsv> <dir with creature_queststarter.sql,
-                        gameobject_queststarter.sql> <quest_races.tsv> [out .lua]
+                        gameobject_queststarter.sql> <quest_races.tsv> <quest_prereqs.tsv> [out .lua]
 
 quest_facts.tsv is tab-separated, no header: id, level, min_level, sort, next,
 reward_spell, reward_cast, title (the server's own quest answers).
 quest_races.tsv: id, race mask (bit 1 << (race - 1); 0 any race), title, from
-AzerothCore's quest_template. Only quest ids, levels, spell ids, race masks and
+AzerothCore's quest_template. quest_prereqs.tsv ("#" header): id, PrevQuestID,
+NextQuestID, ExclusiveGroup, ... from the same table. Only quest ids, levels, spell ids, race masks and
 starter entries go into the output.
 """
 import os, re, sys
@@ -30,7 +31,13 @@ def main():
     for line in open(sys.argv[3]):
         f = line.rstrip('\n').split('\t')
         if len(f) >= 2 and f[0].isdigit(): races[int(f[0])] = int(f[1])
-    out_path = sys.argv[4] if len(sys.argv) > 4 else 'examples/brains/world/class_chains.lua'
+    prev, group = {}, {}
+    for line in open(sys.argv[4]):
+        if line.startswith('#'): continue
+        f = line.rstrip('\n').split('\t')
+        if len(f) >= 4 and f[0].isdigit():
+            prev[int(f[0])], group[int(f[0])] = int(f[1]), int(f[3])
+    out_path = sys.argv[5] if len(sys.argv) > 5 else 'examples/brains/world/class_chains.lua'
     facts = {}
     for line in open(facts_path, encoding='utf8', errors='replace'):
         f = line.rstrip('\n').split('\t')
@@ -44,6 +51,17 @@ def main():
     for qid, f in facts.items():
         if f['next'] and facts.get(f['next'], {}).get('sort') == f['sort']:
             before.setdefault(f['next'], []).append(qid)
+    # A previous quest that must be done (PrevQuestID > 0) also comes before.
+    for qid, p in prev.items():
+        if p > 0 and qid in facts and p in facts and p not in before.get(qid, []):
+            before.setdefault(qid, []).append(p)
+    # A breadcrumb: in an exclusive group (one of them only), pointing at a
+    # quest that has a giver of its own. Not a head: the quest it points at is
+    # ("The Hunter's Path" 6074-6076 at three givers, then 6064 "Taming the
+    # Beast": one done, the others are never offered).
+    def breadcrumb(q):
+        nxt = facts.get(q, {}).get('next')
+        return group.get(q, 0) > 0 and bool(nxt) and bool(start.get(nxt))
     chains = {}
     for qid, f in sorted(facts.items()):
         cls = CLASSES.get(f['sort'])
@@ -57,8 +75,9 @@ def main():
             seen.add(q)
             prev = before.get(q, [])
             if prev: todo.extend(prev)
-            else: heads.append(q)
-        for h in sorted(heads):
+            elif not breadcrumb(q): heads.append(q)
+            else: heads.append(facts[q]['next'])
+        for h in sorted(set(heads)):
             if not start.get(h): continue
             # The strictest race mask along the chain, head to end.
             mask, q, steps = 0, h, 0
