@@ -36,7 +36,7 @@ expect(not ruins.run(o, {}, him(30), { ruins = "trap" }, how("tank", true)), "hi
 expect(not ruins.run(look(2, 0), {}, him(30), { ruins = "trap" }, how("damage")), "no trap, no step")
 
 spells = { ["Drain Mana"] = 1, ["Mana Burn"] = 2 }
-expect(ruins.run(look(3, 0, { class = 9 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("damage")) and pressed == "Drain Mana boss", "a warlock drains him", pressed)
+expect(not ruins.run(look(3, 0, { class = 9 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not pressed, "a warlock does not drain him: he is immune", pressed)
 expect(not ruins.run(look(4, 0, { class = 9 }), {}, him(20, { distance = 20, power = 20, max_power = 1000 }), { ruins = "mana" }, how("damage")), "not when he has none")
 mates = { { guid = "tank", x = 20, y = 0, health = 500, max_health = 1000 } }
 expect(not ruins.run(look(5, 0, { class = 5 }), {}, him(20, { distance = 20, power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")), "a priest heals first", pressed)

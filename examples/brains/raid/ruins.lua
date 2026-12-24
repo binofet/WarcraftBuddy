@@ -38,7 +38,7 @@ function M.trap(obs, boss, how)
 end
 
 -- ------------------------------------------------------------------ the mana
-local DRAIN = { [5] = "Mana Burn", [9] = "Drain Mana" }
+local DRAIN = { [5] = "Mana Burn" }      -- not Drain Mana: he is immune, every cast missed (24 Dec 15:16)
 function M.mana(obs, boss, how)
   local spell = DRAIN[obs.class]
   if not spell or (boss.max_power or 0) <= 0 or boss.power < boss.max_power * 0.1 or not camp.known(spell) then return false end
