@@ -416,14 +416,24 @@ local function wear(obs)
   -- Refused with 39, "can't do that right now" (mid-cast): again in five
   -- seconds, not after the usual five minutes.
   for _, e in ipairs(obs.errands or {}) do
-    if e.kind == "equip" and e.stage == "failed" and e.code == 39 and e.id > (m.retried or 0) then
+    if e.kind == "equip" and e.stage == "failed" and e.id > (m.retried or 0) then
       m.retried = e.id
-      if m.tried[e.guid] then m.tried[e.guid] = obs.tick - 1180 end
+      if e.code == 39 then
+        if m.tried[e.guid] then m.tried[e.guid] = obs.tick - 1180 end
+      else
+        -- Any other refusal is the piece itself (a rank, a skill, a level we
+        -- lack): not again for an hour. (24 Dec, 14:00-15:00: a Sergeant's
+        -- Cloak was put on every five minutes by 11 characters, 64 times.)
+        m.refused = m.refused or {}
+        m.refused[e.guid] = obs.tick
+        wb.log("wearing refused by the server (" .. tostring(e.code) .. "): not again for an hour")
+      end
     end
   end
   for _, item in ipairs(obs.items) do
-    local at = m.tried[item.guid]
-    if carried(item) and not class.broken(item) and not (at and obs.tick >= at and obs.tick - at < 1200) then
+    local at, no = m.tried[item.guid], m.refused and m.refused[item.guid]
+    if no and (obs.tick < no or obs.tick - no >= 14400) then m.refused[item.guid], no = nil, nil end
+    if carried(item) and not class.broken(item) and not no and not (at and obs.tick >= at and obs.tick - at < 1200) then
       local f = wb.item(item.entry)
       local slot
       if f and f.class == 1 and f.subclass == 0 and bag_room(obs) > 0 then slot = -1
