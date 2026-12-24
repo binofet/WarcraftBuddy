@@ -588,6 +588,11 @@ local function both_trades()
   return h and a
 end
 
+-- An alchemist's half hour (see below), or `ahead` seconds before it.
+local function brewing_time(obs, ahead)
+  return obs.time and math.floor((obs.time + (ahead or 0)) / 1800) % 2 == 0
+end
+
 local function steps(obs)
   if memory.resting then return "resting" end
   -- What an alchemist does not sell, in the off half hour too, looked at every five seconds.
@@ -677,14 +682,17 @@ local function steps(obs)
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
   if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return "watch" end
-  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return "days" end
+  -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
+  -- them lost most of one to matches (24 Dec). A match under way is played out.
+  local brews = memory.artisan and memory.artisan.on and (brewing_time(obs) or brewing_time(obs, 300)) and both_trades()
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews) then return "days" end
   -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
   -- out of town too. Only once both trades are learnt (trades.lua) and the
   -- character is switched on ("artisan on"); never in a fight; only when fit
   -- (errands for torn gear or full bags go to life); and every other half hour,
   -- so life still has quests, lessons and repairs. Eating and drinking first:
   -- artisan.step does not rest us.
-  if not obs.in_combat and fit(obs) and obs.time and math.floor(obs.time / 1800) % 2 == 0 and both_trades() then
+  if not obs.in_combat and fit(obs) and brewing_time(obs) and both_trades() then
     if combat.upkeep(obs) then return "upkeep" end
     if artisan.step(obs, {}) then return "artisan" end
   end

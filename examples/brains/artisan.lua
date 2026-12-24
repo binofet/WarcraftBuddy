@@ -383,6 +383,22 @@ end
 function M.hand(obs) return supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return supply.heard(peer, text) end
 
+-- A resident has no party whose potions it might carry: those it can brew itself, and that are two ranks or more
+-- below what it drinks at its level, are its own to sell, whenever they were brewed (Gildan held 34, 24 Dec).
+local function own_up(obs, s)
+  local held = work.counts(obs)
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    local g = r.makes and supply.GOODS[r.makes]
+    if g then
+      local better = 0
+      for _, o in pairs(supply.GOODS) do if o[1] == g[1] and o[2] > g[2] and o[2] <= obs.level then better = better + 1 end end
+      if better >= 2 and (held[r.makes] or 0) > (s.made[r.makes] or 0) and not s.brew then
+        s.made[r.makes], s.dirty = held[r.makes], true
+      end
+    end
+  end
+end
+
 -- What a trader is not to have while we are switched on, for errands.lua (memory.artisan.keep): herbs, and what
 -- goes into the potions we know. Two sold their herbs and vials between two spells of work (24 Dec).
 function M.keeps(obs)
@@ -400,6 +416,7 @@ function M.keeps(obs)
     if f and f.class == 7 and f.subclass == 9 then keeps[i.entry] = true end
   end
   s.keep = keeps
+  own_up(obs, s)
 end
 
 function M.input(text)
