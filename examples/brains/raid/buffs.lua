@@ -5,6 +5,7 @@
 --   buffs.run(obs)            out of a fight: true when it pressed or drank
 --   buffs.lacking(obs)        the part of those in view who lack a buff that is to be had, 0 .. 1
 --   buffs.fight(obs, holder)  at a boss: true when it drank
+--   buffs.low(obs)            what this one's group buff uses up, when few are left: name, count
 local camp = include("dungeon/camp")
 local allies = include("raid/allies")
 local M = {}
@@ -19,6 +20,14 @@ local BLOWS = { [1] = true, [3] = true, [4] = true }      -- warriors, hunters, 
 local FLASKS = { { 13510, "Flask of the Titans" }, { 13511, "Distilled Wisdom" } }
 local FIRE, HEALTH, MANA, STONE = { 13457, "Fire Protection" }, 13446, 13444, { 13455, "Greater Stoneshield" }
 M.paladins = {}      -- by name, in order: Kings on all; Might; Wisdom
+
+-- What the group buff of a class uses up. A blessing refused for want of it
+-- went unseen for seven tries at a boss.
+local USES = {
+  [2] = { 21177, "Symbol of Kings" }, [5] = { 17029, "Sacred Candle" },
+  [8] = { 17020, "Arcane Powder" }, [11] = { 17026, "Wild Thornroot" },
+}
+local FEW = 10
 
 local function class_of(m) return m.class or 0 end
 local function has(guid, ...)
@@ -68,6 +77,24 @@ local function complain(obs)
   end
 end
 
+function M.low(obs)
+  local use = USES[obs.class]
+  if not use then return nil end
+  local n = 0
+  for _, item in ipairs(camp.holdings(obs)) do if item.entry == use[1] then n = n + (item.count or 1) end end
+  if n < FEW then return use[2], n end
+end
+
+-- Said once a minute for as long as it lasts.
+local function warn(obs)
+  local at = memory.reagents_told
+  if at and obs.tick >= at and obs.tick - at < 240 then return end
+  local name, n = M.low(obs)
+  if not name then return end
+  memory.reagents_told = obs.tick
+  wb.log(string.format("REAGENTS restock: %s %d", name, n))
+end
+
 local function drink(obs, entry, wait)
   memory.drunk = memory.drunk or {}
   local at = memory.drunk[entry]
@@ -87,6 +114,7 @@ end
 function M.run(obs, fire)
   if obs.in_combat or obs.casting_spell or obs.dead or obs.ghost then return false end
   complain(obs)
+  warn(obs)
   local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
   if not flask then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
   if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
