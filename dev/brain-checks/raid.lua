@@ -3190,9 +3190,9 @@ do
   left, n = blood.due(4 * 100 + 100, 100, b)
   expect(left == 80 and n == 2, "and after it the second is next", left)
   local him, son = foe(1, "m1", 700000, 14834), foe(2, "m2", 15260, 11357)
-  expect(#blood.order({ him, son }, b, 40) == 1 and blood.order({ him, son }, b, 40)[1] == him, "forty seconds before, the son is left")
+  expect(#blood.order({ him, son }, b, 60) == 1 and blood.order({ him, son }, b, 60)[1] == him, "sixty seconds before, the son is left")
   expect(blood.order({ him, son }, b, 15)[1] == son, "fifteen before, it goes first")
-  expect(blood.order({ son }, b, 40)[1] == son, "alone it is fought")
+  expect(blood.order({ son }, b, 60)[1] == son, "alone it is fought")
   him.x, him.y, him.z = 1000, -900, -180
   local went, how = nil, nil
   how = { me = "malbel", go = function(p) went = p end, stand = function() end, say = function() end, alive = function() return true end }
@@ -3202,18 +3202,31 @@ do
     for k, v in pairs(more or {}) do o[k] = v end
     return blood.run(o, foes, him, b, 100, how)
   end
+  local posts = b.posts
+  b.posts = { { x = 1080, y = -900, z = -180 } }
   local turn = b.fetchers[2] == "malbel" and 0 or 90      -- the first is the second one's
-  expect(not at(turn + 20, 1000, -900, { him }), "seventy before nobody goes")
+  expect(not at(turn + 5, 1000, -900, { him }), "eighty-five before nobody goes")
   expect(at(turn + 50, 1000, -900, { him }) and went and went.x == b.posts[1].x, "forty before, one goes for it", went and went.x)
   local kept = memory.fetch
   how.me = "paxsyn"
   expect(not at(turn + 51, 1000, -900, { him }), "the other stays")
   how.me, memory.fetch = "malbel", kept
-  son.distance, son.target = 25, nil
+  son.distance, son.target, son.x = 25, nil, 1092
   local all = { him, son }
   local o = look(100 + (turn + 55) * 4, 3, { x = 1070, y = -900, z = -180, units = all })
   did = {}
   expect(blood.run(o, { him }, him, b, 100, how) and #did > 0 and did[#did].what ~= "move", "one in reach is shot at", #did)
+  -- Not one on the floor below, nor one with others beside it.
+  local z = son.z
+  son.z, did = -200, {}
+  went = nil
+  expect(blood.run(o, { him }, him, b, 100, how) and #did == 0 and went and went.x == 1080, "one on the floor below is left: on to the place", went and went.x)
+  son.z, went = z, nil
+  local beside = foe(3, nil, 40000, 11359)
+  beside.x, beside.y, beside.z = son.x + 4, son.y, son.z
+  o.units = { him, son, beside }
+  expect(blood.run(o, { him }, him, b, 100, how) and #did == 0, "nor one with company", #did)
+  o.units = all
   son.target = "0000000000000001"
   expect(at(turn + 58, 1070, -900, all) and went == him, "and led back to him")
   son.target, son.dead = "m2", false
@@ -3226,6 +3239,7 @@ do
   expect(not blood.run(o, { him }, him, b, 100, how), "with the poison on us we fight on")
   auras["0000000000000001"], how.holds = nil, true
   expect(not blood.run(o, { him }, him, b, 100, how), "his tank stays with him")
+  b.posts = posts
 end
 
 -- A place near by with a long way to it is on another floor: to the leader instead, or nowhere.
@@ -3294,7 +3308,11 @@ do
   down = {}
   last, all = scene(301, 330, 190)
   expect(memory.phase == "walk" and last and last[1] < stop.x + 100, "up again: on to him", tostring(memory.phase) .. " " .. tostring(last and last[1]))
-  scene(331, 420, 40)
-  expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "who is then pulled", table.concat(said, "|"))
+  -- He has a last round before him: along the edge, and only then he.
+  last = scene(331, 520, 40)
+  expect(last and math.abs(last[1] - stop.sweep.x) < 1 and not string.find(table.concat(said, "|"), "pulling", 1, true), "first the round to where the pack comes from", last and last[1])
+  memory.cleared = stop.boss
+  scene(521, 600, 40)
+  expect(string.find(table.concat(said, "|"), "pulling foe9", 1, true), "then he is pulled", table.concat(said, "|"))
 end
 if bad > 0 then error("failed: " .. bad) end
