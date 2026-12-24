@@ -156,6 +156,16 @@ expect(took == "life", "a battleground map is not an instance", tostring(took))
 took = decide(obs(32, 369))
 expect(took == "life", "nor is the Deeprun Tram", tostring(took))
 
+-- With wb.map_kind (builds from 24 Dec 16:04) the kind decides; unknown maps fall back to the list.
+-- (Put where the harness's own functions are, as on a build that has it at load.)
+wb.map_kind = function(map) return ({ [409] = "raid", [36] = "dungeon", [723] = "world", [489] = "battleground", [559] = "arena" })[map] end
+raider_base.wb.map_kind = wb.map_kind
+local kinds = {}
+for _, m in ipairs({ 409, 36, 723, 489, 559, 999, 0 }) do kinds[#kinds + 1] = decide(obs(33, m)) end
+expect(table.concat(kinds, " ") == "raid raid life life life raid life",
+       "by wb.map_kind: raid and dungeon are inside; world, battleground and arena are not; unknown by the list", table.concat(kinds, " "))
+wb.map_kind, raider_base.wb.map_kind = nil, nil
+
 -- Two minutes at most.
 on_input("raid mc")
 for t = 40, 40 + 479 do took = decide(obs(t, 0, { in_combat = true })) end

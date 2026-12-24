@@ -17,8 +17,8 @@
 -- has the tick, outside both halves.
 --
 -- Who has the tick: the raid half while a raid is called (its memory.raid) or
--- inside (any map that is no continent, battleground or the Deeprun Tram: a
--- stopgap until obs says what kind of map it is), dead or a ghost too. Else
+-- inside (a dungeon or raid by wb.map_kind; on a build without it, any map that
+-- is no continent, battleground or the Deeprun Tram), dead or a ghost too. Else
 -- life. Life gives the tick up at a safe point (out of combat), or after two
 -- minutes all the same; while the raid has the tick, life simply is not run.
 -- Battlegrounds are off for raiders ("wind down", once).
@@ -204,7 +204,11 @@ function decide(obs)
   look_at_raid()
   for k in pairs(carried) do carried[k] = nil end
   for _, item in ipairs(obs.items or {}) do if item.guid then carried[item.guid] = item.entry end end
-  local inside = not OPEN[obs.map]
+  -- Inside: a dungeon or a raid by wb.map_kind (builds from 24 Dec 16:04); where the
+  -- build has none, or does not know the map, any map not on the open list.
+  local kind = wb.map_kind and wb.map_kind(obs.map)
+  local inside = kind == "dungeon" or kind == "raid"
+  if kind == nil then inside = not OPEN[obs.map] end
   r.inside = inside or nil
   local want = (r.called or inside) and "raid" or "life"
   if want == "raid" and r.owner ~= "raid" and not inside then
