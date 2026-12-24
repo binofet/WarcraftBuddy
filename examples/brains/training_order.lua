@@ -11,7 +11,8 @@
 --   order.skip(class_id, name, known) -> true when not worth buying now;
 --                                        known(name) says whether we know a spell
 --   order.merit(spell_id)            -> 0 hurts, 1 heals/guards/escapes, 2 the rest
---   order.key(class_id, s)           -> sort key for a trainer list entry {spell, name, cost}
+--   order.key(class_id, s[, escapes_first]) -> sort key for a trainer list entry {spell, name, cost};
+--                                        escapes_first for the residents
 --   order.floor(class_id, s, level)  -> copper to keep back when buying it
 --   order.ESCAPES                    -> names the class files flee with
 local M = {}
@@ -89,8 +90,14 @@ end
 -- One order for a trainer's list (both callers): a name on the class's list
 -- by its place; then merit 1 (escape, heal), then 2, then 0 (damage); ties the
 -- cheapest. Smaller sorts first.
-function M.key(cls, s)
+--
+-- `escapes_first` (the residents): the class's escapes before everything, in
+-- list order (Jaina, 23 Dec: a level-19 resident priest buys Psychic Scream
+-- before Heal, a level-22 druid Cat Form and Travel Form before its heals).
+-- A dungeon party leaves it off: its healer buys heal ranks first.
+function M.key(cls, s, escapes_first)
   local place = M.rank(cls, s.name)
+  if escapes_first and M.ESCAPES[s.name or ""] then return (place or 999) / 1000 end
   if place then return place end
   local m = M.merit(s.spell)
   return 1000 + (m == 1 and 0 or m == 2 and 1 or 2)

@@ -126,6 +126,13 @@ wb.spell = function(id) local m = MERIT[id] return m and { name = m.name, effect
 camp.train(o)
 expect(table.concat(learned, ",") == "586,1706,15407", "unlisted: the escape, then the rest, the damage last", table.concat(learned, ","))
 
+-- 6e. The residents' order (escapes first): Psychic Scream before Renew and Heal;
+--     the party's (no flag): Renew and Heal first.
+local order = include("training_order")
+local scream, renew = { spell = 8122, name = "Psychic Scream", cost = 900 }, { spell = 6075, name = "Renew", cost = 1200 }
+expect(order.key(5, scream, true) < order.key(5, renew, true) and order.key(5, renew) < order.key(5, scream),
+       "residents: escape first; the party healer: Renew first", order.key(5, scream, true) .. " " .. order.key(5, renew))
+
 -- 6c. Training before potions: a healer due to train is not short of potions.
 camp, o = priest(25, 20000, 18, LIST, nil)
 camp.potions = 3
