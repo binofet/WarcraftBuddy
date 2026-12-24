@@ -175,6 +175,22 @@ expect(kept.dungeon == nil and kept.own_bars == true, "a minute outside, alive: 
        tostring(kept.dungeon) .. " " .. tostring(kept.own_bars))
 
 
+-- 3d. Kept as out on a supply trip (dga Gnomeregan 09:00: out to mend at
+-- stop 4 of 4): a minute outside does not drop it, and a restart in town
+-- takes it up on the way back in, though we woke outside.
+fresh("Joel") kept = JOEL() kept.dungeon.out = true
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 300 do
+  local o = at_door(tick + 1900)
+  o.map, o.time = 0, tick / 4
+  decide(o)
+end
+expect(type(kept.dungeon) == "table" and kept.dungeon.stop == 10, "kept as out on a trip: a minute outside does not drop it", tostring(kept.dungeon))
+for tick = 301, 330 do decide(at_door(tick + 1900)) end
+expect(memory.stop == 10 and said_has("taken up") ~= nil, "woke outside, kept as out on a trip: taken up at stop 10 on the way in",
+       tostring(memory.stop) .. " " .. table.concat(said, " | "))
+
 -- 4. The warrior's ghost above Blackrock Mountain's portal, the way down ending
 -- where it stands (22:55): after three minutes no nearer, the spirit healer.
 fresh("Joel") kept = {}
