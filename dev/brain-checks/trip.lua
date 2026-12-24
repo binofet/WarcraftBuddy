@@ -41,7 +41,10 @@ expect(t and #t.quests == 2, "one trip for both quests ending at the hub", t and
 expect(has("hand-in trip begun to 3000 0 for quests"), "begun, logged")
 expect(went and went.x == 3000, "walking to it (nobody to call)", went and went.x)
 quest.round(obs(101, 10, 0, log), go)
-expect(has("hand-in trip to 3000 0: the way passes for level 19"), "the way judged and said")
+expect(not has("the way passes"), "not said before travel's judge has settled")
+memory.travel = { judged = true, x = 3000, y = 0 }
+quest.round(obs(102, 12, 0, log), go)
+expect(has("hand-in trip to 3000 0: the way passes for level 19"), "the way judged, then said")
 
 -- Kept through a death: after it, though work turns up near, still the trip.
 quest.fell(obs(200, 800, 0, log), 1)
@@ -59,21 +62,46 @@ memory.quest.goal = nil
 quest.round(obs(600, 700, 0, log), go)
 expect(not (went and went.x == 3000), "that hub not taken again within the hour", went and went.x)
 
--- Arrival logged; the trip ends there.
+-- Arrival logged; the trip waits there for the hand-in, then is done.
 quest = setup()
 where[1483] = { x = 3000, y = 0, done = true }
 quest.round(obs(100, 0, 0, { done(1483) }), go)
 state = "there"
 quest.round(obs(2000, 2995, 0, { done(1483) }), go)
-expect(memory.quest.trip == nil and has("hand-in trip arrived at 3000 0"), "arrived: logged, ended")
+expect(memory.quest.trip and has("hand-in trip arrived at 3000 0"), "arrived: logged, kept for the hand-in")
+quest.round(obs(2010, 2995, 0, {}), go)
+expect(memory.quest.trip == nil and has("hand-in trip: quest 1483 handed in") and has("hand-in trip done at 3000 0"), "handed in: said, done")
+-- Nobody there to take it: given up after half a minute.
+quest = setup()
+where[1483] = { x = 3000, y = 0, done = true }
+quest.round(obs(100, 0, 0, { done(1483) }), go)
+state = "there"
+quest.round(obs(2000, 2995, 0, { done(1483) }), go)
+quest.round(obs(2121, 2995, 0, { done(1483) }), go)
+expect(memory.quest.trip == nil and has("nobody took quests 1483, given up for an hour"), "nobody took it: given up, said")
+-- To the taker's own spawn, not the quest's map point.
+quest = setup()
+where[1483] = { x = 3000, y = 0, done = true }
+wb.quest_givers = function(id) return { { kind = "creature", entry = 7000, ender = true } } end
+wb.spawns = function(entry) if entry == 7000 then return { { map = 1, x = 3100, y = 50, z = 0 }, { map = 1, x = 9000, y = 0, z = 0 } } end return {} end
+went = nil
+quest.round(obs(100, 0, 0, { done(1483) }), go)
+expect(went and went.x == 3100 and memory.quest.trip.x == 3100, "to the taker's spawn near the point", went and went.x)
 
 -- The way not passed: given up for an hour, said.
 quest = setup()
 where[1483] = { x = 3000, y = 0, done = true }
 quest.round(obs(100, 0, 0, { done(1483) }), go)
 state = "stuck"
+memory.travel = { too_hot = { map = 1, x = 3000, y = 0, at = 103 } }
 quest.round(obs(104, 0, 0, { done(1483) }), go)
-expect(memory.quest.trip == nil and has("given up for an hour: the way is not passed"), "the way refused: given up, said")
+expect(memory.quest.trip == nil and has("given up for an hour: travel's judge refused the way"), "the way refused: given up, said")
+quest = setup()
+where[1483] = { x = 3000, y = 0, done = true }
+quest.round(obs(100, 0, 0, { done(1483) }), go)
+state = "stuck"
+quest.round(obs(104, 0, 0, { done(1483) }), go)
+expect(memory.quest.trip == nil and has("given up for an hour: no way on"), "stuck otherwise: no way on")
 
 -- Nearer than 1,500 yd: no trip.
 quest = setup()
