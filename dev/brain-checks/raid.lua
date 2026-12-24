@@ -1227,6 +1227,28 @@ do
   m = through(104, 0)
   expect(m and m[1] == b.x and memory.fighting, "the leader walks on through the whelps", m and m[1])
   expect(not through(160, 20), "but not away from half the raid")
+  -- At Broodlord: no whelp is fetched; he is, once all stand west of him, and is held at the wall.
+  memory.phase, memory.fighting, memory.anchor, memory.behind, memory.pulling, memory.staging = "ready", nil, nil, nil, nil, nil
+  include("raid/allies").list = list_of
+  local fetched = {}
+  local approach = wb.approach
+  rawset(wb, "approach", function(guid) fetched[guid] = true return true end)
+  local function at_him(from, n, x, y)
+    for tick = from, from + n do
+      memory.now = tick / 4
+      for i = 2, 40 do on_message(D.members[i], string.format("rh 469 %.0f %.0f 449 100 100 0 0 g%d 90", x, y, i)) end
+      local whelp, him = foe(4, nil, 2400, 14022), foe(9, nil, 400000, 12017)
+      whelp.guid, whelp.distance, whelp.x, whelp.y, whelp.z = "whelp", 10, -7600, -1055, 449
+      him.guid, him.distance, him.x, him.y, him.z = "broodlord", 34, b.x, b.y, b.z
+      decide(look(tick, 1, { map = 469, x = b.before.x, y = b.before.y, z = 449.3, units = { whelp, him } }))
+    end
+  end
+  at_him(210, 40, -7625, -1055)
+  expect(not fetched.whelp and not fetched.broodlord, "neither a whelp nor he is fetched while the raid is not in place")
+  expect(memory.anchor and memory.anchor.x == b.stand.x and memory.behind.x == b.wait.x, "his tank has the wall, the raid its place", memory.phase)
+  at_him(251, 40, b.wait.x, b.wait.y)
+  expect(fetched.broodlord and not fetched.whelp, "all in place: he is fetched", memory.phase)
+  rawset(wb, "approach", approach)
   -- The leader dead: the next tank leads on.
   follower("Vendan", 1, {})
   memory.instance = "bwl"

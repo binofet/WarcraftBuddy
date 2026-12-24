@@ -88,7 +88,7 @@ M.fire_potion = 13457
 
 -- A stop's marks: `clear`, so many yards short of him we stand and kill what
 -- walks by or stands about before going in, but what is within `own` yards of
--- him (40 unless told), which comes with him; `roams`, he walks about: taken
+-- him (40 unless told), which comes with him; `before`, where his tank waits for the others to be in place; `roams`, he walks about: taken
 -- where he comes by, and waited for at his place; `wide`, spells
 -- and healing from so far off, and no blow while he is at one who is no tank; `fire`, he burns the ground; `fears`; `still`, once alone he
 -- is fought as he stands, nobody goes round behind him.
@@ -214,7 +214,11 @@ M.instances = {
           -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.
-        device = 179784 },
+        device = 179784,
+        -- His tank has the wall at its back (he throws it off, and half his anger is gone with it), four yards
+        -- from where he stands: farther east are eight more. The raid west of him, off his cleave and his
+        -- Blast Wave; until all are there nobody goes to him.
+        before = { x = -7606.0, y = -1047.0, z = 449.3 }, stand = { x = -7577.0, y = -1028.0, z = 449.3 }, wait = { x = -7600.0, y = -1042.0, z = 449.3 } },
     },
   },
 }

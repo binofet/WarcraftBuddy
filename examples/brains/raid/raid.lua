@@ -571,7 +571,7 @@ local function hold(obs, foes, holds, tanks)
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
       if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
-        if not near(obs, spot, stop.from and 6 or 12) then memory.back = true end
+        if not near(obs, spot, (stop.from or stop.before) and 6 or 12) then memory.back = true end
         if memory.back and near(obs, spot, 4) then memory.back = nil stand(obs) end
         if memory.back then go(obs, spot) if boss.distance > 5 or obs.moving then return true end end
       end
@@ -2004,7 +2004,7 @@ local function lead_inside(obs, foes)
           if (h.x - s.wait.x) ^ 2 + (h.y - s.wait.y) ^ 2 < 14 ^ 2 then there = there + 1 end
         end
       end
-      local from = s.from or s.stand
+      local from = s.before or s.from or s.stand
       if not near(obs, from, 3) then go(obs, from) else stand(obs) end
       if near(obs, from, 3) and there >= all * 0.95 or obs.tick - memory.staging > 110 or obs.tick < memory.staging then
         say(obs, string.format("%d of %d in place: %s is fetched", there, all, s.name))
@@ -2035,8 +2035,14 @@ local function lead_inside(obs, foes)
   if tank.rest(obs) or not march and (camp.shield(obs) or camp.loot(obs) or buffs.run(obs)) then return end
   local boss
   for _, u in ipairs(obs.units) do if is_boss(u.entry) and u.hostile and not u.dead and u.distance < 60 then boss = u end end
-  local pack, others = field.pack(obs, 45, skip)
+  local small = m and m.small or {}                    -- back as fast as they fall: never fetched
+  local pack, others = field.pack(obs, 45, function(u) return small[u.entry] or skip(u) end)
+  for i = #(others or {}), 1, -1 do if small[others[i].entry] then table.remove(others, i) end end
   local why, who = unready(obs, boss ~= nil)
+  -- Near him there is no quiet either: a minute to drink, then he is taken.
+  if not m or march or not near(obs, stop, m.near) then memory.at_him = nil
+  elseif not memory.at_him or obs.tick < memory.at_him then memory.at_him = obs.tick end
+  if memory.at_him and obs.tick - memory.at_him > 240 and why ~= "dead" and why ~= "far" then why = nil end
   if march then      -- three and more dead, or some left behind: for them we stop
     if why and not (why == "dead" and #who > 2 or why == "far") then why = nil end
     pack, others = nil, nil
