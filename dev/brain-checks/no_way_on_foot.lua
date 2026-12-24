@@ -111,4 +111,13 @@ memory.resupply = true
 memory.shop = { x = -600, y = 1500, z = 60 }
 run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 10, true)
 expect(not has("made elsewhere dropped") and type(memory.shop) == "table", "an old-shape list: kept", table.concat(said, " | "))
+-- 13. The "no" given far off, then placed by the door (Degdan 10:00, placed
+--     14 yards from Gnomeregan's portal, stood on the answer from Kharanos):
+--     asked again there, and walked in.
+base("Degdan", function(x, y, z) return { points = { { x, y, z } }, length = 700, partial = false } end)
+run("Degdan", "gnomer", { map = 0, x = -5163, y = 330, z = 400 }, 20)
+local before = moved
+said = {}
+run("Degdan", "gnomer", { map = 0, x = -5163, y = 915, z = 257 }, 20, true)
+expect(has("PLACE US") == nil and moved > before, "the no given 600 yards off, then placed by the door: walked in", moved .. " " .. before .. " | " .. table.concat(said, " | "))
 if bad > 0 then error(bad .. " wrong") end

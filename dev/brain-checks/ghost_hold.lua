@@ -85,6 +85,14 @@ expect(has("no nearer the body in half an hour, nobody placed us"), "half an hou
 start()
 for t = 1, 100 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
 expect(has("waiting here to be placed") and memory.died.healer == nil, "standing twenty seconds, the door far: waiting to be placed", table.concat(said, " | "))
+-- 1d. Waiting to be placed, then placed (the ghost 100 yards on, by the
+--     door): the wait is over, said; not asked again at once (Thrall, 10:01).
+start()
+for t = 1, 100 do local m = ghost(50000 + t) memory.now = m.time decide(m) end
+said = {}
+for t = 101, 140 do local m = ghost(50000 + t) m.x, m.y = 4252, 750 memory.now = m.time decide(m) end
+expect(has("placed: the way to the body looked at afresh") and not has("waiting here to be placed"), "placed after asking: the wait over, not asked again at once",
+       table.concat(said, " | "))
 -- 1c. Walking on (moving) the same while: not yet.
 start()
 for t = 1, 100 do local m = ghost(50000 + t) m.moving = true memory.now = m.time decide(m) end
