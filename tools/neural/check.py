@@ -193,3 +193,27 @@ assert why == "matches" and w.count == 2, why                    # One level up 
 why, switches, w = drive([progress(500), progress(5), progress(30), progress(60)], level_at=3, level=62)
 assert why == "a1: level 62" and switches[-4:] == [(n, "off") for n in ("a1", "a2", "b1", "b2")], (why, switches)
 print("paired.py advises one twin per pair in whole matches, swaps, and switches every twin off at the end")
+
+# Sight labels: each unit in reach is asked of `wb sights`, one line each, and the answers land in their slots;
+# a press refused for sight (47) counts as called right when its target is labelled blocked.
+import sightlabels
+with tempfile.TemporaryDirectory() as folder:
+    fake = os.path.join(folder, "wb")
+    with open(fake, "w") as f:
+        f.write("#!/bin/sh\nawk '{ print ($1 == $4) ? 1 : 0 }'\n")      # Clear only straight along y.
+    os.chmod(fake, 0o755)
+    obs = np.zeros(2, wbrec.OBSERVATION)
+    obs["map"], obs["unit_count"] = 489, 2
+    u = obs["units"]
+    u["guid"][:, :2] = WOLF, WOLF + 1
+    u["distance"][:, :2] = 10, 60                       # The second is beyond 45 yards: not asked.
+    u["x"][0, 0], u["x"][1, 0] = 0, 5
+    press = np.zeros(2, wbrec._with(wbrec.PRESS, ("tick", "<i8"), ("time_ms", "<u8")))
+    press["target"], press["pressed_ms"] = WOLF, (0, 250)
+    press["stage"] = (sightlabels.LAUNCHED, sightlabels.FAILED)
+    press["fail_reason"][1] = sightlabels.SIGHT_REFUSED
+    rec = SimpleNamespace(obs=obs, time_ms=np.array([0, 250], "u8"), final_presses=lambda: press)
+    s = sightlabels.label(rec, wb=fake)
+    assert s[:, 0].tolist() == [1, 0] and s[:, 1].tolist() == [2, 2] and (s[:, 2:] == 2).all(), s[:, :3]
+    assert sightlabels.against_refusals(rec, s) == ([1, 1], [1, 1])
+print("sightlabels.py asks wb sights for units in reach and scores its labels against the server's refusals")

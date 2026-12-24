@@ -16,6 +16,7 @@ On a machine with two GPUs, train and serve on GPU 0, the RTX 4090. Prefix comma
 | `train.py <recordings> <dbc> <out> [--hold-out N] [--leave-out list]` | Behaviour cloning of the Lua ability choice. Whole matches are held out. |
 | `serve.py <policy.pt> <dbc> <socket> [--minutes M]` | The advice service a character's brain asks (`brain input advice <socket>`). |
 | `paired.py <socket> --pairs a:b,c:d [--matches 12] [--swap 6]` | A paired advice window: one twin of each pair advised per whole match, roles swapped halfway, stop rules, advice off at the end. |
+| `sightlabels.py <recordings> [--out d]` | Line of sight to every unit within 45 yd, per tick, labelled offline with `wb sights`, and scored against the server's sight refusals. |
 | `reward.py <recordings>` | A reward for each tick, and the check of that reward against the battleground scoreboard. |
 
 `dev/brain-checks/run.sh` and the C++ tests don't need this environment.
