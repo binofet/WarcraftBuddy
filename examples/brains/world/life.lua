@@ -622,6 +622,34 @@ local function flee(obs, side)
   -- how it goes (Tirion, 23 Dec: 94 of 702 run calls had no mode line, a
   -- flight kept from an earlier call to the same refuge).
   if s.flight and obs.tick - (s.flight.seen or s.flight.at) > 40 then s.flight = nil end
+  -- Slowed, dazed or rooted in flight: the class's way out first (class.lua
+  -- M.escape: a potion, a racial, the class's own), one press a tick. 131 of
+  -- 206 deaths in flight were slowed, caught within 24-28 yd (Tirion, 23 Dec).
+  local dazed, slowed = false, obs.run_speed and obs.run_speed > 0 and obs.run_speed < 6.6 or false
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 1604 then dazed = true break end end
+  if (dazed or slowed or obs.rooted) and class.escape then
+    local chaser, n = nil, 0
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile and not u.dead and (u.targeting_me or (u.distance or 99) < 30) then
+        n = n + 1
+        if not chaser or (u.distance or 99) < (chaser.distance or 99) then chaser = u end
+      end
+    end
+    local before = memory.pressed_at
+    if class.escape(obs, chaser, { rooted = obs.rooted or false, dazed = dazed, slowed = slowed, foes = n }) then
+      local spell = memory.pressed_at == obs.tick and before ~= obs.tick and memory.pressed_spell
+      -- Logged once a spell a flight: ten quiet seconds start a new one.
+      if not s.broke or obs.tick - s.broke.at > 40 or obs.tick < s.broke.at then s.broke = { spells = {} } end
+      s.broke.at = obs.tick
+      if spell and not s.broke.spells[spell] then
+        s.broke.spells[spell] = true
+        local f = wb.spell and wb.spell(spell)
+        wb.log("breaking free: " .. tostring(f and f.name or spell))
+      end
+      if s.flight then s.flight.seen = obs.tick end
+      return true
+    end
+  end
   if to.guid then
     local how = "to " .. (to.name or "a guard")
     if not s.flight or s.flight.how ~= how then wb.log("running " .. how .. " (a guard)") end
