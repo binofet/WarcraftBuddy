@@ -50,6 +50,63 @@ local function count(what, n)
   memory.run[what] = (memory.run[what] or 0) + (n or 1)
 end
 
+-- ------------------------------------------------------------ tank story
+-- Each of us keeps its own last twenty presses with their times and what it
+-- had targeted; the tank tells its last ten seconds of them, its rage and
+-- whom each foe was on, when one of us dies or a foe joins on one of us not
+-- the tank. "Taunt not pressed" and "Taunt not possible" look alike in a
+-- run line (dga at Dextren Ward, 2026-12-23 17:05-17:06: five came in two
+-- seconds, one on the healer, the tank dead; his presses were gone by the
+-- time anyone looked). Kept in memory.run, so each run starts afresh.
+local function note_presses(obs)
+  local r = memory.run
+  if type(r) ~= "table" then return end
+  if type(r.pressed) ~= "table" then r.pressed = {} end
+  local ring = r.pressed
+  for i = #(obs.presses or {}), 1, -1 do
+    local p = obs.presses[i]
+    local known
+    for _, k in ipairs(ring) do if k.id == p.id then known = k end end
+    if known then
+      known.stage, known.reason = p.stage, p.reason
+    elseif p.id then
+      local f = p.spell and wb.spell(p.spell)
+      local on
+      if obs.target then
+        for _, u in ipairs(obs.units) do if u.guid == obs.target then on = u.name or tostring(u.entry) end end
+      end
+      ring[#ring + 1] = { id = p.id, name = f and f.name or tostring(p.spell), at = obs.time - (p.age or 0), on = on or "-",
+                          stage = p.stage, reason = p.reason }
+      if #ring > 20 then table.remove(ring, 1) end
+    end
+  end
+end
+
+local function tank_story(obs, why)
+  local r = memory.run
+  if type(r) ~= "table" or (type(r.story_at) == "number" and obs.time - r.story_at < 5 and obs.time >= r.story_at) then return end
+  r.story_at = obs.time
+  local pressed = {}
+  for _, k in ipairs(type(r.pressed) == "table" and r.pressed or {}) do
+    if obs.time - k.at <= 10 then
+      pressed[#pressed + 1] = string.format("%s on %s %.1fs ago %s%s", k.name, k.on, obs.time - k.at, tostring(k.stage or "?"),
+                                            (k.reason or 0) ~= 0 and (" r" .. tostring(k.reason)) or "")
+    end
+  end
+  local names = { [obs.guid] = "tank" }
+  for _, m in ipairs(obs.party) do names[m.guid] = string.lower(m.name or "?") end
+  local on = {}
+  for _, u in ipairs(obs.units) do
+    if u.hostile and not u.dead and not u.is_player and u.distance < 40 and u.target and names[u.target] then
+      on[#on + 1] = string.format("%s->%s", u.name or tostring(u.entry), names[u.target])
+    end
+  end
+  local rage = obs.power_type == 1 and string.format("rage %d", math.floor((obs.power or 0) / 10)) or
+               string.format("power %d/%d", obs.power or 0, obs.max_power or 0)
+  say(obs, string.format("tank story (%s): %s; pressed in 10 s: %s; foes: %s", why, rage,
+                         #pressed > 0 and table.concat(pressed, ", ") or "nothing", #on > 0 and table.concat(on, ", ") or "none"))
+end
+
 local function role_of(obs)
   if leading then return "tank" end
   if party and party.healer == me then return "healer" end   -- by name, where the class says otherwise (a druid)
@@ -125,6 +182,7 @@ local function recover(obs)
     end
     count("deaths")
     if memory.short_fight then count("short_rest_deaths") end
+    if leading then tank_story(obs, "the tank died") end
     say(obs, "died")
   end
   for _, errand in ipairs(obs.errands) do
@@ -1234,6 +1292,7 @@ local function lead_fight(obs, foes)
       end
       say(obs, string.format("joined: %s at %.0f %.0f, %.0f yards off, after %.0f s, on %s; tank %.0f yards from anchor %.0f %.0f",
                              unit.name or unit.entry, unit.x, unit.y, unit.distance, obs.time - memory.fighting, on, field.gap(obs, a), a.x, a.y))
+      if on ~= "us" and on ~= "?" then tank_story(obs, "joined on " .. on) end
     end
     memory.fought[unit.guid] = true
     -- One of us fighting it alone, far from the tank: a straggler's fight.
@@ -2929,6 +2988,19 @@ function decide(obs)
     memory.outside_since, memory.kept_dropped = nil, nil
   end
   memory.tick_kind = nil
+  note_presses(obs)
+  if leading and type(memory.run) == "table" then
+    if type(memory.run.seen_dead) ~= "table" then memory.run.seen_dead = {} end
+    for _, m in ipairs(obs.party) do
+      local name = string.lower(m.name or "?")
+      if m.dead and not memory.run.seen_dead[name] then
+        memory.run.seen_dead[name] = true
+        tank_story(obs, name .. " died")
+      elseif not m.dead then
+        memory.run.seen_dead[name] = nil
+      end
+    end
+  end
   local result = think(obs)
   budget(obs)
   return result
