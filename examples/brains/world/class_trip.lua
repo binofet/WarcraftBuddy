@@ -43,7 +43,7 @@ local LONG = 9600         -- forty minutes on the way: given up
 local function state()
   memory.class_trip = type(memory.class_trip) == "table" and memory.class_trip or {}
   local s = memory.class_trip
-  for _, k in ipairs({ "done", "tried", "blocked", "taken" }) do
+  for _, k in ipairs({ "done", "tried", "blocked", "taken", "noway" }) do
     if type(s[k]) ~= "table" then s[k] = {} end
   end
   return s
@@ -85,6 +85,29 @@ end
 -- The nearest giver of the chains teaching `teach`, on our map and not in
 -- ground far above us for our side (an enemy town). Also says whether any
 -- giver stands on another map only.
+-- The other side's starting lands, where its class givers stand: the table
+-- names givers of both sides, and these lands are low ground, so neither the
+-- ground index nor the capitals keep us out (residents 03:47-04:50: Horde
+-- hunters set out 5,400 yd for a Dwarf's lodge in Dun Morogh). Map and box,
+-- rough; the one more hand table.
+local HOMES = {
+  alliance = { { 0, -6500, -4700, -2000, 1000 },      -- Dun Morogh, Ironforge
+               { 0, -9900, -8300, -1300, 1300 },      -- Elwynn, Stormwind
+               { 1, 8800, 11200, -500, 2900 },        -- Teldrassil, Darnassus
+               { 530, -5500, -1500, -14000, -10500 } }, -- Azuremyst, Bloodmyst
+  horde = { { 1, -1100, 2100, -5600, -3700 },         -- Durotar, Orgrimmar
+            { 1, -3300, -600, -1200, 900 },           -- Mulgore, Thunder Bluff
+            { 0, 1300, 3200, -600, 1900 },            -- Tirisfal, Undercity
+            { 530, 6000, 10500, -8000, -5000 } },     -- Eversong, Ghostlands
+}
+local function enemy_home(side, map, x, y)
+  for _, b in ipairs(HOMES[side == "alliance" and "horde" or "alliance"]) do
+    if b[1] == map and x >= b[2] and x <= b[3] and y >= b[4] and y <= b[5] then return true end
+  end
+  return false
+end
+M.enemy_home = enemy_home
+
 local function nearest(obs, s, chains, teach)
   local best, elsewhere
   local n = { spawns = 0, far = 0, hot = 0, heads = 0 }
@@ -94,6 +117,7 @@ local function nearest(obs, s, chains, teach)
       n.heads = n.heads + 1
       for _, who in ipairs(c.by) do
         local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
+        if s.noway[who.entry] and obs.tick < s.noway[who.entry] then list = nil end
         for _, p in ipairs(list and list(who.entry, 8) or {}) do
           n.spawns = n.spawns + 1
           -- wb.spawns lists our own map's spawns only, without a map field.
@@ -105,7 +129,7 @@ local function nearest(obs, s, chains, teach)
             local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
             local top
             if wb.ground_levels then top = select(2, wb.ground_levels(obs.map, p.x, p.y, side)) end
-            if enemy_town(side, obs.map, p.x, p.y) then top = 99 end
+            if enemy_town(side, obs.map, p.x, p.y) or enemy_home(side, obs.map, p.x, p.y) then top = 99 end
             if d >= FAR then n.far = n.far + 1 elseif top and top > obs.level + 4 then n.hot = n.hot + 1 end
             if d < FAR and not (top and top > obs.level + 4) and (not best or d < best.d) then
               best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
@@ -158,6 +182,7 @@ function M.step(obs, go)
     end
     if obs.in_combat then return false end
     if obs.tick - t.at > LONG then give_up(obs, s, "forty minutes on the way") return false end
+    if t.again and obs.tick < t.again then return false end
     local where = go(obs, { map = t.map, x = t.x, y = t.y, z = t.z }, 20)
     if where == "there" then
       if not t.there then
@@ -174,7 +199,19 @@ function M.step(obs, go)
     elseif where == "going" or where == "planning" or where == "bend" then
       return true
     end
-    give_up(obs, s, "no way on (" .. tostring(where) .. ")")
+    -- travel's "stuck" is for now, not for good: something else for a minute,
+    -- then on again; the third time ends it (residents 03:47-04:50: 76 of 89
+    -- trips ended on a first "stuck", some four seconds out).
+    if where == "stuck" then
+      t.stuck = (t.stuck or 0) + 1
+      if t.stuck < 3 then
+        t.again = obs.tick + 240
+        wb.log(string.format("class trip for quest %d: no way on just now (stuck %d): on again in a minute", t.head, t.stuck))
+        return false
+      end
+    end
+    s.noway[t.entry] = obs.tick + 14400       -- that giver, by any chain, not for four hours
+    give_up(obs, s, "no way on (" .. tostring(where) .. (t.stuck and t.stuck >= 3 and " three times" or "") .. ")")
     return false
   end
   -- A new one: at most every minute, and only at a quiet moment.

@@ -109,4 +109,29 @@ ct = setup()
 book = { { id = 71, name = "Defensive Stance" } }
 wb.spell = function(id) return id == 8121 and { name = "Path of Defense" } or nil end
 expect(ct.step(obs(1000), go) == false and has("8121 known"), "Defensive Stance from the trainer: 8121 known by what it grants", said[#said])
+-- travel's "stuck" is for now: a minute off, then on; the third ends it, and
+-- that giver is not chosen again by another chain.
+ct = setup()
+spawns = { [3169] = { { map = 1, x = 1000, y = 0, z = 0 } }, [913] = { { map = 1, x = 1200, y = 0, z = 0 } } }
+inc["class_chains"].warrior[2].by = { { kind = "creature", entry = 3169 } }
+state = "going"
+ct.step(obs(1000), go)
+state = "stuck"
+expect(ct.step(obs(1001), go) == false and has("no way on just now (stuck 1)") and memory.class_trip.trip ~= nil, "stuck once: on again later, the trip kept", said[#said])
+expect(ct.step(obs(1100), go) == false and not has("stuck 2"), "within the minute: nothing", said[#said])
+ct.step(obs(1300), go)
+ct.step(obs(1600), go)
+expect(has("gave up: no way on (stuck three times)") and memory.class_trip.trip == nil, "stuck three times: given up", said[#said])
+said = {}
+memory.class_trip.looked = nil
+state = "going"
+ct.step(obs(1900), go)
+expect(not has("set out for quest 1638"), "the same giver by another chain: not chosen", said[#said])
+-- A giver in the other side's starting lands (a Dwarf's lodge in Dun Morogh): not chosen.
+ct = setup()
+cur_map = 0
+spawns = { [3169] = { { map = 0, x = -5335, y = 255, z = 0 } }, [913] = {} }
+local dm = obs(1000) dm.map = 0
+expect(ct.step(dm, go) == false and has("1 in hot ground") and not has("set out"), "a Horde warrior, the giver in Dun Morogh: not chosen", said[#said])
+cur_map = 1
 if bad > 0 then error(bad .. " wrong") end
