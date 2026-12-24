@@ -1,4 +1,5 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <ctime>
 #include <filesystem>
 
 extern "C" {
@@ -831,9 +832,12 @@ static void test_lua_brain() {
         elseif text == "empty" then
           assert(next(wb.kept()) == nil)
           wb.stop()
+        elseif text == "clock" then
+          assert(seen > 49990 and seen < 50012)   -- Carried on across a restart of the machine.
+          wb.stop()
         end
       end
-      function decide(obs) end
+      function decide(obs) seen = obs.time end
     )", f);
     fclose(f);
     Sink kept_sink;
@@ -849,6 +853,11 @@ static void test_lua_brain() {
     CHECK(kept_sink.got.size() == 4);
     std::unique_ptr<Brain> other = make_brain("lua:" + keeper, heir, &error);
     CHECK(other && other->input("empty", kept_sink, &error) && kept_sink.got.size() == 5);
+    Observation early{};
+    early.magic = kObservationMagic, early.version = kVersion, early.size = sizeof(early);
+    early.guid = 9, early.health = 60, early.tick = 1, early.time_ms = 1000;
+    other->decide(early, kept_sink);
+    CHECK(other->input("clock", kept_sink, &error) && kept_sink.got.size() == 6);
     unsetenv("WB_KEPT_DIR");
   }
 
@@ -3169,6 +3178,15 @@ static void bench_brain() {
 
 static void test_example_policies_compile();
 int main() {
+  // As after a restart of the machine: the clock written down began 50,000 seconds before this one.
+  std::string clock_file = "/tmp/wb_selftest_clock_" + std::to_string(getpid());
+  {
+    timespec wall{}, up{};
+    clock_gettime(CLOCK_REALTIME, &wall), clock_gettime(CLOCK_MONOTONIC, &up);
+    if (FILE* f = fopen(clock_file.c_str(), "w")) fprintf(f, "%ld.0\n", static_cast<long>(wall.tv_sec - up.tv_sec) - 50000), fclose(f);
+    setenv("WB_CLOCK_FILE", clock_file.c_str(), 1);
+  }
+
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
   test_primitives();
@@ -3198,6 +3216,7 @@ int main() {
   test_sight();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
+  unlink(clock_file.c_str());
   return failures ? 1 : 0;
 }
 

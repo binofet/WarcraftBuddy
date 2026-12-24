@@ -26,6 +26,7 @@
 #include "brain/lua_brain.h"
 
 #include <dirent.h>
+#include <time.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -108,10 +109,37 @@ static void push_item(lua_State* L, const ObsItem& it) {   // One held item as a
     }
 }
 
+// The monotonic clock starts over when the machine does, but tables kept with wb.keep hold its times.
+// So policies see it carried on: the moment it first read zero is written down once, and after a restart
+// the time since then is added. Zero until the first restart. Wall time is read once per process.
+double policy_clock_offset() {
+  static const double offset = [] {
+    timespec wall{}, up{};
+    clock_gettime(CLOCK_REALTIME, &wall);
+    clock_gettime(CLOCK_MONOTONIC, &up);
+    double began = static_cast<double>(wall.tv_sec - up.tv_sec) + static_cast<double>(wall.tv_nsec - up.tv_nsec) / 1e9;
+    const char* file = getenv("WB_CLOCK_FILE");
+    const char* home = getenv("HOME");
+    std::string path = file && *file ? file : std::string(home ? home : "") + "/.local/state/wb/clock";
+    double epoch = 0;
+    if (FILE* f = fopen(path.c_str(), "r")) {
+      if (fscanf(f, "%lf", &epoch) != 1) epoch = 0;
+      fclose(f);
+    } else if (FILE* made = fopen(path.c_str(), "wx")) {
+      fprintf(made, "%.3f\n", began);
+      fclose(made);
+      return 0.0;
+    }
+    // The same boot differs only by corrections of the wall clock.
+    return epoch > 0 && began - epoch > 30 ? began - epoch : 0.0;
+  }();
+  return offset;
+}
+
 void push_observation(lua_State* L, const Observation& o) {
   lua_createtable(L, 0, 32);
   set(L, "tick", static_cast<double>(o.tick));
-  set(L, "time", static_cast<double>(o.time_ms) / 1000.0);
+  set(L, "time", static_cast<double>(o.time_ms) / 1000.0 + policy_clock_offset());
   set(L, "map", static_cast<double>(o.map));
   set_guid(L, "guid", o.guid);
   set_guid(L, "attack_target", o.attack_target);
