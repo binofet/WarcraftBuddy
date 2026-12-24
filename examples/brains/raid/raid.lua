@@ -1422,8 +1422,10 @@ end
 
 -- Slowed by the devices or about to be (they reach 20 yards), and rogues up to
 -- see to them: fifteen seconds for them, then on for eight all the same. At a
--- run the raid was in among them before the first was off (19:39).
+-- run the raid was in among them before the first was off (19:39). Half a minute
+-- while nothing fights us: alone and unseen is when a rogue does most.
 local function hush(obs)
+  local patience = obs.in_combat and 60 or 120
   local live = camp.aura(obs.guid, "Suppression Aura")
   for _, s in ipairs(here.stops) do
     for _, o in ipairs(s.device and obs.objects or {}) do live = live or o.entry == s.device and o.ready and field.gap(obs, o) < 27 end
@@ -1433,8 +1435,8 @@ local function hush(obs)
   for _, m in ipairs(allies.list(obs, 60)) do rogue = rogue or m.class == 4 and not m.dead end
   if not rogue then return false end
   local h = memory.hush
-  if not h or obs.tick < h or obs.tick - h > 92 then h = obs.tick memory.hush = h end
-  return obs.tick - h < 60
+  if not h or obs.tick < h or obs.tick - h > patience + 32 then h = obs.tick memory.hush = h end
+  return obs.tick - h < patience
 end
 
 -- Whoever leads the march: six seconds of walking, two of standing; only with
@@ -2433,7 +2435,7 @@ local function disarm(obs, foes)
   for _, o in ipairs(obs.objects or {}) do
     if o.entry == entry and o.ready then
       local gap = l and l.map == obs.map and field.gap(o, l) or o.distance
-      if gap < 55 then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
+      if gap < 65 then open[#open + 1] = { o = o, rank = (gap < 24 and 0 or 100) + o.distance } end
     end
   end
   table.sort(open, function(a, b) return a.rank < b.rank end)
