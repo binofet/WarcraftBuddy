@@ -74,6 +74,9 @@ expect(not string.find(kinds(camp, o), "p", 1, true), "five in the bags: not sho
 -- 3. A thin purse: not short.
 camp, o = healer(1000, {})
 expect(not string.find(kinds(camp, o), "p", 1, true), "a thin purse: none bought", kinds(camp, o))
+-- 3b. A thin purse: not in the wants, but in what she lacks, for the party's funding.
+camp, o = healer(1000, {})
+expect(string.find(camp.lacks(o), "p", 1, true), "a thin purse: the potions lacked all the same", camp.lacks(o))
 -- 4. Not the healer: none.
 camp, o = healer(20000, {})
 camp.potions = nil
