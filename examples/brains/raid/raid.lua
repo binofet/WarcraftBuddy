@@ -1505,8 +1505,12 @@ band = function(obs, boss, d, angle, s)
   local b = memory.band
   if b and (obs.tick < b.tick or obs.tick - b.tick > 24) then b = nil end
   local turned, astray = sided(s, boss, angle)
-  local ok = d > edge - 0.7 and d < edge + 0.9 and not astray
-  if ok and (not b or math.abs(d - edge) < 0.5 or not obs.moving) then
+  -- Where his reach ends well short of ours (`packed`), any place between will do:
+  -- one yard more was fifty round a wall, and a hunter walked a whole fight
+  -- without a shot (Venoxis, 24 Dec 08:42).
+  local least = s and s.packed and math.min(s.packed, edge - 0.7) or edge - 0.7
+  local ok = d > least and d < edge + 0.9 and not astray
+  if ok and (not b or s and s.packed or math.abs(d - edge) < 0.5 or not obs.moving) then
     if b or obs.moving then stand(obs) end
     memory.band = nil
     return false

@@ -2896,4 +2896,25 @@ do
   end
   expect(not door and moved == 0, "hold far inside: stays there", tostring(memory.phase) .. " " .. moved)
 end
+
+-- Venoxis: a shooter in range and out of his reach stays and shoots.
+do
+  local function go_from(dist)
+    follower("Malbel", 3, { "Steady Shot" })
+    on_input("raid first")
+    local moved = 0
+    for tick = 1, 30 do
+      memory.now = tick / 4
+      on_message("maldan", "rs fight 309 -11990 -1691 32 f130000000000001 -11990 -1691 32 -11960 -1691 32 m1 maldan=f130000000000001")
+      local him = foe(1, "m1", 213000, 14507)
+      him.x, him.y, him.z, him.distance = -11990, -1691, 32, dist
+      did = {}
+      decide(look(tick, 3, { map = 309, x = -11990 + dist, y = -1691, z = 32, in_combat = true, units = { him } }))
+      if done("move") then moved = moved + 1 end
+    end
+    return moved
+  end
+  expect(go_from(30) == 0, "a hunter at thirty yards stays")
+  expect(go_from(15) > 0, "at fifteen goes out")
+end
 if bad > 0 then error("failed: " .. bad) end
