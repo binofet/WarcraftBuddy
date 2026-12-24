@@ -21,29 +21,10 @@ M.WANT = {
   paladin = { 7329 },                -- Redemption
   warlock = { 11520, 11519, 1373 },  -- Voidwalker, Succubus, Felhunter
 }
--- The other side's capitals: the ground index does not count their insides
--- (Dungor, a Horde shaman, set out for a giver in Ironforge, 24 Dec). Map,
--- x, y, radius. The one hand table here: the data names no giver's side.
-local CAPITALS = {
-  alliance = { { 0, -8900, 560, 900 }, { 0, -4900, -950, 700 }, { 1, 9900, 2350, 900 }, { 530, -3950, -11650, 900 } },
-  horde = { { 1, 1600, -4400, 900 }, { 0, 1650, 250, 500 }, { 1, -1250, 75, 700 }, { 530, 9600, -7300, 900 } },
-}
-local function enemy_town(side, map, x, y)
-  for _, c in ipairs(CAPITALS[side == "alliance" and "horde" or "alliance"]) do
-    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
-  end
-  return false
-end
--- Reached only by a lift (Undercity, from the ruins above): until the client
--- rides transports, a giver inside waits on transport (Thrall, 24 Dec: Dunfay
--- gave up "no way on (stuck)" twice there).
-local LIFTED = { { 0, 1650, 250, 350 } }
-local function lifted(map, x, y)
-  for _, c in ipairs(LIFTED) do
-    if c[1] == map and (x - c[2]) ^ 2 + (y - c[3]) ^ 2 < c[4] ^ 2 then return true end
-  end
-  return false
-end
+-- The other side's capitals and what only a lift reaches (Undercity): one
+-- copy in travel.lua, shared with errands' training trip.
+local enemy_town, lifted = travel.enemy_town, travel.lifted
+
 -- The spell a teach spell grants, where its name differs (hand table: the
 -- data has the quest's teaching spell, not what it leaves in the book). On
 -- hw both warriors knew Defensive Stance (71) from the trainer while 8121,
