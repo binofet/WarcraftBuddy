@@ -340,7 +340,7 @@ M.instances = {
   },
   aq = {
     name = "Ruins of Ahn'Qiraj", map = 509, aura = {},
-    outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8393.0, y = 1490.0, z = 31.8 } },
+    outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {
       -- raid/ruins.lua does what each `ruins` names. None of it seen in play yet (24 Dec 2026).
