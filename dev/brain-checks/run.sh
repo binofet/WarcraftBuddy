@@ -86,7 +86,6 @@ check "kin: deadly quests shared in the small file, one sibling a tick" "$here/k
 check "flee: three to one, rally says run, a defender stands" "$here/flee.lua"
 check "first hit: a player three levels up on us, the melee classes press what buys time at once" "$here/first_hit.lua"
 check "revive: the healer with three by the body; a spot closed after a death among three" "$here/revive.lua"
-check "trip: far hand-ins one trip per hub, kept through a death, given up after two, others called" "$here/trip.lua"
 check "escape: a press at the chaser behind us turns only when asked" "$here/escape_turn.lua"
 check "ride: a transport from dock to dock, off until allowed" "$here/ride.lua"
 check "errand deaths: no errand way within 150 yd of one for half an hour" "$here/errand_deaths.lua"
@@ -95,6 +94,7 @@ check "spread: each name its own spot beside a trainer; piers exact" "$here/spre
 check "low ground: up to level 5 a route rounds ground four levels over us" "$here/low_ground.lua"
 check "walled: up to level 5, three refusals for high ground in half an hour, the hearthstone" "$here/walled.lua"
 check "upkeep: food and drink by price per point; never fewer drinks" "$here/upkeep.lua"
+check "training trip: past 900 yd when lessons are overdue; our side, no lifts, capped" "$here/training_trip.lua"
 check "rejudge: a way cut short is judged again near its end" "$here/rejudge.lua"
 check "cut off: three places cut short from one spot, the hearthstone" "$here/cut_off.lua"
 check "ground judged for our own side, by race" "$here/ground_side.lua"
@@ -146,6 +146,14 @@ check "a [DND] marker or an untouchable unit is no enemy in any count" "$here/re
 check "through a door, the word from before it does not send us back through" "$here/door_bounce.lua"
 check "a thing far longer to walk to than its distance, or no nearer after two approaches, is set aside for the run" "$here/approach_aside.lua"
 check "the tank walking back taunts what is on one of us, not the sheep; the walk goes on" "$here/walk_taunt.lua"
+check "a unit that brings others (the server's scripts, or learned from a late joiner) is killed first, gone to when it stays back, never slept, stopped when it calls" "$here/callers.lua"
+check "one of us outside while the leader is inside, past five minutes: the leader says who, the member says whether it has a route" "$here/outside_note.lua"
+check "a fight outside on the way out: still on the way out, the run ends, nobody back in" "$here/leave_fight.lua"
+check "idle in deep water fifteen seconds out of a fight: back to the last ground" "$here/deep_water.lua"
+check "a healer short of gold for potions: the richest of us trades her a gold piece" "$here/fund.lua"
+check "a place in water the way on foot falls short of: a straight swim" "$here/swim.lua"
+check "a ghost held on rest: the walk to the body starts afresh" "$here/ghost_hold.lua"
+check "the kept run is kept outside while we carry Resurrection Sickness, after a spirit healer's res" "$here/kept_sickness.lua"
 check "the tank's threat is the class file's: no Sunder of party.lua's own" "$here/tank_fight.lua"
 check "a pull of four or with a boss: the sheep on one, the rogue's Sap on another; a failed sap goes on with the sheep" "$here/sap.lua"
 check "one who stays far: after two minutes the leader goes to them" "$here/far_wait.lua"
@@ -154,4 +162,9 @@ check "at a quest object, a finished quest's hand-in comes before an offer" "$he
 check "guards seen are kept across a restart, checked on read" "$here/guards_kept.lua"
 check "slowed with nobody on us: no class escape asked" "$here/escape_nochaser.lua"
 check "the trip to a class's own quest giver: once per chain, our side, capped" "$here/class_trip.lua"
+# Any check file nobody listed above still runs, so a new one cannot be forgotten.
+for f in "$here"/*.lua; do
+  grep -q "/$(basename "$f")\"" "$0" || check "$(basename "$f" .lua) (not listed in run.sh)" "$f"
+done
+check "lesson order: role buttons first; a dear lesson no longer holds back cheaper ones" "$here/lesson_order.lua"
 exit $bad

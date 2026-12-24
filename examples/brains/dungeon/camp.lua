@@ -157,7 +157,11 @@ function M.hand(obs)
   local t = wb.trade()
   if not t then
     if memory.hand and wb.trade_last and wb.trade_last() == "complete" then
-      if memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+      local f = memory.funding
+      if type(f) == "table" and f.gold and memory.hand.with == f.guid then
+        wb.log(string.format("gold: %d c to %s", f.amount or 0, f.name or "?"))
+        memory.funding = nil
+      elseif memory.hand.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
     end
     memory.hand = nil
     return false
@@ -183,6 +187,16 @@ function M.hand(obs)
     return true
   end
   if t.stage ~= "open" then return true end
+  -- Gold for a healer short of it (the party's funding, party.lua): put once, then accept.
+  local f = memory.funding
+  if type(f) == "table" and f.guid == t.with and type(f.amount) == "number" then
+    if not f.gold then
+      if wb.trade_gold and wb.trade_gold(f.amount) ~= false then f.gold = true end
+      return true
+    end
+    if not t.we_accepted and obs.tick - h.since > 4 and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
+    return true
+  end
   if h.asked and obs.class == MAGE then
     -- Two stacks of the best water they can drink, by item id.
     local id = water_for(m.level and m.level > 0 and m.level or obs.level)
@@ -556,8 +570,9 @@ function M.short(obs)
   end
   -- Below one, up to M.potions; only with a purse that bears it (a potion costs a few silver).
   local want = type(M.potions) == "number" and M.potions or 0
-  -- Training first: a purse that is short goes to the trainer before potions (Thrall).
-  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 and not M.untrained(obs) then
+  -- A healer's potions are a need of their own, not behind training (Thrall,
+  -- 2026-12-24: Degmir with none since 01:49, a trainer in reach first).
+  if want > 0 and obs.power_type == 0 and (obs.money or 0) > 5000 and potions(obs) < 1 then
     list[#list + 1] = { kind = "p", list = MANA_POTIONS, have = potions, want = want }
   end
   return list

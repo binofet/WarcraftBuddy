@@ -227,6 +227,12 @@ class Character : public ActionSink {
   // Water a player cannot stand in is swum, a little under the surface; shallower is waded.
   static constexpr float kWadeYards = 1.4f, kSwimDepthYards = 1.2f;
   bool in_water(const Vec3& p) const;
+  // The liquid over a point, from the terrain grid or from the building it is in: its surface and bed.
+  bool liquid_at(const Vec3& p, float* level, float* floor) const;
+  std::string swim_to(const Vec3& goal);
+  mutable Vec3 swims_at_{};          // The mover asks ten times a second while we move: one answer serves
+  mutable uint64_t swims_ms_ = 0;    // 300 ms within two yards.
+  mutable bool swims_ = false;
   BookView book_view_;
   uint64_t observe_total_us_ = 0, tick_total_us_ = 0, upkeep_total_us_ = 0, upkeep_runs_ = 0;
   uint64_t giver_asked_ms_ = 0, giver_seen_creates_ = 0;
@@ -290,6 +296,11 @@ class Character : public ActionSink {
   std::vector<std::pair<uint32_t, uint8_t>> pet_spells_;
   void on_pet_spells(ByteView body);
   uint64_t route_ticket_ = 0, routes_late_ = 0;
+  // The server's mirror timers (0 fatigue, 1 breath, 2 fire): the value in ms when it was last told to us,
+  // its maximum, its rate per millisecond (-1 while it runs down), and whether it is held.
+  struct MirrorTimer { bool on = false; int32_t value = 0, max = 0, rate = 0; bool paused = false; uint64_t at_ms = 0; };
+  MirrorTimer mirror_[3];
+  bool mirror_now(int type, float* left_s, float* max_s) const;
   uint64_t trace_moves_until_ms_ = 0;   // 'trace' ctl: every route and halt is logged until then.
   std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
   // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.

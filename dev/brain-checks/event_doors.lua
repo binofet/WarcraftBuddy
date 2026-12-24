@@ -50,21 +50,22 @@ local function obs_of(tick, guid, class, extra)
 end
 
 
-local function walk(stop, x, y, door_name, down)
+local function walk(stop, x, y, door_name, down, z, entry)
+  z = z or 155.8
   base("Ragdan")
   on_input("instance sfk")
   memory.run = { n = 1, at = 0, last_fight = 0, pulls = 70, kills = 100, down = down or {} }
   memory.stop, memory.phase = stop, "walk"
   memory.on_map, memory.arrived = 33, 0   -- arrived long since
   for tick = 1, 12 do
-    local o = obs_of(20000 + tick, "0000000000000156", 1, { map = 33, x = x, y = y, z = 155.8, in_combat = false, moving = true,
+    local o = obs_of(20000 + tick, "0000000000000156", 1, { map = 33, x = x, y = y, z = z, in_combat = false, moving = true,
                                                            move_remaining = 30, facing = 0 })
     for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
-                     x = x - 2, y = y, z = 155.8, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0,
+                     x = x - 2, y = y, z = z, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0,
                      level = 26, dead = false }
     end
-    o.objects = { { guid = "F110000000004A01", entry = 18971, name = door_name, type = 0, ready = true, x = x + 5, y = y, z = 155.8, distance = 5 } }
+    o.objects = { { guid = "F110000000004A01", entry = entry or 18971, name = door_name, type = 0, ready = true, x = x + 5, y = y, z = z, distance = 5 } }
     decide(o)
   end
 end
@@ -81,4 +82,8 @@ expect(has("shut door: Arugal's Lair (18971)"), "Nandos dead: the door is worked
 -- 4. An ordinary shut door ahead with the stop behind us: walked by.
 walk(7, -125.6, 2168.7, "Kitchen Door")
 expect(not has("shut door") and memory.stop == 7, "a shut door with the stop behind us: walked by", table.concat(said, " | "))
+-- 5. A Cell Door on the prison floor (z 81), Fenrus in its direction but 48
+--    yards above: walked by (dgh 01:46: it gave up Fenrus, Nandos, Arugal).
+walk(7, -256.2, 2116.4, "Cell Door", nil, 81.2, 18934)
+expect(not has("shut door") and memory.stop == 7, "a cell door far below the stop: walked by, Fenrus kept", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

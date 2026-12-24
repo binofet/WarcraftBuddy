@@ -144,8 +144,9 @@ Character::Character(Loop& loop, Config config)
                    // Open water: the mesh is its surface. A body wades on the bottom while it
                    // can stand, and swims just under the surface where it cannot.
                    float level, floor;
-                   if (terrain_liquid(config_.nav_dir + "/../maps", self_.map, p->x, p->y, &level, &floor) &&
-                       p->z < level + 1.0f && p->z > floor - 1.0f)
+                   // A building's water too (24 Dec 2026): walked on the mesh, a body stood on the surface
+                   // of an instance's lake, which no player can.
+                   if (liquid_at(*p, &level, &floor) && p->z > floor - 1.0f)
                      p->z = level - floor < kWadeYards ? floor : level - kSwimDepthYards;
                    return true;
                  },
@@ -177,7 +178,13 @@ Character::Character(Loop& loop, Config config)
   if (!config_.dbc_dir.empty()) setenv("WB_DBC_DIR", config_.dbc_dir.c_str(), 0);
   if (config_.brain_interval_ms < 20) config_.brain_interval_ms = 20;
   mover_.set_heartbeat_ms(config_.heartbeat_ms);
-  mover_.set_swims([this](const Vec3& p) { return in_water(p); });
+  mover_.set_swims([this](const Vec3& p) {
+    uint64_t now = Loop::clock_ms();
+    if (now - swims_ms_ < 300 && std::fabs(p.x - swims_at_.x) + std::fabs(p.y - swims_at_.y) + std::fabs(p.z - swims_at_.z) < 2.0f)
+      return swims_;
+    swims_at_ = p, swims_ms_ = now;
+    return swims_ = in_water(p);
+  });
   mover_.set_crowd([this]() -> uint32_t {   // Players in view, counted once a second.
     uint64_t now = Loop::clock_ms();
     if (now - crowd_at_ms_ >= 1000) {
@@ -400,6 +407,29 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     }
     case op::SMSG_DESTROY_OBJECT: return world_.apply_destroy(body, Loop::clock_ms());
+    case op::SMSG_START_MIRROR_TIMER: {   // type, value, max, scale, paused, spell.
+      Reader r(body);
+      uint32_t type = r.u32(); int32_t value = int32_t(r.u32()), max = int32_t(r.u32()), rate = int32_t(r.u32());
+      uint8_t paused = r.u8();
+      if (r.ok() && type < 3) mirror_[type] = {true, value, max, rate, paused != 0, Loop::clock_ms()};
+      return;
+    }
+    case op::SMSG_PAUSE_MIRROR_TIMER: {
+      Reader r(body);
+      uint32_t type = r.u32(); uint8_t paused = r.u8();
+      if (r.ok() && type < 3 && mirror_[type].on) {
+        float left = 0, full = 0;
+        mirror_now(int(type), &left, &full);
+        mirror_[type].value = int32_t(left * 1000), mirror_[type].at_ms = Loop::clock_ms(), mirror_[type].paused = paused != 0;
+      }
+      return;
+    }
+    case op::SMSG_STOP_MIRROR_TIMER: {
+      Reader r(body);
+      uint32_t type = r.u32();
+      if (r.ok() && type < 3) mirror_[type] = {};
+      return;
+    }
     case op::SMSG_AURA_UPDATE:
     case op::SMSG_AURA_UPDATE_ALL:
       world_.apply_auras(body, opcode == op::SMSG_AURA_UPDATE_ALL, Loop::clock_ms());
@@ -822,7 +852,20 @@ void Character::on_teleport_ack(ByteView body) {
 }
 
 // A far teleport to another map.
+bool Character::mirror_now(int type, float* left_s, float* max_s) const {
+  if (type < 0 || type > 2 || !mirror_[type].on) return false;
+  const MirrorTimer& m = mirror_[type];
+  double value = m.value;
+  // The rate is per millisecond: -1 while it runs down (a millisecond of air each millisecond), +10 while it
+  // fills again at the surface. Read as per second it stood at full for three minutes and four drowned.
+  if (!m.paused) value += double(m.rate) * double(Loop::clock_ms() - m.at_ms);
+  value = std::max(0.0, std::min(value, double(m.max)));
+  *left_s = float(value / 1000.0), *max_s = float(m.max / 1000.0);
+  return true;
+}
+
 void Character::on_new_world(ByteView body) {
+  for (auto& m : mirror_) m = {};   // A new map starts no timer running.
   Reader r(body);
   uint32_t map = r.u32();
   float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
@@ -972,11 +1015,52 @@ void Character::on_addon_message(uint64_t sender, std::string_view text) {
 // ---------------------------------------------------------------------------
 // Peer bus
 
+bool Character::liquid_at(const Vec3& p, float* level, float* floor) const {
+  if (config_.nav_dir.empty()) return false;
+  if (terrain_liquid(config_.nav_dir + "/../maps", self_.map, p.x, p.y, level, floor) && p.z < *level + 1.0f &&
+      p.z > *floor - 1.0f)
+    return true;
+  // A canal, a sunken temple, an instance's lake: water that belongs to a building. Until 24 Dec 2026 only the
+  // terrain's water was known, so nobody in Blackfathom Deeps knew they were swimming.
+  return building_liquid(config_.nav_dir + "/..", self_.map, p.x, p.y, p.z + 0.5f, level, floor) &&
+         p.z < *level + 1.0f;
+}
+
 bool Character::in_water(const Vec3& p) const {
   float level, floor;
-  return !config_.nav_dir.empty() &&
-         terrain_liquid(config_.nav_dir + "/../maps", self_.map, p.x, p.y, &level, &floor) &&
-         level - floor >= kWadeYards && p.z < level - 0.2f && p.z > floor - 1.0f;
+  return liquid_at(p, &level, &floor) && level - floor >= kWadeYards && p.z < level - 0.2f && p.z > floor - 1.0f;
+}
+
+// wb.swim_to: straight through the water to a point in it, rising and diving as the line does. The mesh ends
+// at the shore or lies on the bed; a boss in a pool is reached this way or not at all.
+std::string Character::swim_to(const Vec3& goal) {
+  if (state_ != State::in_world || !mover_.placed()) return "not in world\n";
+  Vec3 from = mover_.position();
+  float level, floor, far = distance(from, goal);
+  if (!(far < 200.0f)) return "not swimming: over 200 yd\n";
+  if (far < 0.5f) return "not swimming: already there\n";
+  if (!liquid_at(goal, &level, &floor)) return "not swimming: no water at that point\n";
+  float a[3] = {from.x, from.y, from.z + 1.0f}, b[3] = {goal.x, goal.y, std::min(goal.z + 1.0f, level)};
+  bool known = false;
+  if (!sight(config_.nav_dir + "/..", self_.map, a, b, &known) && known) return "not swimming: a wall is in the way\n";
+  std::vector<Vec3> points{from};
+  int steps = std::max(1, static_cast<int>(far / 3.0f));
+  for (int i = 1; i <= steps; ++i) {
+    float t = static_cast<float>(i) / static_cast<float>(steps);
+    Vec3 p{from.x + (goal.x - from.x) * t, from.y + (goal.y - from.y) * t, from.z + (goal.z - from.z) * t};
+    if (liquid_at(p, &level, &floor)) {
+      float top = level - (level - floor < kWadeYards ? 0.0f : kSwimDepthYards);
+      p.z = std::max(floor + 0.3f, std::min(p.z, top));
+      if (top < floor + 0.3f) p.z = floor;
+    } else if (distance(from, p) > 10.0f) {
+      return strf("not swimming: the line leaves the water %.0f yd along\n", distance(from, p));
+    }
+    points.push_back(p);
+  }
+  end_chase();
+  last_move_ = "moving";
+  if (!mover_.follow_free(std::move(points))) return mover_.held() ? "not swimming: the server is moving us\n" : "not swimming: unusable line\n";
+  return strf("swimming %.1f yd\n", far);
 }
 
 void Character::on_bus(const bus::Message& message, const sockaddr_un& from, socklen_t from_len) {
@@ -1606,6 +1690,8 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
   };
   book_view_.swimming = [this] { return mover_.placed() && in_water(mover_.position()); };
+  book_view_.water = [this](const Vec3& p, float* level, float* floor) { return liquid_at(p, level, floor); };
+  book_view_.mirror = [this](int type, float* left, float* full) { return mirror_now(type, left, full); };
   book_view_.puppet = [this](Vec3* at, bool* moving) -> uint64_t {
     if (!puppet_guid_ || !puppet_.placed()) return 0;
     *at = puppet_.position();
@@ -1779,11 +1865,14 @@ void Character::check_area_triggers() {
     // into them. Shadowfang Keep's catch-the-fallen boxes threw two of a party outside that way, so
     // a big box counts only once we are two yards inside it.
     AreaTrigger test = t;
-    if (test.radius <= 0 && test.box_x > 20 && test.box_y > 20) {
-      test.box_x -= 4, test.box_y -= 4;
-      // The top and bottom too: the mesh puts our feet a little under the real floor, and a floor
-      // that is the lid of a catch box (Shadowfang Keep's courtyard, by 0.08 yd) is not inside it.
-      if (test.box_z > 20) test.box_z -= 4;
+    // Big means two of its three sides over 20 yd: a catch box can be a thin slab (19 x 162 x 187 threw
+    // a tank out from 0.2 yd inside its narrow face). Every side then gives two yards at each end, or
+    // a fifth of itself where it is thin; the top and bottom too, since the mesh puts our feet a
+    // little under the real floor (the courtyard is the lid of one, by 0.08 yd).
+    int big = (test.box_x > 20) + (test.box_y > 20) + (test.box_z > 20);
+    if (test.radius <= 0 && big >= 2) {
+      for (float* side : {&test.box_x, &test.box_y}) *side -= std::min(4.0f, *side * 0.2f);
+      if (test.box_z > 20) test.box_z -= 4;   // A low box (a doorway) keeps its height: our feet must still be in it.
     }
     bool in = test.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {
@@ -1964,6 +2053,10 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
   if (state_ != State::in_world || !mover_.placed()) return refused("not in world");
   switch (a.kind) {
     case brain::kNone: return 1;
+    case brain::kSwimTo: {
+      std::string out = swim_to({a.x, a.y, a.z});
+      return out.compare(0, 8, "swimming") == 0 ? 1 : refused(out);
+    }
     case brain::kMoveTo: {
       end_chase();
       std::string out = go_to({a.x, a.y, a.z}, false);
@@ -3335,12 +3428,17 @@ std::string Character::ctl(std::string_view command) {
     }
     return out.empty() ? "no peers\n" : out;
   }
-  if (verb == "water") {   // water [x y]: open water there (here, with no point) by the server's grid.
+  if (verb == "swim") {   // swim <x> <y> <z>: straight through the water to that point.
+    Vec3 goal;
+    if (sscanf(std::string(rest).c_str(), "%f %f %f", &goal.x, &goal.y, &goal.z) != 3) return "usage: swim <x> <y> <z>\n";
+    return swim_to(goal);
+  }
+  if (verb == "water") {   // water [x y [z]]: water there (here, with no point), from the terrain or a building.
     Vec3 p = mover_.position();
-    int given = sscanf(std::string(rest).c_str(), "%f %f", &p.x, &p.y);
-    if (given != 2 && !rest.empty()) return "usage: water [<x> <y>]\n";
+    int given = sscanf(std::string(rest).c_str(), "%f %f %f", &p.x, &p.y, &p.z);
+    if (given < 2 && !rest.empty()) return "usage: water [<x> <y> [<z>]]\n";
     float level, floor;
-    if (!terrain_liquid(config_.nav_dir + "/../maps", self_.map, p.x, p.y, &level, &floor)) return "no open water there\n";
+    if (!liquid_at(p, &level, &floor)) return "no water there\n";
     return strf("water level %.2f floor %.2f depth %.2f: a body %s; we are at z %.2f, swimming flag %s\n", level, floor, level - floor,
                 level - floor < kWadeYards ? "wades" : "swims", mover_.position().z, in_water(mover_.position()) ? "yes" : "no");
   }
@@ -3351,6 +3449,15 @@ std::string Character::ctl(std::string_view command) {
     Vec3 was = p;
     if (!book_view_.walkable || !book_view_.walkable(&p, radius)) return strf("none within %.0f yd (only mapped ground is searched)\n", radius);
     return strf("%.2f %.2f %.2f, %.1f yd from the point\n", p.x, p.y, p.z, std::sqrt((p.x - was.x) * (p.x - was.x) + (p.y - was.y) * (p.y - was.y) + (p.z - was.z) * (p.z - was.z)));
+  }
+  if (verb == "breath") {
+    std::string out;
+    const char* names[3] = {"fatigue", "breath", "fire"};
+    for (int i = 0; i < 3; ++i) {
+      float left = 0, full = 0;
+      if (mirror_now(i, &left, &full)) out += strf("%s %.1f of %.1f s%s\n", names[i], left, full, mirror_[i].paused ? " (held)" : "");
+    }
+    return out.empty() ? "no timer running\n" : out;
   }
   if (verb == "outdoors") {   // outdoors [x y z]: would the server let us mount there (here, with no point)?
     Vec3 p = mover_.position();

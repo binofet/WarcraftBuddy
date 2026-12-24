@@ -156,8 +156,14 @@ function M.control(c, unit)
     return true
   end
   memory.hid = tick
-  if unit.distance > 4 then
-    if not c.obs.moving or tick % 4 == 0 then wb.approach(unit.guid, 2.5) end
+  -- From the edge of Sap's own reach, not its face: walked in to 2.5 yd, the
+  -- rogue was seen on the way and five Saps in a row failed (dga
+  -- Gnomeregan, 24 Dec 01:38-01:54, Leprous gnomes, 3-8 yd: Bolvar). A
+  -- melee-range Sap still walks in close.
+  local f = wb.spell(c.known("Sap"))
+  local stand = math.min(math.max(f and f.range or 5, 5) - 2, 8)
+  if unit.distance > stand then
+    if not c.obs.moving or tick % 4 == 0 then wb.approach(unit.guid, math.max(stand - 1.5, 2.5)) end
     return true
   end
   if math.abs(unit.bearing or 0) > 1 then wb.face_unit(unit.guid) return true end

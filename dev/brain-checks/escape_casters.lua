@@ -62,6 +62,11 @@ do
   expect(m.escape(c, c.obs.units[1], DAZED) and c.pressed[1] == "Blink", "mage, foe at 18 yd: Blink", c.pressed[1])
   c = fake({ "Frostbolt" }, { units = { foe(6) } })
   expect(m.escape(c, c.obs.units[1], SLOWED) == false and #c.pressed == 0, "mage with neither: nothing, run on", #c.pressed)
+  -- The run's first tick: standing, facing the one who struck us.
+  c = fake({ "Frost Nova", "Blink" }, { units = { foe(18, 0.2) }, moving = false })
+  expect(m.escape(c, c.obs.units[1], { struck = true, foes = 1 }) == false and #c.pressed == 0, "mage struck, facing it at 18 yd: no Blink towards it", c.pressed[1])
+  c = fake({ "Frost Nova", "Blink" }, { units = { foe(18, 2.8) }, moving = false })
+  expect(m.escape(c, c.obs.units[1], ROOTED) and c.pressed[1] == "Blink", "mage rooted, it behind us: Blink", c.pressed[1])
 end
 
 -- Priest: Psychic Scream within 8 yd; else a shield, not under Weakened Soul.

@@ -133,10 +133,12 @@ local scream, renew = { spell = 8122, name = "Psychic Scream", cost = 900 }, { s
 expect(order.key(5, scream, true) < order.key(5, renew, true) and order.key(5, renew) < order.key(5, scream),
        "residents: escape first; the party healer: Renew first", order.key(5, scream, true) .. " " .. order.key(5, renew))
 
--- 6c. Training before potions: a healer due to train is not short of potions.
+-- 6c. A healer's potions are a need of their own (Thrall, 2026-12-24: Degmir
+--     with none since 01:49, behind training): due to train and with no
+--     potion, short of both.
 camp, o = priest(25, 20000, 18, LIST, nil)
 camp.potions = 3
-expect(not string.find(camp.short_kinds(o), "p", 1, true) and string.find(camp.short_kinds(o), "t", 1, true), "training first, then potions",
+expect(string.find(camp.short_kinds(o), "p", 1, true) and string.find(camp.short_kinds(o), "t", 1, true), "due to train and with no potion: short of both",
        camp.short_kinds(o))
 
 -- 7. A kept value of another shape: trained once.

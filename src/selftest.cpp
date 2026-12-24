@@ -2625,6 +2625,20 @@ static void test_outdoors() {
   bool known = true;
   // Under the floor of the flag room there is no room: the terrain's area decides, as on the server.
   CHECK(outdoors(data, dbc, 489, 1540, 1481, 345, &known) && known);
+  // Building water (Blackfathom Deeps, 24 Dec 2026): the pool five drowned in is no part of the terrain grid.
+  {
+    float level = 0, floor = 0;
+    struct { float x, y, z; } wet[] = {{-373.5f, 222.2f, -65.5f}, {-416.4f, 284.9f, -68.0f}, {-405.0f, 311.0f, -56.0f}, {-506.0f, 223.0f, -62.0f}};
+    for (auto& w : wet) {
+      bool in = building_liquid(data, 48, w.x, w.y, w.z + 0.5f, &level, &floor);
+      printf("  bfd water at %.0f %.0f %.0f: %s level %.1f floor %.1f\n", w.x, w.y, w.z, in ? "yes" : "no", level, floor);
+    }
+    CHECK(building_liquid(data, 48, -416.4f, 284.9f, -67.5f, &level, &floor) && level > -68.0f);
+    CHECK(!building_liquid(data, 48, -151.9f, 107.0f, -39.4f, &level, &floor));   // The dry entrance.
+    uint64_t t0 = Loop::clock_ms();
+    for (int i = 0; i < 20000; ++i) building_liquid(data, 48, -416.4f + float(i % 50), 284.9f, -67.5f, &level, &floor);
+    printf("  20000 building water lookups: %llu ms\n", (unsigned long long)(Loop::clock_ms() - t0));
+  }
   // High above a roof is still that building's room below; far above everything is open sky.
   CHECK(outdoors(data, dbc, 0, -9449, 64, 5000, &known) && known);
   // A map the realm has no data for at all, and data that is not there: not known, never a guess.

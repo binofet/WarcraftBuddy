@@ -1,0 +1,81 @@
+-- A healer short of gold for her potions is funded by the one of us with the
+-- most (Thrall, dga 2026-12-24 03:38: Degmir 42 s, under the 50 s potion
+-- line, while three of the party held 12 to 22 gold).
+TRADE, ASKED, GOLD, ACCEPTED = nil, nil, nil, nil
+local inc = {}
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said = {}
+local none = function() end
+local function base(name, path)
+  said = {}
+  wb = setmetatable({
+    name = name, log = function(s) said[#said + 1] = s end, keep = function() return true end, kept = function() return nil end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, creature = function() return { type = 7, rank = 1 } end, cooldown = function() return 0 end,
+    mounted = function() return false end, move_to = function() return true end, approach = function() return true end,
+    path = path or function() return { length = 10, points = 2 } end,
+    trade = function() return TRADE end, trade_ask = function(g) ASKED = g return true end, trade_gold = function(n) GOLD = n return true end,
+    trade_accept = function() ACCEPTED = true return true end, trade_agree = function() return true end, trade_cancel = function() TRADE = nil end, sight = function() return true end, spell = function() return nil end,
+  }, { __index = function() return none end })
+  for k in pairs(inc) do inc[k] = nil end
+  memory = {}
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance sfk")
+end
+local function has(text) for _, s in ipairs(said) do if string.find(s, text, 1, true) then return s end end end
+local function obs_of(tick, guid, map, x, y, z)
+  return { tick = tick, time = tick / 4, guid = guid, map = map, x = x, y = y, z = z, facing = 0, health = 900, max_health = 900, power = 0,
+           max_power = 100, power_type = 1, base_mana = 0, level = 26, class = 1, money = 10000, free_slots = 20, items = {}, units = {}, party = {},
+           errands = {}, presses = {}, auras = {}, objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
+end
+
+local MIR = "0000000000000201"
+local function rogue(tick, money)
+  local o = obs_of(tick, "0000000000000205", 90, -400, 50, -208)
+  o.money, o.class = money, 4
+  o.party[1] = { name = "Degmir", guid = MIR, unit = 255, in_view = true, online = true, distance = 5, x = -403, y = 50, z = -208,
+                 health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 28, dead = false }
+  o.party[2] = { name = "Degdan", guid = "0000000000000200", unit = 254, in_view = true, online = true, distance = 5, x = -402, y = 52, z = -208,
+                 health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 28, dead = false, is_leader = true }
+  o.party_leader = "0000000000000200"
+  return o
+end
+local function setup(mine, others)
+  base("Degbel")
+  memory.woke, memory.on_map, memory.arrived = "used", 90, 0
+  on_input("instance gnomer")
+  TRADE, ASKED, GOLD, ACCEPTED = nil, nil, nil, nil
+  memory.now = 10000
+  on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 - 0 4233")
+  on_message("Degdan", "hi 90 tank 0 0 0 1 0 0 - 0 " .. tostring(others or 124551))
+  return mine
+end
+-- 1. The richest of us, the healer under the line: said, asked, gold put once, accepted.
+local mine = setup(225823)
+local o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(has("funding degmir: 4233 c in the purse, under the potion line"), "the richest funds the healer, said", table.concat(said, " | "))
+o = rogue(40001, mine) decide(o)
+expect(ASKED == MIR, "and asks her to trade", tostring(ASKED))
+TRADE = { with = MIR, stage = "open", they_accepted = false, we_accepted = false }
+for t = 40002, 40014 do o = rogue(t, mine) decide(o) end
+expect(GOLD == 10000 and ACCEPTED, "a gold piece put, then accepted", tostring(GOLD) .. " " .. tostring(ACCEPTED))
+-- 2. Not the richest: nothing.
+mine = setup(124000, 300000)
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding") and not ASKED, "not the richest: nothing", table.concat(said, " | "))
+-- 3. Too little to give: nothing.
+mine = setup(20000, 1000)
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding"), "with under four gold: nothing", table.concat(said, " | "))
+-- 4. Old-shape memory: no error.
+setup(225823)
+memory.purses, memory.funded, memory.funding = "x", 5, { tick = "no" }
+o = rogue(40000, 225823) memory.now = o.time
+local ok, err = pcall(decide, o)
+expect(ok, "values of another shape: no error", tostring(err))
+if bad > 0 then error("failed: " .. bad) end

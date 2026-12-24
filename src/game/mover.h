@@ -62,6 +62,7 @@ class Mover {
   // position). Replaces any move in progress. Returns false with nothing
   // sent when the path is unusable or we have not been placed yet.
   bool follow(std::vector<Vec3> path);
+  bool follow_free(std::vector<Vec3> path);   // The same, in three dimensions and off the ground: a swim.
   void stop(const std::string& why = "stopped");
   void face(float orientation);
   // Tells the server where we stand, unprompted. After a long teleport it
@@ -124,6 +125,7 @@ class Mover {
   std::vector<Vec3> path_;  // Empty when standing.
   size_t next_ = 0;         // Index of the waypoint we are heading to.
   uint64_t last_ms_ = 0;    // When position_ was last advanced.
+  bool free_ = false;       // A swim: the path is flown in three dimensions and no ground is sought.
   bool turned_ = false;     // Passed a waypoint since the last packet.
   Loop::TimerId timer_ = 0;
   Loop::TimerId land_timer_ = 0;
