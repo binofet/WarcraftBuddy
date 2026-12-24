@@ -2359,6 +2359,11 @@ local function lost(obs)
       if data.role[h.name] == "healer" then healer = true end
     end
   end
+  -- One healer left, raising them one by one into what killed the rest: two
+  -- minutes went that way (21:14). Fewer than five for twenty seconds is over.
+  if up >= 5 or not obs.dead and not obs.ghost then memory.few_since = nil
+  else memory.few_since = memory.few_since and obs.tick >= memory.few_since and memory.few_since or obs.tick end
+  if memory.few_since and obs.tick - memory.few_since > 80 then memory.few_since = nil return true end
   return not healer and (obs.dead or up < 5)
 end
 
