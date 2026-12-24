@@ -109,6 +109,19 @@ local n = 0 for _, s in ipairs(said) do if string.find(s, "stuck at ", 1, true) 
 expect(n >= 2 and has("back to stop 3") and maxstop <= 4 and memory.run.stuck == n,
        "stuck in one place: said, the first stop taken back, the run not given away", n .. " stuck, stop " .. maxstop .. " | " .. table.concat(said, " | "))
 expect(has("at -181 22"), "the give-up line says where we stood", has("no nearer") or "")
+-- 3b. Pacing there for good: after the fourth time the stops are given up
+--     one by one and the run goes on past them, not round again.
+OLD = nil
+maxstop = 0
+walk(4000, function(tick)
+  local leg = math.floor(tick / 12) % 2
+  local f = (tick % 12) / 12
+  local y = leg == 0 and 2233 - 14 * f or 2219 + 14 * f
+  return -181, y, 55 - 19 * f, true
+end)
+local m = 0 for _, s in ipairs(said) do if string.find(s, "stuck at ", 1, true) then m = m + 1 end end
+expect(m == 3 and maxstop >= 8, "pacing for good: stuck said three times, then every stop given up once", m .. " stuck, stop " .. maxstop)
+
 -- 4. Values of another shape in the new keys: no error.
 OLD = true
 local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)

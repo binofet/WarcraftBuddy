@@ -2563,7 +2563,12 @@ local function clear(obs, foes, goal)
       if obs.moving then wb.stop() end
       return
     end
-    memory.gave_up_at = { x = obs.x, y = obs.y, z = obs.z, stop = memory.stop, n = 1 }
+    -- The fourth time from one spot the stops are given up for good: the
+    -- count is kept, so each stop from here is given up once and the run
+    -- reaches its end (dgh SFK run 3, 21:21-21:28: stuck 2, 3, 4, then 2
+    -- again, the count started afresh every fourth time, no end in sight).
+    local spent = type(at) == "table" and type(at.x) == "number" and (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 < 400 and (at.n or 1) >= 4
+    if not spent then memory.gave_up_at = { x = obs.x, y = obs.y, z = obs.z, stop = memory.stop, n = 1 } end
     say(obs, string.format("no nearer to %s in thirty seconds (%s): %.0f yards off at %.0f %.0f %.0f, going on without it", stop.name or "stop",
                            obs.moving and "walking, no nearer" or "standing", math.sqrt(dx * dx + dy * dy), obs.x, obs.y, obs.z))
     memory.stop = memory.stop + 1
