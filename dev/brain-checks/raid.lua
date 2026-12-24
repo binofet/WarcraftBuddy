@@ -2876,4 +2876,24 @@ for _, kind in ipairs({ "stands", "walks", "roams" }) do
   if kind == "stands" then expect(at and at >= 80 and at < 140, "he only stands there: twenty seconds, then the next pack", at)
   else expect(not at, "he " .. kind .. ": waited for", at) end
 end
+
+-- "hold" far inside: the leader stays where he is, and nobody is sent to the door.
+do
+  start("Maldan", 1, { "Defensive Stance" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  on_input("hold")
+  local door, moved = false, 0
+  for tick = 1, 60 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -500 -180 100 100 0 0 g" .. i .. " 90") end
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -500, z = -180 }))
+    if done("move") then moved = moved + 1 end
+    door = door or memory.phase == "door"
+  end
+  expect(not door and moved == 0, "hold far inside: stays there", tostring(memory.phase) .. " " .. moved)
+end
 if bad > 0 then error("failed: " .. bad) end

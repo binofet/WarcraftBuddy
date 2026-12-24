@@ -2640,6 +2640,13 @@ local function lead_inside(obs, foes)
     few = few or bad
     if memory.called then few, home = false, true end      -- told "pull": with whoever is here, wherever
     if few or not home then r.buffing = nil else r.buffing = r.buffing or obs.tick end
+    -- Told "hold" far in: all stay with the leader. They walked 250 yards back to
+    -- the door, from before a boss (24 Dec 08:35).
+    if memory.on_hold and not home then
+      set_phase(obs, "ready")
+      if obs.moving then stand(obs) end
+      return buffs.run(obs) or camp.consume(obs, true) or combat.upkeep(obs) or true
+    end
     if few or not home or obs.tick - r.buffing < 12 or unbuffed(obs, here.name) then
       set_phase(obs, "door")
       if obs.tick % 80 == 0 then say(obs, string.format("inside: %d of %d", inside, data.need)) end
