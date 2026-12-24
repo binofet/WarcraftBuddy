@@ -282,4 +282,33 @@ for t = 3100, 3110 do
 end
 expect(moved_to_door(), "the leader last seen at an instance door and gone: through it after him", #acts)
 
+-- Words from others: an order for potions goes to the artisan, all else to the camp.
+do
+  local camp, artisan = include("camp"), include("artisan")
+  local told, to_camp = {}, {}
+  local real, tell = camp.heard, rawget(wb, "tell")
+  camp.heard = function(_, text) to_camp[#to_camp + 1] = text end
+  wb.tell = function(to, text) told[#told + 1] = to .. " " .. text return true end
+  on_message("degmir", "supply:order 3385 5 200")
+  expect(#to_camp == 0 and told[1] == "degmir supply:no 3385", "an order is the artisan's: with nothing to sell, a no", told[1])
+  for _, text in ipairs({ "rest", "stop", "go", "shop", "instance 90", "pick 1 2 3 4 5", "water ask 28 20", "supply" }) do on_message("degmir", text) end
+  expect(#to_camp == 8, "every other word still reaches the camp", #to_camp)
+  camp.heard, wb.tell = real, tell
+end
+
+-- The best mana potion for a level: an artisan's (supply.lua) as the parties' own vendor list has it.
+do
+  local camp, goods = include("camp"), include("supply").GOODS
+  local real, off = rawget(wb, "sellers"), nil
+  wb.sellers = function() return { { x = 0, y = 0, z = 0, entry = 1 } } end
+  for level = 1, 60 do
+    local _, theirs = camp.shop_for_potions({ level = level }, { x = 0, y = 0 }, 50)
+    local ours, from
+    for entry, g in pairs(goods) do if g[1] == "mana" and g[2] <= level and (not from or g[2] > from) then ours, from = entry, g[2] end end
+    if ours ~= theirs then off = string.format("level %d: %s, %s", level, tostring(ours), tostring(theirs)) break end
+  end
+  wb.sellers = real
+  expect(not off, "the best mana potion for every level is the vendor list's", off)
+end
+
 if bad > 0 then error("failed: " .. bad) end
