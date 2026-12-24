@@ -1126,6 +1126,20 @@ end
 -- Where we died: after two deaths around a place it waits until we have grown.
 function M.fell(obs, mob)
   local q = store()
+  local trip = q.trip
+  if trip and trip.map == obs.map then
+    for _, d in ipairs(trip.deaths) do
+      if math.sqrt((d.x - obs.x) ^ 2 + (d.y - obs.y) ^ 2) < 200 then
+        q.trip_off = q.trip_off or {}
+        q.trip_off[trip.key] = obs.tick + 14400
+        wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: died twice on the stretch %.0f %.0f to %.0f %.0f",
+                             trip.x, trip.y, d.x, d.y, obs.x, obs.y))
+        q.trip, q.goal, trip = nil, nil, nil
+        break
+      end
+    end
+    if trip then trip.deaths[#trip.deaths + 1] = { x = obs.x, y = obs.y } end
+  end
   if mob and mob >= 3 then
     q.mobbed = { map = obs.map, x = obs.x, y = obs.y, tick = obs.tick, till = obs.tick + 3600 }
     q.goal = nil
@@ -1167,15 +1181,16 @@ end
 -- Enemies in the way that we could not take together: on the path we walk,
 -- near enough to notice us within a few steps. Returns the middle of them.
 local function crowd(obs)
-  local load, n, x, y = 0, 0, 0, 0
+  local load, n, x, y, top = 0, 0, 0, 0, nil
   for _, unit in ipairs(obs.units) do
     if unit.hostile and not unit.dead and not unit.is_player and unit.level > obs.level - 5 and
        unit.distance < 42 + math.min(math.max(unit.level - obs.level, 0), 20) and
        math.abs(unit.bearing or 0) < 1.2 and math.abs(unit.z - obs.z) < 20 then
       load, n, x, y = load + weight(obs, unit), n + 1, x + unit.x, y + unit.y
+      top = math.max(top or 0, unit.level)
     end
   end
-  if load > math.max(strength(obs), 1.3) then return { x = x / n, y = y / n, map = obs.map } end
+  if load > math.max(strength(obs), 1.3) then return { x = x / n, y = y / n, map = obs.map, top = top } end
 end
 
 -- Enemies in sight, as circles { x, y, radius } for routes to go round: they
@@ -1240,9 +1255,200 @@ local function progress(quest)
   return need > 0 and have / need or 0
 end
 
+-- The hand-in trip: a finished quest whose taker is over 1,500 yd off is one
+-- trip for every finished quest that ends there, kept through fights and
+-- deaths until it arrives, and given up for an hour after two deaths on the
+-- same stretch. Our characters near by who hold one of them are called to
+-- go along (Thrall, 23 Dec: 6 of hw's 13 deaths in an hour were lone walks
+-- to far hand-ins, picked again after each death, Dunbel five times).
+-- No flight paths: the harness has none yet; the way is travel's, judged.
+local TRIP_FROM, TRIP_HUB, TRIP_CALL, TRIP_MEET = 1500, 150, 400, 25
+local CALL, JOIN = "world:trip", "world:trip-join"
+
+local function trip_key(map, x, y) return map .. ":" .. math.floor(x / 50) .. ":" .. math.floor(y / 50) end
+
+-- The finished quests whose taker stands within TRIP_HUB of x, y.
+local function trip_quests(obs, map, x, y)
+  local ids = {}
+  for _, quest in ipairs(obs.quests) do
+    if quest.complete and not quest.failed then
+      local hit = false
+      places(obs, quest, function(m, px, py)
+        if m == map and math.sqrt((px - x) ^ 2 + (py - y) ^ 2) < TRIP_HUB then hit = true end
+      end)
+      if hit then ids[#ids + 1] = quest.id end
+    end
+  end
+  return ids
+end
+
+-- From on_message: another of ours calls a trip, or answers ours.
+function M.heard(peer, text)
+  if type(text) ~= "string" then return end
+  local q = store()
+  local ids, map, ex, ey, cx, cy = string.match(text, "^" .. CALL .. " ([%d,]+) (%-?%d+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
+  if ids then
+    local list = {}
+    for id in string.gmatch(ids, "%d+") do list[#list + 1] = tonumber(id) end
+    q.calls = q.calls or {}
+    q.calls[string.lower(peer)] = { quests = list, map = tonumber(map), x = tonumber(ex), y = tonumber(ey), cx = tonumber(cx), cy = tonumber(cy) }
+    return
+  end
+  if string.sub(text, 1, #JOIN + 1) == JOIN .. " " and q.trip then     -- plain: "-" is a pattern character
+    q.trip.mates = q.trip.mates or {}
+    q.trip.mates[string.lower(peer)] = true
+  end
+end
+
+-- Where the taker itself stands: the quest's map point is only near it
+-- (hw, 23 Dec: four trips reached the point and nobody was there to take
+-- 749 or 894). Its nearest spawn within 600 yd of the point, if any.
+local function ender_spot(obs, ids, x, y)
+  local best, least
+  for _, id in ipairs(ids) do
+    for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
+      if who.ender then
+        local spawns = who.kind == "object" and wb.object_spawns or wb.spawns
+        for _, p in ipairs(spawns and spawns(who.entry, 8) or {}) do
+          if (not p.map or p.map == obs.map) and p.x then
+            local d = math.sqrt((p.x - x) ^ 2 + (p.y - y) ^ 2)
+            if d < 600 and (not least or d < least) then best, least = p, d end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- Before a hand-in trip: the planned way, every 40 yd past the first 60,
+-- through travel's own ground test. True when it passes; false and why when
+-- ground over us lies on it or there is no way; nil while it is planned.
+-- On hw, 12:00-14:20, 9 of 18 trips begun were refused by travel's judge on
+-- the way and 4 more found no way on, some in fifteen seconds (Thrall:
+-- begin no trip whose way is not passed).
+local function way_passes(obs, goal)
+  local tv = include("travel")
+  if not (wb.path and wb.ground_levels and tv.hot) then return true end
+  local route, no = wb.path(goal.x, goal.y, goal.z)
+  if not route then
+    if no and string.find(no, "planning", 1, true) then return nil end
+    if no == nil then return true end                -- unknown, as travel's judge: the walk's business
+    return false, "no way there (" .. tostring(no) .. ")"
+  end
+  local ax, ay, walked, at = obs.x, obs.y, 0, 60
+  for _, p in ipairs(route.points or {}) do
+    local len = math.sqrt((p[1] - ax) ^ 2 + (p[2] - ay) ^ 2)
+    while len > 0 and at <= walked + len do
+      local f = (at - walked) / len
+      local x, y = ax + f * (p[1] - ax), ay + f * (p[2] - ay)
+      if tv.hot(obs, obs.map, x, y) then return false, string.format("ground over us on the way at %.0f %.0f", x, y) end
+      at = at + 40
+    end
+    walked, ax, ay = walked + len, p[1], p[2]
+  end
+  return true
+end
+M.way_passes = way_passes   -- for dev/brain-checks/trip.lua
+
+local function begin_trip(obs, q, goal, d)
+  local ids = trip_quests(obs, goal.map, goal.x, goal.y)
+  if #ids == 0 then ids = { goal.quest } end
+  local spot = ender_spot(obs, ids, goal.x, goal.y)
+  if spot then goal.x, goal.y, goal.z = spot.x, spot.y, spot.z or goal.z end
+  local key = trip_key(goal.map, goal.x, goal.y)
+  q.trip = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, key = key, quests = ids, at = obs.tick, deaths = {} }
+  wb.log(string.format("hand-in trip begun to %.0f %.0f for quests %s: %.0f yd", goal.x, goal.y, table.concat(ids, ", "), d))
+  local peers = 0
+  for peer in pairs(memory.band and memory.band.ours or {}) do
+    wb.tell(peer, string.format("%s %s %d %.0f %.0f %.0f %.0f", CALL, table.concat(ids, ","), goal.map, goal.x, goal.y, obs.x, obs.y))
+    peers = peers + 1
+  end
+  if peers > 0 then q.trip.wait_till = obs.tick + 60 end    -- fifteen seconds for an answer
+end
+
+-- A call we can answer: we hold one of its quests finished, stand within
+-- TRIP_CALL of the caller and are on no trip elsewhere. Then we meet the
+-- caller first and go on with it.
+local function answer_calls(obs, q)
+  if not q.calls then return end
+  for peer, c in pairs(q.calls) do
+    c.seen = c.seen or obs.tick
+    if obs.tick - c.seen > 240 or obs.tick < c.seen then q.calls[peer] = nil
+    elseif c.map == obs.map and not q.trip and math.sqrt((c.cx - obs.x) ^ 2 + (c.cy - obs.y) ^ 2) < TRIP_CALL then
+      local mine = trip_quests(obs, c.map, c.x, c.y)
+      if #mine > 0 then
+        q.trip = { map = c.map, x = c.x, y = c.y, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
+                   meet = { x = c.cx, y = c.cy }, leader = peer }
+        q.goal = nil
+        wb.tell(peer, JOIN .. " " .. table.concat(mine, ","))
+        wb.log(string.format("joining %s's hand-in trip to %.0f %.0f for quests %s", peer, c.x, c.y, table.concat(mine, ", ")))
+      end
+      q.calls[peer] = nil
+    end
+  end
+end
+
+-- The caller waits for those who answered, up to a minute and a half, until
+-- each stands within TRIP_MEET; with no answer in fifteen seconds it goes alone.
+local function waiting(obs, trip)
+  if trip.wait_till and trip.mates and not trip.extended then trip.extended, trip.wait_till = true, trip.at + 360 end
+  if not trip.wait_till or obs.tick >= trip.wait_till then trip.wait_till = nil return false end
+  if not trip.mates then return true end
+  for name in pairs(trip.mates) do
+    local near = false
+    for _, u in ipairs(obs.units) do
+      if u.name and string.lower(u.name) == name and (u.distance or 99) < TRIP_MEET then near = true end
+    end
+    if not near then return true end
+  end
+  trip.wait_till = nil
+  return false
+end
+
 local function round(obs, go)
   local q = store()
   q.been = q.been or {}
+  answer_calls(obs, q)
+  local trip = q.trip
+  if trip then
+    local live = trip.map == obs.map and obs.tick >= trip.at and obs.tick - trip.at < 14400
+    local left = {}
+    for _, id in ipairs(live and trip.quests or {}) do
+      local quest = in_log(obs, id)
+      if quest and quest.complete then left[#left + 1] = id end
+    end
+    -- Handed in: said once each; the trip is done when none is left.
+    if live then
+      for _, id in ipairs(trip.quests) do
+        local kept = false
+        for _, l in ipairs(left) do if l == id then kept = true end end
+        if not kept then wb.log(string.format("hand-in trip: quest %d handed in", id)) end
+      end
+    end
+    if #left == 0 then
+      if live then wb.log(string.format("hand-in trip done at %.0f %.0f after %.0f min", trip.x, trip.y, (obs.tick - trip.at) / 240)) end
+      q.trip, trip = nil, nil
+    else
+      trip.quests = left
+    end
+  end
+  -- At the taker's spot half a minute and nobody took them: given up for an hour.
+  if trip and trip.at_hub and obs.tick - trip.at_hub > 120 then
+    q.trip_off = q.trip_off or {}
+    q.trip_off[trip.key] = obs.tick + 14400
+    wb.log(string.format("hand-in trip at %.0f %.0f: nobody took quests %s, given up for an hour", trip.x, trip.y, table.concat(trip.quests, ", ")))
+    q.trip, q.goal, trip = nil, nil, nil
+  end
+  if trip and waiting(obs, trip) then
+    if obs.moving then wb.stop() end
+    return true
+  end
+  if trip and trip.meet then
+    if apart(trip.meet, obs) > TRIP_MEET and obs.tick - trip.at < 720 and
+       go(obs, { map = obs.map, x = trip.meet.x, y = trip.meet.y, z = obs.z }, 10) == "going" then return true end
+    trip.meet = nil
+  end
   local goal = q.goal
   if goal then
     local quest = in_log(obs, goal.quest)
@@ -1252,6 +1458,11 @@ local function round(obs, go)
        deadly(obs, goal, goal.complete and DANGER / 2) then
       goal, q.goal = nil, nil
     end
+  end
+  if not goal and trip then
+    goal = { map = trip.map, x = trip.x, y = trip.y, z = trip.z, quest = trip.quests[1], complete = true,
+             key = "e" .. trip.quests[1] .. ":" .. math.floor(trip.x / 15) .. ":" .. math.floor(trip.y / 15), trip = true }
+    q.goal = goal
   end
   if not goal then
     local least, far, farthest
@@ -1294,6 +1505,8 @@ local function round(obs, go)
           -- Kept as the hand-in of last resort, up to 4,500 yards: with nothing
           -- nearer to do it is taken, not waited on (Duntok, 28, 23 Dec: two
           -- finished quests held a whole hour while it fought for xp).
+          local off = q.trip_off and q.trip_off[trip_key(map, x, y)]
+          if quest.complete and d > TRIP_FROM and off and obs.tick < off then return end
           if quest.complete and d > 2000 then
             if d <= 4500 and (not farthest or d < farthest) then
               farthest = d
@@ -1319,6 +1532,46 @@ local function round(obs, go)
       wb.log(string.format("nothing nearer to do: handing in quest %d, %.0f yd off", far.quest, farthest))
     end
     q.goal = goal
+    if goal and goal.complete and not q.trip then
+      local d = apart(goal, obs)
+      local passes, why = true, nil
+      -- Takers known, none within 600 yd of the point on this map: they
+      -- stand on another continent (Dunbel, Barrens, three times to
+      -- -667 -2491 with four of Silverpine's quests: nobody took them).
+      if d > TRIP_FROM then
+        local listed = false
+        for _, who in ipairs(wb.quest_givers and wb.quest_givers(goal.quest) or {}) do
+          if who.ender then listed = true end
+        end
+        if listed and not ender_spot(obs, { goal.quest }, goal.x, goal.y) then
+          passes, why = false, "its taker is not near that point on this map"
+        end
+      end
+      if d > TRIP_FROM and passes then passes, why = way_passes(obs, goal) end
+      -- A long way takes the planner a while: up to half a minute (Dunbel's
+      -- 2,188 yd to the Control Console was still planned after five
+      -- seconds, and was rested four hours for it). Still planned then: ten
+      -- minutes, not four hours.
+      if passes == nil and obs.tick - (q.judging or obs.tick) < 120 then
+        q.judging = q.judging or obs.tick
+        q.goal = nil                                  -- chosen again next tick, and judged again
+        return true
+      end
+      q.judging = nil
+      if d > TRIP_FROM and not passes then
+        q.trip_off = q.trip_off or {}
+        q.trip_off[trip_key(goal.map, goal.x, goal.y)] = obs.tick + (passes == nil and 2400 or 14400)
+        wb.log(string.format("hand-in trip to %.0f %.0f for quest %d not begun: %s", goal.x, goal.y, goal.quest, why or string.format("still planned after half a minute (map %d, from %.0f %.0f %.0f to %.0f %.0f %.0f); again in ten minutes",
+                           obs.map, obs.x, obs.y, obs.z, goal.x, goal.y, goal.z or 0)))
+        q.goal = nil
+        return false
+      end
+      if d > TRIP_FROM then
+        begin_trip(obs, q, goal, d)
+        goal.trip = true
+        if q.trip.wait_till then return true end
+      end
+    end
   end
   if not goal then return false end
   q.base = { map = goal.map, x = goal.x, y = goal.y, tick = obs.tick }
@@ -1335,6 +1588,25 @@ local function round(obs, go)
     blocked(obs, goal, "camps")
     q.goal = nil
     wb.stop()
+    -- On a trip the goal comes straight back: it walked on into them (Dundan,
+    -- 26, saw two Astranaar Sentinels of 40 and died 19 yd on, 57 s later).
+    -- Guards eight levels over us, or a third crowd in two minutes: given up.
+    local trip = goal.trip and q.trip
+    if trip then
+      trip.crowds = trip.crowds or {}
+      local recent = {}
+      for _, at in ipairs(trip.crowds) do if obs.tick >= at and obs.tick - at < 480 then recent[#recent + 1] = at end end
+      if #recent == 0 or obs.tick - recent[#recent] > 40 then recent[#recent + 1] = obs.tick end
+      trip.crowds = recent
+      local why = (them.top or 0) >= obs.level + 8 and string.format("enemies of level %d ahead around %.0f %.0f", them.top, them.x, them.y)
+                  or #recent >= 3 and string.format("a third crowd ahead in two minutes, around %.0f %.0f", them.x, them.y)
+      if why then
+        q.trip_off = q.trip_off or {}
+        q.trip_off[trip.key] = obs.tick + 14400
+        wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: %s", trip.x, trip.y, why))
+        q.trip = nil
+      end
+    end
     return true
   end
   -- Not into the middle of them: from here we see who stands alone.
@@ -1348,6 +1620,14 @@ local function round(obs, go)
     wb.log(string.format("no step towards quest %d for a minute at %.0f %.0f", goal.quest, obs.x, obs.y))
     q.pin = nil
     state = "stuck"
+  end
+  -- Said once travel's judge has settled on this way, not on the first step
+  -- (it decides over the next second or two: "round it", then "not taken").
+  local tv = memory.travel
+  if goal.trip and q.trip and not q.trip.said and state == "going" and tv and tv.judged and tv.x and
+     math.abs(tv.x - goal.x) < 3 and math.abs(tv.y - goal.y) < 3 then
+    q.trip.said = true
+    wb.log(string.format("hand-in trip to %.0f %.0f: the way passes for level %d", q.trip.x, q.trip.y, obs.level))
   end
   local effort = q.effort and q.effort[goal.quest]
   if effort and effort.spent then effort.spent = effort.spent + 1 end
@@ -1371,6 +1651,24 @@ local function round(obs, go)
     q.sea = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
   if state == "stuck" then blocked(obs, goal, "no way") end
+  if goal.trip and q.trip then
+    local trip = q.trip
+    if state == "there" then
+      -- Arrived: the taker is talked to (talk goes first each tick); the trip
+      -- ends when the quests are handed in, or after half a minute here.
+      if not trip.at_hub then
+        trip.at_hub = obs.tick
+        wb.log(string.format("hand-in trip arrived at %.0f %.0f after %.0f min, %d deaths", trip.x, trip.y, (obs.tick - trip.at) / 240, #trip.deaths))
+      end
+      return true
+    end
+    local hot = tv and tv.too_hot and math.abs(tv.too_hot.x - goal.x) < 40 and math.abs(tv.too_hot.y - goal.y) < 40 and obs.tick - tv.too_hot.at < 40
+    q.trip_off = q.trip_off or {}
+    q.trip_off[trip.key] = obs.tick + 14400
+    wb.log(string.format("hand-in trip to %.0f %.0f given up for an hour: %s", trip.x, trip.y,
+                         hot and "travel's judge refused the way" or state == "stuck" and "no way on" or tostring(state)))
+    q.trip = nil
+  end
   local wait = state == "stuck" and 2400 or 720
   -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
   if goal.complete and (state == "there" or state == "stuck") then

@@ -53,7 +53,7 @@ include("ride").stones = side.hubs     -- way points to a tower beyond one route
 include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
 
 function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end
+function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
 function decide(obs)
   memory.shown = obs                      -- for the "errands" input
