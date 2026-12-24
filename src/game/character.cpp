@@ -3919,12 +3919,24 @@ std::string Character::ctl(std::string_view command) {
     if (!spells_) return "no spell data (set dbc_dir)\n";
     if (!spells_->find(id, &info)) return "no such spell\n";
     const Entity* me = world_.find(self_.guid);
+    std::string does;   // One line an effect: what it is, how much, how far, how often, and what it sets off.
+    for (int i = 0; i < 3; ++i) {
+      if (!info.effect[i]) continue;
+      does += strf("effect %u", info.effect[i]);
+      if (info.aura[i]) does += strf(" aura %u", info.aura[i]);
+      does += strf(": %d to %d", info.points[i], info.points[i] + info.spread[i]);
+      if (info.radius[i] > 0) does += strf(", within %.0f yd", info.radius[i]);
+      if (info.period_ms[i]) does += strf(", every %.1f s", info.period_ms[i] / 1000.0);
+      if (info.triggers[i]) does += strf(", sets off %u %s", info.triggers[i], spells_->label(info.triggers[i]).c_str());
+      does += "\n";
+    }
+    if (info.duration_ms) does += strf("lasts %.1f s\n", info.duration_ms / 1000.0);
     return strf("%s\npower_type=%u cost=%u (+%u%% of base mana = %u for me)\ncast_time_ms=%u cooldown_ms=%u\n"
                 "range=%.0f-%.0f (friend %.0f)\nknown=%s\n",
                 spells_->label(id).c_str(), info.power_type, info.cost, info.cost_percent,
                 info.cost_for(me ? me->u32(field::UNIT_BASE_MANA) : 0), info.cast_time_ms,
                 info.cooldown_ms, info.range_min, info.range_max, info.range_max_friend,
-                caster_.knows(id) ? "yes" : "no");
+                caster_.knows(id) ? "yes" : "no") + does;
   }
   if (verb == "group") return group_text();
   if (verb == "frames") {

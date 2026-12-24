@@ -93,6 +93,8 @@ SpellData::SpellData(const std::string& dir) {
   if (!map(dir + "/Spell.dbc", kSpellFields, &spell_)) return;
   map(dir + "/SpellCastTimes.dbc", 2, &cast_times_);
   map(dir + "/SpellRange.dbc", 5, &ranges_);
+  map(dir + "/SpellRadius.dbc", 2, &radii_);
+  map(dir + "/SpellDuration.dbc", 2, &durations_);
   map(dir + "/Lock.dbc", 33, &locks_);
   map(dir + "/AreaTrigger.dbc", 10, &areas_);
   map(dir + "/FactionTemplate.dbc", 14, &factions_);
@@ -104,7 +106,7 @@ SpellData::SpellData(const std::string& dir) {
 }
 
 SpellData::~SpellData() {
-  for (Table* t : {&spell_, &cast_times_, &ranges_, &locks_, &areas_, &factions_})
+  for (Table* t : {&spell_, &cast_times_, &ranges_, &radii_, &durations_, &locks_, &areas_, &factions_})
     if (t->base) munmap(const_cast<uint8_t*>(t->base), t->size);
 }
 
@@ -140,7 +142,18 @@ bool SpellData::find(uint32_t id, SpellInfo* out) const {
   s.level = u32_at(r, 39);
   s.dispel = u32_at(r, 2);
   s.mechanic = u32_at(r, 3);
-  for (uint32_t i = 0; i < 3; ++i) s.points[i] = static_cast<int32_t>(u32_at(r, 80 + i)) + 1;
+  if (const uint8_t* t = durations_.records ? durations_.find(u32_at(r, 40)) : nullptr) {
+    auto ms = static_cast<int32_t>(u32_at(t, 1));
+    s.duration_ms = ms > 0 ? static_cast<uint32_t>(ms) : 0;
+  }
+  for (uint32_t i = 0; i < 3; ++i) {
+    s.points[i] = static_cast<int32_t>(u32_at(r, 80 + i)) + 1;
+    auto sides = static_cast<int32_t>(u32_at(r, 74 + i));
+    s.spread[i] = sides > 1 ? sides - 1 : 0;
+    if (const uint8_t* t = radii_.records ? radii_.find(u32_at(r, 92 + i)) : nullptr) s.radius[i] = f32_at(t, 1);
+    s.period_ms[i] = u32_at(r, 98 + i);
+    s.triggers[i] = u32_at(r, 116 + i);
+  }
   *out = s;
   return true;
 }

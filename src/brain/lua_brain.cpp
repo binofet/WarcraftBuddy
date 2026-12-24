@@ -2758,11 +2758,13 @@ class LuaBrain final : public Brain {
     set(L, "passive", info.passive);
     set(L, "companion", info.companion);
     set(L, "level", static_cast<double>(info.level));
+    set(L, "duration", static_cast<double>(info.duration_ms) / 1000.0);
+    set(L, "radius", static_cast<double>(std::max({info.radius[0], info.radius[1], info.radius[2]})));   // The widest.
     lua_createtable(L, 3, 0);
     for (int i = 0; i < 3; ++i) lua_pushnumber(L, info.points[i]), lua_rawseti(L, -2, i + 1);
     lua_setfield(L, -2, "points");
     for (const auto& [key, values] : {std::pair<const char*, const uint32_t*>{"effects", info.effect},
-                                      {"auras", info.aura}, {"targets", info.target}}) {
+                                      {"auras", info.aura}, {"targets", info.target}, {"triggers", info.triggers}}) {
       lua_createtable(L, 3, 0);
       for (int i = 0; i < 3; ++i) lua_pushnumber(L, values[i]), lua_rawseti(L, -2, i + 1);
       lua_setfield(L, -2, key);
