@@ -122,25 +122,6 @@ do
   memory.rally = { run = { map = 0, x = 300, y = 0, z = 0, name = "the inn" } }
   expect(flee(obs_with({ foe(1) }), side) == false and has("no way to run to the inn: no path: off the mesh: fighting here"), "a real refusal says why", said[#said])
 end
--- A guard seen before with no way to it: closed for an hour, the refuge at once.
-do
-  local side = { hubs = {} }
-  life = setup() flee = life.flee
-  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
-  memory.life.guards = { ["0:-7:0"] = { map = 0, x = -250, y = 0, z = 0 } }
-  refuse = function(x) return x == -250 end
-  flee(obs_with({ foe(1) }), side)
-  expect(has("no way to the guard seen at -250 0") and moved[#moved].x == 900 and has("running to the inn"),
-         "no way to it: said, and to the refuge in the same tick", moved[#moved] and moved[#moved].x)
-  local n = #moved
-  local o = obs_with({ foe(1) }) o.tick = 110
-  flee(o, side)
-  local tried = false
-  for i = n + 1, #moved do if moved[i].x == -250 then tried = true end end
-  expect(not tried, "not asked again within the hour")
-  expect(life.nearest_guard(o) == nil, "nearest_guard skips it too")
-  refuse = nil
-end
 -- Dazed or slowed in flight: on the run line, and on the death line.
 do
   local side = { hubs = {} }
@@ -212,6 +193,25 @@ do
   local alone = obs_with({}) alone.run_speed = 4
   flee(alone, side)
   expect(#escapes == 0, "slowed with nobody on us: no escape asked (no chaser to give)", #escapes)
+end
+-- A guard seen before with no way to it: closed for an hour, the refuge at once.
+do
+  local side = { hubs = {} }
+  life = setup() flee = life.flee
+  memory.rally = { run = { map = 0, x = 900, y = 0, z = 0, name = "the inn" } }
+  memory.life.guards = { ["0:-7:0"] = { map = 0, x = -250, y = 0, z = 0 } }
+  refuse = function(x) return x == -250 end
+  flee(obs_with({ foe(1) }), side)
+  expect(has("no way to the guard seen at -250 0") and moved[#moved].x == 900 and has("running to the inn"),
+         "no way to it: said, and to the refuge in the same tick", moved[#moved] and moved[#moved].x)
+  local n = #moved
+  local o = obs_with({ foe(1) }) o.tick = 110
+  flee(o, side)
+  local tried = false
+  for i = n + 1, #moved do if moved[i].x == -250 then tried = true end end
+  expect(not tried, "not asked again within the hour")
+  expect(life.nearest_guard(o) == nil, "nearest_guard skips it too")
+  refuse = nil
 end
 -- A creature on us counts: chaser and foes, and the kind in the line.
 do
