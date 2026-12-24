@@ -571,6 +571,7 @@ function on_invite(name) include("band").invited(name) end
 function on_message(peer, text)
   if rally.heard(peer, text) then return end
   if watch.heard(peer, text) then return end
+  if include("water").heard(peer, text) then return end
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end

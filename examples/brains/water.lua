@@ -10,6 +10,9 @@
 --                        dungeon ahead than for a walk in the world, and at
 --                        least memory.water_ahead when that is a number
 --   water.stock(obs)  -- how much it holds that it can drink
+--   water.heard(peer, text) -- a mage's "water yes|no" to our ask (on_message)
+--   water.asking(obs) -- an ask of ours is out or its trade under way: a
+--                        vendor's drink can wait for the answer (20 s at most)
 -- Each returns true when it used the tick. The trade itself is Bolvar's from
 -- dungeon/camp.lua (water from the party's mage), lifted here so every group
 -- has it; it keeps the same memory, so the two never ask twice.
@@ -180,6 +183,12 @@ function M.hand(obs)
     local last = h and wb.trade_last and wb.trade_last()
     if h and last == "complete" then
       if h.put > 0 then memory.conjures = 0 else memory.water_got = obs.tick end
+      local a = memory.water_ask
+      if a and a.guid == h.with and h.put == 0 then
+        wb.log(string.format("water: got water from %s (offered %d), tipped %d", a.name or "a mage", a.n or 0, h.tipped or 0))
+        if wb.tell and a.name then wb.tell(a.name, "water thanks " .. (h.tipped or 0)) end
+        memory.water_ask = nil
+      end
     elseif h and not h.asked and h.they then
       -- The mage put water and accepted, and still no water came: the server
       -- found no room for it (a hunter's free slots may all be in its quiver).
@@ -231,7 +240,13 @@ function M.hand(obs)
     if h.put > 0 and not h.said then h.said = true wb.log(string.format("water: %d stacks to %s", h.put, m.name or "?")) end
     return true
   end
-  -- Ours to take: we put nothing, and accept once they have.
+  -- Ours to take: we put nothing but the tip, and accept once they have.
+  local a = memory.water_ask
+  if a and a.guid == t.with and not h.tipped and wb.trade_gold then
+    h.tipped = M.tip(obs, a.n or 20)
+    if h.tipped > 0 then wb.trade_gold(h.tipped) end
+    return true
+  end
   if t.they_accepted then h.they = true end
   if t.they_accepted and not t.we_accepted and obs.tick - (h.accepted or -99) >= 8 then h.accepted = obs.tick wb.trade_accept() end
   return true
@@ -266,9 +281,115 @@ local function conjure(obs)
   return true
 end
 
+-- Asking a mage of ours first (Joel, 23 Dec: "casters should be trying to get
+-- water from mages ... a community helping each other", with a tip, never a
+-- mage's whole evening). Only by convenience: a mage of ours in sight within
+-- ASK_NEAR, never a trip made for it. The words go by wb.tell:
+--   us -> mage: "water ask <our level> <want>"
+--   mage -> us: "water yes <n>" | "water no <why>"; silence for 20 s is a no
+--   on yes we walk up, open the trade, put the tip, and accept once it has
+--   us -> mage, after: "water thanks <copper>"
+-- A no, a silence or a trade that does not complete: the vendor, as before,
+-- and no ask for ten minutes. Never dry for it: 20 s at most.
+local ASK_NEAR, ANSWER, TRADE_WAIT, AFTER_FAIL = 60, 80, 120, 2400
+-- Vendor water by the level it is drunk from, for the tip: half its price.
+local VENDOR_WATER = { { 45, 8766 }, { 35, 1645 }, { 25, 1708 }, { 15, 1205 }, { 5, 1179 }, { 1, 159 } }
+function M.tip(obs, n)
+  local money = obs.money or 0
+  if money < 100 then return 0 end                 -- a thin purse: a thank-you
+  local price = 0
+  for _, v in ipairs(VENDOR_WATER) do
+    if v[1] <= obs.level then
+      local f = wb.item and wb.item(v[2])
+      price = f and f.buy_price or 0
+      break
+    end
+  end
+  return math.floor(math.min(price * n * 0.5, money / 10))
+end
+
+function M.asking(obs)
+  local a = memory.water_ask
+  return a ~= nil and not a.failed
+end
+
+function M.heard(peer, text)
+  local word, rest = string.match(text or "", "^water (%a+)%s*(.*)$")
+  if not word then return false end
+  local a = memory.water_ask
+  if a and a.name == peer and a.state == "asked" then
+    if word == "yes" then
+      a.state, a.n = "yes", tonumber(string.match(rest, "^(%d+)")) or a.want
+      a.yes = true
+    elseif word == "no" then
+      a.no = rest ~= "" and rest or "no"
+    end
+  end
+  return true
+end
+
+local function ask_failed(obs, why)
+  local a = memory.water_ask
+  wb.log("water: " .. why .. ": vendor")
+  memory.water_ask, memory.water_ask_off = nil, obs.tick
+  if a and a.state == "trading" and wb.trade and wb.trade() then wb.trade_cancel() end
+  return false
+end
+
+local function ask_mage(obs)
+  if not (wb.tell and wb.trade_ask and wb.is_ours) then return false end
+  local a = memory.water_ask
+  if a and (obs.tick < a.at) then a = nil memory.water_ask = nil end
+  if not a then
+    if M.stock(obs) >= M.need(obs) then return false end
+    local off = memory.water_ask_off
+    if off and obs.tick >= off and obs.tick - off < AFTER_FAIL then return false end
+    if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
+    local full = memory.water_full
+    if full and (obs.free_slots or 0) <= full.free and obs.tick >= full.at and obs.tick - full.at < 2400 then return false end
+    if BATTLEGROUND[obs.map] then return false end
+    local mage
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile == false and u.class == MAGE and not u.dead and u.distance <= ASK_NEAR and u.name and
+         ours(u.guid, u.name) and (not mage or u.distance < mage.distance) then mage = u end
+    end
+    if not mage then return false end
+    local want = math.min(M.need(obs) - M.stock(obs), 40)
+    wb.tell(mage.name, string.format("water ask %d %d", obs.level, want))
+    memory.water_ask = { guid = mage.guid, name = mage.name, at = obs.tick, state = "asked", want = want }
+    wb.log("water: asked " .. mage.name .. " for water")
+    return false                                     -- the answer comes by message; meanwhile our day goes on
+  end
+  if a.no then return ask_failed(obs, a.name .. " said no (" .. a.no .. ")") end
+  if a.state == "asked" then
+    if obs.tick - a.at > ANSWER then return ask_failed(obs, "no mage answered") end
+    return false
+  end
+  local mage
+  for _, u in ipairs(obs.units) do if u.guid == a.guid then mage = u end end
+  if not mage or mage.dead or mage.distance > ASK_NEAR then return ask_failed(obs, (a.name or "the mage") .. " went out of reach") end
+  if a.state == "yes" then
+    if obs.tick - a.at > ANSWER + TRADE_WAIT then return ask_failed(obs, "no trade with " .. a.name) end
+    if mage.distance > 8 then
+      if not obs.moving then wb.approach(mage.guid, 4) end
+      return true
+    end
+    if obs.moving then wb.stop() end
+    wb.trade_ask(mage.guid)
+    a.state, a.traded = "trading", obs.tick
+    return true
+  end
+  -- Trading: M.hand answers the window; a trade that never opens or ends
+  -- without water is a no.
+  if wb.trade and wb.trade() then return true end
+  if obs.tick - a.traded > 40 then return ask_failed(obs, "the trade with " .. a.name .. " did not complete") end
+  return true
+end
+
 -- Dry, with a mage near: walk up to it and ask for a trade.
 local function ask(obs)
   if not wb.trade_ask or M.stock(obs) >= 5 then memory.water_tries = nil return false end
+  if M.asking(obs) then return false end              -- our ask by word is out: its answer first
   -- Water came by trade lately: not again for ten minutes.
   if memory.water_got and obs.tick >= memory.water_got and obs.tick - memory.water_got < 2400 then return false end
   -- Water offered and no room for it: wait for more free slots, or ten minutes.
@@ -350,6 +471,7 @@ local function buy(obs)
   local shop = memory.water_shop
   if shop and (obs.tick < shop.at or obs.tick - shop.at > 2400) then shop, memory.water_shop = nil, nil end
   if have >= need and not (shop and shop.buying) then return false end
+  if M.asking(obs) and have > 0 then return false end   -- a mage's answer first, unless dry
   local vendor
   for _, u in ipairs(obs.units) do
     if u.vendor and u.hostile == false and not u.is_player and not u.dead and u.distance <= 40 and
@@ -409,7 +531,7 @@ end
 function M.keep(obs)
   if obs.in_combat or obs.dead or obs.ghost or not USES_MANA[obs.class] then return false end
   if obs.class == MAGE and known("Conjure Water") then return conjure(obs) end
-  return buy(obs) or ask(obs)
+  return ask_mage(obs) or buy(obs) or ask(obs)
 end
 
 return M

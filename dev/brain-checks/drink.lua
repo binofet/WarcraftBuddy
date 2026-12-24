@@ -12,7 +12,7 @@ local function world(how)
   local listed = false
   wb = setmetatable({
     items = function() return how.items or {} end,
-    item = function(e) if DRINK[e] then return { class = 0, use_spell = 900, required_level = DRINK[e] } end return { class = 4 } end,
+    item = function(e) if DRINK[e] then return { class = 0, use_spell = 900, required_level = DRINK[e], buy_price = 25 } end return { class = 4 } end,
     spell = function(id) if id == 900 then return { auras = { 85, 0, 0 } } end return { cost = 60, cost_percent = 0, auras = { 0, 0, 0 } } end,
     spell_count = function() return how.mage and 1 or 0 end,
     spellbook = function() return how.mage and { { id = 5506, name = "Conjure Water", level = 20 } } or {} end,
@@ -38,11 +38,12 @@ local function world(how)
     mounted = function() return how.mounted or false end,
     vendor_stock = function(entry) return how.stock and how.stock[entry] or { 159, 1179, 1205, 1708 } end,
     path = function(x, y, z) if how.walls and how.walls[x] then return { points = {}, length = 60, partial = true } end return { points = {}, length = x, partial = false } end,
-    log = function() end },
+    tell = how.tell or false, trade_gold = how.gold or false,
+    log = function(t) if how.logs then how.logs[#how.logs + 1] = t end end },
     { __index = function() return function() return nil end end })
   local water = include("water")
   for t = 1, how.ticks or 1 do
-    local o = { guid = "me", class = how.class or 5, level = 20, tick = 100 + t, map = how.map or 0, power_type = how.power_type or 0, power = 500, max_power = 600,
+    local o = { guid = "me", class = how.class or 5, level = 20, tick = (how.t0 or 100) + t, map = how.map or 0, power_type = how.power_type or 0, power = 500, max_power = 600,
                 base_mana = 500, money = how.money or 10000, free_slots = how.free or 10, in_combat = false, moving = false, units = how.units or {},
                 party = how.party or {}, presses = how.presses or {}, items = {}, casting_spell = how.casting }
     if how.at and how.at[t] then how.at[t](o) end
@@ -157,4 +158,54 @@ local HILL = { unit("profiteer", 5, { vendor = true, hostile = false, entry = 1,
                unit("inn", 15, { vendor = true, hostile = false, entry = 3, name = "Innkeeper" }) }
 p = world({ items = drinks(10), units = HILL, stock = { [1] = { 4000 }, [2] = { 1179 }, [3] = { 1179, 1205 } }, walls = { [10] = true } })
 expect(p == "approach inn", "a vendor with no drink and one behind a wall passed over: the innkeeper", p)
+-- Asking a mage of ours by word first (Joel, 23 Dec): ask, a yes, walk up,
+-- trade with a tip; a silence or a no: the vendor, and no ask for ten minutes.
+do
+  local told = {}
+  local tell = function(n, t) told[#told + 1] = n .. ": " .. t return true end
+  local mem, logs = {}, {}
+  p = world({ items = drinks(10), units = { unit("mage", 40, { is_player = true, hostile = false, class = 8, name = "Mage" }) }, tell = tell, memory = mem, logs = logs })
+  expect(told[1] == "Mage: water ask 20 10" and mem.water_ask and mem.water_ask.state == "asked", "short of water, our mage in sight at 60 yd or less: asked by word", told[1])
+  told = {}
+  local near = { unit("mage", 50, { is_player = true, hostile = false, class = 8, name = "Mage" }), unit("shop", 3, { vendor = true, hostile = false, is_player = false, name = "Grocer" }) }
+  mem, logs = {}, {}
+  p = world({ items = drinks(10), units = near, tell = tell, memory = mem, logs = logs, ticks = 5 })
+  expect(not p:find("buy", 1, true) and not p:find("vendor", 1, true), "asked, with some water left: the vendor waits for the answer", p)
+  p = world({ items = drinks(10), units = near, tell = tell, memory = mem, logs = logs, ticks = 85 })
+  expect(p:find("vendor shop", 1, true) and logs[#logs - 0] ~= nil, "no answer in 20 s: the vendor", p:sub(1, 60))
+  local said = false
+  for _, l in ipairs(logs) do if l == "water: no mage answered: vendor" then said = true end end
+  expect(said and mem.water_ask == nil and mem.water_ask_off ~= nil, "and it says so, and no ask for ten minutes", tostring(said))
+  told = {}
+  world({ items = drinks(10), units = near, tell = tell, memory = mem, ticks = 3, t0 = 300 })
+  expect(#told == 0, "ten minutes off after a failed ask", #told)
+  -- A yes: walk up, open the trade, put the tip, accept after the mage.
+  mem, logs, told = {}, {}, {}
+  local water = select(2, world({ items = drinks(10), units = MAGE_NEAR(30), tell = tell, memory = mem }))
+  water.heard("Mage", "water yes 20")
+  p = world({ items = drinks(10), units = MAGE_NEAR(30), tell = tell, memory = mem })
+  expect(p == "approach mage" and mem.water_ask.state == "yes", "a yes: walks up to the mage", p)
+  p = world({ items = drinks(10), units = MAGE_NEAR(5), tell = tell, memory = mem })
+  expect(p == "ask mage" and mem.water_ask.state == "trading", "beside it: opens the trade", p)
+  local gold = {}
+  p = world({ items = drinks(10), units = MAGE_NEAR(5), tell = tell, memory = mem, call = "hand", ticks = 2, gold = function(c) gold[#gold + 1] = c return true end,
+              trade = { with = "mage", stage = "open", they_accepted = true } })
+  expect(#gold == 1 and gold[1] > 0 and p == "accept", "in the window: a tip once, then accepts after the mage", tostring(gold[1]) .. " " .. p)
+  logs = {}
+  world({ items = drinks(30), units = MAGE_NEAR(5), tell = tell, memory = mem, call = "hand", last = "complete", logs = logs })
+  expect(logs[1] and logs[1]:find("got water from Mage", 1, true) and mem.water_ask == nil and told[#told]:find("water thanks", 1, true),
+         "done: logged with the tip, thanks sent", logs[1])
+  -- A no: the vendor at once.
+  mem, logs, told = {}, {}, {}
+  water = select(2, world({ items = drinks(10), units = near, tell = tell, memory = mem }))
+  water.heard("Mage", "water no none spare")
+  p = world({ items = drinks(10), units = near, tell = tell, memory = mem, logs = logs })
+  expect(p:find("vendor shop", 1, true) and logs[1] == "water: Mage said no (none spare): vendor", "a no: the vendor at once", logs[1])
+  -- Dry: never waits; the vendor while the ask is out.
+  mem, told = {}, {}
+  p = world({ units = near, tell = tell, memory = mem, ticks = 2 })
+  expect(#told == 1 and p:find("vendor shop", 1, true), "dry: asks, and buys meanwhile", p)
+  -- The tip: half the vendor's price for that many, a tenth of the purse at most, nothing under a silver.
+  expect(water.tip({ level = 20, money = 50 }, 20) == 0, "a purse under a silver: no tip", water.tip({ level = 20, money = 50 }, 20))
+end
 if bad > 0 then error("failed: " .. bad) end
