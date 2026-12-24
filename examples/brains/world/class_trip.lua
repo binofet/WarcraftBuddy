@@ -1,0 +1,180 @@
+-- The trip to a class's own quest giver (Thrall, 24 Dec): residents train in
+-- Undercity, and the chains that teach Defensive Stance, the totems, Bear
+-- Form, Tame Beast, Redemption and the demons begin at givers they never
+-- meet (23:50 snapshot: warriors 0/18 stances, shamans 0/18 totems, druids
+-- 0/18 Bear, paladins 0/18 Redemption, hunters 10/18 Tame Beast). Once per
+-- chain, at a quiet moment: to the nearest giver of our side on our map,
+-- capped like a hand-in trip, one line for each step.
+local M = {}
+local quest = include("quest")
+local travel = include("travel")
+local CHAINS = include("class_chains")
+
+local CLASS = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [7] = "shaman", [9] = "warlock", [11] = "druid" }
+-- The spells worth a trip, by worth, per class (the spell the chain's last quest
+-- gives or casts on us). Everything else in class_chains.lua is left alone.
+M.WANT = {
+  warrior = { 8121 },                -- Defensive Stance
+  shaman = { 8073, 2075, 5396 },     -- earth, fire, water totems
+  druid = { 19179 },                 -- Bear Form
+  hunter = { 1579, 5300 },           -- Tame Beast, Beast Training
+  paladin = { 7329 },                -- Redemption
+  warlock = { 11520, 11519, 1373 },  -- Voidwalker, Succubus, Felhunter
+}
+local FAR = 6000          -- yd on our own map; further, or on another map: not walked
+local WAIT = 120          -- ticks at the giver for its offer
+local LONG = 9600         -- forty minutes on the way: given up
+
+local function state()
+  memory.class_trip = type(memory.class_trip) == "table" and memory.class_trip or {}
+  local s = memory.class_trip
+  for _, k in ipairs({ "done", "tried", "blocked", "taken" }) do
+    if type(s[k]) ~= "table" then s[k] = {} end
+  end
+  return s
+end
+
+local function in_log(obs, id)
+  for _, q in ipairs(obs.quests or {}) do if q.id == id then return q end end
+end
+
+-- Spells we know, by id and by name; read at most every ten minutes.
+local function known(obs, s)
+  if not s.book or obs.tick - (s.book_at or -99999) > 2400 then
+    s.book_at, s.book = obs.tick, { ids = {}, names = {} }
+    for _, sp in ipairs(wb.spellbook and wb.spellbook() or {}) do
+      s.book.ids[sp.id] = true
+      if sp.name then s.book.names[sp.name] = true end
+    end
+  end
+  return s.book
+end
+local function knows(obs, s, teach)
+  local book = known(obs, s)
+  if book.ids[teach] then return true end
+  local sp = wb.spell and wb.spell(teach)
+  return sp ~= nil and sp.name ~= nil and book.names[sp.name] == true
+end
+
+-- A class chain under way in our log: let quest.lua carry it on.
+local function underway(obs, chains)
+  for _, c in ipairs(chains) do
+    if in_log(obs, c.head) or in_log(obs, c.ends) then return true end
+  end
+  return false
+end
+
+-- The nearest giver of the chains teaching `teach`, on our map and not in
+-- ground far above us for our side (an enemy town). Also says whether any
+-- giver stands on another map only.
+local function nearest(obs, s, chains, teach)
+  local best, elsewhere
+  local side = travel.side and travel.side(obs) or "horde"
+  for _, c in ipairs(chains) do
+    if c.teach == teach and c.min <= obs.level and not s.tried[c.head] then
+      for _, who in ipairs(c.by) do
+        local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
+        for _, p in ipairs(list and list(who.entry, 8) or {}) do
+          if p.map ~= obs.map then
+            elsewhere = elsewhere or p.map
+          else
+            local d = math.sqrt((p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2)
+            local top
+            if wb.ground_levels then top = select(2, wb.ground_levels(p.map, p.x, p.y, side)) end
+            if d < FAR and not (top and top > obs.level + 4) and (not best or d < best.d) then
+              best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = p.map, x = p.x, y = p.y, z = p.z, d = d }
+            end
+          end
+        end
+      end
+    end
+  end
+  return best, elsewhere
+end
+
+local function give_up(obs, s, why)
+  local t = s.trip
+  s.tried[t.head] = true
+  wb.log(string.format("class trip for quest %d gave up: %s", t.head, why))
+  s.trip = nil
+end
+
+-- True while on a class trip. `go(obs, place, within)` walks ("there",
+-- "going", "stuck", ...). Only when there is nothing pressing: called by
+-- life after rest and errands.
+function M.step(obs, go)
+  local cls = CLASS[obs.class or 0]
+  local chains = cls and CHAINS[cls]
+  if not chains then return false end
+  local s = state()
+  -- Taken earlier: said once when its spell is ours.
+  for teach, head in pairs(s.taken) do
+    if knows(obs, s, teach) then
+      wb.log(string.format("class trip: learned spell %d (quest %d)", teach, head))
+      s.done[teach], s.taken[teach] = true, nil
+    end
+  end
+  local t = s.trip
+  if t then
+    if obs.dead or obs.ghost then
+      if not t.dead then t.dead, t.deaths = true, t.deaths + 1 end
+      if t.deaths >= 2 then give_up(obs, s, "died twice on the way") end
+      return false
+    end
+    t.dead = nil
+    if in_log(obs, t.head) then
+      wb.log(string.format("class trip: quest %d taken", t.head))
+      s.tried[t.head], s.taken[t.teach], s.trip = true, t.head, nil
+      return false
+    end
+    if obs.in_combat then return false end
+    if obs.tick - t.at > LONG then give_up(obs, s, "forty minutes on the way") return false end
+    local where = go(obs, { map = t.map, x = t.x, y = t.y, z = t.z }, 20)
+    if where == "there" then
+      if not t.there then
+        t.there = obs.tick
+        wb.log(string.format("class trip arrived at %.0f %.0f after %.0f min", t.x, t.y, (obs.tick - t.at) / 240))
+      end
+      for _, u in ipairs(obs.units) do
+        if u.entry == t.entry and not u.dead and not u.hostile then
+          if quest.talk_to(obs, u) then return true end
+        end
+      end
+      if obs.tick - t.there > WAIT then give_up(obs, s, "nothing offered at the giver") end
+      return true
+    elseif where == "going" or where == "planning" or where == "bend" then
+      return true
+    end
+    give_up(obs, s, "no way on (" .. tostring(where) .. ")")
+    return false
+  end
+  -- A new one: at most every minute, and only at a quiet moment.
+  if obs.tick - (s.looked or -9999) < 240 then return false end
+  s.looked = obs.tick
+  if obs.in_combat or obs.dead or obs.ghost or (memory.quest and memory.quest.trip) then return false end
+  if obs.health < 0.8 * math.max(obs.max_health or 1, 1) then return false end
+  if #(obs.quests or {}) >= 20 or underway(obs, chains) then return false end
+  for _, teach in ipairs(M.WANT[cls] or {}) do
+    if not s.done[teach] and not s.taken[teach] and not (s.blocked[teach] and obs.tick < s.blocked[teach]) then
+      if knows(obs, s, teach) then
+        s.done[teach] = true
+      else
+        local best, elsewhere = nearest(obs, s, chains, teach)
+        if best then
+          best.at, best.deaths = obs.tick, 0
+          s.trip = best
+          quest.class_giver_add(best.entry)
+          wb.log(string.format("class trip set out for quest %d (spell %d): giver %d at %.0f %.0f, %.0f yd",
+            best.head, teach, best.entry, best.x, best.y, best.d))
+          return true
+        elseif elsewhere then
+          s.blocked[teach] = obs.tick + 14400
+          wb.log(string.format("class trip for spell %d: givers only on map %d or too far: not walked (transport)", teach, elsewhere))
+        end
+      end
+    end
+  end
+  return false
+end
+
+return M
