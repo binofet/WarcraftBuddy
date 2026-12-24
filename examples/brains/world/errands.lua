@@ -14,8 +14,8 @@
 
 local travel = include("travel")
 local class = include("class")
-local water = include("water")
-local petfood = include("petfood")       -- what each kind of pet eats (Thrall, 24 Dec)         -- how much drink is enough, conjuring, buying within 40 yd
+local water = include("water")         -- how much drink is enough, conjuring, buying within 40 yd
+local petfood = include("petfood")     -- what each kind of pet eats (Thrall, 24 Dec)
 local trades = include("trades")
 local trip_trainer                      -- a training trip's trainer (below)
 local lacking                           -- the cheapest role lesson we lack (below)
@@ -266,7 +266,8 @@ end
 -- sight). 105 of 200 pets out stood at the lowest happiness, a quarter of
 -- their damage gone: nobody bought what they eat (Thrall, 24 Dec).
 local PET_LOW, PET_HIGH = 10, 20
-local function pet_diet(obs)
+local diet_obs, diet_was
+local function pet_diet_now(obs)
   if obs.class ~= 3 then return nil end
   local m = state()
   local guid = wb.pet and wb.pet()
@@ -278,7 +279,7 @@ local function pet_diet(obs)
         if not (type(m.pet) == "table" and m.pet.family == family and m.pet.level == u.level) then
           m.pet = { family = family, level = u.level }
           if wb.keep and wb.kept then
-            local kept = wb.kept()
+            local kept = wb.kept() or {}
             kept.errands = type(kept.errands) == "table" and kept.errands or {}
             kept.errands.pet = { family = family, level = u.level }
             wb.keep(kept)
@@ -297,19 +298,32 @@ local function pet_diet(obs)
   end
   return nil
 end
+-- Once a tick: junk() asks for each stack (Muradin, #553 review).
+local function pet_diet(obs)
+  if diet_obs ~= obs then diet_obs, diet_was = obs, pet_diet_now(obs) end
+  return diet_was
+end
 local function pet_eats(obs, entry)
   local p = pet_diet(obs)
   if not p then return false end
   local f = wb.item(entry)
   return petfood.eats(p.family, p.level, entry, f and f.item_level) == true
 end
+local stock_obs, stock_was
 local function pet_stock(obs)
+  if stock_obs == obs then return stock_was end
   local n = 0
   for _, item in ipairs(all_items(obs)) do
     if carried(item) and pet_eats(obs, item.entry) then n = n + item.count end
   end
+  stock_obs, stock_was = obs, n
   return n
 end
+-- Only the pet short (our own food enough): a purchase must be what the pet
+-- eats, else none (Thrall: a wolf's hunter with twenty bread at a bread
+-- seller bought bread three times a visit, every visit). A vendor that
+-- proved to have nothing for the pet rests the pet's need half an hour.
+local PET_REST = 7200
 M.pet_diet, M.pet_stock = pet_diet, pet_stock   -- for dev/brain-checks/pet_food_bought.lua
 
 local function shots(obs)
@@ -824,7 +838,9 @@ local function needs(obs, keep)
   end
   if obs.money >= 60 and stock(obs, "food") == 0 then n.food = "urgent" end   -- before any reserve, as drink
   -- A hunter keeps at least ten of what its pet eats.
-  if obs.money >= 30 and pet_diet(obs) and pet_stock(obs) < PET_LOW then
+  local rested = state().pet_rest
+  if obs.money >= 30 and pet_diet(obs) and pet_stock(obs) < PET_LOW
+     and not (type(rested) == "number" and obs.tick < rested and obs.tick >= rested - PET_REST) then
     n.food = n.food or (pet_stock(obs) == 0 and "strong" or "weak")
   end
   -- Casters are never without water (Joel's rule): bought like food, but from
@@ -917,7 +933,10 @@ local function offer(obs, npc, kind)
   if list and kind == "food" and pet_diet(obs) and pet_stock(obs) < PET_HIGH then
     local theirs = {}
     for _, it in ipairs(list) do if pet_eats(obs, it.entry) then theirs[#theirs + 1] = it end end
-    if #theirs > 0 then list = theirs end
+    if #theirs > 0 then list = theirs
+    elseif stock(obs, "food") >= FOOD_HELD then
+      return nil
+    end
   end
   if list then
     local item = tier(obs, list, money)
@@ -1346,6 +1365,14 @@ local function buy(obs, job, npc)
                            per and string.format(" (%.1f a tick per 10 c)", per * 10 / math.max(item.price, 1)) or ""))
       wb.buy(item.entry, count)
       return true
+    end
+  end
+  -- At the counter with nothing here for the pet: its need rests half an hour.
+  if pet_diet(obs) and pet_stock(obs) < PET_HIGH and stock(obs, "food") >= FOOD_HELD and not (job.bought and job.bought.food) then
+    local m2 = state()
+    if not (type(m2.pet_rest) == "number" and obs.tick < m2.pet_rest) then
+      m2.pet_rest = obs.tick + PET_REST
+      wb.log("errands: nothing here the pet eats: its food waits half an hour")
     end
   end
   return false

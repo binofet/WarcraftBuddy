@@ -74,4 +74,29 @@ expect(buys[1] and buys[1].entry == MEAT and buys[1].n == 4, "bought four stacks
 held = { [MEAT] = 15 }
 local meat = bags()[1]
 expect(errands.junk(obs(200), meat, {}) == false, "fifteen meat, the wolf's food: not junk")
+-- A bread seller, a wolf, twenty bread of our own: nothing bought, and the
+-- pet's need rests half an hour (Thrall's case: Gorfay's water again).
+memory, pet_out, kept, buys = {}, true, {}, {}
+held = { [BREAD] = 20 }
+local bakery = { entry = 2 }
+errands.take_stock(obs(300), bakery, { items = { { entry = BREAD, price = 10, stack = 5 } } })
+memory.errands = memory.errands or {}
+local visit = { entry = 2, wanted = { food = "strong" } }
+memory.errands.job = visit
+for t = 400, 440 do errands.buy_goods(obs(t), visit, bakery) end
+expect(#buys == 0, "bread seller, wolf, twenty bread: nothing bought", #buys)
+n = errands.needs(obs(500), {})
+expect(n.food == nil, "after that visit: no food need for the pet", n.food)
+n = errands.needs(obs(440 + 7300), {})
+expect(n.food ~= nil, "half an hour later: the pet's need back", n.food)
+-- A bread seller, a wolf, no food at all: bread bought for ourselves, once.
+memory, kept, buys, held = {}, {}, {}, {}
+errands.take_stock(obs(600), bakery, { items = { { entry = BREAD, price = 10, stack = 10 } } })
+memory.errands = { job = { entry = 2, wanted = { food = "urgent" } } }
+local v2 = memory.errands.job
+for t = 700, 760 do
+  for _, b in ipairs(buys) do if not b.seen then b.seen, held[BREAD] = true, (held[BREAD] or 0) + 10 * b.n end end
+  errands.buy_goods(obs(t), v2, bakery)
+end
+expect(#buys == 1 and buys[1].entry == BREAD, "bread seller, wolf, no food: bread bought once, for us", #buys)
 if bad > 0 then error(bad .. " wrong") end
