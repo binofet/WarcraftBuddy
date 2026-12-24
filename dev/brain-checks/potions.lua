@@ -57,7 +57,7 @@ local function healer(money, items, sellers)
     items = function() return items end,
   })
   local camp = include("camp")
-  camp.potions = 3
+  camp.potions = 5
   local o = obs_of(50000, "0000000000000401", 5, { money = money, power_type = 0 })
   return camp, o
 end
@@ -66,9 +66,11 @@ local function kinds(camp, o) local s = "" for _, n in ipairs(camp.short(o)) do 
 -- 1. The healer with none, a purse that bears it: short of potions.
 local camp, o = healer(20000, {})
 expect(string.find(kinds(camp, o), "p", 1, true), "the healer with no mana potion: short of them", kinds(camp, o))
--- 2. One in the bags: not short.
-camp, o = healer(20000, { { entry = 3827, count = 1, use_spell = 2023, required_level = 22, guid = "1" } })
-expect(not string.find(kinds(camp, o), "p", 1, true), "one in the bags: not short", kinds(camp, o))
+-- 2. Three in the bags: still short (under five); five: not short.
+camp, o = healer(20000, { { entry = 3827, count = 3, use_spell = 2023, required_level = 22, guid = "1" } })
+expect(string.find(kinds(camp, o), "p", 1, true), "three in the bags: short of five", kinds(camp, o))
+camp, o = healer(20000, { { entry = 3827, count = 5, use_spell = 2023, required_level = 22, guid = "1" } })
+expect(not string.find(kinds(camp, o), "p", 1, true), "five in the bags: not short", kinds(camp, o))
 -- 3. A thin purse: not short.
 camp, o = healer(1000, {})
 expect(not string.find(kinds(camp, o), "p", 1, true), "a thin purse: none bought", kinds(camp, o))

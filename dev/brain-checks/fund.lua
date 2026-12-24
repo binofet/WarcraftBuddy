@@ -58,7 +58,7 @@ end
 -- 1. The richest of us, the healer under the line: said, asked, gold put once, accepted.
 local mine = setup(225823)
 local o = rogue(40000, mine) memory.now = o.time decide(o)
-expect(has("funding degmir: 4233 c in the purse, under the potion line"), "the richest funds the healer, said", table.concat(said, " | "))
+expect(has("funding degmir: 4233 c in the purse, under the potion line; 10000 c"), "the richest funds the healer, said", table.concat(said, " | "))
 o = rogue(40001, mine) decide(o)
 expect(ASKED == MIR, "and asks her to trade", tostring(ASKED))
 TRADE = { with = MIR, stage = "open", they_accepted = false, we_accepted = false }
@@ -72,6 +72,21 @@ expect(not has("funding") and not ASKED, "not the richest: nothing", table.conca
 mine = setup(20000, 1000)
 o = rogue(40000, mine) memory.now = o.time decide(o)
 expect(not has("funding"), "with under four gold: nothing", table.concat(said, " | "))
+-- 3b. The healer short of potions ("p") with 3 g 27: up to two gold... she
+--     has more; with 1 g 20 and "p": the rest to two gold, a third at most.
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 bp 0 12000")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(has("funding degmir: 12000 c in the purse, under the potion line; 8000 c from our 124000 c"), "short of potions under two gold: the rest to two",
+       table.concat(said, " | "))
+mine = setup(124000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 bp 0 32664")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(not has("funding"), "short of potions with 3 g 27: she pays", table.concat(said, " | "))
+mine = setup(36000, 1000)
+on_message("Degmir", "hi 90 healer 0 0 0 1 0 0 p 0 500")
+o = rogue(40000, mine) memory.now = o.time decide(o)
+expect(has("12000 c from our 36000 c"), "a third of our purse at most", table.concat(said, " | "))
 -- 4. Old-shape memory: no error.
 setup(225823)
 memory.purses, memory.funded, memory.funding = "x", 5, { tick = "no" }

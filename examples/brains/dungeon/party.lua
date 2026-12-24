@@ -4799,7 +4799,11 @@ end
 -- (Thrall, dga 2026-12-24 03:38: Degmir 42 s, under the 50 s potion line,
 -- while three of the party held 12 to 22 gold; "a real party fixes that in
 -- ten seconds"). The trade itself is camp.hand's (memory.funding).
-local FUND_LINE, FUND_GIFT, FUND_KEEP = 6000, 10000, 30000
+-- A healer short of mana potions ("p") with under two gold, the price of
+-- five, is funded up to two gold, a third of our purse at most (Thrall,
+-- 2026-12-24 14:30: Degmir 3 g 27 and three minor potions, the others 12
+-- to 17 gold).
+local FUND_LINE, FUND_GIFT, FUND_KEEP, POTION_PURSE = 6000, 10000, 30000, 20000
 local function fund(obs)
   if obs.in_combat or obs.dead or obs.ghost or not wb.trade_ask or not wb.trade_gold or #obs.party == 0 then return false end
   local mine = obs.money or 0
@@ -4821,7 +4825,7 @@ local function fund(obs)
     return true
   end
   memory.funding = nil
-  if mine < FUND_KEEP + FUND_GIFT then return false end
+  if mine < FUND_KEEP then return false end
   local purses = type(memory.purses) == "table" and memory.purses or {}
   local now = memory.now or 0
   for _, p in pairs(purses) do
@@ -4829,13 +4833,21 @@ local function fund(obs)
   end
   for name, p in pairs(purses) do
     local last = memory.funded[name]
-    if type(p) == "table" and p.role == "healer" and type(p.money) == "number" and p.money < FUND_LINE and now - (p.time or 0) < 60 and
+    local need = 0
+    if type(p) == "table" and type(p.money) == "number" then
+      if p.money < FUND_LINE then need = FUND_GIFT end
+      if type(p.short) == "string" and string.find(p.short, "p", 1, true) and p.money < POTION_PURSE then
+        need = math.max(need, POTION_PURSE - p.money)
+      end
+    end
+    local gift = math.min(need, math.floor(mine / 3))
+    if type(p) == "table" and p.role == "healer" and gift >= 1000 and now - (p.time or 0) < 60 and
        not (type(last) == "number" and obs.tick >= last and obs.tick - last < 2400) then
       local m = member(obs, name)
       if m and m.in_view and not m.dead and (m.distance or 99) < 30 then
         memory.funded[name] = obs.tick
-        memory.funding = { guid = m.guid, name = name, amount = FUND_GIFT, tick = obs.tick }
-        say(obs, string.format("funding %s: %d c in the purse, under the potion line; a gold piece from our %d c", name, p.money, mine))
+        memory.funding = { guid = m.guid, name = name, amount = gift, tick = obs.tick }
+        say(obs, string.format("funding %s: %d c in the purse, under the potion line; %d c from our %d c", name, p.money, gift, mine))
         return true
       end
     end
@@ -5024,7 +5036,7 @@ function decide(obs)
     return
   end
   local role = role_of(obs)
-  camp.potions = role == "healer" and 3 or nil   -- the healer carries three mana potions, bought on the way
+  camp.potions = role == "healer" and 5 or nil   -- the healer carries five mana potions, bought on the way
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
@@ -5156,7 +5168,7 @@ function on_message(peer, text)
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
-      memory.purses[peer] = { money = tonumber(words[12]), time = memory.now or 0, role = words[3] }
+      memory.purses[peer] = { money = tonumber(words[12]), time = memory.now or 0, role = words[3], short = words[10] }
     end
   elseif words[1] == "st" and party and peer == party[1] then
     memory.orders = { time = memory.now or 0, phase = words[2], map = tonumber(words[3]), x = tonumber(words[4]), y = tonumber(words[5]),
