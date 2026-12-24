@@ -86,5 +86,17 @@ expect(has("out of the water for air: 12 of 180 s left"), "in a fight with twelv
 BREATH = { 12, 180 }
 run(1, 4, true)  -- in the water from the first tick
 expect(MOVED and MOVED.z == -65 + 15, "no ground known: up fifteen yards", MOVED and MOVED.z)
+-- 7. A reading that holds at full while we stay under (dgh BFD 2026-12-24
+--    03:52-03:53: four drowned about 185 s after their first "180 of 180"):
+--    our own count from the dive, out at half of it out of a fight.
+BREATH = { 180, 180 }
+run(11, 11 + 300)
+expect(not has("for air"), "held at full, 75 s under: not yet", table.concat(said, " | "))
+run(11, 11 + 370)
+expect(has("out of the water for air: 90 of 180 s left") and MOVED and MOVED.x == -340, "held at full, 92 s under: out by our own count",
+       table.concat(said, " | "))
+-- 8. In a fight, held at full: out with fifteen seconds of our count left.
+run(11, 11 + 670, true)
+expect(has("out of the water for air: 15 of 180 s left"), "in a fight, held at full: out by our own count", table.concat(said, " | "))
 BREATH = nil
 if bad > 0 then error("failed: " .. bad) end
