@@ -130,6 +130,14 @@ local function provision(entry)
   return kind or nil
 end
 
+-- Equip refusals that speak of the piece or our right to wear it (AzerothCore's
+-- InventoryResult): level 1, skill 2, slot 3, proficiency 8, never usable 10 and
+-- 11, cannot be equipped 20, rank 63, reputation 64, unique 67, arena rating 80,
+-- scaling level 86, a talent 88. Others are passing (stunned 37, dead 38, ...).
+local PIECE_REFUSAL = { [1] = true, [2] = true, [3] = true, [8] = true, [10] = true, [11] = true, [20] = true,
+                  [63] = true, [64] = true, [67] = true, [80] = true, [86] = true, [88] = true }
+local NEVER_USABLE = { [10] = true, [11] = true }
+
 local function worn_in(obs, slot, even_broken)
   for _, item in ipairs(obs.items) do
     if item.worn and item.slot == slot and (even_broken or not class.broken(item)) then return item end   -- a broken one is as none
@@ -420,13 +428,25 @@ local function wear(obs)
       m.retried = e.id
       if e.code == 39 then
         if m.tried[e.guid] then m.tried[e.guid] = obs.tick - 1180 end
-      else
-        -- Any other refusal is the piece itself (a rank, a skill, a level we
-        -- lack): not again for an hour. (24 Dec, 14:00-15:00: a Sergeant's
-        -- Cloak was put on every five minutes by 11 characters, 64 times.)
+      elseif PIECE_REFUSAL[e.code] then
+        -- The piece itself, or our right to it: not again for an hour.
+        -- (24 Dec, 14:00-15:00: a Sergeant's Cloak, code 10, was put on every
+        -- five minutes by 11 characters, 64 times.) "Can never use that":
+        -- never better for us anywhere (class.gain), so it is sold, not bought.
         m.refused = m.refused or {}
         m.refused[e.guid] = obs.tick
-        wb.log("wearing refused by the server (" .. tostring(e.code) .. "): not again for an hour")
+        local entry
+        for _, item in ipairs(obs.items) do if item.guid == e.guid then entry = item.entry end end
+        if NEVER_USABLE[e.code] and entry then memory.never_wear = memory.never_wear or {} memory.never_wear[entry] = true end
+        wb.log("wearing refused by the server (" .. e.code .. "): not again for an hour")
+      else
+        -- A passing state (stunned, dead, in combat, bags full): the usual
+        -- five minutes. Each new code said once, to learn of it.
+        m.codes = m.codes or {}
+        if not m.codes[e.code] then
+          m.codes[e.code] = true
+          wb.log("wearing refused by the server (" .. tostring(e.code) .. "): again in five minutes")
+        end
       end
     end
   end

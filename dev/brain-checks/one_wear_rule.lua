@@ -65,10 +65,34 @@ do
     errands.step(o, {}, 30)
   end
   at(2000)
-  at(2004, 4)
+  at(2004, 63)   -- a rank we lack
   for tick = 2008, 2008 + 4 * 60 * 30, 40 do at(tick) end
   expect(equips == 1, "refused by the server: not put on again within half an hour", equips)
   at(2004 + 14400 + 8)
   expect(equips == 2, "and tried again after an hour", equips)
+end
+-- A passing refusal (stunned, 37): the usual five minutes, not an hour.
+do
+  memory = {}
+  local equips, id = 0, 0
+  wb.equip = function() equips = equips + 1 return true end
+  local function at(tick, failed)
+    local o = obs(DEVIATE, 9997)
+    o.items[2].inventory_type, o.tick, o.time = 16, tick, tick / 4
+    if failed then id = id + 1 o.errands = { { kind = "equip", stage = "failed", code = failed, id = id, guid = "b" } } end
+    errands.step(o, {}, 30)
+  end
+  at(2000)
+  at(2004, 37)
+  for tick = 2008, 2008 + 4 * 60 * 6, 40 do at(tick) end
+  expect(equips == 2, "stunned when putting it on: tried again after five minutes", equips)
+  -- Never usable (10): not better for us anywhere, so sold and not bought.
+  memory = {}
+  at(3000)
+  at(3004, 10)
+  local o = obs(DEVIATE, 9997)
+  o.items[2].inventory_type = 16
+  expect(memory.never_wear and memory.never_wear[9997] and not errands_wants(o, 9997) and errands.betters(o, 9997) == nil,
+         "can never use that (10): sold, never bought", tostring(memory.never_wear))
 end
 if bad > 0 then error(bad .. " wrong") end
