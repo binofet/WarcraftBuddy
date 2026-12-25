@@ -39,8 +39,8 @@ local function world(over)
 end
 local function obs()
   local there = math.abs(W.y + 400) < 60
-  return { tick = W.t, map = W.map, x = W.x, y = W.y, z = -9, level = W.level, race = W.race, class = W.class, money = W.money, guid = W.guid or "0x03", free_slots = W.free, health = 100, max_health = 100,
-           in_combat = false, moving = false, dead = W.dead, items = W.items, party = {}, auras = {},
+  return { tick = W.t, map = W.map, x = W.x, y = W.y, z = W.z or -9, level = W.level, race = W.race, class = W.class, money = W.money, guid = W.guid or "0x03", free_slots = W.free, health = 100, max_health = 100,
+           in_combat = false, moving = false, dead = W.dead, items = W.items, party = W.party or {}, auras = {},
            units = there and not W.gone and { { entry = 3690, guid = "T", distance = 3, x = W.x, y = W.y, z = -9 }, { entry = 3685, guid = "V", distance = 4, x = W.x, y = W.y, z = -9 } } or {} }
 end
 local function go(o, p) if W.stuck then return "stuck" end W.walked = true if W.y < p.y - 5 then W.y = W.y + 5 return "going" end return "there" end
@@ -100,6 +100,18 @@ expect(run(M, 300) == 0 and M.put_by(obs()) == 0 and has("no way to Thuron's Liv
 M = world({ dumb = true })
 run(M, 900)
 expect(has("no answer") and W.learns == 0, "no answer from the trainer: given up", said[#said])
+M = world({ y = -100, x = -1300 })
+W.z = 150
+local first
+local walk = go
+go = function(o, p) if not first then first = p.y W.x, W.y, W.z = -2276, -1400, -9 end return walk(o, p) end
+run(M, 900)
+go = walk
+expect(first == -1883 and W.skill == 75, "up on Thunder Bluff: by Camp Taurajo first, then to the village", first)
+M = world({ party = { {} } })
+expect(run(M, 300) == 0 and has("first: in a group"), "in a group: said, and not yet", said[#said])
+W.party = {}
+expect(run(M, 30) > 0, "alone: off within seconds")
 M = world({ gone = true })
 run(M, 1000)
 expect(has("the trainer is not here"), "no trainer there: given up", said[#said])
