@@ -403,6 +403,19 @@ local function form(obs)
   end
 end
 
+
+-- Where our healers are, from where I stand: read after a tank dead in the first seconds of a
+-- fight, to tell a pull that outran them from blows too heavy for the gear (25 Dec 00:28).
+local function healers_at(obs)
+  local out = {}
+  for _, h in ipairs(present(obs, obs.map)) do
+    if data.role[h.name] == "healer" and h.x then
+      out[#out + 1] = string.format("%s %s%.0f", h.name, (h.dead or h.ghost) and "dead " or "", math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2))
+    end
+  end
+  return table.concat(out, ", ")
+end
+
 -- ------------------------------------------------------------- the dead
 
 -- Dead: lie still until raised. Release only when the leader says so, or
@@ -411,6 +424,7 @@ local function dead(obs, orders)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
     say(obs, "died")
+    if data.role[me] == "tank" then wb.log(string.format("TANK DEAD %s of %d health: healers %s", me, obs.max_health or 0, healers_at(obs))) end
     local s = memory.spent
     if s and obs.tick >= s.seen and obs.tick - s.seen < 40 then
       wb.log(string.format("SPENT seconds=%.0f casting=%.0f%% out_of_fire=%.0f%% to_place=%.0f%%", s.all / 4, s.cast / s.all * 100, s.fire / s.all * 100, s.place / s.all * 100))
@@ -2662,6 +2676,7 @@ local function lead_fight(obs, foes)
     memory.fight_deaths = r.deaths or 0
     memory.fight_kills, memory.fight_first = r.kills or 0, foes[1].entry
     say(obs, string.format("fight %d size=%d first=%s here=%d", r.pulls, #foes, foes[1].name or tostring(foes[1].entry), #present(obs, obs.map) + 1))
+    if is_boss(foes[1].entry) or data.dying[foes[1].entry] then wb.log(string.format("FIGHT BEGINS on %s at %.0f yards: healers %s", foes[1].name or "it", foes[1].distance or 0, healers_at(obs))) end
   end
   memory.fight_most = math.max(memory.fight_most or 0, #foes)
   r.most = math.max(r.most or 0, #foes)
