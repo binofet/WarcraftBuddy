@@ -87,6 +87,7 @@ check "a target behind a wall: a few presses, a walk in, never twelve minutes of
 check "an effect gone from a target twice before its time: not pressed on it again" "$here/fell_off.lua"
 check "melee and pets never follow an enemy more than 25 yards from the tank" "$here/melee_leash.lua"
 check "a ghost who died inside keeps to a door that does not take it; each step back differs" "$here/ghost_door.lua"
+check "a placement in the middle of a standing intent walks nobody back" "$here/placed.lua"
 check "dead by a creature far above us: released to the spirit healer, no raiser waited for" "$here/dead_by.lua"
 check "a spinning foe: everyone but the tank steps out, and the fight is not over while it spins" "$here/spin.lua"
 check "members keep to where we fight: not after one 20 yards out; a ranged one finishes one nearly dead" "$here/member_anchor.lua"
@@ -247,6 +248,11 @@ for f in "$here"/*.lua; do
   grep -q "/$(basename "$f")\"" "$0" || check "$(basename "$f" .lua) (not listed in run.sh)" "$f"
 done
 check "lesson order: role buttons first; a dear lesson no longer holds back cheaper ones" "$here/lesson_order.lua"
+check "quests: a giver set out for is seen through, no pacing on its 500 yards" "$here/offer_through.lua"
+check "life: hunting by a known town is held for half an hour" "$here/rounds_hold.lua"
+check "pvp: no standing before an enemy neither can harm; band: only our own side met" "$here/standoff.lua"
+check "quests: a giver no way leads to is left for longer each time" "$here/offer_ledge.lua"
+check "band: no walk to a partner in ground closed to us" "$here/meet_closed.lua"
 check "trades: the skinning knife seen past the 64 things obs.items holds" "$here/trades_items.lua"
 check "class.burn: every damage cooldown the book has, trinkets, an elixir, mana; nothing outside a burn" "$here/burn.lua"
 report

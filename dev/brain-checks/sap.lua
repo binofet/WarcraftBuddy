@@ -76,6 +76,7 @@ local function pack_of(o, spoil)
   if APART then
     local a = {}
     for k, v in pairs(APART) do a[k] = v end
+    if WALKER_MOVES and (o.tick or 0) < 50050 then a.x, a.y = 24, 6 end
     a.distance = math.sqrt(a.x * a.x + a.y * a.y)
     o.units[#o.units + 1] = a
   end
@@ -94,6 +95,7 @@ local function prepull(ticks, sap_lands, spoil, escort)
   end
   base("Degdan", extra)
   for k in pairs(SAPPED) do SAPPED[k] = nil end
+  if WALKER then include("field").patrols = function(u) return u.guid == WALKER end end
   at_fail = nil
   if escort then
     for _, p in ipairs(include("instances").parties) do if p[1] == "degdan" then p.escort = true end end
@@ -316,5 +318,33 @@ expect(not sap_said() and has("no sap: a pack of 7"), "a pack of seven: no Sap, 
 PACK = 5
 prepull(30, true)
 expect(sap_said() and not has("no sap: a pack of"), "a pack of five: the Sap as before", table.concat(said, " | "))
+-- 17. One that walks a beat among a pack of seven: waited out forty seconds
+--     at most, then pulled as it stands (the Alliance 61s' count,
+--     2026-12-25 11:10:47: the Watchkeeper on his beat among the next pack).
+PACK, WALKER = 7, "F130000600000022"
+prepull(100, true)
+expect(not has("big pull: ") and has("walks its beat through a pack of"), "a patrol passing through a pack of seven: waited for, said", table.concat(said, " | "))
+prepull(260, true)
+expect(not has("big pull: ") and has("pulled the moment they are apart"), "still among them after forty seconds: waited on for the moment they part, said",
+       table.concat(said, " | "))
+prepull(560, true)
+expect(has("big pull: "), "still among them after two minutes: pulled as it stands", table.concat(said, " | "))
+-- 18. The patrol by itself first: with the wait begun, the walker comes to
+--     stand 30 yards from the pack and within our reach: it is the pull,
+--     the pack waits its turn (Thrall, 2026-12-25 11:26).
+WALKER = nil
+PACK = 4
+APART = { guid = "F130000600000041", entry = 1799, name = "Defias Walker", hostile = true, dead = false, is_player = false, health = 1500, max_health = 1500,
+          x = 24, y = 6, z = 0, moving = true, power_type = 1, max_power = 0, power = 0, unit_flags = 0, level = 24, facing = 0 }
+WALKER = APART.guid
+prepull(100, true)
+expect(has("walks its beat through a pack of") and memory.pulling == nil, "a patrol among the pack: waited for", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+APART.x, APART.y = -8, -24
+WALKER_MOVES = true
+prepull(100, true)
+WALKER_MOVES = nil
+expect(has("the patrol first: Defias Walker") and memory.pulling == APART.guid, "the patrol 30 yards from the pack and in our reach: pulled by itself first",
+       tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+APART, WALKER = nil, nil
 PACK = 4
 if bad > 0 then error("failed: " .. bad) end

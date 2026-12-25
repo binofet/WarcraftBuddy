@@ -17,6 +17,19 @@ local function strength(level, health, max)
   return (level + 2) ^ 2 * (0.3 + 0.7 * health / math.max(max, 1))
 end
 
+-- An enemy we got nowhere with, nor it with us, is left alone though it still
+-- has us for its target: that alone hurts nobody. Two that targeted each other,
+-- neither able to reach the other, stood six minutes, and would have for ever
+-- (Dungor and Lontok, 25 Dec). In combat, or hurt since, it counts again.
+local function leave_be(obs, s, guid, ticks)
+  s.vain = s.vain or {}
+  local n = math.min((s.vain[guid] or 0) + 1, 4)
+  s.vain[guid] = n
+  s.avoid[guid], s.foe = obs.tick + math.min(ticks * 2 ^ (n - 1), 2400), nil     -- longer each time, to ten minutes
+  s.cold = s.cold or {}
+  s.cold[guid] = not obs.in_combat and obs.health or nil
+end
+
 function M.step(obs, go)
   local s = store()
   local enemy, near = nil, 0
@@ -27,7 +40,10 @@ function M.step(obs, go)
       if unit.hostile then
         local skip = s.avoid[unit.guid]
         if unit.targeting_me and obs.in_combat then attacked = true end
-        if not (skip and obs.tick < skip and not unit.targeting_me) and not class.avoided(obs, unit.guid) then
+        local cold = s.cold and s.cold[unit.guid]
+        if cold and (obs.in_combat or obs.health < cold) then s.cold[unit.guid], cold = nil, nil end
+        if cold and obs.health > cold then s.cold[unit.guid] = obs.health end      -- healed meanwhile: hurt is less than that
+        if not (skip and obs.tick < skip and (cold or not unit.targeting_me)) and not class.avoided(obs, unit.guid) then
           theirs = theirs + strength(unit.level, unit.health, unit.max_health)
           near = near + 1
           if not enemy or (unit.targeting_me and not enemy.targeting_me) or
@@ -48,12 +64,13 @@ function M.step(obs, go)
       s.foe, s.since, s.health = enemy.guid, obs.tick, enemy.health
     elseif enemy.health < s.health then
       s.since, s.health = obs.tick, enemy.health
+      if s.vain then s.vain[enemy.guid] = nil end           -- hurt it: no longer in vain
     elseif enemy.distance < 8 and obs.tick - s.since > SAFE then
-      s.avoid[enemy.guid], s.foe = obs.tick + 1200, nil
+      leave_be(obs, s, enemy.guid, 1200)
       wb.stop_attack()
       return false
     elseif enemy.distance >= 8 and obs.tick - s.since > 160 then
-      s.avoid[enemy.guid], s.foe = obs.tick + 480, nil
+      leave_be(obs, s, enemy.guid, 480)
       return false
     end
     return class.fight(obs, enemy)

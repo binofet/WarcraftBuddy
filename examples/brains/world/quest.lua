@@ -542,6 +542,17 @@ local function talk_to(obs, unit)
   if q.greeted ~= unit.guid or not dialog or dialog.npc ~= unit.guid then
     q.hellos = q.greeted == unit.guid and (q.hellos or 0) + 1 or 0
     if q.hellos > 1 then
+      -- Opened twice and no word of it, but we know what it takes: handed in
+      -- outright. The Old Lion Statue (quest 94) answers no opening and took the
+      -- quest at once when it was handed in by hand (Elnfay, aw, 25 Dec).
+      if unit.object and unit.takes then
+        if q.handing and q.handing.id == unit.takes and obs.tick - q.handing.tick < 20 then return true end
+        q.greeted = nil
+        if turn_in(obs, unit.guid, unit.takes) then return true end
+        q.no_take = q.no_take or {}
+        q.no_take[unit.guid] = obs.tick + 4800            -- three times in vain: twenty minutes, for a hand-in too
+        return false
+      end
       q.skip[unit.guid], q.greeted = obs.tick + 4800, nil        -- It does not answer.
       return false
     end
@@ -604,7 +615,7 @@ local function board_has(obs, entry)
   local offer
   for _, row in ipairs(list) do
     local mine = in_log(obs, row.quest)
-    if row.ender and mine and mine.complete then return "reward" end
+    if row.ender and mine and mine.complete then return "reward", row.quest end
     if not offer and not row.ender and not mine and not (q.finished and q.finished[row.quest]) and #obs.quests < LOG_FULL then
       local facts = wb.quest(row.quest)
       if facts and facts.level <= obs.level + 3 then offer = "offer" end
@@ -622,10 +633,11 @@ local function talk(obs)
   for _, object in ipairs(obs.objects) do
     local skip = q.skip[object.guid]
     if object.type == 2 and object.distance < 60 then
-      local what = board_has(obs, object.entry)
+      local what, takes = board_has(obs, object.entry)
+      local refused = q.no_take and q.no_take[object.guid]
       -- Skipped after an offer that came to nothing; a hand-in is still tried.
-      if what and not (skip and obs.tick < skip and what ~= "reward") then
-        best = { guid = object.guid, distance = object.distance, quest = what, object = true, name = object.name } break
+      if what and not (skip and obs.tick < skip and what ~= "reward") and not (what == "reward" and refused and obs.tick < refused) then
+        best = { guid = object.guid, distance = object.distance, quest = what, takes = takes, object = true, name = object.name } break
       end
     end
   end
@@ -2182,20 +2194,81 @@ local function settle(obs, q)
 end
 
 -- To a giver we passed who had something for us.
+-- One we have set out for is seen through, though the road first leads away
+-- from it. Asked afresh each tick, the 500 yards were a line to pace on: Dungor
+-- stepped to and fro over it for seventeen minutes, 497 yd from Mebok Mizzyrix
+-- to 501, where the round's own goal took it back (hw, 25 Dec). Each turn was a
+-- new journey to travel.lua, whose "no nearer for a minute" so never came.
+local OFFER_NEAR, OFFER_LOST = 500, 1000     -- set out within the one, given up beyond the other
+
+-- A giver not got to is left for longer each time at this level: ten minutes,
+-- an hour, four hours. Ebru and Nalpak stand five yards apart on the ledge over
+-- the Wailing Caverns, where every way ends 14 yd short: fifty-eight newcomers
+-- stood under them at 11:12 on 25 Dec, going for the one and the other in turn,
+-- and "cannot reach Ebru" was in the newcomers' logs 3,336 times.
+local OFFER_REST = { 2400, 14400, 57600 }
+local function offer_vain(obs, q, entry)
+  q.offer_vain = q.offer_vain or {}
+  local v = q.offer_vain[entry]
+  if not v or v.level ~= obs.level then v = { n = 0, level = obs.level } q.offer_vain[entry] = v end
+  v.n = math.min(v.n + 1, #OFFER_REST)
+  q.called[entry], q.offer_pin, q.offer_out = obs.tick + OFFER_REST[v.n], nil, nil
+end
+
+-- Whether the way to a giver close by ends short of it: how many yards, or nil
+-- (it does not, or the planner has not said yet). Close by only: a long way cut
+-- short is the planner's search running out.
+local function ends_short(obs, g)
+  if not (wb.path and g.z) or apart(g, obs) > 60 then return nil end
+  local route = wb.path(g.x, g.y, g.z)
+  local last = route and route.partial and route.points and route.points[#route.points]
+  if not last then return nil end
+  local d = math.sqrt((last[1] - g.x) ^ 2 + (last[2] - g.y) ^ 2 + ((last[3] or g.z) - g.z) ^ 2)
+  return d > 10 and d or nil
+end
+
 local function offered(obs, go)
   local q = store()
   local best, least
-  for entry, g in pairs(q.givers) do
-    local tried = q.called and q.called[entry]
-    -- Not into ground closed to us: Dunnus went for Tallow's quests in
-    -- Tarren Mill forty minutes into the hour the town was closed to it.
-    if g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and not deadly(obs, g) then
-      local d = apart(g, obs)
-      if d < 500 and (not best or d < least) then best, least = entry, d end
+  local out = q.offer_out
+  if out then
+    local g, tried = q.givers[out.entry], q.called and q.called[out.entry]
+    -- A minute without a step towards it (a fight, an errand): chosen afresh.
+    if g and g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and
+       obs.tick >= out.tick and obs.tick - out.tick <= 240 and not deadly(obs, g) then
+      if apart(g, obs) < OFFER_LOST then best = out.entry
+      else
+        q.called = q.called or {}
+        q.called[out.entry] = obs.tick + 2400
+      end
+    end
+    if not best then q.offer_out = nil end
+  end
+  if not best then
+    for entry, g in pairs(q.givers) do
+      local tried = q.called and q.called[entry]
+      -- Not into ground closed to us: Dunnus went for Tallow's quests in
+      -- Tarren Mill forty minutes into the hour the town was closed to it.
+      if g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and not deadly(obs, g) then
+        local d = apart(g, obs)
+        if d < OFFER_NEAR and (not best or d < least) then best, least = entry, d end
+      end
     end
   end
   if not best or #obs.quests >= LOG_FULL then return false end
   q.called = q.called or {}
+  -- Asked once in five seconds, once we are close.
+  local asked = q.offer_out and q.offer_out.asked
+  if not asked or obs.tick - asked >= 20 then
+    asked = obs.tick
+    local short = ends_short(obs, q.givers[best])
+    if short then
+      wb.log(string.format("cannot reach %s for its quests: the way ends %.0f yards short", q.givers[best].name or "a quest giver", short))
+      offer_vain(obs, q, best)
+      return false
+    end
+  end
+  q.offer_out = { entry = best, tick = obs.tick, asked = asked }
   local state = go(obs, q.givers[best], 6)
   -- "Going" without a step for fifteen seconds: out of reach (Dunfay, Ebru's ledge).
   local pin = q.offer_pin
@@ -2203,11 +2276,13 @@ local function offered(obs, go)
     q.offer_pin = { entry = best, tick = obs.tick, seen = obs.tick }
   elseif obs.tick - pin.tick > 60 then
     wb.log("cannot reach " .. (q.givers[best].name or "a quest giver") .. " for its quests: later")
-    q.called[best], q.offer_pin = obs.tick + 2400, nil
+    offer_vain(obs, q, best)
     return false
   else pin.seen = obs.tick end
   if state == "going" then return true end
-  q.called[best] = obs.tick + 1200
+  if state == "stuck" then offer_vain(obs, q, best) return true end
+  q.called[best], q.offer_out = obs.tick + 1200, nil
+  if q.offer_vain then q.offer_vain[best] = nil end
   return true
 end
 

@@ -293,6 +293,14 @@ function M.crumb(obs)
     memory.trail = trail
   end
   local last = trail[#trail]
+  -- A hundred yards from the last crumb in one step: we were placed, and
+  -- the old ground is not the way we came (a pull drawn "back along our
+  -- trail" would walk us to where we stood before the placement).
+  if last and M.gap(last, obs) > 100 then
+    trail = { map = obs.map }
+    memory.trail = trail
+    last = nil
+  end
   if not last or M.gap(last, obs) > 4 then
     trail[#trail + 1] = { x = obs.x, y = obs.y, z = obs.z }
     if #trail > 60 then table.remove(trail, 1) end
