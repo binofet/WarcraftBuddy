@@ -1489,6 +1489,41 @@ local function ender_spot(obs, ids, x, y)
   return best
 end
 
+-- A finished quest whose way ends right under or over its taker, on another
+-- level: "no", else "yes", or nil while the way is planned. Quest 343: from
+-- Stormwind's trade district the way runs 2,284 yards through a level under the
+-- city and ends 62 yards below the keep. Characters walked it, stood there, and
+-- began again; 114 of 735 newcomers held such a quest (Muradin, 25 Dec). Only
+-- an end near the taker on the map says it: a long way cut short elsewhere is
+-- the planner's search running out.
+local BELOW_FLAT, BELOW = 60, 20
+local function reaches_taker(obs, goal)
+  if not wb.path then return "yes" end
+  local spot = goal.z and goal or ender_spot(obs, { goal.quest }, goal.x, goal.y)
+  if not (spot and spot.z) then return "yes" end
+  local route, no = wb.path(spot.x, spot.y, spot.z)
+  if not route then return not (no and string.find(no, "planning", 1, true)) and "yes" or nil end
+  local last = route.partial and route.points and route.points[#route.points]
+  if not last then return "yes" end
+  local flat = math.sqrt((last[1] - spot.x) ^ 2 + (last[2] - spot.y) ^ 2)
+  local high = math.abs((last[3] or spot.z) - spot.z)
+  if not (flat < BELOW_FLAT and high > 8 and math.sqrt(flat ^ 2 + high ^ 2) > BELOW) then return "yes" end
+  -- A gap in the map that travel.to knows and crosses by itself (the keep's
+  -- stairs, quest 343): a table. False: none. Nil: not planned yet.
+  local tv = include("travel")
+  if not tv.gap_to then return "no" end
+  local gap = tv.gap_to(obs, { map = goal.map, x = spot.x, y = spot.y, z = spot.z })
+  if gap == nil then return nil end
+  return gap and "yes" or "no"
+end
+
+-- Such a quest rests an hour, then four at a time: from another side there may
+-- be a way (Elnsyn came by the gate and handed 343 in).
+local function rests_below(obs, id)
+  local b = store().below and store().below[id]
+  return b and obs.tick >= b.at and obs.tick < b.till or false
+end
+
 -- Before a hand-in trip: the planned way, every 40 yd past the first 60,
 -- through travel's own ground test. True when it passes; false and why when
 -- ground over us lies on it or there is no way; nil while it is planned.
@@ -1652,7 +1687,7 @@ local function round(obs, go)
       local facts = not quest.complete and wb.quest(quest.id)
       -- Grey work pays next to nothing: not worth a walk across a spent zone.
       local grey = facts and (facts.level or 0) > 0 and facts.level <= obs.level - 6 and not class_quest(quest.id)
-      if not quest.failed and not grey and not shelved(obs, quest) then
+      if not quest.failed and not grey and not shelved(obs, quest) and not (quest.complete and rests_below(obs, quest.id)) then
         -- Work above our level waits while there is easier work: 60 yards a level.
         -- A finished one draws us back, more with every minute it is carried about.
         q.ready = q.ready or {}
@@ -1780,6 +1815,19 @@ local function round(obs, go)
     end
   end
   if not goal then return false end
+  -- Asked once a walk (every eighth tick until the planner has said).
+  if goal.complete and not goal.trip and not goal.asked and obs.tick % 8 == 0 then
+    goal.asked = reaches_taker(obs, goal)
+    if goal.asked == "no" then
+      q.below = q.below or {}
+      local b = q.below[goal.quest]
+      q.below[goal.quest] = { at = obs.tick, till = obs.tick + (b and 57600 or 14400) }
+      wb.log(string.format("the way to who takes quest %d ends on another level under or over them: not for %s", goal.quest, b and "four hours" or "an hour"))
+      q.goal, q.pin = nil, nil
+      if obs.moving then wb.stop() end
+      return true
+    end
+  end
   q.base = { map = goal.map, x = goal.x, y = goal.y, tick = obs.tick }
   if not goal.complete then q.toil = { quest = goal.quest, map = goal.map, x = goal.x, y = goal.y, tick = obs.tick } end
   local them = obs.moving and crowd(obs)
@@ -2386,7 +2434,7 @@ function M.deliver(obs, go)
     local least = 250
     goal = nil
     for _, quest in ipairs(obs.quests) do
-      if quest.complete and not quest.failed and not (q.vain and q.vain[quest.id]) then
+      if quest.complete and not quest.failed and not (q.vain and q.vain[quest.id]) and not rests_below(obs, quest.id) then
         places(obs, quest, function(map, x, y, z)
           if map ~= obs.map then return end
           local d = apart({ x = x, y = y }, obs)
