@@ -342,6 +342,70 @@ do
            "the near stop done, the next 462 yards on: the list is kept", dropped or table.concat(said, " | "))
   end
 end
+-- A hunter of ours says it has no pet ("h"): the round's last stop is where
+-- beasts it may tame stand (Thrall, 2026-12-25 03:23), from the caster
+-- lead's class.beasts_near; there the leader waits a minute for the tame to
+-- begin, and on while the hunter says it is at it. No such call: no stop.
+local function tame_round(lookup, taming_until)
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function(kind) if kind == 4096 then return { { entry = 1669, x = -720, y = -2214, z = 16.1, distance = 20 } } end return {} end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  include("class").beasts_near = lookup
+  local function five(o, x, tick)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = x - 2, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false, level = 20 }
+    end
+    memory.trained_at = o.level
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = "b", map = o.map }
+    memory.heard.ragsyn = { time = o.time, map = o.map, start = "h", taming = tick < (taming_until or 0) }
+    return o
+  end
+  for tick = 1, 30 do decide(five(at(tick, -740.1, -2214.2), -740, tick)) end
+  local last = memory.shop
+  while type(last) == "table" and type(last.after) == "table" do last = last.after end
+  local stop = type(last) == "table" and last.tame and last
+  local left
+  if stop then
+    memory.shop = stop
+    for tick = 31, 31 + 1400 do
+      decide(five(at(tick, stop.x, stop.y), stop.x, tick))
+      if not left and (type(memory.shop) ~= "table" or not memory.shop.tame) then left = tick - 31 end
+    end
+  end
+  include("class").beasts_near = nil
+  return stop, left
+end
+local BEASTS = function(o, yards, level) return { x = -720 + 300, y = -2214, z = 16.1, level = level - 3, distance = 320 } end
+local ts, left = tame_round(BEASTS, 0)
+expect(ts and ts.tame == "ragsyn" and math.abs(ts.x - (-720 + 300)) < 1 and left and left >= 240 and left < 300,
+       "a petless hunter: the round's last stop is at the beasts; a minute there with no tame begun, then on", tostring(ts and ts.tame) .. " " .. tostring(left) .. " | " .. table.concat(said, " | "))
+ts, left = tame_round(BEASTS, 31 + 600)
+expect(ts and left and left >= 600 and left < 700, "the hunter at it for two and a half minutes: waited for", tostring(left))
+ts, left = tame_round(BEASTS, 1e9)
+expect(ts and left and left >= 1200 and left < 1260, "at it without end: five minutes, then on", tostring(left))
+-- The lookup's list of places, best first: the first with a whole way.
+wb.path = function(x) if x > 0 then return { partial = true } end return { length = 300 } end
+ts = tame_round(function(o, yards, level) return { { x = 500, y = -2214, z = 16.1, level = level - 1, distance = 1240 },
+                                                   { x = -720 + 350, y = -2214, z = 16.1, level = level - 4, distance = 370 } } end, 0)
+expect(ts and math.abs(ts.x - (-720 + 350)) < 1, "a list of places, no whole way to the first: the second is the stop", tostring(ts and ts.x) .. " | " .. table.concat(said, " | "))
+ts = tame_round(function() return { { x = 500, y = -2214, z = 16.1, level = 18, distance = 1240 } } end, 0)
+expect(not ts, "no whole way to any place: no stop", table.concat(said, " | "))
+wb.path = nil
+ts = tame_round(function() return {} end, 0)
+expect(not ts, "an empty list: no stop, no error", table.concat(said, " | "))
+ts = tame_round(function() return nil end, 0)
+expect(not ts, "no beasts in reach: no stop", table.concat(said, " | "))
+ts = tame_round(nil, 0)
+expect(not ts, "a class file without the lookup: no stop, no error", table.concat(said, " | "))
+ts = tame_round(function() error("x") end, 0)
+expect(not ts, "a lookup that fails: no stop, no error", table.concat(said, " | "))
 wb.services = function() return {} end
 wb.sellers = function() return {} end
 
