@@ -13,9 +13,9 @@ function include(n)
   return inc[n]
 end
 local function world(known, carried)
-  inc, asked, moved, memory = {}, nil, nil, { travel = { lifts = { none = not carried or nil }, air = { known = {}, asked = {} } } }
+  inc, asked, moved, memory = {}, nil, nil, { travel = { air = { known = {}, asked = {} } } }
   for _, n in ipairs(NODES) do if known[n.id] then memory.travel.air.known[n.id] = n end end
-  wb = setmetatable({ log = function() end, ground_levels = function() return 5, 5 end, taxi_nodes = function(map) return map == 1 and NODES or {} end,
+  wb = setmetatable({ log = function() end, quest = function() return { level = 26, players = carried and 0 or nil } end, ground_levels = function() return 5, 5 end, taxi_nodes = function(map) return map == 1 and NODES or {} end,
     path = function(x, y, z) return { points = { { x, y, z } }, length = 3000 } end, taxi = function() end, taxi_board = function() end,
     taxi_ask = function(g) asked = g end, move_to = function(x, y) moved = { x = x, y = y } return true end }, { __index = function() return function() end end })
   return include("travel")

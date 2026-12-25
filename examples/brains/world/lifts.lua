@@ -35,9 +35,26 @@ local function store()
   return s.lifts
 end
 
--- Do lifts carry us at all? No until the next restart, once we stood at a
--- landing and none came: a client built before 25 Dec shows none.
-function M.ride_them() return store().none ~= true end
+-- Does this client know lifts? wb.transports shows one only from near by and
+-- was there before them; but a quest's `players` came in half an hour after
+-- them (7a71dda5, 25 Dec), so where that is, they are. Older clients run on
+-- for hours after a load of these files. Not known yet: no, and asked again.
+local PROBE = 6504
+local knows
+local function client_knows()
+  if knows == nil then
+    local q = wb.quest and wb.quest(PROBE)
+    if type(q) == "table" then
+      knows = q.players ~= nil
+      if knows then wb.log("lifts: this client shows them") end
+    end
+  end
+  return knows == true
+end
+
+-- Do lifts carry us at all? Not on an older client, nor, until the next
+-- restart, once we stood at a landing and none came.
+function M.ride_them() return client_knows() and store().none ~= true end
 
 -- The lift's row and the transport itself, by what it is and where it hangs.
 local function seen(row)
