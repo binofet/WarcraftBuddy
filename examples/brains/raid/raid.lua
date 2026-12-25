@@ -1527,7 +1527,7 @@ local function clear_off(obs, foes)
       if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
       -- Two fifths, not one: from a fifth he was dead in five seconds and nine stood in his burst;
       -- from a third he fell in eleven (25 Dec 05:59, and eight so at 05:04).
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * (role == "tank" and 0.2 or 0.4) then far = dying end      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
+      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
       if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
         memory.saw_low = u.guid
@@ -1581,7 +1581,7 @@ local function clear_off(obs, foes)
       for _, turn in ipairs({ 0, 0.8, -0.8 }) do
         local p = { x = from.x + yards * math.cos(angle + turn), y = from.y + yards * math.sin(angle + turn), z = obs.z }
         local clear = true
-        for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 40 ^ 2 then clear = false end end
+        for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < (data.alone[u.entry or 0] and 70 or 40) ^ 2 then clear = false end end      -- seventy from one who must be fought alone
         if clear then c.to = p break end
       end
     end
