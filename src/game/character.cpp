@@ -220,6 +220,16 @@ void Character::set_state(State state) {
 }
 
 bool Character::start(std::string* error) {
+  // WB_PACKET_LOG_DIR: log every server packet from before the character enters the world, so what the
+  // server sends once at login (the clock, spells, action buttons, talents, factions) is in it. One new
+  // file a character and start; `spectate stop` ends it.
+  if (const char* dir = getenv("WB_PACKET_LOG_DIR"); dir && *dir && !list_only_ && !config_.character.empty()) {
+    std::string name = config_.character;
+    for (char& ch : name) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+    std::string file = strf("%s/%s-%llu.pkt", dir, name.c_str(), static_cast<unsigned long long>(time(nullptr)));
+    packet_log_ = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (packet_log_ >= 0 && write(packet_log_, "WBPKT1\n\0", 8) != 8) close(packet_log_), packet_log_ = -1;
+  }
   if (!list_only_ && config_.character.empty()) {
     *error = "config names no character";
     return false;
