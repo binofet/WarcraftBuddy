@@ -131,7 +131,10 @@ M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
 -- Flamegor's and Chromaggus' are called so too (23342, 23128).
 -- Hakkar's (24318) by his script, 60 seconds in; whether the shot ends it is not yet seen.
-M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true }
+-- Frenzy (8269: half again the damage, 60% faster): Ayamiss low, if it is this one. Her blows on
+-- her tank came four in 0.8 seconds at 9%, 330 to 740 each, and it died at 5% with three healers
+-- by it (25 Dec 05:36); the aura itself is not yet seen: the leader logs her auras under 30%.
+M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true, [8269] = true }
 
 -- Killed before the others with them (Flamewaker Healer). And no rain of fire
 -- or ice on those who turn it back, and who is it that stops at which shield.

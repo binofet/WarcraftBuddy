@@ -1567,14 +1567,16 @@ local function clear_off(obs, foes)
     c.to = { x = from.x + yards * math.cos(angle), y = from.y + yards * math.sin(angle), z = obs.z }
     -- Not to where something stands that we have not pulled: stepping out of a Guardian's plague,
     -- one of ours came within reach of the next Guardian, 52 yards from the leader, and a third
-    -- followed at another (25 Dec 03:33). The first way of seven with nothing unpulled within
+    -- followed at another (25 Dec 03:33). The first way of three with nothing unpulled within
     -- forty yards of its end; with none such, the way first meant.
     local asleep = {}
     for _, u in ipairs(wb.foes and wb.foes(120) or obs.units or {}) do
       if u.hostile ~= false and not u.dead and u.x and not u.in_combat and not (u.target and string.find(u.target, "[1-9a-f]")) then asleep[#asleep + 1] = u end
     end
     if #asleep > 0 then
-      for _, turn in ipairs({ 0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4 }) do
+      -- Never a way that leads round to his far side: seven of ours, twenty yards out and going,
+      -- ended twelve to fifteen yards from a Guardian as he burst (25 Dec 05:04).
+      for _, turn in ipairs({ 0, 0.8, -0.8 }) do
         local p = { x = from.x + yards * math.cos(angle + turn), y = from.y + yards * math.sin(angle + turn), z = obs.z }
         local clear = true
         for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 40 ^ 2 then clear = false end end
@@ -1986,6 +1988,9 @@ local function back_to_dead(obs)
     memory.dead_behind = b
     say(obs, string.format("back for %s, who lies at %.0f %.0f: %d dead behind us", body.name, body.x, body.y, n))
   end
+  -- The three minutes are this body's own: counted on from an earlier one, a tank seventy seconds
+  -- dead was told to release while the half walked to it (25 Dec 05:24).
+  if b.name ~= body.name then b.name, b.at, b.by, b.told = body.name, obs.tick, nil, nil end
   -- Stood by the body three minutes and it lies there still (a raise refused for want of sight,
   -- seventeen minutes, 25 Dec 00:23): that one is told to release, and comes back by the door.
   if near(obs, body, 20) then
@@ -2424,14 +2429,19 @@ local function fight(obs, foes, orders)
     local up = air_boss(obs, foes)
     local k = memory.came_down
     if up then memory.came_down = { guid = up.guid, aloft = obs.tick }
-    elseif k and k.aloft and obs.tick >= k.aloft and obs.tick - k.aloft < 20 then
+    elseif k and k.aloft and not k.over and obs.tick >= k.aloft and obs.tick - k.aloft < 120 then
+      -- Not on the clock: until she looks at a tank (thirty seconds at the very most, and not at
+      -- all once no tank lives near). At five and at eight seconds no tank had yet walked to her.
       local her
       for _, u in ipairs(foes) do if u.guid == k.guid and not u.dead then her = u end end
-      if her and not tank_guids(obs)[her.target or 0] then
+      local tanks, living = tank_guids(obs), false
+      for _, m in ipairs(allies.list(obs, 100)) do if tanks[m.guid or 0] and not m.dead and (m.health or 1) > 0 then living = true end end
+      if her and tanks[her.target or 0] or not living then k.over = true end
+      if her and not k.over then
         if not k.told then
           k.told = true
           memory.burn_until = nil
-          air_note(obs, her, "landed: five seconds for the tanks, nothing pressed")
+          air_note(obs, her, "landed: nothing pressed until a tank has her")
           if rawget(wb, "stop_attack") then wb.stop_attack() end
           if rawget(wb, "pet_follow") and rawget(wb, "pet") and wb.pet() then wb.pet_follow() memory.pet_on = nil end
           if obs.casting_spell and obs.casting_spell ~= 0 and rawget(wb, "cancel") then wb.cancel() end
@@ -2458,6 +2468,15 @@ local function fight(obs, foes, orders)
         if obs.class == 8 and swarm >= 4 then
           air_note(obs, u, string.format("landed: at her swarm, %d of it", swarm))
           mine = true
+        end
+        -- A hunter needs room: she lands on the spot all stood on, and the one Tranquilizing Shot
+        -- at her Frenzy (8269, on her at 20%) was refused at 1.9 yards (25 Dec 05:50).
+        if not mine and obs.class == 3 and (u.distance or 99) < 10 then
+          local dx, dy = obs.x - u.x, obs.y - u.y
+          local angle = dx * dx + dy * dy < 1 and place_in(data.members, me) or math.atan2(dy, dx)
+          air_note(obs, u, "landed: back from her for room to shoot")
+          go(obs, { x = u.x + 16 * math.cos(angle), y = u.y + 16 * math.sin(angle), z = obs.z })
+          return true
         end
         if not mine then
           air_note(obs, u, "landed: " .. air_fact(obs))
@@ -2762,6 +2781,26 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
   -- four minutes stood beside one body (21:44). Ten seconds, then on.
   if obs.in_combat and waited >= 10 then return end
   -- (It may be the healers alone who are held, and he not: one or two dead are worth a minute and a half: thirty seconds were one cast, 24 Dec 13:19.)
+  -- Nobody alive who can raise, and no fight: the dead are told to release, once, and are waited
+  -- for where we stand (they walk up from the way in: seven minutes, not three). A half stood six
+  -- minutes beside its four healers, its shaman and its paladin, all dead (25 Dec 05:10).
+  if #down > 0 and not obs.in_combat and waited >= 20 and rawget(wb, "roster") then
+    local r = wb.roster()
+    local can, known = false, false
+    for _, m in ipairs(r and r.members or {}) do
+      if m.class then
+        known = true
+        if (m.class == 2 or m.class == 5 or m.class == 7 or m.class == 11) and m.online ~= false and not m.dead and (m.health == nil or m.health > 0) then can = true end
+      end
+    end
+    if obs.class == 2 or obs.class == 5 or obs.class == 7 or obs.class == 11 then can = true end
+    if known and not can and (not memory.released or obs.tick < memory.released or obs.tick - memory.released > 1200) then
+      memory.released = obs.tick
+      say(obs, string.format("RELEASE: nobody alive can raise, %d dead: told to release, waited for here", #down))
+      memory.phase, memory.since, memory.changed = "wipe", memory.now_tick or 0, true
+      return "dead", down
+    end
+  end
   if #down > 0 and waited < ((big and not fetches or memory.dead_behind or #down > 2) and 240 or 90) then return "dead", down end
   if #low > 0 and waited < 60 then return "hurt", low end
   if #drink > 0 and waited < (not healers and 30 or big and 150 or 90) then return "mana", drink end   -- damage alone: half a minute
@@ -2773,6 +2812,28 @@ local function unready(obs, big, fetches)   -- fetches: he goes back for the dea
     if big and waited < 60 or not big and obs.tick - d.tick < 80 then return "water", dry end
   end
   if #far > 0 and waited < 60 then memory.far_wait = true return "far", far end
+  -- One who lives and walks up is waited for three minutes, not one: a pull went at nineteen
+  -- with a mage 190 yards off and coming, and nine died in it (25 Dec 05:02). Walking: it stands
+  -- nearer to us now than ten seconds ago.
+  local long = memory.released and obs.tick >= memory.released and obs.tick - memory.released < 1920
+  if #far > 0 and waited < (long and 420 or 180) then
+    local c = memory.coming
+    if not c or obs.tick < c.tick then c = { tick = obs.tick, at = {}, walks = {} } memory.coming = c end
+    if obs.tick - c.tick >= 40 or not next(c.at) then
+      local walks = {}
+      for name, h in pairs(seen_far) do
+        local d = math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2)
+        if c.at[name] and d < c.at[name] - 5 then walks[#walks + 1] = name end
+        c.at[name] = d
+      end
+      c.tick, c.walks = obs.tick, next(c.at) and walks or {}
+    end
+    if #c.walks > 0 or waited < 72 or long then memory.far_wait = true return "far", far end
+  end
+  if #far > 0 and memory.coming and #(memory.coming.walks or {}) > 0 then
+    say(obs, string.format("going on without %s: three minutes waited, still walking up", table.concat(memory.coming.walks, " ")))
+  end
+  memory.coming = nil
   if #far > 0 then
     memory.left_far = memory.left_far or {}
     for name, h in pairs(seen_far) do
@@ -2971,6 +3032,35 @@ end
 
 local function lead_fight(obs, foes)
   trace(obs, foes)
+  -- Where each of a kind that must be fought alone (data.alone) stood when the fight began, and
+  -- where it is when it comes into the fight: twice a second Guardian came into a fight and
+  -- nothing in the log said from where (25 Dec 04:29, 05:19).
+  if rawget(wb, "foes") and memory.fighting then
+    local w = memory.kin
+    if not w or w.fight ~= memory.fighting then
+      w = { fight = memory.fighting, at = {}, said = {} }
+      memory.kin = w
+      local list = {}
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if data.alone[u.entry or 0] and not u.dead and u.x then
+          w.at[u.guid] = { x = u.x, y = u.y, fought = u.in_combat or false }
+          list[#list + 1] = string.format("%.0f %.0f %s", u.x, u.y, u.in_combat and "in the fight" or "asleep")
+        end
+      end
+      wb.log(string.format("KIN at the fight's beginning, I at %.0f %.0f: %s", obs.x, obs.y, #list > 0 and table.concat(list, "; ") or "none in sight"))
+    elseif obs.tick % 4 == 0 then
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if data.alone[u.entry or 0] and not u.dead and u.x and u.in_combat and not w.said[u.guid] then
+          local was = w.at[u.guid]
+          if not was or not was.fought then
+            w.said[u.guid] = true
+            wb.log(string.format("KIN CAME %s into the fight after %.0f s: now at %.0f %.0f, %s, I at %.0f %.0f", u.name or "one", obs.time - memory.fighting, u.x, u.y,
+              was and string.format("stood at %.0f %.0f at its beginning", was.x, was.y) or "not in sight at its beginning", obs.x, obs.y))
+          end
+        end
+      end
+    end
+  end
   local r = memory.run
   memory.fought = memory.fought or {}
   for _, u in ipairs(foes) do
@@ -4728,6 +4818,32 @@ local function follow(obs, foes)
       memory.caught_up = obs.tick
       say(obs, string.format("%.0f yards behind our leader: to him first", field.gap(obs, o)))
     end
+    -- No whole way to him: by the known place of a stop here, as he went, and not to the end of
+    -- the partial way. One raised late came up alone, walked straight at the leader fifty yards
+    -- off and stood on ground joined to nothing for minutes, the half waiting (25 Dec 05:00).
+    if rawget(wb, "path") then
+      local c = memory.catch
+      if not c or obs.tick < c.tick or obs.tick - c.tick > 80 then
+        local way, why = wb.path(o.x, o.y, o.z)
+        if way or not (why and string.find(why, "planning")) then
+          c = { tick = obs.tick, cut = not way or way.partial == true }
+          memory.catch = c
+        end
+      end
+      if c and c.cut then
+        local by, best
+        for _, st in ipairs(here.stops) do
+          if st.via then
+            local d = (obs.x - st.via.x) ^ 2 + (obs.y - st.via.y) ^ 2
+            if not best or d < best then by, best = st.via, d end
+          end
+        end
+        if by and best > 14 ^ 2 then
+          if not c.told then c.told = true say(obs, string.format("no whole way to our leader from here: by %s", by.name or "the known place")) end
+          return go(obs, by)
+        end
+      end
+    end
     return go(obs, combat.spot(obs, o, 10))
   end
   if o.phase == "ready" or o.phase == "door" then
@@ -4814,6 +4930,13 @@ function decide(obs)
   -- yards in ten minutes outside a fight, and it says so each minute, with its phase. Twice in one
   -- night a half stood, twenty minutes the second time, while a watch from outside had lapsed.
   if me == data.leader then
+    -- Where the leader walked, every ten seconds while it moves: the line a half took, for the
+    -- map and for every later "how did it come there" (one was shut in beside the way, 05:00).
+    local at = memory.at_log
+    if not at or obs.tick < at.tick or (obs.tick - at.tick >= 40 and (obs.x - at.x) ^ 2 + (obs.y - at.y) ^ 2 > 25) then
+      memory.at_log = { tick = obs.tick, x = obs.x, y = obs.y }
+      wb.log(string.format("AT %.1f %.1f %.1f map %d", obs.x, obs.y, obs.z or 0, obs.map or 0))
+    end
     local k = memory.stood
     if not k or obs.tick < k.tick or obs.map ~= k.map or obs.in_combat or (obs.x - k.x) ^ 2 + (obs.y - k.y) ^ 2 > 15 ^ 2 then
       if not k then wb.log("STANDSTILL watch begun: said after ten minutes within fifteen yards") end
@@ -5016,10 +5139,20 @@ function decide(obs)
   -- eight seconds, while her tank taunted her swarm (25 Dec 03:09). One press every two seconds.
   -- How long a boss of the air was aloft, and at what health she came down: on every try. Each
   -- twenty seconds aloft cost a Stinger Spray more in the instant of landing (three tries, 25 Dec).
+  -- What is on a boss when it is low, once at each tenth under 30%: to know its rage by name.
+  if leading and boss_on and is_boss(boss_on.entry) and not boss_on.dead and boss_on.health < boss_on.max_health * 0.3 then
+    local tenth = math.floor(boss_on.health / math.max(boss_on.max_health, 1) * 10)
+    if memory.low_auras ~= boss_on.guid .. tenth then
+      memory.low_auras = boss_on.guid .. tenth
+      local list = {}
+      for _, a in ipairs(wb.auras(boss_on.guid) or {}) do list[#list + 1] = string.format("%s (%s)", tostring(a.name or "?"), tostring(a.spell)) end
+      wb.log(string.format("AURAS on %s at %.0f%%: %s", boss_on.name or "the boss", boss_on.health / math.max(boss_on.max_health, 1) * 100, #list > 0 and table.concat(list, ", ") or "none"))
+    end
+  end
   if leading and boss_on and (is_boss(boss_on.entry) or {}).air then
     local k = memory.aloft
     if air_boss(obs, foes) then
-      if not k or k.guid ~= boss_on.guid or obs.tick < k.tick or k.down then memory.aloft = { guid = boss_on.guid, tick = obs.tick } end
+      if not k or k.guid ~= boss_on.guid or obs.tick < k.tick or k.down or boss_on.in_combat == false or boss_on.health >= boss_on.max_health then memory.aloft = { guid = boss_on.guid, tick = obs.tick } end      -- from her first loss, not from the wipe before ("AIR 1156 s", 05:31)
     elseif k and k.guid == boss_on.guid and not k.down and not boss_on.dead then
       k.down = true
       wb.log(string.format("AIR %.0f s, landed at %.0f%%", (obs.tick - k.tick) / 4, 100 * boss_on.health / math.max(boss_on.max_health, 1)))
@@ -5029,8 +5162,11 @@ function decide(obs)
   -- raider; each presses what its class has for it (class.race, where the class file gives one).
   if leading and boss_on and (is_boss(boss_on.entry) or {}).race and boss_on.in_combat ~= false then
     local s = is_boss(boss_on.entry)
-    if memory.burn_for ~= boss_on.guid then
-      memory.burn_for = boss_on.guid
+    -- Once for each try, not once for each boss: the same one comes back after a wipe, and three
+    -- tries went without the word (25 Dec 05:30 to 05:44).
+    local again = boss_on.health >= boss_on.max_health * 0.97 and not (obs.dead or obs.ghost) and (memory.phase == "fight" or memory.phase == "pull") and (not memory.burn_at or obs.tick < memory.burn_at or obs.tick - memory.burn_at > 480)
+    if memory.burn_for ~= boss_on.guid or again then
+      memory.burn_for, memory.burn_at = boss_on.guid, obs.tick
       wb.log(string.format("BURN called at %s for %d s", boss_on.name or "the boss", s.race))
       for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, "rb " .. s.race) end end
       memory.burn_until = obs.tick + s.race * 4
@@ -5081,12 +5217,46 @@ function decide(obs)
       wb.log(string.format("LANDED: I have %s, %.0f yards from me", boss_on.name or "the boss", boss_on.distance or 0))
     end
     if air_boss(obs, foes) then memory.have_her = nil end
-    if s and s.air and taunt and turn and not air_boss(obs, foes) and
-       boss_on.target and boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target] and (boss_on.distance or 99) < 30 and
-       (not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8) then
-      memory.landed_taunt = obs.tick
-      wb.log(string.format("LANDED %s is at one who is no tank, %.0f yards from me: taunted", boss_on.name or "the boss", boss_on.distance or 0))
-      wb.cast(taunt, boss_on.guid)
+    -- No taunt lands on her: Taunt and Growl "launched (hit 0, missed 1, kind 8)", immune, six
+    -- times of six by three tanks, who stood 21 to 29 yards off as she came down; the first tank
+    -- had her 26 seconds after her landing and thirteen were dead by then (25 Dec 05:12). So the
+    -- tanks stand under her before she lands, and landed they walk to her and strike: the first
+    -- blow on a wiped list has her.
+    local up = air_boss(obs, foes)
+    if s and s.air and up and type(s.air) == "number" and up.health <= up.max_health * (s.air + 0.06) then
+      local close
+      for _, u in ipairs(foes) do if not u.dead and u.guid ~= up.guid and u.target == obs.guid and (u.distance or 99) < 8 then close = true end end
+      if (up.x - obs.x) ^ 2 + (up.y - obs.y) ^ 2 > 6 ^ 2 then
+        if memory.under_told ~= up.guid then memory.under_told = up.guid wb.log(string.format("LANDING: under %s at %.0f%%, to strike first", up.name or "her", up.health / math.max(up.max_health, 1) * 100)) end
+        go(obs, { x = up.x, y = up.y, z = obs.z })
+        if not close then return end
+      end
+    end
+    -- Landed, every tank is at her and stays at her, whoever holds her: the one who had her was
+    -- laid at her altar twelve seconds on, the three others stood beside her with nothing on her
+    -- list, and she went to the hunters for twenty seconds (25 Dec 05:32).
+    if s and s.air and not up and not boss_on.dead and boss_on.target ~= obs.guid and tank_guids(obs)[boss_on.target or 0] and (boss_on.distance or 99) < 45 then
+      if obs.attack_target ~= boss_on.guid then wb.attack(boss_on.guid) end
+      if (boss_on.distance or 99) > 6 then go(obs, boss_on) return end
+      if memory.going then stand(obs) end
+      combat.fight(obs, boss_on)
+      return
+    end
+    if s and s.air and not up and turn ~= nil and
+       boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target or 0] and (boss_on.distance or 99) < 45 then
+      if obs.attack_target ~= boss_on.guid then wb.attack(boss_on.guid) end
+      -- Within six yards she is in reach of a blade (her own reach is three): at four and five
+      -- yards three tanks walked "to her" for twenty-six seconds and struck nothing (05:49).
+      if (boss_on.distance or 99) > 6 then
+        if not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8 then
+          memory.landed_taunt = obs.tick
+          wb.log(string.format("LANDED %s is at one who is no tank, %.0f yards from me: to her", boss_on.name or "the boss", boss_on.distance or 0))
+        end
+        go(obs, boss_on)
+        return
+      end
+      if memory.going then stand(obs) end
+      combat.fight(obs, boss_on)
       return
     end
   end
