@@ -215,6 +215,9 @@ function M.leave(obs)
   end
 end
 
+-- Longer than a whole match (27 minutes): nobody waits for one seat longer than that.
+local LONG_WAIT = 1800
+
 function M.queue(obs, hold)
   state()
   W.now, W.guid = obs.time, obs.guid
@@ -225,9 +228,11 @@ function M.queue(obs, hold)
       return nil
     end
     if field.status == "queued" then
-      -- This realm only fills a running battle when someone joins the queue,
-      -- so a long wait is answered by leaving it and joining again.
-      if field.time > 45 and obs.time - W.queued_at > 45 then
+      -- The queue is first come, first served, and the realm looks at it again
+      -- whenever somebody joins it, leaves it or leaves a running battle. Leaving
+      -- and joining again gives up our place, so only a very long wait is
+      -- answered that way (until 25 Dec it was every 45 s).
+      if field.time > LONG_WAIT and obs.time - W.queued_at > LONG_WAIT then
         wb.bg_leave(field.type)
         W.queued_at = obs.time - 13
       end
