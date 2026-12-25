@@ -1343,6 +1343,14 @@ local function recover(obs)
   end
   died.seen = obs.tick
   if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
+  -- The spirit healer chosen because the body lies far from our party is
+  -- chosen for good: after a gap (a reload, a hold) the choice was
+  -- forgotten, and at the graveyard our party is no longer by us, so the
+  -- walk to the body began. (The Alliance 33s' mage, 2026-12-25: a ghost
+  -- placed at the Monastery 12:28:19, "the body lies 11291 yards off and 4
+  -- of ours stand here: up at the spirit healer", at the graveyard 12:30:30,
+  -- and at 12:39:30 5,252 yards south on its way to the Burning Steppes.)
+  if died.far == true then died.healer = true end
   -- The body lies far from where the party now is (more than 500 yards
   -- from us, most of the living of ours within 150 of us): up at the spirit
   -- healer, not a walk back alone to where we died. (The Alliance five's
@@ -1359,7 +1367,7 @@ local function recover(obs)
       end
     end
     if living > 0 and with_us * 2 > living then
-      died.healer = true
+      died.healer, died.far = true, true
       say(obs, string.format("the body lies %.0f yards off and %d of ours stand here: up at the spirit healer, no walk back alone", obs.corpse.distance, with_us))
     end
   end
