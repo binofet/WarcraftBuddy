@@ -394,6 +394,19 @@ include("combat").fight = function() fought = fought + 1 end
 for tick = 1, 12 do memory.now = tick / 4 order("fight", b.guid) decide(look(tick, 1, { in_combat = true, units = { foe(3, "m1", 60000) } })) end
 expect(fought > 0 and memory.gear_kept, "a visitor fights beside us", fought)
 
+-- A raise just begun is not walked out of to a leader far off, though it does not show as a cast yet.
+do
+  follower("Venmir", 5, { "Resurrection" })
+  local raiser, allies = include("raid/raise"), include("raid/allies")
+  local list = allies.list
+  allies.list = function() return { { guid = "body", name = "Norsyn", dead = true, distance = 8, x = 1005, y = -900, z = -180 } } end
+  did = {}
+  expect(raiser.run(look(10, 5), 0) and done("cast", "Resurrection"), "a body near by is raised")
+  did = {}
+  expect(raiser.run(look(11, 5), 0) and not done("cast"), "a tick later we still raise, though no cast shows")
+  expect(not raiser.run(look(20, 5), 0), "nothing begun of it by then: free for other things")
+  allies.list = list
+end
 -- Out of sight behind a wall, near as it is: the healer steps up, to raise and to mend.
 follower("Venmir", 5, { "Resurrection", "Greater Heal" })
 do
