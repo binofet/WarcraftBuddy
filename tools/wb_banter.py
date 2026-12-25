@@ -627,9 +627,12 @@ class Party:
                  'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most); '
                  'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one: '
                  'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
+                 'Keep each fact exactly as given, no better and no worse: a tank that ended the fight bruised is bruised, not "barely scratched"; '
+                 'a thing that was won belongs to the one who won it and to nobody else. '
+                 'You are %s: speak to the others, never to yourself by name.\n'
                  'Lines of the right shape, about another party (do not reuse their words or names): %s.\n'
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
-                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110), ' / '.join(shown)))
+                 % (self.persona(name), party, self.cfg.get('max_line_chars', 110), name, ' / '.join(shown)))
         if self.cfg.get('emotes'):
             rules += ' You may add a second line "EMOTE <one of: %s>" when a gesture fits.' % ', '.join(EMOTES)
         said = '\n'.join('- ' + s for s in self.led['said'][-8:]) or '(nothing yet)'
@@ -712,7 +715,7 @@ class Party:
         if emote and not dry:
             self.ctl(name, 'emote', emote)
         self.spoke[name] = now
-        held = re.findall(r"(\w+ the healer's|Your own) mana right now: (low|nearly empty)", facts) if text and re.search(r'\b(mana|oom)\b', text, re.I) else []
+        held = re.findall(r"(\w+ the healer's|Your own) mana right now: (low|nearly empty)", facts) if text else []   # said in other words too: "running on fumes"
         log(self.tag, '%s%s [%s]: %s%s%s' % ('(dry) ' if dry else '', name, e['kind'], text or '', ' /%s' % emote if emote else '',
                                          ''.join('   (given: %s mana %s)' % (name + '\'s own' if w == 'Your own' else w, v) for w, v in held)))
         self.save()
