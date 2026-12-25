@@ -432,6 +432,34 @@ M.instances.strat_ud = {
   },
 }
 
+-- Hellfire Ramparts, the first of Outland (the owner, 2026-12-25: "some
+-- Outlands/Frozen dungeon/raid specific programs, too"). From AzerothCore's
+-- files: the door is areatrigger 4150 on Hellfire Peninsula (map 530), the
+-- place we come out at its exit's target (4297), sixteen yards off; inside
+-- we stand at -1355 1641. The walking map has a whole way from the entrance
+-- to Gargolmar (408 yards), on to Omor, and from Omor to the last platform
+-- (379 yards), and from each side's inn to the door (Honor Hold 630 yards,
+-- Thrallmar 769).
+-- The last stop is two: Vazruden the Herald circles overhead and cannot be
+-- struck; his two Hellfire Sentries stand on the platform (-1373 1724 and
+-- -1383 1712), and when both are dead Vazruden gets down and Nazan, his
+-- drake, comes after. The stop is where the Sentries stand; they are foes
+-- like any others. The chest that holds their loot is 60 yards on.
+-- Not yet run by one of ours.
+M.instances.ramps = {
+  levels = { 59, 64 },
+  name = "Hellfire Ramparts", map = 543,
+  outside = { map = 530, door = { x = -365.6, y = 3087.6, z = -14.6 }, meet = { x = -360.7, y = 3071.9, z = -15.1 } },
+  exit = { x = -1360.2, y = 1631.9, z = 68.4 },
+  hearth_out = { inn = { horde = { map = 530, x = 190.9, y = 2610.9, z = 87.4 }, alliance = { map = 530, x = -708.9, y = 2739.1, z = 94.8 } } },
+  stops = {
+    { boss = 17306, name = "Watchkeeper Gargolmar", x = -1187.2, y = 1530.5, z = 68.5 },
+    { boss = 17308, name = "Omor the Unscarred", x = -1122.3, y = 1718.4, z = 89.4 },
+    { boss = 17537, name = "Vazruden", x = -1378.0, y = 1718.1, z = 82.9 },
+    { boss = 17536, name = "Nazan", x = -1378.0, y = 1718.1, z = 82.9 },
+  },
+}
+
 -- The first member leads and tanks. `escort`: the others run dungeon/escort.lua
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).
