@@ -81,24 +81,37 @@ expect(n["Curse of Weakness nullifier"] == 2, "a curse pressed through c.cast: t
 local clip = { fight = function(c) return c.dot("Wing Clip", c.enemy) end }
 n = fight(function() return false end, 480, { "boar" }, clip)
 expect((n["Wing Clip boar"] or 0) > 10, "Wing Clip dodged over and over: still pressed", n["Wing Clip boar"])
--- The server names what became of a press (press.miss). Immune: that spell
--- off that target at once, the others go on.
-local function immune_to(spell) return function(name) return name == spell and "immune" or nil end end
-n, said = fight(function(name) return name ~= "Corruption" end, 480, { "nullifier" }, nil, immune_to("Corruption"))
-expect(n["Corruption nullifier"] == 1, "immune to Corruption: pressed once, no second try", n["Corruption nullifier"])
-expect(n["Curse of Agony nullifier"] >= 5 and (n["Shadow Bolt nullifier"] or 0) > 10, "the curse and Shadow Bolt go on", n["Curse of Agony nullifier"])
--- Reflected: nothing of that school on it again; another school goes on.
+-- The server names what became of a press (press.miss). Immune or reflected:
+-- off that target at once for twelve seconds (it may be a bubble that passes);
+-- again after that, and it is left for the fight.
 SCHOOL = { ["Corruption"] = 32, ["Curse of Agony"] = 32, ["Shadow Bolt"] = 32, ["Curse of Weakness"] = 32, ["Immolate"] = 4 }
 SPELLS[348] = { "Immolate", 2, 15 }
 local fire = { ranged = true, nuke = "Shadow Bolt", fight = function(c)
   local e = c.enemy
+  return c.dot("Immolate", e) or c.cast("Shadow Bolt", e)
+end }
+local function only_fire(name) return name == "Immolate" end
+n, said = fight(only_fire, 480, { "nullifier" }, fire, function(name) return name == "Shadow Bolt" and "immune" or nil end)
+expect(n["Shadow Bolt nullifier"] == 2, "immune to Shadow Bolt for good: once, once more after twelve seconds, then never", n["Shadow Bolt nullifier"])
+expect((n["Immolate nullifier"] or 0) >= 5 and #said == 1, "Immolate goes on; said once", tostring(n["Immolate nullifier"]) .. "/" .. #said)
+-- A bubble: immune for the first ten seconds only. Pressed again after twelve, and from then on.
+local t0
+n = fight(only_fire, 480, { "paladin" }, fire, function(_, _, k) return k == 1 and "immune" or nil end)
+expect((n["Shadow Bolt paladin"] or 0) > 10, "a shield that passes: Shadow Bolt back after twelve seconds", n["Shadow Bolt paladin"])
+-- Reflected: nothing of that school on it; another school goes on.
+local both = { ranged = true, nuke = "Shadow Bolt", fight = function(c)
+  local e = c.enemy
   return c.dot("Corruption", e) or c.dot("Immolate", e) or c.cast("Shadow Bolt", e)
 end }
-n = fight(function(name) return name == "Immolate" end, 480, { "nullifier" }, fire, function(name) return name ~= "Immolate" and "reflect" or nil end)
-expect(n["Corruption nullifier"] == 1 and n["Shadow Bolt nullifier"] == nil, "Corruption reflected: no shadow spell on it again", tostring(n["Corruption nullifier"]) .. "/" .. tostring(n["Shadow Bolt nullifier"]))
+n = fight(only_fire, 480, { "nullifier" }, both, function(name) return name ~= "Immolate" and "reflect" or nil end)
+local shadow = (n["Corruption nullifier"] or 0) + (n["Shadow Bolt nullifier"] or 0)
+expect(shadow == 2, "shadow reflected: one shadow spell, one more after twelve seconds, then none", shadow)
 expect((n["Immolate nullifier"] or 0) >= 5, "fire goes on", n["Immolate nullifier"])
--- No school in the facts: the reflected spell alone.
+-- No school in the facts (a client not yet restarted): the reflected spell alone.
 SCHOOL = nil
-n = fight(function() return false end, 480, { "nullifier" }, fire, function(name) return name == "Corruption" and "reflect" or nil end)
-expect(n["Corruption nullifier"] == 1 and (n["Shadow Bolt nullifier"] or 0) > 10, "no school known: the reflected spell alone is left", tostring(n["Corruption nullifier"]) .. "/" .. tostring(n["Shadow Bolt nullifier"]))
+n = fight(only_fire, 480, { "nullifier" }, both, function(name) return name == "Corruption" and "reflect" or nil end)
+expect(n["Corruption nullifier"] == 2 and (n["Shadow Bolt nullifier"] or 0) > 10, "no school known: the reflected spell alone is left", tostring(n["Corruption nullifier"]) .. "/" .. tostring(n["Shadow Bolt nullifier"]))
+-- An evade is never held against the target.
+n = fight(only_fire, 480, { "boar" }, fire, function(name, _, k) return name == "Shadow Bolt" and k <= 3 and "evade" or nil end)
+expect((n["Shadow Bolt boar"] or 0) > 10, "evaded three times: still pressed", n["Shadow Bolt boar"])
 if bad > 0 then error(bad .. " wrong") end

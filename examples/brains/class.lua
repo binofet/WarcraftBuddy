@@ -195,8 +195,10 @@ end
 -- gone-twice count below is all there is). Immune: that spell is not pressed
 -- on that unit again. Reflected: it comes back at us, so nothing of its school
 -- (wb.spell's `school`; where the facts name none, that spell alone). At once,
--- no second try. A creature for the fight; a player for ten seconds, where it
--- is an Ice Block or a Spell Reflection that passes. (Gnomeregan, 24 Dec: 13
+-- no second try, for twelve seconds: it may be a Divine Shield or a phase that
+-- passes. A creature that does it again after those twelve seconds is made
+-- that way, and is left for the fight. A player always for ten seconds (an Ice
+-- Block, a Spell Reflection). Never for an evade. (Gnomeregan, 24 Dec: 13
 -- of a warlock's 25 spells at Arcane Nullifier X-21s three levels below him
 -- did not land.)
 local function bar_key(id, kind)
@@ -214,12 +216,14 @@ local function bar(id, on, kind)
   memory.barred = memory.barred or {}
   memory.barred[on] = memory.barred[on] or {}
   local key = bar_key(id, kind)
-  if not player and not memory.barred[on][key] then
+  local was = memory.barred[on][key]
+  local again = not player and was ~= nil and obs.tick - was.at >= 48
+  if again and was.lasts then
     local f = fact(id)
     wb.log((f and f.name or tostring(id)) .. " " .. (kind == "reflect" and "reflected by " or "met immunity on ") .. tostring(on) ..
-           ": " .. (type(key) == "string" and "nothing of its school" or "not") .. " on it again this fight")
+           " again: " .. (type(key) == "string" and "nothing of its school" or "not") .. " on it for the rest of this fight")
   end
-  memory.barred[on][key] = { at = obs.tick, lasts = player and 40 or nil }
+  memory.barred[on][key] = { at = obs.tick, lasts = player and 40 or (not again and 48) or nil }
 end
 local function barred(id, unit)
   local b = memory.barred and memory.barred[unit.guid]
