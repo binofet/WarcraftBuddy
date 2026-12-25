@@ -401,7 +401,7 @@ M.instances = {
         stand = { x = -9000.0, y = 1545.0, z = 22.3 }, wait = { x = -8980.0, y = 1548.0, z = 21.6 }, x = -9129.7, y = 1602.5, z = 26.5 },
       -- Drinks our mana from nothing; when his is full, he bursts. Stone every 90 seconds, with three
       -- Mana Fiends: they dead, he wakes. Mana Burn and Drain Mana hold it down.
-      { boss = 15340, name = "Moam", still = true, ruins = "mana", x = -8845.5, y = 2260.1, z = 21.5 },
+      { boss = 15340, name = "Moam", still = true, ruins = "mana", race = 90, x = -8845.5, y = 2260.1, z = 21.5 },      -- race: his mana fills in ninety seconds
       -- Runs after one of us, faster and faster. An egg (15514) broken beside him by us takes 7% of
       -- his health, until 20%: then his shell is off and he is fought like any other.
       { boss = 15370, name = "Buru the Gorger", still = true, ruins = "eggs", x = -9236.0, y = 1234.1, z = -63.7 },

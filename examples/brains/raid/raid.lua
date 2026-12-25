@@ -779,7 +779,7 @@ function ruins.step(obs, foes, holds)
     local s = is_boss(u.entry)
     if s and s.ruins and not u.dead then
       local have = grouped()
-      return ruins.run(obs, foes, u, s, { me = me, role = role, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
+      return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
         strike = function(t) if role ~= "tank" or not tank.raid(obs, t) then combat.fight(obs, t) end end,
         alive = function(name)
@@ -1525,7 +1525,9 @@ local function clear_off(obs, foes)
       -- cast never shows as his casting_spell, and no raider saw the Guardian's mark (24 Dec 22:38).
       if not far and wb.casts then for _, c in ipairs(wb.casts(u.guid, 8) or {}) do far = far or data.burst[c.spell] end end
       if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- a fifth, thirty yards (seven died in one instant, 24 Dec 21:57)
+      -- Two fifths, not one: from a fifth he was dead in five seconds and nine stood in his burst;
+      -- from a third he fell in eleven (25 Dec 05:59, and eight so at 05:04).
+      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
       if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
         memory.saw_low = u.guid
@@ -1579,7 +1581,7 @@ local function clear_off(obs, foes)
       for _, turn in ipairs({ 0, 0.8, -0.8 }) do
         local p = { x = from.x + yards * math.cos(angle + turn), y = from.y + yards * math.sin(angle + turn), z = obs.z }
         local clear = true
-        for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 40 ^ 2 then clear = false end end
+        for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < (data.alone[u.entry or 0] and 70 or 40) ^ 2 then clear = false end end      -- seventy from one who must be fought alone
         if clear then c.to = p break end
       end
     end
@@ -3050,7 +3052,7 @@ local function lead_fight(obs, foes)
       wb.log(string.format("KIN at the fight's beginning, I at %.0f %.0f: %s", obs.x, obs.y, #list > 0 and table.concat(list, "; ") or "none in sight"))
     elseif obs.tick % 4 == 0 then
       for _, u in ipairs(wb.foes(200) or {}) do
-        if data.alone[u.entry or 0] and not u.dead and u.x and u.in_combat and not w.said[u.guid] then
+        if data.alone[u.entry or 0] and not u.dead and u.x and u.in_combat and not w.said[u.guid] and u.guid ~= memory.pulling and u.guid ~= memory.target then
           local was = w.at[u.guid]
           if not was or not was.fought then
             w.said[u.guid] = true
@@ -3099,10 +3101,31 @@ local function lead_fight(obs, foes)
           -- Farther in: eighty yards back along our own way, as a pull there is, not where we
           -- stand. Fought where it met us on the walk, a Guardian was joined by a second at 21
           -- seconds and a third at 66, 38 to 42 yards from the leader (25 Dec 04:28).
-          local back = field.back(obs, 80)
+          -- But not towards one of that kind who sleeps: "back along our way" after walking to and
+          -- fro for three who were far led sixty yards nearer a second Guardian, who stood 66 yards
+          -- from the first and was in the fight at sixteen seconds (25 Dec 06:08). The first of
+          -- eighty, a hundred and ten, a hundred and forty yards back, or where we stand, with
+          -- none of them asleep within seventy yards; with no such place, where we stand.
+          local asleep = {}
+          for _, u in ipairs(rawget(wb, "foes") and wb.foes(200) or {}) do
+            if data.alone[u.entry or 0] and not u.dead and u.x and not u.in_combat then asleep[#asleep + 1] = u end
+          end
+          local function clear(p)
+            for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 70 ^ 2 then return false end end
+            return true
+          end
+          local back, yards
+          for _, y in ipairs({ 80, 110, 140 }) do
+            local p = field.back(obs, y)
+            if p and clear(p) then back, yards = p, y break end
+          end
           if back then
-            memory.anchor, memory.behind = back, field.back(obs, 80 + RANGED_BACK) or back
-            say(obs, "set upon on open ground far from our place: fought eighty yards back along our way")
+            memory.anchor, memory.behind = back, field.back(obs, yards + RANGED_BACK) or back
+            say(obs, yards == 80 and "set upon on open ground far from our place: fought eighty yards back along our way" or string.format("set upon on open ground far from our place: fought %d yards back along our way", yards))
+          else
+            local here_ = { x = obs.x, y = obs.y, z = obs.z }
+            memory.anchor, memory.behind = here_, here_
+            say(obs, string.format("set upon on open ground far from our place: fought where we stand, %d of his kind asleep about our way back", #asleep))
           end
         end
       end
@@ -3616,12 +3639,22 @@ local function lead_inside(obs, foes)
   -- leader's: the fight was called over after 9.5 seconds with him whole, and he and his came
   -- upon a raid that believed itself at rest (25 Dec 02:25 and 03:19). While he lives, is seen
   -- and is in a fight or looks at someone, it is not over: a minute from its beginning at most.
-  if memory.fighting and memory.phase == "fight" and #foes == 0 and memory.pulling and obs.time - memory.fighting < 60 then
+  if memory.fighting and memory.phase == "fight" and #foes == 0 and memory.pulling and obs.time - memory.fighting < 90 then
+    -- Seen from afar too (wb.foes): beyond what the leader's own sight lists he was "gone", and
+    -- the fight was called over at 9.5 and 10.8 seconds with nineteen still on him, 60 to 130
+    -- yards from a leader who walked on to the place alone (25 Dec 05:05, 06:20, 06:22).
     local u = find(obs.units, memory.pulling)
+    if not u and rawget(wb, "foes") then u = find(wb.foes(200) or {}, memory.pulling) end
     if u and not u.dead and (u.in_combat or u.target and string.find(u.target, "[1-9a-f]")) then
+      local d = u.x and math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2) or u.distance or 0
+      -- Held by another of ours and not coming: the fight is where he is, and the leader goes there.
+      local held = u.target and u.target ~= obs.guid and string.find(u.target, "[1-9a-f]") and d > 30
       if not memory.trailing or obs.tick < memory.trailing or obs.tick - memory.trailing > 240 then
         memory.trailing = obs.tick
-        say(obs, string.format("not over: %s lives and comes, %.0f yards behind", u.name or "the one fetched", u.distance or 0))
+        say(obs, string.format(held and "not over: %s lives and is held %.0f yards from me: to him" or "not over: %s lives and comes, %.0f yards behind", u.name or "the one fetched", d))
+      end
+      if held and u.x then
+        return go(obs, { x = u.x, y = u.y, z = u.z or obs.z })
       end
       if memory.anchor and not near(obs, memory.anchor, 4) then return go(obs, memory.anchor) end
       return stand(obs)
@@ -4124,12 +4157,21 @@ local function lead_inside(obs, foes)
         return best
       end
       local d = nearest(memory.anchor)
-      if d and d < 60 then
+      -- A hundred yards, not sixty: the others stand fourteen and up to forty yards behind our
+      -- place, and a Guardian 68 yards from it was in the fight fifteen seconds on; our way back
+      -- led towards him, the half being on its way out (25 Dec 06:20). And where we stand is a
+      -- place too, when no place back will do.
+      if d and d < 100 then
         local found
         for _, back in ipairs({ 80, 110, 140, 170 }) do
           local p = field.back(obs, back)
           local n = p and nearest(p)
-          if p and (not n or n >= 60) then found = p memory.anchor, memory.behind = p, field.back(obs, back + RANGED_BACK) or p break end
+          if p and (not n or n >= 100) then found = p memory.anchor, memory.behind = p, field.back(obs, back + RANGED_BACK) or p break end
+        end
+        if not found then
+          local p = { x = obs.x, y = obs.y, z = obs.z }
+          local n = nearest(p)
+          if not n or n >= 100 then found = p memory.anchor, memory.behind = p, p end
         end
         local w = memory.kind_wait
         if not w or obs.tick < w.at or obs.tick - w.last > 40 then
@@ -5378,6 +5420,14 @@ function on_input(text)
     memory.call = nil
     memory.run.down = memory.run.down or {}      -- those before it are dead, in later tries too
     for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
+  -- "boss N": that one stop and no other before it, though an earlier "stop" counted it dead:
+  -- "stop 3" after a night of "stop 5" left Moam counted dead and the half walked on to the fifth.
+  elseif string.match(text, "^boss %d+$") then
+    memory.stop = tonumber(string.match(text, "%d+"))
+    memory.call = nil
+    memory.run.down = memory.run.down or {}
+    for i = 1, math.min(memory.stop - 1, #here.stops) do memory.run.down[here.stops[i].boss] = true end
+    if here.stops[memory.stop] then memory.run.down[here.stops[memory.stop].boss] = nil end
   elseif gift.order(text) then return      -- loot to who can use it (raid/gift.lua)
   else error("unknown input: " .. text) end
 end
