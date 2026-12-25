@@ -3623,7 +3623,10 @@ local function lead_inside(obs, foes)
       -- and a second Guardian walked into every fight there (24 Dec, four wipes).
       local home
       for _, f in ipairs(here.open or {}) do
-        if (pack[1].x - f.x) ^ 2 + (pack[1].y - f.y) ^ 2 < f.wide ^ 2 then home = f.anchor end
+        -- Only while that place is near enough: from 342 and 363 yards the others ran back to it at
+        -- once while the leader fetched him, the healers 41 to 60 yards from it as the fight began,
+        -- and it was dead in sixteen and twenty-one seconds (25 Dec 01:04, 01:24). From 178 and 181 it held.
+        if (pack[1].x - f.x) ^ 2 + (pack[1].y - f.y) ^ 2 < f.wide ^ 2 and (obs.x - f.anchor.x) ^ 2 + (obs.y - f.anchor.y) ^ 2 < 220 ^ 2 then home = f.anchor end
       end
       if home then
         local d = math.sqrt((pack[1].x - home.x) ^ 2 + (pack[1].y - home.y) ^ 2)
