@@ -44,11 +44,24 @@ for t = 3, 102 do kinds = quest.prey(obs(t)) end
 -- The vulture's item has no name yet: that one guess is asked again, the rest are not.
 expect(asked <= 100 * 100, "a hundred more ticks: only the guesses still waiting on a name are made again", asked)
 expect(asked < first * 100 / 2, "and far fewer than every tick anew", asked .. " of " .. first * 100)
+-- Who carries what is worked out when the items, the kinds known or a drop
+-- seen change; while a name has not come, every ten seconds.
 late = false
-kinds = quest.prey(obs(103))
-expect(kinds[4], "the item's name come: Dire Vulture is prey for Stringy Vulture Meat")
+kinds = quest.prey(obs(103 + 40))
+expect(kinds[4], "the item's name come: Dire Vulture is prey for Stringy Vulture Meat within ten seconds")
 asked = 0
-for t = 104, 203 do kinds = quest.prey(obs(t)) end
+for t = 144, 243 do kinds = quest.prey(obs(t)) end
 -- (One ask a tick is left: quest.tool looks at each quest in the log.)
 expect(asked <= 100 and kinds[1] and kinds[4] and not kinds[1001], "every name known: a hundred ticks, no guess made again, the same prey", asked)
+-- And the walk of every kind is not made again: wb.creature is asked for
+-- each kind once, then not at all until something changes.
+local facts = 0
+wb.creature = function() facts = facts + 1 return { quest_items = {} } end
+quest.prey(obs(300))
+facts = 0
+for t = 301, 400 do kinds = quest.prey(obs(t)) end
+expect(facts == 0 and kinds[1] and kinds[4], "a hundred ticks with nothing changed: no kind walked again", facts)
+q.spots[5] = { name = "Crisp Spider", level = 16 }
+kinds = quest.prey(obs(401))
+expect(facts > 0 and kinds[5], "a new kind known (named in Crisp Spider Meat): walked again, and it is prey", facts)
 if bad > 0 then error(bad .. " wrong") end
