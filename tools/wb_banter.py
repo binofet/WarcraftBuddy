@@ -2,7 +2,8 @@
 """wb_banter: a dungeon party's five talk to each other in party chat about what just happened.
 
 One process serves any number of parties. For each party it follows the group's
-own log from its end, turns known lines into events (a death, a wipe, a boss
+own log from its end, turns the policies' event lines (EV {...}: see
+examples/brains/dungeon/events.lua) and a few of the client's own into events (a death, a wipe, a boss
 down, a level, a big pull, a sap that held or failed, the healer dry, a need
 roll and who won it, a long drink, a run's end), and in a quiet moment asks a language model
 for one line from one of the five, then one or two answers from others.
@@ -79,22 +80,15 @@ SOBER = {
     'level': ('Orla is 24, well earned', 'Congratulations on 24, Orla'),
     'roll_won': ('The Iron Band goes to Orla, wear it well', 'Yours, Orla. Wear it well'),
 }
-PATTERNS = [
-    ('fight_start', re.compile(r'^fight (\d+) size=(\d+) of (\d+).*? first=(.+?)(?: healer=(?:(\d+)%|\S*))?\s*$'), 0, 0),
-    ('fight_over', re.compile(r'^fight (\d+) over seconds=([\d.]+) hp=([\d.]+)(?: most=(\d+))?'), 0, 0),
-    ('wipe', re.compile(r'^wipe: all five down'), 6, 120),
-    ('boss', re.compile(r'^boss down (.+?)(?: \(seen by \w+\))?\s*$'), 5, 0),
-    ('run_end', re.compile(r'^run (\d+) end (\S+) seconds=(\d+) .*?kills=(\d+) bosses=(\d+) .*?deaths=(\d+) wipes=(\d+)'), 4, 0),
-    ('run_start', re.compile(r'^run \d+ (start|taken up)\b'), 0, 0),
-    ('died', re.compile(r'^died(?:: .*)?$'), 3, 20),
+# The policies' event lines (examples/brains/dungeon/events.lua): the kind there -> weight here, and seconds in which a repeat is folded.
+EVENTS = {
+    'fight_start': (0, 0), 'fight_over': (0, 0), 'run_start': (0, 0), 'drinking': (0, 0),
+    'wipe': (6, 120), 'boss': (5, 0), 'run_end': (4, 0), 'died': (3, 20), 'big_pull': (2, 600), 'healer_dry': (2, 180), 'sap': (1, 60),
+}
+PATTERNS = [   # the client's own lines, and one of combat.lua, which has no event line
     ('level', re.compile(r'^level (\d+) -> (\d+)'), 3, 0),
     ('roll_won', re.compile(r'^roll won: (\w+) need (\d+) on (?!item \d+$)(.+?)\s*$'), 3, 60),
-    ('big_pull', re.compile(r'^big pull: ([3-9]|\d\d+) '), 2, 600),
-    ('sap_failed', re.compile(r'^sap failed: '), 2, 60),
     ('need', re.compile(r'^roll: need on (.+?)\s*$'), 2, 0),
-    ('dry', re.compile(r'^the healer is dry'), 2, 180),
-    ('sap_held', re.compile(r'^sap holds after ([\d.]+) s'), 1, 0),
-    ('drink', re.compile(r'^behind: \d+ yards from the leader, drinking or eating'), 0, 0),
 ]
 KEEP = {'wipe': 600, 'boss': 600, 'run_end': 600}          # seconds an event stays worth a word (a party that chain-pulls is rarely quiet); the rest, 150
 # First words the policies' own messages open with (party.lua on_message and the like). Those travel by wb.tell,
@@ -273,39 +267,19 @@ def parse(row, members):
     if not m or m[2].lower() not in members:
         return None
     who, text = members[m[2].lower()], LEAD.sub('', m[3])
-    for kind, pat, weight, _ in PATTERNS:
+    if text.startswith('EV {'):
+        try:
+            return from_event(json.loads(text[3:]), who, members)
+        except (ValueError, KeyError, TypeError, AttributeError):   # not of the form we know: nothing is made of it
+            return None
+    for kind, pat, weight, fold in PATTERNS:
         g = pat.match(text)
         if not g:
             continue
-        clock = re.search(r'\bDG ([\d.]+) ', m[3][:40])
-        e = {'kind': kind, 'who': who, 'weight': weight, 'fact': '', 't': float(clock[1]) if clock else None}
-        if kind == 'run_start':
-            e['fresh'] = g[1] == 'start'
-        elif kind == 'fight_start':
-            e['first'] = g[4]                        # its "of N" is who might come, not who came
-        elif kind == 'fight_over':
-            e['seconds'], e['hp'], e['most'] = float(g[2]), float(g[3]), int(g[4] or 0)
-            if e['seconds'] >= 60 and e['hp'] <= 0.35:
-                e['kind'], e['weight'] = 'close', 2
-                e['fact'] = 'A fight of %d seconds just ended with the tank at %d%% health.' % (e['seconds'], round(e['hp'] * 100))
-        elif kind == 'wipe':
-            e['fact'] = 'The party wiped: all five died in one fight.'
-        elif kind == 'boss':
-            e['boss'] = g[1]
-            e['fact'] = 'The party just killed the boss %s.' % g[1]
-        elif kind == 'run_end':
-            e['fact'] = 'The dungeon run ended after %d minutes: %s kills, %s bosses down, %s deaths, %s wipes.' % (int(g[3]) // 60, g[4], g[5], g[6], g[7])
-        elif kind == 'died':
-            e['fact'] = '%s just died.' % who
-        elif kind == 'level':
+        e = {'kind': kind, 'who': who, 'weight': weight, 'fold': fold, 'fact': '', 't': None}
+        if kind == 'level':
             e['level'] = int(g[2])
             e['fact'] = '%s just reached level %s.' % (who, g[2])
-        elif kind == 'big_pull':
-            e['fact'] = 'The party just fought a big pull.'   # how many came is told once it is fought: the log's number is a forecast
-        elif kind == 'sap_failed':
-            e['fact'] = 'The rogue\'s Sap on the pull just failed, and the pack came early.'
-        elif kind == 'sap_held':
-            e['fact'] = 'The rogue\'s Sap held on the last pull.'
         elif kind == 'roll_won':                     # every client that hears the result logs it: about the winner, once
             if g[1].lower() not in members:
                 return None
@@ -314,10 +288,50 @@ def parse(row, members):
         elif kind == 'need':
             e['item'] = g[1]
             e['fact'] = '%s rolled need on %s.' % (who, g[1])
-        elif kind == 'dry':
-            e['fact'] = 'The healer ran out of mana in that fight.'
         return e
     return None
+
+
+def from_event(v, who, members):
+    """The same from one of the policies' event lines. A field we need and do not find: KeyError, no event."""
+    kind = v['kind']
+    if v['v'] != 1 or kind not in EVENTS:
+        return None
+    e = {'kind': kind, 'who': who, 'weight': EVENTS[kind][0], 'fold': EVENTS[kind][1], 'fact': '', 't': float(v['t']), 'n': v.get('fight')}
+    if kind == 'run_start':
+        e['fresh'] = v['fresh']
+    elif kind == 'fight_start':
+        e['first'] = v['first']
+    elif kind == 'fight_over':
+        e['seconds'], e['hp'], e['most'] = float(v['seconds']), float(v['hp']), int(v['most'])
+        if v['leader_died']:                         # over for the leader only: the others may fight on
+            e['kind'] = 'leader_fell'
+        elif e['seconds'] >= 60 and e['hp'] <= 0.35:
+            e['kind'], e['weight'] = 'close', 2
+            e['fact'] = 'A fight of %d seconds just ended with the tank at %d%% health.' % (e['seconds'], round(e['hp'] * 100))
+    elif kind == 'wipe':
+        e['fact'] = 'The party wiped: all five died in one fight.'
+    elif kind == 'boss':
+        e['boss'] = str(v['name'])
+        e['fact'] = 'The party just killed the boss %s.' % e['boss']
+    elif kind == 'run_end':
+        e['fact'] = 'The dungeon run ended after %d minutes: %d kills, %d bosses down, %d deaths, %d wipes.' % (int(v['seconds']) // 60, v['kills'], v['bosses'], v['deaths'], v['wipes'])
+    elif kind in ('died', 'drinking'):
+        e['who'] = members[v['who'].lower()]
+        if kind == 'died':
+            e['fact'] = '%s just died.' % e['who']
+        else:
+            e['kind'] = 'drink'
+    elif kind == 'big_pull':
+        if v['expected'] < 3:
+            return None
+        e['fact'] = 'The party just fought a big pull.'   # how many came is told once it is fought: this number is a forecast
+    elif kind == 'sap':
+        e['kind'], e['weight'] = ('sap_held', 1) if v['ok'] else ('sap_failed', 2)
+        e['fact'] = 'The rogue\'s Sap held on the last pull.' if v['ok'] else 'The rogue\'s Sap on the pull just failed, and the pack came early.'
+    elif kind == 'healer_dry':
+        e['kind'], e['fact'] = 'dry', 'The healer ran out of mana in that fight.'
+    return e
 
 
 class Party:
@@ -412,7 +426,7 @@ class Party:
                 if now_hp and int(now_hp[2]) and int(now_hp[1]) / int(now_hp[2]) >= 0.8:   # healed by the time it is spoken of: not hurt any more
                     row += ', and is in good health now'
             out.append(row + '. ' + ('Died in it: %s.' % ', '.join(f['deaths']) if f['deaths'] else 'Nobody died in it.'))
-        elif f and f['deaths'] and e['kind'] != 'died':   # the leader fell, so no "over" line came: untold, a healer who had died said nobody needed it
+        elif f and f['deaths'] and e['kind'] != 'died':   # over for the leader only, who fell in it: untold, a healer who had died said nobody needed it
             out.append('Died in the fight it happened in: %s.' % ', '.join(f['deaths']))
         dead = sorted({n for n, where in e.get('dead') or [] if where is None or where is not f} - set(f['deaths'] if f else []) - ({e['who']} if e['kind'] == 'died' else set()))
         if dead:
@@ -501,7 +515,7 @@ class Party:
         e['dead'] = self.dead                        # the run's own list: a later death in it is seen too
         if kind == 'fight_start':
             self.fighting = now
-            self.fight = {'size': 0, 't': e.get('t'), 'first': e['first'], 'deaths': []}
+            self.fight = {'n': e['n'], 'size': 0, 't': e.get('t'), 'first': e['first'], 'deaths': []}
             f = self.fought                          # the log ends a fight and begins it again with the same enemy: one fight to a viewer
             if f and f.get('seconds') is not None and now - f['over'] < 6 and f['first'] == e['first']:
                 self.fight.update(before=f['seconds'] + now - f['over'], deaths=list(f['deaths']), size=f['size'], t=f.get('t'))
@@ -543,7 +557,7 @@ class Party:
         had = self.led['chars'].get(who, {}).get('level') if kind == 'level' else None
         if str(had).isdigit() and int(had) >= e['level']:
             return                                   # a client started again logs the last level once more: told once
-        fold = next((p[3] for p in PATTERNS if p[0] == kind), 300 if kind == 'long_drink' else 0)
+        fold = 300 if kind == 'long_drink' else e['fold']
         key = (kind, who + ' ' + e['item'] if kind == 'roll_won' else who if kind in ('died', 'long_drink') else '')
         at = self.seen.get(key)
         if fold and at is not None and now - at < fold:
@@ -571,6 +585,8 @@ class Party:
             self.pulling = e
             return self.save()
         e['fight'] = self.fight or (self.fought if self.fought and now - self.fought['over'] < 60 else None)   # the fight it belongs to
+        if e['fight'] and None not in (e.get('n'), e['fight'].get('n')) and e['n'] != e['fight']['n']:
+            e['fight'] = None                        # the line names another fight than the one we know: none of it is told
         self.queue.append(e)
         self.save()
 
