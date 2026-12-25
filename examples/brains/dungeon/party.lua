@@ -7595,7 +7595,26 @@ function decide(obs)
     local hm, hx, hy = wb.home()
     local at_home = type(hm) == "number" and hm == obs.map and type(hx) == "number" and type(hy) == "number" and
                     (hx - obs.x) ^ 2 + (hy - obs.y) ^ 2 < 200 * 200
-    if not at_home and (not lead_m or not lead_m.in_view or type(lead_m.distance) ~= "number" or lead_m.distance > 300) then
+    local lead_far = not lead_m or not lead_m.in_view or type(lead_m.distance) ~= "number" or lead_m.distance > 300
+    -- At home with the sickness and the leader far: we stay in the town
+    -- until it is off us (ten minutes at most, its own length) and do not
+    -- set out alone; struck, we fight as ever. (The same hunter, 10:12:52
+    -- home by the stone, 10:14:45 dead 130 yards outside Thrallmar.)
+    if at_home and lead_far then
+      local sh = memory.sick_home
+      if type(sh) ~= "table" or type(sh.since) ~= "number" or obs.tick < sh.since or obs.tick - sh.since > 7200 then
+        sh = { since = obs.tick }
+        memory.sick_home = sh
+        say(obs, "at home with the sickness, ours far off: staying in the town until it is off us, ten minutes at most")
+      end
+      if obs.tick - sh.since < 2400 then
+        memory.waited = obs.tick
+        hello(obs)   -- the party still hears us
+        if obs.moving then wb.stop() end
+        return
+      end
+    end
+    if not at_home and lead_far then
       memory.rose_alone = obs.tick
       memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
       say(obs, string.format("risen alone with the sickness, %s: home by the hearthstone, then to ours by the road",

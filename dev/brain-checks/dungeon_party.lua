@@ -725,6 +725,22 @@ do
     wb.home = function() return 1, -700, -2200, 16 end
     okm, n = pcall(member_hears, nil, nil, 900)
     expect(okm and n == 0, "the sickness at home: no stone", tostring(n))
+    local stays
+    for _, l in ipairs(said) do if string.find(l, "staying in the town until it is off us", 1, true) then stays = (stays or 0) + 1 end end
+    expect(okm and stays == 1 and #moves == 0, "the sickness at home, ours far off: stays in the town, said once, no step", tostring(stays) .. " moves " .. #moves)
+    okm, n = pcall(function()
+      said, moves = {}, {}
+      memory = { sick_home = "x" }
+      for k in pairs(inc) do inc[k] = nil end
+      wb.name = "Ragmir"
+      assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+      local o = old_at(1, -740.1, -2214.2)
+      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = false, online = true, distance = 900, x = -742, y = -2214, z = 16.1,
+                    health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
+      decide(o)
+      wb.name = "Ragdan"
+    end)
+    expect(okm, "a stay mark of another shape: no error", tostring(n))
     wb.home = function() return 0, 5000, 5000, 0 end
     sick = false
     okm, n = pcall(member_hears, nil, nil, 900)
