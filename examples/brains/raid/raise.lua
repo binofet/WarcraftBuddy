@@ -55,6 +55,11 @@ function M.run(obs, own)
       end
     end
   end
+  -- Just begun: it does not show as our cast for a tick, and "nobody to raise" in that tick let the
+  -- rule for those far behind the leader walk us out of it. Every raise of four of us on one of
+  -- ours was broken off after a quarter of a second, for four minutes (25 Dec 14:52 to 14:56).
+  local begun = memory.raising and memory.raised[memory.raising]
+  if begun and obs.tick > begun and (obs.tick - begun <= 3 or obs.tick - begun < 48 and obs.casting_spell == camp.known(spell)) then return true end
   -- Cast to the end and nobody rose: the server drops an unseen body without a word
   -- (24 Dec 13:18, seven casts by five of us from twenty-five yards). Up to it as well.
   local since = one and memory.raised[one]

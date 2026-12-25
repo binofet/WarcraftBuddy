@@ -335,6 +335,7 @@ class Character : public ActionSink {
   // answer worked out off the loop comes back with nobody reading it (a vendor on a hill, 25 Dec 2026).
   struct { uint64_t guid = 0, ms = 0; Vec3 from, goal; std::string reply; } no_closer_;
   Spectator spectator_;
+  int packet_log_ = -1;   // `spectate packets <file>`: every server packet, raw.
   ActivityTee activity_{&spectator_};
   // The training recorder, only while one is running; it listens between the activity counters and the
   // spectator. What the last one said of itself is kept after it ends.

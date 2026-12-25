@@ -131,6 +131,10 @@ function M.rest(c)
   return shield(c) or imbue(c) or wolf(c)
 end
 
+-- Whether this unit is in a fight, by its own combat bit; one that stands by
+-- (a pack not pulled yet) is no foe of this fight.
+local function fighting(u) return u.unit_flags == nil or math.floor(u.unit_flags / 0x80000) % 2 == 1 end
+
 -- Chain Lightning only where it has three to jump between: at one foe it does
 -- 1040 for 26 hundredths of base mana where Lightning Bolt does 765 for 10
 -- (3.3.5, top rank), half the damage for the mana. With a jump at 70% and
@@ -139,7 +143,7 @@ end
 local function chain(c, e)
   local n = 0
   for _, u in ipairs(c.obs.units) do
-    if u.hostile and not u.dead and u.in_combat ~= false then
+    if u.hostile and not u.dead and fighting(u) then
       if u.guid == e.guid then n = n + 1
       elseif u.x and e.x and (u.x - e.x) ^ 2 + (u.y - e.y) ^ 2 <= 100 then n = n + 1 end
     end

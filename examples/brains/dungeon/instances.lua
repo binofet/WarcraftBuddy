@@ -63,7 +63,9 @@ M.instances.wc = {
   hearth_out = { above = -60, inn = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050.0, y = -3664.8, z = 24.0 } } },
   stops = {
     { boss = 3671, name = "Lady Anacondra", x = 15.3, y = 297.2, z = -87.7 },
-    { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7 },
+    -- `round`: he swims up and down between -64 319 and -56 94, 526 yards
+    -- there and back (published waypoints of spawn 27368), and is waited for.
+    { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7, round = true },
     { boss = 3669, name = "Lord Cobrahn", x = -151.1, y = 414.4, z = -72.6 },
     { boss = 3670, name = "Lord Pythas", x = 36.8, y = -241.1, z = -79.5 },
     { boss = 3674, name = "Skum", x = -285.6, y = -313.0, z = -69.2 },
@@ -125,6 +127,22 @@ M.instances.rfk = {
   },
 }
 
+-- Where the Alliance binds for the Monastery's four wings: Southshore, by
+-- Innkeeper Anderson (creature 2352), the smith 40 yards off. No smith within
+-- walking distance of the Monastery serves them, so they shop by the stone; from
+-- Northshire that left 11,800 yards to come back (dga 2026-12-25 13:55).
+-- `by`: the way back (road.lua). Asked of the offline map, each leg whole:
+-- 1247, 1284, 1049, 1094 and 1923 yards, 6,600 in all; by the published
+-- spawns the median level on it is 7 to 22, and no Horde town within 110
+-- yards. (Straight: 4,290 yards, over Alterac's ogres of level 35 to 37 and
+-- the Syndicate's of 39 and 40.)
+local SOUTHSHORE = { map = 0, x = -857.1, y = -570.8, z = 11.2, by = {
+  { x = -543.0, y = 613.0, z = 85.0 },     -- the road west, Hillsbrad into Silverpine
+  { x = 497.6, y = 1257.7, z = 83.9 },     -- Silverpine, east of the Sepulcher
+  { x = 1413.5, y = 887.7, z = 48.6 },     -- its north
+  { x = 2301.8, y = 894.5, z = 53.7 },     -- Tirisfal, west of the Undercity
+} }
+
 -- The Scarlet Monastery's Graveyard, the first of four wings that share map
 -- 189: each wing gets a row of its own, with its own door, way out and stops
 -- (the owner's notes: the wings are not one instance). Bosses from the
@@ -146,6 +164,7 @@ M.instances.smgy = {
   name = "Scarlet Monastery: Graveyard", map = 189,
   outside = { map = 0, door = { x = 2924.4, y = -798.4, z = 160.3 }, meet = { x = 2913.9, y = -802.4, z = 160.3 } },
   exit = { x = 1687.6, y = 1040.1, z = 18.8 },
+  hearth_out = { inn = { alliance = SOUTHSHORE } },
   stops = {
     { boss = 3983, name = "Interrogator Vishas", x = 1786.6, y = 1124.4, z = 7.6 },
     { boss = 6489, name = "Ironspine", rare = true, x = 1749.6, y = 1247.4, z = 18.2 },
@@ -167,6 +186,7 @@ M.instances.smlib = {
   name = "Scarlet Monastery: Library", map = 189,
   outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
   exit = { x = 253.6, y = -196.8, z = 18.8 },
+  hearth_out = { inn = { alliance = SOUTHSHORE } },
   stops = {
     { boss = 3974, name = "Houndmaster Loksey", x = 119.9, y = -260.9, z = 18.6 },
     { boss = 6487, name = "Arcanist Doan", x = 148.3, y = -428.7, z = 18.5 },
@@ -190,6 +210,7 @@ M.instances.smarm = {
   name = "Scarlet Monastery: Armory", map = 189,
   outside = { map = 0, door = { x = 2878.0, y = -839.3, z = 160.3 }, meet = { x = 2885.0, y = -822.0, z = 160.3 } },
   exit = { x = 1608.7, y = -309.0, z = 20.8 },
+  hearth_out = { inn = { alliance = SOUTHSHORE } },
   stops = {
     { boss = 3975, name = "Herod", x = 1965.1, y = -431.6, z = 6.3 },
   },
@@ -216,6 +237,7 @@ M.instances.smcath = {
   name = "Scarlet Monastery: Cathedral", map = 189,
   outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
   exit = { x = 853.7, y = 1308.1, z = 18.7 },
+  hearth_out = { inn = { alliance = SOUTHSHORE } },
   stops = {
     { boss = 4542, name = "High Inquisitor Fairbanks", x = 1158.9, y = 1354.3, z = 30.4 },
     { boss = 3976, name = "Scarlet Commander Mograine", x = 1153.9, y = 1398.4, z = 32.6 },

@@ -78,7 +78,7 @@ expect(go(MILTON, 500) == "there" and #steps == 1, "the planner answers late: wa
 setup(-8560, 460, 104)
 expect(go({ map = 0, x = -8480, y = 390, z = 110 }, 200) == "there" and #steps == 0, "a place on the street by the keep: no step", #steps)
 setup(-8560, 460, 104)
-expect(go({ map = 0, x = -8346, y = 384, z = 59.5 }, 300) == "there" and #steps == 0, "a place under the keep, by the map: no step", #steps)
+expect(go({ map = 0, x = -8346, y = 384, z = 59.5 }, 300) == "stuck" and #steps == 0, "a place under the keep, on ground no player is meant to reach: no step, and not gone to", #steps)
 setup(-8400, 420, 122)
 expect(go(MILTON, 200) == "there" and #steps == 0, "both within the keep: no step", #steps)
 setup(-9600, 300, 60)

@@ -7,6 +7,7 @@
 #include "data/transports.h"
 
 #include <strings.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -132,7 +133,12 @@ Character::Character(Loop& loop, Config config)
                                  [this] { return ticks(); }, nullptr, nullptr, nullptr, nullptr, nullptr}),
       mover_(loop,
              Mover::Hooks{
-                 [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); },
+                 [this](uint32_t opcode, ByteView body) {
+                   if (!conn_ || !conn_->send(opcode, body)) return false;
+                   // The server never sends our own movement back: a watcher of packets gets it from us.
+                   if (spectator_.wants_packets()) spectator_.packet(1, static_cast<uint16_t>(opcode), body, Loop::clock_ms());
+                   return true;
+                 },
                  [this] { return ticks(); },
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
@@ -219,6 +225,16 @@ void Character::set_state(State state) {
 }
 
 bool Character::start(std::string* error) {
+  // WB_PACKET_LOG_DIR: log every server packet from before the character enters the world, so what the
+  // server sends once at login (the clock, spells, action buttons, talents, factions) is in it. One new
+  // file a character and start; `spectate stop` ends it.
+  if (const char* dir = getenv("WB_PACKET_LOG_DIR"); dir && *dir && !list_only_ && !config_.character.empty()) {
+    std::string name = config_.character;
+    for (char& ch : name) ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+    std::string file = strf("%s/%s-%llu.pkt", dir, name.c_str(), static_cast<unsigned long long>(time(nullptr)));
+    packet_log_ = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (packet_log_ >= 0 && write(packet_log_, "WBPKT1\n\0", 8) != 8) close(packet_log_), packet_log_ = -1;
+  }
   if (!list_only_ && config_.character.empty()) {
     *error = "config names no character";
     return false;
@@ -380,6 +396,27 @@ void Character::finish_stop() {
 // Inbound packets
 
 void Character::on_packet(uint16_t opcode, ByteView body) {
+  if (spectator_.wants_packets()) spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
+  // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
+  // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
+  // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
+  if (packet_log_ >= 0) {
+    timespec mono{}, wall{};
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    clock_gettime(CLOCK_REALTIME, &wall);
+    Writer w;
+    w.u64(static_cast<uint64_t>(mono.tv_sec) * 1000 + mono.tv_nsec / 1000000);
+    w.u64(static_cast<uint64_t>(wall.tv_sec) * 1000 + wall.tv_nsec / 1000000);
+    w.u16(opcode);
+    w.u16(0);
+    w.u32(static_cast<uint32_t>(body.size()));
+    ByteView head = w;
+    if (write(packet_log_, head.data(), head.size()) != static_cast<ssize_t>(head.size()) ||
+        (body.size() && write(packet_log_, body.data(), body.size()) != static_cast<ssize_t>(body.size()))) {
+      close(packet_log_);
+      packet_log_ = -1;
+    }
+  }
   switch (opcode) {
     case op::SMSG_UPDATE_OBJECT:
     case op::SMSG_COMPRESSED_UPDATE_OBJECT: {
@@ -4294,20 +4331,30 @@ std::string Character::ctl(std::string_view command) {
     auto [what, where] = split(rest);
     if (what.empty()) return spectator_.status();
     if (what == "on" && !where.empty()) {
-      spectator_.subscribe(std::string(where));
-      return "subscribed\n";
+      auto [path, option] = split(where);
+      spectator_.subscribe(std::string(path), option == "packets");
+      return option == "packets" ? "subscribed, with packets\n" : "subscribed\n";
     }
     if (what == "off" && !where.empty())
       return spectator_.unsubscribe(std::string(where)) ? "unsubscribed\n" : "not subscribed\n";
     if (what == "record" && !where.empty()) {
       std::string error;
-      return spectator_.record(std::string(where), &error) ? "recording\n" : "failed: " + error + "\n";
+      auto [file, option] = split(where);
+      return spectator_.record(std::string(file), &error, option == "packets") ? "recording\n" : "failed: " + error + "\n";
     }
     if (what == "stop") {
       spectator_.stop_recording();
+      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
       return "recording stopped\n";
     }
-    return "usage: spectate [on <socket path> | off <socket path> | record <file> | stop]\n";
+    if (what == "packets" && !where.empty()) {   // Every server packet, raw, to a new file; ends with `spectate stop`.
+      if (packet_log_ >= 0) close(packet_log_), packet_log_ = -1;
+      packet_log_ = open(std::string(where).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+      if (packet_log_ < 0) return strf("failed: %s\n", strerror(errno));
+      if (write(packet_log_, "WBPKT1\n\0", 8) != 8) return close(packet_log_), packet_log_ = -1, std::string("failed: write\n");
+      return "logging packets\n";
+    }
+    return "usage: spectate [on <socket path> | off <socket path> | record <file> | packets <file> | stop]\n";
   }
   if (verb == "record") return record(rest);
   if (verb == "brain") {
