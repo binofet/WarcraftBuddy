@@ -5758,11 +5758,21 @@ local lead   -- with `keep_off`, which only it uses, in a block of their own: Lu
 do
 local function keep_off(obs)
   if type(obs.level) ~= "number" then return false end
+  -- With several, the way out is away from all of them together, the near
+  -- ones counting most: away from the nearest alone, between two, is toward
+  -- the other and back (the Alliance five's tank, up from his body in the
+  -- Bulwark, 2026-12-25 08:19:27 to 08:19:37: "Werg Thickblade (level 55)
+  -- 59 yards off" and "Alexi Barov (level 60) 56 yards off" by turns, eight
+  -- lines in ten seconds, standing between them).
   local worst
+  local n, ax, ay = 0, 0, 0
   for _, u in ipairs(obs.units or {}) do
     if field.real(u) and type(u.distance) == "number" and u.distance < 100 and type(u.x) == "number" and type(u.y) == "number" and
-       (type(u.level) ~= "number" or u.level <= 0 or u.level >= obs.level + 8) and (not worst or u.distance < worst.distance) then
-      worst = u
+       (type(u.level) ~= "number" or u.level <= 0 or u.level >= obs.level + 8) then
+      if not worst or u.distance < worst.distance then worst = u end
+      local ux, uy = obs.x - u.x, obs.y - u.y
+      local ud = math.max(math.sqrt(ux * ux + uy * uy), 1)
+      n, ax, ay = n + 1, ax + ux / (ud * ud), ay + uy / (ud * ud)
     end
   end
   if not worst then return false end
@@ -5787,14 +5797,17 @@ local function keep_off(obs)
   -- three times in four seconds (dga and High Executor Derrington,
   -- 2026-12-25 08:01:50 to 08:01:54).
   local k = memory.keep_off
-  if type(k) ~= "table" or k.guid ~= worst.guid or type(k.at) ~= "number" or obs.time < k.at or obs.time - k.at > 60 then
+  if type(k) ~= "table" or type(k.at) ~= "number" or obs.time < k.at or obs.time - k.at > 60 or (n == 1 and k.guid ~= worst.guid) then
     memory.keep_off = { guid = worst.guid, at = obs.time }
-    say(obs, string.format("%s (level %s) %.0f yards off, far above our %d: away from it, then on", worst.name or tostring(worst.entry),
-                           type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", worst.distance, obs.level))
+    say(obs, string.format("%s (level %s) %.0f yards off%s, far above our %d: away from %s, then on", worst.name or tostring(worst.entry),
+                           type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", worst.distance,
+                           n > 1 and string.format(" and %d more such within 100", n - 1) or "", obs.level, n > 1 and "them" or "it"))
   end
-  local dx, dy = obs.x - worst.x, obs.y - worst.y
+  local dx, dy = ax, ay
   local d = math.sqrt(dx * dx + dy * dy)
-  if d < 0.5 then dx, dy, d = 1, 0, 1 end
+  -- Ringed evenly, the pulls cancel: away from the nearest then.
+  if d < 0.002 then dx, dy = obs.x - worst.x, obs.y - worst.y d = math.sqrt(dx * dx + dy * dy) end
+  if d < 0.0005 then dx, dy, d = 1, 0, 1 end
   go(obs, { x = obs.x + dx / d * 60, y = obs.y + dy / d * 60, z = obs.z }, "away from what is far above us")
   return true
 end
