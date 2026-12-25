@@ -973,34 +973,50 @@ function M.explore(obs, go, anchor, limit, once)
   -- Not among creatures more than two levels above us, seen or known to spawn
   -- there (Henmir, 2, explored round Dolanaar among level 5-8: five deaths in
   -- thirty minutes, 23 Dec).
+  -- Kept by squares of 50 yards: a cell asks the nine about it, not every
+  -- spawn known. 2,809 cells times all of them ran out of the tick's
+  -- instructions, and the whole tick was lost: Rosgor, 28, for twenty minutes
+  -- (Muradin, 25 Dec); Keshil, Durzin and Kassyn for hours before.
   local strong = {}
+  local function add(p)
+    if (p.map == nil or p.map == obs.map) and apart(p, anchor) < limit + 100 then
+      local x, y = math.floor(p.x / 50), math.floor(p.y / 50)
+      local row = strong[x]
+      if not row then row = {} strong[x] = row end
+      local square = row[y]
+      if not square then square = {} row[y] = square end
+      square[#square + 1] = p
+    end
+  end
   for entry, spots in pairs(q.spots or {}) do
     if spots.level and spots.level > obs.level + 2 then
-      for _, p in ipairs(spots) do
-        if p.map == obs.map and apart(p, anchor) < limit + 100 then strong[#strong + 1] = p end
-      end
-      for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do
-        if (p.map == nil or p.map == obs.map) and apart(p, anchor) < limit + 100 then strong[#strong + 1] = p end
-      end
+      for _, p in ipairs(spots) do if p.map == obs.map then add(p) end end
+      for _, p in ipairs(wb.spawns and wb.spawns(entry, 24) or {}) do add(p) end
     end
   end
   local function among_strong(p)
-    for _, c in ipairs(strong) do
-      if math.abs(c.x - p.x) < 50 and math.abs(c.y - p.y) < 50 and apart(c, p) < 50 then return true end
+    local x, y = math.floor(p.x / 50), math.floor(p.y / 50)
+    for i = x - 1, x + 1 do
+      local row = strong[i]
+      if row then
+        for j = y - 1, y + 1 do
+          for _, c in ipairs(row[j] or {}) do if apart(c, p) < 50 then return true end end
+        end
+      end
     end
     return false
   end
+  local p = { x = 0, y = 0 }
   for i = -n, n do
     for j = -n, n do
-      local key = obs.map .. ":" .. (ax + i) .. ":" .. (ay + j)
-      if not q.cells[key] then
-        local p = { x = (ax + i + 0.5) * CELL, y = (ay + j + 0.5) * CELL }
-        local out = apart(p, anchor)
-        if out <= limit and not deadly(obs, p) and not among_strong(p) then
-          local score = out + 0.8 * apart(p, obs)
-          if not best or score < least then
-            best, least = { map = obs.map, x = p.x, y = p.y, z = obs.z, key = key }, score
-          end
+      -- What costs least is asked first: within the ring, nearer than the best yet.
+      p.x, p.y = (ax + i + 0.5) * CELL, (ay + j + 0.5) * CELL
+      local out = apart(p, anchor)
+      local score = out <= limit and out + 0.8 * apart(p, obs)
+      if score and (not best or score < least) then
+        local key = obs.map .. ":" .. (ax + i) .. ":" .. (ay + j)
+        if not q.cells[key] and not deadly(obs, p) and not among_strong(p) then
+          best, least = { map = obs.map, x = p.x, y = p.y, z = obs.z, key = key }, score
         end
       end
     end
