@@ -220,7 +220,7 @@ local function go(obs, p)
     return
   end
   memory.gone, memory.going = obs.tick, p.x
-  local ok, why = wb.move_to(p.x, p.y, p.z)
+  local ok, why = wb.move_to(p.x, p.y, (p.z or obs.z))
   if not ok and why and not string.find(why, "planning") and (not memory.moaned or obs.tick - memory.moaned > 80) then
     memory.moaned = obs.tick
     say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", p.x, p.y, p.z or 0, why))
@@ -880,7 +880,11 @@ local function hold(obs, foes, holds, tanks)
       if stop.fears and camp.known("Berserker Rage") and camp.aura(obs.guid, "Panic") and camp.press(obs, "Berserker Rage") then return true end
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
-      if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
+      -- Not one who is walked from place to place: kept within twelve yards of where he was
+      -- fetched to, our first tank struck Ossirian once in a hundred seconds, lost sight of him,
+      -- called the fight over at 46% and walked off; he fell to 29% (25 Dec 14:19:22 to 14:23).
+      if stop.escort then memory.back = nil end
+      if spot and phase == "fight" and not stop.escort and not stop.rooted and not camp.aura(obs.guid, "Panic") then
         -- Six yards were too many: he stood at the far side of it, and half of
         -- those who shoot had him out of reach or behind the wall (02:59).
         if not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end

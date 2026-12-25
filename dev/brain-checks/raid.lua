@@ -3219,6 +3219,36 @@ for _, awake in ipairs({ false, true }) do
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
 end
 
+-- One who is walked from place to place: his tank follows him, and is not kept at our place.
+for _, led in ipairs({ false, true }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.escort, st.from }
+  st.escort, st.from = led or nil, nil
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since, memory.fighting = "fight", 1, 1
+  local back = false
+  for tick = 2, 24 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1040 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local he = foe(1, "g2", 333000, st.boss)
+    he.x, he.y, he.z, he.distance = 1048, -900, -180, 8
+    memory.anchor, memory.behind = { x = 1000, y = -900, z = -180 }, { x = 990, y = -900, z = -180 }
+    memory.holds = { [he.guid] = "maldan" }
+    did = {}
+    decide(look(tick, 1, { x = 1040, y = -900, in_combat = true, units = { he } }))
+    local m = done("move")
+    if m and m[1] < 1030 then back = true end
+  end
+  st.escort, st.from = was[1], was[2]
+  if led then expect(not back, "one who is walked is followed by his tank")
+  else expect(back, "any other is brought back to our place") end
+end
+
 -- With a Guardian alive on a way between the crystals their boss is not pulled: we go to that one.
 for _, alive in ipairs({ true, false }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })
