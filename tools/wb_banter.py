@@ -495,6 +495,9 @@ class Party:
             kind = 'long_drink'
         if not e['weight']:
             return
+        had = self.led['chars'].get(who, {}).get('level') if kind == 'level' else None
+        if str(had).isdigit() and int(had) >= e['level']:
+            return                                   # a client started again logs the last level once more: told once
         fold = next((p[3] for p in PATTERNS if p[0] == kind), 300 if kind == 'long_drink' else 0)
         key = (kind, who + ' ' + e['item'] if kind == 'roll_won' else who if kind in ('died', 'long_drink') else '')
         at = self.seen.get(key)
@@ -684,7 +687,8 @@ class Party:
             text = None
         if not text and not (emote and self.cfg.get('emotes')):
             return None
-        if self.off() or self.busy(name):            # a fight began while the model thought: not now
+        self.take(self.read_log(), now)              # the log knows of a fight before the speaker is in it
+        if self.off() or self.fighting is not None or self.busy(name):            # a fight began while the model thought: not now
             log(self.tag, '%s: held back, a fight is on or the switch is off' % name)
             return None
         dry = self.cfg.get('dry')

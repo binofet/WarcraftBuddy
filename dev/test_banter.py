@@ -434,5 +434,30 @@ try:
 except ValueError:
     expect(True, 'a brain command is refused')
 
+# A client started again logs the last level once more.
+p = party(); p.tick(1000)
+p.led['chars']['Maga'] = {'class': 'Mage', 'level': '20', 'race': 'Human'}
+write(p, 'Maga: level 20 -> 21')
+p.tick(1010)
+n = len(said(p))
+write(p, 'Maga: level 20 -> 21')
+p.tick(1100)
+expect(n >= 1 and len(said(p)) == n and not p.queue, 'a level logged again after a restart is told once', said(p))
+write(p, 'Maga: level 21 -> 22')
+p.tick(1200)
+expect(len(said(p)) > n, 'and the next level is told', said(p))
+
+# A fight the log tells of while the answer is written, the speaker not in it yet.
+p = party(); p.tick(1000)
+ask = p.ask
+def late(name, e, before):
+    if before:
+        write(p, 'Tanka: lua: DG 71.0 fight 5 size=1 of 1 plan=hold first=Rat healer=100%')
+    return ask(name, e, before)
+p.ask = late
+write(p, 'Maga: level 20 -> 21')
+p.tick(1010)
+expect(len(p.asked) == 2 and len(said(p)) == 1, 'an answer is held back when a fight began while it was written', (len(p.asked), said(p)))
+
 if bad:
     raise SystemExit('%d wrong' % bad)
