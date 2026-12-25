@@ -228,11 +228,18 @@ end
 -- go: nothing of the town's brings us back to it. Wynnus, told to stay away, went to the
 -- post, stood its watch and died twice beside Southshore in three minutes; Mernus, 6,159 yd
 -- off and sick, took the hearthstone back to it (25 Dec 06:21, 06:56). With nowhere to go
--- (to = false and no ride) it lives at home as before.
+-- (to = false and no ride, or three towns tried and no way to the last) it lives at home as
+-- before. The end of the hour is life.lua's to say: there it clears the leave, or renews it
+-- when the town is still held, and our steps come before it (Rexxar, #830). So a leave
+-- whose hour is up still counts until life.lua has had its tick.
 local function leaving(obs, inn)
   local L = type(memory.life) == "table" and memory.life.leave
-  if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick >= L.till or obs.tick < L.till - 14400 then return false end
+  if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick < L.till - 14400 then return false end
   if L.from ~= inn.name or L.map ~= inn.map then return false end
+  if type(L.to) == "table" and obs.map == L.map then
+    if apart(obs, L.to) <= 300 then L.reached = L.to.name end
+    if L.there == true and (L.tries or 0) >= 3 and L.reached ~= L.to.name then return false end
+  end
   return L.to ~= false or (memory.life.ride and true or false)
 end
 
