@@ -200,6 +200,15 @@ do
   mem = {}
   expect(life.out_by_via(ob, sd, brill, mem) == false and mem.via_done, "at the way point: passed, and on to the town")
   expect(life.out_by_via(o(402, 26), sd, brill, mem) == false, "once passed, not asked again")
+  -- The real places: the road point is further from Brill and the tower than the town is.
+  tm.x, tm.y, tm.via = -6, -942, { map = 0, x = -512, y = 702, z = 90 }
+  local at_tm = function(t, l) local ob = o(t, l) ob.x, ob.y = -6, -942 return ob end
+  mem, went = {}, {}
+  expect(life.out_by_via(at_tm(410, 30), sd, { map = 0, x = 2064, y = 289, z = 91 }, mem) == true and went[1] and went[1].y > 600,
+         "from Tarren Mill to the Tirisfal tower: by the road point west, though it is further from the tower", went[1] and went[1].y)
+  mem, went = {}, {}
+  ham.x, ham.y = -912, -3525
+  expect(life.out_by_via(at_tm(411, 30), sd, ham, mem) == false and #went == 0, "to Hammerfall, east: not by the road west")
 end
 -- A far place beyond 8,000 yd is in reach when a flight path we know sets us down by it.
 do
