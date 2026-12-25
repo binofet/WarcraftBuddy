@@ -21,6 +21,19 @@ local function shooters(obs, foes)
   return list, close
 end
 
+-- All that shoot from afar, whomever they aim at and walking or not: those on
+-- us and those of a kind known to (los.lua). Hidden from one archer of two,
+-- the Alliance 61s' priest was shot on for half a minute (2026-12-25 13:14:57).
+local function all_far(foes, list)
+  local all, have = {}, {}
+  for _, u in ipairs(list) do all[#all + 1], have[u.guid] = u, true end
+  for _, u in ipairs(foes or {}) do
+    if not have[u.guid] and not u.dead and type(u.x) == "number" and type(u.distance) == "number" and u.distance > FAR and u.distance < 60 and
+       (u.targeting_me or include("los").known(u)) then all[#all + 1] = u end
+  end
+  return all
+end
+
 -- Ground within fourteen yards that none of `list` sees and that sees the
 -- tank, thirty yards from the tank at most, none of the others in reach of it.
 local function cover(obs, foes, list, lead)
@@ -61,7 +74,20 @@ function M.step(obs, foes, lead, say, go)
   if h and type(h.spot) == "table" and type(h.spot.x) == "number" and type(h.spot.y) == "number" then
     if obs.time - h.at < STAY then
       if field.gap(obs, h.spot) <= 2 then h.there = true end
-      if h.there then return "there" end
+      if h.there then
+        -- One of them has found us again, two seconds of it: no use staying,
+        -- away from the tank; to him, and other ground after a while.
+        local found = false
+        for _, u in ipairs(list) do
+          if wb.sight(obs.x, obs.y, obs.z, u.x, u.y, u.z or obs.z) ~= false then found = true end
+        end
+        if not found then h.found = nil return "there" end
+        if type(h.found) ~= "number" then h.found = obs.time end
+        if obs.time - h.found < SURE then return "there" end
+        say(obs, string.format("found again by %s, %.0f yards: back to the tank", list[1].name or list[1].entry or "?", list[1].distance))
+        memory.hide = { at = obs.time, over = true }
+        return nil
+      end
       if obs.time - h.at < 5 then go(obs, h.spot, "cover") return "go" end
     end
     memory.hide = { at = obs.time, over = true }
@@ -75,10 +101,11 @@ function M.step(obs, foes, lead, say, go)
   if not h or type(h.since) ~= "number" then memory.hide = { at = obs.time, since = obs.time } return nil end
   -- Two seconds of it; and not while the tank himself is about to fall.
   if obs.time - h.since < SURE or lead.health < lead.max_health * 0.4 then return nil end
-  local spot = cover(obs, foes, list, lead)
+  local all = all_far(foes, list)
+  local spot = cover(obs, foes, all, lead)
   if not spot then memory.hide = { at = obs.time, over = true } return nil end
   memory.hide = { at = obs.time, spot = spot }
-  say(obs, string.format("%d shooting at us from %.0f yards: out of their sight, %.0f yards aside", #list, list[1].distance, field.gap(obs, spot)))
+  say(obs, string.format("%d shooting at us from %.0f yards: out of their sight, %.0f yards aside", #list, list[1].distance, field.gap(obs, spot)) .. (#all > #list and string.format(", and of %d more", #all - #list) or ""))
   go(obs, spot, "cover")
   return "go"
 end

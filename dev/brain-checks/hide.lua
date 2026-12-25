@@ -40,6 +40,20 @@ expect(tick(33, two, spot) == nil, "twenty seconds at most", "held")
 expect(tick(36, two, spot) == nil and tick(40, two, spot) == nil, "and not again at once")
 fresh() run(two)
 expect(tick(15, two) == "go" and tick(19, two) == nil, "a walk that does not arrive: five seconds at most")
+-- Found again where we hid: two seconds, then back to the tank.
+fresh() run(two)
+spot = went[1]
+expect(tick(14, two, spot) == "there", "hidden: stays")
+wall = false
+expect(tick(15, two, spot) == "there" and tick(16, two, spot) == "there" and tick(17, two, spot) == nil, "seen again for two seconds: no use staying")
+expect(string.find(said[#said], "found again by Bleeding Hollow Archer", 1, true), "said", said[#said])
+-- A second one, walking or on another of us, counts for where to hide: here it sees over the wall.
+local over_wall = archer(35, { guid = "z", y = 30, moving = true })
+fresh()
+local sight = wb.sight
+wb.sight = function(x, y, z, x2, y2) if y2 == 30 then return true end return sight(x, y, z, x2, y2) end
+expect(run({ archer(33), over_wall }) == nil and #said == 0, "hidden from one of two only: not taken", table.concat(said, "|"))
+wb.sight = sight
 fresh() run(two)
 expect(tick(15, { archer(8) }, went[1]) == nil, "one came close: to the tank with it")
 fresh() expect(run({ archer(33), archer(5) }) == nil, "one of them close from the start: to the tank")
