@@ -210,18 +210,19 @@ tick = 3021
 step(nearer)
 expect(nearer.memory.rally.answer == nil, "and the defender waiting for it is let go", "")
 
--- Level floor: never against an attacker 3 or more levels above the defender; and not while sick.
+-- Level floor: never against an attacker 10 or more levels above the defender (3 until the caller
+-- weighed its defenders together, rally_weigh.lua); and not while sick.
 for _, c in pairs(chars) do fresh(c) end
 victim.memory.rally.call, victim.memory.rally.called_at = nil, nil
 local high = { { guid = "k1", is_player = true, hostile = true, targeting_me = true, dead = false, level = 34, x = 2, y = 0, distance = 2 } }
 tick = 4000
 queue = {}
 step(victim, { units = high, in_combat = true })
-nearer.level, near.level = 31, 32
+nearer.level, near.level = 24, 32
 step(nearer)
 step(near, { auras = { { spell = 15007 } } })
 deliver()
-expect(#victim.memory.rally.call.offers == 0, "no offer against an attacker 3 levels over, nor while sick", #victim.memory.rally.call.offers)
+expect(#victim.memory.rally.call.offers == 0, "no offer against an attacker 10 levels over, nor while sick", #victim.memory.rally.call.offers)
 
 -- Calling early: one enemy player, level with us, but health falling fast (6% a second).
 for _, c in pairs(chars) do fresh(c) end
