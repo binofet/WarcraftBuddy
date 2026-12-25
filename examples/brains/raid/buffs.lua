@@ -241,6 +241,23 @@ function M.lacking(obs)
   local list = people(obs, 45)
   return lacks(obs, list) / #list
 end
+-- Each tank within sixty yards: its health, and which of Fortitude, Kings and the Mark it lacks.
+-- A tank with 5,159 health died in two seconds (24 Dec 18:05): before a boss it is in the log.
+function M.tanks(obs, is_tank)
+  local lines, short = {}, false
+  for _, m in ipairs(people(obs, 60)) do
+    local name = string.lower(m == obs and wb.name or m.name or "")
+    if name ~= "" and is_tank(name) then
+      local lack = {}
+      if not has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude") then lack[#lack + 1] = "Fortitude" end
+      if not has(m.guid, KINGS, PLAIN[KINGS]) then lack[#lack + 1] = "Kings" end
+      if not has(m.guid, "Gift of the Wild", "Mark of the Wild") then lack[#lack + 1] = "Mark" end
+      short = short or #lack > 0
+      lines[#lines + 1] = string.format("%s health=%d/%d lacks=%s", name, m.health or 0, m.max_health or 0, #lack > 0 and table.concat(lack, ",") or "nothing")
+    end
+  end
+  return lines, short
+end
 -- In words: how many are without which.
 function M.missing(obs)
   local _, n, kings = lacks(obs, people(obs, 45))
