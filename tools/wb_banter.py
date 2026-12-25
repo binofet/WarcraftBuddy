@@ -392,6 +392,9 @@ class Party:
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
                 row += '; it took %d seconds and the tank ended it %s' % (f['seconds'], 'in good health' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
+                now_hp = hp < 0.8 and f.get('tank') and re.search(r'health=(\d+)/(\d+)', self.ctl(f['tank'], 'obs'))
+                if now_hp and int(now_hp[2]) and int(now_hp[1]) / int(now_hp[2]) >= 0.8:   # healed by the time it is spoken of: not hurt any more
+                    row += ', and is in good health now'
             out.append(row + '. ' + ('Died in it: %s.' % ', '.join(f['deaths']) if f['deaths'] else 'Nobody died in it.'))
         h = self.healer()
         m = h and re.search(r'power=(\d+)/(\d+) \(type 0\)', self.ctl(h, 'obs'))
@@ -469,7 +472,7 @@ class Party:
             if f is not None and who not in f['deaths']:
                 f['deaths'].append(who)
         if kind in ('fight_over', 'close', 'wipe') and self.fight:
-            self.fight.update(over=now, seconds=None if e.get('seconds') is None else e['seconds'] + self.fight.get('before', 0), hp=e.get('hp'))   # in place: events of this fight hold it
+            self.fight.update(over=now, tank=who, seconds=None if e.get('seconds') is None else e['seconds'] + self.fight.get('before', 0), hp=e.get('hp'))   # in place: events of this fight hold it
             self.fought, self.fight = self.fight, None
             if kind != 'wipe' and self.pulling and now - self.pulling['at'] < 300:
                 self.pulling.update(at=now, fight=self.fought)   # a big pull is spoken of once it is fought, with its own fight's facts

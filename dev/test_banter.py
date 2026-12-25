@@ -40,7 +40,7 @@ def party(answers=None, **cfg):
         if args[0] == 'status':
             return 'level=20\nrace=Human\nclass=%s\nmap=43\n' % CLASS[name]
         if args[0] == 'obs':
-            return 'health=1/1 power=%d/1000 (type %d)\nin_combat=%d rooted=0 dead=0\n' % (p.mana, 0 if name != 'Tanka' else 1, 1 if name in p.combat else 0)
+            return 'health=%d/100 power=%d/1000 (type %d)\nin_combat=%d rooted=0 dead=0\n' % (getattr(p, 'health', 30), p.mana, 0 if name != 'Tanka' else 1, 1 if name in p.combat else 0)
         if args[0] == 'spells':
             return '3 known:\n  81 Dodge (Passive)\n  116 %s (Rank 1)\n  205 %s (Rank 2)\n  203 Unarmed\n' % ((SPELL[name],) * 2)
         if args[0] == 'chat':
@@ -267,6 +267,14 @@ write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 expect('mana' not in p.asked[0][3][1]['content'], 'the healer\'s mana is no fact while it is not low', p.asked[0][3][1]['content'])
 
+expect('is in good health now' not in text, 'a tank still hurt is not called healed', text)
+p = party(); p.tick(1000); p.health = 99
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=1 of 3 plan=far first=Hamhock healer=100%')
+p.tick(1001)
+write(p, 'Tanka: lua: DG 70.0 boss down Hamhock', 'Tanka: lua: DG 70.0 fight 4 over seconds=31.0 hp=0.48 most=3')
+p.tick(1010); p.tick(1020)
+text = p.asked[0][3][1]['content']
+expect('badly hurt, and is in good health now' in text, 'a tank hurt in the fight and healed since is told as healed', text)
 # 13. Loot rolled on reaches the facts with its winner; big pulls once in ten minutes; no subject twice running.
 p = party(); p.tick(1000)
 write(p, *['%s: roll won: Heala need 87 on Staff of Tests' % n for n in NAMES], 'Tanka: lua: DG 60.0 boss down Hamhock')
