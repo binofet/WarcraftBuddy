@@ -607,7 +607,26 @@ function M.crystals(obs, boss, stop, how)
       return true
     end
   end
-  if not far or off <= 18 then memory.striding = nil elseif off > reach then memory.striding = true end
+  -- On a long leg half the healers go before him as the crystal is used, and stand while he comes by.
+  -- Led well he goes six yards a second and we seven: all four healers set off after him at
+  -- thirty-four yards and walked for twelve seconds, and a tank had nothing but Renew in the thirteen
+  -- before it died to blows of 1,300 (25 Dec 16:32:54 to 16:33:09).
+  local used = memory.used_seen
+  if how.role == "healer" and how.van and c and used and obs.tick >= used and obs.tick - used < 48 and memory.van_there ~= used and boss.target ~= obs.guid then
+    local d = flat(c, boss)
+    if d > 60 then
+      local ux, uy = (c.x - boss.x) / d, (c.y - boss.y) / d
+      if (obs.x - boss.x) * ux + (obs.y - boss.y) * uy >= 27 then memory.van_there = used
+      elseif not busy then
+        if memory.van_said ~= used then memory.van_said = used how.say(string.format("a leg of %.0f yards: I go before him, he is %.0f yards from me", d, off)) end
+        how.go({ x = boss.x + ux * 32, y = boss.y + uy * 32, z = boss.z or c.z })
+        return true
+      end
+    end
+  end
+  -- And with the tank he looks at under half, one who comes after him stops at twenty-six to heal.
+  local low = how.role == "healer" and how.holder and off <= 26 and (how.holder(boss.target) or 1) < 0.5
+  if not far or off <= 18 or low then memory.striding = nil elseif off > reach then memory.striding = true end
   if far and memory.striding and not (busy and off <= 38) then
     local d = c and flat(c, boss) or 0
     local p = d > 18 and { x = boss.x + (c.x - boss.x) / d * 18, y = boss.y + (c.y - boss.y) / d * 18, z = c.z } or { x = boss.x, y = boss.y, z = boss.z }

@@ -848,6 +848,16 @@ function ruins.step(obs, foes, holds)
         -- On the long legs tried on the second half alone first, to be measured against the other.
         long = have.tibdan and not have.maldan,
         stop = have.tibdan and not have.maldan,
+        -- Every second one of the healers who live, in their order.
+        van = (function()
+          local n = 0
+          for _, name in ipairs(HEALER and data.healers or {}) do
+            local o = name ~= me and have[name] and allies.find(obs, have[name])
+            if name == me or have[name] and not (o and (o.dead or o.ghost)) then n = n + 1 end
+            if name == me then return n % 2 == 0 end
+          end
+          return false
+        end)(),
         call = function(c)
           for name in pairs(have) do
             if name ~= me and data.role[name] then wb.tell(name, string.format("rk %s %.1f %.1f %.1f", c.guid, c.x, c.y, c.z or obs.z)) end

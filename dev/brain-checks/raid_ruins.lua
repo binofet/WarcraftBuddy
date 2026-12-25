@@ -409,6 +409,37 @@ expect(not walks("healer", 32), "a healer stands at thirty-two yards")
 expect(walks("healer", 36), "a healer goes along at thirty-six")
 expect(not walks("healer", 36, 25314), "but finishes the heal in hand first")
 expect(walks("healer", 45, 25314), "and not when he is out of all reach")
+-- On a long leg half the healers go before him, and stand once they are there.
+do
+  local keep = auras.boss
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 30 } }
+  local function before(van, x, used, far, casting)
+    went = nil
+    local w = how("healer") w.me, w.van = "malmir", van
+    memory.used_seen, memory.used_place = used, used and { x = 3, y = 0, z = 0 } or nil
+    ruins.run(look(1000, x, { class = 5, casting_spell = casting, objects = { crystal("a", far, 0) } }), {}, him(3, { target = "other", distance = math.abs(x - 3) }), stop, w)
+    return went and went.x
+  end
+  memory = {}
+  expect((before(true, -17, 990, 160) or 0) > 30, "one of the van goes before him", went and went.x)
+  memory = {}
+  expect(not before(false, -17, 990, 160), "the other half stays and heals", went and went.x)
+  memory = {}
+  expect(not before(true, -17, 990, 45), "not on a short leg", went and went.x)
+  memory = {}
+  expect(not before(true, -17, 990, 160, 25314), "a heal in hand is finished", went and went.x)
+  memory = {}
+  expect(not before(true, 33, 990, 160) and memory.van_there == 990, "thirty yards before him it stands", went and went.x)
+  expect(not before(true, 20, 990, 160), "and goes on standing as he comes by", went and went.x)
+  -- Coming after him with his tank under half: stopped at twenty-six, else at eighteen.
+  for _, well in ipairs({ 0.3, 0.9 }) do
+    memory, went = { striding = true }, nil
+    local w = how("healer") w.me = "malmir" w.holder = function() return well end
+    ruins.run(look(1000, -21, { class = 5, objects = { crystal("a", 160, 0) } }), {}, him(3, { target = "other", distance = 24 }), stop, w)
+    expect((went == nil) == (well < 0.5), "a healer after him stops for a tank under half", tostring(well) .. " " .. tostring(went and went.x))
+  end
+  auras.boss, memory = keep, {}
+end
 -- A healer is not taken for a caster in a weakness (it was, 25 Dec 11:23, and three tanks died).
 local h = how("healer") h.me = "malmir"
 spells["Mind Blast"], pressed, auras.boss = true, nil, { { spell = 25183, remaining = 30 } }
