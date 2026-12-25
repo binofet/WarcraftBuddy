@@ -110,6 +110,9 @@ m, ok, err = leader(function() return "q" end, 2, 1300)
 expect(ok and m == 0 and has("bertok is at the hunter's lesson") and has("at the hunter's lesson, 5 minutes so far") and memory.phase == "travel" and
        not has("standing still"),
        "one of ours at the lesson: the leader stands and waits, said", tostring(m) .. " " .. tostring(err) .. " " .. tostring(memory.phase) .. " | " .. table.concat(said, " | "))
+-- Eleven minutes of it: no ask to be placed (the Horde 17s, 2026-12-25 10:29:42).
+m, ok, err = leader(function() return "q" end, 2, 2700)
+expect(ok and m == 0 and has("waiting 4 minutes") and not has("PLACE US"), "eleven minutes of the wait: no ask to be placed", tostring(err) .. " | " .. table.concat(said, " | "))
 m, ok, err = leader(function() return "q" end, 2, 40, { lesson_wait = "x" })
 expect(ok and m == 0, "a wait of another shape: no error", tostring(err))
 m = leader(function(t) return t < 400 and "q" or "-" end, 2, 600)
