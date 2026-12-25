@@ -488,11 +488,13 @@ local function stacks(obs, entry, count, most)
   return guids, n
 end
 
--- The same, with a stack cut to make the count exact: nil while the cut is awaited.
+-- The same, with a stack cut to make the count exact: nil while the cut is awaited. Three tries for one order, not
+-- for good: they were counted across orders, cuts that worked too, so after three of one size every later order of
+-- that size was refused with the stock in the bags (Sornus, nine orders in an hour, ten potions held, 25 Dec).
 local function exact(obs, s, entry, count, most)
   local guids, n = stacks(obs, entry, count, most)
   local cut = s.cut
-  if cut and (cut.entry ~= entry or cut.count ~= count) then cut = nil end
+  if cut and (n == count or cut.entry ~= entry or cut.count ~= count or obs.time < cut.at or obs.time - cut.at > 60) then s.cut, cut = nil, nil end
   if n == count or not wb.split or (obs.free_slots or 0) < 1 or #guids >= (most or 12) or cut and cut.tries >= 3 then return guids, n end
   if cut and obs.time >= cut.at and obs.time - cut.at < 2 then return nil end
   local used = {}
