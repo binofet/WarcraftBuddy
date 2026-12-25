@@ -194,6 +194,11 @@ function M.air(obs)
     s.dive = nil
     return false
   end
+  -- Taken off the map in the water (a match, a summons): that dive is over, its shore is on another map (Tirion).
+  if d and d.place.map ~= obs.map then
+    if M.wet(s) then wb.log("artisan: dive for " .. d.place.name .. " dropped: we are on another map") end
+    s.dive, s.place, s.pending, d = nil, nil, nil, nil
+  end
   if not d or not M.wet(s) then
     -- Under water for some other reason, a diver all the same knows the way up.
     local left, full = wb.breath()

@@ -106,6 +106,22 @@ world()
 run(500, function(o) if not w.cut then if w.z < -10 then w.cut = true end end if not artisan.air(o) and not w.cut then artisan.step(o, {}, 1500) end end)
 expect(w.cut and w.z > -2 and w.x < 12 and said("broken off"), "the work ends under water: up, and to the shore", w.x .. " " .. w.z .. " " .. log())
 
+-- Summoned away while under water: nothing of the old map is steered for.
+world()
+local swims = 0
+run(400, function(o)
+  if w.z < -8 and not w.gone then
+    w.gone, w.goal = true, nil
+    local swim = wb.swim_to
+    wb.swim_to = function(...) swims = swims + 1 return swim(...) end
+    wb.breath = function() return 20, 180 end                -- in water there too, and short of air
+    wb.water = function() return nil end
+  end
+  if w.gone then o.map = 1 end
+  if not artisan.air(o) and not w.gone then artisan.step(o, {}, 1500) end
+end)
+expect(w.gone and swims == 0 and memory.artisan.dive == nil and said("on another map"), "taken to another map: the dive is dropped", swims .. " " .. log())
+
 -- A fight under water: fought while there is air, then up.
 world({ full = 40, breath = 40 })
 run(700, function(o) if w.z < -10 then w.fight = true o.in_combat = true end if not artisan.air(o) and not w.fight then artisan.step(o, {}, 1500) end end)
