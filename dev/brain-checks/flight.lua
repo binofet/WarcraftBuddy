@@ -135,7 +135,7 @@ me.x, me.y = 60, 0
 said, moves = {}, 0
 goal = { map = 0, x = 3100, y = 0, z = 0 }
 for _ = 1, 80 do travel.to(o(t, 300), goal, 5) world_tick() t = t + 1 end
-expect(#flights == 0 and has("110 copper to Sentinel Hill, and we carry 300") and me.x > 150, "110 copper of 300: not flown, and the walk goes on", said[#said])
+expect(#flights == 0 and has("flight: not worth it, 110 copper, and we carry 300") and me.x > 150, "110 copper of 300: not flown, and the walk goes on", said[#said])
 local asked = #asks
 for _ = 1, 200 do travel.to(o(t, 5000), goal, 5) world_tick() t = t + 1 end
 expect(#asks == asked and #flights == 0, "no flight tried again inside ten minutes, purse or no", #asks)
@@ -304,6 +304,35 @@ do
   me.x, me.y = 60, 0
   for _ = 1, 60 do travel.to(o(t, 100000), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
   expect(#flights == 1, "1,400 copper for the same: flown", #flights)
+end
+
+-- A fare we know to be over a third of the purse: not walked to the master
+-- for, said once. And a flight that would lengthen the walk is not spoken of.
+do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 60, 0
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  for _ = 1, 60 do travel.to(o(t, 200), goal, 5) world_tick() t = t + 1 end      -- asked once: 110 copper, we carry 200
+  local asked = #asks
+  me.x, me.y = 60, 0
+  t = t + 2400
+  said = {}
+  for _ = 1, 60 do travel.to(o(t, 200), goal, 5) world_tick() t = t + 1 end
+  expect(#asks == asked and #flights == 0, "110 copper known and 200 carried, ten minutes on: the master is not walked to again", #asks - asked)
+  me.x, me.y = 60, 0
+  t = t + 2400
+  for _ = 1, 60 do travel.to(o(t, 5000), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+  expect(#flights == 1, "with 5,000 carried: flown", #flights)
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 90, 0
+  run({ map = 0, x = 130, y = 0, z = 0 }, 60)
+  me.x, me.y = 60, 0
+  said = {}
+  goal = { map = 0, x = 60, y = 900, z = 0 }           -- by Stormwind's node, Sentinel Hill 3,000 yd off
+  for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+  expect(not has("flight: not worth it"), "a goal 900 yd off by our own node, the other node 3,000 yd away: nothing said", said[1])
 end
 
 -- No place we know near the goal: walked.
