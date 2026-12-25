@@ -434,6 +434,7 @@ local function dead(obs, orders)
   if raise.offered(obs) then return end
   if not obs.ghost then
     local told = orders and orders.phase == "wipe" or leading and memory.phase == "wipe"
+    if memory.release_told and obs.tick >= memory.release_told and obs.tick - memory.release_told < 240 then told = true end
     if (told or (not orders and not leading and obs.tick - d.tick > 7200)) and obs.tick % 8 == 0 then wb.release() end
     return
   end
@@ -1927,6 +1928,16 @@ local function back_to_dead(obs)
     b = { at = obs.tick }
     memory.dead_behind = b
     say(obs, string.format("back for %s, who lies at %.0f %.0f: %d dead behind us", body.name, body.x, body.y, n))
+  end
+  -- Stood by the body three minutes and it lies there still (a raise refused for want of sight,
+  -- seventeen minutes, 25 Dec 00:23): that one is told to release, and comes back by the door.
+  if near(obs, body, 20) then
+    b.by = b.by or obs.tick
+    if obs.tick - b.by > 720 and not b.told then
+      b.told = true
+      wb.tell(body.name, "rx")
+      say(obs, string.format("%s is not raised in three minutes beside it: told to release", body.name))
+    end
   end
   return near(obs, body, 20) or body
 end
@@ -4454,6 +4465,7 @@ function on_message(peer, text)
                            mana = tonumber(w[7]), dead = w[8] == "1", ghost = w[9] == "1", guid = w[10], gear = tonumber(w[11] or ""), water = tonumber(w[12] or ""), counted = was and was.counted }
   elseif w[1] == "ri" and peer == data.leader and w[2] then wb.invite(proper(w[2]))
   elseif w[1] == "ro" and peer == data.leader then orb.heard(w, memory.now_tick or 0)
+  elseif w[1] == "rx" and peer == data.leader then memory.release_told = memory.now_tick or 0
   elseif w[1] == "rg" and leading then
     for _, s in ipairs(here.stops) do
       if s.orb then orb.heard_by_leader(peer, w, s.orb, memory.now_tick or 0, function(t) wb.log(string.format("RAID %.1f %s", memory.now or 0, t)) end) end

@@ -35,8 +35,8 @@ expect(#cast == 1, "not the same one again at once", #cast)
 local to
 wb.approach = function(guid, yards) to = guid .. " " .. yards return true end
 raise.run(look(64, { units = { body } }))
-expect(to == "d1 4" and #cast == 1, "cast to the end and still dead: up to the body", to)
-body.distance = 4
+expect(to == "d1 1" and #cast == 1, "cast to the end and still dead: up to the body", to)
+body.distance = 1
 raise.run(look(72, { units = { body } }))
 expect(#cast == 2, "and raised again from there", #cast)
 body.distance = 10
