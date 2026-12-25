@@ -140,20 +140,6 @@ do
   for t = 2, 60 do class.fight(o(t), foe) end
   expect(count(pressed, "Power Infusion") == 1 and not has(pressed, "Power Infusion on"), "no caster of ours near: on ourselves", table.concat(pressed, ", "))
 end
--- A shadow priest in a party casts through a burn; one that heals keeps its mana rule.
-do
-  local friends = { { guid = "tank", class = 1, is_player = true, hostile = false, dead = false, distance = 10, in_party = true, max_power = 100, health = 5000, max_health = 5000, x = 0, y = 10, z = 0 } }
-  local class, o, foe, pressed, used, logs = world({ class = 5, book = { "Shadowform", "Mind Blast" }, friends = friends, mana = 0.5 })
-  for t = 1, 40 do class.fight(o(t), foe) end
-  expect(not has(pressed, "Mind Blast") and not has(pressed, "Smite"), "a priest in a party at half mana, no burn: no damage spell, as before", table.concat(pressed, ", "))
-  class.burn(o(41), 20)
-  for t = 42, 80 do class.fight(o(t), foe) end
-  expect(has(pressed, "Mind Blast"), "a shadow priest in a burn: casts through it", table.concat(pressed, ", "))
-  class, o, foe, pressed, used, logs = world({ class = 5, book = { "Mind Blast" }, friends = friends, mana = 0.5 })
-  class.burn(o(1), 20)
-  for t = 2, 40 do class.fight(o(t), foe) end
-  expect(not has(pressed, "Mind Blast") and not has(pressed, "Smite"), "a priest without Shadowform in a burn: its mana is still for heals", table.concat(pressed, ", "))
-end
 -- Trinkets, the elixir, and mana.
 do
   local items = { { guid = "t1", entry = 1, worn = true, inventory_type = 12, use_spell = 900 }, { guid = "t2", entry = 2, worn = true, inventory_type = 12, use_spell = 901 },
@@ -192,5 +178,19 @@ do
   memory.burn = { on = 5000, till = 5400 }
   for t = 50, 70 do class.fight(o(t), foe) end
   expect(burnt(logs) == "", "a burn from a later tick than now: over", burnt(logs))
+end
+-- A shadow priest in a party casts through a burn; one that heals keeps its mana rule.
+do
+  local friends = { { guid = "tank", class = 1, is_player = true, hostile = false, dead = false, distance = 10, in_party = true, max_power = 100, health = 5000, max_health = 5000, x = 0, y = 10, z = 0 } }
+  local class, o, foe, pressed, used, logs = world({ class = 5, book = { "Shadowform", "Mind Blast" }, friends = friends, mana = 0.5 })
+  for t = 1, 40 do class.fight(o(t), foe) end
+  expect(not has(pressed, "Mind Blast") and not has(pressed, "Smite"), "a priest in a party at half mana, no burn: no damage spell, as before", table.concat(pressed, ", "))
+  class.burn(o(41), 20)
+  for t = 42, 80 do class.fight(o(t), foe) end
+  expect(has(pressed, "Mind Blast"), "a shadow priest in a burn: casts through it", table.concat(pressed, ", "))
+  class, o, foe, pressed, used, logs = world({ class = 5, book = { "Mind Blast" }, friends = friends, mana = 0.5 })
+  class.burn(o(1), 20)
+  for t = 2, 40 do class.fight(o(t), foe) end
+  expect(not has(pressed, "Mind Blast") and not has(pressed, "Smite"), "a priest without Shadowform in a burn: its mana is still for heals", table.concat(pressed, ", "))
 end
 if bad > 0 then error(bad .. " wrong") end
