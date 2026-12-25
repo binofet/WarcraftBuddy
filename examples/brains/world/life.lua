@@ -60,6 +60,7 @@ local function healer_safe(obs, p)
 end
 M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
 
+local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function recover(obs)
   local s = store()
   for _, e in ipairs(obs.errands) do
@@ -84,6 +85,21 @@ local function recover(obs)
       -- deaths were such repeats).
       s.again3 = near >= 1
       s.died_at = obs.tick
+      -- Within five minutes and 150 yards of where the healer set us down,
+      -- the second time in half an hour: that graveyard is no place to rise.
+      local up = s.healer_up
+      if type(up) == "table" and up.map == obs.map and obs.tick >= up.at and obs.tick - up.at < 1200 and
+         math.sqrt((up.x - obs.x) ^ 2 + (up.y - obs.y) ^ 2) < 150 then
+        local b = s.healer_fell
+        if type(b) == "table" and b.map == up.map and obs.tick >= b.at and obs.tick - b.at < 7200 and
+           math.abs(b.x - up.x) + math.abs(b.y - up.y) < 100 then
+          s.healer_bad = { map = up.map, x = up.x, y = up.y, at = obs.tick }
+        end
+        s.healer_fell = { map = up.map, x = up.x, y = up.y, at = obs.tick }
+      end
+      s.healer_up = nil
+      -- A hearthstone broken off by the fight that killed us is not spent.
+      if s.hearth_at and wb.cooldown and (wb.cooldown(HEARTH_SPELL) or 1) <= 0 then s.hearth_at, s.hearth_again, s.leaving = nil, nil, nil end
       s.falls = s.falls or {}
       table.insert(s.falls, obs.tick)
       if #s.falls > 3 then table.remove(s.falls, 1) end
@@ -109,9 +125,6 @@ local function recover(obs)
         end
       end
       quest.fell(obs, mob, s.by_players)
-      s.graves = s.graves or {}
-      table.insert(s.graves, { map = obs.map, x = obs.x, y = obs.y })
-      if #s.graves > 6 then table.remove(s.graves, 1) end
       -- No combat flag here: the dead are never in combat, so it says nothing.
       local fl = s.flight_hurt
       local flight = ""
@@ -141,34 +154,23 @@ local function recover(obs)
   -- Six minutes after the healer without reaching it: four to the body, then
   -- the healer again. (A minute was too short for a healer 755 yards off:
   -- Dunhil turned back 268 short each time, a ghost for over an hour.)
-  local lost = s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map and not s.haven
-  -- Three deaths in ten minutes: the healer by the body brings us back among
-  -- the same. A ghost walks unharmed: to one at least 300 yards from it.
-  if long and s.haven == nil then
-    s.haven = false
-    local fell = corpse or obs
-    if s.falls and #s.falls >= 3 and obs.tick - s.falls[1] < 2400 then
-      s.bad_havens = s.bad_havens or {}
-      for _, p in ipairs(wb.spawns and wb.spawns(SPIRIT_HEALER, 12) or {}) do
-        local near_grave = false                  -- Not back to where we died before either.
-        for _, g in ipairs(s.graves or {}) do
-          if g.map == obs.map and math.sqrt((p.x - g.x) ^ 2 + (p.y - g.y) ^ 2) < 200 then near_grave = true end
-        end
-        local key = math.floor(p.x) .. ":" .. math.floor(p.y)
-        if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 and not near_grave and not s.bad_havens[key] and
-           not quest.deadly(obs, p) and healer_safe(obs, p) then
-          s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key }
-          wb.log(string.format("dying here again and again: to the spirit healer at %.0f %.0f", p.x, p.y))
-          break
-        end
-      end
-    end
+  local lost = s.seeking and (obs.tick - s.seeking) % 2400 > 1440 and corpse and corpse.same_map
+  -- Whichever healer a ghost takes, the server sets it down at the graveyard
+  -- nearest its BODY (SendSpiritResurrect). The walk to one far from where we
+  -- keep dying brought nobody away: chosen 6,501 times, put back 2,195 times
+  -- and more, 650 to 1,250 yards each (logs to 25 Dec). So the nearest. And
+  -- where that graveyard itself is what kills us (Gernus, 31, set down among
+  -- grizzlies of 56 in the Western Plaguelands, 24 deaths from noon to 12:43):
+  -- up by the body instead, on its far side, for half an hour.
+  local hb = s.healer_bad
+  if type(hb) == "table" and corpse and corpse.same_map and hb.map == obs.map and obs.tick >= hb.at and obs.tick - hb.at < 7200 and
+     math.sqrt((corpse.x - hb.x) ^ 2 + (corpse.y - hb.y) ^ 2) < 300 and not s.no_healer then
+    s.no_healer = true
+    wb.log("the graveyard here is what kills us: up by the body")
   end
-  local haven = s.haven or nil
   if (long or not corpse or not corpse.same_map) and not lost then
     for _, unit in ipairs(obs.units) do
-      if unit.spirit_healer and (s.healer_tries or 0) < 8 and
-         not (haven and math.sqrt((unit.x - haven.x) ^ 2 + (unit.y - haven.y) ^ 2) > 30) then
+      if unit.spirit_healer and (s.healer_tries or 0) < 8 and not s.no_healer then
         if unit.distance > 4 then
           if not obs.moving then wb.approach(unit.guid, 3) end
         elseif obs.tick - (s.healer_at or -99) > 20 then
@@ -181,14 +183,9 @@ local function recover(obs)
     end
     -- None in view: it takes a moment to appear; else go to where one stands.
     if obs.tick - s.ghost_at < 20 then return end
-    local spot = haven or wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    local spot = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
     if spot and (s.healer_tries or 0) < 8 and not s.no_healer then
       if walk(obs, { map = obs.map, x = spot.x, y = spot.y, z = spot.z }, 4) == "going" then return end
-      if haven then                       -- No way there: the next one far enough off.
-        s.bad_havens[haven.key], s.haven = true, nil
-        wb.log("no way to that spirit healer")
-        return
-      end
       s.no_healer = true
     end
   end
@@ -397,7 +394,6 @@ local function holdings(obs)
 end
 M.holdings = holdings   -- for dev/brain-checks/held_shared.lua
 
-local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function escape(obs)
   local s = store()
   if s.leaving then
@@ -1939,7 +1935,10 @@ local function live(obs, side)
   quest.save(obs)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil s.fallen_asked = nil end
+  if s.died and (s.healer_tries or 0) > 0 and s.healer_at and obs.tick - s.healer_at < 40 then
+    s.healer_up = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
+  end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot = nil, nil, nil, nil, nil, nil, nil s.fallen_asked = nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
   if s.by_players then
     local at = type(s.foe_at) == "table" and s.foe_at or obs
@@ -1963,6 +1962,9 @@ local function live(obs, side)
   if band.close(obs, walk) then return "travel" end
   if band.meet(obs, walk) then return "travel" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
+  -- (Where even the graveyard kills us, the hearthstone before that.)
+  local hb = s.healer_bad
+  if type(hb) == "table" and obs.tick >= hb.at and obs.tick - hb.at < 7200 and not obs.in_combat and escape(obs) then return "rest" end
   if not obs.in_combat and shun(obs) then return "travel" end
   if escape(obs) then return "rest" end
   -- A ride under way or set: before loot, errands and the rest (Dunbel tried a
