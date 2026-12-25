@@ -2659,12 +2659,20 @@ local function lead_fight(obs, foes)
   memory.staging = nil
   if not memory.fighting then
     memory.fighting = obs.time
+    -- Set upon, not by a pull of ours, with our last place far behind: the fight is here, where the
+    -- healers are. The leader walked 58 yards back to the last fight's place while a Guardian was
+    -- among the healers, and three of four were dead before it (25 Dec 00:39).
+    local upon = memory.phase ~= "pull" and foes[1] and (foes[1].distance or 99) < 40
+    if upon and memory.anchor and not near(obs, memory.anchor, 30) then
+      memory.anchor, memory.behind = nil, nil
+      say(obs, "set upon far from our last place: fought here")
+    end
     if not memory.anchor then
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
       memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
       -- Set upon on open ground: the fight is taken to our place off it all the same.
       for _, f in ipairs(here.open or {}) do
-        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
+        if not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
           -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
           memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
           say(obs, "set upon on open ground: fought at our place off it")
