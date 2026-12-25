@@ -537,6 +537,8 @@ local function take_order(s, peer, entry, count, most, guid, place)
   if not good then return no("none in stock") end
   -- Where a stack can be cut, what is left is sold, however little: 14 of 73 orders in an hour were refused for
   -- the lot on the board, while stock stood there (24 Dec).
+  -- The last of it went to another a moment ago: said as it is (23 of 25 refusals in an hour read "fewer than a stack", 24 Dec).
+  if good.stock < 1 then return no("sold out") end
   if n < (wb.split and 1 or good.lot) then return no("fewer than a stack") end
   if good.price > most then return no("the price has risen") end
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
