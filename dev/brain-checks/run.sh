@@ -249,6 +249,7 @@ for f in "$here"/*.lua; do
 done
 check "lesson order: role buttons first; a dear lesson no longer holds back cheaper ones" "$here/lesson_order.lua"
 check "quests: a giver set out for is seen through, no pacing on its 500 yards" "$here/offer_through.lua"
+check "life: hunting by a known town is held for half an hour" "$here/rounds_hold.lua"
 check "pvp: no standing before an enemy neither can harm; band: only our own side met" "$here/standoff.lua"
 check "quests: a giver no way leads to is left for longer each time" "$here/offer_ledge.lua"
 check "band: no walk to a partner in ground closed to us" "$here/meet_closed.lua"

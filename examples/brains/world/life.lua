@@ -1577,12 +1577,25 @@ end
 -- quest left) was sent between Ratchet, Camp Taurajo and Splintertree every
 -- ten minutes, now by wind rider: six flights, 2,580 copper, 699 experience
 -- in the hour to 08:10 (25 Dec).
+-- Once it says stay, it holds for half an hour wherever the hunt leads: the
+-- 1,500 yards were a line to pace on. Elnsyn stood 1,499.5 yd from Menethil for
+-- twenty minutes and more, the hunting ground on the one side and the town on
+-- the other, a new way each half second (aw, 25 Dec).
+-- (Not when we are carried off, by a stone or a flight: from there as before.)
+local HUNT_FOR, HUNT_WITHIN = 7200, 3000
 local function rounds(obs, side, hub)
-  local seen = (memory.life.surveyed or {})[hub.name]
+  local L = memory.life
+  local seen = (L.surveyed or {})[hub.name]
   if not (seen and obs.level < seen + 3) then return false end
+  local h = L.hunting
+  if type(h) == "table" and h.map == obs.map and obs.tick >= h.at and obs.tick - h.at < HUNT_FOR and
+     (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < HUNT_WITHIN ^ 2 then return true end
   for _, h in ipairs(side.hubs or {}) do
     if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and
-       (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 1500 ^ 2 then return true end
+       (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 1500 ^ 2 then
+      L.hunting = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick }
+      return true
+    end
   end
   return false
 end
