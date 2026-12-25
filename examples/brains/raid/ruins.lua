@@ -63,21 +63,9 @@ function M.mana(obs, boss, how, foes)
   if not m or m.boss ~= boss.guid then m = { boss = boss.guid, n = 0 } memory.bursts = m end
   if m.high and full < 0.3 then m.n, m.high = m.n + 1, nil elseif full > 0.8 then m.high = true end
   local stays = how.role == "healer" and ((how.healer or 0) + m.n) % 2 == 0
-  -- By how fast it fills, too: from 41% to 75% in four seconds, those who left at 75% had five
-  -- seconds for 47 yards and eleven died in the one burst, he at 12% (25 Dec 07:09). Out when,
-  -- at the pace of the last two seconds, it is full before we can be there (seven yards a second,
-  -- and a second over).
-  local soon = false
-  if obs.time then
-    if not m.at or obs.time < m.at or full < (m.full or 0) then m.at, m.full = obs.time, full
-    elseif obs.time - m.at >= 2 then
-      m.rate = (full - m.full) / (obs.time - m.at)
-      m.at, m.full = obs.time, full
-    end
-    if full < 0.3 then m.rate = nil end
-    soon = m.rate and m.rate > 0 and full >= 0.5 and (1 - full) / m.rate <= math.max(ERUPTS - d, 0) / 7 + 1 or false
-  end
-  if how.holds or how.role == "tank" or stays or (full < from and not soon and not (memory.erupt and full >= 0.3)) then memory.erupt = nil return false end
+  -- Leaving by how fast it fills was tried twice (25 Dec 07:17, 07:30) and taken out: 31% and
+  -- 22% where the thresholds alone had given 12%; the walking cost more than the bursts.
+  if how.holds or how.role == "tank" or stays or full < from then memory.erupt = nil return false end
   if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
   if d < ERUPTS - 2 then how.go(beyond(boss, obs, ERUPTS - d)) return true end
   -- Out here: what he sent after us (his Mana Fiends while he is stone) is fought, he is not.
