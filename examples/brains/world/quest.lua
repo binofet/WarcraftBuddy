@@ -1981,7 +1981,9 @@ local function offered(obs, go)
   local best, least
   for entry, g in pairs(q.givers) do
     local tried = q.called and q.called[entry]
-    if g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) then
+    -- Not into ground closed to us: Dunnus went for Tallow's quests in
+    -- Tarren Mill forty minutes into the hour the town was closed to it.
+    if g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and not deadly(obs, g) then
       local d = apart(g, obs)
       if d < 500 and (not best or d < least) then best, least = entry, d end
     end
