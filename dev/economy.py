@@ -121,9 +121,14 @@ def main():
     if "--now" in sys.argv:
         offer = collections.Counter()
         for path in glob.glob(os.path.expanduser("~/.local/state/wb/kept/board-sellers/*.pub")):
-            for e, s in re.findall(r'\["entry"\]=(\d+),\["price"\]=\d+,\["stock"\]=(\d+)', open(path).read()):
-                offer[e] += int(s)
-        print("\nOn offer now, by item number:", few(offer, 12))
+            # One good is one innermost {...}; its fields come in any order (the name was added on 24 Dec,
+            # and this line then read nothing for a night).
+            for good in re.findall(r"\{([^{}]*)\}", open(path).read()):
+                e, n = re.search(r'\["entry"\]=(\d+)', good), re.search(r'\["stock"\]=(\d+)', good)
+                name = re.search(r'\["name"\]="([^"]*)"', good)
+                if e and n:
+                    offer[name[1] if name else "item " + e[1]] += int(n[1])
+        print("\nOn offer now:", few(offer, 12))
 
 
 main()
