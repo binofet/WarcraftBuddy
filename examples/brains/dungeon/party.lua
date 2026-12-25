@@ -5724,7 +5724,11 @@ local function follow(obs, foes, role)
   if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
   memory.branch = "tame"
   if obs.map == here.outside.map and #foes == 0 and not obs.in_combat and orders.phase ~= "enter" and orders.phase ~= "shop" and
-     field.gap(obs, here.outside.meet) < 150 and combat.pet_errand(obs) then
+     -- Within 150 yards of the meeting place; once on the errand (a walk to
+     -- where beasts stand, the caster lead's, up to 250 yards on foot), on
+     -- with it out to 400.
+     (field.gap(obs, here.outside.meet) < 150 or field.gap(obs, here.outside.meet) < 400 and type(memory.taming_out) == "number" and
+      obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and combat.pet_errand(obs) then
     memory.taming_out = obs.tick
     return
   end
