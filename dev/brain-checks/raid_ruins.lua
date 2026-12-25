@@ -111,6 +111,9 @@ do
   at(400, 0, 9)
   expect(not at(404, -1, 7), "not while he stands forty yards off")
   memory = {}
+  at(406, 30, 9)
+  expect(at(408, 30, 7) == "a", "used with him standing ten yards off")
+  memory = {}
   at(410, -5, 9)
   expect(at(420, 10, 7) == "a", "used thirty yards ahead of him as he comes fast")
   memory = {}
@@ -123,6 +126,23 @@ do
   ruins.run(look(460, 0, { objects = { crystal("a", 60, 60) } }), {}, him(-30, { target = "other" }), stop, how("damage"))
   expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
   spells["Aspect of the Cheetah"], auras.boss, pressed = nil, keep, nil
+end
+-- A crystal used as he comes: he is led on to where it stood until it works, then to the next.
+do
+  local keep = auras.boss
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 6 } }
+  local w = how("tank", true) w.me = "maldan"
+  local function at(tick, guid, x, bx)
+    went = nil
+    ruins.run(look(tick, bx + 2, { class = 1, objects = { crystal(guid, x, 40) } }), {}, him(bx, { target = "me", distance = 2 }), stop, w)
+    return went and went.x
+  end
+  memory = {}
+  expect((at(600, "a", 40, 8) or 0) > 40, "he is led to the crystal")
+  expect((at(601, "b", -130, 9) or 0) > 40, "used thirty yards ahead of him, he is still led to where it stood", went and went.x)
+  expect(at(610, "b", -130, 36) == nil, "and is held beside it", went and went.x)
+  expect((at(640, "b", -130, 36) or 0) < -130, "and when it has worked, on to the next", went and went.x)
+  auras.boss = keep
 end
 -- His other tanks strike him until the walk is due; then from just ahead of him.
 do
@@ -177,6 +197,37 @@ do
   expect(went and not pressed, "once, and walks on", pressed)
   spells["Renew"] = nil
 end
+-- His stomp comes every thirty seconds: all but the tanks are out of its twenty yards before it.
+do
+  local keep = auras.boss
+  auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = 40 } }
+  local casts = {}
+  wb.casts = function() return casts end
+  local function at(tick, off, role, more, boss)
+    went = nil
+    local o = { class = 5, objects = { crystal("a", 90, 60) } }
+    for k, v in pairs(more or {}) do o[k] = v end
+    local b = { target = "other", distance = off }
+    for k, v in pairs(boss or {}) do b[k] = v end
+    local w = how(role or "healer", role == "tank") w.me = "malmir"
+    local r = ruins.run(look(tick, 3 + off, o), {}, him(3, b), stop, w)
+    return went and went.x, r
+  end
+  memory = {}
+  at(1000, 15, nil, nil, { health = 1000 })      -- awake: the first is thirty seconds off
+  for t = 1050, 1100, 50 do expect(at(t, 15) == nil, "long before a stomp nobody steps out", went and went.x) end
+  expect((at(1110, 15) or 0) >= 3 + 23, "before it comes a healer steps out of its reach", went and went.x)
+  expect(at(1110, 25) == nil, "one outside it stands", went and went.x)
+  expect(at(1111, 15, "tank", { class = 1 }) == nil or went.x < 26, "a tank stays with him", went and went.x)
+  expect(at(1112, 15, nil, { casting_spell = 25314 }) == nil, "a heal in hand is finished first", went and went.x)
+  expect(at(1113, 38) == nil, "and nobody walks after him into it", went and went.x)
+  casts = { { spell = 25188, went = true, ago = 0.5 } }
+  expect(at(1126, 15) == nil, "when it has come they stay again", went and went.x)
+  casts = {}
+  expect(at(1190, 15) == nil, "counted from the one seen", went and went.x)
+  expect((at(1234, 15) or 0) >= 26, "and out before the next", went and went.x)
+  wb.casts, auras.boss = nil, keep
+end
 -- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.
 do
   memory = {}
@@ -197,6 +248,10 @@ do
   at(200, 20)
   at(204, 33, { { spell = 25345, stage = "failed", reason = 134, age = 0.9 } })
   expect(went, "refused, there is no channel to wait for")
+  memory = {}
+  at(300, 20)
+  at(302, 20, { { spell = 25345, stage = "failed", reason = 51, age = 0.4 } })
+  expect(pressed and string.find(pressed, "Arcane Missiles"), "refused, they are asked for again at once", pressed)
   spells["Arcane Missiles"], auras.boss = nil, keep
 end
 -- A healer reaches farther, and finishes the heal in hand before going (25 Dec 13:15).
