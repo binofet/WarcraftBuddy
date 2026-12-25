@@ -1187,6 +1187,15 @@ local function shelved(obs, quest)
   return facts ~= nil and facts.level > obs.level + (company(obs) and 2 or 1)
 end
 
+-- Far work (M.far_work) we could not get to: that quest's rests for an hour, all
+-- its places, for each asked in turn costs the planner a long route.
+M.far_work = false
+local function far_off(obs, q, goal, why)
+  q.work_off = q.work_off or {}
+  q.work_off[goal.quest] = obs.tick + 14400
+  wb.log(string.format("the work of quest %d, %.0f yd off, given up for an hour: %s", goal.quest, apart(goal, obs), why))
+end
+
 -- The round: of all the places all our quests point at, the nearest not
 -- visited in the last few minutes. Kept until reached.
 -- Where we died: after two deaths around a place it waits until we have grown.
@@ -1550,7 +1559,7 @@ local function round(obs, go)
     q.goal = goal
   end
   if not goal then
-    local least, far, farthest
+    local least, far, farthest, work, work_d
     for _, quest in ipairs(obs.quests) do
       local facts = not quest.complete and wb.quest(quest.id)
       -- Grey work pays next to nothing: not worth a walk across a spent zone.
@@ -1584,7 +1593,20 @@ local function round(obs, go)
           local d = math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2)
           -- Work more than 1,500 yards off lies in another zone, perhaps one far
           -- above us (Elnnus walked 4,600 yards into Searing Gorge): leave it.
-          if not quest.complete and d > 1500 then return end
+          -- Kept as the last resort by a policy that asks for it (M.far_work,
+          -- horde.lua): the nearest of it, up to 4,000 yards and no level
+          -- over ours. The ground on the way is judged now (travel.lua). Dunsyn
+          -- (21) held three quests of level 20 in the Barrens and hunted by
+          -- one town or the next for hours (25 Dec).
+          if not quest.complete and d > 1500 then
+            local rest = q.work_off and q.work_off[quest.id]
+            if M.far_work and d <= 4000 and facts and (facts.level or 0) > 0 and facts.level <= obs.level and
+               not (rest and obs.tick < rest and rest - obs.tick <= 14400) and (not work_d or d < work_d) then
+              work_d = d
+              work = { map = map, x = x, y = y, z = z, key = key, quest = quest.id, complete = quest.complete, distant = true }
+            end
+            return
+          end
           -- A hand-in across two zones waits until the way brings us nearer
           -- (Elndan walked 3,071 yards past Duskwood's level-25 skeletons).
           -- Kept as the hand-in of last resort, up to 4,500 yards: with nothing
@@ -1615,6 +1637,10 @@ local function round(obs, go)
     if not goal and far then
       goal = far
       wb.log(string.format("nothing nearer to do: handing in quest %d, %.0f yd off", far.quest, farthest))
+    end
+    if not goal and work then
+      goal = work
+      wb.log(string.format("nothing nearer to do: to the work of quest %d, %.0f yd off", work.quest, work_d))
     end
     q.goal = goal
     if goal and goal.complete and not q.trip then
@@ -1715,7 +1741,8 @@ local function round(obs, go)
     wb.log(string.format("hand-in trip to %.0f %.0f: the way passes for level %d", q.trip.x, q.trip.y, obs.level))
   end
   local effort = q.effort and q.effort[goal.quest]
-  if effort and effort.spent then effort.spent = effort.spent + 1 end
+  -- The walk to far work is not time spent on it in vain (ten minutes, shelved).
+  if effort and effort.spent and not goal.distant then effort.spent = effort.spent + 1 end
   if state == "going" then
     -- The straight line lied: a mountain is in between. Try elsewhere first.
     local straight = math.sqrt((goal.x - obs.x) ^ 2 + (goal.y - obs.y) ^ 2)
@@ -1725,6 +1752,7 @@ local function round(obs, go)
       goal.far = true
       if not goal.complete and obs.moving and obs.move_remaining > 2.5 * straight + 150 then
         q.been[goal.key] = obs.tick + 2400
+        if goal.distant then far_off(obs, q, goal, "the way is far longer than the line") end
         q.goal = nil
         wb.stop()
       end
@@ -1754,6 +1782,7 @@ local function round(obs, go)
                          hot and "travel's judge refused the way" or state == "stuck" and "no way on" or tostring(state)))
     q.trip = nil
   end
+  if goal.distant and state ~= "there" then far_off(obs, q, goal, "no way on") end
   local wait = state == "stuck" and 2400 or 720
   -- Still ours when we come again, or no way there at all: rarer each time, to an hour.
   if goal.complete and (state == "there" or state == "stuck") then
@@ -1762,7 +1791,9 @@ local function round(obs, go)
     wait = math.min(720 * 3 ^ (q.vain[goal.quest] - 1), 14400)
   end
   q.been[goal.key] = obs.tick + wait
-  q.goal = nil
+  -- The pin goes with the goal: kept, the same goal taken again from the same
+  -- spot, however much later, was "no step for a minute" on its first tick.
+  q.goal, q.pin = nil, nil
   q.arrived = state == "there" and { quest = goal.quest, tick = obs.tick } or nil
   return true
 end
@@ -2321,6 +2352,16 @@ function M.save(obs)
 end
 
 local ROOM = 6             -- offers are taken with fewer quests than this (M.step)
+-- Whether the log has that room. Finished ones don't count: those whose taker
+-- is out of reach (another continent, Thunder Bluff's top) are carried for
+-- days, and with six of them each quest taken was dropped again (Dunnus held
+-- seven, hw, 25 Dec). LOG_FULL still holds for all together.
+local function has_room(obs)
+  if #obs.quests < ROOM then return true end
+  local n = 0
+  for _, quest in ipairs(obs.quests) do if not quest.complete then n = n + 1 end end
+  return n < ROOM
+end
 
 -- A log full of the other continent's work takes nothing here: after twenty
 -- minutes on this map, one unfinished quest of another map is dropped every
@@ -2353,7 +2394,7 @@ local function make_room(obs, q)
   if not on or on.map ~= obs.map or obs.tick < on.since then q.on_map = { map = obs.map, since = obs.tick } return false end
   -- Down to the room M.step takes offers with (under six): dropping to ten
   -- of eleven left Dunbel taking nothing still.
-  if #obs.quests < ROOM or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
+  if has_room(obs) or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
   if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
   if q.room_none and obs.tick >= q.room_none and obs.tick - q.room_none < 240 then return false end
   local pick, low
@@ -2415,7 +2456,7 @@ function M.step(obs, go)
   if use_rod(obs, go) then q.busy = "rod" return true end
   if use_tricks(obs) then q.busy = "tricks" return true end
   if pet_lesson(obs, go) then q.busy = "lesson" return true end
-  if #obs.quests < ROOM and offered(obs, go) then q.busy = "offered" return true end
+  if has_room(obs) and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
     if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) then
