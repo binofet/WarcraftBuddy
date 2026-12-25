@@ -4400,6 +4400,25 @@ local function follow(obs, foes)
     -- A healer keeps the leader in reach before it keeps its place: while he was fetched, the
     -- others went back to the fight's place and the leader took him alone, healers 37 to 65 yards
     -- off, dead in ten to twenty seconds (25 Dec 01:04, 01:24, 01:39).
+    -- Under a boss in the air the healers stand with those who cast at her: she shoots whoever she
+    -- looks at, and it is one of them, not a tank. Read from eight records: a hunter took her
+    -- Poison Stinger, 400 to 900 a second, for fourteen blows with no heal in the record, the
+    -- healers at their place behind the tanks (25 Dec 03:08).
+    if role == "healer" and o.phase == "fight" then
+      local up = air_boss(obs, foes)
+      if up and (up.z or obs.z) - obs.z > 15 then
+        local flat = math.sqrt((up.x - obs.x) ^ 2 + (up.y - obs.y) ^ 2)
+        if flat > 16 and not obs.casting_spell then
+          local p = combat.spot(obs, up, 10)
+          p = { x = p.x, y = p.y, z = obs.z }
+          if wb.walkable then local x, y, z = wb.walkable(p.x, p.y, obs.z, 12) if x then p = { x = x, y = y, z = z } end end
+          if memory.under ~= up.guid then memory.under = up.guid say(obs, "under her with those who cast: she shoots one of them") end
+          return go(obs, p)
+        end
+        if mend(obs, o) then return end
+        return stand(obs)
+      end
+    end
     if role == "healer" and o.x and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
     -- The other tanks go with the one who fetches, where no boss's places are set: what comes
     -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
