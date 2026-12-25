@@ -28,6 +28,10 @@ expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 5 and rf
        "Razorfen Kraul: map 47, door in Kalimdor, five bosses ending with Charlga Razorflank", rfk and #rfk.stops)
 expect(stocks and stocks.map == 34 and stocks.outside.map == 0 and #stocks.stops == 5 and stocks.stops[1].boss == 1696,
        "the Stockade: map 34, door in Stormwind, five bosses from Targorr the Dread", stocks and #stocks.stops)
+local lib = data.instances.smlib
+expect(lib and lib.map == 189 and lib.outside.map == 0 and not lib.outside.unchecked and math.abs(lib.outside.door.x - 2859.7) < 0.1 and math.abs(lib.exit.x - 253.6) < 0.1 and
+       #lib.stops == 2 and lib.stops[1].boss == 3974 and lib.stops[2].boss == 6487 and lib.outside.door.x ~= data.instances.smgy.outside.door.x,
+       "the Scarlet Monastery's Library: a wing of its own on map 189, its own door, Houndmaster Loksey and Arcanist Doan", lib and #lib.stops)
 local gy = data.instances.smgy
 expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked and math.abs(gy.outside.door.x - 2924.4) < 0.1 and math.abs(gy.exit.y - 1040.1) < 0.1 and #gy.stops == 5 and gy.stops[1].boss == 3983 and gy.stops[5].boss == 4543,
        "the Scarlet Monastery's Graveyard: a wing of its own on map 189, Interrogator Vishas to Bloodmage Thalnos", gy and #gy.stops)
