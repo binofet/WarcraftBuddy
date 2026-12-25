@@ -688,12 +688,39 @@ end
 -- set down when it has not changed for five seconds; and if it never
 -- changed at all, the flight did not begin: let go after twenty seconds.
 local NEVER_UP = 80
+-- The flight is granted: we are in the air from here.
+local function lift(obs, a, go)
+  local to = type(a.known) == "table" and a.known[go.to]
+  local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
+  a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
+  a.go, a.plan = nil, nil
+  wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0))
+end
+
+-- A client that has wb.flying() (the server's own flag on us, from take-off
+-- to landing) is believed when it says yes, and its no after a yes is the
+-- landing, with no five seconds' wait. A no that was never a yes proves
+-- nothing (the flag may come a moment after the flight is granted, and it
+-- had not been seen true in a live flight when this was written): then the
+-- place rule above decides, and the set-down line says what the flag read.
 function M.flying(obs)
   local a = memory.travel and memory.travel.air
   local up = type(a) == "table" and a.up
-  if type(up) ~= "table" then return false end
+  local flag = rawget(wb, "flying")
+  local aloft = type(flag) == "function" and flag() == true
+  if type(up) ~= "table" then
+    -- The flag may say yes before the errand's answer is read: that is our
+    -- flight, begun.
+    if aloft and type(a) == "table" and type(a.go) == "table" then lift(obs, a, a.go) end
+    return aloft                                    -- else a flight we did not begin (a reload in the air)
+  end
   if obs.tick >= up.since and obs.tick - up.since < 4800 and not obs.dead and not obs.ghost then
     if flat(obs.x, obs.y, up.x, up.y) > 3 then up.x, up.y, up.at, up.moved = obs.x, obs.y, obs.tick, true end
+    if aloft then
+      up.flag, up.moved = true, true
+      return true
+    end
+    if up.flag then up.at = obs.tick - 20 end       -- yes, then no: down now
     if up.moved and obs.tick - up.at < 20 then return true end
     if not up.moved and obs.tick - up.since < NEVER_UP then return true end
   end
@@ -705,8 +732,9 @@ function M.flying(obs)
     wb.log("flight: none for ten minutes: granted to " .. tostring(n and n.name) .. ", and we never left the ground")
     return false
   end
-  wb.log(string.format("flight: set down at %.0f %.0f%s", obs.x, obs.y,
-                       n and string.format(", %.0f yd from %s", flat(obs.x, obs.y, n.x, n.y), tostring(n.name)) or ""))
+  wb.log(string.format("flight: set down at %.0f %.0f%s%s", obs.x, obs.y,
+                       n and string.format(", %.0f yd from %s", flat(obs.x, obs.y, n.x, n.y), tostring(n.name)) or "",
+                       type(flag) ~= "function" and "" or up.flag and " (wb.flying read true aloft)" or " (wb.flying never read true)"))
   a.up = nil
   memory.travel.x = nil          -- the walk is planned anew from here
   return false
@@ -846,15 +874,11 @@ local function flight(obs, place)
     local how, e = answer(obs, go, "taxi_go")
     if not how then return "going" end
     a.go = nil
-    local to = a.known[go.to]
     if how ~= "done" then
       grounded(obs, a, "refused" .. (e and e.code and string.format(" (code %d)", e.code) or ""))
       return nil
     end
-    local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
-    a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
-    a.plan = nil
-    wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0))
+    lift(obs, a, go)
     return "going"
   end
 
