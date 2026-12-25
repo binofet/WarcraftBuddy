@@ -140,4 +140,9 @@ expect(memory.pulling == LEPER, "the Alert System's own pack is not pulled while
 -- 8. Only its own pack left: pulled (its pack is not "others").
 scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(SENTRY, 6233, "Mechanized Sentry", -588, 654) }, 40)
 expect(memory.pulling == ALERT or memory.pulling == SENTRY, "only its own pack left: pulled", tostring(memory.pulling) .. " | " .. table.concat(said, " | "))
+-- 9. A Sentry 13 yards from the Alert System is of its pack too (dgh
+--    18:28: Sentries at 7, 8 and 12.4 yards from it).
+scene({ unit(ALERT, 7849, "Mobile Alert System", -590, 650), unit(SENTRY, 6233, "Mechanized Sentry", -590, 663),
+        unit(LEPER, 6223, "Leprous Defender", -600, 678) }, 40)
+expect(memory.pulling == LEPER, "one 13 yards from it is of its pack: not pulled while another stands about it", tostring(memory.pulling))
 if bad > 0 then error("failed: " .. bad) end

@@ -1115,7 +1115,10 @@ local function staying_caller(obs, foes)
       end
       others = 0
     end
-    if others > 0 and summons and obs.time - memory.fighting >= 12 then
+    -- Not held at all (Thrall, 2026-12-24 18:40, after dgh Gnomeregan
+    -- 18:28:42-18:28:56: held 13 s at one 34-46 yards off, three Mechanized
+    -- Sentries and a Leprous pair on us by then; ten joined in all, a wipe).
+    if others > 0 and summons then
       if memory.caller_summoner ~= best.guid then
         memory.caller_summoner = best.guid
         say(obs, string.format("%s summons while it lives: going to it, %.0f yards, among %d not in the fight", best.name or "?", best.distance, others))
@@ -2514,10 +2517,10 @@ local function clear_around_first(obs, unit)
   if type(r) ~= "number" or type(unit.x) ~= "number" then return false end
   local n, out, short = 0, 0, nil
   for _, u in ipairs(obs.units) do
-    -- Its own pack (within 12 yards of it) is not "others": that comes with
-    -- it whatever we do.
+    -- Its own pack (within assist reach of it) is not "others": that comes
+    -- with it whatever we do.
     if u.guid ~= unit.guid and u.hostile and not u.dead and (u.health or 0) > 0 and not u.is_player and u.entry ~= unit.entry and
-       type(u.x) == "number" and field.gap(u, unit) < r and field.gap(u, unit) >= 12 then
+       type(u.x) == "number" and field.gap(u, unit) < r and field.gap(u, unit) >= field.ASSIST then
       local far = field.walled(obs, u)
       local len = far and field.way(u) or nil
       if not far or (len and len <= 3 * r) then n = n + 1
@@ -2560,7 +2563,7 @@ local function skipped(obs)
       end
     end
     for _, a in ipairs(alerts) do
-      if a.guid ~= unit.guid and field.gap(a, unit) < 12 then
+      if a.guid ~= unit.guid and field.gap(a, unit) < field.ASSIST then
         if held[a.guid] == nil then held[a.guid] = clear_around_first(obs, a) end
         if held[a.guid] then return true end
       end
@@ -2966,8 +2969,13 @@ local function lead_fight(obs, foes)
       count("caller_goes")
       say(obs, string.format("caller staying back: going to %s, %.0f yards", staying.name or "?", staying.distance))
     end
-    if not memory.anchor or memory.plan ~= "hold" or field.gap(memory.anchor, staying) > 3 then
+    -- The anchor moves to it once. After that only when it stands over
+    -- twenty yards from it: the party is not walked after each of its steps
+    -- (dgh Gnomeregan 2026-12-24 18:28:56-18:29:35: the anchor moved four
+    -- times in 40 s after a Mobile Alert System that ran at low health).
+    if not memory.anchor or memory.plan ~= "hold" or memory.caller_anchor ~= staying.guid or field.gap(memory.anchor, staying) > 20 then
       memory.anchor, memory.plan, memory.walk_on, memory.changed = { x = staying.x, y = staying.y, z = staying.z }, "hold", nil, true
+      memory.caller_anchor = staying.guid
     end
     set_phase(obs, "fight")
     if stop_caller(obs, foes) then return end
@@ -3740,7 +3748,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
-    memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went = nil, nil, nil, nil, nil, nil
+    memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
     memory.run.last_fight = obs.time
