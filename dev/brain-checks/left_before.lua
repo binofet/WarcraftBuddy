@@ -32,6 +32,22 @@ memory.life = { left_towns = { ["Tarren Mill"] = 900 } }
 side.hubs[3] = nil
 to = leave("Hammerfall", 1000)
 expect(to == "Tarren Mill", "no other town: there after all", to)
+-- And a town over the sea that a ride reaches: there first.
+do
+  local ride = include("ride")
+  local route, allowed = ride.route, ride.allowed
+  ride.allowed = function() return true end
+  ride.route = function(_, hub) return hub.map == 1 and { name = "zeppelin", from = { map = 0, x = 0, y = 0 }, to = { map = 1, x = 0, y = 0 } } or nil end
+  side.hubs[3] = { name = "Freewind Post", map = 1, x = 0, y = 0, z = 0, from = 25, to = 35 }
+  memory.life = { left_towns = { ["Tarren Mill"] = 900 } }
+  to = leave("Hammerfall", 1000)
+  expect(to == "false" and memory.life.ride and memory.life.ride.name == "zeppelin", "a ride to another map: that, not back", to)
+  memory.life = {}
+  to = leave("Hammerfall", 1000)
+  expect(to == "Tarren Mill" and not memory.life.ride, "never left it: no ride, there as before", to)
+  ride.route, ride.allowed = route, allowed
+  side.hubs[3], memory.life.ride = nil, nil
+end
 memory.life = { left_towns = 5 }
 expect(leave("Hammerfall", 1000) == "Tarren Mill", "an odd value in memory: begun afresh")
 if bad > 0 then error(bad .. " wrong") end
