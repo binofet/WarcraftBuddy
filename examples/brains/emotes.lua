@@ -194,17 +194,18 @@ local function look(obs, m)
 end
 
 -- What others did near us (wb.heard, where the client has it): lines of kind
--- "emote", the token first in the text, from whom, and at whom.
+-- "emote" carry the token (emote), who did it (from, a guid) and, when it was
+-- aimed, at whom by name (at_name): ours is wb.name.
 local function listen(obs, m)
   local lines = wb.heard()
   if type(lines) ~= "table" then return end
   for _, line in ipairs(lines) do
-    local from = line.from or line.guid
-    if line.kind == "emote" and from ~= obs.guid then
-      local token = string.lower(string.match(tostring(line.text or ""), "^(%a+)") or "")
-      local at_us = line.at == obs.guid or (wb.name and string.find(tostring(line.text or ""), wb.name, 1, true) ~= nil)
+    local from = line.from
+    if line.kind == "emote" and line.emote and from and from ~= obs.guid then
+      local token = string.lower(line.emote)
+      local at_us = line.at_name ~= nil and wb.name ~= nil and string.lower(line.at_name) == string.lower(wb.name)
       if token == "fart" and joins(obs, m, "fart" .. tostring(from), 1) then want(obs, m, "fart", from, 3)
-      elseif (token == "joke" or token == "silly") and joins(obs, m, "joke" .. tostring(from), 0.8) then want(obs, m, "joke", from, 3)
+      elseif token == "joke" and joins(obs, m, "joke" .. tostring(from), 0.8) then want(obs, m, "joke", from, 3)
       elseif at_us and (token == "wave" or token == "hello" or token == "greet" or token == "hail") then want(obs, m, "back", from, 4)
       elseif at_us and (token == "cheer" or token == "congratulate" or token == "applaud" or token == "thank") then
         if joins(obs, m, "thanks" .. tostring(from), 1) then want(obs, m, "thanks", from, 3) end

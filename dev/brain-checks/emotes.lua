@@ -141,7 +141,7 @@ for i = 1, 20 do
   memory, done = {}, {}
   local g = string.format("%016x", 7000 + i)
   for tick = 1000, 1100 do
-    wb.heard = function() if tick >= 1010 and tick < 1014 and not heard then heard = true return { { kind = "emote", text = "fart", from = "f1" } } end return {} end
+    wb.heard = function() if tick >= 1010 and tick < 1014 and not heard then heard = true return { { kind = "say", from = "f1", name = "Friend", text = "fart" }, { kind = "emote", emote = "fart", from = "f1", name = "Friend", text = "Friend farts loudly." } } end return {} end
     emotes.tick(obs(g, tick, { friend("f1", 30) }))
   end
   heard = nil
@@ -149,6 +149,20 @@ for i = 1, 20 do
 end
 wb.heard = nil
 expect(answered >= 3 and answered <= 20, "a fart heard: some of twenty answer it", answered)
+-- A wave aimed at us by name is waved back at; one aimed at another is not.
+local function waved(at_name)
+  memory, done = {}, {}
+  local said = false
+  for tick = 1000, 1100 do
+    wb.heard = function() if tick >= 1010 and not said then said = true return { { kind = "emote", emote = "wave", from = "f1", name = "Friend", at_name = at_name, text = "Friend waves." } } end return {} end
+    emotes.tick(obs(keen, tick, { friend("f1", 30) }))
+  end
+  wb.heard = nil
+  return #done, done[1]
+end
+local n1, d1 = waved("me")
+expect(n1 == 1 and d1.at == "f1", "a wave at us, by our name in any case: answered, at the waver", n1)
+expect(waved("Other") == 0 and waved(nil) == 0, "a wave at another, or at nobody: not ours to answer", #done)
 
 -- A quiet tick asks the client nothing; a client without wb.emote is left alone.
 memory, done, calls = {}, {}, 0
