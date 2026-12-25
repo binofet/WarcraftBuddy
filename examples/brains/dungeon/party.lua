@@ -3174,8 +3174,20 @@ end
 local function tally(obs)
   local down = memory.run.down or {}
   memory.run.down = down
+  -- A stop's boss that was no enemy until struck is no enemy dead either
+  -- (Kresh, faction 7: found, struck and killed in nine seconds, his shield
+  -- rolled for, and no "boss down": dg4a 2026-12-25 03:17:51; the search
+  -- then went on for him). Counted when it lies dead and is of no friendly
+  -- faction.
+  local friendly = rawget(wb, "friendly")
+  local function fallen_boss(unit)
+    if unit.hostile then return true end
+    if not friendly or type(unit.faction) ~= "number" or friendly(unit.faction) then return false end
+    for _, stop in ipairs(here.stops) do if stop.boss == unit.entry then return true end end
+    return false
+  end
   for _, unit in ipairs(obs.units) do
-    if unit.dead and unit.hostile and not unit.is_player then
+    if unit.dead and not unit.is_player and fallen_boss(unit) then
       if memory.fought and memory.fought[unit.guid] then
         memory.fought[unit.guid] = nil
         count("kills")
