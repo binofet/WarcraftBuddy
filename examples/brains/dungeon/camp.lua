@@ -611,6 +611,24 @@ function M.unfit(obs)
   return s == "" and "-" or s
 end
 
+-- What we lack to begin a run (Thrall, 2026-12-25 01:02, after two fives
+-- went in unshopped behind a restart and one came out again for arrows):
+-- "a" a ranged weapon worn and under two stacks of ammunition for it; "b" a
+-- worn piece under a fifth of its durability; "r" fewer than four free slots;
+-- "t" a level past our last training. "-" with none. Said in "hi"; the
+-- leader makes a shop round of it before going in, once a run.
+function M.start_lacks(obs)
+  local s = ""
+  local sub = ammo_kind(obs)
+  if sub and ammo_left(obs, sub) < 400 then s = s .. "a" end
+  for _, item in ipairs(holdings(obs)) do
+    if item.worn and (item.max_durability or 0) > 0 and (item.durability or item.max_durability) < item.max_durability * 0.2 then s = s .. "b" break end
+  end
+  if type(obs.free_slots) == "number" and obs.free_slots < 4 then s = s .. "r" end
+  if M.untrained and M.untrained(obs) then s = s .. "t" end
+  return s == "" and "-" or s
+end
+
 -- Mana potions, best first by the level each asks for, bought for the
 -- party's healer (M.potions: how many to carry, set by the party). dga's
 -- Degmir ran dry three times on 2026-12-23 with "no mana potion to drink";
