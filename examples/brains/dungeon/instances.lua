@@ -34,9 +34,16 @@ M.instances.wc = {
     { boss = 3669, name = "Lord Cobrahn", x = -151.1, y = 414.4, z = -72.6 },
     { boss = 3670, name = "Lord Pythas", x = 36.8, y = -241.1, z = -79.5 },
     { boss = 3674, name = "Skum", x = -285.6, y = -313.0, z = -69.2 },
-    -- Lord Serpentis (-120.2 -24.6 -28.6) and Verdan the Everliving (-81.9 32.3
-    -- -31.0) stand on a level reached by a jump the navmesh has no link for
-    -- (issue 13). Out until a party can jump; without them there is no Mutanus.
+    -- Lord Serpentis and Verdan the Everliving stand on a level reached by a
+    -- jump the walking map has no link for (issue 13): wb.jump, from where
+    -- the lower map ends to the west end of the upper level, 6 yards across
+    -- and 5.7 down (wb route and wb sight, 2026-12-24; both points are mesh
+    -- ends, not yet jumped by one of ours). From the landing the map has a
+    -- whole way to both. Still out: the Disciple of Naralex's walk and
+    -- Mutanus the Devourer, and a way down from there to the exit.
+    { name = "the jump to the upper level", x = -290.2, y = -3.1, z = -58.3, jump = { x = -285.6, y = 0.8, z = -64.0 } },
+    { boss = 3673, name = "Lord Serpentis", x = -120.2, y = -24.6, z = -28.6 },
+    { boss = 5775, name = "Verdan the Everliving", x = -81.9, y = 32.3, z = -31.0 },
   },
 }
 
