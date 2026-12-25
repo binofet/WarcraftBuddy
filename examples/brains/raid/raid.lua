@@ -800,6 +800,21 @@ end
 
 -- What a boss of the Ruins asks of each of us (raid/ruins.lua), the leader too.
 function ruins.step(obs, foes, holds)
+  -- One whose fight ranges over a whole field (crystals) is ours from as far as he is seen at
+  -- all: a hundred yards from Ossirian his runner had no boss among its foes, this was not
+  -- reached, he turned back towards the fight, and so to and fro for forty-nine seconds on the
+  -- way to the fourth crystal place (25 Dec 09:03).
+  local seen = false
+  for _, u in ipairs(foes) do local s = is_boss(u.entry) if s and s.ruins and not u.dead then seen = true end end
+  if not seen and rawget(wb, "foes") then
+    for _, u in ipairs(wb.foes(400) or {}) do
+      local s = is_boss(u.entry)
+      if s and s.ruins == "crystals" and not u.dead and u.in_combat and u.x then
+        u.distance = u.distance or math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        foes = { u }
+      end
+    end
+  end
   for _, u in ipairs(foes) do
     local s = is_boss(u.entry)
     if s and s.ruins and not u.dead then
@@ -4905,6 +4920,9 @@ local function follow(obs, foes)
     memory.heads = nil
   end
   if #foes > 0 then return fight(obs, foes, o) end
+  -- With no foe in our own reach, a boss of the crystals who fights somewhere on his field is
+  -- still ours (see ruins.step).
+  if obs.in_combat and ruins.step(obs, foes, o.holds) then return end
   -- Our leader lies dead far off, and we were raised and set down elsewhere:
   -- not back to the body, which lies by the boss (16:46: each batch ran from
   -- the entrance to Vaelastrasz as it was raised, and he came after them).
