@@ -4805,7 +4805,7 @@ function decide(obs)
       if not k then wb.log("STANDSTILL watch begun: said after ten minutes within fifteen yards") end
       k = { tick = obs.tick, x = obs.x, y = obs.y, map = obs.map, told = 0 }
       memory.stood = k
-    elseif obs.tick - k.tick >= 2400 and obs.tick - math.max(k.told, k.tick) >= (k.told == 0 and 2400 or 240) then
+    elseif obs.tick - k.tick >= 2400 and obs.tick - math.max(k.told, k.tick) >= ((k.told == 0 or memory.on_hold) and 2400 or 240) then      -- on hold it is meant: every ten minutes
       k.told = obs.tick
       wb.log(string.format("STANDSTILL %s: %d minutes at %.0f %.0f map %d, phase %s%s", me, math.floor((obs.tick - k.tick) / 240), obs.x, obs.y, obs.map,
         tostring(memory.phase), memory.on_hold and ", on hold" or ""))
