@@ -472,6 +472,10 @@ M.parties = {
   { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc" },
   { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc" },
   { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc" },
+  -- Two Outland fives, level 61 (the owner, 2026-12-25: Outland dungeons
+  -- too): Alliance and Horde, warrior, priest, mage, hunter, warlock.
+  { "ouldan", "oulmir", "oultok", "oulsyn", "oulbel", instance = "ramps" },
+  { "ourdan", "ourmir", "ourtok", "oursyn", "ourbel", instance = "ramps" },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.
