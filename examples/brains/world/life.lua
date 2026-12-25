@@ -1201,13 +1201,18 @@ local function worked_out(obs, side, stalled)
     if obs.level >= hub.from and obs.level <= hub.to and obs.level >= (seen[hub.name] or -9) + 3 then
       if hub.map == obs.map and not across(hub) then
         if not here_best or fit(hub) < here_best then here_best = fit(hub) end
-      elseif ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
+      -- Never across the sea to a town where one of ours saw an enemy player
+      -- this hour: Dunzin, 27, stalled in the Barrens, was taken to Tarren
+      -- Mill while four of ours were leaving it, and made its home there (25
+      -- Dec 05:50).
+      elseif not M.sighted(obs, hub) and ride.route(obs, hub) and (not there_best or fit(hub) < there_best) then
         there_best, there_hub = fit(hub), hub
       end
     end
   end
   if there_best and (not here_best or there_best <= here_best) then return there_hub end
 end
+M.worked_out = worked_out   -- for dev/brain-checks/ride_not_to_held.lua
 local function ride_away(obs, side)
   local ride = include("ride")
   if not ride.allowed() or obs.in_combat then return false end
@@ -1419,7 +1424,9 @@ local function leave_zone(obs, side)
 end
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
 
-local function next_hub(obs, side, new)
+-- With `calm` (just off a ride) a town where ours saw an enemy player this
+-- hour comes after every other; not in general, or all would pace between two.
+local function next_hub(obs, side, new, calm)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then
@@ -1428,11 +1435,28 @@ local function next_hub(obs, side, new)
       local seen = new and (memory.life.surveyed or {})[hub.name]
       -- A far place only within 8,000 yd or by a flight (too_far).
       if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
-         (not best or d < least) then best, least = hub, d end
+         (not best or d + (calm and sighted(obs, hub) and 1000000 or 0) < least) then
+        best, least = hub, d + (calm and sighted(obs, hub) and 1000000 or 0)
+      end
     end
   end
   return best
 end
+M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
+
+-- How long a town rests that we found no way to: ten minutes, or an hour when
+-- the client calls its very spot unwalkable (travel.lua's no_way), which ten
+-- minutes do not mend. Elnsyn, 20, flew to Thelsamar and walked back to
+-- Menethil for over an hour, 139 experience in all (25 Dec 04:17 to 05:27).
+local function rest_hub(obs, hub)
+  local s, no = memory.life, memory.travel and memory.travel.no_way
+  local bad = type(no) == "table" and type(no.x) == "number" and type(no.y) == "number" and type(no.at) == "number" and
+              obs.tick >= no.at and obs.tick - no.at < 40 and math.abs(no.x - hub.x) < 40 and math.abs(no.y - hub.y) < 40
+  s.hubs = type(s.hubs) == "table" and s.hubs or {}
+  s.hubs[hub.name] = obs.tick + (bad and 14400 or 2400)
+  if bad then wb.log(hub.name .. ": its spot cannot be walked to, left for an hour") end
+end
+M.rest_hub = rest_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
 -- their questing ground moves). One who has left a place by a ride or a leave
@@ -1784,7 +1808,7 @@ local function live(obs, side)
   -- (Dunbel stepped off in Orgrimmar and spent twenty minutes on grey boars
   -- and a holiday quest in Durotar, 594 xp/h, with the Crossroads 2,600 yd off).
   if s.landed and not obs.in_combat then
-    local hub = next_hub(obs, side)
+    local hub = next_hub(obs, side, nil, true)
     if not hub or obs.tick - s.landed > 7200 or (math.abs(hub.x - obs.x) < 120 and math.abs(hub.y - obs.y) < 120) then
       s.landed = nil
     else
@@ -1834,8 +1858,11 @@ local function live(obs, side)
   if town then
     local state = to_town(obs, town)
     if state == "going" then return "travel" end
-    s.hubs = s.hubs or {}
-    s.hubs[town.name] = obs.tick + 2400
+    if state ~= "there" then rest_hub(obs, town)
+    else
+      s.hubs = s.hubs or {}
+      s.hubs[town.name] = obs.tick + 2400
+    end
   end
   -- Whatever stands alone by the way is experience too.
   local game = quest.game(obs)
@@ -1846,8 +1873,11 @@ local function live(obs, side)
   if hub then
     local state = to_town(obs, hub)
     if state == "going" then return "travel" end
-    s.hubs = s.hubs or {}
-    s.hubs[hub.name] = obs.tick + 2400
+    if state ~= "there" then rest_hub(obs, hub)
+    else
+      s.hubs = s.hubs or {}
+      s.hubs[hub.name] = obs.tick + 2400
+    end
   end
   -- No way to creatures of our level twice in ten minutes: walled in where we
   -- stand (Dunsyn, 15, by Pyrewood: every spot behind a closed place, 24 times
