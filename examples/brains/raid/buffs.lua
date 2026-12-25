@@ -50,6 +50,10 @@ local function wanted(obs, m)
   local g = GROUP[obs.class]
   if g then
     if g.mana and BLOWS[class_of(m)] or has(m.guid, g[1], g[2]) then return nil end
+    -- Without the reagent left the single one, which needs none: both priests of a half had no
+    -- Sacred Candle, five stood without Fortitude and the raid waited seven minutes (25 Dec 03:20).
+    local _, left = M.low(obs)
+    if left == 0 and camp.known(g[2]) then return g[2] end
     return camp.known(g[1]) and g[1] or g[2]
   end
   if obs.class ~= 2 then return nil end
@@ -122,6 +126,7 @@ local function warn(obs)
   if not name then return end
   memory.reagents_told = obs.tick
   wb.log(string.format("REAGENTS restock: %s %d", name, n))
+  if n == 0 and M.out then M.out(name) end      -- none at all: whoever leads says it aloud
 end
 
 local function drink(obs, entry, wait)
@@ -264,6 +269,25 @@ function M.tanks(obs, is_tank)
     end
   end
   return lines, short
+end
+-- Each buff somebody within 45 yards is without: who of those here should be giving it, and to
+-- whom. No giver named: nobody alive and near can give it.
+function M.stuck(obs)
+  local list, out = people(obs, 45), {}
+  local function name(m) return string.lower(m == obs and wb.name or m.name or "?") end
+  local function row(buff, gives, got)
+    local r = { buff = buff, givers = {}, to = {} }
+    for _, m in ipairs(list) do
+      if gives(m) then r.givers[#r.givers + 1] = name(m) end
+      if not got(m) then r.to[#r.to + 1] = name(m) end
+    end
+    if #r.to > 0 then out[#out + 1] = r end
+  end
+  local function class(c) return function(m) return (m == obs and obs.class or m.class) == c end end
+  row("Fortitude", class(5), function(m) return has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude") end)
+  row("Gift of the Wild", class(11), function(m) return has(m.guid, "Gift of the Wild", "Mark of the Wild") end)
+  row("Kings", function(m) return name(m) == M.paladins[1] end, function(m) return has(m.guid, KINGS, PLAIN[KINGS]) end)
+  return out
 end
 -- In words: how many are without which.
 function M.missing(obs)
