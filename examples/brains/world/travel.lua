@@ -638,7 +638,8 @@ end
 -- The server decides the rest: a refusal (no money, mounted, shapeshifted)
 -- grounds us for ten minutes and the walk goes on as before.
 local FLIGHT_MASTER = 0x2000
-local FLY_OVER, FLY_FROM, FLY_NEAR = 800, 400, 300
+local FLY_OVER, FLY_NEAR = 800, 300
+local FLY_SAVES = 2            -- a flight is taken when it at least halves the walking
 local ASK_WITHIN = 30
 local GROUNDED = 2400          -- ticks: no flight tried again after a refusal
 local FLY_PURSE = 3            -- a fare is paid only when it is under a third of what we carry
@@ -772,38 +773,61 @@ local function grounded(obs, a, why)
   wb.log("flight: none for ten minutes: " .. why)
 end
 
--- The nodes we know nearest to us and to the goal, kept for a minute a goal.
+-- The nodes we know nearest to us and to the goal, kept for a minute a goal,
+-- and whether the flight between them is worth it: the walking left with
+-- the flight (us to the first node, the far node on to the goal) under half
+-- the walk without it. It was a node within 400 yd of us and one within 300
+-- yd of the goal: in the first hour 62 flight masters were asked on four
+-- groups and nobody flew, for few goals lie that near a flight master (25
+-- Dec). A far node the wrong side of the goal fails the same test. Weighed
+-- and found wanting is said once a goal.
 local function plan(obs, a, place)
   local p = a.plan
   if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
   p = { x = place.x, y = place.y, at = obs.tick }
-  local from_d, to_d = FLY_FROM, FLY_NEAR
+  local to, to_d, from, from_d
   for id, n in pairs(a.known) do
     if type(n) == "table" and n.map == obs.map then
       local d = flat(n.x, n.y, place.x, place.y)
-      if d < to_d then p.to, to_d = id, d end
+      if not to or d < to_d then to, to_d = id, d end
     end
   end
   for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map and id ~= p.to then
+    if type(n) == "table" and n.map == obs.map and id ~= to then
       local d = flat(n.x, n.y, obs.x, obs.y)
-      if d < from_d then p.from, from_d = id, d end
+      if not from or d < from_d then from, from_d = id, d end
     end
   end
   a.plan = p
+  if not (to and from) then return p end
+  local left = flat(obs.x, obs.y, place.x, place.y)
+  if (from_d + to_d) * FLY_SAVES < left then
+    p.from, p.to = from, to
+    return p
+  end
+  local said = type(a.weighed) == "table" and a.weighed or {}
+  for _, w in ipairs(said) do
+    if type(w) == "table" and w.map == obs.map and flat(w.x, w.y, place.x, place.y) < 40 then return p end
+  end
+  if #said >= 16 then table.remove(said, 1) end
+  said[#said + 1] = { map = obs.map, x = place.x, y = place.y }
+  a.weighed = said
+  wb.log(string.format("flight: not worth it, %.0f yd of walking left against %.0f (%s to %s)", from_d + to_d, left,
+                       tostring(a.known[from].name), tostring(a.known[to].name)))
   return p
 end
 
--- Can a place be flown to: do we know a node within 300 yd of it on our map?
--- Where we stand is not asked: a caller ranking towns from afar (life.lua's
--- next_hub and leave_zone) wants to know whether the town can be reached
--- once we have walked to a flight master. Second, how far from us the
+-- Can a place be flown to: do we know a node on our map within 300 yd of
+-- it, or nearer it than half our own distance to it (the far half of the
+-- test a flight is weighed by)? Which node is near us is not asked: a caller
+-- ranking towns from afar (life.lua's next_hub and leave_zone) wants to know
+-- whether the town can be reached once we have walked to a flight master. Second, how far from us the
 -- nearest other node we know is, nil when there is none: the walk a flight
 -- there would begin with.
 function M.reaches(obs, place)
   local a = memory.travel and memory.travel.air
   if type(a) ~= "table" or type(a.known) ~= "table" or not place or (place.map and place.map ~= obs.map) then return false end
-  local by, by_d = nil, FLY_NEAR
+  local by, by_d = nil, math.max(FLY_NEAR, flat(obs.x, obs.y, place.x, place.y) / FLY_SAVES)
   for id, n in pairs(a.known) do
     if type(n) == "table" and n.map == obs.map then
       local d = flat(n.x, n.y, place.x, place.y)

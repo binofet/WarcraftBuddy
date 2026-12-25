@@ -111,8 +111,13 @@ do
   me.x, me.y = -5000, 0
   local ok, from = travel.reaches(o(t), { map = 0, x = 3100, y = 0, z = 0 })
   expect(ok == true and from and math.abs(from - 5100) < 1, "a place 140 yd from Sentinel Hill, asked from 5,000 yd off: reached, and the nearest other node is 5,100 yd from us", from)
-  expect(travel.reaches(o(t), { map = 0, x = 100, y = 2900, z = 0 }) == false, "a place by Lakeshire, which we do not know: not reached")
-  expect(travel.reaches(o(t), { map = 0, x = 3100, y = 400, z = 0 }) == false, "a place 316 yd from the node: not reached")
+  me.x, me.y = 100, 2300
+  expect(travel.reaches(o(t), { map = 0, x = 100, y = 2900, z = 0 }) == false, "a place by Lakeshire, which we do not know, 600 yd from us: not reached (the nearest node is 2,900 yd from it)")
+  me.x, me.y = 3100, 900
+  expect(travel.reaches(o(t), { map = 0, x = 3100, y = 400, z = 0 }) == false, "a place 316 yd from the node and 500 yd from us: not reached")
+  me.x, me.y = 3100, 1400
+  expect(travel.reaches(o(t), { map = 0, x = 3100, y = 400, z = 0 }) == true, "the same place from 1,000 yd: the node is nearer it than half our way, reached")
+  me.x, me.y = -5000, 0
   expect(travel.reaches(o(t), { map = 1, x = 3100, y = 0, z = 0 }) == false, "another map: not reached")
   memory.travel.air.known[2] = nil
   ok, from = travel.reaches(o(t), { map = 0, x = 3100, y = 0, z = 0 })
@@ -222,6 +227,31 @@ do
   t = 1000
   rawset(wb, "flying", function() return true end)
   expect(travel.flying(o(t)) == true and travel.to(o(t), { map = 0, x = 500, y = 0, z = 0 }, 5) == "going" and moves == 0, "aloft by the flag with no flight of ours on record (a reload in the air): nothing pressed", moves)
+end
+
+-- Weighed by what it saves. The far node the wrong side of the goal: said
+-- once and walked. A goal 600 yd from the far node on a 3,000 yd walk: flown.
+do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 90, 0
+  run({ map = 0, x = 130, y = 0, z = 0 }, 60)           -- learns what we know
+  me.x, me.y = 60, 0
+  said = {}
+  goal = { map = 0, x = 1900, y = 60, z = 0 }           -- Sentinel Hill is 1,100 yd past it
+  for _ = 1, 300 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+  local lines = 0
+  for _, l in ipairs(said) do if string.find(l, "flight: not worth it", 1, true) then lines = lines + 1 end end
+  expect(#flights == 0 and lines == 1 and has("flight: not worth it, 1141 yd of walking left against 1841 (Stormwind to Sentinel Hill)") and me.x > 150,
+         "the far node 1,100 yd beyond a goal 1,840 yd off: not flown, said once in 75 s, walked", said[#said])
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 90, 0
+  run({ map = 0, x = 130, y = 0, z = 0 }, 60)
+  me.x, me.y = -500, 0
+  goal = { map = 0, x = 3000, y = 700, z = 0 }           -- 600 yd from Sentinel Hill, 600 yd from us to Stormwind
+  for _ = 1, 200 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+  expect(#flights == 1 and flights[1] == 4, "3,570 yd, 600 yd to the first node and 600 yd on from the far one: flown, where 400 and 300 yd kept us on foot", #flights)
 end
 
 -- No place we know near the goal: walked.
