@@ -1442,11 +1442,34 @@ local function clear_off(obs, foes)
     local s, dying = is_boss(u.entry), data.dying[u.entry]
     if s or dying and not u.dead then
       local far = data.burst[u.casting_spell or 0]
+      -- What this one carries, by his casts, once each: to read which pair he has.
+      if dying and me == data.leader then
+        memory.casts = memory.casts or {}
+        local seen = { { spell = u.casting_spell or 0 } }
+        if wb.casts then seen = wb.casts(u.guid, 10) or seen end
+        for _, c in ipairs(seen) do
+          local key = u.guid .. ":" .. (c.spell or 0)
+          if (c.spell or 0) ~= 0 and not memory.casts[key] then
+            memory.casts[key] = true
+            local f = wb.spell(c.spell)
+            say(obs, string.format("%s casts %s (%d)", u.name or "it", c.name or f and f.name or "?", c.spell))
+          end
+        end
+      end
       -- Or he looks at nobody: that is how his Inferno shows if nothing else does.
       if not far and s and s.burst and (not u.target or not string.find(u.target, "[1-9a-f]")) then far = s.burst end
       if not far then for _, a in ipairs(wb.auras(u.guid) or {}) do far = far or data.burst[a.spell] end end
+      -- Or by what he has cast these eight seconds (wb.casts, a later build): an instant or a short
+      -- cast never shows as his casting_spell, and no raider saw the Guardian's mark (24 Dec 22:38).
+      if not far and wb.casts then for _, c in ipairs(wb.casts(u.guid, 8) or {}) do far = far or data.burst[c.spell] end end
       if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.1 then far = dying end
+      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- a fifth, thirty yards (seven died in one instant, 24 Dec 21:57)
+      -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
+      if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
+        memory.saw_low = u.guid
+        wb.log(string.format("LOW %s at %.0f%%: I am %.0f yards off, he looks at %s, leave=%s", u.name or "it", u.health / math.max(u.max_health, 1) * 100,
+          math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2), u.target == obs.guid and "me" or "another", tostring(far)))
+      end
       if far and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < far * far then from, yards = u, far + 3 end
     end
   end
@@ -1469,6 +1492,7 @@ local function clear_off(obs, foes)
   end
   if not c or obs.tick < c.tick or obs.tick - c.tick > 40 then
     count("cleared_off")
+    wb.log(string.format("LEAVE %s: %.0f yards from it, to %.0f", from.name or "a spot", math.sqrt((from.x - obs.x) ^ 2 + (from.y - obs.y) ^ 2), yards))
     c = { tick = obs.tick, turn = place_in(data.members, me) % 3, x = obs.x, y = obs.y }
     memory.clearing_off = c
   elseif obs.tick - c.tick >= 8 and (obs.x - c.x) ^ 2 + (obs.y - c.y) ^ 2 < 9 then
@@ -2201,6 +2225,13 @@ local function fight(obs, foes, orders)
       end
     end
   end
+  -- One that bursts or rages at the end and calls others meanwhile (`dying`: a Guardian) is not
+  -- brought under a quarter while any of those he called lives: they first.
+  if role == "damage" and target and data.dying[target.entry] and target.health < (target.max_health or 0) * 0.25 then
+    for _, u in ipairs(foes) do
+      if not u.dead and not data.dying[u.entry] and not is_boss(u.entry) and (u.distance or 99) < 45 then target = u break end
+    end
+  end
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
   -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
   -- swarm, she lost a sixth in three minutes and twelve of us died of her stings (24 Dec 16:54).
@@ -2464,6 +2495,8 @@ local function skip(unit)
   local s = is_boss(unit.entry)                          -- his eggs first: he is not pulled
   if s and s.orb and not (memory.orb and memory.orb.over) then return true end
   if data.leave[unit.entry] then return true end          -- they come with their master, and do not die before him
+  local shun = memory.shun and memory.shun[unit.entry]
+  if shun and (memory.now_tick or 0) < shun and (memory.now_tick or 0) > shun - 2400 then return true end
   return memory.skip and memory.skip[unit.guid] and memory.skip[unit.guid] > (memory.now_tick or 0) or false
 end
 
@@ -2605,10 +2638,19 @@ local function lead_fight(obs, foes)
     if not memory.anchor then
       memory.anchor = { x = obs.x, y = obs.y, z = obs.z }
       memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
+      -- Set upon on open ground: the fight is taken to our place off it all the same.
+      for _, f in ipairs(here.open or {}) do
+        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
+          -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
+          memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
+          say(obs, "set upon on open ground: fought at our place off it")
+        end
+      end
     end
     count("pulls")
     if r.last then count("gaps", obs.time - r.last) end
     memory.fight_deaths = r.deaths or 0
+    memory.fight_kills, memory.fight_first = r.kills or 0, foes[1].entry
     say(obs, string.format("fight %d size=%d first=%s here=%d", r.pulls, #foes, foes[1].name or tostring(foes[1].entry), #present(obs, obs.map) + 1))
   end
   memory.fight_most = math.max(memory.fight_most or 0, #foes)
@@ -2733,6 +2775,19 @@ local function fight_over(obs)
   say(obs, string.format("fight %d over seconds=%.1f most=%d deaths=%d hp=%.2f", r.pulls or 0, obs.time - memory.fighting, memory.fight_most or 0,
     (r.deaths or 0) - (memory.fight_deaths or 0), obs.health / math.max(obs.max_health, 1)))
   count("fighting", obs.time - memory.fighting)
+  -- Five short fights in a row that killed nothing, begun by the same kind: that kind is let be
+  -- for ten minutes. Two that came and went were "fought" 152 times in 37 minutes (24 Dec 22:13).
+  local kind = memory.fight_first
+  if kind and (r.kills or 0) == (memory.fight_kills or 0) and obs.time - memory.fighting < 8 and not is_boss(kind) then
+    memory.vain = memory.vain or {}
+    memory.vain[kind] = (memory.vain[kind] or 0) + 1
+    if memory.vain[kind] >= 5 then
+      memory.shun = memory.shun or {}
+      memory.shun[kind] = obs.tick + 2400
+      memory.vain[kind] = nil
+      say(obs, string.format("five fights with nothing killed: %d is let be for ten minutes", kind))
+    end
+  elseif (r.kills or 0) > (memory.fight_kills or 0) then memory.vain = nil end
   r.last = obs.time
   memory.wait_at = nil
   memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind, memory.fight_most = nil, nil, nil, nil, nil, nil
@@ -3267,10 +3322,28 @@ local function lead_inside(obs, foes)
     if why and not (why == "dead" and #who > 2 or why == "far") then why = nil end
     pack, others = nil, nil
   end
+  -- On the way off open ground to wait: all the way, and up again only when nothing is waited
+  -- for there. Turning at every flicker of somebody's mana, the leader stood on the ramp (22:41).
+  if memory.retiring and not march and not pack then
+    if not near(obs, memory.retiring, 8) then set_phase(obs, "ready") return go(obs, memory.retiring) end
+    if not why then memory.retiring = nil end
+  elseif memory.retiring then memory.retiring = nil end
   if why then
     r.waits = r.waits or {}
     r.waits[why] = (r.waits[why] or 0) + 1
     if memory.phase ~= "ready" then set_phase(obs, "ready") end
+    -- Health and mana are not waited for on open ground others walk: at our place off it. Two
+    -- Guardians came to us on the ramp while we drank (24 Dec 22:09).
+    -- Not for those far off: going back for them and up again, the leader went to and fro on the
+    -- ramp for ten minutes (22:25 to 22:35).
+    if why ~= "dead" and why ~= "far" then
+      for _, f in ipairs(here.open or {}) do
+        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < (f.wide + 40) ^ 2 and not near(obs, f.anchor, 8) then
+          memory.retiring = f.anchor      -- all the way there, whatever the wait says meanwhile
+          return go(obs, f.anchor)
+        end
+      end
+    end
     stand(obs)
     if obs.tick % 80 == 0 then say(obs, string.format("waiting: %s: %s", why, table.concat(who, " "))) end
     if obs.tick % 80 == 0 then wb.log(string.format("WAIT at %s: march=%s door=%s at_him=%s z=%.0f", stop.name or "?", tostring(march), tostring(m and at_door(obs, stop)), tostring(memory.at_him and obs.tick - memory.at_him), obs.z or 0)) end
@@ -3451,6 +3524,11 @@ local function lead_inside(obs, foes)
         if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
         memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
         set_phase(obs, "ready")
+        -- Not waited for on the open ground he walks: at our place off it. He came to us at the
+        -- ramp's top while we waited, and a second with him (24 Dec 21:30).
+        for _, f in ipairs(here.open or {}) do
+          if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and not near(obs, f.anchor, 6) then return go(obs, f.anchor) end
+        end
         if obs.moving then stand(obs) end
         return camp.consume(obs, true) or combat.upkeep(obs)
       end
@@ -3484,6 +3562,34 @@ local function lead_inside(obs, foes)
     end
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait and not at.comes then memory.anchor, memory.behind = at.stand, at.wait end      -- `comes`: that place is for when he comes by himself, too far to fetch him to (14:57)
+    -- Five and more that are no boss's: not fetched by one of us. All go to them together, so
+    -- that each tank takes one as it comes and the healers have the first of us in reach. Our
+    -- leader fetched six from 44 yards and was dead six seconds after the first reached it,
+    -- three charges in 2.4 seconds (24 Dec 23:05).
+    if not at and #pack >= 5 and not small_one(pack[1].entry) then
+      local g = memory.together
+      if not g or obs.tick < g.tick or obs.tick - g.last > 80 then      -- said once, whichever of them is nearest this tick
+        g = { guid = pack[1].guid, tick = obs.tick }
+        memory.together = g
+        say(obs, string.format("%d in the pack of %s: we go to it together", #pack, pack[1].name or "it"))
+      end
+      g.last = obs.tick
+      local all, by = 0, 0
+      for _, h in ipairs(present(obs, obs.map)) do
+        if not h.dead and not h.ghost and h.x then
+          all = all + 1
+          if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 18 ^ 2 then by = by + 1 end
+        end
+      end
+      memory.anchor, memory.behind, memory.target = nil, nil, pack[1].guid
+      if memory.phase ~= "walk" then set_phase(obs, "walk") end
+      -- Within forty yards of them not a step more until three in four of us are beside us, half a minute at most.
+      if pack[1].distance < 40 and by < all * 0.75 and obs.tick - (g.near or obs.tick) < 120 then
+        g.near = g.near or obs.tick
+        return stand(obs)
+      end
+      return go(obs, pack[1])
+    end
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
     if at then memory.pulled_boss, memory.pull_seen = pack[1].guid, obs.tick end
     memory.staging = at and at.stand and at.wait and not at.rooted and not at.comes and obs.tick or nil
@@ -4186,6 +4292,13 @@ function decide(obs)
     end
   end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
+  -- A kind let be (five fights, nothing killed) is no foe while it is: we walk on under its blows.
+  if memory.shun then
+    for i = #foes, 1, -1 do
+      local till = memory.shun[foes[i].entry]
+      if till and obs.tick < till and obs.tick > till - 2400 then table.remove(foes, i) end
+    end
+  end
   -- Taken from the hand he showed no enemy of ours for 74 seconds, and nobody
   -- led the fight (16:07): he is one from then on.
   if egg_stop and orb.free(obs, leading) then
@@ -4343,6 +4456,14 @@ function on_input(text)
     local ok, why = join_raid(string.match(text, "^raid (%a+)$"))
     if not ok then error(why) end
     memory.free = nil
+  elseif data.instances[string.match(text, "^place (%a+)$") or ""] then
+    -- Which raid is ours next, told to each of us while we stand outside: the one we were last
+    -- inside stayed ours, and both halves stood silent at another's door (24 Dec 21:14).
+    local key = string.match(text, "^place (%a+)$")
+    here, memory.instance = data.instances[key], key
+    memory.stop, memory.run, memory.begun, memory.orb, memory.orb_word = 1, { n = memory.run and memory.run.n or 0 }, nil, nil, nil
+    memory.cleared, memory.call, memory.gear_stop, memory.avoiding, memory.way, memory.changed = nil, nil, nil, nil, nil, true
+    wb.log("RAID place: " .. here.name)
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
     memory.on_hold, memory.called, memory.unbuffed = true, nil, nil
     memory.held_stop = memory.begun and memory.run.at and not memory.run.over and memory.stop or nil
