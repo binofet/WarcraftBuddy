@@ -526,7 +526,9 @@ local function take_order(s, peer, entry, count, most, guid, place)
   for _, g in ipairs(s.goods or {}) do if g.entry == entry then good = g end end
   local n = good and math.min(count, good.stock) or 0
   if not good then return no("none in stock") end
-  if n < good.lot then return no("fewer than a stack") end
+  -- Where a stack can be cut, what is left is sold, however little: 14 of 73 orders in an hour were refused for
+  -- the lot on the board, while stock stood there (24 Dec).
+  if n < (wb.split and 1 or good.lot) then return no("fewer than a stack") end
   if good.price > most then return no("the price has risen") end
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
   good.stock, s.listed = good.stock - n, nil
