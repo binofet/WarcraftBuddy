@@ -201,13 +201,27 @@ function M.crystals(obs, boss, stop, how)
   if weak > 0 and memory.was_weak ~= true then how.say(string.format("weak for %.0f s", weak)) end
   memory.was_weak = weak > 0
   if runner(stop, how) == how.me then
-    if not c then      -- none in sight: to the first place, or on round the known ones
-      local i = memory.look or 1
-      if flat(obs, M.AT[i]) < 8 then i = i % #M.AT + 1 memory.look = i end
+    if not c then      -- none in sight: round the known places, the nearest not yet looked at first
+      -- In the order of the list the next lay anywhere: one crystal was used, the runner walked
+      -- seventeen seconds and found no second before his weakness ended, and sixteen died in
+      -- forty seconds (25 Dec 08:22).
+      local seen = memory.looked
+      if type(seen) ~= "table" then seen = {} memory.looked = seen end
+      local i, best
+      for k, p in ipairs(M.AT) do
+        if flat(obs, p) < 8 then seen[k] = true end
+        if not seen[k] and (not best or flat(obs, p) < best) then i, best = k, flat(obs, p) end
+      end
+      if not i then memory.looked = {} i = 1 end
+      if memory.look ~= i then memory.look = i how.say(string.format("no crystal in sight: to the place at %.0f %.0f, %.0f yards", M.AT[i].x, M.AT[i].y, flat(obs, M.AT[i]))) end
       how.go(M.AT[i])
       return true
     end
-    memory.look = nil
+    if memory.look or memory.seen_crystal ~= c.guid then
+      memory.seen_crystal = c.guid
+      how.say(string.format("crystal at %.0f %.0f: %.0f yards from me, %.0f from him", c.x, c.y, c.distance or 0, flat(c, boss)))
+    end
+    memory.look, memory.looked = nil, nil
     if c.distance > 4 then how.go({ x = c.x, y = c.y, z = c.z }) return true end
     if obs.moving then how.stand() return true end
     local gap = flat(c, boss)
@@ -221,6 +235,15 @@ function M.crystals(obs, boss, stop, how)
   -- His tank leads him from one to the next: there and three yards past it.
   if boss.target == obs.guid and how.role == "tank" then
     local to = c or not memory.led_to and M.AT[1]
+    -- With none in his tank's own sight, to the runner, who stands at the next or is on his way
+    -- to it: the tank held him where the first had been and no second was ever reached.
+    if not c and memory.led_to and rawget(wb, "roster") then
+      local name = runner(stop, how)
+      local r = wb.roster()
+      for _, m in ipairs(r and r.members or {}) do
+        if name and string.lower(m.name or "") == name and not m.dead and m.x and flat(m, boss) < 200 and flat(m, boss) > M.NEAR then to = m end
+      end
+    end
     if to then
       memory.led_to = true
       local spot = beyond(boss, { x = to.x, y = to.y, z = to.z }, 3)
