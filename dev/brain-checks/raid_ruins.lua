@@ -9,7 +9,8 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local none, auras, pressed, used, spells = function() end, {}, nil, nil, {}
 wb = setmetatable({ auras = function(g) return auras[g] or {} end, use_object = function(g) used = g return true end, spawns = function() return {} end },
   { __index = function() return none end })
-inc["dungeon/camp"] = { known = function(n) return spells[n] end, press = function(_, n, g) pressed = n .. " " .. g return true end }
+inc["dungeon/camp"] = { known = function(n) return spells[n] end, press = function(_, n, g) pressed = n .. " " .. (g or "") return true end,
+                         aura = function(g, n) for _, a in ipairs(auras[g] or {}) do if a.name == n then return a end end end }
 local mates = {}
 inc["raid/allies"] = { list = function() return mates end, find = function(_, g) for _, m in ipairs(mates) do if m.guid == g then return m end end end }
 local ruins = include("raid/ruins")
@@ -97,6 +98,32 @@ ruins.run(look(5, 20, { class = 8, objects = { crystal("a", 90, 70) } }), {}, hi
 expect(not went, "a mage in reach does not walk with him", went and went.x)
 ruins.run(look(6, 60, { class = 8, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = 57 }), stop, m)
 expect(went and went.x > 3 and went.x < 40, "a mage out of reach goes on along his way", went and went.x)
+-- The runner: as he comes, so as to be away before he is there; and hurt with him there, at once.
+do
+  local keep = auras.boss
+  local function at(tick, x, left, health)
+    used = nil
+    auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = left } }
+    ruins.run(look(tick, 39, { health = health or 1000, max_health = 1000, objects = { crystal("a", 40, 1) } }), {}, him(x, { target = "other", distance = 39 - x }), stop, how("damage"))
+    return used
+  end
+  memory = {}
+  at(400, 0, 9)
+  expect(not at(404, -1, 7), "not while he stands forty yards off")
+  memory = {}
+  at(410, -5, 9)
+  expect(at(420, 10, 7) == "a", "used thirty yards ahead of him as he comes fast")
+  memory = {}
+  at(430, -5, 20)
+  expect(not at(440, 10, 18), "but not with much of the weakness left")
+  memory = {}
+  expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
+  expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
+  memory, pressed, spells["Aspect of the Cheetah"] = {}, nil, 5118
+  ruins.run(look(460, 0, { objects = { crystal("a", 60, 60) } }), {}, him(-30, { target = "other" }), stop, how("damage"))
+  expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
+  spells["Aspect of the Cheetah"], auras.boss, pressed = nil, keep, nil
+end
 -- In long strides: once gone, on until he is near, so that a whole heal fits before the next walk.
 do
   memory = {}

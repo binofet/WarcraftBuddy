@@ -283,6 +283,8 @@ function M.crystals(obs, boss, stop, how)
       how.say(string.format("crystal at %.0f %.0f: %.0f yards from me, %.0f from him", c.x, c.y, c.distance or 0, flat(c, boss)))
     end
     memory.look, memory.looked = nil, nil
+    -- Hunters run first, by the Cheetah while there is a way to go; a rogue is worth more at his back.
+    if c.distance > 20 and camp.known("Aspect of the Cheetah") and not camp.aura(obs.guid, "Aspect of the Cheetah") and camp.press(obs, "Aspect of the Cheetah") then return true end
     if c.distance > 4 then how.go({ x = c.x, y = c.y, z = c.z }) return true end
     if obs.moving then how.stand() return true end
     local gap = flat(c, boss)
@@ -295,9 +297,19 @@ function M.crystals(obs, boss, stop, how)
     memory.gap_was = gap
     -- (Asked "coming nearer and in a fight" it never spoke, 11:42; awake is: he looks at one of ours.)
     local early = weak == 0 and boss.target and string.find(boss.target, "[1-9a-f]") and boss.health and boss.max_health and boss.health >= boss.max_health * 0.995 and gap < 45
-    if (gap < M.NEAR or early) and weak < 8 and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
+    -- Later ones as he comes too: when at his pace of the last two seconds he is beside it in the
+    -- five it takes to work, so that the runner is away before he is there.
+    local w = memory.pace
+    if type(w) ~= "table" or w.guid ~= c.guid or obs.tick < w.at or obs.tick - w.at > 16 then w = { guid = c.guid, at = obs.tick, gap = gap } memory.pace = w end
+    local ran = obs.tick - w.at
+    local due = ran >= 8 and w.gap - gap > 2 and gap - (w.gap - gap) / ran * 20 < M.NEAR
+    -- And hurt with him beside it, at once: one stood at the third with him on it and twelve
+    -- seconds of weakness left, waiting for eight, and was dead a second too soon (25 Dec 13:26:11).
+    local hurt = gap < M.NEAR and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
+    if hurt and weak >= 8 or (gap < M.NEAR or early or due) and weak < 8 then early = true else early = false end
+    if early and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
       memory.used_at = obs.tick
-      how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.NEAR and " and coming" or ""))
+      how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.NEAR and " and coming" or hurt and ", and I am hurt" or ""))
       wb.use_object(c.guid)
     end
     return true
