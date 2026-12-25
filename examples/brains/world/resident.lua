@@ -817,6 +817,9 @@ function decide(obs)
     memory.flying_fault = tostring(up)
     wb.log("resident: travel.flying: " .. tostring(up))
   end
+  -- Nor is a call answered from the air: Gilsyn took one over Arathi, set down at Refuge
+  -- Pointe and flew straight back for it, 860 copper and too late (25 Dec 04:51).
+  rally.aloft = asked and up and true or false
   if asked and up then return end
   local took = steps(obs)
   local r = memory.rally

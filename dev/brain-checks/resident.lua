@@ -624,9 +624,11 @@ do
   decide(at(9310, INN.x, INN.y))
   decide(fight(9311))
   expect(reached == 0, "in the air: nothing else is begun, in a fight or out", reached)
+  expect((inc.rally or include("rally")).aloft == true, "in the air: rally is told, so no call is answered")
   tr.flying = function() return false end
   decide(fight(9312))
   local on_ground = reached
+  expect((inc.rally or include("rally")).aloft == false, "on the ground: rally is told so again")
   tr.flying = function() error("no air") end
   local real_log, faults = wb.log, 0
   rawset(wb, "log", function(t) if string.find(t, "resident: travel.flying: ", 1, true) then faults = faults + 1 end end)
