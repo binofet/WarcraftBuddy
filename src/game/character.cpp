@@ -459,7 +459,17 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       } else if (Reader(body).packed_guid() == self_.guid) {
         // The server is moving us (a fear, a charge): go where it puts us.
         if (mover_.placed()) trail(mover_.position(), "carried by the server");
-        if (const Entity* me = world_.find(self_.guid)) mover_.carry(*me);
+        if (const Entity* me = world_.find(self_.guid)) {
+          // A long carry is a flight: said, so that one that goes wrong can be read afterwards.
+          if (me->spline.duration_ms >= 8000 || (me->spline.path.empty() && book_view_.flying && book_view_.flying()))
+            WB_INFO(name(), "carried by the server: %zu points over %.1f s, flags 0x%x, from %.0f %.0f %.0f to %.0f %.0f %.0f%s",
+                    me->spline.path.size(), me->spline.duration_ms / 1000.0, me->spline.flags, me->position.x, me->position.y,
+                    me->position.z, me->spline.path.empty() ? me->position.x : me->spline.path.back().x,
+                    me->spline.path.empty() ? me->position.y : me->spline.path.back().y,
+                    me->spline.path.empty() ? me->position.z : me->spline.path.back().z,
+                    me->spline.path.empty() ? " (a stop, while the flight flag is set)" : "");
+          mover_.carry(*me);
+        }
       }
       return;
     case op::SMSG_PET_SPELLS: return on_pet_spells(body);

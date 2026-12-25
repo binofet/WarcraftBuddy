@@ -2,6 +2,7 @@
 """Checks of tools/wb_banter.py with a made-up party, log and model: events from log lines only, silence in a
 fight and behind the switch, the rate cap, no line twice, nothing sent but party chat and emotes.
 Run: python3 -B dev/test_banter.py"""
+import contextlib, io, re
 import json, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
@@ -79,6 +80,7 @@ e = B.parse('01:02:03.004 INF Roga: lua: DG 55.0 died', M)
 expect(e and e['kind'] == 'died' and e['who'] == 'Roga', 'a death is an event, by whom', e)
 expect(B.parse('01:02:03.004 INF Tanka: lua: DG 55.0 tank story (roga died): rage 0', M) is None, 'a tank story is no second death')
 expect(B.parse('01:02:03.004 INF Other: lua: DG 55.0 died', M) is None, 'another party\'s line is nothing')
+expect(B.parse('01:02:03.004 INF Tanka: lua: DG 55.0 big pull: 1 (pack 1, 0 near it), plan=far', M) is None and B.parse('01:02:03.004 INF Tanka: lua: DG 55.0 big pull: 4 (pack 3, 1 near it), plan=far', M), 'a pull of one or two is not a big one, whatever the log calls it')
 expect(B.parse('01:02:03.004 INF Maga: level 20 -> 21', M)['level'] == 21, 'a level')
 expect(B.parse('01:02:03.004 INF Heala: lua: roll: need on Staff of Tests', M)['item'] == 'Staff of Tests', 'a need roll')
 expect(B.parse('01:02:03.004 INF Heala: lua: roll: greed on Moss Agate', M) is None, 'a greed roll is nothing')
@@ -202,7 +204,19 @@ p.tick(1010)
 q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
 expect(q.led['chars']['Roga'].get('deaths') == 1 and q.led['bosses'] == ['Hamhock'] and len(q.led['said']) == 3, 'the ledger survives a restart', q.led)
 q.ctl = p.ctl
-expect('has died 1 time' in q.persona('Roga') and 'Hamhock' in q.persona('Roga') and 'rogue' in q.persona('Roga'), 'the persona tells class and what was lived', q.persona('Roga'))
+expect('has died 1 time' in q.persona('Roga') and 'rogue' in q.persona('Roga'), 'the persona tells class and what was lived', q.persona('Roga'))
+expect(re.search(r'In all the runs this party has made together, not in this run, Roga has died 1 time', q.persona('Roga')) and 'only as the past' in q.persona('Roga'), 'totals over all runs are worded as the party\'s history, never as this run\'s', q.persona('Roga'))
+expect('In all the runs' not in q.persona('Maga'), 'one with no history is told none', q.persona('Maga'))
+expect('Hamhock' in p.persona('Roga') and 'Hamhock' not in q.persona('Roga'), 'a boss is told while the tool has watched its run, and not after a restart, when the run it fell in is unknown', (p.persona('Roga'), q.persona('Roga')))
+write(p, 'Tanka: lua: DG 62.0 run 1 end wc seconds=600 pulls=9 kills=9 bosses=1 gap=1 deaths=1 wipes=0')
+p.tick(1100)
+expect('Hamhock' not in p.persona('Roga') and p.led['bosses'] == ['Hamhock'], 'an earlier run\'s boss is not told in the next run', p.persona('Roga'))
+p = party(answers=['Hamhock is down and my mana is gone.', 'SILENT']); p.tick(1000); p.mana = 100
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+    p.tick(1010)
+expect('(given:' in out.getvalue() and 'mana nearly empty)' in out.getvalue(), 'a said line about mana is logged with the mana it was given', out.getvalue())
 open(p.book, 'w').write('[1, 2]')
 q = B.Party(p.cfg, 'p', {'log': p.logf, 'members': NAMES})
 expect(q.led['said'] == [] and q.led['chars'] == {}, 'a ledger of another shape starts a new one')
@@ -274,7 +288,11 @@ expect(len(said(p)) == 1 and 'leave that subject alone' in p.asked[2][3][1]['con
 write(p, 'Tanka: lua: DG 60.0 the healer is dry, and nothing is kept for it')
 p.prev = {'mana'}
 p.tick(1200)
-expect(len(p.asked) == 3, 'a small event on the subject just talked about is let go', len(p.asked))
+expect(len(p.asked) == 4 and 'Targorr' in p.asked[3][3][1]['content'] and 'healer is dry' not in p.asked[3][3][1]['content'],
+       'a small event on the subject just talked about is let go', len(p.asked))
+expect(p.asked[3][0] != p.asked[2][0], 'a boss whose first line was dropped is tried once more, by another', [a[0] for a in p.asked])
+p.tick(1300); p.tick(1400)
+expect(len(p.asked) == 4, 'and only once more', len(p.asked))
 
 # 14. An event keeps its own fight; an exchange with nothing said changes no subject.
 p = party(); p.tick(1000)
@@ -296,11 +314,19 @@ expect(B.invented('Watching all five health bars here', F, [], False) is None, '
 expect(B.invented('Not bad for a Tuesday', F, [], False, NAMES) is None, 'a weekday is no made-up name')
 
 # 15. Each caster's own mana is a fact for its own line; after a death the first line is about the death.
-p = party(); p.tick(1000); p.mana = 900
+p = party(); p.tick(1000); p.mana = 100
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 by = {a[0]: a[3][1]['content'] for a in p.asked}
-expect('Your own mana right now: plenty.' in by['Heala'] and 'mana' not in by['Tanka'], 'a caster is told its own mana; a warrior has none', by)
+expect('Your own mana right now: nearly empty.' in by['Maga'] and 'Your own mana' not in by['Tanka'], 'a caster low on mana is told its own; a warrior has none', by)
+p = party(); p.tick(1000); p.mana = 900
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(not any('mana' in a[3][1]['content'] for a in p.asked), 'mana that is not low is told to nobody', [a[0] for a in p.asked])
+expect(B.invented('Tanka rolling need five times on the same legguards', F, [], True, NAMES), 'a count of times is not the party\'s five')
+expect(B.invented('Heala rolling need on a fifth robe', F, [], True, NAMES), 'nor is an ordinal')
+expect(B.invented('Five rolls and Tanka wins all five', F, [], True, NAMES), 'five of anything but the party is a count like any other')
+expect(B.invented('The five of us did fine', F, [], False, NAMES) is None, 'the five of us is the party')
 p = party(answers=['I will conjure water for everyone.', 'Roga went too fast, that one.', 'I noticed.']); p.tick(1000)
 write(p, 'Roga: lua: DG 61.0 died')
 p.tick(1010)

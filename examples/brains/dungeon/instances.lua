@@ -28,6 +28,15 @@ M.instances.wc = {
   name = "Wailing Caverns", map = 43,
   outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
   exit = { x = -172.2, y = 139.0, z = -72 },
+  -- From the upper level (Serpentis, Verdan: above z -60) there is no way on
+  -- foot to the exit, and no clear drop was found (2026-12-25: twelve
+  -- landings tried against the instance's model). Thrall's ruling: out by
+  -- the hearthstone, then the walk back in. Below that height, the exit.
+  -- The inn each side binds at before a run, so that the stone lands the
+  -- five together and near (2026-12-25: a five hearthed out to the Sepulcher,
+  -- Ratchet and Tarren Mill). The Crossroads' innkeeper (3934) for the Horde,
+  -- 540 yards from the door; Ratchet's (6791) for the Alliance, 1,480.
+  hearth_out = { above = -60, inn = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050.0, y = -3664.8, z = 24.0 } } },
   stops = {
     { boss = 3671, name = "Lady Anacondra", x = 15.3, y = 297.2, z = -87.7 },
     { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7 },
@@ -136,6 +145,28 @@ M.instances.smlib = {
   stops = {
     { boss = 3974, name = "Houndmaster Loksey", x = 119.9, y = -260.9, z = 18.6 },
     { boss = 6487, name = "Arcanist Doan", x = 148.3, y = -428.7, z = 18.5 },
+    -- Doan's Strongbox (object 103821) appears in his room when he falls and
+    -- holds the Scarlet Key (item 7146), which the door to the Armory and
+    -- the Cathedral wants. The first clean run walked out past it
+    -- (2026-12-25 03:26: nobody carried the key). Taken by the leader; with
+    -- the key already in the bags the stop is done at once.
+    { name = "the Scarlet Key", take = 7146, from = 103821, x = 148.3, y = -428.7, z = 18.5 },
+  },
+}
+
+-- The Armory: in by area trigger 612 (2878.0 -839.3, six yards) to 1610.8
+-- -323.4 18.7; out by trigger 606 at 1608.7 -309.0 20.8. Its door in the
+-- Monastery's hall is locked and wants the Scarlet Key (the Library's last
+-- stop) or a rogue's 175: without either the party says so and does not go
+-- in. Herod stands at the end; the map has a whole way to him, 534 yards.
+-- Not yet run by one of ours.
+M.instances.smarm = {
+  levels = { 32, 42 },
+  name = "Scarlet Monastery: Armory", map = 189,
+  outside = { map = 0, door = { x = 2878.0, y = -839.3, z = 160.3 }, meet = { x = 2885.0, y = -822.0, z = 160.3 } },
+  exit = { x = 1608.7, y = -309.0, z = 20.8 },
+  stops = {
+    { boss = 3975, name = "Herod", x = 1965.1, y = -431.6, z = 6.3 },
   },
 }
 

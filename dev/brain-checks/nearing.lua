@@ -255,6 +255,57 @@ local gave = false
 for _, l in ipairs(said) do if string.find(l, "at any of its places, going on", 1, true) then gave = true end end
 expect(memory.seek and #memory.seek.points >= 10 and not gave and memory.stop == 1, "four places in one spot: rings sought, not given up in ten seconds",
        tostring(memory.seek and #memory.seek.points) .. " | " .. table.concat(said, " | "))
+-- 3d3. The stop's boss in sight but no enemy (Kresh, faction 7, 2026-12-25:
+--      "no Kresh at any of its places" four runs, the turtle forty yards
+--      off): found, and struck by the leader at four yards. One of a
+--      friendly faction, or one nothing can hit, is neither.
+local function neutral_boss(friendly, flags, distance)
+  local struck = {}
+  base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -252, y = 2123, z = 81 } } or {} end,
+                   friendly = function() return friendly end, attack = function(g) struck[#struck + 1] = g end })
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+  memory.stop, memory.phase, memory.await = 1, "walk", 80
+  memory.on_map, memory.arrived = 33, 0
+  for tick = 1, 40 do
+    local o = obs_of(43000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+    end
+    o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = flags, dead = false,
+                              is_player = false, health = 1400, max_health = 1400, level = 20, distance = distance, x = -252 + distance, y = 2123, z = 81 }
+    decide(o)
+  end
+  local found = false
+  for _, l in ipairs(said) do if string.find(l, "found Rethilgore", 1, true) then found = true end end
+  return found, #struck
+end
+local found, hits = neutral_boss(false, 0, 4)
+expect(found and hits >= 1 and hits <= 6, "a boss that is no enemy, four yards off: found and struck, a press every two seconds", tostring(found) .. " " .. hits)
+found, hits = neutral_boss(false, 0, 30)
+expect(found and hits == 0, "thirty yards off: found, walked to, not struck yet", tostring(found) .. " " .. hits)
+-- Dead, it is counted like any boss: "boss down", and the stop is done.
+do
+  base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -252, y = 2123, z = 81 } } or {} end, friendly = function() return false end })
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+  memory.stop, memory.phase, memory.await = 1, "walk", 80
+  memory.on_map, memory.arrived = 33, 0
+  for tick = 1, 20 do
+    local o = obs_of(44000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+    o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = 0, dead = true,
+                              is_player = false, health = 0, max_health = 1400, level = 20, distance = 4, x = -248, y = 2123, z = 81 }
+    decide(o)
+  end
+  local down = false
+  for _, l in ipairs(said) do if string.find(l, "boss down Rethilgore", 1, true) then down = true end end
+  expect(down and memory.run.down[3914] == true, "a boss that was no enemy, dead: counted, boss down", table.concat(said, " | "))
+end
+found, hits = neutral_boss(true, 0, 4)
+expect(not found and hits == 0, "one of a friendly faction: not found, not struck", tostring(found) .. " " .. hits)
+found, hits = neutral_boss(false, 0x2, 4)
+expect(not found and hits == 0, "one that cannot be attacked: not found, not struck", tostring(found) .. " " .. hits)
 
 -- 3e. Input "trace": each order said with its caller, for a minute only.
 OLD = nil

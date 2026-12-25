@@ -1509,6 +1509,83 @@ local function wild_beast()
   return best
 end
 
+-- No beast in sight (a hunter at a dungeon's door, 25 Dec: Ragsyn, level 30,
+-- went into the Scarlet Monastery bare; Thrall: "widen the search for a
+-- petless hunter to what he can walk to and back in three minutes"). Where
+-- beasts a hunter may tame stand, from the reference spawn data
+-- (wb.tameable(yards, max): { entry, x, y, z, distance, level, min_level },
+-- nearest first), the nearest place within TAME_WALK yards on foot: of our
+-- level or up to five below first, any lower one else. A place the way to
+-- which is not whole or too long, or that we stand on and see no beast at, is
+-- set aside (memory.tame_far, by place). "wait" while the way is planned.
+local TAME_WALK = 250
+local function place_key(at) return math.floor(at.x / 10) .. ":" .. math.floor(at.y / 10) end
+-- The nearest place in `list` of beasts a hunter of `level` may tame, none of
+-- them set aside: of that level or up to five below first, a lower one else,
+-- never a higher one.
+local function beast_place(list, level, yards, aside)
+  local near
+  for pass = 1, 2 do
+    for _, at in ipairs(list) do
+      if type(at) == "table" and type(at.x) == "number" and type(at.y) == "number" and type(at.distance) == "number" and
+         type(at.level) == "number" and (at.min_level or at.level) <= level and (pass == 2 or at.level >= level - 5) and
+         at.distance <= yards and not (aside and aside[place_key(at)]) and (not near or at.distance < near.distance) then near = at end
+    end
+    if near then break end
+  end
+  return near
+end
+
+-- For a policy that plans on a hunter's behalf (a party's leader on its shop
+-- round, Thrall 25 Dec): the places on our map, within `yards` in a straight
+-- line, of beasts a hunter of `level` (ours when not given) may tame: three at
+-- most, each { x, y, z, level, distance }, those within five levels below
+-- first and the nearest first among them, no two within 60 yards of each
+-- other (one herd is one place). No way is planned here: the caller takes the
+-- first it has a whole way to. Nothing when there is none, or the client
+-- cannot say.
+function M.beasts_near(o, yards, level)
+  if type(o) ~= "table" or type(yards) ~= "number" then return nil end
+  local list = rawget(wb, "tameable") and wb.tameable(yards, 64)   -- the most the client gives: the nearest may all be of the wrong level
+  if type(list) ~= "table" then return nil end
+  level = type(level) == "number" and level or o.level
+  local out, taken = {}, {}
+  while #out < 3 do
+    local at = beast_place(list, level, yards, taken)
+    if not at then break end
+    out[#out + 1] = { x = at.x, y = at.y, z = at.z, level = at.level, distance = at.distance }
+    -- That place and the rest of its herd are taken.
+    for _, other in ipairs(list) do
+      if type(other) == "table" and type(other.x) == "number" and type(other.y) == "number" and
+         (other.x - at.x) ^ 2 + (other.y - at.y) ^ 2 < 3600 then taken[place_key(other)] = true end
+    end
+  end
+  return #out > 0 and out or nil
+end
+
+local function beast_ground()
+  local list = rawget(wb, "tameable") and wb.tameable(TAME_WALK, 16)
+  if type(list) ~= "table" then return nil end
+  local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
+  local near = beast_place(list, obs.level, TAME_WALK, aside)
+  if not near then return nil end
+  local function set_aside()
+    local n = 0
+    for _ in pairs(aside) do n = n + 1 end
+    if n >= 24 then aside = {} end
+    aside[place_key(near)] = true
+    memory.tame_far = aside
+  end
+  -- There already, and nothing to tame in sight: the place is empty today.
+  if near.distance < 20 then set_aside() return nil end
+  if rawget(wb, "path") then
+    local way, why = wb.path(near.x, near.y, near.z)
+    if way == nil and why == "planning" then return "wait" end
+    if type(way) ~= "table" or way.partial or (type(way.length) == "number" and way.length > TAME_WALK) then set_aside() return nil end
+  end
+  return near
+end
+
 -- Feed Pet, out of a fight with the pet out and alive. Its happiness comes as
 -- wb.pet()'s second value (1 unhappy, 2 content, 3 happy): fed while below
 -- happy, half a minute apart (it eats for ten seconds), the hunter's own best
@@ -1638,7 +1715,7 @@ local function pet_up()
   end
   if obs.class ~= 3 or not c.known("Call Pet") then return false end
   if pet then
-    memory.petless, memory.pet_fails, memory.no_call, memory.no_pet, memory.no_pet84 = nil, 0, nil, nil, nil
+    memory.petless, memory.pet_fails, memory.no_call, memory.no_pet, memory.no_pet84 = nil, 0, nil, nil, nil   -- no_pet84: a count kept until 25 Dec, cleared
     -- A pet newly out (a tame, a call): on defensive, as in a fight.
     if memory.pet_mode ~= pet and rawget(wb, "pet_mode") then
       wb.pet_mode("defensive")
@@ -1668,11 +1745,14 @@ local function pet_up()
     -- The server says there is no pet at all (84, SPELL_FAILED_NO_PET):
     -- calling and reviving are over until a tame takes; straight to taming,
     -- no rest (Thrall, 2026-12-24 11:58: Ragsyn pressed six refused calls
-    -- and rested ten minutes 106 times in a day).
-    if last.reason == 84 and f.name ~= "Tame Beast" then memory.no_pet84 = (memory.no_pet84 or 0) + 1 end
-    if (memory.no_pet84 or 0) >= 6 and not memory.no_pet then
-      memory.no_pet, memory.no_call, memory.pet_fails = true, true, 0
-      wb.log("pet: six refusals for no pet (reason 84): there is none; taming one, no more calling")
+    -- and rested ten minutes 106 times in a day). The first such refusal is
+    -- enough: the server has said it. Six were waited for until 25 Dec, and
+    -- after each restart (memory is new) the six in a row rested the errand
+    -- ten minutes first, through the leader's wait at the door (Thrall: "he
+    -- keeps pressing Call Pet or Revive Pet with no pet to call").
+    if last.reason == 84 and f.name ~= "Tame Beast" and not memory.no_pet then
+      memory.no_pet, memory.no_call, memory.pet_fails, memory.pet_rest = true, true, 0, nil
+      wb.log("pet: " .. f.name .. " refused for no pet (reason 84): there is none; taming one, no more calling")
     elseif memory.pet_fails >= 6 and not memory.no_pet then
       memory.pet_rest, memory.pet_fails = obs.tick, 0
       wb.log("pet: six refusals in a row (last reason " .. tostring(last.reason) .. "), resting the errand ten minutes")
@@ -1696,7 +1776,17 @@ local function pet_up()
   if not beast then
     -- Nothing tameable in sight (a hunter waiting in a town): walk to where the
     -- nearest starting-zone beasts stand, from the reference spawn data.
-    if obs.moving or not wb.spawns or lately("beast_walk", 80) then return obs.moving end
+    if obs.moving or lately("beast_walk", 80) then return obs.moving end
+    -- Beasts of about our level a short walk away, before the starting zones'.
+    local ground = beast_ground()
+    if ground == "wait" then return true end
+    if ground then
+      memory.beast_walk = obs.tick
+      wb.log(string.format("pet: no beast in sight; walking %.0f yards to where level %d ones stand", ground.distance, ground.level))
+      wb.move_to(ground.x, ground.y, ground.z)
+      return true
+    end
+    if not wb.spawns then return false end
     local near
     for i = 1, #BEASTS do
       local at = wb.spawns(BEASTS[i], 1)

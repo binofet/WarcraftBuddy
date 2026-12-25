@@ -92,9 +92,16 @@ function M.beware(obs, foes)
   for _, f in ipairs(closed(obs)) do add(f.x, f.y, KEEP_OFF) end
   s.foes = foes
   for _, c in ipairs(foes or {}) do add(c[1], c[2], c[3]) end
-  -- Ground of creatures well above us that a route crossed (M.to, judged).
+  -- Ground of creatures well above us that a route crossed (M.to, judged):
+  -- only what the way to the present goal crossed. Every circle ever found
+  -- was handed in until we outlevelled it, and round Hillsbrad sixteen of
+  -- them closed the lowland road: Duntok (30) was sent from Tarren Mill
+  -- over the Alterac foothills (61) to a road point the planner reaches
+  -- low, and refused it, with most of an hour's 36 refusals (hw, 25 Dec).
+  -- Another goal's way is judged afresh either way (hottest).
   for _, h in ipairs(s.hot or {}) do
-    if h.map == obs.map and h.level > obs.level + above(obs.level) then add(h.x, h.y, HOT_RADIUS) end
+    if h.map == obs.map and h.level > obs.level + above(obs.level) and h.gx and s.x and
+       flat(h.gx, h.gy, s.x, s.y) < 40 then add(h.x, h.y, HOT_RADIUS) end
   end
   -- Where we died once at this level: worth a bend already, though never refused.
   local falls = memory.quest and memory.quest.falls or {}
@@ -427,10 +434,13 @@ local function judge(obs, s, place, z)
   end
   s.hot = s.hot or {}
   for i = #s.hot, 1, -1 do
-    if s.hot[i].map ~= obs.map or s.hot[i].level <= obs.level + above(obs.level) then table.remove(s.hot, i) end
+    local h = s.hot[i]
+    -- Those from before the goal was kept with them go: they are told to nobody.
+    -- Another goal's stay, for when it is asked again (goals asked in turn).
+    if h.map ~= obs.map or h.level <= obs.level + above(obs.level) or not h.gx then table.remove(s.hot, i) end
   end
   if #s.hot >= 16 then table.remove(s.hot, 1) end
-  s.hot[#s.hot + 1] = { map = obs.map, x = x, y = y, level = high }
+  s.hot[#s.hot + 1] = { map = obs.map, x = x, y = y, level = high, gx = place.x, gy = place.y }
   wb.log(string.format("the way to %.0f %.0f crosses ground of level %d at %.0f %.0f: round it", place.x, place.y, high, x, y))
   s.told = nil
   M.beware(obs, s.foes)

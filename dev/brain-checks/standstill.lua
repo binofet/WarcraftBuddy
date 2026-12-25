@@ -108,6 +108,17 @@ for t = 12001, 12001 + 4 * 100 do memory.now = t / 4 memory.place_asked = 12001 
 expect(not has("standing still"), "a placement asked for: a wait, not a standstill", table.concat(said, " | "))
 memory.place_asked = "x"
 expect(pcall(tick, 12500), "place_asked of another shape: no error")
+-- Placed since the ask (we stand 200 yards or more from where we stood on
+-- the first look after it): that wait is over (dg4h 2026-12-25 02:52:23,
+-- placed at the Caverns: "waiting 4 minutes … placing: asked to be placed").
+memory.place_asked, memory.place_at = 12600 / 4, { asked = 12600 / 4, map = 0, x = 9000, y = 9000 }
+memory.now = 12601 / 4
+tick(12601)
+expect(memory.place_asked == nil and memory.place_at == nil, "placed since the ask: the wait for a placement is over", tostring(memory.place_asked))
+memory.place_asked, memory.place_at = 12700 / 4, "x"
+memory.now = 12701 / 4
+expect(pcall(tick, 12701) and memory.place_asked == 12700 / 4 and type(memory.place_at) == "table", "place_at of another shape: taken afresh, the ask kept")
+memory.place_asked, memory.place_at = nil, nil
 -- A dead member on another map, at an instance whose door cannot be walked
 -- to: asked to be placed at two minutes (dga Gnomeregan 2026-12-24
 -- 18:26-18:30: Degzan's ghost on the hill, the four waiting inside).
