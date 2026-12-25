@@ -7626,6 +7626,7 @@ function on_message(peer, text)
   peer = string.lower(peer)
   if supply and supply.heard and supply.heard(peer, text) then return end   -- words about an order ("supply:")
   if camp.heard(peer, text) then return end
+  if include("summon").heard(peer, text, party) then return end   -- words about a summons
   if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
     local l = memory.door and memory.door.lock
     if l then l.reply = text end
@@ -7850,6 +7851,13 @@ function decide(obs)
   pcall(function() include("emotes").tick(obs) end)
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  -- A summons for one of ours far off (summon.lua): the portal opened,
+  -- clicked, or taken; nothing of it in a fight.
+  if party and here and not memory.resting_order and include("summon").step(obs, party, me, say) then
+    memory.waited = obs.tick
+    hello(obs)
+    return
+  end
   -- Risen alone at a spirit healer, the leader more than 300 yards off or
   -- out of sight and we not at home: home by the stone, and from there by
   -- the road, not on foot from the graveyard with the sickness on us (the
@@ -7886,6 +7894,7 @@ function decide(obs)
         say(obs, "at home with the sickness, ours far off: staying in the town until it is off us, ten minutes at most")
       end
       if obs.tick - sh.since < 2400 then
+        include("summon").ask(obs, party, me, say)   -- meanwhile: ours may fetch us
         memory.waited = obs.tick
         hello(obs)   -- the party still hears us
         if obs.moving then wb.stop() end
@@ -7894,6 +7903,14 @@ function decide(obs)
     end
     if not at_home and lead_far and memory.stone == nil and
        (type(memory.rose_alone) ~= "number" or obs.tick < memory.rose_alone or obs.tick - memory.rose_alone > 7200) then
+      -- First a summons, by a warlock of ours: the stone took the Alliance
+      -- 33s' mage 10,800 yards from its four (2026-12-25 12:55:20).
+      if include("summon").ask(obs, party, me, say) then
+        memory.waited = obs.tick
+        hello(obs)
+        if obs.moving then wb.stop() end
+        return
+      end
       memory.rose_alone = obs.tick
       memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
       say(obs, string.format("risen alone with the sickness, %s: home by the hearthstone, then to ours by the road",
