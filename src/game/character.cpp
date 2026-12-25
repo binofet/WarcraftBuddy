@@ -2126,7 +2126,10 @@ void Character::check_area_triggers() {
     int big = (test.box_x > 20) + (test.box_y > 20) + (test.box_z > 20);
     if (test.radius <= 0 && big >= 2) {
       for (float* side : {&test.box_x, &test.box_y}) *side -= std::min(4.0f, *side * 0.2f);
-      if (test.box_z > 20) test.box_z -= 4;   // A low box (a doorway) keeps its height: our feet must still be in it.
+      // A low box (a doorway) keeps its height: our feet must still be in it. A tall one gives its
+      // four yards at the top only: the lid is what the mesh puts our feet under; its floor is a real
+      // floor we stand on (Ragefire Chasm's doorway, 21 yd high, has its floor 0.2 yd under ours).
+      if (test.box_z > 20) test.box_z -= 4, test.z -= 2;
     }
     bool in = test.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {
