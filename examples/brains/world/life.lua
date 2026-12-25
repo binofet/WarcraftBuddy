@@ -1458,6 +1458,7 @@ local function live(obs, side)
   end
   local friend = band.assist(obs)
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
+  if band.close(obs, walk) then return "travel" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
   if not obs.in_combat and shun(obs) then return "travel" end
   if escape(obs) then return "rest" end
