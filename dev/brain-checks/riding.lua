@@ -26,11 +26,12 @@ local function world(over)
       { spell = 33388, cost = W.cost, level = 20, state = W.skill >= 75 and "known" or "available" },
       { spell = 33391, cost = 500000, level = 40, state = W.skill >= 150 and "known" or W.skill >= 75 and W.level >= 40 and "available" or "unavailable" } } } end) end,
     trainer_spells = function() return W.tlist end,
-    vendor = function(g) later(3, function() W.vlist = { npc = g, items = { { entry = 15277, price = W.price, name = "Gray Kodo" }, { entry = 15290, price = W.price }, { entry = 46100, price = W.price }, { entry = 18793, price = 100000 } } } end) end,
+    vendor = function(g) later(3, function() W.vlist = { npc = g, items = { { entry = 15277, price = W.price, name = "Gray Kodo" }, { entry = 15290, price = W.price }, { entry = 46100, price = W.price }, { entry = 18793, price = 100000 } } }
+      if W.backwards then local i = W.vlist.items i[1], i[3] = i[3], i[1] end end) end,
     vendor_items = function() return W.vlist end,
     learn = function(id) W.learns = W.learns + 1 W.money = W.money - (id == 33388 and W.cost or 500000)
       later(4, function() W.skill = id == 33388 and 75 or 150 W.book[#W.book + 1] = { id = id } end) end,
-    buy = function(e) W.buys = W.buys + 1 W.money = W.money - (e == 18793 and 100000 or W.price) later(4, function() W.items[#W.items + 1] = { entry = e, guid = "i" .. e } end) end,
+    buy = function(e) W.bought = e W.buys = W.buys + 1 W.money = W.money - (e == 18793 and 100000 or W.price) later(4, function() W.items[#W.items + 1] = { entry = e, guid = "i" .. e } end) end,
     use_item = function(g) W.used = (W.used or 0) + 1 later(5, function() W.items = {} W.book[#W.book + 1] = { id = TEACH[tonumber(g:sub(2))] } end) end,
     item_name = function() return "Gray Kodo" end, mounted = function() return false end }, { __index = function() return function() end end })
   include("travel") include("trades").free = function() return true end
@@ -38,7 +39,7 @@ local function world(over)
 end
 local function obs()
   local there = math.abs(W.y + 400) < 60
-  return { tick = W.t, map = W.map, x = W.x, y = W.y, z = -9, level = W.level, race = W.race, class = W.class, money = W.money, guid = "0x03", free_slots = W.free, health = 100, max_health = 100,
+  return { tick = W.t, map = W.map, x = W.x, y = W.y, z = -9, level = W.level, race = W.race, class = W.class, money = W.money, guid = W.guid or "0x03", free_slots = W.free, health = 100, max_health = 100,
            in_combat = false, moving = false, dead = W.dead, items = W.items, party = {}, auras = {},
            units = there and not W.gone and { { entry = 3690, guid = "T", distance = 3, x = W.x, y = W.y, z = -9 }, { entry = 3685, guid = "V", distance = 4, x = W.x, y = W.y, z = -9 } } or {} }
 end
@@ -66,9 +67,25 @@ expect(W.skill == 150 and W.money == 100000 and has("100% faster"), "at 40 with 
 M = world({ money = 37000 })
 expect(run(M, 500) == 0 and not W.walked, "3 g 70: no trip")
 expect(M.put_by(obs()) == 50000 and has("saving for Apprentice Riding and a mount: 3 g 70 s of 5 g 0 s, 1 g 39 s short"), "5 g put by, and what is short said", said[#said])
-M = world({ level = 40, skill = 75, money = 20000, book = { { id = 33388 }, { id = 580 } } })
-run(M, 300)
-expect(M.put_by(obs()) == 5000, "the second step keeps back a quarter of the purse only", M.put_by(obs()))
+local kept
+local function forty(money) local m = world({ level = 40, skill = 75, money = money, book = { { id = 33388 }, { id = 580 } } })
+  wb.kept = function() return kept end wb.keep = function(k) kept = k end return m end
+M = forty(20000)
+run(M, 10)
+expect(M.put_by(obs()) == 5000, "the second step: a quarter of the purse set aside", M.put_by(obs()))
+W.money = 28000 run(M, 300)
+expect(M.put_by(obs()) == 7000, "8,000 c earned: 2,000 more", M.put_by(obs()))
+W.money = 18000 run(M, 300)
+expect(M.put_by(obs()) == 7000, "10,000 c spent on gear: what is set aside stays", M.put_by(obs()))
+run(M, 2500)
+expect(kept and kept.mount and kept.mount.aside == 7000, "kept for the next run", kept and kept.mount and kept.mount.aside)
+M = forty(30000)
+run(M, 10)
+expect(M.put_by(obs()) == 7000, "after a restart: gone on from there", M.put_by(obs()))
+memory.mount.aside = 599000 W.money = 610000 run(M, 200)
+expect(W.skill == 75 and not W.walked, "61 g in the purse, 59 g 90 set aside: not yet", W.skill)
+W.money = 614000 W.y = -1400 run(M, 1200)
+expect(W.skill == 150 and W.money == 14000, "the count full: the lesson and the mount", W.skill .. " " .. W.money)
 M = world({ level = 19 })
 expect(run(M, 300) == 0 and M.put_by(obs()) == 0, "at 19: nothing")
 M = world({ price = 9000, cost = 36000 })
@@ -87,6 +104,17 @@ expect(has("the trainer is not here"), "no trainer there: given up", said[#said]
 M = world({ stuck = true })
 local h = run(M, 1500)
 expect(has("no way on") and h < 10, "no way there: given up, and other work between", h)
+-- Each their own colour.
+local seen, same = {}, true
+for i = 1, 6 do
+  M = world({ guid = string.format("0x%04x", 320 + i) }) run(M, 900)
+  seen[W.bought or "none"] = (seen[W.bought or "none"] or 0) + 1
+  local first = W.bought
+  M = world({ guid = string.format("0x%04x", 320 + i), backwards = true }) run(M, 900)
+  same = same and first ~= nil and first == W.bought
+end
+expect(seen[15277] == 2 and seen[15290] == 2 and seen[46100] == 2, "six in a row: two of each colour")
+expect(same, "and the same one however the list is ordered")
 M = world({ free = 0 })
 run(M, 900)
 expect(W.learns == 1 and W.buys == 0 and has("no room"), "bags full: the lesson, and the mount later", said[#said])

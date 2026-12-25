@@ -33,9 +33,11 @@ M.PLACES = {
 -- The two steps: from what level, the lesson, the skill it gives, prices.
 M.STEPS = { { level = 20, spell = 33388, skill = 75, lesson = 40000, mount = 10000, speed = 1, name = "Apprentice Riding" },
             { level = 40, spell = 33391, skill = 150, lesson = 500000, mount = 100000, speed = 99, name = "Journeyman Riding" } }
--- The second step is 60 gold: all of it kept back would leave them without new
--- gear for many levels (94 residents of 40 and over hold 1 g in the middle,
--- Tirion, 25 Dec). A quarter of the purse is; they go when the sum is there.
+-- The second step is 60 gold, and nothing waits for it: all of it kept back
+-- would leave them without new gear for many levels (94 residents of 40 and
+-- over hold 1 g in the middle, Tirion, 25 Dec). A quarter of what comes in is
+-- set aside in a count of its own (s.aside), the rest is spent as before, and
+-- they go when the count has reached the sum (Thrall). Kept over a restart.
 M.LATER_SHARE = 0.25
 local RIDING = 762
 local OWN = { [2] = true, [9] = true }      -- paladin, warlock: the summon lesson (errands.lua)
@@ -91,6 +93,28 @@ local function told(s, i, what, price)
   if type(s.price) ~= "table" then s.price = {} end
   if type(s.price[i]) ~= "table" then s.price[i] = {} end
   s.price[i][what] = price
+end
+
+local function keep_aside(obs, s)
+  s.kept_at = obs.tick
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept() or {}
+  k.mount = { aside = s.aside }
+  wb.keep(k)
+end
+-- Set aside for the second step. The first time: what the last run kept, else
+-- a quarter of the purse, or the whole sum when it is all there already.
+local function set_aside(obs, s, w)
+  local need = sum(w)
+  if type(s.aside) ~= "number" then
+    local k = wb.kept and wb.kept()
+    k = type(k) == "table" and type(k.mount) == "table" and k.mount.aside
+    s.aside = obs.money >= need + obs.level * obs.level and need or type(k) == "number" and k or math.floor(obs.money * M.LATER_SHARE)
+  elseif type(s.purse) == "number" and obs.money > s.purse then
+    s.aside = s.aside + (obs.money - s.purse) * M.LATER_SHARE
+  end
+  s.purse, s.aside = obs.money, math.min(s.aside, obs.money, need)
+  if not s.kept_at or obs.tick < s.kept_at or obs.tick - s.kept_at >= ANEW then keep_aside(obs, s) end
 end
 
 -- Kept back from other buying; drink, repairs and class lessons do not ask.
@@ -185,7 +209,10 @@ local function deal(obs, s, t, w, place, go)
     for _, e in ipairs(place[w.i]) do if item.entry == e then open[#open + 1] = item end end
   end
   if #open == 0 then return give_up(obs, s, "the seller has none for us") end
-  -- Each their own colour, the same one every time it is asked.
+  -- Each their own colour (the owner: they should not all match), by our own
+  -- number, so it stays the same however often and in whatever order it is
+  -- offered, and those made one after another differ.
+  table.sort(open, function(a, b) return a.entry < b.entry end)
   local pick = open[(tonumber(string.sub(tostring(obs.guid or "0"), -4), 16) or 0) % #open + 1]
   told(s, w.i, "mount", pick.price)
   if pick.price > obs.money then return give_up(obs, s, "short: the mount is " .. coins(pick.price)) end
@@ -206,6 +233,11 @@ function M.step(obs, go)
   end
   local t = s.trip
   if t then t.dead = nil end
+  -- What came in since the last tick, a quarter of it (second step only).
+  if s.hold and s.on == 2 and type(s.purse) == "number" and type(s.aside) == "number" and obs.money ~= s.purse then
+    if obs.money > s.purse then s.aside = s.aside + (obs.money - s.purse) * M.LATER_SHARE end
+    s.purse = obs.money
+  end
   if obs.in_combat then return false end
   if not s.read or obs.tick < s.read or s.level ~= obs.level or obs.tick - s.read > ANEW or
      (t and obs.tick % 8 == 0 and wb.spell_count() ~= s.count) then
@@ -219,18 +251,21 @@ function M.step(obs, go)
   if t and t.paid and not (w and w.lesson) and t.of == place.trainer then t.paid = nil end    -- the lesson shows
   if not w then
     if t then wb.log("riding: trip done") end
-    s.trip, s.hold = nil, 0
+    s.trip, s.hold, s.on = nil, 0, nil
     return false
   end
+  s.on = w.i
+  if w.i == 2 then set_aside(obs, s, w) end
   local cut = cut_off(obs)
-  s.hold = cut and 0 or w.i == 1 and sum(w) or math.min(sum(w), math.floor(obs.money * M.LATER_SHARE))
+  s.hold = cut and 0 or w.i == 1 and sum(w) or math.floor(s.aside)
   if not t then
-    local short = sum(w) + obs.level * obs.level - obs.money       -- a little left for repairs
+    local have = w.i == 2 and s.aside or obs.money
+    local short = math.max(sum(w) - have, sum(w) + (w.i == 2 and 0 or obs.level * obs.level) - obs.money)       -- a little left for repairs
     if (short > 0 or cut) and not (s.said and obs.tick >= s.said and obs.tick - s.said < SAY) then
       s.said = obs.tick
       wb.log(cut and string.format("riding: no way to %s from here yet: not saved for", place.at) or
              string.format("riding: saving for %s%s: %s of %s, %s short", w.lesson and w.step.name or "a mount", w.lesson and w.mount and " and a mount" or "",
-                           coins(obs.money), coins(sum(w)), coins(short)))
+                           coins(have), coins(sum(w)), coins(short)))
     end
     if short > 0 or cut or (s.rest and obs.tick < s.rest) then return false end
     local life = memory.life or {}
