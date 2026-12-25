@@ -102,7 +102,7 @@ M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he 
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
-M.burst = { [19695] = 24, [20478] = 30, [25698] = 30 }
+M.burst = { [19695] = 24, [20478] = 30, [25698] = 30, [25699] = 30 }      -- 25699 is what lands of 25698 (a record of 25 Dec 12:39)
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
 -- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
