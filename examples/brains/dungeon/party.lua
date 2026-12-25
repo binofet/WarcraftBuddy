@@ -1283,6 +1283,11 @@ local function recover(obs)
       say(obs, string.format("the body lies %.0f yards off and %d of ours stand here: up at the spirit healer, no walk back alone", obs.corpse.distance, with_us))
     end
   end
+  -- Where the server put our ghost: our place on the first tick as one,
+  -- when we were seen a body before (died.at).
+  if obs.ghost and type(died.at) == "table" and died.rose == nil and type(obs.x) == "number" and type(obs.y) == "number" then
+    died.rose = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }
+  end
   if died.healer then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer then
@@ -1295,7 +1300,20 @@ local function recover(obs)
         return
       end
     end
-    local spot = wb.spawns and (wb.spawns(6491, 1) or {})[1]   -- a spirit healer
+    -- A spirit healer: the one nearest where the server put our ghost (our
+    -- own side's graveyard), not the nearest to where we now stand. (The
+    -- Horde 61s' hunter, 2026-12-25 10:01:40: up at the healer nearest it,
+    -- Honor Hold's, and dead again there at 10:01:55.) Where that place is
+    -- not known (we were restarted a ghost), the nearest as before.
+    local rose = died.rose
+    local by = type(rose) == "table" and type(rose.x) == "number" and type(rose.y) == "number" and rose.map == obs.map and rose or nil
+    local spot, best
+    for _, p in ipairs(wb.spawns and wb.spawns(6491, by and 8 or 1) or {}) do
+      if type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" then
+        local d = by and (p.x - by.x) ^ 2 + (p.y - by.y) ^ 2 or 0
+        if not best or d < best then spot, best = p, d end
+      end
+    end
     if spot and not obs.moving then wb.move_to(spot.x, spot.y, spot.z) end
     return
   end
