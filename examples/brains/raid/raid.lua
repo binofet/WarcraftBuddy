@@ -776,6 +776,10 @@ local function brace(obs)
   if not name or since < due[b.n + 1] then return false end
   if since > due[b.n + 1] + 40 or not camp.known(name) then b.n = b.n + 1 return false end
   if name == "Lay on Hands" then b.n = b.n + 1 return false end
+  -- Kept for the run from one who is led a long way: spent on a Guardian on the road, it was not
+  -- back three minutes later, and our leader died two strides from the crystal (25 Dec 14:31:33).
+  local led = leading and here.stops[memory.stop or 0]
+  if led and led.escort and b.n == 0 then b.n = 1 return false end
   if camp.press(obs, name) then b.n = b.n + 1 say(obs, "BRACE " .. name) return true end
   return false
 end

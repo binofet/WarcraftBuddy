@@ -3235,6 +3235,35 @@ for _, awake in ipairs({ false, true }) do
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
 end
 
+-- On the road to one who is led a long way, the leader's wall is not spent on a Guardian.
+for _, led in ipairs({ false, true }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Shield Wall" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = st.escort
+  st.escort = led or nil
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.stop = true, { n = 1, at = 0 }, 1
+  memory.phase, memory.since = "pull", 1
+  local walls = 0
+  for tick = 2, 40 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    local u = foe(1, "0000000000000001", 61503, 15355)
+    u.x, u.y, u.z, u.distance = 1003, -900, -180, 3
+    memory.pulling = u.guid
+    memory.anchor, memory.behind = memory.anchor or { x = 960, y = -900, z = -180 }, memory.behind or { x = 940, y = -900, z = -180 }
+    did = {}
+    decide(look(tick, 1, { in_combat = true, x = 1000, y = -900, units = { u } }))
+    if done("cast", "Shield Wall") then walls = walls + 1 end
+  end
+  st.escort = was
+  if led then expect(walls == 0, "the wall is kept for the one who is led", walls)
+  else expect(walls > 0, "else a Guardian is met with the wall", walls) end
+end
+
 -- One who is walked from place to place: his tank follows him, and is not kept at our place.
 for _, led in ipairs({ false, true }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })
