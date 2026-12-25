@@ -298,7 +298,7 @@ end
 -- It took half of all we lost in the best try: seventeen of us struck at once for 24,000, twice, and
 -- the raid was dead half a minute after the second with him still weak (25 Dec 14:12:20, 14:12:50).
 -- The seconds until the next one, nil when none is known.
-M.STOMP = 25188
+M.STOMP, M.CLEAR = 25188, 8
 function M.stomp(obs, boss)
   local s = memory.stomp
   if type(s) ~= "table" or s.guid ~= boss.guid or obs.tick < s.seen or obs.tick - s.seen > 80 then
@@ -435,6 +435,13 @@ function M.crystals(obs, boss, stop, how)
     end
     return true
   end
+  -- As it goes off, five seconds after its use: how far he is from it. Two gave no weakness with him
+  -- in reach and no stomp near, by lines two seconds apart (25 Dec 14:33:01, 15:55:11).
+  local due = memory.used_seen and memory.used_place
+  if due and memory.off_said ~= memory.used_seen and obs.tick - memory.used_seen >= 19 and obs.tick - memory.used_seen < 28 then
+    memory.off_said = memory.used_seen
+    how.say(string.format("the crystal goes off: he is %.1f yards from it, weak for %.0f s yet", flat(due, boss), weak))
+  end
   -- One used as he comes is the one he is led to until it has worked, not the next: used with him
   -- 32 yards off, it was gone from sight, his tanks turned that same second for one 138 yards
   -- away, no weakness came, and all were dead in a minute with him at 68% (25 Dec 14:08:19).
@@ -555,7 +562,11 @@ function M.crystals(obs, boss, stop, how)
       flat(from, obs), (obs.tick - from.t) / 4, from.off, tostring(obs.moving)))
     memory.stomp_from = nil
   end
-  if stomp and how.role ~= "tank" and boss.target ~= obs.guid and stomp <= math.max(0, 23 - off) / 7 + 2.5 then
+  -- In his Strength one stomp struck twelve dead who had set off two to five seconds before it (25
+  -- Dec 15:55:29): then nobody but the one he looks at is within its reach in the eight seconds
+  -- before it, the other tanks neither.
+  local deadly = weak == 0 and stomp and stomp <= M.CLEAR
+  if stomp and (how.role ~= "tank" or deadly) and boss.target ~= obs.guid and (deadly or stomp <= math.max(0, 23 - off) / 7 + 2.5) then
     if off < 23 and not busy then
       if memory.stomp_said ~= memory.stomp.at then memory.stomp_from = { x = obs.x, y = obs.y, t = obs.tick, off = off } memory.stomp_said = memory.stomp.at how.say(string.format("a stomp in %.0f s and he is %.0f yards from me: I step out of it", stomp, off)) end
       if obs.attacking then wb.stop_attack() end
@@ -588,10 +599,11 @@ function M.crystals(obs, boss, stop, how)
   -- were dead before the first weakness in four tries running, thirteen seconds at the least,
   -- and through the weakness he then killed one who was no tank every four seconds (25 Dec
   -- 09:46 to 10:05). A tank kept whole takes him when he is weak.
-  if weak == 0 and boss.target ~= obs.guid and (how.role == "tank" or not how.holds and (obs.class == 4 or obs.class == 1)) and boss.distance < 14 then
+  if weak == 0 and boss.target ~= obs.guid and (how.role == "tank" or not how.holds and (obs.class == 4 or obs.class == 1)) and boss.distance < (stomp and stomp < 22 and 22 or 14) then
     if how.role == "tank" and memory.kept_off ~= boss.guid then memory.kept_off = boss.guid how.say("he is strong and looks at another: I keep out of his reach until he is weak") end
     if obs.attacking then wb.stop_attack() end
-    how.go(beyond(boss, obs, 18))
+    -- Out of his stomp's reach as well, but for the first eight seconds after one.
+    how.go(beyond(boss, obs, stomp and stomp < 22 and math.max(24 - flat(boss, obs), 4) or 18))
     return true
   end
   memory.leads = nil

@@ -316,6 +316,18 @@ do
   casts = {}
   expect(at(1190, 15) == nil, "counted from the one seen", went and went.x)
   expect((at(1234, 15) or 0) >= 26, "and out before the next", went and went.x)
+  -- In his Strength: eight seconds before it, and the other tanks and the blades as well.
+  auras.boss = {}
+  memory = {}
+  at(3000, 30, nil, nil, { health = 1000 })
+  expect((at(3060, 18, "damage", { class = 4 }) or 0) >= 26, "a blade stands off outside it", went and went.x)
+  expect(at(3080, 15) == nil, "ten seconds before it a healer stays", went and went.x)
+  expect((at(3092, 15) or 0) >= 26, "in his Strength out of its reach seven seconds before it", went and went.x)
+  expect((at(3093, 15, "tank", { class = 1 }) or 0) >= 26, "the other tanks as well", went and went.x)
+  casts = { { spell = 25188, went = true, ago = 0.5 } }
+  at(3122, 30)
+  casts = {}
+  expect(at(3126, 18, "damage", { class = 4 }) == nil, "but nearer just after one", went and went.x)
   wb.casts, auras.boss = nil, keep
 end
 -- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.

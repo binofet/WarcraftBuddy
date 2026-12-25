@@ -3476,6 +3476,40 @@ for _, alive in ipairs({ true, false }) do
   else expect(pulled and not went, "none there: he is pulled", tostring(went) .. " " .. tostring(pulled)) end
 end
 
+-- With one of ours far behind a Guardian is not gone up to: a minute waited, then back towards that one.
+do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  local st = h.instances.mc.stops[1]
+  local was = { st.ruins, st.stand }
+  st.ruins, st.stand = "crystals", { x = -9407, y = 1960, z = -180 }
+  members = {}
+  for i = 2, 39 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run = true, { n = 1, at = 0 }
+  memory.phase, memory.since = "ready", 1
+  local keep = rawget(wb, "foes")
+  local g = { guid = "f77", entry = 15355, name = "Anubisath Guardian", x = -9280, y = 1890, z = -180, health = 60000, max_health = 60000, hostile = true, distance = 119 }
+  wb.foes = function(r) return r >= 119 and { g } or {} end
+  local up, back, joined
+  for tick = 1200, 2100 do
+    memory.now = tick / 4
+    -- The fortieth is of the other half, on another map: never waited for.
+    for i = 2, 40 do on_message(h.members[i], string.format("rh %d %d 1940 -180 100 100 0 0 g%d 90", i == 40 and 0 or 409, i == 5 and tick < 2000 and -9000 or -9388, i)) end
+    local he = foe(1, nil, 333000, st.boss)
+    he.x, he.y, he.z, he.distance = -9420, 1950, -180, 33
+    did = {}
+    decide(look(tick, 1, { x = -9388, y = 1940, units = { he } }))
+    local m = done("move")
+    if m and m[1] == -9280 then if tick < 1900 then up = up or tick else joined = true end end
+    if m and m[1] == -9000 then back = back or tick end
+  end
+  wb.foes, st.ruins, st.stand = keep, was[1], was[2]
+  expect(back, "one far behind: we go back towards them", tostring(back))
+  expect(not up or up >= 1200 + 720, "and not up to the Guardian meanwhile", tostring(up))
+  expect(joined, "all here: gone up to", tostring(joined))
+end
+
 -- Two of them near each other: waited for at ninety yards, and gone to when they have parted or after a while.
 for _, apart in ipairs({ 40, 150 }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })

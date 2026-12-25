@@ -4285,6 +4285,25 @@ local function lead_inside(obs, foes)
         wb.log(string.format("ROUTE it is at %.0f %.0f", g.x, g.y))
         say(obs, string.format("ROUTE %s alive on the runner's way, %.0f yards off: that one before %s", g.name or "one", math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2), stop.name or "him"))
       end
+      -- All who live within eighty yards of us first, three minutes at most: with a healer stuck 398
+      -- yards behind, a Guardian was gone up to and eighteen died (25 Dec 15:56:06). After one minute
+      -- we go back towards the one missing, who may see no whole way to us from where it is stuck.
+      local missing, away
+      local ours = grouped()
+      for _, h in ipairs(present(obs)) do
+        local d = h.map == obs.map and math.sqrt((h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2) or 999
+        if ours[h.name] and not (h.dead or h.ghost) and d > 80 and (not away or d > away) then missing, away = h, d end
+      end
+      local gather = memory.route_gather
+      if gather and (obs.tick < gather or obs.tick - gather > 2400) then gather = nil end
+      if missing and (not gather or obs.tick - gather < 720) then
+        if not gather then gather = obs.tick say(obs, string.format("ROUTE all of us first: %s is %.0f yards off", missing.name, away)) end
+        memory.route_gather = gather
+        if obs.tick - gather >= 240 and missing.map == obs.map and away > 60 then return go(obs, { x = missing.x, y = missing.y, z = missing.z }) end
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+      memory.route_gather = missing and gather or nil
       -- Another of them near it: waited for at ninety yards until they part, a minute and a half at
       -- most. Gone up to the first, the leader waited forty-six yards off; it set upon us in four
       -- seconds, the second was in the fight in thirty-eight, and eighteen died (25 Dec 15:56:06).
