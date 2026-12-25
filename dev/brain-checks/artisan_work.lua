@@ -370,6 +370,27 @@ do
   wb.item, bag, recipes, skills = item, was, cooking, {}
 end
 
+-- Plain bags nobody carries as bags go when we are full and our four places are taken; the four themselves never.
+do
+  local work, item, was, had = include("artisan_work"), wb.item, bag, memory.artisan
+  wb.item = function() return { class = 1, subclass = 0 } end
+  memory.artisan = { made = {} }
+  local function first(places, all, quality)
+    bag = {}
+    for i = 1, places do bag[i] = { guid = "worn" .. i, entry = 805, quality = 1, sell_price = 250, count = 1, bag = 255, slot = 18 + i, inventory_type = 18 } end
+    bag[#bag + 1] = { guid = "spare", entry = 828, quality = quality or 1, sell_price = 250, count = 1, bag = 19, slot = 3, inventory_type = 18 }
+    tick = tick + 1
+    local it, n = work.junk({ tick = tick, class = 4, items = bag }, all)
+    return it and it.guid or "none", n
+  end
+  local g, n = first(4, true)
+  expect(g == "spare" and n == 1, "full, four bags carried: the spare one is sold and none of the four", g .. " " .. n)
+  expect(first(3, true) == "none", "a place for a bag free: it is kept", (first(3, true)))
+  expect(first(4, false) == "none", "with room in the bags: it is kept", (first(4, false)))
+  expect(first(4, true, 2) == "none", "a green bag is kept", (first(4, true, 2)))
+  wb.item, bag, memory.artisan = item, was, had
+end
+
 -- What a customer was promised is not brewed into something better.
 do
   local work = include("artisan_work")
