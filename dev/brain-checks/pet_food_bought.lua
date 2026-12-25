@@ -184,4 +184,25 @@ do
   local it = errands.offer(o, npc, "food")
   expect(it and it.entry == MEAT, "at the counter: the meat of item level 25, not the cheap one of 17", it and it.entry)
 end
+-- Ground closed to us (errands.closed, set by life.lua): no trader in it is
+-- gone to, but one we stand beside is used.
+do
+  memory, kept, buys, pet_out = {}, {}, {}, false
+  held = {}
+  local o = obs(20000, 1)
+  errands.needs(o, {})
+  local m = memory.errands
+  m.npcs, m.bad = {}, m.bad or {}
+  m.npcs[7] = { entry = 7, map = 0, x = 100, y = 0, z = 0, sells = true, grocer = true }
+  errands.take_stock(o, m.npcs[7], { items = { { entry = BREAD, price = 10, stack = 5 } } })
+  local got = errands.choose(o, { food = "urgent" })
+  expect(got and got.entry == 7, "open ground: the baker 100 yd off is chosen", got and got.entry)
+  errands.closed = function(_, place) return place.x > 50 end
+  expect(errands.choose(o, { food = "urgent" }) == nil, "its ground closed to us: not gone to, short for the hour")
+  errands.closed = function() return true end
+  m.npcs[7].x = 20
+  got = errands.choose(o, { food = "urgent" })
+  expect(got and got.entry == 7, "closed, but we stand 20 yd from it: used", got and got.entry)
+  errands.closed = nil
+end
 if bad > 0 then error(bad .. " wrong") end
