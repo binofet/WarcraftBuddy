@@ -55,4 +55,12 @@ local got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("a") }))
 expect(got and got.guid == "p", "a player of 38 on our friend: that one first, not the wolf", got and got.guid)
 got = band.assist(o(8, "b", { mate("a", 20) }, { wolf, foe("zz") }))
 expect(got and got.guid == "w", "the player on a stranger: the wolf on our friend, as before", got and got.guid)
+-- The look for enemy players is once in two seconds: one seen on an odd tick is seen on the next eighth.
+band = setup()
+expect(band.close(o(9, "b", { mate("a", 120) }, { foe() }), walk) == false, "tick 9: not looked")
+expect(band.close(o(16, "b", { mate("a", 120) }, { foe() }), walk) == true, "tick 16: looked, and to the group")
+-- Alone: no look at all.
+band = setup()
+local units = setmetatable({}, { __index = function() error("units read") end, __len = function() error("units read") end })
+expect(pcall(band.close, { tick = 16, guid = "b", party = {}, units = units, in_combat = false }, walk), "alone: the units are not looked at")
 if bad > 0 then error(bad .. " wrong") end
