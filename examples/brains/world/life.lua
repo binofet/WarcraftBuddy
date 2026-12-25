@@ -680,6 +680,18 @@ local function to_town(obs, hub)
   return walk(obs, hub, 25)
 end
 
+-- A far place (horde.lua, alliance.lua: hub.far) is out of reach beyond 8,000
+-- yd on foot, unless a flight path we know sets us down by it and one starts
+-- within 3,000 yd of us (travel.reaches, #731; travel.to then flies it).
+local FAR_HUB, FLIGHT_START = 8000, 3000
+local function too_far(obs, hub, d)
+  if not hub.far or d <= FAR_HUB then return false end
+  if not travel.reaches then return true end
+  local by, start = travel.reaches(obs, hub)
+  return not (by and start and start <= FLIGHT_START)
+end
+M.too_far = too_far   -- for dev/brain-checks/leave_zone.lua
+
 -- Out of a town's country by its own way in. A hub's `via` is the point its
 -- safe road passes (Tarren Mill's lies in Silverpine: the straight way runs
 -- over the Alterac foothills, level 36 to 41). Coming in, to_town walks by
@@ -1305,7 +1317,7 @@ local function leave_zone(obs, side)
     for _, hub in ipairs(towns) do
       local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
       if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not (L.skip and L.skip[hub.name]) and
-         not (hub.far and d > 8000) then
+         not too_far(obs, hub, d) then
         local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
         local r = (sighted(obs, hub) and 1000000 or 0) + fits * 100000 + d
         if not best or r < rank then best, rank, suits = hub, r, fits < 2 end
@@ -1369,15 +1381,14 @@ end
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
 
 local function next_hub(obs, side, new)
-  local FAR_HUB = 8000
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then
       local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
-      -- A far place (horde.lua, alliance.lua: hub.far) only within 8,000 yd.
-      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not (hub.far and d > FAR_HUB) and
+      -- A far place only within 8,000 yd or by a flight (too_far).
+      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
          (not best or d < least) then best, least = hub, d end
     end
   end
