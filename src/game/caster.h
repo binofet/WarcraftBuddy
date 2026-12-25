@@ -31,6 +31,7 @@ namespace wb {
 struct SpellTarget {
   uint64_t unit = 0;        // 0: no explicit unit (self or untargeted).
   uint64_t object = 0;      // A game object, for opening and gathering.
+  bool trade_slot = false;  // The item in the not-traded slot of the open trade window, the other side's.
   bool has_destination = false;
   Vec3 destination;         // Ground-targeted spells.
 };

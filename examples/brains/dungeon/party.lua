@@ -6767,8 +6767,14 @@ function lead(obs, foes)
   -- is walked to its end: Stratholme's is 48 yards, and turning back at six had
   -- four parties running to and fro before the gate (08:59-09:02).
   local going_in = memory.phase == "enter" and #foes == 0 and #obs.party > 0 and field.gap(obs, here.outside.meet) < 60
-  if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and
-     field.gap(obs, here.outside.meet) < 350 then
+  -- From 350 yards, and once begun to 450: what we clear may stand behind
+  -- the line. (dga before the Armory, 2026-12-25 15:12:37 to 15:18:50: a
+  -- Scarlet Vanguard twelve yards back; at 349 yards to it, at 351 on to the
+  -- door, twice a second, until the alarm.)
+  local to_meet = field.gap(obs, here.outside.meet)
+  local clearing = to_meet < (memory.clearing_to == here.outside.meet.x and 450 or 350)
+  memory.clearing_to = clearing and here.outside.meet.x or nil
+  if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and clearing then
     if memory.phase == "travel" or memory.phase == "enter" or memory.phase == "shop" or not memory.phase then set_phase(obs, "ready") end
     return clear(obs, foes, shop or here.outside.meet)
   end

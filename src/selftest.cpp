@@ -429,6 +429,25 @@ static void test_mover() {
   CHECK(mover.handle(op::SMSG_SPLINE_SET_RUN_SPEED, fast) && sent.empty());
 }
 
+static void test_trade_cast() {
+  // An enchant on the other side's not-traded item: mask 0x1000 and the slot's number, 6, as a packed guid.
+  World world;
+  std::vector<Bytes> sent;
+  Caster caster(world, [&](uint32_t opcode, ByteView body) {
+    CHECK(opcode == op::CMSG_CAST_SPELL);
+    sent.emplace_back(body.begin(), body.end());
+    return true;
+  });
+  SpellTarget slot;
+  slot.trade_slot = true;
+  uint64_t id = caster.press(7788, slot, 1000, 42);
+  CHECK(id && sent.size() == 1 && sent[0].size() == 12);
+  Reader wire(sent[0]);
+  wire.u8();
+  CHECK(wire.u32() == 7788 && wire.u8() == 0 && wire.u32() == 0x1000 && wire.u8() == 1 && wire.u8() == 6 && wire.done());
+  CHECK(caster.find(id)->tag == 42 && caster.find(id)->pending());
+}
+
 static void test_caster() {
   const uint64_t me = 7, foe = 0xF130000123000456ull;
   World world;
@@ -3377,6 +3396,7 @@ int main() {
   test_carry_while_walking();
   test_mover();
   test_caster();
+  test_trade_cast();
   test_auras_and_combat();
   test_brain();
   test_lua_brain();
