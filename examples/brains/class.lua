@@ -2020,8 +2020,12 @@ local function pet_up()
     wb.move_to(near.x, near.y, near.z)
     return true
   end
-  if beast.distance > 24 then
-    if not obs.moving then wb.approach(beast.guid, 18) end
+  -- From outside its notice: one of our level comes at us from some twenty
+  -- yards, and then it is a fight and no tame (Oulsyn's stop at Honor Hold,
+  -- 25 Dec 12:16: sent to eighteen yards of Buzzards, then fighting one).
+  -- Tame Beast reaches thirty.
+  if beast.distance > 28 then
+    if not obs.moving then wb.approach(beast.guid, 25) end
     return true
   end
   if press("Tame Beast", beast, "tamed", { still = true }) and memory.tamed == obs.tick then memory.taming = { guid = beast.guid, tick = obs.tick } end
