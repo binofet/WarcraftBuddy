@@ -757,6 +757,10 @@ end
 
 -- Keeps our own damage-over-time or curse on a unit. Remembers the press for
 -- three seconds, to cover the time it takes to land and show.
+-- One that was pressed on a unit and is gone from it before its time (missed,
+-- resisted, dispelled, the unit immune) twice is not pressed on that unit
+-- again in this fight. (Gnomeregan, 24 Dec: a warlock pressed Curse of Agony
+-- 11 times and Corruption 8 times on one Arcane Nullifier X-21.)
 function c.dot(name, unit)
   unit = unit or enemy
   local s = book[name]
@@ -764,9 +768,27 @@ function c.dot(name, unit)
   memory.dots = memory.dots or {}
   local mine = memory.dots[s.id]
   if mine and mine.guid == unit.guid and obs.tick >= mine.tick and obs.tick - mine.tick < 12 then return false end
+  if not obs.in_combat then memory.fell = nil end
+  local fell = memory.fell and memory.fell[unit.guid]
+  local was = fell and fell[s.id]
+  if was and was.at then
+    local f = fact(s.id)
+    local lasts = f and (f.duration or 0) > 0 and f.duration * 4 or 0
+    if obs.tick >= was.at and obs.tick - was.at < lasts - 4 then
+      was.n = was.n + 1
+      if was.n == 2 then wb.log(name .. " gone from " .. tostring(unit.guid) .. " before its time twice: not on it again this fight") end
+    end
+    was.at = nil
+  end
+  if was and was.n >= 2 then return false end
   if not c.cast(name, unit) then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then
     memory.dots[s.id] = { guid = unit.guid, tick = obs.tick }
+    memory.fell = memory.fell or {}
+    memory.fell[unit.guid] = memory.fell[unit.guid] or {}
+    was = memory.fell[unit.guid][s.id] or { n = 0 }
+    was.at = obs.tick
+    memory.fell[unit.guid][s.id] = was
   end
   return true
 end
