@@ -5766,6 +5766,23 @@ local function keep_off(obs)
     end
   end
   if not worst then return false end
+  -- A smith it stands by (within 150 yards of him) is no smith for us: set
+  -- aside, and the round looks for the next, or goes home by the stone as
+  -- for any smith with no way to him. The list of smiths leaves out those
+  -- of an unfriendly faction already; a neutral one in the other side's
+  -- post passes that. (The Alliance five at 32, 2026-12-25 07:57:29: "the
+  -- nearest smith is 1110 yards off and a whole way leads there: walked",
+  -- to the Bulwark; High Executor Derrington, level 61, killed four.)
+  local sh = memory.shop
+  if type(sh) == "table" and type(sh.smith) == "table" and type(sh.smith.x) == "number" and type(sh.smith.y) == "number" and sh.smith.map == obs.map and
+     (sh.smith.x - worst.x) ^ 2 + (sh.smith.y - worst.y) ^ 2 < 150 * 150 then
+    if type(memory.shop_bad) ~= "table" then memory.shop_bad = {} end
+    table.insert(memory.shop_bad, sh.smith)
+    if #memory.shop_bad > 4 then table.remove(memory.shop_bad, 1) end
+    say(obs, string.format("the smith at %.0f %.0f stands by %s (level %s), far above our %d: no smith for us, set aside", sh.smith.x, sh.smith.y,
+                           worst.name or tostring(worst.entry), type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", obs.level))
+    memory.shop, memory.shop_far = nil, nil
+  end
   -- Said once a creature a minute: seen and unseen by turns, it was said
   -- three times in four seconds (dga and High Executor Derrington,
   -- 2026-12-25 08:01:50 to 08:01:54).

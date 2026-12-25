@@ -125,7 +125,7 @@ end
 -- fighting us: 60 yards straight away from it, said once. One four levels
 -- over, or 150 yards off, changes nothing.
 do
-  local function giant(level, distance, mem, on_us)
+  local function giant(level, distance, mem, on_us, each)
     said, moves = {}, {}
     memory = { shop = false }
     for k in pairs(inc) do inc[k] = nil end
@@ -142,6 +142,7 @@ do
       o.units[1] = { guid = "F130004A1B000001", entry = 18733, name = "Fel Reaver", hostile = true, dead = false, is_player = false, health = 90000, max_health = 90000,
                      level = level, distance = distance, x = o.x - distance, y = o.y, z = o.z, unit_flags = 0, target = on_us and o.guid or nil }
       if on_us then o.in_combat = true end
+      if each then each(o) end
       decide(o)
     end
     local n = 0
@@ -156,6 +157,24 @@ do
   expect(n == 0 and last and last.x < -440.1, "150 yards off: the walk as ever", n .. " " .. tostring(last and last.x))
   local ok, n2 = pcall(giant, 29, 50, "x")
   expect(ok and n2 == 1, "a mark of another shape in memory: no error", tostring(n2))
+  -- A smith it stands by is set aside (dga walked 1,110 yards to the
+  -- Bulwark's, 2026-12-25 07:57:29); one 400 yards from it is kept.
+  local function smith_by(gap, shape)
+    local ok = pcall(giant, 29, 50, nil, false, function(o)
+      if memory.shop == false then
+        memory.shop = shape or { x = o.x - 50 - gap, y = o.y, z = o.z, smith = { x = o.x - 50 - gap, y = o.y, map = 1, entry = 1 } }
+      end
+    end)
+    local c = 0
+    for _, l in ipairs(said) do if string.find(l, "no smith for us, set aside", 1, true) then c = c + 1 end end
+    return ok, c
+  end
+  local oks, c = smith_by(30)
+  expect(oks and c == 1 and type(memory.shop_bad) == "table" and #memory.shop_bad == 1, "the smith 30 yards from it: set aside, said once", tostring(oks) .. " " .. c)
+  oks, c = smith_by(400)
+  expect(oks and c == 0, "a smith 400 yards from it: kept", tostring(oks) .. " " .. c)
+  oks, c = smith_by(30, { smith = "x" })
+  expect(oks and c == 0, "a shop mark of another shape: no error", tostring(oks) .. " " .. c)
   -- One far above us that fights us all the same (dga and High Executor
   -- Derrington, 2026-12-25 08:01:55 to 08:03:51: two minutes, the priest
   -- dry and dead): away from it, said once, nobody stands to it. One four
