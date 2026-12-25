@@ -229,3 +229,10 @@ assert seen[0, 0, -2:].tolist() == [0, 1] and seen[0, 1, -2:].tolist() == [0, 0]
 with tempfile.TemporaryDirectory() as folder:
     assert train.sight_file(folder, "/r/vps/kornus.wbrec") == os.path.join(folder, "vps", "kornus.sight.npy")
 print("features give each unit its line of sight when asked, from where the client's sight bit goes")
+
+# A match that ends with no winner (the server's 2) reads as "none", not an error.
+import struct
+assert wbrec._scores(struct.pack("<BBH", 1, 2, 0), 5)["winner"] == "none"
+assert wbrec._scores(struct.pack("<BBH", 1, 1, 0), 5)["winner"] == "alliance"
+assert wbrec._scores(struct.pack("<BBH", 0, 0, 0), 5)["winner"] is None
+print("wbrec reads a scoreboard that ended without a winner")

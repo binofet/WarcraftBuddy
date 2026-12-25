@@ -25,6 +25,7 @@ struct SpellInfo {
   uint32_t aura[3] = {};          // What an apply-aura effect applies (3 periodic damage, 36 shapeshift...).
   uint32_t target[3] = {};        // Whom each effect lands on (1 the caster, 6 the enemy targeted...).
   uint32_t dispel = 0;            // 1 magic, 2 curse, 3 disease, 4 poison.
+  uint32_t school = 0;            // SchoolMask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
   uint32_t mechanic = 0;          // 5 fear, 7 root, 11 snare, 12 stun, 17 polymorph... (SpellMechanic.dbc)
   int32_t points[3] = {};         // Each effect's amount (a mount's speed bonus in percent, a heal's base...).
   int32_t spread[3] = {};         // And how much the dice may add to it.

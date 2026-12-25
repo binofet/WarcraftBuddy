@@ -284,12 +284,20 @@ bool Caster::handle(uint16_t opcode, ByteView body, uint64_t now_ms) {
       uint8_t hits = r.u8();
       r.skip(static_cast<size_t>(hits) * 8);
       uint8_t misses = r.u8();
+      uint8_t miss_kind = 0;
+      for (uint8_t i = 0; i < misses && r.ok(); ++i) {
+        r.skip(8);
+        uint8_t kind = r.u8();
+        if (kind == 11) r.u8();  // A reflected spell carries how the reflection itself went.
+        if (!miss_kind) miss_kind = kind;
+      }
       if (!r.ok()) return true;  // Truncated: nothing is concluded from it.
       world_.end_cast(caster, spell, wire_id, true, now_ms);
       if (caster == self_)
         if (Press* p = by_wire(wire_id, spell)) {
           p->hits = hits;
           p->misses = misses;
+          p->miss_kind = miss_kind;
           settle(*p, Press::Stage::launched, now_ms);
           ++launches_[p->spell];
           if (uint32_t ms = data_cooldown_ms ? data_cooldown_ms(p->spell) : 0) {

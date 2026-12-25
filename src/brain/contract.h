@@ -78,7 +78,7 @@ struct ObsPress {           // 24 bytes
   uint8_t stage;            // 0 not_sent 1 sent 2 started 3 launched 4 failed 5 unknown
   uint8_t fail_reason;      // Server SpellCastResult when failed.
   uint8_t interrupted;
-  uint8_t pad;
+  uint8_t miss;             // Launched but not landed on a target: server SpellMissInfo (2 resist, 7 immune, 11 reflect ...); 0 landed. Was padding.
 };
 
 struct ObsCorpse {          // 24 bytes: where the body lies, once released.

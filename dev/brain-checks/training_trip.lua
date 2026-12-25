@@ -287,4 +287,13 @@ for t = 28, 200 do
 end
 expect(learned[1] == "Conjure Food", "water known, its next rank 1,900 c, 138 c held: Conjure Food bought", table.concat(learned, ",") .. " " .. tostring(told("saving for")))
 
+-- The trainer's ground closed to us for its players (errands.closed): no trip there.
+said = {}
+errands.closed = function(_, place) return true end
+m = try()
+expect(not (m.job and m.job.trip), "the trainers' ground closed to us: no training trip into it", m.job and m.job.entry)
+errands.closed = nil
+m = try()
+expect(m.job and m.job.trip and m.job.entry == 1, "open again: the trip to Brill", m.job and m.job.entry)
+
 if bad > 0 then error(bad .. " wrong", 0) end

@@ -18,6 +18,7 @@ local quest = include("quest")
 local pvp = include("pvp")
 local band = include("band")
 local errands = include("errands")
+errands.closed = function(obs, place) return quest.contested(obs, place) end   -- no trader in ground closed to us
 local travel = include("travel")
 local gather = include("gather")
 
@@ -783,7 +784,11 @@ local function flee(obs, side)
     if not u.is_player and not u.dead and u.hostile == false and u.distance < 300 and
        (u.level >= 55 or math.floor((u.npc_flags or 0) / 65536) % 2 == 1) and (not to or u.distance < to.distance) then to = u end
   end
-  if not to and run then
+  -- Not to a town closed to us for its players (Thrall, 24 Dec): Dunnus ran
+  -- for Tarren Mill six times in the hour it was closed to it. The next
+  -- nearest guards, another town, or simply away from them.
+  local function shut(place) return quest.contested(obs, place) end
+  if not to and run and not shut(run) then
     to = { x = run.x, y = run.y, z = run.z, map = run.map, name = run.name or "the refuge",
            distance = math.sqrt((run.x - obs.x) ^ 2 + (run.y - obs.y) ^ 2) }
     -- The refuge over 600 yd off and a guard seen before within 300: to the
@@ -799,7 +804,7 @@ local function flee(obs, side)
       local best
       local noway = type(s.guards_noway) == "table" and s.guards_noway or {}
       for key, g in pairs(s.guards or {}) do
-        if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) then
+        if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) and not shut(g) then
           local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
           if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d, key = key, refuge = to } end
         end
@@ -809,10 +814,23 @@ local function flee(obs, side)
   end
   if not to then
     for _, hub in ipairs(side.hubs or {}) do
-      if hub.map == obs.map then
+      if hub.map == obs.map and not shut(hub) then
         local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
         if not to or d < to.distance then to = { x = hub.x, y = hub.y, z = hub.z, map = hub.map, distance = d, name = hub.name } end
       end
+    end
+  end
+  -- Nowhere of ours but a closed town, or the nearest is over 600 yd and we
+  -- stand in closed ground: 300 yd straight away from the nearest of them.
+  if (not to or to.distance > 600) and shut(obs) then
+    local near
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile and not u.dead and u.x and (not near or u.distance < near.distance) then near = u end
+    end
+    if near then
+      local dx, dy = obs.x - near.x, obs.y - near.y
+      local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+      to = { x = obs.x + dx / d * 300, y = obs.y + dy / d * 300, z = obs.z, map = obs.map, distance = 300, name = "away from them (the town is closed to us)" }
     end
   end
   if not to then return false end

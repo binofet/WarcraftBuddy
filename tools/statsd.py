@@ -9,13 +9,12 @@ small JSON files for the statistics page (tools/stats_site).
 
 DIR (default local/stats) gets stats.db and site/ (the page from tools/stats_site, and data/*.json).
 Reads only: the group logs in local/run (each followed from where the last pass stopped), the
-rosters (names and sides only), one `wb discover` and one `docker stats` per minute and one
-`wb ps` per five minutes. No ctl calls.
+rosters (names and sides only), and one `wb discover` and one `docker stats` per minute. No ctl calls.
 
-Time. Log lines carry a time of day and no date. Lines of the dungeon and raid policies
-also carry the machine's monotonic clock ("DG 160674.3 ..."), which does not wrap at
-midnight: those are dated from the clock. Other lines are dated by counting midnights
-back from the file's last write.
+Time. Log lines carry a time of day and no date: every line is dated by counting midnights
+back from the file's last write. Lines of the dungeon and raid policies also carry the
+policy's own clock ("DG 160674.3 ..."); it starts again whenever the client starts, so two
+days can show the same reading, and it is used for nothing here.
 
 Nothing written here holds an account name, a host name, a path or an address; the
 owner's character is written as "Owner" and the owner's companions are not named.
@@ -101,11 +100,56 @@ def private():
 PRIVATE = private()
 
 
+# A log is written in order, so a time of day that steps back by more than this is a midnight, even when a quiet
+# leader wrote nothing for most of a day (15:09, then 14:40 the next afternoon).
+BACK = 120
+
+
 def group_of(fname):
     b = os.path.basename(fname)[:-4].split('-')[0]
     if b.startswith('born'): return 'born'
     if b in PRIVATE['owner_logs']: return 'owner'
     return b
+
+
+def restart(r):
+    """A leader starting again inside a copy that is already cleared (after a client restart) writes a start and an
+    end line, but it is not a run: it ended in under ten minutes with no boss, nobody dead and no wipe."""
+    st = r.get('stats') or {}
+    return bool(r.get('end')) and not r['bosses'] and (st.get('seconds') or r['end'] - r['start']) < 600 and not r['dead'] \
+        and not any(f[4] for f in r['fights']) and not float(st.get('wipes', 0) or 0) and not float(st.get('deaths', 0) or 0)
+
+
+def median(v):
+    v = sorted(v); n = len(v)
+    return None if not n else v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+def dungeon_summary(runs):
+    """Two tables from the dungeon runs. Per dungeon and party: runs begun and ended, run time, bosses, deaths, wipes.
+    Per dungeon and boss: kills, the length of the pull that killed it, and how far into the run it fell.
+    A boss belongs to the pull during which, or within six seconds after which, its "boss down" line came."""
+    by = {}; boss = {}
+    for r in runs:
+        if not r['instance'] or not (r['fights'] or r.get('end')): continue
+        st = r.get('stats') or {}
+        d = by.setdefault((r['instance'], r['grp']), {'dungeon': r['instance'], 'grp': r['grp'], 'runs': 0, 'ended': 0, 'times': [], 'bosses': [], 'deaths': [], 'wipes': 0, 'last': 0})
+        d['runs'] += 1; d['last'] = max(d['last'], r['start']); d['bosses'].append(len(r['bosses']))
+        if r.get('end'):
+            d['ended'] += 1; d['times'].append(st.get('seconds') or r['end'] - r['start'])
+            d['deaths'].append(st.get('deaths', r['dead'])); d['wipes'] += int(st.get('wipes', 0) or 0)
+        for ts, name in r['bosses']:
+            name = name.split(' (seen by')[0]
+            b = boss.setdefault((r['instance'], name), {'dungeon': r['instance'], 'boss': name, 'kills': 0, 'grps': set(), 'pull': [], 'into': [], 'dead': 0, 'first': ts, 'last': ts})
+            b['kills'] += 1; b['grps'].add(r['grp']); b['into'].append(ts - r['start']); b['first'] = min(b['first'], ts); b['last'] = max(b['last'], ts)
+            f = next((f for f in r['fights'] if f[0] <= ts <= f[0] + f[1] + 6), None)
+            if f: b['pull'].append(f[1]); b['dead'] += f[4]
+    a = [{'dungeon': d['dungeon'], 'grp': d['grp'], 'runs': d['runs'], 'ended': d['ended'], 'median_s': median(d['times']), 'best_s': min(d['times']) if d['times'] else None,
+          'most_bosses': max(d['bosses']), 'deaths_per_run': round(sum(d['deaths']) / len(d['deaths']), 1) if d['deaths'] else None, 'wipes': d['wipes'], 'last': d['last']}
+         for d in by.values()]
+    b = [{'dungeon': x['dungeon'], 'boss': x['boss'], 'kills': x['kills'], 'grps': sorted(x['grps']), 'pull_median': median(x['pull']), 'pull_best': min(x['pull']) if x['pull'] else None,
+          'timed': len(x['pull']), 'into_median': median(x['into']), 'deaths': x['dead'], 'first': x['first'], 'last': x['last']} for x in boss.values()]
+    return sorted(a, key=lambda d: (d['dungeon'], d['grp'])), sorted(b, key=lambda x: (x['dungeon'], x['into_median']))
 
 
 class Collector:
@@ -158,13 +202,13 @@ class Collector:
                     if line[2:3] != b':' or line[8:9] != b'.': continue
                     try: t = int(line[0:2]) * 3600 + int(line[3:5]) * 60 + int(line[6:8])
                     except ValueError: continue
-                    if last is not None and t < last - 43200: n += 1
+                    if last is not None and t < last - BACK: n += 1
                     last = t
             else:
                 for pos in list(range(0, size, 2 << 20)) + [max(0, size - 4096)]:
                     t = self.tod_at(h, pos)
                     if t is None: continue
-                    if last is not None and t < last - 43200: n += 1
+                    if last is not None and t < last - BACK: n += 1
                     last = t
         mt = time.localtime(os.path.getmtime(path)); day = int(time.strftime('%Y%m%d', mt))
         if last is not None and last > mt.tm_hour * 3600 + mt.tm_min * 60 + mt.tm_sec + 3600: n += 1
@@ -211,7 +255,7 @@ class Collector:
                     if line[2:3] != b':' or line[8:9] != b'.': continue
                     try: t = int(line[0:2]) * 3600 + int(line[3:5]) * 60 + int(line[6:8])
                     except ValueError: continue
-                    if t < tod - 43200: day = self.day_before(day, -1)
+                    if t < tod - BACK: day = self.day_before(day, -1)
                     tod = t
                     if b'lua: ' not in line and b' level ' not in line: continue
                     self.line(grp, line, day, t)
@@ -287,7 +331,7 @@ class Collector:
         src = 'dg' if p[0] == 'DG' else 'raid'
         try: clock = float(p[1])
         except ValueError: return
-        if self.epoch0: ts = self.epoch0 + clock
+        clock = ts        # the policy's own clock starts again with each client start, so it cannot date or order a line: the line's wall time does both
         rest = p[2]; kind = n = name = None; kv = ''
         m = re.match(r'run (\d+) start (.+?) with (\d+)', rest)
         if m: kind, n, name, kv = 'run_start', int(m.group(1)), m.group(2), json.dumps({'size': int(m.group(3))})
@@ -345,6 +389,9 @@ class Collector:
         return cpu, rss, n, time.time()
 
     def latency(self):
+        """Not used on the page. The client's "latency" runs from the moment it sends a ping to the moment its own loop
+        reads the answer, so it holds the realm server's wait for its next world update and the client's wait for its
+        next turn, and says nothing about the network."""
         try: out = subprocess.run([ROOT + 'build/wb', 'ps'], capture_output=True, text=True, timeout=90).stdout
         except (OSError, subprocess.SubprocessError): return None, None
         lat = sorted(int(p[-1]) for p in (l.split() for l in out.split('\n')[1:]) if len(p) >= 7 and p[-1].isdigit() and int(p[-1]) > 0)
@@ -496,7 +543,7 @@ class Collector:
         ticker.sort(reverse=True)
         hour = q('select coalesce(sum(quests),0), coalesce(sum(levelups),0), coalesce(sum(deaths),0), coalesce(sum(xp),0) from world where bucket>=?', (int((now - 3600) // BUCKET),)).fetchone()
         self.put('live.json', {
-            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': srv.get('srv_cpu'), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 'lat_med': lat[0], 'lat_p95': lat[1], 'lat_at': lat[2],
+            'at': row[0], 'online': row[1], 'cpu': cpu[0], 'srv_cpu': srv.get('srv_cpu'), 'srv_mem_mb': srv.get('srv_mem_mb'), 'mem_mb': row[3], 'procs': row[4], 
             'in_combat': row[7], 'dead': row[8], 'levels': j['levels'], 'classes': j['classes'], 'races': j['races'], 'kinds': j['kinds'],
             'sides': j['sides'], 'maps': j['maps'], 'pts': (extra or {}).get('pts', []), 'ticker': ticker[:24],
             'hour': {'quests': hour[0], 'levelups': hour[1], 'deaths': hour[2], 'xp': hour[3]},
@@ -525,6 +572,11 @@ class Collector:
             elif kind == 'boss_down': r['bosses'].append([int(ts), name])
             elif kind == 'dead': r['dead'] += 1
             elif kind == 'run_end':
+                secs = float(f.get('seconds', 0) or 0)
+                if secs and ts - r['start'] - secs > 600:     # the end line of a shorter run than the one open: that one's start line was lost
+                    r.pop('end', None); out.append(r)         # in a client restart; the open run stays without an end
+                    r = cur[key] = {'grp': grp, 'leader': self.nm(leader), 'n': n, 'instance': None, 'size': r.get('size'), 'start': int(ts - secs),
+                                    'fights': [], 'bosses': [], 'dead': 0, 'open': None}
                 r['end'] = int(ts); r['instance'] = r['instance'] or INSTANCES.get(name, name); r['n'] = r['n'] or n
                 r['stats'] = {k: (float(v) if re.match(r'^-?[\d.]+$', v) else v) for k, v in f.items()}
                 out.append(r); cur.pop(key)
@@ -581,7 +633,7 @@ class Collector:
     def write_history(self):
         q = self.db.execute; now = time.time()
         samples = []
-        for r in q('select ts, online, cpu, mem_mb, lat_med, lat_p95, in_combat, dead, j from samples order by ts'):
+        for r in q('select ts, online, cpu, mem_mb, null, null, in_combat, dead, j from samples order by ts'):
             jj = json.loads(r[8]) if r[8] else {}
             samples.append(list(r[:8]) + [jj.get('srv_cpu'), jj.get('srv_mem_mb')])
         if len(samples) > 3000:                       # older than a day: one point in five
@@ -614,7 +666,8 @@ class Collector:
         mastery = []
         try: mastery = json.load(open(HERE + 'stats_site/mastery.json'))
         except (OSError, ValueError): pass
-        self.put('dungeons.json', {'runs': self.runs('dg'), 'rate': {g: v for g, v in rate.items() if g != 'raid'}, 'mastery': mastery})
+        dgr = [r for r in self.runs('dg') if not restart(r)]; by_dungeon, dg_bosses = dungeon_summary(dgr)
+        self.put('dungeons.json', {'runs': dgr, 'by_dungeon': by_dungeon, 'bosses': dg_bosses, 'rate': {g: v for g, v in rate.items() if g != 'raid'}, 'mastery': mastery})
         raids = self.runs('raid')
         self.put('raids.json', {'runs': raids, 'bosses': self.boss_fights(raids), 'rate': rate.get('raid', [])})
         # battlegrounds
@@ -724,7 +777,7 @@ class Collector:
         while True:
             t0 = time.time()
             self.follow()
-            extra = self.sample(with_latency=(n % 5 == 0))
+            extra = self.sample(with_latency=False)   # the client's figure is not network latency: see latency()
             self.write_live(extra)
             if n % 5 == 0: self.page(); self.write_history()
             self.send('all' if n % 5 == 0 else 'live')

@@ -194,6 +194,10 @@ void push_observation(lua_State* L, const Observation& o) {
       set(L, "reason_name", fail_reason_name(p.fail_reason));
       set(L, "interrupted", p.interrupted != 0);
     }
+    if (p.stage == 3 && p.miss) {   // Launched, and a target escaped it: how.
+      static const char* const kMiss[] = {"", "miss", "resist", "dodge", "parry", "block", "evade", "immune", "immune", "deflect", "absorb", "reflect"};
+      set(L, "miss", p.miss < 12 ? kMiss[p.miss] : "miss");
+    }
     lua_rawseti(L, -2, ++n);
   }
   lua_setfield(L, -2, "presses");
@@ -2772,6 +2776,7 @@ class LuaBrain final : public Brain {
     set(L, "range_friend", static_cast<double>(info.range_max_friend));
     set(L, "dispel", static_cast<double>(info.dispel));
     set(L, "mechanic", static_cast<double>(info.mechanic));
+    set(L, "school", static_cast<double>(info.school));   // Mask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
     set(L, "passive", info.passive);
     set(L, "companion", info.companion);
     set(L, "level", static_cast<double>(info.level));

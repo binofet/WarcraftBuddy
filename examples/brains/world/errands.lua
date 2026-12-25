@@ -361,7 +361,11 @@ local function pet_seller(obs)
   for entry, npc in pairs(state().npcs or {}) do
     if npc.map == obs.map and npc.sells and has_pet_food(obs, npc) and not (state().bad and state().bad[entry]) then
       local d = travel.distance(obs, npc)
-      if not least or d < least then best, least = npc, d end
+      -- Not one in ground closed to us (M.closed, below): serves() refuses
+      -- every baker while a seller is known within 200 yd, so a hunter whose
+      -- butcher stood in a closed town got no food at all (Muradin, #623).
+      local shut = M.closed and d > 60 and M.closed(obs, npc)
+      if not shut and (not least or d < least) then best, least = npc, d end
     end
   end
   seller_obs, seller_was, seller_far = obs, best, least
@@ -1132,6 +1136,12 @@ M.lacking = lacking-- A trip given up at once ("cannot get there" within two min
 local TRIP_QUICK, TRIP_QUICKS = 480, 3
 local BATTLEGROUND = { [30] = true, [489] = true, [529] = true, [566] = true, [607] = true, [628] = true }
 M.trip_gate = nil                -- resident.lua may set function(obs) -> false to hold trips
+-- life.lua sets function(obs, place) -> true for ground closed to us for an
+-- hour after players killed us twice there (quest.contested). No trader in
+-- it is gone to: we buy elsewhere or go short for the hour (Thrall, 24 Dec;
+-- Dunnus bought food in Tarren Mill half an hour into its closed hour). One
+-- we already stand beside (60 yd) is used.
+M.closed = nil
 local function trip_due(obs, m)
   -- Once: the trips failed before 04:50 on 24 Dec were the client's planner
   -- refusing any goal past 6 tiles (Thrall, 44ce4e6); their hour's block and
@@ -1178,8 +1188,8 @@ trip_trainer = function(obs, m)
             m.lift_said[entry] = true
             wb.log(string.format("training trip: %s waits on transport (a lift); the next nearest", wb.creature_name(entry) or entry))
           end
-        elseif not travel.hot(obs, npc.map, npc.x, npc.y, side) then
-          best, bd = npc, d
+        elseif not travel.hot(obs, npc.map, npc.x, npc.y, side) and not (M.closed and d > 60 and M.closed(obs, npc)) then
+          best, bd = npc, d       -- nor into ground closed to us for its players (Muradin, #623)
         end
       end
     end
@@ -1194,7 +1204,8 @@ local function choose(obs, wanted, cap)
   for entry, npc in pairs(m.npcs) do
     -- One that killed us on the way at this level is for when we are near (see M.step).
     local deadly_way = npc.killed_on_way and obs.level <= npc.killed_on_way and travel.distance(obs, npc) > 150
-    if npc.map == obs.map and not npc.camp and not deadly_way and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
+    local shut = M.closed and npc.map == obs.map and travel.distance(obs, npc) > 60 and M.closed(obs, npc)
+    if npc.map == obs.map and not shut and not npc.camp and not deadly_way and not out_of_reach(npc) and not cooling(obs, entry) and not (m.bad[entry] and npc.teaches and not npc.sells) then
       local far, use = travel.distance(obs, npc), 0
       for need, how in pairs(wanted) do
         -- Urgent supplies walk as far as an urgent repair: Elngor (shaman 21),
@@ -1212,6 +1223,8 @@ local function choose(obs, wanted, cap)
   end
   return best
 end
+
+M.choose, M.trip_trainer = choose, function(obs, m) return trip_trainer(obs, m) end   -- for dev/brain-checks/pet_food_bought.lua
 
 -- ---------------------------------------------------------------- at the counter
 

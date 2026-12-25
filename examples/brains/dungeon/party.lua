@@ -1180,7 +1180,46 @@ local function stop_caller(obs, foes)
   return false
 end
 
+-- One target until it is dead. The head of the order changes only for a
+-- reason, which is returned and said: a caller in the fight when ours is
+-- none, a fleer at the end of its life, ours over 25 yards off with another
+-- within 10. Without this the score flipped on distance and health alone
+-- (dga Gnomeregan 2026-12-24 18:36:47-18:37:23, fight 97: the tank and the
+-- rogue went from an Arcane Nullifier to a Dark Iron Agent and back within
+-- 15 s, the damage on two elites; the healer dry at 54 s. Thrall).
 local function kill_order(obs, foes)
+  local now
+  for _, unit in ipairs(foes) do
+    if unit.guid == memory.target and not unit.dead and not class.avoided(obs, unit.guid) then now = unit end
+  end
+  if now then
+    local now_kind = caller_kind(now)
+    local other, why
+    for _, unit in ipairs(foes) do
+      if unit.guid ~= now.guid and not class.avoided(obs, unit.guid) then
+        local kind = caller_kind(unit)
+        local r
+        -- Not for one that hung back from us in this fight, and not off one
+        -- under half its health (dga Gnomeregan 2026-12-24 18:53:20-18:53:37,
+        -- fight 106: to a Dark Iron Agent three times in 17 s, the Mechanized
+        -- Guardian we were on at 91%, 72% and 32%; the Agent stepped out of
+        -- our ground each time and the head fell back).
+        local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
+        if kind == "calls" and now_kind ~= "calls" and not hung and now.health >= now.max_health * 0.5 then r = "it calls for help"
+        -- Only one within 20 yards: further off it is the ranged members',
+        -- and the rule below would hand the head straight back (dgh
+        -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
+        -- at 8%, 27-31 yards off, and a Holdout Medic took the head from each
+        -- other four times in one second).
+        elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 and unit.distance <= 20 then
+          r = "it runs for help at low health"
+        elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance) end
+        if r and (not other or unit.distance < other.distance) then other, why = unit, r end
+      end
+    end
+    if not other then return now end
+    return other, why, now
+  end
   local best, top
   for _, unit in ipairs(foes) do
     if not class.avoided(obs, unit.guid) then
@@ -1438,6 +1477,20 @@ local function planted_near(obs)
   local n = 0
   for g, f in pairs(seen) do n = n + 1 if n > 100 or type(f) ~= "table" or type(f.tick) ~= "number" or obs.tick - f.tick > 2400 then seen[g] = nil end end
   return found
+end
+
+-- What the instance's data names as no enemy to fight (instances.lua,
+-- not_foes: a mine, a trap) is in no list of them: ground to step off, not a
+-- target or one to taunt (dga Gnomeregan 2026-12-24 18:37:13: the tank on a
+-- Dark Iron Land Mine, and Taunt pressed on mines 11 times in 70 presses;
+-- Thrall). With nothing else in the fight the list stays as it is.
+local function unplanted(obs, foes)
+  local nf = here and here.not_foes
+  if type(nf) ~= "table" or #foes == 0 then return foes end
+  local list = {}
+  for _, u in ipairs(foes) do if not nf[u.entry] then list[#list + 1] = u end end
+  if #list == 0 then return foes end
+  return list
 end
 
 -- Off all of them at once, to a place out of reach of each: away from where
@@ -2789,6 +2842,7 @@ end
 
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 local function lead_fight(obs, foes)
+  local all_foes = foes
   memory.fought = memory.fought or {}
   -- How far from the anchor the tank fought, after six seconds to get back
   -- there: a pull of four fought 31 yards out takes ranged hits and gives the
@@ -3035,8 +3089,26 @@ local function lead_fight(obs, foes)
   end
   -- Never the sheep: a caster beside the tank scored highest, and a kill
   -- target that is the sleeper makes the leader choose another one.
-  local target = kill_order(obs, awake(foes, memory.sleeper))
-  if target.guid ~= memory.target then memory.target, memory.changed = target.guid, true end
+  -- The one we were on is in the fight but not among those that came to our
+  -- ground: it hung back. Said, and kept for the fight.
+  local list = awake(foes, memory.sleeper)
+  local left = memory.target and not find(list, memory.target) and find(all_foes, memory.target)
+  if left and not left.dead and left.guid ~= memory.sleeper then
+    if type(memory.hung_back) ~= "table" then memory.hung_back = {} end
+    if not memory.hung_back[left.guid] then
+      memory.hung_back[left.guid] = true
+      say(obs, string.format("kill order: %s hangs back, %.0f yards: on to what came", left.name or "?", left.distance))
+    end
+  end
+  local target, why, was = kill_order(obs, list)
+  if target.guid ~= memory.target then
+    if why and was then
+      count("target_swaps")
+      say(obs, string.format("kill order: %s now, not %s at %.0f%%: %s", target.name or "?", was.name or "?",
+                             100 * was.health / math.max(was.max_health, 1), why))
+    end
+    memory.target, memory.changed = target.guid, true
+  end
   -- Coming back with them: walk until we stand where the party waits.
   -- Held short in sight of the rest, we fight while the net holds and walk on
   -- the moment it drops, however long that took.
@@ -3748,6 +3820,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
+    memory.hung_back = nil
     memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
@@ -5281,7 +5354,7 @@ function decide(obs)
   calm(obs)
   memory.inside_map = here.map
   if obs.map == here.map then camp.heel(obs) end
-  local foes = field.engaged(obs, field.ours(obs))
+  local foes = unplanted(obs, field.engaged(obs, field.ours(obs)))
   if leading and party.escort then hear_frames(obs) end
   -- Held after a second wipe at one place: we defend ourselves, nothing more.
   if leading and memory.halt then

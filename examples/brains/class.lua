@@ -190,7 +190,54 @@ local function unseen(unit)
   return (obs.x - u.x) ^ 2 + (obs.y - u.y) ^ 2 < 25 and c.sees(unit) ~= true
 end
 
+-- What the server said became of a press that launched and did not land
+-- (obs.presses[i].miss; absent on a client that does not tell, and then the
+-- gone-twice count below is all there is). Immune: that spell is not pressed
+-- on that unit again. Reflected: it comes back at us, so nothing of its school
+-- (wb.spell's `school`; where the facts name none, that spell alone). At once,
+-- no second try, for twelve seconds: it may be a Divine Shield or a phase that
+-- passes. A creature that does it again after those twelve seconds is made
+-- that way, and is left for the fight. A player always for ten seconds (an Ice
+-- Block, a Spell Reflection). Never for an evade. (Gnomeregan, 24 Dec: 13
+-- of a warlock's 25 spells at Arcane Nullifier X-21s three levels below him
+-- did not land.)
+local function bar_key(id, kind)
+  local f = fact(id)
+  if kind == "reflect" and f and f.school then return "school:" .. f.school end
+  return id
+end
+local function bar(id, on, kind)
+  if not on or on == obs.guid then return end
+  local player, hostile = false, false
+  for _, unit in ipairs(obs.units) do
+    if unit.guid == on then player, hostile = unit.is_player == true, unit.hostile ~= false end
+  end
+  if not hostile then return end
+  memory.barred = memory.barred or {}
+  memory.barred[on] = memory.barred[on] or {}
+  local key = bar_key(id, kind)
+  local was = memory.barred[on][key]
+  local again = not player and was ~= nil and obs.tick - was.at >= 48
+  if again and was.lasts then
+    local f = fact(id)
+    wb.log((f and f.name or tostring(id)) .. " " .. (kind == "reflect" and "reflected by " or "met immunity on ") .. tostring(on) ..
+           " again: " .. (type(key) == "string" and "nothing of its school" or "not") .. " on it for the rest of this fight")
+  end
+  memory.barred[on][key] = { at = obs.tick, lasts = player and 40 or (not again and 48) or nil }
+end
+local function barred(id, unit)
+  local b = memory.barred and memory.barred[unit.guid]
+  if not b then return false end
+  local f = fact(id)
+  for _, key in ipairs({ id, f and f.school and ("school:" .. f.school) or false }) do
+    local e = key and b[key]
+    if e and obs.tick >= e.at and (not e.lasts or obs.tick - e.at < e.lasts) then return true end
+  end
+  return false
+end
+
 local function settle()
+  if not obs.in_combat then memory.barred = nil end
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
   local roof = memory.roof
@@ -287,6 +334,7 @@ local function settle()
     elseif last.stage == "launched" then
       memory.settled = memory.pressed_at
       memory.fails[last.spell] = nil
+      if last.miss == "immune" or last.miss == "reflect" then bar(last.spell, memory.pressed_on, last.miss) end
       local f = fact(last.spell)
       if f and f.cooldown > 1.5 then memory.cool[last.spell] = memory.pressed_at + f.cooldown * 4 end
     end
@@ -620,6 +668,39 @@ local function stops_it(f)
   return false
 end
 
+-- An effect pressed on a unit and gone from it before its time (missed,
+-- resisted, dispelled, the unit immune) twice is not pressed on that unit
+-- again in this fight. (Gnomeregan, 24 Dec: a warlock pressed Curse of Agony
+-- 11 times and Corruption 8 times on Arcane Nullifier X-21s.) For what c.dot
+-- keeps up, and for any spell that only lays an effect on an enemy (a curse,
+-- a mark), however it is pressed. Not control (a mechanic): that breaks on
+-- damage by design. Not a strike in arm's reach (Wing Clip, Sunder Armor).
+local function lays_effect(f)
+  if not f or (f.duration or 0) <= 0 or (f.mechanic or 0) ~= 0 then return false end
+  local any = false
+  for _, e in ipairs(f.effects or {}) do
+    if e == 6 then any = true elseif e ~= 0 then return false end
+  end
+  return any
+end
+-- True: leave it (shown within three seconds of the press, or shed twice).
+local function shed(name, s, unit)
+  if not obs.in_combat then memory.fell = nil end
+  local was = memory.fell and memory.fell[unit.guid] and memory.fell[unit.guid][s.id]
+  if not was then return false end
+  if was.at and obs.tick >= was.at and obs.tick - was.at < 12 then return true end
+  if was.at and not c.aura(unit, name, true) then
+    local f = fact(s.id)
+    local lasts = f and (f.duration or 0) > 0 and f.duration * 4 or 0
+    if obs.tick >= was.at and obs.tick - was.at < lasts - 4 then
+      was.n = was.n + 1
+      if was.n == 2 then wb.log(name .. " gone from " .. tostring(unit.guid) .. " before its time twice: not on it again this fight") end
+    end
+    was.at = nil
+  end
+  return was.n >= 2
+end
+
 function c.cast(name, target, opts)
   if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
@@ -638,6 +719,11 @@ function c.cast(name, target, opts)
   local s = book[name]
   local f = fact(s.id)
   local unit = type(target) == "table" and target or nil
+  -- Not a strike in arm's reach: a dodge or a parry is everyday there.
+  local kept = unit and unit.hostile ~= false and unit.guid ~= obs.guid and f and (f.range or 0) > 6 and
+               ((opts and opts.kept) or lays_effect(f))
+  if unit and unit.hostile ~= false and barred(s.id, unit) then return false end
+  if kept and shed(name, s, unit) then return false end
   if unit then
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
     -- The server measures a least range between the two bodies' edges, about
@@ -731,6 +817,13 @@ function c.cast(name, target, opts)
   end
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
+  if kept then
+    memory.fell = memory.fell or {}
+    memory.fell[unit.guid] = memory.fell[unit.guid] or {}
+    local was = memory.fell[unit.guid][s.id] or { n = 0 }
+    was.at = obs.tick
+    memory.fell[unit.guid][s.id] = was
+  end
   if not (opts and opts.off_gcd) then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
   if target == "self" then wb.cast(s.id, obs.guid, press_tag)
   elseif unit then wb.cast(s.id, unit.guid, press_tag)
@@ -756,11 +849,9 @@ function c.buff(name)
 end
 
 -- Keeps our own damage-over-time or curse on a unit. Remembers the press for
--- three seconds, to cover the time it takes to land and show.
--- One that was pressed on a unit and is gone from it before its time (missed,
--- resisted, dispelled, the unit immune) twice is not pressed on that unit
--- again in this fight. (Gnomeregan, 24 Dec: a warlock pressed Curse of Agony
--- 11 times and Corruption 8 times on one Arcane Nullifier X-21.)
+-- three seconds, to cover the time it takes to land and show. One gone from
+-- the unit before its time twice is left off it for the fight (c.cast, kept).
+local KEPT = { kept = true }
 function c.dot(name, unit)
   unit = unit or enemy
   local s = book[name]
@@ -768,27 +859,9 @@ function c.dot(name, unit)
   memory.dots = memory.dots or {}
   local mine = memory.dots[s.id]
   if mine and mine.guid == unit.guid and obs.tick >= mine.tick and obs.tick - mine.tick < 12 then return false end
-  if not obs.in_combat then memory.fell = nil end
-  local fell = memory.fell and memory.fell[unit.guid]
-  local was = fell and fell[s.id]
-  if was and was.at then
-    local f = fact(s.id)
-    local lasts = f and (f.duration or 0) > 0 and f.duration * 4 or 0
-    if obs.tick >= was.at and obs.tick - was.at < lasts - 4 then
-      was.n = was.n + 1
-      if was.n == 2 then wb.log(name .. " gone from " .. tostring(unit.guid) .. " before its time twice: not on it again this fight") end
-    end
-    was.at = nil
-  end
-  if was and was.n >= 2 then return false end
-  if not c.cast(name, unit) then return false end
+  if not c.cast(name, unit, KEPT) then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then
     memory.dots[s.id] = { guid = unit.guid, tick = obs.tick }
-    memory.fell = memory.fell or {}
-    memory.fell[unit.guid] = memory.fell[unit.guid] or {}
-    was = memory.fell[unit.guid][s.id] or { n = 0 }
-    was.at = obs.tick
-    memory.fell[unit.guid][s.id] = was
   end
   return true
 end
