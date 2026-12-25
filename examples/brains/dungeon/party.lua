@@ -2400,6 +2400,7 @@ local function off_blast(obs, foes, member)
   -- tank stays on what it holds: cursed itself, the others leave it.
   -- (Omor the Unscarred's Treacherous Aura, 2026-12-25 08:39:15.)
   if role_of(obs) ~= "tank" and include("bane").apart(obs, go, say) then return true end
+  if include("burst").off(obs, foes, here, MELEE[obs.class], go, say) then return true end
   local spinner, spin = nil, nil
   if member then spinner, spin = field.spinning(obs, foes) end
   if spinner then
@@ -2772,15 +2773,24 @@ function member_fight(obs, foes, role, orders)
     if dry_in_fight(obs) then return end
     if obs.class == 11 then
       if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
-    elseif combat.support(obs) then return end
+    elseif not (not party.raid and include("bring").heals_wait(obs, foes, phase, lead)) and combat.support(obs) then return end
     -- Shot at from afar by what stands: the tank cannot be brought to it nor
     -- it to him, so out of its sight (hide.lua).
     if hid then on_me = nil end
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
-    if lead and lead.distance < 36 and not on_me and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
+    if lead and lead.distance < 36 and not on_me and (party.raid or not include("bring").heals_wait(obs, foes, phase, lead)) and
+       lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
     -- Not while the tank is still on its way back to us with the pack.
     local coming = party.raid and phase == "pull" and not on_me
+    if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
+      local place = include("bring").to_place(obs, phase, orders.anchor)
+      if place then
+        if not obs.moving or obs.tick % 4 == 0 then go(obs, place, "to where we fight") end
+        return
+      end
+      coming = true
+    end
     if lead and not coming and (lead.distance > 28 or (on_me and lead.distance > 6)) then
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
@@ -4155,6 +4165,16 @@ function lead_fight(obs, foes)
   -- Held short in sight of the rest, we fight while the net holds and walk on
   -- the moment it drops, however long that took.
   if memory.walk_on and near(obs, memory.anchor or obs, 4) then memory.walk_on = nil end
+  -- One of ours struck beside us on the way back, short of the place: we
+  -- fight here (bring.lua). In sight of what is not yet pulled we walk on.
+  if memory.phase == "pull" and not memory.walk_on and memory.plan ~= "hold" and not party.raid then
+    local who, n = include("bring").struck(obs, foes, memory.sleeper, memory.anchor)
+    if who and in_sight_of_unpulled(obs) == 0 then
+      say(obs, string.format("%d on %s beside us, %.0f yards short of the place: we fight here", n, who, field.gap(obs, memory.anchor)))
+      memory.anchor, memory.plan, memory.stuck, memory.going = { x = obs.x, y = obs.y, z = obs.z }, "hold", nil, nil
+      memory.leash, memory.changed = { ticks = 9999 }, true
+    end
+  end
   if (memory.phase == "pull" or memory.walk_on) and memory.plan ~= "hold" and memory.anchor and not obs.rooted and
      not near(obs, memory.anchor, 4) and (memory.walk_on or obs.tick - memory.since < (memory.plan == "far" and 140 or 80)) then
     if memory.walk_on and memory.phase ~= "pull" then memory.changed = true set_phase(obs, "pull") end
@@ -4474,6 +4494,7 @@ end
 -- `on` an object until what it `opens` is open. Returns false when it is done,
 -- or has failed five times.
 local function chore(obs, stop)
+  if stop.click then return include("lever").pull(obs, stop, { say = say, unready = unready, consume = camp.consume, may_use = camp.may_use }) end
   local held, object, opened
   for _, item in ipairs(camp.holdings(obs)) do if item.entry == (stop.take or stop.use) then held = item end end
   for _, o in ipairs(obs.objects) do
@@ -5553,7 +5574,7 @@ local function clear(obs, foes, goal)
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
-  if not goal and (stop.take or stop.use) and near(obs, stop, 20) then
+  if not goal and (stop.take or stop.use or stop.click) and near(obs, stop, 20) then
     if chore(obs, stop) then return end
     memory.stop, memory.chore = memory.stop + 1, nil
     return
@@ -6748,8 +6769,14 @@ function lead(obs, foes)
   -- is walked to its end: Stratholme's is 48 yards, and turning back at six had
   -- four parties running to and fro before the gate (08:59-09:02).
   local going_in = memory.phase == "enter" and #foes == 0 and #obs.party > 0 and field.gap(obs, here.outside.meet) < 60
-  if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and
-     field.gap(obs, here.outside.meet) < 350 then
+  -- From 350 yards, and once begun to 450: what we clear may stand behind
+  -- the line. (dga before the Armory, 2026-12-25 15:12:37 to 15:18:50: a
+  -- Scarlet Vanguard twelve yards back; at 349 yards to it, at 351 on to the
+  -- door, twice a second, until the alarm.)
+  local to_meet = field.gap(obs, here.outside.meet)
+  local clearing = to_meet < (memory.clearing_to == here.outside.meet.x and 450 or 350)
+  memory.clearing_to = clearing and here.outside.meet.x or nil
+  if memory.phase ~= "leave" and not memory.reset and not going_in and (shop or not near(obs, here.outside.meet, 6)) and clearing then
     if memory.phase == "travel" or memory.phase == "enter" or memory.phase == "shop" or not memory.phase then set_phase(obs, "ready") end
     return clear(obs, foes, shop or here.outside.meet)
   end
@@ -7023,7 +7050,8 @@ function follow(obs, foes, role)
     if not member_fight(obs, foes, role, orders) then return end
   end
   if role == "healer" and (orders.phase == "pull" or orders.phase == "shoot") and
-     (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and combat.support(obs)) then return end
+     (mend.shape(obs) or mend.run(obs, leader and leader.guid, true) or obs.class ~= 11 and
+      (party.raid or not include("bring").heals_wait(obs, foes, orders.phase, leader)) and combat.support(obs)) then return end
   -- The leader in water our way on foot falls short of: swim to him, out
   -- of a fight, every two seconds at most (approach stops at the edge).
   if leader and not obs.in_combat and orders.phase ~= "down" and (leader.distance or 0) > 8 and type(leader.x) == "number" and

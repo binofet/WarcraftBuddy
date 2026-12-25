@@ -105,7 +105,8 @@ class Spectator final : public WorldListener {
   void stop_recording();
   bool active() const { return !subscribers_.empty() || file_ >= 0; }
   size_t subscriber_count() const { return subscribers_.size(); }
-  std::string status() const;
+  // `full` adds the packet stream's lines; without it the text is as readers have always had it.
+  std::string status(bool full = false) const;
   // Sends what is buffered now instead of at the next flush tick.
   void flush();
 

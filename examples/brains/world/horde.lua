@@ -89,7 +89,8 @@ function on_invite(name) include("band").invited(name) end
 -- (rally.lua, as the residents have it: 44 calls in the hour they killed
 -- ours thirteen times, two or three coming to each).
 local rally = include("rally")
-function on_message(peer, text) if rally.heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
+-- A mage's "water yes" too: unheard, each asker waited twenty seconds and went to a vendor (25 Dec).
+function on_message(peer, text) if rally.heard(peer, text) or include("water").heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
 function decide(obs)
   memory.shown = obs                      -- for the "errands" input

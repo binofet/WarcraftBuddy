@@ -512,6 +512,31 @@ M.instances.ramps = {
   },
 }
 
+-- The Blood Furnace (map 542), beside the Ramparts: in by area trigger 4152,
+-- out by trigger 4147. The map has a whole way through: 565 yards to the
+-- Maker, 284 to the lever, 58 to Broggok, 319 to Keli'dan, and from him 483
+-- back to the exit through two doors that open when he is dead.
+-- Broggok cannot be struck until his prisoners are: the lever before his door
+-- opens four cells, one after the other, and with the last of them dead the
+-- door opens and he comes. Keli'dan cannot be until his five channelers are
+-- dead, and bursts (burst.lua). By the published spawns and scripts; not yet
+-- run by one of ours.
+M.instances.bf = {
+  levels = { 61, 65 },
+  name = "The Blood Furnace", map = 542,
+  outside = { map = 530, door = { x = -307.2, y = 3170.5, z = 29.6 }, meet = { x = -298.5, y = 3156.0, z = 31.9 } },
+  exit = { x = 0.3, y = 27.5, z = -44.7 },
+  hearth_out = { inn = { horde = { map = 530, x = 190.9, y = 2610.9, z = 87.4 }, alliance = { map = 530, x = -708.9, y = 2739.1, z = 94.8 } } },
+  opened_by = { [181812] = 17381, [181823] = 17377, [181766] = 17377 },
+  bursts = { [30940] = 33132 },   -- Burning Nova, then Fire Nova
+  stops = {
+    { boss = 17381, name = "The Maker", x = 327.0, y = 138.0, z = 9.6 },
+    { name = "the lever of Broggok's cells", click = 181982, opens = 181819, x = 456.5, y = 56.0, z = 9.6 },
+    { boss = 17380, name = "Broggok", x = 455.0, y = -2.0, z = 9.6 },
+    { boss = 17377, name = "Keli'dan the Breaker", x = 327.0, y = -86.0, z = -24.6 },
+  },
+}
+
 -- The first member leads and tanks. `escort`: the others run dungeon/escort.lua
 -- and say nothing over the bus; their party frames stand in for it. `once`:
 -- one run and stop at the end, no reset (a player's own saved instance).

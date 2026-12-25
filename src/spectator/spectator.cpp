@@ -294,11 +294,12 @@ void Spectator::stop_recording() {
   file_ = -1;
 }
 
-std::string Spectator::status() const {
-  std::string out = strf("records=%llu\nbatches=%llu\nnext_seq=%u\npackets=%llu\npacket_next_seq=%u\n",
+std::string Spectator::status(bool full) const {
+  std::string out = strf("records=%llu\nbatches=%llu\nnext_seq=%u\n",
                          static_cast<unsigned long long>(records_),
-                         static_cast<unsigned long long>(batches_), next_seq_[0],
-                         static_cast<unsigned long long>(packets_), next_seq_[1]);
+                         static_cast<unsigned long long>(batches_), next_seq_[0]);
+  if (full)
+    out += strf("packets=%llu\npacket_next_seq=%u\n", static_cast<unsigned long long>(packets_), next_seq_[1]);
   if (file_ >= 0)
     out += strf("recording=%s%s\nrecorded_bytes=%llu\n", file_path_.c_str(), file_packets_ ? " packets" : "",
                 static_cast<unsigned long long>(file_bytes_));

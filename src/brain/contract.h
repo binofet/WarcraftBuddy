@@ -321,6 +321,7 @@ enum ActionKind : uint8_t {
   kActionKinds = 58
 };
 constexpr uint8_t kActionGroundTarget = 0x01;
+constexpr uint8_t kActionTradeTarget = 0x02;   // kCast: on the item in the other side's not-traded slot
 
 struct Action {             // 48 bytes
   uint8_t kind;

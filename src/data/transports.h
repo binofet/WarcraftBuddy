@@ -68,6 +68,16 @@ class TransportPath {
   bool in_spline(const Frame& f) const;
 };
 
+// A lift or tram (game object type 11): the client's TransportAnimation.dbc moves it about the
+// place where it stands in the world, over and over.
+struct LiftPath {
+  struct Frame { uint32_t ms = 0; Vec3 offset; };
+  uint32_t entry = 0, period_ms = 0;
+  std::vector<Frame> frames;                 // by time, the first at 0
+  std::vector<TransportStop> stops;          // `pos` is an offset too; where it rests a second or more
+  Vec3 at(uint32_t path_ms, bool* moving = nullptr) const;   // the offset, path_ms modulo the period
+};
+
 class Transports {
  public:
   // WB_DBC_DIR for the client files; WB_TRANSPORTS, else
@@ -82,6 +92,10 @@ class Transports {
   // Builds the path for one template. False when the server would not run it:
   // no such taxi path, a gap in it, or no speed or acceleration.
   bool add(const TransportTemplate& tmpl);
+
+  // Reads TransportAnimation.dbc. False when it is absent or malformed: then no lifts, nothing else lost.
+  bool load_lifts(const std::string& dbc_dir);
+  const LiftPath* lift(uint32_t entry) const;
 
   const TransportPath* path(uint32_t entry) const;
   // The first transport whose name contains `text`, or null.
@@ -100,6 +114,7 @@ class Transports {
   };
   std::vector<Node> nodes_;           // sorted by path, then index
   std::vector<TransportPath> paths_;  // sorted by entry
+  std::vector<LiftPath> lifts_;       // sorted by entry
 };
 
 // A passenger's place in the world from its offset on a transport, and back:

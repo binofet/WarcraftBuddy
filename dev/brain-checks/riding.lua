@@ -102,12 +102,20 @@ run(M, 900)
 expect(has("no answer") and W.learns == 0, "no answer from the trainer: given up", said[#said])
 M = world({ y = -100, x = -1300 })
 W.z = 150
+<<<<<<< HEAD
+=======
+memory.travel = { lifts = { none = true } }             -- a client that shows no lifts
+>>>>>>> rexxar/lifts
 local ways = {}
 local walk = go
 go = function(o, p)
   if ways[#ways] ~= p.y then ways[#ways + 1] = p.y end
   if p.y == 29 then                                     -- the master: his board after a moment
+<<<<<<< HEAD
     if W.t > (W.asked or W.t) + 8 then memory.travel = { air = { known = {
+=======
+    if W.t > (W.asked or W.t) + 8 then memory.travel = { lifts = { none = true }, air = { known = {
+>>>>>>> rexxar/lifts
       { map = 1, x = -1197, y = 26, z = 177, name = "Thunder Bluff" }, { map = 1, x = -437, y = -2596, z = 96, name = "Crossroads" },
       { map = 1, x = -2384, y = -1880, z = 96, name = "Camp Taurajo" }, { map = 0, x = -2270, y = -390, z = 0, name = "another map" } } } } end
     W.asked = W.asked or W.t
@@ -120,6 +128,10 @@ run(M, 900)
 expect(ways[1] == 29 and ways[2] == -1880 and W.skill == 75, "up on Thunder Bluff: the flight master, the flight he offers nearest to the village, the village", table.concat(ways, " "))
 M = world({ y = -100, x = -1300 })
 W.z = 150
+<<<<<<< HEAD
+=======
+memory.travel = { lifts = { none = true } }             -- a client that shows no lifts
+>>>>>>> rexxar/lifts
 go = function() return "there" end
 run(M, 900)
 expect(has("trip given up: no flight down"), "no flight from him: given up", said[#said])

@@ -1134,6 +1134,7 @@ local NEARBY = 45
 -- (the same box as quest.lua's).
 local OUT_OF_REACH = { { map = 1, x1 = -1500, x2 = -950, y1 = -350, y2 = 350, z = 80 } }
 local function out_of_reach(npc)
+  if travel.lifts_carry and travel.lifts_carry() then return false end
   for _, b in ipairs(OUT_OF_REACH) do
     if npc.map == b.map and npc.x > b.x1 and npc.x < b.x2 and npc.y > b.y1 and npc.y < b.y2 and (npc.z or 0) > b.z then return true end
   end

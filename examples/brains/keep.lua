@@ -17,6 +17,7 @@
 --   quest items and keys                           (item classes 12 and 13: attunements, instance keys)
 --   bandages                                       (the raid's own)
 --   what only some classes may use, ours among them  (poisons, class tokens)
+--   the formula for Minor Beastslayer              (wanted by our enchanters)
 --   anything epic or better
 -- A thing the client knows nothing about is kept too: what cannot be judged is not given away.
 --
@@ -74,6 +75,7 @@ function M.keep(obs, item)
   local entry = item.entry
   if token(entry) then return true, "raid token" end
   if CONJURED[entry] then return true, "conjured" end
+  if entry == 6348 then return true, "wanted by our enchanters" end      -- Formula: Enchant Weapon - Minor Beastslayer (the owner named it)
   local mine = obs and obs.class and reagent[obs.class]
   if mine and mine[entry] then return true, "reagent" end
   -- The client's facts; where it has none, those the held thing carries itself.

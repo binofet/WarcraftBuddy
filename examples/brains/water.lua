@@ -462,7 +462,8 @@ local function answer(peer, level, want, room)
   if given_lately(obs, peer) then return say("water no again") end
   level = level or obs.level
   local n, id = spare(obs, level)
-  if not id or n < 1 then
+  -- Under a whole stack is none: the trade gives stacks, and a yes of six ended in "none for" (25 Dec).
+  if not id or n < STACK then
     memory.water_wanted = obs.tick
     if id and id ~= water_for(obs.level) then memory.water_rank = { level = level, at = obs.tick } end
     return say("water no dry")

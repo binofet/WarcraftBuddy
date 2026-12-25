@@ -429,6 +429,25 @@ static void test_mover() {
   CHECK(mover.handle(op::SMSG_SPLINE_SET_RUN_SPEED, fast) && sent.empty());
 }
 
+static void test_trade_cast() {
+  // An enchant on the other side's not-traded item: mask 0x1000 and the slot's number, 6, as a packed guid.
+  World world;
+  std::vector<Bytes> sent;
+  Caster caster(world, [&](uint32_t opcode, ByteView body) {
+    CHECK(opcode == op::CMSG_CAST_SPELL);
+    sent.emplace_back(body.begin(), body.end());
+    return true;
+  });
+  SpellTarget slot;
+  slot.trade_slot = true;
+  uint64_t id = caster.press(7788, slot, 1000, 42);
+  CHECK(id && sent.size() == 1 && sent[0].size() == 12);
+  Reader wire(sent[0]);
+  wire.u8();
+  CHECK(wire.u32() == 7788 && wire.u8() == 0 && wire.u32() == 0x1000 && wire.u8() == 1 && wire.u8() == 6 && wire.done());
+  CHECK(caster.find(id)->tag == 42 && caster.find(id)->pending());
+}
+
 static void test_caster() {
   const uint64_t me = 7, foe = 0xF130000123000456ull;
   World world;
@@ -2269,6 +2288,7 @@ static void test_spectator() {
   auras(wolf, 2222, 1000);
   world.begin_cast(wolf, 5555, 9, 3000, 1500);
   CHECK(spectator.status().find("records=0") != std::string::npos);
+  CHECK(spectator.status().find("packet") == std::string::npos && spectator.status(true).find("packet_next_seq=1") != std::string::npos);
 
   // Subscribe mid-cast, with an aura already up; record to a file as well.
   std::string file = dir + "/run.wbspec";
@@ -2416,6 +2436,18 @@ static void test_transports() {
   if (!dir || !*dir) {
     fprintf(stderr, "transports: skipped (set WB_DBC_DIR to the dbc directory)\n");
     return;
+  }
+  {  // The Mesa Elevator at the foot of Thunder Bluff: up 71.5 yards and down in half a minute, a rest at each end.
+    Transports lifts;
+    CHECK(!lifts.load_lifts("/nonexistent") && lifts.load_lifts(dir));
+    const LiftPath* mesa = lifts.lift(47296);
+    CHECK(mesa && mesa->period_ms == 30000 && mesa->stops.size() == 2 && !lifts.lift(1));
+    if (mesa) {
+      bool moving = true;
+      CHECK(std::fabs(mesa->at(15000, &moving).z - 71.476f) < 0.01f && !moving);
+      CHECK(mesa->at(0).z == 0 && mesa->at(30000).z == 0 && mesa->at(45000).z > 71);
+      for (const TransportStop& s : mesa->stops) CHECK(s.pos.z < 0.1f || s.pos.z > 71.4f);
+    }
   }
   Transports transports;
   CHECK(!transports.load_nodes("/nonexistent") && !transports.load_nodes(""));
@@ -3376,6 +3408,7 @@ int main() {
   test_carry_while_walking();
   test_mover();
   test_caster();
+  test_trade_cast();
   test_auras_and_combat();
   test_brain();
   test_lua_brain();

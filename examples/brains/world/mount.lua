@@ -22,10 +22,12 @@ M.PLACES = {
   [1] = { trainer = 4732, seller = 384, map = 0, x = -9441, y = -1391, z = 47, at = "Eastvale", [1] = { 2414, 5655, 5656 }, [2] = { 18776, 18777, 18778 } },
   [2] = { trainer = 4752, seller = 3362, map = 1, x = 2151, y = -4654, z = 50, at = "Orgrimmar", [1] = { 1132, 5665, 5668, 46099 }, [2] = { 18796, 18797, 18798 } },
   [3] = { trainer = 4772, seller = 1261, map = 0, x = -5522, y = -1347, z = 399, at = "Amberstill Ranch", [1] = { 5864, 5872, 5873 }, [2] = { 18785, 18786, 18787 } },
-  [4] = { trainer = 4753, seller = 4730, map = 1, x = 10126, y = 2529, z = 1324, at = "Darnassus", [1] = { 8629, 8631, 8632, 47100 }, [2] = { 18766, 18767, 18902 } },
+  [4] = { trainer = 4753, seller = 4730, map = 1, x = 10126, y = 2529, z = 1324, at = "Darnassus",
+          by = { map = 1, x = 6440, y = 500, z = 7 },     -- from another land: to Auberdine, and up by its flight and the portal (travel.lua)
+           [1] = { 8629, 8631, 8632, 47100 }, [2] = { 18766, 18767, 18902 } },
   [5] = { trainer = 4773, seller = 4731, map = 0, x = 2254, y = 318, z = 35, at = "Brill", [1] = { 13331, 13332, 13333, 46308 }, [2] = { 13334, 18791, 47101 } },
   [6] = { trainer = 3690, seller = 3685, map = 1, x = -2276, y = -400, z = -9, at = "Bloodhoof Village",
-          -- Up on Thunder Bluff there is no way down but the lifts, which we cannot ride: by a flight (down_from).
+          -- Up on Thunder Bluff there is no way down but the lifts; where those do not carry us, by a flight (down_from).
           master = { map = 1, x = -1197, y = 29, z = 177, at = "the flight master of Thunder Bluff" }, [1] = { 15277, 15290, 46100 }, [2] = { 18793, 18794, 18795 } },
   [7] = { trainer = 7954, seller = 7955, map = 0, x = -5457, y = -618, z = 394, at = "Kharanos", [1] = { 8563, 8595, 13321, 13322 }, [2] = { 18772, 18773, 18774 } },
   [8] = { trainer = 7953, seller = 7952, map = 1, x = -853, y = -4885, z = 22, at = "Sen'jin Village", [1] = { 8588, 8591, 8592 }, [2] = { 18788, 18789, 18790 } },
@@ -54,12 +56,10 @@ local function state()
 end
 local function coins(c) return string.format("%d g %d s", math.floor(c / 10000), math.floor(c / 100) % 100) end
 
--- No way there yet: a blood elf who has left Eversong (the orb leads out only)
--- and a night elf who has left Teldrassil (no boat to it in ride.lua, no portal
--- up to Darnassus). They save nothing for it.
+-- No way there yet: a blood elf who has left Eversong (the orb leads out only).
+-- They save nothing for it.
 local function cut_off(obs)
   if obs.race == 10 then return obs.map ~= 530 or obs.y > -4000 end
-  if obs.race == 4 then return obs.map ~= 1 or obs.x < 8600 end
   return false
 end
 
@@ -310,7 +310,7 @@ function M.step(obs, go)
       end
       return false
     end
-    if place.map ~= obs.map and not (ride.allowed() and not ride.resting(obs) and ride.route(obs, place)) then
+    if place.map ~= obs.map and not (ride.allowed() and not ride.resting(obs) and ride.route(obs, place.by or place)) then
       if not (s.no_ride and obs.tick >= s.no_ride and obs.tick - s.no_ride < SAY) then
         s.no_ride = obs.tick
         wb.log("riding: the money is there, but no ride to " .. place.at .. " from here")
@@ -329,7 +329,7 @@ function M.step(obs, go)
   if place.map ~= obs.map then
     if life.ride then return false end                    -- under way: life.lua, ride_away
     t.rides = (t.rides or 0) + 1
-    local route = t.rides <= 2 and ride.allowed() and not ride.resting(obs) and ride.route(obs, place)
+    local route = t.rides <= 2 and ride.allowed() and not ride.resting(obs) and ride.route(obs, place.by or place)
     if not route then return give_up(obs, s, "no ride") end
     life.ride = route
     wb.log("riding: by the " .. route.name)
@@ -339,7 +339,7 @@ function M.step(obs, go)
   local d = math.sqrt((place.x - obs.x) ^ 2 + (place.y - obs.y) ^ 2)
   if d < 40 then return deal(obs, s, t, w, place, go) end
   t.walked = t.walked + 1
-  local by = place.master and on_the_bluff(obs) and down_from(obs, place) or place
+  local by = place.master and on_the_bluff(obs) and not include("lifts").ride_them() and down_from(obs, place) or place
   if by ~= place and t.down_said ~= by.at then t.down_said = by.at wb.log("riding: down from here by " .. by.at) end
   local where = go(obs, { map = by.map, x = by.x, y = by.y, z = by.z }, 15)
   if where == "there" and by == place.master then       -- beside him: his answer takes a moment

@@ -28,4 +28,19 @@ for t = 11, 13 do tick(t) end
 sailing = false
 for t = 14, 18 do tick(t) end
 expect(#moved == 0, "given up on the island: no move", #moved)
+-- One of 30 who came back for its mount: stays while the trip is on, then is shipped off, and keeps its home.
+local sails, bound = 0, { map = 1, x = 10126, y = 2529 }
+local sail = inc.travel.sail
+inc.travel.sail = function(o) sails = sails + 1 return sail(o) end
+inc.mount = { bound = function() return bound end }
+local function elder(t) decide({ tick = t, map = 1, x = island and 9800 or 6500, y = 900, z = 5, level = 30, units = {}, errands = {}, auras = {} }) end
+moved, sailing, island, memory.travel.sail = {}, true, true, nil
+for t = 21, 25 do elder(t) end
+expect(sails == 0, "on Teldrassil for a mount: not shipped off", sails)
+bound = nil
+for t = 26, 30 do elder(t) end
+expect(sails == 5, "the mount bought: off by the boat", sails)
+sailing, island = false, false
+for t = 31, 33 do elder(t) end
+expect(#moved == 0, "and home stays where it was", #moved)
 if bad > 0 then error(bad .. " wrong") end

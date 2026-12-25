@@ -606,21 +606,24 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     case op::SMSG_TRADE_STATUS_EXTENDED: {
       // u8 whose (1 theirs, 0 ours) | u32 id | u32 slots | u32 slots | u32 gold | u32 spell, then
-      // per slot: u8 index, u32 entry, u32 display, u32 count and 60 bytes we do not use.
+      // per slot: u8 index, u32 entry, u32 display, u32 count, u32 wrapped, u64 gift giver,
+      // u32 permanent enchantment and 44 bytes we do not use.
       if (body.size() < 21) return;
       Reader r(body);
       TradeSide& side = trade_side_[r.u8() ? 1 : 0];
       r.u32(); r.u32(); r.u32();
       side = TradeSide();
       side.gold = r.u32();
-      r.u32();
+      side.spell = r.u32();   // Cast on the other side's not-traded item when both accept.
       for (size_t at = 21; at + 73 <= body.size(); at += 73) {
         Reader slot(body.subspan(at, 73));
         uint8_t index = slot.u8();
         uint32_t entry = slot.u32();
         slot.u32();
         uint32_t count = slot.u32();
-        if (index < 7) side.entry[index] = entry, side.count[index] = entry ? count : 0;
+        slot.skip(12);
+        uint32_t enchant = slot.u32();
+        if (index < 7) side.entry[index] = entry, side.count[index] = entry ? count : 0, side.enchant[index] = entry ? enchant : 0;
       }
       return;
     }
@@ -1410,6 +1413,20 @@ bool Character::transport_now(uint64_t guid, TransportView* out) {
   const Transports* all = Transports::get();
   if (!e || !all || !e->path_progress_ms) return false;
   const TransportPath* path = all->path(e->entry());
+  if (const LiftPath* lift = path ? nullptr : all->lift(e->entry())) {
+    // A lift or tram: its timetable moves it about the place where it stands, on our own map.
+    uint32_t t = static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms);
+    bool moving = true;
+    out->guid = guid, out->entry = e->entry(), out->period_ms = lift->period_ms, out->path_ms = t, out->map = self_.map, out->lift = true;
+    out->at = to_world(e->position, 0, lift->at(t, &moving));
+    out->waiting = !moving;
+    out->stops.clear();
+    for (const TransportStop& s : lift->stops) {
+      auto until = [&](uint32_t at) { return (at + lift->period_ms - t) % lift->period_ms; };
+      out->stops.push_back({self_.map, to_world(e->position, 0, s.pos), until(s.arrive_ms), until(s.depart_ms)});
+    }
+    return true;
+  }
   if (!path || !path->period_ms) return false;
   uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
   out->guid = guid, out->entry = e->entry(), out->period_ms = path->period_ms, out->path_ms = static_cast<uint32_t>(now);
@@ -1434,7 +1451,14 @@ std::string Character::board(uint64_t guid, const Vec3* offset) {
   if (t.map != self_.map || distance(here, t.at) > 80) return strf("too far: it is %.0f yd away", distance(here, t.at));
   // Where to stand: as asked, else beside a crew member, else amidships a little above the origin.
   Vec3 stand{0, 0, 6};
-  if (offset) {
+  if (t.lift) {
+    // On foot, as a player does it: from a landing level with the deck, while it waits there.
+    float across = std::hypot(here.x - t.at.x, here.y - t.at.y);
+    if (!t.waiting) return "the lift is moving";
+    if (std::fabs(here.z - t.at.z) > 4) return strf("the lift waits at another level: %.0f yd from ours", std::fabs(here.z - t.at.z));
+    if (across > 20) return strf("too far: the lift is %.0f yd away", across);
+    stand = offset ? *offset : Vec3{0, 0, here.z - t.at.z};
+  } else if (offset) {
     stand = *offset;
   } else {
     for (const Entity& e : world_.entities())
@@ -1444,6 +1468,11 @@ std::string Character::board(uint64_t guid, const Vec3* offset) {
     const Entity* e = world_.find(guid);
     const Transports* all = Transports::get();
     const TransportPath* path = e && all ? all->path(e->entry()) : nullptr;
+    if (const LiftPath* lift = e && all && !path ? all->lift(e->entry()) : nullptr) {
+      *at = to_world(e->position, 0, lift->at(static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms)));
+      *facing = e->orientation;
+      return true;
+    }
     if (!path || !path->period_ms) return false;
     uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
     *at = path->at(static_cast<uint32_t>(now), nullptr, facing, nullptr);
@@ -1464,13 +1493,18 @@ std::string Character::alight(const Vec3* at) {
     // The nearest ground about us, at about our own height: rings of points, nearest first.
     NavMap* nav = nav_map(config_.nav_dir, self_.map);
     bool found = false;
-    for (float r = 6; nav && !found && r <= 72; r += 6)
+    // Off a lift only onto a landing level with us, a few steps away.
+    const Entity* ride = world_.find(mover_.riding());
+    const Transports* all = Transports::get();
+    bool lift = ride && all && !all->path(ride->entry()) && all->lift(ride->entry());
+    const float level = lift ? 2.5f : 14.0f, reach = lift ? 24.0f : 72.0f;
+    for (float r = lift ? 3.0f : 6.0f; nav && !found && r <= reach; r += lift ? 3.0f : 6.0f)
       for (int i = 0; i < 16 && !found; ++i) {
         Vec3 p{here.x + r * std::cos(i * 0.3927f), here.y + r * std::sin(i * 0.3927f), here.z};
         nav->load(p);
-        if (nav->ground(&p, 14.0f) && p.z > here.z - 14 && p.z < here.z + 14) to = p, found = true;
+        if (nav->ground(&p, level) && p.z > here.z - level && p.z < here.z + level) to = p, found = true;
       }
-    if (!found) return "no ground within 72 yd";
+    if (!found) return lift ? "no landing level with the lift here" : "no ground within 72 yd";
   }
   mover_.alight(to);
   WB_INFO("char", "%s: off the transport at %.1f %.1f %.1f", name().c_str(), to.x, to.y, to.z);
@@ -1607,10 +1641,11 @@ void Character::route_shut_in(const NavMap::Path& path) {
   if (trail_said_ms_ && now - trail_said_ms_ < 600000) return;
   trail_said_ms_ = now;
   std::string way;
-  for (const Trail& t : trail_)
-    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t.ms) / 1000.0, t.at.x, t.at.y, t.at.z,
-                t.what.empty() ? "" : " ", t.what.c_str());
-  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, seconds ago:%s", self_.map,
+  // Newest first: a log line is cut at its end, and what matters is the last steps before this.
+  for (auto t = trail_.rbegin(); t != trail_.rend(); ++t)
+    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t->ms) / 1000.0, t->at.x, t->at.y, t->at.z,
+                t->what.empty() ? "" : " ", t->what.c_str());
+  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, newest first, seconds ago:%s", self_.map,
           at.x, at.y, at.z, route_goal_.x, route_goal_.y, route_goal_.z, way.c_str());
 }
 
@@ -1891,6 +1926,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *from = summon_from_, who->clear(), *seconds = static_cast<uint32_t>((summon_until_ms_ - now) / 1000);
     return true;
   };
+  book_view_.enchant_of = [this](uint64_t guid) -> uint32_t {
+    const Entity* e = world_.find(guid);
+    return e ? e->u32(field::ITEM_ENCHANTMENT) : 0;
+  };
   book_view_.all_items = [this]() {
     Holdings held = holdings(world_, self_.guid);
     std::vector<brain::ObsItem> out;
@@ -1907,10 +1946,9 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *with = trade_with_, *stage = trade_stage_, *they = trade_they_, *we = trade_we_, *last = trade_last_;
     return trade_stage_ != 0;
   };
-  book_view_.trade_side = [this](int side, uint32_t* gold, uint32_t* entry, uint32_t* count) {
+  book_view_.trade_side = [this](int side, TradeSide* out) {
     if (trade_stage_ != 3 || side < 0 || side > 1) return false;
-    *gold = trade_side_[side].gold;
-    for (int i = 0; i < 7; ++i) entry[i] = trade_side_[side].entry[i], count[i] = trade_side_[side].count[i];
+    *out = trade_side_[side];
     return true;
   };
   book_view_.trade_do = [this](int verb, uint64_t arg) {
@@ -1924,6 +1962,19 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       return true;
     }
     if (verb == 1) return trade_stage_ == 1 && conn_->send(op::CMSG_BEGIN_TRADE, Writer(0));
+    if (verb == 6) {                     // The not-traded slot shows one item of ours, worn or not.
+      if (trade_stage_ != 3) return false;
+      Holdings held = holdings(world_, self_.guid);
+      for (const HeldItem& h : held.items) {
+        if (h.guid != arg && h.entry != arg) continue;
+        Writer w(3);
+        w.u8(6).u8(h.bag).u8(h.slot);
+        if (!conn_->send(op::CMSG_SET_TRADE_ITEM, w)) return false;
+        trade_we_ = false;
+        return true;
+      }
+      return false;
+    }
     if (verb == 2) {                     // The next slot of six takes one stack we hold.
       if (trade_stage_ != 3 || trade_slots_ >= 6) return false;
       Holdings held = holdings(world_, self_.guid);
@@ -2493,6 +2544,11 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kCast: {
       // A press is a command: it is sent whatever the cooldown, range or power.
       SpellTarget target;
+      if (a.flags & brain::kActionTradeTarget) {   // The server holds it until both accept, and takes our acceptance back.
+        target.trade_slot = true;
+        trade_we_ = false;
+        return caster_.press(a.spell, target, Loop::clock_ms(), a.tag);
+      }
       target.unit = a.guid;
       // Like the game client, target what we cast at: teammates see whom we are on.
       if (a.guid && a.guid != self_.guid && a.guid != selected_ && (a.guid >> 48) != 0x4000 &&
@@ -3686,7 +3742,7 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
-  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]: the trade window.
+  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | show <item guid or id> | gold <copper> | accept | cancel]: the trade window.
     std::string text(rest);
     size_t space = text.find(' ');
     std::string what = text.substr(0, space), arg = space == std::string::npos ? "" : text.substr(space + 1);
@@ -3696,14 +3752,17 @@ std::string Character::ctl(std::string_view command) {
       for (int side = 0; trade_stage_ == 3 && side < 2; ++side) {
         out += strf("%s gold %u items", side ? "theirs" : "ours", trade_side_[side].gold);
         for (int i = 0; i < 7; ++i)
-          if (trade_side_[side].entry[i]) out += strf(" %ux%u", trade_side_[side].entry[i], trade_side_[side].count[i]);
+          if (trade_side_[side].entry[i])
+            out += strf(" %ux%u%s%s", trade_side_[side].entry[i], trade_side_[side].count[i], i == 6 ? " (not traded)" : "",
+                        trade_side_[side].enchant[i] ? strf(" enchant %u", trade_side_[side].enchant[i]).c_str() : "");
+        if (trade_side_[side].spell) out += strf(" spell %u", trade_side_[side].spell);
         out += "\n";
       }
       return out;
     }
     int v = what == "ask" ? 0 : what == "agree" ? 1 : what == "put" ? 2 : what == "accept" ? 3 : what == "cancel" ? 4
-          : what == "gold" ? 5 : -1;
-    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]\n";
+          : what == "gold" ? 5 : what == "show" ? 6 : -1;
+    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | show <item guid or id> | gold <copper> | accept | cancel]\n";
     uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
     if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
     return book_view_.trade_do && book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
@@ -4076,7 +4135,7 @@ std::string Character::ctl(std::string_view command) {
       TransportView t;
       if (!e.path_progress_ms || !transport_now(e.guid, &t)) continue;
       out += strf("%016llx entry %u: %s on map %u at %.1f %.1f %.1f, %u of %u ms\n", static_cast<unsigned long long>(t.guid),
-                  t.entry, t.waiting ? "waiting" : "sailing", t.map, t.at.x, t.at.y, t.at.z, t.path_ms, t.period_ms);
+                  t.entry, t.waiting ? "waiting" : t.lift ? "moving" : "sailing", t.map, t.at.x, t.at.y, t.at.z, t.path_ms, t.period_ms);
       for (const auto& s : t.stops)
         out += strf("  stop map %u at %.1f %.1f %.1f: arrives in %u s, leaves in %u s\n", s.map, s.at.x, s.at.y, s.at.z,
                     s.arrive_in_ms / 1000, s.depart_in_ms / 1000);
@@ -4330,6 +4389,7 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "spectate") {
     auto [what, where] = split(rest);
     if (what.empty()) return spectator_.status();
+    if (what == "full") return spectator_.status(true);
     if (what == "on" && !where.empty()) {
       auto [path, option] = split(where);
       spectator_.subscribe(std::string(path), option == "packets");
