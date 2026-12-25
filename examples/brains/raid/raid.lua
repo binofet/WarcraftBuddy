@@ -2203,6 +2203,33 @@ local function fight(obs, foes, orders)
   end
   -- He gives up, he is not killed: no blow at him, his own come first.
   local s = is_boss(target.entry)
+  -- A boss whose holder must stay his holder (`careful`): nobody but him above 90% of his threat
+  -- within blade's reach, 110% farther off. Who is above it stops until he is not. The list is
+  -- the server's (wb.threat); with none, or one older than three seconds, nothing is held back.
+  if s and s.careful and wb.threat then
+    local list = wb.threat(target.guid)
+    local held_by, mine = nil, nil
+    if list and list.holder and (list.age or 0) < 3 then
+      for _, e in ipairs(list) do
+        if e.guid == list.holder then held_by = e.threat end
+        if e.guid == obs.guid then mine = e.threat end
+      end
+    end
+    local limit = target.distance < 8 and 0.9 or 1.1
+    if held_by and mine and list.holder ~= obs.guid and held_by > 0 and mine > held_by * limit then
+      if not memory.over_threat then
+        memory.over_threat = obs.tick
+        say(obs, string.format("my threat on %s is %.0f%% of his holder's, over %.0f%%: I stop", target.name or "him", mine / held_by * 100, limit * 100))
+      end
+      if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
+      if obs.attacking then wb.stop_attack() end
+      stand(obs)
+      return true
+    elseif memory.over_threat then
+      say(obs, string.format("under it again after %.0f s", (obs.tick - memory.over_threat) / 4))
+      memory.over_threat = nil
+    end
+  end
   if s and s.yields then
     if obs.attacking then wb.stop_attack() end
     stand(obs)

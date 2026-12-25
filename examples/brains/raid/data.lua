@@ -297,7 +297,7 @@ M.instances = {
       { boss = -2, name = "the top of the ramp", x = -7540.0, y = -953.0, z = 428.2 },
       -- At the end of a hall where 160 whelps come back every half minute: no rest and no fetching on
       -- the way, the raid walks on and fights what comes (raid.lua, `march`: from the first yard to so near him).
-      { boss = 12017, name = "Broodlord Lashlayer", x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
+      { boss = 12017, name = "Broodlord Lashlayer", careful = true, x = -7574.0, y = -1034.0, z = 449.2, march = { x = -7540.0, y = -953.0, z = 428.2, near = 50,
           -- The small ones, who come back as fast as they fall: walked through, not stood for (45 yards in nine minutes, 18:35).
           small = { [14022] = true, [14023] = true, [14024] = true, [14025] = true } },
         -- What slows all who walk there; a rogue switches one off for half a minute to two.
