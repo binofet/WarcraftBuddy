@@ -1315,7 +1315,17 @@ local function top_caster(c)
   return best or "self"
 end
 local function pet_out() return wb.pet and wb.pet() ~= nil end
+-- Standing in front for a group: nothing that makes the blows land harder.
+local function not_tanking() return not c.has("Defensive Stance") end
 local BURN = {
+  -- Warrior. Death Wish raises the damage taken by a fifth: never on a tank.
+  -- Recklessness wants Berserker Stance first: warrior.lua's M.burn presses it.
+  [1] = { { name = "Bloodrage", when = function() return c.hp > 0.35 and c.power < 500 end }, { name = "Berserker Rage", gcd = true },
+          { name = "Death Wish", gcd = true, when = not_tanking } },
+  [2] = { { name = "Avenging Wrath" } },                                                                         -- paladin: costs a tank nothing
+  -- Rogue. Cold Blood waits for a full Eviscerate: rogue.lua's M.burn presses it.
+  [4] = { { name = "Adrenaline Rush", gcd = true, when = function() return c.power < 60 end }, { name = "Blade Flurry", gcd = true },
+          { name = "Killing Spree", on = "enemy", gcd = true } },
   [3] = { { name = "Rapid Fire" }, { name = "Bestial Wrath", when = pet_out },                                   -- hunter
           { name = "Readiness", when = function() return cooling("Rapid Fire", 30) and not c.has("Rapid Fire") end } },
   [5] = { { name = "Power Infusion", on = top_caster, gcd = true, healing = true }, { name = "Inner Focus" },                     -- priest
@@ -1334,7 +1344,8 @@ local RACIALS = { "Berserking", "Blood Fury" }
 -- Damage elixirs, by item, the first carried one a class may use: Greater
 -- Arcane Elixir 13454, Elixir of Shadow Power 9264, of Frost Power 17708, of
 -- Greater Firepower 21546, of the Mongoose 13452.
-local ELIXIRS = { [3] = { 13452 }, [5] = { 13454, 9264 }, [7] = { 13454 }, [8] = { 13454, 17708, 21546 }, [9] = { 9264, 13454, 21546 }, [11] = { 13454 } }
+-- Melee: of the Mongoose, then of Giants 9206.
+local ELIXIRS = { [1] = { 13452, 9206 }, [2] = { 9206 }, [4] = { 13452 }, [3] = { 13452 }, [5] = { 13454, 9264 }, [7] = { 13454 }, [8] = { 13454, 17708, 21546 }, [9] = { 9264, 13454, 21546 }, [11] = { 13454 } }
 -- A trinket whose use is a way out, not damage, is left for its own moment.
 local function way_out(f)
   local n = f and f.name or ""
