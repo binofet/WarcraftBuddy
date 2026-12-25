@@ -97,6 +97,17 @@ ruins.run(look(5, 20, { class = 8, objects = { crystal("a", 90, 70) } }), {}, hi
 expect(not went, "a mage in reach does not walk with him", went and went.x)
 ruins.run(look(6, 60, { class = 8, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = 57 }), stop, m)
 expect(went and went.x > 3 and went.x < 40, "a mage out of reach goes on along his way", went and went.x)
+-- A healer reaches farther, and finishes the heal in hand before going (25 Dec 13:15).
+local function walks(role, off, casting)
+  memory, went = {}, nil
+  local w = how(role) w.me = "malmir"
+  ruins.run(look(6, off + 3, { class = 5, casting_spell = casting, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = off }), stop, w)
+  return went
+end
+expect(not walks("healer", 32), "a healer stands at thirty-two yards")
+expect(walks("healer", 36), "a healer goes along at thirty-six")
+expect(not walks("healer", 36, 25314), "but finishes the heal in hand first")
+expect(walks("healer", 45, 25314), "and not when he is out of all reach")
 -- A healer is not taken for a caster in a weakness (it was, 25 Dec 11:23, and three tanks died).
 local h = how("healer") h.me = "malmir"
 spells["Mind Blast"], pressed, auras.boss = true, nil, { { spell = 25183, remaining = 30 } }

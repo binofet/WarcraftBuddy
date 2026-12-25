@@ -358,7 +358,12 @@ function M.crystals(obs, boss, stop, how)
   -- beyond it they go to a place eighteen yards past him on the way to the next crystal, so
   -- that he comes towards them. Blades are at him and go with him of themselves.
   local blade = obs.class == 1 or obs.class == 4 or how.role == "tank"
-  if weak > 0 and boss.target ~= obs.guid and not blade and flat(obs, boss) > 28 then
+  -- A heal reaches forty yards, so a healer stands to thirty-four; and a cast begun is finished
+  -- first while he is within thirty-eight. Healers set off at twenty-eight in the middle of
+  -- their heals, and tanks died with heals broken off at that distance (25 Dec 13:15).
+  local reach = how.role == "healer" and 34 or 28
+  local off = flat(obs, boss)
+  if weak > 0 and boss.target ~= obs.guid and not blade and off > reach and not (obs.casting_spell and off <= 38) then
     local d = c and flat(c, boss) or 0
     local p = d > 18 and { x = boss.x + (c.x - boss.x) / d * 18, y = boss.y + (c.y - boss.y) / d * 18, z = c.z } or { x = boss.x, y = boss.y, z = boss.z }
     if memory.moved_to ~= (c and c.guid or "him") then memory.moved_to = c and c.guid or "him" how.say(string.format("he is %.0f yards from me: on along his way", flat(obs, boss))) end
