@@ -193,6 +193,35 @@ end
 local SHUT_WINDOW, SHUT_BUCKET = 10800, 600       -- seconds: three hours, in ten-minute buckets
 local SHUT_HALF = 90                              -- minutes of the three hours
 local MOVE_REST = 21600                           -- seconds between two moves
+
+-- A town we cannot reach (Thrall, 25 Dec; the owner: a resident need not keep living where it
+-- cannot): not bound there yet, and every way to it refused for an hour, four times or more,
+-- without coming 500 yd nearer. Merbel, 34, was refused Southshore from Searing Gorge all
+-- night and from Northshire after. Then it leaves as from a closed town (life.lua picks one
+-- of ours that suits its level, and another when there is no way to that), marked `no_way`;
+-- once it stands there, that inn is its home (move_house). Counted by the wall clock, in
+-- memory; an hour with no refusal begins it anew.
+local NO_WAY_FOR, NO_WAY_TIMES, NO_WAY_GAP, NEARER = 3600, 4, 3600, 500     -- seconds, times, seconds, yards
+local function no_way_home(obs, inn)
+  local s = store()
+  if type(obs.time) ~= "number" or obs.map ~= inn.map then return end
+  local d, c = apart(obs, inn), s.no_way
+  if type(c) ~= "table" or type(c.at) ~= "number" or type(c.last) ~= "number" or type(c.n) ~= "number" or type(c.d) ~= "number" or
+     c.inn ~= inn.entry or obs.time < c.last or obs.time - c.last > NO_WAY_GAP or d < c.d - NEARER then
+    s.no_way = { inn = inn.entry, at = obs.time, last = obs.time, n = 1, d = d }
+    return
+  end
+  c.last, c.n = obs.time, c.n + 1
+  if c.n < NO_WAY_TIMES or obs.time - c.at < NO_WAY_FOR then return end
+  if type(inn.moved) == "number" and obs.time >= inn.moved and obs.time - inn.moved < MOVE_REST then return end
+  memory.life = type(memory.life) == "table" and memory.life or {}
+  local L = memory.life.leave
+  if type(L) == "table" and type(L.till) == "number" and obs.tick < L.till and obs.tick >= L.till - 14400 then return end
+  memory.life.leave = { till = obs.tick + 14400, map = obs.map, from = inn.name, no_way = true }
+  wb.log(string.format("resident: no way to %s, %.0f yd off, for %.0f minutes (%d tries): to another town of ours", inn.name, d, (obs.time - c.at) / 60, c.n))
+  s.no_way = nil
+end
+
 local function move_house(obs, inn)
   if type(obs.time) ~= "number" or obs.tick % 240 ~= 0 then return nil end
   local s = store()
@@ -208,14 +237,17 @@ local function move_house(obs, inn)
     end
   end
   if type(L) ~= "table" or L.from ~= inn.name or L.map ~= inn.map then return nil end
-  s.shut[now] = (s.shut[now] or 0) + 1
-  minutes = minutes + 1
+  if not L.no_way then
+    s.shut[now] = (s.shut[now] or 0) + 1
+    minutes = minutes + 1
+  end
   local to = L.to
-  if minutes <= SHUT_HALF or L.there ~= true or type(to) ~= "table" or not (to.entry and to.x and to.y and to.z and to.name) then return nil end
+  if (minutes <= SHUT_HALF and not L.no_way) or L.there ~= true or type(to) ~= "table" or not (to.entry and to.x and to.y and to.z and to.name) then return nil end
   if to.entry == inn.entry or obs.map ~= to.map or apart(obs, to) > 200 or obs.dead or obs.ghost then return nil end
   if type(inn.moved) == "number" and obs.time >= inn.moved and obs.time - inn.moved < MOVE_REST then return nil end
   if not ours(obs, to.faction, to.name) then return nil end
-  wb.log(string.format("resident: %s was closed to us %d of the last 180 minutes: moving house to %s", inn.name, minutes, to.name))
+  wb.log(L.no_way and string.format("resident: no way to %s: moving house to %s", inn.name, to.name)
+         or string.format("resident: %s was closed to us %d of the last 180 minutes: moving house to %s", inn.name, minutes, to.name))
   s.inn = { entry = to.entry, map = to.map, x = to.x, y = to.y, z = to.z, name = to.name, faction = to.faction, moved = obs.time }
   s.inn_checked, s.bound, s.home_done, s.home_kept, s.shut = CHECK, nil, true, nil, nil
   keep_inn(s.inn)
@@ -327,6 +359,7 @@ local function settle(obs, inn)
   if state == "going" then return true end
   wb.log("resident: no way to the inn (" .. tostring(state) .. ")")
   s.wait = obs.tick + RETRY
+  if state == "there" then s.no_way = nil else no_way_home(obs, inn) end     -- "there": its keeper is out of sight.
   return false
 end
 
@@ -484,16 +517,39 @@ end
 -- The hearthstone takes us to wb.home(). Until that is our own town's inn, a
 -- press of it strands us a continent away (Barmir, 22 Dec, Northshire). life.lua
 -- and travel.lua press it when trapped or dying again and again; here those
--- presses are not made until home is the inn. Installed once; a reload keeps the original.
+-- presses are not made until home is the inn. But one refused for twenty
+-- minutes within 800 yd (a death and the walk back are some 600) has no other way out, and any home is better: Merbel
+-- (34, on the road to Southshore) stood among level 47 in the Searing Gorge
+-- from 03:59 to past 09:25 on 25 Dec and died there again and again.
+-- Installed once for each load, always over the original.
 local HEARTHSTONE = 6948
+local STRANDED = 4800
+local guarded = false
+local function stranded(s, now)
+  local r = s.refused_stone
+  -- Half an hour without a refusal: we were not stuck in between.
+  if type(r) ~= "table" or type(r.at) ~= "number" or type(r.last) ~= "number" or r.map ~= now.map or
+     now.tick < r.last or now.tick - r.last > 7200 or apart(now, r) > 800 then
+    s.refused_stone = { at = now.tick, last = now.tick, map = now.map, x = now.x, y = now.y }
+    return false
+  end
+  r.last = now.tick
+  return now.tick - r.at >= STRANDED
+end
 local function guard_hearth()
-  if not wb.use_item or rawget(wb, "resident_use_item") then return end
-  wb.resident_use_item = wb.use_item
+  if guarded or not wb.use_item then return end
+  guarded = true
+  wb.resident_use_item = rawget(wb, "resident_use_item") or wb.use_item
   wb.use_item = function(guid, ...)
     local s = store()
     if not (s.bound or (s.inn and at_home(s.inn))) then
       for _, item in ipairs(memory.shown and memory.shown.items or {}) do
         if item.guid == guid and item.entry == HEARTHSTONE then
+          if memory.shown.x and memory.shown.y and stranded(s, memory.shown) then
+            s.refused_stone = nil
+            wb.log("resident: no way out of here for twenty minutes: the hearthstone, though home is not " .. (s.inn and s.inn.name or "our town"))
+            return wb.resident_use_item(guid, ...)
+          end
           if not s.hearth_said or (memory.shown.tick or 0) - s.hearth_said > 240 then
             s.hearth_said = memory.shown.tick
             wb.log("resident: not the hearthstone: home is not " .. (s.inn and s.inn.name or "our town") .. " yet")

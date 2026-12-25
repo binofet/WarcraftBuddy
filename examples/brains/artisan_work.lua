@@ -3,6 +3,7 @@
 --
 --   local work = include("artisan_work")
 --   work.lacking(obs, s)   -- { [herb name] = how many the wanted potions still need }
+--   work.scarce(obs, s)    -- { [herb name] = true }: it alone holds up a potion
 --   work.craft(obs, s)     -- true while a potion is brewed
 --   work.town(obs, s)      -- true while on an errand in town
 --   work.go(obs, s, place, within)   -- a walk, mounted when it is long: "there" | "going" | "stuck"
@@ -185,6 +186,36 @@ function M.lacking(obs, s)
   return out
 end
 
+-- The one plant that holds up a wanted potion whose other plants we have, for a lot of five: { [name] = true }.
+-- A part we make ourselves counts by its own plants; what no plant gives is bought. (25 Dec: four alchemists with
+-- 48 to 86 Mageroyal, 41 to 72 Briarthorn and next to no Silverleaf picked 65 plants in an hour and brewed nothing.)
+local LOT = 5
+function M.scarce(obs, s)
+  local out, by = {}, {}
+  local list, have, known = M.plan(obs, s)
+  for _, r in pairs(known) do if r.makes then by[r.makes] = r end end
+  local function sort_out(r, n, low, held, depth)
+    for _, g in ipairs(r.reagents) do
+      local need, own = n * g.count, to_use(have, g.item)
+      local name = wb.item_name and wb.item_name(g.item)
+      if s.grows and name and s.grows[name] then
+        if own < need then low[name] = true else held[name] = true end
+      elseif own < need and by[g.item] and depth < 3 then
+        sort_out(by[g.item], math.ceil((need - own) / g.count), low, held, depth + 1)
+      end
+    end
+  end
+  for _, p in ipairs(list) do
+    if p.missing > 0 then
+      local low, held = {}, {}
+      sort_out(p.recipe, math.min(p.missing, LOT), low, held, 1)
+      local one = next(low)
+      if one and next(low, one) == nil and next(held) then out[one] = true end
+    end
+  end
+  return out
+end
+
 -- ---------------------------------------------------------------- making it
 
 local function makeable(p, have)
@@ -254,12 +285,16 @@ end
 -- A trainer of a profession, by the title under the name; the reference data
 -- says only that somebody teaches some craft. Titles arrive as the server
 -- answers, so nil, true means some are still unknown.
+-- None is walked further for, as residents' other teachers are not: with no way to the one 2,000 yd off, Gorfay
+-- set out from Tirisfal for Stranglethorn, 14,000 yd, again and again for its whole half hour (25 Dec).
+local TRAIN_FAR = 6000
 local function trainer_of(craft, s, obs)
   local unknown = false
   for _, p in ipairs(wb.services and wb.services(PROFESSION_TRAINER, 0, 64) or {}) do
     local c = wb.creature and wb.creature(p.entry)
     if not c then unknown = true
-    elseif string.find(c.subname or "", craft, 1, true) and not waits(s, obs, "trainer " .. p.entry) then return p end
+    elseif string.find(c.subname or "", craft, 1, true) and not waits(s, obs, "trainer " .. p.entry) and
+           travel.distance(obs, p) <= TRAIN_FAR then return p end
   end
   return nil, unknown
 end
@@ -358,13 +393,13 @@ local function choose(obs, s)
     local key = "recipes of " .. CRAFTS[line]
     local p, unknown = trainer_of(CRAFTS[line], s, obs)
     if p then return at_npc(p, "train", { craft = CRAFTS[line], recipes = names, tried = {}, key = key }) end
-    if not unknown then later(s, obs, key, 60, "no trainer of it on this map") end
+    if not unknown then later(s, obs, key, 60, "no trainer of it within reach on this map") end
   end
   local craft, k = capped()
   if craft and not waits(s, obs, craft) then
     local p, unknown = trainer_of(craft, s, obs)
     if p then return at_npc(p, "train", { craft = craft, line = k.id, max = k.max, key = craft }) end
-    if not unknown then later(s, obs, craft, 60, "no trainer of it on this map") end
+    if not unknown then later(s, obs, craft, 60, "no trainer of it within reach on this map") end
   end
   local _, blocked, whole = M.short(obs, s)
   for item, n in pairs(blocked) do

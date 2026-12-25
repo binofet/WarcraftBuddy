@@ -63,6 +63,7 @@ local SLEEPER   -- a scene forces the sheep's mark
 -- facing, one more foe apart from the pack, whom the spoiled pack turns on,
 -- the tank's spells and what wb.path says.
 local ROGUE, OFF, LEVEL, FACING, APART, ON, KIT, PATH = nil, 0, 24, 0, nil, nil, nil, nil
+TRAIL = nil   -- a global: crumbs every four yards back along -x
 local RG = "0000000000000404"
 local function pack_of(o, spoil)
   for i = 1, PACK do
@@ -99,6 +100,10 @@ local function prepull(ticks, sap_lands, spoil, escort)
   end
   memory.phase, memory.stop, memory.since = "ready", 2, -10000
   memory.on_map, memory.arrived = 34, 0
+  if TRAIL then
+    memory.trail = { map = 34 }
+    for i = 16, 1, -1 do memory.trail[#memory.trail + 1] = { x = -4 * i, y = 0, z = 0 } end
+  end
   memory.run = { n = 3, at = 1, last_fight = 0, pulls = 5, down = {} }
   for tick = 1, ticks do
     local o = obs_of(50000 + tick, ME, 1, { in_combat = false, power = 0 })
@@ -148,6 +153,20 @@ for _, stop in ipairs(include("instances").instances.stocks.stops) do if stop.bo
 PACK = 3
 prepull(60, true)
 expect(has("big pull: ") and has("sap: "), "a boss with two more: a big pull, sheep and sap", table.concat(said, " | "))
+-- 5b. Where a big pull is fought: 25 yards back with nobody else about; with
+--     another standing 28 yards off beside the way back, on the first ground
+--     out of its reach (the Alliance 61s at Watchkeeper Gargolmar,
+--     2026-12-25 10:00: fought 25 back among standing packs, a wipe).
+TRAIL = true
+prepull(60, true)
+expect(memory.plan == "far" and memory.anchor and memory.anchor.x == -28, "a big pull, nobody else about: 25 yards back as before",
+       tostring(memory.plan) .. " " .. tostring(memory.anchor and memory.anchor.x))
+APART = { guid = "F130000600000031", entry = 1799, name = "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 1500, max_health = 1500,
+          x = -20, y = 20, z = 0, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, level = 24, facing = 0 }
+prepull(60, true)
+expect(memory.plan == "far" and memory.anchor and memory.anchor.x == -60, "a big pull, another beside the way back: fought on ground out of its reach",
+       tostring(memory.plan) .. " " .. tostring(memory.anchor and memory.anchor.x))
+TRAIL, APART = nil, nil
 -- ... and two ordinary ones are not.
 BOSS = nil
 prepull(30, true)

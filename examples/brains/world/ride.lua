@@ -37,10 +37,29 @@ M.ROUTES = {
   { name = "Menethil-Theramore boat", proven = true, side = "alliance",
     a = { map = 0, x = -3896.0, y = -596.4, z = 5.6, at = "the Menethil pier" },
     b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier" } },
+  -- The Draenei's way off their islands (181646; a loop of 240 s, a minute at
+  -- each end). The pier spots are from the navigation data, 15 yd from where the
+  -- ship stops, a whole walk to each. Proven both ways by Elngor's ordered rides,
+  -- 25 Dec 09:37-09:41, first try at each pier, watched by the Alliance lead.
+  { name = "Azuremyst-Auberdine boat", proven = true, side = "alliance",
+    a = { map = 530, x = -4265.0, y = -11332.2, z = 5.9, at = "the Azuremyst pier" },
+    b = { map = 1, x = 6544.7, y = 924.3, z = 6.2, at = "the Auberdine pier" } },
+  -- And on to the Eastern Kingdoms (176310; a loop of 234 s), from another pier
+  -- a short walk off. Measured the same way. Proven both ways by Elngor's
+  -- ordered rides, 25 Dec 09:59-10:04, the first after 76 s of waiting.
+  { name = "Auberdine-Stormwind boat", proven = true, side = "alliance",
+    a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier" },
+    b = { map = 0, x = -8650.2, y = 1331.0, z = 5.6, at = "the Stormwind Harbor pier" } },
 }
 
 M.allow = M.allow or {}
 M.side = M.side           -- "horde" or "alliance": set by the policy; unset takes only "both"
+
+-- The furthest the walks at both ends of a ride may come to, straight lines
+-- added, for a ride of our own accord. The Horde's longest that serves is
+-- Hammerfall to Freewind Post, 12,000 yd; from Elwynn or Loch Modan by Theramore
+-- to Auberdine it is 17,300 and 14,500 (while no other boat is proven).
+local WALKS = 12500
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
@@ -59,10 +78,41 @@ local function stone_for(obs, to)
   return best
 end
 M.stone_for = stone_for
+-- Another way round when the straight one is refused: by a place nearer the
+-- dock than we are, yet well off both, so that it is another way. From Tarren
+-- Mill the straight way to Zapetta's tower runs through ground of level 34 to 41
+-- and is not taken; by the Sepulcher there is one (nine refusals of nine, hw,
+-- 25 Dec 05:17-09:26, half an hour lost to each).
+local function way_round(obs, to)
+  local best, cost
+  for _, st in ipairs(M.stones) do
+    if st.map == obs.map and within_span(obs, st) and within_span(st, to) and apart(obs, st) > 500 and
+       apart(st, to) > 500 and apart(st, to) < apart(obs, to) then
+      local c = apart(obs, st) + apart(st, to)
+      if not best or c < cost then best, cost = st, c end
+    end
+  end
+  return best
+end
 
 local function store()
   memory.ride = memory.ride or {}
   return memory.ride
+end
+
+-- The Eastern Kingdoms are two lands to one on foot: from Elwynn no whole way
+-- north was found, nor from Loch Modan or Dun Morogh south to Stormwind (the
+-- Alliance lead's routes on the navigation data, 25 Dec; no proof there is
+-- none). The line runs through the Burning Steppes. A dock is of use only from
+-- its own side, and only for a place on it. So with Teldrassil and the rest of
+-- Kalimdor: an island (Darkshore's dry land ends at x 8055, Rut'theran's boat
+-- stops at 8534). Without it those of 5 to 11 stalled in Goldshire or Azure
+-- Watch rode for Dolanaar and would have stood in Auberdine (Muradin's trial
+-- of worked_out with every boat proven, 25 Dec).
+local LINE = { [0] = -8000, [1] = 8300 }
+function M.other_land(dock, p)
+  local line = dock.map == p.map and LINE[dock.map]
+  return line ~= nil and line ~= false and p.x ~= nil and (dock.x < line) ~= (p.x < line)
 end
 
 function M.allowed()
@@ -73,8 +123,8 @@ end
 -- dock leaving for that map), or a place { map, x, y } (the route whose far dock
 -- lies nearest it). A route may stay on one map (Rut'theran-Auberdine, both on
 -- Kalimdor): to a place, taken only when the ride brings us nearer it than we
--- stand; to a map number, never. Several routes may join two maps (Menethil
--- sails to Theramore and to Auberdine): the far dock nearest the place wins.
+-- stand; to a map number, never. Several routes may join two maps (Theramore
+-- to Menethil, Auberdine to Stormwind): the far dock nearest the place wins.
 function M.route(obs, to, trial)
   if not (wb.transports and wb.board and wb.alight and wb.riding) then return nil end
   local place = type(to) == "table" and to or nil
@@ -84,10 +134,11 @@ function M.route(obs, to, trial)
     local ours = r.side == "both" or (r.side ~= nil and r.side == M.side)
     for _, way in ipairs(ours and { { r.a, r.b, "a" }, { r.b, r.a, "b" } } or {}) do
       local from, far = way[1], way[2]
-      if (r.proven == true or r.proven == way[3] or trial) and from.map == obs.map and far.map == to_map then
+      if (r.proven == true or r.proven == way[3] or trial) and from.map == obs.map and far.map == to_map and
+         (trial or not (M.other_land(from, obs) or place and M.other_land(far, place))) then
         local cost = apart(obs, from) + (place and apart(far, place) or 0)
         local same = from.map == far.map
-        if (not same or (place and cost < apart(obs, place))) and (not best or cost < least) then
+        if (not same or (place and cost < apart(obs, place))) and (trial or not place or cost <= WALKS) and (not best or cost < least) then
           best, least = { name = r.name, from = from, to = far }, cost
         end
       end
@@ -107,11 +158,19 @@ local function docked(obs, to)
   end
 end
 
+-- After a failed ride none is chosen for half an hour: asked before the choice.
+-- Dunzin's was made anew on each tick from 09:32, 1,047 lines in six minutes.
+function M.resting(obs)
+  local till = memory.ride and memory.ride.failed_till
+  return till ~= nil and obs.tick < till and till - obs.tick <= 7200
+end
+
 function M.step(obs, route, walk)
   local r = store()
   if r.failed_till and obs.tick < r.failed_till then return "failed" end
   if r.name ~= route.name or r.to_map ~= route.to.map then
     r.name, r.to_map, r.stage, r.since, r.tries = route.name, route.to.map, "going", obs.tick, 0
+    r.round, r.rounded = nil, nil
   end
   local riding = wb.riding()
   if riding then
@@ -159,8 +218,19 @@ function M.step(obs, route, walk)
       if r.stone ~= stone.name then r.stone = stone.name wb.log("to " .. route.from.at .. " by " .. (stone.name or "a way point")) end
       if walk(obs, stone, 25) == "going" then return "going" end
     end
+    if r.round then
+      if walk(obs, r.round, 25) == "going" then return "going" end
+      r.round = nil                    -- There, or no way there either: the dock once more.
+    end
     if walk(obs, route.from, 6) == "going" then return "going" end
     if apart(obs, route.from) > 25 then
+      local by = not r.rounded and way_round(obs, route.from)
+      if by then
+        r.rounded, r.round = true, { name = by.name, map = by.map, x = by.x, y = by.y, z = by.z }
+        wb.log("no straight way to " .. route.from.at .. ": round by " .. (by.name or "a way point"))
+        return "going"
+      end
+      r.rounded = nil
       wb.log("no way to " .. route.from.at .. ": not riding for half an hour")
       r.failed_till = obs.tick + 7200
       return "failed"

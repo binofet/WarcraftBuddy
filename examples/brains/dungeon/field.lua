@@ -103,6 +103,33 @@ function M.spinning(obs, foes)
   return from, fact
 end
 
+-- One of ours carrying a harmful aura of the same kind (it strikes all
+-- within a few yards of the carrier every second or two): the strike falls
+-- on the carrier's own side. Returns the fact when we carry it ourselves,
+-- then the nearest other of ours carrying one and its fact. Only auras the
+-- game marks harmful: our own channels of that shape strike the enemy.
+-- (Omor the Unscarred's Treacherous Aura, Hellfire Ramparts, 2026-12-25
+-- 08:39:15: 360 to 440 a second on all within 15 yards of the one cursed;
+-- hunter, warlock and priest dead in the same second, a wipe.)
+local function bane_on(unit)
+  for _, a in ipairs(auras_of(unit)) do
+    local s = type(a) == "table" and a.harmful == true and type(a.spell) == "number" and spin_of(a.spell)
+    if s then return s end
+  end
+end
+function M.bane(obs)
+  local mine = type(obs.guid) == "string" and bane_on({ guid = obs.guid, auras = obs.auras }) or nil
+  local from, fact
+  for _, m in ipairs(obs.party or {}) do
+    local u = m.unit and obs.units[m.unit]
+    if u and not u.dead and type(u.guid) == "string" and type(u.x) == "number" and type(u.y) == "number" then
+      local s = bane_on(u)
+      if s and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
+    end
+  end
+  return mine, from, fact
+end
+
 -- Creatures fighting any of us, nearest first. One that was on us within
 -- the last fifteen seconds, still in combat (unit_flags 0x80000), looking
 -- at nobody and spinning or casting, is fighting us yet: a creature
@@ -402,6 +429,29 @@ function M.back(obs, yards)
     from = trail[i]
     if walked >= yards then return from end
   end
+end
+
+-- The highest level of what stands on the ground along a planned way (the
+-- planner's points, one asked about every sixty yards and the last, forty
+-- at most), by the spawn map, for our side's enemies; nil where the client
+-- has no such call or the way no points. A whole way on the walking map
+-- says nothing of what lives along it (the Alliance 33s, 2026-12-25: a
+-- whole way of 2,019 yards to a smith through the Western Plaguelands'
+-- level 50s, five dead; and round the Bulwark's level 61 the same hour).
+function M.way_top(obs, way)
+  if not rawget(wb, "ground_levels") or type(way) ~= "table" or type(way.points) ~= "table" then return nil end
+  local side = ({ [1] = true, [3] = true, [4] = true, [7] = true, [11] = true })[obs.race] and "alliance" or "horde"
+  local top, last, asked = nil, nil, 0
+  for i, pt in ipairs(way.points) do
+    if type(pt) == "table" and type(pt[1]) == "number" and type(pt[2]) == "number" then
+      if (not last or (pt[1] - last[1]) ^ 2 + (pt[2] - last[2]) ^ 2 >= 3600 or i == #way.points) and asked < 40 then
+        last, asked = pt, asked + 1
+        local ok, _, high = pcall(wb.ground_levels, obs.map, pt[1], pt[2], side)
+        if ok and type(high) == "number" and (not top or high > top) then top = high end
+      end
+    end
+  end
+  return top
 end
 
 return M

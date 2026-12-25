@@ -84,6 +84,7 @@ local obs, enemy             -- This tick's observation and target.
 local facts, book, book_count = {}, {}, -1
 local classes, aura_cache, sight_cache = {}, {}, {}
 local casting_still, holding, hold_for   -- Defined below M.fight and M.support's callers.
+local pet_heel           -- Defined with it, used by begin and M.taming.
 local pet_fight          -- Defined further down, used by M.fight above it.
 local companions = {}   -- Names of the vanity pets it knows how to bring out.
 local mount             -- This character's own pick among the fastest mounts it knows, or nil.
@@ -430,6 +431,7 @@ local function begin(o, e)
     end
   end
   settle()
+  pet_heel()
 end
 
 local function class_of()
@@ -1251,8 +1253,11 @@ end
 
 -- For a policy: whether this character is taming a beast, so that it takes no
 -- step and presses nothing of its own until the channel is over.
+-- Every policy asks this each tick, on the walk too: the pet is held back
+-- from what is far above us here as well.
 function M.taming(o)
   obs = o
+  pet_heel()
   return taming()
 end
 
@@ -1773,7 +1778,7 @@ local function beast_ground()
   if type(list) ~= "table" then return nil end
   local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
   local near = beast_place(list, obs.level, TAME_WALK, aside)
-  if not near then return nil end
+  if not near then return nil, "none" end   -- none at all, or all of them set aside
   local function set_aside()
     local n = 0
     for _ in pairs(aside) do n = n + 1 end
@@ -1970,6 +1975,11 @@ local function pet_up()
   end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
   if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
+  -- Not inside a dungeon or a raid: its beasts are in packs, and the walk to
+  -- one leaves the party (Oulsyn in Hellfire Ramparts, 25 Dec 09:28 to 09:39:
+  -- off to the Warhounds every twenty seconds, the party held still for it).
+  local kind = rawget(wb, "map_kind") and obs.map and wb.map_kind(obs.map)
+  if kind == "dungeon" or kind == "raid" then return false end
   local taming = memory.taming
   if taming and obs.tick - taming.tick > 120 then   -- that one did not take
     memory.tame_skip = memory.tame_skip or {}
@@ -1983,13 +1993,20 @@ local function pet_up()
     -- nearest starting-zone beasts stand, from the reference spawn data.
     if obs.moving or lately("beast_walk", 80) then return obs.moving end
     -- Beasts of about our level a short walk away, before the starting zones'.
-    local ground = beast_ground()
+    local ground, none = beast_ground()
     if ground == "wait" then return true end
     if ground then
       memory.beast_walk = obs.tick
       wb.log(string.format("pet: no beast in sight; walking %.0f yards to where level %d ones stand", ground.distance, ground.level))
       wb.move_to(ground.x, ground.y, ground.z)
       return true
+    end
+    -- Nothing within the walk: said every ten minutes, or a hunter waited for
+    -- at a door stands there with no word why (Oulsyn at the Ramparts, 25 Dec
+    -- 09:23: a minute's wait, no taming line).
+    if none and not lately("no_beast_said", 2400) then
+      memory.no_beast_said = obs.tick
+      wb.log(string.format("pet: nothing to tame in sight, and no place for our level %d within %d yards with a way to it", obs.level, TAME_WALK))
     end
     if not wb.spawns then return false end
     local near
@@ -2011,10 +2028,78 @@ local function pet_up()
   return true
 end
 
+-- A creature far above us (eight levels or more, or of no level we can read:
+-- the party's own measure, #832), alive and hostile. Not a player.
+local FAR_ABOVE = 8
+local function far_above(u)
+  return u.hostile and not u.dead and not u.is_player and (u.health or 0) > 1 and
+         (type(u.level) ~= "number" or u.level <= 0 or u.level >= obs.level + FAR_ABOVE) or false
+end
+
+-- Whether it already has one of ours for its target: us, our pet, one of the
+-- party, or a player on our side in view (a raid's tank is not in obs.party).
+local function fights_us(u, pet)
+  if u.targeting_me then return true end
+  local at = u.target
+  if at == nil then return false end
+  if at == obs.guid or at == pet then return true end
+  for _, m in ipairs(obs.party or {}) do if m.guid == at then return true end end
+  for _, o in ipairs(obs.units) do if o.guid == at then return o.is_player and not o.hostile or false end end
+  return false
+end
+
+local function outside()
+  return rawget(wb, "map_kind") ~= nil and obs.map ~= nil and wb.map_kind(obs.map) == "world"
+end
+
+-- Outside an instance, with one far above us within a hundred yards that does
+-- not fight us yet, the pet is on passive and at our side: it cannot be the
+-- one that brings it (Thrall, 25 Dec: High Executor Derrington, level 61, on a
+-- party of 32 at the Bulwark, four dead). An order to attack something else
+-- still goes through. Back on defensive when it fights us, or five seconds
+-- after the last such was seen (one at the edge of sight comes and goes).
+-- memory.pet_heel = { pet, at, tick }: the pet on passive, when last needed,
+-- and the last tick looked at (begin and M.taming both ask).
+function pet_heel()
+  local pet = rawget(wb, "pet") and rawget(wb, "pet_mode") and wb.pet()
+  if not pet then return end
+  local h = type(memory.pet_heel) == "table" and memory.pet_heel or nil
+  if h and h.tick == obs.tick then return end
+  local near, fought
+  if outside() then
+    for _, u in ipairs(obs.units) do
+      if (u.distance or 999) < 100 and far_above(u) then
+        if fights_us(u, pet) then fought = true else near = u end
+      end
+    end
+  end
+  if near and not fought then
+    if not h or h.pet ~= pet then
+      wb.pet_mode("passive")
+      memory.pet_mode = pet
+      if not obs.in_combat or memory.pet_on == near.guid then wb.pet_follow() memory.pet_on = nil end
+      wb.log(string.format("pet: %s (level %s) %.0f yards off, far above our %d: the pet at heel, on passive", near.name or tostring(near.entry),
+                           type(near.level) == "number" and near.level > 0 and tostring(near.level) or "?", near.distance, obs.level))
+    end
+    memory.pet_heel = { pet = pet, at = obs.tick, tick = obs.tick }
+  elseif h then
+    if h.pet ~= pet then memory.pet_heel = nil   -- another pet: its own mode is set when it is first out
+    elseif fought or type(h.at) ~= "number" or obs.tick < h.at or obs.tick - h.at >= 20 then
+      wb.pet_mode("defensive")
+      memory.pet_heel = nil
+    else h.tick = obs.tick end
+  end
+end
+
 -- In a fight: the pet goes where its master's target is.
 function pet_fight(e)
   local pet = wb.pet and wb.pet()
   if not pet then return end
+  -- Not at what is far above us and leaves us alone, outside an instance.
+  if far_above(e) and outside() and not fights_us(e, pet) then
+    if memory.pet_on then wb.pet_follow() memory.pet_on = nil end
+    return
+  end
   if memory.pet_mode ~= pet then
     wb.pet_mode("defensive")
     memory.pet_mode = pet
@@ -2084,7 +2169,15 @@ function M.pet_errand(o)
     if not is_mounted() then feed_pet(wb.pet()) end   -- the press itself is a moment
     return false
   end
-  if not c.known("Tame Beast") or (pet_resting() and not memory.no_pet) then return false end
+  if not c.known("Tame Beast") then
+    -- Taught by the hunter's level 10 quests, not by a trainer.
+    if not memory.no_tame_said then
+      memory.no_tame_said = true
+      wb.log("pet: none, and Tame Beast is not known: this hunter cannot get one")
+    end
+    return false
+  end
+  if pet_resting() and not memory.no_pet then return false end
   -- Asked again after a pause (a match was played in between): a fresh window,
   -- or the time spent in the match uses the whole hold up.
   if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end
@@ -2099,7 +2192,11 @@ function M.pet_errand(o)
     return true
   end
   if is_mounted() then unsaddle()   -- nothing to call or tame from the saddle
-  elseif c.free then pet_up() end
+  elseif c.free then
+    -- No pet to call, and nothing to tame or walk to: not busy. It said so for
+    -- three minutes all the same, and a party waited at a door for it.
+    if not pet_up() and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
+  end
   return true
 end
 

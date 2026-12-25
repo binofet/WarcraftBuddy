@@ -649,6 +649,12 @@ end
 local FLIGHT_MASTER = 0x2000
 local FLY_OVER, FLY_NEAR = 800, 300
 local FLY_SAVES = 2            -- a flight is taken when it at least halves the walking
+-- Or when it is quicker by a minute: walking at a runner's 7 yd a second,
+-- flying at 20 over the straight line between the two nodes (374 flights timed
+-- on 25 Dec: 25 in the middle, 15 the slowest tenth), 15 s for the master.
+-- Halving alone refused Menethil to Southshore, 2,100 yd saved; of 884 such
+-- refusals 74 are flown by this, 104 s quicker in the middle.
+local FLY_GAIN, FLY_WALK, FLY_AIR, FLY_WAIT = 60, 7, 20, 15
 local FLY_COPPER = 0.5         -- and costs no more than a copper for two yards of walking saved
 local ASK_WITHIN = 30
 local GROUNDED = 2400          -- ticks: no flight tried again after a refusal
@@ -786,7 +792,7 @@ end
 -- The nodes we know nearest to us and to the goal, kept for a minute a goal,
 -- and whether the flight between them is worth it: the walking left with
 -- the flight (us to the first node, the far node on to the goal) under half
--- the walk without it. It was a node within 400 yd of us and one within 300
+-- the walk without it, or a minute gained in all (FLY_GAIN). It was a node within 400 yd of us and one within 300
 -- yd of the goal: in the first hour 62 flight masters were asked on four
 -- groups and nobody flew, for few goals lie that near a flight master (25
 -- Dec). A far node the wrong side of the goal fails the same test. Weighed
@@ -815,7 +821,9 @@ local function plan(obs, a, place)
   if type(a.no_way) == "table" and a.no_way[tostring(from) .. ">" .. tostring(to)] == nodes then return p end
   local left = flat(obs.x, obs.y, place.x, place.y)
   local why
-  if (from_d + to_d) * FLY_SAVES < left then
+  local f, t = a.known[from], a.known[to]
+  local gain = (left - from_d - to_d) / FLY_WALK - flat(f.x, f.y, t.x, t.y) / FLY_AIR - FLY_WAIT
+  if (from_d + to_d) * FLY_SAVES < left or gain > FLY_GAIN then
     -- And worth its fare, where a board has told us it: Zulmir flew the
     -- Bulwark to Tarren Mill three times in half an hour at 730 copper to
     -- walk 700 yd less each time (the residents, 25 Dec).

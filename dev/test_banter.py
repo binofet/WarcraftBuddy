@@ -242,7 +242,7 @@ expect("Heala the healer's mana right now: low." in text and 'No loot is known o
 R = p.asked[0][3][0]['content']
 expect('are all you know' in R and 'what you or anyone did in the fight' in R and SPELL[p.asked[0][0]] not in R, 'the rules: the facts are all it knows, what was done in the fight is not for saying, and no spell is offered', R)
 expect('"again"' in R and '"as always"' in R, 'the rule on history names "again" and "as always"', R)
-expect(not [l for ls in B.EXAMPLES.values() for l in ls if re.search(r'\b(again|always|another|usual)\b', l, re.I)], 'and no example line breaks it')
+expect(not [l for ls in B.EXAMPLES.values() for l in ls if re.search(r'\b(again|always|another|usual|first|last)\b', l, re.I)], 'and no example line breaks it')
 expect('The place: the Wailing Caverns, a cave.' in p.asked[0][3][1]['content'], 'the place is a fact', p.asked[0][3][1]['content'])
 expect('Lines of the right shape' in R and ('Orla' in R or 'Grimtooth' in R), 'with two or three lines of the right shape for this kind of event', R)
 expect('talk, not fact' in p.asked[1][3][1]['content'], 'the answerer gets the first line marked as talk')
@@ -299,6 +299,19 @@ p.tick(1200)
 write(p, 'Tanka: lua: DG 61.5 fight 5 over seconds=9.0 hp=0.83 most=5')
 p.tick(1210); p.tick(1220)
 expect(n == 2 and len(p.asked) == n, 'a second big pull within ten minutes is not spoken of', len(p.asked))
+# The number a big pull is logged with is a forecast: what came is told, and a forecast that did not come is not.
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 big pull: 4 (pack 2, 2 near it), plan=back', 'Tanka: lua: DG 60.5 fight 6 size=1 of 4 plan=back first=Defias Henchman healer=100%')
+p.tick(1002)
+write(p, 'Tanka: lua: DG 66.8 fight 6 over seconds=6.3 hp=0.86 most=2 anchor_gap=4')
+p.tick(1010); p.tick(1020)
+expect(not p.asked and not p.queue, 'four expected and two came: not told as a big pull', [a[1] for a in p.asked])
+write(p, 'Tanka: lua: DG 90.0 big pull: 6 (pack 6, 0 near it), plan=far', 'Tanka: lua: DG 90.5 fight 7 size=1 of 6 plan=far first=Defias Miner healer=100%')
+p.tick(1030)
+write(p, 'Tanka: lua: DG 110.0 fight 7 over seconds=20.0 hp=0.86 most=4')
+p.tick(1040); p.tick(1050)
+text = p.asked[0][3][1]['content'] if p.asked else ''
+expect('4 enemies at once' in text and not re.search(r'\b6\b', text), 'six expected and four came: told as four, and the pull before did not use up the turn', text)
 p = party(answers=['I need a drink after that Hamhock.', 'SILENT', 'Out of mana again after Targorr, me.', 'Fine work, all.']); p.tick(1000)
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
@@ -378,10 +391,25 @@ write(p, 'Tanka: lua: DG 61.0 fight 4 over seconds=13.0 hp=0.89 most=1')
 p.tick(1014)
 write(p, 'Tanka: lua: DG 62.0 fight 5 size=1 of 1 plan=attacked first=Hamhock healer=-')
 p.tick(1017)
-write(p, 'Tanka: lua: DG 63.0 boss down Hamhock', 'Tanka: lua: DG 63.0 fight 5 over seconds=13.0 hp=0.81 most=1')
+write(p, 'Tanka: lua: DG 89.0 boss down Hamhock', 'Tanka: lua: DG 89.0 fight 5 over seconds=13.0 hp=0.81 most=1')
 p.tick(1030); p.tick(1040)
 text = p.asked[0][3][1]['content'] if p.asked else ''
-expect('it took 29 seconds' in text and '2 enemies' in text, 'a fight the log ended and began again with the same enemy is one fight, with the whole time', text)
+expect('Hamhock, 29 seconds into the fight' in text and 'one enemy at a time' in text, 'a fight the log ended and began again with the same enemy is one fight, with the whole time', text)
+# The boss's own time, or none: a fight that began with others, or went on after, is not the boss's.
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=1 of 3 plan=far first=Lord Cobrahn healer=100%')
+p.tick(1001)
+write(p, 'Tanka: lua: DG 87.0 boss down Lord Cobrahn', 'Tanka: lua: DG 91.0 fight 4 over seconds=31.0 hp=0.48 most=3')
+p.tick(1035); p.tick(1045)
+text = p.asked[0][3][1]['content'] if p.asked else ''
+expect('27 seconds into the fight' in text and '31' not in text, 'a boss is told by when it fell, not by when the fight ended', text)
+p = party(); p.tick(1000)
+write(p, 'Tanka: lua: DG 60.0 fight 4 size=1 of 3 plan=far first=Moonrage Gluttons healer=100%')
+p.tick(1001)
+write(p, 'Tanka: lua: DG 106.0 boss down Rethilgore', 'Tanka: lua: DG 276.0 fight 4 over seconds=216.0 hp=0.90 most=3')
+p.tick(1220); p.tick(1230)
+text = p.asked[0][3][1]['content'] if p.asked else ''
+expect('Rethilgore' in text and 'seconds' not in text.split('Party chat')[0], 'a boss met in the middle of a fight has no time told', text)
 p = party(answers=['I will conjure water for everyone.', 'Roga went too fast, that one.', 'I noticed.']); p.tick(1000)
 write(p, 'Roga: lua: DG 61.0 died')
 p.tick(1010)
@@ -433,6 +461,31 @@ try:
     expect(False, 'a brain command is refused')
 except ValueError:
     expect(True, 'a brain command is refused')
+
+# A client started again logs the last level once more.
+p = party(); p.tick(1000)
+p.led['chars']['Maga'] = {'class': 'Mage', 'level': '20', 'race': 'Human'}
+write(p, 'Maga: level 20 -> 21')
+p.tick(1010)
+n = len(said(p))
+write(p, 'Maga: level 20 -> 21')
+p.tick(1100)
+expect(n >= 1 and len(said(p)) == n and not p.queue, 'a level logged again after a restart is told once', said(p))
+write(p, 'Maga: level 21 -> 22')
+p.tick(1200)
+expect(len(said(p)) > n, 'and the next level is told', said(p))
+
+# A fight the log tells of while the answer is written, the speaker not in it yet.
+p = party(); p.tick(1000)
+ask = p.ask
+def late(name, e, before):
+    if before:
+        write(p, 'Tanka: lua: DG 71.0 fight 5 size=1 of 1 plan=hold first=Rat healer=100%')
+    return ask(name, e, before)
+p.ask = late
+write(p, 'Maga: level 20 -> 21')
+p.tick(1010)
+expect(len(p.asked) == 2 and len(said(p)) == 1, 'an answer is held back when a fight began while it was written', (len(p.asked), said(p)))
 
 if bad:
     raise SystemExit('%d wrong' % bad)

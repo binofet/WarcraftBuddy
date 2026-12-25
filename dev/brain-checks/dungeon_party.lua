@@ -125,13 +125,14 @@ end
 -- fighting us: 60 yards straight away from it, said once. One four levels
 -- over, or 150 yards off, changes nothing.
 do
-  local function giant(level, distance, mem, on_us, each)
+  local function giant(level, distance, mem, on_us, each, ticks, stuck)
     said, moves = {}, {}
     memory = { shop = false }
     for k in pairs(inc) do inc[k] = nil end
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
     if mem then memory.keep_off, memory.flee = mem, mem end
-    for tick = 1, 24 do
+    if stuck then memory.keep_stuck = stuck end
+    for tick = 1, ticks or 24 do
       local o = at(tick, -740.1 + 300, -2214.2)
       for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
         o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
@@ -157,6 +158,65 @@ do
   expect(n == 0 and last and last.x < -440.1, "150 yards off: the walk as ever", n .. " " .. tostring(last and last.x))
   local ok, n2 = pcall(giant, 29, 50, "x")
   expect(ok and n2 == 1, "a mark of another shape in memory: no error", tostring(n2))
+  -- Two of them, one west at 50 yards and one north at 50: away from both
+  -- (south-east), said once, not from each in turn.
+  do
+    local ok = pcall(giant, 29, 50, nil, false, function(o)
+      o.units[2] = { guid = "F130004A1B000002", entry = 18734, name = "Another", hostile = true, dead = false, is_player = false, health = 90000, max_health = 90000,
+                     level = 29, distance = 50, x = o.x, y = o.y + 50, z = o.z, unit_flags = 0 }
+    end)
+    local c = 0
+    for _, l in ipairs(said) do if string.find(l, "far above our 20", 1, true) then c = c + 1 end end
+    local m = moves[#moves]
+    expect(ok and c == 1 and m and m.x > -440.1 + 30 and m.y < -2214.2 - 30, "two of them, west and north: away from both, said once",
+           tostring(ok) .. " " .. c .. " " .. tostring(m and m.x) .. " " .. tostring(m and m.y))
+  end
+  -- No way farther from it (the Horde 61s' leader on a hilltop by Honor
+  -- Hold, 2026-12-25 09:40 to 09:44: kept off a guard post's creatures on
+  -- one spot for four minutes, the hunter dead 220 yards away): half a
+  -- minute on one spot and the keeping off is over for five minutes, said
+  -- once; our own walk goes on (west, to the door).
+  do
+    local n, last = giant(29, 50, nil, false, nil, 200)
+    local c = 0
+    for _, l in ipairs(said) do if string.find(l, "no way farther from it in half a minute", 1, true) then c = c + 1 end end
+    expect(n == 1 and c == 1 and last and last.x < -440.1, "kept off on one spot half a minute: over for five minutes, said once, the walk goes on",
+           n .. " " .. c .. " " .. tostring(last and last.x) .. " | " .. table.concat(said, " | "))
+    local ok, n3 = pcall(giant, 29, 50, nil, false, nil, 24, "x")
+    expect(ok and n3 == 1, "a stuck mark of another shape: no error, kept off as before", tostring(n3))
+  end
+  -- A tame stop within 250 yards of one far above us is taken off the list
+  -- and remembered (the Horde 61s by Honor Hold, 2026-12-25 09:36 to 09:54).
+  do
+    local function with_stop(gap, bad)
+      return pcall(giant, 29, 50, nil, false, function(o)
+        if o.tick == 1 then
+          memory.shop = { x = o.x - 50 - gap, y = o.y, z = o.z, tame = "ragsyn", map = o.map }
+          if bad then memory.tame_bad = bad end
+        end
+      end)
+    end
+    local ok = with_stop(100)
+    local line
+    for _, l in ipairs(said) do if string.find(l, "no stop there for ragsyn to tame", 1, true) then line = l end end
+    expect(ok and line and memory.shop == false and type(memory.tame_bad) == "table" and #memory.tame_bad == 1,
+           "a tame stop 100 yards from one far above us: taken off the list, remembered, said", tostring(ok) .. " | " .. table.concat(said, " | "))
+    ok = with_stop(100, "x")
+    expect(ok and type(memory.tame_bad) == "table", "a list of bad places of another shape: no error", tostring(ok))
+    ok = with_stop(400)
+    expect(ok and type(memory.shop) == "table" and memory.shop.tame == "ragsyn", "a tame stop 400 yards from it: kept", tostring(ok) .. " " .. tostring(memory.shop))
+    -- A tame stop just left, by one far above us: its place is remembered as bad.
+    local function left(last)
+      return pcall(giant, 29, 50, nil, false, function(o) if o.tick == 1 then memory.tame_bad = nil memory.tame_last = last(o) end end)
+    end
+    ok = left(function(o) return { x = o.x - 150, y = o.y, map = o.map, tick = 1 } end)
+    line = nil
+    for _, l in ipairs(said) do if string.find(l, "no stop there again", 1, true) then line = l end end
+    expect(ok and line and type(memory.tame_bad) == "table" and #memory.tame_bad == 1 and memory.tame_last == nil,
+           "a tame stop just left, 100 yards from one far above us: remembered as bad, said", tostring(ok) .. " | " .. table.concat(said, " | "))
+    ok = left(function() return "x" end)
+    expect(ok and memory.tame_bad == nil, "a left-stop mark of another shape: no error, nothing remembered", tostring(ok))
+  end
   -- A smith it stands by is set aside (dga walked 1,110 yards to the
   -- Bulwark's, 2026-12-25 07:57:29); one 400 yards from it is kept.
   local function smith_by(gap, shape)
@@ -608,6 +668,31 @@ expect(t == nil and asked() and string.find(asked(), "no whole way to the neares
 wb.path = function() return { length = 1500, partial = false, points = {} } end
 t = trip_for("b", 1445)
 expect(t ~= nil and asks() == 0, "a whole way to the smith 1445 yards off: the trip, nothing asked", table.concat(said, " | "))
+-- What stands on the way: ground far above us is not walked over, and the
+-- level seen is in the "walked" line.
+do
+  local old_path, old_levels = wb.path, wb.ground_levels
+  wb.path = function(x, y, z) return { length = 1500, partial = false, points = { { x + 700, y, z }, { x + 300, y, z }, { x, y, z } } } end
+  local high = 51
+  wb.ground_levels = function(map, x, y, side) return 10, high end
+  t = trip_for("b", 1445)
+  local line
+  for _, l in ipairs(said) do if string.find(l, "over ground of level 51, far above our", 1, true) then line = l end end
+  expect(t == nil and line, "a whole way of 1445 yards over ground of level 51: not walked, said with the level", table.concat(said, " | "))
+  high = 22
+  t = trip_for("b", 1445)
+  line = nil
+  for _, l in ipairs(said) do if string.find(l, "a whole way leads there, over ground up to level 22: walked", 1, true) then line = l end end
+  expect(t ~= nil and line, "the same way over ground of level 22: walked, the level in the line", table.concat(said, " | "))
+  wb.ground_levels = function() error("no such map") end
+  t = trip_for("b", 1445)
+  expect(t ~= nil, "the level call failing: walked as before, no error", table.concat(said, " | "))
+  wb.path, wb.ground_levels = old_path, old_levels
+end
+t = trip_for("b", 2019)
+local too_far
+for _, l in ipairs(said) do if string.find(l, "too far to walk for a shop round", 1, true) then too_far = true end end
+expect(t == nil and too_far, "a whole way to a smith 2019 yards off: not walked (the Alliance 33s into the Plaguelands, 2026-12-25 10:34)", table.concat(said, " | "))
 do
   local n = 0
   wb.path = function() n = n + 1 return nil, "planning" end
@@ -631,9 +716,11 @@ do
   expect(t == nil and asks() == 1 and pressed == 0, "its hour not over: not pressed, a town asked for", "pressed " .. pressed .. " | " .. table.concat(said, " | "))
   -- A member that hears the leader's "hs" uses its own stone; from another, or of another shape in memory, nothing.
   wb.cooldown = function() return 0 end
-  local function member_hears(from, mem)
+  local function member_hears(from, mem, gap, rose)
     said, moves = {}, {}
     memory = {}
+    if rose ~= nil then memory.rose_alone = rose end
+    if gap and mem then memory.stone = mem end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -641,9 +728,9 @@ do
     for tick = 1, 12 do
       local o = old_at(tick, -740.1, -2214.2)
       o.items = { { entry = 6948, guid = "4000000000000001", count = 1 } }
-      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = (gap or 4) < 100, online = true, distance = gap or 4, x = -742, y = -2214, z = 16.1,
                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
-      if tick == 4 then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
+      if tick == 4 and not gap then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
       decide(o)
     end
     wb.name = "Ragdan"
@@ -655,6 +742,80 @@ do
   expect(okm and n == 0, "hs from one who does not lead: nothing", tostring(n))
   okm, n = pcall(member_hears, nil, { since = "x", n = {} })
   expect(okm and n == 0 and memory.stone == nil, "a stone call of another shape in memory: dropped, no error", tostring(n))
+  -- Risen alone with the sickness, the leader 900 yards off: home by the
+  -- stone, once (the Horde 61s' hunter, 2026-12-25 10:02:18 to 10:03:37).
+  do
+    local old_auras, old_home = wb.auras, wb.home
+    local sick = true
+    local old_spell = wb.spell
+    wb.spell = function(id) if id == 15007 then return { name = "Resurrection Sickness", cast_time = 0 } end return old_spell(id) end
+    wb.auras = function() return sick and { { name = "Resurrection Sickness", spell = 15007 } } or {} end
+    wb.home = function() return 0, 5000, 5000, 0 end
+    okm, n = pcall(member_hears, nil, nil, 900)
+    local line
+    for _, l in ipairs(said) do if string.find(l, "risen alone with the sickness", 1, true) then line = l end end
+    expect(okm and n == 1 and line, "risen alone with the sickness, the leader 900 yards off: its own stone, once, said", tostring(n) .. " | " .. table.concat(said, " | "))
+    okm, n = pcall(member_hears, nil, nil, 30)
+    expect(okm and n == 0, "the sickness and the leader 30 yards off: no stone", tostring(n))
+    okm, n = pcall(member_hears, nil, nil, 900, "x")
+    expect(okm and n == 1, "a risen-alone mark of another shape: no error", tostring(n))
+    wb.home = function() return 1, -700, -2200, 16 end
+    okm, n = pcall(member_hears, nil, nil, 900)
+    expect(okm and n == 0, "the sickness at home: no stone", tostring(n))
+    local stays
+    for _, l in ipairs(said) do if string.find(l, "staying in the town until it is off us", 1, true) then stays = (stays or 0) + 1 end end
+    expect(okm and stays == 1 and #moves == 0, "the sickness at home, ours far off: stays in the town, said once, no step", tostring(stays) .. " moves " .. #moves)
+    -- A stone refused earlier (kept as failed) and a stone already tried this half hour: the stay holds all the same.
+    okm, n = pcall(member_hears, nil, { since = 1, map = 1, x = 0, y = 0, n = 1, failed = true }, 900, 1)
+    stays = nil
+    for _, l in ipairs(said) do if string.find(l, "staying in the town until it is off us", 1, true) then stays = (stays or 0) + 1 end end
+    expect(okm and n == 0 and stays == 1 and #moves == 0, "at home, a stone refused before: stays in the town all the same", tostring(n) .. " " .. tostring(stays) .. " moves " .. #moves)
+    -- Placed elsewhere with the stone under way: its cast is cancelled (the
+    -- Alliance 33s' priest, placed at the Monastery 10:44:19 and home by
+    -- the stone at 10:44:28, 2026-12-25).
+    do
+      local cancelled, old_cancel = 0, rawget(wb, "cancel")
+      wb.cancel = function(id) if id == 8690 then cancelled = cancelled + 1 end end
+      wb.home = function() return 0, 5000, 5000, 0 end
+      sick = false
+      said, moves = {}, {}
+      memory = { stone = { since = 1, map = 1, x = 900, y = -1500, n = 1, at = 1 } }
+      for k in pairs(inc) do inc[k] = nil end
+      wb.name = "Ragmir"
+      assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+      local o = old_at(2, -740.1, -2214.2)
+      o.casting_spell = 8690
+      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                    health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
+      local okp, errp = pcall(decide, o)
+      wb.name = "Ragdan"
+      local off
+      for _, l in ipairs(said) do if string.find(l, "placed elsewhere with the hearthstone under way", 1, true) then off = true end end
+      expect(okp and cancelled == 1 and off and memory.stone == nil, "placed elsewhere with the stone under way: the cast cancelled, said",
+             tostring(errp) .. " cancelled " .. cancelled .. " | " .. table.concat(said, " | "))
+      wb.cancel = old_cancel
+      wb.home = function() return 1, -700, -2200, 16 end
+      sick = true
+    end
+    okm, n = pcall(function()
+      said, moves = {}, {}
+      memory = { sick_home = "x" }
+      for k in pairs(inc) do inc[k] = nil end
+      wb.name = "Ragmir"
+      assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+      local o = old_at(1, -740.1, -2214.2)
+      o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = false, online = true, distance = 900, x = -742, y = -2214, z = 16.1,
+                    health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
+      decide(o)
+      wb.name = "Ragdan"
+    end)
+    expect(okm, "a stay mark of another shape: no error", tostring(n))
+    wb.home = function() return 0, 5000, 5000, 0 end
+    sick = false
+    okm, n = pcall(member_hears, nil, nil, 900)
+    expect(okm and n == 0, "no sickness, the leader 900 yards off: no stone", tostring(n))
+    wb.auras, wb.home, wb.spell = old_auras, old_home, old_spell
+  end
   at, wb.tell, wb.use_item = old_at, old_tell, old_use
   wb.cooldown = nil
 end

@@ -41,9 +41,26 @@ local function tick(t)
            items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {},
            party = { { name = "Degmir", guid = "0000000000000402", unit = 0, in_view = false, online = true, distance = 6, x = -4905, y = -950, z = 501,
                        health = 900, max_health = 900, power = 100, max_power = 100, power_type = 0, level = 29, dead = false } },
-           in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+           in_combat = COMBAT == true, moving = false, move_remaining = 0, dead = false, ghost = false })
 end
 local function has(t) for _, s in ipairs(said) do if string.find(s, t, 1, true) then return true end end end
+-- In combat by the server's word with no fight of ours: after half a minute
+-- the alarm counts all the same (the Horde 23s, Shadowfang Keep, 10:15:55
+-- to 10:28:16 on 2026-12-25: twelve minutes, nothing said).
+do
+  said = {}
+  memory.still, memory.still_wait, memory.fighting, memory.hollow_combat = nil, nil, nil, "x"
+  COMBAT = true
+  local ok, err = pcall(function() for t = 101, 101 + 4 * 140 do tick(t) end end)
+  expect(ok and has("standing still 90 s"), "in combat with no fight of ours for two minutes: the 90 s line all the same", tostring(err) .. " | " .. table.concat(said, " | "))
+  said = {}
+  memory.still, memory.hollow_combat = nil, nil
+  for t = 701, 701 + 4 * 25 do tick(t) end
+  expect(not has("standing still"), "in combat for 25 s: no alarm", table.concat(said, " | "))
+  COMBAT = nil
+  said = {}
+  memory.still, memory.still_wait, memory.hollow_combat, memory.stall = nil, nil, nil, nil
+end
 for t = 1001, 1001 + 4 * 100 do tick(t) end
 expect(has("standing still 90 s at -4900 -950 501 map 0: phase=") and not has("standing still 3 minutes"), "90 s on one spot: one line with phase, step and order",
        table.concat(said, " | "))
