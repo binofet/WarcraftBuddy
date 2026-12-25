@@ -802,6 +802,24 @@ local function hold(obs, foes, holds, tanks)
     if stop.wide then taker, wait = nearest_tank(obs, boss), 2 end
     local spare = not (memory.stray and obs.tick - memory.stray >= wait and taker == me)
     if stop.from or stop.before then spare = true end      -- no taunt holds him
+    -- Unless he is one a taunt may hold after all (`careful`: the public data gives Broodlord no
+    -- such guard): at one who is no tank for half a second, the tank nearest him taunts, and a
+    -- second later what he looks at is written. Two taunts that turned nothing: no more of them.
+    if stop.careful and (memory.taunt_void or 0) < 2 then
+      local t = memory.taunted
+      if t and obs.tick - t.tick >= 4 and not t.read then
+        t.read = true
+        local at = "nobody"
+        for name, guid in pairs(grouped()) do if guid == boss.target then at = name end end
+        if boss.target == obs.guid then at = me end
+        if data.role[at] == "tank" then memory.taunt_void = 0 else memory.taunt_void = (memory.taunt_void or 0) + 1 end
+        say(obs, string.format("taunt by %s: target now %s", me, at))
+      end
+      if memory.stray and obs.tick - memory.stray >= 2 and nearest_tank(obs, boss) == me then
+        spare = false
+        if boss.distance < 5 and (not t or obs.tick < t.tick or obs.tick - t.tick >= 32) then memory.taunted = { tick = obs.tick } end
+      end
+    end
     if stop.flank then
       -- The tank he looks at burns and stands there: the others are not beside it when it ends.
       local flank, one = flank_of(stop), find(allies.list(obs, 60), boss.target)
