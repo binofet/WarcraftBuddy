@@ -154,6 +154,7 @@ def main():
     real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
     assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
     # a processor figure below zero or above the machine's threads is no sample: a counter that started again
+    statsd.THREADS = 64   # the checks must not depend on the machine they run on (a CI runner has four)
     assert [statsd.cores(v) for v in (-1050.41, -0.01, 0, 24.5, statsd.THREADS, statsd.THREADS + 0.5, None)] == [None, None, 0, 24.5, statsd.THREADS, None, None]
     assert statsd.ticks_between({('1', 'a'): 100, ('2', 'a'): 5000, ('3', 'a'): 70}, {('1', 'a'): 160, ('2', 'b'): 3, ('4', 'a'): 900}) == 60     # 2 restarted, 3 gone, 4 new
     t9 = int(stamp('2026-01-03', '10:00:00'))
