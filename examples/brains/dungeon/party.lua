@@ -5125,6 +5125,14 @@ local function clear(obs, foes, goal)
   if new_instance(obs) then return end
   if obs.tick % 4 == 0 then note_roamers(obs) end
   if #foes > 0 then return lead_fight(obs, foes) end
+  -- Only the one we put to sleep is left: fought now (asleep.lua).
+  if memory.fighting and obs.map == here.map then
+    local last = include("asleep").last(obs, function(guid)
+      for _, spell in pairs(CONTROL) do if camp.aura(guid, spell) then return true end end
+      return false
+    end, healer_mana(obs), say)
+    if last then memory.quiet = nil return lead_fight(obs, { last }) end
+  end
   if memory.fighting then
     if obs.in_combat and obs.time - (memory.quiet or obs.time) < 4 then
       memory.quiet = memory.quiet or obs.time
@@ -5150,7 +5158,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
-    memory.hung_back = nil
+    memory.hung_back, memory.waking = nil, nil
     memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
