@@ -5133,7 +5133,7 @@ function decide(obs)
   if leading and boss_on and (is_boss(boss_on.entry) or {}).air then
     local k = memory.aloft
     if air_boss(obs, foes) then
-      if not k or k.guid ~= boss_on.guid or obs.tick < k.tick or k.down then memory.aloft = { guid = boss_on.guid, tick = obs.tick } end
+      if not k or k.guid ~= boss_on.guid or obs.tick < k.tick or k.down or boss_on.in_combat == false or boss_on.health >= boss_on.max_health then memory.aloft = { guid = boss_on.guid, tick = obs.tick } end      -- from her first loss, not from the wipe before ("AIR 1156 s", 05:31)
     elseif k and k.guid == boss_on.guid and not k.down and not boss_on.dead then
       k.down = true
       wb.log(string.format("AIR %.0f s, landed at %.0f%%", (obs.tick - k.tick) / 4, 100 * boss_on.health / math.max(boss_on.max_health, 1)))
@@ -5209,6 +5209,15 @@ function decide(obs)
         go(obs, { x = up.x, y = up.y, z = obs.z })
         if not close then return end
       end
+    end
+    -- Landed, every tank is at her and stays at her, whoever holds her: the one who had her was
+    -- laid at her altar twelve seconds on, the three others stood beside her with nothing on her
+    -- list, and she went to the hunters for twenty seconds (25 Dec 05:32).
+    if s and s.air and not up and not boss_on.dead and boss_on.target ~= obs.guid and tank_guids(obs)[boss_on.target or 0] and (boss_on.distance or 99) < 45 then
+      if obs.attack_target ~= boss_on.guid then wb.attack(boss_on.guid) end
+      if (boss_on.distance or 99) > 4 then go(obs, boss_on) return end
+      combat.fight(obs, boss_on)
+      return
     end
     if s and s.air and not up and turn ~= nil and
        boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target or 0] and (boss_on.distance or 99) < 45 then
