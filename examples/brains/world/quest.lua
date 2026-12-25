@@ -1330,7 +1330,9 @@ end
 local function way_passes(obs, goal)
   local tv = include("travel")
   if not (wb.path and wb.ground_levels and tv.hot) then return true end
-  local route, no = wb.path(goal.x, goal.y, goal.z)
+  -- A goal with no height (a hub's place): our own, as travel plans it.
+  -- wb.path raised "number expected, got nil" on four residents (Tirion, 24 Dec).
+  local route, no = wb.path(goal.x, goal.y, goal.z or obs.z)
   if not route then
     if no and string.find(no, "planning", 1, true) then return nil end
     if no == nil then return true end                -- unknown, as travel's judge: the walk's business

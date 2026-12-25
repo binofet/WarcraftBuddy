@@ -207,4 +207,27 @@ do
   life.recover(body({}))
   expect(reclaimed, "killed by players, nobody in sight: up by the body")
 end
+-- Eleven minutes a ghost after a death to players, one of them still by the
+-- body: no getting up among them; after a death to creatures, up as before.
+do
+  local function foe() return { guid = "p9", hostile = true, is_player = true, level = 32, x = 40, y = 0, z = 0, distance = 38 } end
+  local life = setup()
+  memory.life.ghost_at, memory.life.by_players = 500, true
+  local o = body({ foe() })
+  o.tick = 500 + 2700
+  life.recover(o)
+  expect(not reclaimed and not has("up by the body"), "eleven minutes, killed by players, one by the body: still no getting up")
+  life = setup()
+  memory.life.ghost_at = 500
+  o = body({ foe() })
+  o.tick = 500 + 2700
+  life.recover(o)
+  expect(reclaimed and has("up by the body"), "eleven minutes after a death to creatures: up by the body, as before")
+  life = setup()
+  memory.life.ghost_at, memory.life.by_players = 500, true
+  o = body({ foe() })
+  o.tick = 500 + 7300
+  life.recover(o)
+  expect(has("up by the body"), "half an hour a ghost: up by the body after all")
+end
 if bad > 0 then error(bad .. " wrong") end

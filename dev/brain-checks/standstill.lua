@@ -97,4 +97,27 @@ for t = 12001, 12001 + 4 * 100 do memory.now = t / 4 memory.place_asked = 12001 
 expect(not has("standing still"), "a placement asked for: a wait, not a standstill", table.concat(said, " | "))
 memory.place_asked = "x"
 expect(pcall(tick, 12500), "place_asked of another shape: no error")
+-- A dead member on another map, at an instance whose door cannot be walked
+-- to: asked to be placed at two minutes (dga Gnomeregan 2026-12-24
+-- 18:26-18:30: Degzan's ghost on the hill, the four waiting inside).
+local function ghost_scene(ghost_map)
+  said = {}
+  on_input("instance gnomer")
+  memory.still, memory.still_wait, memory.place_asked, memory.phase = nil, nil, nil, "ready"
+  for t = 20001, 20001 + 4 * 130 do
+    memory.heard = memory.heard or {}
+    memory.heard.degmir = { time = t / 4, map = ghost_map, role = "healer", dead = true }
+    decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 90, x = -329, y = -3, z = -153, facing = 0,
+             health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 29, class = 1, money = 10000, free_slots = 20,
+             items = {}, units = {}, objects = {}, errands = {}, presses = {}, auras = {},
+             party = { { name = "Degmir", guid = "0000000000000402", unit = 0, in_view = false, online = true, distance = 0, x = 0, y = 0, z = 0,
+                         health = 0, max_health = 900, power = 0, max_power = 100, power_type = 0, level = 29, dead = true } },
+             in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+  end
+end
+ghost_scene(0)
+expect(has("ghost with no way to the door") and has("Degmir"), "a ghost on another map, the door not walkable: placement asked at two minutes",
+       table.concat(said, " | "))
+ghost_scene(90)
+expect(not has("ghost with no way to the door"), "dead on our map: not asked at two minutes", table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end

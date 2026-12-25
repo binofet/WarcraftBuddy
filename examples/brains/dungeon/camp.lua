@@ -461,7 +461,17 @@ end
 -- With a smith at hand who also buys: sell, then mend. True while at it.
 local SMITH = 4096
 function M.trade(obs)
-  if obs.in_combat or not M.needs(obs) and not memory.trading then return false end
+  if obs.in_combat then return false end
+  -- No visit due, but gear under 95% and no trade in the last ten minutes:
+  -- a smith within 30 yards, where we stand anyway, mends it. A visit is
+  -- only made under 70%, and one not used leaves the tank going in worn
+  -- (dgh Orgrimmar 2026-12-24 17:36-17:39: Ragdan at 80% with 18 gold, by
+  -- the smith four times, "done trading", never mended; Thrall).
+  local due = M.needs(obs) or memory.trading
+  if not due then
+    local at = memory.traded
+    if (at and obs.tick >= at and obs.tick - at < 2400) or wear(obs) >= 0.95 then return false end
+  end
   if not memory.smiths or obs.tick % 40 == 0 or memory.smiths.map ~= obs.map then
     memory.smiths = { map = obs.map }
     for _, p in ipairs(wb.services and wb.services(SMITH, 0, 6) or {}) do memory.smiths[p.entry] = true end
@@ -476,6 +486,7 @@ function M.trade(obs)
   -- 12:20: Degmir, 73 items and no free slot, a goods vendor 7 yards off).
   -- Up to 60 yards (Thrall, 12:30: Kharanos's nearest vendors stood 33-44
   -- yards from where the party waited, just outside 30).
+  if not due and not smith then return false end
   local sell_only = false
   if not smith and type(obs.free_slots) == "number" and obs.free_slots < 2 and goods(obs) ~= nil then
     for _, unit in ipairs(obs.units) do

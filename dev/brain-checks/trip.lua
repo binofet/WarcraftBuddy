@@ -221,4 +221,13 @@ do
   quest.round(obs(100, 0, 0, { done(438) }), go)
   expect(memory.quest.trip == nil and has("not begun: its taker is not near that point on this map"), "the taker on another continent: not begun", said[#said])
 end
+-- A goal with no height: wb.path is asked with our own (it raises on a nil).
+do
+  local was, asked = wb.path, 0
+  wb.path = function(x, y, z) asked = asked + 1 assert(type(z) == "number", "number expected, got nil") return { points = {} } end
+  wb.ground_levels = wb.ground_levels or function() return nil end
+  local ok, r = pcall(quest.way_passes, { map = 0, x = 0, y = 0, z = 7, tick = 1, level = 20, units = {} }, { x = 100, y = 100 })
+  expect(ok and r == true and asked == 1, "a goal with no height: planned at our own height, no error", tostring(r))
+  wb.path = was
+end
 if bad > 0 then error(bad .. " wrong") end

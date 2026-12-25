@@ -1120,13 +1120,16 @@ local function taming()
   return last ~= nil and tames(last.spell) and last.stage ~= "failed" and last.stage ~= "unknown" and (last.age or 99) < 1.2
 end
 
--- A pet's meal lasts twenty seconds, ten ticks of happiness, and a fight ends
+-- Measured on three held meals (Buxtok, Jeltok, Rextok, 24 Dec): the ten
+-- ticks come about one a second and the whole 350,000 is in 5 to 8 s after
+-- "eaten", which falls with the press's result. Twelve seconds, not twenty.
+-- (As first written:) A pet's meal lasts twenty seconds, ten ticks of happiness, and a fight ends
 -- it: Zishil's pet ate, gained one tick (659,745 to 694,075), was in melee
 -- nine seconds later and gained no more; Baxtok's ate four times in three
 -- hours and stood at 0 (24 Dec, 23 of 56 pets at the lowest mood). After a
 -- food is eaten: twenty seconds out of combat in which we begin nothing. A
 -- fight that comes to us is fought at once (in combat this is false).
-local MEAL = 80
+local MEAL = 48
 local function feeding()
   local f = memory.feed
   if not f or not f.at or obs.in_combat or obs.dead or obs.ghost then return false end
@@ -1451,13 +1454,26 @@ local function feed_pet(pet)
       family, level = k and k.family, u.level
     end
   end
-  -- Content, not unhappy: the hunter's own best food stays for the hunter.
-  local first = (mood == 2 and #foods > 0) and 2 or 1
-  local best
-  for i = first, #foods do
-    if foods[i].item.entry ~= (foods[1] and first == 2 and foods[1].item.entry) and not f.bad[foods[i].item.entry]
-       and petfood.eats(family, level, foods[i].item.entry, foods[i].level) ~= false then best = foods[i].item break end
+  -- The food that gives the most a tick (petfood.benefit: the item level
+  -- against the pet's level), the highest item level among those. Content,
+  -- not unhappy: the hunter's own best food stays for the hunter, where
+  -- another gives the pet as much.
+  local can = {}
+  for i = 1, #foods do
+    if not f.bad[foods[i].item.entry] and petfood.eats(family, level, foods[i].item.entry, foods[i].level) ~= false then
+      can[#can + 1] = { item = foods[i].item, gives = petfood.benefit(level, foods[i].level), top = foods[i].item.entry == foods[1].item.entry }
+    end
   end
+  local best
+  for _, x in ipairs(can) do                       -- in order of item level: the first of the most wins
+    if x.gives > 0 and (not best or x.gives > best.gives) then best = x end
+  end
+  if best and best.top and mood == 2 then
+    for _, x in ipairs(can) do
+      if not x.top and x.gives == best.gives then best = x break end
+    end
+  end
+  best = best and best.item
   if not best then return false end
   local id = c.known("Feed Pet")
   f.before = nil

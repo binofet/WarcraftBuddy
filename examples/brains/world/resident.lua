@@ -590,9 +590,16 @@ local function both_trades()
   return h and a
 end
 
--- An alchemist's half hour (see below), or `ahead` seconds before it.
+-- An alchemist's half hour (see below), or `ahead` seconds before it. Which of the
+-- two half hours is ours goes by the name (the sum of its letters, odd or even), so
+-- that half of the alchemists brew while the other half live, and the battlegrounds
+-- never lose all of them at once (thirteen of them, nine healers, 24 Dec; Malfurion).
+-- No list: it holds for whoever is switched on later.
 local function brewing_time(obs, ahead)
-  return obs.time and math.floor((obs.time + (ahead or 0)) / 1800) % 2 == 0
+  if not obs.time then return false end
+  local sum = 0
+  for _, byte in ipairs({ string.byte(string.lower(wb.name or ""), 1, -1) }) do sum = sum + byte end
+  return (math.floor((obs.time + (ahead or 0)) / 1800) + sum) % 2 == 0
 end
 
 local function steps(obs)

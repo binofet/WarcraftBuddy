@@ -244,6 +244,7 @@ end
 do
   local ar = inc.artisan or include("artisan")
   local real_step, real_input, real_skills = ar.step, ar.input, wb.skills
+  wb.name = "Gilfay"       -- The letters of its name sum even: its half hours are the clock's even ones.
   local steps, words = 0, {}
   ar.step = function() steps = steps + 1 return true end
   ar.input = function(t) words[#words + 1] = t return true end
@@ -284,11 +285,23 @@ do
   ar.keeps = nil
   local function bg(n, time) fits = nil tick(n, time) return fits end
   local during, before, off = bg(6107, 3600), bg(6108, 7000), bg(6109, 5400)
+  -- A name that sums odd has the other half hours, and its five minutes before them (Malfurion, 24 Dec).
+  wb.name = "Sordan"
+  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 5200), bg(6113, 3600)
+  local artisan_steps = steps
+  tick(6114, 5400)
+  local brewed_odd = steps == artisan_steps + 1
+  tick(6115, 3600)
+  expect(o_during == false and o_before == false and o_off == true and brewed_odd and steps == artisan_steps + 1,
+         "a name that sums odd: the other half hour is its own, for brewing and for the battleground hold",
+         tostring(o_during) .. " " .. tostring(o_before) .. " " .. tostring(o_off) .. " " .. tostring(brewed_odd) .. " " .. steps - artisan_steps)
+  wb.name = "Gilfay"
   memory.artisan.on = nil
   local other = bg(6110, 3600)
   expect(during == false and before == false and off == true and other == true, "no battleground in an alchemist's half hour or five minutes before it; else as ever",
     tostring(during) .. " " .. tostring(before) .. " " .. tostring(off) .. " " .. tostring(other))
   ar.keeps, memory.artisan = real_keeps, nil
+  wb.name = "Sordan"
   inc.days.step = function() return false end
   inc.combat.upkeep, inc.life.decide = real_up, real_life
   on_input("artisan on")

@@ -244,7 +244,15 @@ local function note_flip(obs, place, why)
     memory.go_last = { x = place.x, y = place.y, tick = obs.tick, why = why }
     return
   end
-  if type(last) == "table" and type(last.x) == "number" and type(last.tick) == "number" and obs.tick - last.tick < 60 and
+  -- Turns, not one turn: the place before the last one is gone back to
+  -- (within 30 yards of it, half a minute). One change of order is how a
+  -- walk becomes a withdrawal before a pull (dga Gnomeregan 2026-12-24
+  -- 17:41-17:50: five such lines in nine minutes, "walk to stop 2, then
+  -- withdraw from the next lot", each followed by the pull as meant).
+  local prev = memory.go_prev
+  local back = type(prev) == "table" and type(prev.x) == "number" and type(prev.tick) == "number" and obs.tick >= prev.tick and
+               obs.tick - prev.tick < 120 and ((place.x - prev.x) ^ 2 + (place.y - prev.y) ^ 2) <= 900
+  if back and type(last) == "table" and type(last.x) == "number" and type(last.tick) == "number" and obs.tick - last.tick < 60 and
      obs.tick >= last.tick and ((place.x - last.x) ^ 2 + (place.y - last.y) ^ 2) > 900 and
      (type(memory.flip_said) ~= "number" or obs.tick - memory.flip_said > 120 or obs.tick < memory.flip_said) then
     memory.flip_said = obs.tick
@@ -253,6 +261,7 @@ local function note_flip(obs, place, why)
                            tostring(last.why), last.x, last.y, why or "?", place.x, place.y, (obs.tick - last.tick) / 4, obs.x, obs.y, obs.z))
   end
   if type(last) ~= "table" or last.x ~= place.x or last.y ~= place.y then
+    memory.go_prev = type(last) == "table" and last or nil
     memory.go_last = { x = place.x, y = place.y, tick = obs.tick, why = why or "?" }
   end
 end
@@ -677,7 +686,17 @@ local function through(obs, door, back, why)
   else
     memory.in_door = 0
   end
-  go(obs, memory.step_back and obs.tick < memory.step_back and back or door, why)
+  -- The step back from a door that does not take us is eight yards, toward
+  -- `back`, not the whole way to it: from an instance's exit `back` is the
+  -- first stop (dgh Gnomeregan 17:41-17:43: Ragsyn stepped back from the
+  -- exit toward Viscous Fallout's place, 170 yards off, into what stood between).
+  if memory.step_back and obs.tick < memory.step_back and back and type(back.x) == "number" then
+    local dx, dy = back.x - door.x, back.y - door.y
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len > 8 then back = { x = door.x + dx / len * 8, y = door.y + dy / len * 8, z = obs.z } end
+    return go(obs, back, why)
+  end
+  go(obs, door, why)
 end
 
 -- ------------------------------------------------------------------ dead
@@ -2361,6 +2380,13 @@ local function unready(obs, yards, all, big)
         end
       end
     end
+    -- One already inside while we stand outside is not waited for out here:
+    -- we go in to them (dgh Gnomeregan 2026-12-24 17:40:44-17:44:04: four
+    -- placed at the outer door, Ragsyn inside; "at the door, waiting: ragsyn
+    -- elsewhere" three minutes while he walked for the exit among the
+    -- Irradiated ones, 607 of 1255).
+    local ahead = here and here.outside and obs.map == here.outside.map and h.map == here.map and obs.map ~= here.map
+    if ahead then behind = true end
     if not behind and m and h.map ~= obs.map then
       if out_long(obs, name, "on another map") then behind = true else return name .. " elsewhere" end
     end
@@ -2488,8 +2514,10 @@ local function clear_around_first(obs, unit)
   if type(r) ~= "number" or type(unit.x) ~= "number" then return false end
   local n, out, short = 0, 0, nil
   for _, u in ipairs(obs.units) do
+    -- Its own pack (within 12 yards of it) is not "others": that comes with
+    -- it whatever we do.
     if u.guid ~= unit.guid and u.hostile and not u.dead and (u.health or 0) > 0 and not u.is_player and u.entry ~= unit.entry and
-       type(u.x) == "number" and field.gap(u, unit) < r then
+       type(u.x) == "number" and field.gap(u, unit) < r and field.gap(u, unit) >= 12 then
       local far = field.walled(obs, u)
       local len = far and field.way(u) or nil
       if not far or (len and len <= 3 * r) then n = n + 1
@@ -2516,9 +2544,33 @@ local function clear_around_first(obs, unit)
 end
 
 local function skipped(obs)
+  -- One of such a caller's own pack is not pulled either while others stand
+  -- about it: pulling it brings the caller (dgh Gnomeregan 2026-12-24
+  -- 18:28-18:32: the Alert System skipped, the Sentry beside it pulled, "big
+  -- pull: 6", the Alert System first in the fight; ten joined, a wipe.
+  -- Thrall: not pulled at all until the packs in its reach are dead).
+  local alerts, held = nil, {}
+  local function with_caller(unit)
+    local cf = here and here.clear_first
+    if type(cf) ~= "table" or type(unit.x) ~= "number" then return false end
+    if not alerts then
+      alerts = {}
+      for _, a in ipairs(obs.units) do
+        if cf[a.entry] and a.hostile and not a.dead and (a.health or 0) > 0 and type(a.x) == "number" then alerts[#alerts + 1] = a end
+      end
+    end
+    for _, a in ipairs(alerts) do
+      if a.guid ~= unit.guid and field.gap(a, unit) < 12 then
+        if held[a.guid] == nil then held[a.guid] = clear_around_first(obs, a) end
+        if held[a.guid] then return true end
+      end
+    end
+    return false
+  end
   return function(unit)
     if refilled(unit) then return true end
     if clear_around_first(obs, unit) then return true end
+    if with_caller(unit) then return true end
     local s = memory.skip and memory.skip[unit.guid]
     local sapped = memory.sap
     if sapped and sapped.held and sapped.guid == unit.guid and sapped.pulls == (memory.run.pulls or 0) and camp.aura(unit.guid, "Sap") then return true end
@@ -5339,6 +5391,23 @@ local function standstill(obs)
       return
     end
     local secs = (obs.tick - w.tick) / 4
+    -- One of ours dead on another map, where the instance's door cannot be
+    -- walked to (instances.lua, outside.cut_off): a ghost that needs a hand.
+    -- Asked for at two minutes, not ten (Thrall, 2026-12-24 18:31, after
+    -- dga Gnomeregan 18:26-18:30: Degzan's ghost on the hill above the
+    -- door, the lift not on the walking map, the four waiting inside).
+    if secs >= 120 and not w.ghost_placed and here and here.outside and here.outside.cut_off then
+      local ghosts = {}
+      for _, m in ipairs(obs.party or {}) do
+        local h = m.dead and m.name and type(memory.heard) == "table" and memory.heard[string.lower(m.name)]
+        if type(h) == "table" and h.map and h.map ~= obs.map then ghosts[#ghosts + 1] = m.name end
+      end
+      if #ghosts > 0 then
+        w.ghost_placed = true
+        say(obs, place_us() .. string.format("ghost with no way to the door (%s): %s; we wait at %.0f %.0f %.0f map %d: place them by us, please",
+                                             tostring(here.outside.cut_off), table.concat(ghosts, ", "), obs.x, obs.y, obs.z, obs.map))
+      end
+    end
     if secs >= 240 or secs >= 600 then
       local dead = {}
       for _, m in ipairs(obs.party or {}) do if m.dead then dead[#dead + 1] = m.name or "?" end end

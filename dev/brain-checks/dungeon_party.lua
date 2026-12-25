@@ -59,6 +59,33 @@ for _, t in ipairs(said) do if string.find(t, "at the door, waiting: ragmir") th
 expect(waiting, "it waits at the door for ragmir", table.concat(said, " | "))
 expect(stalls() == 0, "waiting at the door for a member is not a stall", stalls())
 
+-- At the door with three, the fourth already inside: not waited for out
+-- here, we go in to them (dgh Gnomeregan 2026-12-24 17:40-17:44: "at the
+-- door, waiting: ragsyn elsewhere" three minutes, Ragsyn alone inside).
+do
+  local function door_scene(inside_map)
+    said, moves = {}, {}
+    memory = { shop = false }
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    local names = { "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }
+    for tick = 1, 400 do
+      local o = at(tick, -740.1, -2214.2)
+      for i, n in ipairs(names) do
+        local out = n ~= "Ragsyn"
+        o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = out, online = true, distance = out and 3 or 0,
+                       x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = out and 1 or inside_map, role = n == "Ragmir" and "healer" or "dps", close = out }
+      end
+      decide(o)
+    end
+    local t = table.concat(said, " | ")
+    return string.find(t, "waiting: ragsyn elsewhere", 1, true) ~= nil, string.find(t, "in: entering", 1, true) ~= nil, t
+  end
+  local waits, enters, t = door_scene(43)
+  expect(not waits and enters, "the fourth already inside: not waited for, we go in", t)
+end
+
 -- A member, Ragmir, in a group: led by Joel's character it stays; led by
 -- Ragtok (one of ours, left over from a restart) it leaves for Ragdan's.
 local function grouped(head)
