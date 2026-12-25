@@ -765,6 +765,27 @@ local function theirs(obs)
   return list
 end
 
+-- A leave from our town is on: the ground by the other side's town beside it is closed to us
+-- too, once for each hour of it. life.lua closes 1,500 yd round our own inn only, and the
+-- players that hold it come from the other: Tolsyn (39), sent to Aerie Peak and arrived, went
+-- hunting 657 yd from Tarren Mill's inn and died seven times in the hour (25 Dec). Never so
+-- far that the town we were sent to lies in it: Aerie Peak is 1,217 yd from that inn.
+local BESIDE, THEIR_GROUND = 1500, 1000           -- yards
+local function close_theirs(obs, inn)
+  local L = memory.life.leave
+  local to = L.to
+  if L.no_way or type(to) ~= "table" or not (to.x and to.y) or L.theirs == L.till or obs.map ~= inn.map or obs.tick >= L.till then return end
+  L.theirs = L.till
+  for _, foe in ipairs(theirs(obs) or {}) do
+    -- (quest.lua's closed ground is a square: the greater of the two offsets counts.)
+    local r = math.min(THEIR_GROUND, math.max(math.abs(to.x - foe.x), math.abs(to.y - foe.y)) - 100)
+    if apart(inn, foe) <= BESIDE and r > 0 then
+      quest.contest(obs, foe.x, foe.y, r, L.till - obs.tick)
+      wb.log(string.format("resident: away from %s: %.0f yd round %s closed too", inn.name, r, tostring(foe.name)))
+    end
+  end
+end
+
 -- life.lua's map for one resident: its own town, for every level, and home for every race;
 -- and, with obs, the towns to leave for and the other side's inns.
 local function side(inn, obs)
@@ -863,7 +884,7 @@ local function steps(obs)
   -- A leave from our town on: no binding, market, post, sickbed, homecoming or watch there
   -- (Thrall, 25 Dec). What is half done at the mailbox or the auctioneer is finished first.
   local away = inn and leaving(obs, inn) or false
-  if away then off_again(obs, inn) end
+  if away then off_again(obs, inn) close_theirs(obs, inn) end
   if inn and not away and settle(obs, inn) then return "settle" end
   -- Potions by order from our artisans (supply.lua, Malfurion): looked at in
   -- town every ten seconds; it never takes the tick. Kept back: the repair and

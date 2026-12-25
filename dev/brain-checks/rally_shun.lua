@@ -69,6 +69,12 @@ memory.rally.answer.arrived = 1000 + n * 5000
 rally.shun = { map = 0, x = 105, y = 0 }
 on(4)
 expect(memory.rally.answer ~= nil and not done(), "beside the caller when the leave begins: we stay with it", table.concat(told, " | "))
+-- Out of the closed 1,500 yd: no call from within them, however near to us.
+rally.shun = { map = 0, x = 1700, y = 0 }
+expect(call(300, 0) == 0, "1,600 yd from that inn, a caller 200 yd off but 1,400 from it: no offer")
+expect(call(100, 200) == 1, "a caller outside the 1,500 yd: offered")
+rally.shun = { map = 0, x = 1500, y = 0 }
+expect(call(300, 0) == 1, "still within the 1,500 yd ourselves: a caller nearer than the inn is offered to")
 rally.shun = { map = 1, x = 100, y = 0 }
 expect(call(420, 0) == 1, "that town on another map: offered as before")
 if bad > 0 then error(bad .. " wrong") end
