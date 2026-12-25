@@ -83,12 +83,13 @@ said = {}
 expect(life.leave_zone(o(400), side) == true and has("leaving for Hammerfall"), "every other town sighted: the one that fits, not staying", said[1])
 -- The hour up and the town held still: away for another, its ground closed again.
 life, quest = setup()
-memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true }
+memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true, tries = 3 }
 board.foesseen = { other = { seen = { ["Tarren Mill"] = 1000000 + 100 } } }
 said = {}
 life.leave_zone(o(500), side)   -- (and the town to go to is chosen anew)
 expect(memory.life.leave and memory.life.leave.till == 500 + 14400 and has("held still") and
        quest.contested(o(501), side.hubs[1]), "the hour up, an enemy seen by the town this hour: away for another", said[1])
+expect((memory.life.leave.tries or 0) == 0, "and its three tries at a town are new", memory.life.leave.tries)
 -- The hour up and nobody seen there: over.
 life, quest = setup()
 memory.life.leave = { till = 500, map = 0, from = "Tarren Mill", level = 38, to = side.hubs[3], there = true }
