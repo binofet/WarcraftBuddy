@@ -186,6 +186,33 @@ local function conjure(obs)
   return true
 end
 
+-- A rogue's poisons: Instant on the main hand, Deadly on the off hand where that is a blade.
+-- The client does not show what is on a weapon, so the time each was put on is kept, by the
+-- weapon: again after fifty-five minutes of their hour, and on a new blade at once.
+local POISONS = { [15] = 8928, [16] = 20844 }
+local BLADE = { [13] = true, [21] = true, [22] = true }
+local HOLD = 55 * 60 * 4
+local function poison(obs)
+  if obs.class ~= 4 or obs.moving then return false end
+  memory.poisoned = type(memory.poisoned) == "table" and memory.poisoned or {}
+  local held = camp.holdings(obs)
+  for _, w in ipairs(held) do
+    local want = w.worn and w.bag == 255 and BLADE[w.inventory_type or 0] and POISONS[w.slot]
+    local at = want and memory.poisoned[w.guid]
+    if want and (not at or obs.tick < at or obs.tick - at > HOLD) then
+      for _, item in ipairs(held) do
+        if item.entry == want and not item.worn then
+          memory.poisoned[w.guid] = obs.tick
+          wb.log(string.format("POISON asked for: %s on %s", item.name or want, w.name or w.entry))
+          wb.use_item(item.guid, w.guid)
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 -- Of one class the later ones start later (by guid), so that three priests do
 -- not press for the same forty.
 function M.run(obs, fire)
@@ -196,6 +223,7 @@ function M.run(obs, fire)
   local flask = has(obs.guid, FLASKS[1][2], FLASKS[2][2])
   if not flask and memory.blessed ~= false then for _, f in ipairs(FLASKS) do if drink(obs, f[1], 240) then return true end end end
   if fire and not has(obs.guid, FIRE[2]) and drink(obs, FIRE[1], 520) then return true end
+  if memory.blessed ~= false and poison(obs) then return true end
   if come_to(obs) or conjure(obs) then return true end
   if obs.tick % 4 ~= 0 then return false end
   local need, rank = nil, 0

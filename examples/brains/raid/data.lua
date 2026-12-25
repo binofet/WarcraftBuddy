@@ -102,7 +102,7 @@ M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he 
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
-M.burst = { [19695] = 24, [20478] = 30, [25698] = 30 }
+M.burst = { [19695] = 24, [20478] = 30, [25698] = 30, [25699] = 30 }      -- 25699 is what lands of 25698 (a record of 25 Dec 12:39)
 -- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
 -- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
 -- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
@@ -115,7 +115,13 @@ M.alone = { [15355] = 60 }
 -- By an aura on him: how far behind the tanks the others stand. His Thunderclap reaches 25 yards
 -- and did more than all else, his Shadow Storm strikes those who stand far off.
 -- By the cast itself, where no aura tells: Shadow Storm strikes only those beyond melee.
-M.close = { [26546] = true, [26555] = true }
+-- The hive's Stinger Charge (25190, 25191) likewise: 59,156 in 32 charges on those who stood back,
+-- more than all the wasps' blows, and sixteen dead in a minute (25 Dec 12:09).
+-- And the Guardian's "Periodic Shadow Storm" (2148), which he casts as the fight begins, nine
+-- seconds before his first storm: in those seconds his Meteor, shared among those it lands on,
+-- fell on two and three who stood back and killed them (5,977 and 2,765; four dead in one second
+-- at 12:09:14 and six at 12:11:18, 25 Dec).
+M.close = { [26546] = true, [26555] = true, [25190] = true, [25191] = true, [2148] = true }
 -- The kind of one who carries one power of several (the Anubisath Guardians), known by his first
 -- cast and said once: where those who stand back go for it. `in`: to our place (it strikes those
 -- far off, or is shared among those it lands on). `out`: that many yards back (it strikes about him).
@@ -123,6 +129,11 @@ M.kind = {
   [26546] = { name = "Shadow Storm", go = "in" }, [26555] = { name = "Shadow Storm", go = "in" },
   [24340] = { name = "Meteor", go = "in" },
   [8732] = { name = "Thunderclap", out = 27 },
+  -- And by what he casts as the fight begins. The first cast decides, and one with a Meteor as
+  -- well cast that before his first Thunderclap: all were called in, he struck them for 43,587
+  -- in 67 claps of twenty-five yards, and the half was gone (25 Dec 13:00). So those who stand
+  -- back stand back together, and each of the two clumps shares the Meteor that falls on it.
+  [2834] = { name = "Thunderclap", out = 27 },
   [22997] = { name = "Plague", out = 27 },
 }
 M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
