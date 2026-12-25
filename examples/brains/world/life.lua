@@ -890,6 +890,37 @@ local function off_from(obs, fx, fy, far)
 end
 M.off_from = off_from   -- for dev/brain-checks/revive.lua
 
+-- The same as a point we can stand on: turned as above, 300 yards off, then 150,
+-- then 80, the first whose ground is walkable (wb.walkable, 40 yd up and down;
+-- nil also where the client has no map yet) and not far above us. At our own
+-- height 300 yards off the point lay in the hill or the air: of 237 such runs
+-- in an hour 234 had "no way", and 33 residents died within a minute of one
+-- (Tirion, 25 Dec). `after`: the ones up to there were refused.
+local TURNS, REACHES = { 0, 60, -60, 120, -120 }, { 300, 150, 80 }
+local function spot_off(obs, fx, fy, after)
+  local dx, dy = obs.x - fx, obs.y - fy
+  local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+  dx, dy = dx / d, dy / d
+  local faction = wb.ground_levels and travel.side(obs)
+  local i = 0
+  for _, far in ipairs(REACHES) do
+    for _, turn in ipairs(TURNS) do
+      i = i + 1
+      if i > (after or 0) then
+        local a = math.rad(turn)
+        local x, y, z = wb.walkable(obs.x + (dx * math.cos(a) - dy * math.sin(a)) * far, obs.y + (dx * math.sin(a) + dy * math.cos(a)) * far, obs.z, 40)
+        -- Moved aside by the search, it must still be off from them.
+        if x and y and (x - fx) ^ 2 + (y - fy) ^ 2 > (d + far / 4) ^ 2 then
+          local top
+          if faction then top = select(2, wb.ground_levels(obs.map, x, y, faction)) end
+          if not top or top <= obs.level + 4 then return { x = x, y = y, z = z or obs.z, i = i } end
+        end
+      end
+    end
+  end
+end
+M.spot_off = spot_off   -- for dev/brain-checks/run_off.lua
+
 -- Resurrection Sickness on us: three-quarters of our strength gone.
 local function sick(obs)
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return true end end
@@ -1034,7 +1065,23 @@ local function flee(obs, side)
     for _, u in ipairs(obs.units) do
       if u.is_player and u.hostile and not u.dead and u.x and (not near or u.distance < near.distance) then near = u end
     end
-    if near then
+    -- One point, kept till we are there, half a minute is over or they stand
+    -- nearer to it than we: reckoned anew from where we stood each time, the
+    -- run went to and fro. Looked for once in two seconds at most.
+    local w = near and wb.walkable and (type(s.off) == "table" and s.off or {})
+    if w then
+      local function gap(a) return math.sqrt((a.x - w.x) ^ 2 + (a.y - w.y) ^ 2) end
+      local old = not w.at or obs.tick < w.at or obs.tick - w.at >= 120
+      local done = w.x and (old or w.map ~= obs.map or w.refused or gap(obs) < 15 or gap(near) < gap(obs))
+      if (not w.x or done) and (old or obs.tick - w.at >= 8 or w.refused) then
+        local spot = spot_off(obs, near.x, near.y, not old and w.refused and w.i or nil)
+        w = spot or {}
+        w.at, w.map = obs.tick, obs.map
+        s.off = w
+      end
+      if w.x then to = { x = w.x, y = w.y, z = w.z, map = obs.map, distance = math.max(gap(obs), 8), off = w, name = "away from them (the town is closed to us)" } end
+    end
+    if near and not (w and w.x) then
       -- Which way is chosen once in ten seconds (off_from asks the spawn data).
       local w = s.away
       if type(w) ~= "table" or obs.tick < w.at or obs.tick - w.at >= 40 then
@@ -1193,6 +1240,7 @@ local function flee(obs, side)
     planned = ok == true and why == 2 or not ok and planning(why)
     if planned then ok = true end
   end
+  if not ok and to.off and not (type(why) == "string" and string.find(why, "server is moving us", 1, true)) then to.off.refused = true end   -- the next point, next time
   local how = "to " .. (to.name or "?")
   local shoved = type(why) == "string" and string.find(why, "server is moving us", 1, true) ~= nil
   if not ok and foes == 0 and not shoved then

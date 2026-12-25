@@ -220,7 +220,7 @@ local function go(obs, p)
     return
   end
   memory.gone, memory.going = obs.tick, p.x
-  local ok, why = wb.move_to(p.x, p.y, p.z)
+  local ok, why = wb.move_to(p.x, p.y, (p.z or obs.z))
   if not ok and why and not string.find(why, "planning") and (not memory.moaned or obs.tick - memory.moaned > 80) then
     memory.moaned = obs.tick
     say(obs, string.format("cannot go to %.0f %.0f %.0f: %s", p.x, p.y, p.z or 0, why))
@@ -776,6 +776,10 @@ local function brace(obs)
   if not name or since < due[b.n + 1] then return false end
   if since > due[b.n + 1] + 40 or not camp.known(name) then b.n = b.n + 1 return false end
   if name == "Lay on Hands" then b.n = b.n + 1 return false end
+  -- Kept for the run from one who is led a long way: spent on a Guardian on the road, it was not
+  -- back three minutes later, and our leader died two strides from the crystal (25 Dec 14:31:33).
+  local led = leading and here.stops[memory.stop or 0]
+  if led and led.escort and b.n == 0 then b.n = 1 return false end
   if camp.press(obs, name) then b.n = b.n + 1 say(obs, "BRACE " .. name) return true end
   return false
 end
@@ -880,7 +884,11 @@ local function hold(obs, foes, holds, tanks)
       if stop.fears and camp.known("Berserker Rage") and camp.aura(obs.guid, "Panic") and camp.press(obs, "Berserker Rage") then return true end
       local spot = leading and memory.anchor or memory.orders and memory.orders.anchor
       local phase = leading and memory.phase or memory.orders and memory.orders.phase
-      if spot and phase == "fight" and not stop.rooted and not camp.aura(obs.guid, "Panic") then
+      -- Not one who is walked from place to place: kept within twelve yards of where he was
+      -- fetched to, our first tank struck Ossirian once in a hundred seconds, lost sight of him,
+      -- called the fight over at 46% and walked off; he fell to 29% (25 Dec 14:19:22 to 14:23).
+      if stop.escort then memory.back = nil end
+      if spot and phase == "fight" and not stop.escort and not stop.rooted and not camp.aura(obs.guid, "Panic") then
         -- Six yards were too many: he stood at the far side of it, and half of
         -- those who shoot had him out of reach or behind the wall (02:59).
         if not near(obs, spot, stop.before and 3.5 or stop.from and 6 or 12) then memory.back = true end
@@ -1513,6 +1521,16 @@ local function still_on(obs, foes)
   end
   for _, u in ipairs(obs.units) do
     if fighting and data.idle[u.entry] and not on[u.guid] and not u.dead and u.hostile and u.distance < 50 then foes[#foes + 1] = u end
+    -- The same for one who bursts as he dies: marked, he is stunned six seconds and looks at nobody,
+    -- so he was no foe, nothing kept us from him, and ten who had left him twenty seconds before
+    -- stood in his burst (a Guardian, 25 Dec 14:22:19 to 14:22:25).
+    if data.dying[u.entry or 0] then
+      memory.dying_on = memory.dying_on or {}
+      local was = memory.dying_on[u.guid]
+      if u.dead then memory.dying_on[u.guid] = nil
+      elseif on[u.guid] then memory.dying_on[u.guid] = obs.tick
+      elseif was and obs.tick >= was and obs.tick - was < 60 and u.health < u.max_health * 0.2 and u.distance < 80 then on[u.guid] = true foes[#foes + 1] = u end
+    end
     if is_boss(u.entry) then
       memory.boss_on = memory.boss_on or {}
       local was = memory.boss_on[u.guid]
@@ -4008,6 +4026,17 @@ local function lead_inside(obs, foes)
     -- before any weakness (25 Dec 13:14:04, 13:15:27). He runs eight yards a second and we seven.
     if s and s.escort and s.stand and u.target and string.find(u.target, "[1-9a-f]") then
       if memory.ran_from ~= u.guid then memory.ran_from = u.guid say(obs, string.format("%s is awake %.0f yards from me: I run to our place", u.name or "he", u.distance or 0)) end
+      -- Behind us by twenty yards he strikes: 6,101 and 7,349 killed one who ran with nothing raised,
+      -- a second before the crystal was used (25 Dec 13:53:58).
+      if (u.distance or 99) < 22 and near(obs, s.stand, 60) then
+        for _, name in ipairs({ "Shield Wall", "Divine Protection", "Barkskin" }) do
+          if camp.known(name) and (memory.wall_at or -4000) + 400 < obs.tick and camp.press(obs, name) then
+            memory.wall_at = obs.tick
+            say(obs, string.format("%s: he is %.0f yards behind me", name, u.distance or 0))
+            break
+          end
+        end
+      end
       if not near(obs, s.stand, 4) then return go(obs, s.stand) end
     end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
@@ -4190,6 +4219,23 @@ local function lead_inside(obs, foes)
       return go(obs, { x = g.x, y = g.y, z = g.z })
     end
     if his and memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
+    -- And once a try from further in: one sees two hundred yards, the farthest crystals are two
+    -- hundred and forty from where he is fetched to, and a Guardian from there came into the
+    -- fight with him at 44% and thirteen of us alive (25 Dec 14:44:34).
+    if his and stop.look and memory.route_looked ~= (memory.run and memory.run.n or 0) then
+      if near(obs, stop.look, 8) then
+        memory.route_ticks = (memory.route_ticks or 0) + 1
+        if obs.moving then stand(obs) end
+        if memory.route_ticks >= 12 then
+          memory.route_ticks, memory.route_looked = nil, memory.run and memory.run.n or 0
+          say(obs, "ROUTE looked at from further in: none alive there")
+        end
+        return
+      end
+      memory.route_ticks = nil
+      if memory.phase ~= "walk" then set_phase(obs, "walk") end
+      return go(obs, stop.look)
+    end
   end
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).
@@ -4355,14 +4401,17 @@ local function lead_inside(obs, foes)
       -- Behind a wall they count too: fifteen came round a corner to six Drones (24 Dec 15:51).
       local inside = {}
       for _, u in ipairs(pack) do inside[u.guid] = true end
-      for _, u in ipairs(wb.foes and wb.foes(90) or others or {}) do
-        if not u.dead and not inside[u.guid] and u.x and field.gap(u, pack[1]) < wide and math.abs((u.z or obs.z) - pack[1].z) < 25 and
+      -- His own kind from forty yards farther, for they walk: the next was 91 yards from him and
+      -- coming, he was pulled with it at 88, it was in the fight in twelve seconds, and the two
+      -- of them killed all twenty (25 Dec 14:52:24).
+      for _, u in ipairs(wb.foes and wb.foes(alone and 160 or 90) or others or {}) do
+        if not u.dead and not inside[u.guid] and u.x and field.gap(u, pack[1]) < (alone and u.entry == pack[1].entry and wide + 40 or wide) and math.abs((u.z or obs.z) - pack[1].z) < 25 and
            not is_boss(u.entry) and not data.never[u.entry] and not skip(u) then by = by + 1 end
       end
       -- One who patrols with others like him: until he is by himself, a minute at most.
       local w = memory.alone_wait
       if not w or obs.tick < w.tick or obs.tick - w.tick > 480 then w = { tick = obs.tick } end
-      if alone and by > 0 and obs.tick - w.tick < 240 then
+      if alone and by > 0 and obs.tick - w.tick < 360 then
         if w ~= memory.alone_wait then say(obs, string.format("%d more within %d of %s: waited for until he is alone", by, wide, pack[1].name or "it")) end
         memory.alone_wait, memory.anchor, memory.behind = w, nil, nil
         set_phase(obs, "ready")

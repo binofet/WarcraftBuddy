@@ -429,6 +429,25 @@ static void test_mover() {
   CHECK(mover.handle(op::SMSG_SPLINE_SET_RUN_SPEED, fast) && sent.empty());
 }
 
+static void test_trade_cast() {
+  // An enchant on the other side's not-traded item: mask 0x1000 and the slot's number, 6, as a packed guid.
+  World world;
+  std::vector<Bytes> sent;
+  Caster caster(world, [&](uint32_t opcode, ByteView body) {
+    CHECK(opcode == op::CMSG_CAST_SPELL);
+    sent.emplace_back(body.begin(), body.end());
+    return true;
+  });
+  SpellTarget slot;
+  slot.trade_slot = true;
+  uint64_t id = caster.press(7788, slot, 1000, 42);
+  CHECK(id && sent.size() == 1 && sent[0].size() == 12);
+  Reader wire(sent[0]);
+  wire.u8();
+  CHECK(wire.u32() == 7788 && wire.u8() == 0 && wire.u32() == 0x1000 && wire.u8() == 1 && wire.u8() == 6 && wire.done());
+  CHECK(caster.find(id)->tag == 42 && caster.find(id)->pending());
+}
+
 static void test_caster() {
   const uint64_t me = 7, foe = 0xF130000123000456ull;
   World world;
@@ -2269,6 +2288,7 @@ static void test_spectator() {
   auras(wolf, 2222, 1000);
   world.begin_cast(wolf, 5555, 9, 3000, 1500);
   CHECK(spectator.status().find("records=0") != std::string::npos);
+  CHECK(spectator.status().find("packet") == std::string::npos && spectator.status(true).find("packet_next_seq=1") != std::string::npos);
 
   // Subscribe mid-cast, with an aura already up; record to a file as well.
   std::string file = dir + "/run.wbspec";
@@ -2276,6 +2296,24 @@ static void test_spectator() {
   CHECK(!spectator.record(file, &error));  // Never overwrites a recording.
   CHECK(spectator.record(file + "2", &error));
   spectator.subscribe(viewer.path());
+  // A second viewer asks for the packets too: a stream of its own, and the first one's is as it was.
+  Bus packet_viewer(loop);
+  SpectatorMirror with_packets;
+  std::string packet_text;
+  CHECK(packet_viewer.open(dir + "/spectators", "packets", [&](const bus::Message& m, const sockaddr_un&, socklen_t) {
+    CHECK(with_packets.apply(m.body, &packet_text));
+  }, &error));
+  CHECK(!spectator.wants_packets());
+  spectator.packet(0, op::SMSG_ATTACKERSTATEUPDATE, Bytes{1, 2, 3}, 1900);   // Nobody asked yet: nothing.
+  spectator.subscribe(packet_viewer.path(), true);
+  CHECK(spectator.wants_packets());
+  spectator.packet(0, op::SMSG_ATTACKERSTATEUPDATE, Bytes{1, 2, 3}, 1950);
+  spectator.packet(0, op::SMSG_AUTH_RESPONSE, Bytes{9}, 1951);               // The session's own: left out.
+  spectator.packet(0, op::SMSG_MESSAGECHAT, Bytes{7, 0, 0}, 1952);           // A whisper: left out.
+  spectator.packet(0, op::SMSG_MESSAGECHAT, Bytes{1, 0, 0}, 1953);           // Said aloud: kept.
+  spectator.packet(1, op::MSG_MOVE_HEARTBEAT, Bytes{4, 5}, 1954);            // Our own movement: kept.
+  spectator.packet(1, op::CMSG_MESSAGECHAT, Bytes{6}, 1955);                 // Anything else we send: left out.
+  spectator.packet(0, op::SMSG_COMPRESSED_UPDATE_OBJECT, Bytes(90000, 0x5a), 1956);   // Too big for one batch: three pieces.
   create(bear, 3, 30, 300, 2000);
   set_health(wolf, 20, 2100);
   world.apply_self_move(me, {5, 1, 0}, 0.5f, 1, 2200);
@@ -2316,6 +2354,11 @@ static void test_spectator() {
   };
   CHECK(world.entities().size() == 2 && !world.find(wolf) && world.find(bear)->casting_spell == 6666);
   same(live);
+  CHECK(live.packets() == 0 && text.find("packet") == std::string::npos);
+  CHECK(with_packets.synced() && with_packets.gaps() == 0 && with_packets.entities().size() == world.entities().size());
+  CHECK(with_packets.packets() == 4 && with_packets.packet_bytes() == 3 + 3 + 2 + 90000);
+  CHECK(packet_text.find("received 0x14a 3 bytes") != std::string::npos && packet_text.find("sent 0x0ee 2 bytes") != std::string::npos);
+  CHECK(packet_text.find("(more follow)") != std::string::npos && packet_text.find("starts spell 6666") != std::string::npos);
   CHECK(text.find("starts spell 6666") != std::string::npos && text.find("hits") != std::string::npos);
 
   // The recording replays to the same state.
@@ -2335,9 +2378,10 @@ static void test_spectator() {
   // A dead subscriber is dropped.
   CHECK(spectator.status().find("subscriber=") != std::string::npos);
   viewer.close();
+  packet_viewer.close();
   set_health(bear, 250, 5000);
   spectator.flush();
-  CHECK(spectator.status().find("subscriber=") == std::string::npos);
+  CHECK(spectator.status().find("subscriber=") == std::string::npos && !spectator.wants_packets());
 
   character.close();
   unlink(file.c_str());
@@ -3352,6 +3396,7 @@ int main() {
   test_carry_while_walking();
   test_mover();
   test_caster();
+  test_trade_cast();
   test_auras_and_combat();
   test_brain();
   test_lua_brain();

@@ -109,20 +109,73 @@ void Spectator::begin_batch(Writer& out, uint16_t flags, uint32_t seq) const {
   out.u64(Loop::clock_ms()).u64(wall_ms());
 }
 
-void Spectator::add(uint16_t type, uint64_t time_ms, uint64_t guid, const Writer& payload) {
-  if (!active()) return;
-  ByteView body = payload;
-  if (!batch_.data().empty() && batch_.data().size() + kRecordHeader + body.size() > kBatchLimit) flush();
-  if (batch_.data().empty()) {
-    begin_batch(batch_, 0, next_seq_);
+bool Spectator::watched(int stream) const {
+  bool packets = stream == 1;
+  if (file_ >= 0 && file_packets_ == packets) return true;
+  for (const Subscriber& s : subscribers_)
+    if (s.packets == packets) return true;
+  return false;
+}
+
+void Spectator::put(int stream, uint16_t type, uint64_t time_ms, uint64_t guid, ByteView body) {
+  Writer& batch = batch_[stream];
+  if (!batch.data().empty() && batch.data().size() + kRecordHeader + body.size() > kBatchLimit) flush_stream(stream);
+  if (batch.data().empty()) {
+    begin_batch(batch, 0, next_seq_[stream]);
     if (!flush_timer_)
       flush_timer_ = loop_.after(kFlushMs, [this] {
         flush_timer_ = 0;
         flush();
       });
   }
-  put_record(batch_, type, time_ms, guid, body);
+  put_record(batch, type, time_ms, guid, body);
+}
+
+void Spectator::add(uint16_t type, uint64_t time_ms, uint64_t guid, const Writer& payload) {
+  if (!active()) return;
+  for (int stream = 0; stream < 2; ++stream)
+    if (watched(stream)) put(stream, type, time_ms, guid, payload);
   ++records_;
+}
+
+bool spectate::packet_wanted(uint8_t direction, uint16_t opcode, ByteView body) {
+  if (direction == 1) {  // Of what the character sends, its own movement only.
+    switch (opcode) {
+      case 0x0c9: case 0x0ca: case 0x0cb: case 0x0da: case 0x0db: case 0x0ec: case 0x0ed: case 0x0ee: case 0x0f1:
+      case 0x0f7: case 0x2b0: case 0x2b1: case 0x359: case 0x35a: case 0x3a7: case 0x3ad: case 0x4d2: case 0x518:
+        return true;
+      default:
+        return opcode >= 0x0b5 && opcode <= 0x0c3;
+    }
+  }
+  switch (opcode) {
+    case 0x1ec: case 0x1ee: case 0x2e6: case 0x50d: case 0x2ef: case 0x03b: case 0x4ab: case 0x0fd:  // auth, warden, redirect, addons, characters, cache, tutorial
+    case 0x209: case 0x20c: case 0x463: case 0x1dd: case 0x390:                                      // account data, pong, time sync
+    case 0x04c: case 0x04d: case 0x04f:                                                              // logout
+    case 0x3b3:                                                                                      // GM chat
+      return false;
+    case 0x096:  // Chat: no whispers (7 to us, 8 foreign, 9 our own echoed).
+      return body.empty() || !(body[0] >= 7 && body[0] <= 9);
+    default:
+      return true;
+  }
+}
+
+void Spectator::packet(uint8_t direction, uint16_t opcode, ByteView body, uint64_t now_ms) {
+  if (!watched(1) || !packet_wanted(direction, opcode, body)) return;
+  constexpr size_t kPiece = 40000;
+  uint32_t number = ++packet_number_;
+  size_t at = 0;
+  do {
+    size_t n = body.size() - at < kPiece ? body.size() - at : kPiece;
+    bool more = at + n < body.size();
+    Writer payload;
+    payload.u8(direction).u8(more ? kPacketMore : 0).u16(opcode).u32(number);
+    payload.data().insert(payload.data().end(), body.data() + at, body.data() + at + n);
+    put(1, kPacket, now_ms, 0, payload);
+    at += n;
+  } while (at < body.size());
+  ++packets_;
 }
 
 bool Spectator::deliver(Subscriber& subscriber, ByteView batch) {
@@ -152,27 +205,33 @@ void Spectator::write_file(ByteView batch) {
 }
 
 void Spectator::flush() {
-  if (batch_.data().empty()) return;
-  ByteView batch = batch_;
+  flush_stream(0);
+  flush_stream(1);
+}
+
+void Spectator::flush_stream(int stream) {
+  if (batch_[stream].data().empty()) return;
+  ByteView batch = batch_[stream];
+  bool packets = stream == 1;
   for (size_t i = 0; i < subscribers_.size();) {
-    if (deliver(subscribers_[i], batch)) {
+    if (subscribers_[i].packets != packets || deliver(subscribers_[i], batch)) {
       ++i;
     } else {
       WB_INFO("spectator", "subscriber %s is gone", subscribers_[i].path.c_str());
       subscribers_.erase(subscribers_.begin() + static_cast<long>(i));
     }
   }
-  write_file(batch);
-  batch_.data().clear();
-  ++next_seq_;
+  if (file_packets_ == packets) write_file(batch);
+  batch_[stream].data().clear();
+  ++next_seq_[stream];
   ++batches_;
 }
 
-std::vector<Bytes> Spectator::snapshot() const {
+std::vector<Bytes> Spectator::snapshot(uint32_t seq) const {
   uint64_t now = Loop::clock_ms();
   std::vector<Bytes> out;
   Writer batch, payload;
-  auto start = [&] { begin_batch(batch, kFlagSnapshot, next_seq_); };
+  auto start = [&] { begin_batch(batch, kFlagSnapshot, seq); };
   auto emit = [&](uint16_t type, uint64_t guid) {
     if (batch.data().size() + kRecordHeader + payload.data().size() > kBatchLimit) {
       out.push_back(std::move(batch.data()));
@@ -196,11 +255,11 @@ std::vector<Bytes> Spectator::snapshot() const {
   return out;
 }
 
-void Spectator::subscribe(const std::string& socket_path) {
+void Spectator::subscribe(const std::string& socket_path, bool packets) {
   flush();  // What is buffered describes changes the snapshot will already contain.
   unsubscribe(socket_path);
-  Subscriber subscriber{socket_path};
-  for (const Bytes& batch : snapshot())
+  Subscriber subscriber{socket_path, packets};
+  for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0]))
     if (!deliver(subscriber, batch)) return;
   subscribers_.push_back(std::move(subscriber));
 }
@@ -214,15 +273,16 @@ bool Spectator::unsubscribe(const std::string& socket_path) {
   return false;
 }
 
-bool Spectator::record(const std::string& file, std::string* error) {
+bool Spectator::record(const std::string& file, std::string* error, bool packets) {
   flush();
   stop_recording();
   file_ = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);  // Never overwrites.
   if (file_ < 0) return *error = strf("%s: %s", file.c_str(), strerror(errno)), false;
   file_path_ = file;
+  file_packets_ = packets;
   file_bytes_ = 8;
   if (write(file_, kFileMagic, 8) != 8) return *error = strerror(errno), stop_recording(), false;
-  for (const Bytes& batch : snapshot()) write_file(batch);
+  for (const Bytes& batch : snapshot(next_seq_[packets ? 1 : 0])) write_file(batch);
   return file_ >= 0;
 }
 
@@ -234,15 +294,17 @@ void Spectator::stop_recording() {
   file_ = -1;
 }
 
-std::string Spectator::status() const {
+std::string Spectator::status(bool full) const {
   std::string out = strf("records=%llu\nbatches=%llu\nnext_seq=%u\n",
                          static_cast<unsigned long long>(records_),
-                         static_cast<unsigned long long>(batches_), next_seq_);
+                         static_cast<unsigned long long>(batches_), next_seq_[0]);
+  if (full)
+    out += strf("packets=%llu\npacket_next_seq=%u\n", static_cast<unsigned long long>(packets_), next_seq_[1]);
   if (file_ >= 0)
-    out += strf("recording=%s\nrecorded_bytes=%llu\n", file_path_.c_str(),
+    out += strf("recording=%s%s\nrecorded_bytes=%llu\n", file_path_.c_str(), file_packets_ ? " packets" : "",
                 static_cast<unsigned long long>(file_bytes_));
   for (const Subscriber& s : subscribers_)
-    out += strf("subscriber=%s batches=%llu lost=%llu\n", s.path.c_str(),
+    out += strf("subscriber=%s%s batches=%llu lost=%llu\n", s.path.c_str(), s.packets ? " packets" : "",
                 static_cast<unsigned long long>(s.batches), static_cast<unsigned long long>(s.lost));
   if (!active()) out += "nobody is watching\n";
   return out;
@@ -462,6 +524,18 @@ bool SpectatorMirror::apply(ByteView bytes, std::string* text) {
         entities_.clear();
         line(strf("%llu  world cleared\n", static_cast<unsigned long long>(time_ms)));
         break;
+      case kPacket: {
+        uint8_t direction = p.u8(), flags = p.u8();
+        uint16_t opcode = p.u16();
+        uint32_t number = p.u32();
+        if (!p.ok()) return false;
+        size_t bytes = size - kRecordHeader - 8;
+        packet_bytes_ += bytes;
+        if (!(flags & kPacketMore)) ++packets_;
+        line(strf("%llu  packet %u %s 0x%03x %zu bytes%s\n", static_cast<unsigned long long>(time_ms), number,
+                  direction ? "sent" : "received", opcode, bytes, flags & kPacketMore ? " (more follow)" : ""));
+        break;
+      }
       default:
         break;  // A newer record type: skipped by its size.
     }

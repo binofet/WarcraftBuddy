@@ -59,6 +59,21 @@ expect(travel.flies(o(), TAKER) == true, "Stormwind to Ironforge: not a matter o
 expect(go(TAKER, 3000) == "there" and seen369 and me.map == 0, "and there by the tunnel", me.map .. " " .. me.x)
 expect(go(GOLDSHIRE, 3000) == "there" and seen369, "and back to Goldshire the same way", me.map .. " " .. me.x)
 
+-- The index has level 41 in the middle of the tunnel: Elngor turned back there.
+setup(0, -8833, 622, 94)
+wb.ground_levels = function(map) if map == 369 then return 41, 41 end return 5, 5 end
+expect(go(TAKER, 3000) == "there" and seen369, "creatures of level 41 told of in the tunnel: walked all the same", me.map .. " " .. me.x)
+local told = table.concat(said, "|")
+expect(string.find(told, "through the Deeprun tunnel to Ironforge", 1, true) and not string.find(told, "not at", 1, true), "and said so", told)
+
+setup(369, 68.3, 2490.9, -4.3)
+travel.tunnel(o())
+me = { map = 0, x = -9227, y = -2156, z = 65 } target = nil t = t + 40
+travel.tunnel(o())
+told = table.concat(said, "|")
+expect(not string.find(told, "through the", 1, true) and string.find(told, "not at Ironforge", 1, true), "home by the stone: not called through", told)
+expect(travel.to(o(), TAKER, 5) == "stuck", "and the tunnel is rested")
+
 setup(0, -8833, 622, 94)
 expect(not travel.flies(o(), GOLDSHIRE) and go(GOLDSHIRE, 1000) == "there" and not seen369, "Goldshire from Stormwind: no tunnel")
 setup(0, -7900, -2000, 130)

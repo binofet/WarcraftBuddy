@@ -42,6 +42,7 @@ enum : uint16_t {
   UNIT_BASE_MANA = 0x78,
   ITEM_OWNER = 0x06,           // 2
   ITEM_STACK_COUNT = 0x0e,
+  ITEM_ENCHANTMENT = 0x16,     // the permanent enchantment's id; then its duration and charges, then the temporary one's three...
   ITEM_DURABILITY = 0x3c,
   ITEM_MAX_DURABILITY = 0x3d,
   CONTAINER_NUM_SLOTS = 0x40,

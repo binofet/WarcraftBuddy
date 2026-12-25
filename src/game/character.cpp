@@ -133,7 +133,12 @@ Character::Character(Loop& loop, Config config)
                                  [this] { return ticks(); }, nullptr, nullptr, nullptr, nullptr, nullptr}),
       mover_(loop,
              Mover::Hooks{
-                 [this](uint32_t opcode, ByteView body) { return conn_ && conn_->send(opcode, body); },
+                 [this](uint32_t opcode, ByteView body) {
+                   if (!conn_ || !conn_->send(opcode, body)) return false;
+                   // The server never sends our own movement back: a watcher of packets gets it from us.
+                   if (spectator_.wants_packets()) spectator_.packet(1, static_cast<uint16_t>(opcode), body, Loop::clock_ms());
+                   return true;
+                 },
                  [this] { return ticks(); },
                  [this](Vec3* p) {
                    NavMap* nav = nav_map(config_.nav_dir, self_.map);
@@ -391,6 +396,7 @@ void Character::finish_stop() {
 // Inbound packets
 
 void Character::on_packet(uint16_t opcode, ByteView body) {
+  if (spectator_.wants_packets()) spectator_.packet(0, opcode, body, Loop::clock_ms());   // Before what our model makes of it.
   // The packet log: every server packet as it arrived, beside a recording. The spectator stream is our
   // world model, which holds what a brain needs; a real client draws from far more (missiles, emotes,
   // chat, loot, sounds). This is the ground truth a renderer or an audit can be held against.
@@ -600,21 +606,24 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
       return;
     case op::SMSG_TRADE_STATUS_EXTENDED: {
       // u8 whose (1 theirs, 0 ours) | u32 id | u32 slots | u32 slots | u32 gold | u32 spell, then
-      // per slot: u8 index, u32 entry, u32 display, u32 count and 60 bytes we do not use.
+      // per slot: u8 index, u32 entry, u32 display, u32 count, u32 wrapped, u64 gift giver,
+      // u32 permanent enchantment and 44 bytes we do not use.
       if (body.size() < 21) return;
       Reader r(body);
       TradeSide& side = trade_side_[r.u8() ? 1 : 0];
       r.u32(); r.u32(); r.u32();
       side = TradeSide();
       side.gold = r.u32();
-      r.u32();
+      side.spell = r.u32();   // Cast on the other side's not-traded item when both accept.
       for (size_t at = 21; at + 73 <= body.size(); at += 73) {
         Reader slot(body.subspan(at, 73));
         uint8_t index = slot.u8();
         uint32_t entry = slot.u32();
         slot.u32();
         uint32_t count = slot.u32();
-        if (index < 7) side.entry[index] = entry, side.count[index] = entry ? count : 0;
+        slot.skip(12);
+        uint32_t enchant = slot.u32();
+        if (index < 7) side.entry[index] = entry, side.count[index] = entry ? count : 0, side.enchant[index] = entry ? enchant : 0;
       }
       return;
     }
@@ -1601,10 +1610,11 @@ void Character::route_shut_in(const NavMap::Path& path) {
   if (trail_said_ms_ && now - trail_said_ms_ < 600000) return;
   trail_said_ms_ = now;
   std::string way;
-  for (const Trail& t : trail_)
-    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t.ms) / 1000.0, t.at.x, t.at.y, t.at.z,
-                t.what.empty() ? "" : " ", t.what.c_str());
-  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, seconds ago:%s", self_.map,
+  // Newest first: a log line is cut at its end, and what matters is the last steps before this.
+  for (auto t = trail_.rbegin(); t != trail_.rend(); ++t)
+    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t->ms) / 1000.0, t->at.x, t->at.y, t->at.z,
+                t->what.empty() ? "" : " ", t->what.c_str());
+  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, newest first, seconds ago:%s", self_.map,
           at.x, at.y, at.z, route_goal_.x, route_goal_.y, route_goal_.z, way.c_str());
 }
 
@@ -1885,6 +1895,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *from = summon_from_, who->clear(), *seconds = static_cast<uint32_t>((summon_until_ms_ - now) / 1000);
     return true;
   };
+  book_view_.enchant_of = [this](uint64_t guid) -> uint32_t {
+    const Entity* e = world_.find(guid);
+    return e ? e->u32(field::ITEM_ENCHANTMENT) : 0;
+  };
   book_view_.all_items = [this]() {
     Holdings held = holdings(world_, self_.guid);
     std::vector<brain::ObsItem> out;
@@ -1901,10 +1915,9 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     *with = trade_with_, *stage = trade_stage_, *they = trade_they_, *we = trade_we_, *last = trade_last_;
     return trade_stage_ != 0;
   };
-  book_view_.trade_side = [this](int side, uint32_t* gold, uint32_t* entry, uint32_t* count) {
+  book_view_.trade_side = [this](int side, TradeSide* out) {
     if (trade_stage_ != 3 || side < 0 || side > 1) return false;
-    *gold = trade_side_[side].gold;
-    for (int i = 0; i < 7; ++i) entry[i] = trade_side_[side].entry[i], count[i] = trade_side_[side].count[i];
+    *out = trade_side_[side];
     return true;
   };
   book_view_.trade_do = [this](int verb, uint64_t arg) {
@@ -1918,6 +1931,19 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
       return true;
     }
     if (verb == 1) return trade_stage_ == 1 && conn_->send(op::CMSG_BEGIN_TRADE, Writer(0));
+    if (verb == 6) {                     // The not-traded slot shows one item of ours, worn or not.
+      if (trade_stage_ != 3) return false;
+      Holdings held = holdings(world_, self_.guid);
+      for (const HeldItem& h : held.items) {
+        if (h.guid != arg && h.entry != arg) continue;
+        Writer w(3);
+        w.u8(6).u8(h.bag).u8(h.slot);
+        if (!conn_->send(op::CMSG_SET_TRADE_ITEM, w)) return false;
+        trade_we_ = false;
+        return true;
+      }
+      return false;
+    }
     if (verb == 2) {                     // The next slot of six takes one stack we hold.
       if (trade_stage_ != 3 || trade_slots_ >= 6) return false;
       Holdings held = holdings(world_, self_.guid);
@@ -2487,6 +2513,11 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kCast: {
       // A press is a command: it is sent whatever the cooldown, range or power.
       SpellTarget target;
+      if (a.flags & brain::kActionTradeTarget) {   // The server holds it until both accept, and takes our acceptance back.
+        target.trade_slot = true;
+        trade_we_ = false;
+        return caster_.press(a.spell, target, Loop::clock_ms(), a.tag);
+      }
       target.unit = a.guid;
       // Like the game client, target what we cast at: teammates see whom we are on.
       if (a.guid && a.guid != self_.guid && a.guid != selected_ && (a.guid >> 48) != 0x4000 &&
@@ -3680,7 +3711,7 @@ std::string Character::ctl(std::string_view command) {
 
   if (verb == "status") return status_text();
   if (verb == "discover") return discover_text();
-  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]: the trade window.
+  if (verb == "trade") {     // trade [ask <player guid> | agree | put <item guid or id> | show <item guid or id> | gold <copper> | accept | cancel]: the trade window.
     std::string text(rest);
     size_t space = text.find(' ');
     std::string what = text.substr(0, space), arg = space == std::string::npos ? "" : text.substr(space + 1);
@@ -3690,14 +3721,17 @@ std::string Character::ctl(std::string_view command) {
       for (int side = 0; trade_stage_ == 3 && side < 2; ++side) {
         out += strf("%s gold %u items", side ? "theirs" : "ours", trade_side_[side].gold);
         for (int i = 0; i < 7; ++i)
-          if (trade_side_[side].entry[i]) out += strf(" %ux%u", trade_side_[side].entry[i], trade_side_[side].count[i]);
+          if (trade_side_[side].entry[i])
+            out += strf(" %ux%u%s%s", trade_side_[side].entry[i], trade_side_[side].count[i], i == 6 ? " (not traded)" : "",
+                        trade_side_[side].enchant[i] ? strf(" enchant %u", trade_side_[side].enchant[i]).c_str() : "");
+        if (trade_side_[side].spell) out += strf(" spell %u", trade_side_[side].spell);
         out += "\n";
       }
       return out;
     }
     int v = what == "ask" ? 0 : what == "agree" ? 1 : what == "put" ? 2 : what == "accept" ? 3 : what == "cancel" ? 4
-          : what == "gold" ? 5 : -1;
-    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]\n";
+          : what == "gold" ? 5 : what == "show" ? 6 : -1;
+    if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | show <item guid or id> | gold <copper> | accept | cancel]\n";
     uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
     if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
     return book_view_.trade_do && book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
@@ -4324,15 +4358,18 @@ std::string Character::ctl(std::string_view command) {
   if (verb == "spectate") {
     auto [what, where] = split(rest);
     if (what.empty()) return spectator_.status();
+    if (what == "full") return spectator_.status(true);
     if (what == "on" && !where.empty()) {
-      spectator_.subscribe(std::string(where));
-      return "subscribed\n";
+      auto [path, option] = split(where);
+      spectator_.subscribe(std::string(path), option == "packets");
+      return option == "packets" ? "subscribed, with packets\n" : "subscribed\n";
     }
     if (what == "off" && !where.empty())
       return spectator_.unsubscribe(std::string(where)) ? "unsubscribed\n" : "not subscribed\n";
     if (what == "record" && !where.empty()) {
       std::string error;
-      return spectator_.record(std::string(where), &error) ? "recording\n" : "failed: " + error + "\n";
+      auto [file, option] = split(where);
+      return spectator_.record(std::string(file), &error, option == "packets") ? "recording\n" : "failed: " + error + "\n";
     }
     if (what == "stop") {
       spectator_.stop_recording();
