@@ -2426,14 +2426,14 @@ local function fight(obs, foes, orders)
     local up = air_boss(obs, foes)
     local k = memory.came_down
     if up then memory.came_down = { guid = up.guid, aloft = obs.tick }
-    elseif k and k.aloft and obs.tick >= k.aloft and obs.tick - k.aloft < 20 then
+    elseif k and k.aloft and obs.tick >= k.aloft and obs.tick - k.aloft < 32 then      -- eight seconds: five were over before a tank had walked to her (05:12)
       local her
       for _, u in ipairs(foes) do if u.guid == k.guid and not u.dead then her = u end end
       if her and not tank_guids(obs)[her.target or 0] then
         if not k.told then
           k.told = true
           memory.burn_until = nil
-          air_note(obs, her, "landed: five seconds for the tanks, nothing pressed")
+          air_note(obs, her, "landed: eight seconds for the tanks, nothing pressed")
           if rawget(wb, "stop_attack") then wb.stop_attack() end
           if rawget(wb, "pet_follow") and rawget(wb, "pet") and wb.pet() then wb.pet_follow() memory.pet_on = nil end
           if obs.casting_spell and obs.casting_spell ~= 0 and rawget(wb, "cancel") then wb.cancel() end
@@ -5137,13 +5137,32 @@ function decide(obs)
       wb.log(string.format("LANDED: I have %s, %.0f yards from me", boss_on.name or "the boss", boss_on.distance or 0))
     end
     if air_boss(obs, foes) then memory.have_her = nil end
-    if s and s.air and taunt and turn and not air_boss(obs, foes) and
-       boss_on.target and boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target] and (boss_on.distance or 99) < 30 and
-       (not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8) then
-      memory.landed_taunt = obs.tick
-      wb.log(string.format("LANDED %s is at one who is no tank, %.0f yards from me: taunted", boss_on.name or "the boss", boss_on.distance or 0))
-      wb.cast(taunt, boss_on.guid)
-      return
+    -- No taunt lands on her: Taunt and Growl "launched (hit 0, missed 1, kind 8)", immune, six
+    -- times of six by three tanks, who stood 21 to 29 yards off as she came down; the first tank
+    -- had her 26 seconds after her landing and thirteen were dead by then (25 Dec 05:12). So the
+    -- tanks stand under her before she lands, and landed they walk to her and strike: the first
+    -- blow on a wiped list has her.
+    local up = air_boss(obs, foes)
+    if s and s.air and up and type(s.air) == "number" and up.health <= up.max_health * (s.air + 0.06) then
+      local close
+      for _, u in ipairs(foes) do if not u.dead and u.guid ~= up.guid and u.target == obs.guid and (u.distance or 99) < 8 then close = true end end
+      if (up.x - obs.x) ^ 2 + (up.y - obs.y) ^ 2 > 6 ^ 2 then
+        if memory.under_told ~= up.guid then memory.under_told = up.guid wb.log(string.format("LANDING: under %s at %.0f%%, to strike first", up.name or "her", up.health / math.max(up.max_health, 1) * 100)) end
+        go(obs, { x = up.x, y = up.y, z = obs.z })
+        if not close then return end
+      end
+    end
+    if s and s.air and not up and turn ~= nil and
+       boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target or 0] and (boss_on.distance or 99) < 45 then
+      if obs.attack_target ~= boss_on.guid then wb.attack(boss_on.guid) end
+      if (boss_on.distance or 99) > 4 then
+        if not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8 then
+          memory.landed_taunt = obs.tick
+          wb.log(string.format("LANDED %s is at one who is no tank, %.0f yards from me: to her", boss_on.name or "the boss", boss_on.distance or 0))
+        end
+        go(obs, boss_on)
+        return
+      end
     end
   end
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
