@@ -1007,7 +1007,7 @@ do
   auras["foe7"] = { { spell = 2834, remaining = 0, stacks = 1 } }
   local f7 = foe(7, nil, 90000, 15355) auras[f7.guid] = auras["foe7"]
   text = pull_at(277, 280, 15355, 11667, 70)
-  expect(string.find(text, "fought 40 yards back, the others 27 behind", 1, true), "alone he is fought far back, the others out of his Thunderclap", text)
+  expect(string.find(text, "fought 80 yards back, the others 27 behind", 1, true), "alone he is fought far back, the others out of his Thunderclap", text)
   auras["foe7"], auras[f7.guid], wb.spell, memory.trail = nil, nil, spell, nil
   memory.phase, memory.clearing.quiet, memory.pulling, memory.target, memory.anchor, memory.behind = "ready", 264, nil, nil, nil, nil
   at(g.sweep.x, g.sweep.y, 281, 346)

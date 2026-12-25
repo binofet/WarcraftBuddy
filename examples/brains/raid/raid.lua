@@ -3268,7 +3268,9 @@ local function lead_inside(obs, foes)
       -- Where the others stand goes by what he carries: out of a Thunderclap, inside a Shadow Storm.
       local ranged = RANGED_BACK
       for name, yards in pairs(data.stand_off) do if camp.aura(pack[1].guid, name) then ranged = yards end end
-      local yards = (by > 0 or alone or here.apart) and (alone and 40 or APART) or 0
+      -- Eighty yards for one who must be alone: at forty, a second and a third Guardian walked into
+      -- the fight after 31 and 107 seconds, three times running (24 Dec 17:31, 17:44, 17:54).
+      local yards = (by > 0 or alone or here.apart) and (alone and 80 or APART) or 0
       if yards > 0 or ranged ~= RANGED_BACK then
         local spot = yards > 0 and field.back(obs, yards)
         if not spot then spot, yards = memory.anchor, 0 end
