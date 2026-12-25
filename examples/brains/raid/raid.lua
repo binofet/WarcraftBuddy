@@ -1422,6 +1422,18 @@ local function still_on(obs, foes)
   local on = {}
   for _, u in ipairs(foes) do on[u.guid] = true end
   local fighting = #foes > 0
+  -- A boss in the fight whom the twenty-four enemies shown leave out: her swarm crowded Ayamiss
+  -- out, the leader's log was silent on her for 98 seconds from 68% to 8% and no hunter saw her
+  -- rage (25 Dec 07:42). wb.foes has no such limit: she is a foe of ours while she fights.
+  if fighting and rawget(wb, "foes") then
+    for _, u in ipairs(wb.foes(100) or {}) do
+      if not on[u.guid] and not u.dead and u.x and u.in_combat and is_boss(u.entry or 0) then
+        u.distance = u.distance or math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        on[u.guid] = true
+        foes[#foes + 1] = u
+      end
+    end
+  end
   for _, u in ipairs(obs.units) do
     if fighting and data.idle[u.entry] and not on[u.guid] and not u.dead and u.hostile and u.distance < 50 then foes[#foes + 1] = u end
     if is_boss(u.entry) then
