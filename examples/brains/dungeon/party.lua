@@ -2757,10 +2757,15 @@ function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, 4) end
       return
     end
+    local hid = phase == "fight" and include("hide").step(obs, foes, lead, say, go)
+    if hid == "go" then return end
     if dry_in_fight(obs) then return end
     if obs.class == 11 then
       if mend.shape(obs) or mend.run(obs, lead and lead.guid, phase == "pull" or phase == "shoot") then return end
     elseif combat.support(obs) then return end
+    -- Shot at from afar by what stands: the tank cannot be brought to it nor
+    -- it to him, so out of its sight (hide.lua).
+    if hid then on_me = nil end
     -- With mana to spare, the tank is mended early: that is less rest afterwards.
     if lead and lead.distance < 36 and not on_me and lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
@@ -2770,7 +2775,7 @@ function member_fight(obs, foes, role, orders)
       if not obs.moving then wb.approach(lead.guid, on_me and 3 or 20) end   -- never lose the tank; bring him what bites us
       return
     end
-    if lead and (on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
+    if lead and (hid or on_me or obs.class == 11 or obs.power < obs.max_power * 0.7) then return end   -- a druid at the heals stays at them
   end
   local target = find(foes, orders.target)
   if phase == "shoot" then
