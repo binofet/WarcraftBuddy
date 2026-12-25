@@ -3315,6 +3315,12 @@ local function lead_inside(obs, foes)
     if why and not (why == "dead" and #who > 2 or why == "far") then why = nil end
     pack, others = nil, nil
   end
+  -- On the way off open ground to wait: all the way, and up again only when nothing is waited
+  -- for there. Turning at every flicker of somebody's mana, the leader stood on the ramp (22:41).
+  if memory.retiring and not march and not pack then
+    if not near(obs, memory.retiring, 8) then set_phase(obs, "ready") return go(obs, memory.retiring) end
+    if not why then memory.retiring = nil end
+  elseif memory.retiring then memory.retiring = nil end
   if why then
     r.waits = r.waits or {}
     r.waits[why] = (r.waits[why] or 0) + 1
@@ -3325,7 +3331,10 @@ local function lead_inside(obs, foes)
     -- ramp for ten minutes (22:25 to 22:35).
     if why ~= "dead" and why ~= "far" then
       for _, f in ipairs(here.open or {}) do
-        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < (f.wide + 40) ^ 2 and not near(obs, f.anchor, 8) then return go(obs, f.anchor) end
+        if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < (f.wide + 40) ^ 2 and not near(obs, f.anchor, 8) then
+          memory.retiring = f.anchor      -- all the way there, whatever the wait says meanwhile
+          return go(obs, f.anchor)
+        end
       end
     end
     stand(obs)
