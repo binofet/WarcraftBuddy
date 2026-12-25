@@ -3267,9 +3267,6 @@ local function lead_inside(obs, foes)
       memory.alone_wait = nil
       -- Where the others stand goes by what he carries: out of a Thunderclap, inside a Shadow Storm.
       local ranged = RANGED_BACK
-      -- No such sign on him: he may throw a Meteor, 13,300 to 14,700 shared by all within 8 yards of
-      -- whom it strikes. Each healer stood alone and all four died of it (24 Dec 17:30). Together then.
-      if data.close[pack[1].entry] then ranged = 0 end
       for name, yards in pairs(data.stand_off) do if camp.aura(pack[1].guid, name) then ranged = yards end end
       local yards = (by > 0 or alone or here.apart) and (alone and 40 or APART) or 0
       if yards > 0 or ranged ~= RANGED_BACK then
