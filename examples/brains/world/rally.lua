@@ -342,10 +342,15 @@ local function free(obs, s)
 end
 
 -- Away from a town for the hour, we help those we travel with and are not drawn back:
--- a place counts only when it is nearer to us than that town is (Thrall, 25 Dec).
+-- a place counts only when it is nearer to us than that town is (Thrall, 25 Dec). Nor, once
+-- we are out of it, when it lies in the 1,500 yd closed round that town: from Aerie Peak,
+-- 1,934 yd off, Tolsyn answered a caller 1,375 yd away on the road back.
+local SHUT = 1500
 local function homeward(obs, x, y)
   local h = M.shun
-  return h and h.map == obs.map and apart(obs, { x = x, y = y }) >= apart(obs, h) or false
+  if not (h and h.map == obs.map) then return false end
+  local place, off = { x = x, y = y }, apart(obs, h)
+  return apart(obs, place) >= off or (off >= SHUT and apart(place, h) < SHUT)
 end
 
 function M.heard(peer, text)

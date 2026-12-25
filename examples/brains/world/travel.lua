@@ -9,6 +9,7 @@
 local M = {}
 
 local PROGRESS_TICKS = 24     -- six seconds without moving two yards: blocked
+local LATE_TICKS = 12         -- a route planned off the loop is walked by then, nearly always
 local REPLAN_TICKS = 60       -- ask for the route again this often on the way
 local GIVE_UP = 5             -- blocked this many times in a row on one journey
 local NEARER_TICKS = 240      -- a minute moving without coming ten yards nearer: going round in circles
@@ -49,6 +50,7 @@ local function sidestep(obs, s)
   local a = (s.blocked * 2.39996) + (tonumber(string.sub(obs.guid, -4), 16) or 0)
   wb.move_to(obs.x + 12 * math.cos(a), obs.y + 12 * math.sin(a), obs.z)
   s.aside = obs.tick + 10
+  s.on = nil                       -- what is left of this step says nothing of the way
 end
 
 -- ---------------------------------------------------------------- ground that killed us
@@ -456,6 +458,37 @@ local function not_yet(why)
   return why ~= nil and (string.find(why, "planning", 1, true) or string.find(why, "the server is moving us", 1, true)) ~= nil
 end
 
+-- Running on the spot: fifty routes asked for in two minutes or more, all from
+-- within 60 yd and no experience gained. Said once in ten minutes, with the
+-- goals asked for, so that such a loop is seen: 126 newcomers paced a giver's
+-- 500-yard line in Stormwind and Auberdine for hours, always "moving", a new
+-- route every six ticks, and no line told of it (25 Dec). It only tells.
+local PACE_ROUTES, PACE_WITHIN, PACE_FOR, PACE_AGAIN = 50, 60, 480, 2400
+local function pacing(obs, s, place)
+  local have = wb.xp and wb.xp() or 0
+  local p = s.pace
+  if type(p) ~= "table" or type(p.goals) ~= "table" or p.map ~= obs.map or p.xp ~= have or obs.tick < p.at or
+     obs.tick - p.at > PACE_AGAIN or flat(p.x, p.y, obs.x, obs.y) > PACE_WITHIN then
+    p = { map = obs.map, x = obs.x, y = obs.y, at = obs.tick, xp = have, n = 0, goals = {} }
+    s.pace = p
+  end
+  p.n = p.n + 1
+  local goal
+  for _, g in ipairs(p.goals) do if flat(g.x, g.y, place.x, place.y) < 5 then goal = g end end
+  if goal then goal.n = goal.n + 1
+  elseif #p.goals < 8 then p.goals[#p.goals + 1] = { x = place.x, y = place.y, n = 1 }
+  else p.more = (p.more or 0) + 1 end
+  if p.n < PACE_ROUTES or obs.tick - p.at < PACE_FOR then return end
+  s.pace = nil
+  if type(s.paced) == "number" and obs.tick >= s.paced and obs.tick - s.paced < PACE_AGAIN then return end
+  s.paced = obs.tick
+  table.sort(p.goals, function(a, b) return a.n > b.n end)
+  local to = {}
+  for i = 1, math.min(3, #p.goals) do to[i] = string.format("%.0f %.0f (%d)", p.goals[i].x, p.goals[i].y, p.goals[i].n) end
+  wb.log(string.format("running on the spot: %d routes in %.0f s within %d yd of %d %.0f %.0f, nothing gained: to %s%s", p.n, (obs.tick - p.at) / 4,
+                       PACE_WITHIN, obs.map, p.x, p.y, table.concat(to, ", "), (#p.goals > 3 or p.more) and " and others" or ""))
+end
+
 local function walk(obs, place, within)
   local s = state()
   within = within or 5
@@ -483,13 +516,13 @@ local function walk(obs, place, within)
     s.x, s.y, s.blocked, s.aside, s.sent, s.nearest = place.x, place.y, 0, nil, nil, left
     if not again then s.judged, s.bends = nil, 0 end
     s.at_x, s.at_y, s.at, s.height = obs.x, obs.y, obs.tick, 1
-    s.best, s.best_at = math.huge, obs.tick
+    s.best, s.best_at, s.road, s.on = math.huge, obs.tick, nil, nil
     if not again or not s.circles then s.circles = 0 end
     s.last_x, s.last_y = place.x, place.y
   elseif obs.tick - s.called > 2 then
     -- Something else had the body in between: that was no failure to move.
     s.at_x, s.at_y, s.at, s.sent = obs.x, obs.y, obs.tick, nil
-    s.best, s.best_at = math.huge, obs.tick
+    s.best, s.best_at, s.road, s.on = math.huge, obs.tick, nil, nil
   end
   s.called = obs.tick
   -- Coming nearer counts height too: a lift ride goes straight up.
@@ -500,6 +533,17 @@ local function walk(obs, place, within)
   -- what matters, coming nearer. Once, step aside and ask the way again;
   -- the second time, give up.
   if gap < s.best - 10 then s.best, s.best_at = gap, obs.tick end
+  -- Or less of the way ahead than ever on this journey: a road may first lead
+  -- away. Dungor's from the Valley of Trials to Ratchet, 417 yd in a line, is
+  -- 2,414 yd round by the coast, and it was given up three times in an hour,
+  -- walking all the while (25 Dec). The least is kept when the way is planned
+  -- anew, so walking to and fro earns this once and no more. Read only on a
+  -- path asked for to the goal (s.on), not on a step aside.
+  local ahead = obs.moving and s.on and obs.tick > s.on and obs.move_remaining or 0
+  if ahead > 0 then
+    if not s.road then s.road = ahead
+    elseif ahead < s.road - 10 then s.road, s.best_at = ahead, obs.tick end
+  end
   if obs.tick - s.best_at > NEARER_TICKS then
     s.circles, s.circled = s.circles + 1, obs.tick
     wb.log(string.format("no nearer to %.0f %.0f for a minute at %d %.0f %.0f (%.0f yd left)",
@@ -520,7 +564,7 @@ local function walk(obs, place, within)
       s.walled = obs.tick
       if trapped(obs, s) then return "going" end
     end
-    s.best, s.best_at, s.sent = gap, obs.tick, nil
+    s.best, s.best_at, s.sent, s.road = gap, obs.tick, nil, nil
     sidestep(obs, s)
     return "going"
   end
@@ -617,6 +661,9 @@ local function walk(obs, place, within)
         ax, ay = nil, nil                -- no ground beside it: to the unit itself
         ok, why = wb.move_to(place.x, place.y, z)
       end
+      -- 2: planned off the loop, and till it is ready the old path goes on.
+      if ok and not s.on then s.on = obs.tick + (why == 2 and LATE_TICKS or 0) end
+      if ok then pacing(obs, s, place) end
       if ok or not_yet(why) then return "going" end
       s.height = s.height + 1
       if not HEIGHTS[s.height] then

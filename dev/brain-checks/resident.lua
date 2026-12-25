@@ -796,6 +796,46 @@ do
   expect(table.concat(foes, ", ") == "Innkeeper Shay -6 -942", "the other side's inns within 3,500 yd are given, leave or no leave (side.theirs)", table.concat(foes, ", "))
   memory.life = type(memory.life) == "table" and memory.life or {}
   local real_leave = memory.life.leave
+  -- On leave: the ground by the enemy's town beside ours is closed too, once an hour of it,
+  -- and never the town we were sent to.
+  do
+    local Q, closed = inc.quest, {}
+    local real_contest = Q.contest
+    Q.contest = function(_, x, y, r, ticks) closed[#closed + 1] = string.format("%d %d %d %d", x, y, r, ticks) end
+    local function away(to, more)
+      closed = {}
+      memory.life.leave = { till = 26000, map = 0, from = "Innkeeper Anderson", level = 41, to = to, there = true }
+      for k, v in pairs(more or {}) do memory.life.leave[k] = v end
+      for t = 12050, 12060 do
+        local o = at(t, -1250, -2500)
+        o.in_combat = true
+        decide(o)
+      end
+      return table.concat(closed, ", ")
+    end
+    local far = { name = "Innkeeper Adams", map = 0, x = -1250, y = -2530, z = 22 }
+    local got1 = away(far)
+    expect(got1 == "-6 -942 1000 13950", "on leave: 1,000 yd round the other side's inn closed till the hour's end, once", got1)
+    memory.life.leave.till, closed = 40400, {}
+    decide(at(26001, -1250, -2500))
+    expect(#closed == 1, "the hour renewed: closed again", #closed)
+    got1 = away({ name = "Near", map = 0, x = 300, y = -1700, z = 0 })
+    expect(got1 == "-6 -942 658 13950", "sent to a town 758 yd from it: closed short of that town", got1)
+    -- Too far off for the other side's inns to be listed: asked again once nearer.
+    local listed = wb.services
+    wb.services = function() return {} end
+    closed = {}
+    memory.life.leave = { till = 60000, map = 0, from = "Innkeeper Anderson", level = 41, to = far, there = true }
+    decide(at(50000, -1250, -6500))
+    local none = #closed
+    wb.services = listed
+    decide(at(52500, -1250, -2500))
+    expect(none == 0 and #closed == 1, "further off than the inns are listed: closed once we are nearer", none .. " " .. #closed)
+    got1 = away(far, { no_way = true }) .. away(false)
+    expect(got1 == "", "a town we cannot reach, or nowhere to go: nothing closed", got1)
+    Q.contest = real_contest
+    memory.life.leave = real_leave
+  end
   memory.life.leave = { till = 99999, map = 0, from = "Innkeeper Anderson", level = 41 }
   side = run(12100)
   local names = {}

@@ -1,0 +1,70 @@
+-- Two enemies who each have the other for a target and neither harms the other
+-- do not stand there for ever (world/pvp.lua); and only our own side is walked
+-- to off the board of those alone (world/band.lua).
+local inc = {}
+local fought = 0
+function include(n)
+  if n == "class" then return { avoided = function() return false end, fight = function() fought = fought + 1 return true end } end
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/world/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+memory = {}
+wb = setmetatable({ name = "Dungor", log = function() end }, { __index = function() return function() end end })
+local pvp = include("pvp")
+local at, foe
+local function obs(t, over)
+  local o = { tick = t, map = 1, x = 0, y = 0, z = 0, level = 29, race = 6, health = 1000, max_health = 1000, in_combat = false, moving = false, party = {},
+              units = { { guid = "L", is_player = true, hostile = true, dead = false, level = 29, health = foe or 900, max_health = 900, distance = at or 22, x = 22, y = 0,
+                          targeting_me = true } } }
+  for k, v in pairs(over or {}) do o[k] = v end
+  return o
+end
+local function run(from, to, over) local n = 0 for t = from, to do if pvp.step(obs(t, over), nil) then n = n + 1 end end return n end
+local n = run(1, 1000)
+expect(n >= 150 and n <= 340, "nobody hurt, it targets us: forty seconds at it, then two minutes left alone", n)
+n = run(1001, 14400)
+expect(n < 1600, "and for longer each time: an hour is not spent standing", n)
+-- Struck: it counts at once.
+memory = {}
+run(1, 200)
+expect(pvp.step(obs(201), nil) == false, "left alone")
+expect(pvp.step(obs(202, { in_combat = true, health = 950 }), nil) == true, "it strikes: fought")
+memory = {}
+run(1, 200)
+expect(pvp.step(obs(202, { health = 950 }), nil) == true, "hurt, the combat flag not yet told: fought")
+memory = {}
+run(1, 200, { health = 600 })
+pvp.step(obs(201, { health = 1000 }), nil)
+expect(pvp.step(obs(202, { health = 900 }), nil) == true, "healed meanwhile, then hurt: fought")
+-- In combat all along: never given up on while it has us for its target, as before.
+memory = {}
+n = run(1, 600, { in_combat = true })
+expect(n >= 595, "in combat with it: fought on", n)
+-- We hurt it: no stand-off.
+memory = {}
+n = 0
+for t = 1, 600 do foe = 900 - math.floor(t / 100) * 50 if pvp.step(obs(t), nil) then n = n + 1 end end
+expect(n == 600, "its health goes down: fought on", n)
+foe = nil
+-- The board of those alone.
+local board = { dorgor = { map = 1, x = 0, y = 0, z = 0, level = 29, time = 5000, side = "horde" } }
+local went
+wb.name = "Lontok"
+wb.post = function(_, e) board.lontok = e end
+wb.posters = function() local out = {} for k in pairs(board) do out[#out + 1] = k end table.sort(out) return out end
+wb.posted = function(_, k) return board[k] end
+local band = include("band")
+local function meet(t, race, name)
+  memory = { life = { sight_at = t } }
+  went = nil
+  band.meet({ tick = t, time = 5000, guid = "x", race = race, map = 1, x = 200, y = 0, z = 0, level = 29, party = {}, units = {} }, function(_, p) went = p return "going" end)
+  return went ~= nil
+end
+expect(meet(8, 3) == false, "a dwarf: not to one of the Horde")
+expect(board.lontok and board.lontok.side == "alliance", "and says its own side")
+expect(meet(16, 2) == true, "an orc: to it")
+board.dorgor.side = nil
+expect(meet(24, 2) == false and meet(32, 3) == false, "one that does not say its side: nobody")
+if bad > 0 then error(bad .. " wrong") end
