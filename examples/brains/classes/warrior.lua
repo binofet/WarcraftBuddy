@@ -337,6 +337,20 @@ function M.fight(c)
 end
 
 -- Rage we would otherwise lose goes into the next swing, once a swing.
+-- A burn called by the leader (class.burn): what a plain row in class.lua
+-- cannot press. Recklessness works only in Berserker Stance, so the stance
+-- comes first. A tank takes neither it nor Death Wish: both raise the damage
+-- it takes by a fifth.
+function M.burn(c, e)
+  if c.has("Bladestorm") or c.dist > 8 then return false end
+  if c.has("Defensive Stance") then return false end   -- whoever stands in it is tanking
+  if not c.known("Recklessness") or on_cooldown("Recklessness", c) then return false end
+  local there = c.has("Berserker Stance")
+  if not from(c, "Berserker Stance", "Recklessness") then return false end
+  wb.log("BURN: " .. (there and "Recklessness" or "Berserker Stance, for Recklessness"))
+  return true
+end
+
 function M.spare(c, e, crowd)
   local o = c.obs
   if c.power < 600 or c.dist > 5 then return false end
