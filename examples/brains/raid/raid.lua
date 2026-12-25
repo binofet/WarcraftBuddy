@@ -1611,7 +1611,10 @@ local function clear_off(obs, foes)
       -- Leaving at a fifth without his cast seen is taken out (25 Dec 10:55): five blades left one
       -- eighteen seconds before he fell, the slowest part of the kill, and of six Guardians
       -- since 09:15 one burst and four enraged. He is left when the cast or its mark is seen (above).
-      if false and not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
+      -- Put back the same hour (25 Dec 11:21): with it out, fourteen died in the second a Guardian
+      -- fell and no line of ours held his cast, as none had at 10:50. His burst is not seen
+      -- coming by every one of us; his health is.
+      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- two fifths was tried 06:03 to 06:33 and taken out: three field wipes in it, a sleeper 89 yards off in the fight four seconds after the leaving began      -- a tank from a fifth: the leader left him at two fifths (06:08)      -- thirty yards (seven died in one instant, 24 Dec 21:57)
       -- To read why six stood in his burst with this rule loaded (24 Dec 22:38): once for each of him.
       if dying and u.health < u.max_health * 0.35 and memory.saw_low ~= u.guid then
         memory.saw_low = u.guid
