@@ -64,7 +64,7 @@ PATTERNS = [
     ('died', re.compile(r'^died$'), 3, 20),
     ('level', re.compile(r'^level (\d+) -> (\d+)'), 3, 0),
     ('roll_won', re.compile(r'^roll won: (\w+) need (\d+) on (?!item \d+$)(.+?)\s*$'), 3, 60),
-    ('big_pull', re.compile(r'^big pull: (\d+) '), 2, 600),
+    ('big_pull', re.compile(r'^big pull: ([3-9]|\d\d+) '), 2, 600),
     ('sap_failed', re.compile(r'^sap failed: '), 2, 60),
     ('need', re.compile(r'^roll: need on (.+?)\s*$'), 2, 0),
     ('dry', re.compile(r'^the healer is dry'), 2, 180),
@@ -137,7 +137,9 @@ def themes(text):
 
 def invented(text, facts, spells, loot, names=()):
     """Why a line says something a viewer could check and the facts do not hold, or None. Feeling and opinion pass."""
-    given = set(re.findall(r'\d+', facts)) | {'5'}   # the party is five
+    given = set(re.findall(r'\d+', facts))
+    if re.search(r"\b(party of|the) five\b|\bfive (of us|health|bars|members|people|man)\b", text.lower()):
+        given.add('5')                               # the party is five; five of anything else is a count like any other
     toks = re.findall(r"[a-z]+", text.lower())
     for m in re.finditer(r"\b(\d+|[a-z]+) times\b|\b(%s)\b" % '|'.join(ORDINAL), text.lower()):   # "five times", "a fifth robe": a count, never the party's size
         v = ORDINAL.get(m[2]) if m[2] else int(m[1]) if m[1].isdigit() else NUMBER.get(m[1])
