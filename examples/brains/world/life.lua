@@ -1254,6 +1254,42 @@ local function worked_out(obs, side, stalled)
     end
   end
   if there_best and (not here_best or there_best <= here_best) then return there_hub end
+  if there_best or here_best then return nil end
+  return M.by_two_rides(obs, side)
+end
+-- No town for our level on this map, nor on one a single ride reaches: the far
+-- dock of a ride from which a second ride reaches one, as a place to ride to
+-- (onward: the second is not made to wait, ride_away). Draenei past 20: their
+-- boat ends at Auberdine (10 to 20), and no town of ours on Kalimdor takes
+-- them before 30; the next boat goes to the Eastern Kingdoms (25 Dec).
+function M.by_two_rides(obs, side)
+  local ride = include("ride")
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then return nil end
+  end
+  -- Looked for once a minute, not on each tick that has nothing to do.
+  local s = memory.life
+  if type(s.two_at) == "number" and obs.tick >= s.two_at and obs.tick - s.two_at < 240 then return nil end
+  s.two_at = obs.tick
+  local best, least
+  for _, r in ipairs(ride.ROUTES) do
+    for _, way in ipairs({ { r.a, r.b }, { r.b, r.a } }) do
+      local from, far = way[1], way[2]
+      if from.map == obs.map and far.map ~= obs.map then
+        local first = ride.route(obs, far)
+        for _, hub in ipairs(first and first.to.map == far.map and side.hubs or {}) do
+          if hub.map ~= obs.map and hub.map ~= far.map and obs.level >= hub.from and obs.level <= hub.to and
+             ride.route(first.to, hub) and not M.sighted(obs, hub) then
+            local off = math.abs((hub.from + hub.to) / 2 - obs.level)
+            if not best or off < least then
+              best, least = { name = hub.name, map = far.map, x = first.to.x, y = first.to.y, z = first.to.z, onward = true }, off
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
 end
 M.worked_out = worked_out   -- for dev/brain-checks/ride_not_to_held.lua
 local function ride_away(obs, side)
@@ -1283,7 +1319,9 @@ local function ride_away(obs, side)
     local route = to_hub and ride.route(obs, to_hub)
     if not route then return false end
     memory.life.ride = route
-    wb.log(string.format("%s: to the %s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name))
+    route.onward = to_hub.onward
+    wb.log(string.format("%s: to the %s%s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name,
+                         to_hub.onward and ", and on from there for " .. to_hub.name or ""))
   end
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
@@ -1292,7 +1330,7 @@ local function ride_away(obs, side)
      out_by_via(obs, side, route.from, route) then return true end
   local state = ride.step(obs, route, walk)
   if state == "there" then
-    s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
+    s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, not route.onward and obs.tick or nil
     M.moved(obs, route.name)
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end
