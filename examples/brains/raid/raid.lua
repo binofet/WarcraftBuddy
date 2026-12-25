@@ -4222,6 +4222,13 @@ function decide(obs)
     end
   end
   local foes = still_on(obs, field.engaged(obs, ours(obs)))
+  -- A kind let be (five fights, nothing killed) is no foe while it is: we walk on under its blows.
+  if memory.shun then
+    for i = #foes, 1, -1 do
+      local till = memory.shun[foes[i].entry]
+      if till and obs.tick < till and obs.tick > till - 2400 then table.remove(foes, i) end
+    end
+  end
   -- Taken from the hand he showed no enemy of ours for 74 seconds, and nobody
   -- led the fight (16:07): he is one from then on.
   if egg_stop and orb.free(obs, leading) then
