@@ -1327,6 +1327,11 @@ std::string Character::status_text() {
                 class_name(self_.cls), self_.map, at.x, at.y, at.z, latency_ms_,
                 world_.entities().size(), mover_.moving() || route_ticket_ ? "yes" : "no");
     if (mover_.moving()) out += strf("remaining_yards=%.1f\n", mover_.remaining_yards());
+    if (const Entity* me = world_.find(self_.guid)) {
+      // UNIT_FIELD_RESISTANCES (0x63, armour first) and the five stats (0x54): our own, sent only to us.
+      out += strf("armor=%u\nstats=%u %u %u %u %u\n", me->u32(0x63), me->u32(0x54), me->u32(0x55), me->u32(0x56),
+                  me->u32(0x57), me->u32(0x58));
+    }
     if (played_at_ms_)
       out += strf("played_seconds=%u\nplayed_level_seconds=%u\n", played_total_ + static_cast<uint32_t>((now - played_at_ms_) / 1000),
                   played_level_ + static_cast<uint32_t>((now - played_at_ms_) / 1000));
