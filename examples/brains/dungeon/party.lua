@@ -6261,6 +6261,21 @@ local function no_progress(obs)
     return false
   end
   local limit = obs.map == here.map and 600 or 1200
+  -- To and fro between the same few places: not ten minutes of that.
+  local paces = obs.map == here.map and include("shuttle").seen(obs, sig)
+  if paces and not obs.in_combat then
+    local going = memory.pulling and find(obs.units, memory.pulling)
+    say(obs, string.format("to and fro for %.0f s: %s; phase=%s stop=%s pulling=%s: dropped, planned afresh", paces.time, paces.where, memory.phase or "none", tostring(memory.stop),
+                           going and string.format("%s %.0f yd", going.name or going.entry, going.distance) or "none"))
+    if obs.moving then wb.stop() end
+    if going then
+      memory.skip = memory.skip or {}
+      memory.skip[going.guid] = { tick = obs.tick, distance = going.distance, n = 3, long = true }
+    end
+    memory.going, memory.gone, memory.pulling, memory.seek, memory.await, memory.camp, memory.settle = nil, nil, nil, nil, nil, nil, nil
+    set_phase(obs, "ready")
+    return true
+  end
   if obs.time - p.time < limit then return false end
   p.time, p.n = obs.time, (p.n or 0) + 1
   count("alarms")
