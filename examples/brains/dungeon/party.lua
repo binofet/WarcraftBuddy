@@ -4315,14 +4315,38 @@ local function talk(obs, stop)
       return false
     end
     if not npc then
-      t.lost = t.lost or obs.tick
-      if obs.tick - t.lost > 240 then
-        say(obs, string.format("cannot do %s: out of sight a minute (dead, or gone on without us)", stop.name))
-        return false
+      if type(t.lost) ~= "number" or obs.tick < t.lost then t.lost = obs.tick end
+      -- Out of sight five seconds: they have gone on, and where they go is
+      -- known when the row has the place of the creature `till`: on to it,
+      -- by the way, fighting what comes as on any walk. Given up only after
+      -- a minute there without them. (The Alliance five on the Disciple's
+      -- walk, 2026-12-25 08:53:17 to 08:56:21: a fight of six, a rest, and
+      -- "out of sight a minute"; he had walked on to Naralex.)
+      local goal
+      for _, st in ipairs(here.stops) do
+        if stop.till and st.boss == stop.till and type(st.x) == "number" and type(st.y) == "number" then goal = st end
       end
-      return true
+      if goal and not near(obs, goal, 15) then
+        t.there = nil
+        if obs.tick - t.lost > 20 then
+          if t.after ~= true then
+            t.after = true
+            say(obs, string.format("%s: out of sight; on to where they walk to, %.0f yards", stop.name, field.gap(obs, goal)))
+          end
+          go(obs, goal, "after one we walk with")
+        end
+        return true
+      end
+      if goal then
+        if type(t.there) ~= "number" or obs.tick < t.there then t.there = obs.tick end
+        if obs.tick - t.there <= 240 then return true end
+      elseif obs.tick - t.lost <= 240 then
+        return true
+      end
+      say(obs, string.format("cannot do %s: out of sight a minute (dead, or gone on without us)", stop.name))
+      return false
     end
-    t.lost, t.following = nil, npc.guid
+    t.lost, t.after, t.there, t.following = nil, nil, nil, npc.guid
     if (npc.distance or 0) > 8 then
       -- The client's own approach: ours sets a target aside that is no
       -- nearer after two tries, and one who walks ahead of us never is.
@@ -4585,6 +4609,14 @@ end
 local function settle(obs)
   local st = memory.settle
   if not st then return false end
+  -- With one we walk with (a `follow` stop under way) there is no going
+  -- back to rest: they walk on (the Disciple's walk, 2026-12-25 08:54:30:
+  -- "back 33 yards to 32 250 to rest", "settled after 51 s", and he was gone).
+  local walking = here.stops[memory.stop or 0]
+  if type(walking) == "table" and walking.follow and type(memory.chore) == "table" and memory.chore.chosen and memory.chore.name == walking.name then
+    memory.settle = nil
+    return false
+  end
   if obs.map ~= here.map or not st.at or obs.tick - st.since > 1440 then
     if st.at and obs.tick - st.since > 1440 then say(obs, "settling: six minutes, going on") end
     memory.settle = nil
