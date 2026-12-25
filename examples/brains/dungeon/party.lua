@@ -4056,6 +4056,17 @@ local function to_far(obs, why)
   if far then
     if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
     local m = member(obs, far)
+    -- Out of sight they have no height in the frames: the one they last
+    -- said themselves, if said in the last fifteen seconds on our map (dg4h
+    -- 2026-12-25 00:52: "going to them", the priest 198 yards up the cave
+    -- passage and 35 above; asked at our own height, "no path: the
+    -- destination is not on walkable ground", and the leader stood).
+    local h = type(memory.heard) == "table" and memory.heard[far] or nil
+    if m and m.x and type(m.z) ~= "number" and type(h) == "table" and type(h.z) == "number" and h.map == obs.map and
+       type(h.time) == "number" and (memory.now or 0) - h.time < 15 then
+      local seen = m
+      m = setmetatable({ z = h.z }, { __index = seen })
+    end
     -- Outside the instance after twenty seconds, not two minutes: there
     -- one of us alone is struck by whatever walks by (dg4h before the
     -- Wailing Caverns 2026-12-25 00:21-00:34: the priest died three times
@@ -5684,7 +5695,9 @@ function decide(obs)
                            class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
              " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
              " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
-             " " .. camp.lacks(obs))
+             " " .. camp.lacks(obs) ..
+             -- Our height: the party's frames give the others x and y of one out of sight, no z.
+             " " .. string.format("%.1f", obs.z or 0))
   end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
@@ -5801,7 +5814,8 @@ function on_message(peer, text)
     end
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
-                           unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1" }
+                           unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
+                           z = tonumber(words[16]) }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
