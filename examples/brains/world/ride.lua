@@ -98,6 +98,16 @@ local function store()
   return memory.ride
 end
 
+-- The Eastern Kingdoms are two lands to one on foot: from Elwynn no whole way
+-- north was found, nor from Loch Modan or Dun Morogh south to Stormwind (the
+-- Alliance lead's routes on the navigation data, 25 Dec; no proof there is
+-- none). The line runs through the Burning Steppes. A dock is of use only from
+-- its own side, and only for a place on it.
+local LINE = -8000
+function M.other_land(dock, p)
+  return dock.map == 0 and p.map == 0 and p.x ~= nil and (dock.x < LINE) ~= (p.x < LINE)
+end
+
 function M.allowed()
   return M.allow == true or (type(M.allow) == "table" and M.allow[wb.name] == true)
 end
@@ -117,7 +127,8 @@ function M.route(obs, to, trial)
     local ours = r.side == "both" or (r.side ~= nil and r.side == M.side)
     for _, way in ipairs(ours and { { r.a, r.b, "a" }, { r.b, r.a, "b" } } or {}) do
       local from, far = way[1], way[2]
-      if (r.proven == true or r.proven == way[3] or trial) and from.map == obs.map and far.map == to_map then
+      if (r.proven == true or r.proven == way[3] or trial) and from.map == obs.map and far.map == to_map and
+         (trial or not (M.other_land(from, obs) or place and M.other_land(far, place))) then
         local cost = apart(obs, from) + (place and apart(far, place) or 0)
         local same = from.map == far.map
         if (not same or (place and cost < apart(obs, place))) and (trial or not place or cost <= WALKS) and (not best or cost < least) then
