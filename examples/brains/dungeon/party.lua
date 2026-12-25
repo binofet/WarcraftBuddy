@@ -5013,11 +5013,27 @@ local function shopping(obs)
   for i = #stops - 1, 1, -1 do stops[i].after = stops[i + 1] end
   memory.shop = { x = place.x, y = place.y, z = place.z, after = stops[1], smith = { x = place.x, y = place.y, map = obs.map, entry = place.entry },
                   map = obs.map }
-  local made = field.gap(obs, place)
-  for _, st in ipairs(stops) do made = math.min(made, field.gap(obs, st)) end
-  -- Each stop carries it: the list goes on from one to the next.
-  local p = memory.shop
-  while type(p) == "table" do p.map, p.made_gap, p = obs.map, made, p.after end
+  -- Each stop carries how far the rest of the list was when it was made:
+  -- the nearest of the stops from it onward, seen from where we stood or
+  -- from the stop before it, whichever is farther. One figure for the whole
+  -- list (the nearest stop of all) dropped the far trainers of a wide city
+  -- as "made elsewhere" once the near stops were done (dgh, Orgrimmar,
+  -- 2026-12-25 02:50:18: made 90 yards from the smith, two trainers 462
+  -- yards off left unvisited).
+  local chain, p = {}, memory.shop
+  while type(p) == "table" and #chain < 12 do chain[#chain + 1] = p p = p.after end
+  for i, st in ipairs(chain) do
+    local from_us, from_prev
+    for j = i, #chain do
+      local d = field.gap(obs, { x = chain[j].x, y = chain[j].y, z = chain[j].z or obs.z })
+      if not from_us or d < from_us then from_us = d end
+      if i > 1 then
+        local e = field.gap({ x = chain[i - 1].x, y = chain[i - 1].y }, { x = chain[j].x, y = chain[j].y })
+        if not from_prev or e < from_prev then from_prev = e end
+      end
+    end
+    st.map, st.made_gap = obs.map, math.max(from_us or 0, from_prev or 0)
+  end
   table.sort(who)
   say(obs, string.format("off to the smith, %.0f yards, then %d more stops; asked by %s", field.gap(obs, place), #stops,
                          #who > 0 and table.concat(who, " ") or "nobody"))
