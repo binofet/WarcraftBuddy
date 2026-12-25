@@ -5365,6 +5365,23 @@ local function standstill(obs)
       return
     end
     local secs = (obs.tick - w.tick) / 4
+    -- One of ours dead on another map, where the instance's door cannot be
+    -- walked to (instances.lua, outside.cut_off): a ghost that needs a hand.
+    -- Asked for at two minutes, not ten (Thrall, 2026-12-24 18:31, after
+    -- dga Gnomeregan 18:26-18:30: Degzan's ghost on the hill above the
+    -- door, the lift not on the walking map, the four waiting inside).
+    if secs >= 120 and not w.ghost_placed and here and here.outside and here.outside.cut_off then
+      local ghosts = {}
+      for _, m in ipairs(obs.party or {}) do
+        local h = m.dead and m.name and type(memory.heard) == "table" and memory.heard[string.lower(m.name)]
+        if type(h) == "table" and h.map and h.map ~= obs.map then ghosts[#ghosts + 1] = m.name end
+      end
+      if #ghosts > 0 then
+        w.ghost_placed = true
+        say(obs, place_us() .. string.format("ghost with no way to the door (%s): %s; we wait at %.0f %.0f %.0f map %d: place them by us, please",
+                                             tostring(here.outside.cut_off), table.concat(ghosts, ", "), obs.x, obs.y, obs.z, obs.map))
+      end
+    end
     if secs >= 240 or secs >= 600 then
       local dead = {}
       for _, m in ipairs(obs.party or {}) do if m.dead then dead[#dead + 1] = m.name or "?" end end
