@@ -389,6 +389,29 @@ do
   expect(n == 1, "a memory of another shape for the places set aside: walks, no error", n)
 end
 do
+  -- class.beasts_near: the same pick, for a leader asking for a hunter by level.
+  local class, o = world84({})
+  local asked
+  wb.tameable = function(yards) asked = yards return { { entry = 1, x = 300, y = 0, z = 5, distance = 300, level = 12, min_level = 11 },
+                                                       { entry = 1, x = 0, y = 600, z = 7, distance = 600, level = 28, min_level = 27 },
+                                                       { entry = 1, x = -100, y = 0, z = 0, distance = 100, level = 45, min_level = 44 } } end
+  local at = class.beasts_near(o(5), 800, 30)
+  expect(at and at.x == 0 and at.y == 600 and at.z == 7 and at.level == 28 and at.distance == 600 and asked == 800,
+         "a hunter of 30: the place of 27-28 ones, past nearer low and higher ones", at and at.x .. " " .. at.y)
+  at = class.beasts_near(o(5), 800, 14)
+  expect(at and at.x == 300, "a hunter of 14: the 11-12 ones", at and at.x)
+  at = class.beasts_near(o(5), 800)
+  expect(at and at.y == 600, "no level given: ours (27)", at and at.y)
+  at = class.beasts_near(o(5), 400, 30)
+  expect(at and at.x == 300, "within 400 yards only lower ones: those", at and at.x)
+  expect(class.beasts_near(o(5), 800, 8) == nil, "a hunter of 8: none he may tame", "a place")
+  expect(memory.tame_far == nil, "nothing set aside by asking", tostring(memory.tame_far))
+  wb.tameable = function() return nil end
+  expect(class.beasts_near(o(5), 800, 30) == nil, "the client cannot say: nothing", "a place")
+  wb.tameable = nil
+  expect(class.beasts_near(o(5), 800, 30) == nil and class.beasts_near(o(5)) == nil and class.beasts_near(nil, 800) == nil, "no call, no yards, no observation: nothing, no error", "a place")
+end
+do
   -- Tamed: the new pet put on defensive.
   local class, o, pressed, moved, set_pet, mode = world84({})
   memory.no_pet, memory.no_call, memory.petless = true, true, 1

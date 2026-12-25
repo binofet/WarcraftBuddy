@@ -1520,19 +1520,40 @@ end
 -- set aside (memory.tame_far, by place). "wait" while the way is planned.
 local TAME_WALK = 250
 local function place_key(at) return math.floor(at.x / 10) .. ":" .. math.floor(at.y / 10) end
-local function beast_ground()
-  local list = rawget(wb, "tameable") and wb.tameable(TAME_WALK, 16)
-  if type(list) ~= "table" then return nil end
-  local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
+-- The nearest place in `list` of beasts a hunter of `level` may tame, none of
+-- them set aside: of that level or up to five below first, a lower one else,
+-- never a higher one.
+local function beast_place(list, level, yards, aside)
   local near
   for pass = 1, 2 do
     for _, at in ipairs(list) do
       if type(at) == "table" and type(at.x) == "number" and type(at.y) == "number" and type(at.distance) == "number" and
-         type(at.level) == "number" and (at.min_level or at.level) <= obs.level and (pass == 2 or at.level >= obs.level - 5) and
-         at.distance <= TAME_WALK and not aside[place_key(at)] and (not near or at.distance < near.distance) then near = at end
+         type(at.level) == "number" and (at.min_level or at.level) <= level and (pass == 2 or at.level >= level - 5) and
+         at.distance <= yards and not (aside and aside[place_key(at)]) and (not near or at.distance < near.distance) then near = at end
     end
     if near then break end
   end
+  return near
+end
+
+-- For a policy that plans on a hunter's behalf (a party's leader on its shop
+-- round, Thrall 25 Dec): the nearest place { x, y, z, level, distance } on our
+-- map, within `yards` in a straight line, of beasts a hunter of `level` (ours
+-- when not given) may tame. No way is planned here: that is the caller's.
+-- Nothing when there is none, or the client cannot say.
+function M.beasts_near(o, yards, level)
+  if type(o) ~= "table" or type(yards) ~= "number" then return nil end
+  local list = rawget(wb, "tameable") and wb.tameable(yards, 64)   -- the most the client gives: the nearest may all be of the wrong level
+  if type(list) ~= "table" then return nil end
+  local at = beast_place(list, type(level) == "number" and level or o.level, yards)
+  return at and { x = at.x, y = at.y, z = at.z, level = at.level, distance = at.distance } or nil
+end
+
+local function beast_ground()
+  local list = rawget(wb, "tameable") and wb.tameable(TAME_WALK, 16)
+  if type(list) ~= "table" then return nil end
+  local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
+  local near = beast_place(list, obs.level, TAME_WALK, aside)
   if not near then return nil end
   local function set_aside()
     local n = 0
