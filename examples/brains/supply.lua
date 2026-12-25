@@ -247,6 +247,39 @@ function M.stock(obs, kind)
   return n
 end
 
+-- What counts against an offer: what we hold of its rank or better, or of the two best ranks our level can drink.
+-- Degmir, 34, held 18 Minor Mana (level 5) and so never ordered the Greater Mana on sale; the healer of the Horde's
+-- party ran dry in a boss fight (25 Dec).
+local function counted(obs, kind, rank)
+  local top, second = 0, 0
+  for _, g in pairs(M.GOODS) do
+    if g[1] == kind and g[2] <= obs.level then
+      if g[2] > top then top, second = g[2], top elseif g[2] > second and g[2] < top then second = g[2] end
+    end
+  end
+  local least, n = math.min(rank, second > 0 and second or top), 0
+  for _, i in ipairs(holdings(obs)) do
+    local g = M.GOODS[i.entry]
+    if g and g[1] == kind and g[2] <= obs.level and g[2] >= least then n = n + (i.count or 1) end
+  end
+  return n
+end
+
+-- Whether an order or a purchase of ours stands in the way of one more of this rank. One on its way for over an hour
+-- only stops the same rank and lower: three healers of the parties had each a parcel of Minor Mana nobody fetched,
+-- and ordered nothing for up to 24 hours (25 Dec).
+local function awaited(s, kind, rank)
+  for _, o in ipairs(s.orders) do
+    local g = M.GOODS[o.entry]
+    if o.kind == kind and not (o.stage == "sent" and now(s) - o.at >= HOUR and g and g[2] < rank) then return true end
+  end
+  for _, b in ipairs(s.bought) do
+    local g = M.GOODS[b.entry]
+    if b.kind == kind and now(s) >= b.at and now(s) - b.at < 24 * HOUR and not (now(s) - b.at >= HOUR and g and g[2] < rank) then return true end
+  end
+  return false
+end
+
 local function place_text(p) return p and string.format(" %d %.1f %.1f %.1f", p.map, p.x, p.y, p.z) or "" end
 function M.waiting(obs)
   for _, o in ipairs(store().orders) do
@@ -321,16 +354,15 @@ function M.want(obs, wants)
   for _, kind in ipairs({ "mana", "heal" }) do
     local want = wants[kind] or 0
     if kind == "mana" and obs.power_type ~= 0 then want = 0 end
-    local open = false
-    if M.open(kind) then open = true end
-    if want > 0 and not open and M.stock(obs, kind) < want / 2 then
-      local money = obs.money or 0
-      if money < LEAST then return end
+    local money = obs.money or 0
+    if want > 0 and money < LEAST then return end
+    if want > 0 and counted(obs, kind, math.huge) < want / 2 and not awaited(s, kind, math.huge) then
       look_round(obs, s)
       local most = math.floor(math.min(money * (wants.share or SHARE), money - (wants.keep or 0)))
       local g = offer(obs, s, kind, most)
-      if g then
-        local n = math.min(want - M.stock(obs, kind), g.stock, math.floor(most / g.price))
+      local have = g and counted(obs, kind, g.level) or 0
+      if g and have < want / 2 and not awaited(s, kind, g.level) then
+        local n = math.min(want - have, g.stock, math.floor(most / g.price))
         n = math.max(n, g.lot)
         s.orders[#s.orders + 1] = { kind = kind, entry = g.entry, count = n, price = g.price, seller = string.lower(g.seller), at = obs.time, stage = "asked", meet = wants.meet and true or nil }
         keep(s)

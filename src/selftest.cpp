@@ -1381,7 +1381,8 @@ static void test_items_and_quests() {
   // What the server says about a quest.
   Writer quest;
   quest.u32(33).u32(2).u32(2);
-  for (int i = 0; i < 23; ++i) quest.u32(0);
+  quest.u32(1).u32(12).u32(1).u32(2);   // Lowest level, zone; a group quest, for two.
+  for (int i = 0; i < 19; ++i) quest.u32(0);
   for (int i = 0; i < 4 * 2 + 6 * 2 + 15; ++i) quest.u32(0);
   quest.u32(0).f32(0).f32(0).u32(0);
   quest.cstr("Wolves Across the Border").cstr("Bring 8 pieces of meat.").cstr("d").cstr("").cstr("");
@@ -1397,6 +1398,7 @@ static void test_items_and_quests() {
         info->needs[0].kind == QuestObjective::creature && info->needs[0].target == 299 &&
         info->needs[0].count == 6 && info->needs[0].text == "Wolves slain" &&
         info->needs[1].kind == QuestObjective::item && info->needs[1].count == 8);
+  CHECK(info && info->min_level == 1 && info->sort == 12 && info->type == 1 && info->players == 2 && info->next_in_chain == 0);
 
   // A character with a worn sword, a pelt in the pack, a bag with a potion
   // in it, and one quest.

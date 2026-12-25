@@ -315,7 +315,9 @@ def from_event(v, who, members):
         e['boss'] = str(v['name'])
         e['fact'] = 'The party just killed the boss %s.' % e['boss']
     elif kind == 'run_end':
-        e['fact'] = 'The dungeon run ended after %d minutes: %d kills, %d bosses down, %d deaths, %d wipes.' % (int(v['seconds']) // 60, v['kills'], v['bosses'], v['deaths'], v['wipes'])
+        e['fact'] = 'The dungeon run ended after %d minutes: %d kills, %d bosses down, %s, %s.' % (
+            int(v['seconds']) // 60, v['kills'], v['bosses'], *('%s %s%s' % (n or 'no', w, '' if n == 1 else 's') for n, w in ((v['deaths'], 'death'), (v['wipes'], 'wipe'))))
+        e['deaths'] = v['deaths']                    # its own count: the names are not known when we came in the middle of the run
     elif kind in ('died', 'drinking'):
         e['who'] = members[v['who'].lower()]
         if kind == 'died':
@@ -662,7 +664,7 @@ class Party:
     # --- the model --------------------------------------------------------
     def sober(self, e):
         """Somebody of the party died in this fight or this run."""
-        return bool(e['kind'] in ('died', 'wipe') or e.get('dead') or (e.get('fight') or {}).get('deaths'))
+        return bool(e['kind'] in ('died', 'wipe') or e.get('dead') or e.get('deaths') or (e.get('fight') or {}).get('deaths'))
 
     def persona(self, name):
         """Who speaks: a name, a level, a race, a class and a voice. Nothing lived: history is not for saying."""
@@ -680,9 +682,9 @@ class Party:
                  'You type in party chat like a player between pulls: one short line, a dozen words or so and never over %d characters, in your own voice. '
                  'No quotation marks, no name in front, no stage directions, no hashtags. Stay in the world: never mention programs, models or prompts.\n'
                  'The facts given below are all you know. You were not watching the fight: you know nothing else about it.\n'
-                 'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease or thanks to one of the party, by name or as you; '
+                 'A line may hold only: the facts\' own names and numbers; how you feel about them; a tease, thanks or plain praise ("nice work") to one of the party, by name or as you; '
                  'a plain wish about what comes next.\n'
-                 'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who did most); '
+                 'A line may never hold, in any wording: what you or anyone did in the fight (spells, hits, damage, healing, who held the enemies, who did most); '
                  'anyone\'s health or mana unless a fact gives it; the order things died in; any earlier fight, run or day, or a comparison with one: '
                  'you remember none, so nobody does a thing "again" or "as always", and nothing is "another one", "as usual" or "the fastest", nor the "first" or "last" of the run; a pet or a demon; what kind the enemies were; he or she for one of the party.\n'
                  'Keep each fact exactly as given, no better and no worse: a tank that ended the fight bruised is bruised, not "barely scratched"; '

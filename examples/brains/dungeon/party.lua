@@ -2783,6 +2783,9 @@ function member_fight(obs, foes, role, orders)
     if lead and lead.distance < 36 and not on_me and (party.raid or not include("bring").heals_wait(obs, foes, phase, lead)) and
        lead.health < lead.max_health * 0.75 and obs.power > obs.max_power * 0.5 and
        (camp.press(obs, "Heal", lead.guid) or camp.press(obs, "Lesser Heal", lead.guid)) then return end
+    -- The one we walk with, once the party is safe (ward_heal.lua).
+    if not party.raid and not on_me and here and not include("bring").heals_wait(obs, foes, phase, lead) and
+       include("ward_heal").mend(obs, here.stops, lead, camp.press, say) then return end
     -- Not while the tank is still on its way back to us with the pack.
     local coming = party.raid and phase == "pull" and not on_me
     if not party.raid and phase == "pull" and lead and (on_me or lead.distance > 28) and type(orders.anchor) == "table" then
@@ -2914,6 +2917,9 @@ function member_fight(obs, foes, role, orders)
     memory.leashed = obs.tick
     return
   end
+  -- Behind a boss the tank holds, not before him (behind.lua).
+  if not party.raid and role ~= "healer" and MELEE[obs.class] and not on_me and here and
+     include("behind").step(obs, target, lead, here.stops, foes, go, say) then return end
   engage(obs, target)
 end
 end
@@ -6997,6 +7003,12 @@ local function trail_guard(obs, foes, st, leader, orders)
     local left = obs.move_remaining or 0
     if not (free and obs.moving and leader.distance > 15 and left > math.max(3 * leader.distance, 60)) then return false end
     if memory.trail_failed and obs.tick >= memory.trail_failed and obs.tick - memory.trail_failed < 40 then return false end
+    -- One of ours back in by the door, the leader far on: the long way is
+    -- the way, over ground the run has cleared. (The Horde 61s, the
+    -- Ramparts, 2026-12-25 15:55:00 to 15:56:19: priest and hunter risen
+    -- and back in, the leader 166 yards off over the drop and 703 to walk;
+    -- stopped again at each try, and he waited for them.)
+    if type(memory.arrived) == "number" and obs.tick >= memory.arrived and obs.tick - memory.arrived < 1200 and leader.distance > 60 then return false end
     local asked = memory.asked or "?"
     wb.log(string.format("long way: %.0f yards to go for a leader %.0f yards off (asked: %s); walking the leader's trail",
                          left, leader.distance, asked))

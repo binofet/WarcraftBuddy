@@ -132,6 +132,52 @@ setup(0, -8600, 1250, 5) way = { { -8512, 1002.7, 59.5 }, { -8833, 622, 94 } }
 expect(travel.to(o(), { map = 0, x = -8833, y = 622, z = 94 }, 5) == "going" and target, "the harbor's ramp, at the same height: taken")
 setup(0, -8346, 584, 59.5) way = { { -8512, 700, 59.5 }, { -8789, 1173, 89.6 }, { -8833, 622, 94 } }
 expect(travel.to(o(), { map = 0, x = -8833, y = 622, z = 94 }, 5) == "going" and target, "one who stands under the city walks out")
+-- A goal in the keep with nothing to stand on at its own height: the next heights are tried, but never the ground below.
+local KEEP = { map = 0, x = -8332, y = 394 }      -- its height not known: ours, then others
+local sent_z
+local function keep(top)
+  wb.path = function(x, y, z)
+    if z > 120 and top then return { points = { { -8465, 419, 113.8 }, { x, y, 122 } }, length = 1 } end
+    if z > 50 and z < 80 then return { points = { { -8789, 1173, 89.6 }, { -8554, 850, 59.5 }, { x, y, 59.5 } }, length = 1 } end
+    return nil, "the destination is not on walkable ground"
+  end
+  sent_z = nil
+  wb.move_to = function(x, y, z)
+    local r = wb.path(x, y, z)
+    if not r then return nil, "the destination is not on walkable ground" end
+    sent_z = r.points[#r.points][3]
+    target = { x = x, y = y, z = sent_z }
+    return true, 1
+  end
+end
+setup(0, -8588, 822, 97) keep(true)
+expect(go(KEEP, 300) == "there" and sent_z == 122, "a goal in the keep, height wrong: the floor of the keep, not the ground under it", sent_z)
+setup(0, -8588, 822, 97) keep(false)
+expect(go(KEEP, 300) == "stuck" and sent_z == nil, "nothing but the ground under it: not gone to", sent_z)
+setup(0, -8414, 613, 59.5) keep(true)
+expect(go(KEEP, 300) == "there" and sent_z == 122, "one already down there: not on to a goal down there", sent_z)
 setup(0, -8833, 622, 94) travel.beware(o())
 expect(avoided and #avoided == 1 and avoided[1][1] == -7168, "the planner is told of the slope")
+-- Flights and the tunnel: only a master on our own side is walked to.
+local STORMWIND, IRONFORGE, DARKSHIRE = { id = 2, name = "Stormwind, Elwynn", map = 0, x = -8841, y = 490, z = 110, alliance = true },
+  { id = 6, name = "Ironforge, Dun Morogh", map = 0, x = -4822, y = -1155, z = 502, alliance = true }, { id = 12, name = "Darkshire, Duskwood", map = 0, x = -10515, y = -1262, z = 41, alliance = true }
+local function flying(x, y, known)            -- how far south on foot before the tunnel, and whether by it
+  setup(0, x, y, 502)
+  wb.taxi_ask, wb.taxi, wb.taxi_board = function() end, function() end, function() end
+  wb.taxi_nodes = function() return { STORMWIND, IRONFORGE, DARKSHIRE } end
+  memory.travel = { air = { asked = {}, known = known } }
+  local south, by = 0, false
+  for _ = 1, 3000 do
+    if me.map == 369 then by = true end
+    if not by then south = math.min(south, me.x) end
+    if not travel.tunnel(o({ money = 90000 })) and travel.to(o({ money = 90000 }), { map = 0, x = -11568, y = -566, z = 30 }, 5) ~= "going" then break end
+    world() t = t + 1
+  end
+  return south, by
+end
+local south, by = flying(-4858, -1031, { [2] = STORMWIND, [12] = DARKSHIRE })
+expect(by and south > -4900, "in Ironforge, knowing Stormwind's master and Darkshire's: by the tunnel, not on foot to Stormwind's", south)
+south, by = flying(-4700, -1155, { [6] = IRONFORGE, [12] = DARKSHIRE })
+expect(by and south > -4900, "a flight planned and nobody there to fly us: the tunnel at once, not the road round", south)
+
 if bad > 0 then error(bad .. " wrong") end
