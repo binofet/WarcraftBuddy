@@ -537,7 +537,7 @@ end
 
 -- How strong a creature is for one of us alone: an elite as if five levels
 -- higher. Knucklerot and Luzran, elites of 21 on the roads of the Ghostlands,
--- were among the killers in 489 of the newcomers' deaths; 198 of those were 19
+-- were among the killers in 489 of the newcomers' deaths; 195 of those were 19
 -- or 20, to whom they counted as creatures of their own level (25 Dec).
 local ranks = {}
 local function might(unit)
