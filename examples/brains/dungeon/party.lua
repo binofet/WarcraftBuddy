@@ -1222,7 +1222,35 @@ local function recover(obs)
     local sf = memory.sap_failed
     if type(sf) == "table" and type(sf.tick) == "number" and obs.tick >= sf.tick and obs.tick - sf.tick <= 80 then count("sap_fail_deaths") end
     if leading then tank_story(obs, "the tank died") end
-    say(obs, "died")
+    -- By what, and how far the leader: what was on us or within fifteen
+    -- yards, three at most. (The Horde 61s' hunter died eight times on
+    -- 2026-12-25, most of them alone outside, and its lines said "died"
+    -- and nothing of what killed it.)
+    local by, lead_gap = {}, nil
+    if not obs.ghost then
+      for _, u in ipairs(obs.units or {}) do
+        if #by < 3 and type(u) == "table" and u.hostile and not u.dead and type(u.distance) == "number" and (u.target == obs.guid or u.distance < 15) then
+          by[#by + 1] = string.format("%s (level %s%s, %.0f yards)", tostring(u.name or u.entry), tostring(u.level or "?"), u.is_player and ", a player" or "", u.distance)
+        end
+      end
+      if #by == 0 then
+        local near_one
+        for _, u in ipairs(obs.units or {}) do
+          if type(u) == "table" and u.hostile and not u.dead and type(u.distance) == "number" and u.distance < 60 and (not near_one or u.distance < near_one.distance) then near_one = u end
+        end
+        if near_one then
+          by[1] = string.format("nothing on us; the nearest that is hostile %s (level %s%s, %.0f yards)", tostring(near_one.name or near_one.entry),
+                                tostring(near_one.level or "?"), near_one.is_player and ", a player" or "", near_one.distance)
+        end
+      end
+      if not leading and party and party[1] then
+        for _, m in ipairs(obs.party or {}) do
+          if type(m) == "table" and type(m.name) == "string" and string.lower(m.name) == party[1] and type(m.distance) == "number" then lead_gap = m.distance end
+        end
+      end
+    end
+    say(obs, "died" .. (#by > 0 and (": by " .. table.concat(by, ", ")) or (obs.ghost and "" or ": nothing hostile seen within sixty yards")) ..
+             (lead_gap and string.format("; the leader %.0f yards off", lead_gap) or ""))
   end
   for _, errand in ipairs(obs.errands) do
     if errand.stage == "sent" and errand.age < 5 then return end
