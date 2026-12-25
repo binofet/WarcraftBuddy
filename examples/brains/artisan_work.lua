@@ -326,13 +326,22 @@ local function stray(item, uses, counts)
   for _, line in ipairs(CRAFT_GOODS[info.subclass] or {}) do if skill_of(line) then return false end end
   return true
 end
--- The first thing to sell, and how many there are. all: stray goods too.
+-- A plain bag that is not carried as one, while all four places for bags are taken: sold too once we are full.
+-- (Rook held 24 small pouches from its picking of pockets and ran to a vendor every fifty seconds, 25 Dec.)
+local function equipped(item) return item.bag == 255 and (item.slot or 0) >= 19 and item.slot <= 22 end
+local function spare_bag(item, four)
+  local info = four and not equipped(item) and item.quality == 1 and (item.sell_price or 0) <= CHEAP and wb.item and wb.item(item.entry)
+  return info and info.class == 1 or false
+end
+-- The first thing to sell, and how many there are. all: stray goods and spare bags too.
 local function junk(obs, all)
   local uses, first, n = {}, nil, 0
   local made, counts = memory.artisan and memory.artisan.made or {}, all and M.counts(obs)
   if all then for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end end
+  local bags = 0
+  if all then for _, item in ipairs(M.holdings(obs)) do if equipped(item) then bags = bags + 1 end end end
   for _, item in ipairs(M.holdings(obs)) do
-    if not item.worn and not protect.keep(obs, item) and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses, counts))) then first, n = first or item, n + 1 end
+    if not item.worn and not protect.keep(obs, item) and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and (stray(item, uses, counts) or spare_bag(item, bags >= 4)))) then first, n = first or item, n + 1 end
   end
   return first, n
 end
