@@ -3338,14 +3338,15 @@ for _, awake in ipairs({ false, true, "close", "foe" }) do
 end
 
 -- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.
-for _, held in ipairs({ false, true }) do
+for _, way in ipairs({ "none", "fight", "ready", "walk" }) do
+  local held = way ~= "none"
   start("Maldan", 1, { "Defensive Stance", "Taunt" })
   local h = include("data")
   members = {}
   for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
   include("raid/buffs").lacking = function() return 0 end
   memory.begun, memory.run, memory.stop = true, { n = 1, at = 0 }, 1
-  memory.phase, memory.since, memory.fighting = "fight", 1, 0
+  memory.phase, memory.since, memory.fighting = held and way or "fight", 1, (not held or way == "fight") and 0 or nil
   local was = rawget(wb, "foes")
   local u = foe(1, "g5", 61503, 15355)
   u.x, u.y, u.z, u.distance, u.in_combat = 1070, -900, -180, 70, true

@@ -3931,6 +3931,22 @@ local function lead_inside(obs, foes)
   -- One who set upon us was never "pulled": he too is known, from those in sight who fight us and
   -- are fought alone. Drawn eighty yards back from one held by three tanks, the leader saw no foe,
   -- called it over and walked off with sixteen; a tank died (25 Dec 15:40:58).
+  -- And whatever the leader believes: called "ready" with him alive, it stood and drank with
+  -- sixteen while two bears held him 190 yards off and two of ours died there (25 Dec 16:56:06).
+  if #foes == 0 and memory.phase ~= "pull" and memory.phase ~= "door" and not obs.dead and not obs.ghost and rawget(wb, "foes") then
+    for _, u in ipairs(wb.foes(200) or {}) do
+      if data.alone[u.entry or 0] and not u.dead and u.in_combat and u.target and u.target ~= obs.guid then
+        local ours
+        for name, g in pairs(grouped()) do if g == u.target then ours = name end end
+        if ours and (memory.phase ~= "fight" or not memory.fighting or obs.time - memory.fighting >= 85) then
+          say(obs, string.format("%s fights %s, and I am %s: back to them", u.name or "one of his kind", ours, memory.phase or "idle"))
+          memory.pulling, memory.fighting, memory.trailing = u.guid, obs.time, nil
+          if memory.phase ~= "fight" then set_phase(obs, "fight") end
+        end
+        if ours then break end
+      end
+    end
+  end
   if memory.fighting and memory.phase == "fight" and #foes == 0 and rawget(wb, "foes") then
     local seen = memory.pulling and find(obs.units, memory.pulling) or memory.pulling and find(wb.foes(200) or {}, memory.pulling)
     if not seen or seen.dead or not seen.in_combat then
