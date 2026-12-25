@@ -1825,7 +1825,15 @@ function M.step(obs, keep, reach)
        not (job.far_at and obs.tick >= job.far_at and obs.tick - job.far_at < 120) then
       local route, why = wb.path(npc.x, npc.y, npc.z)
       if not route and why and string.find(why, "planning", 1, true) then return true end
-      job.measured = true
+      -- A route worked out before a flight is handed over after it, and starts
+      -- where we took off: Mertok's trainer was dropped as "1927 yards short"
+      -- as it landed in Ironforge (25 Dec). Asked once more.
+      local first = route and #route.points > 1 and route.points[1]
+      if first and not job.asked_anew and math.sqrt((first[1] - obs.x) ^ 2 + (first[2] - obs.y) ^ 2) > 100 then
+        job.asked_anew = true
+        return true
+      end
+      job.measured, job.asked_anew = true, nil
       local last = route and route.points[#route.points]
       local short = last and math.sqrt((last[1] - npc.x) ^ 2 + (last[2] - npc.y) ^ 2 + (last[3] - npc.z) ^ 2) or 0
       -- Far off, a way that ends short is the planner's search running out,
