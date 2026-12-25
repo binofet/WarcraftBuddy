@@ -618,6 +618,7 @@ end
 
 function decide(obs)
   memory.now, memory.level = obs.time, obs.level
+  include("emotes").tick(obs)   -- a salute, a cheer when a boss falls; never takes the tick, never presses a spell
   if memory.resting then return end
   if memory.benched then
     -- Out of the battle and out of the queue, to leave a place for somebody else.
