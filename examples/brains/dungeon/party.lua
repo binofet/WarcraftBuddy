@@ -5634,6 +5634,32 @@ local function no_progress(obs)
   return true
 end
 
+-- A second visit to the instance just run (a row marked `keep_copy` whose
+-- `after` names this one, and whose `needs` all died in this run): the
+-- party does not disband at the run's end, for a party formed again gets
+-- a new copy, and goes on to that row by itself; at that row's end it
+-- disbands as ever and comes back to the first. (dg4h, the Wailing Caverns,
+-- 2026-12-25: "run 2 end wc" 07:13:13 and "no longer in a group" in the
+-- same second; sent "instance wcd", it walked back in at 07:26:30 to a
+-- cave alive again: "cannot do the Disciple of Naralex's walk: no answer".)
+local function second_visit(down)
+  if here.keep_copy or type(down) ~= "table" then return nil end
+  for key, row in pairs(data.instances) do
+    if type(row) == "table" and row.keep_copy and row.after == party.instance then
+      local all = true
+      for _, boss in ipairs(row.needs or {}) do if not down[boss] then all = false end end
+      if all then return key end
+    end
+  end
+end
+local function first_visit(obs)
+  if not here.keep_copy or type(here.after) ~= "string" or not data.instances[here.after] then return end
+  local was = type(memory.second) == "table" and memory.second.ordered == true
+  memory.second = nil
+  say(obs, string.format("%s is done with: back to %s", here.name, data.instances[here.after].name))
+  set_instance(here.after, was)
+end
+
 -- Outside, a creature far above us is kept away from: one hostile, alive,
 -- eight levels or more over the leader (or of no level we can read), seen
 -- within 100 yards while nothing fights us. The leader walks 60 yards
@@ -5700,6 +5726,7 @@ local function lead(obs, foes)
     memory.reset = obs.tick + 40
     tell_all("disband")
     say(obs, "fresh start: the run ended, the party disbands and forms again for a new copy")
+    first_visit(obs)
   end
   local shop = shopping(obs)
   -- Asked to be placed in a town to shop (the smith over 600 yards off): we
@@ -5858,11 +5885,19 @@ local function lead(obs, foes)
     for _, name in ipairs(expected(obs)) do
       if memory.heard[name].map ~= obs.map then memory.waited = obs.tick return end   -- everyone out first
     end
+    local nxt = second_visit(memory.run.down)
     finish_run(obs)
     memory.run.done, memory.run.at = true, nil
     memory.phase = "travel"
-    memory.reset = obs.tick + 40
-    tell_all("disband")
+    if nxt then
+      memory.second = { ordered = memory.ordered == party.instance }
+      say(obs, string.format("the party stays formed and the copy is kept: on to %s", data.instances[nxt].name))
+      set_instance(nxt, true)
+    else
+      memory.reset = obs.tick + 40
+      tell_all("disband")
+      first_visit(obs)
+    end
   end
   if memory.reset then   -- a new party gets a new copy of the instance
     if obs.tick < memory.reset then
