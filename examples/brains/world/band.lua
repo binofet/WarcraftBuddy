@@ -138,4 +138,46 @@ function M.assist(obs)
   return best
 end
 
+-- Alone where enemy players are about: two of ours within 300 yd of each
+-- other meet where they are and go on as two (Thrall, 24 Dec). No fixed
+-- place and no waiting: one alone that has seen an enemy player in the last
+-- ten minutes, or is leaving a zone for them, posts where it stands (a
+-- board, one entry each); another alone and of like level, 45 to 300 yd
+-- off, walks to it, and band.step invites within 45 yd. Of two, the one
+-- whose name sorts later walks. The board is written and read once in
+-- thirty seconds, never each tick. True while walking.
+local ALONE, EVERY, MEET = "alonehere", 120, 300
+function M.meet(obs, walk)
+  local b = store()
+  if obs.tick % 8 ~= 0 and not b.meeting then return false end
+  local life = memory.life or {}
+  local wary = type(life.leave) == "table" or
+               (type(life.sight_at) == "number" and obs.tick >= life.sight_at and obs.tick - life.sight_at < WARY)
+  local alone = #obs.party == 0 and not obs.dead and not obs.ghost
+  if not (wary and alone and wb.post and wb.posters and wb.posted and type(obs.time) == "number") then
+    if b.posted then b.posted = nil wb.post(ALONE, {}) end        -- no longer alone or wary: taken down, once
+    b.meeting = nil
+    return false
+  end
+  if not b.met_at or obs.tick < b.met_at or obs.tick - b.met_at >= EVERY then
+    b.met_at, b.posted = obs.tick, true
+    wb.post(ALONE, { map = obs.map, x = obs.x, y = obs.y, z = obs.z, level = obs.level, time = obs.time })
+    local me, best, least = string.lower(wb.name or ""), nil, nil
+    for _, name in ipairs(wb.posters(ALONE) or {}) do
+      local e = name ~= me and wb.posted(ALONE, name)
+      if type(e) == "table" and e.map == obs.map and type(e.x) == "number" and type(e.time) == "number" and
+         obs.time - e.time < 60 and obs.time >= e.time and useful(obs, e.level or 0) and name < me then
+        local d = math.sqrt((e.x - obs.x) ^ 2 + (e.y - obs.y) ^ 2)
+        if d < MEET and d > NEAR and (not least or d < least) then best, least = { name = name, map = e.map, x = e.x, y = e.y, z = e.z or obs.z }, d end
+      end
+    end
+    if best and not (b.meeting and b.meeting.name == best.name) then
+      wb.log(string.format("alone with enemy players about: to %s, %.0f yd off, to go on as two", best.name, least))
+    end
+    b.meeting = best
+  end
+  if not b.meeting or obs.in_combat then return false end
+  return walk(obs, b.meeting, NEAR - 15) == "going"
+end
+
 return M
