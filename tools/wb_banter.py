@@ -413,9 +413,12 @@ class Party:
         if m and int(m[1]) in PLACES:                # untold, a line called the Caverns a swamp
             out.append('The place: %s.' % PLACES[int(m[1])])
         if e['kind'] == 'level':                     # "still catching up", said by one of the same level: the levels are told
-            lv = ['%s %s' % (n, self.led['chars'][n]['level']) for n in self.names if self.led['chars'].get(n, {}).get('level')]
-            if lv:
-                out.append('Levels now: %s.' % ', '.join(lv))
+            at = {}                                  # grouped: from a flat list one of two at 23 was called the lonely one there
+            for n in self.names:
+                if self.led['chars'].get(n, {}).get('level'):
+                    at.setdefault(int(self.led['chars'][n]['level']), []).append(n)
+            if at:
+                out.append('Levels now: %s.' % '; '.join('%s at %d' % (' and '.join(at[v]), v) for v in sorted(at, reverse=True)))
         return out
 
     def own(self, name, e):

@@ -213,7 +213,7 @@ local function nearest(obs, s, have, want, within, roam, fair)
             if d < far and (not s.origin or apart(s.origin, p) <= (roam or ROAM)) then
               local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
               local seen = s.visited[key]
-              if not (seen and obs.tick < seen) and (not fair or fair(p) == "ours") and safe(obs, p) and not sunk(p) then
+              if not (seen and obs.tick < seen) and (not fair or fair(p)) and safe(obs, p) and not sunk(p) then
                 best, far = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = name }, d
               end
             end
@@ -225,21 +225,20 @@ local function nearest(obs, s, have, want, within, roam, fair)
   return best
 end
 
--- Whether ground is the other side's: the inn nearest to it is theirs. For a far way only; about our own town the
--- creatures' levels do (safe). The nearest Silverleaf to a Horde alchemist in Arathi grows in Loch Modan. nil
--- without the harness's word of whose an inn is: then nobody goes far.
-local function whose_ground()
+-- Whether ground is by an inn of ours. For a far way only; about our own town the creatures' levels do (safe).
+-- The nearest Silverleaf to a Horde alchemist in Arathi grows in Loch Modan. wb.services leaves out who is hostile to
+-- us, so the other side's inns are not to be asked for: "the nearest inn is theirs" was never true, and Muggor set
+-- out for Loch Modan in both its half hours after noon (25 Dec). nil without the harness's word of whose an inn is.
+local BY_INN = 1000                                  -- yards
+local function home_ground()
   if not (wb.services and rawget(wb, "friendly")) then return nil end
-  local inns = wb.services(0x10000, 0, 16) or {}
+  local inns = {}
+  for _, c in ipairs(wb.services(0x10000, 0, 16) or {}) do
+    if c.x and c.y and c.faction and wb.friendly(c.faction) then inns[#inns + 1] = c end
+  end
   return function(p)
-    local near, least
-    for _, c in ipairs(inns) do
-      if c.x and c.y and c.faction then
-        local d = apart(c, p)
-        if not least or d < least then near, least = c, d end
-      end
-    end
-    return near and wb.friendly(near.faction) and "ours" or "theirs"
+    for _, c in ipairs(inns) do if apart(c, p) <= BY_INN then return true end end
+    return false
   end
 end
 
@@ -249,7 +248,7 @@ end
 -- Silverleaf and Peacebloom, which make the least potion (Arlen, 24 Dec).
 -- Before both: the one plant that holds up a potion whose other plants we have (work.scarce).
 -- Where none of it grows within ROAM, it is gone for as far as FAR while enough of the free time is left, and
--- the work goes on from there, never on the other side's ground: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
+-- the work goes on from there, only to ground by an inn of ours: two whose half hours began in Arathi, with 50 and 41 Briarthorn and no Silverleaf
 -- within 3,000 yd, brewed nothing in an hour (25 Dec).
 -- Whatever stands in sight on the way is picked all the same.
 local function next_place(obs, s, have, left)
@@ -259,9 +258,9 @@ local function next_place(obs, s, have, left)
   -- A far way that came to nothing (no way there, a death): the ground is where we stand, not where we meant to be.
   if left and s.origin and apart(obs, s.origin) > ROAM then s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z } end
   local place = next(scarce) and nearest(obs, s, have, held_up)
-  local whose = not place and next(scarce) and left and left >= FAR_TIME and whose_ground()
-  if whose then
-    place = nearest(obs, s, have, held_up, nil, FAR, whose)
+  local home = not place and next(scarce) and left and left >= FAR_TIME and home_ground()
+  if home then
+    place = nearest(obs, s, have, held_up, nil, FAR, home)
     if place then
       wb.log(string.format("artisan: far for %s, %.0f yd, %.0f min left", place.name, apart(obs, place), left / 60))
       s.origin = { map = place.map, x = place.x, y = place.y, z = place.z }
@@ -319,6 +318,7 @@ function M.step(obs, foes, left)
   -- 1. Whatever is on us: fought, nothing pulled.
   for _, f in ipairs(foes or {}) do
     if f.target == obs.guid then
+      if work.away(obs, s) then s.doing = "away" return true end
       if s.doing ~= "fight" then s.stat.fights = s.stat.fights + 1 end
       s.doing = "fight"
       combat.fight(obs, f)
@@ -427,6 +427,12 @@ function M.back(obs)
 end
 
 -- A sale by hand under way: before any other answer to a trade.
+-- Whether a drink or a meal would break off what is under way: a plant being picked, a brew.
+function M.busy(obs)
+  local s = memory.artisan
+  return s ~= nil and (s.pending ~= nil or s.brew ~= nil) or obs.casting_spell ~= nil or
+         obs.loot ~= nil and (obs.loot.stage == "opening" or obs.loot.stage == "taking")
+end
 function M.hand(obs) return supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return supply.heard(peer, text) end
 

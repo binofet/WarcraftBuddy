@@ -116,6 +116,48 @@ do
   expect(resets == 0, "on the way back into a run under way: no reset", resets .. " | " .. tostring(t2))
   went, t2 = fresh(function() on_input("instance wcd") end)
   expect(resets == 0, "a row that keeps its copy (the Disciple's walk): no reset", resets .. " | " .. tostring(t2))
+  -- A run begun without that reset does not count (dg3h, 2026-12-25 12:05:
+  -- "run 1" in the copy where Lady Anacondra had died an hour before): said
+  -- at its start, kept over a restart; after the reset, nothing of it.
+  local function inside_now(ticks, from)
+    for tick = from, from + ticks do
+      local o = at(tick, -120, 135)
+      o.map = 43
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
+                       x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = 43, role = n == "Ragmir" and "healer" or "dps", close = true }
+      end
+      decide(o)
+    end
+    return table.concat(said, " | ")
+  end
+  local function woke(kept_table, key)
+    local store = kept_table
+    wb.keep, wb.kept = function(t) store = t end, function() return store end
+    said, moves = {}, {}
+    memory = { shop = false }
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    if key then on_input("instance " .. key) end
+    return inside_now(45, 1), function() return store end
+  end
+  local keep_was, kept_was = wb.keep, wb.kept
+  local NOT = "does not count"
+  fresh()
+  local t3 = inside_now(45, 201)
+  expect(string.find(t3, "run 1 start wc", 1, true) and not string.find(t3, NOT, 1, true) and not memory.run.used, "reset at the door, then in: the run counts", t3)
+  local t4, store = woke({})
+  expect(string.find(t4, "run 1 start wc", 1, true) and string.find(t4, NOT, 1, true) and memory.run.used == true, "awake inside with nothing kept: the run does not count, said", t4)
+  local d = store().dungeon
+  expect(type(d) == "table" and d.used == true, "and that is kept for a restart", tostring(d and d.used))
+  woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 }, used = true } })
+  expect(memory.run.resumed and memory.run.used == true, "taken up after a restart: still not counting", tostring(memory.run.used))
+  woke({ dungeon = { instance = "wc", map = 43, stop = 3, n = 1, down = { 3671 } } })
+  expect(memory.run.resumed and memory.run.used == nil, "a run that counted, taken up: counts yet", tostring(memory.run.used))
+  local t5 = woke({}, "wcd")
+  expect(not string.find(t5, NOT, 1, true), "a row that keeps its copy: nothing said", t5)
+  wb.keep, wb.kept = keep_was, kept_was
   wb.reset_instances = nil
 end
 
@@ -716,10 +758,11 @@ do
   expect(t == nil and asks() == 1 and pressed == 0, "its hour not over: not pressed, a town asked for", "pressed " .. pressed .. " | " .. table.concat(said, " | "))
   -- A member that hears the leader's "hs" uses its own stone; from another, or of another shape in memory, nothing.
   wb.cooldown = function() return 0 end
-  local function member_hears(from, mem, gap, rose)
+  local function member_hears(from, mem, gap, rose, asking)
     said, moves = {}, {}
     memory = {}
     if rose ~= nil then memory.rose_alone = rose end
+    if gap and not asking then memory.sum_stray = { since = 0, over = true } end   -- a summons asked for and none to come
     if gap and mem then memory.stone = mem end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
@@ -730,6 +773,10 @@ do
       o.items = { { entry = 6948, guid = "4000000000000001", count = 1 } }
       o.party = { { name = "Ragdan", guid = "0000000000000156", in_view = (gap or 4) < 100, online = true, distance = gap or 4, x = -742, y = -2214, z = 16.1,
                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false } }
+      if LEADER_IN then
+        memory.heard = memory.heard or {}
+        memory.heard.ragdan = { time = o.time, map = LEADER_IN, role = "tank" }
+      end
       if tick == 4 and not gap then if mem then memory.stone = mem else on_message(string.lower(from), "hs") end end
       decide(o)
     end
@@ -755,6 +802,19 @@ do
     local line
     for _, l in ipairs(said) do if string.find(l, "risen alone with the sickness", 1, true) then line = l end end
     expect(okm and n == 1 and line, "risen alone with the sickness, the leader 900 yards off: its own stone, once, said", tostring(n) .. " | " .. table.concat(said, " | "))
+    -- The leader through the dungeon's door, we beside it: the frames measure
+    -- from one map to the other. Not far, no stone, no summons asked for (the
+    -- Horde 61s' healer, 2026-12-25 13:17:01).
+    LEADER_IN = 43
+    okm, n = pcall(member_hears, nil, nil, 1745)
+    expect(okm and n == 0 and not string.find(table.concat(said, " | "), "risen alone", 1, true), "the leader inside, we by the door: no stone", tostring(n) .. " | " .. table.concat(said, " | "))
+    okm, n = pcall(member_hears, nil, nil, 1745, nil, true)
+    expect(okm and not string.find(table.concat(said, " | "), "asking the party for a summons", 1, true), "nor a summons asked for", table.concat(said, " | "))
+    LEADER_IN = nil
+    okm, n = pcall(member_hears, nil, nil, 900, nil, true)
+    local asked
+    for _, l in ipairs(said) do if string.find(l, "asking the party for a summons", 1, true) then asked = (asked or 0) + 1 end end
+    expect(okm and n == 0 and asked == 1 and #moves == 0, "first a summons is asked for, standing, no stone meanwhile", tostring(n) .. " " .. tostring(asked) .. " moves " .. #moves)
     okm, n = pcall(member_hears, nil, nil, 30)
     expect(okm and n == 0, "the sickness and the leader 30 yards off: no stone", tostring(n))
     okm, n = pcall(member_hears, nil, nil, 900, "x")

@@ -109,10 +109,27 @@ expect(not has("made elsewhere dropped") and type(memory.shop) == "table" and me
 base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
 on_input("instance bfd")
 memory.resupply = true
-memory.shop = { x = 5096, y = -360, z = 357, map = 1, made_gap = 1445, after = nil }
+memory.shop = { x = 5096, y = -360, z = 357, map = 1, made_gap = 1445, after = nil, smith = { x = 5096, y = -360, map = 1 } }
 run("Ragdan", "bfd", { map = 1, x = 4249, y = 748, z = -24 }, 40, true)
 expect(has("PLACE US ragdan the smith at 5096 -360 map 1 (shopping): no way on foot to the smith"),
        "a smith across the cliff: the ask names the smith", table.concat(said, " | "))
+-- 11c. A stop after the smith nobody can walk to (dg4a 2026-12-25 13:49:48,
+--      Stormwind's mage trainer behind a portal): left out, no ask; on to the
+--      next stop, or the round is done, a supply trip with it.
+local function short_of(x, y, z) return { points = { { x + 24, y, z + 31 } }, length = 500, partial = true } end
+base("Ragdan", function(x, y, z) if x == -900 then return short_of(x, y, z) end return { points = { { x, y, z } }, length = 50, partial = false } end)
+on_input("instance sfk")
+memory.shop = { x = -900, y = 1500, z = 30, map = 0, made_gap = 900, after = { x = -600, y = 1500, z = 60, map = 0, made_gap = 900 } }
+run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 20, true)
+expect(has("no way on foot to a shop stop at -900") and has("on to the next") and not has("PLACE US") and type(memory.shop) == "table" and memory.shop.x == -600 and moved > 0,
+       "a trainer nobody can walk to: left out, on to the next stop", moved .. " | " .. table.concat(said, " | "))
+base("Ragdan", function(x, y, z) if x == -900 then return short_of(x, y, z) end return { points = { { x, y, z } }, length = 50, partial = false } end)
+on_input("instance sfk")
+memory.resupply = true
+memory.shop = { x = -900, y = 1500, z = 30, map = 0, made_gap = 900 }
+run("Ragdan", "sfk", { map = 0, x = -400, y = 1500, z = 60 }, 20, true)
+expect(has("the round is done") and has("resupplied: back in") and not has("PLACE US") and memory.shop == false and memory.resupply == nil,
+       "the last stop such a one: the round is done", tostring(memory.shop) .. " | " .. table.concat(said, " | "))
 -- 12. An old-shape list (no map, no made_gap): kept as before.
 base("Ragdan", function(x, y, z) return { points = { { x, y, z } }, length = 50, partial = false } end)
 on_input("instance sfk")

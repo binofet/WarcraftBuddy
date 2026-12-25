@@ -414,6 +414,10 @@ function decide(obs)
     end
   end
   if not leader then
+    -- Its own free time has to eat and drink too: artisan.step does not rest us, and Arlen went from node to node
+    -- until 13 of 2,770 mana were left, with 34 waters in the bags (25 Dec).
+    if artisan and memory.artisan and memory.artisan.on and #foes == 0 and not (artisan.busy and artisan.busy(obs)) and
+       (camp.consume(obs) or combat.upkeep(obs)) then return end
     if artisan and artisan.step(obs, foes) then return end
     -- Not in his party: stand where we are; only defend ourselves.
     if memory.with then memory.with = nil say(obs, "not in the leader's party: standing by") end

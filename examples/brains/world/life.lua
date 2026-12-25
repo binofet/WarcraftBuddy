@@ -1479,14 +1479,22 @@ local function leave_zone(obs, side)
     -- every town where none did, and is not ruled out: with the residents
     -- posting too, every town on the map was ruled out and Dunhil stayed to
     -- die three times round Southshore (24 Dec).
-    local best, rank, suits
+    -- So does one we left ourselves for players in the last four hours, seen
+    -- or not: Tartok had moved from Tarren Mill to Hammerfall, was killed
+    -- there three times, and was sent back to Tarren Mill (Tirion, 25 Dec).
+    -- Nor does it count as suiting us: a ride to another map comes first.
+    s.left_towns = type(s.left_towns) == "table" and s.left_towns or {}
+    if L.from then s.left_towns[L.from] = obs.tick end
+    local best, rank, suits, again
     for _, hub in ipairs(towns) do
+      local before = s.left_towns[hub.name]
+      before = type(before) == "number" and obs.tick >= before and obs.tick - before < 57600
       local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
       if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not (L.skip and L.skip[hub.name]) and
          not too_far(obs, hub, d) then
         local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
-        local r = (sighted(obs, hub) and 1000000 or 0) + fits * 100000 + d
-        if not best or r < rank then best, rank, suits = hub, r, fits < 2 end
+        local r = (sighted(obs, hub) and 1000000 or 0) + (before and 1000000 or 0) + fits * 100000 + d
+        if not best or r < rank then best, rank, suits, again = hub, r, fits < 2 and not before, before end
       end
     end
     -- No town left here that suits our level (every one closed, or no way
@@ -1497,7 +1505,7 @@ local function leave_zone(obs, side)
     -- for every level: nobody has to live where it is held (the owner).
     if best and not suits then
       local ride = include("ride")
-      local here = math.abs((best.from + best.to) / 2 - obs.level)
+      local here = again and 1e9 or math.abs((best.from + best.to) / 2 - obs.level)
       local there, route, least
       for _, hub in ipairs(ride.allowed() and not s.ride and towns or {}) do
         local r = hub.map ~= obs.map and ride.route(obs, hub)

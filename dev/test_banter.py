@@ -38,7 +38,7 @@ def party(answers=None, **cfg):
             raise ValueError(args[0])
         p.sent.append((name,) + args)
         if args[0] == 'status':
-            return 'level=20\nrace=Human\nclass=%s\nmap=43\n' % CLASS[name]
+            return 'level=%s\nrace=Human\nclass=%s\nmap=43\n' % (getattr(p, 'levels', {}).get(name, '20'), CLASS[name])
         if args[0] == 'obs':
             return 'health=%d/100 power=%d/1000 (type %d)\nin_combat=%d rooted=0 dead=0\n' % (getattr(p, 'health', 30), p.mana, 0 if name != 'Tanka' else 1, 1 if name in p.combat else 0)
         if args[0] == 'spells':
@@ -378,9 +378,10 @@ expect(B.invented('Quick work and nobody died', F, [], False, NAMES) is None, 'n
 expect(B.invented('I barely even pressed a heal button', F, [], False, NAMES), 'a press is a deed too')
 p = party(); p.tick(1000)
 p.led['chars'].update({'Tanka': {'level': '22'}, 'Hunta': {'level': '23'}})
+p.levels = {'Tanka': '23', 'Hunta': '23'}            # as the client answers once the level is gained
 write(p, 'Tanka: level 22 -> 23')
 p.tick(1010)
-expect(p.asked and 'Levels now:' in p.asked[0][3][1]['content'] and 'Hunta 23' in p.asked[0][3][1]['content'], 'a level is told with everyone\'s level', p.asked and p.asked[0][3][1]['content'])
+expect(p.asked and 'Levels now:' in p.asked[0][3][1]['content'] and 'Tanka and Hunta at 23' in p.asked[0][3][1]['content'], 'a level is told with everyone\'s level, those who share one together', p.asked and p.asked[0][3][1]['content'])
 expect(B.invented('Ten seconds and I never even had to cast a heal', F, [], False, NAMES) and B.invented('Water is conjured, let us go again', F, [], False, NAMES), 'what a speaker cast, conjured or healed is not in the facts: not said')
 expect(B.invented('Sit still and I will patch you up', F, [], False, NAMES) is None and B.invented('Share the heals with the rest of us', F, [], False, NAMES) is None, 'a promise or a tease is free')
 expect(B.invented('Roga sapped it clean', 'The sap held on the Deviate Viper. ' + F, [], False, NAMES) is None, 'a deed the facts hold may be said')

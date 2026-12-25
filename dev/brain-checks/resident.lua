@@ -767,11 +767,12 @@ do
   wb.keep = function(t) box = t return true end
   local got
   inc.life.decide = function(_, side) got = side end
+  -- As the client answers: who is hostile to us (Innkeeper Shay) is not in the list.
   wb.services = function() return {
     { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 10 },
     { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 2000 },
-    { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 },
-    { entry = 2388, faction = 68, x = -6, y = -942, z = 57, distance = 900 } } end
+    { entry = 14731, faction = 12, x = -622, y = -4583, z = 12, distance = 2100 },   -- (cut off: never offered)
+    { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 } } end
   local asked = 0
   wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay", [6740] = "Innkeeper Allison" })[e] } end
   local function run(tick)
@@ -786,14 +787,13 @@ do
   end
   local side = run(9400)
   expect(side and side.towns == nil and #side.hubs == 1, "no wb.friendly: no towns, the one hub as before", side and tostring(side.towns))
-  expect(side and side.theirs == nil, "no wb.friendly: no word of the other side's inns either", side and tostring(side.theirs))
   rawset(wb, "friendly", function(f) return f == 12 end)
   rawset(wb, "ground_levels", function(map, x, y) asked = asked + 1 if y < -2000 then return 33, 38 end end)
   side = run(12000)
   expect(side and side.towns == nil and asked == 0, "no leave on: no list built, the ground not asked", asked)
   local foes = {}
   for _, t in ipairs(side and side.theirs or {}) do foes[#foes + 1] = string.format("%s %d %d", t.name, t.x, t.y) end
-  expect(table.concat(foes, ", ") == "Innkeeper Shay -6 -942", "the other side's inns within 3,500 yd are given, leave or no leave (side.theirs)", table.concat(foes, ", "))
+  expect(table.concat(foes, ", ") == "Innkeeper Shay -6 -942", "the other side's inn beside ours is given though the client lists no hostile innkeeper (side.theirs)", table.concat(foes, ", "))
   memory.life = type(memory.life) == "table" and memory.life or {}
   local real_leave = memory.life.leave
   -- On leave: the ground by the enemy's town beside ours is closed too, once an hour of it,
@@ -821,16 +821,11 @@ do
     expect(#closed == 1, "the hour renewed: closed again", #closed)
     got1 = away({ name = "Near", map = 0, x = 300, y = -1700, z = 0 })
     expect(got1 == "-6 -942 658 13950", "sent to a town 758 yd from it: closed short of that town", got1)
-    -- Too far off for the other side's inns to be listed: asked again once nearer.
-    local listed = wb.services
-    wb.services = function() return {} end
+    -- However far off we stand when the hour begins.
     closed = {}
     memory.life.leave = { till = 60000, map = 0, from = "Innkeeper Anderson", level = 41, to = far, there = true }
     decide(at(50000, -1250, -6500))
-    local none = #closed
-    wb.services = listed
-    decide(at(52500, -1250, -2500))
-    expect(none == 0 and #closed == 1, "further off than the inns are listed: closed once we are nearer", none .. " " .. #closed)
+    expect(#closed == 1, "5,000 yd off when the hour begins: closed all the same", #closed)
     got1 = away(far, { no_way = true }) .. away(false)
     expect(got1 == "", "a town we cannot reach, or nowhere to go: nothing closed", got1)
     Q.contest = real_contest

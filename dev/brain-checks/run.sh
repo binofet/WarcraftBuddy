@@ -95,6 +95,7 @@ check "the instance table: every entry whole, RFK and the Stockade added" "$here
 check "escort: the leader's invitation only, his fights, keeping up, standing by" "$here/escort.lua"
 check "warsong: an escort behind a carrier on the move runs for where it will be" "$here/warsong.lua"
 check "warsong: a thief behind a wall is walked to; in its base, in company" "$here/warsong_thief.lua"
+check "warsong: a character waiting in the queue keeps its place" "$here/warsong_queue.lua"
 check "stepping away: finish the step, then face it" "$here/step.lua"
 check "out of mana: the wand; no Life Tap under blows" "$here/wand.lua"
 check "shaman alone: heal first, swing, keep mana for heals" "$here/shaman.lua"
@@ -176,6 +177,7 @@ check "training: escapes and heals from a thin purse, a floor kept, a trip when 
 check "spare quest items: sold cheapest first when the bags are full, until six slots are free" "$here/spare_quest.lua"
 check "arathi: pet hold, bench, and the module in another policy" "$here/arathi.lua"
 check "eots: the way down, towers by standing, the flag home" "$here/eots.lua"
+check "arathi and eots: a character waiting in the queue keeps its place" "$here/queue_place.lua"
 check "beside: quest givers ringed, not stacked" "$here/beside.lua"
 check "explore: no look among creatures far above us" "$here/explore.lua"
 check "explore: the ring held to 1020 yd and one empty look a tick" "$here/explore_bound.lua"
@@ -255,5 +257,6 @@ check "quests: a giver no way leads to is left for longer each time" "$here/offe
 check "band: no walk to a partner in ground closed to us" "$here/meet_closed.lua"
 check "trades: the skinning knife seen past the 64 things obs.items holds" "$here/trades_items.lua"
 check "class.burn: every damage cooldown the book has, trinkets, an elixir, mana; nothing outside a burn" "$here/burn.lua"
+check "one of our own group turned against us is held, never harmed" "$here/turned.lua"
 report
 exit $bad

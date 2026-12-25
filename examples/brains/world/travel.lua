@@ -866,40 +866,81 @@ end
 -- groups and nobody flew, for few goals lie that near a flight master (25
 -- Dec). A far node the wrong side of the goal fails the same test. Weighed
 -- and found wanting is said once a goal.
+--
+-- Two kinds of node are weighed that no board has shown us yet. Every race
+-- begins with its own city's node, so a dwarf can fly to Ironforge from the
+-- first master it asks. And a master of our side we never spoke to teaches
+-- his node when he is asked: he is walked to when no node we know will do,
+-- within FLY_LEARN. Fifty dwarves and gnomes stood in Elwynn and Westfall
+-- with a quest finished for Ironforge, and never went to Stormwind's master
+-- (25 Dec).
+local FLY_LEARN = 2500
+local BORN_WITH = { [1] = { 2 }, [3] = { 6 }, [7] = { 6 }, [4] = { 26, 27 }, [11] = { 94 },
+                    [2] = { 23 }, [8] = { 23 }, [6] = { 22 }, [5] = { 11 }, [10] = { 82 } }
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local charted = {}            -- map -> the client's own list of its nodes
+local function chart(obs)
+  local list = charted[obs.map]
+  if not list then
+    list = wb.taxi_nodes and wb.taxi_nodes(obs.map) or nil
+    if type(list) ~= "table" then return {} end
+    charted[obs.map] = list
+  end
+  return list
+end
+
 local function plan(obs, a, place)
   local p = a.plan
   if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
   p = { x = place.x, y = place.y, at = obs.tick }
   local to, to_d, from, from_d
-  for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map then
-      local d = flat(n.x, n.y, place.x, place.y)
-      if not to or d < to_d then to, to_d = id, d end
-    end
+  local at = {}                -- id -> node: what we know, and what we were born with
+  for id, n in pairs(a.known) do if type(n) == "table" and n.map == obs.map then at[id] = n end end
+  for _, id in ipairs(BORN_WITH[obs.race] or {}) do
+    if not at[id] then for _, n in ipairs(chart(obs)) do if n.id == id then at[id] = n end end end
   end
-  for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map and id ~= to then
+  for id, n in pairs(at) do
+    local d = flat(n.x, n.y, place.x, place.y)
+    if not to or d < to_d then to, to_d = id, d end
+  end
+  a.plan = p
+  if not to then return p end
+  local nodes = 0
+  for _ in pairs(a.known) do nodes = nodes + 1 end
+  local function shut(id) return type(a.no_way) == "table" and a.no_way[tostring(id) .. ">" .. tostring(to)] == nodes end
+  for id, n in pairs(at) do
+    if id ~= to then
       local d = flat(n.x, n.y, obs.x, obs.y)
       if not from or d < from_d then from, from_d = id, d end
     end
   end
-  a.plan = p
-  if not (to and from) then return p end
-  local nodes = 0
-  for _ in pairs(a.known) do nodes = nodes + 1 end
-  if type(a.no_way) == "table" and a.no_way[tostring(from) .. ">" .. tostring(to)] == nodes then return p end
   local left = flat(obs.x, obs.y, place.x, place.y)
+  local t = at[to]
+  local function gains(n, d)
+    return (d + to_d) * FLY_SAVES < left or
+           (left - d - to_d) / FLY_WALK - flat(n.x, n.y, t.x, t.y) / FLY_AIR - FLY_WAIT > FLY_GAIN
+  end
+  if not from or shut(from) or not gains(at[from], from_d) then
+    local new, new_d
+    for _, n in ipairs(chart(obs)) do
+      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] then
+        local d = flat(n.x, n.y, obs.x, obs.y)
+        if d <= FLY_LEARN and (not new or d < new_d) and gains(n, d) then new, new_d = n, d end
+      end
+    end
+    if new then at[new.id], from, from_d = new, new.id, new_d end
+  end
+  if not from or shut(from) then return p end
   local why
-  local f, t = a.known[from], a.known[to]
-  local gain = (left - from_d - to_d) / FLY_WALK - flat(f.x, f.y, t.x, t.y) / FLY_AIR - FLY_WAIT
-  if (from_d + to_d) * FLY_SAVES < left or gain > FLY_GAIN then
+  local f = at[from]
+  if gains(f, from_d) then
     -- And worth its fare, where a board has told us it: Zulmir flew the
     -- Bulwark to Tarren Mill three times in half an hour at 730 copper to
     -- walk 700 yd less each time (the residents, 25 Dec).
     local fare = type(a.fares) == "table" and a.fares[tostring(from) .. ">" .. tostring(to)]
     p.saved = left - from_d - to_d
     if type(fare) ~= "number" or (fare <= p.saved * FLY_COPPER and fare * FLY_PURSE <= (obs.money or 0)) then
-      p.from, p.to = from, to
+      p.from, p.to, p.node = from, to, { map = f.map, x = f.x, y = f.y, z = f.z, name = f.name }
       return p
     end
     -- A fare we know to be over a third of the purse is weighed here too,
@@ -922,8 +963,19 @@ local function plan(obs, a, place)
   if #said >= 16 then table.remove(said, 1) end
   said[#said + 1] = { map = obs.map, x = place.x, y = place.y }
   a.weighed = said
-  wb.log(string.format("flight: not worth it, %s (%s to %s)", why, tostring(a.known[from].name), tostring(a.known[to].name)))
+  wb.log(string.format("flight: not worth it, %s (%s to %s)", why, tostring(f.name), tostring(t.name)))
   return p
+end
+
+-- Would travel.to fly there: a flight is worth it from where we stand, and
+-- we are not grounded. The way on foot then says nothing of the journey.
+function M.flies(obs, place)
+  if not (wb.taxi_board and wb.taxi_ask) or obs.dead or obs.ghost or (place.map and place.map ~= obs.map) then return false end
+  if M.distance(obs, place) <= FLY_OVER then return false end
+  local a = air(state())
+  if rests(obs, a.grounded) then return false end
+  local p = plan(obs, a, place)
+  return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil)
 end
 
 -- Can a place be flown to: do we know a node on our map within 300 yd of
@@ -959,7 +1011,8 @@ local function flight(obs, place)
   if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
   if place.map and place.map ~= obs.map then return nil end
   local s = state()
-  if not s.air and not master(obs) then return nil end     -- nothing learned, nobody to ask
+  -- Nothing learned, nobody to ask, and no way so long that we would seek one.
+  if not s.air and not master(obs) and (M.distance(obs, place) <= FLY_OVER or #chart(obs) == 0) then return nil end
   local a = air(s)
 
   if a.ask then
@@ -1061,7 +1114,7 @@ local function flight(obs, place)
   local m = master(obs)
   if not rests(obs, a.grounded) and M.distance(obs, place) > FLY_OVER then
     local p = plan(obs, a, place)
-    local from = p.from and p.to and a.known[p.from]
+    local from = p.from and p.to and (type(p.node) == "table" and p.node or a.known[p.from])
     if from then
       m = master(obs, true)
       local his = m and flat(m.x, m.y, from.x, from.y) < 80 and m or nil
@@ -1118,16 +1171,25 @@ end
 -- The keep of Stormwind: a seam on the stairs at -8469 416. Milton Sheaf
 -- (quest 343) stands behind it, and from the city the planner led 2,280 yd to
 -- the spot 62 yd under him, again and again (52 newcomers held it, 25 Dec).
+-- A portal is such a gap too: `enter` and `leave` are walked into, and the
+-- server sets us down at `into` and at `out`. The mage tower of Stormwind:
+-- Jennea Cannon (quests 1860 and 1919) stands in the sanctum below it, and
+-- every way by the map ended 30 yd over her.
 local GAPS = {
   { name = "the stairs of Stormwind Keep", map = 0,
     out = { x = -8472, y = 416, z = 112.2 }, into = { x = -8465, y = 419.2, z = 113.8 },
     walked = "Elnzin, 25 Dec 2026, in 12:51:12 and out 12:52:16" },
+  { name = "the portal of Stormwind's mage tower", map = 0,
+    enter = { x = -9017.1, y = 877, z = 148.6 }, into = { x = -9018.6, y = 887.7, z = 29.6 },
+    leave = { x = -9020.4, y = 889.1, z = 29.6 }, out = { x = -9015.8, y = 874.9, z = 148.6 },
+    walked = "Elnzin, 25 Dec 2026, in 12:59:38 and out 13:00:00" },
 }
 M.gaps = GAPS   -- for dev/brain-checks/gaps.lua
 local GAP_REACH = 150         -- yards: what lies behind a gap lies within this of it
 local SIDE_FOR = 240          -- ticks: which side a place is on is believed this long
 local SIDE_WAIT = 40          -- ticks: the planner's answer is waited for so long
 local STEP_FOR = 40           -- ticks: a crossing not done by then has failed
+local PORTAL_FOR = 20         -- ticks: stood in a portal so long and still here: it does not carry us
 
 -- Behind the gap: a whole way from its inner end. true, false, or nil while
 -- the planner works. `from_us`: asked for where we stand, else for `p`.
@@ -1168,6 +1230,32 @@ function M.gap_to(obs, place)
   return false
 end
 
+local function rest_gap(obs, s, gap, why)
+  s.crossing, s.side_us, s.portal = nil, nil, nil
+  s.gap_rest = type(s.gap_rest) == "table" and s.gap_rest or {}
+  s.gap_rest[gap.name] = obs.tick + 2400
+  wb.log(why)
+end
+
+-- Through a portal: the server moves us in the middle of the walk to it, so
+-- where we are set down is what says that we are through.
+local function through_portal(obs, s, gap, inward)
+  local to = inward and gap.into or gap.out
+  if flat(obs.x, obs.y, to.x, to.y) < 8 and math.abs(obs.z - to.z) < 8 then
+    s.side_us = { gap = gap.name, x = obs.x, y = obs.y, at = obs.tick, inside = inward }
+    s.x, s.portal = nil, nil
+    wb.log("through " .. gap.name)
+    return nil
+  end
+  local from = inward and gap.enter or gap.leave
+  local how = walk(obs, { map = gap.map, x = from.x, y = from.y, z = from.z }, 1.5)
+  if how ~= "there" then s.portal = nil return how end
+  if type(s.portal) ~= "number" or obs.tick < s.portal then s.portal = obs.tick end
+  if obs.tick - s.portal < PORTAL_FOR then return "going" end
+  rest_gap(obs, s, gap, gap.name .. " does not carry us: rested ten minutes")
+  return nil
+end
+
 -- Over a gap that lies between us and the place: to its near end by the map,
 -- straight across, and the way is planned anew from there. nil: no such gap.
 local function across(obs, place, within)
@@ -1194,6 +1282,7 @@ local function across(obs, place, within)
   local gap, inward = M.gap_to(obs, place)
   if gap == nil then return "going" end
   if not gap then return nil end
+  if gap.enter then return through_portal(obs, s, gap, inward) end
   local from, to = inward and gap.out or gap.into, inward and gap.into or gap.out
   if flat(obs.x, obs.y, from.x, from.y) > 1.5 or math.abs(obs.z - from.z) > 4 then
     local how = walk(obs, { map = gap.map, x = from.x, y = from.y, z = from.z }, 1.5)

@@ -236,9 +236,22 @@ for t = 2000, 2400 do decide(obs(t, {}, away)) end
 expect(steps == 0, "offline under two minutes: still his", steps)
 for t = 2401, 2500 do decide(obs(t, {}, away)) end
 expect(steps > 0, "offline two minutes: free time", steps)
+-- In it we drink too, before the next plant, and not in the middle of picking one.
+do
+  local camp = include("camp")
+  local was, drinks = camp.consume, 0
+  camp.consume = function() drinks = drinks + 1 return true end
+  memory.artisan, steps = { on = true }, 0
+  decide(obs(2501, {}, away))
+  expect(drinks == 1 and steps == 0, "thirsty in its free time: drinks first", drinks .. " " .. steps)
+  inc.artisan.busy = function() return true end
+  decide(obs(2502, {}, away))
+  expect(drinks == 1 and steps == 1, "a plant in hand: that first", drinks .. " " .. steps)
+  camp.consume, memory.artisan, inc.artisan.busy = was, nil, nil
+end
 steps = 0
 away[1].online = true
-for t = 2501, 2510 do decide(obs(t, {}, away)) end
+for t = 2503, 2510 do decide(obs(t, {}, away)) end
 expect(steps == 0, "back online: his again", steps)
 
 -- Group loot: an enchanter votes disenchant when the group allows it (mask 15)
