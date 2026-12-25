@@ -9,7 +9,8 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 local none, auras, pressed, used, spells = function() end, {}, nil, nil, {}
 wb = setmetatable({ auras = function(g) return auras[g] or {} end, use_object = function(g) used = g return true end, spawns = function() return {} end },
   { __index = function() return none end })
-inc["dungeon/camp"] = { known = function(n) return spells[n] end, press = function(_, n, g) pressed = n .. " " .. g return true end }
+inc["dungeon/camp"] = { known = function(n) return spells[n] end, press = function(_, n, g) pressed = n .. " " .. (g or "") return true end,
+                         aura = function(g, n) for _, a in ipairs(auras[g] or {}) do if a.name == n then return a end end end }
 local mates = {}
 inc["raid/allies"] = { list = function() return mates end, find = function(_, g) for _, m in ipairs(mates) do if m.guid == g then return m end end end }
 local ruins = include("raid/ruins")
@@ -97,6 +98,85 @@ ruins.run(look(5, 20, { class = 8, objects = { crystal("a", 90, 70) } }), {}, hi
 expect(not went, "a mage in reach does not walk with him", went and went.x)
 ruins.run(look(6, 60, { class = 8, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = 57 }), stop, m)
 expect(went and went.x > 3 and went.x < 40, "a mage out of reach goes on along his way", went and went.x)
+-- The runner: as he comes, so as to be away before he is there; and hurt with him there, at once.
+do
+  local keep = auras.boss
+  local function at(tick, x, left, health)
+    used = nil
+    auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = left } }
+    ruins.run(look(tick, 39, { health = health or 1000, max_health = 1000, objects = { crystal("a", 40, 1) } }), {}, him(x, { target = "other", distance = 39 - x }), stop, how("damage"))
+    return used
+  end
+  memory = {}
+  at(400, 0, 9)
+  expect(not at(404, -1, 7), "not while he stands forty yards off")
+  memory = {}
+  at(410, -5, 9)
+  expect(at(420, 10, 7) == "a", "used thirty yards ahead of him as he comes fast")
+  memory = {}
+  at(430, -5, 20)
+  expect(not at(440, 10, 18), "but not with much of the weakness left")
+  memory = {}
+  expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
+  expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
+  memory, pressed, spells["Aspect of the Cheetah"] = {}, nil, 5118
+  ruins.run(look(460, 0, { objects = { crystal("a", 60, 60) } }), {}, him(-30, { target = "other" }), stop, how("damage"))
+  expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
+  spells["Aspect of the Cheetah"], auras.boss, pressed = nil, keep, nil
+end
+-- His other tanks strike him until the walk is due; then from just ahead of him.
+do
+  local keep = auras.boss
+  local function at(tick, left, well, x, used)
+    went, struck = nil, nil
+    auras.boss = { { spell = 25183, name = "Shadow Weakness", remaining = left } }
+    local w = how("tank", true) w.me = "vendan"
+    w.holder = function() return well end
+    memory = { used_seen = used }
+    return ruins.run(look(tick, x, { class = 1, objects = { crystal("a", 103, 103 - x) } }), {}, him(3, { target = "other", distance = math.abs(3 - x) }), stop, w)
+  end
+  expect(not at(500, 44, 0.9, 1) and not went, "before the walk is due a tank strikes him", went and went.x)
+  expect(at(501, 30, 0.9, 1) and went and went.x == 7, "then it goes just ahead of him", went and went.x)
+  expect(not at(502, 30, 0.9, 7) and not went, "and strikes from there")
+  expect(not at(503, 30, 0.2, 1) and not went, "from anywhere when the holder is nearly dead")
+  expect(not at(504, 30, nil, 1) and not went, "or when no tank has him")
+  expect(not at(505, 30, 0.9, 1, 500) and not went, "nor while the crystal just used has yet to work")
+  auras.boss = keep
+end
+-- A Guardian on a way between two crystals is found; one far off every way, dead or of another kind is not.
+do
+  local function g(id, x, y, more) local u = { guid = id, entry = 15355, x = x, y = y, z = 85, health = 60000 } for k, v in pairs(more or {}) do u[k] = v end return u end
+  local me = { x = -9388, y = 1940 }
+  local function find(...) local u = ruins.on_route(me, { ... }, function(v) return v.entry == 15355 end) return u and u.guid end
+  expect(find(g("on", -9330, 1900)) == "on", "a Guardian on the way is found")
+  expect(find(g("far", -8900, 1500)) == nil, "one far off every way is not")
+  expect(find(g("dead", -9330, 1900, { dead = true }), g("other", -9330, 1900, { entry = 1 })) == nil, "nor one dead, nor one of another kind")
+  expect(find(g("two", -9250, 1830), g("one", -9350, 1910)) == "one", "the nearest first")
+end
+-- In long strides: once gone, on until he is near, so that a whole heal fits before the next walk.
+do
+  memory = {}
+  local w = how("healer") w.me = "malmir"
+  local function at(tick, off, more)
+    pressed, went = nil, nil
+    local o = { class = 5, objects = { crystal("a", 90, 30) } }
+    for k, v in pairs(more or {}) do o[k] = v end
+    ruins.run(look(tick, off + 3, o), {}, him(3, { target = "other", distance = off }), stop, w)
+    return went
+  end
+  expect(not at(300, 30), "a healer at thirty has not set off")
+  expect(at(301, 36), "at thirty-six it sets off")
+  expect(at(302, 30), "and goes on at thirty")
+  expect(not at(303, 17), "until he is near")
+  expect(not at(304, 30), "then it stands and heals")
+  expect(not at(305, 35, { presses = { { spell = 25314, stage = "sent", age = 0.2 } } }), "a heal just asked for is not walked out of")
+  spells["Renew"] = 25315
+  at(306, 36, { moving = true })
+  expect(pressed == "Renew other", "on the way it gives what needs no standing", pressed)
+  at(307, 36, { moving = true })
+  expect(went and not pressed, "once, and walks on", pressed)
+  spells["Renew"] = nil
+end
 -- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.
 do
   memory = {}
@@ -109,6 +189,7 @@ do
   end
   at(100, 20)
   expect(pressed and string.find(pressed, "Arcane Missiles"), "a mage answers arcane with his missiles", pressed)
+  expect(type(memory.channel) ~= "table", "the classes' own name for a channel is left alone", type(memory.channel))
   expect(at(108, 33) and not went and not pressed, "in the channel he neither walks nor presses", went and "walks" or pressed)
   at(109, 45)
   expect(went, "out of all reach he goes")
