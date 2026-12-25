@@ -1387,6 +1387,19 @@ local function recover(obs)
     -- not known (we were restarted a ghost), the nearest as before.
     local rose = died.rose
     local by = type(rose) == "table" and type(rose.x) == "number" and type(rose.y) == "number" and rose.map == obs.map and rose or nil
+    -- Placed since as a ghost, over 3,000 yards from where we rose: that
+    -- graveyard is no longer ours to go to; the nearest to where we stand.
+    -- (The Alliance 33s' mage, 2026-12-25: risen a ghost in the Burning
+    -- Steppes 12:28:11, placed at the Monastery 12:28:19 and again 12:39:55,
+    -- and each time off for the healer where it first rose, 11,000 yards
+    -- south: 5,252 yards from its four at 12:39:30.)
+    if by and (by.x - obs.x) ^ 2 + (by.y - obs.y) ^ 2 > 3000 * 3000 then
+      if not died.rose_far then
+        died.rose_far = true
+        say(obs, string.format("a ghost %.0f yards from where we rose: we were moved, the spirit healer nearest us now", field.gap(obs, by)))
+      end
+      by = nil
+    end
     local spot, best
     for _, p in ipairs(wb.spawns and wb.spawns(6491, by and 8 or 1) or {}) do
       if type(p) == "table" and type(p.x) == "number" and type(p.y) == "number" then
