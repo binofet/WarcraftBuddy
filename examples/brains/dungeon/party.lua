@@ -870,6 +870,47 @@ local function hearth_out(obs)
   return true
 end
 
+-- Home by the hearthstone, to shop there: called by the leader when no way
+-- on foot leads to a smith (shopping, below), and by each member that hears
+-- the leader's "hs". Out of a fight, standing: the stone is used, fifteen
+-- seconds for its cast, three tries. Over when we stand somewhere else
+-- (another map, or 300 yards off), when there is no stone or its hour is
+-- not over, or after the tries: `memory.stone.failed` then says so to the
+-- leader's round. True while it holds this tick.
+local function stone_home(obs)
+  local m = memory.stone
+  if type(m) == "table" and m.heard == true and m.x == nil then m.heard, m.map, m.x, m.y = nil, obs.map, obs.x, obs.y end
+  if type(m) ~= "table" or type(m.since) ~= "number" or type(m.x) ~= "number" or type(m.y) ~= "number" or type(m.n) ~= "number" or
+     obs.tick < m.since or obs.tick - m.since > 360 then
+    if m ~= nil and not (type(m) == "table" and m.failed) then memory.stone = nil end
+    return false
+  end
+  if m.failed then return false end
+  if m.map ~= obs.map or (m.x - obs.x) ^ 2 + (m.y - obs.y) ^ 2 > 90000 then
+    say(obs, "home by the hearthstone: the shopping from here")
+    memory.stone = nil
+    return false
+  end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  if type(m.at) == "number" and obs.tick >= m.at and obs.tick - m.at < 60 then memory.waited = obs.tick return true end
+  local stone
+  for _, item in ipairs(obs.items or {}) do
+    if item.entry == 6948 and item.guid then stone = item break end
+  end
+  local ok, cd = pcall(wb.cooldown, 8690)
+  if not stone or m.n >= 3 or (ok and type(cd) == "number" and cd > 0) then
+    say(obs, string.format("not home by the hearthstone: %s", not stone and "no stone" or m.n >= 3 and "three tries" or
+                                                               string.format("its hour is not over (%.0f s)", cd)))
+    m.failed = true
+    return false
+  end
+  if obs.moving then wb.stop() return true end
+  wb.use_item(stone.guid)
+  m.at, m.n = obs.tick, m.n + 1
+  memory.waited = obs.tick
+  return true
+end
+
 -- The inn this instance wants us bound at before a run (instances.lua,
 -- hearth_out.inn, one a side), so that leaving by the stone lands the five
 -- together. Nil where the row names none.
@@ -5247,35 +5288,69 @@ local function shopping(obs)
     if not skip then place = p break end
     skipped = skipped + 1
   end
-  if not place or field.gap(obs, place) > 2500 then
-    say(obs, string.format("no smith within 2500 yards%s: on without the shopping",
-                           skipped > 0 and string.format(" (%d set aside)", skipped) or ""))
-    memory.shop = false
-    memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
+  -- Potions or training alone start a round only in a town.
+  if not need and (not place or field.gap(obs, place) > 300) then
+    if not place then
+      say(obs, string.format("no smith known%s: on without the shopping", skipped > 0 and string.format(" (%d set aside)", skipped) or ""))
+      memory.shop = false
+      memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
+    end
     return nil
   end
-  if not need and field.gap(obs, place) > 300 then return nil end
-  -- Over 600 yards to the nearest smith is not a shop round (Thrall,
-  -- 2026-12-25 01:02: the Alliance five's 1,640 yards to Ratchet on foot
-  -- past boars): said, and stood for ten minutes to be placed in a town.
-  -- Then on as we are, said once.
-  if field.gap(obs, place) > 600 then
+  -- A round is walked wherever a whole way leads to the smith, however far
+  -- (Thrall, 2026-12-25 06:30, in place of his cap of 600 yards of 01:02:
+  -- the Alliance five stood 29 minutes at the Monastery's door, asking, with
+  -- a smith 1,095 yards off; companions never stop). Past 600 yards the way
+  -- is asked of the planner first, off the loop, thirty seconds at most.
+  -- No smith known, or no whole way: home by the hearthstone, all five, to
+  -- shop there. No stone to use: asked for a town, and after one minute on
+  -- as we are. Nobody waits on an answer longer than that.
+  if not place or field.gap(obs, place) > 600 then
     local f = memory.shop_far
     if type(f) ~= "table" or f.map ~= obs.map or type(f.x) ~= "number" or type(f.since) ~= "number" or obs.tick < f.since or
        (f.x - obs.x) ^ 2 + (f.y - obs.y) ^ 2 > 2500 then
       f = { map = obs.map, x = obs.x, y = obs.y, since = obs.tick }
       memory.shop_far = f
+    end
+    if f.way == nil then
+      if not place then
+        f.way = "none"
+      else
+        local way, why = wb.path(place.x, place.y, place.z or obs.z)
+        if way == nil and why == "planning" and obs.tick - f.since < 120 then return nil end
+        f.way = type(way) == "table" and not way.partial and "whole" or "none"
+      end
+      if f.way == "whole" then
+        say(obs, string.format("the nearest smith is %.0f yards off and a whole way leads there: walked", field.gap(obs, place)))
+      end
+    end
+    if f.way ~= "whole" then
       table.sort(who)
-      say(obs, place_us("a town to shop") .. string.format("the nearest smith is %.0f yards off, over 600: not walked; lacking %s; place us in a town, please; in ten minutes on as we are",
-                                                          field.gap(obs, place), #who > 0 and table.concat(who, " ") or "?"))
+      local lack = #who > 0 and table.concat(who, " ") or "?"
+      local what = place and string.format("no whole way to the nearest smith, %.0f yards off", field.gap(obs, place)) or "no smith known from here"
+      if f.stone == nil then
+        f.stone = obs.tick
+        memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
+        say(obs, string.format("%s: home by the hearthstone to shop, all five; lacking %s", what, lack))
+      end
+      local st = memory.stone
+      if type(st) == "table" and not st.failed and type(f.stone) == "number" and obs.tick >= f.stone and obs.tick - f.stone <= 360 then
+        if obs.tick % 8 == 0 then tell_all("hs") end
+        return nil
+      end
+      -- The stone did not take us: asked, and one minute stood for it.
+      if type(f.asked) ~= "number" or obs.tick < f.asked then
+        f.asked = obs.tick
+        say(obs, place_us("a town to shop") .. string.format("%s and no hearthstone to use; lacking %s; place us in a town, please; in one minute on as we are", what, lack))
+      end
+      if obs.tick - f.asked >= 240 then
+        say(obs, "not placed in a town in a minute: on as we are, the shopping given up")
+        memory.shop, memory.shop_far, memory.start_shop, memory.stone = false, nil, nth, nil
+        keep_shopped(obs.time)
+        memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
+      end
+      return nil
     end
-    if obs.tick - f.since >= 2400 then
-      say(obs, "not placed in a town in ten minutes: on as we are, the shopping given up")
-      memory.shop, memory.shop_far, memory.start_shop = false, nil, nth
-      keep_shopped(obs.time)
-      memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
-    end
-    return nil
   end
   memory.shop_far = nil
   if lacking or small then memory.start_shop = nth keep_shopped(obs.time) end
@@ -5584,11 +5659,12 @@ local function lead(obs, foes)
   -- a reload with another clock) holds nobody: it is dropped.
   local far = memory.shop_far
   if type(far) == "table" and not (far.map == obs.map and type(far.x) == "number" and type(far.y) == "number" and type(far.since) == "number" and
-                                   (far.x - obs.x) ^ 2 + (far.y - obs.y) ^ 2 <= 2500 and obs.tick >= far.since and obs.tick - far.since < 2440 and
+                                   (far.x - obs.x) ^ 2 + (far.y - obs.y) ^ 2 <= 2500 and obs.tick >= far.since and obs.tick - far.since < 700 and
                                    memory.shop ~= false) then
     memory.shop_far = nil
   end
   if not shop and type(memory.shop_far) == "table" and #foes == 0 then
+    if stone_home(obs) then return end
     memory.waited = obs.tick
     place_us("a town to shop")   -- a wait, for the standstill alarm
     if obs.moving then wb.stop() end
@@ -6600,6 +6676,13 @@ function on_message(peer, text)
                       z = tonumber(words[6]), target = words[7],
                       anchor = { x = tonumber(words[8]), y = tonumber(words[9]), z = tonumber(words[10]) }, sleeper = words[11], shop = words[12] == "1",
                       full = words[13] == "1", retreat = words[14] == "1" }
+  elseif words[1] == "hs" and party and peer == party[1] and not leading then
+    -- The leader goes home by the stone to shop: so do we, from where we stand.
+    local t = memory.last_tick
+    local m = memory.stone
+    if type(t) == "number" and not (type(m) == "table" and type(m.since) == "number" and t >= m.since and t - m.since <= 360) then
+      memory.stone = { since = t, n = 0, heard = true }   -- where we stand is filled in at the next tick
+    end
   elseif words[1] == "in" and party and peer == party[1] and not leading then
     local key = words[2]
     if type(key) == "string" and key ~= party.instance and type(data.instances[key]) == "table" and type(memory.run) == "table" then
@@ -6754,6 +6837,8 @@ function decide(obs)
   pcall(function() include("emotes").tick(obs) end)
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  -- The leader's "hs" heard (home by the stone to shop): before all else, out of a fight.
+  if memory.stone ~= nil and not leading and stone_home(obs) then return end
   -- Input "flags <part of a name>": the unit_flags of each unit so named in
   -- sight, said once (Thrall, 2026-12-23: is the caged Sorcerer Ashcrombe
   -- attackable? No ctl command prints flags).
