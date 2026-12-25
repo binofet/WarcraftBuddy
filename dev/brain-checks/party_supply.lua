@@ -3,7 +3,7 @@
 -- while the artisan comes; words and trades of an order go to supply first;
 -- without the file the party goes on as before.
 local inc = {}
-local SUPPLY, WANTED, HEARD, HANDED = nil, {}, {}, 0
+local SUPPLY, WANTED, HEARD, HANDED, REACH = nil, {}, {}, 0, {}
 function include(n)
   if n == "supply" then if SUPPLY == "broken" then error("broken") end return SUPPLY end
   if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
@@ -17,7 +17,7 @@ local function stub(waiting)
   return {
     want = function(obs, w) WANTED[#WANTED + 1] = w end,
     waiting = function() return waiting end,
-    collect = function() return false end,
+    collect = function(_, within) REACH[#REACH + 1] = within or "any" return false end,
     heard = function(peer, text) HEARD[#HEARD + 1] = text return string.sub(text, 1, 7) == "supply:" end,
     hand = function() HANDED = HANDED + 1 return false end,
   }
@@ -96,6 +96,20 @@ base("Degmir", stub(false))
 on_message("Arlen", "supply:yes 3385 20 150")
 on_message("Degdan", "release")
 expect(HEARD[1] == "supply:yes 3385 20 150" and #HEARD == 2 and has("told to release by degdan") ~= nil, "words of an order to supply first; others on to the party as before", table.concat(HEARD, " | ") .. " || " .. table.concat(said, " | "))
+-- 5b. The post. The leader in a town: any box supply chooses. The leader at
+--     the instance or in it: only a box within 60 yards, not a walk alone
+--     (dg4h 2026-12-25 00:15: the priest left the Caverns' door for the box
+--     at the Crossroads, 640 yards, and died four times on the way back).
+base("Degmir", stub(false))
+memory.on_map, memory.arrived = 0, 0
+REACH = {}
+on_message("Degdan", "hi 0 tank 0 0 0 0 0 0 - 0 100 -")
+for t = 1, 500 do tick(700 + t) end
+expect(#REACH > 0 and REACH[#REACH] == "any", "the leader in a town: the post as supply chooses", tostring(REACH[#REACH]))
+REACH = {}
+on_message("Degdan", "hi 90 tank 0 0 0 1 0 0 - 0 100 -")
+for t = 1, 8 do tick(1200 + t) end
+expect(#REACH > 0 and REACH[#REACH] == 60, "the leader at the instance: only a box within 60 yards", tostring(REACH[#REACH]))
 -- 6. No supply.lua, or a broken one: the party as before, no error.
 local ok, err = pcall(function() base("Degmir", nil) memory.on_map, memory.arrived = 0, 0 for t = 1, 8 do tick(500 + t) end end)
 expect(ok, "no supply.lua: no error", tostring(err))
