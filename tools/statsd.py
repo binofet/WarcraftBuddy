@@ -54,6 +54,8 @@ create table if not exists world(bucket int, grp text, quests int default 0, lev
 create table if not exists act(bucket int, grp text, idle int default 0, rest int default 0, fight int default 0, quest int default 0,
   errand int default 0, loot int default 0, explore int default 0, travel int default 0, dead int default 0, stuck int default 0,
   primary key(bucket, grp));
+create table if not exists pvp(ts real, victim text, level int, x int, y int, side text, helpers text, lines int);
+create table if not exists rally(ts real, grp text, side text, plan text, attackers int, coming int, arrived int, lived int);
 create table if not exists deaths(ts real, who text, grp text, level int, map int, x int, y int, killer text);
 create index if not exists deaths_ts on deaths(ts);
 create table if not exists chars(name text primary key, grp text, side text, race text, class text, level int, money int,
@@ -246,6 +248,7 @@ class Collector:
             if inode != st.st_ino or pos > st.st_size: pos, day, tod = 0, None, 0.0
             if pos == st.st_size: continue
             if day is None: day = self.start_day(path)
+            self.file_side = 'alliance' if '-alliance' in name else 'horde' if '-horde' in name else ''
             with open(path, 'rb') as h:
                 h.seek(pos)
                 while True:
@@ -317,6 +320,21 @@ class Collector:
                 self.pending[('world', int(ts // BUCKET), grp)]['deaths'] += 1; self.chars[who]['deaths'] += 1; self.char_grp[who] = grp
                 self.db.execute('insert into deaths values(?,?,?,?,?,?,?,?)', (ts, who, grp, int(d.group(1)), int(d.group(2)), int(d.group(3)),
                                                                               int(d.group(4)), self.killed_by.pop(who, '')))
+        elif text.startswith('rally: player '):
+            # An enemy player seen dead by the resident it had attacked. Several residents can write the same death:
+            # one death is one victim at one place within fifteen seconds; the helpers named are joined.
+            d = re.match(r'rally: player (\S+) \(level (\d+)\) died at (-?\d+) (-?\d+), with us: (.*)', text)
+            if d:
+                v, lv, x, y = d.group(1), int(d.group(2)), int(d.group(3)), int(d.group(4))
+                helpers = set() if d.group(5).strip() == 'nobody' else {h.strip().capitalize() for h in d.group(5).split(',') if h.strip()}
+                old = self.db.execute('select rowid, helpers from pvp where victim=? and x=? and y=? and ts between ? and ?', (v, x, y, ts - 15, ts + 15)).fetchone()
+                if old: self.db.execute('update pvp set helpers=?, lines=lines+1 where rowid=?', (','.join(sorted(helpers | set(filter(None, old[1].split(','))))), old[0]))
+                else: self.db.execute('insert into pvp values(?,?,?,?,?,?,?,1)', (ts, v, lv, x, y, getattr(self, 'file_side', ''), ','.join(sorted(helpers))))
+        elif text.startswith('rally: outcome '):
+            f = dict(re.findall(r'(\w+)=(\S+)', text))
+            if 'plan' in f and 'caller' in f:
+                num = lambda k: int(f[k]) if f.get(k, '').isdigit() else 0
+                self.db.execute('insert into rally values(?,?,?,?,?,?,?,?)', (ts, grp, getattr(self, 'file_side', ''), f['plan'], num('attackers'), num('coming'), num('arrived'), int(f['caller'] == 'lived')))
         elif text.startswith('match over: '):
             w = text[12:].split()[0]; self.match_over[who] = (ts, w)
             if GROUPS[grp][1] == 'battleground':
@@ -505,7 +523,7 @@ class Collector:
 
     def rebuild(self):
         """Forget everything read from the logs and read them again from the start. The minute samples are kept."""
-        for t in ('offsets', 'ev', 'bg', 'world', 'act', 'deaths', 'econ', 'notable'): self.db.execute('delete from ' + t)
+        for t in ('offsets', 'ev', 'bg', 'world', 'act', 'deaths', 'econ', 'notable', 'pvp', 'rally'): self.db.execute('delete from ' + t)
         self.db.execute('update chars set quests=0, deaths=0, levelups=0')
         self.db.commit()
 
@@ -744,7 +762,13 @@ class Collector:
         killers = [list(r) for r in q("select killer, count(*), round(avg(level),1) from deaths where killer<>'' group by killer order by 2 desc limit 40")]
         bylevel = [list(r) for r in q('select level, count(*) from deaths group by level order by level')]
         dpts = [list(r) for r in q('select map, x, y, level from deaths where map in (0,1,530) order by ts desc limit 4000')]
-        self.put('world.json', {'killers': killers, 'deaths_by_level': bylevel, 'death_points': dpts,
+        other = {'alliance': 'horde', 'horde': 'alliance'}
+        pvp = [{'ts': int(r[0]), 'victim': self.nm(r[1]), 'level': r[2], 'victim_side': other.get(r[5], ''), 'by_side': r[5],
+                'helpers': [self.nm(h) for h in r[6].split(',') if h], 'x': r[3], 'y': r[4]} for r in q('select ts, victim, level, x, y, side, helpers from pvp order by ts desc limit 400')]
+        pvp_hours = [list(r) for r in q("select cast(ts/3600 as int)*3600, sum(side='alliance'), sum(side='horde') from pvp group by 1 order by 1")]
+        rally = [list(r) for r in q("select cast(ts/3600 as int)*3600, count(*), sum(plan='fight'), sum(plan='run'), sum(plan='alone'), sum(lived), sum(arrived>0) from rally group by 1 order by 1")][-240:]
+        self.put('world.json', {'pvp': pvp, 'pvp_total': q('select count(*) from pvp').fetchone()[0], 'pvp_since': q('select min(ts) from pvp').fetchone()[0], 'pvp_hours': pvp_hours, 'rally_hours': rally,
+                                'killers': killers, 'deaths_by_level': bylevel, 'death_points': dpts,
                                 'deaths_total': q('select count(*) from deaths').fetchone()[0],
                                 'since': q('select min(bucket) from world').fetchone()[0]})
         cols = ['name', 'grp', 'side', 'race', 'class', 'level', 'money', 'quests', 'deaths', 'levelups', 'dist', 'damage', 'healing']
