@@ -1975,6 +1975,11 @@ local function pet_up()
   end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
   if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
+  -- Not inside a dungeon or a raid: its beasts are in packs, and the walk to
+  -- one leaves the party (Oulsyn in Hellfire Ramparts, 25 Dec 09:28 to 09:39:
+  -- off to the Warhounds every twenty seconds, the party held still for it).
+  local kind = rawget(wb, "map_kind") and obs.map and wb.map_kind(obs.map)
+  if kind == "dungeon" or kind == "raid" then return false end
   local taming = memory.taming
   if taming and obs.tick - taming.tick > 120 then   -- that one did not take
     memory.tame_skip = memory.tame_skip or {}
