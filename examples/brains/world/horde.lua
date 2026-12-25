@@ -19,6 +19,9 @@ local travel = include("travel")
 -- Towns with quests, and the levels they are for. Every one was checked to be
 -- walkable from the starting zone on its map.
 local side = {
+  -- One who has left a place by a ride or a leave binds at the first inn of the
+  -- new place (life.lua, M.moved).
+  moves_house = true,
   faction = "horde",
   home = {
     [2] = { map = 1, x = -618, y = -4251, z = 38 }, [8] = { map = 1, x = -618, y = -4251, z = 38 },
@@ -88,7 +91,12 @@ function decide(obs)
   include("emotes").tick(obs)
   -- A flight path carries us (travel.lua, #730): nothing to press till it sets
   -- us down; the server refuses the presses anyway.
-  if travel.flying and travel.flying(obs) then return end
+  -- rally.lua is told each tick (#798): its offers are made between ticks, from
+  -- what we last saw, which aloft is where we took off. A resident took a
+  -- call on a wind rider, landed and flew straight back for it.
+  local aloft = travel.flying and travel.flying(obs) and true or false
+  rally.aloft = aloft
+  if aloft then return end
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end

@@ -640,6 +640,7 @@ end
 local FLIGHT_MASTER = 0x2000
 local FLY_OVER, FLY_NEAR = 800, 300
 local FLY_SAVES = 2            -- a flight is taken when it at least halves the walking
+local FLY_COPPER = 0.5         -- and costs no more than a copper for two yards of walking saved
 local ASK_WITHIN = 30
 local GROUNDED = 2400          -- ticks: no flight tried again after a refusal
 local FLY_PURSE = 3            -- a fare is paid only when it is under a third of what we carry
@@ -804,9 +805,20 @@ local function plan(obs, a, place)
   for _ in pairs(a.known) do nodes = nodes + 1 end
   if type(a.no_way) == "table" and a.no_way[tostring(from) .. ">" .. tostring(to)] == nodes then return p end
   local left = flat(obs.x, obs.y, place.x, place.y)
+  local why
   if (from_d + to_d) * FLY_SAVES < left then
-    p.from, p.to = from, to
-    return p
+    -- And worth its fare, where a board has told us it: Zulmir flew the
+    -- Bulwark to Tarren Mill three times in half an hour at 730 copper to
+    -- walk 700 yd less each time (the residents, 25 Dec).
+    local fare = type(a.fares) == "table" and a.fares[tostring(from) .. ">" .. tostring(to)]
+    p.saved = left - from_d - to_d
+    if type(fare) ~= "number" or fare <= p.saved * FLY_COPPER then
+      p.from, p.to = from, to
+      return p
+    end
+    why = string.format("%d copper to walk %.0f yd less", fare, p.saved)
+  else
+    why = string.format("%.0f yd of walking left against %.0f", from_d + to_d, left)
   end
   local said = type(a.weighed) == "table" and a.weighed or {}
   for _, w in ipairs(said) do
@@ -815,8 +827,7 @@ local function plan(obs, a, place)
   if #said >= 16 then table.remove(said, 1) end
   said[#said + 1] = { map = obs.map, x = place.x, y = place.y }
   a.weighed = said
-  wb.log(string.format("flight: not worth it, %.0f yd of walking left against %.0f (%s to %s)", from_d + to_d, left,
-                       tostring(a.known[from].name), tostring(a.known[to].name)))
+  wb.log(string.format("flight: not worth it, %s (%s to %s)", why, tostring(a.known[from].name), tostring(a.known[to].name)))
   return p
 end
 
@@ -872,6 +883,12 @@ local function flight(obs, place)
       a.known[n.id] = { map = n.map, x = n.x, y = n.y, z = n.z, name = n.name }
       count = count + 1
       if n.id == ask.fly then fare, legs = n.cost or 0, n.legs end
+      -- Every fare he shows is remembered: the next flight from here is
+      -- weighed before we walk to him.
+      if n.legs and n.legs >= 1 and type(n.cost) == "number" then
+        if type(a.fares) ~= "table" then a.fares = {} end
+        a.fares[tostring(board.here) .. ">" .. tostring(n.id)] = n.cost
+      end
     end
     if a.asked[ask.guid] ~= true then
       a.asked[ask.guid], a.plan = true, nil
@@ -890,6 +907,10 @@ local function flight(obs, place)
       a.plan = nil
       wb.log(string.format("flight: no way over the %d places we know from %s to %s", count,
                            tostring(a.known[board.here] and a.known[board.here].name or board.here), tostring(to and to.name)))
+      return nil
+    end
+    if type(ask.saved) == "number" and fare > ask.saved * FLY_COPPER then
+      a.plan = nil                 -- weighed anew with the fare known, and said there
       return nil
     end
     if fare * FLY_PURSE > (obs.money or 0) then
@@ -950,7 +971,7 @@ local function flight(obs, place)
         local e = obs.errands and obs.errands[1]
         if e and e.stage == "sent" and e.age < 6 then return "going" end
         wb.taxi_ask(his.guid)
-        a.ask = { guid = his.guid, at = obs.tick, fly = p.to, before = e and e.id }
+        a.ask = { guid = his.guid, at = obs.tick, fly = p.to, saved = p.saved, before = e and e.id }
       end
       return "going"
     end

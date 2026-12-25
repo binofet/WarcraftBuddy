@@ -6,6 +6,7 @@
 --
 --   local rally = include("rally")
 --   rally.defends = true                -- this character answers calls (default false: it only calls)
+--   rally.aloft = true                  -- while a flight carries us (travel.flying): no call is answered
 --   if rally.step(obs) then return end  -- every tick, before the day's work: true while answering
 --   rally.heard(peer, text)             -- from on_message (returns true when the message was rally's)
 --   rally.refuge = function(obs) return place end   -- where to run to (its guards, its inn); optional
@@ -72,6 +73,7 @@ local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
 M.defends = false
 M.about = nil                   -- Published beside our entry, e.g. { town = "Innkeeper Shay", keen = true } (watch.lua reads it)
+M.aloft = false                 -- On a flight path (the policy sets it each tick): no offer; what we last saw is where we took off
 M.watching = false              -- On watch (watch.lua): offers past the five-minute rest, and counts as nearest
 local last                      -- The latest observation, for messages between ticks.
 
@@ -318,7 +320,7 @@ end
 
 -- 2: whether this defender may answer a call now.
 local function free(obs, s)
-  if not M.defends or obs.dead or obs.ghost or obs.in_combat or not WORLD[obs.map] then return false end
+  if not M.defends or M.aloft or obs.dead or obs.ghost or obs.in_combat or not WORLD[obs.map] then return false end
   if obs.health < 0.6 * obs.max_health then return false end
   for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- Resurrection Sickness
   if s.answer then return false end

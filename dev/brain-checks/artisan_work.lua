@@ -307,4 +307,22 @@ do
   recipes, bag, skills, wb.item, memory.supply = r0, b0, k0, i0, m0
 end
 
+-- A recipe the trainer does not teach at our skill yet is no reason for the way there; one it does, is.
+do
+  local work = include("artisan_work")
+  local r0, b0, k0, c0, sp0 = recipes, bag, skills, wb.creature, wb.spell
+  recipes, bag = { { spell = 2330, name = "Minor Healing Potion", makes = 118, reagents = {} } }, {}
+  wb.creature = function(e) return { subname = e == 11 and "Alchemy Trainer" or "Trade Supplies" } end
+  wb.spell = function(id) return { name = "recipe " .. id } end
+  local function chosen(value, t)
+    skills = { { id = 171, name = "Alchemy", category = 11, value = value, max = 75 } }
+    local s = { made = {}, failed = {}, later = {}, stat = {} }
+    for i = 1, 30 do work.town({ tick = t + i, time = (t + i) / 4, money = 100000, free_slots = 30, x = 0, y = 0, z = 0, map = 0, units = {} }, s) end
+    return s.job ~= nil and s.job.kind == "train" and s.job.recipes ~= nil
+  end
+  local early, due = chosen(20, 99000), chosen(30, 99100)
+  expect(early == false and due == true, "no way to a trainer before a recipe can be learned (Minor Mana Potion at 25)", tostring(early) .. " " .. tostring(due))
+  recipes, bag, skills, wb.creature, wb.spell = r0, b0, k0, c0, sp0
+end
+
 if bad > 0 then error(bad .. " wrong") end

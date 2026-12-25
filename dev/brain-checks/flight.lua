@@ -281,6 +281,31 @@ do
   expect(#flights == 1, "another node learned: asked again, and flown", #flights)
 end
 
+-- Weighed by the fare too: over a copper for two yards saved, not flown,
+-- said once; and with the fare remembered we do not walk to the master again.
+do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  fares[4] = 1500                                       -- to walk 2,860 yd less: over 1,430
+  me.x, me.y = 60, 0
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  for _ = 1, 120 do travel.to(o(t, 100000), goal, 5) world_tick() t = t + 1 end
+  local lines = 0
+  for _, l in ipairs(said) do if string.find(l, "flight: not worth it, 1500 copper to walk", 1, true) then lines = lines + 1 end end
+  expect(#flights == 0 and #asks == 1 and lines == 1 and me.x > 300, "1,500 copper to walk 2,860 yd less, with a full purse: asked once, not flown, said once, walked", said[#said])
+  me.x, me.y = 60, 0
+  t = t + 2400
+  local asked = #asks
+  for _ = 1, 60 do travel.to(o(t, 100000), goal, 5) world_tick() t = t + 1 end
+  expect(#asks == asked and #flights == 0, "ten minutes on, from the same place: the fare is remembered, he is not asked", #asks - asked)
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  fares[4] = 1400
+  me.x, me.y = 60, 0
+  for _ = 1, 60 do travel.to(o(t, 100000), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+  expect(#flights == 1, "1,400 copper for the same: flown", #flights)
+end
+
 -- No place we know near the goal: walked.
 setup({ [2] = true, [4] = true })
 t = 1000

@@ -1220,6 +1220,7 @@ local function ride_away(obs, side)
   local state = ride.step(obs, route, walk)
   if state == "there" then
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
+    M.moved(obs, route.name)
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end
   if state == "there" or state == "failed" then memory.life.ride, s.stalled = nil, nil return false end
@@ -1389,6 +1390,7 @@ local function leave_zone(obs, side)
     return false
   end
   L.there = true
+  M.moved(obs, L.from)
   return false
 end
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
@@ -1406,6 +1408,23 @@ local function next_hub(obs, side, new)
     end
   end
   return best
+end
+
+-- A move of house (the lead, 25 Dec; the owner: players change their inn as
+-- their questing ground moves). One who has left a place by a ride or a leave
+-- binds at the first inn of the new place: Dunhil left Tarren Mill by
+-- zeppelin, stood stuck in the Barrens, and its hearthstone took it back to
+-- the town it had left. Only for a side with `moves_house` (horde.lua; a
+-- resident's inn is its own affair, resident.lua). Kept: the home we had when
+-- we left, so that a home changed since ends it. Others call it at the end of
+-- a crossing of theirs (alliance.lua, the Moonspray); without the flag it
+-- does nothing.
+function M.moved(obs, from)
+  local side = M.side
+  if not (side and side.moves_house and wb.home) then return end
+  local m, x, y = wb.home()
+  if not m then return end
+  store().moved = { from = from, at = obs.tick, map = m, x = x, y = y }
 end
 
 -- In a town of our level whose inn is not our home: make it home, so the
@@ -1431,7 +1450,8 @@ local function settle(obs, side)
     local said = job.said or "no receipt"
     local m, x, y = wb.home()
     if m == job.hub.map and x and math.abs(x - job.hub.x) + math.abs(y - job.hub.y) < 300 then
-      wb.log("home is now " .. job.hub.name .. " (" .. said .. ")")
+      wb.log("home is now " .. job.hub.name .. (job.note or "") .. " (" .. said .. ")")
+      s.moved = nil
     else
       s.settled[job.hub.name] = obs.tick + 4800
       wb.log("could not make " .. job.hub.name .. " home (" .. said .. ")")
@@ -1445,8 +1465,51 @@ local function settle(obs, side)
   -- home, then the Crossroads again four minutes later). Across the sea it is
   -- no home: Dunbel, three hours in the Barrens still bound to the Sepulcher,
   -- hearthed out of the Sludge Fen back to Silverpine.
+  -- Moved (M.moved): the first friendly innkeeper within 60 yd, whatever the
+  -- town's levels, while home is still the one we left. Looked for once in
+  -- eight ticks; an hour at most.
+  local mv = side.moves_house and s.moved
+  if type(mv) == "table" then
+    if type(mv.at) ~= "number" or obs.tick < mv.at or obs.tick - mv.at > 14400 or
+       mv.map ~= m or math.abs(hx - (mv.x or 1e9)) + math.abs(hy - (mv.y or 1e9)) > 50 then
+      s.moved, mv = nil, nil
+    end
+  end
+  if type(mv) == "table" and (mv.inn or obs.tick % 8 == 0) then
+    local inn
+    for _, unit in ipairs(obs.units) do
+      if not unit.is_player and not unit.dead and not unit.hostile and math.floor((unit.npc_flags or 0) / 65536) % 2 == 1 and
+         (mv.inn and unit.guid == mv.inn or not mv.inn and unit.distance <= 60) and
+         not (m == obs.map and math.abs(hx - unit.x) + math.abs(hy - unit.y) < 300) and
+         obs.tick >= (s.settled[unit.name or "the inn"] or 0) and (not inn or unit.distance < inn.distance) then inn = unit end
+    end
+    mv.inn = inn and inn.guid or nil
+    if inn then
+      if inn.distance > 4 then
+        if not obs.moving then wb.approach(inn.guid, 3) end
+        return true
+      end
+      if obs.moving then wb.stop() return true end
+      -- The town's levels with it, to count homes made above our level
+      -- (Muradin: the stone then takes us to a doorstep we may be boxed in at).
+      local note = ""
+      for _, hub in ipairs(side.hubs or {}) do
+        if hub.map == obs.map and math.abs(hub.x - inn.x) + math.abs(hub.y - inn.y) < 300 then
+          note = string.format(", %s, levels %d to %d, we are %d", hub.name, hub.from, hub.to, obs.level)
+        end
+      end
+      local name = inn.name or "the inn"
+      local ok, why = wb.bind(inn.guid)
+      wb.log("moving house" .. (mv.from and (" from " .. tostring(mv.from)) or "") .. ": home at " .. name .. (ok and "" or (": refused, " .. tostring(why))))
+      s.settling = { hub = { name = name, map = obs.map, x = inn.x, y = inn.y }, at = obs.tick, note = note,
+                     said = not ok and ("refused: " .. tostring(why)) or nil }
+      mv.inn = nil
+      return true
+    end
+  end
   for _, hub in ipairs(side.hubs or {}) do
-    if hub.map == m and m == obs.map and obs.level >= hub.from and obs.level <= hub.to and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300 then return false end
+    if hub.map == m and m == obs.map and obs.level >= hub.from and obs.level <= hub.to and math.abs(hx - hub.x) + math.abs(hy - hub.y) < 300 and
+       not (side.moves_house and type(s.leave) == "table" and s.leave.from == hub.name) then return false end
   end
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to
@@ -1472,6 +1535,8 @@ local function settle(obs, side)
   end
   return false
 end
+
+M.settle = settle   -- for dev/brain-checks/move_house.lua
 
 -- The first time in a town, and again three levels later: gather its quests
 -- before leaving with the first one.
@@ -1700,6 +1765,8 @@ local function live(obs, side)
       s.landed = nil
     else
       if not s.landed_said then s.landed_said = true wb.log("off the ride: to " .. hub.name) end
+      -- An inn on the way, after a move (M.moved): home first.
+      if (s.moved or s.settling) and side.moves_house and settle(obs, side) then return "errand" end
       -- Only there, or long stuck, ends it: one "stuck" (a bend, a wall)
       -- dropped Dunbel's walk to the Crossroads after six minutes.
       local state = to_town(obs, hub)
@@ -1838,8 +1905,25 @@ local function witness(obs)
     if f and f.players then
       s.by_players = true          -- for the ghost (recover): it looks before it gets up
       if f.x and f.y and not s.foe_at then s.foe_at = { x = f.x, y = f.y } end
+      -- Laid to the nearest town of ours within 1,500 yd, the ground a closure
+      -- covers (it was 800 yd a side: Duntok fell to players 854 and 578 yd
+      -- from Tarren Mill within three minutes and only one counted, 25 Dec).
+      -- The nearest only, so that a death between two towns counts once.
+      local near, near_d = nil, 1500
       for _, hub in ipairs(M.side and M.side.hubs or {}) do
-        if hub.map == obs.map and math.abs(hub.x - obs.x) < 800 and math.abs(hub.y - obs.y) < 800 then
+        local d = hub.map == obs.map and math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2) or 1e9
+        if d < near_d then near, near_d = hub, d end
+      end
+      -- Not when an inn of theirs (side.theirs, resident.lua) is nearer to
+      -- where we fell than our town: Southshore and Tarren Mill lie 840 yd
+      -- apart, and one who dies raiding the other's door has no reason to
+      -- leave a home nobody holds (Tirion, 25 Dec).
+      for _, inn in ipairs(near and M.side and type(M.side.theirs) == "table" and M.side.theirs or {}) do
+        if type(inn) == "table" and inn.map == obs.map and inn.x and inn.y and
+           math.sqrt((inn.x - obs.x) ^ 2 + (inn.y - obs.y) ^ 2) < near_d then near = nil break end
+      end
+      for _, hub in ipairs(M.side and M.side.hubs or {}) do
+        if hub == near then
           -- Two within the hour (Thrall: two days apart is no reason to leave;
           -- a slow killer still counts). Kept as the ticks of those deaths; an
           -- older count (a number) from before a reload is started afresh.

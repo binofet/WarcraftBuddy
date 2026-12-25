@@ -65,4 +65,41 @@ memory.life = { pvp_thrice = { ["Tarren Mill"] = 2 } }
 memory.life.fight = { players = true, plevel = 30, at = 1, n = 1, hp = 100, mp = 100, doing = "quest", x = -400, y = -500, most = "1: 0 30 (player)" }
 local ok = pcall(life.witness, { tick = 950000, dead = true, map = 0, x = -400, y = -500, z = 0, level = 30, presses = {}, units = {}, quests = {}, objects = {}, items = {} })
 expect(ok and memory.life.leave == nil and type(memory.life.pvp_thrice["Tarren Mill"]) == "table", "a count of another shape: started afresh, no error", tostring(ok))
+-- Within 1,500 yd counts, the ground a closure covers; the nearest town only.
+do
+  memory.life = {}
+  life.side = { hubs = { { name = "Tarren Mill", map = 0, x = -6, y = -942 }, { name = "Southshore inn", map = 0, x = -857, y = -571 } } }
+  local function at(t, x, y)
+    memory.life.fight = { players = true, at = t - 40, n = 1, hp = 100, mp = 100, doing = "quest", x = x, y = y, most = "1: 0 36 (player)" }
+    life.witness({ tick = t, dead = true, map = 0, x = x, y = y, z = 0, level = 30, presses = {}, units = {}, quests = {}, objects = {}, items = {} })
+  end
+  at(900000, 900, -1300)                      -- 975 yd east of the town
+  at(900700, 500, -1700)                      -- 911 yd south-east
+  expect(closed() and closed() > 900700, "two deaths 900 to 1,000 yd from the town within the hour: closed", closed())
+  expect(not (memory.life.hubs and memory.life.hubs["Southshore inn"]), "and not laid to the further town as well")
+  memory.life = {}
+  at(910000, 1600, -942)
+  at(910700, 1600, -942)
+  expect(not closed(), "1,606 yd off: laid to no town", closed())
+  memory.life = {}
+  at(920000, -700, -700)                      -- 204 yd from the second town, 735 from the first
+  at(920700, -700, -700)
+  expect(memory.life.hubs and memory.life.hubs["Southshore inn"] and not closed(), "between two towns: counted for the nearer one only")
+  -- A resident: one hub, and the other side's inn 840 yd off (side.theirs).
+  memory.life = {}
+  life.side = { hubs = { { name = "Southshore inn", map = 0, x = -857, y = -571 } }, theirs = { { name = "Tarren Mill", map = 0, x = -6, y = -942 } } }
+  at(930000, -23, -994)                       -- at their door, 934 yd from home
+  at(930700, -23, -994)
+  at(931400, -23, -994)
+  expect(not (memory.life.hubs and memory.life.hubs["Southshore inn"]) and memory.life.leave == nil, "three deaths at the enemy inn's door: not laid to home, no leave")
+  at(932000, -700, -600)                      -- 160 yd from home
+  at(932700, -700, -600)
+  expect(memory.life.hubs and memory.life.hubs["Southshore inn"], "two by home, nearer than their inn: laid to home")
+  memory.life = {}
+  life.side.theirs = "bad"
+  at(940000, -700, -600)
+  at(940700, -700, -600)
+  expect(memory.life.hubs and memory.life.hubs["Southshore inn"], "a theirs of another shape: ignored")
+  life.side = { hubs = { { name = "Tarren Mill", map = 0, x = -6, y = -942 } } }
+end
 if bad > 0 then error(bad .. " wrong") end
