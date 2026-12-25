@@ -2824,7 +2824,10 @@ uint64_t Character::use_item(uint64_t item, uint64_t target, std::string* why) {
     return 0;
   }
   SpellTarget on;
-  if (const Entity* e = target ? world_.find(target) : nullptr) (e->is_unit() ? on.unit : on.object) = target;
+  // An item of our own (a weapon to poison or imbue) is aimed at as an item: the caster sends an item-range
+  // guid in the unit place under the item mask, so it must not be taken for a world object here.
+  if ((target >> 48) == 0x4000) on.unit = target;
+  else if (const Entity* e = target ? world_.find(target) : nullptr) (e->is_unit() ? on.unit : on.object) = target;
   else on.unit = target;
   const ItemName* info = Names::get().item(at->entry);
   return caster_.press_item(at->bag, at->slot, item, info ? info->use_spell : 0, Loop::clock_ms(), 0, on);
