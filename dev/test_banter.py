@@ -274,7 +274,11 @@ expect(len(said(p)) == 1 and 'leave that subject alone' in p.asked[2][3][1]['con
 write(p, 'Tanka: lua: DG 60.0 the healer is dry, and nothing is kept for it')
 p.prev = {'mana'}
 p.tick(1200)
-expect(len(p.asked) == 3, 'a small event on the subject just talked about is let go', len(p.asked))
+expect(len(p.asked) == 4 and 'Targorr' in p.asked[3][3][1]['content'] and 'healer is dry' not in p.asked[3][3][1]['content'],
+       'a small event on the subject just talked about is let go', len(p.asked))
+expect(p.asked[3][0] != p.asked[2][0], 'a boss whose first line was dropped is tried once more, by another', [a[0] for a in p.asked])
+p.tick(1300); p.tick(1400)
+expect(len(p.asked) == 4, 'and only once more', len(p.asked))
 
 # 14. An event keeps its own fight; an exchange with nothing said changes no subject.
 p = party(); p.tick(1000)
@@ -296,11 +300,17 @@ expect(B.invented('Watching all five health bars here', F, [], False) is None, '
 expect(B.invented('Not bad for a Tuesday', F, [], False, NAMES) is None, 'a weekday is no made-up name')
 
 # 15. Each caster's own mana is a fact for its own line; after a death the first line is about the death.
-p = party(); p.tick(1000); p.mana = 900
+p = party(); p.tick(1000); p.mana = 100
 write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
 p.tick(1010)
 by = {a[0]: a[3][1]['content'] for a in p.asked}
-expect('Your own mana right now: plenty.' in by['Heala'] and 'mana' not in by['Tanka'], 'a caster is told its own mana; a warrior has none', by)
+expect('Your own mana right now: nearly empty.' in by['Maga'] and 'Your own mana' not in by['Tanka'], 'a caster low on mana is told its own; a warrior has none', by)
+p = party(); p.tick(1000); p.mana = 900
+write(p, 'Tanka: lua: DG 60.0 boss down Hamhock')
+p.tick(1010)
+expect(not any('mana' in a[3][1]['content'] for a in p.asked), 'mana that is not low is told to nobody', [a[0] for a in p.asked])
+expect(B.invented('Tanka rolling need five times on the same legguards', F, [], True, NAMES), 'a count of times is not the party\'s five')
+expect(B.invented('Heala rolling need on a fifth robe', F, [], True, NAMES), 'nor is an ordinal')
 p = party(answers=['I will conjure water for everyone.', 'Roga went too fast, that one.', 'I noticed.']); p.tick(1000)
 write(p, 'Roga: lua: DG 61.0 died')
 p.tick(1010)
