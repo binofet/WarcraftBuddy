@@ -478,7 +478,19 @@ do
   for tick = 1, 14 do memory.now = tick / 4 order("walk", "none") decide(look(tick, 8)) end
   local text = sore(20, false)
   expect(string.find(text, "the ground burns here", 1, true) ~= nil, "hurt again and again with nobody at us: off that ground", text)
-  text = sore(60, true)
+  -- Two layers of ground, and a way that is whole one side only: the upper one, and that side.
+  local path, walkable = rawget(wb, "path"), rawget(wb, "walkable")
+  local floor = function(x, y, z) if math.abs(z + 178) <= 1 then return x, y, -178 elseif math.abs(z + 181) <= 1 then return x, y, -181 end end
+  wb.walkable = floor
+  wb.path = function(x, y, z) return { points = {}, length = 10, partial = x < 1000 } end
+  sore(100, false)
+  local step = done("move")
+  expect(step and step[1] > 1000 and step[3] == -178, "off it by a whole way and onto the upper ground", step and step[1] .. " " .. tostring(step[3]))
+  wb.path = function() return { points = {}, length = 90, partial = false } end
+  text = sore(140, false)
+  expect(not string.find(text, "the ground burns here", 1, true), "no step where every way is long", text)
+  wb.path, wb.walkable = path, walkable
+  text = sore(200, true)
   expect(not string.find(text, "the ground burns here", 1, true), "but not for a Plague we carry", text)
 end
 

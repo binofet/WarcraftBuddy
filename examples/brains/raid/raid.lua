@@ -208,7 +208,20 @@ local function by_way(obs, stop)
   if v.by == nil then return nil end
   return v.by and stop.via or stop
 end
+-- The ground at a point made from an offset of our own place, with our own height: the upper one
+-- where two lie closer than anyone can stand between. One was stepped about on such a patch
+-- (83.3 under 85.8, fifteen yards wide in the Ruins), went in under the floor by a whole and
+-- short way, and no heal and no raise reached it there (25 Dec 14:52).
+local function top_ground(obs, p)
+  if not rawget(wb, "walkable") then return p end
+  for _, up in ipairs({ 3, 2, 1, 0 }) do
+    local x, y, z = wb.walkable(p.x, p.y, obs.z + up, 1)
+    if x and z then return { x = p.x, y = p.y, z = z } end
+  end
+  return p
+end
 local function go(obs, p)
+  if p.z == obs.z and (p.x - obs.x) ^ 2 + (p.y - obs.y) ^ 2 > 1 then p = top_ground(obs, p) end
   if leading and p.via then
     p = by_way(obs, p)
     if not p then if obs.moving then wb.stop() end return end
@@ -4961,14 +4974,35 @@ local function embers(obs, foes)
   if #foes > 0 or obs.dead or obs.ghost or e and obs.tick < e.tick or camp.aura(obs.guid, "Plague") then memory.embers = nil return false end
   e = e or { hp = obs.health, turn = place_in(data.members, me) }
   if obs.health < e.hp - obs.max_health * 0.05 then
-    if not e.to and e.hurt and obs.tick - e.hurt <= 16 then
-      e.turn = e.turn + 1
-      e.to, e.by = { x = obs.x + 10 * math.cos(e.turn * 2.4), y = obs.y + 10 * math.sin(e.turn * 2.4), z = obs.z }, obs.tick + 16
-      say(obs, "the ground burns here: off it")
-    end
+    if not e.to and not e.tries and e.hurt and obs.tick - e.hurt <= 16 then e.tries = 0 end
     e.hurt = obs.tick
   end
   e.hp, e.tick, memory.embers = obs.health, obs.tick, e
+  -- Only to where a whole and short way leads, and within a healer's reach if one is about. One way
+  -- is asked for at a time and answered a tick later; eight looked at, and we stay for this time.
+  if e.tries and not e.to then
+    if not e.cand then
+      local healers = {}
+      for _, u in ipairs(allies.list(obs, 60)) do
+        if not u.dead and u.name and data.role[string.lower(u.name)] == "healer" and u.x then healers[#healers + 1] = u end
+      end
+      while not e.cand and e.tries < 8 do
+        e.turn, e.tries = e.turn + 1, e.tries + 1
+        local p = { x = obs.x + 10 * math.cos(e.turn * 2.4), y = obs.y + 10 * math.sin(e.turn * 2.4), z = obs.z }
+        local seen = #healers == 0 or role == "healer"
+        for _, u in ipairs(healers) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 35 ^ 2 then seen = true end end
+        if seen then e.cand = top_ground(obs, p) end
+      end
+    end
+    if not e.cand then e.tries = nil return false end
+    if rawget(wb, "path") then
+      local way, why = wb.path(e.cand.x, e.cand.y, e.cand.z)
+      if not way and why and string.find(why, "planning") then return true end
+      if not way or way.partial or (way.length or 99) > 20 then e.cand = nil return true end
+    end
+    e.to, e.by, e.cand, e.tries = e.cand, obs.tick + 16, nil, nil
+    say(obs, "the ground burns here: off it")
+  end
   if not e.to then return false end
   if near(obs, e.to, 2) or obs.tick > e.by then e.to = nil stand(obs) return false end
   go(obs, e.to)
@@ -5027,7 +5061,7 @@ local function unstick(obs, foes, o)
   local c = k.cand
   if not c then
     k.n = k.n + 1
-    c = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }
+    c = top_ground(obs, { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z })
     k.cand, k.asked = c, (k.asked or 0) + 1
   end
   if rawget(wb, "path_from") then
