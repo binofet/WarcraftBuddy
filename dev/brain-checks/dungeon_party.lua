@@ -242,6 +242,16 @@ expect(#camp.short({ power_type = 0, money = 100000, level = 56, items = {} }) =
 memory.shop = { x = -10650, y = 1100, z = 30, after = { x = -10600, y = 1050, z = 30 } }
 on_input("instance lbrs")
 expect(memory.shop == nil, "instance: a shop picked for the old place is dropped", memory.shop)
+-- A round under way (a list that knows its map and its stops' distance when
+-- made) is kept: the trainers left are still visited.
+memory.shop = { x = -10650, y = 1100, z = 30, map = 0, made_gap = 40, after = { x = -10600, y = 1050, z = 30 } }
+on_input("instance stocks")
+expect(type(memory.shop) == "table" and memory.shop.after ~= nil, "instance, a round under way: the list is kept", tostring(memory.shop))
+memory.shop = false
+on_input("instance lbrs")
+expect(memory.shop == nil, "instance after noshop: the shopping is asked again", tostring(memory.shop))
+memory.shop = { x = -10650, y = 1100, z = 30, after = { x = -10600, y = 1050, z = 30 } }
+on_input("instance lbrs")
 for k in pairs(inc) do inc[k] = nil end
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 said, moves = {}, {}

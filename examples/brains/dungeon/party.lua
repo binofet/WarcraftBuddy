@@ -665,7 +665,17 @@ local function set_instance(key)
   -- A shop picked for the old place is no shop for the new one: dga, sent
   -- to the Stockade, walked 1,700 yards back to Westfall for the drink
   -- seller queued behind its smith (2026-12-23 09:04). Asked again here.
-  memory.shop = nil
+  -- A round under way in the town we stand in is finished first (dgh
+  -- Orgrimmar 2026-12-25 02:20: "instance smgy" five stops into nine dropped
+  -- the four trainers left, and four went on untrained). Such a list knows
+  -- its map and how far its stops were when made, and shopping() drops it
+  -- by itself once we are placed elsewhere or 300 yards farther off.
+  local sh = memory.shop
+  if type(sh) == "table" and type(sh.map) == "number" and type(sh.made_gap) == "number" then
+    wb.log("DG instance " .. tostring(key) .. ": the shop round under way is finished first")
+  else
+    memory.shop = nil
+  end
   if wb.keep and wb.kept then
     local k = wb.kept()
     if type(k) ~= "table" then k = {} end
