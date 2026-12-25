@@ -3566,6 +3566,12 @@ local function lead_inside(obs, foes)
     -- that each tank takes one as it comes and the healers have the first of us in reach. Our
     -- leader fetched six from 44 yards and was dead six seconds after the first reached it,
     -- three charges in 2.4 seconds (24 Dec 23:05).
+    -- A boss is not fetched while a pack we were going to still lives beside the way: Ayamiss was
+    -- called down with five of the hive thirty yards off, and they joined at eighteen seconds (24 Dec 23:48).
+    if at and memory.together and obs.tick >= memory.together.last and obs.tick - memory.together.last < 80 then
+      local u = find(obs.units, memory.together.guid)
+      if u and not u.dead then memory.together.last = obs.tick return go(obs, u) end
+    end
     if not at and #pack >= 5 and not small_one(pack[1].entry) then
       local g = memory.together
       if not g or obs.tick < g.tick or obs.tick - g.last > 80 then      -- said once, whichever of them is nearest this tick
@@ -3573,7 +3579,7 @@ local function lead_inside(obs, foes)
         memory.together = g
         say(obs, string.format("%d in the pack of %s: we go to it together", #pack, pack[1].name or "it"))
       end
-      g.last = obs.tick
+      g.last, g.guid = obs.tick, pack[1].guid
       local all, by = 0, 0
       for _, h in ipairs(present(obs, obs.map)) do
         if not h.dead and not h.ghost and h.x then
