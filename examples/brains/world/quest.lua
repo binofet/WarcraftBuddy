@@ -523,7 +523,16 @@ local function talk_to(obs, unit)
   local walked = up_to(obs, unit, 4)
   if walked ~= "there" then
     q.greeted = nil
-    if walked == "no" then q.skip[unit.guid] = obs.tick + 1200 end   -- Come back later.
+    if walked == "no" then
+      -- Come back later: in five minutes, and each time after that three times
+      -- as long, to an hour. Nalpak stands on a ledge at the Wailing Caverns:
+      -- 34 stood under it at once, many with a quest to hand in (25 Dec).
+      q.talk_vain = q.talk_vain or {}
+      local v = q.talk_vain[unit.guid]
+      if not v or obs.tick < v.tick or obs.tick - v.tick > 28800 then v = { n = 0 } end
+      q.skip[unit.guid] = obs.tick + math.min(1200 * 3 ^ v.n, 14400)
+      q.talk_vain[unit.guid] = { n = math.min(v.n + 1, 5), tick = obs.tick }
+    end
     -- "Going" without a step for fifteen seconds: up on a ledge we cannot climb
     -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
     local pin = q.talk_pin
@@ -537,6 +546,7 @@ local function talk_to(obs, unit)
     else pin.seen = obs.tick end
     return walked == "going"
   end
+  if q.talk_vain then q.talk_vain[unit.guid] = nil end
   if pending(obs) then return true end
   local dialog = wb.dialog()
   if q.greeted ~= unit.guid or not dialog or dialog.npc ~= unit.guid then
@@ -1802,6 +1812,9 @@ local function round(obs, go)
   end
   -- Not into the middle of them: from here we see who stands alone.
   local state = go(obs, goal, goal.complete and 6 or 25)
+  -- A hand-in close by whose way ends short of it (up on a ledge): no way, at
+  -- once, not after a minute pressed against the rock.
+  if goal.complete and state == "going" and obs.tick % 8 == 0 and M.ends_short(obs, goal) then state = "stuck" end
   -- A minute without moving two yards while the way says "going": pressed
   -- against something (Elnzin, six minutes at Sentinel Hill's tower). Give it up.
   local pin = q.pin
@@ -2268,6 +2281,8 @@ local function ends_short(obs, g)
   local d = math.sqrt((last[1] - g.x) ^ 2 + (last[2] - g.y) ^ 2 + ((last[3] or g.z) - g.z) ^ 2)
   return d > 10 and d or nil
 end
+
+M.ends_short = ends_short   -- for M.round, above
 
 local function offered(obs, go)
   local q = store()
