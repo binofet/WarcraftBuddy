@@ -683,10 +683,11 @@ local function answer(obs, sent, kind)
 end
 
 -- True while a flight carries us: nothing is pressed. We have no word of
--- our own flags, so: in the air while our place keeps changing; set down
--- when it has not changed for five seconds; and if it never changed at all
--- (a client that does not follow its own flight), for the time the flight
--- should take at 25 yd a second.
+-- our own flags yet, so: in the air while our place keeps changing (it
+-- follows a flight, about 300 yd every ten seconds: Thrall's trial, 25 Dec);
+-- set down when it has not changed for five seconds; and if it never
+-- changed at all, the flight did not begin: let go after twenty seconds.
+local NEVER_UP = 80
 function M.flying(obs)
   local a = memory.travel and memory.travel.air
   local up = type(a) == "table" and a.up
@@ -694,9 +695,16 @@ function M.flying(obs)
   if obs.tick >= up.since and obs.tick - up.since < 4800 and not obs.dead and not obs.ghost then
     if flat(obs.x, obs.y, up.x, up.y) > 3 then up.x, up.y, up.at, up.moved = obs.x, obs.y, obs.tick, true end
     if up.moved and obs.tick - up.at < 20 then return true end
-    if not up.moved and obs.tick - up.since < (up.long or 0) then return true end
+    if not up.moved and obs.tick - up.since < NEVER_UP then return true end
   end
   local n = a.known and a.known[up.to]
+  if not up.moved then
+    -- Granted, and we never left: no second try from here for ten minutes.
+    a.grounded, a.plan, a.up = obs.tick + GROUNDED, nil, nil
+    memory.travel.x = nil
+    wb.log("flight: none for ten minutes: granted to " .. tostring(n and n.name) .. ", and we never left the ground")
+    return false
+  end
   wb.log(string.format("flight: set down at %.0f %.0f%s", obs.x, obs.y,
                        n and string.format(", %.0f yd from %s", flat(obs.x, obs.y, n.x, n.y), tostring(n.name)) or ""))
   a.up = nil
@@ -844,7 +852,7 @@ local function flight(obs, place)
       return nil
     end
     local far = to and flat(obs.x, obs.y, to.x, to.y) or 0
-    a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to, long = math.floor(far / 25 * 4) + 40 }
+    a.up = { since = obs.tick, at = obs.tick, x = obs.x, y = obs.y, to = go.to }
     a.plan = nil
     wb.log(string.format("flight: to %s, %.0f yd, %d copper", tostring(to and to.name), far, go.fare or 0))
     return "going"
