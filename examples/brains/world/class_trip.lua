@@ -31,17 +31,19 @@ local enemy_town, lifted = travel.enemy_town, travel.lifted
 -- "Path of Defense", was looked for: a trip to Sorek for nothing.
 M.GIVES = {
   [8121] = { 71 },     -- Path of Defense: Defensive Stance
-  [5300] = { 5149 },   -- Beast Training
   [11520] = { 697 },   -- Teach Summon Voidwalker
   [11519] = { 712 },   -- Teach Summon Succubus
   [1373] = { 691 },    -- Teach Summon Felhunter
-  -- A hunter who knows Tame Beast (1515) has what the taming chain gives:
-  -- Beast Training is no longer in 3.3.5's book (pet talents took it), and
-  -- Fentok, knowing Tame Beast and with a pet of his own, pressed the rod 164
-  -- times in three hours for its sake (Thrall, 24 Dec).
+  -- Beast Training itself is no longer in 3.3.5's book: what the chain's last
+  -- quest leaves there is Revive Pet and Feed Pet. A hunter with Tame Beast was
+  -- counted as having them (Fentok pressed the rod 164 times for a chain he had
+  -- done, 24 Dec), and Ardtok (37) lost each pet that died, with neither. Such
+  -- a one is sent for the last quest only: no rod in that (LAST, below).
   [1579] = { 1515 },   -- Tame Beast
-  [5300] = { 5149, 1515 },
+  [5300] = { 982, 6991 },
 }
+-- Taught by the chain's last quest alone, once the chain's other spell is known.
+local LAST = { [5300] = 1579 }
 local FAR = 6000          -- yd on our own map; further, or on another map: not walked
 local WAIT = 120          -- ticks at the giver for its offer
 local LONG = 9600         -- forty minutes on the way: given up
@@ -251,23 +253,36 @@ local function to_ender(obs, s, chains)
   return best
 end
 
+-- The quest to ask for in a chain and who gives it: its head; or its last quest
+-- when we have done all before it, whose head's giver has nothing for us.
+local function asks(obs, s, c)
+  if not (LAST[c.teach] and knows(obs, s, LAST[c.teach])) then return c.head, c.by end
+  local by = {}
+  for _, who in ipairs(wb.quest_givers and wb.quest_givers(c.ends) or {}) do
+    if not who.ender then by[#by + 1] = who end
+  end
+  return c.ends, #by > 0 and by or c.by
+end
+
 local function nearest(obs, s, chains, teach)
   local best, elsewhere
   local n = { spawns = 0, far = 0, hot = 0, heads = 0 }
   local side = travel.side and travel.side(obs) or "horde"
   local closed = shared_closed(obs, s)
   for _, c in ipairs(chains) do
-    if c.teach == teach and c.min <= obs.level and not s.tried[c.head] and not closed[c.head .. ":" .. (obs.race or 0)]
+    local head, by = c.head, c.by
+    if c.teach == teach then head, by = asks(obs, s, c) end
+    if c.teach == teach and c.min <= obs.level and not s.tried[head] and not closed[head .. ":" .. (obs.race or 0)]
        and race_ok(c, obs.race) then
       n.heads = n.heads + 1
-      for _, who in ipairs(c.by) do
+      for _, who in ipairs(by) do
         local list = (who.kind == "object" and wb.object_spawns or wb.spawns)
         if s.noway[who.entry] and obs.tick < s.noway[who.entry] then list = nil end
         for _, p in ipairs(list and list(who.entry, 8) or {}) do
           local d, other = reach(obs, side, p, n)
           elsewhere = elsewhere or other
           if d and (not best or d < best.d) then
-            best = { head = c.head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
+            best = { head = head, ends = c.ends, teach = teach, entry = who.entry, map = obs.map, x = p.x, y = p.y, z = p.z, d = d }
           end
         end
       end
@@ -390,6 +405,10 @@ function M.step(obs, go)
     end
   end
   if #(obs.quests or {}) >= 20 then why[1] = "the log full" say() return false end
+  -- Marked done while Tame Beast counted for it (kept across a reload).
+  for teach in pairs(LAST) do
+    if s.done[teach] and not knows(obs, s, teach) then s.done[teach] = nil end
+  end
   local all = true
   for _, teach in ipairs(M.WANT[cls] or {}) do
     if not s.done[teach] and not knows(obs, s, teach) then all = false end

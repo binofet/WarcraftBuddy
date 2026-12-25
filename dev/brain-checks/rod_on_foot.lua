@@ -65,9 +65,9 @@ expect(#used == 0, "knows Tame Beast: the rod is not used", #used)
 -- class_trip: Tame Beast known counts for both hunter wants.
 local ct = include("class_trip")
 expect(ct.GIVES[1579] and ct.GIVES[1579][1] == 1515, "Tame Beast's teach is met by Tame Beast")
-local ok = false
-for _, id in ipairs(ct.GIVES[5300] or {}) do if id == 1515 then ok = true end end
-expect(ok, "Beast Training, gone from 3.3.5, is met by Tame Beast")
+local met = {}
+for _, id in ipairs(ct.GIVES[5300] or {}) do met[id] = true end
+expect(met[982] and met[6991] and not met[1515], "Beast Training, gone from 3.3.5, is met by Revive Pet or Feed Pet, not by Tame Beast")
 -- A beast never seen, far off: by the table to its nearest spawn (Mertok
 -- held 6084 for hours far from the leopards); one in ground over us is not
 -- walked to.
