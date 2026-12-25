@@ -2007,6 +2007,31 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     out->list = t->list;
     return true;
   };
+  book_view_.objects = [this](float range) {
+    std::vector<brain::ObsObject> out;
+    uint64_t now = Loop::clock_ms();
+    Vec3 me = mover_.position();
+    float reach = std::clamp(range, 1.0f, 500.0f);
+    for (const Entity& e : world_.entities()) {
+      if (e.type != ObjectType::gameobject || !e.has_position) continue;
+      Vec3 p = e.position_at(now);
+      float d = std::hypot(p.x - me.x, p.y - me.y);
+      if (d > reach) continue;
+      brain::ObsObject g{};
+      g.guid = e.guid;
+      g.entry = e.entry();
+      g.x = p.x, g.y = p.y, g.z = p.z;
+      g.distance = d;
+      uint32_t bytes = e.u32(field::GAMEOBJECT_BYTES_1);
+      g.ready = (bytes & 0xff) == 1;
+      g.type = static_cast<uint8_t>(bytes >> 8);
+      g.marked = (e.u32(field::GAMEOBJECT_DYNAMIC) & 0x9) != 0;
+      g.flags = static_cast<uint8_t>(e.u32(field::GAMEOBJECT_FLAGS));
+      out.push_back(g);
+    }
+    std::sort(out.begin(), out.end(), [](const brain::ObsObject& a, const brain::ObsObject& b) { return a.distance < b.distance; });
+    return out;
+  };
   book_view_.foes = [this](float range) {
     std::vector<BookView::Foe> out;
     const Entity* me_entity = world_.find(self_.guid);

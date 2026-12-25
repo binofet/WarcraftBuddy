@@ -205,6 +205,9 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
     bool is_player = false, dead = false, in_combat = false, on_group = false, hostile = false;
   };
   std::function<std::vector<Foe>(float)> foes;
+  // Every game object the server has shown us within the range, nearest first: the
+  // observation holds sixteen within 80 yards.
+  std::function<std::vector<brain::ObsObject>(float)> objects;
   // A creature's threat list as the server sent it, most first; false when it has sent none.
   struct Threat {
     uint64_t holder = 0;
