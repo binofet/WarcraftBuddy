@@ -114,7 +114,8 @@ local function keep_inn(inn)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept() or {}
   k.resident = type(k.resident) == "table" and k.resident or {}
-  k.resident.inn = inn and { entry = inn.entry, map = inn.map, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = inn.faction } or nil
+  k.resident.inn = inn and { entry = inn.entry, map = inn.map, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = inn.faction,
+                             moved = type(inn.moved) == "number" and inn.moved or nil } or nil
   if not inn or k.resident.home ~= inn.entry then k.resident.home = nil end   -- a new town: home again
   wb.keep(k)
 end
@@ -138,7 +139,8 @@ local function town(obs)
     local k = wb.kept and wb.kept() or {}
     local i = type(k.resident) == "table" and k.resident.inn
     if type(i) == "table" and i.entry and i.map and i.x and i.y and i.z then
-      s.inn = { entry = i.entry, map = i.map, x = i.x, y = i.y, z = i.z, name = i.name or inn_name(i.entry), faction = i.faction }
+      s.inn = { entry = i.entry, map = i.map, x = i.x, y = i.y, z = i.z, name = i.name or inn_name(i.entry), faction = i.faction,
+                moved = type(i.moved) == "number" and i.moved or nil }
       s.inn_checked = nil
       if k.resident.home == i.entry then s.home_done = true end
     end
@@ -148,7 +150,7 @@ local function town(obs)
     local why
     if not ours(obs, s.inn.faction, s.inn.name) then
       why = "is the other side's inn"
-    elseif not watch.OWNER[s.inn.name] then
+    elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
       local r = residents_town(obs)
       if r then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
     end
@@ -178,6 +180,47 @@ local function town(obs)
   s.inn_checked = CHECK
   keep_inn(s.inn)
   wb.log(string.format("resident: my town's inn is %s at %d %.0f %.0f %.0f", s.inn.name, s.inn.map, s.inn.x, s.inn.y, s.inn.z))
+  return s.inn
+end
+
+-- Moving house (Thrall, 24 Dec): a resident whose town was closed to it for more than
+-- half of the last three hours makes the inn a leave sent it to its home: the town it
+-- has, its bind and its homecoming are that inn's from then on. Never more than once in
+-- six hours, so nobody goes to and fro. "Closed" is life.lua's leave on from our own inn
+-- (memory.life.leave.from), counted a minute at a time in ten-minute buckets by the wall
+-- clock; the count is in memory, so a restart begins it again, and the time of the last
+-- move is kept with the inn (k.resident.inn.moved), so the six hours hold across one.
+local SHUT_WINDOW, SHUT_BUCKET = 10800, 600       -- seconds: three hours, in ten-minute buckets
+local SHUT_HALF = 90                              -- minutes of the three hours
+local MOVE_REST = 21600                           -- seconds between two moves
+local function move_house(obs, inn)
+  if type(obs.time) ~= "number" or obs.tick % 240 ~= 0 then return nil end
+  local s = store()
+  local L = type(memory.life) == "table" and memory.life.leave
+  local now = math.floor(obs.time / SHUT_BUCKET)
+  s.shut = type(s.shut) == "table" and s.shut or {}
+  local minutes = 0
+  for bucket, n in pairs(s.shut) do
+    if type(bucket) ~= "number" or type(n) ~= "number" or bucket > now or now - bucket >= SHUT_WINDOW / SHUT_BUCKET then
+      s.shut[bucket] = nil
+    else
+      minutes = minutes + n
+    end
+  end
+  if type(L) ~= "table" or L.from ~= inn.name or L.map ~= inn.map then return nil end
+  s.shut[now] = (s.shut[now] or 0) + 1
+  minutes = minutes + 1
+  local to = L.to
+  if minutes <= SHUT_HALF or L.there ~= true or type(to) ~= "table" or not (to.entry and to.x and to.y and to.z and to.name) then return nil end
+  if to.entry == inn.entry or obs.map ~= to.map or apart(obs, to) > 200 or obs.dead or obs.ghost then return nil end
+  if type(inn.moved) == "number" and obs.time >= inn.moved and obs.time - inn.moved < MOVE_REST then return nil end
+  if not ours(obs, to.faction, to.name) then return nil end
+  wb.log(string.format("resident: %s was closed to us %d of the last 180 minutes: moving house to %s", inn.name, minutes, to.name))
+  s.inn = { entry = to.entry, map = to.map, x = to.x, y = to.y, z = to.z, name = to.name, faction = to.faction, moved = obs.time }
+  s.inn_checked, s.bound, s.home_done, s.home_kept, s.shut = CHECK, nil, true, nil, nil
+  keep_inn(s.inn)
+  memory.life.leave = nil                         -- Home is here now: nothing to be away from.
+  if rally then rally.about = nil end
   return s.inn
 end
 
@@ -686,6 +729,7 @@ local function steps(obs)
   rally.defends = true
   rally.refuge = refuge
   local inn = town(obs)
+  if inn then inn = move_house(obs, inn) or inn end
   -- Home done before #538 loaded, so never kept: written once a process.
   local r0 = store()
   if inn and r0.home_done and not r0.home_kept then r0.home_kept = true keep_home(inn) end
