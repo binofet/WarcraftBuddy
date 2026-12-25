@@ -18,8 +18,52 @@ local NEARER_TICKS = 240      -- a minute moving without coming ten yards nearer
 local HEIGHTS = { 0 }
 for i = 1, 14 do HEIGHTS[2 * i], HEIGHTS[2 * i + 1] = 11 * i, -11 * i end
 
+-- The flight points we know and the fares we were told, over a restart, under
+-- k.travel.air beside the walls. Dunhil, who had flown to Camp Taurajo twice,
+-- walked along the edge of Thunder Bluff after one (Rexxar, 25 Dec).
+local function keep_air(a)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept() or {}
+  k.travel = type(k.travel) == "table" and k.travel or {}
+  local known, fares = {}, {}
+  for id, n in pairs(type(a.known) == "table" and a.known or {}) do
+    if type(id) == "number" and type(n) == "table" then known[id] = { map = n.map, x = n.x, y = n.y, z = n.z, name = n.name } end
+  end
+  for way, fare in pairs(type(a.fares) == "table" and a.fares or {}) do fares[way] = fare end
+  k.travel.air = { known = known, fares = fares }
+  wb.keep(k)
+end
+
+-- Once in a memory: what was kept, beside what we know already.
+local function recall_air(s)
+  s.air_kept = true
+  local k = wb.kept and wb.kept()
+  local kept = type(k) == "table" and type(k.travel) == "table" and k.travel.air
+  kept = type(kept) == "table" and kept or {}
+  local new = false              -- known here, and never written
+  for id in pairs(type(s.air) == "table" and type(s.air.known) == "table" and s.air.known or {}) do
+    if type(kept.known) ~= "table" or not kept.known[id] then new = true end
+  end
+  for id, n in pairs(type(kept.known) == "table" and kept.known or {}) do
+    if type(id) == "number" and type(n) == "table" and type(n.map) == "number" and type(n.x) == "number" and type(n.y) == "number" and type(n.z) == "number" then
+      if type(s.air) ~= "table" then s.air = {} end
+      if type(s.air.known) ~= "table" then s.air.known = {} end
+      s.air.known[id] = s.air.known[id] or n
+    end
+  end
+  if type(s.air) ~= "table" then return end
+  for way, fare in pairs(type(kept.fares) == "table" and kept.fares or {}) do
+    if type(fare) == "number" then
+      if type(s.air.fares) ~= "table" then s.air.fares = {} end
+      s.air.fares[way] = s.air.fares[way] or fare
+    end
+  end
+  if new then keep_air(s.air) end
+end
+
 local function state()
   memory.travel = memory.travel or {}
+  if not memory.travel.air_kept then recall_air(memory.travel) end
   return memory.travel
 end
 
@@ -1115,6 +1159,7 @@ local function flight(obs, place)
         a.fares[tostring(board.here) .. ">" .. tostring(n.id)] = n.cost
       end
     end
+    keep_air(a)
     if a.asked[ask.guid] ~= true then
       a.asked[ask.guid], a.plan = true, nil
       local here = a.known[board.here]
