@@ -319,7 +319,7 @@ end
 -- One dead out of sight outside is gone to as one far: nobody raises what
 -- it cannot see (the Horde 17s' hunter dead 150 yards up the cave passage,
 -- 2026-12-25 09:59:16: "waiting: bertok dead", nobody came).
-for _, case in ipairs({ { 150, true }, { 20, false } }) do
+for _, case in ipairs({ { 150, true }, { 92, true, true }, { 20, false } }) do
   fresh("Degdan") kept = {}
   memory = { instance = "dm", shop = false }
   assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
@@ -339,8 +339,8 @@ for _, case in ipairs({ { 150, true }, { 20, false } }) do
     for i, n in ipairs(names) do
       local far = n == "Degbel" and case[1] or 3
       local dead = n == "Degbel"
-      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40, online = true, distance = far,
-                     x = o.x - far, y = o.y, z = far < 40 and o.z or nil, health = dead and 0 or 900, max_health = 900, power = 900, max_power = 900,
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40 or case[3] == true, online = true, distance = far,
+                     x = o.x - far, y = o.y, z = (far < 40 or case[3]) and o.z or nil, health = dead and 0 or 900, max_health = 900, power = 900, max_power = 900,
                      power_type = classes[i] == 4 and 3 or 0, level = 25, dead = dead }
       memory.now = o.time
       on_message(n, string.format("hi %d %s 0 0 0 %d 0 0 - 0", d.map, classes[i] == 5 and "healer" or "dps", far < 40 and 1 or 0))
@@ -351,7 +351,7 @@ for _, case in ipairs({ { 150, true }, { 20, false } }) do
   if case[2] then
     local toward = false
     for _, a in ipairs(asked) do if math.abs(a.x - (d.meet.x - case[1])) < 1 then toward = true end end
-    expect(first and first < 140 and toward, "outside, one dead 150 yards off out of sight: gone to after twenty seconds",
+    expect(first and first < 140 and toward, string.format("outside, one dead %d yards off%s: gone to after twenty seconds", case[1], case[3] and ", shown in the frames" or " out of sight"),
            tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
   else
     expect(not first, "outside, one dead 20 yards off in sight: waited for where we stand, as before", tostring(first))
