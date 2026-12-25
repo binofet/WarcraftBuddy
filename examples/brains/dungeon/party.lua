@@ -1165,6 +1165,11 @@ end
 local function recover(obs)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
+    -- Where we fell, seen while still a body: the body lies there, whatever
+    -- is shown us later (below).
+    if not obs.ghost and type(obs.x) == "number" and type(obs.y) == "number" and type(obs.z) == "number" then
+      memory.died.at = { x = obs.x, y = obs.y, z = obs.z }
+    end
     -- Already a ghost when we first look (we were restarted): a body by the
     -- door is most likely inside.
     local c, d = obs.corpse, here.outside.door
@@ -1301,6 +1306,27 @@ local function recover(obs)
     died.asked_at, died.best, died.best_at, died.still, died.placing = nil, nil, obs.tick, nil, nil
     say(obs, "placed: the way to the body looked at afresh")
   end
+  -- A body shown us far from where we fell outside the instance is an old
+  -- one's place: we go by where we fell (the Horde 61s' hunter, 2026-12-25:
+  -- dead inside at 09:32:28 and raised; dead again outside at 09:40:24 at
+  -- -879 2501; as a ghost it was shown its body at the Ramparts' door, 760
+  -- yards from there, walked to the door, was not taken in, and asked to be
+  -- placed five yards from that marker, "wait 0 s").
+  local fell = died.at
+  if type(fell) == "table" and type(fell.x) == "number" and type(fell.y) == "number" and type(fell.z) == "number" and died.map == obs.map and
+     obs.map ~= here.map and (not (obs.corpse and obs.corpse.same_map) or field.gap(obs.corpse, fell) > 60) then
+    if not died.fell_said then
+      died.fell_said = true
+      say(obs, string.format("the body is shown %s, we fell at %.0f %.0f %.0f: going by where we fell",
+                             obs.corpse and obs.corpse.same_map and string.format("%.0f yards from where we fell", field.gap(obs.corpse, fell)) or "nowhere on this map",
+                             fell.x, fell.y, fell.z))
+    end
+    obs.corpse = { x = fell.x, y = fell.y, z = fell.z, same_map = true, distance = field.gap(obs, fell),
+                   wait = obs.corpse and type(obs.corpse.wait) == "number" and obs.corpse.wait or 0 }
+    died.inside = nil
+  else
+    fell = nil
+  end
   local aim = obs.corpse and obs.corpse.same_map and obs.corpse or here.outside.door
   local gap = field.gap(obs, aim)
   if not died.best or gap < died.best - 2 or obs.tick < (died.best_at or 0) then died.best, died.best_at = gap, obs.tick end
@@ -1346,7 +1372,7 @@ local function recover(obs)
   -- above it. If one there cannot be taken back, it is inside.
   local tries = memory.died.tries or 0
   local door = here.outside.door
-  if tries >= 3 and field.gap(obs, door) < 90 then memory.died.inside = true end
+  if tries >= 3 and field.gap(obs, door) < 90 and not fell then memory.died.inside = true end
   if obs.map ~= here.map and (memory.died.map == here.map or memory.died.inside) then
     -- Half a minute in the doorway for nothing: then it is out here after all.
     if near(obs, door, 6) then memory.died.knocks = (memory.died.knocks or 0) + 1 end
