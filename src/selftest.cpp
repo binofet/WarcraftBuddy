@@ -2437,6 +2437,18 @@ static void test_transports() {
     fprintf(stderr, "transports: skipped (set WB_DBC_DIR to the dbc directory)\n");
     return;
   }
+  {  // The Mesa Elevator at the foot of Thunder Bluff: up 71.5 yards and down in half a minute, a rest at each end.
+    Transports lifts;
+    CHECK(!lifts.load_lifts("/nonexistent") && lifts.load_lifts(dir));
+    const LiftPath* mesa = lifts.lift(47296);
+    CHECK(mesa && mesa->period_ms == 30000 && mesa->stops.size() == 2 && !lifts.lift(1));
+    if (mesa) {
+      bool moving = true;
+      CHECK(std::fabs(mesa->at(15000, &moving).z - 71.476f) < 0.01f && !moving);
+      CHECK(mesa->at(0).z == 0 && mesa->at(30000).z == 0 && mesa->at(45000).z > 71);
+      for (const TransportStop& s : mesa->stops) CHECK(s.pos.z < 0.1f || s.pos.z > 71.4f);
+    }
+  }
   Transports transports;
   CHECK(!transports.load_nodes("/nonexistent") && !transports.load_nodes(""));
   CHECK(transports.load_nodes(dir));

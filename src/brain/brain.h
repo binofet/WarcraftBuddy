@@ -103,6 +103,7 @@ struct TransportView {   // A scheduled transport in view, and where its timetab
   uint32_t entry = 0, map = 0, period_ms = 0, path_ms = 0;
   Vec3 at;
   bool waiting = false;
+  bool lift = false;      // A lift or tram: on this map only, boarded on foot while it waits level with us.
   struct Stop { uint32_t map; Vec3 at; uint32_t arrive_in_ms, depart_in_ms; };   // depart < arrive: it is there now.
   std::vector<Stop> stops;
 };

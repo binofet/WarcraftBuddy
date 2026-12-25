@@ -145,13 +145,75 @@ bool Transports::load(const std::string& dbc_dir, const std::string& index_path)
   return true;
 }
 
+// TransportAnimation.dbc, 3.3.5a: id, transport entry, time in ms, x, y, z, sequence.
+bool Transports::load_lifts(const std::string& dbc_dir) {
+  std::vector<uint8_t> file;
+  if (dbc_dir.empty() || !read_file(dbc_dir + "/TransportAnimation.dbc", &file) || file.size() < 20) return false;
+  uint32_t records = u32_at(file.data(), 1), size = u32_at(file.data(), 3);
+  if (memcmp(file.data(), "WDBC", 4) != 0 || size < 28 || 20 + uint64_t{records} * size > file.size()) return false;
+  std::vector<std::pair<uint32_t, LiftPath::Frame>> all;
+  all.reserve(records);
+  for (uint32_t i = 0; i < records; ++i) {
+    const uint8_t* r = file.data() + 20 + size_t{i} * size;
+    all.push_back({u32_at(r, 1), {u32_at(r, 2), {f32_at(r, 3), f32_at(r, 4), f32_at(r, 5)}}});
+  }
+  std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) {
+    return a.first != b.first ? a.first < b.first : a.second.ms < b.second.ms;
+  });
+  lifts_.clear();
+  for (const auto& [entry, frame] : all) {
+    if (lifts_.empty() || lifts_.back().entry != entry) lifts_.emplace_back(), lifts_.back().entry = entry;
+    lifts_.back().frames.push_back(frame);
+    lifts_.back().period_ms = frame.ms;
+  }
+  std::erase_if(lifts_, [](const LiftPath& l) { return l.frames.size() < 2 || !l.period_ms || l.frames[0].ms; });
+  for (LiftPath& l : lifts_) {
+    for (size_t i = 0; i + 1 < l.frames.size(); ++i) {
+      const LiftPath::Frame &a = l.frames[i], &b = l.frames[i + 1];
+      if (distance(a.offset, b.offset) > 0.05f) continue;
+      if (!l.stops.empty() && l.stops.back().depart_ms == a.ms) l.stops.back().depart_ms = b.ms;
+      else l.stops.push_back({0, a.offset, 0, a.ms, b.ms});
+    }
+    // A rest over the turn of the loop is one rest.
+    if (l.stops.size() > 1 && l.stops.front().arrive_ms == 0 && l.stops.back().depart_ms == l.period_ms &&
+        distance(l.stops.front().pos, l.stops.back().pos) < 0.05f) {
+      l.stops.front().arrive_ms = l.stops.back().arrive_ms;
+      l.stops.pop_back();
+    }
+    std::erase_if(l.stops, [&](const TransportStop& s) {
+      return (s.depart_ms + l.period_ms - s.arrive_ms) % l.period_ms < 1000 && s.depart_ms - s.arrive_ms != l.period_ms;
+    });
+  }
+  return true;
+}
+
+const LiftPath* Transports::lift(uint32_t entry) const {
+  auto it = std::lower_bound(lifts_.begin(), lifts_.end(), entry, [](const LiftPath& l, uint32_t e) { return l.entry < e; });
+  return it != lifts_.end() && it->entry == entry ? &*it : nullptr;
+}
+
+Vec3 LiftPath::at(uint32_t path_ms, bool* moving) const {
+  if (moving) *moving = false;
+  if (frames.size() < 2 || !period_ms) return {};
+  path_ms %= period_ms;
+  size_t i = 1;
+  while (i + 1 < frames.size() && frames[i].ms <= path_ms) ++i;
+  const Frame &a = frames[i - 1], &b = frames[i];
+  float part = b.ms > a.ms ? static_cast<float>(path_ms - a.ms) / static_cast<float>(b.ms - a.ms) : 0.0f;
+  if (moving) *moving = distance(a.offset, b.offset) > 0.05f;
+  return {a.offset.x + (b.offset.x - a.offset.x) * part, a.offset.y + (b.offset.y - a.offset.y) * part,
+          a.offset.z + (b.offset.z - a.offset.z) * part};
+}
+
 const Transports* Transports::get() {
   static Transports transports;
   static bool ok = [] {
     const char* dbc = getenv("WB_DBC_DIR");
     const char* index = getenv("WB_TRANSPORTS");
     const char* home = getenv("HOME");
-    return dbc && transports.load(dbc, index ? index : std::string(home ? home : "") + "/.local/share/wb/transports.bin");
+    // Either half serves without the other.
+    bool lifts = dbc && transports.load_lifts(dbc);
+    return (dbc && transports.load(dbc, index ? index : std::string(home ? home : "") + "/.local/share/wb/transports.bin")) || lifts;
   }();
   return ok ? &transports : nullptr;
 }

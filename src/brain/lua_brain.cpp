@@ -1463,6 +1463,7 @@ class LuaBrain final : public Brain {
       set(L, "map", static_cast<double>(t.map));
       set(L, "x", static_cast<double>(t.at.x)), set(L, "y", static_cast<double>(t.at.y)), set(L, "z", static_cast<double>(t.at.z));
       lua_pushboolean(L, t.waiting), lua_setfield(L, -2, "waiting");
+      if (t.lift) lua_pushboolean(L, 1), lua_setfield(L, -2, "lift");
       lua_createtable(L, static_cast<int>(t.stops.size()), 0);
       int k = 0;
       for (const auto& s : t.stops) {
@@ -1484,7 +1485,8 @@ class LuaBrain final : public Brain {
     return true;
   }
   // wb.board(guid[, x, y, z]): step aboard a transport within 80 yd, to stand at that offset on it
-  // (default: beside its crew). True, or false and why. The server then carries us.
+  // (default: beside its crew). True, or false and why. The server then carries us. A lift (`lift` in
+  // wb.transports()) is boarded only while it waits level with us and within 20 yd.
   static int l_board(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     Vec3 v;
@@ -1495,7 +1497,8 @@ class LuaBrain final : public Brain {
     lua_pushstring(L, why.c_str());
     return 2;
   }
-  // wb.alight([x, y, z]): step off, to that place within 80 yd or the nearest ground. True, or false and why.
+  // wb.alight([x, y, z]): step off, to that place within 80 yd or the nearest ground;
+  // off a lift, the nearest landing level with it, none while it is between them. True, or false and why.
   static int l_alight(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     Vec3 v;

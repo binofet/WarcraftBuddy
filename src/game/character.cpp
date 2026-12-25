@@ -1413,6 +1413,20 @@ bool Character::transport_now(uint64_t guid, TransportView* out) {
   const Transports* all = Transports::get();
   if (!e || !all || !e->path_progress_ms) return false;
   const TransportPath* path = all->path(e->entry());
+  if (const LiftPath* lift = path ? nullptr : all->lift(e->entry())) {
+    // A lift or tram: its timetable moves it about the place where it stands, on our own map.
+    uint32_t t = static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms);
+    bool moving = true;
+    out->guid = guid, out->entry = e->entry(), out->period_ms = lift->period_ms, out->path_ms = t, out->map = self_.map, out->lift = true;
+    out->at = to_world(e->position, 0, lift->at(t, &moving));
+    out->waiting = !moving;
+    out->stops.clear();
+    for (const TransportStop& s : lift->stops) {
+      auto until = [&](uint32_t at) { return (at + lift->period_ms - t) % lift->period_ms; };
+      out->stops.push_back({self_.map, to_world(e->position, 0, s.pos), until(s.arrive_ms), until(s.depart_ms)});
+    }
+    return true;
+  }
   if (!path || !path->period_ms) return false;
   uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
   out->guid = guid, out->entry = e->entry(), out->period_ms = path->period_ms, out->path_ms = static_cast<uint32_t>(now);
@@ -1437,7 +1451,14 @@ std::string Character::board(uint64_t guid, const Vec3* offset) {
   if (t.map != self_.map || distance(here, t.at) > 80) return strf("too far: it is %.0f yd away", distance(here, t.at));
   // Where to stand: as asked, else beside a crew member, else amidships a little above the origin.
   Vec3 stand{0, 0, 6};
-  if (offset) {
+  if (t.lift) {
+    // On foot, as a player does it: from a landing level with the deck, while it waits there.
+    float across = std::hypot(here.x - t.at.x, here.y - t.at.y);
+    if (!t.waiting) return "the lift is moving";
+    if (std::fabs(here.z - t.at.z) > 4) return strf("the lift waits at another level: %.0f yd from ours", std::fabs(here.z - t.at.z));
+    if (across > 20) return strf("too far: the lift is %.0f yd away", across);
+    stand = offset ? *offset : Vec3{0, 0, here.z - t.at.z};
+  } else if (offset) {
     stand = *offset;
   } else {
     for (const Entity& e : world_.entities())
@@ -1447,6 +1468,11 @@ std::string Character::board(uint64_t guid, const Vec3* offset) {
     const Entity* e = world_.find(guid);
     const Transports* all = Transports::get();
     const TransportPath* path = e && all ? all->path(e->entry()) : nullptr;
+    if (const LiftPath* lift = e && all && !path ? all->lift(e->entry()) : nullptr) {
+      *at = to_world(e->position, 0, lift->at(static_cast<uint32_t>((static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % lift->period_ms)));
+      *facing = e->orientation;
+      return true;
+    }
     if (!path || !path->period_ms) return false;
     uint64_t now = (static_cast<uint64_t>(e->path_progress) + (Loop::clock_ms() - e->path_progress_ms)) % path->period_ms;
     *at = path->at(static_cast<uint32_t>(now), nullptr, facing, nullptr);
@@ -1467,13 +1493,18 @@ std::string Character::alight(const Vec3* at) {
     // The nearest ground about us, at about our own height: rings of points, nearest first.
     NavMap* nav = nav_map(config_.nav_dir, self_.map);
     bool found = false;
-    for (float r = 6; nav && !found && r <= 72; r += 6)
+    // Off a lift only onto a landing level with us, a few steps away.
+    const Entity* ride = world_.find(mover_.riding());
+    const Transports* all = Transports::get();
+    bool lift = ride && all && !all->path(ride->entry()) && all->lift(ride->entry());
+    const float level = lift ? 2.5f : 14.0f, reach = lift ? 24.0f : 72.0f;
+    for (float r = lift ? 3.0f : 6.0f; nav && !found && r <= reach; r += lift ? 3.0f : 6.0f)
       for (int i = 0; i < 16 && !found; ++i) {
         Vec3 p{here.x + r * std::cos(i * 0.3927f), here.y + r * std::sin(i * 0.3927f), here.z};
         nav->load(p);
-        if (nav->ground(&p, 14.0f) && p.z > here.z - 14 && p.z < here.z + 14) to = p, found = true;
+        if (nav->ground(&p, level) && p.z > here.z - level && p.z < here.z + level) to = p, found = true;
       }
-    if (!found) return "no ground within 72 yd";
+    if (!found) return lift ? "no landing level with the lift here" : "no ground within 72 yd";
   }
   mover_.alight(to);
   WB_INFO("char", "%s: off the transport at %.1f %.1f %.1f", name().c_str(), to.x, to.y, to.z);
@@ -4104,7 +4135,7 @@ std::string Character::ctl(std::string_view command) {
       TransportView t;
       if (!e.path_progress_ms || !transport_now(e.guid, &t)) continue;
       out += strf("%016llx entry %u: %s on map %u at %.1f %.1f %.1f, %u of %u ms\n", static_cast<unsigned long long>(t.guid),
-                  t.entry, t.waiting ? "waiting" : "sailing", t.map, t.at.x, t.at.y, t.at.z, t.path_ms, t.period_ms);
+                  t.entry, t.waiting ? "waiting" : t.lift ? "moving" : "sailing", t.map, t.at.x, t.at.y, t.at.z, t.path_ms, t.period_ms);
       for (const auto& s : t.stops)
         out += strf("  stop map %u at %.1f %.1f %.1f: arrives in %u s, leaves in %u s\n", s.map, s.at.x, s.at.y, s.at.z,
                     s.arrive_in_ms / 1000, s.depart_in_ms / 1000);
