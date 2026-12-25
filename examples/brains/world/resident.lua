@@ -775,11 +775,11 @@ local function close_theirs(obs, inn)
   local L = memory.life.leave
   local to = L.to
   if L.no_way or type(to) ~= "table" or not (to.x and to.y) or L.theirs == L.till or obs.map ~= inn.map or obs.tick >= L.till then return end
-  L.theirs = L.till
-  for _, foe in ipairs(theirs(obs) or {}) do
+  for _, foe in ipairs(theirs(obs) or {}) do        -- (within 3,500 yd of us: none yet when further off, asked again)
     -- (quest.lua's closed ground is a square: the greater of the two offsets counts.)
     local r = math.min(THEIR_GROUND, math.max(math.abs(to.x - foe.x), math.abs(to.y - foe.y)) - 100)
     if apart(inn, foe) <= BESIDE and r > 0 then
+      L.theirs = L.till
       quest.contest(obs, foe.x, foe.y, r, L.till - obs.tick)
       wb.log(string.format("resident: away from %s: %.0f yd round %s closed too", inn.name, r, tostring(foe.name)))
     end
