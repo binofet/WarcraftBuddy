@@ -51,24 +51,24 @@ end
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
--- The town's roster in rank order for a shift.
+-- The town's roster in rank order for a shift. Kept while the roster (the same table, of the
+-- same length: rally.roster), the town and the shift are: hashing sixty names twice a tick
+-- was 11% of a resident's Lua time (Rexxar's profile, 25 Dec). Read it, do not write to it.
+local kept = {}
 function M.order(roster, town, shift)
+  if kept.of == roster and kept.n == #roster and kept.town == town and kept.shift == shift then return kept.list end
   local list = {}
   for _, r in ipairs(roster) do
     if r.town == town then list[#list + 1] = { name = r.name, key = hash(r.name .. ":" .. shift) * (r.keen and 0.5 or 1) } end
   end
   table.sort(list, function(a, b) if a.key ~= b.key then return a.key < b.key end return a.name < b.name end)
+  kept = { of = roster, n = #roster, town = town, shift = shift, list = list }
   return list
 end
 
 -- This character's rank in its town's roster for a shift (1 = first), or nil if it is not listed.
 function M.rank(roster, me, town, shift)
-  local list = {}
-  for _, r in ipairs(roster) do
-    if r.town == town then list[#list + 1] = { name = r.name, key = hash(r.name .. ":" .. shift) * (r.keen and 0.5 or 1) } end
-  end
-  table.sort(list, function(a, b) if a.key ~= b.key then return a.key < b.key end return a.name < b.name end)
-  for i, r in ipairs(list) do if r.name == me then return i end end
+  for i, r in ipairs(M.order(roster, town, shift)) do if r.name == me then return i end end
 end
 
 -- A post: rank 1 the door, 2 the road, 3 the road aside; patrol points round the inn.

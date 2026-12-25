@@ -195,6 +195,34 @@ M.instances.smarm = {
   },
 }
 
+-- The Cathedral, the Monastery's last wing (the Armory clean on 2026-12-25
+-- 09:45). In: area trigger 610 at 2925.2 -820.5 (eight yards), setting down
+-- at 855.7 1321.5 18.7; out by trigger 604 at 853.7 1308.1 19.7, setting
+-- down outside at 2906.1 -813.8 160.3. Its door in the Monastery's hall is
+-- locked like the Armory's and wants the Scarlet Key or a rogue's skill.
+-- Bosses from the published spawn table, all three level 40:
+--   High Inquisitor Fairbanks stands in a side room behind a Secret Door
+--     (97700) that a Torch on the wall beside it (97701) opens.
+--   Scarlet Commander Mograine in the chapel: on his pull every Scarlet of
+--     the chapel within 80 yards of him still alive comes too (the
+--     instance's own rule), so the chapel is cleared on the way to him. He
+--     falls to one health and lies as dead; High Inquisitor Whitemane comes
+--     out of her door, and at half her health sleeps the party and raises
+--     him: both are fought again and both must die.
+-- The map has a whole way from the set-down to Mograine, 372 yards, and to
+-- Fairbanks's room, 403. Not yet run by one of ours.
+M.instances.smcath = {
+  levels = { 36, 44 },
+  name = "Scarlet Monastery: Cathedral", map = 189,
+  outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
+  exit = { x = 853.7, y = 1308.1, z = 18.7 },
+  stops = {
+    { boss = 4542, name = "High Inquisitor Fairbanks", x = 1158.9, y = 1354.3, z = 30.4 },
+    { boss = 3976, name = "Scarlet Commander Mograine", x = 1153.9, y = 1398.4, z = 32.6 },
+    { boss = 3977, name = "High Inquisitor Whitemane", x = 1202.1, y = 1399.1, z = 29.1 },
+  },
+}
+
 -- The Stockade (about 22-30), for the Alliance party once the Deadmines was
 -- below it (level 25, 2026-12-23). Door, exit and arrival points from
 -- areatrigger_teleport 101/503 and AreaTrigger.dbc; bosses from their spawns.

@@ -41,6 +41,11 @@ local arm = data.instances.smarm
 expect(arm and arm.map == 189 and arm.outside.map == 0 and math.abs(arm.outside.door.x - 2878.0) < 0.1 and math.abs(arm.exit.x - 1608.7) < 0.1 and
        #arm.stops == 1 and arm.stops[1].boss == 3975 and arm.outside.door.x ~= lib.outside.door.x and arm.levels[1] == 32,
        "the Scarlet Monastery's Armory: a wing of its own, its own door and exit, Herod", arm and #arm.stops)
+local cath = data.instances.smcath
+expect(cath and cath.map == 189 and cath.outside.map == 0 and math.abs(cath.outside.door.x - 2925.2) < 0.1 and math.abs(cath.exit.y - 1308.1) < 0.1 and
+       #cath.stops == 3 and cath.stops[1].boss == 4542 and cath.stops[2].boss == 3976 and cath.stops[3].boss == 3977 and cath.levels[1] == 36 and
+       cath.outside.door.x ~= arm.outside.door.x and cath.outside.door.y ~= data.instances.smgy.outside.door.y,
+       "the Scarlet Monastery's Cathedral: a wing of its own, Fairbanks, then Mograine before Whitemane", cath and #cath.stops)
 local gy = data.instances.smgy
 expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked and math.abs(gy.outside.door.x - 2924.4) < 0.1 and math.abs(gy.exit.y - 1040.1) < 0.1 and #gy.stops == 5 and gy.stops[1].boss == 3983 and gy.stops[5].boss == 4543,
        "the Scarlet Monastery's Graveyard: a wing of its own on map 189, Interrogator Vishas to Bloodmage Thalnos", gy and #gy.stops)

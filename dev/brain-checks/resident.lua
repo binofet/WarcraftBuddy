@@ -885,6 +885,72 @@ do
   leave(ANDERSON, ADAMS)
   local ok = pcall(minutes, 700, 2)
   expect(ok and type(memory.resident.shut) == "table", "a count of another shape: no error, begun again", tostring(ok))
+  -- A town we cannot reach: every way refused for an hour, four times: to another town of ours,
+  -- and that one is home once we stand there (Merbel, 25 Dec).
+  local real_to, real_home, how = inc.travel.to, wb.home, "stuck"
+  wb.home = function() return 0, -8950, -132, 83, 1 end        -- Northshire: where it began.
+  inc.travel.to = function() return how end
+  local FAR = { x = -8800, y = -67 }
+  local function lost(moved)
+    ADAMS.moved, ANDERSON.moved = nil, moved
+    home(ANDERSON)
+    memory.resident.bound, memory.life = nil, {}
+  end
+  local function tries(from_minute, n, x, each)          -- a try every fifteen minutes
+    for i = 0, n - 1 do
+      local o2 = at(base + (from_minute + i * (each or 15)) * 240, x or FAR.x, FAR.y)
+      memory.resident.wait = nil
+      decide(o2)
+    end
+  end
+  lost()
+  tries(1000, 4)
+  expect(memory.life.leave == nil and memory.resident.no_way.n == 4, "no way to its inn for 45 minutes: it goes on trying", memory.resident.no_way and memory.resident.no_way.n)
+  tries(1060, 1)
+  local L = memory.life.leave
+  expect(type(L) == "table" and L.no_way == true and L.from == ANDERSON.name and L.map == 0 and L.till == base + 1060 * 240 + 14400 and L.to == nil,
+         "an hour of it: a leave from there, life.lua to pick the town", L and L.from)
+  lost()
+  tries(1100, 2, nil, 60)
+  expect(memory.life.leave == nil, "an hour, but refused twice only: not yet")
+  lost()
+  tries(1300, 4) tries(1420, 1)
+  expect(memory.life.leave == nil and memory.resident.no_way.n == 1, "over an hour without a try: begun anew", memory.resident.no_way.n)
+  lost()
+  tries(1500, 4) tries(1560, 1, FAR.x + 600)
+  expect(memory.life.leave == nil and memory.resident.no_way.n == 1, "600 yd nearer: begun anew", memory.resident.no_way.n)
+  lost()
+  how = "there"
+  tries(1600, 5)
+  expect(memory.life.leave == nil and memory.resident.no_way == nil, "by the inn, its keeper out of sight: not counted")
+  how = "stuck"
+  lost()
+  memory.resident.bound = true
+  tries(1700, 5)
+  expect(memory.life.leave == nil, "bound there: not counted, the hearthstone takes it home")
+  lost(at(base + 1750 * 240, 0, 0).time)
+  tries(1800, 5)
+  expect(memory.life.leave == nil, "moved within six hours: no other town yet")
+  lost()
+  memory.life.leave = { till = base + 1900 * 240 + 14000, map = 0, from = ANDERSON.name, to = false }
+  tries(1900, 1) tries(1915, 3) tries(1959, 1)
+  expect(not memory.life.leave.no_way, "a leave already on: left as it is")
+  lost()
+  memory.resident.no_way = "old"
+  expect(pcall(tries, 2000, 1) and memory.resident.no_way.n == 1, "a count of another shape: no error, begun anew")
+  -- The town reached: home at once, no ninety minutes; not before we stand there.
+  lost()
+  memory.life.leave = { till = 10 ^ 9, map = 0, from = ANDERSON.name, no_way = true, to = ADAMS }
+  local o3 = at(base + 2100 * 240, ADAMS.x + 10, ADAMS.y)
+  o3.in_combat = true
+  decide(o3)
+  expect(memory.resident.inn.entry == 2352, "on the way there: home not moved yet", memory.resident.inn.entry)
+  memory.life.leave.there = true
+  o3.tick, o3.time = o3.tick + 240, o3.time + 60
+  decide(o3)
+  expect(memory.resident.inn.entry == 2700 and memory.life.leave == nil and next(memory.resident.shut or {}) == nil,
+         "at the inn of the town we could reach: that is home", memory.resident.inn.entry)
+  inc.travel.to, wb.home = real_to, real_home
   memory.life, memory.resident = nil, nil
   inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
 end

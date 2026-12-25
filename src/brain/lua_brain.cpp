@@ -2030,6 +2030,27 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
+  static int l_objects(lua_State* L) {   // wb.objects(range): game objects as far as the server shows them.
+    const BookView* book = self(L)->context_.book;
+    float range = static_cast<float>(luaL_optnumber(L, 1, 200));
+    lua_newtable(L);
+    if (!book || !book->objects) return 1;
+    int i = 0;
+    for (const ObsObject& g : book->objects(range)) {
+      lua_createtable(L, 0, 10);
+      set_guid(L, "guid", g.guid);
+      set(L, "entry", static_cast<double>(g.entry));
+      set(L, "x", static_cast<double>(g.x)), set(L, "y", static_cast<double>(g.y)), set(L, "z", static_cast<double>(g.z));
+      set(L, "distance", static_cast<double>(g.distance));
+      set(L, "type", static_cast<double>(g.type));
+      set(L, "ready", g.ready != 0);
+      set(L, "marked", g.marked != 0);
+      set(L, "flags", static_cast<double>(g.flags));
+      if (const ObjectName* info = Names::get().object(g.entry)) set(L, "name", info->name.c_str());
+      lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+  }
   static int l_foes(lua_State* L) {
     const BookView* book = self(L)->context_.book;
     float range = static_cast<float>(luaL_optnumber(L, 1, 60));
@@ -3144,7 +3165,7 @@ class LuaBrain final : public Brain {
         {"move_to", l_move_to}, {"step", l_step}, {"jump", l_jump}, {"approach", l_approach}, {"stop", l_stop}, {"face", l_face},
         {"face_unit", l_face_unit}, {"cast", l_cast}, {"cast_at", l_cast_at}, {"cancel", l_cancel},
         {"attack", l_attack}, {"stop_attack", l_stop_attack}, {"log", l_log}, {"tell", l_tell}, {"keep", l_keep}, {"kept", l_kept}, {"shared_list", l_shared_list}, {"post", l_post}, {"posters", l_posters}, {"posted", l_posted},
-        {"roster", l_roster}, {"foes", l_foes}, {"threat", l_threat}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
+        {"roster", l_roster}, {"foes", l_foes}, {"objects", l_objects}, {"threat", l_threat}, {"raid_convert", l_raid_convert}, {"set_subgroup", l_set_subgroup}, {"set_loot", l_set_loot},
         {"tell_party", l_tell_party}, {"invite", l_invite}, {"accept_invite", l_accept_invite},
         {"decline_invite", l_decline_invite}, {"leave_party", l_leave_party}, {"loot", l_loot},
         {"spell", l_spell}, {"map_kind", l_map_kind}, {"creature_name", l_creature_name}, {"item_name", l_item_name},

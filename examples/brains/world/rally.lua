@@ -114,13 +114,21 @@ local function directory(obs, s)
   return s.dir or {}
 end
 
--- One kept name of a directory pass: whether it defends, and its town.
+-- One kept name of a directory pass: whether it defends, and its town. A name
+-- with nothing of ours in the small file or the big one is not looked up in the big
+-- one again by this process: most names are such, at 2 ms each on every pass, 362 us
+-- a tick over eleven residents (Rexxar's profile, 25 Dec). It is still looked for in
+-- the small file, where whoever begins to publish is found.
+local nothing = {}
 local function read_one(p, name)
   if name ~= me() then
     -- The small shared file first (a few hundred bytes); the big one only for a
     -- character on an older harness that has none.
     local k = rawget(wb, "kept_shared") and wb.kept_shared(name)
-    if not (type(k) == "table" and type(k.rally) == "table") then k = wb.kept(name) end
+    if not (type(k) == "table" and type(k.rally) == "table") and not nothing[name] then
+      k = wb.kept(name)
+      if not (type(k) == "table" and type(k.rally) == "table") then nothing[name] = true end
+    end
     local r = type(k) == "table" and type(k.rally) == "table" and k.rally or nil
     if r and r.faction == p.mine and r.defends then p.dir[#p.dir + 1] = name end
     if r and r.faction == p.mine and r.town then
@@ -457,9 +465,15 @@ local function answer(obs, s)
 end
 
 -- Our faction's characters that published a town, ourselves included (from the last pass of the directory).
+-- The same table until a pass, our town, our keenness or our map changes it: watch.lua
+-- keeps its order by it. Read it, do not write to it.
+local listed = {}
 function M.roster(obs)
   local s, list = store(), {}
   if not s.roster then return nil end            -- Not read yet.
+  local a, map = M.about or {}, obs and obs.map
+  if listed.of == s.roster and listed.n == #s.roster and listed.town == a.town and listed.keen == (a.keen == true) and listed.map == map then return listed.list end
+  listed = { of = s.roster, n = #s.roster, town = a.town, keen = a.keen == true, map = map, list = list }
   for _, r in ipairs(s.roster or {}) do list[#list + 1] = r end
   if M.about and M.about.town then
     list[#list + 1] = { name = me(), town = M.about.town, keen = M.about.keen == true, map = obs and obs.map }

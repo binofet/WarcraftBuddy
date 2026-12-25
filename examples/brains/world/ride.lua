@@ -39,13 +39,15 @@ M.ROUTES = {
     b = { map = 1, x = -4006.6, y = -4730.7, z = 5.5, at = "the Theramore pier" } },
   -- The Draenei's way off their islands (181646; a loop of 240 s, a minute at
   -- each end). The pier spots are from the navigation data, 15 yd from where the
-  -- ship stops, a whole walk to each; not stood on yet: by order only (25 Dec).
-  { name = "Azuremyst-Auberdine boat", proven = false, side = "alliance",
+  -- ship stops, a whole walk to each. Proven both ways by Elngor's ordered rides,
+  -- 25 Dec 09:37-09:41, first try at each pier, watched by the Alliance lead.
+  { name = "Azuremyst-Auberdine boat", proven = true, side = "alliance",
     a = { map = 530, x = -4265.0, y = -11332.2, z = 5.9, at = "the Azuremyst pier" },
     b = { map = 1, x = 6544.7, y = 924.3, z = 6.2, at = "the Auberdine pier" } },
   -- And on to the Eastern Kingdoms (176310; a loop of 234 s), from another pier
-  -- a short walk off. Measured the same way, not stood on yet: by order only.
-  { name = "Auberdine-Stormwind boat", proven = false, side = "alliance",
+  -- a short walk off. Measured the same way. Proven both ways by Elngor's
+  -- ordered rides, 25 Dec 09:59-10:04, the first after 76 s of waiting.
+  { name = "Auberdine-Stormwind boat", proven = true, side = "alliance",
     a = { map = 1, x = 6420.4, y = 822.8, z = 6.2, at = "the Auberdine south pier" },
     b = { map = 0, x = -8650.2, y = 1331.0, z = 5.6, at = "the Stormwind Harbor pier" } },
 }
@@ -102,10 +104,15 @@ end
 -- north was found, nor from Loch Modan or Dun Morogh south to Stormwind (the
 -- Alliance lead's routes on the navigation data, 25 Dec; no proof there is
 -- none). The line runs through the Burning Steppes. A dock is of use only from
--- its own side, and only for a place on it.
-local LINE = -8000
+-- its own side, and only for a place on it. So with Teldrassil and the rest of
+-- Kalimdor: an island (Darkshore's dry land ends at x 8055, Rut'theran's boat
+-- stops at 8534). Without it those of 5 to 11 stalled in Goldshire or Azure
+-- Watch rode for Dolanaar and would have stood in Auberdine (Muradin's trial
+-- of worked_out with every boat proven, 25 Dec).
+local LINE = { [0] = -8000, [1] = 8300 }
 function M.other_land(dock, p)
-  return dock.map == 0 and p.map == 0 and p.x ~= nil and (dock.x < LINE) ~= (p.x < LINE)
+  local line = dock.map == p.map and LINE[dock.map]
+  return line ~= nil and line ~= false and p.x ~= nil and (dock.x < line) ~= (p.x < line)
 end
 
 function M.allowed()

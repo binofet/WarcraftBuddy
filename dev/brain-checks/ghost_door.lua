@@ -29,6 +29,7 @@ local function scene(opt)
   on_input("instance ramps")
   memory.woke = "used"
   memory.died = { tick = 1, map = opt.died_map, inside = opt.guessed or nil }
+  if opt.at ~= nil then memory.died.at = opt.at end
   if opt.shape then memory.knock_n, memory.step_back, memory.in_door = "x", "x", nil end
   for tick = 2, opt.ticks do
     -- The ghost walks three yards a tick toward what it last asked for.
@@ -57,6 +58,28 @@ local function steps()
   end
   return n, seen
 end
+-- Fell outside 760 yards from the door, the body shown at the door's marker
+-- (an older death's place; the Horde 61s' hunter, 2026-12-25 09:40 to
+-- 09:48): the ghost goes by where it fell, not to the door.
+do
+  local FELL = { x = -879.4, y = 2501.3, z = 12.3 }
+  local ok, err = pcall(scene, { died_map = 530, at = FELL, ticks = 120 })
+  local toward, at_door = 0, 0
+  for _, m in ipairs(moves) do
+    if (m.x - FELL.x) ^ 2 + (m.y - FELL.y) ^ 2 < 40 * 40 then toward = toward + 1 end
+    if (m.x - DOOR.x) ^ 2 + (m.y - DOOR.y) ^ 2 < 30 * 30 then at_door = at_door + 1 end
+  end
+  local line
+  for _, l in ipairs(said) do if string.find(l, "going by where we fell", 1, true) then line = l end end
+  expect(ok and toward > 0 and at_door == 0 and line and not memory.died.inside, "the body shown at the door, we fell 760 yards off outside: by where we fell, said once",
+         tostring(err) .. " toward " .. toward .. " door " .. at_door .. " | " .. table.concat(said, " | "))
+  ok, err = pcall(scene, { died_map = 530, at = "x", ticks = 120 })
+  expect(ok, "a fall mark of another shape: no error", tostring(err))
+  ok, err = pcall(scene, { died_map = 530, at = { x = MARK.x + 5, y = MARK.y, z = MARK.z }, ticks = 60 })
+  local said_it
+  for _, l in ipairs(said) do if string.find(l, "going by where we fell", 1, true) then said_it = true end end
+  expect(ok and not said_it, "the body shown where we fell: as before, nothing said", tostring(err))
+end
 -- Died inside (map 543): four minutes of ticks at a door that takes nobody.
 scene({ died_map = 543, ticks = 600 })
 local n = steps()
@@ -78,18 +101,23 @@ end
 -- body near, or the party not here, the walk to the body as ever.
 do
   local asked, went, lines
-  local function far(corpse_gap, party_gap, shape)
+  local function far(corpse_gap, party_gap, shape, rose)
     asked, went, lines = 0, {}, {}
     for k in pairs(inc) do inc[k] = nil end
     wb = setmetatable({ name = "Degmir", log = function(s) lines[#lines + 1] = s end,
       move_to = function(x, y, z) went[#went + 1] = { x = x, y = y } return true end, spirit_healer = function() asked = asked + 1 end,
       spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
-      spawns = function(entry) return entry == 6491 and { { x = 2800, y = -700, z = 100 } } or {} end }, { __index = function() return none end })
+      spawns = function(entry, n)
+        if entry ~= 6491 then return {} end
+        if (n or 1) < 2 then return { { x = 2800, y = -700, z = 100 } } end
+        return { { x = 2800, y = -700, z = 100 }, { x = 3600, y = -700, z = 100 } }   -- the nearest first, then our own side's
+      end }, { __index = function() return none end })
     memory = { shop = false }
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
     on_input("instance smarm")
     memory.woke = "used"
     memory.died = { tick = 1, map = 0, healer = shape }
+    if rose ~= nil then memory.died.rose = rose end
     for tick = 2, 40 do
       memory.now = tick / 4
       decide({ tick = tick, time = tick / 4, guid = "000000000000015C", map = 0, x = 2793, y = -690, z = 100, facing = 0, health = 1, max_health = 910,
@@ -104,8 +132,9 @@ do
     local n = 0
     for _, l in ipairs(lines) do if string.find(l, "up at the spirit healer, no walk back alone", 1, true) then n = n + 1 end end
     local to_healer = 0
-    for _, m in ipairs(went) do if m.x == 2800 then to_healer = to_healer + 1 end end
-    return n, to_healer
+    local own = 0
+    for _, m in ipairs(went) do if m.x == 2800 then to_healer = to_healer + 1 elseif m.x == 3600 then own = own + 1 end end
+    return n, to_healer, own
   end
   local n, h = far(1800, 70)
   expect(n == 1 and h > 0, "the body 1,800 yards off, the party by us: to the spirit healer, said once", n .. " " .. h)
@@ -115,6 +144,16 @@ do
   expect(n == 0 and h == 0, "the body far and the party far too (by the body): the walk to it as ever", n .. " " .. h)
   local ok, err = pcall(far, 1800, 70, "x")
   expect(ok, "a healer mark of another shape: no error", tostring(err))
+  -- The server put our ghost by the farther healer (our own side's): that
+  -- one, not the nearest (the Horde 61s' hunter rose at Honor Hold's and
+  -- died there again, 2026-12-25 10:01:55).
+  local own
+  n, h, own = far(1800, 70, nil, { x = 3590, y = -690, z = 100, map = 0 })
+  expect(n == 1 and h == 0 and own > 0, "our ghost was put by the farther spirit healer: to that one", n .. " " .. h .. " " .. tostring(own))
+  n, h, own = far(1800, 70, nil, { x = 3590, y = -690, z = 100, map = 1 })
+  expect(h > 0 and own == 0, "put there on another map: the nearest as before", h .. " " .. tostring(own))
+  ok, err = pcall(far, 1800, 70, nil, "x")
+  expect(ok, "a ghost's place of another shape: no error", tostring(err))
 end
 -- One alive, standing 5.8 yards from an exit that does not take it (the walk ends short of the door's numbers):
 -- it counts as at the door, and steps back to cross again.

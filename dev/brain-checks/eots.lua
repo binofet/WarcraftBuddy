@@ -54,6 +54,8 @@ local gate = { { type = 0, ready = true, distance = 5, entry = 184720, x = 1803,
 expect(run(obs{ x = 1807, y = 1539, z = 1267.6, objects = gate, time = 200 }) == "", "waits behind the shut gate")
 local got, first = run(obs{ x = 1807, y = 1539, z = 1267.6, time = 210 })
 expect(got == "move_to" and near(first, 1838.7, 1536.0), "gate open: to the rock's edge", got)
+got, first = run(obs{ x = 1838.7, y = 1536.0, z = 1252.1, time = 215, auras = { { spell = 1784 } } })
+expect(got == "cancel_aura" and first[2] == 1784, "drops Stealth before the jump: it is too slow to make it", got)
 got, first = run(obs{ x = 1838.7, y = 1536.0, z = 1252.1, time = 220 })
 expect(got == "jump" and near(first, 1847.0, 1536.0), "jumps to the ledge", got)
 expect(run(obs{ x = 1842, y = 1536.0, z = 1248, time = 221 }) == "", "nothing pressed in the air")

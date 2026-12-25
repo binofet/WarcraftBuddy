@@ -1562,11 +1562,18 @@ local function round(obs, go)
       trip.quests = left
     end
   end
-  -- At the taker's spot half a minute and nobody took them: given up for an hour.
+  -- At the taker's spot half a minute and nobody took them: given up for an
+  -- hour, and for eight from the second time on: that taker is not to be had by
+  -- waiting (310's barrel in Kharanos stands there only while its guard is
+  -- away: walked to in vain sixteen times on hw and aw by 25 Dec).
   if trip and trip.at_hub and obs.tick - trip.at_hub > 120 then
     q.trip_off = q.trip_off or {}
-    q.trip_off[trip.key] = obs.tick + 14400
-    wb.log(string.format("hand-in trip at %.0f %.0f: nobody took quests %s, given up for an hour", trip.x, trip.y, table.concat(trip.quests, ", ")))
+    q.trip_none = type(q.trip_none) == "table" and q.trip_none or {}
+    local times = (q.trip_none[trip.key] or 0) + 1
+    q.trip_none[trip.key] = times
+    q.trip_off[trip.key] = obs.tick + (times > 1 and 115200 or 14400)
+    wb.log(string.format("hand-in trip at %.0f %.0f: nobody took quests %s, given up for %s", trip.x, trip.y, table.concat(trip.quests, ", "),
+                         times > 1 and "eight hours" or "an hour"))
     q.trip, q.goal, trip = nil, nil, nil
   end
   if trip and waiting(obs, trip) then
@@ -2493,6 +2500,23 @@ end
 M.make_room = make_room
 M.round = round      -- for dev/brain-checks/round.lua
 
+-- A search goes round the place a quest was taken, so only from near there.
+-- From far off each 40-yard square of that ground was asked for on its own,
+-- too far to plan a way to, and let go after nine ticks: Mergor stood eight
+-- minutes over 109 squares 5,000 yd away (Tirion, 25 Dec). On hw at
+-- least 81 searches of 162 began over 1,000 yd off.
+local SEARCH_FROM = 1000
+local function search_near(obs, q, id)
+  local from = q.from[id]
+  if not from or apart(from, obs) <= SEARCH_FROM then return true end       -- another map: elsewhere()
+  q.far_search = type(q.far_search) == "table" and q.far_search or {}
+  if not q.far_search[id] then
+    q.far_search[id] = true
+    wb.log(string.format("not searching for quest %d from here: taken %.0f yd off", id, apart(from, obs)))
+  end
+  return false
+end
+
 function M.step(obs, go)
   local q = store()
   settle(obs, q)
@@ -2507,7 +2531,8 @@ function M.step(obs, go)
   if has_room(obs) and offered(obs, go) then q.busy = "offered" return true end
   if round(obs, go) then q.busy = "round" return true end
   for _, quest in ipairs(obs.quests) do       -- Nowhere marked or known: search outward from the giver.
-    if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) then
+    if not quest.failed and not (q.placed and q.placed[quest.id]) and not elsewhere(obs, quest) and not shelved(obs, quest) and
+       search_near(obs, q, quest.id) then
       -- Five minutes of searching for one quest, then an hour without: there is better to do.
       q.sought = q.sought or {}
       local hunt = q.sought[quest.id]
