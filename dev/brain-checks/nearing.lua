@@ -285,6 +285,23 @@ local found, hits = neutral_boss(false, 0, 4)
 expect(found and hits >= 1 and hits <= 6, "a boss that is no enemy, four yards off: found and struck, a press every two seconds", tostring(found) .. " " .. hits)
 found, hits = neutral_boss(false, 0, 30)
 expect(found and hits == 0, "thirty yards off: found, walked to, not struck yet", tostring(found) .. " " .. hits)
+-- Dead, it is counted like any boss: "boss down", and the stop is done.
+do
+  base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -252, y = 2123, z = 81 } } or {} end, friendly = function() return false end })
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+  memory.stop, memory.phase, memory.await = 1, "walk", 80
+  memory.on_map, memory.arrived = 33, 0
+  for tick = 1, 20 do
+    local o = obs_of(44000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+    o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = 0, dead = true,
+                              is_player = false, health = 0, max_health = 1400, level = 20, distance = 4, x = -248, y = 2123, z = 81 }
+    decide(o)
+  end
+  local down = false
+  for _, l in ipairs(said) do if string.find(l, "boss down Rethilgore", 1, true) then down = true end end
+  expect(down and memory.run.down[3914] == true, "a boss that was no enemy, dead: counted, boss down", table.concat(said, " | "))
+end
 found, hits = neutral_boss(true, 0, 4)
 expect(not found and hits == 0, "one of a friendly faction: not found, not struck", tostring(found) .. " " .. hits)
 found, hits = neutral_boss(false, 0x2, 4)
