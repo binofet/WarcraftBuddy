@@ -243,4 +243,41 @@ for _, l in ipairs(said) do if string.find(l, "going to them", 1, true) then wen
 expect(went and went_ok and no_height == 0, "one far and out of sight: gone to at our own height, no walk asked without one",
        tostring(went) .. " errors " .. no_height .. " | " .. table.concat(said, " | "))
 wb.raw_move_to = raw
+-- Outside the instance: gone to after twenty seconds, and where our own
+-- height is no ground there, at the height of the door near them (dg4h
+-- before the Wailing Caverns 00:21-00:34: three deaths of the priest 47 to
+-- 60 yards off; "cannot go to -740 -2214 53", they at the door, 16).
+fresh("Degdan") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+do
+  local d = include("instances").instances.dm.outside
+  memory.woke, memory.phase = "used", "travel"
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, down = {}, done = true }
+  memory.stop, memory.since = 1, 1000
+  local asked = {}
+  wb.raw_move_to = function(x, y, z) asked[#asked + 1] = z if math.abs(z - d.door.z) > 1 then return false, "no path: the destination is not on walkable ground" end return true end
+  local first
+  for tick = 1, 200 do
+    local o = body(tick + 9000, d.door.x + 50, d.door.y, d.door.z + 37)
+    o.map = d.map
+    o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+    local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+    local classes = { 5, 8, 9, 4 }
+    for i, n in ipairs(names) do
+      local far = n == "Degbel" and 50 or 3
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40, online = true, distance = far,
+                     x = o.x - far, y = o.y, z = far < 40 and o.z or nil, health = 900, max_health = 900, power = 900, max_power = 900,
+                     power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi %d %s 0 0 0 1 0 0 - 0", d.map, classes[i] == 5 and "healer" or "dps"))
+    end
+    decide(o)
+    if not first then for _, l in ipairs(said) do if string.find(l, "for twenty seconds: going to them", 1, true) then first = tick end end end
+  end
+  local at_door = false
+  for _, z in ipairs(asked) do if math.abs(z - d.door.z) < 1 then at_door = true end end
+  expect(first and first < 140 and at_door, "outside: gone to after twenty seconds, at the door's height when ours is no ground",
+         tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end
