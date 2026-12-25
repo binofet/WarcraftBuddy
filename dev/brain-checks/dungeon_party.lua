@@ -668,6 +668,10 @@ expect(t == nil and asked() and string.find(asked(), "no whole way to the neares
 wb.path = function() return { length = 1500, partial = false, points = {} } end
 t = trip_for("b", 1445)
 expect(t ~= nil and asks() == 0, "a whole way to the smith 1445 yards off: the trip, nothing asked", table.concat(said, " | "))
+t = trip_for("b", 2019)
+local too_far
+for _, l in ipairs(said) do if string.find(l, "too far to walk for a shop round", 1, true) then too_far = true end end
+expect(t == nil and too_far, "a whole way to a smith 2019 yards off: not walked (the Alliance 33s into the Plaguelands, 2026-12-25 10:34)", table.concat(said, " | "))
 do
   local n = 0
   wb.path = function() n = n + 1 return nil, "planning" end

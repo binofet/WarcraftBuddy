@@ -5699,6 +5699,16 @@ function shopping(obs)
         local way, why = wb.path(place.x, place.y, place.z or obs.z)
         if way == nil and why == "planning" and obs.tick - f.since < 120 then return nil end
         f.way = type(way) == "table" and not way.partial and "whole" or "none"
+        -- Not over 1,500 yards, whole way or not: that far the way crosses
+        -- country we know nothing of, and home by the stone is the surer
+        -- round. (The Alliance 33s, 2026-12-25 10:34:20, placed at the
+        -- Scarlet Monastery: "the nearest smith is 2019 yards off and a
+        -- whole way leads there: walked", into the Western Plaguelands'
+        -- level 50s; four dead by 10:40:40.)
+        if f.way == "whole" and field.gap(obs, place) > 1500 then
+          f.way = "none"
+          say(obs, string.format("the nearest smith is %.0f yards off: too far to walk for a shop round, whole way or not", field.gap(obs, place)))
+        end
       end
       if f.way == "whole" then
         say(obs, string.format("the nearest smith is %.0f yards off and a whole way leads there: walked", field.gap(obs, place)))
