@@ -406,4 +406,34 @@ for tick = 1, 60 do
   decide(o)
 end
 expect(memory.sleeper == "F130000600000009", "the marked sleeper is kept while it has not come", tostring(memory.sleeper))
+
+-- The leader's opening on one that summons ("st shoot", no fight yet): a
+-- shooter goes for it; the healer does not; on "st pull" nobody does.
+local function opening_member(name, class, phase)
+  local SUMMONER = "F130001EA9000041"
+  local at = {}
+  local function to(kind) return function(a, b) if a == SUMMONER or b == SUMMONER then at[#at + 1] = kind end return true end end
+  base(name, { approach = to("approach"), attack = to("attack"), cast = to("cast"), target = to("target"), shoot = to("shoot"), spell = function() return nil end })
+  memory.on_map, memory.arrived = 34, 0
+  for tick = 1, 8 do
+    local LEAD = "000000000000015B"
+    local o = obs_of(9000 + tick, "000000000000015D", class, { power = 1400, max_power = 1500, in_combat = false })
+    o.units[1] = { guid = SUMMONER, entry = 7849, name = "Mobile Alert System", hostile = true, dead = false, is_player = false, in_combat = false,
+                   health = 700, max_health = 700, x = 30, y = 0, z = 0, distance = 30, unit_flags = 0, target = "0000000000000000" }
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 2, y = 0, z = 0, distance = 2,
+                   health = 900, max_health = 900 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 2, x = 2, y = 0, z = 0,
+                   health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st %s 34 2.0 0.0 0.0 %s 2.0 0.0 0.0 none 0 0", phase, SUMMONER))
+    decide(o)
+  end
+  return #at, table.concat(at, " ")
+end
+local n8, how8 = opening_member("Degzan", 8, "shoot")
+expect(n8 > 0, "the opening: the mage goes for the summoner", how8 .. " | " .. tostring(memory.branch) .. " | " .. table.concat(said, " | "))
+local n5 = opening_member("Degmir", 5, "shoot")
+expect(n5 == 0, "the opening: the healer does not", tostring(n5))
+local n8p = opening_member("Degzan", 8, "pull")
+expect(n8p == 0, "an ordinary pull: the mage does not shoot first", tostring(n8p))
 if bad > 0 then error("failed: " .. bad) end

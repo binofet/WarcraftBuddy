@@ -3040,6 +3040,7 @@ local function lead_fight(obs, foes)
   r.most = math.max(r.most or 0, #foes)
   if not memory.fighting then
     sap_spoiled(obs, foes)
+    memory.opening = nil
     memory.fighting, memory.thirst, memory.guest_wait = obs.time, 0, 0
     memory.fight_gap = nil
     memory.leash = { ticks = 0 }
@@ -3879,6 +3880,80 @@ local function outside_self(obs)
                          (obs.time - memory.outdoor_at) / 60, way, obs.x, obs.y, obs.z))
 end
 
+-- A pull with one that summons in it, or within assisting reach of its
+-- first, opens on the summoner from range: it stands off and never comes, so it is shot
+-- before its pack is touched (Thrall, 2026-12-24 21:20, after three losses
+-- at Gnomeregan's Agents: dga 18:21, dgh 20:36, dga 21:12, the Mobile Alert
+-- System 42 yards off each time and alive to the end). Once a summoner a
+-- run. Not when another, not of its pack, stands within 18 yards of where
+-- we would shoot from: said, and the pull as before.
+local OPEN_REACH = 28
+local function open_on(obs, pack, others)
+  if obs.map ~= here.map or type(memory.run) ~= "table" then return false end
+  local d = callers_data()
+  if not d then return false end
+  if type(memory.run.opened) ~= "table" then memory.run.opened = {} end
+  local s
+  for _, list in ipairs({ pack, others or {} }) do
+    for _, u in ipairs(list) do
+      local c = u.entry and d[u.entry]
+      if type(c) == "table" and c.how == "summons" and not u.dead and not memory.run.opened[u.guid] and type(u.distance) == "number" and
+         u.distance <= 60 and (list == pack or field.gap(u, pack[1]) <= field.ASSIST) and (not s or u.distance < s.distance) then
+        s = u
+      end
+    end
+  end
+  if not s then return false end
+  memory.run.opened[s.guid] = true
+  local at = { x = obs.x, y = obs.y, z = obs.z }
+  if s.distance > OPEN_REACH then
+    local f = (s.distance - OPEN_REACH) / s.distance
+    at = { x = obs.x + (s.x - obs.x) * f, y = obs.y + (s.y - obs.y) * f, z = obs.z + ((s.z or obs.z) - obs.z) * f }
+  end
+  -- What is pulled comes anyway; another lot would come too.
+  for _, u in ipairs(others or {}) do
+    if u.guid ~= s.guid and not u.dead and field.gap(u, s) > field.ASSIST and field.gap(u, at) < 18 then
+      say(obs, string.format("%s, %.0f yards off, not opened on from range: %s, not of its pack, stands %.0f yards from where we would shoot",
+                             s.name or "?", s.distance, u.name or "?", field.gap(u, at)))
+      return false
+    end
+  end
+  memory.opening = { guid = s.guid, tick = obs.tick, at = at }
+  say(obs, string.format("opening on %s from range, %.0f yards off: it summons and does not come; shooting from %.0f yards",
+                         s.name or "?", s.distance, math.min(s.distance, OPEN_REACH)))
+  return true
+end
+
+-- The opening under way: to the place, then the shooters' ten seconds. With
+-- no fight by then, the pull as before.
+local function opening(obs)
+  local o = memory.opening
+  if o == nil then return false end
+  local ok = type(o) == "table" and type(o.guid) == "string" and type(o.tick) == "number" and type(o.at) == "table" and
+             type(o.at.x) == "number" and type(o.at.y) == "number" and obs.tick >= o.tick
+  local unit = ok and find(obs.units, o.guid)
+  if not unit or unit.dead or (type(o.shoot) == "number" and (obs.tick < o.shoot or obs.tick - o.shoot > 40)) then
+    if unit and not unit.dead then say(obs, string.format("opening on %s: no fight in ten seconds of shooting; the pull as before", unit.name or "?")) end
+    memory.opening, memory.target, memory.plan, memory.anchor = nil, nil, nil, nil
+    set_phase(obs, "ready")
+    return true
+  end
+  memory.waited = obs.tick
+  if type(o.shoot) ~= "number" then
+    if unit.distance > OPEN_REACH + 1 and not near(obs, o.at, 3) and obs.tick - o.tick < 60 then
+      set_phase(obs, "walk")
+      go(obs, o.at, "to shoot at one that summons")
+      return true
+    end
+    o.shoot = obs.tick
+    memory.plan, memory.anchor = "hold", { x = obs.x, y = obs.y, z = obs.z }
+    memory.pulling, memory.target, memory.going, memory.changed = unit.guid, unit.guid, nil, true
+  end
+  if obs.moving then wb.stop() end
+  set_phase(obs, "shoot")
+  return true
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
@@ -3921,6 +3996,8 @@ local function clear(obs, foes, goal)
   field.crumb(obs)
   local enc_stop = not goal and here.stops[memory.stop]
   if enc_stop and enc_stop.encounter and gauntlet(obs, enc_stop) then return end
+
+  if opening(obs) then return end
 
   -- On the way to fetch a pack.
   if memory.phase == "pull" then
@@ -4124,6 +4201,7 @@ local function clear(obs, foes, goal)
       end
     end
     memory.big_wait = nil
+    if open_on(obs, pack, others) then return end
     if sap(obs, pack, others) then return end
     memory.pull_spot = field.spot(obs.map, pack[1])
     memory.expect = expect
@@ -4994,6 +5072,12 @@ local function follow(obs, foes, role)
       if not obs.moving then wb.approach(leader.guid, 6) end
     elseif obs.moving then wb.stop() end
     return
+  end
+  -- The leader's opening on one that summons: those who shoot, shoot it
+  -- from where we stand; the healer and the melee keep their places.
+  if orders.phase == "shoot" and together and role ~= "healer" and orders.target and shooter(obs) then
+    local unit = find(obs.units, orders.target)
+    if unit and not unit.dead and unit.hostile then return engage(obs, unit) end
   end
   if (orders.phase == "pull" or orders.phase == "shoot") and together then
     local spot = stand_spot(obs, orders.anchor, role)
