@@ -583,5 +583,13 @@ p.tick(1020)
 text = p.asked and p.asked[0][3][1]['content']
 expect(text and 'Hamhock' in text and 'Thing' not in text and 'obody died' not in text, 'a boss of another fight than the last we know: no fight is told', text)
 
+# A run we came into the middle of, with a death nobody told us the name of: its end is sober all the same.
+for deaths, words_ in ((1, '1 death, no wipes'), (0, 'no deaths, no wipes')):
+    p = party(); p.tick(1000)
+    write(p, 'Tanka: lua: EV {"v":1,"kind":"run_end","t":50,"bosses":5,"deaths":%d,"instance":"stocks","kills":86,"pulls":42,"run":2,"seconds":3510,"wipes":0}' % deaths)
+    p.tick(1010)
+    text = p.asked and p.asked[0][3][1]['content']
+    expect(text and words_ in text and ('Be sober' in text) == (deaths > 0), 'a run\'s end with %d dead' % deaths, text)
+
 if bad:
     raise SystemExit('%d wrong' % bad)
