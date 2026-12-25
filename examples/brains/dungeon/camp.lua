@@ -469,7 +469,22 @@ M.wear = wear      -- what is left of what we wear, 0 .. 1
 function M.needs(obs)
   local at = memory.traded
   if at and obs.tick >= at and obs.tick - at < 2400 then return false end
-  return wear(obs) < 0.7 or (type(obs.free_slots) == "number" and obs.free_slots < 8 and goods(obs) ~= nil)
+  if wear(obs) < 0.7 then return true end
+  -- Bags: under eight free, and a smith could make room: as many stacks he
+  -- buys as we lack to eight, three at most (one, with a slot or none left). One stack to sell among bags
+  -- of water we keep is no errand (dgh 2026-12-25 03:16:00: the mage at
+  -- three free with 96 conjured waters, mended forty minutes before, and a
+  -- town was asked for at the dungeon's door).
+  if type(obs.free_slots) ~= "number" or obs.free_slots >= 8 then return false end
+  local sell = 0
+  for _, item in ipairs(holdings(obs)) do
+    if not item.worn and (item.sell_price or 0) > 0 and (item.required_level or 0) <= obs.level and item.inventory_type ~= 18 then
+      local info = wb.item(item.entry)
+      if info and SELLS[info.class] then sell = sell + 1 end
+    end
+  end
+  -- With one slot or none any stack sold is room for loot.
+  return sell >= (obs.free_slots < 2 and 1 or math.min(3, 8 - obs.free_slots))
 end
 
 -- With a smith at hand who also buys: sell, then mend. True while at it.
