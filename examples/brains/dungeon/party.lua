@@ -548,6 +548,11 @@ local function no_way_on_foot(obs, place, why)
 end
 
 local function go(obs, place, why)
+  -- A place with no height (a member out of sight has none in the frames):
+  -- our own, not an error every tick (dg4h Wailing Caverns 2026-12-24
+  -- 23:41:01, "going to them": 76 errors from raw_move_to, the leader
+  -- standing three minutes).
+  if type(place.z) ~= "number" then place = { x = place.x, y = place.y, z = obs.z } end
   note_flip(obs, place, why)
   -- The last order anywhere, for the stall line (note_flip keeps only those
   -- inside; dga 09:22, a minute's stalls above Gnomeregan's door said "no
