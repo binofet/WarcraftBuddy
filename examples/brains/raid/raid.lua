@@ -2390,7 +2390,18 @@ local function aloft(obs, foes, orders)
       if small then if memory.going then stand(obs) end combat.fight(obs, small) return true end
       -- With nothing down: at the healers' place, where her swarm goes, not under her.
       local p = orders.behind and orders.behind.x and orders.behind or post(obs, orders)
-      if not near(obs, p, 7) then go(obs, p) else stand(obs) end
+      if not near(obs, p, 7) then go(obs, p) else
+        stand(obs)
+        -- Standing there with nothing to strike, a blade shoots or throws at her: her time in
+        -- the air is what kills (her Spray, 98 blows and 81,789 in eleven seconds, eleven dead,
+        -- after 99 seconds aloft; 25 Dec 10:09), and a half with six who reach her by trade has
+        -- seven blades more. The server decides whether there is a weapon for it.
+        if up.distance and up.distance <= 34 and not obs.moving then
+          if memory.air_shot ~= up.guid then memory.air_shot = up.guid say(obs, string.format("in the air and nothing down: I shoot at her from %.0f yards", up.distance)) end
+          wb.face_unit(up.guid)
+          if obs.tick % 8 == 0 then camp.press(obs, (obs.tick / 8) % 4 == 3 and "Throw" or "Shoot", up.guid) end
+        end
+      end
       return true
     end
     -- Whoever shoots or casts takes a larva within its reach before her.
