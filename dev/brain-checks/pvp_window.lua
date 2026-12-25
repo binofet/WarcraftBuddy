@@ -51,6 +51,15 @@ L = deaths_by(38, { 900000, 901000 })
 expect(type(L) == "table" and L.level == 38 and L.till == 901000 + 14400, "killed twice by players eight levels over: a leave, as before", L and L.level)
 L = deaths_by(38, { 900000, 901000, 902000 })
 expect(type(L) == "table" and L.till == 901000 + 14400, "and a third death in that hour does not begin the leave anew", L and L.till)
+-- A leave on from another town, and the third death here: the leave is from this town now.
+memory.life = { leave = { till = 960000 + 14400, map = 0, from = "The Sepulcher", level = 38, to = false, there = true } }
+for _, t in ipairs({ 960000, 961000, 962000 }) do
+  memory.life.fight = { players = true, plevel = 32, at = t - 40, n = 1, hp = 100, mp = 100, doing = "quest", x = -400, y = -500, most = "1: 0 32 (player)" }
+  life.witness({ tick = t, dead = true, map = 0, x = -400, y = -500, z = 0, level = 30, presses = {}, units = {}, quests = {}, objects = {}, items = {} })
+end
+L = memory.life.leave
+expect(L.from == "Tarren Mill" and L.till == 962000 + 14400 and L.to == nil and L.there == nil,
+       "a leave on from another town, the third death here: the leave is from this town, its town chosen anew", L.from)
 -- A count of another shape: started afresh, no error.
 memory.life = { pvp_thrice = { ["Tarren Mill"] = 2 } }
 memory.life.fight = { players = true, plevel = 30, at = 1, n = 1, hp = 100, mp = 100, doing = "quest", x = -400, y = -500, most = "1: 0 30 (player)" }

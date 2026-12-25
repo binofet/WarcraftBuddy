@@ -1828,7 +1828,11 @@ local function witness(obs)
           end
           if thrice then
             s.pvp_thrice[hub.name] = {}
-            if type(s.leave) ~= "table" then
+            -- A leave already on from this town is left as it is (its hour
+            -- renews itself while the town is held); one from another town
+            -- moves here, where we are dying now (Rexxar: Duntok left Tarren
+            -- Mill for Hammerfall and was killed there).
+            if type(s.leave) ~= "table" or s.leave.from ~= hub.name then
               s.hubs = s.hubs or {}
               s.hubs[hub.name] = obs.tick + 14400
               quest.contest(obs, hub.x, hub.y, 1500, 14400)
