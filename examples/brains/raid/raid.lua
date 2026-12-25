@@ -1896,6 +1896,12 @@ end
 -- not follow, and was whole again from 22% (01:48). A hunter plays dead.
 local SHED = { [3] = "Feign Death", [4] = "Feint", [5] = "Fade" }
 local function shed(obs, him, tanks, since)
+  -- Not at a boss marked `steady` (Ayamiss): each time her victim drops from her list she is
+  -- engaged anew and, by the public script, gets another set of timers. Her Poison Stinger came
+  -- once a second where one set gives one in two to three, and at 70% her Stinger Spray struck
+  -- seven times in a second (24 Dec 17:11). Nobody plays dead, fades or feints there.
+  local steady = is_boss(him.entry)
+  if steady and steady.steady then return false end
   local f = memory.feigned
   if f and (obs.tick < f or obs.tick - f > 40) then f, memory.feigned = nil, nil end
   if f then
