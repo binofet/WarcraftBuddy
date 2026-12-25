@@ -146,6 +146,9 @@ OPENING = set('well look listen honestly fine sure easy please right okay yes ye
               'come keep stay sit stand pull wait hold drink eat rest move stop try let see say tell remember mind trust believe'.split())
 
 
+HE, SHE = set('he him his himself'.split()), set('she her hers herself'.split())
+
+
 def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
@@ -190,6 +193,11 @@ def invented(text, facts, spells, loot, names=()):
     for m in re.finditer(r"(?:^|[.!?] )([A-Z][a-z]{2,}),", text):
         if m[1].lower() not in held and m[1].lower() not in PLAIN and m[1].lower() not in OPENING:
             return 'a name not given (%s)' % m[1]
+    # He or she: the tool does not know what anybody is. Only a foe whose title says it (Lord, Lady) may be so called.
+    said = {'m' if w in HE else 'f' for w in re.findall(r"[a-z]+", text.lower()) if w in HE or w in SHE}
+    known = ({'m'} if re.search(r'\b(Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'\b(Lady|Queen|Princess|Baroness)\b', facts) else set())
+    if said - known:
+        return 'a he or she not given'
     m = RECORDS.search(text)                         # "the fastest I've seen her go down": an earlier run can prove it wrong
     if m and m[0].lower() not in facts.lower():
         return 'a record not given (%s)' % m[0].lower()
@@ -586,6 +594,7 @@ class Party:
                  'No quotation marks, no name in front, no stage directions, no hashtags. Stay in the world: never mention programs, models or prompts. '
                  'Feeling, teasing, boasting and opinion are yours to make up. Anything a viewer could check must come from the facts given below: '
                  'who died, what dropped, who won a roll, a level, anyone\'s health or mana, a number. What is not listed there did not happen. '
+                 'Never call one of the party he or she: use the name, or you. '
                  'If you name a spell, it is one of your own: %s. Name nobody else\'s spells. '
                  'Mana is worth a word only when the facts say somebody\'s is low or nearly empty. '
                  'Never repeat or rephrase a line already said. If you have nothing worth saying, or nothing new, answer with the single word SILENT and nothing else: never explain why.'
