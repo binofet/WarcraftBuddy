@@ -124,7 +124,7 @@ class Character : public ActionSink {
   std::string approach(uint64_t guid, float stop_yards);
   std::string presses_text(size_t count);
   std::string auras_text(uint64_t guid);
-  std::string combat_text(size_t count);
+  std::string combat_text(size_t count, size_t skip = 0);
   bool on_melee_packet(uint16_t opcode, ByteView body);
   bool attack(uint64_t guid);
   bool set_brain(const std::string& spec, std::string* error);

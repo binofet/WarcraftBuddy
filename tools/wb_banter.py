@@ -43,7 +43,7 @@ EMOTES = ('cheer', 'dance', 'bow', 'laugh', 'cry', 'salute', 'wave', 'applaud', 
 TEMPER = {
     'warrior': 'Blunt, proud of standing in front, short on patience for anyone who pulls before the tank.',
     'paladin': 'Earnest and a little preachy, sure the Light had a hand in every good pull.',
-    'hunter': 'Easygoing, talks about the pet as a sixth member, quick to blame the pull on someone else.',
+    'hunter': 'Easygoing, talks about the pet (only ever "my pet": its kind is never said) as one of the party, quick to blame the pull on someone else.',
     'rogue': 'Dry and sly, keeps score of every sap, pretends not to care about loot.',
     'priest': 'Kind, tired, counts everyone\'s health out loud, frets when anyone runs ahead.',
     'shaman': 'Calm, speaks in weather and omens, fond of totems nobody notices.',
@@ -56,7 +56,7 @@ LINE = re.compile(r'^(\d\d:\d\d:\d\d)\.\d+ \w+ (\w+): (.*)$')
 LEAD = re.compile(r'^lua: (?:DG [\d.]+ )?')
 # kind, pattern, weight (0: state only), seconds within which the same kind from the same character is one event
 PATTERNS = [
-    ('fight_start', re.compile(r'^fight (\d+) size=(\d+) of (\d+).*? first=(.+?)(?: healer=(\d+)%)?\s*$'), 0, 0),
+    ('fight_start', re.compile(r'^fight (\d+) size=(\d+) of (\d+).*? first=(.+?)(?: healer=(?:(\d+)%|\S*))?\s*$'), 0, 0),
     ('fight_over', re.compile(r'^fight (\d+) over seconds=([\d.]+) hp=([\d.]+)'), 0, 0),
     ('wipe', re.compile(r'^wipe: all five down'), 6, 120),
     ('boss', re.compile(r'^boss down (.+?)\s*$'), 5, 0),
@@ -131,6 +131,10 @@ def named(text, name):
 ORDINAL = {w: i + 3 for i, w in enumerate('third fourth fifth sixth seventh eighth ninth tenth'.split())}
 
 
+KINDS = ('raptor wolf bear cat lion tiger panther boar bat spider owl crab crocolisk gorilla hyena scorpid serpent snake tallstrider turtle vulture '
+         'wasp moth ravager worm rhino devilsaur chimaera hawk eagle bird dog hound imp voidwalker succubus felhunter felguard').replace(' ', '|')
+
+
 def themes(text):
     return {t for t, pat in THEMES.items() if re.search(pat, text, re.I)}
 
@@ -154,6 +158,9 @@ def invented(text, facts, spells, loot, names=()):
             if str(v) not in given:
                 return 'a number not given (%d)' % v
         i += 1
+    for m in re.finditer(r"\b(?:my|your|his|her|their|our|[a-z]+'s) (?:[a-z]+ )?(%s)s?\b" % KINDS, text.lower()):   # "my raptor": the tool does not know what the pet is
+        if m[1] not in facts.lower():
+            return 'a pet\'s kind not given (%s)' % m[1]
     flat = ' '.join(spells).lower().replace(' ', '').replace("'", '')
     for m in re.finditer(r"\b([a-z]{3,})([ -]?)(%s)s?\b" % SPELLISH, text.lower()):
         if m[2] and m[1] in PLAIN:                   # "good shot", "that storm": plain speech, not a name
@@ -271,6 +278,7 @@ class Party:
         self.since = None          # chat sequence already seen
         self.queue = []            # events waiting for a quiet moment
         self.seen = {}             # (kind, who) -> when, to fold repeats
+        self.pulling = None        # a big pull seen, waiting for its fight to end
         self.drinks = {}           # who -> times of "drinking" lines
         self.fight = None          # the fight that is on: size, first enemy, who died in it
         self.fought = None         # the last fight that ended, with its length and the tank's health at the end
@@ -394,16 +402,24 @@ class Party:
         if kind == 'fight_start':
             self.fighting = now
             self.fight = {'size': e['size'], 'first': e['first'], 'deaths': []}
+            f = self.fought                          # the log ends a fight and begins it again with the same enemy: one fight to a viewer
+            if f and f.get('seconds') is not None and now - f['over'] < 6 and f['first'] == e['first']:
+                self.fight.update(before=f['seconds'] + now - f['over'], deaths=list(f['deaths']), size=max(e['size'], f['size']))
             return
         if kind == 'died':
             f = self.fight or (self.fought if self.fought and now - self.fought['over'] < 15 else None)
             if f is not None and who not in f['deaths']:
                 f['deaths'].append(who)
         if kind in ('fight_over', 'close', 'wipe') and self.fight:
-            self.fight.update(over=now, seconds=e.get('seconds'), hp=e.get('hp'))   # in place: events of this fight hold it
+            self.fight.update(over=now, seconds=None if e.get('seconds') is None else e['seconds'] + self.fight.get('before', 0), hp=e.get('hp'))   # in place: events of this fight hold it
             self.fought, self.fight = self.fight, None
-        if kind == 'roll_won':
-            self.rolls = [r for r in self.rolls if now - r[0] < 300] + [(now, who, e['item'])]
+            if kind != 'wipe' and self.pulling and now - self.pulling['at'] < 300:
+                self.pulling.update(at=now, fight=self.fought)   # a big pull is spoken of once it is fought, with its own fight's facts
+                self.queue.append(self.pulling)
+            self.pulling = None
+        if kind == 'roll_won':                       # every client that hears the result logs it: one roll, told once
+            # Two real drops of one item to one winner within five minutes (bags, cloth) are told as one too: accepted.
+            self.rolls = [r for r in self.rolls if now - r[0] < 300 and r[1:] != (who, e['item'])] + [(now, who, e['item'])]
         if kind in ('fight_over', 'close'):
             self.fighting, self.quiet_at = None, now
         if kind == 'wipe':
@@ -442,6 +458,9 @@ class Party:
             self.led['runs'] += 1
             self.led['run_bosses'] = []
         e['at'] = now
+        if kind == 'big_pull':                       # logged before its fight: it waits for that fight to end
+            self.pulling = e
+            return self.save()
         e['fight'] = self.fight or (self.fought if self.fought and now - self.fought['over'] < 60 else None)   # the fight it belongs to
         self.queue.append(e)
         self.save()

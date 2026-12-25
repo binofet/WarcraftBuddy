@@ -624,7 +624,8 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   if (!r.ok() || !event.source || !event.target) return false;
   if (event.over > event.amount) event.over = 0;  // Overkill is sent as -1 when there is none.
   if (event.critical) event.flags |= CombatEvent::crit;
-  if (combat_.size() >= 256) combat_.erase(combat_.begin(), combat_.begin() + 64);
+  // 1,536 lines: a whole raid try (a 20-player boss fight writes about seven a second; 256 held 35 seconds of one).
+  if (combat_.size() >= 1536) combat_.erase(combat_.begin(), combat_.begin() + 256);
   combat_.push_back(event);
   ++stats_.combat_events;
   if (listener_) listener_->on_combat(event);
