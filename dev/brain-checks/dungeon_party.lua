@@ -245,7 +245,8 @@ expect(memory.shop == nil, "instance: a shop picked for the old place is dropped
 for k in pairs(inc) do inc[k] = nil end
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 said, moves = {}, {}
-for tick = 1, 40 do decide(at(tick, -7600, -1239.1)) end
+-- On the Spire's own map (0): on another one its door is asked for, not walked to.
+for tick = 1, 40 do local o = at(tick, -7600, -1239.1) o.map = 0 decide(o) end
 local to = moves[#moves]
 expect(to ~= nil and math.abs(to.x + 7524.7) < 6, "after instance lbrs and a reload, the leader heads for the Spire's door", to and string.format("%.0f %.0f", to.x, to.y) or "no move")
 local ok = pcall(on_input, "instance nowhere")

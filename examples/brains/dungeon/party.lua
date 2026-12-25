@@ -617,6 +617,23 @@ local function go(obs, place, why)
     return
   end
   if swim_leg(obs, place) then return end
+  -- The instance's door on another map is never walked to as if its place
+  -- were on ours (dgh 2026-12-25 02:20-02:27: sent to the Scarlet Monastery,
+  -- map 0, from Orgrimmar on map 1; the planner found a way to those numbers
+  -- on Kalimdor and the five walked 1,800 yards north into Ashenvale). It is
+  -- unreachable from the first tick: the stranded ask takes it from there.
+  if leading and here and here.outside and obs.map ~= here.map and here.outside.map ~= obs.map then
+    local out = here.outside
+    if (type(out.door) == "table" and field.gap(place, out.door) < 3) or (type(out.meet) == "table" and field.gap(place, out.meet) < 3) then
+      local key = string.format("%d:%d", math.floor(place.x), math.floor(place.y))
+      if memory.unreachable ~= key then
+        memory.unreachable = key
+        say(obs, string.format("no way to %.0f %.0f %.0f: it is on map %d, we are on map %d; not walked", place.x, place.y, place.z or 0, out.map, obs.map))
+      end
+      if obs.moving then wb.stop() end
+      return
+    end
+  end
   if no_way_on_foot(obs, place, why) then return end
   local ok, why = wb.move_to(place.x, place.y, place.z)
   if not ok and why and string.find(why, "no path", 1, true) then
