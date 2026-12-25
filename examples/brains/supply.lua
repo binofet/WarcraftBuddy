@@ -400,6 +400,17 @@ function M.collect(obs, within)
     for _, o in ipairs(s.orders) do if o.stage == "sent" then due = true end end
     if #s.bought > 0 then due = true end
     if not due or (s.look_again and obs.time < s.look_again and s.look_again - obs.time < HOUR) then return false end
+    -- No walk for a parcel the purse cannot pay: a healer went 640 yd to a box with 196c for one she could
+    -- not take, and again a quarter of an hour later (Bolvar, 25 Dec). What was won at auction is paid already.
+    local payable = #s.bought > 0
+    for _, o in ipairs(s.orders) do
+      if o.stage == "sent" and (o.count or 0) * (o.price or 0) <= (obs.money or 0) then payable = true end
+    end
+    if not payable then
+      if not s.poor then s.poor = true wb.log(string.format("supply: %dc will not pay for the parcel that waits: not fetched yet", obs.money or 0)) end
+      return false
+    end
+    s.poor = nil
     -- Not a step before the server says mail lies there: a parcel is an hour or so on its way (a healer
     -- left a meeting place for an empty box, 24 Dec). Asked every two minutes.
     if not (wb.mail_waiting and wb.mail_waiting()) then
