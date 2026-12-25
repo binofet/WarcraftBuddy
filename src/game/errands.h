@@ -238,6 +238,8 @@ class Errands {
   uint64_t spirit_raise_at_ms() const { return spirit_raise_at_ms_; }
   bool ghost() const;
   void ask_corpse();
+  // Forgets the body's place: we live, so whatever we were told belongs to an earlier death.
+  void forget_corpse() { corpse_ = {}; }
   // Asks which creatures in view have quest business with this character.
   void ask_giver_status();
 

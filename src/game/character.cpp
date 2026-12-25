@@ -2702,6 +2702,10 @@ void Character::names_tick() {
     conn_->send(op::CMSG_QUEST_QUERY, w);
   }
   // A ghost needs to know where its body lies.
+  // Raised by a healer, the body's place from that death stayed with us, and the
+  // next death, somewhere else, was shown the old one. Alive, there is no body.
+  if (errands_.corpse().known && !errands_.ghost())
+    if (const Entity* me = world_.find(self_.guid); me && me->health() > 0) errands_.forget_corpse();
   if (errands_.ghost() && !errands_.corpse().known && Loop::clock_ms() - corpse_asked_ms_ >= 5000) {
     corpse_asked_ms_ = Loop::clock_ms();
     errands_.ask_corpse();
