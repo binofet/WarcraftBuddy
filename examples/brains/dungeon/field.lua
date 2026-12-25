@@ -103,6 +103,33 @@ function M.spinning(obs, foes)
   return from, fact
 end
 
+-- One of ours carrying a harmful aura of the same kind (it strikes all
+-- within a few yards of the carrier every second or two): the strike falls
+-- on the carrier's own side. Returns the fact when we carry it ourselves,
+-- then the nearest other of ours carrying one and its fact. Only auras the
+-- game marks harmful: our own channels of that shape strike the enemy.
+-- (Omor the Unscarred's Treacherous Aura, Hellfire Ramparts, 2026-12-25
+-- 08:39:15: 360 to 440 a second on all within 15 yards of the one cursed;
+-- hunter, warlock and priest dead in the same second, a wipe.)
+local function bane_on(unit)
+  for _, a in ipairs(auras_of(unit)) do
+    local s = type(a) == "table" and a.harmful == true and type(a.spell) == "number" and spin_of(a.spell)
+    if s then return s end
+  end
+end
+function M.bane(obs)
+  local mine = type(obs.guid) == "string" and bane_on({ guid = obs.guid, auras = obs.auras }) or nil
+  local from, fact
+  for _, m in ipairs(obs.party or {}) do
+    local u = m.unit and obs.units[m.unit]
+    if u and not u.dead and type(u.guid) == "string" and type(u.x) == "number" and type(u.y) == "number" then
+      local s = bane_on(u)
+      if s and (not from or M.gap(obs, u) < M.gap(obs, from)) then from, fact = u, s end
+    end
+  end
+  return mine, from, fact
+end
+
 -- Creatures fighting any of us, nearest first. One that was on us within
 -- the last fifteen seconds, still in combat (unit_flags 0x80000), looking
 -- at nobody and spinning or casting, is fighting us yet: a creature

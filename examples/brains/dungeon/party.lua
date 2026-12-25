@@ -2152,6 +2152,47 @@ local function off_blast(obs, foes, member)
   -- 07:32:05 to 07:32:09: priest, mage, warlock and rogue dead in four
   -- seconds beside him.) Here and not in a function of its own: this
   -- file's main part is at Lua's 200 local names.
+  -- One of ours cursed to strike its own side (field.bane): the cursed one
+  -- walks away from the others, and the others from it, until none of ours
+  -- stands within its reach; then each fights on from where it stands. The
+  -- tank stays on what it holds: cursed itself, the others leave it.
+  -- (Omor the Unscarred's Treacherous Aura, 2026-12-25 08:39:15.)
+  if role_of(obs) ~= "tank" then
+    local mine, other, fact = field.bane(obs)
+    local ax, ay, reach, nearest = 0, 0, 0, nil
+    if mine then
+      reach = mine.reach
+      for _, m in ipairs(obs.party or {}) do
+        local u = m.unit and obs.units[m.unit]
+        if u and not u.dead and type(u.x) == "number" and type(u.y) == "number" then
+          local g = field.gap(obs, u)
+          if g < reach + 3 then
+            local d = math.max(g, 1)
+            ax, ay = ax + (obs.x - u.x) / (d * d), ay + (obs.y - u.y) / (d * d)
+            if not nearest or g < nearest then nearest = g end
+          end
+        end
+      end
+    end
+    if other and field.gap(obs, other) < fact.reach + 3 then
+      local g = field.gap(obs, other)
+      local d = math.max(g, 1)
+      ax, ay = ax + (obs.x - other.x) / (d * d), ay + (obs.y - other.y) / (d * d)
+      reach = math.max(reach, fact.reach)
+      if not nearest or g < nearest then nearest = g end
+    end
+    if nearest then
+      if type(memory.bane_at) ~= "number" or obs.tick - memory.bane_at > 60 or obs.tick < memory.bane_at then
+        say(obs, string.format("%s on %s: it strikes ours within %.0f yards of the one cursed; apart, one of ours is %.0f off",
+                               tostring((mine or fact).name or "a curse"), mine and "us" or tostring(other.name or "one of ours"), reach, nearest))
+      end
+      memory.bane_at = obs.tick
+      local d = math.sqrt(ax * ax + ay * ay)
+      if d < 0.0005 then ax, ay, d = 1, 0, 1 end
+      go(obs, { x = obs.x + ax / d * (reach + 6 - nearest), y = obs.y + ay / d * (reach + 6 - nearest), z = obs.z }, "apart from one cursed")
+      return true
+    end
+  end
   local spinner, spin = nil, nil
   if member then spinner, spin = field.spinning(obs, foes) end
   if spinner then
