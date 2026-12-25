@@ -513,6 +513,24 @@ local function no_way_on_foot(obs, place, why)
       local near_us, near_it = by_door(obs), by_door({ x = place.x, y = place.y, z = place.z or obs.z })
       if near_us ~= near_it and straight > 40 then c.no = out.cut_off end
     end
+    -- The dungeon's own door over 1,500 yards off is asked for, not walked
+    -- to (Thrall, 2026-12-25 02:21: the Alliance five, shopped in
+    -- Ironforge, set off for the Scarlet Monastery across the other side's
+    -- land). Ten minutes; then it is walked, said once.
+    if not c.no and out and out.map == obs.map and straight > 1500 and
+       ((out.door and field.gap(place, out.door) < 3) or (out.meet and field.gap(place, out.meet) < 3)) then
+      local fa = memory.far_ask
+      if type(fa) ~= "table" or fa.key ~= key or type(fa.since) ~= "number" or obs.tick < fa.since or obs.tick - fa.since > 7200 then
+        fa = { key = key, since = obs.tick }
+        memory.far_ask = fa
+      end
+      if obs.tick - fa.since < 2400 then
+        c.no = string.format("%.0f yards off, over 1500: a placement, not a walk; in ten minutes we walk it", straight)
+      elseif not fa.said then
+        fa.said = true
+        say(obs, string.format("not placed in ten minutes: walking the %.0f yards to %s", straight, tostring(here.name or party.instance)))
+      end
+    end
     if not c.no and straight > 40 and straight < 1000 and rawget(wb, "path") then
       local way, refusal = wb.path(place.x, place.y, place.z or obs.z)
       -- Still planning (dgh 09:41, under the Blackfathom cliff): asked again
@@ -5010,7 +5028,8 @@ local function lead(obs, foes)
   -- a reload with another clock) holds nobody: it is dropped.
   local far = memory.shop_far
   if type(far) == "table" and not (far.map == obs.map and type(far.x) == "number" and type(far.y) == "number" and type(far.since) == "number" and
-                                   (far.x - obs.x) ^ 2 + (far.y - obs.y) ^ 2 <= 2500 and obs.tick >= far.since and obs.tick - far.since < 2440) then
+                                   (far.x - obs.x) ^ 2 + (far.y - obs.y) ^ 2 <= 2500 and obs.tick >= far.since and obs.tick - far.since < 2440 and
+                                   memory.shop ~= false) then
     memory.shop_far = nil
   end
   if not shop and type(memory.shop_far) == "table" and #foes == 0 then
