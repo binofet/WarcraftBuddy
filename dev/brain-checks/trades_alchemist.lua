@@ -11,7 +11,7 @@ function include(n)
   return inc[n]
 end
 memory = {}
-local kept, skills, logs = {}, {}, {}
+local kept, skills, logs, reads = {}, {}, {}, 0
 local TRAINERS = {
   { entry = 10, x = 100, y = 0, z = 0, name = "Herb Teacher", subname = "Herbalism Trainer" },
   { entry = 11, x = 120, y = 0, z = 0, name = "Helene Peltskinner", subname = "Skinning Trainer" },
@@ -21,7 +21,7 @@ local by = {}
 for _, r in ipairs(TRAINERS) do by[r.entry] = r end
 wb = setmetatable({ log = function(s) logs[#logs + 1] = s end, spell_count = function() return 1 end,
   spellbook = function() return {} end, skills = function() return skills end,
-  kept = function() return kept end, keep = function(k) kept = k end,
+  kept = function() reads = reads + 1 return kept end, keep = function(k) kept = k end,
   services = function() return TRAINERS end, sellers = function() return {} end,
   creature = function(e) return by[e] and { subname = by[e].subname } end,
   creature_name = function(e) return by[e] and by[e].name end,
@@ -39,6 +39,10 @@ local function job(t, money)
 end
 
 expect(trades.path() == nil, "nothing set: no path (skinning)", trades.path())
+-- The kept file is parsed whole on every wb.kept(): the path is read once.
+reads = 0
+for _ = 1, 100 do trades.path() end
+expect(reads == 0, "a hundred asks after the first: the kept file not read again", reads)
 local j = job(40)
 expect(j and j.craft == "Skinning", "no path: skinning learned as before", j and j.craft)
 expect(trades.input("trade alchemist") and trades.path() == "alchemist", "\"trade alchemist\": kept", kept.trades and kept.trades.path)
