@@ -1367,6 +1367,21 @@ local ENDS = {
 }
 M.tunnel_ends = ENDS          -- for dev/brain-checks/tunnel.lua
 local OTHER = { south = "north", north = "south" }
+-- Where the tunnel's floor bends, y and z, along x 0 (from the navigation
+-- data, every ten yards). Walked from bend to bend: over the deep slopes lies a
+-- second walkable layer, 35 yd up, and the straight way from end to end runs
+-- nearer that than the floor. Six of the first 158 newcomers came to stand on
+-- it (0 1379 -100 and 0 1122 -100), with no way on but the hearthstone (25 Dec).
+local BENDS = { { 60, -13.8 }, { 200, -13.8 }, { 340, -54.2 }, { 580, -54.3 }, { 710, -94.2 }, { 950, -94.7 }, { 1090, -135.4 },
+                { 1410, -135.3 }, { 1550, -94.7 }, { 1790, -94.3 }, { 1920, -54.6 }, { 2160, -54.1 }, { 2300, -13.7 }, { 2440, -13.8 } }
+M.tunnel_bends = BENDS        -- for dev/brain-checks/tunnel.lua
+local function next_bend(obs, out)
+  local from, to, by = 1, #BENDS, 1
+  if out == "north" then from, to, by = #BENDS, 1, -1 end
+  for i = from, to, by do
+    if (BENDS[i][1] - obs.y) * by > 8 then return { map = TUNNEL, x = 0, y = BENDS[i][1], z = BENDS[i][2] } end
+  end
+end
 
 -- Which side of the mountains: Dun Morogh, Loch Modan and all north of them,
 -- or Stormwind, Elwynn, Redridge and all south. nil between (the Searing
@@ -1435,6 +1450,15 @@ function M.tunnel(obs)
   if t.wait and obs.tick < t.wait and obs.tick >= t.wait - 240 then return true end
   t.wait = nil
   local stop = ENDS[t.out].stop
+  local bend = not t.back and next_bend(obs, t.out)
+  if bend then
+    if walk(obs, bend, 4) ~= "stuck" then t.stood = nil return true end
+    t.stood, t.tries = nil, (t.tries or 0) + 1
+    wb.log(string.format("not on through the tunnel to %s, at %.0f %.0f %.0f, try %d", ENDS[t.out].name, obs.x, obs.y, obs.z, t.tries))
+    if t.tries >= 3 and M.home(obs, "no way on in the Deeprun tunnel") then t.tries = 0 return true end
+    t.wait = obs.tick + 120
+    return true
+  end
   local how = walk(obs, t.back and { map = TUNNEL, x = stop.x - 25, y = stop.y, z = stop.z } or stop, 1.5)
   if how == "going" then t.stood = nil return true end
   if how == "there" and t.back then t.back = nil return true end

@@ -29,7 +29,7 @@ local function world()                          -- a tick of the world: we walk,
   if target then
     local gap = math.sqrt((target.x - me.x) ^ 2 + (target.y - me.y) ^ 2)
     if gap <= 6 then me.x, me.y, me.z, target = target.x, target.y, target.z or me.z, nil
-    else me.x, me.y = me.x + (target.x - me.x) / gap * 6, me.y + (target.y - me.y) / gap * 6 end
+    else me.x, me.y, me.z = me.x + (target.x - me.x) / gap * 6, me.y + (target.y - me.y) / gap * 6, me.z + ((target.z or me.z) - me.z) / gap * 6 end
   end
   local to
   if dead_door then return end
@@ -89,10 +89,35 @@ setup(0, -8346, 530, 91.8) dead_door = true
 expect(go(TAKER, 200) == "stuck", "a door that does not carry us: given up", "going")
 expect(go(TAKER, 2) == "stuck", "and rested")
 
+-- Each leg's straight line keeps to the floor: over the slopes lies another layer, 35 yd up.
+local function floor(y)
+  local b = travel.tunnel_bends
+  if y <= b[1][1] then return b[1][2] end
+  for i = 2, #b do if y <= b[i][1] then local f = (y - b[i - 1][1]) / (b[i][1] - b[i - 1][1]) return b[i - 1][2] + f * (b[i][2] - b[i - 1][2]) end end
+  return b[#b][2]
+end
+for _, way in ipairs({ { 68.3, 2490.9, "Ironforge" }, { 69.3, 10.3, "Stormwind" } }) do
+  setup(369, way[1], way[2], -4.3)
+  local worst, legs, tx, ty, fx, fy, fz = 0, 0, nil, nil, me.x, me.y, me.z
+  for _ = 1, 2000 do
+    travel.tunnel(o())
+    if me.map ~= 369 then break end
+    if target and (target.x ~= tx or target.y ~= ty) then
+      tx, ty, fx, fy, fz, legs = target.x, target.y, me.x, me.y, me.z, legs + 1
+      for i = 1, 9 do
+        local y = fy + (ty - fy) * i / 10
+        if y > 60 and y < 2440 then worst = math.max(worst, math.abs(fz + (target.z - fz) * i / 10 - (travel.tunnel_bends and floor(y) or -135))) end
+      end
+    end
+    world() t = t + 1
+  end
+  expect(me.map == 0 and legs >= 14 and worst < 6, "to " .. way[3] .. " from bend to bend, never far off the floor", legs .. " legs, " .. worst .. " yd off, map " .. me.map)
+end
+
 setup(369, 5, 1200, -120)
 memory.travel = { in_tunnel = { out = "south", at = 900 } }
 travel.tunnel(o())
-expect(target and target.y > 2000, "after a fight in the middle: on to the end it was bound for", target and target.y)
+expect(target and target.y > 1300, "after a fight in the middle: on to the end it was bound for", target and target.y)
 expect(travel.tunnel(o({ in_combat = true })) == false, "in a fight the tick is not ours")
 setup(369, 75, 2490, -4.2) memory.travel = { in_tunnel = { out = "south", at = 900 } } dead_door = true
 local least = 1e9
