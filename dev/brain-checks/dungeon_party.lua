@@ -125,13 +125,14 @@ end
 -- fighting us: 60 yards straight away from it, said once. One four levels
 -- over, or 150 yards off, changes nothing.
 do
-  local function giant(level, distance, mem, on_us, each)
+  local function giant(level, distance, mem, on_us, each, ticks, stuck)
     said, moves = {}, {}
     memory = { shop = false }
     for k in pairs(inc) do inc[k] = nil end
     assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
     if mem then memory.keep_off, memory.flee = mem, mem end
-    for tick = 1, 24 do
+    if stuck then memory.keep_stuck = stuck end
+    for tick = 1, ticks or 24 do
       local o = at(tick, -740.1 + 300, -2214.2)
       for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
         o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
@@ -169,6 +170,20 @@ do
     local m = moves[#moves]
     expect(ok and c == 1 and m and m.x > -440.1 + 30 and m.y < -2214.2 - 30, "two of them, west and north: away from both, said once",
            tostring(ok) .. " " .. c .. " " .. tostring(m and m.x) .. " " .. tostring(m and m.y))
+  end
+  -- No way farther from it (the Horde 61s' leader on a hilltop by Honor
+  -- Hold, 2026-12-25 09:40 to 09:44: kept off a guard post's creatures on
+  -- one spot for four minutes, the hunter dead 220 yards away): half a
+  -- minute on one spot and the keeping off is over for five minutes, said
+  -- once; our own walk goes on (west, to the door).
+  do
+    local n, last = giant(29, 50, nil, false, nil, 200)
+    local c = 0
+    for _, l in ipairs(said) do if string.find(l, "no way farther from it in half a minute", 1, true) then c = c + 1 end end
+    expect(n == 1 and c == 1 and last and last.x < -440.1, "kept off on one spot half a minute: over for five minutes, said once, the walk goes on",
+           n .. " " .. c .. " " .. tostring(last and last.x) .. " | " .. table.concat(said, " | "))
+    local ok, n3 = pcall(giant, 29, 50, nil, false, nil, 24, "x")
+    expect(ok and n3 == 1, "a stuck mark of another shape: no error, kept off as before", tostring(n3))
   end
   -- A smith it stands by is set aside (dga walked 1,110 yards to the
   -- Bulwark's, 2026-12-25 07:57:29); one 400 yards from it is kept.

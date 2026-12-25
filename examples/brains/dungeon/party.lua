@@ -5990,6 +5990,37 @@ local function keep_off(obs)
     end
   end
   if not worst then return false end
+  -- No way farther from them: half a minute of keeping off that has not
+  -- taken us ten yards from where it began, with nothing of theirs on us,
+  -- is over for five minutes, said once, and our own way goes on (the Horde
+  -- 61s' leader on a hilltop by Honor Hold, 2026-12-25 09:40:01 to 09:44:24:
+  -- "Gryphon Rider Guard (level 70) 58 yards off ... away from it, then on"
+  -- once a minute, standing on one spot at -661 2550, a guard post's
+  -- creatures 44 to 57 yards off and none striking, the hunter dead 220
+  -- yards away and nobody going to it).
+  do
+    local ks = memory.keep_stuck
+    if type(ks) ~= "table" or type(ks.since) ~= "number" or type(ks.x) ~= "number" or type(ks.y) ~= "number" or obs.time < ks.since or
+       (type(ks.seen) == "number" and obs.time - ks.seen > 10 and not ks.off) then
+      ks = { since = obs.time, x = obs.x, y = obs.y }
+      memory.keep_stuck = ks
+    end
+    ks.seen = obs.time
+    if ks.off then
+      if type(ks.off) == "number" and obs.time >= ks.off and obs.time - ks.off < 300 then return false end
+      ks = { since = obs.time, x = obs.x, y = obs.y, seen = obs.time }
+      memory.keep_stuck = ks
+    end
+    if (obs.x - ks.x) ^ 2 + (obs.y - ks.y) ^ 2 > 100 then
+      ks.since, ks.x, ks.y = obs.time, obs.x, obs.y
+    elseif obs.time - ks.since > 30 then
+      ks.off = obs.time
+      say(obs, string.format("%s (level %s) %.0f yards off and no way farther from it in half a minute, nothing of theirs on us: on with our own way, five minutes",
+                             worst.name or tostring(worst.entry), type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?",
+                             worst.distance))
+      return false
+    end
+  end
   -- A smith it stands by (within 150 yards of him) is no smith for us: set
   -- aside, and the round looks for the next, or goes home by the stone as
   -- for any smith with no way to him. The list of smiths leaves out those
