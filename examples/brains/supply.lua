@@ -121,13 +121,22 @@ local function now(s) return s.now or 0 end
 -- ---------------------------------------------------------------- a visit to the post, shared by both sides
 
 -- The nearest mailbox on this map within `within` yards.
+-- A box we may walk to: nothing there that attacks us and is above us (the other side's town: an Alliance
+-- artisan went to the post at Kargath and died to a level-65 guard, 24 Dec), and no ground known as deadly.
+local function fair_ground(obs, p)
+  if M.deadly and M.deadly(obs, p) then return false end
+  if not wb.ground_levels or not obs.race then return true end
+  local _, highest = wb.ground_levels(obs.map, p.x, p.y, ALLIANCE[obs.race] and "alliance" or "horde")
+  -- Two levels of grace: beasts at the edge of our own town are no reason to keep the parcels.
+  return highest == nil or highest <= (obs.level or 0) + 2
+end
 local function nearest_box(obs, s, within)
   local best, least = nil, within
   s.shut = s.shut or {}
   for _, entry in ipairs(BOXES) do
     for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 1) or {}) do
       local key = obs.map .. ":" .. entry
-      if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
+      if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) and fair_ground(obs, p) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
     end
   end
   return best

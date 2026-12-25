@@ -23,6 +23,8 @@ local supply = include("supply")
 local market = include("market")
 local combat = include("combat")
 local artisan = include("artisan")
+-- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
+artisan.deadly = quest.deadly
 local rally = include("rally")
 local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
