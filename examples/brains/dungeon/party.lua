@@ -3286,7 +3286,11 @@ function unready(obs, yards, all, big)
     -- before the Wailing Caverns, 2026-12-25 09:59:16 to 10:05: the hunter
     -- dead 150 yards up the cave passage, "waiting: bertok dead", the
     -- shaman standing by the leader).
-    if (m.dead or h.dead) and here and obs.map ~= here.map and not m.in_view and type(m.distance) == "number" and m.distance > 40 and m.x then
+    -- In the party's frames or not: a raiser walks only to a body among the
+    -- units it sees, and one 92 yards off in the frames is not among them
+    -- (the same party, 10:09:55 to 10:12: "waiting: bertok dead" again, the
+    -- body 97 yards off and shown).
+    if (m.dead or h.dead) and here and obs.map ~= here.map and type(m.distance) == "number" and m.distance > 40 and m.x then
       return name .. " far"
     end
     if m.dead or h.dead then return name .. " dead" end
