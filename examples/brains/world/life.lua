@@ -460,6 +460,10 @@ local function escape(obs)
     wb.stop()
     return true
   end
+  -- The stone is refused on a mount (server reason 64), and both tries were
+  -- spent so: Hosnus stood 35 minutes and more on a ledge in Eversong with its
+  -- stone in its bags (25 Dec).
+  if wb.mounted and wb.mounted() then wb.dismount() return true end
   for _, item in ipairs(holdings(obs)) do
     if item.entry == HEARTHSTONE then
       wb.log("taking the hearthstone home" .. (out and ": driven off, and no way out on foot" or ""))
