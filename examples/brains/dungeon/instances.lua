@@ -212,7 +212,7 @@ M.instances.smarm = {
 -- The map has a whole way from the set-down to Mograine, 372 yards, and to
 -- Fairbanks's room, 403. Not yet run by one of ours.
 M.instances.smcath = {
-  levels = { 36, 45 },
+  levels = { 36, 44 },
   name = "Scarlet Monastery: Cathedral", map = 189,
   outside = { map = 0, door = { x = 2925.2, y = -820.5, z = 160.3 }, meet = { x = 2906.1, y = -813.8, z = 160.3 } },
   exit = { x = 853.7, y = 1308.1, z = 18.7 },
