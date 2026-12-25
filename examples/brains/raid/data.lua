@@ -365,8 +365,10 @@ M.instances = {
     open = { { x = -9320.0, y = 1920.0, wide = 130, anchor = { x = -9152.0, y = 2090.7, z = 47.0 } } },
     -- Below the ledge at the field's ramp lies twenty yards of ground the walking map joins to
     -- nothing; a step aside from the ledge lands on it, and three stood there seven minutes
-    -- (25 Dec 01:18). The slope between can be walked: three plain steps up to the ledge.
-    ways_out = { { x = -9170, y = 2038, within = 25, steps = { { x = -9166.5, y = 2045.5, z = 54.5 }, { x = -9162.0, y = 2054.5, z = 59.7 }, { x = -9159.5, y = 2060.3, z = 63.6 } } } },
+    -- (25 Dec 01:18). The slope between can be walked: two plain steps, and from the second the
+    -- walking map has a whole way again. (The second landing at 59.7 was refused from 54.5, a wall
+    -- in the way; at 60.5 it took, and both who stood there walked on to the raid, 01:36.)
+    ways_out = { { x = -9170, y = 2038, within = 25, steps = { { x = -9166.5, y = 2045.5, z = 54.5 }, { x = -9162.0, y = 2054.5, z = 60.5 } } } },
     apart = true,      -- apart: every pack is fought back where we came from, packs on their rounds joined three fights of four
     outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
