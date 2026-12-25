@@ -130,7 +130,9 @@ bool Names::apply_quest(ByteView body) {
   q.level = static_cast<int32_t>(r.u32());
   q.min_level = static_cast<int32_t>(r.u32());
   q.sort = static_cast<int32_t>(r.u32());
-  r.skip(6 * 4);                     // Type, suggested players, two reputation pairs.
+  q.type = r.u32();
+  q.players = r.u32();
+  r.skip(4 * 4);                     // Two reputation pairs.
   q.next_in_chain = r.u32();
   r.skip(3 * 4);                     // Experience row, money, money at the level cap.
   q.reward_spell = r.u32();

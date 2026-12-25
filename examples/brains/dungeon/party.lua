@@ -7003,6 +7003,12 @@ local function trail_guard(obs, foes, st, leader, orders)
     local left = obs.move_remaining or 0
     if not (free and obs.moving and leader.distance > 15 and left > math.max(3 * leader.distance, 60)) then return false end
     if memory.trail_failed and obs.tick >= memory.trail_failed and obs.tick - memory.trail_failed < 40 then return false end
+    -- One of ours back in by the door, the leader far on: the long way is
+    -- the way, over ground the run has cleared. (The Horde 61s, the
+    -- Ramparts, 2026-12-25 15:55:00 to 15:56:19: priest and hunter risen
+    -- and back in, the leader 166 yards off over the drop and 703 to walk;
+    -- stopped again at each try, and he waited for them.)
+    if type(memory.arrived) == "number" and obs.tick >= memory.arrived and obs.tick - memory.arrived < 1200 and leader.distance > 60 then return false end
     local asked = memory.asked or "?"
     wb.log(string.format("long way: %.0f yards to go for a leader %.0f yards off (asked: %s); walking the leader's trail",
                          left, leader.distance, asked))

@@ -2717,6 +2717,13 @@ class LuaBrain final : public Brain {
     // how most class quests teach). All 0 or absent when the quest has none.
     set(L, "min_level", static_cast<double>(info->min_level));
     set(L, "sort", static_cast<double>(info->sort));
+    // type: the number the quest log's word stands for (1 group, 81 dungeon ...), kind: "group",
+    // "dungeon", "raid", "pvp" or "heroic", absent for any other; players: how many it suggests, 0 if it does not say.
+    set(L, "type", static_cast<double>(info->type));
+    set(L, "players", static_cast<double>(info->players));
+    const char* kind = info->type == 1 ? "group" : info->type == 81 ? "dungeon" : info->type == 62 ? "raid"
+                     : info->type == 41 ? "pvp" : info->type == 85 ? "heroic" : nullptr;
+    if (kind) set(L, "kind", kind);
     if (const char* cls = quest_sort_class(info->sort)) set(L, "class", cls);
     set(L, "next", static_cast<double>(info->next_in_chain));
     set(L, "reward_spell", static_cast<double>(info->reward_spell));
