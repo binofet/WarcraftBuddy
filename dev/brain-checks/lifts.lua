@@ -28,7 +28,7 @@ local function setup(x, y, z, over)
     if W.path then return { points = { { fx, fy, fz }, { gx, gy, gz } }, length = d + W.path, partial = false } end
     return { points = { { fx, fy, fz }, { gx, gy, fz } }, length = d, partial = true }
   end
-  wb = setmetatable({ name = "Dunhil", log = function(t) said[#said + 1] = t end, ground_levels = function() return 5, 5 end,
+  wb = setmetatable({ name = "Dunhil", quest = function() if not W.unknown then return { level = 26, players = not W.before and 0 or nil } end end, log = function(t) said[#said + 1] = t end, ground_levels = function() return 5, 5 end,
     path = function(gx, gy, gz) return way(W.x, W.y, W.z, gx, gy, gz) end, path_from = way,
     move_to = function(gx, gy, gz) W.moves = W.moves + 1 W.goal = { gx, gy, gz } return true end, stop = function() W.goal = nil end,
     riding = function() return W.on and CARS[W.on].guid end,
@@ -100,6 +100,12 @@ expect(run(TOP, 1500) == "there" and W.boards == 0, "a way on foot as short: no 
 setup(-1000, -100, 69.7, { old = true })
 run(TOP, 1100)
 expect(W.boards == 0 and has("none shown, not tried again") and not lifts.ride_them(), "a client that shows no lifts: once, then never", said[#said])
+setup(-1000, -100, 69.7, { before = true, path = 1900 })
+expect(not lifts.ride_them() and run(TOP, 1500) == "there" and W.boards == 0 and not has("lift:"), "a client from before the lifts: known at once, on foot", said[#said])
+setup(-1000, -100, 69.7, { unknown = true })
+expect(not lifts.ride_them(), "not known yet: no")
+W.unknown = nil
+expect(lifts.ride_them(), "and asked again")
 setup(-1000, -100, 69.7, { refuse = true })
 run(TOP, 1100)
 expect(has("cannot board") and has("none boarded") and lifts.ride_them(), "refused aboard: rested, not for good", said[#said])
