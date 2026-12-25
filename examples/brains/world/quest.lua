@@ -1388,12 +1388,20 @@ local function crowd(obs)
 end
 
 -- Enemies in sight, as circles { x, y, radius } for routes to go round: they
--- notice us from further off the higher they are above us. Not the one we are after.
+-- notice us from further off the higher they are above us. Not the one we are after,
+-- nor those on another floor: further over or under us than a walk of that length
+-- climbs. The miners 55 yd under Moonbrook closed the ways above them, more or fewer
+-- of them at each step, and Guxgor ran to and fro over their heads (25 Dec).
+local CLIMB, FLOOR = 0.6, 10
+local function other_floor(obs, unit)
+  if type(unit.z) ~= "number" or type(obs.z) ~= "number" then return false end
+  return math.abs(unit.z - obs.z) > CLIMB * math.sqrt((unit.x - obs.x) ^ 2 + (unit.y - obs.y) ^ 2) + FLOOR
+end
 function M.shun(obs, foe)
   local list = {}
   for _, unit in ipairs(obs.units) do
     if unit.hostile and not unit.dead and not unit.is_player and unit.guid ~= foe and unit.distance < 80 and
-       unit.level > obs.level - 6 and #list < 24 then
+       unit.level > obs.level - 6 and #list < 24 and not other_floor(obs, unit) then
       list[#list + 1] = { unit.x, unit.y, math.min(math.max(18 + unit.level - obs.level, 12), 40) }
     end
   end
