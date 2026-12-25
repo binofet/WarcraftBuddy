@@ -335,6 +335,40 @@ end
 beside(30, true)
 expect(cuts == 1 and potions(buyer) == 10 and potions(seller) == 10 and buyer.money == 10500, "a stack is cut to what was ordered", cuts .. " " .. potions(buyer))
 
+-- Order after order of the same size from one stack: each is cut for. A cut that never comes is given up after three
+-- tries, and tried afresh for an order a minute later.
+do
+  fresh(5)
+  seller.bag = { stack("big", 40) }
+  local s, sold, cut = { }, 0, seller.wb.split
+  local function order()
+    local guids, n
+    for _ = 1, 40 do
+      clock = clock + 0.5
+      guids, n = as(seller, function(m) return m.own.exact(obs(seller), s, 3385, 5) end)
+      if guids then break end
+    end
+    return guids, n
+  end
+  for _ = 1, 6 do
+    local guids, n = order()
+    if n == 5 then
+      sold = sold + 1
+      for i, it in ipairs(seller.bag) do if it.guid == guids[1] then table.remove(seller.bag, i) break end end
+    end
+  end
+  expect(sold == 6, "six orders of five from one stack: six cuts", sold)
+  local tries = 0
+  s = {}
+  seller.wb.split = function() tries = tries + 1 return true end
+  local _, n = order()
+  expect(n == 0 and tries == 3, "a cut that never comes: three tries, then no", tostring(n) .. " " .. tries)
+  clock = clock + 61
+  order()
+  expect(tries == 6, "and tried afresh a minute later", tries)
+  seller.wb.split = cut
+end
+
 -- Three left, a lot of three on the board, two asked for: sold where a stack can be cut, refused where it cannot.
 local function asks_two(cut)
   fresh(5)
