@@ -110,7 +110,7 @@ end
 -- body near, or the party not here, the walk to the body as ever.
 do
   local asked, went, lines
-  local function far(corpse_gap, party_gap, shape, rose)
+  local function far(corpse_gap, party_gap, shape, rose, later, mark)
     asked, went, lines = 0, {}, {}
     for k in pairs(inc) do inc[k] = nil end
     wb = setmetatable({ name = "Degmir", log = function(s) lines[#lines + 1] = s end,
@@ -138,6 +138,21 @@ do
                          { name = "Degzan", guid = "000000000000015D", online = true, in_view = party_gap < 100, health = 900, max_health = 1057, power = 900,
                            max_power = 900, power_type = 0, dead = false, distance = party_gap, level = 33 } } })
     end
+    -- `later`: fifteen seconds with no tick (a hold, a reload), then on with
+    -- our party 1,300 yards off; only the moves after it count.
+    if later then
+      went = {}
+      if mark ~= nil then memory.died.far = mark end
+      for tick = 100, 140 do
+        memory.now = tick / 4
+        decide({ tick = tick, time = tick / 4, guid = "000000000000015C", map = 0, x = 2793, y = -690, z = 100, facing = 0, health = 1, max_health = 910,
+                 power = 0, max_power = 900, power_type = 0, level = 33, class = 5, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
+                 errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0, dead = true, ghost = true,
+                 corpse = { x = 2793 - corpse_gap, y = -690, z = 100, distance = corpse_gap, same_map = true, wait = 0 },
+                 party = { { name = "Degdan", guid = "000000000000015B", online = true, in_view = false, health = 900, max_health = 1449, power = 0,
+                             max_power = 100, power_type = 1, dead = false, distance = 1300, level = 32 } } })
+      end
+    end
     local n = 0
     for _, l in ipairs(lines) do if string.find(l, "up at the spirit healer, no walk back alone", 1, true) then n = n + 1 end end
     local to_healer = 0
@@ -158,6 +173,14 @@ do
     expect(h > 0 and own == 0, "placed 11,000 yards from where we rose: the spirit healer nearest us", h .. " " .. own)
     n, h, own = far(1800, 70, nil, { x = 3500, y = -690, z = 100, map = 0 })
     expect(own > 0 and h == 0, "risen 700 yards off: our own side's healer by where we rose, as before", h .. " " .. own)
+  end
+  -- Chosen, then a gap with our party far: still the spirit healer (the Alliance 33s' mage, 12:51:55).
+  do
+    local own
+    n, h, own = far(11000, 70, nil, nil, true)
+    expect(n == 1 and h + own > 0 and h + own == #went, "the healer chosen for a far body holds after a gap: no walk to the body", n .. " " .. h .. " " .. own .. " of " .. #went)
+    local fine, e = pcall(far, 11000, 70, nil, nil, true, "x")
+    expect(fine, "a far-body mark of another shape: no error", tostring(e))
   end
   local ok, err = pcall(far, 1800, 70, "x")
   expect(ok, "a healer mark of another shape: no error", tostring(err))
