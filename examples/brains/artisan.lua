@@ -36,6 +36,7 @@ local protect = include("keep")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
 local enchants = include("enchants")
+local dive = include("artisan_dive")
 local water = include("water")
 -- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
 -- The post asks it too (supply.lua).
@@ -100,6 +101,7 @@ local function store()
     s.made, s.failed, s.later = type(k.made) == "table" and k.made or {}, {}, {}
     if s.on == nil then s.on = k.on and true or nil end
     if s.market == nil then s.market = k.market and true or nil end
+    if s.dives == nil then s.dives = k.dives and true or nil end
     s.purse, s.allowance = s.purse or tonumber(k.purse), s.allowance or tonumber(k.xp)
   end
   -- memory outlives a reload: whatever an earlier version's store lacks is filled in.
@@ -115,7 +117,7 @@ local function keep(s)
   if type(k) ~= "table" then k = {} end
   k.artisan = type(k.artisan) == "table" and k.artisan or {}
   k.artisan.on, k.artisan.made, k.artisan.market = s.on and true or nil, s.made, s.market
-  k.artisan.purse, k.artisan.xp = s.purse, s.allowance
+  k.artisan.purse, k.artisan.xp, k.artisan.dives = s.purse, s.allowance, s.dives and true or nil
   if wb.keep then wb.keep(k) end
 end
 
@@ -181,7 +183,8 @@ local function settle(obs, s)
   s.pending = nil
 end
 
--- Under water: diving for it is not ours yet.
+-- Under water: only for who dives (artisan_dive.lua).
+local DIVED = 600                                    -- yards more that a plant to dive for counts: those we can wade to go first
 local function sunk(p)
   local depth = wb.water and wb.water(p.x, p.y, p.z)
   return type(depth) == "number" and depth > DEEP
@@ -211,12 +214,13 @@ local function nearest(obs, s, have, want, within, roam, fair)
         local known = wb.object and wb.object(kind[i])
         if known and known.name == name then
           for _, p in ipairs(wb.object_spawns and wb.object_spawns(kind[i], 64) or {}) do
-            local d = apart(obs, p)
+            local deep = sunk(p) and dive.able(obs, s, p)
+            local d = apart(obs, p) + (deep and DIVED or 0)
             if d < far and (not s.origin or apart(s.origin, p) <= (roam or ROAM)) then
               local key = string.format("%d:%d:%d", obs.map, math.floor(p.x), math.floor(p.y))
               local seen = s.visited[key]
-              if not (seen and obs.tick < seen) and (not fair or fair(p)) and safe(obs, p) and not sunk(p) then
-                best, far = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = name }, d
+              if not (seen and obs.tick < seen) and (not fair or fair(p)) and safe(obs, p) and (deep or not sunk(p)) then
+                best, far = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key, name = name, deep = deep or nil }, d
               end
             end
           end
@@ -317,6 +321,7 @@ function M.step(obs, foes, left)
     wb.log(string.format("artisan: stat nodes=%d xp=%.4f fights=%d today=%.4f allowance=%.2f%% doing=%s",
       s.stat.nodes, s.stat.xp, s.stat.fights, s.today or 0, s.allowance or 2, s.doing or "none"))
   end
+  if dive.air(obs) then s.doing = "up for air" return true end
   -- 1. Whatever is on us: fought, nothing pulled.
   for _, f in ipairs(foes or {}) do
     if f.target == obs.guid then
@@ -331,6 +336,14 @@ function M.step(obs, foes, left)
     s.doing = "gathering"
     return true                                   -- Hold still while the node is worked.
   end
+  -- In the water after a plant: nothing else before we are out again.
+  local function open(node)
+    s.tried[node.guid] = obs.tick + TRIED
+    local sent, id = wb.use_object(node.guid)
+    s.pending = { name = node.name, level = level_now(obs), tick = obs.tick, id = id, sent = sent }
+    s.stat.nodes = s.stat.nodes + 1
+  end
+  if dive.wet(s) then return dive.step(obs, s, function() return "stuck" end, open) end
   -- 2 and 3. Brewing, then errands: these make room, so before the bags are looked at.
   -- An errand begun is ended first: a purchase is told by what the bags gained.
   if s.job and work.town(obs, s) then return true end
@@ -377,17 +390,14 @@ function M.step(obs, foes, left)
     end
     if obs.moving then wb.stop() end
     if wb.mounted and wb.mounted() then wb.dismount() return true end
-    s.tried[node.guid] = obs.tick + TRIED
-    local sent, id = wb.use_object(node.guid)
-    s.pending = { name = node.name, level = level_now(obs), tick = obs.tick, id = id, sent = sent }
-    s.stat.nodes = s.stat.nodes + 1
+    open(node)
     return true
   end
   -- 5. A place where something we want grows. With nothing in sight there, every
   -- growing place about us is as bare: none of them is walked to for ten minutes.
   local place = s.place
   if place and place.map ~= obs.map then place = nil end
-  if place and apart(obs, place) < 30 then
+  if place and not place.deep and apart(obs, place) < 30 then
     s.visited[place.key] = obs.tick + AGAIN
     for name, kind in pairs(NODES) do
       if have[kind[1]] and have[kind[1]] >= kind[2] then
@@ -405,6 +415,13 @@ function M.step(obs, foes, left)
     s.looked = not place and obs.tick or nil
   end
   s.place = place
+  if place and place.deep then
+    if not (s.dive and s.dive.place.key == place.key) and not dive.begin(obs, s, place, function(p) return safe(obs, p) end) then
+      s.visited[place.key], s.place = obs.tick + 24 * AGAIN, nil               -- no shore near enough
+      return true
+    end
+    return dive.step(obs, s, go, open)
+  end
   if place then
     s.doing = "to where " .. place.name .. " grows"
     if work.go(obs, s, place, 20) == "stuck" then
@@ -446,6 +463,7 @@ function M.busy(obs)
   return s ~= nil and (s.pending ~= nil or s.brew ~= nil) or obs.casting_spell ~= nil or
          obs.loot ~= nil and (obs.loot.stage == "opening" or obs.loot.stage == "taking")
 end
+M.air = dive.air
 function M.hand(obs) return enchants.hand(obs, memory.artisan) or supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return enchants.heard(peer, text) or supply.heard(peer, text) end
 
@@ -495,6 +513,13 @@ function M.input(text)
     return true
   end
   local s = store()
+  local dive_to = string.match(text, "^artisan dive (%a+)$")        -- plants under water (artisan_dive.lua); kept over a restart
+  if dive_to then
+    s.dives, s.drowned = dive_to == "on" or nil, nil
+    keep(s)
+    wb.log("artisan: diving " .. (s.dives and "on" or "off"))
+    return true
+  end
   if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")
   elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) supply.close() wb.stop() wb.log("artisan: off")
   elseif string.match(text, "^artisan xp ") then
