@@ -746,23 +746,15 @@ local function towns(obs)
   return list
 end
 
--- The other side's inns on this map (side.theirs, for life.lua's witness): a death nearer
--- one of them than home is no reason to leave home. Southshore and Tarren Mill are 840 yd
+-- The other side's inn beside ours (side.theirs, for life.lua's witness): a death nearer
+-- to it than home is no reason to leave home. Southshore and Tarren Mill are 840 yd
 -- apart, and a resident killed three times at the enemy's door would leave a town nobody
--- holds (Thrall, 25 Dec). Only on the harness's word of whose an inn is; asked once in ten
--- minutes and on a new map, one call.
-local enemy = { map = nil, at = nil, list = nil }
-local function theirs(obs)
-  if not (rawget(wb, "friendly") and wb.services) then return nil end
-  if enemy.list and enemy.map == obs.map and obs.tick >= enemy.at and obs.tick - enemy.at < TOWNS_EVERY then return enemy.list end
-  local list = {}
-  for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
-    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and not wb.friendly(c.faction) then
-      list[#list + 1] = { name = inn_name(c.entry), entry = c.entry, map = obs.map, x = c.x, y = c.y, z = c.z }
-    end
-  end
-  enemy.map, enemy.at, enemy.list = obs.map, obs.tick, list
-  return list
+-- holds (Thrall, 25 Dec). From watch.lua's list of such towns, not from wb.services: the
+-- client leaves out of that whoever is hostile to us, so asking it for their inns gave none,
+-- ever (Malfurion, 25 Dec).
+local function theirs(inn)
+  local e = inn and watch.ENEMY[inn.name]
+  return e and { { name = e.name, map = inn.map, x = e.x, y = e.y } } or nil
 end
 
 -- A leave from our town is on: the ground by the other side's town beside it is closed to us
@@ -775,7 +767,7 @@ local function close_theirs(obs, inn)
   local L = memory.life.leave
   local to = L.to
   if L.no_way or type(to) ~= "table" or not (to.x and to.y) or L.theirs == L.till or obs.map ~= inn.map or obs.tick >= L.till then return end
-  for _, foe in ipairs(theirs(obs) or {}) do        -- (within 3,500 yd of us: none yet when further off, asked again)
+  for _, foe in ipairs(theirs(inn) or {}) do
     -- (quest.lua's closed ground is a square: the greater of the two offsets counts.)
     local r = math.min(THEIR_GROUND, math.max(math.abs(to.x - foe.x), math.abs(to.y - foe.y)) - 100)
     if apart(inn, foe) <= BESIDE and r > 0 then
@@ -787,10 +779,10 @@ local function close_theirs(obs, inn)
 end
 
 -- life.lua's map for one resident: its own town, for every level, and home for every race;
--- and, with obs, the towns to leave for and the other side's inns.
+-- and, with obs, the towns to leave for and the other side's inn beside ours.
 local function side(inn, obs)
   local place = { name = inn.name, map = inn.map, x = inn.x, y = inn.y, z = inn.z, from = 1, to = 80 }
-  return { hubs = { place }, towns = obs and towns(obs) or nil, theirs = obs and theirs(obs) or nil,
+  return { hubs = { place }, towns = obs and towns(obs) or nil, theirs = obs and theirs(inn) or nil,
            home = setmetatable({}, { __index = function() return place end }) }
 end
 
