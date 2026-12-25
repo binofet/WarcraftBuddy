@@ -212,6 +212,7 @@ end
 
 -- All healers dead and hardly anyone up: the raid is told to release.
 -- The word goes out only once no enemy fights the last of us.
+memory.route_known, memory.route_lost = { old = { x = 1, y = 1 } }, "old"
 for tick = 346, 365 do
   memory.now = tick / 4
   if tick == 356 then expect(memory.phase ~= "lost" and (memory.run.wipes or 0) == 0, "no wipe is told while an enemy still fights the last of us", memory.phase) end
@@ -223,6 +224,7 @@ for tick = 346, 365 do
 end
 expect(memory.phase == "lost" and memory.run.wipes == 1, "no healer left and fewer than five up: lost, and nobody releases yet", memory.phase)
 expect(memory.run.over and not memory.begun, "the next try is a run of its own")
+expect(not memory.route_known and not memory.route_lost, "a wipe forgets the hunted one, whose id is new afterwards")
 on_input("release")
 expect(memory.phase == "wipe", "until told to", memory.phase)
 

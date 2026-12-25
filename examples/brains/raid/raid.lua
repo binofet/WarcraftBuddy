@@ -4796,6 +4796,9 @@ local function lead(obs, foes)
   if gone and (#foes == 0 or obs.tick - memory.lost_at > 480) then
     memory.lost_at = nil
     count("wipes")
+    -- The map is loaded anew once we are all outside, every creature with a new id: the one hunted
+    -- on the runner's way is no longer known by his.
+    memory.route_known, memory.route_lost, memory.route_wait, memory.route_far = nil, nil, nil, nil
     set_phase(obs, "lost")
     memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil
     finish(obs, "wipe")
