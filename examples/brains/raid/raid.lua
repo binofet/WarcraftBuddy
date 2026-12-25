@@ -3568,7 +3568,7 @@ local function lead_inside(obs, foes)
     -- three charges in 2.4 seconds (24 Dec 23:05).
     if not at and #pack >= 5 and not small_one(pack[1].entry) then
       local g = memory.together
-      if not g or g.guid ~= pack[1].guid or obs.tick < g.tick or obs.tick - g.last > 80 then
+      if not g or obs.tick < g.tick or obs.tick - g.last > 80 then      -- said once, whichever of them is nearest this tick
         g = { guid = pack[1].guid, tick = obs.tick }
         memory.together = g
         say(obs, string.format("%d in the pack of %s: we go to it together", #pack, pack[1].name or "it"))
@@ -3590,7 +3590,6 @@ local function lead_inside(obs, foes)
       end
       return go(obs, pack[1])
     end
-    memory.together = nil
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
     if at then memory.pulled_boss, memory.pull_seen = pack[1].guid, obs.tick end
     memory.staging = at and at.stand and at.wait and not at.rooted and not at.comes and obs.tick or nil
