@@ -3052,7 +3052,7 @@ local function lead_fight(obs, foes)
       wb.log(string.format("KIN at the fight's beginning, I at %.0f %.0f: %s", obs.x, obs.y, #list > 0 and table.concat(list, "; ") or "none in sight"))
     elseif obs.tick % 4 == 0 then
       for _, u in ipairs(wb.foes(200) or {}) do
-        if data.alone[u.entry or 0] and not u.dead and u.x and u.in_combat and not w.said[u.guid] then
+        if data.alone[u.entry or 0] and not u.dead and u.x and u.in_combat and not w.said[u.guid] and u.guid ~= memory.pulling and u.guid ~= memory.target then
           local was = w.at[u.guid]
           if not was or not was.fought then
             w.said[u.guid] = true
@@ -3101,10 +3101,31 @@ local function lead_fight(obs, foes)
           -- Farther in: eighty yards back along our own way, as a pull there is, not where we
           -- stand. Fought where it met us on the walk, a Guardian was joined by a second at 21
           -- seconds and a third at 66, 38 to 42 yards from the leader (25 Dec 04:28).
-          local back = field.back(obs, 80)
+          -- But not towards one of that kind who sleeps: "back along our way" after walking to and
+          -- fro for three who were far led sixty yards nearer a second Guardian, who stood 66 yards
+          -- from the first and was in the fight at sixteen seconds (25 Dec 06:08). The first of
+          -- eighty, a hundred and ten, a hundred and forty yards back, or where we stand, with
+          -- none of them asleep within seventy yards; with no such place, where we stand.
+          local asleep = {}
+          for _, u in ipairs(rawget(wb, "foes") and wb.foes(200) or {}) do
+            if data.alone[u.entry or 0] and not u.dead and u.x and not u.in_combat then asleep[#asleep + 1] = u end
+          end
+          local function clear(p)
+            for _, u in ipairs(asleep) do if (u.x - p.x) ^ 2 + (u.y - p.y) ^ 2 < 70 ^ 2 then return false end end
+            return true
+          end
+          local back, yards
+          for _, y in ipairs({ 80, 110, 140 }) do
+            local p = field.back(obs, y)
+            if p and clear(p) then back, yards = p, y break end
+          end
           if back then
-            memory.anchor, memory.behind = back, field.back(obs, 80 + RANGED_BACK) or back
-            say(obs, "set upon on open ground far from our place: fought eighty yards back along our way")
+            memory.anchor, memory.behind = back, field.back(obs, yards + RANGED_BACK) or back
+            say(obs, yards == 80 and "set upon on open ground far from our place: fought eighty yards back along our way" or string.format("set upon on open ground far from our place: fought %d yards back along our way", yards))
+          else
+            local here_ = { x = obs.x, y = obs.y, z = obs.z }
+            memory.anchor, memory.behind = here_, here_
+            say(obs, string.format("set upon on open ground far from our place: fought where we stand, %d of his kind asleep about our way back", #asleep))
           end
         end
       end
