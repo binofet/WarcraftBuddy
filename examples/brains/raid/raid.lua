@@ -2427,6 +2427,32 @@ local function fight(obs, foes, orders)
     if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
   elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
+  -- In the seconds she comes down nobody but a tank touches her: her landing wipes her list (the
+  -- guides), so whoever strikes first has her. Five seconds from when she was last seen aloft, or
+  -- until she looks at a tank, whichever is first: no cast, no shot, the pet back, no burn. She
+  -- landed on those who had burned her and never left them: fifteen taunts in thirty seconds, the
+  -- half dead one by one from 68% to 55% (25 Dec 04:51).
+  if orders.phase == "fight" and role == "damage" then
+    local up = air_boss(obs, foes)
+    local k = memory.came_down
+    if up then memory.came_down = { guid = up.guid, aloft = obs.tick }
+    elseif k and k.aloft and obs.tick >= k.aloft and obs.tick - k.aloft < 20 then
+      local her
+      for _, u in ipairs(foes) do if u.guid == k.guid and not u.dead then her = u end end
+      if her and not tank_guids(obs)[her.target or 0] then
+        if not k.told then
+          k.told = true
+          memory.burn_until = nil
+          air_note(obs, her, "landed: five seconds for the tanks, nothing pressed")
+          if rawget(wb, "stop_attack") then wb.stop_attack() end
+          if rawget(wb, "pet_follow") and rawget(wb, "pet") and wb.pet() then wb.pet_follow() memory.pet_on = nil end
+          if obs.casting_spell and obs.casting_spell ~= 0 and rawget(wb, "cancel") then wb.cancel() end
+        end
+        if memory.going then stand(obs) end
+        return true
+      end
+    end
+  end
   -- Landed, she stays theirs who shoot or cast: come down at 64% after a minute, she lost 6% in the
   -- next two with the casters back on her swarm and only her tank at her (25 Dec 02:32). The
   -- blades keep her swarm; one who has something at it turns to that first (below 8 yards).
@@ -5062,6 +5088,11 @@ function decide(obs)
     -- fifteen taunts of her one tank in thirty seconds and she stayed on those who cast, the half
     -- dying one by one from 68% to 55% (25 Dec 04:51).
     local turn = math.floor(obs.tick / 8) % math.max(#data.tanks, 1) == place_in(data.tanks, me) - 1
+    if s and s.air and not air_boss(obs, foes) and boss_on.target == obs.guid and memory.have_her ~= boss_on.guid then
+      memory.have_her = boss_on.guid
+      wb.log(string.format("LANDED: I have %s, %.0f yards from me", boss_on.name or "the boss", boss_on.distance or 0))
+    end
+    if air_boss(obs, foes) then memory.have_her = nil end
     if s and s.air and taunt and turn and not air_boss(obs, foes) and
        boss_on.target and boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target] and (boss_on.distance or 99) < 30 and
        (not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8) then
