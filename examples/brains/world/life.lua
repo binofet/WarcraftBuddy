@@ -1847,6 +1847,14 @@ local function witness(obs)
         local d = hub.map == obs.map and math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2) or 1e9
         if d < near_d then near, near_d = hub, d end
       end
+      -- Not when an inn of theirs (side.theirs, resident.lua) is nearer to
+      -- where we fell than our town: Southshore and Tarren Mill lie 840 yd
+      -- apart, and one who dies raiding the other's door has no reason to
+      -- leave a home nobody holds (Tirion, 25 Dec).
+      for _, inn in ipairs(near and M.side and type(M.side.theirs) == "table" and M.side.theirs or {}) do
+        if type(inn) == "table" and inn.map == obs.map and inn.x and inn.y and
+           math.sqrt((inn.x - obs.x) ^ 2 + (inn.y - obs.y) ^ 2) < near_d then near = nil break end
+      end
       for _, hub in ipairs(M.side and M.side.hubs or {}) do
         if hub == near then
           -- Two within the hour (Thrall: two days apart is no reason to leave;

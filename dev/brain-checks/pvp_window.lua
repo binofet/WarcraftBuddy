@@ -85,6 +85,21 @@ do
   at(920000, -700, -700)                      -- 204 yd from the second town, 735 from the first
   at(920700, -700, -700)
   expect(memory.life.hubs and memory.life.hubs["Southshore inn"] and not closed(), "between two towns: counted for the nearer one only")
+  -- A resident: one hub, and the other side's inn 840 yd off (side.theirs).
+  memory.life = {}
+  life.side = { hubs = { { name = "Southshore inn", map = 0, x = -857, y = -571 } }, theirs = { { name = "Tarren Mill", map = 0, x = -6, y = -942 } } }
+  at(930000, -23, -994)                       -- at their door, 934 yd from home
+  at(930700, -23, -994)
+  at(931400, -23, -994)
+  expect(not (memory.life.hubs and memory.life.hubs["Southshore inn"]) and memory.life.leave == nil, "three deaths at the enemy inn's door: not laid to home, no leave")
+  at(932000, -700, -600)                      -- 160 yd from home
+  at(932700, -700, -600)
+  expect(memory.life.hubs and memory.life.hubs["Southshore inn"], "two by home, nearer than their inn: laid to home")
+  memory.life = {}
+  life.side.theirs = "bad"
+  at(940000, -700, -600)
+  at(940700, -700, -600)
+  expect(memory.life.hubs and memory.life.hubs["Southshore inn"], "a theirs of another shape: ignored")
   life.side = { hubs = { { name = "Tarren Mill", map = 0, x = -6, y = -942 } } }
 end
 if bad > 0 then error(bad .. " wrong") end
