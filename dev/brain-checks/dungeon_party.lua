@@ -82,8 +82,41 @@ do
     local t = table.concat(said, " | ")
     return string.find(t, "waiting: ragsyn elsewhere", 1, true) ~= nil, string.find(t, "in: entering", 1, true) ~= nil, t
   end
+  local resets = 0
+  wb.reset_instances = function() resets = resets + 1 end
   local waits, enters, t = door_scene(43)
   expect(not waits and enters, "the fourth already inside: not waited for, we go in", t)
+  expect(resets == 0, "one of ours inside: no reset sent", resets)
+  -- All at the door outside: the leader resets the instances once, then in
+  -- (dg4h 2026-12-25: a filmed run through a cave cleared the run before).
+  local function fresh(setup)
+    resets = 0
+    said, moves = {}, {}
+    memory = { shop = false }
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    if setup then setup() end
+    for tick = 1, 200 do
+      local o = at(tick, -740.1, -2214.2)
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragbol", "Ragsyn" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x200 + i), unit = i, in_view = true, online = true, distance = 3,
+                       x = o.x - 2, y = o.y, z = o.z, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 20, dead = false }
+        memory.heard[string.lower(n)] = { time = tick / 4, map = 1, role = n == "Ragmir" and "healer" or "dps", close = true }
+      end
+      decide(o)
+    end
+    local t = table.concat(said, " | ")
+    return string.find(t, "in: entering", 1, true) ~= nil, t
+  end
+  local went, t2 = fresh()
+  expect(resets == 1 and went and string.find(t2, "the instance reset before the run", 1, true), "all at the door: reset once, said, then in", resets .. " | " .. tostring(t2))
+  went, t2 = fresh(function() memory.reset_run = "x" end)
+  expect(resets == 1 and went, "a reset mark of another shape in memory: reset once, no error", resets .. " | " .. tostring(t2))
+  went, t2 = fresh(function() memory.run = { n = 2, at = 1, last_fight = 0, down = {} } end)
+  expect(resets == 0, "on the way back into a run under way: no reset", resets .. " | " .. tostring(t2))
+  went, t2 = fresh(function() on_input("instance wcd") end)
+  expect(resets == 0, "a row that keeps its copy (the Disciple's walk): no reset", resets .. " | " .. tostring(t2))
+  wb.reset_instances = nil
 end
 
 -- A member, Ragmir, in a group: led by Joel's character it stays; led by
@@ -698,11 +731,16 @@ do
   end
   local n = door_at(2000)
   expect(n == 1 and #moves == 0, "the dungeon's door 2,000 yards off: asked for once, standing", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
+  -- A whole way there: walked at once, nothing asked (Thrall, 2026-12-25 06:42).
+  wb.path = function() return { length = 2100, partial = false, points = {} } end
+  n = door_at(2000)
+  expect(n == 0 and #moves > 0, "the door 2,000 yards off and a whole way: walked, nothing asked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
+  wb.path = nil
   n = door_at(1000)
   expect(n == 0 and #moves > 0, "the dungeon's door 1,000 yards off: walked", n .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(1, 400))
-  -- Ten minutes unanswered: walked, said once.
+  -- A minute unanswered: walked, said once.
   door_at(2000)
-  memory.far_ask.since = -2400
+  memory.far_ask.since = -240
   memory.cutoff = nil
   for tick = 31, 60 do
     local o = at(tick, -740.1 + 2000, -2214.2)
@@ -715,8 +753,8 @@ do
     decide(o)
   end
   local w = 0
-  for _, l in ipairs(said) do if string.find(l, "not placed in ten minutes: walking the", 1, true) then w = w + 1 end end
-  expect(w == 1 and #moves > 0, "not placed in ten minutes: the walk begins, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
+  for _, l in ipairs(said) do if string.find(l, "not placed in a minute: walking the", 1, true) then w = w + 1 end end
+  expect(w == 1 and #moves > 0, "not placed in a minute: the walk begins, said once", w .. " moves " .. #moves .. " | " .. table.concat(said, " | "):sub(-400))
 end
 -- Not placed in a minute: said once, on as we are, and no second ask.
 do
