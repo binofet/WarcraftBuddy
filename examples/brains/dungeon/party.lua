@@ -4719,6 +4719,23 @@ local function seek(obs, stop)
       elseif not best or field.gap(obs, p) < field.gap(obs, best) then best = p end
     end
   end
+  -- Seen and gone on: it walks a round and comes by again. We wait where we
+  -- saw it, four minutes (the 960 ticks above, begun anew, once). Kresh swims
+  -- 260 yards of water up and down: seen 59 yards off at 12:17:57, two
+  -- crocolisks and a rest later "no Kresh at any of its places" (dg3h,
+  -- 2026-12-25 12:19:29), five of seven bosses in a run without a death.
+  if not best and s.found then
+    if not s.waits then
+      s.waits, s.since = true, obs.tick
+      say(obs, string.format("%s was here and has gone on: waiting for it to come by again, four minutes at most", stop.name))
+    end
+    memory.waited = obs.tick
+    memory.tick_kind, memory.wait_why = "wait busy", stop.name .. " to come by on its round"   -- a wait with its own end, for the standstill alarm
+    set_phase(obs, "ready")
+    if obs.moving then wb.stop() end
+    combat.upkeep(obs)
+    return false
+  end
   if not best then return over(string.format("no %s at any of its places, going on", stop.name)) end
   if s.toward ~= best then s.toward, s.best_gap, s.best_left, s.still = best, nil, nil, 0 end
   if nearer(s, obs, best) then s.still = 0 else s.still = (s.still or 0) + 1 end
@@ -5434,7 +5451,7 @@ local function clear(obs, foes, goal)
         memory.run.backing, memory.run.resume = i, memory.stop
         memory.stop, memory.nearing, memory.await, memory.gave_up_at = i, nil, nil, nil
         -- Sought at once, where it was seen: not at its stop's places again.
-        memory.seek = { stop = i, since = obs.tick, points = { { x = seen.x, y = seen.y, z = seen.z or obs.z } } }
+        memory.seek = { stop = i, since = obs.tick, found = true, points = { { x = seen.x, y = seen.y, z = seen.z or obs.z } } }
         say(obs, string.format("%s seen in passing, %.0f yards off at %.0f %.0f: back for it now (stop %d), then on",
                                here.stops[i].name or "?", seen.distance, seen.x or 0, seen.y or 0, i))
         return
