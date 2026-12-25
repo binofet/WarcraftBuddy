@@ -3562,6 +3562,35 @@ local function lead_inside(obs, foes)
     end
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait and not at.comes then memory.anchor, memory.behind = at.stand, at.wait end      -- `comes`: that place is for when he comes by himself, too far to fetch him to (14:57)
+    -- Five and more that are no boss's: not fetched by one of us. All go to them together, so
+    -- that each tank takes one as it comes and the healers have the first of us in reach. Our
+    -- leader fetched six from 44 yards and was dead six seconds after the first reached it,
+    -- three charges in 2.4 seconds (24 Dec 23:05).
+    if not at and #pack >= 5 and not small_one(pack[1].entry) then
+      local g = memory.together
+      if not g or g.guid ~= pack[1].guid or obs.tick < g.tick or obs.tick - g.last > 80 then
+        g = { guid = pack[1].guid, tick = obs.tick }
+        memory.together = g
+        say(obs, string.format("%d in the pack of %s: we go to it together", #pack, pack[1].name or "it"))
+      end
+      g.last = obs.tick
+      local all, by = 0, 0
+      for _, h in ipairs(present(obs, obs.map)) do
+        if not h.dead and not h.ghost and h.x then
+          all = all + 1
+          if (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 18 ^ 2 then by = by + 1 end
+        end
+      end
+      memory.anchor, memory.behind, memory.target = nil, nil, pack[1].guid
+      if memory.phase ~= "walk" then set_phase(obs, "walk") end
+      -- Within forty yards of them not a step more until three in four of us are beside us, half a minute at most.
+      if pack[1].distance < 40 and by < all * 0.75 and obs.tick - (g.near or obs.tick) < 120 then
+        g.near = g.near or obs.tick
+        return stand(obs)
+      end
+      return go(obs, pack[1])
+    end
+    memory.together = nil
     memory.pulling, memory.target = pack[1].guid, pack[1].guid
     if at then memory.pulled_boss, memory.pull_seen = pack[1].guid, obs.tick end
     memory.staging = at and at.stand and at.wait and not at.rooted and not at.comes and obs.tick or nil
