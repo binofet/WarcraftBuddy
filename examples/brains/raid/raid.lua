@@ -4063,6 +4063,20 @@ end
 -- one spot for a minute, 52 yards back, 24 Dec 09:13). Ten yards off it, each
 -- time another way, and on from there.
 local function unstick(obs, foes, o)
+  -- A known way off a piece of ground the walking map joins to nothing (`ways_out` in data.lua):
+  -- plain steps one after another, each begun when the last has landed, and nothing between.
+  local w = memory.way_out
+  if w and (obs.tick < w.tick or obs.tick - w.tick > 240 or obs.dead or obs.ghost or obs.in_combat) then w, memory.way_out = nil, nil end
+  if w then
+    local p = w.steps[w.i]
+    if near(obs, p, 1.5) then
+      w.i, w.tick = w.i + 1, obs.tick
+      p = w.steps[w.i]
+      if not p then memory.way_out, memory.stuck = nil, nil say(obs, "off the island by the known way") return false end
+    end
+    if not obs.moving then wb.step(p.x, p.y, p.z) end
+    return true
+  end
   local k = memory.stuck
   if k and obs.tick < k.tick then k = nil end
   if not o or o.down or #foes > 0 or obs.in_combat or obs.dead or obs.ghost or o.map ~= obs.map or field.gap(obs, o) < 30 then memory.stuck = nil return false end
@@ -4083,6 +4097,13 @@ local function unstick(obs, foes, o)
       say(obs, string.format("ROOTED at %.0f %.0f %.0f for %d s: needs a new login", obs.x, obs.y, obs.z, (obs.tick - k.since) / 4))
     end
     return false
+  end
+  for _, out in ipairs(here.ways_out or {}) do
+    if wb.step and (obs.x - out.x) ^ 2 + (obs.y - out.y) ^ 2 < out.within ^ 2 then
+      memory.way_out = { steps = out.steps, i = 1, tick = obs.tick }
+      say(obs, string.format("left behind at %.0f %.0f %.0f on ground joined to nothing: out by the known way", obs.x, obs.y, obs.z))
+      return true
+    end
   end
   k.n = k.n + 1
   k.to, k.by = { x = obs.x + 10 * math.cos(k.n * 2.4), y = obs.y + 10 * math.sin(k.n * 2.4), z = obs.z }, obs.tick + 16
