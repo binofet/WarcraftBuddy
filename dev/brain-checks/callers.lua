@@ -363,4 +363,11 @@ expect(memory.target == KA and not has("kill order:"), "a fleer at 8%, 28 yards 
 o7.units[2].x, o7.units[2].distance = 15, 15
 decide(o7)
 expect(memory.target == KB and has("it runs for help at low health"), "the same at 15 yards: the head, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K8. A summoner in the fight is the head over a caller we are on, at any health of ours and though it hung
+--     back (dga Gnomeregan 2026-12-24 19:52-19:54: a Mobile Alert System never the head in 90 s).
+base()
+fight({ foe(KA, 6233, "Mechanized Sentry", 3, 0, { health = 300 }), foe(BOT, 7849, "Mobile Alert System", 8, 0, { moving = true }) }, 20,
+      { target = KA, hung_back = { [BOT] = true } })
+expect(memory.target == BOT and has("kill order: Mobile Alert System now, not Mechanized Sentry at 33%: it summons while it lives"),
+       "a summoner over a caller at 33%, though it hung back: the head, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
