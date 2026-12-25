@@ -114,5 +114,6 @@ return {
   [11043] = { map = 329, name = "Crimson Monk", how = "flees for help" },
   [11319] = { map = 389, name = "Ragefire Shaman", how = "flees for help" },
   [11324] = { map = 389, name = "Searing Blade Warlock", how = "flees for help" },
+  [17397] = { map = 542, name = "Shadowmoon Adept", how = "flees for help" },
   [17455] = { map = 543, name = "Bonechewer Beastmaster", how = "summons" },
 }
