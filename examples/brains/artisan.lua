@@ -35,6 +35,7 @@ local work = include("artisan_work")
 local protect = include("keep")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
+local water = include("water")
 -- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
 -- The post asks it too (supply.lua).
 M.deadly = nil
@@ -339,6 +340,7 @@ function M.step(obs, foes, left)
      or supply.deliver(obs, s, go) or s.market and market.stall(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
+  if water.spill(obs) then s.doing = "making room" return true end
   if obs.free_slots <= 2 then
     if s.doing ~= "full" then wb.log("artisan: bags full, gathering ends") end
     s.doing = "full"

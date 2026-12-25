@@ -20,6 +20,8 @@ local field = include("field")
 local camp = include("camp")
 local combat = include("combat")
 local class = include("class")
+local water = include("water")
+local own_time = false     -- no leader of ours about: set each tick
 -- Free time out of his party: Tirion's artisan (artisan.lua), switched on by
 -- the input "artisan on". Without that file the companions only stand by.
 local has_artisan, artisan = pcall(include, "artisan")
@@ -389,7 +391,10 @@ function decide(obs)
   end
   combat.rolls(obs)
   if artisan and artisan.hand and artisan.hand(obs) then return end   -- potions sold by hand; any other trade is left to camp.hand
-  if camp.hand(obs) then return end   -- a trade of water under way
+  -- A trade of water under way. In our own free time to whoever asks, from what we hold beyond our own need, as a
+  -- resident mage does: Mira turned 174 asks away in a day with 640 water in the bags (25 Dec).
+  own_time = leader_of(obs) == nil
+  if (own_time and water or camp).hand(obs) then return end
   if camp.pick(obs) then return end   -- a lock the leader asked us to pick
   if camp.carry(obs) then return end   -- a torch for a brazier, and the like
   local leader = leader_of(obs)
@@ -455,6 +460,7 @@ end
 -- The leader's requests over the peer bus (a lock to pick).
 function on_message(peer, text)
   if artisan and artisan.heard and artisan.heard(peer, text) then return end   -- an order for potions; nothing else is claimed
+  if own_time and water.heard(peer, text) then return end
   camp.heard(peer, text)
 end
 
