@@ -44,6 +44,10 @@ local side = {
     -- 21, died twice to Syndicate of 36 on the straight way).
     { name = "Tarren Mill", map = 0, x = -6, y = -942, z = 57, from = 19, to = 30,
       via = { map = 0, x = 153, y = 1090, z = 90 } },
+    -- The list ended at 30: Dunnus and Dundan, 31, had no town at all (24
+    -- Dec). Innkeeper Adegwa's place (9501) from the spawn data; the next
+    -- zone on this map, east of Hillsbrad by Thoradin's Wall.
+    { name = "Hammerfall", map = 0, x = -912, y = -3525, z = 73, from = 30, to = 40 },
   },
 }
 
