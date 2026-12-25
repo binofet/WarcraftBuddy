@@ -301,6 +301,47 @@ local trip = nil
 for _, t in ipairs(said) do if string.find(t, "off to the smith") then trip = t end end
 expect(memory.shop and memory.shop.after and math.abs(memory.shop.after.x - (-720 + 448)) < 1,
        "a caster in the frames, nothing heard: the trip takes in the innkeeper", trip or table.concat(said, " | "))
+-- The smith done, the leader stands by it and the next stop, a trainer, is
+-- 462 yards on: still this town's list (dgh, Orgrimmar, 2026-12-25 02:50:18:
+-- measured against the 20 yards to the smith when it was made, the rest was
+-- dropped as "made elsewhere" and two trainers were never visited).
+do
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function(kind)
+    if kind == 4096 then return { { entry = 1669, x = -720, y = -2214, z = 16.1, distance = 20 } } end
+    if kind == 32 then return { { entry = 3354, x = -720 + 462, y = -2214, z = 16.1, distance = 482 } } end
+    return {}
+  end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  local function five(o, x)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = x - 2, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = "b", map = o.map }
+    return o
+  end
+  for tick = 1, 30 do decide(five(at(tick, -740.1, -2214.2), -740)) end
+  local first = memory.shop
+  local far = type(first) == "table" and first.after
+  expect(type(far) == "table" and math.abs(far.x - (-720 + 462)) < 1, "a smith 20 yards off, a trainer 462 beyond it: both on the list",
+         table.concat(said, " | "))
+  if type(far) == "table" then
+    memory.shop = far
+    said = {}
+    for tick = 31, 60 do decide(five(at(tick, -720, -2214), -720)) end
+    local dropped
+    for _, t in ipairs(said) do if string.find(t, "made elsewhere dropped", 1, true) then dropped = t end end
+    expect(not dropped and type(memory.shop) == "table" and math.abs(memory.shop.x - (-720 + 462)) < 1,
+           "the near stop done, the next 462 yards on: the list is kept", dropped or table.concat(said, " | "))
+  end
+end
 wb.services = function() return {} end
 wb.sellers = function() return {} end
 
