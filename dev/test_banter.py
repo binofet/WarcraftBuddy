@@ -78,6 +78,11 @@ expect(B.parse('01:02:03.004 INF Other: lua: DG 55.0 died', M) is None, 'another
 expect(B.parse('01:02:03.004 INF Maga: level 20 -> 21', M)['level'] == 21, 'a level')
 expect(B.parse('01:02:03.004 INF Heala: lua: roll: need on Staff of Tests', M)['item'] == 'Staff of Tests', 'a need roll')
 expect(B.parse('01:02:03.004 INF Heala: lua: roll: greed on Moss Agate', M) is None, 'a greed roll is nothing')
+e = B.parse('01:02:03.004 INF Tanka: roll won: Heala need 87 on Staff of Tests', M)
+expect(e and e['kind'] == 'roll_won' and e['who'] == 'Heala' and '87' in e['fact'] and 'Staff of Tests' in e['fact'], 'a need roll won is about the winner, whoever logged it', e)
+expect(B.parse('01:02:03.004 INF Tanka: roll won: Heala greed 50 on Moss Agate', M) is None, 'a greed roll won is nothing')
+expect(B.parse('01:02:03.004 INF Tanka: roll won: Heala need 50 on item 1234', M) is None, 'an item with no name yet is not spoken of')
+expect(B.parse('01:02:03.004 INF Tanka: roll won: Stranger need 50 on Staff of Tests', M) is None, 'nor a winner who is not one of the five')
 e = B.parse('01:02:03.004 INF Tanka: lua: DG 9.0 fight 3 over seconds=75.0 hp=0.20 most=4', M)
 expect(e['kind'] == 'close' and '20%' in e['fact'], 'a long fight ended low is a close call', e)
 expect(B.parse('01:02:03.004 INF Tanka: lua: DG 9.0 fight 3 over seconds=12.0 hp=0.90 most=1', M)['weight'] == 0, 'an easy fight is not worth a word')
@@ -202,6 +207,13 @@ expect(not p.queue and not p.asked, 'two drinking lines are nothing')
 write(p, row)
 p.tick(1010)
 expect(len(p.asked) == 2 and p.asked[0][1] == 'long_drink' and p.asked[1][0] == 'Maga', 'three within a minute and a half: a long drink, and the drinker answers', p.asked)
+
+# 10b. A roll won, logged by all five, is one event; another opens and the winner answers.
+p = party(); p.tick(1000)
+write(p, *['%s: roll won: Heala need 87 on Staff of Tests' % n for n in NAMES])
+p.tick(1010)
+expect(len(p.asked) == 2 and p.asked[0][0] != 'Heala' and p.asked[1][0] == 'Heala' and not p.queue, 'five lines of one roll: one exchange, the winner answers', [a[0] for a in p.asked])
+expect(p.led['chars']['Heala'].get('won') == ['Staff of Tests'] and 'won Staff of Tests' in p.persona('Heala'), 'and it is kept in what the winner lived', p.led['chars']['Heala'])
 
 # 11. This program refuses to send anything else.
 p = party()
