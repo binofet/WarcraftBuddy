@@ -1190,7 +1190,7 @@ end
 -- The round: of all the places all our quests point at, the nearest not
 -- visited in the last few minutes. Kept until reached.
 -- Where we died: after two deaths around a place it waits until we have grown.
-function M.fell(obs, mob)
+function M.fell(obs, mob, by_players)
   local q = store()
   local trip = q.trip
   if trip and trip.map == obs.map then
@@ -1231,6 +1231,13 @@ function M.fell(obs, mob)
     f.times, f.level = ((f.level == obs.level or f.times >= 2) and f.times or 0) + 1, obs.level
     if f.times == 2 then wb.log("quest " .. toil.quest .. " waits for the next level") end
   end
+  -- To players, with no crowd of creatures by: no word on the ground, for they
+  -- move on (life.lua's witness closes the town's ground for an hour). Kept
+  -- until we levelled, they walled Duntok (30) in: 60 of its 75 deaths at that
+  -- level were to players, three spots lay on the only low road out of Tarren
+  -- Mill, and it earned nothing, so never levelled (25 Dec, 11,777 idle ticks
+  -- of the hour to 08:10).
+  if by_players and not (mob and mob >= 3) then q.goal = nil return end
   q.falls = q.falls or {}
   for _, f in ipairs(q.falls) do
     if f.map == obs.map and apart(f, obs) < DANGER / 2 then
@@ -1242,6 +1249,16 @@ function M.fell(obs, mob)
     end
   end
   q.falls[#q.falls + 1] = { map = obs.map, x = obs.x, y = obs.y, level = obs.level, times = 1 }
+end
+
+-- The places we died are open again: for one who has earned nothing for forty
+-- minutes (life.lua ride_away). They wait for our next level, and it brings none.
+function M.reopen()
+  local q = store()
+  local n = #(q.falls or {})
+  if n == 0 then return end
+  q.falls = {}
+  wb.log(string.format("no experience in forty minutes: %d places where we died are open again", n))
 end
 
 -- Enemies in the way that we could not take together: on the path we walk,
