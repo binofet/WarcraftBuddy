@@ -2057,8 +2057,11 @@ function choose_sleeper(obs, foes)
     local spelled = false
     for _, spell in pairs(CONTROL) do if camp.aura(now.guid, spell) then spelled = true end end
     memory.sleepless = memory.sleepless or {}
-    -- Marked before the pull and not come yet: the eight seconds start when it does.
-    if spelled or not find(foes, now.guid) then memory.slept_at = obs.tick
+    -- Marked before the pull and not come yet: the eight seconds start when it
+    -- does, or when it stands off and shoots at us: such a one never comes.
+    if spelled then memory.slept_at = obs.tick
+    elseif not find(foes, now.guid) then
+      if include("asleep").shoots(obs, now, say) then memory.sleepless[now.guid] = true now = nil else memory.slept_at = obs.tick end
     elseif obs.tick - (memory.slept_at or obs.tick) > 32 then memory.sleepless[now.guid] = true now = nil end
   end
   if now and memory.sleeper ~= memory.target then return memory.sleeper end
@@ -2104,11 +2107,17 @@ end
 end
 
 -- The controller's part. Returns true when it used the tick.
-local function put_to_sleep(obs, foes, guid)
+local function put_to_sleep(obs, foes, guid, anchor)
   local spell = CONTROL[obs.class]
   local unit = spell and find(foes, guid)
   if not unit or not camp.known(spell) then return false end
-  if camp.aura(unit.guid, spell) or unit.distance > 28 then return false end
+  if camp.aura(unit.guid, spell) then return false end
+  if unit.distance > 28 then   -- it stands and shoots from there: some steps nearer
+    local to = include("asleep").nearer(obs, unit, anchor)
+    if not to then return false end
+    go(obs, to, "nearer to put it to sleep")
+    return true
+  end
   return camp.press(obs, spell, unit.guid)
 end
 
@@ -2710,7 +2719,7 @@ function member_fight(obs, foes, role, orders)
   end
   gently(obs, foes, orders.sleeper)
   include("los").watch(obs, foes, orders.sleeper, say)
-  if put_to_sleep(obs, foes, orders.sleeper) then return end
+  if put_to_sleep(obs, foes, orders.sleeper, orders.anchor) then return end
   if role ~= "healer" and stop_caller(obs, foes) then return end
   if orders.retreat and retreat_member(obs, foes, role, orders) then return end
   foes = awake(foes, orders.sleeper)
