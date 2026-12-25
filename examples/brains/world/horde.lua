@@ -48,6 +48,18 @@ local side = {
     -- Dec). Innkeeper Adegwa's place (9501) from the spawn data; the next
     -- zone on this map, east of Hillsbrad by Thoradin's Wall.
     { name = "Hammerfall", map = 0, x = -912, y = -3525, z = 73, from = 30, to = 40 },
+    -- More places for 25 to 45 (Thrall, 24 Dec; the owner: the game has many
+    -- places for any level, nobody has to live where it is held). Each an
+    -- innkeeper's place of ours with a vendor and a wind rider master, from
+    -- the spawn data: Abeqwa 11116, Sikewa 11106, Thulbek 5814, Shul'kar
+    -- 9356, Karakul 6930. far: a long way from the rest; life.lua walks to
+    -- one only within 8,000 yd, and until the client can fly (wb.taxi) the
+    -- others stay listed and unreached.
+    { name = "Freewind Post", map = 1, x = -5478, y = -2460, z = 89, from = 25, to = 35, far = true },
+    { name = "Shadowprey Village", map = 1, x = -1593, y = 3150, z = 47, from = 30, to = 40, far = true },
+    { name = "Grom'gol Base Camp", map = 0, x = -12434, y = 212, z = 2, from = 30, to = 40, far = true },
+    { name = "Kargath", map = 0, x = -6650, y = -2149, z = 245, from = 35, to = 45, far = true },
+    { name = "Stonard", map = 0, x = -10487, y = -3259, z = 21, from = 35, to = 45, far = true },
   },
 }
 

@@ -1275,8 +1275,9 @@ local function leave_zone(obs, side)
     -- die three times round Southshore (24 Dec).
     local best, rank, suits
     for _, hub in ipairs(towns) do
-      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not (L.skip and L.skip[hub.name]) then
-        local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+      local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not (L.skip and L.skip[hub.name]) and
+         not (hub.far and d > 8000) then
         local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
         local r = (sighted(obs, hub) and 1000000 or 0) + fits * 100000 + d
         if not best or r < rank then best, rank, suits = hub, r, fits < 2 end
@@ -1339,13 +1340,16 @@ end
 M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
 
 local function next_hub(obs, side, new)
+  local FAR_HUB = 8000
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
     if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then
       local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
-      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and (not best or d < least) then best, least = hub, d end
+      -- A far place (horde.lua, alliance.lua: hub.far) only within 8,000 yd.
+      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not (hub.far and d > FAR_HUB) and
+         (not best or d < least) then best, least = hub, d end
     end
   end
   return best
