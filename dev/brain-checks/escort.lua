@@ -248,6 +248,21 @@ do
   decide(obs(2502, {}, away))
   expect(drinks == 1 and steps == 1, "a plant in hand: that first", drinks .. " " .. steps)
   camp.consume, memory.artisan, inc.artisan.busy = was, nil, nil
+  -- A trade asked of us: in its free time by the rule for everybody, with the leader there by the party's.
+  local water = include("water")
+  local by, h1, h2, hd = "", camp.hand, water.hand, water.heard
+  camp.hand = function() by = by .. "party " return true end
+  water.hand = function() by = by .. "all " return true end
+  water.heard = function() by = by .. "heard " return true end
+  decide(obs(2501, {}, away))
+  on_message("Calhil", "water ask 20 20 5")
+  expect(by == "all heard ", "in its free time water is given to whoever asks", by)
+  by, away[1].online = "", true
+  decide(obs(2502, {}, away))
+  on_message("Calhil", "water ask 20 20 5")
+  expect(by == "party ", "with the leader there, to the party only", by)
+  away[1].online, memory.offline_at = false, 2000
+  camp.hand, water.hand, water.heard = h1, h2, hd
 end
 steps = 0
 away[1].online = true
