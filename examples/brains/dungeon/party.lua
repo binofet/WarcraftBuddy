@@ -1085,6 +1085,35 @@ local function release_word(obs)
     end
   end
   if not speaker then return end
+  -- A healer whose class raises but who knows no such spell says so, and
+  -- gives each of the dead the word at once: nobody waits on a raise that
+  -- cannot come. Not while another of ours alive is of a class that
+  -- raises. (The Alliance 61s' priest, 2026-12-25 08:44:06 to 08:50:14:
+  -- made at 61 with no rank of Resurrection, full of mana nine yards from
+  -- the dead mage, "dead: waiting to be raised, a raiser lives"; the
+  -- leader "waiting 4 minutes … dead: Oultok".)
+  local raising = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit", [11] = "Revive" }
+  if role_of(obs) == "healer" and raising[obs.class] and not camp.known(raising[obs.class]) then
+    local other = false
+    for _, m in ipairs(obs.party or {}) do
+      local u = m.unit and obs.units[m.unit]
+      if u and not m.dead and raising[u.class or 0] then other = true end
+    end
+    local told = type(memory.no_raise) == "table" and memory.no_raise or {}
+    memory.no_raise = told
+    for peer, h in pairs(memory.heard or {}) do
+      if type(h) == "table" and h.dead and not other and not obs.in_combat then
+        if told[peer] ~= true then
+          told[peer] = true
+          wb.tell(peer, "release")
+          say(obs, string.format("release, %s: we know no %s to raise you with", peer, raising[obs.class]))
+        end
+      elseif not (type(h) == "table" and h.dead) then
+        told[peer] = nil
+      end
+    end
+    if not other then return end
+  end
   local apart = type(memory.apart) == "table" and memory.apart or {}
   memory.apart = apart
   -- The same for one dead more than 500 yards from us on our own map: too
