@@ -1444,20 +1444,6 @@ local function next_hub(obs, side, new, calm)
 end
 M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
--- How long a town rests that we found no way to: ten minutes, or an hour when
--- the client calls its very spot unwalkable (travel.lua's no_way), which ten
--- minutes do not mend. Elnsyn, 20, flew to Thelsamar and walked back to
--- Menethil for over an hour, 139 experience in all (25 Dec 04:17 to 05:27).
-local function rest_hub(obs, hub)
-  local s, no = memory.life, memory.travel and memory.travel.no_way
-  local bad = type(no) == "table" and type(no.x) == "number" and type(no.y) == "number" and type(no.at) == "number" and
-              obs.tick >= no.at and obs.tick - no.at < 40 and math.abs(no.x - hub.x) < 40 and math.abs(no.y - hub.y) < 40
-  s.hubs = type(s.hubs) == "table" and s.hubs or {}
-  s.hubs[hub.name] = obs.tick + (bad and 14400 or 2400)
-  if bad then wb.log(hub.name .. ": its spot cannot be walked to, left for an hour") end
-end
-M.rest_hub = rest_hub   -- for dev/brain-checks/ride_not_to_held.lua
-
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
 -- their questing ground moves). One who has left a place by a ride or a leave
 -- binds at the first inn of the new place: Dunhil left Tarren Mill by
@@ -1858,11 +1844,8 @@ local function live(obs, side)
   if town then
     local state = to_town(obs, town)
     if state == "going" then return "travel" end
-    if state ~= "there" then rest_hub(obs, town)
-    else
-      s.hubs = s.hubs or {}
-      s.hubs[town.name] = obs.tick + 2400
-    end
+    s.hubs = s.hubs or {}
+    s.hubs[town.name] = obs.tick + 2400
   end
   -- Whatever stands alone by the way is experience too.
   local game = quest.game(obs)
@@ -1873,11 +1856,8 @@ local function live(obs, side)
   if hub then
     local state = to_town(obs, hub)
     if state == "going" then return "travel" end
-    if state ~= "there" then rest_hub(obs, hub)
-    else
-      s.hubs = s.hubs or {}
-      s.hubs[hub.name] = obs.tick + 2400
-    end
+    s.hubs = s.hubs or {}
+    s.hubs[hub.name] = obs.tick + 2400
   end
   -- No way to creatures of our level twice in ten minutes: walled in where we
   -- stand (Dunsyn, 15, by Pyrewood: every spot behind a closed place, 24 times
