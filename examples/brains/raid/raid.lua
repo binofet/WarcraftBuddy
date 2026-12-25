@@ -3901,6 +3901,17 @@ local function lead_inside(obs, foes)
   -- leader's: the fight was called over after 9.5 seconds with him whole, and he and his came
   -- upon a raid that believed itself at rest (25 Dec 02:25 and 03:19). While he lives, is seen
   -- and is in a fight or looks at someone, it is not over: a minute from its beginning at most.
+  -- One who set upon us was never "pulled": he too is known, from those in sight who fight us and
+  -- are fought alone. Drawn eighty yards back from one held by three tanks, the leader saw no foe,
+  -- called it over and walked off with sixteen; a tank died (25 Dec 15:40:58).
+  if memory.fighting and memory.phase == "fight" and #foes == 0 and rawget(wb, "foes") then
+    local seen = memory.pulling and find(obs.units, memory.pulling) or memory.pulling and find(wb.foes(200) or {}, memory.pulling)
+    if not seen or seen.dead or not seen.in_combat then
+      for _, u in ipairs(wb.foes(200) or {}) do
+        if data.alone[u.entry or 0] and not u.dead and u.in_combat and u.target and string.find(u.target, "[1-9a-f]") then memory.pulling = u.guid break end
+      end
+    end
+  end
   if memory.fighting and memory.phase == "fight" and #foes == 0 and memory.pulling and obs.time - memory.fighting < 90 then
     -- Seen from afar too (wb.foes): beyond what the leader's own sight lists he was "gone", and
     -- the fight was called over at 9.5 and 10.8 seconds with nineteen still on him, 60 to 130

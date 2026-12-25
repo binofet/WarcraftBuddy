@@ -158,6 +158,9 @@ do
   expect((at(601, "b", -130, 9) or 0) > 40, "used thirty yards ahead of him, he is still led to where it stood", went and went.x)
   expect(at(610, "b", -130, 36) == nil, "and is held beside it", went and went.x)
   expect((at(640, "b", -130, 36) or 0) < -130, "and when it has worked, on to the next", went and went.x)
+  memory = {}
+  at(650, "a", 40, -17)
+  expect((at(651, "b", -130, -16) or 0) > 40, "used with him fifty-six yards off and coming, he is led on to it", went and went.x)
   -- The next one out of everybody's sight: the first is known for used all the same.
   local function none(tick, bx)
     went = nil

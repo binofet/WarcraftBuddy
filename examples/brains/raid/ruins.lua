@@ -335,7 +335,10 @@ function M.crystals(obs, boss, stop, how)
   -- Also when no next one is in sight: it stood two hundred yards off, the tank he looked at knew
   -- of no crystal used, led him on, and he was 44 yards from it when it went off (25 Dec 15:14:06).
   local gone = seen and (c and seen.guid ~= c.guid or not c and flat(seen, obs) < 60)
-  if gone and flat(seen, boss) < 50 then
+  -- To eighty yards: used as he comes from fifty-seven, the next was called that same moment, he
+  -- was led off to it and was forty from the first as it went off: all dead with him at 99%
+  -- (25 Dec 15:43:36).
+  if gone and flat(seen, boss) < 80 then
     memory.used_seen, memory.used_place = obs.tick, { x = seen.x, y = seen.y, z = seen.z }
     how.say(string.format("a crystal is used with him %.0f yards from it: he has %.0f%%", flat(seen, boss), pct))
   end

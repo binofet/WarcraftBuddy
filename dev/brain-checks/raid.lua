@@ -3330,6 +3330,33 @@ for _, awake in ipairs({ false, true, "close", "foe" }) do
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
 end
 
+-- Set upon by one we never pulled, tanks holding him out of the leader's sight: the fight is not over.
+for _, held in ipairs({ false, true }) do
+  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  local h = include("data")
+  members = {}
+  for i = 2, 40 do members[i - 1] = { guid = "g" .. i, name = h.members[i] } end
+  include("raid/buffs").lacking = function() return 0 end
+  memory.begun, memory.run, memory.stop = true, { n = 1, at = 0 }, 1
+  memory.phase, memory.since, memory.fighting = "fight", 1, 0
+  local was = rawget(wb, "foes")
+  local u = foe(1, "g5", 61503, 15355)
+  u.x, u.y, u.z, u.distance, u.in_combat = 1070, -900, -180, 70, true
+  wb.foes = function() return held and { u } or {} end
+  local to
+  for tick = 2, 14 do
+    memory.now = tick / 4
+    for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
+    did = {}
+    decide(look(tick, 1, { x = 1000, y = -900, units = {} }))
+    local m = done("move")
+    if m and m[1] == 1070 then to = m[1] end
+  end
+  wb.foes = was
+  if held then expect(to == 1070 and memory.fighting, "one who set upon us and is held out of sight is gone to", tostring(to))
+  else expect(not to and not memory.fighting, "with none left the fight is over", tostring(to)) end
+end
+
 -- On the road to one who is led a long way, the leader's wall is not spent on a Guardian.
 for _, led in ipairs({ false, true }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Shield Wall" })
