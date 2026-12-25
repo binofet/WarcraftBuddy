@@ -135,7 +135,7 @@ KINDS = ('raptor wolf bear cat lion tiger panther boar bat spider owl crab croco
          'wasp moth ravager worm rhino devilsaur chimaera hawk eagle bird dog hound imp voidwalker succubus felhunter felguard').replace(' ', '|')
 
 
-DEEDS = re.compile(r'\b(cast|casts|casted|casting|conjured|healed|summoned|sheeped|polymorphed|taunted|sapped|interrupted|resurrected|dispelled)\b', re.I)
+DEEDS = re.compile(r'\b(pressed|cast|casts|casted|casting|conjured|healed|summoned|sheeped|polymorphed|taunted|sapped|interrupted|resurrected|dispelled)\b', re.I)
 
 
 RECORDS = re.compile(r"\b(fastest|quickest|slowest|longest|shortest|cleanest|record|personal best|first time|never before|best (?:\w+ ){0,3}(?:ever|yet|so far|i've|i have|we've|we have))\b", re.I)
@@ -147,6 +147,9 @@ OPENING = set('well look listen honestly fine sure easy please right okay yes ye
 
 
 HE, SHE = set('he him his himself'.split()), set('she her hers herself'.split())
+
+
+HEALTHY = re.compile(r"\b(full health|topped (?:off|up)|at full|(?:nobody|no one|none of us) (?:was |got |is |even )?(?:scratched|hurt|touched|bled)|every(?:one|body)(?:'s| is| was)? (?:fine|healthy|untouched|unhurt|unscathed))\b", re.I)
 
 
 def themes(text):
@@ -195,9 +198,12 @@ def invented(text, facts, spells, loot, names=()):
             return 'a name not given (%s)' % m[1]
     # He or she: the tool does not know what anybody is. Only a foe whose title says it (Lord, Lady) may be so called.
     said = {'m' if w in HE else 'f' for w in re.findall(r"[a-z]+", text.lower()) if w in HE or w in SHE}
-    known = ({'m'} if re.search(r'\b(Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'\b(Lady|Queen|Princess|Baroness)\b', facts) else set())
+    known = ({'m'} if re.search(r'the boss (Lord|King|Prince|Baron)\b', facts) else set()) | ({'f'} if re.search(r'the boss (Lady|Queen|Princess|Baroness)\b', facts) else set())   # this event's boss, not one the persona remembers
     if said - known:
         return 'a he or she not given'
+    m = HEALTHY.search(text)                         # "everyone at full health": the facts hold the tank's state and who died, no more
+    if m and m[0].lower() not in facts.lower():
+        return 'health not given (%s)' % m[0].lower()
     m = RECORDS.search(text)                         # "the fastest I've seen her go down": an earlier run can prove it wrong
     if m and m[0].lower() not in facts.lower():
         return 'a record not given (%s)' % m[0].lower()
@@ -380,6 +386,10 @@ class Party:
             out.append('Loot rolled on: %s.' % '; '.join('%s, won by %s' % (r[2], r[1]) for r in rolls))
         elif e['kind'] != 'need':
             out.append('No loot is known of: say nothing of drops.')
+        if e['kind'] == 'level':                     # "still catching up", said by one of the same level: the levels are told
+            lv = ['%s %s' % (n, self.led['chars'][n]['level']) for n in self.names if self.led['chars'].get(n, {}).get('level')]
+            if lv:
+                out.append('Levels now: %s.' % ', '.join(lv))
         return out
 
     def own(self, name, e):
