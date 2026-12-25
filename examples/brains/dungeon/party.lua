@@ -7588,8 +7588,12 @@ function decide(obs)
   -- Horde 61s' hunter, 2026-12-25 10:02:18 to 10:03:37: risen at the
   -- graveyard 900 yards from its four, dead again sixty yards on). Once in
   -- half an hour; with no stone or its hour not over, the walk as before.
-  if not leading and party and here and obs.map ~= here.map and not obs.dead and not obs.ghost and not obs.in_combat and memory.stone == nil and
-     memory.died == nil and (type(memory.rose_alone) ~= "number" or obs.tick < memory.rose_alone or obs.tick - memory.rose_alone > 7200) and
+  if not leading and party and here and obs.map ~= here.map and not obs.dead and not obs.ghost and not obs.in_combat and
+     -- A stone tried and refused (its hour not over) stays in memory as
+     -- failed: that is no stone under way, and the stay at home holds all
+     -- the same (the same hunter, 10:12:57 "its hour is not over", then
+     -- risen again at home and off alone at 10:19, dead 10:21:04).
+     (memory.stone == nil or type(memory.stone) == "table" and memory.stone.failed) and memory.died == nil and
      camp.aura(obs.guid, "Resurrection Sickness") then
     local lead_m = member(obs, string.lower(party[1] or ""))
     local hm, hx, hy = wb.home()
@@ -7614,7 +7618,8 @@ function decide(obs)
         return
       end
     end
-    if not at_home and lead_far then
+    if not at_home and lead_far and memory.stone == nil and
+       (type(memory.rose_alone) ~= "number" or obs.tick < memory.rose_alone or obs.tick - memory.rose_alone > 7200) then
       memory.rose_alone = obs.tick
       memory.stone = { since = obs.tick, map = obs.map, x = obs.x, y = obs.y, n = 0 }
       say(obs, string.format("risen alone with the sickness, %s: home by the hearthstone, then to ours by the road",
