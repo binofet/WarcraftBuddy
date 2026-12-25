@@ -17,6 +17,7 @@ def expect(ok, what, got=''):
         bad += 1
 
 
+WORDS = ['apple', 'birch', 'cedar', 'delta', 'ember', 'flint', 'grove', 'heron', 'ivory', 'jolly', 'kelp', 'lotus']
 NAMES = ['Tanka', 'Heala', 'Maga', 'Roga', 'Hunta']
 CLASS = {'Tanka': 'Warrior', 'Heala': 'Priest', 'Maga': 'Mage', 'Roga': 'Rogue', 'Hunta': 'Hunter'}
 
@@ -47,7 +48,7 @@ def party(answers=None, **cfg):
     def ask(name, e, before):
         p.asked.append((name, e['kind'], before, p.messages(name, e, before)))
         if not queue:
-            return 'Line %d from %s' % (len(p.asked), name)
+            return '%s %s says %s' % (WORDS[len(p.asked) % len(WORDS)], WORDS[-len(p.asked)], name)
         a = queue.pop(0)
         if isinstance(a, Exception):
             raise a
@@ -164,12 +165,15 @@ p.queue.append({'kind': 'boss', 'who': 'Tanka', 'weight': 5, 'fact': 'x', 'at': 
 p.ask = lambda n, e, b: 'That one, big ugly ogre!'
 p.exchange(1100)
 expect(len(said(p)) == 1, 'the same words again are dropped', said(p))
-expect(B.clean('.server shutdown 1', 'Roga', 110)[0] == 'Server shutdown 1', 'a leading dot is cut', B.clean('.server shutdown 1', 'Roga', 110))
+expect(B.clean('.server shutdown now', 'Roga', 110)[0] == 'Server shutdown now', 'a leading dot is cut', B.clean('.server shutdown now', 'Roga', 110))
 expect(B.clean('/g hello', 'Roga', 110)[0] == 'G hello', 'a leading slash is cut')
 expect(B.clean('As an AI I cannot', 'Roga', 110)[0] is None, 'a line about being a model is dropped')
 expect(B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110) == ('Nice pull.', 'cheer'), 'thinking, the name and quotes are cut; the emote is read', B.clean('<think>hm</think>\nRoga: "Nice pull."\nEMOTE cheer', 'Roga', 110))
 expect(B.clean('Fine.\nEMOTE explode', 'Roga', 110) == ('Fine.', None), 'an emote off the list is nothing')
-expect(len(B.clean('word ' * 60, 'Roga', 110)[0]) <= 110, 'a long line is cut')
+expect(B.clean('word ' * 60, 'Roga', 110)[0] is None, 'a line too long with no sentence that fits is dropped')
+expect(B.clean('Nice pull. ' + 'word ' * 60, 'Roga', 110)[0] == 'Nice pull.', 'a line too long keeps the whole sentences that fit')
+expect(B.clean('I am at 340 mana, go easy.', 'Roga', 110, 'Tanka rolled need on Gloves.')[0] is None, 'a number the log did not give is dropped')
+expect(B.clean('An 87, lucky you.', 'Roga', 110, 'Heala won Staff with a need roll of 87.')[0] == 'An 87, lucky you.', 'a number from the event may be said')
 expect(B.clean('release now, all of you', 'Roga', 110)[0] is None, 'a line opening with a word the policies use is dropped')
 expect(B.clean('Shop: closed', 'Roga', 110)[0] is None, 'whatever its case or punctuation')
 expect(B.clean('releasing my grip on hope', 'Roga', 110)[0] == 'Releasing my grip on hope', 'another word is fine, and a line opens with a capital')
