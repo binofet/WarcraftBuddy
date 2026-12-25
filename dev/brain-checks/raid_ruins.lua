@@ -89,8 +89,20 @@ memory = {}
 local t = how("tank", true) t.me = "maldan"
 went = nil
 ruins.run(look(4, 5, { class = 1, objects = { crystal("a", 40, 35) } }), {}, him(3, { target = "me", distance = 2 }), stop, t)
-expect(not went, "his tank keeps him where he stands while there is weakness to spare", went and went.x)
-auras.boss = { { spell = 25178, remaining = 15 } }
-ruins.run(look(5, 5, { class = 1, objects = { crystal("a", 40, 35) } }), {}, him(3, { target = "me", distance = 2 }), stop, t)
-expect(went and went.x > 40, "his tank leads him to the next when the walk is due", went and went.x)
+expect(went and went.x > 40, "his tank leads him to the next from the start of a weakness", went and went.x)
+-- One who strikes from afar walks only when he is out of reach, and then towards the next crystal.
+memory, went = {}, nil
+local m = how("damage") m.me = "maltok"
+ruins.run(look(5, 20, { class = 8, objects = { crystal("a", 90, 70) } }), {}, him(3, { target = "other", distance = 17 }), stop, m)
+expect(not went, "a mage in reach does not walk with him", went and went.x)
+ruins.run(look(6, 60, { class = 8, objects = { crystal("a", 90, 30) } }), {}, him(3, { target = "other", distance = 57 }), stop, m)
+expect(went and went.x > 3 and went.x < 40, "a mage out of reach goes on along his way", went and went.x)
+-- A healer is not taken for a caster in a weakness (it was, 25 Dec 11:23, and three tanks died).
+local h, pressed = how("healer"), nil
+h.me = "malmir"
+local cast = wb.cast
+wb.cast = function(id) pressed = id end
+ruins.run(look(7, 20, { class = 5, objects = {} }), {}, him(3, { target = "other", distance = 17 }), stop, h)
+wb.cast = cast
+expect(not pressed, "a healer casts nothing at him in his weakness", pressed)
 if bad > 0 then error(bad .. " wrong") end

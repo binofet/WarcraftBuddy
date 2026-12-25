@@ -320,7 +320,11 @@ function M.crystals(obs, boss, stop, how)
     -- seconds, where fifteen fell in thirty-seven with the next crystal 32 yards off (25 Dec
     -- 12:43 and 11:22). He is fought where he stands until the weakness left is the walk's time
     -- (five yards a second) and twelve seconds more.
-    if weak > 0 and c and weak > flat(c, boss) / 5 + 12 then
+    -- That is for one who is no tank. A tank leads him from the start: kept standing until the
+    -- walk was due, with three tanks alive the whole weakness, he came to the next crystal 98
+    -- yards off twenty-nine seconds after his Strength was back (25 Dec 13:02). Nobody else
+    -- stops striking for it (below).
+    if weak > 0 and c and how.role ~= "tank" and weak > flat(c, boss) / 5 + 12 then
       if memory.stay_said ~= c.guid then memory.stay_said = c.guid how.say(string.format("weak for %.0f s yet and the next crystal %.0f yards off: I keep him here", weak, flat(c, boss))) end
       return false
     end
@@ -340,27 +344,18 @@ function M.crystals(obs, boss, stop, how)
       if flat(to, boss) > M.NEAR - 3 and flat(obs, spot) > 2 then how.go(spot) return true end
     end
   end
-  -- Everyone moves with him to the next crystal, not only the one he looks at: led by whoever
-  -- he looked at, each from where it stood, he covered 56 yards in thirty-seven seconds and 87
-  -- yards not at all, and lost 20% in eighty-seven seconds of weakness where he had lost 41 in
-  -- forty-five standing still (25 Dec 10:51). Once the seven seconds at a used crystal are over,
-  -- all of us walk to within twenty yards of the next one (the runner's place where we see none)
-  -- and fight on from there; he comes to whoever he looks at, and all of those are there.
-  -- Not his tanks: they stay at him and strike, so that the next he turns to is a tank too.
-  if weak > 0 and boss.target ~= obs.guid and how.role ~= "tank" and not (memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28) then
-    local to = c
-    if not to and rawget(wb, "roster") then
-      local name = runner(stop, how)
-      local r = wb.roster()
-      for _, m in ipairs(r and r.members or {}) do
-        if name and string.lower(m.name or "") == name and not m.dead and m.x and flat(m, boss) < 250 then to = m end
-      end
-    end
-    if to and flat(to, boss) > M.NEAR and flat(obs, to) > 20 and weak <= flat(to, boss) / 5 + 12 then
-      if memory.moved_to ~= (to.guid or to.name) then memory.moved_to = to.guid or to.name how.say(string.format("with him to the next crystal: %.0f yards", flat(obs, to))) end
-      how.go({ x = to.x, y = to.y, z = to.z })
-      return true
-    end
+  -- One brings him, the runner waits at the next crystal, and nobody else walks for the walk's
+  -- sake: when all of us walked, a fire weakness took four points off him (25 Dec 12:43). Those
+  -- who strike or mend from afar stay where they are while he is within twenty-eight yards;
+  -- beyond it they go to a place eighteen yards past him on the way to the next crystal, so
+  -- that he comes towards them. Blades are at him and go with him of themselves.
+  local blade = obs.class == 1 or obs.class == 4 or how.role == "tank"
+  if weak > 0 and boss.target ~= obs.guid and not blade and flat(obs, boss) > 28 then
+    local d = c and flat(c, boss) or 0
+    local p = d > 18 and { x = boss.x + (c.x - boss.x) / d * 18, y = boss.y + (c.y - boss.y) / d * 18, z = c.z } or { x = boss.x, y = boss.y, z = boss.z }
+    if memory.moved_to ~= (c and c.guid or "him") then memory.moved_to = c and c.guid or "him" how.say(string.format("he is %.0f yards from me: on along his way", flat(obs, boss))) end
+    how.go(p)
+    return true
   end
   -- While he is strong everyone else keeps out of his arms' reach; spells and arrows go on.
   -- His tanks too, all but the one he looks at: each tank went to him in his Strength and all
