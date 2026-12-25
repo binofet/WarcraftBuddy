@@ -342,6 +342,39 @@ do
            "the near stop done, the next 462 yards on: the list is kept", dropped or table.concat(said, " | "))
   end
 end
+-- A round begun within the door's walk does not end beyond it (dg3h
+-- 2026-12-25 04:20:33: from the Crossroads its round went to Razor Hill's
+-- trainers and ended 1,994 yards from the Caverns' door, asking to be
+-- placed): a trainer 1,900 yards from the door is left for a town, said.
+do
+  said, moves = {}, {}
+  memory = {}
+  for k in pairs(inc) do inc[k] = nil end
+  wb.name = "Ragdan"
+  wb.services = function(kind)
+    if kind == 4096 then return { { entry = 1669, x = -720, y = -2214, z = 16.1, distance = 20 } } end
+    if kind == 32 then return { { entry = 3354, x = -740 + 1900, y = -2214, z = 16.1, distance = 1900 } } end
+    return {}
+  end
+  wb.sellers = function() return {} end
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance wc")
+  for tick = 1, 30 do
+    local o = at(tick, -740.1, -2214.2)
+    o.party = {}
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x157 + i), in_view = true, online = true, distance = 4, x = -742, y = -2214, z = 16.1,
+                     health = 900, max_health = 900, power = 100, max_power = 100, power_type = 1, dead = false }
+    end
+    memory.heard = memory.heard or {}
+    memory.heard.ragmir = { time = o.time, needs = true, short = "b", map = o.map }
+    decide(o)
+  end
+  local left
+  for _, t in ipairs(said) do if string.find(t, "yards from the door, over", 1, true) then left = t end end
+  expect(left and type(memory.shop) == "table" and memory.shop.after == nil, "a trainer 1,900 yards from the door: left for a town, said",
+         table.concat(said, " | "))
+end
 -- A hunter of ours says it has no pet ("h"): the round's last stop is where
 -- beasts it may tame stand (Thrall, 2026-12-25 03:23), from the caster
 -- lead's class.beasts_near; there the leader waits a minute for the tame to
