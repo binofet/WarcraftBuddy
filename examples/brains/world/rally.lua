@@ -31,6 +31,7 @@
 --   5. the caller, once per call, when it dies, or when no enemy player is on it for 20 s, or after
 --      three minutes: "rally end <id>" to those coming, and the log line
 --      "rally: outcome <id> plan=<fight|run|alone> attackers=N coming=N arrived=N arrived_alive=N defenders_dead=N caller=<lived|died>"
+--      and, for each attacker of the call seen dead: "rally: player <name> (level N) died at x y, with us: <names>"
 --
 -- A call goes out early: two enemy players on us, one 3 levels over, half health gone, their levels
 -- together 1.5 times ours, or health falling fast (4% a second, or gone within 12 s at this rate).
@@ -210,6 +211,23 @@ local function call(obs, s)
     c.picking = nil
     wb.log(string.format("rally: call %s, %d offered, %d coming, plan %s (%s): %s", c.id, #c.offers, #c.chosen, c.plan,
       c.why, table.concat(c.chosen, ", ")))
+  end
+  -- An attacker of this call that lies dead: one line, from the caller's seat, with who
+  -- had been chosen to come (Thrall, 24 Dec: the residents' logs named no player they
+  -- had killed; hw's thirteen deaths in an hour could not be put to names).
+  if c and not c.ended then
+    c.seen = type(c.seen) == "table" and c.seen or {}          -- (a call from before this has none)
+    for _, u in ipairs(obs.units or {}) do
+      if u.is_player and u.hostile and u.guid then
+        if u.targeting_me and not u.dead then
+          c.seen[u.guid] = c.seen[u.guid] or "live"
+        elseif u.dead and c.seen[u.guid] == "live" then
+          c.seen[u.guid] = "dead"
+          wb.log(string.format("rally: player %s (level %d) died at %.0f %.0f, with us: %s", wb.player_name and wb.player_name(u.guid) or "unnamed",
+            u.level or 0, u.x or obs.x, u.y or obs.y, #(c.chosen or {}) > 0 and table.concat(c.chosen, ", ") or "nobody"))
+        end
+      end
+    end
   end
   -- 5: the call's end, once, whatever came of it.
   if c and not c.picking and not c.ended then
