@@ -3185,7 +3185,7 @@ end
 
 -- One who is led a long way: once he is awake his tank runs to our place, and calls nobody down.
 for _, awake in ipairs({ false, true }) do
-  start("Maldan", 1, { "Defensive Stance", "Taunt" })
+  start("Maldan", 1, { "Defensive Stance", "Taunt", "Shield Wall" })
   local h = include("data")
   local st = h.instances.mc.stops[1]
   local was = { st.escort, st.stand }
@@ -3195,7 +3195,7 @@ for _, awake in ipairs({ false, true }) do
   include("raid/buffs").lacking = function() return 0 end
   memory.begun, memory.run = true, { n = 1, at = 0 }
   memory.phase, memory.since = "pull", 1
-  local ran, taunts = nil, 0
+  local ran, taunts, walls = nil, 0, 0
   for tick = 2, 40 do
     memory.now = tick / 4
     for i = 2, 40 do on_message(h.members[i], "rh 409 1000 -900 -180 100 100 0 0 g" .. i .. " 90") end
@@ -3207,9 +3207,13 @@ for _, awake in ipairs({ false, true }) do
     did = {}
     decide(look(tick, 1, { x = 1000, y = -900, units = { he } }))
     local m = done("move")
-    if m and m[1] < 990 then ran = m[1] end
+    if m and m[1] < 990 and tick <= 30 then ran = m[1] end
     if done("cast", "Taunt") then taunts = taunts + 1 end
+    if done("cast", "Shield Wall") then walls = walls + 1 end
+    -- The last ten ticks: our place is fifty yards off.
+    if tick == 30 and awake then expect(walls == 0, "none yet", walls) st.stand = { x = 950, y = -900, z = -180 } end
   end
+  if awake then expect(walls == 1, "near our place, with him behind us, the wall goes up once", walls) walls = 0 st.stand = { x = 900, y = -900, z = -180 } end
   st.escort, st.stand = was[1], was[2]
   if awake then expect(ran == 900 and taunts == 0, "awake, he is run from to our place", tostring(ran) .. " " .. taunts)
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end

@@ -167,6 +167,9 @@ M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 8
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
 M.NEAR = 9      -- so near he must be to the crystal when it is used
+-- Yards a second he comes when he is led: 120 to 83 in nine seconds, and with five reckoned he was
+-- eighty-three yards short as his Strength came back (25 Dec 13:54:49).
+M.PACE = 4
 local OF, LIVE, MASK, EVERY
 local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does not say
 
@@ -380,12 +383,12 @@ function M.crystals(obs, boss, stop, how)
     -- a fire weakness began, walked through it, and took four points off him in forty-five
     -- seconds, where fifteen fell in thirty-seven with the next crystal 32 yards off (25 Dec
     -- 12:43 and 11:22). He is fought where he stands until the weakness left is the walk's time
-    -- (five yards a second) and twelve seconds more.
+    -- (M.PACE) and ten seconds more.
     -- That is for one who is no tank. A tank leads him from the start: kept standing until the
     -- walk was due, with three tanks alive the whole weakness, he came to the next crystal 98
     -- yards off twenty-nine seconds after his Strength was back (25 Dec 13:02). Nobody else
     -- stops striking for it (below).
-    if weak > 0 and c and how.role ~= "tank" and weak > flat(c, boss) / 5 + 12 then
+    if weak > 0 and c and how.role ~= "tank" and weak > flat(c, boss) / M.PACE + 10 then
       if memory.stay_said ~= c.guid then memory.stay_said = c.guid how.say(string.format("weak for %.0f s yet and the next crystal %.0f yards off: I keep him here", weak, flat(c, boss))) end
       return false
     end
@@ -416,7 +419,7 @@ function M.crystals(obs, boss, stop, how)
   if weak > 0 and c and how.role == "tank" and boss.target ~= obs.guid and how.holder and not held then
     local d = flat(c, boss)
     local well = how.holder(boss.target)
-    if d > M.NEAR + 6 and weak <= d / 5 + 12 and well and well >= 1 / 3 then
+    if d > M.NEAR + 6 and weak <= d / M.PACE + 10 and well and well >= 1 / 3 then
       local front = ((obs.x - boss.x) * (c.x - boss.x) + (obs.y - boss.y) * (c.y - boss.y)) / d
       if memory.before_him ~= c.guid then memory.before_him = c.guid how.say(string.format("the walk is due: just ahead of him to the next crystal, %.0f yards", d)) end
       if front > 1 and flat(obs, boss) <= 5 then return false end

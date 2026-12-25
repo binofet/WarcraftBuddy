@@ -4008,6 +4008,17 @@ local function lead_inside(obs, foes)
     -- before any weakness (25 Dec 13:14:04, 13:15:27). He runs eight yards a second and we seven.
     if s and s.escort and s.stand and u.target and string.find(u.target, "[1-9a-f]") then
       if memory.ran_from ~= u.guid then memory.ran_from = u.guid say(obs, string.format("%s is awake %.0f yards from me: I run to our place", u.name or "he", u.distance or 0)) end
+      -- Behind us by twenty yards he strikes: 6,101 and 7,349 killed one who ran with nothing raised,
+      -- a second before the crystal was used (25 Dec 13:53:58).
+      if (u.distance or 99) < 22 and near(obs, s.stand, 60) then
+        for _, name in ipairs({ "Shield Wall", "Divine Protection", "Barkskin" }) do
+          if camp.known(name) and (memory.wall_at or -4000) + 400 < obs.tick and camp.press(obs, name) then
+            memory.wall_at = obs.tick
+            say(obs, string.format("%s: he is %.0f yards behind me", name, u.distance or 0))
+            break
+          end
+        end
+      end
       if not near(obs, s.stand, 4) then return go(obs, s.stand) end
     end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
