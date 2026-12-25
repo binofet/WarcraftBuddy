@@ -2242,6 +2242,22 @@ local function fight(obs, foes, orders)
     if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
   elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
+  -- What is at a healer comes before the one the raid is on, for whoever deals damage: a Guardian
+  -- summoned seven Warriors in ninety-four seconds, each went for one of ours who was no tank, the
+  -- healers died to them one after another and then all twenty (25 Dec 02:17).
+  if orders.phase == "fight" and role == "damage" then
+    local healer, at = {}, nil
+    for name, guid in pairs(grouped()) do if data.role[name] == "healer" then healer[guid] = true end end
+    for _, u in ipairs(foes) do
+      if not u.dead and u.target and healer[u.target] and not is_boss(u.entry) and (u.distance or 99) < 45 and (not at or u.distance < at.distance) then at = u end
+    end
+    if at then
+      if memory.saving ~= at.guid then memory.saving = at.guid say(obs, string.format("%s is at a healer: mine first", at.name or "it")) end
+      if memory.going then stand(obs) end
+      combat.fight(obs, at)
+      return true
+    end
+  end
   if orders.phase == "fight" and wide(obs, foes, orders) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
