@@ -2065,7 +2065,19 @@ local function fight(obs, foes, orders)
   memory.no_bounce = lone and stop.before and true or nil      -- a thrown shield sprang on to Firemaw, sixty yards off (02:09)
   local mine_to_hold = lone and orders.holds and orders.holds[lone.guid] == me
   local spent = memory.spent
-  if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then spent = { all = 0, fire = 0, place = 0, cast = 0, from = obs.tick } memory.spent = spent end
+  if lone and (not spent or obs.tick < spent.seen or obs.tick - spent.seen > 80) then
+    spent = { all = 0, fire = 0, place = 0, cast = 0, from = obs.tick } memory.spent = spent
+    if role == "tank" then      -- which set a tank wears as the fight begins
+      local fire, worn = 0, 0
+      for _, item in ipairs(camp.holdings(obs)) do
+        if item.worn then
+          worn = worn + 1
+          for _, w in ipairs(data.fire_gear) do if item.entry == w[1] then fire = fire + 1 end end
+        end
+      end
+      wb.log(string.format("TANK SET %s at %s: %d of %d worn pieces are fire resistance, health=%d/%d", me, lone.name or "the boss", fire, worn, obs.health, obs.max_health))
+    end
+  end
   if lone then spent.all, spent.seen = spent.all + 1, obs.tick if obs.casting_spell then spent.cast = spent.cast + 1 end end
   if not mine_to_hold and burning(obs, foes) then if lone then spent.fire = spent.fire + 1 end return true end
   if lone and stop.before and orders.phase == "fight" and role == "tank" and not mine_to_hold and guard(obs, foes, lone, stop, tanks) then return true end
@@ -3265,6 +3277,18 @@ local function lead_inside(obs, foes)
         return buffs.run(obs) or combat.upkeep(obs)
       end
       memory.buff_wait = 0
+      -- Every tank's line before a boss; at a careful one (Broodlord) no pull while a tank lacks
+      -- Fortitude, Kings or the Mark, five minutes at most, and then it is said plainly.
+      local lines, short = buffs.tanks(obs, function(n) return data.role[n] == "tank" end)
+      local w = memory.tank_wait
+      if not w or w.boss ~= stop.boss or obs.tick < w.tick then w = { boss = stop.boss, tick = obs.tick, told = -1000 } memory.tank_wait = w end
+      if short and stop.careful and not memory.unbuffed and obs.tick - w.tick < 1200 then      -- "unbuffed" from our leader's owner lifts it
+        if obs.tick - w.told >= 240 then w.told = obs.tick for _, l in ipairs(lines) do wb.log("TANK waiting " .. l) end end
+        set_phase(obs, "ready")
+        return buffs.run(obs) or combat.upkeep(obs)
+      end
+      for _, l in ipairs(lines) do wb.log(string.format("TANK %s %s%s", stop.name, l, short and stop.careful and " (pulled all the same after five minutes)" or "")) end
+      memory.tank_wait = nil
       local by = {}
       for _, u in ipairs(others or {}) do
         if (u.x - stop.x) ^ 2 + (u.y - stop.y) ^ 2 < 40 ^ 2 then by[#by + 1] = u.name or tostring(u.entry) end

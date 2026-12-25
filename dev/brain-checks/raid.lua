@@ -1360,6 +1360,13 @@ do
     expect(memory.phase ~= "pull" and moved and moved.x == -7660, "healers dead in the hall: back for them, no pull", memory.phase .. " " .. tostring(moved and moved.x))
     memory.backfor, memory.run.backs, memory.mourn, memory.door_of, memory.phase, memory.anchor, memory.wait_at = nil, nil, nil, nil, "ready", nil, nil
   end
+  -- No tank of this scene carries a buff: he waits for them, and logs each tank's line.
+  local logged, log = {}, wb.log
+  wb.log = function(t) logged[#logged + 1] = t return log(t) end
+  at_him(286, 2, -7616, -1078)
+  wb.log = log
+  expect(memory.phase ~= "pull" and string.find(table.concat(logged, "|"), "TANK waiting", 1, true), "a tank without Fortitude, Kings or the Mark: no pull at Broodlord", memory.phase .. " " .. table.concat(logged, "|"))
+  memory.unbuffed, memory.tank_wait = true, nil
   at_him(290, 40, -7616, -1078)
   expect(not fetched.whelp and not fetched.broodlord, "neither a whelp nor he is fetched while the raid is not in place")
   expect(memory.anchor and memory.anchor.x == b.stand.x and memory.behind.x == b.wait.x, "his tank has a place, the raid its own", memory.phase)
