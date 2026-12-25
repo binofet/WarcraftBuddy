@@ -4773,7 +4773,7 @@ local function seek(obs, stop)
   -- 2026-12-25 12:19:29), five of seven bosses in a run without a death.
   -- One whose row says it walks a round (`round`) is waited for unseen as
   -- well: his takes three and a half minutes, the places are looked at in
-  -- one (dg3h 13:47:01 to 13:48:12; no party of ours ever killed him).
+  -- one (dg3h 13:47:01 to 13:48:12; missed so 36 times, killed six).
   if not best and (s.found or stop.round) then
     if not s.waits then
       s.waits, s.since = true, obs.tick
