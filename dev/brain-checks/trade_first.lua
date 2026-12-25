@@ -47,6 +47,26 @@ expect(joined():find("approach v2", 1, true), "bags full, a vendor 44 yards off:
 camp = world({})
 far.distance = 70
 expect(not camp.trade(o(1, 0, 90, { far })), "bags full, a vendor 70 yards off: not", joined())
+-- 1c. A vendor 53 yards off we get no nearer to (dg4h above the Wailing
+--     Caverns 00:00-00:07, Kalldan Felmoon on the hill): set aside after
+--     forty seconds, the tick not held, and not walked to again.
+camp = world({})
+far.distance = 53
+local held, last_held = 0, nil
+for t = 1, 400 do if camp.trade(o(t, 0, 90, { far })) then held, last_held = held + 1, t end end
+expect(held > 100 and held < 200 and last_held < 200, "a vendor we get no nearer to: forty seconds, then set aside", held .. " held, last " .. tostring(last_held))
+-- 1d. One we do near is not set aside.
+camp = world({})
+held = 0
+for t = 1, 300 do far.distance = math.max(5, 53 - t * 0.2) if camp.trade(o(t, 0, 90, { far })) then held = held + 1 end end
+expect(held >= 240, "a vendor we near: walked to all the way", held)
+far.distance = 70
+-- 1e. A kept record of another shape: no error.
+camp = world({})
+memory.trade_aside, memory.trading = "x", { tick = 1, best = "y" }
+far.distance = 53
+expect(pcall(camp.trade, o(2, 0, 90, { far })), "trade_aside of another shape: no error", "")
+far.distance = 70
 -- 2. A smith beside us: sold and mended, as before.
 camp = world({ { entry = 26752 } })
 for t = 1, 80 do camp.trade(o(t, 0, 50, { SMITH })) end
