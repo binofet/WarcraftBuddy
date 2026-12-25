@@ -213,6 +213,11 @@ function M.crystals(obs, boss, stop, how)
         if not seen[k] and (not best or flat(obs, p) < best) then i, best = k, flat(obs, p) end
       end
       if not i then memory.looked = {} i = 1 end
+      -- Where the runner is on that way, every five seconds: 81 yards took him 71 seconds and no
+      -- line said why (25 Dec 08:54).
+      if memory.look == i and obs.tick % 20 == 0 then
+        how.say(string.format("runner at %.0f %.0f: %.0f yards to the place, %s", obs.x, obs.y, flat(obs, M.AT[i]), obs.moving and "walking" or "standing"))
+      end
       if memory.look ~= i then memory.look = i how.say(string.format("no crystal in sight: to the place at %.0f %.0f, %.0f yards", M.AT[i].x, M.AT[i].y, flat(obs, M.AT[i]))) end
       how.go(M.AT[i])
       return true

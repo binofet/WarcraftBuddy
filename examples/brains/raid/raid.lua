@@ -3909,26 +3909,8 @@ local function lead_inside(obs, foes)
       return
     end
     if not u then return end
-    -- One led a long way to his place is woken from as far as a shot carries, and the way back
-    -- begun at once: walked up to, Ossirian was on the leader at thirteen yards and the leader
-    -- dead in four, seven and eight seconds, three times, healers beside him or not (25 Dec
-    -- 08:21, 08:31, 08:41). Six seconds of shots that wake nobody, and he is walked up to.
-    local led = is_boss(u.entry)
-    if led and led.escort and not u.in_combat and u.distance <= 30 and u.distance > 8 then
-      local w = memory.woke
-      if not w or w.guid ~= u.guid or obs.tick < w.tick then
-        w = { guid = u.guid, tick = obs.tick }
-        memory.woke = w
-        say(obs, string.format("waking %s with a shot from %.0f yards", led.name, u.distance))
-      end
-      if obs.tick - w.tick < 24 then
-        if obs.moving then stand(obs) end
-        wb.face_unit(u.guid)
-        if obs.tick % 6 == 0 then camp.press(obs, (obs.tick / 6) % 2 == 0 and "Shoot" or "Throw", u.guid) end
-        memory.since = obs.tick
-        return
-      end
-    end
+    -- Waking one who is led a long way with a shot was tried once and taken out: Ossirian stands on
+    -- a height, and both Shoot and Throw were refused for line of sight at 42 yards (25 Dec 08:53).
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
     -- One who hangs in the air is walked to by nobody (High Priestess Jeklik, eleven
     -- yards up, 24 Dec 08:52): taunted from below, eighteen yards to one side of
