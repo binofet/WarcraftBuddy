@@ -29,6 +29,7 @@ local function scene(opt)
   on_input("instance ramps")
   memory.woke = "used"
   memory.died = { tick = 1, map = opt.died_map, inside = opt.guessed or nil }
+  if opt.at ~= nil then memory.died.at = opt.at end
   if opt.shape then memory.knock_n, memory.step_back, memory.in_door = "x", "x", nil end
   for tick = 2, opt.ticks do
     -- The ghost walks three yards a tick toward what it last asked for.
@@ -56,6 +57,28 @@ local function steps()
     if d >= 7 and d <= 24 and not seen[d] then seen[d] = true n = n + 1 end
   end
   return n, seen
+end
+-- Fell outside 760 yards from the door, the body shown at the door's marker
+-- (an older death's place; the Horde 61s' hunter, 2026-12-25 09:40 to
+-- 09:48): the ghost goes by where it fell, not to the door.
+do
+  local FELL = { x = -879.4, y = 2501.3, z = 12.3 }
+  local ok, err = pcall(scene, { died_map = 530, at = FELL, ticks = 120 })
+  local toward, at_door = 0, 0
+  for _, m in ipairs(moves) do
+    if (m.x - FELL.x) ^ 2 + (m.y - FELL.y) ^ 2 < 40 * 40 then toward = toward + 1 end
+    if (m.x - DOOR.x) ^ 2 + (m.y - DOOR.y) ^ 2 < 30 * 30 then at_door = at_door + 1 end
+  end
+  local line
+  for _, l in ipairs(said) do if string.find(l, "going by where we fell", 1, true) then line = l end end
+  expect(ok and toward > 0 and at_door == 0 and line and not memory.died.inside, "the body shown at the door, we fell 760 yards off outside: by where we fell, said once",
+         tostring(err) .. " toward " .. toward .. " door " .. at_door .. " | " .. table.concat(said, " | "))
+  ok, err = pcall(scene, { died_map = 530, at = "x", ticks = 120 })
+  expect(ok, "a fall mark of another shape: no error", tostring(err))
+  ok, err = pcall(scene, { died_map = 530, at = { x = MARK.x + 5, y = MARK.y, z = MARK.z }, ticks = 60 })
+  local said_it
+  for _, l in ipairs(said) do if string.find(l, "going by where we fell", 1, true) then said_it = true end end
+  expect(ok and not said_it, "the body shown where we fell: as before, nothing said", tostring(err))
 end
 -- Died inside (map 543): four minutes of ticks at a door that takes nobody.
 scene({ died_map = 543, ticks = 600 })
