@@ -73,7 +73,7 @@ PLACES = {33: 'Shadowfang Keep, a castle', 34: 'the Stockade, a prison', 36: 'th
           48: 'Blackfathom Deeps, a sunken temple', 90: 'Gnomeregan, a gnomish city underground', 129: 'Razorfen Downs, a maze of thorns', 189: 'the Scarlet Monastery', 389: 'Ragefire Chasm, a cave of fire'}
 PATTERNS = [
     ('fight_start', re.compile(r'^fight (\d+) size=(\d+) of (\d+).*? first=(.+?)(?: healer=(?:(\d+)%|\S*))?\s*$'), 0, 0),
-    ('fight_over', re.compile(r'^fight (\d+) over seconds=([\d.]+) hp=([\d.]+)'), 0, 0),
+    ('fight_over', re.compile(r'^fight (\d+) over seconds=([\d.]+) hp=([\d.]+)(?: most=(\d+))?'), 0, 0),
     ('wipe', re.compile(r'^wipe: all five down'), 6, 120),
     ('boss', re.compile(r'^boss down (.+?)\s*$'), 5, 0),
     ('run_end', re.compile(r'^run (\d+) end (\S+) seconds=(\d+) .*?kills=(\d+) bosses=(\d+) .*?deaths=(\d+) wipes=(\d+)'), 4, 0),
@@ -270,9 +270,9 @@ def parse(row, members):
             continue
         e = {'kind': kind, 'who': who, 'weight': weight, 'fact': ''}
         if kind == 'fight_start':
-            e['size'], e['first'] = int(g[3]), g[4]
+            e['first'] = g[4]                        # its "of N" is who might come, not who came
         elif kind == 'fight_over':
-            e['seconds'], e['hp'] = float(g[2]), float(g[3])
+            e['seconds'], e['hp'], e['most'] = float(g[2]), float(g[3]), int(g[4] or 0)
             if e['seconds'] >= 60 and e['hp'] <= 0.35:
                 e['kind'], e['weight'] = 'close', 2
                 e['fact'] = 'A fight of %d seconds just ended with the tank at %d%% health.' % (e['seconds'], round(e['hp'] * 100))
@@ -289,7 +289,7 @@ def parse(row, members):
             e['level'] = int(g[2])
             e['fact'] = '%s just reached level %s.' % (who, g[2])
         elif kind == 'big_pull':
-            e['fact'] = 'The party just fought a big pull of %s enemies at once.' % g[1]
+            e['fact'] = 'The party just fought a big pull.'   # how many came is told once it is fought: the log's number is a forecast
         elif kind == 'sap_failed':
             e['fact'] = 'The rogue\'s Sap on the pull just failed, and the pack came early.'
         elif kind == 'sap_held':
@@ -388,7 +388,7 @@ class Party:
         out = [e['fact']]
         f = e.get('fight')                           # the event's own fight, not whichever came last
         if f and 'over' in f:
-            row = 'The fight it happened in: %d enem%s, the first of them %s' % (f['size'], 'y' if f['size'] == 1 else 'ies', f['first'])
+            row = 'The fight it happened in: %sthe first enemy %s' % ('' if not f['size'] else 'one enemy at a time, ' if f['size'] == 1 else 'up to %d enemies at once, ' % f['size'], f['first'])
             if f.get('seconds') is not None:
                 hp = f.get('hp') or 0
                 row += '; it took %d seconds and the tank ended it %s' % (f['seconds'], 'in good health' if hp >= 0.8 else 'bruised' if hp >= 0.5 else 'badly hurt' if hp >= 0.25 else 'nearly dead')
@@ -462,21 +462,24 @@ class Party:
         kind, who = e['kind'], e['who']
         if kind == 'fight_start':
             self.fighting = now
-            self.fight = {'size': e['size'], 'first': e['first'], 'deaths': []}
+            self.fight = {'size': 0, 'first': e['first'], 'deaths': []}
             f = self.fought                          # the log ends a fight and begins it again with the same enemy: one fight to a viewer
             if f and f.get('seconds') is not None and now - f['over'] < 6 and f['first'] == e['first']:
-                self.fight.update(before=f['seconds'] + now - f['over'], deaths=list(f['deaths']), size=max(e['size'], f['size']))
+                self.fight.update(before=f['seconds'] + now - f['over'], deaths=list(f['deaths']), size=f['size'])
             return
         if kind == 'died':
             f = self.fight or (self.fought if self.fought and now - self.fought['over'] < 15 else None)
             if f is not None and who not in f['deaths']:
                 f['deaths'].append(who)
         if kind in ('fight_over', 'close', 'wipe') and self.fight:
-            self.fight.update(over=now, tank=who, seconds=None if e.get('seconds') is None else e['seconds'] + self.fight.get('before', 0), hp=e.get('hp'))   # in place: events of this fight hold it
+            self.fight.update(over=now, tank=who, size=max(self.fight['size'], e.get('most') or 0), seconds=None if e.get('seconds') is None else e['seconds'] + self.fight.get('before', 0), hp=e.get('hp'))   # in place: events of this fight hold it
             self.fought, self.fight = self.fight, None
             if kind != 'wipe' and self.pulling and now - self.pulling['at'] < 300:
-                self.pulling.update(at=now, fight=self.fought)   # a big pull is spoken of once it is fought, with its own fight's facts
-                self.queue.append(self.pulling)
+                if self.fought['size'] >= 3:         # a big pull is spoken of once it is fought, with its own fight's facts
+                    self.pulling.update(at=now, fight=self.fought, fact='The party just fought a big pull: %d enemies at once.' % self.fought['size'])
+                    self.queue.append(self.pulling)
+                else:                                # four were expected and two came: no big pull, and the next one may be told
+                    self.seen.pop(('big_pull', ''), None)
             self.pulling = None
         if kind == 'roll_won':                       # every client that hears the result logs it: one roll, told once
             # Two real drops of one item to one winner within five minutes (bags, cloth) are told as one too: accepted.
