@@ -327,4 +327,28 @@ expect(memory.target == KA and not on_mine, "a mine nearer than the other, on ou
 base()
 fight({ foe(MINE, 8035, "Dark Iron Land Mine", 9, 9, { health = 5, max_health = 5 }) }, 20)
 expect(memory.target == MINE, "only the mine in the fight: it is the target", tostring(memory.target))
+-- K4. Ours under half its health: a caller does not take the head (dga
+--     Gnomeregan 2026-12-24 18:53:37: off a Guardian at 32%).
+base()
+local o4 = fight({ foe(KA, 6223, "Leprous Defender", 3, 0, { health = 300 }), foe(KB, 6226, "Leprous Machinesmith", 5, 0) }, 20, { target = KA })
+memory.run.callers = { [6226] = true }
+said = {}
+decide(o4)
+expect(memory.target == KA and not has("kill order:"), "ours at 33%: a caller does not take the head", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K5. One that hung back in this fight does not take the head again; a value of another shape is no error.
+base()
+local o5 = fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(KB, 6226, "Leprous Machinesmith", 5, 0) }, 20, { target = KA })
+memory.run.callers = { [6226] = true }
+memory.hung_back = { [KB] = true }
+said = {}
+decide(o5)
+expect(memory.target == KA and not has("kill order:"), "a caller that hung back in this fight: not the head again", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+memory.hung_back = 7
+decide(o5)
+expect(memory.target == KB, "hung_back of another shape: no error, the caller is the head", tostring(memory.target))
+-- K6. Ours 30 yards from the anchor among those that did not come: said once, on to what came.
+base()
+fight({ foe(KA, 6226, "Leprous Machinesmith", 30, 0, { target = "0000000000000401" }), foe(KB, 6223, "Leprous Defender", 3, 0) }, 20, { target = KA })
+expect(has("kill order: Leprous Machinesmith hangs back, 30 yards: on to what came") and memory.target == KB and
+       type(memory.hung_back) == "table" and memory.hung_back[KA], "ours hangs back: said, kept for the fight", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
