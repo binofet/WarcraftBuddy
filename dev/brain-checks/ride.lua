@@ -152,6 +152,9 @@ do
   expect(ride.route(blood, 1) == nil, "Azuremyst: not of our own accord yet")
   local out, back = ride.route(blood, 1, true), ride.route(shore, 530, true)
   expect(out and out.to.at == "the Auberdine pier" and back and back.to.at == "the Azuremyst pier", "by order, both ways", out and out.to.at)
+  local east = ride.route(shore, 0, true)
+  expect(ride.route(shore, 0) and ride.route(shore, 0).name == "Menethil-Theramore boat" and east and east.to.at == "the Stormwind Harbor pier",
+         "from Auberdine east: the Stormwind boat by order, not of our own accord yet", east and east.to.at)
   ride.side = "horde"
   expect(ride.route(blood, 1, true) == nil, "not for the Horde, even by order")
   ride.side = was
