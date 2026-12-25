@@ -5130,6 +5130,16 @@ function decide(obs)
   -- eight seconds, while her tank taunted her swarm (25 Dec 03:09). One press every two seconds.
   -- How long a boss of the air was aloft, and at what health she came down: on every try. Each
   -- twenty seconds aloft cost a Stinger Spray more in the instant of landing (three tries, 25 Dec).
+  -- What is on a boss when it is low, once at each tenth under 30%: to know its rage by name.
+  if leading and boss_on and is_boss(boss_on.entry) and not boss_on.dead and boss_on.health < boss_on.max_health * 0.3 then
+    local tenth = math.floor(boss_on.health / math.max(boss_on.max_health, 1) * 10)
+    if memory.low_auras ~= boss_on.guid .. tenth then
+      memory.low_auras = boss_on.guid .. tenth
+      local list = {}
+      for _, a in ipairs(wb.auras(boss_on.guid) or {}) do list[#list + 1] = string.format("%s (%s)", tostring(a.name or "?"), tostring(a.spell)) end
+      wb.log(string.format("AURAS on %s at %.0f%%: %s", boss_on.name or "the boss", boss_on.health / math.max(boss_on.max_health, 1) * 100, #list > 0 and table.concat(list, ", ") or "none"))
+    end
+  end
   if leading and boss_on and (is_boss(boss_on.entry) or {}).air then
     local k = memory.aloft
     if air_boss(obs, foes) then
