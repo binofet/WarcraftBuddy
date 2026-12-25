@@ -25,6 +25,7 @@ local function fresh(name)
 end
 -- The hunter. `answer(tick)` is what the lesson says; `st` the leader's order.
 local function hunter(answer, from, to, phase, mem, dead)
+  local phase_at = type(phase) == "function" and phase or function() return phase end
   local meet = fresh("Bertok")
   local steps = 0
   inc["tame_lesson"] = { needs = function() return true end, step = function(o) steps = steps + 1 return answer(o.tick) end }
@@ -32,7 +33,8 @@ local function hunter(answer, from, to, phase, mem, dead)
   local ok, err = true, nil
   for tick = from, to do
     memory.now = tick / 4
-    on_message("husdan", string.format("st %s 1 %.1f %.1f %.1f - %.1f %.1f %.1f - 0 0 0", phase, meet.x, meet.y, meet.z, meet.x, meet.y, meet.z))
+    local ph = phase_at(tick)
+    if ph then on_message("husdan", string.format("st %s 1 %.1f %.1f %.1f - %.1f %.1f %.1f - 0 0 0", ph, meet.x, meet.y, meet.z, meet.x, meet.y, meet.z)) end
     local k, e = pcall(decide, { tick = tick, time = tick / 4, guid = "000000000000015A", map = 1, x = meet.x + 20, y = meet.y, z = meet.z, facing = 0,
              health = 900, max_health = 900, power = 100, max_power = 100, power_type = 0, level = 19, class = 3, race = 8, money = 1000, free_slots = 20,
              items = {}, units = {}, objects = {}, quests = {},
@@ -58,6 +60,16 @@ n = hunter(function() return "going" end, 21700, 21740, "travel", { lesson = { s
 expect(n == 0 and has("an hour and a half spent"), "an hour and a half of it: no more, said", tostring(n) .. " | " .. table.concat(said, " | "))
 n = hunter(function() return "going" end, 36100, 36140, "travel", { lesson = { since = 1 } })
 expect(n == 41, "an hour after that: tried again", n)
+-- Under way, it goes on through a fight at the leader's spot and an order
+-- gone stale; not once the leader goes in; and it does not begin on "fight".
+n = hunter(function() return "going" end, 2, 61, function(t) return t <= 21 and "travel" or "fight" end)
+expect(n == 60, "begun on the way, then the leader fights: the lesson has all sixty ticks", n)
+n = hunter(function() return "going" end, 2, 161, function(t) return t <= 21 and "travel" or nil end)
+expect(n == 160, "begun, then no order heard for half a minute: on with it", n)
+n = hunter(function() return "going" end, 2, 61, function(t) return t <= 21 and "travel" or "enter" end)
+expect(n == 20, "begun, then the leader goes in: no more of it", n)
+n = hunter(function() return "going" end, 2, 41, "fight")
+expect(n == 0, "the leader in a fight and no lesson begun: not begun", n)
 -- The leader. `word(tick)` is the hunter's last "hi" word.
 local function leader(word, from, to, mem)
   local meet = fresh("Husdan")
