@@ -205,4 +205,27 @@ do
   expect(got and got.entry == 7, "closed, but we stand 20 yd from it: used", got and got.entry)
   errands.closed = nil
 end
+-- The pet's seller in closed ground is no seller (Muradin, #623): a hunter
+-- with empty bags, a baker 100 yd off in open ground and a butcher 150 yd
+-- off in closed ground goes to the baker, not hungry for the hour.
+do
+  memory, kept, buys, pet_out = {}, {}, {}, true
+  held = {}
+  local o = obs(30000)
+  errands.needs(o, {})
+  local m = memory.errands
+  m.npcs, m.bad = {}, m.bad or {}
+  m.npcs[7] = { entry = 7, map = 0, x = 100, y = 0, z = 0, sells = true, grocer = true }
+  m.npcs[8] = { entry = 8, map = 0, x = 0, y = 150, z = 0, sells = true, grocer = true }
+  errands.take_stock(o, m.npcs[7], { items = { { entry = BREAD, price = 10, stack = 5 } } })
+  errands.take_stock(o, m.npcs[8], { items = { { entry = MEAT, price = 25, stack = 5 } } })
+  local got = errands.choose(o, { food = "urgent" })
+  expect(got and got.entry == 8, "open ground: the butcher, for the pet", got and got.entry)
+  errands.closed = function(_, place) return place.y > 50 end
+  o = obs(30001)
+  expect(errands.pet_seller(o) == nil, "the butcher's ground closed: no pet seller known")
+  got = errands.choose(o, { food = "urgent" })
+  expect(got and got.entry == 7, "and the baker serves our own hunger", got and got.entry)
+  errands.closed = nil
+end
 if bad > 0 then error(bad .. " wrong") end
