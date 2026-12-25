@@ -7482,7 +7482,7 @@ local function hello(obs)
   if obs.tick % 12 == 0 or memory.hello ~= obs.map then
     memory.hello = obs.map
     tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
-                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
+                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening") or party.single and include("chance").busy(obs)) and 1 or 0,
                            CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
                            (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
                            (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
@@ -7842,6 +7842,13 @@ function decide(obs)
     if obs.moving then wb.stop() end
     if obs.tick % 1200 == 0 then say(obs, "holding after two wipes at one place") end
     return combat.upkeep(obs)
+  end
+  -- A quest item near by, for one of five who met by themselves (chance.lua).
+  if party.single and here then
+    local p = memory.phase
+    if not leading then p = type(memory.orders) == "table" and memory.orders.phase end
+    if include("chance").quest(obs, here.map, #foes == 0 and (p == "ready" or p == "walk"),
+        function() return camp.aura(obs.guid, "Drink") or camp.aura(obs.guid, "Food") end) then memory.waited = obs.tick return end
   end
   if leading then lead(obs, foes) else follow(obs, foes, role) end
 end

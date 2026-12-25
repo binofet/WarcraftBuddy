@@ -14,6 +14,9 @@
 --   if chance.on() then chance.tick(obs) return end  -- the whole tick is ours
 --   chance.message(peer, text), chance.invite(name)  -- true while it is on
 --   chance.last()                                    -- { key, why, done, bosses } of the last run
+--   chance.inside = function(obs) ... end            -- optional: a quest item or a hand-in near by; true while it
+--     wants the tick. Asked between fights inside only, a minute at a time, with the caller's own memory, include and
+--     walking in place; the party waits for that member meanwhile.
 -- party.lua then runs with a memory, an include path and a wb.move_to of its
 -- own; the caller's are back after every call.
 local M = {}
@@ -208,6 +211,7 @@ local function near(name)   -- the dungeon's own file first, as beside party.lua
   return plain(name)
 end
 
+local host   -- while party.lua runs for another policy: that policy's memory, include and walking functions
 local own, moves, drinks   -- party.lua's four functions, its two walking functions, its camp settings
 
 -- One call into party.lua with its own things in place; the caller's back after.
@@ -217,6 +221,7 @@ local function within(name, ...)
   for _, n in ipairs(NAMES) do theirs[n] = _G[n] end
   mem.dungeon_memory = type(mem.dungeon_memory) == "table" and mem.dungeon_memory or {}
   memory, include = mem.dungeon_memory, near
+  host = { memory = mem, walk = walk, close = close, names = theirs }
   local ok, err = true, nil
   if not own then
     local camp = near("camp")
@@ -239,9 +244,71 @@ local function within(name, ...)
     camp.run_drinks, camp.potions = before[1], before[2]
   end
   mem.dungeon_memory = memory
-  memory, include, wb.move_to, wb.approach = mem, plain, walk, close
+  memory, include, wb.move_to, wb.approach, host = mem, plain, walk, close, nil
   for _, n in ipairs(NAMES) do _G[n] = theirs[n] end
   return ok, err
+end
+
+-- The holder's quest step, with its own things in place; ours back after,
+-- whatever happens in it.
+local function ask(obs)
+  local mine = { memory, include, wb.move_to, wb.approach }
+  local ours = {}
+  for _, n in ipairs(NAMES) do ours[n] = _G[n] end
+  memory, include, wb.move_to, wb.approach = host.memory, plain, host.walk, host.close
+  for _, n in ipairs(NAMES) do _G[n] = host.names[n] end
+  local ok, got = pcall(M.inside, obs)
+  host.memory = memory
+  memory, include, wb.move_to, wb.approach = mine[1], mine[2], mine[3], mine[4]
+  for _, n in ipairs(NAMES) do _G[n] = ours[n] end
+  return ok, got
+end
+
+local TURN, PAUSE, LOOK = 240, 480, 8   -- ticks: at it at most, then not for, and between two looks
+
+-- Between fights, inside: true while the holder's quest step has the tick.
+-- `calm`: no foe on us, nobody pulling, the phase one of rest or walk. `resting`: do we eat or drink?
+function M.quest(obs, inside_map, calm, resting)
+  if type(M.inside) ~= "function" or not host then return false end
+  local q = memory.quest_turn
+  if type(q) ~= "table" or type(q.look) ~= "number" or obs.tick < q.look - PAUSE then q = { look = 0 } memory.quest_turn = q end
+  local fit = calm and obs.map == inside_map and not obs.in_combat and not obs.dead and not obs.ghost
+  if fit then
+    for _, m in ipairs(obs.party or {}) do fit = fit and not m.dead end
+  end
+  if fit and not q.since then
+    fit = obs.tick >= q.look and not (resting and resting())   -- not up from our drink for it
+    -- One at a time: nobody else drinking or at a quest of his own.
+    for _, h in pairs(type(memory.heard) == "table" and memory.heard or {}) do
+      if type(h) == "table" and h.busy and type(h.time) == "number" and obs.time - h.time < 8 then fit = false end
+    end
+  end
+  if not fit then
+    if q.since then q.since, q.look = nil, obs.tick + LOOK end
+    return false
+  end
+  if type(q.since) == "number" and obs.tick - q.since >= TURN then
+    q.since, q.look = nil, obs.tick + PAUSE
+    wb.log("chance five: a minute at a quest inside is over, on with the party")
+    if obs.moving then wb.stop() end
+    return false
+  end
+  local ok, wants = ask(obs)
+  if not ok then
+    q.since, q.look = nil, obs.tick + PAUSE
+    if q.fault ~= tostring(wants) then q.fault = tostring(wants) wb.log("chance five: the quest step inside: " .. q.fault) end
+    return false
+  end
+  if wants ~= true then q.since, q.look = nil, obs.tick + LOOK return false end
+  if type(q.since) ~= "number" then q.since = obs.tick end
+  q.at = obs.tick
+  return true
+end
+
+-- For "hi": at it now, the party waits.
+function M.busy(obs)
+  local q = memory.quest_turn
+  return type(q) == "table" and type(q.at) == "number" and obs.tick >= q.at and obs.tick - q.at < 6
 end
 
 local function record()
