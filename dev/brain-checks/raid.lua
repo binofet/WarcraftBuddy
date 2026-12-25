@@ -3617,7 +3617,8 @@ do
          string.format("her %d swarm %d rained %s", at.ayamiss or 0, swarm, tostring(rained)))
   local line
   for _, t in ipairs(said) do if string.find(t, "^AIR ") then line = t end end
-  expect(line and string.find(line, "on her", 1, true), "and says so once", line)
+  -- Nothing has launched in this scene (no press is answered): the line says that, not "on her".
+  expect(line and string.find(line, "at her, nothing launched", 1, true), "and says what has happened, not what is meant", line)
 end
 
 if bad > 0 then error("failed: " .. bad) end

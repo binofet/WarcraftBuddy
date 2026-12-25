@@ -116,6 +116,15 @@ M.alone = { [15355] = 60 }
 -- and did more than all else, his Shadow Storm strikes those who stand far off.
 -- By the cast itself, where no aura tells: Shadow Storm strikes only those beyond melee.
 M.close = { [26546] = true, [26555] = true }
+-- The kind of one who carries one power of several (the Anubisath Guardians), known by his first
+-- cast and said once: where those who stand back go for it. `in`: to our place (it strikes those
+-- far off, or is shared among those it lands on). `out`: that many yards back (it strikes about him).
+M.kind = {
+  [26546] = { name = "Shadow Storm", go = "in" }, [26555] = { name = "Shadow Storm", go = "in" },
+  [24340] = { name = "Meteor", go = "in" },
+  [8732] = { name = "Thunderclap", out = 27 },
+  [22997] = { name = "Plague", out = 27 },
+}
 M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called

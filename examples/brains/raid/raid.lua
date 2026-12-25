@@ -424,7 +424,7 @@ local function dead(obs, orders)
   if not memory.died then
     memory.died = { tick = obs.tick, map = obs.map }
     say(obs, "died")
-    if data.role[me] == "tank" then wb.log(string.format("TANK DEAD %s of %d health: healers %s", me, obs.max_health or 0, healers_at(obs))) end
+    if data.role[me] == "tank" then wb.log(string.format("TANK DEAD %s of %d health: healers %s", me, memory.whole or obs.max_health or 0, healers_at(obs))) end
     local s = memory.spent
     if s and obs.tick >= s.seen and obs.tick - s.seen < 40 then
       wb.log(string.format("SPENT seconds=%.0f casting=%.0f%% out_of_fire=%.0f%% to_place=%.0f%%", s.all / 4, s.cast / s.all * 100, s.fire / s.all * 100, s.place / s.all * 100))
@@ -1469,6 +1469,21 @@ local function clear_off(obs, foes)
             local f = wb.spell(c.spell)
             say(obs, string.format("%s casts %s (%d)", u.name or "it", c.name or f and f.name or "?", c.spell))
           end
+          -- His kind, by the first cast that tells it, said once, and the place of those who stand
+          -- back chosen from it (data.kind).
+          local kind = data.kind[c.spell or 0]
+          memory.kinds = memory.kinds or {}
+          if kind and not memory.kinds[u.guid] then
+            memory.kinds[u.guid] = kind.name
+            local to = "as they stand"
+            if kind.go == "in" and memory.anchor then
+              memory.behind, to = memory.anchor, "everyone in to our place"
+            elseif kind.out and memory.anchor then
+              local back = field.back(obs, kind.out)
+              if back then memory.behind, to = back, string.format("those who stand back, %d yards back", kind.out) end
+            end
+            say(obs, string.format("KIND %s is of %s: %s", u.name or "it", kind.name, to))
+          end
           -- What strikes those who stand far off (data.close): the others come in to our place. His
           -- auras show nothing of it at the pull, so it is known by the first cast (25 Dec 00:28).
           if data.close[c.spell or 0] and memory.anchor and memory.behind ~= memory.anchor then
@@ -2113,6 +2128,35 @@ local function air_note(obs, boss, text)
   memory.air_said = key
   wb.log(string.format("AIR %s %.0f%%: %s", boss.name or "the boss", boss.health / math.max(boss.max_health, 1) * 100, text))
 end
+-- What that line says of being on her is what has happened, not what is meant: "on her" only when
+-- a press that carries twenty yards has launched these eight seconds. Five wrote "on her" and
+-- pressed nothing at her, and it cost a try (25 Dec 02:09).
+local function air_fact(obs)
+  local why
+  for _, p in ipairs(obs.presses or {}) do
+    if (p.age or 99) < 8 then
+      local f = wb.spell(p.spell)
+      -- A press at her carries the tag 509 back (at_her below); where the tag could not be put
+      -- on, any press that carries twenty yards counts.
+      if p.stage == "launched" and (p.tag == 509 or not memory.air_tagged and f and (f.range or 0) >= 20) then return "on her" end
+      if p.stage == "failed" and not why then why = (f and f.name or tostring(p.spell)) .. " failed, " .. (p.reason_name or tostring(p.reason or "?")) end
+    end
+  end
+  if obs.casting_spell and obs.casting_spell ~= 0 then return "at her, casting, nothing launched yet" end
+  return "at her, nothing launched: " .. (why or "nothing pressed")
+end
+-- Fight her, every press at her tagged 509 so that obs.presses tells it from any other press of
+-- ours. The class files press through wb.cast: wrapped for this one call, put back after it.
+local function at_her(obs, her, as)
+  local real = wb.cast
+  local ok = pcall(function()
+    wb.cast = function(spell, guid, tag) return real(spell, guid, tag or (guid == her.guid and 509) or nil) end
+  end)
+  memory.air_tagged = ok or nil
+  local fine, err = pcall(combat.fight, obs, as or her)
+  if ok then wb.cast = real end
+  if not fine then error(err, 0) end
+end
 local function aloft(obs, foes, orders)
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
   -- at her and at nothing else but her larva, and the blades take what she sends down. All on her
@@ -2143,10 +2187,36 @@ local function aloft(obs, foes, orders)
       return true
     end
     local at = small or up
-    air_note(obs, up, at == up and "on her" or "not on her because a small one is mine")
-    if (at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2 > 26 ^ 2 then go(obs, combat.spot(obs, at, 18)) return true end
+    -- She hangs twenty-seven yards up: from twenty-six yards off along the ground she is thirty-seven
+    -- away, and from right under her still twenty-seven, one more than the reach at which a caster
+    -- counts itself close enough to cast (the spell's range less four). So: under her, and there
+    -- she counts as in reach, the server deciding each cast. All "on her", five casters pressed
+    -- nothing at her but a Counterspell and she lost 5% in ninety-five seconds (25 Dec 02:09).
+    local hunter = obs.class == 3 or (at.z or obs.z) - obs.z <= 15      -- a hunter's shot carries; and one that hangs low is reached from afar
+    local flat = math.sqrt((at.x - obs.x) ^ 2 + (at.y - obs.y) ^ 2)
+    if at == up and not hunter and flat <= 10 and (at.distance or 99) <= 34 then
+      air_note(obs, up, air_fact(obs))
+      if memory.going then stand(obs) end
+      at_her(obs, up, setmetatable({ distance = math.min(at.distance or 20, 20) }, { __index = at }))
+      return true
+    end
+    if flat > (at == up and not hunter and 10 or 26) then
+      -- The place under her is on the ground, not at her height: asked for at her height it was
+      -- "not on walkable ground", and a mage stood out of reach and cast nothing at her for
+      -- eighty seconds while its line said "on her" (fourth try, 25 Dec 01:57).
+      local p = combat.spot(obs, at, (at == up and not hunter) and 5 or 18)
+      p = { x = p.x, y = p.y, z = obs.z }
+      if wb.walkable then
+        local x, y, z = wb.walkable(p.x, p.y, obs.z, 12)
+        if x then p = { x = x, y = y, z = z } end
+      end
+      air_note(obs, up, at == up and "going under her, out of reach" or "not on her because a small one is mine")
+      go(obs, p)
+      return true
+    end
+    air_note(obs, up, at == up and air_fact(obs) or "not on her because a small one is mine")
     if memory.going then stand(obs) end
-    combat.fight(obs, at)
+    if at == up then at_her(obs, up) else combat.fight(obs, at) end
     return true
   end
   return false
@@ -2201,6 +2271,40 @@ local function fight(obs, foes, orders)
     if why then if hung then air_note(obs, hung, "not on her because " .. why) end return true end
   elseif hung then air_note(obs, hung, "not on her because the leader's phase is " .. tostring(orders.phase)) end
   if orders.phase == "fight" and role == "damage" and aloft(obs, foes, orders) then return true end
+  -- Landed, she stays theirs who shoot or cast: come down at 64% after a minute, she lost 6% in the
+  -- next two with the casters back on her swarm and only her tank at her (25 Dec 02:32). The
+  -- blades keep her swarm; one who has something at it turns to that first (below 8 yards).
+  if orders.phase == "fight" and role == "damage" and not (obs.class == 1 or obs.class == 2 or obs.class == 4) then
+    for _, u in ipairs(foes) do
+      local s = is_boss(u.entry)
+      if s and s.air and not u.dead and tank_guids(obs)[u.target or 0] then
+        local mine
+        for _, v in ipairs(foes) do if v.target == obs.guid and not v.dead and (v.distance or 99) < 8 and v.guid ~= u.guid then mine = v end end
+        if not mine then
+          air_note(obs, u, "landed: " .. air_fact(obs))
+          if memory.going then stand(obs) end
+          at_her(obs, u)
+          return true
+        end
+      end
+    end
+  end
+  -- What is at a healer comes before the one the raid is on, for whoever deals damage: a Guardian
+  -- summoned seven Warriors in ninety-four seconds, each went for one of ours who was no tank, the
+  -- healers died to them one after another and then all twenty (25 Dec 02:17).
+  if orders.phase == "fight" and role == "damage" then
+    local healer, at = {}, nil
+    for name, guid in pairs(grouped()) do if data.role[name] == "healer" then healer[guid] = true end end
+    for _, u in ipairs(foes) do
+      if not u.dead and u.target and healer[u.target] and not is_boss(u.entry) and (u.distance or 99) < 45 and (not at or u.distance < at.distance) then at = u end
+    end
+    if at then
+      if memory.saving ~= at.guid then memory.saving = at.guid say(obs, string.format("%s is at a healer: mine first", at.name or "it")) end
+      if memory.going then stand(obs) end
+      combat.fight(obs, at)
+      return true
+    end
+  end
   if orders.phase == "fight" and wide(obs, foes, orders) then return true end
   local tanks = tank_guids(obs)
   local lone, stop = alone_with(foes)
@@ -2715,7 +2819,9 @@ local function lead_fight(obs, foes)
       memory.behind = field.back(obs, RANGED_BACK) or memory.anchor
       -- Set upon on open ground: the fight is taken to our place off it all the same.
       for _, f in ipairs(here.open or {}) do
-        if not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
+        -- Only within 220 yards of it, as at a pull: from 308 yards the healers ran for it past
+        -- another Guardian, who came at one of them 57 yards from the leader (25 Dec 02:25).
+        if not upon and (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 and (obs.x - f.anchor.x) ^ 2 + (obs.y - f.anchor.y) ^ 2 < 220 ^ 2 then
           -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
           memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
           say(obs, "set upon on open ground: fought at our place off it")
@@ -3642,6 +3748,37 @@ local function lead_inside(obs, foes)
     end
     if at and at.rooted then memory.anchor, memory.behind = at.wait, at.wait
     elseif at and at.stand and at.wait and not at.comes then memory.anchor, memory.behind = at.stand, at.wait end      -- `comes`: that place is for when he comes by himself, too far to fetch him to (14:57)
+    -- One who must be alone is fought only at a place sixty yards from every other of his kind in
+    -- sight: where our place has one nearer, a place farther back along our way is taken, and
+    -- with none to be had the pull waits for him to walk on (a minute, then it goes as it is).
+    if not at and data.dying[pack[1].entry] and memory.anchor and not obs.in_combat then
+      local function nearest(p)
+        local best
+        for _, u in ipairs(wb.foes and wb.foes(150) or foes) do
+          if not u.dead and u.guid ~= pack[1].guid and u.entry == pack[1].entry and u.x then
+            local d = math.sqrt((u.x - p.x) ^ 2 + (u.y - p.y) ^ 2)
+            if not best or d < best then best = d end
+          end
+        end
+        return best
+      end
+      local d = nearest(memory.anchor)
+      if d and d < 60 then
+        local found
+        for _, back in ipairs({ 80, 110, 140, 170 }) do
+          local p = field.back(obs, back)
+          local n = p and nearest(p)
+          if p and (not n or n >= 60) then found = p memory.anchor, memory.behind = p, field.back(obs, back + RANGED_BACK) or p break end
+        end
+        local w = memory.kind_wait
+        if not w or obs.tick < w.at or obs.tick - w.last > 40 then
+          w = { at = obs.tick } memory.kind_wait = w
+          say(obs, string.format("another %s %.0f yards from our place: %s", pack[1].name or "of his kind", d, found and "a place farther back is taken" or "no pull until he has walked on"))
+        end
+        w.last = obs.tick
+        if not found and obs.tick - w.at < 240 then return stand(obs) end
+      end
+    end
     -- No pull goes out with a healer out of reach of the one who pulls: half a minute is waited
     -- for them, standing. Four blows kill a tank of 5,159; the healers were 41 to 48 yards off (01:04).
     do
@@ -3670,7 +3807,10 @@ local function lead_inside(obs, foes)
     -- healer woke four more at twenty-eight seconds and twenty died (25 Dec 01:41). Such a pack is
     -- fetched back as before; the healers keep the puller in reach now.
     local beside = memory.pack_by and memory.pack_by.guid == pack[1].guid and memory.pack_by.n > 0
-    if not at and #pack >= 5 and not small_one(pack[1].entry) and not beside then
+    -- Off unless the instance asks for it (`together`): in the hive it cost three wipes in three
+    -- hours, each time others woke by whoever stood thirty yards from the leader (25 Dec 01:41,
+    -- 01:43, 01:51), and what it was built against is met by the healers keeping the puller in reach.
+    if here.together and not at and #pack >= 5 and not small_one(pack[1].entry) and not beside then
       local g = memory.together
       if not g or obs.tick < g.tick or obs.tick - g.last > 80 then      -- said once, whichever of them is nearest this tick
         g = { guid = pack[1].guid, tick = obs.tick }
@@ -4246,6 +4386,14 @@ local function follow(obs, foes)
     -- others went back to the fight's place and the leader took him alone, healers 37 to 65 yards
     -- off, dead in ten to twenty seconds (25 Dec 01:04, 01:24, 01:39).
     if role == "healer" and o.x and field.gap(obs, o) > 32 and not obs.casting_spell then return go(obs, combat.spot(obs, o, 24)) end
+    -- The other tanks go with the one who fetches, where no boss's places are set: what comes
+    -- finds four tanks, not one. Fetching five Wasps from 43 yards with its healers at 19 to 29
+    -- yards, the leader was dead five seconds after the fight began (25 Dec 02:05); going to
+    -- them all twenty together woke their neighbours three times (01:41, 01:43, 01:51).
+    if o.phase == "pull" and role == "tank" and me ~= data.leader and o.x and o.anchor and not staged(o) and
+       field.gap(o, o.anchor) > 12 and field.gap(obs, o) > 8 then
+      return go(obs, combat.spot(obs, o, 5))
+    end
     if role == "healer" and mend(obs, o) then return end
     local p = post(obs, o)
     if not near(obs, p, 7) then go(obs, p) else stand(obs) end
@@ -4345,6 +4493,7 @@ end
 function decide(obs)
   if not role then return end
   beside_death(obs)
+  if not obs.dead and not obs.ghost and (obs.max_health or 0) > 0 then memory.whole = obs.max_health end      -- what we had alive: death takes the buffs off before it is read
   memory.now, memory.now_tick = obs.time, obs.tick
   whole_sight(obs)
   watch_passer(obs)
@@ -4372,6 +4521,9 @@ function decide(obs)
   if not visitor then memory.water_low, memory.water_ahead = DRINKS, obs.class == 8 and 80 or nil end
   hello(obs)
   memory.aura = obs.map == here.map and (here.aura or {})[me] or nil
+  -- A paladin who tanks or heals keeps Devotion Aura up where nothing else is asked: the main
+  -- tank, read from its client, stood under Retribution Aura and no Devotion (25 Dec 02:18).
+  if not memory.aura and obs.map == here.map and obs.class == 2 and (role == "tank" or role == "healer") then memory.aura = "Devotion Aura" end
   if memory.aura and not (obs.dead or obs.ghost) and not camp.aura(obs.guid, memory.aura) and camp.press(obs, memory.aura) then return end
   if wb.avoid and memory.avoiding ~= obs.map then      -- ground no route may cross; again after each load
     memory.avoiding = obs.map
