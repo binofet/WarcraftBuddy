@@ -159,6 +159,12 @@ do
   _, w = world({ class = 8, mage = true, items = drinks(20, 2136), tell = tell, memory = mem })
   w.heard("Asker", "water ask 20 10")
   expect(told[1] == "Asker: water no dry" and mem.water_wanted, "nothing spare: no dry, and it makes some", told[1])
+  told = {}
+  mem = {}
+  _, w = world({ class = 8, mage = true, items = drinks(26, 2136), tell = tell, memory = mem })
+  w.heard("Asker", "water ask 20 10")
+  expect(told[1] == "Asker: water no dry" and mem.water_wanted, "six spare is no stack to give: no dry, and it makes some", told[1])
+  mem = { water_wanted = mem.water_wanted }
   p = world({ class = 8, mage = true, items = drinks(20, 2136), memory = mem })
   expect(p == "cast 5506", "after a no dry: conjures a stack more than its own", p)
   told = {}
