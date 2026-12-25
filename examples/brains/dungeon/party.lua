@@ -1199,7 +1199,13 @@ local function kill_order(obs, foes)
       if unit.guid ~= now.guid and not class.avoided(obs, unit.guid) then
         local kind = caller_kind(unit)
         local r
-        if kind == "calls" and now_kind ~= "calls" then r = "it calls for help"
+        -- Not for one that hung back from us in this fight, and not off one
+        -- under half its health (dga Gnomeregan 2026-12-24 18:53:20-18:53:37,
+        -- fight 106: to a Dark Iron Agent three times in 17 s, the Mechanized
+        -- Guardian we were on at 91%, 72% and 32%; the Agent stepped out of
+        -- our ground each time and the head fell back).
+        local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
+        if kind == "calls" and now_kind ~= "calls" and not hung and now.health >= now.max_health * 0.5 then r = "it calls for help"
         elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 then r = "it runs for help at low health"
         elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance) end
         if r and (not other or unit.distance < other.distance) then other, why = unit, r end
@@ -2830,6 +2836,7 @@ end
 
 local LAST_DITCH = { "Shield Wall", "Last Stand", "Divine Protection", "Barkskin", "Frenzied Regeneration" }
 local function lead_fight(obs, foes)
+  local all_foes = foes
   memory.fought = memory.fought or {}
   -- How far from the anchor the tank fought, after six seconds to get back
   -- there: a pull of four fought 31 yards out takes ranged hits and gives the
@@ -3076,7 +3083,18 @@ local function lead_fight(obs, foes)
   end
   -- Never the sheep: a caster beside the tank scored highest, and a kill
   -- target that is the sleeper makes the leader choose another one.
-  local target, why, was = kill_order(obs, awake(foes, memory.sleeper))
+  -- The one we were on is in the fight but not among those that came to our
+  -- ground: it hung back. Said, and kept for the fight.
+  local list = awake(foes, memory.sleeper)
+  local left = memory.target and not find(list, memory.target) and find(all_foes, memory.target)
+  if left and not left.dead and left.guid ~= memory.sleeper then
+    if type(memory.hung_back) ~= "table" then memory.hung_back = {} end
+    if not memory.hung_back[left.guid] then
+      memory.hung_back[left.guid] = true
+      say(obs, string.format("kill order: %s hangs back, %.0f yards: on to what came", left.name or "?", left.distance))
+    end
+  end
+  local target, why, was = kill_order(obs, list)
   if target.guid ~= memory.target then
     if why and was then
       count("target_swaps")
@@ -3796,6 +3814,7 @@ local function clear(obs, foes, goal)
       memory.settle = { at = at or field.back(obs, 22) or { x = obs.x, y = obs.y, z = obs.z }, since = obs.tick }
     end
     memory.fighting, memory.quiet, memory.target, memory.plan, memory.sleeper, memory.big, memory.walk_on = nil, nil, nil, nil, nil, nil, nil
+    memory.hung_back = nil
     memory.call_marks, memory.call_dist, memory.call_still, memory.joiners, memory.first_join, memory.caller_went, memory.caller_anchor = nil, nil, nil, nil, nil, nil, nil
     memory.sapped = nil
     memory.retreat = nil
