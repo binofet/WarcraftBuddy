@@ -141,6 +141,15 @@ expect(#told == 1 and told[1].peer == "dunzin" and told[1].text == "world:trip-j
 expect(went and went.x == 100, "to the caller first", went and went.x)
 quest.round(obs(110, 95, 0, { done(1483) }), go)
 expect(went and went.x == 3000, "met: on to the hub", went and went.x)
+-- The place joined has the height of who takes the quest: the call names none.
+quest = setup()
+wb.quest_givers = function() return { { kind = "creature", entry = 1, ender = true } } end
+wb.spawns = function() return { { map = 1, x = 3000, y = 0, z = 397 } } end
+where[1483] = { x = 3000, y = 0, done = true }
+quest.heard("Dunzin", "world:trip 1483 1 3000 0 100 0")
+went = nil
+quest.round(obs(100, 0, 0, { done(1483) }), go)
+expect(memory.quest.trip and memory.quest.trip.z == 397, "joined: the taker's own height", memory.quest.trip and memory.quest.trip.z)
 -- Too far from the caller, or not holding it: no answer.
 quest = setup()
 where[1483] = { x = 3000, y = 0, done = true }
@@ -229,5 +238,23 @@ do
   local ok, r = pcall(quest.way_passes, { map = 0, x = 0, y = 0, z = 7, tick = 1, level = 20, units = {} }, { x = 100, y = 100 })
   expect(ok and r == true and asked == 1, "a goal with no height: planned at our own height, no error", tostring(r))
   wb.path = was
+end
+-- A quest's marker has no height; its taker stands far above us: asked at the taker's.
+do
+  local quest = setup()
+  where[310] = { x = 3000, y = 0, done = true }
+  wb.quest_givers = function() return { { kind = "creature", entry = 1, ender = true } } end
+  wb.spawns = function() return { { map = 1, x = 3010, y = 0, z = 397 } } end
+  local asked
+  wb.path = function(x, y, z)
+    asked = z
+    if z < 300 then return nil, "the destination is not on walkable ground" end
+    return { points = { { 1500, 0, 0 }, { 3010, 0, 397 } }, partial = false }
+  end
+  quest.round(obs(100, 0, 0, { done(310) }), go)
+  expect(asked == 397 and memory.quest.trip and not has("not begun"), "the taker 397 yd up: the way asked to there, the trip begun", tostring(asked) .. " " .. tostring(said[#said]))
+  local me = { map = 0, x = 0, y = 0, z = 7, tick = 1, level = 20, units = {} }
+  expect(quest.way_passes(me, { x = 3000, y = 0 }) == true, "no height known: not refused for ours")
+  expect(quest.way_passes(me, { x = 3000, y = 0, z = 20 }) == false, "its own height, and not walkable: refused")
 end
 if bad > 0 then error(bad .. " wrong") end

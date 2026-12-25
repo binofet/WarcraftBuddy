@@ -2185,7 +2185,21 @@ void Character::check_area_triggers() {
       conn_->send(op::CMSG_AREATRIGGER, w);
       last_trigger_id_ = t.id;
       last_trigger_ms_ = Loop::clock_ms();
+      trigger_resends_ = 0;
       WB_INFO(name(), "entered area trigger %u at (%.1f, %.1f, %.1f)", t.id, at.x, at.y, at.z);
+    } else if (in && t.id == last_trigger_id_ && trigger_resends_ < 4 &&
+               Loop::clock_ms() - last_trigger_ms_ >= 2000) {
+      // The server tests the box against the place it last heard from us, with no slack: a report sent
+      // on the tick we crossed the edge can find us still outside (a ghost at 12 yd a second was left
+      // standing in a door five times). A person standing in a doorway is taken through; while we
+      // still stand in it and have not been moved, say so again, a few times.
+      Writer w(4);
+      w.u32(t.id);
+      conn_->send(op::CMSG_AREATRIGGER, w);
+      last_trigger_ms_ = Loop::clock_ms();
+      ++trigger_resends_;
+      WB_INFO(name(), "still in area trigger %u at (%.1f, %.1f, %.1f): told again (%u)", t.id, at.x, at.y, at.z,
+              trigger_resends_);
     } else if (!in && it != inside_triggers_.end()) {
       inside_triggers_.erase(it);
     }

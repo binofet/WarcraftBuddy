@@ -207,6 +207,35 @@ do
   recipes, spawns, skills = was, {}, {}
 end
 
+-- Bags full of the better plants and none of the commonest: that one is gone for first, also for a potion made from
+-- a lesser one; with a lot's worth of it held, the better plant again (25 Dec).
+do
+  local was, names, object = recipes, { NAMES[2447], NAMES[765], NAMES[118] }, wb.object
+  NAMES[2447], NAMES[765], NAMES[118], NAMES[858] = "Peacebloom", "Silverleaf", "Minor Healing Potion", "Lesser Healing Potion"
+  wb.object = function(e) return e == 1621 and { name = "Briarthorn" } or e == 1617 and { name = "Silverleaf" } or nil end
+  skills = { { id = 182, name = "Herbalism", category = 11, value = 150, max = 225 } }
+  local MINOR = { spell = 2330, makes = 118, reagents = { { item = 2447, count = 1 }, { item = 765, count = 1 }, { item = 3371, count = 1 } } }
+  local LESSER = { spell = 2337, makes = 858, reagents = { { item = 118, count = 1 }, { item = 2450, count = 1 } } }
+  local HEALING = { spell = 3447, makes = 929, reagents = { { item = 2453, count = 1 }, { item = 2450, count = 1 }, { item = 3372, count = 1 } } }
+  local function off_to(held)
+    spawns = { [1617] = { { x = 900, y = 0, z = 11 } }, [1621] = { { x = 100, y = 0, z = 11 } } }
+    memory, bag, moves, riding = { artisan = nil }, {}, {}, true
+    for e, n in pairs(held) do put(e, n) end
+    artisan.input("artisan on")
+    for _ = 1, 12 do step() end
+    return memory.artisan.place and memory.artisan.place.name
+  end
+  recipes = { MINOR, LESSER, HEALING }
+  local got = off_to({ [2447] = 20, [2450] = 30, [765] = 2 })
+  expect(got == "Silverleaf", "plenty of the rest and two Silverleaf: Silverleaf, though Briarthorn is nearer", got)
+  got = off_to({ [2447] = 20, [2450] = 30, [765] = 9 })
+  expect(got == "Briarthorn", "nine Silverleaf held: the better plant again", got)
+  got = off_to({})
+  expect(got == "Briarthorn", "empty bags: the better plant, as before", got)
+  recipes, spawns, skills, wb.object = was, {}, {}, object
+  NAMES[2447], NAMES[765], NAMES[118], NAMES[858] = names[1], names[2], names[3], nil
+end
+
 -- A count of our own make that is too high comes down to what the bags hold.
 do
   local work = include("artisan_work")

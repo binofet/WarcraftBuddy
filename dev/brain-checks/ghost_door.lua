@@ -1,0 +1,147 @@
+-- A ghost at an instance's door that does not take it. One who died on the
+-- instance's own map knows the body is inside and keeps to the door; each
+-- step back from it is a different distance. One who only guessed the body
+-- inside (its marker by the door) takes it to be outside after half a
+-- minute of knocks, as before. (The Horde 61s' tank at the Ramparts,
+-- 2026-12-25 08:21:46 to 08:25:35: not taken five times, then to the
+-- body's marker under the wall, twice.)
+local inc, bad = {}, 0
+function include(n)
+  if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/dungeon/" .. n .. ".lua") or loadfile(BRAINS .. "/" .. n .. ".lua"))() end
+  return inc[n]
+end
+local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+local said, moves
+local none = function() end
+local DOOR, MEET, MARK = { x = -365.6, y = 3087.6, z = -14.6 }, { x = -360.7, y = 3071.9, z = -15.1 }, { x = -340, y = 3060, z = -14 }
+local function scene(opt)
+  said, moves = {}, {}
+  for k in pairs(inc) do inc[k] = nil end
+  local pos = { x = MEET.x, y = MEET.y, z = MEET.z }
+  local goal
+  wb = setmetatable({ name = "Ourdan", log = function(s) said[#said + 1] = s end,
+    move_to = function(x, y, z) goal = { x = x, y = y, z = z } moves[#moves + 1] = goal return true end,
+    stop = function() goal = nil end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end }, { __index = function() return none end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance ramps")
+  memory.woke = "used"
+  memory.died = { tick = 1, map = opt.died_map, inside = opt.guessed or nil }
+  if opt.shape then memory.knock_n, memory.step_back, memory.in_door = "x", "x", nil end
+  for tick = 2, opt.ticks do
+    -- The ghost walks three yards a tick toward what it last asked for.
+    local moving = false
+    if goal then
+      local dx, dy = goal.x - pos.x, goal.y - pos.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      if d <= 3 then pos.x, pos.y, goal = goal.x, goal.y, nil else pos.x, pos.y, moving = pos.x + dx / d * 3, pos.y + dy / d * 3, true end
+    end
+    memory.now = tick / 4
+    local dx, dy = MARK.x - pos.x, MARK.y - pos.y
+    decide({ tick = tick, time = tick / 4, guid = "000000000000025B", map = 530, x = pos.x, y = pos.y, z = -14.6, facing = 0, health = 1, max_health = 4722,
+             power = 0, max_power = 100, power_type = 1, level = 61, class = 1, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
+             errands = {}, presses = {}, auras = {}, in_combat = false, moving = moving, move_remaining = 0, dead = true, ghost = true,
+             corpse = { x = MARK.x, y = MARK.y, z = MARK.z, distance = math.sqrt(dx * dx + dy * dy), same_map = true, wait = 0 },
+             party = { { name = "Ourmir", guid = "000000000000025C", online = true, in_view = false, health = 3857, max_health = 3857, power = 900, max_power = 900,
+                         power_type = 0, dead = false, distance = 999, level = 61 } } })
+  end
+end
+local function to_mark() local n = 0 for _, m in ipairs(moves) do if (m.x - MARK.x) ^ 2 + (m.y - MARK.y) ^ 2 < 30 * 30 and (m.x - DOOR.x) ^ 2 + (m.y - DOOR.y) ^ 2 > 30 * 30 then n = n + 1 end end return n end
+local function steps()
+  local seen, n = {}, 0
+  for _, m in ipairs(moves) do
+    local d = math.floor(math.sqrt((m.x - DOOR.x) ^ 2 + (m.y - DOOR.y) ^ 2) + 0.5)
+    if d >= 7 and d <= 24 and not seen[d] then seen[d] = true n = n + 1 end
+  end
+  return n, seen
+end
+-- Died inside (map 543): four minutes of ticks at a door that takes nobody.
+scene({ died_map = 543, ticks = 600 })
+local n = steps()
+expect(to_mark() == 0, "died on the instance's map: never to the marker, half a minute of knocks or not", to_mark())
+expect(n >= 3, "each step back from the door a different distance", n)
+-- Died outside, the marker by the door (a guess): after half a minute of knocks, to the marker as before.
+scene({ died_map = 530, guessed = true, ticks = 600 })
+expect(to_mark() > 0, "the body only guessed inside: taken to be outside after half a minute of knocks, as before", to_mark())
+-- Three minutes no nearer: the ask says the door has not taken us.
+scene({ died_map = 543, ticks = 1000 })
+local ask
+for _, l in ipairs(said) do if string.find(l, "PLACE US", 1, true) then ask = l end end
+expect(ask and string.find(ask, "the door has not taken us, the body is inside, place us inside", 1, true), "three minutes of it: asks to be placed inside", tostring(ask))
+do
+  local ok, err = pcall(scene, { died_map = 543, ticks = 200, shape = true })
+  expect(ok, "knock marks of another shape: no error", tostring(err))
+end
+-- A ghost outside whose body lies far off while the party stands by it: the spirit healer, said once; with the
+-- body near, or the party not here, the walk to the body as ever.
+do
+  local asked, went, lines
+  local function far(corpse_gap, party_gap, shape)
+    asked, went, lines = 0, {}, {}
+    for k in pairs(inc) do inc[k] = nil end
+    wb = setmetatable({ name = "Degmir", log = function(s) lines[#lines + 1] = s end,
+      move_to = function(x, y, z) went[#went + 1] = { x = x, y = y } return true end, spirit_healer = function() asked = asked + 1 end,
+      spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+      spawns = function(entry) return entry == 6491 and { { x = 2800, y = -700, z = 100 } } or {} end }, { __index = function() return none end })
+    memory = { shop = false }
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    on_input("instance smarm")
+    memory.woke = "used"
+    memory.died = { tick = 1, map = 0, healer = shape }
+    for tick = 2, 40 do
+      memory.now = tick / 4
+      decide({ tick = tick, time = tick / 4, guid = "000000000000015C", map = 0, x = 2793, y = -690, z = 100, facing = 0, health = 1, max_health = 910,
+               power = 0, max_power = 900, power_type = 0, level = 33, class = 5, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
+               errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0, dead = true, ghost = true,
+               corpse = { x = 2793 - corpse_gap, y = -690, z = 100, distance = corpse_gap, same_map = true, wait = 0 },
+               party = { { name = "Degdan", guid = "000000000000015B", online = true, in_view = party_gap < 100, health = 900, max_health = 1449, power = 0,
+                           max_power = 100, power_type = 1, dead = false, distance = party_gap, level = 32 },
+                         { name = "Degzan", guid = "000000000000015D", online = true, in_view = party_gap < 100, health = 900, max_health = 1057, power = 900,
+                           max_power = 900, power_type = 0, dead = false, distance = party_gap, level = 33 } } })
+    end
+    local n = 0
+    for _, l in ipairs(lines) do if string.find(l, "up at the spirit healer, no walk back alone", 1, true) then n = n + 1 end end
+    local to_healer = 0
+    for _, m in ipairs(went) do if m.x == 2800 then to_healer = to_healer + 1 end end
+    return n, to_healer
+  end
+  local n, h = far(1800, 70)
+  expect(n == 1 and h > 0, "the body 1,800 yards off, the party by us: to the spirit healer, said once", n .. " " .. h)
+  n, h = far(300, 70)
+  expect(n == 0 and h == 0, "the body 300 yards off: the walk to it as ever", n .. " " .. h)
+  n, h = far(1800, 1700)
+  expect(n == 0 and h == 0, "the body far and the party far too (by the body): the walk to it as ever", n .. " " .. h)
+  local ok, err = pcall(far, 1800, 70, "x")
+  expect(ok, "a healer mark of another shape: no error", tostring(err))
+end
+-- One alive, standing 5.8 yards from an exit that does not take it (the walk ends short of the door's numbers):
+-- it counts as at the door, and steps back to cross again.
+do
+  for k in pairs(inc) do inc[k] = nil end
+  local went = {}
+  wb = setmetatable({ name = "Oulmir", log = function() end, move_to = function(x, y, z) went[#went + 1] = { x = x, y = y } return true end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end }, { __index = function() return none end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance ramps")
+  memory.woke, memory.inside = "used", true
+  memory.in_door = "x"
+  local ok, err = true, nil
+  for tick = 2, 60 do
+    memory.now = tick / 4
+    on_message("Ouldan", "st leave 530 -360.7 3071.9 -15.1 none -360.7 3071.9 -15.1 none 0 0 0")
+    local o = { tick = tick, time = tick / 4, guid = "000000000000035C", map = 543, x = -1354.4, y = 1631.7, z = 68.5, facing = 0, health = 3867, max_health = 3867,
+                power = 900, max_power = 900, power_type = 0, level = 61, class = 5, money = 1000, free_slots = 20, items = {}, units = {}, objects = {},
+                errands = {}, presses = {}, auras = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false,
+                party = { { name = "Ouldan", guid = "000000000000035B", online = true, in_view = false, health = 5022, max_health = 5022, power = 0, max_power = 100,
+                            power_type = 1, dead = false, distance = 9999, level = 61 } } }
+    local k, e = pcall(decide, o)
+    if not k then ok, err = false, e end
+  end
+  expect(ok, "an in-door count of another shape: no error", tostring(err))
+  expect(type(memory.step_back) == "number", "standing 5.8 yards from an exit that does not take us: a step back is made", tostring(memory.step_back) .. " in_door " .. tostring(memory.in_door))
+end
+if bad > 0 then error("failed: " .. bad) end

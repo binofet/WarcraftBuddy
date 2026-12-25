@@ -17,6 +17,8 @@ local LEAD, FOE = "000000000000015B", "F130000F870000F6"
 local function facts(id)
   if id == 8989 then return { name = "Whirlwind", cast_time = 0, radius = 0, duration = 10, effects = { 6, 6, 0 }, auras = { 23, 39, 0 }, triggers = { 15578, 0, 0 }, points = { 0, 1, 0 } } end
   if id == 15578 then return { name = "Whirlwind", cast_time = 0, radius = 8, effects = { 58, 0, 0 }, auras = { 0, 0, 0 }, triggers = { 0, 0, 0 }, points = { 100, 0, 0 } } end
+  if id == 30695 then return { name = "Treacherous Aura", cast_time = 2, radius = 0, duration = 15, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 30697, 0, 0 }, points = { 0, 0, 0 } } end
+  if id == 30697 then return { name = "Treacherous Aura", cast_time = 0, radius = 15, effects = { 2, 0, 0 }, auras = { 0, 0, 0 }, triggers = { 0, 0, 0 }, points = { 400, 0, 0 } } end
   if id == 774 then return { name = "Rejuvenation", cast_time = 0, radius = 0, effects = { 6, 0, 0 }, auras = { 8, 0, 0 }, triggers = { 0, 0, 0 }, points = { 20, 0, 0 } } end
   if id == 5728 then return { name = "Stoneskin", cast_time = 0, radius = 30, effects = { 6, 0, 0 }, auras = { 23, 0, 0 }, triggers = { 5729, 0, 0 }, points = { 0, 0, 0 } } end
   if id == 5729 then return { name = "Stoneskin", cast_time = 0, radius = 30, effects = { 6, 0, 0 }, auras = { 14, 0, 0 }, triggers = { 0, 0, 0 }, points = { 4, 0, 0 } } end
@@ -33,7 +35,10 @@ local function scene(opt)
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     combo_points = function() return 0 end, cooldown = function() return 0 end, spell = facts,
     -- The frame shows a unit's first four auras only; all of them come from here.
-    auras = function(g) return g == FOE and opt.aura and { { spell = 6217 }, { spell = 992 }, { spell = 32388 }, { spell = 60465 }, { spell = 58567 }, { spell = opt.aura } } or {} end,
+    auras = function(g)
+      if opt.bane_on == g then return { { spell = 1459, harmful = false }, { spell = 30695, harmful = opt.helpful ~= true } } end
+      return g == FOE and opt.aura and { { spell = 6217 }, { spell = 992 }, { spell = 32388 }, { spell = 60465 }, { spell = 58567 }, { spell = opt.aura } } or {}
+    end,
     approach = function(g) toward[#toward + 1] = g return true end,
     move_to = function(x, y) moved[#moved + 1] = { x = x, y = y } return true end,
   }, { __index = function() return none end })
@@ -42,7 +47,7 @@ local function scene(opt)
   memory.woke, memory.inside = "used", true
   include("combat").fight = function() fought = true end
   fought = false
-  if opt.shape then memory.spin_said, memory.spin_at, memory.was_on = {}, "x", "y" end
+  if opt.shape then memory.spin_said, memory.spin_at, memory.was_on, memory.bane_at = {}, "x", "y", "z" end
   local cls = opt.class or 4
   for tick = 1, 12 do
     local t = tick + 6000
@@ -87,10 +92,27 @@ expect(out and math.abs(out.x - 14) < 1 and n == 1, "the priest five yards from 
 -- 5b. The mage fourteen yards off: fights on from there.
 out, n = scene({ aura = 8989, class = 8, who = "Degzan", me_x = 14 })
 expect(n == 0 and fought, "the mage out of its reach: fights on from there", n .. " fought " .. tostring(fought))
+-- 5c. One of ours cursed to strike its own side (Omor's Treacherous Aura, 15 yards). The scene's foe stands at 0,
+--     the tank at -2, we at me_x. Cursed ourselves, four yards from the tank: away from him, out past the reach, said once.
+local function apart() local c = 0 for _, t in ipairs(said) do if string.find(t, "Treacherous Aura on", 1, true) then c = c + 1 end end return c end
+out = scene({ bane_on = "0000000000000162", class = 8, who = "Degzan", me_x = 2 })
+expect(out and out.x > 2 + 10 and apart() == 1 and not fought, "cursed ourselves beside the tank: away from him past the reach, said once, no fighting",
+       tostring(out and out.x) .. " said " .. apart() .. " | " .. table.concat(said, " | "))
+-- The tank cursed, we beside him: we leave him.
+out = scene({ bane_on = LEAD, class = 8, who = "Degzan", me_x = 2 })
+expect(out and out.x > 2 + 10 and apart() == 1, "the tank cursed: the others leave him", tostring(out and out.x) .. " said " .. apart())
+-- Twenty-two yards from the cursed one: fights on from there.
+out = scene({ bane_on = LEAD, class = 8, who = "Degzan", me_x = 20 })
+expect(apart() == 0 and fought, "out of the cursed one's reach: fights on", apart() .. " fought " .. tostring(fought))
+-- The same aura not marked harmful (a channel of our own of that shape): nobody moves.
+out = scene({ bane_on = LEAD, helpful = true, class = 8, who = "Degzan", me_x = 2 })
+expect(apart() == 0 and fought, "an aura of that shape not marked harmful: as ever", apart() .. " fought " .. tostring(fought))
 -- 6. Memory of another shape: no error.
 do
   local ok, err = pcall(scene, { aura = 8989, shape = true })
   expect(ok, "what was said and who was on us, of another shape in memory: no error", tostring(err))
+  ok, err = pcall(scene, { bane_on = LEAD, class = 8, who = "Degzan", me_x = 2, shape = true })
+  expect(ok, "the cursed scene with marks of another shape: no error", tostring(err))
 end
 -- 7. field.engaged: looking at nobody while in combat, having been on us a moment ago, he fights us yet; never on us, or out of combat, he does not.
 do

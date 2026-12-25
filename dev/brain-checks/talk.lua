@@ -107,7 +107,10 @@ local function walk(opt)
     local t = tick + 4000
     start = start or (#chosen > 0 and tick)
     local off = start and (tick - start) * 0.5 or 0   -- he walks half a yard a tick; we are carried along 12 yards behind
-    local o = { tick = t, time = t / 4, guid = "0000000000000342", map = 43, x = stop.x + 1 + math.max(0, off - 12), y = stop.y, z = stop.z, facing = 0,
+    local goal = include("instances").instances.wcd.stops[2]
+    local there = opt.there and start and tick - start >= opt.there
+    local o = { tick = t, time = t / 4, guid = "0000000000000342", map = 43, x = there and goal.x + 2 or stop.x + 1 + math.max(0, off - 12),
+                y = there and goal.y or stop.y, z = there and goal.z or stop.z, facing = 0,
                 health = 900, max_health = 900, power = 0, max_power = 1000, power_type = 1, level = 22, class = 1,
                 money = 10000, free_slots = 20, items = {}, units = {}, party = {}, errands = {}, presses = {}, auras = {}, objects = {},
                 in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false }
@@ -147,8 +150,35 @@ expect(at and line_of("done: the Disciple of Naralex's walk; Mutanus the Devoure
 expect(memory.stop == 2 and include("instances").instances.wcd.stops[2].boss == 3654, "the next stop is Mutanus", tostring(memory.stop))
 at, fought = walk({ beast = 30, ticks = 80 })
 expect(fought or attacked > 0, "a beast on him, none of us its target: our fight", tostring(fought) .. " " .. attacked .. " | " .. table.concat(said, " | "))
-at = walk({ gone = 20, ticks = 400 })
-expect(at and line_of("out of sight a minute"), "out of sight a minute: given up, said", tostring(at) .. " | " .. table.concat(said, " | "))
+-- Out of sight: on to where he walks to (Mutanus's place), not given up on the way.
+do
+  local went = {}
+  local old = wb.move_to
+  wb.move_to = function(x, y, z) went[#went + 1] = { x = x, y = y } return true end
+  at = walk({ gone = 20, ticks = 400 })
+  local goal = include("instances").instances.wcd.stops[2]
+  local to_goal = 0
+  for _, m in ipairs(went) do if math.abs(m.x - goal.x) < 1 and math.abs(m.y - goal.y) < 1 then to_goal = to_goal + 1 end end
+  expect(not at and type(memory.going) == "number" and math.abs(memory.going - goal.x) < 1 and line_of("out of sight; on to where they walk to") and not line_of("out of sight a minute"),
+         "out of sight: on to where he walks to, not given up", tostring(at) .. " " .. tostring(memory.going) .. " | " .. table.concat(said, " | "))
+  -- There a minute without him: given up, said.
+  at = walk({ gone = 20, there = 60, ticks = 400 })
+  expect(at and line_of("out of sight a minute"), "a minute at that place without him: given up, said", tostring(at) .. " | " .. table.concat(said, " | "))
+  -- There, and Mutanus in view: the walk is done.
+  at = walk({ gone = 20, there = 60, mutanus = 70, ticks = 200 })
+  expect(at and line_of("done: the Disciple of Naralex's walk"), "at that place with Mutanus in view: done", tostring(at))
+  wb.move_to = old
+end
+-- A rest set from a fight on the walk is dropped: no going back while we walk with him.
+do
+  at = walk({ ticks = 60 })
+  memory.settle = { at = { x = 0, y = 0, z = 0 }, since = 4060 }
+  local stop = include("instances").instances.wcd.stops[1]
+  decide({ tick = 4061, time = 4061 / 4, guid = "0000000000000342", map = 43, x = stop.x, y = stop.y, z = stop.z, facing = 0, health = 900, max_health = 900, power = 0,
+           max_power = 1000, power_type = 1, level = 22, class = 1, money = 1, free_slots = 20, items = {}, units = {}, party = {}, errands = {},
+           presses = {}, auras = {}, objects = {}, in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+  expect(memory.settle == nil, "a rest set on the walk: dropped", tostring(memory.settle))
+end
 memory.chore = "x"
 expect(pcall(decide, { tick = 9000, time = 2250, guid = "0000000000000342", map = 43, x = 0, y = 0, z = 0, facing = 0, health = 900, max_health = 900, power = 0,
                        max_power = 1000, power_type = 1, level = 22, class = 1, money = 1, free_slots = 20, items = {}, units = {}, party = {}, errands = {},

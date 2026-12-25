@@ -1039,9 +1039,19 @@ local function through(obs, door, back, why)
     memory.through_said = key
   end
   memory.through_at = obs.tick
-  if near(obs, door, 3) then
-    memory.in_door = (memory.in_door or 0) + 1
-    if memory.in_door > 20 then memory.step_back = obs.tick + 24 end
+  -- At the door: within three yards of it, or standing within eight (the
+  -- walk to a door's own numbers can end short of them, and one standing
+  -- there was never "at the door": the Alliance 61s' priest and warlock at
+  -- the Ramparts' exit, 2026-12-25 09:00:30 to 09:05: 5.8 yards from it,
+  -- not taken out, no step back, four and a half minutes).
+  if near(obs, door, 3) or (not obs.moving and near(obs, door, 8)) then
+    memory.in_door = (type(memory.in_door) == "number" and memory.in_door or 0) + 1
+    if memory.in_door > 20 then
+      if type(memory.step_back) ~= "number" or memory.step_back < obs.tick then
+        memory.knock_n = (type(memory.knock_n) == "number" and memory.knock_n or 0) + 1
+      end
+      memory.step_back = obs.tick + 24
+    end
   else
     memory.in_door = 0
   end
@@ -1049,10 +1059,15 @@ local function through(obs, door, back, why)
   -- `back`, not the whole way to it: from an instance's exit `back` is the
   -- first stop (dgh Gnomeregan 17:41-17:43: Ragsyn stepped back from the
   -- exit toward Viscous Fallout's place, 170 yards off, into what stood between).
-  if memory.step_back and obs.tick < memory.step_back and back and type(back.x) == "number" then
+  if type(memory.step_back) == "number" and obs.tick < memory.step_back and back and type(back.x) == "number" then
     local dx, dy = back.x - door.x, back.y - door.y
     local len = math.sqrt(dx * dx + dy * dy)
-    if len > 8 then back = { x = door.x + dx / len * 8, y = door.y + dy / len * 8, z = obs.z } end
+    -- A ghost steps back a different distance each time (8, 13, 18, 23
+    -- yards): the server takes a door's crossing by where it last heard us,
+    -- and the same run-up crossed it the same step late five times running.
+    local step = 8
+    if obs.ghost and type(memory.knock_n) == "number" then step = 8 + 5 * (memory.knock_n % 4) end
+    if len > step then back = { x = door.x + dx / len * step, y = door.y + dy / len * step, z = obs.z } end
     return go(obs, back, why)
   end
   go(obs, door, why)
@@ -1075,17 +1090,62 @@ local function release_word(obs)
     end
   end
   if not speaker then return end
+  -- A healer whose class raises but who knows no such spell says so, and
+  -- gives each of the dead the word at once: nobody waits on a raise that
+  -- cannot come. Not while another of ours alive is of a class that
+  -- raises. (The Alliance 61s' priest, 2026-12-25 08:44:06 to 08:50:14:
+  -- made at 61 with no rank of Resurrection, full of mana nine yards from
+  -- the dead mage, "dead: waiting to be raised, a raiser lives"; the
+  -- leader "waiting 4 minutes … dead: Oultok".)
+  local raising = { [2] = "Redemption", [5] = "Resurrection", [7] = "Ancestral Spirit", [11] = "Revive" }
+  if role_of(obs) == "healer" and raising[obs.class] and not camp.known(raising[obs.class]) then
+    local other = false
+    for _, m in ipairs(obs.party or {}) do
+      local u = m.unit and obs.units[m.unit]
+      if u and not m.dead and raising[u.class or 0] then other = true end
+    end
+    local told = type(memory.no_raise) == "table" and memory.no_raise or {}
+    memory.no_raise = told
+    for peer, h in pairs(memory.heard or {}) do
+      if type(h) == "table" and h.dead and not other and not obs.in_combat then
+        if told[peer] ~= true then
+          told[peer] = true
+          wb.tell(peer, "release")
+          say(obs, string.format("release, %s: we know no %s to raise you with", peer, raising[obs.class]))
+        end
+      elseif not (type(h) == "table" and h.dead) then
+        told[peer] = nil
+      end
+    end
+    if not other then return end
+  end
   local apart = type(memory.apart) == "table" and memory.apart or {}
   memory.apart = apart
+  -- The same for one dead more than 500 yards from us on our own map: too
+  -- far to come to, and it walks back from the graveyard itself. (The
+  -- Alliance five's rogue, 2026-12-25 08:28:32: dead alone in the Alterac
+  -- Mountains, 1,435 yards from the priest at Southshore, "waiting to be
+  -- raised, a raiser lives"; the leader "waiting 4 minutes … dead: Degbel".)
+  -- Not the owner's party.
+  local off = {}
+  for _, m in ipairs(obs.party or {}) do
+    if type(m.name) == "string" and type(m.distance) == "number" then off[string.lower(m.name)] = m.distance end
+  end
   for peer, h in pairs(memory.heard or {}) do
-    if type(h) == "table" and h.dead and h.map and h.map ~= obs.map then
+    local other = type(h) == "table" and h.dead and h.map and h.map ~= obs.map
+    local far_off = type(h) == "table" and h.dead and not other and not party.escort and (off[peer] or 0) > 500
+    if other or far_off then
       local a = type(apart[peer]) == "table" and apart[peer] or { since = obs.tick }
       apart[peer] = a
-      if obs.tick < a.since then a.since = obs.tick end
+      if type(a.since) ~= "number" or obs.tick < a.since then a.since = obs.tick end
       if obs.tick - a.since > 960 and not a.told then
         a.told = true
         wb.tell(peer, "release")
-        say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
+        if other then
+          say(obs, string.format("%s dead on map %d, we on map %d for four minutes: told to release", peer, h.map, obs.map))
+        else
+          say(obs, string.format("%s dead %.0f yards off for four minutes, too far to come to: told to release", peer, off[peer]))
+        end
       end
     else
       apart[peer] = nil
@@ -1198,6 +1258,26 @@ local function recover(obs)
   end
   died.seen = obs.tick
   if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
+  -- The body lies far from where the party now is (more than 500 yards
+  -- from us, most of the living of ours within 150 of us): up at the spirit
+  -- healer, not a walk back alone to where we died. (The Alliance five's
+  -- priest, 2026-12-25 08:44:55: the party placed at the Monastery, her
+  -- body 1,800 yards back in the Alterac Mountains among what killed her,
+  -- and her ghost set off for it.) Outside an instance; not the owner's party.
+  if not died.healer and here and obs.map ~= here.map and not party.escort and obs.corpse and obs.corpse.same_map and
+     type(obs.corpse.distance) == "number" and obs.corpse.distance > 500 then
+    local with_us, living = 0, 0
+    for _, m in ipairs(obs.party) do
+      if m.online ~= false and not m.dead then
+        living = living + 1
+        if type(m.distance) == "number" and m.distance < 150 then with_us = with_us + 1 end
+      end
+    end
+    if living > 0 and with_us * 2 > living then
+      died.healer = true
+      say(obs, string.format("the body lies %.0f yards off and %d of ours stand here: up at the spirit healer, no walk back alone", obs.corpse.distance, with_us))
+    end
+  end
   if died.healer then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer then
@@ -1250,8 +1330,10 @@ local function recover(obs)
       if died.placing ~= died.best_at then
         died.placing = died.best_at
         died.asked_at = { x = obs.x, y = obs.y, z = obs.z, map = obs.map }
-        say(obs, place_us() .. string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door); waiting here to be placed",
-                               gap, field.gap(obs, here.outside.door)))
+        say(obs, place_us() .. string.format("cannot reach the body: no nearer in three minutes (%.0f yards, %.0f from the door)%s; waiting here to be placed",
+                               gap, field.gap(obs, here.outside.door),
+                               died.map == here.map and type(died.knocks) == "number" and died.knocks >= 120 and obs.map ~= here.map
+                                 and ": the door has not taken us, the body is inside, place us inside" or ""))
       end
       if obs.moving then wb.stop() end
       return
@@ -1268,7 +1350,13 @@ local function recover(obs)
   if obs.map ~= here.map and (memory.died.map == here.map or memory.died.inside) then
     -- Half a minute in the doorway for nothing: then it is out here after all.
     if near(obs, door, 6) then memory.died.knocks = (memory.died.knocks or 0) + 1 end
-    if (memory.died.knocks or 0) < 120 then
+    -- One who died on the instance's own map knows where the body is: it
+    -- keeps to the door, whatever the knocks. (The Horde 61s' tank at the
+    -- Ramparts, 2026-12-25 08:21:46 to 08:22:37: at the door five times and
+    -- not taken, the server hearing each crossing a step late; then "out
+    -- here after all", to the body's marker, which the ground maps put fifty
+    -- yards under the wall; placed at the door, down again.)
+    if (memory.died.knocks or 0) < 120 or memory.died.map == here.map then
       return through(obs, door, here.outside.meet, "out by the portal")   -- the portal gives the body back
     end
     memory.died.inside, memory.died.map, memory.died.knocks, memory.died.tries = nil, obs.map, 0, -20
@@ -2118,6 +2206,47 @@ local function off_blast(obs, foes, member)
   -- 07:32:05 to 07:32:09: priest, mage, warlock and rogue dead in four
   -- seconds beside him.) Here and not in a function of its own: this
   -- file's main part is at Lua's 200 local names.
+  -- One of ours cursed to strike its own side (field.bane): the cursed one
+  -- walks away from the others, and the others from it, until none of ours
+  -- stands within its reach; then each fights on from where it stands. The
+  -- tank stays on what it holds: cursed itself, the others leave it.
+  -- (Omor the Unscarred's Treacherous Aura, 2026-12-25 08:39:15.)
+  if role_of(obs) ~= "tank" then
+    local mine, other, fact = field.bane(obs)
+    local ax, ay, reach, nearest = 0, 0, 0, nil
+    if mine then
+      reach = mine.reach
+      for _, m in ipairs(obs.party or {}) do
+        local u = m.unit and obs.units[m.unit]
+        if u and not u.dead and type(u.x) == "number" and type(u.y) == "number" then
+          local g = field.gap(obs, u)
+          if g < reach + 3 then
+            local d = math.max(g, 1)
+            ax, ay = ax + (obs.x - u.x) / (d * d), ay + (obs.y - u.y) / (d * d)
+            if not nearest or g < nearest then nearest = g end
+          end
+        end
+      end
+    end
+    if other and field.gap(obs, other) < fact.reach + 3 then
+      local g = field.gap(obs, other)
+      local d = math.max(g, 1)
+      ax, ay = ax + (obs.x - other.x) / (d * d), ay + (obs.y - other.y) / (d * d)
+      reach = math.max(reach, fact.reach)
+      if not nearest or g < nearest then nearest = g end
+    end
+    if nearest then
+      if type(memory.bane_at) ~= "number" or obs.tick - memory.bane_at > 60 or obs.tick < memory.bane_at then
+        say(obs, string.format("%s on %s: it strikes ours within %.0f yards of the one cursed; apart, one of ours is %.0f off",
+                               tostring((mine or fact).name or "a curse"), mine and "us" or tostring(other.name or "one of ours"), reach, nearest))
+      end
+      memory.bane_at = obs.tick
+      local d = math.sqrt(ax * ax + ay * ay)
+      if d < 0.0005 then ax, ay, d = 1, 0, 1 end
+      go(obs, { x = obs.x + ax / d * (reach + 6 - nearest), y = obs.y + ay / d * (reach + 6 - nearest), z = obs.z }, "apart from one cursed")
+      return true
+    end
+  end
   local spinner, spin = nil, nil
   if member then spinner, spin = field.spinning(obs, foes) end
   if spinner then
@@ -4191,14 +4320,38 @@ local function talk(obs, stop)
       return false
     end
     if not npc then
-      t.lost = t.lost or obs.tick
-      if obs.tick - t.lost > 240 then
-        say(obs, string.format("cannot do %s: out of sight a minute (dead, or gone on without us)", stop.name))
-        return false
+      if type(t.lost) ~= "number" or obs.tick < t.lost then t.lost = obs.tick end
+      -- Out of sight five seconds: they have gone on, and where they go is
+      -- known when the row has the place of the creature `till`: on to it,
+      -- by the way, fighting what comes as on any walk. Given up only after
+      -- a minute there without them. (The Alliance five on the Disciple's
+      -- walk, 2026-12-25 08:53:17 to 08:56:21: a fight of six, a rest, and
+      -- "out of sight a minute"; he had walked on to Naralex.)
+      local goal
+      for _, st in ipairs(here.stops) do
+        if stop.till and st.boss == stop.till and type(st.x) == "number" and type(st.y) == "number" then goal = st end
       end
-      return true
+      if goal and not near(obs, goal, 15) then
+        t.there = nil
+        if obs.tick - t.lost > 20 then
+          if t.after ~= true then
+            t.after = true
+            say(obs, string.format("%s: out of sight; on to where they walk to, %.0f yards", stop.name, field.gap(obs, goal)))
+          end
+          go(obs, goal, "after one we walk with")
+        end
+        return true
+      end
+      if goal then
+        if type(t.there) ~= "number" or obs.tick < t.there then t.there = obs.tick end
+        if obs.tick - t.there <= 240 then return true end
+      elseif obs.tick - t.lost <= 240 then
+        return true
+      end
+      say(obs, string.format("cannot do %s: out of sight a minute (dead, or gone on without us)", stop.name))
+      return false
     end
-    t.lost, t.following = nil, npc.guid
+    t.lost, t.after, t.there, t.following = nil, nil, nil, npc.guid
     if (npc.distance or 0) > 8 then
       -- The client's own approach: ours sets a target aside that is no
       -- nearer after two tries, and one who walks ahead of us never is.
@@ -4461,6 +4614,14 @@ end
 local function settle(obs)
   local st = memory.settle
   if not st then return false end
+  -- With one we walk with (a `follow` stop under way) there is no going
+  -- back to rest: they walk on (the Disciple's walk, 2026-12-25 08:54:30:
+  -- "back 33 yards to 32 250 to rest", "settled after 51 s", and he was gone).
+  local walking = here.stops[memory.stop or 0]
+  if type(walking) == "table" and walking.follow and type(memory.chore) == "table" and memory.chore.chosen and memory.chore.name == walking.name then
+    memory.settle = nil
+    return false
+  end
   if obs.map ~= here.map or not st.at or obs.tick - st.since > 1440 then
     if st.at and obs.tick - st.since > 1440 then say(obs, "settling: six minutes, going on") end
     memory.settle = nil
@@ -4640,7 +4801,21 @@ end
 local function to_far(obs, why)
   local far = string.match(why, "^(%S+) far$")
   if far then
-    if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
+    -- One wait, whoever of ours is the far one this tick: a change of name
+    -- does not start the two minutes afresh (the Alliance 61s in the
+    -- Ramparts, 2026-12-25 08:25 to 08:30: two of ours on the level above,
+    -- 364 yards round, "waiting: oultok far" and "waiting: oulbel far" by
+    -- turns, and "going to them" never came; they stood for the leader,
+    -- the leader for them, until it asked to be placed). A wait not asked
+    -- about for half a minute is over, and the next is a new one.
+    local fw = memory.far_wait
+    if type(fw) ~= "table" or type(fw.tick) ~= "number" or type(fw.seen) ~= "number" or obs.tick < fw.seen or obs.tick - fw.seen > 120 then
+      fw = { name = far, tick = obs.tick }
+      memory.far_wait = fw
+    elseif fw.name ~= far then
+      fw.name, fw.said, fw.zi = far, nil, nil
+    end
+    fw.seen = obs.tick
     local m = member(obs, far)
     -- Out of sight they have no height in the frames: the one they last
     -- said themselves, if said in the last fifteen seconds on our map (dg4h
@@ -4692,8 +4867,6 @@ local function to_far(obs, why)
       end
       return true
     end
-  else
-    memory.far_wait = nil
   end
   return false
 end

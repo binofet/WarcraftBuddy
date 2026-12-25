@@ -271,4 +271,32 @@ do
   expect(posted and posted.closed["1505:2"] == nil and posted.closed["9:2"] == true and has("took back our post"),
          "our post for that chain taken back, others kept", posted and tostring(posted.closed["1505:2"]))
 end
+-- A hunter with Tame Beast but neither Revive Pet nor Feed Pet: for the last quest alone.
+do
+  local function hunter(spells)
+    ct = setup()
+    cur_map = 0
+    state = "going"
+    spawns[1231] = { { map = 0, x = 900, y = 0, z = 0 } }
+    inc["class_chains"].warrior = nil
+    inc["class_chains"].hunter = {
+      { head = 6064, ends = 6085, teach = 1579, min = 10, races = 4, by = { { kind = "creature", entry = 1231 } } },
+      { head = 6064, ends = 6086, teach = 5300, min = 10, races = 4, by = { { kind = "creature", entry = 1231 } } } }
+    wb.quest_givers = function(id) return id == 6086 and { { kind = "creature", entry = 1231 }, { kind = "creature", entry = 10090, ender = true } } or {} end
+    book = spells
+  end
+  local function at(t, quests) local o = obs(t, 0, quests) o.map, o.class, o.race, o.level = 0, 3, 3, 37 return o end
+  local tame, revive, feed = { id = 1515, name = "Tame Beast" }, { id = 982, name = "Revive Pet" }, { id = 6991, name = "Feed Pet" }
+  hunter({ tame })
+  memory.class_trip = { done = { [1579] = true, [5300] = true }, tried = { [6064] = true } }     -- as an older load left it
+  expect(ct.step(at(1000), go) == true and has("set out for quest 6086 (spell 5300): giver 1231"),
+         "Tame Beast alone, marked done and the head tried: sets out for the last quest", said[#said])
+  ct.step(at(1001, { { id = 6086, complete = true, objectives = {} } }), go)
+  expect(has("class trip: quest 6086 taken"), "the last quest in the log: taken", said[#said])
+  hunter({ tame, revive, feed })
+  expect(ct.step(at(1000), go) == false and not has("set out") and has("5300 known"), "Revive and Feed Pet known: no trip", said[#said])
+  hunter({})
+  expect(ct.step(at(1000), go) == true and has("set out for quest 6064 (spell 1579)"), "nothing known: the chain from its head", said[#said])
+  cur_map = 1
+end
 if bad > 0 then error(bad .. " wrong") end

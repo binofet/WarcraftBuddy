@@ -524,13 +524,14 @@ local function talk_to(obs, unit)
     -- "Going" without a step for fifteen seconds: up on a ledge we cannot climb
     -- (Dunfay stood 40% of a window under Ebru and Nalpak at the Wailing Caverns).
     local pin = q.talk_pin
-    if walked ~= "going" or obs.moving or not pin or pin.guid ~= unit.guid then
-      q.talk_pin = { guid = unit.guid, tick = obs.tick }
+    -- Only while we ask for it: after a fight or a meal between, it begins anew.
+    if walked ~= "going" or obs.moving or not pin or pin.guid ~= unit.guid or obs.tick - (pin.seen or 0) > 4 then
+      q.talk_pin = { guid = unit.guid, tick = obs.tick, seen = obs.tick }
     elseif obs.tick - pin.tick > 60 then
       wb.log("cannot reach " .. (unit.name or "a quest giver") .. " to talk: later")
       q.skip[unit.guid], q.talk_pin = obs.tick + 2400, nil
       return false
-    end
+    else pin.seen = obs.tick end
     return walked == "going"
   end
   if pending(obs) then return true end
@@ -688,8 +689,25 @@ function M.reach(obs)
   return obs.level + 1 - math.min(beaten, 3)
 end
 
+-- Whether a creature's people are friends of ours: asked once a faction in five
+-- minutes (reputation moves slowly), since fair() is asked for every unit.
+local kinfolk = {}
+local function townsfolk(obs, unit)
+  if unit.hostile or not unit.faction or not rawget(wb, "friendly") then return false end
+  local k = kinfolk[unit.faction]
+  if not k or obs.tick < k.at or obs.tick - k.at > 1200 then
+    k = { at = obs.tick, yes = wb.friendly(unit.faction) and true or false }
+    kinfolk[unit.faction] = k
+  end
+  return k.yes
+end
+
 function M.fair(obs, unit)
   if unit.dead or unit.is_player or unit.npc_flags ~= 0 then return false end
+  -- Not our own townspeople: without an errand of theirs they looked like any
+  -- lone creature. Elnsyn (20) took on Hargin Mundar in Menethil, and each such
+  -- one held it up to half a minute, by the givers it had come for (25 Dec).
+  if townsfolk(obs, unit) then return false end
   if math.floor(unit.unit_flags / 2) % 2 == 1 or math.floor(unit.unit_flags / 256) % 2 == 1 then return false end
   -- Another's kill, unless it is ours too (flag 8). One standing about unhurt
   -- with the flag still on pays nothing either, but its replacement will: see choose().
@@ -1428,6 +1446,8 @@ local function way_passes(obs, goal)
   if not route then
     if no and string.find(no, "planning", 1, true) then return nil end
     if no == nil then return true end                -- unknown, as travel's judge: the walk's business
+    -- Our height is only a guess at its: travel.to tries others.
+    if not goal.z and string.find(no, "not on walkable", 1, true) then return true end
     return false, "no way there (" .. tostring(no) .. ")"
   end
   local ax, ay, walked, at = obs.x, obs.y, 0, 60
@@ -1472,7 +1492,10 @@ local function answer_calls(obs, q)
     elseif c.map == obs.map and not q.trip and math.sqrt((c.cx - obs.x) ^ 2 + (c.cy - obs.y) ^ 2) < TRIP_CALL then
       local mine = trip_quests(obs, c.map, c.x, c.y)
       if #mine > 0 then
-        q.trip = { map = c.map, x = c.x, y = c.y, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
+        -- The call names no height; the taker's own is known here as well. Without
+        -- it one far below the place finds no way there at once (25 Dec).
+        local spot = ender_spot(obs, mine, c.x, c.y)
+        q.trip = { map = c.map, x = c.x, y = c.y, z = spot and spot.z, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
                    meet = { x = c.cx, y = c.cy }, leader = peer }
         q.goal = nil
         wb.tell(peer, JOIN .. " " .. table.concat(mine, ","))
@@ -1645,7 +1668,7 @@ local function round(obs, go)
     q.goal = goal
     if goal and goal.complete and not q.trip then
       local d = apart(goal, obs)
-      local passes, why = true, nil
+      local passes, why, spot = true, nil, nil
       -- Takers known, none within 600 yd of the point on this map: they
       -- stand on another continent (Dunbel, Barrens, three times to
       -- -667 -2491 with four of Silverpine's quests: nobody took them).
@@ -1654,11 +1677,18 @@ local function round(obs, go)
         for _, who in ipairs(wb.quest_givers and wb.quest_givers(goal.quest) or {}) do
           if who.ender then listed = true end
         end
-        if listed and not ender_spot(obs, { goal.quest }, goal.x, goal.y) then
+        spot = ender_spot(obs, { goal.quest }, goal.x, goal.y)
+        if listed and not spot then
           passes, why = false, "its taker is not near that point on this map"
         end
       end
-      if d > TRIP_FROM and passes then passes, why = way_passes(obs, goal) end
+      -- A quest's marker on the map has no height, its taker has: the way is
+      -- asked to where the taker stands. Elnsyn (20) held five finished quests
+      -- and began no trip: at the Wetlands' height the place for quest 310, 397
+      -- yd up in Dun Morogh, is under the mountain (25 Dec).
+      if d > TRIP_FROM and passes then
+        passes, why = way_passes(obs, spot and not goal.z and { map = goal.map, x = spot.x, y = spot.y, z = spot.z } or goal)
+      end
       -- A long way takes the planner a while: up to half a minute (Dunbel's
       -- 2,188 yd to the Control Console was still planned after five
       -- seconds, and was rested four hours for it). Still planned then: ten
@@ -2131,13 +2161,13 @@ local function offered(obs, go)
   local state = go(obs, q.givers[best], 6)
   -- "Going" without a step for fifteen seconds: out of reach (Dunfay, Ebru's ledge).
   local pin = q.offer_pin
-  if state ~= "going" or obs.moving or not pin or pin.entry ~= best then
-    q.offer_pin = { entry = best, tick = obs.tick }
+  if state ~= "going" or obs.moving or not pin or pin.entry ~= best or obs.tick - (pin.seen or 0) > 4 then
+    q.offer_pin = { entry = best, tick = obs.tick, seen = obs.tick }
   elseif obs.tick - pin.tick > 60 then
     wb.log("cannot reach " .. (q.givers[best].name or "a quest giver") .. " for its quests: later")
     q.called[best], q.offer_pin = obs.tick + 2400, nil
     return false
-  end
+  else pin.seen = obs.tick end
   if state == "going" then return true end
   q.called[best] = obs.tick + 1200
   return true
@@ -2160,6 +2190,8 @@ function M.at_hand(obs)
   end
   return n
 end
+
+M.offered = offered   -- for dev/brain-checks/townsfolk.lua
 
 -- A town's offers, for whoever has just come to it: the known ones first, then
 -- a look round for more. False when the log is full enough or all has been seen.
