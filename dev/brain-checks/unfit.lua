@@ -74,28 +74,18 @@ expect(has("out to mend and buy: ragsyn:a") and memory.resupply == true, "the hu
 -- 2. Our own worn piece broken: the same.
 scene(8, "-", 0)
 expect(has("out to mend and buy: ragdan:b"), "a worn piece of ours broken: out to mend and buy", table.concat(said, " | "))
--- 3. Out for it this run already and still unfit: no pull, said.
+-- 3. Out for it this run already (or the trip refused) and still short: on
+--    with the run, said; never a wait (Joel: companions never stop; dgh
+--    Gnomeregan 17:07, before Thermaplugg: "not pulling: ragsyn:a; waiting").
 scene(8, "a", 60, true)
-expect(has("not pulling: ragsyn:a") and not memory.resupply and memory.phase == "ready", "still unfit after going out: not pulling", table.concat(said, " | "))
--- 3b. Ten minutes still unfit: the shops once more; ten more: the run ended,
---     said (Joel: no stop states).
-scene(2410, "a", 60, true)
-expect(has("not fit ten minutes: to the shops once more: ragsyn:a") and memory.resupply == true, "ten minutes unfit: the shops once more",
+expect(has("going on short: ragsyn:a") and not has("not pulling") and not memory.resupply, "still short after the one trip: going on, said",
        table.concat(said, " | "))
-memory.resupply = nil
-for tick = 2411, 4830 do
-  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2233, z = 77, in_combat = false })
-  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
-    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
-                   x = -183, y = 2233, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
-    memory.now = o.time
-    on_message(n, string.format("hi 33 %s 0 0 0 1 0 0 - 0 5000 %s", n == "Ragmir" and "healer" or "dps", n == "Ragsyn" and "a" or "-"))
-  end
-  memory.resupply = nil
-  decide(o)
-end
-expect(has("not fit twenty minutes, the shops tried twice: ragsyn:a") and has("ending the run, somebody must act"), "twenty minutes unfit: the run ended, said",
-       table.concat(said, " | "))
+-- 3b. Twenty minutes on: no second trip, no run ended, said again.
+scene(4830, "a", 60, true)
+local n_said = 0
+for _, l in ipairs(said) do if string.find(l, "going on short", 1, true) then n_said = n_said + 1 end end
+expect(n_said >= 2 and n_said <= 4 and not has("ending the run") and not has("to the shops once more") and not memory.resupply,
+       "twenty minutes short: no second trip, the run not ended, said every eight minutes", n_said .. " | " .. table.concat(said, " | "))
 -- 3c. The shopping given up outside on a supply trip (dga 09:08-09:10: in and
 --     out of the door every 20 s): the trip ends with it.
 do
