@@ -3688,40 +3688,17 @@ local function clear(obs, foes, goal)
     set_phase(obs, "walk")
     return through(obs, here.exit, here.stops[1], type(memory.resupply_why) == "string" and string.match(memory.resupply_why, "^[^:]+") or "out to buy water")
   end
-  -- Still not fit after going out for it this run: no pull; we wait, said
-  -- every two minutes. A fight that comes to us is still fought.
+  -- Still short after one supply trip this run, made or refused: on with
+  -- the run, said with who lacks what, every eight minutes. Standing is
+  -- never the end state (Joel: companions never stop; Thrall, 2026-12-24
+  -- 17:10: "a human party with one boss left and a hunter out of arrows
+  -- pulls, with the hunter in melee and the pet"; dgh Gnomeregan 17:07,
+  -- before Thermaplugg: "not pulling: ragsyn:a ... waiting").
   if obs.map == here.map and not goal and memory.resupplied_unfit == memory.run.n then
     local unfit = unfit_ones(obs)
-    if #unfit > 0 then
-      memory.waited = obs.tick
-      -- No waiting for good (Joel: no stop states; Thrall 2026-12-24): ten
-      -- minutes unfit, the shops once more; ten more, the run is ended and
-      -- said, so that somebody acts.
-      local u = memory.unfit_wait
-      if type(u) ~= "table" or u.run ~= memory.run.n or type(u.since) ~= "number" or obs.tick < u.since then
-        u = { run = memory.run.n, since = obs.tick }
-        memory.unfit_wait = u
-      end
-      if obs.tick - u.since >= 2400 then
-        if not u.retried then
-          u.retried, u.since = true, obs.tick
-          memory.resupply, memory.shop = true, nil
-          memory.resupply_why = "out to mend and buy: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken), the second time"
-          say(obs, "not fit ten minutes: to the shops once more: " .. table.concat(unfit, " "))
-          return
-        end
-        say(obs, "not fit twenty minutes, the shops tried twice: " .. table.concat(unfit, " ") ..
-                 " (a: no ammunition, b: a worn piece broken); ending the run, somebody must act")
-        memory.unfit_wait = nil
-        memory.stop = #here.stops + 1
-        return
-      end
-      if type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 480 or obs.tick < memory.unfit_said then
-        memory.unfit_said = obs.tick
-        say(obs, "not pulling: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); waiting")
-      end
-      set_phase(obs, "ready")
-      return combat.upkeep(obs)
+    if #unfit > 0 and (type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 1920 or obs.tick < memory.unfit_said) then
+      memory.unfit_said = obs.tick
+      say(obs, "going on short: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); one supply trip made or refused this run")
     end
   end
   if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
