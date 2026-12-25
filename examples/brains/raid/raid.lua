@@ -1442,6 +1442,16 @@ local function clear_off(obs, foes)
     local s, dying = is_boss(u.entry), data.dying[u.entry]
     if s or dying and not u.dead then
       local far = data.burst[u.casting_spell or 0]
+      -- What this one carries, by his casts, once each: to read which pair he has.
+      if dying and me == data.leader and (u.casting_spell or 0) ~= 0 then
+        memory.casts = memory.casts or {}
+        local key = u.guid .. ":" .. u.casting_spell
+        if not memory.casts[key] then
+          memory.casts[key] = true
+          local f = wb.spell(u.casting_spell)
+          say(obs, string.format("%s casts %s (%d)", u.name or "it", f and f.name or "?", u.casting_spell))
+        end
+      end
       -- Or he looks at nobody: that is how his Inferno shows if nothing else does.
       if not far and s and s.burst and (not u.target or not string.find(u.target, "[1-9a-f]")) then far = s.burst end
       if not far then for _, a in ipairs(wb.auras(u.guid) or {}) do far = far or data.burst[a.spell] end end
@@ -2199,6 +2209,13 @@ local function fight(obs, foes, orders)
         end
         if obs.class ~= 8 or rank >= 3 then target = u end
       end
+    end
+  end
+  -- One that bursts or rages at the end and calls others meanwhile (`dying`: a Guardian) is not
+  -- brought under a quarter while any of those he called lives: they first.
+  if role == "damage" and target and data.dying[target.entry] and target.health < (target.max_health or 0) * 0.25 then
+    for _, u in ipairs(foes) do
+      if not u.dead and not data.dying[u.entry] and not is_boss(u.entry) and (u.distance or 99) < 45 then target = u break end
     end
   end
   -- A boss up in the air (Ayamiss until 70%): no blade reaches her, so whoever shoots or casts is
