@@ -223,10 +223,17 @@ local function lacks(obs, list)
     local name = string.lower(m == obs and wb.name or m.name or "")
     kings = kings or name ~= "" and name == M.paladins[1]
   end
+  -- A buff nobody here can give is not lacked: a half without a druid stood seventeen minutes
+  -- at the door for the Gift (24 Dec 21:33 to 21:51).
+  local priest, druid = false, false
+  for _, m in ipairs(list) do
+    local c = m == obs and obs.class or m.class
+    priest, druid = priest or c == 5, druid or c == 11
+  end
   local without = 0
   for _, m in ipairs(list) do
-    local f = has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude")
-    local g = has(m.guid, "Gift of the Wild", "Mark of the Wild")
+    local f = not priest or has(m.guid, "Prayer of Fortitude", "Power Word: Fortitude")
+    local g = not druid or has(m.guid, "Gift of the Wild", "Mark of the Wild")
     local b
     if kings then b = has(m.guid, KINGS, PLAIN[KINGS])
     else b = has(m.guid, KINGS, MIGHT, WISDOM, PLAIN[KINGS], PLAIN[MIGHT], PLAIN[WISDOM]) end
