@@ -1446,7 +1446,7 @@ local function clear_off(obs, foes)
       if not far and s and s.burst and (not u.target or not string.find(u.target, "[1-9a-f]")) then far = s.burst end
       if not far then for _, a in ipairs(wb.auras(u.guid) or {}) do far = far or data.burst[a.spell] end end
       if far and dying and memory.saw_burst ~= u.guid then memory.saw_burst = u.guid say(obs, string.format("%s is about to burst, %.0f yards from me", u.name or "it", u.distance or 0)) end
-      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.1 then far = dying end
+      if not far and dying and u.target ~= obs.guid and u.health < u.max_health * 0.2 then far = dying end      -- a fifth, thirty yards (seven died in one instant, 24 Dec 21:57)
       if far and (u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2 < far * far then from, yards = u, far + 3 end
     end
   end
