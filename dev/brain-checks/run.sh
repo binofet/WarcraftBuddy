@@ -183,6 +183,7 @@ check "one not reached three times is left alone ten minutes, said" "$here/skip_
 check "ten minutes with no pull, kill or stop: an alarm; no spare bag without a slot; [DND] markers are no foes" "$here/progress.lua"
 check "a door opened by a death is no reason to give up a stop; a shut door counts only with the stop beyond it" "$here/event_doors.lua"
 check "a walk getting no nearer is given up in thirty seconds, standing or pacing; a long way round is not" "$here/nearing.lua"
+check "the Wailing Caverns' upper level: the leader jumps and waits, each member jumps after him" "$here/caverns_jump.lua"
 check "a place fills again only when one stands there: not a walker, not just after the boss falls" "$here/refill_walkers.lua"
 check "on a death or a foe joining on one of us: the tank's last ten seconds of presses, its rage, whom each foe is on" "$here/tank_story.lua"
 check "the instance kept across a restart; a door with no way there: the nearest that suits, or the inn" "$here/kept_instance.lua"

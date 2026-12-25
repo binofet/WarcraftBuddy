@@ -4344,6 +4344,57 @@ local function clear(obs, foes, goal)
     memory.stop, memory.chore = memory.stop + 1, nil
     return
   end
+  -- A stop with a jump (instances.lua, jump = the landing): a gap or ledge a
+  -- player jumps and the walking map has no link for (wb.jump). We walk to
+  -- the stop, jump, and wait at the landing for the others, each of whom
+  -- jumps after us (follow()); two minutes at most. Five refusals and the
+  -- stop is given up, said with the reason.
+  if not goal and type(stop.jump) == "table" and type(stop.jump.x) == "number" then
+    local to = stop.jump
+    local j = memory.jumping
+    if type(j) ~= "table" or j.stop ~= memory.stop or type(j.no) ~= "number" then j = { stop = memory.stop, no = 0 } memory.jumping = j end
+    if near(obs, to, 4) then
+      if type(j.landed) ~= "number" or obs.tick < j.landed then
+        j.landed = obs.tick
+        say(obs, string.format("jumped at %s: landed at %.0f %.0f %.0f; waiting for the others", stop.name or "the jump", obs.x, obs.y, obs.z))
+      end
+      local behind
+      for _, m in ipairs(obs.party or {}) do
+        if not m.dead and m.online ~= false and (m.distance or 99) > 8 then behind = m.name or "?" end
+      end
+      if behind and obs.tick - j.landed < 480 then
+        memory.waited = obs.tick
+        if obs.moving then wb.stop() end
+        set_phase(obs, "ready")
+        return combat.upkeep(obs)
+      end
+      say(obs, string.format("stop %d reached: %s%s", memory.stop, stop.name or "the jump", behind and ("; not over in two minutes: " .. behind) or "; all over"))
+      memory.stop, memory.jumping = memory.stop + 1, nil
+      return
+    end
+    if not near(obs, stop, 2) then
+      set_phase(obs, "walk")
+      local w = memory.nearing
+      if type(w) ~= "table" or w.stop ~= memory.stop or type(w.still) ~= "number" then w = { stop = memory.stop, still = 0 } memory.nearing = w end
+      if nearer(w, obs, stop) then w.still = 0 else w.still = w.still + 1 end
+      if w.still <= 120 then return go(obs, stop, "to the jump") end
+      j.no = 5
+      j.why = string.format("no nearer to its take-off than %.0f yards", field.gap(obs, stop))
+    elseif not wb.jump then
+      j.no, j.why = 5, "this build has no wb.jump"
+    elseif j.no < 5 then
+      memory.waited = obs.tick
+      if obs.moving then wb.stop() return end
+      if type(j.tick) == "number" and obs.tick >= j.tick and obs.tick - j.tick < 16 then return end
+      j.tick = obs.tick
+      local ok, why = wb.jump(to.x, to.y, to.z)
+      if not ok then j.no, j.why = j.no + 1, tostring(why) end
+      return
+    end
+    say(obs, string.format("no jump at %s (%s): going on without it", stop.name or "the jump", tostring(j.why)))
+    memory.stop, memory.jumping = memory.stop + 1, nil
+    return
+  end
   if not goal then
     local sought = seek(obs, stop)
     if sought ~= nil then return sought end
@@ -5272,6 +5323,33 @@ local function follow(obs, foes, role)
   if obs.map == here.outside.map and not st.shop and (field.gap(st, obs) > 200 or near(obs, here.outside.meet, 25)) then
     if not near(obs, here.outside.meet, 6) then go(obs, combat.spot(obs, here.outside.meet, 5)) end
     return
+  end
+  -- The leader over a jump (a stop with jump in instances.lua) and we not:
+  -- to its take-off, and after him.
+  if obs.map == here.map and wb.jump then
+    for _, stop in ipairs(here.stops) do
+      local to = stop.jump
+      -- Over: within six yards of the landing and nearer its height than
+      -- the take-off's (the two are six yards apart; he stands at the
+      -- take-off a moment before he jumps).
+      local over = type(to) == "table" and type(to.x) == "number" and type(to.z) == "number" and type(st.z) == "number" and field.gap(st, to) <= 6 and
+                   math.abs(st.z - to.z) < math.abs(st.z - stop.z)
+      if over and not near(obs, to, 5) and field.gap(obs, stop) <= 150 then
+        if not near(obs, stop, 2) then
+          go(obs, stop, "to the jump")
+        elseif obs.moving then
+          wb.stop()
+        elseif type(memory.jump_tick) ~= "number" or obs.tick < memory.jump_tick or obs.tick - memory.jump_tick >= 16 then
+          memory.jump_tick = obs.tick
+          local ok, why = wb.jump(to.x, to.y, to.z)
+          if not ok and memory.jump_moan ~= tostring(why) then
+            memory.jump_moan = tostring(why)
+            say(obs, string.format("no jump at %s: %s", stop.name or "the jump", tostring(why)))
+          end
+        end
+        return
+      end
+    end
   end
   if leader then
     if leader.distance > 9 and not obs.moving then wb.approach(leader.guid, 5) end
