@@ -484,16 +484,39 @@ end
 -- The hearthstone takes us to wb.home(). Until that is our own town's inn, a
 -- press of it strands us a continent away (Barmir, 22 Dec, Northshire). life.lua
 -- and travel.lua press it when trapped or dying again and again; here those
--- presses are not made until home is the inn. Installed once; a reload keeps the original.
+-- presses are not made until home is the inn. But one refused for twenty
+-- minutes within 500 yd has no other way out, and any home is better: Merbel
+-- (34, on the road to Southshore) stood among level 47 in the Searing Gorge
+-- from 03:59 to past 09:25 on 25 Dec and died there again and again.
+-- Installed once for each load, always over the original.
 local HEARTHSTONE = 6948
+local STRANDED = 4800
+local guarded = false
+local function stranded(s, now)
+  local r = s.refused_stone
+  -- Half an hour without a refusal: we were not stuck in between.
+  if type(r) ~= "table" or type(r.at) ~= "number" or type(r.last) ~= "number" or r.map ~= now.map or
+     now.tick < r.last or now.tick - r.last > 7200 or apart(now, r) > 500 then
+    s.refused_stone = { at = now.tick, last = now.tick, map = now.map, x = now.x, y = now.y }
+    return false
+  end
+  r.last = now.tick
+  return now.tick - r.at >= STRANDED
+end
 local function guard_hearth()
-  if not wb.use_item or rawget(wb, "resident_use_item") then return end
-  wb.resident_use_item = wb.use_item
+  if guarded or not wb.use_item then return end
+  guarded = true
+  wb.resident_use_item = rawget(wb, "resident_use_item") or wb.use_item
   wb.use_item = function(guid, ...)
     local s = store()
     if not (s.bound or (s.inn and at_home(s.inn))) then
       for _, item in ipairs(memory.shown and memory.shown.items or {}) do
         if item.guid == guid and item.entry == HEARTHSTONE then
+          if memory.shown.x and memory.shown.y and stranded(s, memory.shown) then
+            s.refused_stone = nil
+            wb.log("resident: no way out of here for twenty minutes: the hearthstone, though home is not " .. (s.inn and s.inn.name or "our town"))
+            return wb.resident_use_item(guid, ...)
+          end
           if not s.hearth_said or (memory.shown.tick or 0) - s.hearth_said > 240 then
             s.hearth_said = memory.shown.tick
             wb.log("resident: not the hearthstone: home is not " .. (s.inn and s.inn.name or "our town") .. " yet")
