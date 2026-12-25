@@ -180,6 +180,21 @@ goal = { map = 0, x = 3100, y = 0, z = 0 }
 for _ = 1, 120 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
 expect(#flights == 0 and has("still mounted or in a form") and me.x > 150, "still in the saddle after five seconds: no flight asked, the walk goes on", said[#said])
 
+-- The flight is granted but we never leave the ground: let go after twenty
+-- seconds, and the walk goes on.
+do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 60, 0
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() world.air = nil t = t + 1 if #flights > 0 then break end end
+  local at = t
+  for _ = 1, 70 do travel.to(o(t), goal, 5) world_tick() world.air = nil t = t + 1 end
+  expect(#flights == 1 and travel.flying(o(t)) == true and me.x < 150, "granted, and we stand where we stood: held for now", me.x)
+  for _ = 1, 60 do travel.to(o(t), goal, 5) world_tick() world.air = nil t = t + 1 end
+  expect(travel.flying(o(t)) == false and has("never left the ground") and #flights == 1 and me.x > 150, "twenty seconds still: let go and said, no second try, the walk goes on", me.x)
+end
+
 -- No place we know near the goal: walked.
 setup({ [2] = true, [4] = true })
 t = 1000
