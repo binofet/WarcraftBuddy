@@ -65,7 +65,7 @@ function on_message(peer, text) if rally.heard(peer, text) then return end inclu
 
 function decide(obs)
   memory.shown = obs                      -- for the "errands" input
-  -- Emotes (Jaina's emotes.lua, #669; Joel asked for them): once a tick, before
+  -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
   -- any return. It never takes the tick and does nothing without wb.emote.
   include("emotes").tick(obs)
   if memory.resting then return end
