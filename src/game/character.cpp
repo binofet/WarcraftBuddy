@@ -1631,6 +1631,25 @@ std::string Character::step_to(const Vec3& goal) {
   return strf("moving: a plain step, %.1f yd\n", far);
 }
 
+// wb.jump: over a gap or onto a ledge a player jumps and the walking map has no link for.
+std::string Character::jump_to(const Vec3& goal) {
+  if (!mover_.placed()) return "not jumping: not placed yet\n";
+  Vec3 at = mover_.position();
+  float from[3] = {at.x, at.y, at.z + 1.6f}, to[3] = {goal.x, goal.y, goal.z + 1.6f};
+  bool known = false;
+  SightInfo info;
+  if (!config_.nav_dir.empty() && !sight(config_.nav_dir + "/..", self_.map, from, to, &known, &info) && known)
+    return strf("not jumping: %s is in the way, %.1f yd along\n", info.model.c_str(), info.at);
+  cancel_route();
+  end_chase();
+  std::string why = mover_.jump(goal);
+  if (!why.empty()) return "not jumping: " + why + "\n";
+  trail(at, "jump");
+  last_move_ = "jumping";
+  WB_INFO(name(), "jump from (%.1f %.1f %.1f) to (%.1f %.1f %.1f), %.1f yd", at.x, at.y, at.z, goal.x, goal.y, goal.z, distance(at, goal));
+  return strf("jumping: %.1f yd\n", distance(at, goal));
+}
+
 void Character::cancel_route() {
   if (route_ticket_) Router::get().cancel(route_ticket_);
   route_ticket_ = 0;
@@ -2329,6 +2348,10 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return out.compare(0, 8, "swimming") == 0 ? 1 : refused(out);
     }
     case brain::kMoveTo: {
+      if (a.flags & 2) {   // wb.jump: a player's jump.
+        std::string out = jump_to({a.x, a.y, a.z});
+        return out.compare(0, 7, "jumping") == 0 ? 1 : refused(out);
+      }
       if (a.flags & 1) {   // wb.step: a plain step, without the mesh.
         std::string out = step_to({a.x, a.y, a.z});
         return out.compare(0, 6, "moving") == 0 ? 1 : refused(out);
@@ -3827,6 +3850,11 @@ std::string Character::ctl(std::string_view command) {
     SightInfo info;
     sight_to(guid, spot ? &p : nullptr, &info);
     return strf("map %u ", self_.map) + sight_text(info) + "\n";
+  }
+  if (verb == "jump") {   // jump <x> <y> <z>: a player's jump to there.
+    float x = 0, y = 0, z = 0;
+    if (sscanf(std::string(rest).c_str(), "%f %f %f", &x, &y, &z) != 3) return "usage: jump <x> <y> <z>\n";
+    return jump_to({x, y, z});
   }
   if (verb == "step") {   // step <x> <y> <z>: a plain step without the mesh.
     float x = 0, y = 0, z = 0;

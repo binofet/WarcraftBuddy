@@ -204,6 +204,7 @@ class Character : public ActionSink {
   // A plain step: straight to a point within 25 yards, without the mesh, when nothing stands between. For one
   // whom the mesh has left no way (a gap in it, a spot under an edge). "moving: ..." or why not.
   std::string step_to(const Vec3& goal);
+  std::string jump_to(const Vec3& goal);
   uint64_t way_off_ms_ = 0;
   Caster caster_;
   Party party_;
