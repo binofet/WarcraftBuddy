@@ -615,6 +615,22 @@ local function stranded(obs)
   local door, meet = here.outside.door, here.outside.meet
   local function key(p) return string.format("%d:%d", math.floor(p.x), math.floor(p.y)) end
   if memory.unreachable ~= key(door) and memory.unreachable ~= key(meet) then return false end
+  -- An instance whose door cannot be walked to from anywhere (instances.lua,
+  -- outside.cut_off) is reached by being placed: we keep it and ask, once in
+  -- five minutes, and go on with what else there is to do here (the shops).
+  -- Not another instance in its stead (dgh Orgrimmar 2026-12-24 18:33-20:44:
+  -- Gnomeregan dropped for Blackfathom Deeps six times, "PLACE US ragdan
+  -- bfd", and "instance gnomer" sent by hand each time).
+  if here.outside.cut_off then
+    local at = type(memory.stranded) == "table" and memory.stranded.cut == party.instance and memory.stranded.at
+    if type(at) ~= "number" or obs.time < at or obs.time - at >= 300 then
+      memory.stranded = { cut = party.instance, at = obs.time }
+      say(obs, place_us() .. string.format("no way on foot to %s from here (map %d, its door on map %d: %s): we keep it; place us at its door, please",
+                                           here.name or party.instance, obs.map, here.outside.map, tostring(here.outside.cut_off)))
+    end
+    memory.unreachable = nil
+    return false
+  end
   local best, far
   for k, inst in pairs(data.instances) do
     local lv = inst.levels

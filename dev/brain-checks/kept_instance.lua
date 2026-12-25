@@ -129,4 +129,17 @@ local ok, err = pcall(function()
   outside("Ragdan", 26, { move_to = NOPATH, keep_kept = true }, 30)
 end)
 expect(ok, "values of another shape: no error", tostring(err))
+-- 5. Gnomeregan kept, the party on Kalimdor: its door cannot be walked to from
+--    anywhere, so it is kept and placement asked, not another in its stead
+--    (dgh Orgrimmar 2026-12-24 18:33-20:44: Blackfathom Deeps six times).
+kept = { assigned = "gnomer" }
+outside("Ragdan", 28, { move_to = function() return false, "no path: the destination is not on walkable ground" end, keep_kept = true }, 160, 1)
+expect(memory.instance == "gnomer" and not has("instead") and has("PLACE US") and has("we keep it; place us at its door"),
+       "an instance reached only by placement: kept, placement asked, no other in its stead", tostring(memory.instance) .. " | " .. table.concat(said, " | "))
+expect(count_said("we keep it") == 1, "asked once in five minutes", tostring(count_said("we keep it")))
+memory.stranded = 3
+local ok5, err5 = pcall(function()
+  for tick = 1, 60 do decide(obs_of(70000 + tick, "0000000000000300", 1, { map = 1, x = -755, y = 1497, z = 17, level = 28, in_combat = false })) end
+end)
+expect(ok5, "memory.stranded of another shape: no error", tostring(err5))
 if bad > 0 then error("failed: " .. bad) end
