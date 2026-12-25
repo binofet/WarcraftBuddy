@@ -36,19 +36,36 @@
 -- Nothing here vetoes a press for the server's sake; the checks only stop
 -- the policy from asking for what it already knows will be refused.
 
--- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick,
+-- by whichever file asks first: the list is left on the observation (obs.held).
 local holdings_obs, holdings_list
 local function holdings(obs)
+  if obs.held then return obs.held end     -- another file asked this tick: its list
   if not wb.items then return obs.items or {} end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 
 local M = {}
+
+-- What the client says of an item, by entry. wb.item builds a table with three
+-- lists on each call, and the gear rules ask it for every piece compared (24
+-- Dec: 40 to 155 calls a tick on a quiet character). The facts do not change
+-- once the server has described the piece in full (sell_price is there), so
+-- they are kept from then on; until then, asked again.
+local item_facts = {}
+function M.item(entry)
+  local f = entry and item_facts[entry]
+  if f then return f end
+  f = wb.item and wb.item(entry)
+  if f and f.sell_price and entry then item_facts[entry] = f end
+  return f
+end
 local bars = include("bars")
 local petfood = include("petfood")
 
@@ -490,7 +507,7 @@ end
 -- nil: we cannot tell (no job, no stats from this client, or none it names, as
 -- on a green "of the Bear"). 0: made for others (spell power for a warrior).
 local function worth(o, entry)
-  local job, facts = memory.job or JOB[o.class], wb.item(entry)
+  local job, facts = memory.job or JOB[o.class], M.item(entry)
   local w = job and WORTH[job]
   if not w or not facts or not facts.stats then return nil end
   if not class_bit(facts, o.class) then return 0 end
@@ -551,7 +568,7 @@ end
 -- put a Shepherd's Girdle on by item level and a Deviate Scale Belt back by
 -- the score, every five minutes.)
 function M.gain(o, new, old, off)
-  local nf = wb.item(new)
+  local nf = M.item(new)
   if not nf then return nil end
   -- The server said we can never use it (errands, equip refusal 10 or 11).
   if memory.never_wear and memory.never_wear[new] then return -1 end
@@ -563,7 +580,7 @@ function M.gain(o, new, old, off)
   local vals = 0
   for _, e in ipairs({ old or false, off or false }) do
     if e then
-      local f = wb.item(e)
+      local f = M.item(e)
       if not f then return nil end
       local w = worth(o, e)
       if w == 0 then made_for_others = true end
@@ -1153,7 +1170,7 @@ end
 local function best_potion()
   local best, most
   for _, item in ipairs(holdings(obs)) do
-    local kind = not item.worn and item.entry and wb.item(item.entry)
+    local kind = not item.worn and item.entry and M.item(item.entry)
     if kind and kind.class == 0 and kind.subclass == 1 and kind.use_spell and (kind.required_level or 0) <= obs.level then
       local f = wb.spell(kind.use_spell)
       local heals = 0
@@ -1535,7 +1552,7 @@ local function feed_pet(pet)
   if not alive then return false end
   local foods = {}
   for _, item in ipairs(holdings(obs)) do
-    local kind = not item.worn and item.entry and wb.item(item.entry)
+    local kind = not item.worn and item.entry and M.item(item.entry)
     if kind and kind.class == 0 and kind.subclass == 5 then foods[#foods + 1] = { item = item, level = kind.item_level or 0 } end
   end
   table.sort(foods, function(a, b) return a.level > b.level end)

@@ -9,15 +9,18 @@
 --   combat.fight(obs, enemy)  -- close in and press buttons
 --   combat.spot(obs, place, r)  -- this character's own place to stand near `place`
 
--- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick,
+-- by whichever file asks first: the list is left on the observation (obs.held).
 local holdings_obs, holdings_list
 local function holdings(obs)
+  if obs.held then return obs.held end     -- another file asked this tick: its list
   if not wb.items then return obs.items or {} end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 
@@ -205,7 +208,7 @@ local function gear_up(obs, least, body)
     local q, kind = item.quality or 0, item.inventory_type or 0
     local weapon = kind == 13 or kind == 14 or kind == 15 or kind == 17 or kind >= 21 and kind <= 23 or kind == 25 or kind == 26 or kind == 28
     if not item.worn and (q >= (least or 2) or body and q >= body and not weapon) then better, slot = M.upgrade(obs, item)
-    elseif not item.worn and not least and q == 1 and M.fits(obs, wb.item(item.entry)) then
+    elseif not item.worn and not least and q == 1 and M.fits(obs, class.item(item.entry)) then
       better, slot = M.upgrade(obs, item, true)
     end
     if better then
@@ -261,7 +264,7 @@ function M.fits(obs, facts)
     local same = false
     for _, other in ipairs(obs.items) do
       if other.worn then
-        local held = wb.item(other.entry)
+        local held = class.item(other.entry)
         if held and held.class == 2 and held.subclass == facts.subclass then same = true end
       end
     end
@@ -273,7 +276,7 @@ function M.fits(obs, facts)
 end
 
 local function wants(obs, entry)
-  local facts = wb.item(entry)
+  local facts = class.item(entry)
   if not facts or not facts.inventory_type then return nil end        -- not described yet
   -- An epic that names nothing we use (a trinket's own spell): not for an empty place alone.
   if (facts.quality or 0) >= 4 and facts.stats and facts.classes and facts.classes % 2048 == 2047 and
