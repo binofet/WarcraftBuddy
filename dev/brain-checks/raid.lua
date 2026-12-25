@@ -3525,4 +3525,12 @@ expect(memory.free == true, "free: the sign is set")
 on_input("raid")
 expect(memory.free == nil, "raid: the sign is gone")
 
+-- A hold in the middle of a run keeps the stop for when we go on.
+memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 1 }
+on_input("hold")
+expect(memory.held_stop == 3 and memory.on_hold == true, "hold: the stop is kept", tostring(memory.held_stop))
+memory.begun, memory.run = nil, { n = 1 }
+on_input("hold")
+expect(memory.held_stop == nil, "hold before any run: nothing kept")
+
 if bad > 0 then error("failed: " .. bad) end

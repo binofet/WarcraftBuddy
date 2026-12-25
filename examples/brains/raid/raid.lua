@@ -2850,7 +2850,9 @@ local function lead_inside(obs, foes)
     local down = {}
     for guid_or_entry, v in pairs(r.down or {}) do if is_boss(guid_or_entry) then down[guid_or_entry] = v end end
     memory.run = { n = (r.n or 0) + 1, at = obs.time, down = down }
-    memory.stop, r, memory.cleared = 1, memory.run, nil
+    -- After a hold in the middle of it we go on where we were: held 93 yards short of Moam and
+    -- released, half B walked back towards Kurinnaxx's place (24 Dec 16:57).
+    memory.stop, r, memory.cleared, memory.held_stop = memory.held_stop or 1, memory.run, nil, nil
     if memory.orb then memory.orb = nil for _, name in ipairs(data.members) do if name ~= me then wb.tell(name, "ro off") end end end
     say(obs, string.format("run %d start %s with %d", r.n, here.name, #present(obs, obs.map) + 1))
     set_phase(obs, "ready")
@@ -4131,6 +4133,7 @@ function on_input(text)
     memory.free = nil
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
     memory.on_hold, memory.called, memory.unbuffed = true, nil, nil
+    memory.held_stop = memory.begun and memory.run.at and not memory.run.over and memory.stop or nil
     memory.resting, memory.begun, memory.fighting, memory.target, memory.holds, memory.anchor, memory.behind = nil, nil, nil, nil, nil, nil, nil
     memory.run.at, memory.phase, memory.since, memory.changed = nil, "ready", memory.now_tick or 0, true
   elseif string.match(text, "^guest %a+$") then
