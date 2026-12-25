@@ -907,6 +907,18 @@ end
 
 local function through(obs, door, back, why)
   why = why or "through a door"
+  -- The exit is inside: outside already (the stone took us), there is no
+  -- walk to its numbers on another map (dg4h 2026-12-25 02:51: three on the
+  -- Eastern Kingdoms were refused the Caverns' exit, "not on walkable
+  -- ground", over and over).
+  if here and door == here.exit and obs.map ~= here.map then
+    if memory.out_said ~= obs.map then
+      memory.out_said = obs.map
+      say(obs, string.format("out already, on map %d: no walk to the exit", obs.map))
+    end
+    return
+  end
+  memory.out_said = nil
   if here and door == here.exit and hearth_out(obs) then return end
   if here and door == here.exit then memory.out_at = obs.tick end
   local key = why .. string.format(" %.0f %.0f", door.x, door.y)
@@ -6218,6 +6230,17 @@ local function standstill(obs)
   -- Ironforge 2026-12-24 16:45-16:47: PLACE US for Gnomeregan's door, then
   -- "standing still 90 s" on top of it).
   local asked = memory.place_asked
+  -- A placement seen ends that wait: another map, or 200 yards from where
+  -- we stood on the first look after asking (dg4h 2026-12-25 02:52:23: placed
+  -- at the Caverns and "waiting 4 minutes … asked to be placed" there).
+  if type(asked) == "number" then
+    local pa = memory.place_at
+    if type(pa) ~= "table" or pa.asked ~= asked or type(pa.x) ~= "number" or type(pa.y) ~= "number" then
+      memory.place_at = { asked = asked, map = obs.map, x = obs.x, y = obs.y }
+    elseif pa.map ~= obs.map or math.abs(pa.x - obs.x) + math.abs(pa.y - obs.y) > 200 then
+      memory.place_asked, memory.place_at, asked = nil, nil, nil
+    end
+  end
   if not waiting and type(asked) == "number" and type(memory.now) == "number" and memory.now >= asked and memory.now - asked < 300 then
     waiting, memory.wait_why = true, "placing: asked to be placed"
   end
