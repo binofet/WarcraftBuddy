@@ -1492,7 +1492,10 @@ local function answer_calls(obs, q)
     elseif c.map == obs.map and not q.trip and math.sqrt((c.cx - obs.x) ^ 2 + (c.cy - obs.y) ^ 2) < TRIP_CALL then
       local mine = trip_quests(obs, c.map, c.x, c.y)
       if #mine > 0 then
-        q.trip = { map = c.map, x = c.x, y = c.y, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
+        -- The call names no height; the taker's own is known here as well. Without
+        -- it one far below the place finds no way there at once (25 Dec).
+        local spot = ender_spot(obs, mine, c.x, c.y)
+        q.trip = { map = c.map, x = c.x, y = c.y, z = spot and spot.z, key = trip_key(c.map, c.x, c.y), quests = mine, at = obs.tick, deaths = {},
                    meet = { x = c.cx, y = c.cy }, leader = peer }
         q.goal = nil
         wb.tell(peer, JOIN .. " " .. table.concat(mine, ","))

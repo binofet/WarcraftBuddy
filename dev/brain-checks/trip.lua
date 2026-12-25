@@ -141,6 +141,15 @@ expect(#told == 1 and told[1].peer == "dunzin" and told[1].text == "world:trip-j
 expect(went and went.x == 100, "to the caller first", went and went.x)
 quest.round(obs(110, 95, 0, { done(1483) }), go)
 expect(went and went.x == 3000, "met: on to the hub", went and went.x)
+-- The place joined has the height of who takes the quest: the call names none.
+quest = setup()
+wb.quest_givers = function() return { { kind = "creature", entry = 1, ender = true } } end
+wb.spawns = function() return { { map = 1, x = 3000, y = 0, z = 397 } } end
+where[1483] = { x = 3000, y = 0, done = true }
+quest.heard("Dunzin", "world:trip 1483 1 3000 0 100 0")
+went = nil
+quest.round(obs(100, 0, 0, { done(1483) }), go)
+expect(memory.quest.trip and memory.quest.trip.z == 397, "joined: the taker's own height", memory.quest.trip and memory.quest.trip.z)
 -- Too far from the caller, or not holding it: no answer.
 quest = setup()
 where[1483] = { x = 3000, y = 0, done = true }
