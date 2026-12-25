@@ -324,7 +324,10 @@ PACK, WALKER = 7, "F130000600000022"
 prepull(100, true)
 expect(not has("big pull: ") and has("walks its beat through a pack of"), "a patrol passing through a pack of seven: waited for, said", table.concat(said, " | "))
 prepull(260, true)
-expect(has("big pull: "), "still among them after forty seconds: pulled as it stands", table.concat(said, " | "))
+expect(not has("big pull: ") and has("pulled the moment they are apart"), "still among them after forty seconds: waited on for the moment they part, said",
+       table.concat(said, " | "))
+prepull(560, true)
+expect(has("big pull: "), "still among them after two minutes: pulled as it stands", table.concat(said, " | "))
 WALKER = nil
 PACK = 4
 if bad > 0 then error("failed: " .. bad) end
