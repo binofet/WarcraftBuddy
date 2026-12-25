@@ -6914,6 +6914,15 @@ function decide(obs)
     if ls and obs.tick - ls.since > 36000 then ls = nil end   -- the hour and a half, and the hour after it, are over
     local lead_out = type(st) == "table" and st.map ~= here.map and (st.phase == "travel" or st.phase == "shop") and
                      type(st.time) == "number" and (memory.now or 0) - st.time < 15
+    -- The phase and a fresh order only begin it. Once under way it goes on
+    -- whatever the leader's phase and however old its last order, unless the
+    -- leader goes in or is inside: a fight at the leader's spot ("fight",
+    -- "ready") called the hunter back from a thousand yards off, and its
+    -- word went with it (the caster lead's reading of #882).
+    if not lead_out and ls and not ls.said and not ls.over and type(memory.lesson_out) == "number" and obs.tick >= memory.lesson_out and
+       obs.tick - memory.lesson_out < 40 and not (type(st) == "table" and (st.phase == "enter" or st.map == here.map)) then
+      lead_out = true
+    end
     if lead_out and not (ls and obs.tick - ls.since > 21600) then
       local ok, lesson = pcall(include, "tame_lesson")
       if ok and type(lesson) == "table" and lesson.needs and lesson.step and lesson.needs(obs) then
