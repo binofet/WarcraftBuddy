@@ -5142,10 +5142,26 @@ local function clear(obs, foes, goal)
     if obs.moving then wb.stop() return end
     local plan, anchor = field.plan(obs, pack, others)
     local patrol = field.patrol_near(pack, others, anchor)
+    -- One that walks a beat standing among others that do not: a patrol
+    -- passing through a pack makes one pack of two, and is waited out the
+    -- same forty seconds at most, then pulled as it stands. (The Alliance
+    -- 61s' count, 2026-12-25 11:10:47: "big pull: 7 (pack 6, 1 near it)",
+    -- Watchkeeper Gargolmar and his two Watchers on their beat among three
+    -- of the next pack; all five dead by 11:11:31.)
+    local through
+    if not patrol and #pack >= 4 then
+      local walkers, standers = 0, 0
+      for _, u in ipairs(pack) do if field.patrols(u) then walkers, through = walkers + 1, through or u else standers = standers + 1 end end
+      if walkers == 0 or standers == 0 then through = nil end
+    end
+    patrol = patrol or through
     if patrol and (memory.patrol_wait or 0) < 160 then
       memory.patrol_wait = (memory.patrol_wait or 0) + 1
       memory.waited = obs.tick 
-      if memory.patrol_wait == 40 then say(obs, "waiting: a patrol near " .. (pack[1].name or pack[1].entry)) end
+      if memory.patrol_wait == 40 then
+        say(obs, through and string.format("waiting: %s walks its beat through a pack of %d, forty seconds at most", through.name or tostring(through.entry), #pack)
+                 or "waiting: a patrol near " .. (pack[1].name or pack[1].entry))
+      end
       set_phase(obs, "ready")
       return
     end

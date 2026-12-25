@@ -94,6 +94,7 @@ local function prepull(ticks, sap_lands, spoil, escort)
   end
   base("Degdan", extra)
   for k in pairs(SAPPED) do SAPPED[k] = nil end
+  if WALKER then include("field").patrols = function(u) return u.guid == WALKER end end
   at_fail = nil
   if escort then
     for _, p in ipairs(include("instances").parties) do if p[1] == "degdan" then p.escort = true end end
@@ -316,5 +317,14 @@ expect(not sap_said() and has("no sap: a pack of 7"), "a pack of seven: no Sap, 
 PACK = 5
 prepull(30, true)
 expect(sap_said() and not has("no sap: a pack of"), "a pack of five: the Sap as before", table.concat(said, " | "))
+-- 17. One that walks a beat among a pack of seven: waited out forty seconds
+--     at most, then pulled as it stands (the Alliance 61s' count,
+--     2026-12-25 11:10:47: the Watchkeeper on his beat among the next pack).
+PACK, WALKER = 7, "F130000600000022"
+prepull(100, true)
+expect(not has("big pull: ") and has("walks its beat through a pack of"), "a patrol passing through a pack of seven: waited for, said", table.concat(said, " | "))
+prepull(260, true)
+expect(has("big pull: "), "still among them after forty seconds: pulled as it stands", table.concat(said, " | "))
+WALKER = nil
 PACK = 4
 if bad > 0 then error("failed: " .. bad) end
