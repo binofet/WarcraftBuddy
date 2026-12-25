@@ -7,10 +7,11 @@ function include(n) if inc[n] == nil then inc[n] = assert(loadfile(BRAINS .. "/"
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
 
-local SPELLS = { [172] = { "Corruption", 0, 18 }, [980] = { "Curse of Agony", 0, 24 }, [686] = { "Shadow Bolt", 2.5, 0 } }
+local SPELLS = { [172] = { "Corruption", 0, 18 }, [980] = { "Curse of Agony", 0, 24 }, [686] = { "Shadow Bolt", 2.5, 0 },
+                 [702] = { "Curse of Weakness", 0, 120 }, [2974] = { "Wing Clip", 0, 10, 5 } }
 -- sticks(name, guid, nth press): whether that press leaves its aura on the unit.
-local function fight(sticks, ticks, foes)
-  inc, memory = { bars = false }, {}
+local function fight(sticks, ticks, foes, cls)
+  inc, memory = { bars = false, ["classes/warlock"] = cls }, {}
   local count, presses, on, nth, said = {}, {}, {}, {}, {}
   local book = {}
   for id, s in pairs(SPELLS) do book[#book + 1] = { id = id, name = s[1], level = 60 } end
@@ -20,7 +21,7 @@ local function fight(sticks, ticks, foes)
     spell_count = function() return #book end, spellbook = function() return book end,
     spell = function(i)
       local s = SPELLS[i]
-      return s and { name = s[1], cost = 10, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = s[2], duration = s[3], range = 30, range_friend = 0,
+      return s and { name = s[1], cost = 10, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = s[2], duration = s[3], range = s[4] or 30, range_friend = 0,
                      range_min = 0, effects = { 6, 0, 0 }, points = { 10, 0, 0 }, auras = { s[3] > 0 and 3 or 0, 0, 0 }, targets = { 6, 0, 0 } } end,
     cooldown = function() return 0 end, mounted = function() return false end, combo_points = function() return 0 end,
     auras = function(guid)
@@ -42,7 +43,7 @@ local function fight(sticks, ticks, foes)
   local class = include("class")
   local units = {}
   for _, g in ipairs(foes) do
-    units[#units + 1] = { guid = g, hostile = true, dead = false, health = 100000, max_health = 100000, x = 20, y = 0, z = 0, distance = 20, bearing = 0,
+    units[#units + 1] = { guid = g, hostile = true, dead = false, health = 100000, max_health = 100000, x = 4, y = 0, z = 0, distance = 4, bearing = 0,
                           moving = false, targeting_me = false, is_player = false, level = 30 }
   end
   for tick = 100, 100 + ticks do
@@ -68,4 +69,15 @@ expect(n["Corruption gnome"] >= 6 and n["Curse of Agony gnome"] >= 5, "one that 
 -- One miss, then it lands: still kept up for the rest of the fight.
 n = fight(function(_, _, k) return k ~= 1 end, 480, { "gnome" })
 expect(n["Corruption gnome"] >= 6, "one miss is not held against it", n["Corruption gnome"])
+-- Pressed straight through c.cast (a curse a class file lays itself): the same count.
+local direct = { ranged = true, nuke = "Shadow Bolt", fight = function(c)
+  local e = c.enemy
+  return (not c.aura(e, "Curse of Weakness", true) and c.cast("Curse of Weakness", e)) or c.cast("Shadow Bolt", e)
+end }
+n = fight(function() return false end, 480, { "nullifier" }, direct)
+expect(n["Curse of Weakness nullifier"] == 2, "a curse pressed through c.cast: twice, no more", n["Curse of Weakness nullifier"])
+-- A strike in arm's reach is dodged and parried every day: never counted.
+local clip = { fight = function(c) return c.dot("Wing Clip", c.enemy) end }
+n = fight(function() return false end, 480, { "boar" }, clip)
+expect((n["Wing Clip boar"] or 0) > 10, "Wing Clip dodged over and over: still pressed", n["Wing Clip boar"])
 if bad > 0 then error(bad .. " wrong") end
