@@ -869,6 +869,7 @@ local function steps(obs)
   memory.shown = obs
   guard_hearth()
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
+  if artisan.air and artisan.air(obs) then return "air" end      -- in the water after a plant: up for air, and out of it
   -- A trade window for a potion we ordered (supply.lua, Malfurion): his before
   -- water's (combat.upkeep), which would answer any trade. False when the
   -- window is not about an order of ours.

@@ -5,6 +5,7 @@
 --   wb ctl <name> brain use lua:/path/to/dungeon/party.lua
 --   wb ctl <name> brain input rest | go
 --   wb ctl <member> brain input bench         leave the party and stand by (go: come back)
+--   wb ctl <each> brain input party <tank> <healer> <three more> <dungeon>   five of no list, one run (chance.lua)
 --   wb ctl <leader> brain input guest <name>  invite one who plays by hand (guest none: no more)
 --
 -- What the party is doing (`phase`):
@@ -39,7 +40,7 @@ local has_supply, supply = pcall(include, "supply")
 if not has_supply or type(supply) ~= "table" then supply = nil end
 
 local me = string.lower(wb.name)
-local party = data.party_of(me)
+local party = data.party_of(me) or include("chance").party(data, me)   -- or five who met by themselves (chance.lua)
 local leading = party ~= nil and party[1] == me
 -- The leader may be sent elsewhere by hand (input "instance <key>"); that holds across reloads,
 -- and across a restart, which empties memory, through what is kept (dgh, 2026-12-23 17:10: a
@@ -77,6 +78,7 @@ end
 
 local function place_us(what)
   memory.place_asked = memory.now   -- a wait, for the standstill alarm
+  if party and party.single then return include("chance").ask() end
   return string.format("PLACE US %s %s: ", me, what or tostring(memory.instance or (party and party.instance) or "?"))
 end
 
@@ -182,6 +184,7 @@ end
 local function role_of(obs)
   if leading then return "tank" end
   if party and party.healer == me then return "healer" end   -- by name, where the class says otherwise (a druid)
+  if party and party.single then return "damage" end   -- one healer, the one agreed on
   local role = data.roles[obs.class]
   return role == "tank" and "damage" or role or "damage"
 end
@@ -6821,7 +6824,7 @@ function lead(obs, foes)
     for _, name in ipairs(expected(obs)) do
       if memory.heard[name].map ~= obs.map then memory.waited = obs.tick return end   -- everyone out first
     end
-    local nxt = second_visit(memory.run.down)
+    local nxt = not party.single and second_visit(memory.run.down)
     finish_run(obs)
     memory.run.done, memory.run.at = true, nil
     memory.phase = "travel"
@@ -7840,6 +7843,7 @@ function on_message(peer, text)
   peer = string.lower(peer)
   if supply and supply.heard and supply.heard(peer, text) then return end   -- words about an order ("supply:")
   if camp.heard(peer, text) then return end
+  if party and party.single and include("chance").heard(peer, text, party, leading) then return end
   if include("summon").heard(peer, text, party) then return end   -- words about a summons
   if string.match(text, "^lock %d+ ") then   -- the rogue's answer about a lock
     local l = memory.door and memory.door.lock
@@ -8067,6 +8071,8 @@ function decide(obs)
   pcall(function() include("emotes").tick(obs) end)
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
+  if party and party.single and include("chance").step(obs, party, { leading = leading, here = here, tell_all = tell_all,
+      foes = function(o) return field.engaged(o, field.ours(o)) end, fight = combat.fight }) then return end
   -- A summons for one of ours far off (summon.lua): the portal opened,
   -- clicked, or taken; nothing of it in a fight.
   if party and here and not memory.resting_order and include("summon").step(obs, party, me, say) then
@@ -8215,6 +8221,15 @@ end
 function on_input(text)
   if string.match(text, "^flags .+") then memory.flags_ask = string.lower(string.sub(text, 7)) return end
   if text == "trace" then memory.trace_till = (memory.last_tick or 0) + 240 return end
+  if string.match(text, "^party ") then   -- "party <tank> <healer> <three more> <dungeon>": one run together (chance.lua)
+    local five, why = include("chance").order(text, data, me)
+    if not five then error(why, 0) end
+    party, leading, here = five, five[1] == me, data.instances[five.instance]
+    memory.heard, memory.stop, memory.run, memory.phase = {}, 1, { n = 0 }, nil
+    camp.run_drinks = 20 + 10 * #here.stops
+    wb.log("DG party by word: " .. table.concat(five, " ") .. ", " .. five.instance .. (leading and "; we lead" or ""))
+    return
+  end
   local mm, mx, my, mz = string.match(text, "^meet (%d+) (%-?[%d.]+) (%-?[%d.]+) (%-?[%d.]+)$")
   if mm then   -- the healer: where an artisan comes to sell by hand; "meet off" ends it
     memory.meet = { map = tonumber(mm), x = tonumber(mx), y = tonumber(my), z = tonumber(mz) }
