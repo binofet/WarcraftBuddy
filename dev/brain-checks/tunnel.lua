@@ -158,4 +158,26 @@ setup(0, -8414, 613, 59.5) keep(true)
 expect(go(KEEP, 300) == "there" and sent_z == 122, "one already down there: not on to a goal down there", sent_z)
 setup(0, -8833, 622, 94) travel.beware(o())
 expect(avoided and #avoided == 1 and avoided[1][1] == -7168, "the planner is told of the slope")
+-- Flights and the tunnel: only a master on our own side is walked to.
+local STORMWIND, IRONFORGE, DARKSHIRE = { id = 2, name = "Stormwind, Elwynn", map = 0, x = -8841, y = 490, z = 110, alliance = true },
+  { id = 6, name = "Ironforge, Dun Morogh", map = 0, x = -4822, y = -1155, z = 502, alliance = true }, { id = 12, name = "Darkshire, Duskwood", map = 0, x = -10515, y = -1262, z = 41, alliance = true }
+local function flying(x, y, known)            -- how far south on foot before the tunnel, and whether by it
+  setup(0, x, y, 502)
+  wb.taxi_ask, wb.taxi, wb.taxi_board = function() end, function() end, function() end
+  wb.taxi_nodes = function() return { STORMWIND, IRONFORGE, DARKSHIRE } end
+  memory.travel = { air = { asked = {}, known = known } }
+  local south, by = 0, false
+  for _ = 1, 3000 do
+    if me.map == 369 then by = true end
+    if not by then south = math.min(south, me.x) end
+    if not travel.tunnel(o({ money = 90000 })) and travel.to(o({ money = 90000 }), { map = 0, x = -11568, y = -566, z = 30 }, 5) ~= "going" then break end
+    world() t = t + 1
+  end
+  return south, by
+end
+local south, by = flying(-4858, -1031, { [2] = STORMWIND, [12] = DARKSHIRE })
+expect(by and south > -4900, "in Ironforge, knowing Stormwind's master and Darkshire's: by the tunnel, not on foot to Stormwind's", south)
+south, by = flying(-4700, -1155, { [6] = IRONFORGE, [12] = DARKSHIRE })
+expect(by and south > -4900, "a flight planned and nobody there to fly us: the tunnel at once, not the road round", south)
+
 if bad > 0 then error(bad .. " wrong") end
