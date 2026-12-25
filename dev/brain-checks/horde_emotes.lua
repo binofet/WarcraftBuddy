@@ -34,6 +34,13 @@ aloft = false
 decide({ tick = 4, guid = "a", level = 30, units = {}, party = {} })
 expect(tamings == before + 1, "down again: the tick goes on as before", tamings - before)
 expect(the_rally.aloft == false, "down again: rally.lua is told that too", tostring(the_rally.aloft))
+-- On leave from a town: rally.lua is told which, before its step, and told when it is over.
+local function on_leave(leave) memory.life = { leave = leave } decide({ tick = 5, guid = "a", level = 30, units = {}, party = {} }) return rawget(the_rally, "shun") end
+local shun = on_leave({ from = "Tarren Mill", map = 0, to = { name = "Hammerfall" } })
+expect(shun and shun.name == "Tarren Mill" and shun.map == 0 and shun.x and shun.y, "on leave from Tarren Mill: rally is told to stay away from it", shun)
+expect(on_leave({ from = "Tarren Mill", map = 0, to = false }) == nil, "with nowhere to go: calls answered as before")
+expect(on_leave({ from = "Tarren Mill", map = 0 }) ~= nil and on_leave(nil) == nil, "the leave over: told that too")
+memory.life = nil
 -- The module itself, with no wb.emote in the client: nothing done, nothing kept.
 memory = {}
 wb = { log = function() end }
