@@ -36,6 +36,18 @@ local kinds = 0 for _ in pairs(sets) do kinds = kinds + 1 end
 expect(kinds >= 5, "the watch turns over from shift to shift", kinds)
 expect(keen / 2 > plain / 4, "soldiers and duelists stand more often than the others", keen .. " vs " .. plain)
 
+-- The order is kept while roster, town and shift are the same, and made anew when one is not.
+do
+  local a = watch.order(roster, "Innkeeper Shay", 7)
+  expect(watch.order(roster, "Innkeeper Shay", 7) == a, "the same roster, town and shift: the same order kept")
+  expect(watch.order(roster, "Innkeeper Shay", 8) ~= a and #watch.order(roster, "Innkeeper Anderson", 8) == 1, "another shift, another town: made anew")
+  local more = {}
+  for i, r in ipairs(roster) do more[i] = r end
+  expect(#watch.order(more, "Innkeeper Shay", 7) == 6, "another table: made anew")
+  more[#more + 1] = { name = "newone", town = "Innkeeper Shay", keen = false }
+  expect(#watch.order(more, "Innkeeper Shay", 7) == 7, "one more in it: made anew")
+end
+
 -- On watch: to the door post, toward the enemy town.
 local INN = { name = "Innkeeper Shay", map = 0, x = -6, y = -942, z = 57 }
 local rally = { watching = false, roster = function() return roster end }
