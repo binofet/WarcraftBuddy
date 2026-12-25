@@ -55,6 +55,23 @@ if here then camp.run_drinks = 20 + 10 * #here.stops end
 
 -- The fixed head of every ask to be placed, for whoever watches the logs
 -- (Thrall, 2026-12-24 09:50: "a party must not stand unseen").
+-- "Shopped since the last run" outlives a restart through what is kept
+-- (dga 2026-12-25 02:21:53: restarted four minutes after a full round, the
+-- mark gone with memory, a town asked for again). Kept as the clock's time
+-- of the round; good for an hour, and until a run starts.
+local function keep_shopped(time)
+  if not (wb.keep and wb.kept) then return end
+  local k = wb.kept()
+  if type(k) ~= "table" then k = {} end
+  if k.shopped == time then return end
+  k.shopped = time
+  wb.keep(k)
+end
+if party and wb.kept then
+  local k = wb.kept()
+  if type(k) == "table" and type(k.shopped) == "number" then memory.shopped_kept = k.shopped end
+end
+
 local function place_us(what)
   memory.place_asked = memory.now   -- a wait, for the standstill alarm
   return string.format("PLACE US %s %s: ", me, what or tostring(memory.instance or (party and party.instance) or "?"))
@@ -2885,6 +2902,7 @@ local function start_run(obs)
   memory.gave_up_at, memory.unstick = nil, nil
   if resume(obs) then return end
   say(obs, string.format("run %d start %s with %d", memory.run.n, party.instance, #obs.party + 1))
+  keep_shopped(nil)   -- the next run's round is its own
   memory.aside = nil   -- what was set aside, for the run
 end
 
@@ -4737,6 +4755,15 @@ local function shopping(obs)
   -- does not send us round again.
   local nth = type(memory.run) == "table" and memory.run.n or 0
   local lacking = false
+  -- Read once after a load: a round made before a restart counts.
+  local sk = memory.shopped_kept
+  if sk ~= nil then
+    memory.shopped_kept = nil
+    if type(sk) == "number" and memory.start_shop ~= nth and obs.time >= sk and obs.time - sk < 3600 then
+      memory.start_shop = nth
+      say(obs, string.format("shopped %.0f minutes ago, before a restart: no second round for the same lack", (obs.time - sk) / 60))
+    end
+  end
   if memory.start_shop ~= nth then
     local mine = camp.start_lacks(obs)
     local function take(name, letters)
@@ -4798,12 +4825,13 @@ local function shopping(obs)
     if obs.tick - f.since >= 2400 then
       say(obs, "not placed in a town in ten minutes: on as we are, the shopping given up")
       memory.shop, memory.shop_far, memory.start_shop = false, nil, nth
+      keep_shopped(obs.time)
       memory.shop_quit = { map = obs.map, x = obs.x, y = obs.y }
     end
     return nil
   end
   memory.shop_far = nil
-  if lacking or small then memory.start_shop = nth end
+  if lacking or small then memory.start_shop = nth keep_shopped(obs.time) end
   -- Then on to who sells water and ammunition, if that is not far from the smith.
   local stops = {}
   local function add(p) if p then stops[#stops + 1] = { x = p.x, y = p.y, z = p.z } end end
