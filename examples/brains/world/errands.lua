@@ -340,7 +340,12 @@ local function has_pet_food(obs, npc)
   end
   return false
 end
+-- Once a tick: choose() asks serves() for every trader, and serves() asks
+-- this, which walks every trader's food tiers (Muradin, #601 review:
+-- traders squared). Forgotten when a trader or its stock changes.
+local seller_obs, seller_was, seller_far
 local function pet_seller(obs)
+  if seller_obs == obs then return seller_was, seller_far end
   local best, least
   for entry, npc in pairs(state().npcs or {}) do
     if npc.map == obs.map and npc.sells and has_pet_food(obs, npc) and not (state().bad and state().bad[entry]) then
@@ -348,8 +353,10 @@ local function pet_seller(obs)
       if not least or d < least then best, least = npc, d end
     end
   end
+  seller_obs, seller_was, seller_far = obs, best, least
   return best, least
 end
+local function seller_changed() seller_obs = nil end
 M.pet_seller = pet_seller   -- for dev/brain-checks/pet_food_bought.lua
 M.pet_diet, M.pet_stock = pet_diet, pet_stock   -- for dev/brain-checks/pet_food_bought.lua
 
@@ -492,6 +499,7 @@ end
 
 -- Of what a vendor has, the best this character can use of each kind.
 local function take_stock(obs, npc, list)
+  seller_changed()
   local sub, s, unknown, arms, cheap, tiers = ammunition(obs), {}, false, {}, {}, {}
   for _, item in ipairs(list.items) do
     local f = wb.item(item.entry)
@@ -537,6 +545,7 @@ local function look_up(obs, m)
     for _, r in ipairs(rows or {}) do
       -- Faction 35 is mostly event stalls that are not out there.
       if r.faction ~= 35 and not ABSENT[r.entry] and not m.npcs[r.entry] and not m.bad[r.entry] then
+        seller_changed()
         m.npcs[r.entry] = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z, teaches = teaches,
                             sells = bit(r.npc_flags, VENDOR), mends = bit(r.npc_flags, REPAIRS),
                             grocer = bit(r.npc_flags, 0x100) or bit(r.npc_flags, 0x200) }
@@ -908,7 +917,7 @@ local function needs(obs, keep)
   -- A hunter keeps at least ten of what its pet eats.
   local rested = state().pet_rest
   if obs.money >= 30 and pet_diet(obs) and pet_stock(obs) < PET_LOW
-     and (pet_seller(obs) or not (type(rested) == "number" and obs.tick < rested and obs.tick >= rested - PET_REST)) then
+     and (not (type(rested) == "number" and obs.tick < rested and obs.tick >= rested - PET_REST) or pet_seller(obs)) then
     n.food = n.food or (pet_stock(obs) == 0 and "strong" or "weak")
   end
   -- Casters are never without water (Joel's rule): bought like food, but from
