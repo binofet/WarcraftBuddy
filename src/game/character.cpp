@@ -2060,6 +2060,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.advice = [this](brain::Advice* out, uint64_t* age) { return advisor_ && advisor_->newest(out, age); };
   book_view_.advised = [this](std::string_view what) { return advisor_ && advisor_->note(what); };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
+  book_view_.casts = [this](uint64_t guid, uint64_t since_ms) {
+    std::vector<SeenCast> out;
+    for (const CastEvent& c : world_.cast_log())
+      if (c.caster == guid && c.at_ms >= since_ms && c.kind != CastEvent::failed)
+        out.push_back({c.spell, c.kind == CastEvent::launched, c.cast_time_ms, c.at_ms});
+    return out;
+  };
   book_view_.auras = [this](uint64_t guid) {
     const Entity* e = world_.find(guid);
     return e ? e->auras : std::vector<Aura>{};

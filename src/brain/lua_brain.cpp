@@ -1800,6 +1800,30 @@ class LuaBrain final : public Brain {
     }
     return 1;
   }
+  // wb.casts(guid [, seconds]) -> the casts that unit began or let go in the last seconds (default 10), oldest
+  // first: { spell, name, went = true when it went off (false: it began), cast_time, ago }. An instant cast
+  // shows only as went; one with a cast time shows as began and then, if it was not stopped, as went.
+  static int l_casts(lua_State* L) {
+    LuaBrain* brain = self(L);
+    const BookView* book = brain->context_.book;
+    if (!book || !book->casts) return 0;
+    double seconds = luaL_optnumber(L, 2, 10.0);
+    uint64_t now = Loop::clock_ms(), back = static_cast<uint64_t>(std::max(0.0, seconds) * 1000.0);
+    std::vector<SeenCast> casts = book->casts(check_guid(L, 1), now > back ? now - back : 0);
+    lua_createtable(L, static_cast<int>(casts.size()), 0);
+    int n = 0;
+    for (const SeenCast& c : casts) {
+      lua_createtable(L, 0, 5);
+      set(L, "spell", static_cast<double>(c.spell));
+      SpellInfo info;
+      if (brain->context_.spells && brain->context_.spells->find(c.spell, &info)) set(L, "name", std::string(info.name).c_str());
+      set(L, "went", c.launched);
+      set(L, "cast_time", static_cast<double>(c.cast_time_ms) / 1000.0);
+      set(L, "ago", static_cast<double>(now - c.at_ms) / 1000.0);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  }
   static int l_combo_points(lua_State* L) {   // wb.combo_points(guid) -> points held on that unit.
     const BookView* book = self(L)->context_.book;
     lua_pushnumber(L, book && book->combo ? book->combo(check_guid(L, 1)) : 0);
@@ -2998,7 +3022,7 @@ class LuaBrain final : public Brain {
         {"auction_notices", l_auction_notices}, {"home", l_home}, {"transports", l_transports}, {"board", l_board},
         {"alight", l_alight}, {"riding", l_riding}, {"played", l_played}, {"skills", l_skills}, {"trade", l_trade}, {"items", l_items}, {"trade_last", l_trade_last}, {"trade_ask", l_trade_ask}, {"trade_agree", l_trade_agree}, {"trade_put", l_trade_put}, {"trade_accept", l_trade_accept}, {"trade_cancel", l_trade_cancel}, {"recipes", l_recipes}, {"recipe", l_recipe}, {"resurrect_offer", l_resurrect_offer}, {"summon_offer", l_summon_offer}, {"accept_resurrect", l_accept_resurrect}, {"decline_resurrect", l_decline_resurrect}, {"accept_summon", l_accept_summon}, {"decline_summon", l_decline_summon}, {"kept_list", l_kept_list}, {"lock", l_lock}, {"friendly", l_friendly}, {"keep_shared", l_keep_shared}, {"kept_shared", l_kept_shared}, {"talents", l_talents}, {"talent_points", l_talent_points},
         {"spellbook", l_spellbook}, {"spell_count", l_spell_count}, {"cooldown", l_cooldown},
-        {"auras", l_auras}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
+        {"auras", l_auras}, {"casts", l_casts}, {"quest_drop", l_quest_drop}, {"pet", l_pet}, {"companion", l_companion}, {"pet_attack", l_pet_attack},
         {"pet_follow", l_pet_follow}, {"is_ours", l_is_ours}, {"sit", l_sit}, {"stand", l_stand}, {"trade_gold", l_trade_gold}, {"walkable", l_walkable}, {"player_name", l_player_name}, {"pet_cast", l_pet_cast}, {"puppet", l_puppet}, {"puppet_move", l_puppet_move}, {"puppet_stop", l_puppet_stop}, {"pet_autocast", l_pet_autocast}, {"pet_spells", l_pet_spells}, {"pet_stay", l_pet_stay}, {"pet_mode", l_pet_mode}, {"xp", l_xp}, {"avoid", l_avoid}, {"path", l_path}, {"path_from", l_path_from}, {"destroy", l_destroy}, {"emote", l_emote}, {"heard", l_heard}, {"split", l_split}, {"uses", l_uses}, {"button", l_button}, {"set_button", l_set_button}, {"mounted", l_mounted}, {"outdoors", l_outdoors}, {"swimming", l_swimming}, {"breath", l_breath}, {"water", l_water}, {"swim_to", l_swim_to}, {"fatigue", l_fatigue}, {"sight", l_sight}, {"channeling", l_channeling}, {"group", l_group}, {"cancel_aura", l_cancel_aura}, {"dismount", l_dismount}, {"set_pvp", l_set_pvp}, {"roll", l_roll}, {"combo_points", l_combo_points}, {"advice", l_advice}, {"advised", l_advised}, {"set_ammo", l_set_ammo},
         {"learn_talent", l_learn_talent}, {"ground_levels", l_ground_levels}, {"watch", l_watch}, {"unwatch", l_unwatch}, {"dialog", l_dialog}, {"item", l_item}, {"quest", l_quest}, {"quest_poi", l_quest_poi}, {"creature", l_creature}, {"spawns", l_spawns}, {"services", l_services}, {"vendor_stock", l_vendor_stock}, {"sellers", l_sellers}, {"item_sources", l_item_sources}, {"object_spawns", l_object_spawns}, {"quest_givers", l_quest_givers}, {"quests_of", l_quests_of}, {"object", l_object}};
     lua_newtable(L_);
