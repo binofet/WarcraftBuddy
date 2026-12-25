@@ -126,6 +126,7 @@ local function warn(obs)
   if not name then return end
   memory.reagents_told = obs.tick
   wb.log(string.format("REAGENTS restock: %s %d", name, n))
+  if n == 0 and M.out then M.out(name) end      -- none at all: whoever leads says it aloud
 end
 
 local function drink(obs, entry, wait)

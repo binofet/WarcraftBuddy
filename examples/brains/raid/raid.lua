@@ -3230,10 +3230,38 @@ end
 -- buff. No end to it: seven tries were made without Kings, because it waited a
 -- minute and then went (24 Dec). What is missing is said once a minute; whoever
 -- leads from outside restocks, or says "unbuffed".
+-- One with none of what its group buff uses up: said once in half an hour for each, loud. With
+-- such a one among us the wait ends after two minutes, and says so: a half stood seven minutes
+-- for a Fortitude that could not come (25 Dec 03:20).
+local function reagents_out(name, item)
+  memory.out_of = memory.out_of or {}
+  local key, now = name .. ":" .. item, memory.now_tick or 0
+  local o = memory.out_of[key]
+  if not o or now < o.told or now - o.told > 7200 then
+    o = { told = now } memory.out_of[key] = o
+    wb.log(string.format("REAGENTS OUT %s %s", name, item))
+  end
+  o.last = now
+end
+buffs.out = function(item)
+  if me == data.leader then reagents_out(me, item) else wb.tell(data.leader, "rr " .. item) end
+end
 local function unbuffed(obs, what)
   if memory.unbuffed then return false end
   local lack = buffs.lacking(obs)
-  if lack <= 0.1 then memory.unbuffed_told = nil return false end
+  if lack <= 0.1 then memory.unbuffed_told, memory.unbuffed_since = nil, nil return false end
+  memory.unbuffed_since = memory.unbuffed_since and obs.tick >= memory.unbuffed_since and memory.unbuffed_since or obs.tick
+  if obs.tick - memory.unbuffed_since > 480 then
+    for key, o in pairs(memory.out_of or {}) do
+      if o.last and obs.tick >= o.last and obs.tick - o.last < 1200 then
+        if memory.unbuffed_gone ~= memory.unbuffed_since then
+          memory.unbuffed_gone = memory.unbuffed_since
+          say(obs, string.format("going on without: %s; two minutes, and %s has none", buffs.missing(obs), (string.gsub(key, ":", " of "))))
+        end
+        return false
+      end
+    end
+  end
   local at = memory.unbuffed_told
   if not at or obs.tick < at or obs.tick - at >= 240 then
     memory.unbuffed_told = obs.tick
@@ -4858,6 +4886,8 @@ function on_message(peer, text)
   elseif w[1] == "rt" and peer == data.leader then
     if wb.gossip_select then memory.speaking = { npc = tonumber(w[2]), at = memory.now_tick or 0, tries = 0 }
     else wb.tell(data.leader, "rn") end
+  elseif w[1] == "rr" and leading then
+    reagents_out(peer, table.concat(w, " ", 2))
   elseif (w[1] == "rn" or w[1] == "rd") and leading and memory.call then
     if w[1] == "rn" then memory.call.refused = peer else memory.call.chosen = memory.now_tick or 0 end
   elseif w[1] == "rs" and peer == data.leader then
