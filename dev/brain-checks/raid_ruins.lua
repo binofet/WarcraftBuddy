@@ -330,6 +330,36 @@ do
   expect(at(3126, 18, "damage", { class = 4 }) == nil, "but nearer just after one", went and went.x)
   wb.casts, auras.boss = nil, keep
 end
+-- His winds stun the one he looks at: freed at once by one who can, and not again within two minutes.
+do
+  memory = {}
+  local racial = "Every Man for Himself"
+  spells[racial] = 59752
+  local freed, lines
+  local function at(tick, on, target)
+    local w = how("tank", true) w.me = "maldan"
+    lines, freed = {}, false
+    w.say = function(t) lines[#lines + 1] = t end
+    auras.me = on and { { spell = 25189, name = "Enveloping Winds", remaining = 9 } } or {}
+    pressed = nil
+    local press = inc["dungeon/camp"].press
+    inc["dungeon/camp"].press = function(_, n) if n == racial then freed = true end return true end
+    ruins.run(look(tick, 3, { class = 1 }), {}, him(0, { target = target or "me", distance = 3 }), stop, w)
+    inc["dungeon/camp"].press = press
+    return freed
+  end
+  expect(not at(5000, false), "no winds, nothing pressed")
+  expect(at(5001, true) and string.find(table.concat(lines, "|"), "WINDS on me, and he looks at me", 1, true), "stunned with him looking at us: freed", table.concat(lines, "|"))
+  expect(not at(5002, true), "once")
+  at(5010, false)
+  expect(string.find(table.concat(lines, "|"), "WINDS off me after", 1, true), "and how long it held is told", table.concat(lines, "|"))
+  expect(not at(5100, true), "not again within two minutes")
+  at(5110, false)
+  expect(at(5500, true), "after them again")
+  memory = {}
+  expect(not at(6000, true, "other"), "kept while he looks at another")
+  spells[racial], auras.me = nil, nil
+end
 -- A mage's Arcane Missiles are a channel: neither a step nor another press for five seconds.
 do
   memory = {}

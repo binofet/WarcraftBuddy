@@ -459,6 +459,25 @@ function M.crystals(obs, boss, stop, how)
   -- health: weak, he strikes a tank for 1,251 to 1,762 every 1.7 seconds, our tanks have some
   -- 6,100, and each lasted ten to twenty seconds (25 Dec 12:48). One at a time, each tried
   -- again after thirty seconds.
+  -- His Enveloping Winds stun the one he looks at for ten seconds, every twenty, and he stands there
+  -- with it: with tanks holding him the whole of a leg he went 105 yards in thirty-six seconds (25
+  -- Dec 16:09:39), where he follows one who runs at five to seven a second. Nothing takes them off
+  -- but what frees oneself of a stun; each stun is told, with whether that was at hand.
+  local wound = camp.aura(obs.guid, "Enveloping Winds")
+  if wound and not memory.wound then
+    memory.wound = obs.tick
+    how.say(string.format("WINDS on me%s", boss.target == obs.guid and ", and he looks at me" or ""))
+  elseif not wound and memory.wound then
+    how.say(string.format("WINDS off me after %.1f s", (obs.tick - memory.wound) / 4))
+    memory.wound = nil
+  end
+  if wound and boss.target == obs.guid and camp.known("Every Man for Himself") then
+    local at = memory.freed
+    if (not at or obs.tick < at or obs.tick - at > 480) and camp.press(obs, "Every Man for Himself") then
+      memory.freed = obs.tick
+      how.say("WINDS: Every Man for Himself")
+    end
+  end
   if boss.target == obs.guid and boss.distance and boss.distance < 40 then
     memory.lived = type(memory.lived) == "table" and memory.lived or {}
     -- Ten seconds between one and the next: Vendan and Gardan each spent all three within a
