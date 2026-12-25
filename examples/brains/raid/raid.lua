@@ -3248,7 +3248,25 @@ local function take_him(obs, s)
   return true
 end
 
+-- He who woke one who is led a long way raises his wall: at arm's length at once, else when he is
+-- close behind and our place near (each blow is six thousand, 15,528 when it is critical).
+local function wall_up(obs, u, s)
+  if not s.stand or not ((u.distance or 99) < 12 or (u.distance or 99) < 22 and near(obs, s.stand, 60)) then return end
+  for _, name in ipairs({ "Shield Wall", "Divine Protection", "Barkskin" }) do
+    if camp.known(name) and (memory.wall_at or -4000) + 400 < obs.tick and camp.press(obs, name) then
+      memory.wall_at = obs.tick
+      say(obs, string.format("%s: he is %.0f yards behind me", name, u.distance or 0))
+      return
+    end
+  end
+end
 local function lead_fight(obs, foes)
+  -- Awake he is a foe, and this is where we come, not to the rule of the pull: the wall stood only
+  -- there, and three leaders died within four seconds of waking him without it (25 Dec 15:11, 15:30, 15:33).
+  for _, u in ipairs(foes) do
+    local s = is_boss(u.entry)
+    if s and s.escort and role == "tank" and u.target == obs.guid and (u.health or 0) >= (u.max_health or 1) * 0.995 then wall_up(obs, u, s) end
+  end
   trace(obs, foes)
   -- Where each of a kind that must be fought alone (data.alone) stood when the fight began, and
   -- where it is when it comes into the fight: twice a second Guardian came into a fight and
@@ -4053,15 +4071,7 @@ local function lead_inside(obs, foes)
       -- a second before the crystal was used (25 Dec 13:53:58).
       -- And at any distance from our place once he is at arm's length: woken from nine yards, he
       -- killed one in two blows, 6,083 and 6,158, ninety-seven yards out, the wall unused (25 Dec 15:11:02).
-      if (u.distance or 99) < 12 or (u.distance or 99) < 22 and near(obs, s.stand, 60) then
-        for _, name in ipairs({ "Shield Wall", "Divine Protection", "Barkskin" }) do
-          if camp.known(name) and (memory.wall_at or -4000) + 400 < obs.tick and camp.press(obs, name) then
-            memory.wall_at = obs.tick
-            say(obs, string.format("%s: he is %.0f yards behind me", name, u.distance or 0))
-            break
-          end
-        end
-      end
+      wall_up(obs, u, s)
       if not near(obs, s.stand, 4) then return go(obs, s.stand) end
     end
     if u.distance < 6 then return tank.raid(obs, u) or combat.fight(obs, u) end
@@ -4234,15 +4244,42 @@ local function lead_inside(obs, foes)
   if stop.ruins == "crystals" and not march and not obs.in_combat and rawget(wb, "foes") and near(obs, stop.stand, 200) then
     local his = not pack
     for _, u in ipairs(pack or {}) do his = his or is_boss(u.entry) end
-    local g = his and ruins.on_route(obs, wb.foes(200), function(u) return data.alone[u.entry or 0] and not skip(u) end)
+    memory.route_known = type(memory.route_known) == "table" and memory.route_known or {}
+    local g, lost
+    if his then g, lost = ruins.hunted(obs, wb.foes(200), function(u) return data.alone[u.entry or 0] and not skip(u) end, memory.route_known) end
     if g then
       if memory.route_foe ~= g.guid or obs.tick % 120 == 0 then
         memory.route_foe = g.guid
+        wb.log(string.format("ROUTE it is at %.0f %.0f", g.x, g.y))
         say(obs, string.format("ROUTE %s alive on the runner's way, %.0f yards off: that one before %s", g.name or "one", math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2), stop.name or "him"))
       end
       if memory.phase ~= "walk" then set_phase(obs, "walk") end
       return go(obs, { x = g.x, y = g.y, z = g.z })
     end
+    -- Known and out of sight: to where it was last, and there a minute's wait for it to come round.
+    -- Then it is given up and said: after a restart of the realm it lives on under another guid.
+    if lost then
+      if memory.route_lost ~= lost.guid then
+        memory.route_lost, memory.route_wait = lost.guid, nil
+        say(obs, string.format("ROUTE one seen alive at %.0f %.0f is out of sight: looked for before %s", lost.x, lost.y, stop.name))
+      end
+      if not near(obs, lost, 40) then
+        memory.route_far = memory.route_far and obs.tick >= memory.route_far and memory.route_far or obs.tick
+        if obs.tick - memory.route_far < 480 then
+          if memory.phase ~= "walk" then set_phase(obs, "walk") end
+          return go(obs, { x = lost.x, y = lost.y, z = lost.z })
+        end
+      end
+      memory.route_wait = memory.route_wait and obs.tick >= memory.route_wait and memory.route_wait or obs.tick
+      if near(obs, lost, 40) and obs.tick - memory.route_wait < 240 then
+        if obs.moving then stand(obs) end
+        return camp.consume(obs, true) or combat.upkeep(obs)
+      end
+      memory.route_known[lost.guid], memory.route_lost, memory.route_wait, memory.route_far = nil, nil, nil, nil
+      say(obs, string.format("ROUTE the one seen at %.0f %.0f was not found again: given up", lost.x, lost.y))
+      return
+    end
+    memory.route_far = nil
     if his and memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
     -- And once a try from further in: one sees two hundred yards, the farthest crystals are two
     -- hundred and forty from where he is fetched to, and a Guardian from there came into the

@@ -241,6 +241,29 @@ OF = {
 -- crystals' places no more than a hundred and fifty apart. The nearest of them. A Guardian killed
 -- one runner on the way to the second crystal and met the next (25 Dec 13:25:16, 13:31:06), so
 -- all such are killed before he is woken.
+-- One that walks about: seen on a way once it is wanted until it is dead, wherever it is now.
+-- `known` keeps them by guid with where each was last. One seen 166 yards off was out of sight when
+-- we came, the way was called clear with nothing killed, and it walked in on us at him at 40% with
+-- eighteen alive: all dead in forty seconds (25 Dec 15:23:58, 15:32:12). Returns the nearest of
+-- them in sight, or nil and one that is known and not in sight.
+function M.hunted(obs, foes, wanted, known)
+  local best, lost
+  for guid, k in pairs(known) do if obs.tick < k.tick then known[guid] = nil else k.seen = false end end
+  for _, u in ipairs(foes or {}) do
+    if u.x and wanted(u) then
+      if u.dead or (u.health or 1) <= 0 then known[u.guid] = nil
+      elseif known[u.guid] or M.on_route(obs, { u }, wanted) then
+        known[u.guid] = { x = u.x, y = u.y, z = u.z, tick = obs.tick, seen = true, name = u.name }
+        if not best or flat(u, obs) < flat(best, obs) then best = u end
+      end
+    elseif known[u.guid] and u.x then   -- in sight, but let be for now: not lost
+      if u.dead or (u.health or 1) <= 0 then known[u.guid] = nil else known[u.guid].seen = true end
+    end
+  end
+  if best then return best end
+  for guid, k in pairs(known) do if not k.seen and (not lost or flat(k, obs) < flat(lost, obs)) then lost = k lost.guid = guid end end
+  return nil, lost
+end
 function M.on_route(obs, foes, wanted)
   local best
   for _, u in ipairs(foes or {}) do
@@ -380,6 +403,16 @@ function M.crystals(obs, boss, stop, how)
     -- seconds of weakness left, waiting for eight, and was dead a second too soon (25 Dec 13:26:11).
     local hurt = gap < M.USE and obs.health and obs.max_health and obs.health < obs.max_health * 0.7
     if hurt and weak >= 8 or (gap < M.USE or early or due) and weak < 8 then early = true else early = false end
+    -- It is five seconds of casting, and his stomp stuns who casts it: used one second before a stomp
+    -- that struck the runner, it was gone and no weakness came (25 Dec 15:34:20). With one due in
+    -- those seconds it is used before that, or when it has passed.
+    local stomp = gap < 26 and M.stomp(obs, boss)
+    if stomp and stomp > 0 then
+      if stomp <= 5.5 then
+        if early and memory.stomp_wait ~= c.guid then memory.stomp_wait = c.guid how.say(string.format("a stomp in %.0f s: the crystal is used after it", stomp)) end
+        early = false
+      elseif not early and gap < M.USE and weak >= 8 and weak < 14 and stomp - (weak - 8) <= 5.5 then early = true end
+    end
     if early and not (memory.used_at and obs.tick >= memory.used_at and obs.tick - memory.used_at < 6) then
       memory.used_at = obs.tick
       how.say(string.format("uses the crystal, he is %.0f yards from it%s", gap, gap >= M.USE and " and coming" or hurt and ", and I am hurt" or ""))

@@ -3289,8 +3289,10 @@ for _, kind in ipairs({ "up", "blind", "level" }) do
 end
 
 -- One who is led a long way: once he is awake his tank runs to our place, and calls nobody down.
-for _, awake in ipairs({ false, true, "close" }) do
-  local close = awake == "close"   -- nine yards from us when he wakes, our place a hundred off
+for _, awake in ipairs({ false, true, "close", "foe" }) do
+  -- Nine yards from us when he wakes, our place a hundred off; the last time as he is in play, a foe
+  -- who looks at us, with us in a fight.
+  local close = awake == "close" or awake == "foe"
   start("Maldan", 1, { "Defensive Stance", "Taunt", "Shield Wall" })
   local h = include("data")
   local st = h.instances.mc.stops[1]
@@ -3308,11 +3310,12 @@ for _, awake in ipairs({ false, true, "close" }) do
     local he = foe(1, nil, 333000, st.boss)
     he.x, he.y, he.z, he.distance = 1018, -900, -168, 21
     if close then he.x, he.z, he.distance = 1009, -180, 9 end
-    if awake then he.target = "f1" end
+    if awake then he.target = awake == "foe" and "0000000000000001" or "f1" end
+    if awake == "foe" then he.in_combat, he.on_group = true, true end
     memory.pulling = he.guid
     memory.anchor, memory.behind = memory.anchor or { x = 1000, y = -900, z = -180 }, memory.behind or { x = 990, y = -900, z = -180 }
     did = {}
-    decide(look(tick, 1, { x = 1000, y = -900, units = { he } }))
+    decide(look(tick, 1, { x = 1000, y = -900, units = { he }, in_combat = awake == "foe" }))
     local m = done("move")
     if m and m[1] < 990 and tick <= 30 then ran = m[1] end
     if done("cast", "Taunt") then taunts = taunts + 1 end
@@ -3322,7 +3325,8 @@ for _, awake in ipairs({ false, true, "close" }) do
   end
   if awake then expect(walls == 1, "near our place, with him behind us, the wall is up once", walls) walls = 0 st.stand = { x = 900, y = -900, z = -180 } end
   st.escort, st.stand = was[1], was[2]
-  if awake then expect(ran == 900 and taunts == 0, "awake, he is run from to our place", tostring(ran) .. " " .. taunts)
+  if awake == "foe" then   -- where he is led to is the crystals' part, not asked here
+  elseif awake then expect(ran == 900 and taunts == 0, "awake, he is run from to our place", tostring(ran) .. " " .. taunts)
   else expect(not ran and taunts > 0, "asleep, he is woken first", tostring(ran) .. " " .. taunts) end
 end
 

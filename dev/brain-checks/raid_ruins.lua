@@ -122,6 +122,16 @@ do
   memory = {}
   expect(not at(450, 35, 12), "well, with him beside it, the runner waits for eight seconds")
   expect(at(451, 35, 12, 600) == "a", "hurt, it does not wait")
+  -- His stomp stuns who casts: none is begun with one due in its five seconds.
+  local function stomped(ago) memory = {} memory.stomp = { guid = "boss", seen = 459, at = 460 - ago * 4 } end
+  stomped(27)
+  expect(not at(460, 35, 6), "a stomp in three seconds: the crystal waits for it")
+  stomped(1)
+  expect(at(460, 35, 6) == "a", "the stomp past, it is used")
+  stomped(21)
+  expect(at(460, 35, 12) == "a", "due while the weakness ends: it is used before")
+  stomped(10)
+  expect(not at(460, 35, 12), "far from a stomp it waits as ever")
   memory, pressed, spells["Aspect of the Cheetah"] = {}, nil, 5118
   ruins.run(look(460, 0, { objects = { crystal("a", 60, 60) } }), {}, him(-30, { target = "other" }), stop, how("damage"))
   expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
@@ -182,6 +192,17 @@ do
   expect(find(g("far", -8900, 1500)) == nil, "one far off every way is not")
   expect(find(g("dead", -9330, 1900, { dead = true }), g("other", -9330, 1900, { entry = 1 })) == nil, "nor one dead, nor one of another kind")
   expect(find(g("two", -9250, 1830), g("one", -9350, 1910)) == "one", "the nearest first")
+  -- Once on the way, wanted until dead: out of sight it is looked for, off the way it is still wanted.
+  local known = {}
+  local function hunt(tick, ...) me.tick = tick local u, l = ruins.hunted(me, { ... }, function(v) return v.entry == 15355 end, known) return u and u.guid, l and l.guid end
+  expect(hunt(1, g("walks", -9330, 1900)) == "walks", "one on the way is hunted")
+  local here, gone = hunt(2)
+  expect(not here and gone == "walks", "out of sight it is not forgotten", gone)
+  expect(hunt(3, g("walks", -8900, 1500), g("other", -8900, 1500)) == "walks", "off the way it is hunted still, and no other")
+  local _, off = ruins.hunted(me, { g("walks", -8900, 1500) }, function() return false end, known)
+  expect(not off, "in sight and let be for a while, it is not lost", off and off.guid)
+  here, gone = hunt(4, g("walks", -8900, 1500, { dead = true }))
+  expect(not here and not gone, "dead, it is done with", gone)
 end
 -- In long strides: once gone, on until he is near, so that a whole heal fits before the next walk.
 do
