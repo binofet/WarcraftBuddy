@@ -43,7 +43,7 @@ end
 -- next to none with four, and when it is full everyone within 45 yards takes 3,000 to 3,900
 -- (Arcane Eruption): every twenty seconds, and half B died of it twice. So whoever does not hold
 -- him is 49 yards off when it comes, and back when it has gone.
-local ERUPTS, FULL, LATE, STONE, FIEND = 49, 0.62, 0.78, 0.86, 15527
+local ERUPTS, FULL, LATE, STONE, FIEND = 49, 0.62, 0.78, 0.72, 15527      -- STONE was 0.86: with his Fiends out his mana went from 60% to 97% in six seconds and four died in the burst, none having left (25 Dec 06:57)
 function M.mana(obs, boss, how, foes)
   if (boss.max_power or 0) <= 0 then return false end
   local full = boss.power / boss.max_power
@@ -63,6 +63,8 @@ function M.mana(obs, boss, how, foes)
   if not m or m.boss ~= boss.guid then m = { boss = boss.guid, n = 0 } memory.bursts = m end
   if m.high and full < 0.3 then m.n, m.high = m.n + 1, nil elseif full > 0.8 then m.high = true end
   local stays = how.role == "healer" and ((how.healer or 0) + m.n) % 2 == 0
+  -- Leaving by how fast it fills was tried twice (25 Dec 07:17, 07:30) and taken out: 31% and
+  -- 22% where the thresholds alone had given 12%; the walking cost more than the bursts.
   if how.holds or how.role == "tank" or stays or full < from then memory.erupt = nil return false end
   if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
   if d < ERUPTS - 2 then how.go(beyond(boss, obs, ERUPTS - d)) return true end

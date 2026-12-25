@@ -1019,6 +1019,16 @@ local function specials(obs, foes)
   for _, u in ipairs(calmer and foes or {}) do
     for _, a in ipairs(wb.auras(u.guid) or {}) do if data.calmed[a.spell] then raging = u end end
   end
+  -- And a boss beyond the twenty-four enemies shown: with her swarm about us ("17 enemies beyond
+  -- the twenty-four shown") she raged from 20% to 2% and no hunter pressed the shot once (25 Dec 07:44).
+  if calmer and not raging and rawget(wb, "foes") then
+    for _, u in ipairs(wb.foes(40) or {}) do
+      if not raging and not u.dead and is_boss(u.entry or 0) then
+        for _, a in ipairs(wb.auras(u.guid) or {}) do if data.calmed[a.spell] then raging = u end end
+        if raging and not raging.distance then raging.distance = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2) end
+      end
+    end
+  end
   -- One hunter after another, half a second apart, while it still rages: the
   -- first shot may miss, and the next rage finds the others' shots ready.
   if not raging then memory.raging = nil
@@ -1026,7 +1036,19 @@ local function specials(obs, foes)
     memory.raging = memory.raging or obs.tick
     local turn = 0
     for i, name in ipairs(data.members) do if name == me then turn = math.floor((i - 1) / 5) end end   -- no five has two hunters
-    if obs.tick - memory.raging >= turn * 2 and raging.distance < 34 and camp.press(obs, "Tranquilizing Shot", raging.guid) then return true end
+    -- Turned to her first: both hunters' shots were refused (reason 134), she at 2.0 and 2.2
+    -- radians off the way they faced, and she raged from 20% to 3% (25 Dec 07:18).
+    -- Not from within her reach: pressed at 3.2 yards it was refused ("not ready", 25 Dec 07:56),
+    -- as it had been at 1.9. Back to twelve yards from her first.
+    if raging.distance < 9 and raging.x and rawget(ruins, "beyond") then
+      go(obs, ruins.beyond(raging, obs, 12 - raging.distance))
+      return true
+    end
+    if obs.tick - memory.raging >= turn * 2 and raging.distance < 34 then
+      if obs.moving then stand(obs) end      -- a step still under way would turn him off her again
+      if rawget(wb, "face_unit") then wb.face_unit(raging.guid) end
+      if camp.press(obs, "Tranquilizing Shot", raging.guid) then return true end
+    end
   end
   if obs.class == 7 and camp.known("Tremor Totem") and not (memory.tremor and obs.tick >= memory.tremor and obs.tick - memory.tremor < 240) then
     for _, u in ipairs(foes) do
@@ -1406,6 +1428,18 @@ local function still_on(obs, foes)
   local on = {}
   for _, u in ipairs(foes) do on[u.guid] = true end
   local fighting = #foes > 0
+  -- A boss in the fight whom the twenty-four enemies shown leave out: her swarm crowded Ayamiss
+  -- out, the leader's log was silent on her for 98 seconds from 68% to 8% and no hunter saw her
+  -- rage (25 Dec 07:42). wb.foes has no such limit: she is a foe of ours while she fights.
+  if fighting and rawget(wb, "foes") then
+    for _, u in ipairs(wb.foes(100) or {}) do
+      if not on[u.guid] and not u.dead and u.x and u.in_combat and is_boss(u.entry or 0) then
+        u.distance = u.distance or math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        on[u.guid] = true
+        foes[#foes + 1] = u
+      end
+    end
+  end
   for _, u in ipairs(obs.units) do
     if fighting and data.idle[u.entry] and not on[u.guid] and not u.dead and u.hostile and u.distance < 50 then foes[#foes + 1] = u end
     if is_boss(u.entry) then
@@ -1483,6 +1517,13 @@ local function clear_off(obs, foes)
     local s, dying = is_boss(u.entry), data.dying[u.entry]
     if s or dying and not u.dead then
       local far = data.burst[u.casting_spell or 0]
+      -- One whose power strikes only those beyond his reach (data.close), known to each of us by
+      -- his cast: remembered, and stood on (below).
+      if dying and wb.casts and not (memory.close_on and memory.close_on[u.guid]) then
+        for _, c in ipairs(wb.casts(u.guid, 10) or {}) do
+          if data.close[c.spell or 0] then memory.close_on = memory.close_on or {} memory.close_on[u.guid] = true end
+        end
+      end
       -- What this one carries, by his casts, once each: to read which pair he has.
       if dying and me == data.leader then
         memory.casts = memory.casts or {}
@@ -1546,6 +1587,22 @@ local function clear_off(obs, foes)
         for _, m in ipairs(allies.list(obs, 25)) do if not m.dead and m.x then n, x, y = n + 1, x + m.x, y + m.y end end
         if n == 0 then if memory.clearing_off then memory.clearing_off = nil stand(obs) end return true end   -- far enough: wait for it here
         from, yards = { x = x / n, y = y / n }, 32
+      end
+    end
+  end
+  -- On him, healers too, while his power strikes only those who stand off: "in to our place" left
+  -- the healers 28 and 29 yards from one held elsewhere, each storm landed on them for a whole
+  -- fight and all four died (25 Dec 06:43). The guides say it of his Shadow Storm; one fight is
+  -- to show it. Not his tanks, who are there; and not when it is time to leave him (above).
+  if not from and role ~= "tank" and memory.close_on then
+    for _, u in ipairs(foes) do
+      if memory.close_on[u.guid] and not u.dead and u.x then
+        local d = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2)
+        if d > 6 and d < 60 then
+          if memory.close_said ~= u.guid then memory.close_said = u.guid wb.log(string.format("IN ON %s: his power strikes those who stand off, I am %.0f yards from him", u.name or "him", d)) end
+          go(obs, { x = u.x, y = u.y, z = u.z or obs.z })
+          return true
+        end
       end
     end
   end
@@ -3669,7 +3726,11 @@ local function lead_inside(obs, foes)
   -- Everyone in first: they come through the door a few at a time.
   local inside = 1
   for _, h in ipairs(present(obs, obs.map)) do
-    if not h.dead and not h.ghost and (memory.begun or (h.x - arrival(obs).x) ^ 2 + (h.y - arrival(obs).y) ^ 2 < 80 ^ 2 and math.abs((h.z or arrival(obs).z) - arrival(obs).z) < 25) then inside = inside + 1 end
+    -- The living who are deep inside count too, once a run has been here: ten alive 560 yards in
+    -- were not counted and the leader waited at the door for eighteen (25 Dec 07:56). Deep: more
+    -- than two hundred yards from where we arrive, so no newcomer on the way in.
+    local deep = h.x and (h.x - arrival(obs).x) ^ 2 + (h.y - arrival(obs).y) ^ 2 > 200 ^ 2
+    if not h.dead and not h.ghost and (memory.begun or deep or (h.x - arrival(obs).x) ^ 2 + (h.y - arrival(obs).y) ^ 2 < 80 ^ 2 and math.abs((h.z or arrival(obs).z) - arrival(obs).z) < 25) then inside = inside + 1 end
   end
   if not memory.begun then
     -- All of us, or enough of us and nobody new for fifteen seconds.
@@ -3854,6 +3915,21 @@ local function lead_inside(obs, foes)
     boss = nil
   end
   local why, who = unready(obs, boss ~= nil, stop.before)
+  -- A wait is not taken within a boss's reach: twice Moam came at a half that waited on water 43
+  -- and 49 yards from him, all on one spot and nobody at a place, and both fights began so (25 Dec
+  -- 07:30, 07:42). Within seventy-five yards of where the stop's boss stands, the wait is taken
+  -- back along our way until it is eighty.
+  if why and stop and stop.x and stop.still and not obs.in_combat and not (memory.run.down or {})[stop.boss] then
+    local d = math.sqrt((obs.x - stop.x) ^ 2 + (obs.y - stop.y) ^ 2)
+    if d < 75 then
+      local p = field.back(obs, 85 - d)
+      if p then
+        if memory.wait_back ~= stop.boss then memory.wait_back = stop.boss say(obs, string.format("waiting on %s %.0f yards from %s: back to eighty first", why, d, stop.name or "him")) end
+        if memory.phase ~= "walk" then set_phase(obs, "walk") end
+        return go(obs, p)
+      end
+    else memory.wait_back = nil end
+  end
   -- Going back for one who lies there, only our own hurt holds us: the dead one himself, those far
   -- off and a healer's mana each stopped the walk and sent the leader to the place off open ground,
   -- walk and ready by turns every two seconds, a quarter of an hour 43 yards from the body (25 Dec 03:29).
@@ -4376,7 +4452,15 @@ local function lead(obs, foes)
     memory.run.over = true                   -- and is a run of its own
   end
   if memory.phase == "lost" then
+    -- Called lost with some of ours alive, none of them a healer, and no fight: the dead release
+    -- after twenty seconds, not ten minutes. Eleven stood alive by Moam at 1% and nine lay there
+    -- ten minutes, the watcher outside waiting for a wipe's signs (25 Dec 07:45).
+    local alive = 0
+    for _, h in ipairs(present(obs, here.map)) do if not h.dead and not h.ghost then alive = alive + 1 end end
     if not lost(obs) then set_phase(obs, "ready")
+    elseif alive > 0 and #foes == 0 and obs.tick - memory.since > 80 then
+      say(obs, string.format("RELEASE: lost with %d alive and no healer among them: the dead release and walk in", alive))
+      set_phase(obs, "wipe")
     elseif obs.tick - memory.since > 2400 then set_phase(obs, "wipe") end
   end
   form(obs)
