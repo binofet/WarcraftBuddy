@@ -584,12 +584,22 @@ local function no_way_on_foot(obs, place, why)
         local way, why = wb.path(place.x, place.y, place.z or obs.z)
         if way == nil and why == "planning" and obs.tick - fa.since < 120 then return false end
         fa.way = type(way) == "table" and not way.partial and "whole" or "none"
-        if fa.way == "whole" then
-          say(obs, string.format("%s is %.0f yards off and a whole way leads there: walked", tostring(here.name or party.instance), straight))
+        -- What stands on that way: ground eight levels or more above us is
+        -- not walked over; a placement is asked for, ten minutes, then the
+        -- walk all the same (nobody stands for ever), said.
+        local top = fa.way == "whole" and field.way_top(obs, way) or nil
+        if top and top >= obs.level + 8 then
+          fa.way, fa.top = "deadly", top
+        elseif fa.way == "whole" then
+          say(obs, string.format("%s is %.0f yards off and a whole way leads there%s: walked", tostring(here.name or party.instance), straight,
+                                 top and string.format(", over ground up to level %d", top) or ""))
         end
       end
       if fa.way == "whole" then
         -- walked
+      elseif fa.way == "deadly" and obs.tick - fa.since < 2400 then
+        c.no = string.format("%.0f yards off by a whole way over ground of level %s, far above our %d: a placement, not a walk; in ten minutes we walk it",
+                             straight, tostring(fa.top), obs.level)
       elseif obs.tick - fa.since < 240 then
         c.no = string.format("%.0f yards off, over %.0f, and no whole way: a placement, not a walk; in one minute we walk it", straight, far_limit)
       elseif not fa.said then
@@ -5709,9 +5719,17 @@ function shopping(obs)
           f.way = "none"
           say(obs, string.format("the nearest smith is %.0f yards off: too far to walk for a shop round, whole way or not", field.gap(obs, place)))
         end
+        -- And not over ground eight levels or more above us, at any length.
+        f.top = f.way == "whole" and field.way_top(obs, way) or nil
+        if f.top and f.top >= obs.level + 8 then
+          f.way = "none"
+          say(obs, string.format("the nearest smith is %.0f yards off by a whole way over ground of level %d, far above our %d: not walked",
+                                 field.gap(obs, place), f.top, obs.level))
+        end
       end
       if f.way == "whole" then
-        say(obs, string.format("the nearest smith is %.0f yards off and a whole way leads there: walked", field.gap(obs, place)))
+        say(obs, string.format("the nearest smith is %.0f yards off and a whole way leads there%s: walked", field.gap(obs, place),
+                               f.top and string.format(", over ground up to level %d", f.top) or ""))
       end
     end
     if f.way ~= "whole" then

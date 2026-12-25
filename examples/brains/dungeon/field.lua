@@ -431,4 +431,27 @@ function M.back(obs, yards)
   end
 end
 
+-- The highest level of what stands on the ground along a planned way (the
+-- planner's points, one asked about every sixty yards and the last, forty
+-- at most), by the spawn map, for our side's enemies; nil where the client
+-- has no such call or the way no points. A whole way on the walking map
+-- says nothing of what lives along it (the Alliance 33s, 2026-12-25: a
+-- whole way of 2,019 yards to a smith through the Western Plaguelands'
+-- level 50s, five dead; and round the Bulwark's level 61 the same hour).
+function M.way_top(obs, way)
+  if not rawget(wb, "ground_levels") or type(way) ~= "table" or type(way.points) ~= "table" then return nil end
+  local side = ({ [1] = true, [3] = true, [4] = true, [7] = true, [11] = true })[obs.race] and "alliance" or "horde"
+  local top, last, asked = nil, nil, 0
+  for i, pt in ipairs(way.points) do
+    if type(pt) == "table" and type(pt[1]) == "number" and type(pt[2]) == "number" then
+      if (not last or (pt[1] - last[1]) ^ 2 + (pt[2] - last[2]) ^ 2 >= 3600 or i == #way.points) and asked < 40 then
+        last, asked = pt, asked + 1
+        local ok, _, high = pcall(wb.ground_levels, obs.map, pt[1], pt[2], side)
+        if ok and type(high) == "number" and (not top or high > top) then top = high end
+      end
+    end
+  end
+  return top
+end
+
 return M
