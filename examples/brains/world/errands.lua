@@ -1178,6 +1178,23 @@ M.trip_gate = nil                -- resident.lua may set function(obs) -> false 
 -- Dunnus bought food in Tarren Mill half an hour into its closed hour). One
 -- we already stand beside (60 yd) is used.
 M.closed = nil
+-- Free for a long walk of our own: alive, well, in no party, battleground or
+-- rally. For the training trip, and trades.lua's way to a first lesson.
+function trades.free(obs)
+  if obs.dead or obs.ghost or BATTLEGROUND[obs.map] or #(obs.party or {}) > 0 then return false end
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- resurrection sickness
+  -- A rally call open for us: its "coming" must arrive (Tirion).
+  local r = memory.rally
+  if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false end
+  if M.trip_gate and not M.trip_gate(obs) then return false end
+  return true
+end
+-- A teacher's place we may walk far to: not up a lift, too strong for us, the
+-- enemy's, or closed to us for its players.
+function trades.open(obs, npc)
+  return not out_of_reach(npc) and not travel.lifted(npc.map, npc.x, npc.y) and not travel.hot(obs, npc.map, npc.x, npc.y) and
+         not (M.closed and M.closed(obs, npc))
+end
 local function trip_due(obs, m)
   -- Once: the trips failed before 04:50 on 24 Dec were the client's planner
   -- refusing any goal past 6 tiles (Thrall, 44ce4e6); their hour's block and
@@ -1202,13 +1219,7 @@ local function trip_due(obs, m)
     if type(at) == "number" and obs.tick >= at and obs.tick - at < TRIP_AGAIN then quick = quick + 1 end
   end
   if quick >= TRIP_QUICKS then return false end
-  if obs.dead or obs.ghost or BATTLEGROUND[obs.map] or #(obs.party or {}) > 0 then return false end
-  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return false end end   -- resurrection sickness
-  -- A rally call open for us: its "coming" must arrive (Tirion).
-  local r = memory.rally
-  if type(r) == "table" and (r.call or r.answer or r.offer or r.defending or r.run) then return false end
-  if M.trip_gate and not M.trip_gate(obs) then return false end
-  return true
+  return trades.free(obs)
 end
 trip_trainer = function(obs, m)
   if not trip_due(obs, m) then return nil end

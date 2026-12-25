@@ -33,6 +33,15 @@ local HERBALISM = { line = 182, spell = "Herb Gathering", lesson = "Apprentice H
 local ALCHEMY = { line = 171, spell = "Alchemy", lesson = "Apprentice Alchemist", level = 5, title = "Alchemy" }
 local PATHS = { alchemist = { HERBALISM, ALCHEMY } }
 local PROFESSION_TRAINER = 0x40
+-- A first lesson of a path set by hand is worth one long walk: from Southshore
+-- the nearest herbalist of the Alliance is 2,900 yd off and the nearest
+-- alchemist 4,100, and Sorbel never set out (Malfurion, 25 Dec). As errands.lua's
+-- training trip: up to 6,000 yd on our map, forty minutes, a failed one not
+-- again for an hour; one given up within two minutes passes that teacher only,
+-- up to three times. errands.lua sets the two questions; without them, no far way.
+local NEAR, FAR, FAR_LONG, FAR_AGAIN, QUICK, QUICKS = 700, 6000, 9600, 14400, 480, 3
+M.free = nil                  -- function(obs) -> may we leave on a long walk now
+M.open = nil                  -- function(obs, place) -> may we walk far to that place
 
 -- The path set for this character, or nil (skinning).
 -- Read from the kept file once a process and remembered: wb.kept() parses
@@ -124,28 +133,49 @@ local function carries(obs, entry)
   return false
 end
 
+-- Once a process each: asked every two minutes for as long as it holds.
+local function say_once(t, key, text)
+  t.said = type(t.said) == "table" and t.said or {}
+  if not t.said[key] then t.said[key] = true wb.log("trade: " .. text) end
+end
+
 local function put_off(obs, t, key, ticks, why)
   if why then wb.log("trade: " .. key .. " put off: " .. why) end
+  if t.job and t.job.far then
+    ticks = math.max(ticks, FAR_AGAIN)
+    t.quick = obs.tick - t.job.since < QUICK and (t.quick or 0) + 1 or QUICKS
+    if t.quick >= QUICKS then t.quick, t.far_later = nil, obs.tick + FAR_AGAIN end
+  end
   t.later[key], t.job = obs.tick + ticks, nil
   return false
 end
 
--- The nearest teacher of a craft, or seller of its tool, worth the walk.
-local function find(obs, craft, need, reach)
-  local best, least
+-- The nearest teacher of a craft, or seller of its tool, worth the walk: within
+-- reach, or with `far` as far as that where the way is open to us. Else nil, the
+-- nearest passed over { entry, distance }, and whether some titles are still to come.
+local function find(obs, craft, need, reach, far)
+  local best, least, passed, unknown
+  local later = state().later
   local rows = need == "learn" and wb.services(PROFESSION_TRAINER, 0, 60) or need == "tool" and wb.sellers(craft.tool, 6) or {}
   for _, r in ipairs(rows) do
     local c = craft.title and wb.creature and wb.creature(r.entry)
+    if craft.title and not c then unknown = true end
     local right = need == "tool" or (craft.teachers and craft.teachers[wb.creature_name(r.entry) or ""]) or
                   (c and string.find(c.subname or "", craft.title, 1, true))
-    if right and r.x and not (state().later[r.entry] and obs.tick < state().later[r.entry]) then
-      local far = travel.distance(obs, { x = r.x, y = r.y })
-      if far <= reach and (not least or far < least) then
-        best, least = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z }, far
+    if right and r.x then
+      local d = travel.distance(obs, { x = r.x, y = r.y })
+      local place = { entry = r.entry, map = obs.map, x = r.x, y = r.y, z = r.z }
+      if not least or d < least then
+        if not (later[r.entry] and obs.tick < later[r.entry]) and (d <= reach or far and d <= far and M.open(obs, place)) then
+          best, least = place, d
+          place.far = d > reach
+        elseif not passed or d < passed.distance then
+          passed = { entry = r.entry, distance = d }
+        end
       end
     end
   end
-  return best
+  return best, passed, unknown
 end
 
 local function learn(obs, t, job, unit)
@@ -202,21 +232,31 @@ function M.step(obs, reach)
       local price = f and f.buy_price or (craft.tool and 100 or 0)
       local cost = (tooled and 0 or price) + (able and 0 or 10)
       -- Repairs and the lessons of our class come first.
-      if not e.broken and not e.ragged and obs.free_slots > 0 and obs.money >= cost + SPARE + (cost > CHEAP and e.owed or 0) and
-         not (t.later[craft.spell] and obs.tick < t.later[craft.spell]) then
-        local npc = find(obs, craft, need, math.max(reach or 0, 700))
+      local held = (e.broken or e.ragged) and "gear to mend" or obs.free_slots <= 0 and "no free bag slot" or
+                   obs.money < cost + SPARE + (cost > CHEAP and e.owed or 0) and "too little money"
+      if held then
+        if path then say_once(t, held, craft.spell .. " waits: " .. held) end
+      elseif not (t.later[craft.spell] and obs.tick < t.later[craft.spell]) then
+        local far = path and need == "learn" and M.free and M.open and not (t.far_later and obs.tick < t.far_later) and M.free(obs) and FAR or nil
+        local npc, passed, unknown = find(obs, craft, need, math.max(reach or 0, NEAR), far)
         if npc then
-          job = { craft = craft.spell, lesson = craft.lesson, need = need, entry = npc.entry, at = npc, since = obs.tick }
+          job = { craft = craft.spell, lesson = craft.lesson, need = need, entry = npc.entry, at = npc, since = obs.tick, far = npc.far or nil }
           t.job = job
-          wb.log(string.format("trade: %s for %s at %s", need, craft.spell, wb.creature_name(npc.entry) or npc.entry))
+          wb.log(string.format("trade: %s for %s at %s%s", need, craft.spell, wb.creature_name(npc.entry) or npc.entry,
+                               npc.far and string.format(", %.0f yd", travel.distance(obs, npc)) or ""))
         else
           t.later[craft.spell] = obs.tick + 480
+          -- Said when the far way was looked at too, and every title was known.
+          if far and not unknown then
+            say_once(t, "none " .. craft.spell, string.format("no teacher of %s to go to; the nearest: %s", craft.spell,
+              passed and string.format("%s, %.0f yd, not open to us or too far", wb.creature_name(passed.entry) or passed.entry, passed.distance) or "none known on this map"))
+          end
         end
       end
     end
     if job and job.craft == craft.spell then
       if job.at.map ~= obs.map then t.job = nil return false end
-      if obs.tick - job.since > 2000 then return put_off(obs, t, job.entry, 4800, "took too long") end
+      if obs.tick - job.since > (job.far and FAR_LONG or 2000) then return put_off(obs, t, job.entry, 4800, "took too long") end
       local unit
       for _, u in ipairs(obs.units) do
         if u.entry == job.entry and not u.dead then unit = u break end
