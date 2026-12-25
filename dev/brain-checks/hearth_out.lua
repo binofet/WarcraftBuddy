@@ -15,7 +15,8 @@ local function scene(z, ticks, opt)
   opt = opt or {}
   said, used, moves = {}, {}, 0
   for k in pairs(inc) do inc[k] = nil end
-  wb = setmetatable({ name = "Baxhil", log = function(s) said[#said + 1] = s end, move_to = function() moves = moves + 1 return true end,
+  wb = setmetatable({ name = opt.member and "Durtok" or "Baxhil", log = function(s) said[#said + 1] = s end,
+    move_to = function() moves = moves + 1 if opt.refuse then return false, "no path: the destination is not on walkable ground" end return true end,
     use_item = function(g) used[#used + 1] = g end,
     spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
     spawns = function() return {} end }, { __index = function() return none end })
@@ -34,9 +35,12 @@ local function scene(z, ticks, opt)
     four[i] = { name = n, guid = string.format("%016X", 0x157 + i), online = true, in_view = true, health = 900, max_health = 900, power = 100,
                 max_power = 100, power_type = 1, dead = false, distance = 3, x = -191, y = 76, z = z, level = 21 }
   end
+  if opt.member then four[4] = { name = "Baxhil", guid = "000000000000015B", online = true, in_view = false, health = 900, max_health = 900,
+                                 power = 100, max_power = 100, power_type = 1, dead = false, distance = 999, level = 21 } end
   for tick = 1, ticks do
     memory.now = tick / 4
-    decide({ tick = tick, time = tick / 4, guid = "0000000000000156", map = 43, x = -192, y = 76.5, z = z, facing = 0, health = 900,
+    if opt.member then on_message("baxhil", "st leave 0 509 1634 125 - 509 1634 125 - 0 0 0") end
+    decide({ tick = tick, time = tick / 4, guid = "0000000000000156", map = opt.map or 43, x = -192, y = 76.5, z = z, facing = 0, health = 900,
              max_health = 900, power = 100, max_power = 100, power_type = 1, level = 21, class = 1, money = 1000, free_slots = 20,
              items = opt.no_stone and {} or { STONE }, units = {}, objects = {}, party = four, errands = {}, presses = {}, auras = {},
              in_combat = opt.combat or false, moving = false, move_remaining = 0, dead = false, ghost = false })
@@ -61,4 +65,9 @@ expect(#used == 0 and moves > 0, "no hearthstone: the walk as before", #used .. 
 -- 6. A value of another shape in memory: no error, the stone.
 scene(-47.4, 40, { memory = { hearth = { at = "x" } } })
 expect(#used == 1, "memory of another shape: as fresh", #used)
+-- 7. A member the stone took to another continent, the leader there too and still saying
+-- leave: no walk to the exit's numbers there, said once.
+scene(57, 120, { member = true, map = 0, refuse = true })
+expect(moves == 0 and has("out already, on map 0: no walk to the exit"), "a member out already on another map: no walk to the exit, said",
+       moves .. " moves | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
