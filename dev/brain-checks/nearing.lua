@@ -308,12 +308,13 @@ end
 -- 3d2c. Seen, and gone on along its round by the time we are there: waited
 --      for where we saw it, four minutes, then on (Kresh, 2026-12-25 12:19).
 do
-  local function gone_on(seen, ticks, back_at)
+  local function gone_on(seen, ticks, back_at, round)
     base("Ragdan", { friendly = function() return false end })
     on_input("instance sfk")
     memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, kills = 8, down = {}, passed = { true, true } }
     memory.stop, memory.phase = 1, "walk"
     memory.on_map, memory.arrived = 33, 0
+    include("instances").instances.sfk.stops[1].round = round
     memory.seek = { stop = 1, since = 47000, found = seen, points = { { x = -252, y = 2123, z = 81 } } }
     for tick = 1, ticks do
       local o = obs_of(47000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
@@ -333,6 +334,7 @@ do
       if string.find(l, "no Rethilgore", 1, true) and string.find(l, "going on", 1, true) then left = left + 1 end
       if string.find(l, "standing still", 1, true) then still = still + 1 end
     end
+    include("instances").instances.sfk.stops[1].round = nil
     return waits, left, still
   end
   local waits, left, still = gone_on(true, 900)
@@ -341,6 +343,19 @@ do
   expect(waits == 1 and left == 1 and memory.stop > 1, "four minutes and not back: on", waits .. " " .. left .. " stop " .. tostring(memory.stop))
   waits, left = gone_on(nil, 20)
   expect(waits == 0 and left == 1 and memory.stop > 1, "never seen: on at once, as before", waits .. " " .. left)
+  -- Never seen, but its row says it walks a round (Kresh, 526 yards in three
+  -- and a half minutes; dg3h 13:48:12 went on after one): waited for as well.
+  local function unseen()
+    local n = 0
+    for _, l in ipairs(said) do if string.find(l, "walks a round and is not here now", 1, true) then n = n + 1 end end
+    return n
+  end
+  waits, left, still = gone_on(nil, 900, nil, true)
+  expect(unseen() == 1 and left == 0 and still == 0 and memory.stop == 1, "never seen, a round in its row: waited for, said once", unseen() .. " " .. left .. " " .. still)
+  waits, left = gone_on(nil, 1000, nil, true)
+  expect(unseen() == 1 and left == 1 and memory.stop > 1, "four minutes and it never came: on", unseen() .. " " .. left)
+  waits, left = gone_on(nil, 900, 850, true)
+  expect(unseen() == 1 and left == 0 and memory.seek and memory.seek.found, "it comes by after three and a half minutes: found", unseen() .. " " .. left)
   waits, left = gone_on(true, 200, 150)
   expect(waits == 1 and left == 0 and memory.stop == 1 and memory.seek, "it comes by again: gone to, not given up", waits .. " " .. left)
 end
