@@ -56,6 +56,7 @@ if here then camp.run_drinks = 20 + 10 * #here.stops end
 -- The fixed head of every ask to be placed, for whoever watches the logs
 -- (Thrall, 2026-12-24 09:50: "a party must not stand unseen").
 local function place_us(what)
+  memory.place_asked = memory.now   -- a wait, for the standstill alarm
   return string.format("PLACE US %s %s: ", me, what or tostring(memory.instance or (party and party.instance) or "?"))
 end
 
@@ -1319,6 +1320,21 @@ end
 -- the tank fought at the mouth of Kam Deepfury's block, and Kam's room came
 -- in on Degzan, the mage, 20 to 36 s into each fight. Both wipes.)
 local MELEE = { [1] = true, [4] = true }
+-- One who fights from range: not a warrior or rogue, and not a hunter with
+-- nothing to shoot, who fights in melee (dgh Gnomeregan 2026-12-24 17:14:
+-- Ragsyn, no arrows, "shooting Mechanized Guardian from our ground").
+-- Looked up every five seconds.
+local function shooter(obs)
+  if obs.class == 1 or obs.class == 4 then return false end
+  if obs.class ~= 3 then return true end
+  local k = memory.no_ammo
+  if type(k) ~= "table" or type(k.tick) ~= "number" or obs.tick < k.tick or obs.tick - k.tick >= 20 then
+    k = { tick = obs.tick, none = string.find(camp.unfit(obs), "a", 1, true) ~= nil }
+    memory.no_ammo = k
+  end
+  return not k.none
+end
+
 local function stand_spot(obs, anchor, role)
   if MELEE[obs.class] and role ~= "healer" then return combat.spot(obs, anchor, 4) end
   local s = memory.stand
@@ -1782,7 +1798,7 @@ local function member_fight(obs, foes, role, orders)
   end
   local target = find(foes, orders.target)
   if phase == "shoot" then
-    if target and not on_me and obs.class ~= 1 and obs.class ~= 4 then return engage(obs, target) end
+    if target and not on_me and shooter(obs) then return engage(obs, target) end
     phase = "pull"   -- the others hold, and defend themselves
   end
   if not target then target = on_me or (phase ~= "pull" and foes[1]) or nil end
@@ -1816,7 +1832,7 @@ local function member_fight(obs, foes, role, orders)
   if anchor and type(anchor.x) == "number" and type(target.x) == "number" and target ~= on_me and not tank_on and field.gap(target, anchor) > 20 then
     -- A ranged one shoots it from our ground (within 20 yards of the anchor,
     -- 30 yards' reach): what we must not do is walk out, not shoot out.
-    local ranged = obs.class ~= 1 and obs.class ~= 4
+    local ranged = shooter(obs)
     if ranged and target.distance <= 30 and field.gap(obs, anchor) <= 20 then
       if memory.finishing ~= target.guid then
         memory.finishing = target.guid
@@ -3391,12 +3407,21 @@ local function start_seek(obs, stop)
   -- A boss with one or two known places may roam out of sight of them (Kresh
   -- swims): six more around each, 35 yards out. One we cannot reach is given
   -- up after ten seconds standing.
-  if #s.points <= 2 then
-    for i = 1, #s.points do
+  -- Several places all in one spot are one place (dga Gnomeregan 2026-12-24
+  -- 14:54-14:56: Viscous Fallout "came into sight", walked off while we
+  -- rested, and "seeking: 4 places" ended in seven seconds, all four within
+  -- nine yards of where we stood; the boss missed for the run): then a
+  -- ring around the first at 35 yards and one at 70.
+  local bunched = #s.points > 2
+  for i = 2, #s.points do if field.gap(s.points[1], s.points[i]) > 20 then bunched = false end end
+  if #s.points <= 2 or bunched then
+    for i = 1, bunched and 1 or #s.points do
       local c = s.points[i]
-      for k = 0, 5 do
-        local a = k * math.pi / 3
-        s.points[#s.points + 1] = { x = c.x + 35 * math.cos(a), y = c.y + 35 * math.sin(a), z = c.z }
+      for _, out in ipairs(bunched and { 35, 70 } or { 35 }) do
+        for k = 0, 5 do
+          local a = k * math.pi / 3
+          s.points[#s.points + 1] = { x = c.x + out * math.cos(a), y = c.y + out * math.sin(a), z = c.z }
+        end
       end
     end
   end
@@ -3678,40 +3703,17 @@ local function clear(obs, foes, goal)
     set_phase(obs, "walk")
     return through(obs, here.exit, here.stops[1], type(memory.resupply_why) == "string" and string.match(memory.resupply_why, "^[^:]+") or "out to buy water")
   end
-  -- Still not fit after going out for it this run: no pull; we wait, said
-  -- every two minutes. A fight that comes to us is still fought.
+  -- Still short after one supply trip this run, made or refused: on with
+  -- the run, said with who lacks what, every eight minutes. Standing is
+  -- never the end state (Joel: companions never stop; Thrall, 2026-12-24
+  -- 17:10: "a human party with one boss left and a hunter out of arrows
+  -- pulls, with the hunter in melee and the pet"; dgh Gnomeregan 17:07,
+  -- before Thermaplugg: "not pulling: ragsyn:a ... waiting").
   if obs.map == here.map and not goal and memory.resupplied_unfit == memory.run.n then
     local unfit = unfit_ones(obs)
-    if #unfit > 0 then
-      memory.waited = obs.tick
-      -- No waiting for good (Joel: no stop states; Thrall 2026-12-24): ten
-      -- minutes unfit, the shops once more; ten more, the run is ended and
-      -- said, so that somebody acts.
-      local u = memory.unfit_wait
-      if type(u) ~= "table" or u.run ~= memory.run.n or type(u.since) ~= "number" or obs.tick < u.since then
-        u = { run = memory.run.n, since = obs.tick }
-        memory.unfit_wait = u
-      end
-      if obs.tick - u.since >= 2400 then
-        if not u.retried then
-          u.retried, u.since = true, obs.tick
-          memory.resupply, memory.shop = true, nil
-          memory.resupply_why = "out to mend and buy: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken), the second time"
-          say(obs, "not fit ten minutes: to the shops once more: " .. table.concat(unfit, " "))
-          return
-        end
-        say(obs, "not fit twenty minutes, the shops tried twice: " .. table.concat(unfit, " ") ..
-                 " (a: no ammunition, b: a worn piece broken); ending the run, somebody must act")
-        memory.unfit_wait = nil
-        memory.stop = #here.stops + 1
-        return
-      end
-      if type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 480 or obs.tick < memory.unfit_said then
-        memory.unfit_said = obs.tick
-        say(obs, "not pulling: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); waiting")
-      end
-      set_phase(obs, "ready")
-      return combat.upkeep(obs)
+    if #unfit > 0 and (type(memory.unfit_said) ~= "number" or obs.tick - memory.unfit_said > 1920 or obs.tick < memory.unfit_said) then
+      memory.unfit_said = obs.tick
+      say(obs, "going on short: " .. table.concat(unfit, " ") .. " (a: no ammunition, b: a worn piece broken); one supply trip made or refused this run")
     end
   end
   if not memory.camp and (busy(obs, "shield", camp.shield(obs)) or busy(obs, "dress", camp.dress(obs)) or busy(obs, "room", camp.room(obs)) or
@@ -5287,6 +5289,13 @@ local function standstill(obs)
   -- while four traded, and the way dropped at 3 minutes).
   if memory.phase == "shop" and not waiting then
     waiting, memory.wait_why = true, "shopping: the party at a stop"
+  end
+  -- Asked to be placed in the last five minutes: waiting for that (dga
+  -- Ironforge 2026-12-24 16:45-16:47: PLACE US for Gnomeregan's door, then
+  -- "standing still 90 s" on top of it).
+  local asked = memory.place_asked
+  if not waiting and type(asked) == "number" and type(memory.now) == "number" and memory.now >= asked and memory.now - asked < 300 then
+    waiting, memory.wait_why = true, "placing: asked to be placed"
   end
   local someone_dead = false
   for _, m in ipairs(obs.party or {}) do if m.dead then someone_dead = true end end

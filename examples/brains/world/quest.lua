@@ -1659,23 +1659,6 @@ local function round(obs, go)
       if not trip.at_hub then
         trip.at_hub = obs.tick
         wb.log(string.format("hand-in trip arrived at %.0f %.0f after %.0f min, %d deaths", trip.x, trip.y, (obs.tick - trip.at) / 240, #trip.deaths))
-        -- Diagnostic (lead branch only, 23 Dec): what is here to take them.
-        local seen = {}
-        for _, o in ipairs(obs.objects) do
-          if o.distance < 60 and #seen < 10 then
-            seen[#seen + 1] = string.format("%s:t%s:%.0f%s%s", tostring(o.entry), tostring(o.type), o.distance,
-              board_has(obs, o.entry) and (":" .. board_has(obs, o.entry)) or "", q.skip[o.guid] and ":skip" or "")
-          end
-        end
-        local enders = {}
-        for _, id in ipairs(trip.quests) do
-          local mine = in_log(obs, id)
-          for _, who in ipairs(wb.quest_givers and wb.quest_givers(id) or {}) do
-            if who.ender then enders[#enders + 1] = id .. ">" .. who.kind .. ":" .. who.entry end
-          end
-          enders[#enders + 1] = id .. (mine and (mine.complete and " complete" or " not complete") or " not in log")
-        end
-        wb.log("trip diagnostic: objects " .. (#seen > 0 and table.concat(seen, " ") or "none") .. " | enders " .. table.concat(enders, " "))
       end
       return true
     end

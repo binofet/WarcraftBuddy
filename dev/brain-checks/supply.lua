@@ -334,6 +334,21 @@ seller.wb.split = function(g, n)
 end
 beside(30, true)
 expect(cuts == 1 and potions(buyer) == 10 and potions(seller) == 10 and buyer.money == 10500, "a stack is cut to what was ordered", cuts .. " " .. potions(buyer))
+
+-- Three left, a lot of three on the board, two asked for: sold where a stack can be cut, refused where it cannot.
+local function asks_two(cut)
+  fresh(5)
+  seller.bag, work.made[3385] = { stack("few", 3) }, 3
+  seller.wb.split = cut
+  as(seller, function(s) s.shop(obs(seller), work) end)
+  wires = {}
+  as(seller, function(s) s.heard("buyer", "supply:order 3385 2 99999 " .. buyer.guid) end)
+  local answer = wires[1] and wires[1].text or ""
+  wires = {}
+  return string.match(answer, "^supply:(%a+)")
+end
+expect(asks_two(seller.wb.split) == "yes", "fewer than the lot on the board are sold where a stack can be cut", "no")
+expect(asks_two(false) == "no", "and refused where it cannot", "yes")
 seller.wb.split = nil
 
 -- A crowd: the customer stands where it said, but obs.units has no room for it.

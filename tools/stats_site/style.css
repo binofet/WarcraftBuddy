@@ -95,3 +95,5 @@ canvas.map.big { touch-action: pan-y; }
 @media (max-width: 900px) { .hero { grid-template-columns: 1fr; gap: 14px; } }
 td.w { white-space: normal; min-width: 240px; max-width: 420px; line-height: 1.35; }
 .chip.more { margin-top: 10px; }
+svg.chart text.mark { font: 600 10px var(--mono); fill: var(--ink); }
+ol.marks { margin: 0; padding-left: 22px; font-size: .86rem; line-height: 1.5; } ol.marks time { font: .76rem var(--mono); color: var(--ink2); margin-right: 8px; }

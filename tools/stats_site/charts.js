@@ -104,10 +104,15 @@ function timeChart(el, opts) {
   } else for (const sr of series) {
     const d = sr.data; if (!d.length) continue; const gap = gapOf(d); let p = '';
     d.forEach((q, i) => { p += (i === 0 || q[0] - d[i - 1][0] > gap ? 'M' : 'L') + X(q[0]).toFixed(1) + ',' + Y(q[1]).toFixed(1); });
-    if (series.length === 1 && opts.area !== false) { svg.append(s('path', { d: p + `L${X(d[d.length - 1][0]).toFixed(1)},${Y(ymin)}L${X(d[0][0]).toFixed(1)},${Y(ymin)}Z`, fill: sr.color, opacity: .12 })); }
-    svg.append(s('path', { d: p, fill: 'none', stroke: sr.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
-    if (d.length < 40) for (const q of d) svg.append(s('circle', { cx: X(q[0]), cy: Y(q[1]), r: 2.5, fill: sr.color }));
+    if (series.length === 1 && opts.area !== false && !opts.points) { svg.append(s('path', { d: p + `L${X(d[d.length - 1][0]).toFixed(1)},${Y(ymin)}L${X(d[0][0]).toFixed(1)},${Y(ymin)}Z`, fill: sr.color, opacity: .12 })); }
+    if (!opts.points) svg.append(s('path', { d: p, fill: 'none', stroke: sr.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    if (d.length < 40 || opts.points) for (const q of d) svg.append(s('circle', { cx: X(q[0]), cy: Y(q[1]), r: 2.5, fill: sr.color }));
   }
+  { const groups = [];                                    // marks closer than 14 px share one label, "3-5"
+    (opts.marks || []).forEach((mk, i) => { if (mk.t < t0 || mk.t > t1) return; const x = X(mk.t), n = mk.n || i + 1, g = groups[groups.length - 1];
+      svg.append(s('line', { x1: x, x2: x, y1: m.t + 10, y2: H - m.b, stroke: 'var(--ink2)', 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
+      if (g && x - g.x1 < 14) { g.x1 = x; g.b = n; } else groups.push({ x0: x, x1: x, a: n, b: n }); });
+    for (const g of groups) svg.append(st(g.a === g.b ? String(g.a) : g.a + '-' + g.b, { x: Math.min(W - m.r - 8, (g.x0 + g.x1) / 2), y: m.t + 7, 'text-anchor': 'middle', class: 'mark' })); }
   const cross = s('line', { y1: m.t, y2: H - m.b, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' }), brush = s('rect', { y: m.t, height: H - m.t - m.b, fill: 'var(--s1)', opacity: .15, visibility: 'hidden' });
   const dots = series.map(sr => { const c = s('circle', { r: 4, fill: sr.color, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }); return c; });
   svg.append(brush, cross, ...dots);

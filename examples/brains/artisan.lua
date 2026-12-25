@@ -34,6 +34,10 @@ local combat = include("combat")
 local work = include("artisan_work")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
+-- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
+-- The post asks it too (supply.lua).
+M.deadly = nil
+supply.deadly = function(obs, place) return M.deadly ~= nil and M.deadly(obs, place) or false end
 local market = include("market")
 
 local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
@@ -128,7 +132,10 @@ local function skills()
 end
 
 -- Ground we may gather on: every creature there that would attack us at least SAFE levels below.
+-- And not ground the policy knows as deadly (M.deadly: where we died twice, were mobbed, or players hold the field).
+-- Of sixteen deaths at this work in two hours, seven were on such ground, walked onto again (24 Dec).
 local function safe(obs, p)
+  if M.deadly and M.deadly(obs, p) then return false end
   if not wb.ground_levels then return true end
   local _, highest = wb.ground_levels(obs.map, p.x, p.y, ALLIANCE[obs.race] and "alliance" or "horde")
   return highest == nil or highest <= obs.level - SAFE

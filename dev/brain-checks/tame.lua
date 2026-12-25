@@ -134,6 +134,46 @@ do
   expect(got:find("11", 3, true) == nil and got:find("13", 1, true) == nil, "the refused food is not offered again, a potion never", got)
   expect(#fed == 3 and fed[3] == 12, "fed again only after five minutes", got)
 end
+-- The meal: after a food is eaten, twenty seconds in which nothing is begun
+-- (Zishil's pet gained one tick of ten before the next fight, 24 Dec);
+-- a fight that comes to us ends the hold at once; class.feed is the one
+-- call for any policy.
+do
+  inc, memory = { bars = false }, {}
+  local FOOD = { [12] = { class = 0, subclass = 5, item_level = 12 } }
+  local presses, fed = {}, {}
+  local none = function() return nil end
+  wb = setmetatable({
+    spell_count = function() return 1 end, spellbook = function() return { { id = 6991, name = "Feed Pet", level = 10 } } end,
+    spell = function(i) return i == 6991 and { name = "Feed Pet", cost = 0, cost_percent = 0, power_type = 0, cooldown = 0, cast_time = 0, range = 0,
+                                               range_friend = 0, range_min = 0, effects = { 0, 0, 0 }, points = { 0, 0, 0 }, auras = { 0, 0, 0 }, targets = { 0, 0, 0 } } end,
+    item = function(e) return FOOD[e] end, pet = function() return "wolf", 1 end, cooldown = function() return 0 end, mounted = function() return false end,
+    auras = function() return {} end, combo_points = function() return 0 end,
+    cast = function(id, g)
+      fed[#fed + 1] = tonumber(g)
+      table.insert(presses, 1, { id = #fed, spell = id, stage = "launched" })
+      return #fed
+    end }, { __index = function() return none end })
+  local class = include("class")
+  local function ob(t, fight)
+    return { guid = "me", class = 3, tick = t, time = t / 4, level = 12, health = 250, max_health = 250, power = 300, max_power = 300, power_type = 0,
+             base_mana = 200, x = 0, y = 0, z = 0, in_combat = fight or false, moving = false, presses = presses, auras = {},
+             units = { { guid = "wolf", entry = 99, level = 12, hostile = false, dead = false, health = 100, max_health = 100, x = 2, y = 0, z = 0, distance = 2, bearing = 0 } },
+             items = { { guid = "12", entry = 12 } } }
+  end
+  local first
+  for t = 1, 40 do
+    if class.feed(ob(t)) then first = first or t end
+  end
+  expect(#fed == 1 and first ~= nil, "class.feed: feeds, then says true", #fed)
+  expect(class.rest(ob(41)) == true, "rest holds the policy during the meal")
+  expect(class.feed(ob(42, true)) == false, "a fight that comes to us: no hold")
+  local held = 0
+  for t = 43, 120 do if class.feed(ob(t)) then held = t end end
+  expect(#fed == 1 and held >= first + 76 and held <= first + 82, "true for twenty seconds from the meal, then free", tostring(held) .. " from " .. tostring(first))
+  local war = ob(1) war.class = 1
+  expect(class.feed(war) == false, "not a hunter: nothing")
+end
 -- The pet called again comes back with a new guid: food it refused stays refused.
 do
   inc, memory = { bars = false }, {}

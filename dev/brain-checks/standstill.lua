@@ -22,7 +22,7 @@ wb = setmetatable({
 }, { __index = function() return none end })
 memory = {}
 assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
-on_input("instance gnomer")
+on_input("instance stocks")
 memory.woke = "used"
 local function tick(t)
   decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 0, x = -4900, y = -950, z = 501, facing = 0,
@@ -90,4 +90,11 @@ memory.run = { n = 1 }
 for t = 9001, 9001 + 4 * 245 do memory.shop = { x = -4900, y = -950, z = 501, map = 0 } memory.reset = nil tick(t) end
 expect(not has("standing still") and has("waiting 4 minutes") and has("shopping"), "at a shop stop: a wait, a line at 4 minutes",
        table.concat(said, " | "))
+-- Asked to be placed two minutes ago: a wait, not a standstill.
+said = {}
+memory.still, memory.still_wait, memory.settle, memory.shop, memory.phase = nil, nil, nil, false, "travel"
+for t = 12001, 12001 + 4 * 100 do memory.now = t / 4 memory.place_asked = 12001 / 4 - 20 memory.shop = false tick(t) end
+expect(not has("standing still"), "a placement asked for: a wait, not a standstill", table.concat(said, " | "))
+memory.place_asked = "x"
+expect(pcall(tick, 12500), "place_asked of another shape: no error")
 if bad > 0 then error("failed: " .. bad) end

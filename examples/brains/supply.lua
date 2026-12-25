@@ -121,13 +121,22 @@ local function now(s) return s.now or 0 end
 -- ---------------------------------------------------------------- a visit to the post, shared by both sides
 
 -- The nearest mailbox on this map within `within` yards.
+-- A box we may walk to: nothing there that attacks us and is above us (the other side's town: an Alliance
+-- artisan went to the post at Kargath and died to a level-65 guard, 24 Dec), and no ground known as deadly.
+local function fair_ground(obs, p)
+  if M.deadly and M.deadly(obs, p) then return false end
+  if not wb.ground_levels or not obs.race then return true end
+  local _, highest = wb.ground_levels(obs.map, p.x, p.y, ALLIANCE[obs.race] and "alliance" or "horde")
+  -- Two levels of grace: beasts at the edge of our own town are no reason to keep the parcels.
+  return highest == nil or highest <= (obs.level or 0) + 2
+end
 local function nearest_box(obs, s, within)
   local best, least = nil, within
   s.shut = s.shut or {}
   for _, entry in ipairs(BOXES) do
     for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 1) or {}) do
       local key = obs.map .. ":" .. entry
-      if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
+      if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) and fair_ground(obs, p) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
     end
   end
   return best
@@ -500,7 +509,8 @@ function M.shop(obs, a)
         local lot = nil
         for _, i in ipairs(holdings(obs)) do if i.entry == r.makes and (not lot or i.count < lot) then lot = i.count end end
         if lot and wb.split then lot = math.min(lot, FEW, free) end     -- a stack can be cut
-        if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, price = price, stock = free, lot = lot } end
+        -- The name is for readers of the board (the stats page).
+        if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, name = name_of(r.makes), price = price, stock = free, lot = lot } end
       end
     end
   end
@@ -525,7 +535,9 @@ local function take_order(s, peer, entry, count, most, guid, place)
   for _, g in ipairs(s.goods or {}) do if g.entry == entry then good = g end end
   local n = good and math.min(count, good.stock) or 0
   if not good then return no("none in stock") end
-  if n < good.lot then return no("fewer than a stack") end
+  -- Where a stack can be cut, what is left is sold, however little: 14 of 73 orders in an hour were refused for
+  -- the lot on the board, while stock stood there (24 Dec).
+  if n < (wb.split and 1 or good.lot) then return no("fewer than a stack") end
   if good.price > most then return no("the price has risen") end
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
   good.stock, s.listed = good.stock - n, nil
