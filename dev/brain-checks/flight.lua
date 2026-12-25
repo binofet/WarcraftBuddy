@@ -1,0 +1,159 @@
+-- Flight paths in travel.to: a flight master we pass is asked once, and a
+-- long walk with a place we know at each end is flown. The server decides:
+-- a refusal grounds us for ten minutes and the walk goes on.
+local inc = {}
+function include(n)
+  if inc[n] == nil then
+    local f = loadfile(BRAINS .. "/world/" .. n .. ".lua") or assert(loadfile(BRAINS .. "/" .. n .. ".lua"))
+    inc[n] = f()
+  end
+  return inc[n]
+end
+local bad = 0
+local function expect(ok, what, got) print(ok and "ok" or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
+
+local MASTER, OTHER = "f130000b3a000001", "f130000b3a000002"
+local NODES = { [2] = { id = 2, name = "Stormwind", map = 0, x = 100, y = 0, z = 0 },
+                [4] = { id = 4, name = "Sentinel Hill", map = 0, x = 3000, y = 100, z = 0 },
+                [5] = { id = 5, name = "Lakeshire", map = 0, x = 100, y = 3000, z = 0 } }
+local said, asks, flights, moves, errands, next_id, board, world
+local me, target, refuse, fares, travel
+local function setup(known)
+  inc, memory = {}, {}
+  said, asks, flights, moves, errands, next_id, board = {}, {}, {}, 0, {}, 1, nil
+  me, target, refuse, fares = { x = 0, y = 0 }, nil, nil, { [4] = 110, [5] = 300 }
+  world = { known = known, air = nil }
+  local function errand(kind, guid, arg)
+    table.insert(errands, 1, { id = next_id, kind = kind, stage = "sent", guid = guid, arg = arg or 0, age = 0, code = 0 })
+    next_id = next_id + 1
+  end
+  wb = setmetatable({
+    log = function(t) said[#said + 1] = t end, name = "Elndan",
+    path = function(x, y, z) return { points = { { x, y, z } } } end,
+    ground_levels = function() return 5, 5 end,
+    move_to = function(x, y) moves = moves + 1 target = { x = x, y = y } return true end,
+    cooldown = function() return 999 end,
+    taxi_ask = function(guid) asks[#asks + 1] = guid errand("taxi_ask", guid) end,
+    taxi = function(guid, node) flights[#flights + 1] = node errand("taxi_go", guid, node) end,
+    taxi_board = function() return board end,
+  }, { __index = function() return function() end end })
+  travel = include("travel")
+end
+local function has(t) for _, l in ipairs(said) do if string.find(l, t, 1, true) then return true end end return false end
+local function o(t, money)
+  local units = {}
+  for guid, at in pairs({ [MASTER] = NODES[2], [OTHER] = NODES[4] }) do
+    local d = math.sqrt((at.x + 8 - me.x) ^ 2 + (at.y - me.y) ^ 2)
+    if d < 100 then units[#units + 1] = { guid = guid, x = at.x + 8, y = at.y, z = 0, distance = d, npc_flags = 0x2000 + 1, hostile = false, dead = false } end
+  end
+  units[#units + 1] = { guid = "f130000000000009", x = me.x + 5, y = me.y, z = 0, distance = 5, npc_flags = 0x80, hostile = false, dead = false }
+  return { map = 0, x = me.x, y = me.y, z = 0, tick = t, level = 20, race = 1, money = money or 5000, units = units, objects = {}, items = {}, errands = errands }
+end
+-- One tick of the world: we walk 7 yd toward where we were sent, the server
+-- answers an errand sent last tick, a flight carries us 30 yd.
+local function world_tick()
+  local e = errands[1]
+  if e and e.stage == "sent" then
+    if e.kind == "taxi_ask" then
+      local here = e.guid == MASTER and 2 or 4
+      world.known[here] = true
+      local nodes = {}
+      for id in pairs(world.known) do
+        local n = NODES[id]
+        nodes[#nodes + 1] = { id = id, name = n.name, map = n.map, x = n.x, y = n.y, z = n.z, legs = id == here and 0 or 1, cost = id == here and 0 or fares[id] }
+      end
+      board, e.stage = { npc = e.guid, here = here, age = 0, nodes = nodes }, "done"
+    elseif refuse then e.stage, e.code = "failed", refuse
+    else e.stage, world.air, target = "done", NODES[e.arg], nil end
+  end
+  local to, step = world.air or target, world.air and 30 or 7
+  if to then
+    local d = math.sqrt((to.x - me.x) ^ 2 + (to.y - me.y) ^ 2)
+    if d <= step then me.x, me.y = to.x, to.y world.air = nil else me.x, me.y = me.x + (to.x - me.x) / d * step, me.y + (to.y - me.y) / d * step end
+  end
+end
+local t
+local function run(goal, ticks, money)
+  for _ = 1, ticks do
+    local how = travel.to(o(t, money), goal, 5)
+    world_tick()
+    t = t + 1
+    if how == "there" then return how end
+  end
+end
+
+-- A short walk past a flight master: asked once, and the walk goes on.
+setup({ [4] = true })
+t = 1000
+me.x, me.y = 80, 0
+expect(run({ map = 0, x = 500, y = 0, z = 0 }, 400) == "there" and #asks == 1 and asks[1] == MASTER, "a flight master 28 yd off, not asked: asked once, then on to the goal", #asks)
+expect(has("flight: asked at Stormwind, 2 places known") and #flights == 0, "what he showed is kept; 420 yd is walked, not flown", said[1])
+me.x, me.y = 80, 0
+run({ map = 0, x = 300, y = 0, z = 0 }, 200)
+expect(#asks == 1, "past him again: not asked again", #asks)
+
+-- A long walk, a place we know at each end: flown.
+me.x, me.y = 60, 0
+said, moves = {}, 0
+local goal = { map = 0, x = 3100, y = 0, z = 0 }
+for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+expect(#flights == 1 and flights[1] == 4 and #asks == 2, "3,000 yd, Stormwind 40 yd from us and Sentinel Hill 140 yd from the goal: he is asked and we fly there", #flights)
+travel.to(o(t), goal, 5) world_tick() t = t + 1
+expect(has("flight: to Sentinel Hill") and travel.flying(o(t)) == true, "in the air", said[#said])
+moves = 0
+for _ = 1, 60 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+expect(moves == 0 and me.x > 1500, "sixty ticks in the air: no step pressed", moves)
+expect(run(goal, 400) == "there" and has("flight: set down") and #flights == 1, "set down at Sentinel Hill, the rest walked, no second flight", me.x)
+expect(travel.flying(o(t)) == false, "not flying once down")
+
+-- The fare is over a third of the purse: not flown, said, and walked.
+setup({ [2] = true, [4] = true })
+t = 1000
+me.x, me.y = 80, 0
+run({ map = 0, x = 300, y = 0, z = 0 }, 200)          -- learns what we know
+me.x, me.y = 60, 0
+said, moves = {}, 0
+goal = { map = 0, x = 3100, y = 0, z = 0 }
+for _ = 1, 80 do travel.to(o(t, 300), goal, 5) world_tick() t = t + 1 end
+expect(#flights == 0 and has("110 copper to Sentinel Hill, and we carry 300") and me.x > 150, "110 copper of 300: not flown, and the walk goes on", said[#said])
+local asked = #asks
+for _ = 1, 200 do travel.to(o(t, 5000), goal, 5) world_tick() t = t + 1 end
+expect(#asks == asked and #flights == 0, "no flight tried again inside ten minutes, purse or no", #asks)
+
+-- The server refuses (8: mounted): grounded ten minutes, walked.
+setup({ [2] = true, [4] = true })
+t = 1000
+me.x, me.y = 60, 0
+refuse = 8
+goal = { map = 0, x = 3100, y = 0, z = 0 }
+for _ = 1, 80 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+expect(#flights == 1 and has("refused (code 8)") and travel.flying(o(t)) == false and me.x > 150, "refused: said with the code, and the walk goes on", said[#said])
+refuse = nil
+me.x, me.y = 60, 0
+t = t + 2400
+for _ = 1, 40 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 1 then break end end
+expect(#flights == 2, "ten minutes on, from the same place: tried again", #flights)
+
+-- No place we know near the goal: walked.
+setup({ [2] = true, [4] = true })
+t = 1000
+me.x, me.y = 90, 0
+goal = { map = 0, x = 100, y = 2000, z = 0 }
+for _ = 1, 80 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+expect(#flights == 0 and #asks == 1 and me.y > 100, "Lakeshire is 1,000 yd past the goal and not known: walked (the master passed is asked, once)", #asks)
+
+-- In a fight nothing of this: the walk as before.
+setup({ [4] = true })
+t = 1000
+me.x, me.y = 80, 0
+for _ = 1, 40 do local ob = o(t) ob.in_combat = true travel.to(ob, { map = 0, x = 3100, y = 0, z = 0 }, 5) world_tick() t = t + 1 end
+expect(#asks == 0, "in a fight: nobody asked", #asks)
+
+-- A client without the calls: nothing, and no error.
+setup({ [4] = true })
+wb.taxi_board, wb.taxi_ask = nil, nil
+rawset(wb, "taxi_board", false) rawset(wb, "taxi_ask", false)
+t = 1000
+me.x, me.y = 80, 0
+expect(run({ map = 0, x = 300, y = 0, z = 0 }, 200) == "there" and #asks == 0, "no wb.taxi_board in this client: walked as before", #asks)
+if bad > 0 then error(bad .. " wrong") end
