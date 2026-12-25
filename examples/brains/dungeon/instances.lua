@@ -105,7 +105,8 @@ M.instances.rfk = {
 -- 189: each wing gets a row of its own, with its own door, way out and stops
 -- (the owner's notes: the wings are not one instance). Bosses from the
 -- reference spawn table; the three rares stand only on some days, and a stop
--- whose boss is not there is done. Inside, every stop is a whole route from
+-- whose boss is not there is done (`rare = true`: the statistics page does
+-- not ask for that boss in a full clear). Inside, every stop is a whole route from
 -- where the portal sets us down (the offline map, 2026-12-25).
 -- The two triggers are from the client's AreaTrigger.dbc and the public
 -- teleport table (Thrall, 2026-12-25 01:22). In: trigger 45, a sphere of 8
@@ -123,9 +124,9 @@ M.instances.smgy = {
   exit = { x = 1687.6, y = 1040.1, z = 18.8 },
   stops = {
     { boss = 3983, name = "Interrogator Vishas", x = 1786.6, y = 1124.4, z = 7.6 },
-    { boss = 6489, name = "Ironspine", x = 1749.6, y = 1247.4, z = 18.2 },
-    { boss = 6488, name = "Fallen Champion", x = 1761.3, y = 1352.5, z = 21.3 },
-    { boss = 6490, name = "Azshir the Sleepless", x = 1851.0, y = 1392.8, z = 20.5 },
+    { boss = 6489, name = "Ironspine", rare = true, x = 1749.6, y = 1247.4, z = 18.2 },
+    { boss = 6488, name = "Fallen Champion", rare = true, x = 1761.3, y = 1352.5, z = 21.3 },
+    { boss = 6490, name = "Azshir the Sleepless", rare = true, x = 1851.0, y = 1392.8, z = 20.5 },
     { boss = 4543, name = "Bloodmage Thalnos", x = 1820.3, y = 1416.7, z = -7.9 },
   },
 }

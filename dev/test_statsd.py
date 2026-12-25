@@ -132,6 +132,27 @@ def main():
     assert wj['pvp_total'] == 3 and [(d['victim'], d['level'], d['victim_side'], d['helpers']) for d in wj['pvp']] == [
         ('Owner', 60, 'alliance', ['Owner', 'Tardan']), ('Calfay', 41, 'alliance', ['Tardan', 'Urknus', 'Zagbel']), ('Rakfay', 40, 'alliance', ['Gilmir'])], wj['pvp']
     assert wj['pvp_hours'] == [[int(stamp('2026-01-02', '20:00:00')), 0, 3]] and wj['rally_hours'][0][1:] == [2, 1, 1, 0, 1, 1], (wj['pvp_hours'], wj['rally_hours'])
+    # mastery is counted from the runs: every needed boss, deaths=0, wipes=0; a rare boss is not needed
+    lua = tmp + '/instances.lua'
+    open(lua, 'w').write('M.instances = {\n  aa = {\n    name = "Alpha", map = 1,\n    stops = {\n      { boss = 1, name = "One", x = 0 },\n      { boss = 2, name = "Two", x = 0 },\n    },\n  },\n}\n'
+                         'M.instances.bb = {\n  levels = { 20, 30 },\n  name = "Beta: Wing", map = 2,\n  stops = {\n    { boss = 3, name = "Three", x = 0 },\n    { boss = 4, name = "Sometimes", rare = true, x = 0 },\n    { name = "a door", x = 0 },\n  },\n}\n')
+    inst = statsd.load_instances([tmp + '/none.lua', lua])
+    assert inst == {'aa': {'name': 'Alpha', 'levels': None, 'bosses': ['One', 'Two'], 'rare': []}, 'bb': {'name': 'Beta: Wing', 'levels': [20, 30], 'bosses': ['Three'], 'rare': ['Sometimes']}}, inst
+    run = lambda g, i, t0, secs, bosses, deaths=0, wipes=0, end=True: dict({'grp': g, 'instance': i, 'start': t0, 'fights': [[t0, 5, '', 0, 0, 1]], 'bosses': [[t0 + 9, b] for b in bosses], 'dead': deaths},
+                                                                        **({'end': t0 + secs, 'stats': {'seconds': secs, 'deaths': deaths, 'wipes': wipes}} if end else {}))
+    rows = statsd.mastery([run('dgh', 'Alpha', 1000, 900, ['One']), run('dgh', 'Alpha', 3000, 800, ['One', 'Two (seen by Xx)'], deaths=1), run('dg3h', 'Alpha', 5000, 700, ['One', 'Two']),
+                           run('dga', 'Alpha', 7000, 500, ['Two', 'One']), run('dga', 'Alpha', 9000, 100, ['One', 'Two'], end=False), run('raid', 'Alpha', 9500, 50, ['One', 'Two']),
+                           run('dga', 'Beta: Wing', 8000, 600, ['Three'], wipes=1), run('dga', 'Beta: Wing', 9000, 650, ['Three'])],
+                          inst, {'rows': [{'dungeon': 'Alpha', 'levels': '10-15', 'film': True}, {'dungeon': 'Gamma', 'levels': '30-40', 'note': 'next'}]})
+    al, be, ga = rows
+    assert (al['dungeon'], al['levels'], al['status'], al['mastered_at'], al['by'], al['best_s'], al['best_at'], al['best_by'], al['clean'], al['runs'], al['most'], al['needed'], al['film']) == \
+        ('Alpha', '10-15', 'mastered', 5700, 'Horde dungeon party 3', 500, 7500, 'Alliance dungeon party', 2, 5, 2, 2, True), al
+    assert (be['dungeon'], be['levels'], be['status'], be['mastered_at'], be['best_s'], be['clean'], be['most'], be['needed']) == ('Beta: Wing', '20-30', 'mastered', 9650, 650, 1, 1, 1), be
+    assert (ga['dungeon'], ga['status'], ga['note'], ga['runs'], ga['mastered_at']) == ('Gamma', 'not tried', 'next', 0, None), ga
+    half = statsd.mastery([run('dgh', 'Alpha', 1000, 900, ['One'])], inst, {})
+    assert (half[0]['status'], half[0]['most'], half[0]['clean'], half[0]['best_s']) == ('in progress', 1, 0, None), half
+    real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
+    assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
     print('statsd: all checks pass')
 
 
