@@ -1151,25 +1151,58 @@ M.sight, M.sighted = sight, sighted   -- for dev/brain-checks/leave_zone.lua
 local function leave_zone(obs, side)
   local s = memory.life
   local L = s.leave
-  if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick >= L.till or obs.tick < L.till - 14400 or L.map ~= obs.map then
+  if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick < L.till - 14400 or L.map ~= obs.map then
     s.leave = nil
     return false
   end
+  if obs.tick >= L.till then
+    -- The hour is up. Held still (an enemy player seen by it this hour, by
+    -- any of ours): away for another, its ground closed again. Dunzin's hour
+    -- ended at 20:55 with the players still there; it went back for the inn
+    -- and died four times more (24 Dec).
+    local from
+    for _, hub in ipairs(side.hubs or {}) do if hub.name == L.from then from = hub end end
+    if not (from and sighted(obs, from)) then
+      s.leave = nil
+      return false
+    end
+    L.till = obs.tick + 14400
+    quest.contest(obs, from.x, from.y, 1500, 14400)
+    wb.log(string.format("%s is held still: away for another hour", L.from))
+  end
   if obs.in_combat or L.there then return false end
   if L.to == nil then
+    -- A town where one of ours saw an enemy player this hour comes after
+    -- every town where none did, and is not ruled out: with the residents
+    -- posting too, every town on the map was ruled out and Dunhil stayed to
+    -- die three times round Southshore (24 Dec).
     local best, rank
     for _, hub in ipairs(side.hubs or {}) do
-      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not sighted(obs, hub) then
+      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) then
         local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
         local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
-        local r = fits * 100000 + d
+        local r = (sighted(obs, hub) and 1000000 or 0) + fits * 100000 + d
         if not best or r < rank then best, rank = hub, r end
       end
     end
     L.to = best or false
-    wb.log(best and string.format("players of level %d hold %s: leaving for %s, %.0f yd, for the hour", L.level or 0, L.from or "the town", best.name,
-                                  math.sqrt((best.x - obs.x) ^ 2 + (best.y - obs.y) ^ 2))
-                 or string.format("players of level %d hold %s and no other town of ours is free on this map", L.level or 0, L.from or "the town"))
+    if best then
+      wb.log(string.format("players of level %d hold %s: leaving for %s, %.0f yd, for the hour", L.level or 0, L.from or "the town", best.name,
+                           math.sqrt((best.x - obs.x) ^ 2 + (best.y - obs.y) ^ 2)))
+    else
+      -- No town of ours here at all: a town on another map a ride reaches,
+      -- the one whose levels are nearest ours (ride.lua; ride_away steers).
+      local ride = include("ride")
+      local there, route, least
+      for _, hub in ipairs(ride.allowed() and not s.ride and side.hubs or {}) do
+        local r = hub.map ~= obs.map and ride.route(obs, hub)
+        local off = r and math.abs((hub.from + hub.to) / 2 - obs.level)
+        if r and (not least or off < least) then there, route, least = hub, r, off end
+      end
+      if route then s.ride = route end
+      wb.log(route and string.format("players of level %d hold %s and no other town of ours is on this map: to the %s, for %s", L.level or 0, L.from or "the town", route.name, there.name)
+                    or string.format("players of level %d hold %s and no other town of ours is free on this map", L.level or 0, L.from or "the town"))
+    end
   end
   if not L.to then return false end
   local state = to_town(obs, L.to)
