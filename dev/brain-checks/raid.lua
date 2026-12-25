@@ -787,8 +787,27 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   local a = go_from(4, 1001, -868, 20475, "0000000000000001")
   expect(a and (a[1] - 1002) ^ 2 + (a[2] + 871) ^ 2 > 28 ^ 2, who .. " carries the bomb away", a and a[1] .. " " .. a[2])
   expect(go_from(4, 1001, -868, 18173, "0000000000000001"), who .. " carries the burning one away at the end")
+  expect(go_from(4, 1001, -868, 22997, "0000000000000001"), who .. " carries the Plague away")
   local stays = go_from(4, 1001, -868, 18173, "0000000000000001", 15)
   expect(not stays or (stays[1] - 1002) ^ 2 + (stays[2] + 871) ^ 2 < 28 ^ 2, who .. " fights on with it until then")
+  -- An Anubisath Guardian nearly dead bursts: only his tank stays (24 Dec 15:25).
+  local at = 0
+  local function guardian(health, target, casting)
+    at = at + 60
+    auras, did, memory.clearing_off, memory.going = {}, {}, nil, nil
+    for tick = at, at + 3 do
+      memory.now = tick / 4 order("fight", boss)
+      local u = foe(1, target, 61503, 15355)
+      u.x, u.y, u.distance, u.health, u.casting_spell = 1000, -876, 6, health, casting
+      decide(look(tick, class, { in_combat = true, x = 1001, y = -868, units = { u } }))
+    end
+    local m = done("move")
+    return m and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 22 ^ 2
+  end
+  expect(guardian(5000, "m1"), who .. " leaves a dying Guardian")
+  expect(guardian(5000, "m1", 25698), who .. " leaves him when he bursts")
+  expect(not guardian(40000, "m1"), who .. " stays while he is well")
+  memory.clearing_off = nil
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])
   -- Looking at nobody, as he does in it: he is still at us, and it is left all the same.
@@ -962,8 +981,36 @@ do
     return { far }
   end)
   expect(string.find(table.concat(said, "|"), "pulling foe7", 1, true), "the pack east of him is fetched", table.concat(said, "|"))
-  memory.phase, memory.clearing.quiet, memory.pulling, memory.target = "ready", 264, nil, nil
-  at(g.sweep.x, g.sweep.y, 265, 330)
+  -- With others near it, it is fought back along our trail, not out there (24 Dec 15:32).
+  local function pull_at(from, to, one, two, dx)
+    memory.phase, memory.pulling, memory.target, memory.anchor, memory.behind = "ready", nil, nil, nil, nil
+    memory.trail = { map = 409 }
+    for i = 1, 20 do memory.trail[i] = { x = g.sweep.x + (20 - i) * 5, y = g.sweep.y, z = g.z } end
+    said = {}
+    at(g.sweep.x, g.sweep.y, from, to, function()
+      local a, b = foe(7, nil, 90000, one), foe(8, nil, 90000, two)
+      a.x, a.y, a.z, a.distance = g.sweep.x - 25, g.sweep.y, g.z, 25
+      b.x, b.y, b.z, b.distance = a.x - dx, a.y, g.z, 25 + dx
+      return { a, b }
+    end)
+    return table.concat(said, "|")
+  end
+  memory.clearing.quiet = 264
+  local text = pull_at(265, 268, 11667, 11667, 30)
+  expect(string.find(text, "fought 25 yards back", 1, true) and memory.anchor and memory.anchor.x >= g.sweep.x + 20, "a pack with another near is fought back", text)
+  text = pull_at(269, 272, 11667, 11667, 60)
+  expect(string.find(text, "pulling foe7", 1, true) and not string.find(text, "yards back", 1, true), "a pack by itself where we stand", text)
+  text = pull_at(273, 276, 15355, 15355, 50)
+  expect(string.find(text, "waited for until he is alone", 1, true) and not string.find(text, "pulling", 1, true), "a Guardian with another near is waited for", text)
+  local spell = wb.spell
+  wb.spell = function(id) return id == 2834 and { id = id, name = "Periodic Thunderclap" } or spell(id) end
+  auras["foe7"] = { { spell = 2834, remaining = 0, stacks = 1 } }
+  local f7 = foe(7, nil, 90000, 15355) auras[f7.guid] = auras["foe7"]
+  text = pull_at(277, 280, 15355, 11667, 70)
+  expect(string.find(text, "fought 40 yards back, the others 27 behind", 1, true), "alone he is fought far back, the others out of his Thunderclap", text)
+  auras["foe7"], auras[f7.guid], wb.spell, memory.trail = nil, nil, spell, nil
+  memory.phase, memory.clearing.quiet, memory.pulling, memory.target, memory.anchor, memory.behind = "ready", 264, nil, nil, nil, nil
+  at(g.sweep.x, g.sweep.y, 281, 346)
   expect(memory.cleared == 12264, "and then in to him", table.concat(said, "|"))
 end
 
@@ -3471,5 +3518,19 @@ do
   expect(ruins.thrift({ power = 9, max_power = 10, units = { { entry = 15341, in_combat = true } } }) == nil, "not while there is plenty", "yes")
   expect(ruins.thrift({ power = 5, max_power = 10, units = { { entry = 15348, in_combat = true } } }) == nil, "not at Kurinnaxx", "yes")
 end
+
+-- "free" and "raid": only the sign that world/raider.lua reads.
+on_input("free")
+expect(memory.free == true, "free: the sign is set")
+on_input("raid")
+expect(memory.free == nil, "raid: the sign is gone")
+
+-- A hold in the middle of a run keeps the stop for when we go on.
+memory.begun, memory.stop, memory.run = true, 3, { n = 1, at = 1 }
+on_input("hold")
+expect(memory.held_stop == 3 and memory.on_hold == true, "hold: the stop is kept", tostring(memory.held_stop))
+memory.begun, memory.run = nil, { n = 1 }
+on_input("hold")
+expect(memory.held_stop == nil, "hold before any run: nothing kept")
 
 if bad > 0 then error("failed: " .. bad) end

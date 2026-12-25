@@ -96,11 +96,25 @@ M.seen_alone = { [14986] = true }      -- struck by whoever sees it (Shade of Ji
 -- Burning Adrenaline (Vaelastrasz) kills whoever has it after 20 s and bursts too.
 -- A number: carried away only when so many seconds are left. Vaelastrasz's burns
 -- for twenty and doubles what its bearer does, and he is a race.
-M.bomb = { [20475] = true, [18173] = 7, [23620] = 7 }
+-- Plague (22997, an Anubisath Guardian's): forty seconds, and all about its bearer suffer.
+M.bomb = { [20475] = true, [18173] = 7, [23620] = 7, [22997] = true }
+M.kept = { [22997] = true }      -- not carried off by who has a foe on him: he would bring it along
 
 -- A boss's own fire about him while he stands (Inferno), and his last (Armageddon):
 -- nobody within so many yards.
-M.burst = { [19695] = 24, [20478] = 30 }
+M.burst = { [19695] = 24, [20478] = 30, [25698] = 22 }
+-- No bosses, but these burst when they are nearly dead: an Anubisath Guardian (Ruins of
+-- Ahn'Qiraj, Explode 25698) killed fourteen of us in one moment (24 Dec 15:25). Under a tenth of
+-- his health nobody but his tank stays within so many yards, the tank until the burst shows on him.
+-- From the client's spell data: the mark (25698) stands on him seven seconds, he is stunned, then
+-- 25699 strikes for about 4,690 within 20 yards.
+M.dying = { [15355] = 22 }
+-- Pulled only while no other foe is within so many yards of him: a second Guardian on his round
+-- joined after 24 s, and both called Warriors, eleven in a minute (24 Dec 15:35).
+M.alone = { [15355] = 60 }
+-- By an aura on him: how far behind the tanks the others stand. His Thunderclap reaches 25 yards
+-- and did more than all else, his Shadow Storm strikes those who stand far off.
+M.stand_off = { ["Periodic Thunderclap"] = 27, ["Periodic Shadow Storm"] = 0 }
 
 -- A boss's rage that Tranquilizing Shot ends, by spell: Magmadar's is called
 -- Enrage in this client, not Frenzy (11:14, 23 Dec 2026: no hunter pressed).
@@ -116,7 +130,9 @@ M.calmed = { [19451] = true, [23342] = true, [23128] = true, [24318] = true }
 -- These two look at nobody, so no count of who fights us had them: eight totems and
 -- every ward stood untouched, 10,000 health for him each three seconds (24 Dec 10:55).
 M.idle = { [14987] = true, [15112] = true, [15555] = true }      -- the larva goes for whom Ayamiss paralysed, not seen here yet
-M.first = { [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
+-- The wasps of the Ruins before the stingers: whom a wasp has marked (Catalyst) a stinger's charge
+-- costs 3,500 instead of 1,500, and a wasp has half a stinger's health.
+M.first = { [15325] = true, [15355] = true, [15527] = true, [11663] = true, [12468] = true, [14987] = true, [15112] = true, [15555] = true }
 M.guarded = { [11663] = true, [11664] = true }
 M.shields = { ["Magic Reflection"] = "magic", ["Damage Shield"] = "blades" }
 
@@ -339,7 +355,7 @@ M.instances = {
     },
   },
   aq = {
-    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true,
+    name = "Ruins of Ahn'Qiraj", map = 509, aura = {}, thrifty = true, apart = true,      -- apart: every pack is fought back where we came from, packs on their rounds joined three fights of four
     outside = { map = 1, door = { x = -8424.9, y = 1508.7, z = 32.0 }, meet = { x = -8405.0, y = 1494.0, z = 24.7 } },
     arrive = { x = -8446.6, y = 1522.8, z = 31.9 }, exit = { x = -8419.6, y = 1504.3, z = 31.7 },
     stops = {
@@ -353,7 +369,10 @@ M.instances = {
       -- two Qiraji Gladiators came into it, 50,000 health each (24 Dec 14:42).
       { boss = 15341, name = "General Rajaxx", comes = true, thrift = 0.4, clear = 105, own = 8,
         lots = { [15391] = true, [15392] = true, [15389] = true, [15390] = true, [15386] = true, [15388] = true, [15385] = true },
-        stand = { x = -8982.0, y = 1554.0, z = 22.5 }, wait = { x = -8962.0, y = 1554.0, z = 22.5 }, x = -9129.7, y = 1602.5, z = 26.5 },
+        -- Eighteen yards farther from the rim in the north-east (about -8960 1585, 25 high): his
+        -- Thundercrash threw ten of twenty up there, whence no way leads down, two healers among
+        -- them, and four tanks died in a minute (24 Dec 16:01).
+        stand = { x = -9000.0, y = 1545.0, z = 22.3 }, wait = { x = -8980.0, y = 1548.0, z = 21.6 }, x = -9129.7, y = 1602.5, z = 26.5 },
       -- Drinks our mana from nothing; when his is full, he bursts. Stone every 90 seconds, with three
       -- Mana Fiends: they dead, he wakes. Mana Burn and Drain Mana hold it down.
       { boss = 15340, name = "Moam", still = true, ruins = "mana", x = -8845.5, y = 2260.1, z = 21.5 },
@@ -361,7 +380,7 @@ M.instances = {
       -- his health, until 20%: then his shell is off and he is fought like any other.
       { boss = 15370, name = "Buru the Gorger", still = true, ruins = "eggs", x = -9236.0, y = 1234.1, z = -63.7 },
       -- In the air until 70%: only bows and spells reach. Then all anger is forgotten.
-      { boss = 15369, name = "Ayamiss the Hunter", x = -9719.6, y = 1514.8, z = 27.6 },
+      { boss = 15369, name = "Ayamiss the Hunter", air = true, x = -9719.6, y = 1514.8, z = 27.6 },
       -- Too strong for any tank until a crystal (object 180619) is used beside him, and again when it
       -- wears off. One of the runners uses them, his tank leads him from one to the next.
       { boss = 15339, name = "Ossirian the Unscarred", still = true, ruins = "crystals", runners = { "ventok", "paxbel", "tibsyn", "sevbel", "hoxsyn" },
