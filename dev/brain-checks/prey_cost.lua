@@ -64,4 +64,32 @@ expect(facts == 0 and kinds[1] and kinds[4], "a hundred ticks with nothing chang
 q.spots[5] = { name = "Crisp Spider", level = 16 }
 kinds = quest.prey(obs(401))
 expect(facts > 0 and kinds[5], "a new kind known (named in Crisp Spider Meat): walked again, and it is prey", facts)
+-- A creature to kill: whether one of our spells is meant for it (quest.trick)
+-- is asked of the quest's text once, not on every tick.
+do
+  local book = { { name = "Arcane Torrent", level = 1 }, { name = "Fireball", level = 1 } }
+  local count = 2
+  wb.spell_count = function() return count end
+  wb.spellbook = function() return book end
+  local texts = 0
+  wb.quest = function(id) texts = texts + 1 return { title = "Q", objectives = id == 30 and "Unleash an Arcane Torrent on a Mana Wyrm." or "Kill them.", needs = {} } end
+  local function log(t)
+    local o = obs(t)
+    o.quests = { { id = 30, complete = false, failed = false, objectives = { { kind = "creature", id = 9001, done = false } } },
+                 { id = 31, complete = false, failed = false, objectives = { { kind = "creature", id = 9002, done = false } } } }
+    return o
+  end
+  local o = log(500)
+  local spell = quest.trick(o.quests[1], o.quests[1].objectives[1])
+  expect(spell and spell.name == "Arcane Torrent" and quest.trick(o.quests[2], o.quests[2].objectives[1]) == nil, "the spell named in the text: found; none for the other quest", spell and spell.name)
+  quest.prey(log(501))
+  texts = 0
+  for t = 502, 601 do kinds = quest.prey(log(t)) end
+  expect(kinds[9001] and kinds[9002], "both still prey")
+  expect(texts <= 100 * 2, "a hundred ticks: the tricks not searched for again (quest.tool still reads each quest once a tick)", texts)
+  book[3], count = { name = "Mana Wyrm", level = 5 }, 3
+  texts = 0
+  spell = quest.trick(o.quests[1], o.quests[1].objectives[1])
+  expect(texts == 1 and spell and spell.name == "Mana Wyrm", "a spell learned: asked again, the higher one named is taken", spell and spell.name)
+end
 if bad > 0 then error(bad .. " wrong") end
