@@ -66,6 +66,9 @@ struct QuestInfo {
   // below zero a sort such as a class's: -81 warrior, -82 shaman, -263 druid ...); the next quest
   // of its chain; and the spell it teaches or casts on us when handed in.
   int32_t min_level = 0, sort = 0;
+  // What the quest log prints beside it (1 group, 41 player against player, 62 raid, 81 dungeon,
+  // 85 heroic; 0 none), and how many players it suggests (0: it does not say).
+  uint32_t type = 0, players = 0;
   uint32_t next_in_chain = 0, reward_spell = 0, reward_spell_cast = 0;
   std::vector<QuestObjective> needs;
   uint32_t reward_items[4][2] = {};    // Item and count, always given.
