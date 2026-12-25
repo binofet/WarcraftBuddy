@@ -53,4 +53,28 @@ local ok = pcall(travel.to, o(5000), goals[1], 5)
 memory.travel.hot_goals = { 3, { map = 0 } }
 ok = ok and pcall(travel.to, o(9000), goals[2], 5)
 expect(ok, "hot_goals of another shape in memory: no error")
+-- The circles round hot ground are told to the planner only for the goal
+-- whose way crossed it: another goal's way is planned without them (and
+-- judged afresh), so old refusals do not close the road to somewhere else.
+do
+  memory = {}
+  local told = {}
+  rawset(wb, "avoid", function(list) told = list end)
+  local function near_hot() for _, c in ipairs(told) do if c[1] > 400 and c[1] < 1100 then return true end end return false end
+  t = 50000
+  for _ = 1, 2 do travel.to(o(t), goals[1], 5) t = t + 1 end
+  expect(near_hot(), "the way east crosses hot ground: its circle is told while that goal is asked", #told)
+  local west = { map = 0, x = -3000, y = 0, z = 0 }
+  for _ = 1, 4 do travel.to(o(t), west, 5) t = t + 1 end
+  travel.beware(o(t), nil)
+  expect(not near_hot(), "another goal, to the west: planned without the east's circles", #told)
+  travel.to(o(t), goals[1], 5) t = t + 1
+  travel.beware(o(t), nil)
+  expect(near_hot(), "the first goal asked again: its circles are told again", #told)
+  memory.travel.hot = { { map = 0, x = 700, y = 0, level = 54 } }
+  memory.travel.x, memory.travel.y = west.x, west.y
+  memory.travel.told = nil
+  local ok = pcall(travel.beware, o(t), nil)
+  expect(ok and not near_hot(), "a circle kept before circles had a goal: told to nobody, no error", #told)
+end
 if bad > 0 then error(bad .. " wrong") end
