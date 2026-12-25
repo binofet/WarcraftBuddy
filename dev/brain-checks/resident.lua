@@ -32,7 +32,7 @@ wb = setmetatable({
   mail_take = function(box, id) takes[#takes + 1] = id return true, 90 + #takes end,
 }, { __index = function() return none end })
 memory = {}
-assert(loadfile(BRAINS .. "/world/resident.lua"))()
+local as_half = assert(loadfile(BRAINS .. "/world/resident.lua"))()
 
 local function at(tick, x, y, units, errands)
   return { tick = tick, time = tick / 4, guid = "0000000000000169", map = 0, x = x, y = y, z = 50, facing = 0, race = 1,
@@ -122,8 +122,193 @@ do
   expect(#takes == 0 and #told == 0, "a charge that answers no order of ours: left", #takes)
   round({ { id = 23, money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, 1000, 3201)
   expect(#takes == 0 and #told == 0, "our order's parcel, the purse short of the charge: left", #takes)
+  told = {}
+  round({ { id = 24, money = 0, cod = 0, subject = "Auction won: Lesser Mana Potion", items = { { entry = 3385, count = 5 } } } }, 1000, 3301)
+  expect(#takes == 1 and told[1] == 24, "a letter from the auction house (no charge): taken, and supply told too", #takes .. " " .. tostring(told[1]))
   sup.ours, sup.taken = real_ours, real_taken
   memory.resident.post.due = false
+end
+
+-- A trade for a potion we ordered goes to supply.hand before anything else
+-- (water's hand would answer any trade); any other trade goes on as before.
+do
+  local sup, real_hand, real_log = inc.supply, inc.supply.hand, wb.log
+  local said = {}
+  wb.log = function(t) said[#said + 1] = t end
+  -- At the mailbox with the post due: the round runs only when the tick is not the trade's.
+  local function visit(from)
+    local before = lists
+    mails, errs = {}, {}
+    memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending = true, false, nil
+    for tick = from, from + 3 do
+      local q = at(tick, box.x, box.y, { keeper }, errs)
+      q.objects = { box }
+      decide(q)
+    end
+    return lists - before
+  end
+  local calls = 0
+  sup.hand = function() calls = calls + 1 return true end
+  expect(visit(5001) == 0 and calls == 4, "a potion trade of ours: supply.hand has every tick, nothing after it runs", calls)
+  sup.hand = function() return false end
+  expect(visit(5011) > 0, "no trade of ours: the tick goes on (the post round runs)", "")
+  sup.hand = real_hand
+  -- Our parcel, the purse short: left, and said once.
+  local real_ours = sup.ours
+  sup.ours = function(m) if m.id == 31 then return { entry = 858 }, 5 end end
+  takes, mails, errs = {}, { { id = 31, sender = "f00d", money = 0, cod = 4000, subject = "Healing Potion", items = { { entry = 858, count = 5 } } } }, {}
+  memory.resident.post.due, memory.resident.post.listed, memory.resident.post.pending, memory.resident.post.skip = true, false, nil, {}
+  for tick = 5101, 5160 do
+    if lists >= 1 then errs[1] = { id = 70 + lists, kind = "mail_list", stage = "done", code = 0, age = 0 } end
+    local q = at(tick, box.x, box.y, { keeper }, errs)
+    q.objects, q.money = { box }, 1000
+    decide(q)
+    if tick == 5130 then memory.resident.post.due, memory.resident.post.listed = true, false end
+  end
+  local n = 0
+  for _, t in ipairs(said) do if string.find(t, "parcel of ours from f00d, 4000 c due, purse 1000 c: left", 1, true) then n = n + 1 end end
+  expect(#takes == 0 and n == 1, "our parcel, the purse short: left, and said once over two visits", #takes .. " " .. n)
+  sup.ours, wb.log = real_ours, real_log
+  memory.resident.post.due = false
+end
+
+-- on_input: trades.lua's words first (#478); our own words as before.
+do
+  local tr = inc.trades or include("trades")
+  local real, heard = tr.input, {}
+  tr.input = function(t) heard[#heard + 1] = t return t == "trade alchemist" end
+  memory.resting = nil
+  on_input("trade alchemist")
+  on_input("rest")
+  expect(#heard == 2 and heard[1] == "trade alchemist" and memory.resting == true, "a trade word goes to trades.input; 'rest' still rests", #heard)
+  memory.resting = nil
+  tr.input = nil
+  on_input("rest")
+  expect(memory.resting == true, "without trades.input (before #478): no error, 'rest' rests", "")
+  tr.input, memory.resting = real, nil
+end
+
+-- The auction house: market.buy every tick while it says a purchase is under
+-- way, even away from the inn; near the inn otherwise; its walk mapped to
+-- there / going / stuck.
+do
+  local mk = inc.market
+  local real, calls, states = mk.buy, 0, {}
+  local real_to = inc.travel.to
+  mk.buy = function(obs, wants, go)
+    calls = calls + 1
+    states[#states + 1] = go(obs, { x = 0, y = 0, z = 0 }, 5)
+    return calls <= 2
+  end
+  local plan = { "planning", "there", "hot" }
+  inc.travel.to = function() return table.remove(plan, 1) or "going" end
+  memory.resident.post.due = false
+  decide(at(6001, INN.x, INN.y, { keeper }))
+  decide(at(6002, INN.x + 900, INN.y, { keeper }))      -- walked away by the purchase: still called
+  decide(at(6003, INN.x + 900, INN.y, { keeper }))      -- it said done: no more far from the inn
+  decide(at(6004, INN.x + 900, INN.y, { keeper }))
+  expect(calls == 3 and states[1] == "going" and states[2] == "there" and states[3] == "stuck",
+    "market.buy: called on while under way, then only near the inn; planning is going, hot is stuck", calls .. " " .. table.concat(states, ","))
+  mk.buy, inc.travel.to = real, real_to
+  memory.resident.buying = nil
+end
+
+-- Gear by order: supply.want gets gear(entry), a number for a piece we would
+-- put on (combat.fits and combat.upgrade), nil otherwise.
+do
+  local sup, cb = inc.supply, inc.combat or include("combat")
+  local real_want, real_fits, real_up, real_item = sup.want, cb.fits, cb.upgrade, wb.item
+  local gear
+  sup.want = function(_, wants) gear = wants.gear end
+  wb.item = function(e) return ({ [1] = { quality = 1, inventory_type = 5, item_level = 12 }, [2] = { quality = 1, inventory_type = 5, item_level = 9 }, [3] = { quality = 2, inventory_type = 20, item_level = 15 } })[e] end
+  cb.fits = function(_, f) return f.inventory_type ~= 20 end
+  cb.upgrade = function(_, item, plain) return item.entry == 1 and plain == true end
+  local er, dresses = inc.errands, true
+  local real_betters = er.betters
+  er.betters = function() if dresses then return 4, 1 end end
+  memory.resident.ordered = nil
+  local o = at(6040, INN.x, INN.y, { keeper })
+  o.time = 90000
+  decide(o)
+  expect(gear and gear(1) == 12 and gear(2) == nil and gear(3) == nil,
+    "gear(entry): the item level when it fits and is better, nil when no better or not worn by us", gear and tostring(gear(1)) .. " " .. tostring(gear(2)) .. " " .. tostring(gear(3)))
+  dresses = nil
+  expect(gear and gear(1) == nil, "and nil where the rule that dresses us would leave it in the bag", gear and gear(1))
+  er.betters = real_betters
+  sup.want, cb.fits, cb.upgrade, wb.item = real_want, real_fits, real_up, real_item
+  memory.supply, memory.resident.ordered = nil, nil
+end
+
+-- An alchemist's spare time: artisan.step once both trades are known, never
+-- in a fight; "artisan ..." words go to artisan.input.
+do
+  local ar = inc.artisan or include("artisan")
+  local real_step, real_input, real_skills = ar.step, ar.input, wb.skills
+  wb.name = "Gilfay"       -- The letters of its name sum even: its half hours are the clock's even ones.
+  local steps, words = 0, {}
+  ar.step = function() steps = steps + 1 return true end
+  ar.input = function(t) words[#words + 1] = t return true end
+  memory.resident.post.due, memory.resident.home_done = false, true
+  local real_days, real_watch = inc.days.step, inc.watch.step
+  inc.days.step, inc.watch.step = function() return false end, function() return false end
+  wb.skills = function() return { { id = 182, value = 1 } } end
+  decide(at(6101, INN.x + 2000, INN.y + 2000))
+  local one = steps
+  wb.skills = function() return { { id = 182, value = 1 }, { id = 171, value = 1 } } end
+  local real_up, real_life, lifes, ups = inc.combat.upkeep, inc.life.decide, 0, false
+  inc.combat.upkeep = function() return ups end
+  inc.life.decide = function() lifes = lifes + 1 end
+  local function tick(n, time, f)
+    local o = at(n, INN.x + 2000, INN.y + 2000)
+    o.time = time
+    if f then f(o) end
+    decide(o)
+  end
+  tick(6102, 3600)                                         -- our half hour, fit: artisan
+  tick(6103, 3600, function(o) o.in_combat = true end)     -- a fight: life
+  tick(6104, 5400)                                         -- the off half hour: life
+  local before_life = lifes
+  ups = true
+  tick(6105, 3600)                                         -- eating first: upkeep, not artisan
+  ups = false
+  expect(one == 0 and steps == 1 and before_life == 2, "artisan.step: not with Herbalism alone, yes with both in our half hour; a fight and the off half hour go to life", one .. " " .. steps .. " " .. before_life)
+  expect(steps == 1, "upkeep (eating, drinking) before artisan.step", steps)
+  memory.bags_full = true
+  tick(6106, 3600)                                         -- full bags: life (errands), not artisan
+  memory.bags_full = nil
+  expect(steps == 1 and lifes == before_life + 1, "not fit (full bags): life has the tick, not artisan", steps .. " " .. lifes)
+  -- Battlegrounds: held in the half hour and just before it, for one switched on; not otherwise.
+  local fits
+  inc.days.step = function(_, _, f) fits = f return false end
+  memory.artisan = { on = true }
+  local real_keeps = ar.keeps
+  ar.keeps = nil
+  local function bg(n, time) fits = nil tick(n, time) return fits end
+  local during, before, off = bg(6107, 3600), bg(6108, 7000), bg(6109, 5400)
+  -- A name that sums odd has the other half hours, and its five minutes before them (Malfurion, 24 Dec).
+  wb.name = "Sordan"
+  local o_during, o_before, o_off = bg(6111, 5400), bg(6112, 5200), bg(6113, 3600)
+  local artisan_steps = steps
+  tick(6114, 5400)
+  local brewed_odd = steps == artisan_steps + 1
+  tick(6115, 3600)
+  expect(o_during == false and o_before == false and o_off == true and brewed_odd and steps == artisan_steps + 1,
+         "a name that sums odd: the other half hour is its own, for brewing and for the battleground hold",
+         tostring(o_during) .. " " .. tostring(o_before) .. " " .. tostring(o_off) .. " " .. tostring(brewed_odd) .. " " .. steps - artisan_steps)
+  wb.name = "Gilfay"
+  memory.artisan.on = nil
+  local other = bg(6110, 3600)
+  expect(during == false and before == false and off == true and other == true, "no battleground in an alchemist's half hour or five minutes before it; else as ever",
+    tostring(during) .. " " .. tostring(before) .. " " .. tostring(off) .. " " .. tostring(other))
+  ar.keeps, memory.artisan = real_keeps, nil
+  wb.name = "Sordan"
+  inc.days.step = function() return false end
+  inc.combat.upkeep, inc.life.decide = real_up, real_life
+  on_input("artisan on")
+  on_input("rest")
+  expect(#words == 1 and words[1] == "artisan on" and memory.resting == true, "'artisan ...' to artisan.input; other words as before", #words)
+  ar.step, ar.input, wb.skills, memory.resting = real_step, real_input, real_skills, nil
+  inc.days.step, inc.watch.step = real_days, real_watch
 end
 
 -- One new order an hour, at most, whatever supply.lua would send.
@@ -223,6 +408,24 @@ do
   for _, g in ipairs(uses) do if g == stone.guid then n = n + 1 end end
   expect(n == 1, "a hearthstone held past obs.items' 64: still found", n)
   memory.resident.sick = nil
+  -- One wb.items() a tick between the files (Muradin, #647): a list another file left on
+  -- obs.held is taken, wb.items not asked; ours is left there for the others.
+  local asked = 0
+  rawset(wb, "items", function() asked = asked + 1 return {} end)
+  inc.travel.to = function() return "stuck" end
+  uses = {}
+  local o = at(420, INN.x + 900, INN.y + 300)
+  o.auras, o.items, o.held = SICK, {}, { stone }
+  decide(o)
+  local from_held = #uses == 1 and uses[1] == stone.guid and asked == 0
+  uses, memory.resident.sick = {}, nil
+  o = at(425, INN.x + 900, INN.y + 300)
+  o.auras, o.items = SICK, {}
+  decide(o)
+  expect(from_held and asked >= 1 and type(o.held) == "table", "obs.held: taken when another file left it, left for the others when we asked", tostring(from_held) .. " " .. asked)
+  rawset(wb, "items", nil)
+  inc.travel.to = real_to
+  memory.resident.sick = nil
 end
 
 -- Sick 1,500 yd from the inn, no hearthstone: no walk through the wilds; life.lua sits it out.
@@ -309,6 +512,27 @@ do
   decide(orc)
   expect(memory.resident.inn.name == "Innkeeper Shay" and kept.resident and kept.resident.inn and kept.resident.inn.name == "Innkeeper Shay",
          "a home named by its entry is named again, and kept so", memory.resident.inn.name)
+  -- Homecoming done is kept with the home: a restart does not send us home again;
+  -- a new town does.
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" }, home = 2388 } }
+  memory.resident = {}
+  decide(orc)
+  expect(memory.resident.home_done == true, "after a restart: home already done in the kept town, no homecoming", tostring(memory.resident.home_done))
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" } } }
+  memory.resident = {}
+  decide(orc)
+  expect(not memory.resident.home_done, "a kept town never reached (no home kept): homecoming as before", tostring(memory.resident.home_done))
+  kept = { resident = { inn = { entry = 6739, map = 0, x = 511, y = 1636, z = 126, name = "Innkeeper Bates" }, home = 6739 } }
+  memory.resident = {}
+  decide(orc)
+  expect(memory.resident.inn.name == "Innkeeper Shay" and not memory.resident.home_done and kept.resident.home == nil,
+    "a kept home outside the residents' town: given up, and its homecoming with it", tostring(kept.resident.home))
+  -- Home done in memory from before the keeping (#538): written to the kept file once.
+  wb.services = function() return { SHAY_FAR } end
+  kept = { resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" } } }
+  memory.resident = { inn = { entry = 2388, map = 0, x = -6, y = -942, z = 57, name = "Innkeeper Shay" }, inn_checked = 2, home_done = true, kept_read = true }
+  decide(orc)
+  expect(kept.resident.home == 2388, "home done in memory before it was kept: written to the kept file", tostring(kept.resident.home))
   wb.keep, wb.kept = real_keep, real_kept
   wb.services, wb.creature = real_services, real_creature
 end
@@ -362,4 +586,191 @@ do
   wb.services, wb.creature, wb.kept, wb.keep = real_services, real_creature, real_kept, real_keep
 end
 
+-- Emotes: asked once every tick, before anything else; never the tick's taker; a fault in it costs no tick.
+do
+  local em = inc.emotes or include("emotes")
+  local real_tick, asked = em.tick, 0
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  em.tick = function(o) asked = asked + 1 return false end
+  decide(at(9300, INN.x, INN.y))
+  decide(at(9301, INN.x, INN.y))
+  expect(asked == 2, "emotes.tick is asked once a tick", asked)
+  em.tick = function() error("no such emote") end
+  local real_log = wb.log
+  local faults = 0
+  rawset(wb, "log", function(t) if string.find(t, "resident: emotes: ", 1, true) then faults = faults + 1 end end)
+  local ok1 = pcall(decide, at(9302, INN.x, INN.y))
+  local ok2 = pcall(decide, at(9303, INN.x, INN.y))
+  rawset(wb, "log", real_log)
+  expect(ok1 and ok2 and faults == 1, "a fault in emotes: no error, said once", tostring(ok1) .. " " .. faults)
+  em.tick, memory.emotes_fault = real_tick, nil
+  wb.kept, wb.keep = real_kept, real_keep
+end
+
+-- On a flight path (travel.flying): nothing else that tick; a fault in it costs no tick.
+do
+  local tr = inc.travel or include("travel")
+  local lf = inc.life or include("life")
+  local real_flying, real_decide = tr.flying, lf.decide
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local reached = 0
+  local function fight(tick) local o = at(tick, INN.x, INN.y) o.in_combat = true return o end
+  lf.decide = function() reached = reached + 1 end
+  tr.flying = function() return true end
+  decide(at(9310, INN.x, INN.y))
+  decide(fight(9311))
+  expect(reached == 0, "in the air: nothing else is begun, in a fight or out", reached)
+  tr.flying = function() return false end
+  decide(fight(9312))
+  local on_ground = reached
+  tr.flying = function() error("no air") end
+  local real_log, faults = wb.log, 0
+  rawset(wb, "log", function(t) if string.find(t, "resident: travel.flying: ", 1, true) then faults = faults + 1 end end)
+  local ok1 = pcall(decide, fight(9313))
+  local ok2 = pcall(decide, fight(9314))
+  rawset(wb, "log", real_log)
+  expect(ok1 and ok2 and faults == 1 and reached == on_ground + 2, "a fault in travel.flying: no error, said once, the tick goes on", tostring(ok1) .. " " .. faults .. " " .. reached .. " " .. on_ground)
+  tr.flying = nil
+  expect(pcall(decide, fight(9315)) and reached == on_ground + 3, "a travel.lua without flying: the tick goes on", reached)
+  tr.flying, lf.decide, memory.flying_fault = real_flying, real_decide, nil
+  wb.kept, wb.keep = real_kept, real_keep
+end
+
+-- The towns to leave for (life.lua leave_zone, side.towns): our own side's inns on this map,
+-- on wb.friendly's word, with the levels of the ground round them; none without that word.
+do
+  local real_life, real_services, real_creature = inc.life.decide, wb.services, wb.creature
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local got
+  inc.life.decide = function(_, side) got = side end
+  wb.services = function() return {
+    { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 10 },
+    { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 2000 },
+    { entry = 6740, faction = 12, x = -8867, y = 673, z = 97, distance = 9000 },
+    { entry = 2388, faction = 68, x = -6, y = -942, z = 57, distance = 900 } } end
+  local asked = 0
+  wb.creature = function(e) return { name = ({ [2352] = "Innkeeper Anderson", [2700] = "Innkeeper Adams", [2388] = "Innkeeper Shay", [6740] = "Innkeeper Allison" })[e] } end
+  local function run(tick)
+    got = nil
+    for t = tick, tick + 40 do                         -- (a fight: the tick is life's)
+      local o = at(t, INN.x, INN.y)
+      o.in_combat = true
+      decide(o)
+      if got then break end
+    end
+    return got
+  end
+  local side = run(9400)
+  expect(side and side.towns == nil and #side.hubs == 1, "no wb.friendly: no towns, the one hub as before", side and tostring(side.towns))
+  rawset(wb, "friendly", function(f) return f == 12 end)
+  rawset(wb, "ground_levels", function(map, x, y) asked = asked + 1 if y < -2000 then return 33, 38 end end)
+  side = run(12000)
+  expect(side and side.towns == nil and asked == 0, "no leave on: no list built, the ground not asked", asked)
+  memory.life = type(memory.life) == "table" and memory.life or {}
+  local real_leave = memory.life.leave
+  memory.life.leave = { till = 99999, map = 0, from = "Innkeeper Anderson", level = 41 }
+  side = run(12100)
+  local names = {}
+  for _, t in ipairs(side and side.towns or {}) do names[#names + 1] = t.name .. " " .. t.from .. "-" .. t.to end
+  expect(side and #side.hubs == 1 and table.concat(names, ", ") == "Innkeeper Anderson 81-80, Innkeeper Adams 31-41",
+         "a leave on: our side's inns within 3,500 yd with the ground's levels (unknown fits nobody), not the enemy's; the hub still the one inn", table.concat(names, ", "))
+  memory.life.leave = real_leave
+  rawset(wb, "friendly", nil)
+  rawset(wb, "ground_levels", nil)
+  inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
+end
+
+-- Moving house (Thrall, 24 Dec): the town closed to us more than half of the last three hours,
+-- and we stand at the inn a leave sent us to: that inn is home. Once in six hours at most.
+do
+  local real_life, real_services, real_creature = inc.life.decide, wb.services, wb.creature
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  inc.life.decide = function() end
+  local ANDERSON = { entry = 2352, map = 0, x = -857, y = -570, z = 11, name = "Innkeeper Anderson", faction = 12 }
+  local ADAMS = { entry = 2700, map = 0, x = -1250, y = -2530, z = 22, name = "Innkeeper Adams", faction = 12 }
+  wb.services = function() return { { entry = 2352, faction = 12, x = -857, y = -570, z = 11, distance = 2000 },
+                                    { entry = 2700, faction = 12, x = -1250, y = -2530, z = 22, distance = 5 } } end
+  wb.creature = function(e) return { name = e == 2352 and "Innkeeper Anderson" or "Innkeeper Adams" } end
+  local function home(inn, shut)
+    memory.resident = { inn = { entry = inn.entry, map = 0, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = 12, moved = inn.moved },
+                        inn_checked = 2, home_done = true, bound = true, kept_read = true, shut = shut }
+  end
+  local function leave(from, to)
+    memory.life = { leave = { till = 10 ^ 9, map = 0, from = from.name, level = 41, there = true, to = to } }
+  end
+  local base = 2016000                      -- a multiple of 240: a whole minute
+  local function minutes(from_minute, n)
+    for m = from_minute, from_minute + n - 1 do
+      local o = at(base + m * 240, ADAMS.x + 10, ADAMS.y)
+      o.in_combat = true
+      decide(o)
+    end
+  end
+  home(ANDERSON)
+  leave(ANDERSON, ADAMS)
+  minutes(0, 90)
+  expect(memory.resident.inn.entry == 2352, "closed 90 of 180 minutes: not more than half, home stays", memory.resident.inn.entry)
+  minutes(90, 1)
+  local r = memory.resident
+  expect(r.inn.entry == 2700 and type(r.inn.moved) == "number" and not r.bound and r.home_done == true and memory.life.leave == nil,
+         "closed 91 of 180 minutes, at the inn the leave sent us to: that inn is home, to be bound at; the leave is over", r.inn.entry)
+  expect(box.resident and box.resident.inn and box.resident.inn.entry == 2700 and box.resident.inn.moved == r.inn.moved,
+         "the new home and the time of the move are kept", box.resident and box.resident.inn and box.resident.inn.entry)
+  -- After a restart the moved home is read back and not given up for the residents' town.
+  memory.resident = nil
+  local o = at(base + 92 * 240, ADAMS.x + 10, ADAMS.y)
+  o.in_combat = true
+  decide(o)
+  expect(memory.resident.inn and memory.resident.inn.entry == 2700 and type(memory.resident.inn.moved) == "number",
+         "read back after a restart: still home, not given up for the residents' town", memory.resident.inn and memory.resident.inn.entry)
+  -- Within six hours no second move, however long the new town is closed; after six, yes.
+  local moved = memory.resident.inn.moved
+  ADAMS.moved = moved
+  home(ADAMS)
+  leave(ADAMS, ANDERSON)
+  for m = 100, 300 do
+    local o2 = at(base + m * 240, ANDERSON.x + 10, ANDERSON.y)
+    o2.in_combat = true
+    decide(o2)
+  end
+  expect(memory.resident.inn.entry == 2700, "closed again within six hours of the move: no second move", memory.resident.inn.entry)
+  for m = 301, 460 do
+    local o2 = at(base + m * 240, ANDERSON.x + 10, ANDERSON.y)
+    o2.in_combat = true
+    decide(o2)
+  end
+  expect(memory.resident.inn.entry == 2352, "six hours after the move, still closed: it may move again", memory.resident.inn.entry)
+  -- Not at the inn, or the leave not from our inn: counted or not, no move.
+  ADAMS.moved = nil
+  home(ANDERSON)
+  leave(ANDERSON, ADAMS)
+  for m = 500, 640 do
+    local o2 = at(base + m * 240, ADAMS.x + 900, ADAMS.y)
+    o2.in_combat = true
+    decide(o2)
+  end
+  expect(memory.resident.inn.entry == 2352, "closed long enough but 900 yd from the inn we were sent to: no move", memory.resident.inn.entry)
+  -- A count of another shape (memory from before this): no error, begun again.
+  home(ANDERSON, "old")
+  leave(ANDERSON, ADAMS)
+  local ok = pcall(minutes, 700, 2)
+  expect(ok and type(memory.resident.shut) == "table", "a count of another shape: no error, begun again", tostring(ok))
+  memory.life, memory.resident = nil, nil
+  inc.life.decide, wb.services, wb.creature, wb.kept, wb.keep = real_life, real_services, real_creature, real_kept, real_keep
+end
+
+-- Held as a half by another policy: include("resident") hands back the same four.
+expect(type(as_half) == "table" and as_half.decide == decide and as_half.on_input == on_input
+       and as_half.on_invite == on_invite and as_half.on_message == on_message,
+       "included as a half: the same decide, on_input, on_invite and on_message", type(as_half))
+
 if bad > 0 then error(bad .. " wrong") end
+

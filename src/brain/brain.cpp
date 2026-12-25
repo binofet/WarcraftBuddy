@@ -254,6 +254,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     g.ready = (bytes & 0xff) == 1;
     g.type = static_cast<uint8_t>(bytes >> 8);
     g.marked = things[i].marked;
+    g.flags = static_cast<uint8_t>(e.u32(field::GAMEOBJECT_FLAGS));
   }
 
   // The quest log, with each objective's progress.
@@ -325,6 +326,7 @@ void build_observation(const SelfView& self, const World& world, Caster& caster,
     op.stage = static_cast<uint8_t>(it->stage);
     op.fail_reason = it->fail_reason;
     op.interrupted = it->interrupted;
+    op.miss = it->stage == Press::Stage::launched ? it->miss_kind : 0;
   }
 
   // Nearest first. Party members always get a slot, at the expense of the

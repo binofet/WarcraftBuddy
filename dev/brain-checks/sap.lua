@@ -58,6 +58,7 @@ local SAPPED = {}
 local at_fail   -- the sleeper slot on the tick the sap was said to fail
 local ME = "0000000000000300"
 local PACK, BOSS, GAP = 4, nil, 1
+local SLEEPER   -- a scene forces the sheep's mark
 -- For the cases after 6: our rogue in sight, the pack's offset, level and
 -- facing, one more foe apart from the pack, whom the spoiled pack turns on,
 -- the tank's spells and what wb.path says.
@@ -102,6 +103,7 @@ local function prepull(ticks, sap_lands, spoil, escort)
   for tick = 1, ticks do
     local o = obs_of(50000 + tick, ME, 1, { in_combat = false, power = 0 })
     pack_of(o, spoil and tick > 20)
+    if SLEEPER then memory.sleeper = SLEEPER end
     for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
       o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 4,
                      x = -4, y = 0, z = 0, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 25, dead = false }
@@ -279,5 +281,21 @@ expect(not sap_said() and has("facing it"), "one of them by the spot behind it, 
 APART.facing = math.pi
 prepull(30, true)
 expect(sap_said(), "the same one facing away: the Sap", table.concat(said, " | "))
+-- 15b. The same one, facing it, is the one marked for the sheep: it sees
+--      all the same, not being asleep yet (dgh Gnomeregan 21:49).
+APART.facing = 0
+SLEEPER = APART.guid
+prepull(30, true)
+expect(not sap_said() and has("facing it"), "the facing one is the sheep's mark: still no Sap", tostring(memory.sleeper) .. " | " .. table.concat(said, " | "))
+SLEEPER = nil
 ROGUE, APART = nil, nil
+-- 16. A pack of six or more: no Sap (dgh Gnomeregan 21:49: a pack of eleven,
+--     the rogue seen, a wipe). Five: as before.
+PACK = 7
+prepull(30, true)
+expect(not sap_said() and has("no sap: a pack of 7"), "a pack of seven: no Sap, said", table.concat(said, " | "))
+PACK = 5
+prepull(30, true)
+expect(sap_said() and not has("no sap: a pack of"), "a pack of five: the Sap as before", table.concat(said, " | "))
+PACK = 4
 if bad > 0 then error("failed: " .. bad) end

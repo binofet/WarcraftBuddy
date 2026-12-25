@@ -32,8 +32,14 @@ local M = {}
 
 local combat = include("combat")
 local work = include("artisan_work")
+local protect = include("keep")
 local hunt = include("artisan_hunt")
 local supply = include("supply")
+-- A policy that remembers deadly ground sets this: function(obs, place) -> true where we do not go to work.
+-- The post asks it too (supply.lua).
+M.deadly = nil
+supply.deadly = function(obs, place) return M.deadly ~= nil and M.deadly(obs, place) or false end
+local market = include("market")
 
 local SKILL = { mine = 186, herb = 182 }             -- Mining, Herbalism
 -- A node is opened with wb.use_object, as quest objects are. Whether the server
@@ -89,7 +95,12 @@ local function store()
     k = type(k) == "table" and type(k.artisan) == "table" and k.artisan or {}
     s.made, s.failed, s.later = type(k.made) == "table" and k.made or {}, {}, {}
     if s.on == nil then s.on = k.on and true or nil end
+    if s.market == nil then s.market = k.market and true or nil end
+    s.purse, s.allowance = s.purse or tonumber(k.purse), s.allowance or tonumber(k.xp)
   end
+  -- memory outlives a reload: whatever an earlier version's store lacks is filled in.
+  for _, f in ipairs({ "tried", "visited", "gain", "stat", "made", "failed", "later" }) do s[f] = s[f] or {} end
+  for _, f in ipairs({ "nodes", "xp", "fights" }) do s.stat[f] = s.stat[f] or 0 end
   return s
 end
 
@@ -99,7 +110,8 @@ local function keep(s)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
   k.artisan = type(k.artisan) == "table" and k.artisan or {}
-  k.artisan.on, k.artisan.made = s.on and true or nil, s.made
+  k.artisan.on, k.artisan.made, k.artisan.market = s.on and true or nil, s.made, s.market
+  k.artisan.purse, k.artisan.xp = s.purse, s.allowance
   if wb.keep then wb.keep(k) end
 end
 
@@ -121,7 +133,10 @@ local function skills()
 end
 
 -- Ground we may gather on: every creature there that would attack us at least SAFE levels below.
+-- And not ground the policy knows as deadly (M.deadly: where we died twice, were mobbed, or players hold the field).
+-- Of sixteen deaths at this work in two hours, seven were on such ground, walked onto again (24 Dec).
 local function safe(obs, p)
+  if M.deadly and M.deadly(obs, p) then return false end
   if not wb.ground_levels then return true end
   local _, highest = wb.ground_levels(obs.map, p.x, p.y, ALLIANCE[obs.race] and "alliance" or "horde")
   return highest == nil or highest <= obs.level - SAFE
@@ -247,8 +262,10 @@ function M.step(obs, foes)
   if not gap or gap > 2400 or gap < 0 or s.origin and s.origin.map ~= obs.map then
     s.origin = { map = obs.map, x = obs.x, y = obs.y, z = obs.z }
   end
-  -- A short gap is most often a death on the way: not there again for a while.
-  if gap and (gap > 8 or gap < 0) then
+  -- A short gap is most often a death on the way: not there again for a while. While a plant is picked or a
+  -- potion brewed it may be the cast itself: a resident is not asked during one (class.rest holds still), and
+  -- none of 30 plants was counted (24 Dec).
+  if gap and (gap > (s.pending and 40 or s.brew and 40 or 8) or gap < 0) then
     if s.place then s.visited[s.place.key] = obs.tick + AGAIN end
     s.place, s.pending, s.job, s.brew = nil, nil, nil, nil
   end
@@ -279,7 +296,8 @@ function M.step(obs, foes)
   -- Then parcels ordered of us, and what was paid.
   supply.shop(obs, s)
   local function go(o, place, within) return work.go(o, s, place, within) end
-  if not s.brew and (supply.meet(obs, s, go) or supply.deliver(obs, s, go)) then return true end
+  if not s.brew and (supply.meet(obs, s, go)
+     or supply.deliver(obs, s, go) or s.market and market.stall(obs, s, go)) then return true end
   if work.craft(obs, s) then return true end
   if work.town(obs, s) then return true end
   if obs.free_slots <= 2 then
@@ -373,13 +391,62 @@ end
 function M.hand(obs) return supply.hand(obs, memory.artisan) end
 function M.heard(peer, text) return supply.heard(peer, text) end
 
+-- A resident has no party whose potions it might carry: those it can brew itself, and that are two ranks or more
+-- below what it drinks at its level, are its own to sell, whenever they were brewed (Gildan held 34, 24 Dec).
+local function own_up(obs, s)
+  local held = work.counts(obs)
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    local g = r.makes and supply.GOODS[r.makes]
+    if g and not protect.keep(obs, { entry = r.makes }) then
+      local better = 0
+      for _, o in pairs(supply.GOODS) do if o[1] == g[1] and o[2] > g[2] and o[2] <= obs.level then better = better + 1 end end
+      if better >= 2 and (held[r.makes] or 0) > (s.made[r.makes] or 0) and not s.brew then
+        s.made[r.makes], s.dirty = held[r.makes], true
+      end
+    end
+  end
+end
+
+-- What a trader is not to have while we are switched on, for errands.lua (memory.artisan.keep): herbs, and what
+-- goes into the potions we know. Two sold their herbs and vials between two spells of work (24 Dec).
+function M.keeps(obs)
+  local s = store()
+  s.keep = nil
+  if not s.on then return end
+  local keeps = {}
+  local wanted = {}
+  for _, w in ipairs(work.WANTED) do wanted[w.spell] = true end
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    if wanted[r.spell] then for _, g in ipairs(r.reagents or {}) do keeps[g.item] = true end end
+  end
+  for _, i in ipairs(work.holdings(obs)) do
+    local f = wb.item and wb.item(i.entry)
+    if f and f.class == 7 and f.subclass == 9 then keeps[i.entry] = true end
+  end
+  s.keep = keeps
+  own_up(obs, s)
+end
+
 function M.input(text)
+  local market_to = string.match(text, "^artisan market (%a+)$")    -- "artisan market on": lots at the auction house
+  if market_to then
+    local s = store()
+    s.market = market_to == "on" or nil
+    keep(s)
+    wb.log("artisan: auction house " .. (s.market and "on" or "off"))
+    return true
+  end
   local s = store()
   if text == "artisan on" then s.on = true keep(s) wb.log("artisan: on")
   elseif text == "artisan off" then s.on, s.place, s.job = nil, nil, nil keep(s) supply.close() wb.stop() wb.log("artisan: off")
   elseif string.match(text, "^artisan xp ") then
     s.allowance = tonumber(string.match(text, "^artisan xp ([%d%.]+)")) or 0
+    keep(s)
     wb.log(string.format("artisan: experience allowance %.2f%% of a level a day", s.allowance))
+  elseif string.match(text, "^artisan purse %d+$") then            -- copper never spent on trade; kept over a restart, as the allowance is
+    s.purse = tonumber(string.match(text, "%d+"))
+    keep(s)
+    wb.log(string.format("artisan: %dc stay in the purse", s.purse))
   elseif text == "artisan report" then
     local kinds = {}
     for name, g in pairs(s.gain) do kinds[#kinds + 1] = string.format("%s=%.4f", name, g) end

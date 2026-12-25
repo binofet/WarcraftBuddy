@@ -24,6 +24,7 @@ local SPELLS = {
   [5504] = { name = "Conjure Water", effects = { 24 }, auras = {} },
   [587] = { name = "Conjure Food", effects = { 24 }, auras = {} },
   [116] = { name = "Frostbolt", effects = { 2 }, auras = {} },
+  [5506] = { name = "Conjure Water", effects = { 24 }, auras = {} },
 }
 local list, learned = {}, {}
 wb = setmetatable({ log = function(t) said[#said + 1] = t end, name = "Caldan",
@@ -239,18 +240,19 @@ m = try()
 expect(m.job and m.job.trip and m.job.entry == 1, "a Horde warrior: Brill's trainer still", m.job and m.job.entry)
 trainers = keep
 
--- A trip not seen for over a minute (a battleground: the resident walks no
--- errands there) ends as dropped, not failed, and may set out again (eight
+-- A trip not seen for over five minutes (a battleground: the resident walks
+-- no errands there) ends as dropped, not failed, and may set out again (eight
 -- residents died 5-20 times in Warsong Gulch and Arathi Basin with a trip
--- open, then "timed out (40 minutes)", 24 Dec).
+-- open, then "timed out (40 minutes)", 24 Dec). A minute was too short: a
+-- rally call or a flee dropped it (Thrall).
 m = try()
-errands.see(obs(8 + 200))
-expect(m.job and m.job.trip, "unseen under a minute: still on the trip", m.job and m.job.entry)
+errands.see(obs(8 + 1000))
+expect(m.job and m.job.trip, "unseen four minutes: still on the trip", m.job and m.job.entry)
 said = {}
-errands.see(obs(208 + 300))
-expect(not m.job and told("training trip ended: dropped (away 1 min)"), "unseen over a minute: dropped, said", said[#said])
+errands.see(obs(1008 + 1300))
+expect(not m.job and told("training trip ended: dropped (away 5 min)"), "unseen over five minutes: dropped, said", said[#said])
 expect(not m.trip_failed, "dropped is not failed: no hour's wait", m.trip_failed)
-errands.step(obs(512), {}, 900)
+errands.step(obs(2312), {}, 900)
 expect(m.job and m.job.trip, "back from the battleground: the trip sets out again", m.job and m.job.entry)
 
 -- Once, everyone never met is struck from the kept list (the other side's
@@ -271,5 +273,27 @@ local waited = errands.step(obs(16, { health = 40 }), {}, 900)
 expect(walked and waited == false and m.job and m.job.trip, "a trip at 40% health: waits, still on it", tostring(walked) .. " " .. tostring(waited))
 waited = errands.step(obs(20, { auras = { { spell = 15007 } } }), {}, 900)
 expect(waited == false and m.job and m.job.trip, "a trip with resurrection sickness: waits", tostring(waited))
+
+-- Conjure Water known, its next rank dear: Conjure Food is bought, not held
+-- back saving for the rank (Calzin, mage 36, 138 c, 24 Dec).
+m = fresh({ class = 8, level = 36 })
+said, learned = {}, {}
+list = { { spell = 5504, cost = 100, level = 4, state = "known" }, { spell = 5506, cost = 1900, level = 30, state = "available" },
+         { spell = 587, cost = 95, level = 6, state = "available" } }
+m.job = { entry = 1, since = 8, wanted = { train = "strong" }, name = "Brill trainer" }
+for t = 28, 200 do
+  errands.step(obs(t, { units = here8, class = 8, level = 36, money = 138 }), {}, 900)
+  if not m.job then break end
+end
+expect(learned[1] == "Conjure Food", "water known, its next rank 1,900 c, 138 c held: Conjure Food bought", table.concat(learned, ",") .. " " .. tostring(told("saving for")))
+
+-- The trainer's ground closed to us for its players (errands.closed): no trip there.
+said = {}
+errands.closed = function(_, place) return true end
+m = try()
+expect(not (m.job and m.job.trip), "the trainers' ground closed to us: no training trip into it", m.job and m.job.entry)
+errands.closed = nil
+m = try()
+expect(m.job and m.job.trip and m.job.entry == 1, "open again: the trip to Brill", m.job and m.job.entry)
 
 if bad > 0 then error(bad .. " wrong", 0) end

@@ -138,6 +138,8 @@ expect(order.key(5, scream, true) < order.key(5, renew, true) and order.key(5, r
 --     potion, short of both.
 camp, o = priest(25, 20000, 18, LIST, nil)
 camp.potions = 3
+-- A seller of the potion near (potions are wanted only where someone sells them).
+wb.sellers = function(item) return item == 3827 and { { entry = 2812, x = o.x + 100, y = o.y, z = o.z } } or {} end
 expect(string.find(camp.short_kinds(o), "p", 1, true) and string.find(camp.short_kinds(o), "t", 1, true), "due to train and with no potion: short of both",
        camp.short_kinds(o))
 

@@ -297,20 +297,22 @@ expect(#releases() == 1 and releases()[1] == "degdan: release" and said_why, "th
 -- 7e. Something planted at our feet mid-fight, two seconds watched (dga Gnomeregan 06:03:31: three
 --     Dark Iron Land Mines 2-3 yards off Degmir): off it, nine yards; one that
 --     walked in from far off is fought where it is.
-local function planted(first_at)
+local function planted(first_at, by_tank)
   local went
   base("Degmir", { move_to = function(x, y, z) went = { x = x, y = y } return true end })
   local LEAD = "000000000000015B"
   for tick = 1, 16 do
     local o = obs_of(9500 + tick, "000000000000015C", 5, { power = 1400, max_power = 1500 })
     local d = tick <= 10 and first_at or 2
+    local mx = by_tank and (tick <= 12 and 13 or 6) or -d     -- beside the tank (14 0): we 13 yards off, then come up to 6
     o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
                    health = 1400, max_health = 1400, x = 16, y = 0, z = 0, distance = 16, unit_flags = 0, target = LEAD }
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 14, y = 0, z = 0, distance = 14,
                    health = 800, max_health = 900 }
     if tick >= 10 then
       o.units[3] = { guid = "F130000600000099", entry = 7527, name = "Goblin Land Mine", hostile = true, dead = false, is_player = false,
-                     health = 500, max_health = 500, x = -d, y = 0, z = 0, distance = d, moving = tick == 10 and first_at > 6, unit_flags = 0 }
+                     health = 500, max_health = 500, x = by_tank and 13 or -d, y = 0, z = 0, distance = by_tank and mx or d, moving = tick == 10 and first_at > 6, unit_flags = 0 }
+      if by_tank then o.x = 13 - mx end
     end
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 14, x = 14, y = 0, z = 0,
                    health = 800, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
@@ -321,11 +323,65 @@ local function planted(first_at)
   return went
 end
 local went7e = planted(2)
-expect(went7e and went7e.x > 6 and has("off Goblin Land Mine, planted 2 yards from us: nine yards away"), "planted at our feet mid-fight: nine yards off it, said",
+expect(went7e and went7e.x > 6 and has("off Goblin Land Mine, planted 2 yards from us: out of their reach"), "planted at our feet mid-fight: out of its reach, said",
        tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
 went7e = planted(20)
 expect(not has("off Goblin Land Mine"), "one that walked in from twenty yards: not taken for planted", table.concat(said, " | "))
 expect(not has("off Defias Inmate"), "one beside us from the first look (a load, a door): not taken for planted", table.concat(said, " | "))
+-- 7f. Planted at the tank's feet while we stood 13 yards back (dga 07:46: the
+--     healer came up to the tank and died on the mines): off it when we come near.
+went7e = planted(2, true)
+expect(went7e and went7e.x < 7 and has("off Goblin Land Mine, planted 6 yards from us: out of their reach"),
+       "planted beside the tank while we stood back: off it when we come near", tostring(went7e and went7e.x) .. " | " .. table.concat(said, " | "))
+
+-- 7g. The tank too, when they plant at his feet (dga 07:46): off them, and
+--     what is at him follows.
+local function tank_mine(IDLE, check)
+  local went
+  base("Degdan", { move_to = function(x, y, z) went = { x = x, y = y } return true end })
+  memory.phase, memory.run = "fight", { n = 1, at = 0, last_fight = 0, pulls = 5, down = {} }
+  memory.stop, memory.since, memory.on_map, memory.arrived = 2, 1000, 34, 0
+  for tick = 1, 16 do
+    local o = obs_of(9700 + tick, "0000000000000300", 1)
+    memory.fighting = memory.fighting or o.time - 5
+    memory.anchor = memory.anchor or { x = 0, y = 0, z = 0 }
+    for i = 1, 2 do
+      o.units[i] = { guid = "F13000060000000" .. i, entry = 1700 + i, name = "Dark Iron Agent " .. i, hostile = true, dead = false, is_player = false,
+                     health = 1500, max_health = 1500, x = 2 + i, y = 0, z = 0, distance = 2 + i, moving = false,
+                     power_type = 1, max_power = 0, power = 0, unit_flags = 0, target = o.guid }
+    end
+    if tick >= 10 then
+      o.units[3] = { guid = "F130000600000098", entry = 8035, name = "Dark Iron Land Mine", hostile = true, dead = false, is_player = false,
+                     health = 500, max_health = 500, x = -1.5, y = 0.5, z = 0, distance = 1.6, moving = false, power_type = 1, max_power = 0, power = 0,
+                     unit_flags = 0, target = o.guid }
+    end
+    if IDLE then
+      o.units[4] = { guid = "F130000600000077", entry = 6229, name = "Mechanized Guardian", hostile = true, dead = false, is_player = false,
+                     health = 2000, max_health = 2000, x = 26, y = 0, z = 0, distance = 26, moving = false, power_type = 1, max_power = 0, power = 0,
+                     unit_flags = 0 }
+    end
+    for i, n in ipairs({ "Degmir", "Degzan", "Degvar", "Degbel" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 14,
+                     x = -14, y = 0, z = 0, health = 900, max_health = 900, power = 900, max_power = 900, power_type = 0, level = 25, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi 34 %s 0 0 %d 1 0 0 - 0", n == "Degmir" and "healer" or "dps", n == "Degzan" and 1 or 0))
+    end
+    decide(o)
+  end
+  check(went)
+end
+tank_mine(false, function(went)
+  expect(went and (went.x - -1.5) ^ 2 + (went.y - 0.5) ^ 2 >= 100 and has("off Dark Iron Land Mine, planted 2 yards from us: out of their reach"),
+         "the tank, a mine planted at his feet: off it out of its reach, said", tostring(went and went.x) .. " " .. tostring(went and went.y) .. " | " .. table.concat(said, " | "))
+end)
+-- 7g. One we have not woken stands 26 yards off the way straight away from
+--     the mine: the step is not toward it (dga Gnomeregan 16:07:49-16:09:10,
+--     five steps off mines into the next packs; a wipe).
+tank_mine(true, function(went)
+  expect(went and (went.x - -1.5) ^ 2 + (went.y - 0.5) ^ 2 >= 100 and (went.x - 26) ^ 2 + went.y ^ 2 >= 24 * 24,
+         "a pack not woken on the straight way off the mine: out of its reach, not nearer the pack",
+         tostring(went and went.x) .. " " .. tostring(went and went.y))
+end)
 
 -- 8. A sleeper marked before the pull is kept until it comes, with one foe in.
 base("Degdan")
@@ -350,4 +406,34 @@ for tick = 1, 60 do
   decide(o)
 end
 expect(memory.sleeper == "F130000600000009", "the marked sleeper is kept while it has not come", tostring(memory.sleeper))
+
+-- The leader's opening on one that summons ("st shoot", no fight yet): a
+-- shooter goes for it; the healer does not; on "st pull" nobody does.
+local function opening_member(name, class, phase)
+  local SUMMONER = "F130001EA9000041"
+  local at = {}
+  local function to(kind) return function(a, b) if a == SUMMONER or b == SUMMONER then at[#at + 1] = kind end return true end end
+  base(name, { approach = to("approach"), attack = to("attack"), cast = to("cast"), target = to("target"), shoot = to("shoot"), spell = function() return nil end })
+  memory.on_map, memory.arrived = 34, 0
+  for tick = 1, 8 do
+    local LEAD = "000000000000015B"
+    local o = obs_of(9000 + tick, "000000000000015D", class, { power = 1400, max_power = 1500, in_combat = false })
+    o.units[1] = { guid = SUMMONER, entry = 7849, name = "Mobile Alert System", hostile = true, dead = false, is_player = false, in_combat = false,
+                   health = 700, max_health = 700, x = 30, y = 0, z = 0, distance = 30, unit_flags = 0, target = "0000000000000000" }
+    o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 2, y = 0, z = 0, distance = 2,
+                   health = 900, max_health = 900 }
+    o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = 2, x = 2, y = 0, z = 0,
+                   health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+    memory.now = o.time
+    on_message("Degdan", string.format("st %s 34 2.0 0.0 0.0 %s 2.0 0.0 0.0 none 0 0", phase, SUMMONER))
+    decide(o)
+  end
+  return #at, table.concat(at, " ")
+end
+local n8, how8 = opening_member("Degzan", 8, "shoot")
+expect(n8 > 0, "the opening: the mage goes for the summoner", how8 .. " | " .. tostring(memory.branch) .. " | " .. table.concat(said, " | "))
+local n5 = opening_member("Degmir", 5, "shoot")
+expect(n5 == 0, "the opening: the healer does not", tostring(n5))
+local n8p = opening_member("Degzan", 8, "pull")
+expect(n8p == 0, "an ordinary pull: the mage does not shoot first", tostring(n8p))
 if bad > 0 then error("failed: " .. bad) end

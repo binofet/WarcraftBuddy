@@ -18,6 +18,7 @@ local quest = include("quest")
 local pvp = include("pvp")
 local band = include("band")
 local errands = include("errands")
+errands.closed = function(obs, place) return quest.contested(obs, place) end   -- no trader in ground closed to us
 local travel = include("travel")
 local gather = include("gather")
 
@@ -43,6 +44,21 @@ local function worn(times)
   memory.errands = memory.errands or {}
   memory.errands.deaths = (memory.errands.deaths or 0) + times
 end
+
+-- Whether a spirit healer's place is one to come back to life at: not where
+-- we fell before, and not in ground far above us (the spawn data: an enemy
+-- town). Dunzin, 26, 24 Dec 22:56-23:01: sent to the healer for a body in
+-- fallen ground, it came to life at the graveyard beside the Hillsbrad
+-- Fields and was killed there at rest twice; then "dying here again and
+-- again" chose the healer in Southshore, and a guard of 45 killed it.
+local function healer_safe(obs, p)
+  if quest.fallen(obs, { map = obs.map, x = p.x, y = p.y }) then return false end
+  local faction = wb.ground_levels and travel.side(obs)
+  local _, top
+  if faction then _, top = wb.ground_levels(obs.map, p.x, p.y, faction) end
+  return not (top and top > obs.level + 4)
+end
+M.healer_safe = healer_safe   -- for dev/brain-checks/revive.lua
 
 local function recover(obs)
   local s = store()
@@ -140,7 +156,7 @@ local function recover(obs)
         end
         local key = math.floor(p.x) .. ":" .. math.floor(p.y)
         if math.sqrt((p.x - fell.x) ^ 2 + (p.y - fell.y) ^ 2) > 300 and not near_grave and not s.bad_havens[key] and
-           not quest.deadly(obs, p) then
+           not quest.deadly(obs, p) and healer_safe(obs, p) then
           s.haven = { map = obs.map, x = p.x, y = p.y, z = p.z, key = key }
           wb.log(string.format("dying here again and again: to the spirit healer at %.0f %.0f", p.x, p.y))
           break
@@ -186,7 +202,10 @@ local function recover(obs)
   if corpse.wait > 0 then return end
   -- No healer to be had, or ten minutes a ghost: up by the body whatever
   -- stands there (Duntok, 22, a ghost for fifty minutes between the two).
-  local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > 2400
+  -- Killed by players, the ten minutes do not count (Thrall, 24 Dec): the
+  -- wait by the body and the healer go on, and only half an hour a ghost
+  -- ends it, so that none stays one for ever where no healer can be reached.
+  local only_body = s.no_healer or (s.healer_tries or 0) >= 8 or obs.tick - s.ghost_at > (s.by_players and 7200 or 2400)
   if only_body and not s.body_said then
     s.body_said = true
     wb.log("no spirit healer to be had: up by the body")
@@ -202,10 +221,63 @@ local function recover(obs)
       if type(k) == "table" and k.x and k.y and not seen[k.guid] then unseen[#unseen + 1] = k end
     end
   end
+  -- Killed by players: the ghost looks before it gets up (Thrall, 24 Dec).
+  -- Duntok rose by its body 82 s after players killed it and died to the
+  -- same ones 30 yd on. With players of the other side within 60 yd of the
+  -- body it waits: they leave, or the ghost's seven minutes run out and the
+  -- healer's sickness is taken over a third death.
+  -- Sixty yards and one look were not enough (hw, 24 Dec, 17:40-18:41: ten
+  -- deaths to players in the hour). Dunnus (30) waited 27 s and 35 s, got
+  -- up when the player stepped out of sight, and was killed by the same one
+  -- (38, then 36) within two minutes both times. Now: no player of the
+  -- other side in sight at any distance for a full minute since the last
+  -- one seen, and twenty seconds by the body where none was seen at all.
+  -- A body in ground far above us (an enemy town's guards, by the spawn
+  -- data) is not waited by and not risen at: the healer, now. Dunhil's body
+  -- lay in Southshore twice; it waited for the players to step out of sight,
+  -- rose among the guards of 45 and was dead in six seconds (24 Dec). This
+  -- look came only after the wait for players.
+  if s.by_players and not only_body and not s.ground_said and wb.ground_levels then
+    local faction = travel.side(obs)
+    local _, top
+    if faction then _, top = wb.ground_levels(obs.map, corpse.x, corpse.y, faction) end
+    s.ground_said = true                    -- asked once a death, here or below
+    if top and top > obs.level + 4 then
+      wb.log(string.format("the body lies among creatures of level %d: to the spirit healer", top))
+      s.crowded = true
+      return
+    end
+  end
+  if s.by_players and not only_body then
+    s.at_body = s.at_body or obs.tick
+    local foes = 0
+    for _, unit in ipairs(obs.units) do
+      if unit.hostile and not unit.dead and unit.is_player then foes = foes + 1 end
+    end
+    if foes > 0 then s.foe_seen = obs.tick end
+    for _, unit in ipairs(obs.units) do          -- where the last one stood: we get up and walk off away from there
+      if unit.hostile and not unit.dead and unit.is_player and unit.x then s.foe_at = { x = unit.x, y = unit.y } break end
+    end
+    local quiet = s.foe_seen and obs.tick - s.foe_seen >= 240 or (not s.foe_seen and obs.tick - s.at_body >= 80)
+    if not quiet then
+      if foes > 0 and not s.foes_said then
+        s.foes_said = true
+        wb.log(string.format("%d of the other side in sight of the body: waiting as a ghost until a minute passes without one", foes))
+      end
+      if obs.moving then wb.stop() end
+      return
+    end
+    if s.foes_said and not s.quiet_said then
+      s.quiet_said = true
+      wb.log(string.format("a minute with none of the other side in sight: getting up after %.0f s by the body", (obs.tick - s.at_body) / 4))
+    end
+  end
   local function clear(x, y)
     local least = 99
     for _, unit in ipairs(obs.units) do
-      if unit.hostile and not unit.dead and not unit.is_player then
+      -- Players count only after a death to players: then we rise at the
+      -- edge of the reach farthest from them.
+      if unit.hostile and not unit.dead and (not unit.is_player or s.by_players) then
         least = math.min(least, math.sqrt((unit.x - x) ^ 2 + (unit.y - y) ^ 2))
       end
     end
@@ -215,6 +287,23 @@ local function recover(obs)
   if #unseen > 0 and not s.unseen_said then
     s.unseen_said = true
     wb.log(string.format("what killed us is not in sight: up away from where it stood (%d)", #unseen))
+  end
+  -- The body lies where we fell twice at this level, or were killed among
+  -- three or more just now (quest.fallen): the healer, not up in their camp.
+  -- Dunzin, 26, rose by its body in the Hillsbrad Fields, marked "too
+  -- dangerous" at that death, and was killed among four on the way out six
+  -- minutes later (24 Dec 21:06, 21:12). Asked once a death.
+  if not only_body and not s.crowded and not s.fallen_asked then
+    s.fallen_asked = true
+    -- Only when the nearest healer's place is a better one than the body's:
+    -- over 150 yd from it and safe (healer_safe). Else up by the body.
+    local near = wb.spawns and (wb.spawns(SPIRIT_HEALER, 1) or {})[1]
+    if near and quest.fallen(obs, { map = obs.map, x = corpse.x, y = corpse.y }) and
+       math.sqrt((near.x - corpse.x) ^ 2 + (near.y - corpse.y) ^ 2) > 150 and healer_safe(obs, near) then
+      wb.log("the body lies where we fell before: to the spirit healer")
+      s.crowded = true
+      return
+    end
   end
   -- Three or more hostiles within 20 yd of the body, of any level: the healer
   -- (Thrall, 23 Dec). Unless there is no healer to be had.
@@ -232,11 +321,15 @@ local function recover(obs)
   end
   -- Up by the body after all where we died twice: at the edge of the reach,
   -- the side with the most room, not in their camp again.
-  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3)) then
+  -- Killed by players: never beside the body, but at the point of the reach
+  -- farthest from where the last of them was seen (Thrall, 24 Dec).
+  local from = s.by_players and type(s.foe_at) == "table" and s.foe_at or nil
+  if not s.spot and (clear(obs.x, obs.y) < 25 or (only_body and s.again3) or (s.by_players and (from or clear(obs.x, obs.y) < 99))) then
     local around = {}
+    local ring = from and 32 or 26
     for i = 0, 11 do
-      local x, y = corpse.x + 26 * math.cos(i * math.pi / 6), corpse.y + 26 * math.sin(i * math.pi / 6)
-      around[#around + 1] = { x = x, y = y, room = clear(x, y) }
+      local x, y = corpse.x + ring * math.cos(i * math.pi / 6), corpse.y + ring * math.sin(i * math.pi / 6)
+      around[#around + 1] = { x = x, y = y, room = from and math.sqrt((x - from.x) ^ 2 + (y - from.y) ^ 2) or clear(x, y) }
     end
     table.sort(around, function(a, b) return a.room > b.room end)
     s.spot = { at = obs.tick }
@@ -290,13 +383,19 @@ M.recover = recover   -- for dev/brain-checks/revive.lua
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items a tick for the whole policy (Muradin, #647: each file's
+  -- own holdings() called it, four times a tick at about 100 us): the first
+  -- to ask leaves the list on the observation and the others take it.
+  if obs.held then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
+M.holdings = holdings   -- for dev/brain-checks/held_shared.lua
 
 local HEARTHSTONE, HEARTH_SPELL = 6948, 8690
 local function escape(obs)
@@ -341,6 +440,13 @@ local function escape(obs)
   end
   if not stranded and (not s.falls or #s.falls < 3 or obs.tick - s.falls[1] > 2400) or obs.in_combat then return false end
   if s.hearth_at and obs.tick - s.hearth_at < 14400 or wb.cooldown(HEARTH_SPELL) > 0 then return false end
+  -- Home where players killed us twice this hour: not there (Duntok's
+  -- hearthstone took it back to Tarren Mill, 14:44, 24 Dec).
+  do
+    local hm, hx, hy
+    if wb.home then hm, hx, hy = wb.home() end
+    if hm == obs.map and hx and quest.contested(obs, { x = hx, y = hy }) then return false end
+  end
   if obs.moving then
     wb.stop()
     return true
@@ -574,6 +680,46 @@ local function to_town(obs, hub)
   return walk(obs, hub, 25)
 end
 
+-- A far place (horde.lua, alliance.lua: hub.far) is out of reach beyond 8,000
+-- yd on foot, unless a flight path we know sets us down by it and one starts
+-- within 3,000 yd of us (travel.reaches, #731; travel.to then flies it).
+local FAR_HUB, FLIGHT_START = 8000, 3000
+local function too_far(obs, hub, d)
+  if not hub.far or d <= FAR_HUB then return false end
+  if not travel.reaches then return true end
+  local by, start = travel.reaches(obs, hub)
+  return not (by and start and start <= FLIGHT_START)
+end
+M.too_far = too_far   -- for dev/brain-checks/leave_zone.lua
+
+-- Out of a town's country by its own way in. A hub's `via` is the point its
+-- safe road passes (Tarren Mill's lies in Silverpine: the straight way runs
+-- over the Alterac foothills, level 36 to 41). Coming in, to_town walks by
+-- it; going out toward a place beyond it, the same holds. Dunzin, 26, left
+-- Tarren Mill for Brill, 2,591 yd: travel.lua found the straight way to
+-- cross ground of 41, tried three ways round, and refused it within two
+-- seconds (25 Dec 00:00). `mem` keeps whether the point is passed. True
+-- while walking to it. The point is taken when the place is nearer from it,
+-- or when going by it is under twice the straight way: Tarren Mill's point
+-- on the road west is further from Brill than the town is, and still the way.
+local function out_by_via(obs, side, target, mem)
+  if mem.via_done then return false end
+  local gap = math.sqrt((target.x - obs.x) ^ 2 + (target.y - obs.y) ^ 2)
+  for _, hub in ipairs(side.hubs or {}) do
+    local v = hub.via
+    if v and v.map == obs.map and hub.map == obs.map and target.map == obs.map and
+       math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 and
+       (math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < gap - 300 or
+        math.sqrt((v.x - obs.x) ^ 2 + (v.y - obs.y) ^ 2) + math.sqrt((target.x - v.x) ^ 2 + (target.y - v.y) ^ 2) < 2 * gap) then
+      if walk(obs, v, 40) == "going" then return true end
+      break
+    end
+  end
+  mem.via_done = true                    -- there, no way to it, or none applies
+  return false
+end
+M.out_by_via = out_by_via   -- for dev/brain-checks/leave_zone.lua
+
 -- Never without water (Joel): how much drink a mana user should carry, more
 -- the farther its next goal lies from the nearest town (a vendor), and the
 -- floor handed to errands.lua (errands.drink_floor) to buy up to.
@@ -671,15 +817,48 @@ local function nearest_guard(obs, s)
   end
   return best and string.format(", nearest guard %.0f yd", best) or ", no guard known"
 end
+-- A point `far` yards straight away from (fx, fy), or turned 60 or 120
+-- degrees to either side when the straight way ends in ground far above us
+-- (the spawn data: an enemy town and its guards). Dunhil, off "away from
+-- them" from -450 -479, went straight into Southshore (24 Dec). Asked when
+-- a way off is chosen, not each tick.
+local function off_from(obs, fx, fy, far)
+  local dx, dy = obs.x - fx, obs.y - fy
+  local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+  dx, dy = dx / d, dy / d
+  local faction = wb.ground_levels and travel.side(obs)
+  for _, turn in ipairs({ 0, 60, -60, 120, -120 }) do
+    local a = math.rad(turn)
+    local x = obs.x + (dx * math.cos(a) - dy * math.sin(a)) * far
+    local y = obs.y + (dx * math.sin(a) + dy * math.cos(a)) * far
+    local _, top
+    if faction then _, top = wb.ground_levels(obs.map, x, y, faction) end
+    if not top or top <= obs.level + 4 then return x, y, turn end
+  end
+  return obs.x + dx * far, obs.y + dy * far, 0
+end
+M.off_from = off_from   -- for dev/brain-checks/revive.lua
+
+-- Resurrection Sickness on us: three-quarters of our strength gone.
+local function sick(obs)
+  for _, a in ipairs(obs.auras or {}) do if a.spell == 15007 then return true end end
+  return false
+end
+M.sick = sick
 
 local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
   guards_seen(obs, memory.life)
   if memory.rally and memory.rally.defending then return false end              -- answering a call: stand
+  -- Sick, any enemy player within 80 yd is one on us, before it strikes, and
+  -- we are outclassed by it whatever its level: Duntok, 30, sat out its
+  -- sickness by Hammerfall, a player of 33 came, and it fought at a quarter
+  -- of its strength and died (24 Dec 23:06).
+  local ill = sick(obs)
   local foes, levels, friends, top = 0, 0, 1, 0
   for _, u in ipairs(obs.units) do
     if u.is_player and not u.dead then
-      if u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat)) then     -- not a band passing by
+      if u.hostile and (u.targeting_me or (u.distance < 30 and obs.in_combat) or (ill and u.distance < 80)) then     -- not a band passing by
         foes, levels, top = foes + 1, levels + u.level, math.max(top, u.level)
       elseif u.hostile == false and u.distance < 40 then
         friends = friends + 1
@@ -698,7 +877,7 @@ local function flee(obs, side)
   -- One player four or more levels over us is reason enough, from the first
   -- hit: the sum above lets a single 70 on a 36 through, and residents so
   -- caught fought and were dead in a median 17 s (Jaina, Thrall, 23 Dec).
-  local outclassed = top >= obs.level + 4
+  local outclassed = top >= obs.level + 4 or (ill and foes > 0)
   -- Caught short by a player: struck while low on mana (a mana user under
   -- 30%), under half health, or sitting to eat or drink. Judged in the first
   -- two seconds of their being on us, then held twenty seconds. Jaina, via
@@ -732,7 +911,11 @@ local function flee(obs, side)
     if not u.is_player and not u.dead and u.hostile == false and u.distance < 300 and
        (u.level >= 55 or math.floor((u.npc_flags or 0) / 65536) % 2 == 1) and (not to or u.distance < to.distance) then to = u end
   end
-  if not to and run then
+  -- Not to a town closed to us for its players (Thrall, 24 Dec): Dunnus ran
+  -- for Tarren Mill six times in the hour it was closed to it. The next
+  -- nearest guards, another town, or simply away from them.
+  local function shut(place) return quest.contested(obs, place) end
+  if not to and run and not shut(run) then
     to = { x = run.x, y = run.y, z = run.z, map = run.map, name = run.name or "the refuge",
            distance = math.sqrt((run.x - obs.x) ^ 2 + (run.y - obs.y) ^ 2) }
     -- The refuge over 600 yd off and a guard seen before within 300: to the
@@ -748,7 +931,7 @@ local function flee(obs, side)
       local best
       local noway = type(s.guards_noway) == "table" and s.guards_noway or {}
       for key, g in pairs(s.guards or {}) do
-        if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) then
+        if g.map == obs.map and not (noway[key] and obs.tick < noway[key]) and not shut(g) then
           local d = math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2)
           if d < 300 and (not best or d < best.distance) then best = { x = g.x, y = g.y, z = g.z or obs.z, map = g.map, name = "a guard seen before", distance = d, key = key, refuge = to } end
         end
@@ -758,10 +941,32 @@ local function flee(obs, side)
   end
   if not to then
     for _, hub in ipairs(side.hubs or {}) do
-      if hub.map == obs.map then
+      if hub.map == obs.map and not shut(hub) then
         local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
         if not to or d < to.distance then to = { x = hub.x, y = hub.y, z = hub.z, map = hub.map, distance = d, name = hub.name } end
       end
+    end
+  end
+  -- Nowhere of ours but a closed town, or the nearest is over 600 yd and we
+  -- stand in closed ground: 300 yd straight away from the nearest of them.
+  if (not to or to.distance > 600) and shut(obs) then
+    local near
+    for _, u in ipairs(obs.units) do
+      if u.is_player and u.hostile and not u.dead and u.x and (not near or u.distance < near.distance) then near = u end
+    end
+    if near then
+      -- Which way is chosen once in ten seconds (off_from asks the spawn data).
+      local w = s.away
+      if type(w) ~= "table" or obs.tick < w.at or obs.tick - w.at >= 40 then
+        local _, _, turn = off_from(obs, near.x, near.y, 300)
+        w = { at = obs.tick, turn = turn }
+        s.away = w
+      end
+      local dx, dy = obs.x - near.x, obs.y - near.y
+      local d = math.max(math.sqrt(dx * dx + dy * dy), 1)
+      local a = math.rad(w.turn or 0)
+      dx, dy = (dx * math.cos(a) - dy * math.sin(a)) / d, (dx * math.sin(a) + dy * math.cos(a)) / d
+      to = { x = obs.x + dx * 300, y = obs.y + dy * 300, z = obs.z, map = obs.map, distance = 300, name = "away from them (the town is closed to us)" }
     end
   end
   if not to then return false end
@@ -999,6 +1204,9 @@ local function ride_away(obs, side)
   end
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
+  -- To the dock by the town's own way out, as a leave walks (out_by_via).
+  if type(route.from) == "table" and route.from.x and obs.map == route.from.map and not (wb.riding and wb.riding()) and
+     out_by_via(obs, side, route.from, route) then return true end
   local state = ride.step(obs, route, walk)
   if state == "there" then
     s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
@@ -1027,6 +1235,154 @@ function M.ride_now(obs, to_map)
   return "riding the " .. route.name
 end
 
+-- Enemy players seen, by town, shared between our characters (a board:
+-- one entry each, { seen = { [town] = obs.time } }). Posted at most once in
+-- five minutes; a town is "sighted" for an hour after any of ours saw one
+-- within 1,500 yd of it.
+local FOES = "foesseen"
+local function sight(obs, side)
+  local s = memory.life
+  -- Looked for once in two seconds, not each tick (Thrall: the tick is dear).
+  if obs.tick % 8 ~= 0 then return end
+  if not (wb.post and type(obs.time) == "number") or (s.sight_at and obs.tick >= s.sight_at and obs.tick - s.sight_at < 1200) then return end
+  local any = false
+  for _, u in ipairs(obs.units) do if u.is_player and u.hostile and not u.dead then any = true break end end
+  if not any then return end
+  s.sight_at = obs.tick
+  s.sights = type(s.sights) == "table" and s.sights or {}
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and math.abs(hub.x - obs.x) < 1500 and math.abs(hub.y - obs.y) < 1500 then s.sights[hub.name] = obs.time end
+  end
+  for name, at in pairs(s.sights) do if type(at) ~= "number" or obs.time - at > 3600 then s.sights[name] = nil end end
+  wb.post(FOES, { seen = s.sights })
+end
+local function sighted(obs, hub)
+  if not (wb.posters and wb.posted and type(obs.time) == "number") then return false end
+  local s = memory.life
+  if type(s.sighted) ~= "table" or obs.tick < s.sighted.at or obs.tick - s.sighted.at > 240 then
+    local set = {}
+    for _, name in ipairs(wb.posters(FOES) or {}) do
+      local e = wb.posted(FOES, name)
+      for town, at in pairs(type(e) == "table" and type(e.seen) == "table" and e.seen or {}) do
+        if type(at) == "number" and obs.time - at < 3600 and obs.time >= at then set[town] = true end
+      end
+    end
+    s.sighted = { at = obs.tick, set = set }
+  end
+  return s.sighted.set[hub.name] == true
+end
+M.sight, M.sighted = sight, sighted   -- for dev/brain-checks/leave_zone.lua
+
+-- Leaving a zone for the hour (Thrall, 24 Dec): its town closed for players
+-- five or more levels over us. hw, 18:51-19:51: thirteen deaths to players
+-- of 35 to 41 in Hillsbrad, six of ten characters, and those shut out stood
+-- idle a third of the hour. To a town chosen from the data: on this map,
+-- outside the closed ground, where none of ours saw an enemy player this
+-- hour; one whose levels fit ours first (two under its range will do), else
+-- any town of ours: out the far side rather than standing. True while on
+-- the way.
+local function leave_zone(obs, side)
+  local s = memory.life
+  -- The towns to leave for: side.towns where a policy gives one (Tirion's
+  -- residents: side.hubs is the one inn a resident lives by, and with only
+  -- that no other town was ever found), else side.hubs as for the questers.
+  local towns = side.towns or side.hubs or {}
+  local L = s.leave
+  if type(L) ~= "table" or type(L.till) ~= "number" or obs.tick < L.till - 14400 or L.map ~= obs.map then
+    s.leave = nil
+    return false
+  end
+  if obs.tick >= L.till then
+    -- The hour is up. Held still (an enemy player seen by it this hour, by
+    -- any of ours): away for another, its ground closed again. Dunzin's hour
+    -- ended at 20:55 with the players still there; it went back for the inn
+    -- and died four times more (24 Dec).
+    local from
+    for _, hub in ipairs(side.hubs or {}) do if hub.name == L.from then from = hub end end
+    for _, hub in ipairs(towns) do if hub.name == L.from then from = hub end end
+    if not (from and sighted(obs, from)) then
+      s.leave = nil
+      return false
+    end
+    L.till = obs.tick + 14400
+    quest.contest(obs, from.x, from.y, 1500, 14400)
+    -- Chosen anew: where we were sent may be shut since, or was never found.
+    L.to, L.there, L.skip, L.via_done = nil, nil, nil, nil
+    wb.log(string.format("%s is held still: away for another hour", L.from))
+  end
+  if obs.in_combat or L.there then return false end
+  if L.to == nil then
+    -- A town where one of ours saw an enemy player this hour comes after
+    -- every town where none did, and is not ruled out: with the residents
+    -- posting too, every town on the map was ruled out and Dunhil stayed to
+    -- die three times round Southshore (24 Dec).
+    local best, rank, suits
+    for _, hub in ipairs(towns) do
+      local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
+      if hub.map == obs.map and hub.name ~= L.from and not quest.contested(obs, hub) and not (L.skip and L.skip[hub.name]) and
+         not too_far(obs, hub, d) then
+        local fits = obs.level >= hub.from and obs.level <= hub.to and 0 or (obs.level >= hub.from - 2 and obs.level <= hub.to and 1 or 2)
+        local r = (sighted(obs, hub) and 1000000 or 0) + fits * 100000 + d
+        if not best or r < rank then best, rank, suits = hub, r, fits < 2 end
+      end
+    end
+    -- No town left here that suits our level (every one closed, or no way
+    -- to it): a town on another map that a ride reaches, when its levels are
+    -- nearer ours than the best left here. Dunhil, 30, Tarren Mill held and
+    -- no way round to Hammerfall, stood 10,107 of 14,400 ticks with only
+    -- the Sepulcher (10 to 20) to go to (24 Dec 22:23). The game has places
+    -- for every level: nobody has to live where it is held (the owner).
+    if best and not suits then
+      local ride = include("ride")
+      local here = math.abs((best.from + best.to) / 2 - obs.level)
+      local there, route, least
+      for _, hub in ipairs(ride.allowed() and not s.ride and towns or {}) do
+        local r = hub.map ~= obs.map and ride.route(obs, hub)
+        local off = r and math.abs((hub.from + hub.to) / 2 - obs.level)
+        if r and off < here and (not least or off < least) then there, route, least = hub, r, off end
+      end
+      if route then
+        s.ride = route
+        L.to = false
+        wb.log(string.format("players of level %d hold %s and no town here suits level %d: to the %s, for %s", L.level or 0, L.from or "the town", obs.level, route.name, there.name))
+        return false
+      end
+    end
+    L.to = best or false
+    if best then
+      wb.log(string.format("players of level %d hold %s: leaving for %s, %.0f yd, for the hour", L.level or 0, L.from or "the town", best.name,
+                           math.sqrt((best.x - obs.x) ^ 2 + (best.y - obs.y) ^ 2)))
+    else
+      -- No town of ours here at all: a town on another map a ride reaches,
+      -- the one whose levels are nearest ours (ride.lua; ride_away steers).
+      local ride = include("ride")
+      local there, route, least
+      for _, hub in ipairs(ride.allowed() and not s.ride and towns or {}) do
+        local r = hub.map ~= obs.map and ride.route(obs, hub)
+        local off = r and math.abs((hub.from + hub.to) / 2 - obs.level)
+        if r and (not least or off < least) then there, route, least = hub, r, off end
+      end
+      if route then s.ride = route end
+      wb.log(route and string.format("players of level %d hold %s and no other town of ours is on this map: to the %s, for %s", L.level or 0, L.from or "the town", route.name, there.name)
+                    or string.format("players of level %d hold %s and no other town of ours is free on this map", L.level or 0, L.from or "the town"))
+    end
+  end
+  if not L.to then return false end
+  if out_by_via(obs, side, L.to, L) then return true end
+  local state = to_town(obs, L.to)
+  if state == "going" then return true end
+  wb.log(string.format("leaving %s: %s %s", L.from or "the town", state == "there" and "at" or "no way on to", L.to.name))
+  if state ~= "there" and (L.tries or 0) < 3 then
+    -- No way to it: not that one; another is chosen, or the ride.
+    L.skip = type(L.skip) == "table" and L.skip or {}
+    L.skip[L.to.name], L.to, L.tries, L.via_done = true, nil, (L.tries or 0) + 1, nil
+    return false
+  end
+  L.there = true
+  return false
+end
+M.leave_zone = leave_zone   -- for dev/brain-checks/leave_zone.lua
+
 local function next_hub(obs, side, new)
   local best, least
   for _, hub in ipairs(side.hubs or {}) do
@@ -1034,7 +1390,9 @@ local function next_hub(obs, side, new)
       local d = math.sqrt((hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2)
       local tired = memory.life.hubs and memory.life.hubs[hub.name]
       local seen = new and (memory.life.surveyed or {})[hub.name]
-      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and (not best or d < least) then best, least = hub, d end
+      -- A far place only within 8,000 yd or by a flight (too_far).
+      if not (tired and obs.tick < tired) and not (seen and obs.level < seen + 3) and not (new and d > 4000) and not too_far(obs, hub, d) and
+         (not best or d < least) then best, least = hub, d end
     end
   end
   return best
@@ -1162,6 +1520,37 @@ local function away(obs, from)
   return walk(obs, to, 5) == "going"
 end
 
+-- Risen after a death to players: ground first, not food (Thrall, 24 Dec).
+-- Dunnus (30) rose at half health, sat down to eat where it had died and was
+-- killed "while rest" by the same player within two minutes, twice in an
+-- hour. For two minutes after getting up: 150 yd from where the last of
+-- them was seen, and only then rest. True while walking off. A fight that
+-- comes to us is fought (this stands behind flee, pvp and engage).
+function M.ground_first(obs, s)
+  local r = s.pvp_rose
+  if type(r) ~= "table" or not r.at or obs.tick < r.at or obs.tick - r.at > 2400 or r.map ~= obs.map then s.pvp_rose = nil return false end
+  if r.done or obs.in_combat or obs.tick - r.at > 480 then return false end
+  local dx, dy = obs.x - r.x, obs.y - r.y
+  local d = math.sqrt(dx * dx + dy * dy)
+  if d >= 150 then
+    r.done = true
+    wb.log("150 yd from where the players were: now to rest")
+    return false
+  end
+  if not r.said or not r.tx then            -- (not r.tx: one risen before this was loaded)
+    r.tx, r.ty = off_from(obs, r.x, r.y, 170)
+    if r.said then return true end
+    r.said = true
+    wb.log(string.format("up after a death to players: 150 yd off from %.0f %.0f before any rest", r.x, r.y))
+  end
+  if walk(obs, { map = obs.map, x = r.tx, y = r.ty, z = obs.z }, 8) ~= "going" then
+    r.done = true
+    wb.log("no way 150 yd off: resting here")
+    return false
+  end
+  return true
+end
+
 -- Not down to eat or drink with an enemy player in sight within 40 yd: off
 -- away from them first (10 of 34 quick deaths to players came at rest,
 -- Jaina via Thrall, 23 Dec). True while walking off.
@@ -1171,8 +1560,11 @@ local function rest_off(obs, s)
                (memory.errands and type(memory.errands.resting) == "table")
   if need and not obs.in_combat then
     local near
+    -- For ten minutes after players killed us, one in sight at any distance.
+    local wary = type(s.pvp_rose) == "table" and obs.tick >= s.pvp_rose.at and obs.tick - s.pvp_rose.at < 2400
+    local reach = wary and 100 or 40
     for _, u in ipairs(obs.units) do
-      if u.is_player and u.hostile and not u.dead and (u.distance or 99) < 40 and (not near or u.distance < near.distance) then near = u end
+      if u.is_player and u.hostile and not u.dead and (u.distance or 99) < reach and (not near or u.distance < near.distance) then near = u end
     end
     -- Already by a guard (within 30 yd) or at our inn (within 100, where
     -- errands rests and does not walk there): stay; walking off would leave it.
@@ -1260,20 +1652,28 @@ local function live(obs, side)
   quest.save(obs)
   if obs.dead or obs.ghost then recover(obs) return "dead" end
   if s.died then s.revived = obs.tick end
-  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil end
+  if s.died then s.died, s.ghost_at, s.healer_tries, s.no_healer, s.seeking, s.far, s.spot, s.haven, s.bad_havens = nil, nil, nil, nil, nil, nil, nil, nil, nil s.fallen_asked = nil end
   s.crowded, s.ground_said, s.body_said, s.unseen_said = nil, nil, nil, nil
+  if s.by_players then
+    local at = type(s.foe_at) == "table" and s.foe_at or obs
+    s.pvp_rose = { at = obs.tick, map = obs.map, x = at.x, y = at.y }
+  end
+  s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said, s.foe_at = nil, nil, nil, nil, nil, nil
   if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end
   local foe = attacker(obs)
   if foe and engage(obs, foe) then return "fight" end
+  if M.ground_first(obs, s) then return "travel" end
   if obs.in_combat then
     -- In combat with nobody in view on us: carry on with the last one, else step away.
     for _, unit in ipairs(obs.units) do
       if unit.guid == s.foe and not unit.dead and engage(obs, unit) then return "fight" end
     end
   end
-  local friend = band.assist(obs)
+  local friend = not sick(obs) and band.assist(obs)        -- sick, we help nobody: a quarter of our strength
   if friend and (memory.quest.wrong[friend.guid] or 0) < obs.tick and engage(obs, friend) then return "fight" end
+  if band.close(obs, walk) then return "travel" end
+  if band.meet(obs, walk) then return "travel" end
   -- A dreaded one in sight and still above us: out of its way before anything else.
   if not obs.in_combat and shun(obs) then return "travel" end
   if escape(obs) then return "rest" end
@@ -1325,6 +1725,8 @@ local function live(obs, side)
   if settle(obs, side) then return "errand" end
   if survey(obs, side) then return "quest" end
   -- Little to do, and a town for us not yet looked round: go there first.
+  sight(obs, side)
+  if leave_zone(obs, side) then return "travel" end
   if leave_by_orb(obs, side, walk) then return "travel" end
   if ride_away(obs, side) then return "travel" end
   local town = quest.at_hand(obs) < 4 and next_hub(obs, side, true)
@@ -1424,15 +1826,62 @@ local function witness(obs)
     -- Twice killed by players near a town (Tarren Mill, among Tirion's
     -- residents): another town of our level for an hour.
     if f and f.players then
+      s.by_players = true          -- for the ghost (recover): it looks before it gets up
+      if f.x and f.y and not s.foe_at then s.foe_at = { x = f.x, y = f.y } end
       for _, hub in ipairs(M.side and M.side.hubs or {}) do
         if hub.map == obs.map and math.abs(hub.x - obs.x) < 800 and math.abs(hub.y - obs.y) < 800 then
-          s.pvp_deaths = s.pvp_deaths or {}
-          s.pvp_deaths[hub.name] = (s.pvp_deaths[hub.name] or 0) + 1
-          if s.pvp_deaths[hub.name] >= 2 then
+          -- Two within the hour (Thrall: two days apart is no reason to leave;
+          -- a slow killer still counts). Kept as the ticks of those deaths; an
+          -- older count (a number) from before a reload is started afresh.
+          s.pvp_deaths = type(s.pvp_deaths) == "table" and s.pvp_deaths or {}
+          local times = type(s.pvp_deaths[hub.name]) == "table" and s.pvp_deaths[hub.name] or {}
+          for i = #times, 1, -1 do
+            if type(times[i]) ~= "number" or obs.tick - times[i] > 14400 or times[i] > obs.tick then table.remove(times, i) end
+          end
+          times[#times + 1] = obs.tick
+          s.pvp_deaths[hub.name] = times
+          -- Three within the hour to players of any level: leave too (Thrall,
+          -- 25 Dec; the owner: nobody has to keep living where they have a
+          -- reason not to, and one or two deaths to equals is play). Residents
+          -- die mostly to the other side's residents of their own level: 31
+          -- "killed twice" lines against 2 leaves in an hour. Its own count,
+          -- since the one above begins again at two.
+          s.pvp_thrice = type(s.pvp_thrice) == "table" and s.pvp_thrice or {}
+          local all = type(s.pvp_thrice[hub.name]) == "table" and s.pvp_thrice[hub.name] or {}
+          for i = #all, 1, -1 do
+            if type(all[i]) ~= "number" or obs.tick - all[i] > 14400 or all[i] > obs.tick then table.remove(all, i) end
+          end
+          all[#all + 1] = obs.tick
+          s.pvp_thrice[hub.name] = all
+          local thrice = #all >= 3
+          if #times >= 2 then
             s.hubs = s.hubs or {}
             s.hubs[hub.name] = obs.tick + 14400
-            s.pvp_deaths[hub.name] = 0
+            s.pvp_deaths[hub.name] = {}
+            -- Its ground too, not only the town: quests there wait the hour.
+            -- 1,500 yd, not 800: Dunnus died to players 887 and 964 yd from
+            -- Tarren Mill within its closed hour, grazing just past the edge.
+            quest.contest(obs, hub.x, hub.y, 1500, 14400)
+            -- Killers five or more levels over us: no edge of this ground is
+            -- ours for the hour. Leave the zone (leave_zone, below).
+            if (f.plevel or 0) >= obs.level + 5 then
+              s.leave = { till = obs.tick + 14400, map = obs.map, from = hub.name, level = f.plevel }
+            end
             wb.log("killed by players twice near " .. hub.name .. ": another town for an hour")
+          end
+          if thrice then
+            s.pvp_thrice[hub.name] = {}
+            -- A leave already on from this town is left as it is (its hour
+            -- renews itself while the town is held); one from another town
+            -- moves here, where we are dying now (Rexxar: Duntok left Tarren
+            -- Mill for Hammerfall and was killed there).
+            if type(s.leave) ~= "table" or s.leave.from ~= hub.name then
+              s.hubs = s.hubs or {}
+              s.hubs[hub.name] = obs.tick + 14400
+              quest.contest(obs, hub.x, hub.y, 1500, 14400)
+              s.leave = { till = obs.tick + 14400, map = obs.map, from = hub.name, level = f.plevel or obs.level }
+              wb.log("killed by players three times within the hour near " .. hub.name .. ": leaving it for the hour")
+            end
           end
         end
       end
@@ -1482,7 +1931,7 @@ local function witness(obs)
   for _, u in ipairs(obs.units) do
     if u.targeting_me and not u.dead and u.hostile then
       by[#by + 1] = (u.name or u.entry) .. " " .. u.level .. (u.is_player and " (player)" or "")
-      if u.is_player then f.players = true end
+      if u.is_player then f.players, f.plevel = true, math.max(f.plevel or 0, u.level or 0) end
     end
     -- One far above us on us: if we die, it is dreaded (Son of Arugal, 20, on Dunsyn at 15).
     if u.targeting_me and not u.dead and u.hostile and not u.is_player and u.level >= obs.level + 4 then
@@ -1492,6 +1941,7 @@ local function witness(obs)
   end
   if #by > f.n then f.n, f.most = #by, #by .. ": " .. table.concat(by, ", ") end
 end
+M.witness = witness   -- for dev/brain-checks/pvp_window.lua
 
 -- " idle_on=quest/round:120,errand:40", most first; empty with none yet.
 local function idle_on(n)

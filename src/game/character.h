@@ -124,7 +124,7 @@ class Character : public ActionSink {
   std::string approach(uint64_t guid, float stop_yards);
   std::string presses_text(size_t count);
   std::string auras_text(uint64_t guid);
-  std::string combat_text(size_t count);
+  std::string combat_text(size_t count, size_t skip = 0);
   bool on_melee_packet(uint16_t opcode, ByteView body);
   bool attack(uint64_t guid);
   bool set_brain(const std::string& spec, std::string* error);
@@ -191,6 +191,21 @@ class Character : public ActionSink {
   uint64_t puppet_guid_ = 0;
   bool mover_placed_ = false;
   std::string last_move_;
+  // Where we were, once a second for the last minute, and what moved us other than our own legs. Written to the log
+  // when a route finds us shut in (route_shut_in), so that a fall through the ground can be traced to its cause.
+  struct Trail { uint64_t ms; Vec3 at; std::string what; };
+  std::deque<Trail> trail_;
+  uint64_t trail_said_ms_ = 0;
+  void trail(const Vec3& at, const std::string& what);
+  void route_shut_in(const NavMap::Path& path);
+  // Shut in (thrown onto a rim, dropped into a gap): a way off without the mesh. True when *path now leads
+  // straight to ground nearby from which the goal is reached, and on from there.
+  bool route_way_off(NavMap::Path* path);
+  // A plain step: straight to a point within 25 yards, without the mesh, when nothing stands between. For one
+  // whom the mesh has left no way (a gap in it, a spot under an edge). "moving: ..." or why not.
+  std::string step_to(const Vec3& goal);
+  std::string jump_to(const Vec3& goal);
+  uint64_t way_off_ms_ = 0;
   Caster caster_;
   Party party_;
   Looter looter_;
@@ -305,16 +320,19 @@ class Character : public ActionSink {
   std::vector<NavMap::Avoid> avoid_;   // Circles the brain wants its routes to go round.
   // The one route a brain last asked to see (wb.path): planned off the loop, read back when ready.
   struct Probe {
-    Vec3 goal{};
+    Vec3 goal{}, from{};   // from: only for wb.path_from.
     uint64_t ticket = 0;
     bool ready = false, ok = false;
     NavMap::Path path;
     std::string error;
-  } probe_;
+  } probe_, probe_from_;
   uint8_t route_kind_ = 0;
   Vec3 route_goal_{};
   uint64_t route_guid_ = 0;
   std::string route_reply_;
+  // The last approach that could get no closer: answered at once while neither of us has moved, since the
+  // answer worked out off the loop comes back with nobody reading it (a vendor on a hill, 25 Dec 2026).
+  struct { uint64_t guid = 0, ms = 0; Vec3 from, goal; std::string reply; } no_closer_;
   Spectator spectator_;
   ActivityTee activity_{&spectator_};
   // The training recorder, only while one is running; it listens between the activity counters and the
@@ -383,6 +401,9 @@ class Character : public ActionSink {
   Bus bus_;
   uint64_t bus_messages_ = 0;
   uint32_t bus_seq_ = 0;
+  struct Lockout { uint32_t map = 0, difficulty = 0; uint64_t instance = 0; bool live = false, extended = false; uint32_t left_s = 0; };
+  std::vector<Lockout> lockouts_;
+  uint64_t lockouts_at_ms_ = 0;
 };
 
 const char* state_name(Character::State state);

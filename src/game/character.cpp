@@ -1,7 +1,9 @@
 #include "game/character.h"
+#include "brain/emotes.h"
 
 #include <sys/time.h>
 #include "data/spawns.h"
+#include "data/taxi.h"
 #include "data/transports.h"
 
 #include <strings.h>
@@ -41,6 +43,7 @@ const char* chat_kind(uint8_t type) {
     case 4: return "guild";
     case 6: return "yell";
     case 7: return "whisper";
+    case 11: return "emote";   // A text emote: the line is its token and, when aimed, at whom.
     case 44: case 45: return "battleground";
     default: return nullptr;
   }
@@ -152,6 +155,7 @@ Character::Character(Loop& loop, Config config)
                  },
                  [this](const Vec3& p, float o, uint32_t flags) {
                    world_.apply_self_move(self_.guid, p, o, flags, Loop::clock_ms());
+                   trail(p, "");
                  },
                  [this](bool arrived, const std::string& why) {
                    last_move_ = arrived ? "arrived" : why;
@@ -443,12 +447,29 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
           world_.combat_log().back().kind == CombatEvent::melee)
         last_swing_error_.clear();  // A swing landed, so the earlier complaint is over.
       return;
+    case op::SMSG_THREAT_UPDATE:
+    case op::SMSG_HIGHEST_THREAT_UPDATE:
+    case op::SMSG_THREAT_REMOVE:
+    case op::SMSG_THREAT_CLEAR:
+      world_.apply_threat(opcode, body, Loop::clock_ms());
+      return;
     case op::SMSG_MONSTER_MOVE:
       if (!world_.apply_monster_move(body, Loop::clock_ms())) {
         WB_DEBUG(name(), "undecodable monster move (%zu bytes)", body.size());
       } else if (Reader(body).packed_guid() == self_.guid) {
         // The server is moving us (a fear, a charge): go where it puts us.
-        if (const Entity* me = world_.find(self_.guid)) mover_.carry(*me);
+        if (mover_.placed()) trail(mover_.position(), "carried by the server");
+        if (const Entity* me = world_.find(self_.guid)) {
+          // A long carry is a flight: said, so that one that goes wrong can be read afterwards.
+          if (me->spline.duration_ms >= 8000 || (me->spline.path.empty() && book_view_.flying && book_view_.flying()))
+            WB_INFO(name(), "carried by the server: %zu points over %.1f s, flags 0x%x, from %.0f %.0f %.0f to %.0f %.0f %.0f%s",
+                    me->spline.path.size(), me->spline.duration_ms / 1000.0, me->spline.flags, me->position.x, me->position.y,
+                    me->position.z, me->spline.path.empty() ? me->position.x : me->spline.path.back().x,
+                    me->spline.path.empty() ? me->position.y : me->spline.path.back().y,
+                    me->spline.path.empty() ? me->position.z : me->spline.path.back().z,
+                    me->spline.path.empty() ? " (a stop, while the flight flag is set)" : "");
+          mover_.carry(*me);
+        }
       }
       return;
     case op::SMSG_PET_SPELLS: return on_pet_spells(body);
@@ -467,9 +488,53 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
     case op::SMSG_LOGIN_VERIFY_WORLD: return on_login_verify(body);
     case op::SMSG_WARDEN_DATA: return on_warden(body);
     case op::SMSG_MESSAGECHAT: return on_chat(body);
+    case op::SMSG_TEXT_EMOTE: {
+      // Who u64, emote u32, variant u32, length u32, the name it was aimed at. Into the chat feed as kind "emote".
+      Reader r(body);
+      uint64_t who = r.u64();
+      uint32_t id = r.u32();
+      r.skip(4);
+      uint32_t length = r.u32();
+      const char* token = brain::text_emote_token(id);
+      if (!r.ok() || !token || who == self_.guid || length > 64 || r.remaining() < length) return;
+      ByteView raw = r.take(length);
+      std::string line(token);
+      if (length > 1) line += " " + std::string(reinterpret_cast<const char*>(raw.data()), length - 1);
+      with_name(who, [this, who, line](const std::string& name) {
+        timeval tv{};
+        gettimeofday(&tv, nullptr);
+        chat_.push_back({++chat_seq_, static_cast<uint64_t>(tv.tv_sec) * 1000 + static_cast<uint64_t>(tv.tv_usec) / 1000,
+                         who, 11, name, line});
+        if (chat_.size() > 100) chat_.pop_front();
+      });
+      return;
+    }
     case op::SMSG_NAME_QUERY_RESPONSE: return on_name_query(body);
     case op::MSG_MOVE_TELEPORT_ACK: return on_teleport_ack(body);
     case op::SMSG_NEW_WORLD: return on_new_world(body);
+    // Why a portal did not take us: without these the brain walks into the door for ever (Zul'Gurub, 24 Dec).
+    case op::SMSG_TRANSFER_ABORTED: {
+      if (body.size() < 5) return;
+      uint32_t map = body[0] | body[1] << 8 | body[2] << 16 | uint32_t(body[3]) << 24;
+      static const char* const kWhy[] = {"none",           "error",          "instance full",      "not found",
+                                         "too many instances this hour", "?", "a boss fight is under way inside",
+                                         "expansion too low", "difficulty not available", "see the server's message",
+                                         "too many realm instances", "needs a group"};
+      WB_INFO(name(), "transfer to map %u refused: %s (%u)", map, body[4] < 12 ? kWhy[body[4]] : "other", body[4]);
+      return;
+    }
+    case op::SMSG_INSTANCE_RESET:
+      if (body.size() >= 4) WB_INFO(name(), "instance reset: map %u", body[0] | body[1] << 8 | body[2] << 16 | uint32_t(body[3]) << 24);
+      return;
+    case op::SMSG_INSTANCE_RESET_FAILED:
+      if (body.size() >= 8) WB_INFO(name(), "instance not reset: map %u, reason %u", body[4] | body[5] << 8 | body[6] << 16 | uint32_t(body[7]) << 24, body[0]);
+      return;
+    case op::SMSG_RAID_GROUP_ONLY:
+      if (body.size() >= 8) WB_INFO(name(), "raid instance: homebound in %u ms, code %u", body[0] | body[1] << 8 | body[2] << 16 | uint32_t(body[3]) << 24, body[4]);
+      return;
+    case op::SMSG_AREA_TRIGGER_MESSAGE:
+      if (body.size() > 4) WB_INFO(name(), "door: %.*s", int(std::min<size_t>(body.size() - 4, 160)), reinterpret_cast<const char*>(body.data()) + 4);
+      return;
     case op::SMSG_CHAR_CREATE: {
       if (!creating_ || create_phase_ != CreatePhase::sent || body.size() != 1) return;
       if (body[0] != kCharCreateSuccess)
@@ -618,6 +683,7 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         }
       }
       if (puppet_guid_) puppet_.handle(opcode, body);   // Its speed changes and roots are ours to answer too.
+      if (opcode == op::SMSG_MOVE_KNOCK_BACK && mover_.placed()) trail(mover_.position(), "knocked back");
       if (mover_.handle(opcode, body)) return;
       if (opcode == op::SMSG_UPDATE_COMBO_POINTS) {
         Reader r(body);
@@ -650,6 +716,19 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
         memcpy(&item, body.data() + 1, 8);
         if (item && caster_.fail_item(item, body[0], Loop::clock_ms())) return;
       }
+      if (opcode == op::SMSG_RAID_INSTANCE_INFO) {   // Which raid copies we are saved to.
+        Reader r(body);
+        uint32_t count = r.u32();
+        lockouts_.clear();
+        for (uint32_t i = 0; i < count && i < 64; ++i) {
+          Lockout l;
+          l.map = r.u32(), l.difficulty = r.u32(), l.instance = r.u64();
+          l.live = r.u8() != 0, l.extended = r.u8() != 0, l.left_s = r.u32();
+          lockouts_.push_back(l);
+        }
+        lockouts_at_ms_ = Loop::clock_ms();
+        return;
+      }
       if (opcode == op::SMSG_LOOT_START_ROLL) {
         Reader r(body);
         uint64_t source = r.u64();
@@ -665,6 +744,23 @@ void Character::on_packet(uint16_t opcode, ByteView body) {
           FromBrain mark(&action_origin_, rec::kBetweenTicks);
           brain_->on_roll(source, slot, item, mask, *this);
         }
+        return;
+      }
+      if (opcode == op::SMSG_LOOT_ROLL_WON) {
+        // Source u64, slot u32, item u32, suffix u32, property u32, winner u64, the number u8, the kind u8.
+        Reader r(body);
+        r.u64(); r.u32();
+        uint32_t item = r.u32();
+        r.u32(); r.u32();
+        uint64_t winner = r.u64();
+        uint8_t number = r.u8(), kind = r.u8();
+        if (!r.ok()) return;
+        static const char* const kKind[] = {"pass", "need", "greed", "disenchant"};
+        with_name(winner, [this, item, number, kind](const std::string& who) {
+          const ItemName* it = Names::get().item(item);
+          WB_INFO(name(), "roll won: %s %s %u on %s", who.c_str(), kind < 4 ? kKind[kind] : "roll", number,
+                  it && !it->name.empty() ? it->name.c_str() : strf("item %u", item).c_str());
+        });
         return;
       }
       if (looter_.handle(opcode, body, Loop::clock_ms())) return;
@@ -812,6 +908,7 @@ void Character::on_login_verify(ByteView body) {
   set_state(State::in_world);
   ++logins_;
   conn_->send(op::CMSG_BATTLEFIELD_STATUS);  // The game client asks at every login: a battle may be waiting.
+  conn_->send(op::CMSG_REQUEST_RAID_INFO);   // And which raids we are saved to.
   if (!spells_) spells_ = spell_data(config_.dbc_dir);
   if (!names_timer_) names_timer_ = loop_.after(1000, [this] { names_tick(); }, 1000);
   if (!brain_ && brain_spec_ != "none") {
@@ -858,6 +955,7 @@ void Character::on_teleport_ack(ByteView body) {
     // The server put us somewhere on the same map: say from where, so a walk that keeps being undone shows.
     Vec3 was = mover_.position();
     WB_INFO(name(), "server placed us at (%.1f, %.1f, %.1f) from (%.1f, %.1f, %.1f)", x, y, z, was.x, was.y, was.z);
+    trail({x, y, z}, "server placed us");
   }
   self_.x = x;
   self_.y = y;
@@ -1239,10 +1337,18 @@ std::string Character::status_text() {
                 class_name(self_.cls), self_.map, at.x, at.y, at.z, latency_ms_,
                 world_.entities().size(), mover_.moving() || route_ticket_ ? "yes" : "no");
     if (mover_.moving()) out += strf("remaining_yards=%.1f\n", mover_.remaining_yards());
+    if (const Entity* me = world_.find(self_.guid)) {
+      // UNIT_FIELD_RESISTANCES (0x63, armour first) and the five stats (0x54): our own, sent only to us.
+      out += strf("armor=%u\nstats=%u %u %u %u %u\n", me->u32(0x63), me->u32(0x54), me->u32(0x55), me->u32(0x56),
+                  me->u32(0x57), me->u32(0x58));
+    }
     if (played_at_ms_)
       out += strf("played_seconds=%u\nplayed_level_seconds=%u\n", played_total_ + static_cast<uint32_t>((now - played_at_ms_) / 1000),
                   played_level_ + static_cast<uint32_t>((now - played_at_ms_) / 1000));
     if (!last_move_.empty()) out += "last_move=" + last_move_ + "\n";
+    if (mover_.rooted()) out += "rooted=1\n";         // A root order still stands.
+    else if (mover_.held()) out += "held=1\n";         // Feared, charmed or carried: ends by itself.
+    if (std::string orders = mover_.orders(); !orders.empty()) out += "server_moves=" + orders + "\n";
     out += strf("attacking=%s\n", attacking_ ? "yes" : "no");
     if (attack_target_) out += strf("attack_target=%llx\n", static_cast<unsigned long long>(attack_target_));
     if (!last_swing_error_.empty()) out += "last_swing_error=" + last_swing_error_ + "\n";
@@ -1427,8 +1533,15 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
         if (*late) {
           ++routes_late_;
           // We may have walked on along the old route meanwhile: start from here.
-          if (ok && !path.points.empty() && mover_.placed()) path.points[0] = mover_.position();
+          if (ok && !path.points.empty() && mover_.placed()) {
+            Vec3 now_at = mover_.position();
+            float moved = distance(path.points[0], now_at);
+            if (moved > 3.0f) trail(now_at, strf("late route, %.0f yd from its start", moved));
+            path.points[0] = now_at;
+          }
         }
+        if (ok) route_shut_in(path);
+        if (ok) route_way_off(&path);
         then(ok, path, error);
       },
       1000,
@@ -1438,6 +1551,119 @@ void Character::plan_route(const Vec3& from, const Vec3& goal, uint8_t kind, Rou
       avoid_);
   route_ticket_ = ticket;
   if (ticket) *late = true;
+}
+
+void Character::trail(const Vec3& at, const std::string& what) {
+  uint64_t now = Loop::clock_ms();
+  if (what.empty() && !trail_.empty() && now - trail_.back().ms < 1000) return;
+  trail_.push_back({now, at, what});
+  if (trail_.size() > 60) trail_.pop_front();
+}
+
+// A route of no length to a far goal: the ground we stand on joins nothing (Vensyn, Ruins of Ahn'Qiraj, 24 Dec 2026:
+// in a gap under a building, with no way in or out on foot). Says once in ten minutes how we came to be here.
+void Character::route_shut_in(const NavMap::Path& path) {
+  if (!path.partial || path.length > 1.0f || path.points.empty() || !mover_.placed()) return;
+  Vec3 at = mover_.position();
+  if (distance(at, route_goal_) < 15.0f) return;
+  uint64_t now = Loop::clock_ms();
+  if (trail_said_ms_ && now - trail_said_ms_ < 600000) return;
+  trail_said_ms_ = now;
+  std::string way;
+  for (const Trail& t : trail_)
+    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t.ms) / 1000.0, t.at.x, t.at.y, t.at.z,
+                t.what.empty() ? "" : " ", t.what.c_str());
+  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, seconds ago:%s", self_.map,
+          at.x, at.y, at.z, route_goal_.x, route_goal_.y, route_goal_.z, way.c_str());
+}
+
+bool Character::route_way_off(NavMap::Path* path) {
+  if (!path->partial || path->points.empty() || !mover_.placed() || config_.nav_dir.empty()) return false;
+  Vec3 at = mover_.position();
+  if (distance(at, route_goal_) < 15.0f) return false;
+  uint64_t now = Loop::clock_ms();
+  // Thrown here by the server within the last minute and a half (a knockback, a pull, a set-down)? Then a wall in
+  // the way is one it threw us through: General Rajaxx's Thundercrash put ten raiders inside the shell of his
+  // building, walls a yard off on every side and no way out on the mesh (24 Dec 2026). Back out the same way.
+  bool thrown = false;
+  for (const Trail& t : trail_)
+    if (now - t.ms < 90000 && (t.what.find("knocked") != std::string::npos || t.what.find("placed") != std::string::npos ||
+                               t.what.find("carried") != std::string::npos))
+      thrown = true;
+  // Otherwise only one with no step to take; thrown, also one whose every step ends far from the goal.
+  if (path->length > 1.0f && !(thrown && distance(path->points.back(), route_goal_) > 15.0f)) return false;
+  if (way_off_ms_ && now - way_off_ms_ < 4000) return false;   // Not every tick: it costs up to 48 routes.
+  way_off_ms_ = now;
+  NavMap* nav = nav_map(config_.nav_dir, self_.map);
+  if (!nav) return false;
+  // As a person would: look round for ground close by that can be seen from here, not above us, no deeper than a
+  // drop one survives, from which the way goes on; the nearest first, and towards the goal before away from it.
+  float towards = std::atan2(route_goal_.y - at.y, route_goal_.x - at.x);
+  for (int blind = 0; blind <= (thrown ? 1 : 0); ++blind)
+  for (float out : {3.0f, 5.0f, 8.0f, 11.0f, 14.0f, 18.0f}) {
+    for (int i = 0; i < 8; ++i) {
+      float angle = towards + static_cast<float>((i + 1) / 2) * (i % 2 ? 0.785f : -0.785f);
+      for (float down : {0.0f, 6.0f, 12.0f}) {
+        Vec3 q{at.x + out * std::cos(angle), at.y + out * std::sin(angle), at.z - down};
+        if (!nav->ground(&q, 4.0f) || q.z > at.z + 1.5f || q.z < at.z - 16.0f) continue;
+        if (std::hypot(q.x - at.x, q.y - at.y) < 2.0f) continue;
+        float from[3] = {at.x, at.y, at.z + 1.6f}, to[3] = {q.x, q.y, q.z + 1.6f};
+        bool known = false;
+        if (!blind && (!sight(config_.nav_dir + "/..", self_.map, from, to, &known) || !known)) continue;
+        NavMap::Path on;
+        std::string why;
+        if (!nav->find_path(q, route_goal_, &on, &why) || on.partial || on.points.empty()) continue;
+        WB_INFO(name(), "shut in at (%.1f %.1f %.1f): a way off%s, %.1f yd to (%.1f %.1f %.1f), %.1f down, and on from there",
+                at.x, at.y, at.z, blind ? ", back through what we were thrown through" : "", out, q.x, q.y, q.z, at.z - q.z);
+        trail(at, "way off");
+        on.points.insert(on.points.begin(), at);
+        on.length += distance(at, q);
+        *path = std::move(on);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+std::string Character::step_to(const Vec3& goal) {
+  if (!mover_.placed()) return "not moving: not placed yet\n";
+  Vec3 at = mover_.position();
+  float far = distance(at, goal);
+  if (far > 25.0f) return strf("not moving: a step is 25 yd at most, that is %.0f\n", far);
+  if (far < 0.5f) return "not moving: already there\n";
+  if (goal.z > at.z + 10.0f) return "not moving: that is more than 10 yd up\n";
+  float from[3] = {at.x, at.y, at.z + 1.6f}, to[3] = {goal.x, goal.y, goal.z + 1.6f};
+  bool known = false;
+  SightInfo info;
+  if (!config_.nav_dir.empty() && !sight(config_.nav_dir + "/..", self_.map, from, to, &known, &info) && known)
+    return strf("not moving: %s is in the way, %.1f yd along\n", info.model.c_str(), info.at);
+  cancel_route();
+  end_chase();
+  trail(at, "plain step");
+  last_move_ = "moving";
+  WB_INFO(name(), "plain step from (%.1f %.1f %.1f) to (%.1f %.1f %.1f), %.1f yd", at.x, at.y, at.z, goal.x, goal.y, goal.z, far);
+  if (!mover_.follow_free({at, goal})) return mover_.held() ? "not moving: the server is moving us\n" : "not moving: unusable line\n";
+  return strf("moving: a plain step, %.1f yd\n", far);
+}
+
+// wb.jump: over a gap or onto a ledge a player jumps and the walking map has no link for.
+std::string Character::jump_to(const Vec3& goal) {
+  if (!mover_.placed()) return "not jumping: not placed yet\n";
+  Vec3 at = mover_.position();
+  float from[3] = {at.x, at.y, at.z + 1.6f}, to[3] = {goal.x, goal.y, goal.z + 1.6f};
+  bool known = false;
+  SightInfo info;
+  if (!config_.nav_dir.empty() && !sight(config_.nav_dir + "/..", self_.map, from, to, &known, &info) && known)
+    return strf("not jumping: %s is in the way, %.1f yd along\n", info.model.c_str(), info.at);
+  cancel_route();
+  end_chase();
+  std::string why = mover_.jump(goal);
+  if (!why.empty()) return "not jumping: " + why + "\n";
+  trail(at, "jump");
+  last_move_ = "jumping";
+  WB_INFO(name(), "jump from (%.1f %.1f %.1f) to (%.1f %.1f %.1f), %.1f yd", at.x, at.y, at.z, goal.x, goal.y, goal.z, distance(at, goal));
+  return strf("jumping: %.1f yd\n", distance(at, goal));
 }
 
 void Character::cancel_route() {
@@ -1514,6 +1740,12 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   talent_view_.free_points = [this] { return free_talent_points(); };
   talent_view_.rank = [this](const TalentInfo& t) { return talent_rank(t); };
   talent_view_.all = [this] { return spells_ ? spells_->talents(self_.cls) : std::vector<TalentInfo>{}; };
+  book_view_.heard = [this](uint64_t since) {
+    std::vector<Heard> out;
+    for (const ChatLine& line : chat_)
+      if (line.seq > since) out.push_back({line.seq, line.sender, chat_kind(line.type), line.name, line.text});
+    return out;
+  };
   book_view_.known = [this] {
     return std::vector<uint32_t>(caster_.known().begin(), caster_.known().end());
   };
@@ -1533,29 +1765,32 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
         avoid_.push_back({circles[i][0], circles[i][1], std::min(circles[i][2], 300.0f)});
   };
   // 1 with the route, 0 with *why ("planning" while the planner works), for a goal on this map.
-  book_view_.path = [this](const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
+  // Routes from a given point have a slot of their own, so asking for one does not end the other.
+  book_view_.path = [this](const Vec3* from, const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
     if (!mover_.placed() || config_.nav_dir.empty()) { *why = "no navigation data"; return false; }
-    bool same = distance(goal, probe_.goal) < 1.0f && (probe_.ready || probe_.ticket);
+    Probe& probe = from ? probe_from_ : probe_;
+    bool same = distance(goal, probe.goal) < 1.0f && (!from || distance(*from, probe.from) < 1.0f) && (probe.ready || probe.ticket);
     if (!same) {
-      if (probe_.ticket) Router::get().cancel(probe_.ticket);
-      probe_ = Probe{};
-      probe_.goal = goal;
-      probe_.ticket = Router::get().plan(
-          loop_, config_.nav_dir, self_.map, mover_.position(), goal,
-          [this](bool ok, NavMap::Path& path, const std::string& failure, uint64_t) {
-            probe_.ticket = 0;
-            probe_.ready = true;
-            probe_.ok = ok;
-            probe_.path = std::move(path);
-            probe_.error = failure;
+      if (probe.ticket) Router::get().cancel(probe.ticket);
+      probe = Probe{};
+      probe.goal = goal;
+      if (from) probe.from = *from;
+      probe.ticket = Router::get().plan(
+          loop_, config_.nav_dir, self_.map, from ? *from : mover_.position(), goal,
+          [&probe](bool ok, NavMap::Path& path, const std::string& failure, uint64_t) {
+            probe.ticket = 0;
+            probe.ready = true;
+            probe.ok = ok;
+            probe.path = std::move(path);
+            probe.error = failure;
           },
           1000, 0, avoid_);
     }
-    if (!probe_.ready) { *why = "planning"; return false; }
-    bool ok = probe_.ok;
-    if (ok) { *points = probe_.path.points; *length = probe_.path.length; *partial = probe_.path.partial; }
-    else *why = probe_.error;
-    probe_.ready = false;   // Asked again, it is planned again from where we stand then.
+    if (!probe.ready) { *why = "planning"; return false; }
+    bool ok = probe.ok;
+    if (ok) { *points = probe.path.points; *length = probe.path.length; *partial = probe.path.partial; }
+    else *why = probe.error;
+    probe.ready = false;   // Asked again, it is planned again from where we stand then.
     return ok;
   };
   caster_.data_cooldown_ms = [this](uint32_t spell) -> uint32_t {
@@ -1718,6 +1953,10 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     uint32_t h = pet->power(4);                         // Of 1,050,000: thirds.
     return h < 350000 ? 1 : h < 700000 ? 2 : 3;
   };
+  book_view_.flying = [this] {   // UNIT_FLAG_TAXI_FLIGHT, set by the server from take-off to landing.
+    const Entity* me = world_.find(self_.guid);
+    return me && (me->u32(field::UNIT_FLAGS) & 0x100000u) != 0;
+  };
   book_view_.mounted = [this] {
     const Entity* me = world_.find(self_.guid);
     return me && me->u32(field::UNIT_MOUNT_DISPLAY_ID) != 0;
@@ -1743,9 +1982,30 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
     return nav && nav->nearest(at, radius);
   };
   book_view_.sight = [this](uint64_t guid, const Vec3* at) { return sight_to(guid, at, nullptr); };
+  book_view_.sight_between = [this](const Vec3& a, const Vec3& b) {
+    const Entity* me = world_.find(self_.guid);
+    if (config_.nav_dir.empty() || !me || !me->is_unit()) return -1;
+    bool known = false;
+    SightBody one{true, a.x, a.y, a.z, 0, me->f32(field::UNIT_COMBAT_REACH)}, two{true, b.x, b.y, b.z, 0, one.reach};
+    one.height = two.height = collision_height(config_.dbc_dir, me->u32(field::UNIT_NATIVE_DISPLAY_ID), 0,
+                                               me->f32(field::OBJECT_SCALE_X), &known);
+    if (!known) return -1;
+    float from[3], to[3];
+    sight_line(one, two, from, to);
+    bool clear = wb::sight(config_.nav_dir + "/..", self_.map, from, to, &known);
+    return known ? (clear ? 1 : 0) : -1;
+  };
   book_view_.channel = [this](uint64_t guid) {
     const Entity* e = world_.find(guid ? guid : self_.guid);
     return e ? e->u32(field::UNIT_CHANNEL_SPELL) : 0u;
+  };
+  book_view_.threat = [this](uint64_t guid, BookView::Threat* out) {
+    const World::Threat* t = world_.threat(guid);
+    if (!t) return false;
+    out->holder = t->holder;
+    out->age_s = static_cast<float>(Loop::clock_ms() - t->at_ms) / 1000.0f;
+    out->list = t->list;
+    return true;
   };
   book_view_.foes = [this](float range) {
     std::vector<BookView::Foe> out;
@@ -1839,6 +2099,13 @@ bool Character::set_brain(const std::string& spec, std::string* error) {
   book_view_.advice = [this](brain::Advice* out, uint64_t* age) { return advisor_ && advisor_->newest(out, age); };
   book_view_.advised = [this](std::string_view what) { return advisor_ && advisor_->note(what); };
   book_view_.combo = [this](uint64_t target) { return target == combo_target_ ? combo_points_ : uint8_t{0}; };
+  book_view_.casts = [this](uint64_t guid, uint64_t since_ms) {
+    std::vector<SeenCast> out;
+    for (const CastEvent& c : world_.cast_log())
+      if (c.caster == guid && c.at_ms >= since_ms && c.kind != CastEvent::failed)
+        out.push_back({c.spell, c.kind == CastEvent::launched, c.cast_time_ms, c.at_ms});
+    return out;
+  };
   book_view_.auras = [this](uint64_t guid) {
     const Entity* e = world_.find(guid);
     return e ? e->auras : std::vector<Aura>{};
@@ -1905,7 +2172,10 @@ void Character::check_area_triggers() {
     int big = (test.box_x > 20) + (test.box_y > 20) + (test.box_z > 20);
     if (test.radius <= 0 && big >= 2) {
       for (float* side : {&test.box_x, &test.box_y}) *side -= std::min(4.0f, *side * 0.2f);
-      if (test.box_z > 20) test.box_z -= 4;   // A low box (a doorway) keeps its height: our feet must still be in it.
+      // A low box (a doorway) keeps its height: our feet must still be in it. A tall one gives its
+      // four yards at the top only: the lid is what the mesh puts our feet under; its floor is a real
+      // floor we stand on (Ragefire Chasm's doorway, 21 yd high, has its floor 0.2 yd under ours).
+      if (test.box_z > 20) test.box_z -= 4, test.z -= 2;
     }
     bool in = test.contains(at.x, at.y, at.z);
     if (in && it == inside_triggers_.end()) {
@@ -1935,6 +2205,13 @@ void Character::brain_tick() {
     sense_builder_.build({self_.guid, &world_, &caster_, spells_, &errands_.world_states(), combo_target_, combo_points_},
                          observation_, observation_.time_ms, senses_.get());
     brain_->sense(*senses_);
+  }
+  if (recorder_ || advisor_) {   // A test of the realm's walls for each unit: only for those that read it.
+    for (uint32_t i = 0; i < observation_.unit_count; ++i) {
+      brain::ObsUnit& u = observation_.units[i];
+      int clear = u.distance <= 45 ? sight_to(u.guid, nullptr, nullptr) : -1;
+      u.in_sight = clear < 0 ? 0 : clear ? 1 : 2;
+    }
   }
   auto built = std::chrono::steady_clock::now();
   if (recorder_) {
@@ -2091,6 +2368,14 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       return out.compare(0, 8, "swimming") == 0 ? 1 : refused(out);
     }
     case brain::kMoveTo: {
+      if (a.flags & 2) {   // wb.jump: a player's jump.
+        std::string out = jump_to({a.x, a.y, a.z});
+        return out.compare(0, 7, "jumping") == 0 ? 1 : refused(out);
+      }
+      if (a.flags & 1) {   // wb.step: a plain step, without the mesh.
+        std::string out = step_to({a.x, a.y, a.z});
+        return out.compare(0, 6, "moving") == 0 ? 1 : refused(out);
+      }
       end_chase();
       std::string out = go_to({a.x, a.y, a.z}, false);
       // A route being worked out off the loop is a yes, not a refusal: the walk begins when it is ready (result 2,
@@ -2179,6 +2464,8 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
     case brain::kSpiritHealer: return errands_.spirit_healer(a.guid, Loop::clock_ms());
     case brain::kSpiritQueue: return errands_.spirit_queue(a.guid, Loop::clock_ms());
     case brain::kBind: return errands_.bind(a.guid, Loop::clock_ms());
+    case brain::kTaxiAsk: return errands_.taxi_ask(a.guid, Loop::clock_ms());
+    case brain::kTaxiGo: return errands_.taxi_go(a.guid, a.spell, Loop::clock_ms());
     case brain::kMailList: return errands_.mail_list(a.guid, Loop::clock_ms());
     case brain::kMailTake: return errands_.mail_take(a.guid, a.spell, Loop::clock_ms());
     case brain::kMailDelete: return errands_.mail_delete(a.guid, a.spell, Loop::clock_ms());
@@ -2238,6 +2525,14 @@ uint64_t Character::carry_out(const brain::Action& a, std::string* why) {
       Writer w(4);
       w.u32(a.spell ? 1 : 0);
       conn_->send(op::CMSG_STANDSTATECHANGE, w);
+      return 1;
+    }
+    case brain::kEmote: {
+      if (!conn_ || state_ != State::in_world) return refused("not in the world");
+      if (!brain::text_emote_token(a.spell)) return refused("no such emote");
+      Writer w(16);
+      w.u32(a.spell).u32(0xffffffff).u64(a.guid);
+      conn_->send(op::CMSG_TEXT_EMOTE, w);
       return 1;
     }
     case brain::kDestroyItem: {
@@ -2945,6 +3240,14 @@ bool Character::group_op(int op, std::string_view name, uint32_t a, uint32_t b) 
     w.u32(a).u64(master).u32(b);
     return conn_->send(op::CMSG_LOOT_METHOD, w);
   }
+  if (op == 4) {
+    for (const PartyMember& m : party_.members) {
+      if (m.name != name) continue;
+      Writer w(8);
+      w.u64(m.guid);
+      return conn_->send(op::CMSG_GROUP_SET_LEADER, w);
+    }
+  }
   return false;
 }
 
@@ -3126,11 +3429,16 @@ std::string Character::approach_once(uint64_t guid, float stop_yards) {
   }
   if (route_ticket_ && route_kind_ == kRouteApproach && route_guid_ == guid && distance(route_goal_, goal) < 2.0f)
     return "planning: this approach is already being worked out\n";
+  if (no_closer_.guid == guid && Loop::clock_ms() - no_closer_.ms < 60000 && distance(no_closer_.from, from) < 1.5f &&
+      distance(no_closer_.goal, goal) < 2.0f)
+    return no_closer_.reply;
   chase_goal_ = goal;
   route_reply_.clear();
   plan_route(from, goal, kRouteApproach,
              [this, guid, stop_yards, goal](bool ok, NavMap::Path& path, const std::string& error) {
                route_reply_ = finish_approach(guid, stop_yards, goal, ok, path, error);
+               if (route_reply_.compare(0, 18, "cannot get closer:") == 0 && mover_.placed())
+                 no_closer_ = {guid, Loop::clock_ms(), mover_.position(), goal, route_reply_};
                // An answer that came later has nobody to read it: a chase that cannot go on ends here.
                if (route_reply_.compare(0, 11, "approaching") != 0 && chase_guid_ == guid) end_chase();
              });
@@ -3190,7 +3498,7 @@ std::string Character::presses_text(size_t count) {
                 spell_label(p.spell).c_str(), static_cast<unsigned long long>(p.target.unit ? p.target.unit : p.target.object),
                 stage_name(p.stage));
     if (p.stage == Press::Stage::started) out += strf(" (%u ms cast)", p.cast_time_ms);
-    if (p.stage == Press::Stage::launched) out += strf(" (hit %u, missed %u)", p.hits, p.misses);
+    if (p.stage == Press::Stage::launched) out += strf(" (hit %u, missed %u%s)", p.hits, p.misses, p.miss_kind ? strf(", kind %u", p.miss_kind).c_str() : "");
     if (p.stage == Press::Stage::failed)
       out += strf(" (server reason %u %s%s)", p.fail_reason, fail_reason_name(p.fail_reason),
                   p.interrupted ? ", after it started" : "");
@@ -3218,12 +3526,14 @@ std::string Character::auras_text(uint64_t guid) {
   return out.empty() ? "no auras\n" : out;
 }
 
-std::string Character::combat_text(size_t count) {
+std::string Character::combat_text(size_t count, size_t skip) {
   static const char* const kinds[] = {"melee", "spell", "heal"};
   const auto& log = world_.combat_log();
   uint64_t now = Loop::clock_ms();
   std::string out;
-  for (size_t i = log.size() > count ? log.size() - count : 0; i < log.size(); ++i) {
+  // `skip` leaves out that many of the newest, so a long record can be read in pages that fit a reply.
+  size_t end = log.size() > skip ? log.size() - skip : 0;
+  for (size_t i = end > count ? end - count : 0; i < end; ++i) {
     const CombatEvent& e = log[i];
     out += strf("%5.1f s ago  %-5s %llx -> %llx  %s%samount %u%s%s\n",
                 static_cast<double>(now - e.at_ms) / 1000.0, kinds[e.kind],
@@ -3310,7 +3620,7 @@ std::string Character::ctl(std::string_view command) {
     if (v < 0) return "usage: trade [ask <player guid> | agree | put <item guid or id> | gold <copper> | accept | cancel]\n";
     uint64_t n = arg.size() > 10 || v == 0 ? strtoull(arg.c_str(), nullptr, 16) : strtoull(arg.c_str(), nullptr, 10);
     if (!book_view_.trade_do) return "no brain has been attached yet: brain use none first\n";
-    return book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
+    return book_view_.trade_do && book_view_.trade_do(v, n) ? "sent\n" : "not sent\n";
   }
   if (verb == "split") {     // split <item guid> <count>: move part of a stack into an empty bag slot.
     brain::Action act{};
@@ -3319,6 +3629,22 @@ std::string Character::ctl(std::string_view command) {
     act.guid = strtoull(text.c_str(), nullptr, 16);
     size_t space = text.find(' ');
     act.param = space == std::string::npos ? 0 : static_cast<float>(atof(text.c_str() + space));
+    std::string why;
+    return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
+  }
+  // The portrait menu's "Reset all instances": the server answers per map, or not at all when there is nothing to reset.
+  if (verb == "reset_instances") {
+    if (!conn_) return "not sent: no connection\n";
+    conn_->send(op::CMSG_RESET_INSTANCES);
+    return "sent\n";
+  }
+  if (verb == "emote") {   // emote <token or id> [target guid]: /cheer, /dance, /wave and the rest.
+    std::string word(rest.substr(0, rest.find(' ')));
+    brain::Action act{};
+    act.kind = brain::kEmote;
+    act.spell = brain::text_emote_id(word.c_str());
+    if (!act.spell) act.spell = static_cast<uint32_t>(strtoul(word.c_str(), nullptr, 10));
+    if (rest.size() > word.size()) act.guid = strtoull(std::string(rest.substr(word.size() + 1)).c_str(), nullptr, 16);
     std::string why;
     return this->act(act, &why) ? "sent\n" : "not sent: " + why + "\n";
   }
@@ -3338,7 +3664,8 @@ std::string Character::ctl(std::string_view command) {
     if (!pet) return "no pet\n";
     std::string out = strf("pet %llx\n", static_cast<unsigned long long>(pet));
     if (const Entity* p = world_.find(pet); p && p->max_power(4))
-      out += strf("  happiness %u of %u (mood %d)\n", p->power(4), p->max_power(4), book_view_.pet_mood());
+      out += strf("  happiness %u of %u (mood %d)\n", p->power(4), p->max_power(4),
+                  book_view_.pet_mood ? book_view_.pet_mood() : 0);
     if (pet == pet_guid_)
       for (const auto& [id, state] : pet_spells_) {
         SpellInfo info;
@@ -3370,6 +3697,7 @@ std::string Character::ctl(std::string_view command) {
       circles.push_back({x, y, r});
       at += used;
     }
+    if (!book_view_.avoid) return "no policy is attached yet\n";
     book_view_.avoid(circles);
     return strf("avoiding %zu area(s)\n", avoid_.size());
   }
@@ -3552,6 +3880,16 @@ std::string Character::ctl(std::string_view command) {
     sight_to(guid, spot ? &p : nullptr, &info);
     return strf("map %u ", self_.map) + sight_text(info) + "\n";
   }
+  if (verb == "jump") {   // jump <x> <y> <z>: a player's jump to there.
+    float x = 0, y = 0, z = 0;
+    if (sscanf(std::string(rest).c_str(), "%f %f %f", &x, &y, &z) != 3) return "usage: jump <x> <y> <z>\n";
+    return jump_to({x, y, z});
+  }
+  if (verb == "step") {   // step <x> <y> <z>: a plain step without the mesh.
+    float x = 0, y = 0, z = 0;
+    if (sscanf(std::string(rest).c_str(), "%f %f %f", &x, &y, &z) != 3) return "usage: step <x> <y> <z>\n";
+    return step_to({x, y, z});
+  }
   if (verb == "goto" || verb == "path") {
     Vec3 goal;
     if (sscanf(std::string(rest).c_str(), "%f %f %f", &goal.x, &goal.y, &goal.z) != 3)
@@ -3675,6 +4013,34 @@ std::string Character::ctl(std::string_view command) {
     const Errands::Home& h = errands_.home();
     return h.known ? strf("home: map %u area %u at %.1f %.1f %.1f\n", h.map, h.area, h.x, h.y, h.z) : "home: not told yet\n";
   }
+  if (verb == "taxi") {   // taxi | taxi <flight master guid> | taxi <flight master guid> <node>
+    const Taxi* taxi = Taxi::get();
+    const TaxiBoard& b = errands_.taxi();
+    if (rest.empty()) {
+      if (!b.here) return "taxi: no flight master asked yet\n";
+      std::string out = strf("taxi: at node %u (%s), asked %llu s ago\n", b.here,
+                             taxi && taxi->node(b.here) ? taxi->node(b.here)->name.c_str() : "?",
+                             static_cast<unsigned long long>((Loop::clock_ms() - b.at_ms) / 1000));
+      if (taxi)
+        for (const TaxiNode& n : taxi->nodes())
+          if (Taxi::in_mask(b.known, n.id)) {
+            uint32_t cost = 0;
+            size_t legs = taxi->route(b.here, n.id, b.known, &cost).size();
+            out += strf("  %3u %-40s map %u %.0f %.0f %.0f  %s\n", n.id, n.name.c_str(), n.map, n.pos.x, n.pos.y, n.pos.z,
+                        n.id == b.here ? "here" : legs ? strf("%zu legs, %u c", legs - 1, cost).c_str() : "no way");
+          }
+      return out;
+    }
+    std::string all(rest);
+    std::string first = all.substr(0, all.find(' ')), second = all.find(' ') == std::string::npos ? std::string() : all.substr(all.find(' ') + 1);
+    uint64_t guid = 0;
+    if (!parse_guid(first, &guid)) return "usage: taxi [<flight master guid> [<node>]]\n";
+    if (state_ != State::in_world) return "not in world\n";
+    uint64_t id = second.empty() ? errands_.taxi_ask(guid, Loop::clock_ms())
+                                 : errands_.taxi_go(guid, static_cast<uint32_t>(strtoul(second.c_str(), nullptr, 10)), Loop::clock_ms());
+    const Errand& e = errands_.errands().back();
+    return strf("errand %llu: %s%s%s\n", static_cast<unsigned long long>(id), errand_stage_name(e.stage), e.note.empty() ? "" : ": ", e.note.c_str());
+  }
   if (verb == "bind") {
     uint64_t guid = 0;
     if (!parse_guid(rest, &guid)) return "usage: bind <innkeeper guid>\n";
@@ -3793,6 +4159,17 @@ std::string Character::ctl(std::string_view command) {
                                   : errands_.quest_turn_in(guid, quest, choice, now);
     return strf("errand %llu: %s\n", static_cast<unsigned long long>(id), errand_stage_name(errands_.errands().back().stage));
   }
+  if (verb == "lockouts") {   // lockouts: the raid copies we are saved to, as last told; asks again for next time.
+    if (conn_) conn_->send(op::CMSG_REQUEST_RAID_INFO);
+    if (!lockouts_at_ms_) return "not told yet; asked, ask again\n";
+    std::string out = strf("%zu lockouts, told %llu s ago\n", lockouts_.size(),
+                           static_cast<unsigned long long>((Loop::clock_ms() - lockouts_at_ms_) / 1000));
+    for (const Lockout& l : lockouts_)
+      out += strf("  map %u difficulty %u instance %llu %s%s resets in %u s (%.1f h)\n", l.map, l.difficulty,
+                  static_cast<unsigned long long>(l.instance), l.live ? "saved" : "expired", l.extended ? " extended" : "",
+                  l.left_s, l.left_s / 3600.0);
+    return out;
+  }
   if (verb == "talents") return talents_text();
   if (verb == "talent") {
     std::string why;
@@ -3806,12 +4183,24 @@ std::string Character::ctl(std::string_view command) {
     if (!spells_) return "no spell data (set dbc_dir)\n";
     if (!spells_->find(id, &info)) return "no such spell\n";
     const Entity* me = world_.find(self_.guid);
+    std::string does;   // One line an effect: what it is, how much, how far, how often, and what it sets off.
+    for (int i = 0; i < 3; ++i) {
+      if (!info.effect[i]) continue;
+      does += strf("effect %u", info.effect[i]);
+      if (info.aura[i]) does += strf(" aura %u", info.aura[i]);
+      does += strf(": %d to %d", info.points[i], info.points[i] + info.spread[i]);
+      if (info.radius[i] > 0) does += strf(", within %.0f yd", info.radius[i]);
+      if (info.period_ms[i]) does += strf(", every %.1f s", info.period_ms[i] / 1000.0);
+      if (info.triggers[i]) does += strf(", sets off %u %s", info.triggers[i], spells_->label(info.triggers[i]).c_str());
+      does += "\n";
+    }
+    if (info.duration_ms) does += strf("lasts %.1f s\n", info.duration_ms / 1000.0);
     return strf("%s\npower_type=%u cost=%u (+%u%% of base mana = %u for me)\ncast_time_ms=%u cooldown_ms=%u\n"
                 "range=%.0f-%.0f (friend %.0f)\nknown=%s\n",
                 spells_->label(id).c_str(), info.power_type, info.cost, info.cost_percent,
                 info.cost_for(me ? me->u32(field::UNIT_BASE_MANA) : 0), info.cast_time_ms,
                 info.cooldown_ms, info.range_min, info.range_max, info.range_max_friend,
-                caster_.knows(id) ? "yes" : "no");
+                caster_.knows(id) ? "yes" : "no") + does;
   }
   if (verb == "group") return group_text();
   if (verb == "frames") {
@@ -3845,6 +4234,7 @@ std::string Character::ctl(std::string_view command) {
   }
   if (verb == "invite") return rest.empty() ? "usage: invite <name>\n" : sent(invite(rest));
   if (verb == "raid") return sent(group_op(1, {}, 0, 0));
+  if (verb == "promote") return rest.empty() ? "usage: promote <name>\n" : sent(group_op(4, rest, 0, 0));
   if (verb == "accept" || verb == "decline" || verb == "leave") {
     brain::Action action{};
     action.kind = verb == "accept" ? brain::kAcceptInvite : verb == "decline" ? brain::kDeclineInvite : brain::kLeaveParty;
@@ -3896,8 +4286,9 @@ std::string Character::ctl(std::string_view command) {
       if (!ok) return "failed: " + error + "\n";
       return what == "reload" ? "reloaded\n" + brain_->status() : "delivered\n";
     }
+    if (what == "profile") return brain_ ? brain_->profile() : "no brain\n";
     if (!what.empty())
-      return "usage: brain [off | on | reload | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
+      return "usage: brain [off | on | reload | profile | input <text> | input advice [<socket> | off] | use <none | lua:<script> | external:<socket>>]\n";
     return brain_text();
   }
   if (verb == "heartbeat" || verb == "stamp") {   // heartbeat [ms] | stamp [ms]: movement report timing
@@ -3957,7 +4348,19 @@ std::string Character::ctl(std::string_view command) {
     if (!rest.empty() && !parse_guid(rest, &guid)) return "usage: auras [guid]\n";
     return auras_text(guid);
   }
-  if (verb == "combat") return combat_text(rest.empty() ? 15 : static_cast<size_t>(atoi(std::string(rest).c_str())));
+  if (verb == "threat") {   // threat <guid>: whom a creature is angry with, most first.
+    const World::Threat* t = world_.threat(strtoull(std::string(rest).c_str(), nullptr, 16));
+    if (!t) return "no threat list seen\n";
+    std::string out = strf("holder %llx, %.1f s ago\n", static_cast<unsigned long long>(t->holder),
+                           static_cast<double>(Loop::clock_ms() - t->at_ms) / 1000.0);
+    for (const auto& [who, how] : t->list) out += strf("  %llx %u\n", static_cast<unsigned long long>(who), how);
+    return out;
+  }
+  if (verb == "combat") {   // combat [count [skip]]: the last `count` lines, leaving out the newest `skip`.
+    int count = 15, skip = 0;
+    sscanf(std::string(rest).c_str(), "%d %d", &count, &skip);
+    return combat_text(static_cast<size_t>(std::max(count, 0)), static_cast<size_t>(std::max(skip, 0)));
+  }
   if (verb == "target" || verb == "attack") {
     uint64_t guid = 0;
     if (!parse_guid(rest, &guid)) return "usage: " + std::string(verb) + " <guid>\n";

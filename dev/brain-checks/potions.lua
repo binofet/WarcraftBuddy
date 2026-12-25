@@ -53,11 +53,11 @@ local function healer(money, items, sellers)
   base("Degmir", {
     item = function(e) return POTION[e] end,
     spell = function(id) return id == 2023 and { name = "Restore Mana", effects = { 30, 0, 0 }, points = { 280, 0, 0 }, auras = { 0, 0, 0 } } or nil end,
-    sellers = function(item) return sellers and sellers[item] or {} end,
+    sellers = function(item) return sellers and (sellers[item] or {}) or (item == 3827 and { { entry = 2812, x = 500, y = 0, z = 0 } } or {}) end,
     items = function() return items end,
   })
   local camp = include("camp")
-  camp.potions = 3
+  camp.potions = 5
   local o = obs_of(50000, "0000000000000401", 5, { money = money, power_type = 0 })
   return camp, o
 end
@@ -66,12 +66,22 @@ local function kinds(camp, o) local s = "" for _, n in ipairs(camp.short(o)) do 
 -- 1. The healer with none, a purse that bears it: short of potions.
 local camp, o = healer(20000, {})
 expect(string.find(kinds(camp, o), "p", 1, true), "the healer with no mana potion: short of them", kinds(camp, o))
--- 2. One in the bags: not short.
-camp, o = healer(20000, { { entry = 3827, count = 1, use_spell = 2023, required_level = 22, guid = "1" } })
-expect(not string.find(kinds(camp, o), "p", 1, true), "one in the bags: not short", kinds(camp, o))
+-- 2. Three in the bags: still short (under five); five: not short.
+camp, o = healer(20000, { { entry = 3827, count = 3, use_spell = 2023, required_level = 22, guid = "1" } })
+expect(string.find(kinds(camp, o), "p", 1, true), "three in the bags: short of five", kinds(camp, o))
+camp, o = healer(20000, { { entry = 3827, count = 5, use_spell = 2023, required_level = 22, guid = "1" } })
+expect(not string.find(kinds(camp, o), "p", 1, true), "five in the bags: not short", kinds(camp, o))
 -- 3. A thin purse: not short.
 camp, o = healer(1000, {})
 expect(not string.find(kinds(camp, o), "p", 1, true), "a thin purse: none bought", kinds(camp, o))
+-- 3b. A thin purse: not in the wants, but in what she lacks, for the party's funding.
+camp, o = healer(1000, {})
+expect(string.find(camp.lacks(o), "p", 1, true), "a thin purse: the potions lacked all the same", camp.lacks(o))
+-- 3c. Nobody sells a mana potion within 2000 yards: not short (no trip, no
+--     gold for them; dgh Orgrimmar 15:17-15:22, four trips for Ragmir's "p").
+camp, o = healer(20000, {}, { [3827] = { { entry = 2812, x = 5000, y = 0, z = 0 } } })
+expect(not string.find(kinds(camp, o), "p", 1, true) and not string.find(camp.lacks(o), "p", 1, true), "no seller near: no potion wanted",
+       kinds(camp, o) .. " " .. camp.lacks(o))
 -- 4. Not the healer: none.
 camp, o = healer(20000, {})
 camp.potions = nil

@@ -38,6 +38,7 @@ local function enter(c)
     kept_shared = function(n) local t = shared[n or c.name] or {} local copy = {} for k, v in pairs(t) do copy[k] = v end return copy end,
     kept_list = function() local l = {} for n in pairs(kept) do l[#l + 1] = n end return l end,
     is_ours = function() return true end,
+    player_name = function(guid) if guid == "g1" then return "Dunfay" end end,
   }, { __index = function() return none end })
 end
 local tick = 0
@@ -126,6 +127,19 @@ expect(near.memory.rally.answer.x == 200, "and the defender on its way heads the
 expect(near.memory.rally.defending == true, "a defender on a call is marked defending, for life.lua not to flee", near.memory.rally.defending)
 nearer.memory.rally.answer.x, nearer.memory.rally.answer.arrived = 0, 12
 victim.x = 0
+-- An attacker of the call lies dead: one line from the caller, with its name, level, place and who came.
+local fallen = { { guid = "g1", is_player = true, hostile = true, targeting_me = false, dead = true, level = 31, x = 2, y = 0, distance = 2 },
+                 { guid = "g9", is_player = true, hostile = true, targeting_me = false, dead = true, level = 33, x = 5, y = 0, distance = 5 } }
+victim.memory.rally.call.seen = 7                  -- A call kept from before the line, or of another shape: no error.
+tick = 92 expect(pcall(step, victim, { units = gankers, in_combat = true }), "a call whose seen is of another shape: no error")
+tick = 93 step(victim, { units = fallen, in_combat = true })
+tick = 94 step(victim, { units = fallen, in_combat = true })
+local deaths, wrong_one = 0, false
+for _, l in ipairs(said) do
+  if string.find(l, "victim: rally: player Dunfay (level 31) died at 2 0, with us: ", 1, true) and string.find(l, "nearer", 1, true) then deaths = deaths + 1 end
+  if string.find(l, "(level 33) died", 1, true) then wrong_one = true end
+end
+expect(deaths == 1 and not wrong_one, "an attacker of the call seen dead: one line with name, level, place and who came; a dead player who never attacked us: none", deaths)
 -- The enemy gone for twenty seconds: done, won; the caller logs the outcome.
 for t = 13, 120 do tick = t step(nearer) end
 deliver()
@@ -196,18 +210,19 @@ tick = 3021
 step(nearer)
 expect(nearer.memory.rally.answer == nil, "and the defender waiting for it is let go", "")
 
--- Level floor: never against an attacker 3 or more levels above the defender; and not while sick.
+-- Level floor: never against an attacker 10 or more levels above the defender (3 until the caller
+-- weighed its defenders together, rally_weigh.lua); and not while sick.
 for _, c in pairs(chars) do fresh(c) end
 victim.memory.rally.call, victim.memory.rally.called_at = nil, nil
 local high = { { guid = "k1", is_player = true, hostile = true, targeting_me = true, dead = false, level = 34, x = 2, y = 0, distance = 2 } }
 tick = 4000
 queue = {}
 step(victim, { units = high, in_combat = true })
-nearer.level, near.level = 31, 32
+nearer.level, near.level = 24, 32
 step(nearer)
 step(near, { auras = { { spell = 15007 } } })
 deliver()
-expect(#victim.memory.rally.call.offers == 0, "no offer against an attacker 3 levels over, nor while sick", #victim.memory.rally.call.offers)
+expect(#victim.memory.rally.call.offers == 0, "no offer against an attacker 10 levels over, nor while sick", #victim.memory.rally.call.offers)
 
 -- Calling early: one enemy player, level with us, but health falling fast (6% a second).
 for _, c in pairs(chars) do fresh(c) end

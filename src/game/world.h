@@ -63,6 +63,12 @@ struct CombatEvent {
   uint32_t amount = 0;
   uint32_t over = 0;  // Overkill or overheal.
   bool critical = false;  // Only set by an explicit server combat flag.
+  // As the server told it, for a viewer's floating text.
+  enum Flag : uint8_t { crit = 1, periodic = 2, glancing = 4, crushing = 8, off_hand = 16 };
+  enum Outcome : uint8_t { landed, miss, dodge, parry, block, evade, immune, resist, deflect, absorb, reflect };
+  uint8_t flags = 0;
+  uint8_t outcome = landed;
+  uint8_t school = 0;     // School mask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
 };
 
 // A cast beginning or ending, as the server announced it.
@@ -173,7 +179,19 @@ class World {
   bool apply_auras(ByteView body, bool all, uint64_t now_ms);
   // SMSG_ATTACKERSTATEUPDATE, SMSG_SPELLNONMELEEDAMAGELOG, SMSG_SPELLHEALLOG.
   bool apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms);
+  // SMSG_THREAT_UPDATE, SMSG_HIGHEST_THREAT_UPDATE, SMSG_THREAT_REMOVE, SMSG_THREAT_CLEAR: a creature's own list of whom
+  // it is angry with, most first. `holder` is whom the last change of its mind named (0 until one is seen).
+  struct Threat {
+    uint64_t holder = 0, at_ms = 0;
+    std::vector<std::pair<uint64_t, uint32_t>> list;
+  };
+  bool apply_threat(uint16_t opcode, ByteView body, uint64_t now_ms);
+  const Threat* threat(uint64_t creature) const {
+    auto it = threat_.find(creature);
+    return it == threat_.end() ? nullptr : &it->second;
+  }
   // A unit began a timed cast.
+  void note_cast(const CastEvent& e);
   void begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t cast_time_ms, uint64_t now_ms);
   // A cast launched or failed. The unit's active cast is cleared only when
   // it is this very cast; an instant spell or a rejected second press leaves
@@ -181,6 +199,7 @@ class World {
   void end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launched, uint64_t now_ms);
   // The most recent combat lines, oldest first.
   const std::vector<CombatEvent>& combat_log() const { return combat_; }
+  const std::vector<CastEvent>& cast_log() const { return casts_; }   // Started and launched, the last few hundred.
 
   // Our own body moved: the server does not echo that back to us.
   void apply_self_move(uint64_t guid, const Vec3& position, float orientation, uint32_t flags,
@@ -190,6 +209,7 @@ class World {
 
   const Entity* find(uint64_t guid) const;
   const std::vector<Entity>& entities() const { return entities_; }
+  std::unordered_map<uint64_t, Threat> threat_;
   size_t count(ObjectType type) const { return counts_[static_cast<size_t>(type)]; }
   const Stats& stats() const { return stats_; }
 
@@ -208,6 +228,7 @@ class World {
   std::array<size_t, kObjectTypeCount> counts_{};
   std::vector<uint16_t> changed_;  // Scratch, reused across updates.
   std::vector<CombatEvent> combat_;
+  std::vector<CastEvent> casts_;
   Bytes inflated_;                 // Scratch, reused across packets.
   WorldListener* listener_ = nullptr;
   Stats stats_;

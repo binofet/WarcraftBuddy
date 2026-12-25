@@ -25,8 +25,14 @@ struct SpellInfo {
   uint32_t aura[3] = {};          // What an apply-aura effect applies (3 periodic damage, 36 shapeshift...).
   uint32_t target[3] = {};        // Whom each effect lands on (1 the caster, 6 the enemy targeted...).
   uint32_t dispel = 0;            // 1 magic, 2 curse, 3 disease, 4 poison.
+  uint32_t school = 0;            // SchoolMask: 1 physical, 2 holy, 4 fire, 8 nature, 16 frost, 32 shadow, 64 arcane.
   uint32_t mechanic = 0;          // 5 fear, 7 root, 11 snare, 12 stun, 17 polymorph... (SpellMechanic.dbc)
   int32_t points[3] = {};         // Each effect's amount (a mount's speed bonus in percent, a heal's base...).
+  int32_t spread[3] = {};         // And how much the dice may add to it.
+  float radius[3] = {};           // Yards round its target or caster an effect reaches; 0 for one that has none.
+  uint32_t period_ms[3] = {};     // A periodic aura's beat.
+  uint32_t triggers[3] = {};      // The spell an effect sets off (a bomb's burst).
+  uint32_t duration_ms = 0;       // How long its auras stay; 0 for none or no end.
   bool passive = false;           // Never pressed: always on once learned.
   bool companion = false;         // Brings out a vanity pet (a summon into the companion slot).
   uint32_t level = 0;             // The level it is trained at; orders the ranks of one spell.
@@ -70,6 +76,8 @@ class SpellData {
 
   bool ok() const { return spell_.records != 0; }
   size_t count() const { return spell_.records; }
+  // Map.dbc: 0 open world, 1 dungeon, 2 raid, 3 battleground, 4 arena; -1 when the map is unknown.
+  int map_kind(uint32_t map) const;
   bool find(uint32_t id, SpellInfo* out) const;
   std::vector<AreaTrigger> area_triggers(uint32_t map) const;
   // Whether a unit of faction template `mine` treats one of `theirs` as an enemy (FactionTemplate.dbc).
@@ -112,7 +120,8 @@ class SpellData {
     std::string_view string(uint32_t offset) const;
   };
   static bool map(const std::string& path, uint32_t min_fields, Table* out);
-  Table spell_, cast_times_, ranges_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_;
+  Table maps_;
+  Table spell_, cast_times_, ranges_, radii_, durations_, locks_, areas_, factions_, talents_, talent_tabs_, skill_lines_, skill_abilities_;
   std::unordered_map<uint32_t, uint32_t> ability_of_;   // spell -> its SkillLineAbility record
 };
 

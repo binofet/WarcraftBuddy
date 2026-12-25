@@ -62,7 +62,11 @@ class Mover {
   // position). Replaces any move in progress. Returns false with nothing
   // sent when the path is unusable or we have not been placed yet.
   bool follow(std::vector<Vec3> path);
-  bool follow_free(std::vector<Vec3> path);   // The same, in three dimensions and off the ground: a swim.
+  bool follow_free(std::vector<Vec3> path);
+  // A jump as a player makes one: the launch a body has (7.96 yd/s up), no faster over the ground than we run,
+  // an arc, a landing. Empty when it began; otherwise why a body could not make it.
+  std::string jump(const Vec3& to);
+  bool jumping() const { return jump_ms_ != 0; }   // The same, in three dimensions and off the ground: a swim.
   void stop(const std::string& why = "stopped");
   void face(float orientation);
   // Tells the server where we stand, unprompted. After a long teleport it
@@ -92,6 +96,9 @@ class Mover {
   bool placed() const { return guid_ != 0; }
   bool moving() const { return !path_.empty(); }
   bool rooted() const { return flags_ & moveflag::kRoot; }
+  // The last orders the server gave our body (root, unroot, control, carry, knock back),
+  // oldest first, each with how long ago: for a root that never ends.
+  std::string orders() const;
   Vec3 position();  // Advances to now first.
   float orientation() const { return orientation_; }
   float remaining_yards() const;
@@ -108,12 +115,15 @@ class Mover {
   void on_knockback(Reader& r, uint32_t counter);
 
   void ride_tick();
+  void order(const char* what);
 
   Loop& loop_;
   Hooks hooks_;
   uint64_t ride_guid_ = 0, ride_timer_ = 0;
   Vec3 ride_offset_;
   std::function<bool(Vec3*, float*)> ride_where_;
+  struct Order { const char* what; uint64_t ms; uint32_t flags; };
+  std::vector<Order> orders_;  // At most ten.
   uint64_t guid_ = 0;
   Vec3 position_;
   float orientation_ = 0;
@@ -130,6 +140,11 @@ class Mover {
   Loop::TimerId timer_ = 0;
   Loop::TimerId land_timer_ = 0;
   uint64_t packets_sent_ = 0;
+  void jump_tick();
+  Vec3 jump_from_, jump_to_;
+  uint64_t jump_ms_ = 0;       // When the jump left the ground; 0 when none is under way.
+  float jump_seconds_ = 0;
+  uint32_t fall_ms_ = 0;       // Time in the air, as the packets state it.
   std::array<float, 4> fall_{};  // While falling: vertical speed, sine, cosine, horizontal speed.
   Entity carry_;                 // Its spline is the path the server is moving us along; empty when it is not.
   uint64_t carry_end_ms_ = 0;    // When the last server-driven leg ended.

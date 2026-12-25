@@ -24,6 +24,10 @@ jobs:
           persist-credentials: false
       - name: Check independent review handling
         run: python3 -B dev/test_ci_review.py
+      - name: Check the statistics collector on a made-up log folder
+        run: python3 -B dev/test_statsd.py
+      - name: Check party banter on a made-up party, log and model
+        run: python3 -B dev/test_banter.py
       - name: Run the class files through offline fights
         run: dev/brain-checks/run.sh
       - name: Configure and build the client and offline checks

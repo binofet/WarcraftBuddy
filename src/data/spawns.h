@@ -76,6 +76,7 @@ class ListIndex {
   static const ListIndex* vendor_items();   // vendor entry -> items sold for money (tools/vendors.py)
   static const ListIndex* item_vendors();   // item -> vendor entries, sorted
   static const ListIndex* item_sources();   // item -> pairs: entry (bit 31 object), chance in 0.01% (tools/loot.py)
+  static const ListIndex* tameable();       // key 0 -> pairs: beast entry, lowest level * 256 + highest (tools/tameable.py)
   static const ListIndex* giver_quests();   // entry (bit 31 object) -> quests (bit 30 ender)
   const uint32_t* find(uint32_t key, size_t* count) const;
 

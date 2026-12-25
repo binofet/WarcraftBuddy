@@ -24,6 +24,7 @@ local function sit_out(obs)
 end
 
 function decide(obs)
+  include("emotes").tick(obs)   -- a salute now and then; never takes the tick, never presses a spell
   if memory.benched then return sit_out(obs) end
   if memory.resting then return end
   -- A hunter with no pet gets one before the next match.

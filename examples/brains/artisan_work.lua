@@ -15,15 +15,14 @@
 local M = {}
 
 local travel = include("world/travel")
-local mailed_list = include("mailed")
+local supply = include("supply")
+local protect = include("keep")
 
-M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party
-M.MAILED = mailed_list.LIST  -- held back for now, see mailed.lua
-local mailed = mailed_list.ours
--- What the purse must keep; a tool may take it below the floor, never into the mailed gold.
+M.FLOOR = 50000              -- copper never spent on trade: a companion's purse for its party ("artisan purse N" sets another)
+-- What the purse must keep; a tool may take it below the floor.
 function M.floor(tool)
-  local m = mailed()
-  return (tool and 0 or M.FLOOR) + (m and m.copper or 0)
+  local own = memory.artisan and tonumber(memory.artisan.purse)
+  return tool and 0 or own or M.FLOOR
 end
 local TICKS = 4               -- a second
 local CRAFTS = {              -- professions, by skill line
@@ -45,12 +44,16 @@ M.WANTED = {
   { spell = 3447, stock = 40 }, { spell = 3452, stock = 40 },     -- Healing (12), Mana (22)
   { spell = 7181, stock = 20 }, { spell = 11448, stock = 20 },    -- Greater Healing (21), Greater Mana (31)
   { spell = 3757, stock = 4 }, { spell = 3755, stock = 4 },       -- Woolen Bag, Linen Bag
+  -- Gear for those who start out: leather bracers, cloak, boots, belt, pants; linen cloak, pants, woolen boots, gloves.
+  { spell = 9059, stock = 3 }, { spell = 9058, stock = 3 }, { spell = 2149, stock = 3 }, { spell = 3763, stock = 3 }, { spell = 9068, stock = 3 },
+  { spell = 2387, stock = 2 }, { spell = 12044, stock = 2 }, { spell = 2401, stock = 2 }, { spell = 3843, stock = 2 },
   { spell = 2152, stock = 10 },                                   -- Light Armor Kit
 }
 -- Made on the way to something wanted: bolts from cloth, leather from scraps.
 local PARTS = { [2996] = 2963, [2997] = 2964, [2318] = 2881 }
 -- What a trainer teaches of the above, by skill line.
-local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757 }, [165] = { 2152, 2881 } }
+local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757, 2387, 12044, 2401, 3843 },
+  [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 } }
 
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
 -- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).
@@ -94,6 +97,10 @@ local function our_mount()
   return best
 end
 
+-- What may be used up in making something else: not what is promised to a customer
+-- (four orders for Minor Healing were broken in an hour: brewed into Lesser, 24 Dec).
+local function to_use(have, item) return math.max((have[item] or 0) - supply.promised(item), 0) end
+
 function M.go(obs, s, place, within)
   local far = travel.distance(obs, place)
   if far > 120 and not obs.in_combat and not (wb.mounted and wb.mounted()) and wb.outdoors and wb.outdoors() and
@@ -119,9 +126,6 @@ function M.plan(obs, s)
   local list, known = {}, {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do known[r.spell] = r end
   local have = M.counts(obs)
-  for item, n in pairs(mailed() or {}) do
-    if have[item] then have[item] = math.max(have[item] - n, 0) end
-  end
   for _, w in ipairs(M.WANTED) do
     local r = known[w.spell]
     if r and r.makes then
@@ -144,8 +148,8 @@ end
 -- given to the first on the list, then to the next.
 function M.short(obs, s)
   local list, have = M.plan(obs, s)
-  local left, short, blocked = {}, {}, {}
-  for item, n in pairs(have) do left[item] = n end
+  local left, short, blocked, whole = {}, {}, {}, {}
+  for item in pairs(have) do left[item] = to_use(have, item) end
   for _, p in ipairs(list) do
     for _, g in ipairs(p.recipe.reagents) do
       local need = p.missing * g.count
@@ -157,13 +161,14 @@ function M.short(obs, s)
     if p.missing > 0 then
       local lacks, most = {}, p.missing
       for _, g in ipairs(p.recipe.reagents) do
-        local can = math.floor((have[g.item] or 0) / g.count)
+        local can = math.floor(to_use(have, g.item) / g.count)
         if can < 1 then lacks[#lacks + 1] = g else most = math.min(most, can) end
       end
+      if #lacks == 1 and most == p.missing then whole[lacks[1].item] = true end      -- it alone would finish the stock
       if #lacks == 1 then blocked[lacks[1].item] = math.max(blocked[lacks[1].item] or 0, most * lacks[1].count) end
     end
   end
-  return short, blocked
+  return short, blocked, whole
 end
 
 -- The same by name: a herb and the plant it is picked from share their name.
@@ -179,7 +184,7 @@ end
 -- ---------------------------------------------------------------- making it
 
 local function makeable(p, have)
-  for _, g in ipairs(p.recipe.reagents) do if (have[g.item] or 0) < g.count then return false end end
+  for _, g in ipairs(p.recipe.reagents) do if to_use(have, g.item) < g.count then return false end end
   return true
 end
 
@@ -190,15 +195,14 @@ function M.craft(obs, s)
     local have = M.counts(obs)[b.makes] or 0
     if have > b.had then
       local n = have - b.had
-      s.made[b.makes] = (s.made[b.makes] or 0) + n
+      s.made[b.makes] = math.min((s.made[b.makes] or 0) + n, have)      -- never more than the bags hold
       -- A potion brewed from a lesser one of our own uses that one up.
       for _, g in ipairs(b.from or {}) do if s.made[g.item] then s.made[g.item] = math.max(s.made[g.item] - g.count * n, 0) end end
       s.stat.crafted = (s.stat.crafted or 0) + n
       s.dirty = true
       s.failed[b.spell] = nil
-      if b.run == 0 or (s.made[b.makes] % 5) == 0 then
-        wb.log(string.format("artisan: made %s, %d of our own in stock", b.name or wb.item_name(b.makes) or b.makes, s.made[b.makes]))
-      end
+      -- Each one: dev/economy.py counts what was made from these lines.
+      wb.log(string.format("artisan: made %d %s, %d of our own in stock", n, b.name or wb.item_name(b.makes) or b.makes, s.made[b.makes]))
       s.brew = nil
     elseif obs.tick < b.tick or obs.tick - b.tick > 10 * TICKS then
       -- Nothing came of it: three times, and that potion rests ten minutes.
@@ -264,12 +268,37 @@ local function capped()
 end
 
 -- What a vendor may have of us: poor (grey) things, never worn, nothing else.
-local function junk(obs)
-  if mailed() then return nil end                  -- a grey out of the mail looks like any other
-  for _, item in ipairs(M.holdings(obs)) do
-    if not item.worn and item.quality == 0 and (item.sell_price or 0) > 0 then return item end
-  end
+-- White weapons and armour: nobody pays more for them than a vendor. Not tools, shirts or what is worn round the neck.
+local function plain(item)
+  local info = item.quality == 1 and not PICKS[item.entry] and not KNIVES[item.entry] and (item.inventory_type or 0) > 0 and wb.item and wb.item(item.entry)
+  if not info then return false end
+  return info.class == 2 and info.subclass ~= 14 and info.subclass ~= 20 or info.class == 4 and (info.subclass or 0) >= 1 and info.subclass <= 6
 end
+-- Trade goods of no use to our own crafts and of little worth (meat, stones, stray herbs): sold once
+-- the bags are nearly full. Mira stood idle with 181 things in the bags and nothing grey (24 Dec).
+local CHEAP = 250             -- copper a piece: dearer ones are kept, for the auction house
+local CRAFT_GOODS = { [5] = { 197 }, [6] = { 165 }, [7] = { 186, 164, 202 }, [9] = { 171, 182 }, [12] = { 333 } }     -- cloth, leather, metal, herbs, enchanting
+local PLENTY = 100            -- of one thing held: more of it is sold too, even what our own craft uses
+local function stray(item, uses, counts)
+  local info = item.quality == 1 and (item.sell_price or 0) <= CHEAP and wb.item and wb.item(item.entry)
+  if not info or info.class ~= 7 then return false end
+  if (counts[item.entry] or 0) - (item.count or 1) >= PLENTY then return true end
+  if uses[item.entry] then return false end
+  for _, line in ipairs(CRAFT_GOODS[info.subclass] or {}) do if skill_of(line) then return false end end
+  return true
+end
+-- The first thing to sell, and how many there are. all: stray goods too.
+local function junk(obs, all)
+  local uses, first, n = {}, nil, 0
+  local made, counts = memory.artisan and memory.artisan.made or {}, all and M.counts(obs)
+  if all then for _, r in ipairs(wb.recipes and wb.recipes() or {}) do for _, g in ipairs(r.reagents or {}) do uses[g.item] = true end end end
+  for _, item in ipairs(M.holdings(obs)) do
+    if not item.worn and not protect.keep(obs, item) and (item.sell_price or 0) > 0 and (item.quality == 0 or (made[item.entry] or 0) == 0 and (plain(item) or all and stray(item, uses, counts))) then first, n = first or item, n + 1 end
+  end
+  return first, n
+end
+M.junk = junk          -- for dev/brain-checks/keep.lua
+local FULL, TRIP = 3, 4       -- free slots at which anything goes; else so many grey stacks are worth the way
 
 local function at_npc(p, kind, extra)
   local job = { kind = kind, at = { x = p.x, y = p.y, z = p.z }, entry = p.entry }
@@ -300,9 +329,11 @@ end
 
 -- The next errand, or nil. Room first, then tools, training and vials.
 local function choose(obs, s)
-  if obs.free_slots < 10 and junk(obs) and not waits(s, obs, "selling") then
-    local p = trader(obs, s, wb.services(VENDOR, 0, 8))
-    if p then return at_npc(p, "sell") end
+  if obs.free_slots < 10 and not waits(s, obs, "selling") then
+    local full = obs.free_slots <= FULL
+    local item, n = junk(obs, full)
+    local p = item and (full or n >= TRIP) and trader(obs, s, wb.services(VENDOR, 0, 8))
+    if p then return at_npc(p, "sell", { all = full }) end
   end
   if skill_of(186) and not waits(s, obs, "a mining pick") then
     if not M.has_pick(obs) and (obs.money or 0) >= M.floor(true) + 100 then
@@ -329,13 +360,13 @@ local function choose(obs, s)
     if p then return at_npc(p, "train", { craft = craft, line = k.id, max = k.max, key = craft }) end
     if not unknown then later(s, obs, craft, 60, "no trainer of it on this map") end
   end
-  local _, blocked = M.short(obs, s)
+  local _, blocked, whole = M.short(obs, s)
   for item, n in pairs(blocked) do
     local key = "buying " .. item
     -- What grows is picked, not bought (Arlen rode 2862 yd for Silverleaf, 24 Dec).
     local grows = s.grows and s.grows[wb.item_name(item) or ""]
     -- A stack at a time: five vials a trip was five trips in an hour.
-    if n >= 3 and not grows and not waits(s, obs, key) then
+    if (n >= 3 or whole[item]) and not grows and not waits(s, obs, key) then
       local p = trader(obs, s, wb.sellers(item, 4))
       if p then return at_npc(p, "buy", { item = item, count = 20, key = key }) end
     end
@@ -353,6 +384,30 @@ local function rank_up(list, craft, budget)
 end
 
 -- At the one we came to see: true while it takes the tick, false when over.
+-- Whether a thing at `each` copper goes into something that brings more than it costs. The floor does not hold
+-- such a purchase back: Gorfay with 271c bought no vials at 4c under a floor of 1500 (24 Dec). A parcel's postage stays.
+local POSTAGE = 30
+function M.pays(s, item, each)
+  local wanted = {}
+  for _, w in ipairs(M.WANTED) do wanted[w.spell] = true end
+  for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
+    if wanted[r.spell] and r.makes then
+      -- All that is bought for one of it, together; what grows is picked and costs nothing.
+      local cost, uses = 0, false
+      for _, g in ipairs(r.reagents or {}) do
+        if g.item == item then cost, uses = cost + each * g.count, true
+        elseif not (s.grows and s.grows[wb.item_name and wb.item_name(g.item) or ""]) and wb.sellers and #(wb.sellers(g.item, 1) or {}) > 0 then
+          local f = wb.item and wb.item(g.item)
+          cost = cost + (f and f.buy_price or 0) * g.count
+        end
+      end
+      local price = uses and supply.price(r.makes, r, s.grows)
+      if price and price > cost then return true end
+    end
+  end
+  return false
+end
+
 local function serve(obs, s, job, unit)
   if job.kind == "train" then
     local _, max = skill_of(job.line)
@@ -411,14 +466,14 @@ local function serve(obs, s, job, unit)
   end
   if job.kind == "sell" then
     if job.sold and obs.tick - job.sold < 2 then return true end
-    local item = junk(obs)
+    local item = junk(obs, job.all)
     if not item or item.guid == job.last then
       if item then
         job.again = (job.again or 0) + 1
         if job.again < 8 then return true end
         later(s, obs, "selling", 30, "the vendor would not take " .. tostring(item.name))
       end
-      wb.log(string.format("artisan: sold %d grey stacks, %d slots free", job.n or 0, obs.free_slots))
+      wb.log(string.format("artisan: sold %d stacks, %d slots free", job.n or 0, obs.free_slots))
       return false
     end
     job.last, job.sold, job.n, job.again = item.guid, obs.tick, (job.n or 0) + 1, 0
@@ -437,8 +492,9 @@ local function serve(obs, s, job, unit)
       local lots = math.ceil(job.count / stack)
       if (row.available or 0) > 0 and row.available < 1000 then lots = math.min(lots, row.available) end
       local spare = (obs.money or 0) - M.floor(job.item == PICK or job.item == KNIFE)
+      if M.pays(s, job.item, row.price / stack) then spare = math.max(spare, (obs.money or 0) - POSTAGE) end
       if row.price > 0 then lots = math.min(lots, math.floor(spare / row.price)) end
-      if lots < 1 then later(s, obs, job.key, 60, "more than the purse bears") return false end
+      if lots < 1 then later(s, obs, job.key, 10, "more than the purse bears") return false end
       job.had, job.bought = have, obs.tick
       wb.buy(job.item, lots)
       return true

@@ -59,6 +59,21 @@ end
 run(11, 100)
 expect(has("out of the water: 15 s standing in it, to the ground at -340 220 -60") and MOVED and MOVED.x == -340,
        "fifteen seconds idle in deep water: back to the ground, said", table.concat(said, " | "))
+-- 1b. The ground 3 yards straight above us: not gone to every tick, dropped
+--     and said (dgh Blackfathom 13:19-14:16: an hour on "out of the water
+--     to -783 -69 -30, 3 yards").
+base("Ragsyn")
+memory.woke, memory.on_map, memory.arrived = "used", 48, 0
+on_input("instance bfd")
+MOVED = nil
+for t = 1, 100 do
+  SWIM = t >= 11
+  local m = member(40000 + t, -373, SWIM and -65 or -62)
+  memory.now = m.time
+  on_message("Ragdan", string.format("st walk 48 -370.0 220.0 -65.0 none -370.0 220.0 -65.0 none 0 0 0"))
+  decide(m)
+end
+expect(has("not got onto from here") and memory.ground == nil, "the ground 3 yards above: dropped, said, going on", table.concat(said, " | "))
 -- 2. Ten seconds only: nothing.
 run(11, 50)
 expect(not has("out of the water"), "ten seconds: not yet", table.concat(said, " | "))

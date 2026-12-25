@@ -36,20 +36,38 @@
 -- Nothing here vetoes a press for the server's sake; the checks only stop
 -- the policy from asking for what it already knows will be refused.
 
--- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick.
+-- Everything held: wb.items() has no limit; obs.items stops at 64. Once a tick,
+-- by whichever file asks first: the list is left on the observation (obs.held).
 local holdings_obs, holdings_list
 local function holdings(obs)
+  if obs.held then return obs.held end     -- another file asked this tick: its list
   if not wb.items then return obs.items or {} end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 
 local M = {}
+
+-- What the client says of an item, by entry. wb.item builds a table with three
+-- lists on each call, and the gear rules ask it for every piece compared (24
+-- Dec: 40 to 155 calls a tick on a quiet character). The facts do not change
+-- once the server has described the piece in full (sell_price is there), so
+-- they are kept from then on; until then, asked again.
+local item_facts = {}
+function M.item(entry)
+  local f = entry and item_facts[entry]
+  if f then return f end
+  f = wb.item and wb.item(entry)
+  if f and f.sell_price and entry then item_facts[entry] = f end
+  return f
+end
 local bars = include("bars")
+local petfood = include("petfood")
 
 local GCD_TICKS = 6          -- 1.5 s at four ticks a second
 local NAMES = { [1] = "warrior", [2] = "paladin", [3] = "hunter", [4] = "rogue", [5] = "priest",
@@ -173,10 +191,70 @@ local function went_blind(on)
     memory.avoided[on] = times
     memory.avoid[on] = obs.tick + 120 * 2 ^ times
     memory.blind = nil
+    memory.sight_lost = { guid = on, x = obs.x, y = obs.y }
   end
 end
 
+-- An enemy given up on for sight that a policy still has us fight (warsong's
+-- flag thief): nothing pressed at it until we have walked 5 yards from where
+-- it was last refused, or the map says it is in sight. Each refusal starts the
+-- 5 yards again (wsg at 60, 24 Dec: a warlock stood twelve minutes casting at a
+-- carrier behind a wall, 439 refusals for sight).
+local function unseen(unit)
+  local u = memory.sight_lost
+  if not u or u.guid ~= unit.guid then return false end
+  if not M.avoided(obs, unit.guid) then memory.sight_lost = nil return false end
+  return (obs.x - u.x) ^ 2 + (obs.y - u.y) ^ 2 < 25 and c.sees(unit) ~= true
+end
+
+-- What the server said became of a press that launched and did not land
+-- (obs.presses[i].miss; absent on a client that does not tell, and then the
+-- gone-twice count below is all there is). Immune: that spell is not pressed
+-- on that unit again. Reflected: it comes back at us, so nothing of its school
+-- (wb.spell's `school`; where the facts name none, that spell alone). At once,
+-- no second try, for twelve seconds: it may be a Divine Shield or a phase that
+-- passes. A creature that does it again after those twelve seconds is made
+-- that way, and is left for the fight. A player always for ten seconds (an Ice
+-- Block, a Spell Reflection). Never for an evade. (Gnomeregan, 24 Dec: 13
+-- of a warlock's 25 spells at Arcane Nullifier X-21s three levels below him
+-- did not land.)
+local function bar_key(id, kind)
+  local f = fact(id)
+  if kind == "reflect" and f and f.school then return "school:" .. f.school end
+  return id
+end
+local function bar(id, on, kind)
+  if not on or on == obs.guid then return end
+  local player, hostile = false, false
+  for _, unit in ipairs(obs.units) do
+    if unit.guid == on then player, hostile = unit.is_player == true, unit.hostile ~= false end
+  end
+  if not hostile then return end
+  memory.barred = memory.barred or {}
+  memory.barred[on] = memory.barred[on] or {}
+  local key = bar_key(id, kind)
+  local was = memory.barred[on][key]
+  local again = not player and was ~= nil and obs.tick - was.at >= 48
+  if again and was.lasts then
+    local f = fact(id)
+    wb.log((f and f.name or tostring(id)) .. " " .. (kind == "reflect" and "reflected by " or "met immunity on ") .. tostring(on) ..
+           " again: " .. (type(key) == "string" and "nothing of its school" or "not") .. " on it for the rest of this fight")
+  end
+  memory.barred[on][key] = { at = obs.tick, lasts = player and 40 or (not again and 48) or nil }
+end
+local function barred(id, unit)
+  local b = memory.barred and memory.barred[unit.guid]
+  if not b then return false end
+  local f = fact(id)
+  for _, key in ipairs({ id, f and f.school and ("school:" .. f.school) or false }) do
+    local e = key and b[key]
+    if e and obs.tick >= e.at and (not e.lasts or obs.tick - e.at < e.lasts) then return true end
+  end
+  return false
+end
+
 local function settle()
+  if not obs.in_combat then memory.barred = nil end
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
   local roof = memory.roof
@@ -250,7 +328,10 @@ local function settle()
         memory.avoid = memory.avoid or {}
         memory.avoid[on] = obs.tick + 2400
       end
-      if last.reason == 47 and on then went_blind(on) end
+      if last.reason == 47 and on then
+        local u = memory.sight_lost
+        if u and u.guid == on then u.x, u.y = obs.x, obs.y else went_blind(on) end
+      end
       -- A refusal costs no global cooldown, but the one from the press before
       -- it still runs: back to that, not to none (wsg, 22 Dec: a priest
       -- refused "not ready" pressed every spell it had into the same global
@@ -270,6 +351,7 @@ local function settle()
     elseif last.stage == "launched" then
       memory.settled = memory.pressed_at
       memory.fails[last.spell] = nil
+      if last.miss == "immune" or last.miss == "reflect" then bar(last.spell, memory.pressed_on, last.miss) end
       local f = fact(last.spell)
       if f and f.cooldown > 1.5 then memory.cool[last.spell] = memory.pressed_at + f.cooldown * 4 end
     end
@@ -407,6 +489,113 @@ local function sleeper_near(target)
   return false
 end
 
+-- What a point of each stat is worth to whom, by the item's own numbers (the
+-- server's stat types), `heal`, `spell` and `ap` from the spells on it while
+-- worn, `armor`, `fire` (resistance) and `dps`. A policy that knows our job sets
+-- memory.job; else the class tells it, where one class does one thing.
+local WORTH = {
+  caster = { [45] = 1, spell = 1, [5] = 0.4, [6] = 0.1, [7] = 0.1, [43] = 0.4, [18] = 0.8, [31] = 0.8, [21] = 0.6, [32] = 0.6, [36] = 0.6, crit = 0.6 },
+  healer = { [45] = 1, heal = 1, [5] = 0.6, [6] = 0.4, [7] = 0.1, [43] = 2, [21] = 0.4, [32] = 0.4, [36] = 0.6, crit = 0.4 },
+  melee = { [4] = 1.6, [3] = 1.4, [38] = 1, ap = 1, [7] = 0.2, [31] = 1.5, [32] = 1.2, [37] = 1.5, [44] = 1, [36] = 1, crit = 1.2, dps = 6 },
+  ranged = { [3] = 2.2, [38] = 1, ap = 1, [7] = 0.2, [5] = 0.2, [31] = 1.2, [32] = 1, [44] = 1, [36] = 1, crit = 1 },
+  tank = { [7] = 1.5, [12] = 1.5, [13] = 1, [14] = 1, [15] = 0.5, [4] = 0.6, [3] = 0.6, [31] = 0.6, [37] = 0.8, ap = 0.2, armor = 0.08, fire = 0.3, dps = 3 },
+}
+local JOB = { [3] = "ranged", [4] = "melee", [8] = "caster", [9] = "caster" }
+local function class_bit(facts, class)
+  return not facts.classes or math.floor(facts.classes / 2 ^ (class - 1)) % 2 == 1
+end
+-- nil: we cannot tell (no job, no stats from this client, or none it names, as
+-- on a green "of the Bear"). 0: made for others (spell power for a warrior).
+local function worth(o, entry)
+  local job, facts = memory.job or JOB[o.class], M.item(entry)
+  local w = job and WORTH[job]
+  if not w or not facts or not facts.stats then return nil end
+  if not class_bit(facts, o.class) then return 0 end
+  local sum, any, magic, body = 0, false, false, false
+  local function add(kind, n)
+    any = true
+    sum = sum + (w[kind] or 0) * n
+    if kind == 5 or kind == 6 or kind == 43 or kind == 45 or kind == "spell" or kind == "heal" then magic = true end
+    if kind == 3 or kind == 4 or kind == 38 or kind == "ap" or kind == 12 or kind == 13 or kind == 14 then body = true end
+  end
+  for kind, n in pairs(facts.stats) do if n ~= 0 then add(kind, n) end end
+  for _, id in ipairs(facts.worn_spells or {}) do
+    local s = wb.spell and wb.spell(id)
+    for i, aura in ipairs(s and s.auras or {}) do
+      local n = s.points and s.points[i] or 0
+      if aura == 13 then add("spell", n) elseif aura == 135 then add("heal", n)
+      elseif aura == 85 then add(43, n) elseif aura == 99 or aura == 124 then add("ap", n)
+      elseif aura == 189 then add("crit", n) end
+    end
+  end
+  if not any then return nil end
+  local caster = job == "caster" or job == "healer"
+  if caster and body and not magic or not caster and magic and not body then return 0 end
+  if w.armor and facts.class == 4 then sum = sum + (facts.armor or 0) * w.armor end
+  if w.fire and facts.resist then sum = sum + (facts.resist[2] or 0) * w.fire end
+  local shoots = facts.inventory_type == 15 or facts.inventory_type == 26
+  if facts.class == 2 then sum = sum + (facts.dps or 0) * (w.dps or job == "ranged" and shoots and 6 or 0) end
+  return sum
+end
+M.worth, M.JOB, M.class_bit = worth, JOB, class_bit
+
+-- Where stats are not known: item level and quality stand in for them, with
+-- armour, and a weapon's damage for whoever swings or shoots it.
+local CASTS = { [5] = true, [8] = true, [9] = true }
+-- A piece worn to nothing (durability 0 of some): it counts as nothing until
+-- mended, neither put on nor held against a better one (24 Dec: a Scout's
+-- Blade at 0 of 65 was put on again and again).
+function M.broken(item)
+  return item ~= nil and (item.max_durability or 0) > 0 and (item.durability or 1) == 0
+end
+
+function M.value(o, facts)
+  local base = (facts.item_level or 0) * 2 + (facts.quality or 0) * 6
+  if facts.class == 2 then
+    local ranged = facts.inventory_type == 15 or facts.inventory_type == 26 or facts.inventory_type == 25
+    if CASTS[o.class] and not (ranged and facts.subclass == 19) then return base + (facts.dps or 0) end
+    if o.class == 3 and not ranged then return base + (facts.dps or 0) end
+    return base * 0.2 + (facts.dps or 0) * 10
+  end
+  return base + (facts.armor or 0) * (CASTS[o.class] and 0.3 or 0.6)
+end
+
+-- The one rule for what is better to wear (combat.upgrade, errands' wear,
+-- sell and buy, artisan orders): how much `new` betters `old` (an entry, or
+-- nil for an empty place); above 0 when it does, nil when we cannot tell yet.
+-- A piece made for others (worth 0) never betters anything. Where both are
+-- scored, the score decides, by more than 3%; else value(). (24 Dec: rogues
+-- put a Shepherd's Girdle on by item level and a Deviate Scale Belt back by
+-- the score, every five minutes.)
+function M.gain(o, new, old, off)
+  local nf = M.item(new)
+  if not nf then return nil end
+  -- The server said we can never use it (errands, equip refusal 10 or 11).
+  if memory.never_wear and memory.never_wear[new] then return -1 end
+  local nw = worth(o, new)
+  if nw == 0 then return -1 end
+  if not old and not off then return M.value(o, nf) end
+  -- What it takes off: one piece, or a two-hander's two (`off`, the other hand).
+  local was, scored, made_for_others = 0, nw ~= nil, false
+  local vals = 0
+  for _, e in ipairs({ old or false, off or false }) do
+    if e then
+      local f = M.item(e)
+      if not f then return nil end
+      local w = worth(o, e)
+      if w == 0 then made_for_others = true end
+      if w then was = was + w else scored = false end
+      vals = vals + M.value(o, f)
+    end
+  end
+  local by_value = M.value(o, nf) - vals
+  if made_for_others and not off then return math.max(by_value, 0) + 1 end   -- it took off a piece made for others
+  -- By the score: a win by more than 3% is 0.6 and what it wins by in points
+  -- (errands asks for more than 0.5), anything less is no gain.
+  if scored then return nw > was * 1.03 and 0.6 + nw - was or 0 end
+  return by_value
+end
+
 function M.avoided(o, guid)
   local till = memory.avoid and memory.avoid[guid]
   return till ~= nil and o.tick < till and till - o.tick < 5000
@@ -496,6 +685,39 @@ local function stops_it(f)
   return false
 end
 
+-- An effect pressed on a unit and gone from it before its time (missed,
+-- resisted, dispelled, the unit immune) twice is not pressed on that unit
+-- again in this fight. (Gnomeregan, 24 Dec: a warlock pressed Curse of Agony
+-- 11 times and Corruption 8 times on Arcane Nullifier X-21s.) For what c.dot
+-- keeps up, and for any spell that only lays an effect on an enemy (a curse,
+-- a mark), however it is pressed. Not control (a mechanic): that breaks on
+-- damage by design. Not a strike in arm's reach (Wing Clip, Sunder Armor).
+local function lays_effect(f)
+  if not f or (f.duration or 0) <= 0 or (f.mechanic or 0) ~= 0 then return false end
+  local any = false
+  for _, e in ipairs(f.effects or {}) do
+    if e == 6 then any = true elseif e ~= 0 then return false end
+  end
+  return any
+end
+-- True: leave it (shown within three seconds of the press, or shed twice).
+local function shed(name, s, unit)
+  if not obs.in_combat then memory.fell = nil end
+  local was = memory.fell and memory.fell[unit.guid] and memory.fell[unit.guid][s.id]
+  if not was then return false end
+  if was.at and obs.tick >= was.at and obs.tick - was.at < 12 then return true end
+  if was.at and not c.aura(unit, name, true) then
+    local f = fact(s.id)
+    local lasts = f and (f.duration or 0) > 0 and f.duration * 4 or 0
+    if obs.tick >= was.at and obs.tick - was.at < lasts - 4 then
+      was.n = was.n + 1
+      if was.n == 2 then wb.log(name .. " gone from " .. tostring(unit.guid) .. " before its time twice: not on it again this fight") end
+    end
+    was.at = nil
+  end
+  return was.n >= 2
+end
+
 function c.cast(name, target, opts)
   if obs.dead or obs.ghost or obs.health <= 0 then return false end   -- 23: the dead cast nothing
   if not FREE[name] then
@@ -514,6 +736,11 @@ function c.cast(name, target, opts)
   local s = book[name]
   local f = fact(s.id)
   local unit = type(target) == "table" and target or nil
+  -- Not a strike in arm's reach: a dodge or a parry is everyday there.
+  local kept = unit and unit.hostile ~= false and unit.guid ~= obs.guid and f and (f.range or 0) > 6 and
+               ((opts and opts.kept) or lays_effect(f))
+  if unit and unit.hostile ~= false and barred(s.id, unit) then return false end
+  if kept and shed(name, s, unit) then return false end
   if unit then
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
     -- The server measures a least range between the two bodies' edges, about
@@ -550,6 +777,7 @@ function c.cast(name, target, opts)
   -- No line of sight to this unit in the last three seconds, and we have not
   -- moved since: nothing else at it either (47: heals went at the same
   -- teammate behind a pillar one spell after another, a global cooldown apart).
+  if unit and unit.hostile ~= false and unseen(unit) then return false end
   local blind = memory.blind
   if unit and blind and blind.guid == unit.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 12 and
      blind.x and (obs.x - blind.x) ^ 2 + (obs.y - blind.y) ^ 2 < 9 then return false end
@@ -606,6 +834,13 @@ function c.cast(name, target, opts)
   end
   memory.pressed_spell, memory.pressed_at = s.id, obs.tick
   memory.pressed_on = unit and unit.guid or nil
+  if kept then
+    memory.fell = memory.fell or {}
+    memory.fell[unit.guid] = memory.fell[unit.guid] or {}
+    local was = memory.fell[unit.guid][s.id] or { n = 0 }
+    was.at = obs.tick
+    memory.fell[unit.guid][s.id] = was
+  end
   if not (opts and opts.off_gcd) then memory.pressed_before, memory.pressed = memory.pressed, obs.tick end
   if target == "self" then wb.cast(s.id, obs.guid, press_tag)
   elseif unit then wb.cast(s.id, unit.guid, press_tag)
@@ -631,7 +866,9 @@ function c.buff(name)
 end
 
 -- Keeps our own damage-over-time or curse on a unit. Remembers the press for
--- three seconds, to cover the time it takes to land and show.
+-- three seconds, to cover the time it takes to land and show. One gone from
+-- the unit before its time twice is left off it for the fight (c.cast, kept).
+local KEPT = { kept = true }
 function c.dot(name, unit)
   unit = unit or enemy
   local s = book[name]
@@ -639,7 +876,7 @@ function c.dot(name, unit)
   memory.dots = memory.dots or {}
   local mine = memory.dots[s.id]
   if mine and mine.guid == unit.guid and obs.tick >= mine.tick and obs.tick - mine.tick < 12 then return false end
-  if not c.cast(name, unit) then return false end
+  if not c.cast(name, unit, KEPT) then return false end
   if memory.pressed_spell == s.id and memory.pressed_at == obs.tick then
     memory.dots[s.id] = { guid = unit.guid, tick = obs.tick }
   end
@@ -874,6 +1111,13 @@ local function advised()
       if unit.guid == a.target and not unit.dead then target = unit end
     end
   end
+  -- Masked: the net named somebody the map says we cannot see. The rotation
+  -- chooses instead, and the service's count keeps these apart (nn, 24 Dec:
+  -- an advised priest had 16 sight refusals in one match, its twin none).
+  if type(target) == "table" and c.sees(target) == false then
+    if not wb.advised("masked") then wb.advised("fell_back") end
+    return false
+  end
   local used = false
   if s and s.id == a.spell and (target or not a.target) and not OURS[f.name] and not string.find(f.name, "Totem", 1, true) then
     press_tag = 1
@@ -926,7 +1170,7 @@ end
 local function best_potion()
   local best, most
   for _, item in ipairs(holdings(obs)) do
-    local kind = not item.worn and item.entry and wb.item(item.entry)
+    local kind = not item.worn and item.entry and M.item(item.entry)
     if kind and kind.class == 0 and kind.subclass == 1 and kind.use_spell and (kind.required_level or 0) <= obs.level then
       local f = wb.spell(kind.use_spell)
       local heals = 0
@@ -988,6 +1232,23 @@ local function taming()
   return last ~= nil and tames(last.spell) and last.stage ~= "failed" and last.stage ~= "unknown" and (last.age or 99) < 1.2
 end
 
+-- Measured on three held meals (Buxtok, Jeltok, Rextok, 24 Dec): the ten
+-- ticks come about one a second and the whole 350,000 is in 5 to 8 s after
+-- "eaten", which falls with the press's result. Twelve seconds, not twenty.
+-- (As first written:) A pet's meal lasts twenty seconds, ten ticks of happiness, and a fight ends
+-- it: Zishil's pet ate, gained one tick (659,745 to 694,075), was in melee
+-- nine seconds later and gained no more; Baxtok's ate four times in three
+-- hours and stood at 0 (24 Dec, 23 of 56 pets at the lowest mood). After a
+-- food is eaten: twenty seconds out of combat in which we begin nothing. A
+-- fight that comes to us is fought at once (in combat this is false).
+local MEAL = 48
+local function feeding()
+  local f = memory.feed
+  if not f or not f.at or obs.in_combat or obs.dead or obs.ghost then return false end
+  if obs.tick < f.at or obs.tick - f.at >= MEAL then return false end
+  return rawget(wb, "pet") ~= nil and wb.pet() == f.pet
+end
+
 -- For a policy: whether this character is taming a beast, so that it takes no
 -- step and presses nothing of its own until the channel is over.
 function M.taming(o)
@@ -1005,8 +1266,200 @@ local function own(e)
   return type(e.guid) == "string" and string.sub(e.guid, 1, 4) == "f140" and not e.hostile
 end
 
+-- A burn: for some seconds every damage cooldown is pressed as it comes ready
+-- (the owner, 25 Dec: Ayamiss lands at 70% and the landing kills more the
+-- longer she was in the air, so the first 30% is a race; until then no policy
+-- pressed a damage cooldown at all). The caller starts it with
+-- class.burn(obs, seconds): a leader's word passed down, or a policy's own
+-- judgment at a boss pull. It ends by time. Outside a burn nothing changes.
+--
+-- BURN[class id] lists what a class presses, in order, one a tick, each only
+-- if the spellbook has it (never assumed from a talent):
+--   name  the spell
+--   on    whom: nil ourselves, "enemy", or a function(c, e) giving the unit
+--         (nil: not now)
+--   when  a function(c, e): only when true
+--   gcd   true for one that takes the global cooldown (the rest are pressed
+--         between two casts)
+--   healing  true for one a healer presses too, between heals (class.support)
+-- Before the rows, a class file's own M.burn(c, e) is asked, where it has one:
+-- true when it pressed something (a stance first, a press that reads combo
+-- points: what a row cannot say). Its presses are its own to log.
+-- After the class's own, for everyone: the racials, both trinkets with a use
+-- effect, one damage elixir if carried, and under 30% mana a mana potion,
+-- gem or rune rather than slowing down.
+local function cooling(name, over)
+  local id = c.known(name)
+  return id ~= nil and wb.cooldown(id) > over
+end
+-- For Power Infusion: a mage or warlock of ours in reach, and the same one
+-- each time (memory.burn_pi) while it is there. One of our own group before
+-- one of the raid's other groups (Thrall, 25 Dec: four raid priests, each
+-- gives it to a caster of its own group), then the one with the most mana,
+-- then the lower guid. Ourselves when there is none.
+local function top_caster(c)
+  local best, kept
+  local function before(u, v)
+    if (u.in_party and true or false) ~= (v.in_party and true or false) then return u.in_party and true or false end
+    if (u.max_power or 0) ~= (v.max_power or 0) then return (u.max_power or 0) > (v.max_power or 0) end
+    return tostring(u.guid) < tostring(v.guid)
+  end
+  for _, u in ipairs(obs.units) do
+    if u.is_player and u.hostile == false and not u.dead and (u.class == 8 or u.class == 9) and u.distance <= 30 and (u.in_party or u.in_raid) then
+      if u.guid == memory.burn_pi then kept = u end
+      if not best or before(u, best) then best = u end
+    end
+  end
+  best = kept or best
+  if best then memory.burn_pi = best.guid end
+  return best or "self"
+end
+local function pet_out() return wb.pet and wb.pet() ~= nil end
+local BURN = {
+  [3] = { { name = "Rapid Fire" }, { name = "Bestial Wrath", when = pet_out },                                   -- hunter
+          { name = "Readiness", when = function() return cooling("Rapid Fire", 30) and not c.has("Rapid Fire") end } },
+  [5] = { { name = "Power Infusion", on = top_caster, gcd = true, healing = true }, { name = "Inner Focus" },                     -- priest
+          { name = "Shadowfiend", on = "enemy", gcd = true } },
+  [7] = { { name = "Bloodlust", when = function() return not c.has("Sated") end },                                -- shaman
+          { name = "Heroism", when = function() return not c.has("Exhaustion") end },
+          { name = "Elemental Mastery" }, { name = "Feral Spirit", gcd = true } },
+  [8] = { { name = "Arcane Power" }, { name = "Icy Veins" }, { name = "Combustion" }, { name = "Presence of Mind" },   -- mage
+          { name = "Mirror Image", gcd = true },
+          { name = "Cold Snap", when = function() return cooling("Icy Veins", 20) and not c.has("Icy Veins") end } },
+  [9] = { { name = "Amplify Curse" }, { name = "Metamorphosis", gcd = true },                                    -- warlock
+          { name = "Demonic Empowerment", when = pet_out } },
+  [11] = { { name = "Berserk" } },                                                                               -- druid: and no shifting out (druid.lua)
+}
+local RACIALS = { "Berserking", "Blood Fury" }
+-- Damage elixirs, by item, the first carried one a class may use: Greater
+-- Arcane Elixir 13454, Elixir of Shadow Power 9264, of Frost Power 17708, of
+-- Greater Firepower 21546, of the Mongoose 13452.
+local ELIXIRS = { [3] = { 13452 }, [5] = { 13454, 9264 }, [7] = { 13454 }, [8] = { 13454, 17708, 21546 }, [9] = { 9264, 13454, 21546 }, [11] = { 13454 } }
+-- A trinket whose use is a way out, not damage, is left for its own moment.
+local function way_out(f)
+  local n = f and f.name or ""
+  return n == "PvP Trinket" or n == "Every Man for Himself" or string.find(n, "Insignia", 1, true) ~= nil or string.find(n, "Medallion", 1, true) ~= nil
+end
+local function burn_state()
+  local b = memory.burn
+  if type(b) ~= "table" or type(b.on) ~= "number" or type(b.till) ~= "number" then return nil end
+  if obs.tick < b.on or obs.tick >= b.till then return nil end
+  return b
+end
+-- What restores the most mana among what we carry and may use now: a potion,
+-- a mage's gem, a rune; told by its use spell (effect 30 gives power).
+local function mana_item()
+  local best, most
+  for _, item in ipairs(holdings(obs)) do
+    local kind = not item.worn and item.entry and M.item(item.entry)
+    if kind and kind.class == 0 and kind.use_spell and (kind.required_level or 0) <= obs.level then
+      local f = wb.spell(kind.use_spell)
+      local gives = 0
+      for i = 1, 3 do if f and f.effects[i] == 30 then gives = gives + math.max(f.points[i], 1) end end
+      if gives > 0 and wb.cooldown(kind.use_spell) <= 0 and (not best or gives > most) then best, most = item, gives end
+    end
+  end
+  return best
+end
+-- `healing`: a healer between heals takes the mana only; its trinkets are its own.
+local function burn_items(b, healing)
+  if not wb.use_item then return false end
+  b.used = type(b.used) == "table" and b.used or {}
+  local function use(item, what)
+    local at = b.used[item.guid]
+    if at and obs.tick >= at and obs.tick - at < 80 then return false end   -- pressed lately: refused, or on its way
+    b.used[item.guid] = obs.tick
+    wb.use_item(item.guid)
+    wb.log("BURN: " .. what)
+    return true
+  end
+  local all = holdings(obs)
+  for _, item in ipairs(healing and {} or all) do
+    if item.worn and item.inventory_type == 12 and (item.use_spell or 0) ~= 0 and wb.cooldown(item.use_spell) <= 0 and
+       not way_out(fact(item.use_spell)) and use(item, (item.entry and wb.item_name and wb.item_name(item.entry)) or "a trinket") then return true end
+  end
+  if not b.elixir and not healing then
+    for _, entry in ipairs(ELIXIRS[obs.class] or {}) do
+      for _, item in ipairs(all) do
+        if not item.worn and item.entry == entry then
+          local kind = M.item(entry)
+          local f = kind and kind.use_spell and fact(kind.use_spell)
+          b.elixir = true                           -- one a burn, taken or not
+          if f and not c.has(f.name) and use(item, f.name) then return true end
+        end
+      end
+    end
+  end
+  -- One at a time: three seconds for the first to show in our mana.
+  if obs.power_type == 0 and c.mana < 0.3 and not (b.drank and obs.tick >= b.drank and obs.tick - b.drank < 12) then
+    local item = mana_item()
+    if item then b.drank = obs.tick end
+    if item and use(item, "mana at " .. math.floor(c.mana * 100) .. "%: " .. ((item.entry and wb.item_name and wb.item_name(item.entry)) or "a potion")) then return true end
+  end
+  return false
+end
+-- One press of a burn, if there is one to make now. True when this tick is spent.
+local function burn_press(e)
+  local b = burn_state()
+  c.burn = b ~= nil
+  if not b or c.waiting or is_mounted() or hidden() then return false end
+  local cls = e and class_of()
+  if cls and type(cls.burn) == "function" and cls.burn(c, e) then return true end
+  for _, row in ipairs(BURN[obs.class] or {}) do
+    if (e or row.healing) and c.known(row.name) and not c.has(row.name) and (not row.when or row.when(c, e)) then
+      local on = row.on
+      if on == "enemy" then on = e elseif type(on) == "function" then on = on(c, e) end
+      if (row.on == nil or on ~= nil) and c.cast(row.name, on, row.gcd and nil or { off_gcd = true }) then
+        wb.log("BURN: " .. row.name)
+        return true
+      end
+    end
+  end
+  for _, name in ipairs(RACIALS) do
+    if e and c.known(name) and not c.has(name) and c.cast(name, nil, { off_gcd = true }) then
+      wb.log("BURN: " .. name)
+      return true
+    end
+  end
+  return burn_items(b, e == nil)
+end
+-- Starts a burn of that many seconds, or lengthens the one that is on.
+function M.burn(o, seconds)
+  if type(o) ~= "table" or type(seconds) ~= "number" or seconds <= 0 then return false end
+  local till = o.tick + math.floor(math.min(seconds, 600) * 4)
+  -- One that is on: lengthened, and no more (a raid calls this on every tick
+  -- of a burn with the seconds left; the presses are class.fight's).
+  local b = memory.burn
+  if type(b) == "table" and type(b.on) == "number" and type(b.till) == "number" and o.tick >= b.on and o.tick < b.till then
+    if till > b.till then b.till = till end
+    return true
+  end
+  begin(o, nil)
+  memory.burn = { on = o.tick, till = till }
+  local list = {}
+  for _, row in ipairs(BURN[o.class] or {}) do if c.known(row.name) then list[#list + 1] = row.name end end
+  for _, name in ipairs(RACIALS) do if c.known(name) then list[#list + 1] = name end end
+  for _, item in ipairs(holdings(o)) do
+    if item.worn and item.inventory_type == 12 and (item.use_spell or 0) ~= 0 and not way_out(fact(item.use_spell)) then
+      list[#list + 1] = (item.entry and wb.item_name and wb.item_name(item.entry)) or "a trinket"
+    end
+  end
+  for _, entry in ipairs(ELIXIRS[o.class] or {}) do
+    for _, item in ipairs(holdings(o)) do if not item.worn and item.entry == entry then list[#list + 1] = (wb.item_name and wb.item_name(entry)) or "an elixir" end end
+  end
+  wb.log(string.format("BURN on %d s: pressing %s", math.floor(seconds), #list > 0 and table.concat(list, ", ") or "nothing we have"))
+  return true
+end
+-- The seconds of a burn left, or nil.
+function M.burning(o)
+  local b = memory.burn
+  if type(o) ~= "table" or type(b) ~= "table" or type(b.on) ~= "number" or type(b.till) ~= "number" or o.tick < b.on or o.tick >= b.till then return nil end
+  return (b.till - o.tick) / 4
+end
+
 function M.fight(o, e)
   begin(o, e)
+  c.burn = burn_state() ~= nil
   if own(e) then
     memory.avoid = memory.avoid or {}
     if not memory.avoid[e.guid] then wb.log("fight: " .. tostring(e.guid) .. " is ours or a friendly pet, not a foe; avoided") end
@@ -1026,7 +1479,7 @@ function M.fight(o, e)
   local reach = 4
   if ranged then reach = math.max((cls.nuke and c.range(cls.nuke) or 30) - 4, 8) end
   local blind = memory.blind
-  if blind and blind.guid == e.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 24 then
+  if blind and blind.guid == e.guid and obs.tick >= blind.tick and obs.tick - blind.tick < 24 or unseen(e) then
     reach = math.min(reach, 8)
   end
   c.closing = e.distance > reach
@@ -1036,6 +1489,8 @@ function M.fight(o, e)
   if c.closing and ranged and e.moving and e.targeting_me and e.distance <= reach + 3.5 then c.closing = false end
   if cls.evade and not c.waiting and not is_mounted() and cls.evade(c) then return true end
   pet_fight(e)
+  -- A burn's cooldowns, once the enemy is in reach.
+  if not c.closing and burn_press(e) then return true end
   if not ranged then
     if obs.attack_target ~= e.guid then wb.attack(e.guid)
     -- The server stopped our swing (after a Gouge, a stun, a stealth) and we
@@ -1213,19 +1668,116 @@ local function crowded(u, yards)
   return false
 end
 
--- A beast this hunter may tame: its kind allows it, it is no higher than we
--- are, not elite, and alone. The highest such level, then the nearest.
+-- A beast this hunter may tame: its kind allows it, no higher than we are
+-- and no more than five below, not elite, alone, within some 150 yards and
+-- reachable on foot. The highest such level, then the nearest (Thrall,
+-- 2026-12-24 11:58: Ragsyn, level 27, petless all day with Tame Beast
+-- known; 24 such hunters online). Within five levels is a preference, not
+-- a bar: with none such in sight, any lower one within 60 yards, as before
+-- (a poor pet beats none, and one far below its hunter gains levels up to
+-- five below by itself). One the way to which is not whole is left alone;
+-- "wait" while the way is still being planned.
 local function wild_beast()
   local best
   local skip = memory.tame_skip or {}
-  for _, u in ipairs(obs.units) do
-    if not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and u.distance < 60 and not skip[u.guid]
-       and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
-      local kind = wb.creature(u.entry)
-      if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
+  for pass = 1, 2 do
+    for _, u in ipairs(obs.units) do
+      local fits = pass == 1 and u.level and u.level >= obs.level - 5 and u.distance < 150 or pass == 2 and u.distance < 60
+      if fits and not u.is_player and not u.dead and u.entry > 0 and u.level <= obs.level and
+         not skip[u.guid] and (not best or u.level > best.level or u.level == best.level and u.distance < best.distance) then
+        local kind = wb.creature(u.entry)
+        if kind and kind.tameable and kind.type == 1 and (kind.rank or 0) == 0 and not crowded(u, 10) then best = u end
+      end
+    end
+    if best then break end
+  end
+  if best and best.distance > 24 and rawget(wb, "path") and type(best.x) == "number" then
+    local way, why = wb.path(best.x, best.y, best.z)
+    if way == nil and why == "planning" then return "wait" end
+    if type(way) ~= "table" or way.partial or (type(way.length) == "number" and way.length > 2 * best.distance + 20) then
+      memory.tame_skip = skip
+      skip[best.guid] = true
+      return nil
     end
   end
   return best
+end
+
+-- No beast in sight (a hunter at a dungeon's door, 25 Dec: Ragsyn, level 30,
+-- went into the Scarlet Monastery bare; Thrall: "widen the search for a
+-- petless hunter to what he can walk to and back in three minutes"). Where
+-- beasts a hunter may tame stand, from the reference spawn data
+-- (wb.tameable(yards, max): { entry, x, y, z, distance, level, min_level },
+-- nearest first), the nearest place within TAME_WALK yards on foot: of our
+-- level or up to five below first, any lower one else. A place the way to
+-- which is not whole or too long, or that we stand on and see no beast at, is
+-- set aside (memory.tame_far, by place). "wait" while the way is planned.
+local TAME_WALK = 250
+local function place_key(at) return math.floor(at.x / 10) .. ":" .. math.floor(at.y / 10) end
+-- The nearest place in `list` of beasts a hunter of `level` may tame, none of
+-- them set aside: of that level or up to five below first, a lower one else,
+-- never a higher one.
+local function beast_place(list, level, yards, aside)
+  local near
+  for pass = 1, 2 do
+    for _, at in ipairs(list) do
+      if type(at) == "table" and type(at.x) == "number" and type(at.y) == "number" and type(at.distance) == "number" and
+         type(at.level) == "number" and (at.min_level or at.level) <= level and (pass == 2 or at.level >= level - 5) and
+         at.distance <= yards and not (aside and aside[place_key(at)]) and (not near or at.distance < near.distance) then near = at end
+    end
+    if near then break end
+  end
+  return near
+end
+
+-- For a policy that plans on a hunter's behalf (a party's leader on its shop
+-- round, Thrall 25 Dec): the places on our map, within `yards` in a straight
+-- line, of beasts a hunter of `level` (ours when not given) may tame: three at
+-- most, each { x, y, z, level, distance }, those within five levels below
+-- first and the nearest first among them, no two within 60 yards of each
+-- other (one herd is one place). No way is planned here: the caller takes the
+-- first it has a whole way to. Nothing when there is none, or the client
+-- cannot say.
+function M.beasts_near(o, yards, level)
+  if type(o) ~= "table" or type(yards) ~= "number" then return nil end
+  local list = rawget(wb, "tameable") and wb.tameable(yards, 64)   -- the most the client gives: the nearest may all be of the wrong level
+  if type(list) ~= "table" then return nil end
+  level = type(level) == "number" and level or o.level
+  local out, taken = {}, {}
+  while #out < 3 do
+    local at = beast_place(list, level, yards, taken)
+    if not at then break end
+    out[#out + 1] = { x = at.x, y = at.y, z = at.z, level = at.level, distance = at.distance }
+    -- That place and the rest of its herd are taken.
+    for _, other in ipairs(list) do
+      if type(other) == "table" and type(other.x) == "number" and type(other.y) == "number" and
+         (other.x - at.x) ^ 2 + (other.y - at.y) ^ 2 < 3600 then taken[place_key(other)] = true end
+    end
+  end
+  return #out > 0 and out or nil
+end
+
+local function beast_ground()
+  local list = rawget(wb, "tameable") and wb.tameable(TAME_WALK, 16)
+  if type(list) ~= "table" then return nil end
+  local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
+  local near = beast_place(list, obs.level, TAME_WALK, aside)
+  if not near then return nil end
+  local function set_aside()
+    local n = 0
+    for _ in pairs(aside) do n = n + 1 end
+    if n >= 24 then aside = {} end
+    aside[place_key(near)] = true
+    memory.tame_far = aside
+  end
+  -- There already, and nothing to tame in sight: the place is empty today.
+  if near.distance < 20 then set_aside() return nil end
+  if rawget(wb, "path") then
+    local way, why = wb.path(near.x, near.y, near.z)
+    if way == nil and why == "planning" then return "wait" end
+    if type(way) ~= "table" or way.partial or (type(way.length) == "number" and way.length > TAME_WALK) then set_aside() return nil end
+  end
+  return near
 end
 
 -- Feed Pet, out of a fight with the pet out and alive. Its happiness comes as
@@ -1271,16 +1823,40 @@ local function feed_pet(pet)
   if not alive then return false end
   local foods = {}
   for _, item in ipairs(holdings(obs)) do
-    local kind = not item.worn and item.entry and wb.item(item.entry)
+    local kind = not item.worn and item.entry and M.item(item.entry)
     if kind and kind.class == 0 and kind.subclass == 5 then foods[#foods + 1] = { item = item, level = kind.item_level or 0 } end
   end
   table.sort(foods, function(a, b) return a.level > b.level end)
-  -- Content, not unhappy: the hunter's own best food stays for the hunter.
-  local first = (mood == 2 and #foods > 0) and 2 or 1
-  local best
-  for i = first, #foods do
-    if foods[i].item.entry ~= (foods[1] and first == 2 and foods[1].item.entry) and not f.bad[foods[i].item.entry] then best = foods[i].item break end
+  -- Only what this kind of pet eats: water, juice and cheese were offered to
+  -- cats and bears, one a minute, and every pet but the newcomers' stood at
+  -- happiness 0, a quarter of its damage gone (24 Dec).
+  local family, level
+  for _, u in ipairs(obs.units) do
+    if u.guid == pet then
+      local k = u.entry and wb.creature(u.entry)
+      family, level = k and k.family, u.level
+    end
   end
+  -- The food that gives the most a tick (petfood.benefit: the item level
+  -- against the pet's level), the highest item level among those. Content,
+  -- not unhappy: the hunter's own best food stays for the hunter, where
+  -- another gives the pet as much.
+  local can = {}
+  for i = 1, #foods do
+    if not f.bad[foods[i].item.entry] and petfood.eats(family, level, foods[i].item.entry, foods[i].level) ~= false then
+      can[#can + 1] = { item = foods[i].item, gives = petfood.benefit(level, foods[i].level), top = foods[i].item.entry == foods[1].item.entry }
+    end
+  end
+  local best
+  for _, x in ipairs(can) do                       -- in order of item level: the first of the most wins
+    if x.gives > 0 and (not best or x.gives > best.gives) then best = x end
+  end
+  if best and best.top and mood == 2 then
+    for _, x in ipairs(can) do
+      if not x.top and x.gives == best.gives then best = x break end
+    end
+  end
+  best = best and best.item
   if not best then return false end
   local id = c.known("Feed Pet")
   f.before = nil
@@ -1333,7 +1909,12 @@ local function pet_up()
   end
   if obs.class ~= 3 or not c.known("Call Pet") then return false end
   if pet then
-    memory.petless, memory.pet_fails, memory.no_call = nil, 0, nil
+    memory.petless, memory.pet_fails, memory.no_call, memory.no_pet, memory.no_pet84 = nil, 0, nil, nil, nil   -- no_pet84: a count kept until 25 Dec, cleared
+    -- A pet newly out (a tame, a call): on defensive, as in a fight.
+    if memory.pet_mode ~= pet and rawget(wb, "pet_mode") then
+      wb.pet_mode("defensive")
+      memory.pet_mode = pet
+    end
     for _, u in ipairs(obs.units) do
       if u.guid == pet and u.dead and not lately("revived", 120) then return press("Revive Pet", nil, "revived") end
     end
@@ -1355,16 +1936,29 @@ local function pet_up()
       memory.tame_skip[memory.taming.guid] = true
       memory.taming = nil
     end
-    if memory.pet_fails >= 6 then
+    -- The server says there is no pet at all (84, SPELL_FAILED_NO_PET):
+    -- calling and reviving are over until a tame takes; straight to taming,
+    -- no rest (Thrall, 2026-12-24 11:58: Ragsyn pressed six refused calls
+    -- and rested ten minutes 106 times in a day). The first such refusal is
+    -- enough: the server has said it. Six were waited for until 25 Dec, and
+    -- after each restart (memory is new) the six in a row rested the errand
+    -- ten minutes first, through the leader's wait at the door (Thrall: "he
+    -- keeps pressing Call Pet or Revive Pet with no pet to call").
+    if last.reason == 84 and f.name ~= "Tame Beast" and not memory.no_pet then
+      memory.no_pet, memory.no_call, memory.pet_fails, memory.pet_rest = true, true, 0, nil
+      wb.log("pet: " .. f.name .. " refused for no pet (reason 84): there is none; taming one, no more calling")
+    elseif memory.pet_fails >= 6 and not memory.no_pet then
       memory.pet_rest, memory.pet_fails = obs.tick, 0
       wb.log("pet: six refusals in a row (last reason " .. tostring(last.reason) .. "), resting the errand ten minutes")
     end
   end
-  if pet_resting() then return false end
-  if not memory.no_call and not lately("called", 120) and press("Call Pet", nil, "called") then return true end
-  if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
+  if pet_resting() and not memory.no_pet then return false end
+  if not memory.no_pet then
+    if not memory.no_call and not lately("called", 120) and press("Call Pet", nil, "called") then return true end
+    if not lately("revived", 240) and obs.tick - memory.petless > 12 and press("Revive Pet", nil, "revived") then return true end
+  end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
-  if obs.tick - memory.petless < 60 or not c.known("Tame Beast") then return false end
+  if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
   local taming = memory.taming
   if taming and obs.tick - taming.tick > 120 then   -- that one did not take
     memory.tame_skip = memory.tame_skip or {}
@@ -1372,10 +1966,21 @@ local function pet_up()
     memory.taming = nil
   end
   local beast = wild_beast()
+  if beast == "wait" then return true end
   if not beast then
     -- Nothing tameable in sight (a hunter waiting in a town): walk to where the
     -- nearest starting-zone beasts stand, from the reference spawn data.
-    if obs.moving or not wb.spawns or lately("beast_walk", 80) then return obs.moving end
+    if obs.moving or lately("beast_walk", 80) then return obs.moving end
+    -- Beasts of about our level a short walk away, before the starting zones'.
+    local ground = beast_ground()
+    if ground == "wait" then return true end
+    if ground then
+      memory.beast_walk = obs.tick
+      wb.log(string.format("pet: no beast in sight; walking %.0f yards to where level %d ones stand", ground.distance, ground.level))
+      wb.move_to(ground.x, ground.y, ground.z)
+      return true
+    end
+    if not wb.spawns then return false end
     local near
     for i = 1, #BEASTS do
       local at = wb.spawns(BEASTS[i], 1)
@@ -1427,6 +2032,7 @@ function M.rest(o)
   -- A cast under way (a mount, a heal, a ten-second summoning): hold still
   -- until it is done. Taming too: true, so the policy holds still.
   if taming() then return true end
+  if feeding() then return true end           -- the pet's meal: nothing begun for twenty seconds
   if c.waiting then return casting_still() end
   if not c.free then return false end
   c.closing, c.ranged = false, false
@@ -1441,6 +2047,20 @@ function M.rest(o)
   return (cls.support and cls.support(c)) or pet_up() or (cls.rest and cls.rest(c)) or companion_up() or mount_up() or false
 end
 
+-- For any policy (a battleground's, a raid's, a lab's), out of combat: one
+-- call a tick. It feeds the pet when its mood is under 3 and there is food
+-- it eats, and returns true for the twenty seconds of the meal: begin
+-- nothing then (no pull, no charge, no mount). False otherwise, and at once
+-- when a fight comes to us.
+function M.feed(o)
+  begin(o, nil)
+  if o.class ~= 3 or not rawget(wb, "pet") or o.in_combat or o.dead or o.ghost then return false end
+  if feeding() then return true end
+  local pet = wb.pet()
+  if pet and not is_mounted() and class_of() then feed_pet(pet) end
+  return false
+end
+
 -- A hunter with no pet, somewhere quiet (between battles, in town): true while
 -- it is busy getting one, so the policy can hold off joining the next battle.
 -- It gives up after three minutes and tries again twenty minutes later.
@@ -1449,10 +2069,11 @@ function M.pet_errand(o)
   if o.class ~= 3 or not wb.pet then return false end
   if not pet_missing() then   -- out, or stowed while we ride
     memory.pet_hold = nil
-    if not is_mounted() then feed_pet(wb.pet()) end   -- a moment's press: nothing to hold the policy for
+    if feeding() then return true end                 -- the meal: held for its twenty seconds
+    if not is_mounted() then feed_pet(wb.pet()) end   -- the press itself is a moment
     return false
   end
-  if not c.known("Tame Beast") or pet_resting() then return false end
+  if not c.known("Tame Beast") or (pet_resting() and not memory.no_pet) then return false end
   -- Asked again after a pause (a match was played in between): a fresh window,
   -- or the time spent in the match uses the whole hold up.
   if memory.pet_asked and (o.tick - memory.pet_asked > 40 or o.tick < memory.pet_asked) then memory.pet_hold = nil end
@@ -1555,6 +2176,9 @@ function M.support(o)
   if not cls or not cls.support or is_mounted() then return false end
   -- Our own heal is on its way: a step would cancel it, so hold still.
   if c.waiting or (wb.channeling and wb.channeling()) then return holding() end
+  -- A burn on: a healer's part of it (Power Infusion, a mana potion) between heals.
+  c.burn = burn_state() ~= nil
+  if burn_press(nil) then return true end
   if not c.free then return false end
   c.closing = false
   return cls.support(c) or false

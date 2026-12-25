@@ -46,7 +46,7 @@ local function person(name, race, bag, money)
           if m.cod > 0 then local s = m.from s.inbox[#s.inbox + 1] = { id = 500 + mid, type = 0, money = m.cod, cod = 0, subject = m.subject, sender = p.guid, items = {} } end
         end
       end
-      return errand()
+      return errand(p.mute and "unknown")
     end,
   }, { __index = function() return none end })
   p.supply = nil
@@ -104,6 +104,39 @@ expect(#buyer.memory.supply.orders == 0, "the order is closed, and with ten in t
 clock = clock + 1900
 run(20)
 expect(work.stat.earned == 1500, "the artisan fetches the payment", work.stat.earned)
+
+-- The answer to taking a parcel is lost: the order closes by the money, on whichever side sees it first.
+do
+  local stock, made, orders = seller.bag, work.made[3385], buyer.bag
+  local function fresh()
+    buyer.bag, buyer.memory.supply.orders = {}, {}
+    buyer.memory.supply.look_again, buyer.memory.supply.asked = nil, {}
+    buyer.money, work.made[3385] = 12000, 10
+    seller.bag = { stack("n1" .. clock, 5), stack("n2" .. clock, 5) }
+  end
+  fresh()
+  clock = clock + 4000
+  run(30)
+  expect(#buyer.memory.supply.orders == 1 and buyer.memory.supply.orders[1].stage == "sent", "another ten on the road", #buyer.memory.supply.orders)
+  clock = clock + 3600
+  carry()
+  buyer.mute = true
+  run(25)
+  expect(potions(buyer) == 10 and #buyer.memory.supply.orders == 0, "no answer, but the purse is lighter: closed", #buyer.memory.supply.orders)
+  buyer.mute = nil
+  -- A mail round of its own never tells supply.lua: the artisan's word does, but not about an order made since.
+  local at = clock
+  buyer.memory.supply.orders = { { kind = "mana", entry = 3385, count = 10, price = 150, seller = "brewer", at = at - 100, stage = "sent" } }
+  as(buyer, function(m) m.stock(obs(buyer), "mana") buyer.memory.supply.now = clock m.heard("Brewer", "supply:paid 3385 10 500") end)
+  expect(#buyer.memory.supply.orders == 1, "money for an older parcel closes no newer order", #buyer.memory.supply.orders)
+  as(buyer, function(m) m.heard("Brewer", "supply:paid 3385 10 60") end)
+  expect(#buyer.memory.supply.orders == 0, "money for this one does", #buyer.memory.supply.orders)
+  clock = clock + 1900
+  local told = #wires
+  run(20)
+  expect(string.find(table.concat(buyer.said, "\n") .. table.concat(seller.said, "\n"), "paid 1500c", 1, true), "the artisan has the second payment", told)
+  seller.bag, work.made[3385], work.stat.earned, buyer.bag = stock, made, 1500, orders
+end
 
 -- Its own mail besides is left alone: gold and things kept there are not payments.
 seller.inbox = { { id = 700, type = 0, money = 1212778, cod = 0, subject = "Sold bag clutter", items = {} },
@@ -301,6 +334,32 @@ seller.wb.split = function(g, n)
 end
 beside(30, true)
 expect(cuts == 1 and potions(buyer) == 10 and potions(seller) == 10 and buyer.money == 10500, "a stack is cut to what was ordered", cuts .. " " .. potions(buyer))
+
+-- Three left, a lot of three on the board, two asked for: sold where a stack can be cut, refused where it cannot.
+local function asks_two(cut)
+  fresh(5)
+  seller.bag, work.made[3385] = { stack("few", 3) }, 3
+  seller.wb.split = cut
+  as(seller, function(s) s.shop(obs(seller), work) end)
+  wires = {}
+  as(seller, function(s) s.heard("buyer", "supply:order 3385 2 99999 " .. buyer.guid) end)
+  local answer = wires[1] and wires[1].text or ""
+  wires = {}
+  return string.match(answer, "^supply:(%a+)")
+end
+expect(asks_two(seller.wb.split) == "yes", "fewer than the lot on the board are sold where a stack can be cut", "no")
+expect(asks_two(false) == "no", "and refused where it cannot", "yes")
+do
+  fresh(5)
+  seller.bag, work.made[3385] = { stack("last", 5) }, 5
+  as(seller, function(s) s.shop(obs(seller), work) end)
+  wires = {}
+  as(seller, function(s) s.heard("first", "supply:order 3385 5 99999 " .. buyer.guid) s.heard("second", "supply:order 3385 5 99999 " .. buyer.guid) end)
+  wires = {}
+  local told = false
+  for _, t in ipairs(seller.said) do if string.find(t, "second asked for 5 .*: no, sold out") then told = true end end
+  expect(told, "the last of it gone to another a moment ago: refused as sold out", seller.said[#seller.said])
+end
 seller.wb.split = nil
 
 -- A crowd: the customer stands where it said, but obs.units has no room for it.
@@ -438,18 +497,39 @@ do
   fresh(5)
 end
 
--- The list comes down when there is nothing to sell, or no more selling; what is held back is not sold.
+-- A piece to wear: listed by whoever made it, ordered only by one it betters, one at a time, and sent like the rest.
 do
-  local list = include("mailed").LIST
+  local BRACERS, CLOAK = 7277, 7276
+  local m, c = person("Tanner", 1, { { guid = "b1", entry = BRACERS, count = 1 }, { guid = "b2", entry = BRACERS, count = 1 }, { guid = "c1", entry = CLOAK, count = 1 } }, 1000), person("Wearer", 1, {}, 4000)
+  for _, p in ipairs({ m, c }) do
+    local item = p.wb.item
+    p.wb.item = function(i)
+      if i == BRACERS or i == CLOAK then return { class = 4, subclass = i == CLOAK and 1 or 2, inventory_type = i == CLOAK and 16 or 9, sell_price = 9, buy_price = 45 } end
+      return item(i)
+    end
+  end
+  m.wb.recipes = function() return { { spell = 9059, makes = BRACERS, reagents = { { item = 785, count = 2 } } }, { spell = 9058, makes = CLOAK, reagents = { { item = 785, count = 2 } } } } end
+  local w = { made = { [BRACERS] = 2, [CLOAK] = 1 }, stat = {} }
+  clock = clock + 100
+  as(m, function(s) s.shop(obs(m), w) end)
+  expect(#(boards.sellers.tanner or { goods = {} }).goods == 2, "both pieces on the list", boards.sellers.tanner)
+  local function wish(f) clock = clock + 61 as(c, function(s) s.want(obs(c), { gear = f, share = 0.5 }) end) return c.memory.supply.orders end
+  expect(#wish(function() return nil end) == 0, "none is better than what it wears: no order", #c.memory.supply.orders)
+  local o = wish(function(e) return e == BRACERS and 5 or 2 end)
+  expect(#o == 1 and o[1].entry == BRACERS and o[1].count == 1 and o[1].kind == "gear", "the one that betters it most, one of it", o[1] and o[1].entry)
+  expect(#wish(function() return 5 end) == 1, "and no second while that is on its way", #c.memory.supply.orders)
+end
+
+-- The list comes down when there is nothing to sell, or no more selling.
+do
   local m = person("Brewer", 1, { stack("q", 12) }, 1000)
   local w = { made = { [3385] = 12 }, stat = {} }
   local function shop() clock = clock + 61 as(m, function(s) s.shop(obs(m), w) end) return boards.sellers.brewer end
-  list.brewer = { [3385] = 8 }
   local shown = shop()
-  expect(shown and shown.goods[1].stock == 4, "potions held back are not for sale, the rest is", shown and shown.goods[1].stock)
-  list.brewer[3385] = 12
+  expect(shown and shown.goods[1].stock == 12, "all it made is for sale", shown and shown.goods[1].stock)
+  w.made[3385] = 0
   expect(shop() == nil, "nothing left to sell: off the board", boards.sellers.brewer)
-  list.brewer = nil
+  w.made[3385] = 12
   expect(shop() ~= nil, "back on it with stock", nil)
   as(m, function(s) s.close() end)
   expect(boards.sellers.brewer == nil, "and off it when it stops", nil)
@@ -468,4 +548,19 @@ do
   end)
 end
 
+-- A parcel that waits and a purse that cannot pay it: the box is not gone to; with the money it is.
+do
+  fresh(5)
+  local function asks()
+    buyer.shown = nil
+    buyer.inbox = { { id = 9, sender = seller.guid, subject = "x", cod = 1500, money = 0, items = {}, type = 0 } }
+    as(buyer, function(s) s.own.store().orders = { { seller = "brewer", entry = 3385, count = 5, price = 300, stage = "sent", at = clock } } return s.collect(obs(buyer)) end)
+    return buyer.shown ~= nil
+  end
+  buyer.money = 196
+  local poor = asks()
+  buyer.money = 12000
+  expect(poor == false and asks() == true, "a parcel the purse cannot pay is not walked for; with the money it is", tostring(poor))
+  buyer.inbox = {}
+end
 if bad > 0 then error(bad .. " wrong") end

@@ -7,6 +7,8 @@
 -- The customer:
 --   supply.want(obs, { mana = 10, heal = 5, keep = 500 })   -- orders when under half of that, leaving `keep`
 --                                 -- copper (repairs, a lesson) in the purse; never uses the tick.
+--                                 -- gear = function(entry): how much better than what we wear a piece is, or nil;
+--                                 -- then the best piece an artisan has is ordered too, one at a time (combat.gear_up puts it on)
 --                                 -- meet = { map =, x =, y =, z = }: a place it stays at, to be sold to by hand
 --   supply.waiting(obs)           -- true while an artisan is on the way to that place (15 minutes at most)
 --   supply.collect(obs)           -- true while it walks to a mailbox and takes a parcel that is due
@@ -14,6 +16,8 @@
 --   supply.taken(obs, mail)       --   charge answers, or nil; and, once taken, that it was
 --   supply.hand(obs)              -- every tick, BEFORE any other answer to a trade (camp.hand, water.hand):
 --                                 -- true while a sale by hand of ours is under way, false for any other trade
+--
+--   supply.open(kind)             -- true while some of a kind is ordered, or bought at the auction house and on its way
 --
 -- The artisan (artisan.lua calls these):
 --   supply.shop(obs, s)           -- keeps the price list up to date
@@ -26,12 +30,12 @@
 -- game's own post. A parcel is paid for only when it matches an order of ours:
 -- the sender, the thing, the count, and no more than the price agreed.
 local M = {}
-
-local mailed = include("mailed")
+local protect = include("keep")          -- `keep` here is the store being saved
 
 local TICKS = 4
 local HOUR = 3600
 local OPEN = 3 * HOUR               -- seconds an order stays open: residents see their mailbox about once an hour or more
+local POSTED = 24 * HOUR            -- the same once its parcel is on the way: two saw no mailbox for over three hours, 24 Dec
 local ANSWER = 120                  -- seconds to wait for a yes or a no
 local FRESH = 900                   -- seconds: an older price list is of one who is not at work
 local SHARE = 0.2                   -- of the purse, at most, for one order
@@ -59,6 +63,11 @@ M.GOODS = {
 
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 local function side(obs) return ALLIANCE[obs.race] and "alliance" or "horde" end
+-- Cloth and leather to wear, not shirts: what an artisan sells by the piece.
+local function piece(entry)
+  local f = wb.item(entry)
+  return f ~= nil and f.class == 4 and (f.subclass == 1 or f.subclass == 2) and (f.inventory_type or 0) > 0
+end
 local function name_of(entry) return wb.item_name and wb.item_name(entry) or "item " .. entry end
 local function capital(name) return string.upper(string.sub(name, 1, 1)) .. string.lower(string.sub(name, 2)) end
 
@@ -84,15 +93,28 @@ local function store()
     local k = wb.kept and wb.kept()
     k = type(k) == "table" and type(k.supply) == "table" and k.supply or {}
     s = { orders = type(k.orders) == "table" and k.orders or {}, jobs = type(k.jobs) == "table" and k.jobs or {}, asked = {}, refused = {},
-          sent = type(k.sent) == "table" and k.sent or {} }
+          sent = type(k.sent) == "table" and k.sent or {}, lots = type(k.lots) == "table" and k.lots or {},
+          bought = type(k.bought) == "table" and k.bought or {} }
     memory.supply = s
+  end
+  -- memory outlives a reload: a store made by an earlier version lacks what was added since (24 Dec, twice).
+  for _, f in ipairs({ "orders", "jobs", "asked", "refused", "sent", "lots", "bought" }) do s[f] = s[f] or {} end
+  -- The clock is the machine's uptime: after it was restarted, every time kept from before lies ahead, and an
+  -- order would be given up with its parcel still on the road. Such a one counts from now. Looked at once, when the time is first known.
+  if s.now and not s.clocked then
+    s.clocked = true
+    for _, f in ipairs({ "orders", "jobs", "sent", "lots", "bought" }) do
+      for _, x in ipairs(s[f]) do
+        for _, k in ipairs({ "at", "met_at", "placed" }) do if tonumber(x[k]) and x[k] > s.now + 5 then x[k] = s.now end end
+      end
+    end
   end
   return s
 end
 local function keep(s)
   local k = wb.kept and wb.kept()
   if type(k) ~= "table" then k = {} end
-  k.supply = { orders = s.orders, jobs = s.jobs, sent = s.sent }
+  k.supply = { orders = s.orders, jobs = s.jobs, sent = s.sent, lots = s.lots, bought = s.bought }
   if wb.keep then wb.keep(k) end
 end
 local function now(s) return s.now or 0 end
@@ -100,13 +122,22 @@ local function now(s) return s.now or 0 end
 -- ---------------------------------------------------------------- a visit to the post, shared by both sides
 
 -- The nearest mailbox on this map within `within` yards.
+-- A box we may walk to: nothing there that attacks us and is above us (the other side's town: an Alliance
+-- artisan went to the post at Kargath and died to a level-65 guard, 24 Dec), and no ground known as deadly.
+local function fair_ground(obs, p)
+  if M.deadly and M.deadly(obs, p) then return false end
+  if not wb.ground_levels or not obs.race then return true end
+  local _, highest = wb.ground_levels(obs.map, p.x, p.y, ALLIANCE[obs.race] and "alliance" or "horde")
+  -- Two levels of grace: beasts at the edge of our own town are no reason to keep the parcels.
+  return highest == nil or highest <= (obs.level or 0) + 2
+end
 local function nearest_box(obs, s, within)
   local best, least = nil, within
   s.shut = s.shut or {}
   for _, entry in ipairs(BOXES) do
     for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 1) or {}) do
       local key = obs.map .. ":" .. entry
-      if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
+      if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) and fair_ground(obs, p) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
     end
   end
   return best
@@ -134,6 +165,9 @@ local function to_box(obs, s, within, go)
   s.shut[s.box.key], s.box = obs.time + 1800, nil          -- nobody's box there, or no way: another
   return nil
 end
+
+-- A visit to the auction house (market.lua) under way: the answer awaited is its own.
+local function visiting(obs, v, most) return v ~= nil and obs.time >= v.at and obs.time - v.at <= most end
 
 -- One request to the post at a time. nil while its answer is awaited, else the stage.
 local function answered(obs, s)
@@ -207,13 +241,39 @@ function M.waiting(obs)
   return false
 end
 
+function M.open(kind)
+  local s = store()
+  for _, o in ipairs(s.orders) do if o.kind == kind then return true end end
+  for _, b in ipairs(s.bought) do if b.kind == kind and now(s) >= b.at and now(s) - b.at < 24 * HOUR then return true end end
+  return false
+end
+
+-- The piece that betters us most among those we can pay for.
+local function offer_piece(obs, s, better, most)
+  local best
+  for _, one in ipairs(s.sellers and s.sellers.list or {}) do
+    local name, shop = one.name, one.shop
+    if math.abs(obs.time - (shop.at or 0)) < FRESH and string.lower(name) ~= string.lower(wb.name or "") then
+      for _, g in ipairs(shop.goods or {}) do
+        if not M.GOODS[g.entry] and g.price <= most and count_of(obs, g.entry) == 0 and
+           not (s.refused[name .. g.entry] and obs.time < s.refused[name .. g.entry]) then
+          local gain = better(g.entry)
+          if gain and gain > 0 and (not best or gain > best.gain) then best = { seller = name, entry = g.entry, price = g.price, gain = gain } end
+        end
+      end
+    end
+  end
+  return best
+end
+
 function M.want(obs, wants)
   local s = store()
   s.now = obs.time
+  store()                                            -- the time is known now: see there about a restart of the machine
   for i = #s.orders, 1, -1 do
     local o = s.orders[i]
     local age = obs.time - o.at
-    if age < 0 or age > OPEN then
+    if age < 0 or age > (o.stage == "sent" and POSTED or OPEN) then
       wb.log(string.format("supply: order of %d %s from %s never came", o.count, name_of(o.entry), o.seller))
       table.remove(s.orders, i) keep(s)
     elseif o.stage == "asked" and age > ANSWER then
@@ -247,7 +307,7 @@ function M.want(obs, wants)
     local want = wants[kind] or 0
     if kind == "mana" and obs.power_type ~= 0 then want = 0 end
     local open = false
-    for _, o in ipairs(s.orders) do if o.kind == kind then open = true end end
+    if M.open(kind) then open = true end
     if want > 0 and not open and M.stock(obs, kind) < want / 2 then
       local money = obs.money or 0
       if money < LEAST then return end
@@ -265,6 +325,17 @@ function M.want(obs, wants)
       end
     end
   end
+  if wants.gear and not M.open("gear") and (obs.money or 0) >= LEAST then
+    look_round(obs, s)
+    local g = offer_piece(obs, s, wants.gear, math.floor(math.min(obs.money * (wants.share or SHARE), obs.money - (wants.keep or 0))))
+    if g then
+      local seller = string.lower(g.seller)
+      s.orders[#s.orders + 1] = { kind = "gear", entry = g.entry, count = 1, price = g.price, seller = seller, at = obs.time, stage = "asked", meet = wants.meet and true or nil }
+      keep(s)
+      wb.tell(seller, string.format("supply:order %d 1 %d %s%s", g.entry, g.price, obs.guid or "", place_text(wants.meet)))
+      wb.log(string.format("supply: ordered %s of %s at %dc, better than ours", name_of(g.entry), g.seller, g.price))
+    end
+  end
 end
 
 -- The order of ours a mail answers: from the one who said yes, the thing, no more of it than ordered, no dearer than agreed.
@@ -280,8 +351,32 @@ function M.ours(mail)
   end
 end
 
+-- The auction house writes "item:0:what happened:auction:count" over its mail
+-- (AzerothCore): which of our own lots or purchases it is about, or nil.
+local WON, SOLD, EXPIRED, CANCELLED = 1, 2, 3, 5
+local function auction_of(list, m, ...)
+  if m.type ~= 2 or (m.cod or 0) > 0 then return nil end
+  local entry, what, id = string.match(m.subject or "", "^(%d+):%-?%d+:(%d+):(%d+)")
+  entry, what, id = tonumber(entry), tonumber(what), tonumber(id)
+  if not id then return nil end
+  for _, w in ipairs({ ... }) do
+    if w == what then
+      for i, l in ipairs(list) do if l.entry == entry and (l.id == id or l.id == 0) then return i end end
+    end
+  end
+end
+
+-- A letter was taken: an order come, or a lot bought at the auction house. Any other is nothing to us, so a
+-- customer with a mail round of its own may tell of every letter.
 function M.taken(obs, mail)
   local s = store()
+  local which = auction_of(s.bought, mail, WON)
+  if which then
+    local b = table.remove(s.bought, which)
+    wb.log(string.format("market: got %d %s, %.0f s after buying it", b.count, name_of(b.entry), obs.time - b.at))
+    keep(s)
+    return
+  end
   local o, n = M.ours(mail)
   if not o then return end
   wb.log(string.format("supply: got %d %s from %s for %dc, %.0f minutes after the order", n, name_of(o.entry), o.seller, mail.cod, (obs.time - o.at) / 60))
@@ -299,11 +394,23 @@ end
 function M.collect(obs, within)
   local s = store()
   s.now = obs.time
-  if obs.in_combat or obs.dead or obs.ghost or not BY_POST[obs.map] then return false end
+  if obs.in_combat or obs.dead or obs.ghost or not BY_POST[obs.map] or visiting(obs, s.purchase, 300) then return false end   -- the answer awaited may be the auction house's
   if not s.pending then
     local due = false
     for _, o in ipairs(s.orders) do if o.stage == "sent" then due = true end end
+    if #s.bought > 0 then due = true end
     if not due or (s.look_again and obs.time < s.look_again and s.look_again - obs.time < HOUR) then return false end
+    -- No walk for a parcel the purse cannot pay: a healer went 640 yd to a box with 196c for one she could
+    -- not take, and again a quarter of an hour later (Bolvar, 25 Dec). What was won at auction is paid already.
+    local payable = #s.bought > 0
+    for _, o in ipairs(s.orders) do
+      if o.stage == "sent" and (o.count or 0) * (o.price or 0) <= (obs.money or 0) then payable = true end
+    end
+    if not payable then
+      if not s.poor then s.poor = true wb.log(string.format("supply: %dc will not pay for the parcel that waits: not fetched yet", obs.money or 0)) end
+      return false
+    end
+    s.poor = nil
     -- Not a step before the server says mail lies there: a parcel is an hour or so on its way (a healer
     -- left a meeting place for an empty box, 24 Dec). Asked every two minutes.
     if not (wb.mail_waiting and wb.mail_waiting()) then
@@ -324,6 +431,8 @@ function M.collect(obs, within)
     return ask(obs, s, "list", ok, id)
   end
   if p.what == "take" then
+    -- No answer, but the purse is lighter by the charge: it was taken (Degmir's order stood open an hour and a half, 24 Dec).
+    if stage == "unknown" and p.mail.cod > 0 and p.purse and p.purse - (obs.money or 0) >= p.mail.cod then stage = "done" end
     if stage == "done" then M.taken(obs, p.mail)
     else wb.log(string.format("supply: parcel %d: %s%s", p.mail.id, stage, e and e.code ~= 0 and " code " .. e.code or "")) end
     s.tries = stage == "done" and 0 or (s.tries or 0) + 1
@@ -333,9 +442,9 @@ function M.collect(obs, within)
   end
   if stage == "done" then
     for _, m in ipairs(wb.mail() or {}) do
-      if M.ours(m) and #(m.items or {}) <= obs.free_slots and m.cod <= (obs.money or 0) then
+      if (M.ours(m) or auction_of(s.bought, m, WON)) and #(m.items or {}) <= obs.free_slots and m.cod <= (obs.money or 0) then
         local ok, id = wb.mail_take(box, m.id)
-        return ask(obs, s, "take", ok, id, { mail = m })
+        return ask(obs, s, "take", ok, id, { mail = m, purse = obs.money or 0 })
       end
     end
   end
@@ -405,14 +514,15 @@ function M.shop(obs, a)
   s.listed = obs.time
   local goods = {}
   for _, r in ipairs(wb.recipes and wb.recipes() or {}) do
-    if r.makes and M.GOODS[r.makes] and (a.made[r.makes] or 0) > 0 then
-      local free = math.min(a.made[r.makes], count_of(obs, r.makes) - mailed.count(r.makes)) - promised(s, r.makes)
+    if r.makes and (a.made[r.makes] or 0) > 0 and (M.GOODS[r.makes] or piece(r.makes)) and not protect.keep(obs, { entry = r.makes }) then
+      local free = math.min(a.made[r.makes], count_of(obs, r.makes)) - promised(s, r.makes)
       local price = free > 0 and M.price(r.makes, r, a.grows)
       if price then
         local lot = nil
         for _, i in ipairs(holdings(obs)) do if i.entry == r.makes and (not lot or i.count < lot) then lot = i.count end end
         if lot and wb.split then lot = math.min(lot, FEW, free) end     -- a stack can be cut
-        if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, price = price, stock = free, lot = lot } end
+        -- The name is for readers of the board (the stats page).
+        if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, name = name_of(r.makes), price = price, stock = free, lot = lot } end
       end
     end
   end
@@ -437,7 +547,11 @@ local function take_order(s, peer, entry, count, most, guid, place)
   for _, g in ipairs(s.goods or {}) do if g.entry == entry then good = g end end
   local n = good and math.min(count, good.stock) or 0
   if not good then return no("none in stock") end
-  if n < good.lot then return no("fewer than a stack") end
+  -- Where a stack can be cut, what is left is sold, however little: 14 of 73 orders in an hour were refused for
+  -- the lot on the board, while stock stood there (24 Dec).
+  -- The last of it went to another a moment ago: said as it is (23 of 25 refusals in an hour read "fewer than a stack", 24 Dec).
+  if good.stock < 1 then return no("sold out") end
+  if n < (wb.split and 1 or good.lot) then return no("fewer than a stack") end
   if good.price > most then return no("the price has risen") end
   s.jobs[#s.jobs + 1] = { to = peer, entry = entry, count = n, price = good.price, at = now(s), guid = guid, place = place }
   good.stock, s.listed = good.stock - n, nil
@@ -481,6 +595,18 @@ function M.heard(peer, text)
     wb.log(string.format("supply: %s has the %s", peer, name_of(entry)))
     return true
   end
+  if word == "paid" then                             -- count, and the seconds since the parcel was posted: an order made since is another one
+    local age = price
+    for i, o in ipairs(s.orders) do
+      if o.seller == peer and o.entry == entry and o.stage ~= "asked" and age and now(s) - o.at >= age then
+        table.remove(s.orders, i)
+        keep(s)
+        wb.log(string.format("supply: %s has our money for %d %s: the order is closed", peer, count or 0, name_of(entry)))
+        break
+      end
+    end
+    return true
+  end
   for i, o in ipairs(s.orders) do
     if o.seller == peer and o.entry == entry then
       if word == "no" and o.stage ~= "sent" then
@@ -503,15 +629,22 @@ end
 -- untaken. Any other mail is not ours to open: our owner's companions keep gold
 -- and spare supplies in theirs (all four boxes were emptied, 24 Dec).
 local function parcel_of(s, m)
+  local lot = auction_of(s.lots, m, SOLD, EXPIRED, CANCELLED)
+  if lot then return lot, s.lots end
   if m.type ~= 0 or (m.cod or 0) > 0 then return nil end
   local n, entry = 0, nil
   for _, i in ipairs(m.items or {}) do
     if entry and i.entry ~= entry then return nil end
     entry, n = i.entry, n + i.count
   end
+  local first
   for i, p in ipairs(s.sent) do
-    if m.subject == p.subject and (entry == nil and m.money == p.cod or entry == p.entry and n == p.count and (m.money or 0) == 0) then return i end
+    if m.subject == p.subject and (entry == nil and m.money == p.cod or entry == p.entry and n == p.count and (m.money or 0) == 0) then
+      if p.guid and p.guid == m.sender then return i, s.sent end          -- two may owe the same sum: whose money it is, says the letter
+      first = first or i
+    end
   end
+  if first then return first, s.sent end
 end
 
 -- ---------------------------------------------------------------- by hand, when the two are near
@@ -702,7 +835,7 @@ end
 function M.deliver(obs, a, go)
   local s = store()
   s.now = obs.time
-  if obs.in_combat or not BY_POST[obs.map] then return false end
+  if obs.in_combat or not BY_POST[obs.map] or visiting(obs, s.stall, 1200) then return false end
   if wb.mail_check and not (s.checked and obs.time >= s.checked and obs.time - s.checked < 600) then
     s.checked = obs.time
     wb.mail_check()
@@ -712,7 +845,7 @@ function M.deliver(obs, a, go)
   if not s.pending and not s.round then
     if s.rest and obs.time < s.rest and s.rest - obs.time < HOUR then return false end
     local paid = wb.mail_waiting and wb.mail_waiting() and not (s.fetched and obs.time >= s.fetched and obs.time - s.fetched < 1800)
-    if #s.jobs == 0 and not (paid and #s.sent > 0) then return false end
+    if #s.jobs == 0 and not (paid and #s.sent + #s.lots > 0) then return false end
     if #s.jobs > 0 and not worth_a_walk(obs, s) then return false end
     s.round = { at = obs.time, skip = {} }
     wb.log(string.format("supply: to the post with %d parcels", #s.jobs))
@@ -735,7 +868,7 @@ function M.deliver(obs, a, go)
       -- No answer is not a no: what the bags say decides, and it is never sent twice.
       if stage == "done" or stage == "unknown" and gone >= p.count then
         a.made[j.entry] = math.max((a.made[j.entry] or 0) - p.count, 0)
-        s.sent[#s.sent + 1] = { to = j.to, entry = j.entry, count = p.count, cod = p.cod, subject = p.subject }
+        s.sent[#s.sent + 1] = { to = j.to, entry = j.entry, count = p.count, cod = p.cod, subject = p.subject, guid = j.guid, at = obs.time }
         if #s.sent > 40 then table.remove(s.sent, 1) end
         a.stat.delivered, a.dirty = (a.stat.delivered or 0) + p.count, true
         wb.tell(j.to, string.format("supply:sent %d %d", j.entry, p.count))
@@ -748,14 +881,19 @@ function M.deliver(obs, a, go)
       keep(s)
     elseif p.what == "take" then
       if stage == "done" then
-        local which = parcel_of(s, p.mail)
-        if which then table.remove(s.sent, which) keep(s) end
+        local which, list = parcel_of(s, p.mail)
+        local was = which and table.remove(list, which)
+        if was then keep(s) end
         if p.mail.money > 0 then
           a.stat.earned = (a.stat.earned or 0) + p.mail.money
           wb.log(string.format("supply: paid %dc", p.mail.money))
+          -- Paid is delivered, whatever answer the customer got from its mailbox: told so, with how long ago it was posted.
+          if was and was.guid and was.guid == p.mail.sender and was.at and obs.time >= was.at then
+            wb.tell(was.to, string.format("supply:paid %d %d %d", was.entry, was.count, math.floor(obs.time - was.at)))
+          end
         end
         for _, i in ipairs(p.mail.items or {}) do           -- a parcel nobody took, back again
-          if M.GOODS[i.entry] and p.mail.type == 0 then a.made[i.entry], a.dirty = (a.made[i.entry] or 0) + i.count, true end
+          if was and (M.GOODS[i.entry] or was.made) then a.made[i.entry], a.dirty = (a.made[i.entry] or 0) + i.count, true end
         end
       else
         round.skip[p.mail.id] = true
@@ -795,5 +933,10 @@ function M.deliver(obs, a, go)
   s.fetched = obs.time
   return over()
 end
+
+M.piece = piece
+-- For market.lua, which shares the store, the bags and the one request at a time.
+M.promised = function(entry) return promised(store(), entry) end      -- ordered of us and not yet handed over
+M.own = { store = store, keep = keep, exact = exact, count_of = count_of, holdings = holdings, answered = answered, ask = ask, name_of = name_of }
 
 return M

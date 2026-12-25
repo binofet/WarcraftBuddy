@@ -288,7 +288,7 @@ void Spectator::on_auras(const Entity& e, uint64_t now_ms) {
 void Spectator::on_combat(const CombatEvent& c) {
   if (!active()) return;
   Writer w(24);
-  w.u8(c.kind).zeros(3).u64(c.target).u32(c.spell).u32(c.amount).u32(c.over);
+  w.u8(c.kind).u8(c.flags).u8(c.outcome).u8(c.school).u64(c.target).u32(c.spell).u32(c.amount).u32(c.over);
   add(kCombat, c.at_ms, c.source, w);
 }
 
@@ -441,7 +441,8 @@ bool SpectatorMirror::apply(ByteView bytes, std::string* text) {
       case kCombat: {
         CombatEvent c;
         c.kind = static_cast<CombatEvent::Kind>(p.u8());
-        p.skip(3);
+        c.flags = p.u8(), c.outcome = p.u8(), c.school = p.u8();
+        c.critical = (c.flags & CombatEvent::crit) != 0;
         c.at_ms = time_ms, c.source = guid, c.target = p.u64();
         c.spell = p.u32(), c.amount = p.u32(), c.over = p.u32();
         if (!p.done()) return false;

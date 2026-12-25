@@ -96,6 +96,15 @@ gave = walk(300, function(tick)
 end)
 expect(not gave, "the long way round, the route shrinking: walked on", has("no nearer") or "")
 
+-- 2a. A far stop planned a leg at a time (dg4h Wailing Caverns 22:58:35,
+--     Lord Pythas): a short first leg, then a long one whose route left
+--     starts above the first leg's best, the straight gap growing: walked on.
+gave = walk(700, function(tick)
+  local left = tick < 20 and 35 - 1.75 * tick or 1400 - 1.75 * (tick - 20)
+  return -181 + 1.0 * tick, 2233 - 1.5 * tick, left, true
+end)
+expect(not gave, "a new leg, the route left long again, ground covered: walked on", has("no nearer") or "")
+
 -- 2b. A fight between (dga Gnomeregan 02:22:22, Thermaplugg given up one
 --     second after a long rest): close in to 36 yards of route, then 300
 --     ticks of something else, then on from 90 yards of route the fight left
@@ -176,6 +185,30 @@ end
 local flips2 = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns: walk to stop", 1, true) then flips2 = flips2 + 1 end end
 expect(flips2 == 0, "just after a fight: not said", flips2)
 
+-- 3c3. One change of order and no going back (dga Gnomeregan 2026-12-24
+--      17:41-17:50: a walk that became a withdrawal before a pull, said
+--      five times in nine minutes): not said.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = { [3914] = true } }
+memory.phase, memory.on_map, memory.arrived = "walk", 33, 0
+for tick = 1, 200 do
+  memory.stop = tick < 40 and 3 or 4
+  memory.nearing = nil
+  local o = obs_of(30000 + tick, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -183, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local flips3 = 0 for _, l in ipairs(said) do if string.find(l, "orders taking turns", 1, true) then flips3 = flips3 + 1 end end
+expect(flips3 == 0, "one change of order, no going back: not said", flips3 .. " | " .. table.concat(said, " | "))
+memory.go_prev = "x"
+expect(pcall(decide, obs_of(30300, "0000000000000156", 1, { map = 33, x = -181, y = 2225, z = 77, in_combat = false, moving = false })),
+       "go_prev of another shape: no error")
+
 -- 3d. Seeking a boss with a known place by the exit (dgh SFK 21:48:24: the
 --     leader seeking Rethilgore walked to -235 2093, past the exit at -231
 --     2105, and was out): that place is not sought.
@@ -200,6 +233,80 @@ for _, p in ipairs(memory.seek and memory.seek.points or {}) do
 end
 expect(memory.seek and places > 0 and not exitp, "seeking: no place within 15 yards of the exit", places .. " places, by the exit: " .. tostring(exitp) .. " | " .. table.concat(said, " | "))
 
+-- 3d2. Four known places all in one spot (dga Gnomeregan 14:56: "seeking
+--      Viscous Fallout: 4 places", all within nine yards of the leader,
+--      given up in seven seconds): rings at 35 and 70 yards are sought too.
+OLD = nil
+base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -252, y = 2123, z = 81 }, { x = -253, y = 2124, z = 81 },
+                                                                      { x = -251, y = 2122, z = 81 }, { x = -252, y = 2125, z = 81 } } or {} end })
+on_input("instance sfk")
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+memory.stop, memory.phase, memory.await = 1, "walk", 80
+memory.on_map, memory.arrived = 33, 0
+for tick = 1, 40 do
+  local o = obs_of(41000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+  for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                   x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+  end
+  decide(o)
+end
+local gave = false
+for _, l in ipairs(said) do if string.find(l, "at any of its places, going on", 1, true) then gave = true end end
+expect(memory.seek and #memory.seek.points >= 10 and not gave and memory.stop == 1, "four places in one spot: rings sought, not given up in ten seconds",
+       tostring(memory.seek and #memory.seek.points) .. " | " .. table.concat(said, " | "))
+-- 3d3. The stop's boss in sight but no enemy (Kresh, faction 7, 2026-12-25:
+--      "no Kresh at any of its places" four runs, the turtle forty yards
+--      off): found, and struck by the leader at four yards. One of a
+--      friendly faction, or one nothing can hit, is neither.
+local function neutral_boss(friendly, flags, distance)
+  local struck = {}
+  base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -252, y = 2123, z = 81 } } or {} end,
+                   friendly = function() return friendly end, attack = function(g) struck[#struck + 1] = g end })
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+  memory.stop, memory.phase, memory.await = 1, "walk", 80
+  memory.on_map, memory.arrived = 33, 0
+  for tick = 1, 40 do
+    local o = obs_of(43000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+    end
+    o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = flags, dead = false,
+                              is_player = false, health = 1400, max_health = 1400, level = 20, distance = distance, x = -252 + distance, y = 2123, z = 81 }
+    decide(o)
+  end
+  local found = false
+  for _, l in ipairs(said) do if string.find(l, "found Rethilgore", 1, true) then found = true end end
+  return found, #struck
+end
+local found, hits = neutral_boss(false, 0, 4)
+expect(found and hits >= 1 and hits <= 6, "a boss that is no enemy, four yards off: found and struck, a press every two seconds", tostring(found) .. " " .. hits)
+found, hits = neutral_boss(false, 0, 30)
+expect(found and hits == 0, "thirty yards off: found, walked to, not struck yet", tostring(found) .. " " .. hits)
+-- Dead, it is counted like any boss: "boss down", and the stop is done.
+do
+  base("Ragdan", { spawns = function(entry) return entry == 3914 and { { x = -252, y = 2123, z = 81 } } or {} end, friendly = function() return false end })
+  on_input("instance sfk")
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, kills = 0, down = {} }
+  memory.stop, memory.phase, memory.await = 1, "walk", 80
+  memory.on_map, memory.arrived = 33, 0
+  for tick = 1, 20 do
+    local o = obs_of(44000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+    o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = 0, dead = true,
+                              is_player = false, health = 0, max_health = 1400, level = 20, distance = 4, x = -248, y = 2123, z = 81 }
+    decide(o)
+  end
+  local down = false
+  for _, l in ipairs(said) do if string.find(l, "boss down Rethilgore", 1, true) then down = true end end
+  expect(down and memory.run.down[3914] == true, "a boss that was no enemy, dead: counted, boss down", table.concat(said, " | "))
+end
+found, hits = neutral_boss(true, 0, 4)
+expect(not found and hits == 0, "one of a friendly faction: not found, not struck", tostring(found) .. " " .. hits)
+found, hits = neutral_boss(false, 0x2, 4)
+expect(not found and hits == 0, "one that cannot be attacked: not found, not struck", tostring(found) .. " " .. hits)
+
 -- 3e. Input "trace": each order said with its caller, for a minute only.
 OLD = nil
 base("Ragdan")
@@ -223,8 +330,178 @@ for t = 300, 340 do tick_at(t) end
 local later = 0 for i = before + 1, #said do if string.find(said[i], "trace:", 1, true) then later = later + 1 end end
 expect(traced and later == 0, "trace: the orders said with their caller, and not after a minute", tostring(traced) .. " | later " .. later)
 
+-- 3f. A stop across water the way on foot does not reach (Lady Sarevess,
+--     dgh BFD 08:09): standing at the edge 30 s, across the water to the deep
+--     water nearest the stop on the line to it, then on foot; given up only
+--     after two such tries.
+do
+  local swam
+  local water = function(x, y, z) if y > 2238 and y < 2252 then return 6, z + 3, z - 3 end end   -- a lake 6-20 yards before the stop
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.swim_to = function(x, y, z) swam = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  local function at() return -202.6, 2233, 25, false end   -- 25 yards short, standing
+  gave = walk(200, at)
+  expect(not gave and swam and swam.y > 2238 and swam.y < 2252 and (2258 - swam.y) <= 9 and has("no way on foot to Razorclaw the Butcher: across the water"),
+         "a stop across water: swum to the deep water nearest it, not given up", tostring(swam and swam.y) .. " | " .. table.concat(said, " | "))
+  gave = walk(900, at)
+  expect((gave ~= nil or has("giving up Razorclaw")) and select(2, table.concat(said, "|"):gsub("no way on foot to Razorclaw", "")) == 2, "two swims and still no nearer: given up", table.concat(said, " | "))
+  base = real_base
+end
+-- 3h. The lake 12 yards under the line's height (dgh BFD 10:09; Thrall at
+--     -421 261: dry 2 yards over the surface): found asking downward, swum to
+--     at its surface.
+do
+  local swam
+  local water = function(x, y, z) if y > 2238 and y < 2252 and z < 67 then return 6, 66, 60 end end   -- dry from a yard over the surface
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.swim_to = function(x, y, z) swam = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(200, function() return -202.6, 2233, 25, false end)
+  expect(not gave and swam and swam.z == 66 and has("across the water"), "a lake 12 yards under the line: found asking downward, swum at its surface",
+         tostring(swam and swam.z) .. " | " .. table.concat(said, " | "))
+  base = real_base
+end
+-- 3i. A lake shaped as a U, the straight line to the stop all dry (dgh BFD
+--     11:31, Lady Sarevess; Thrall's grid at 11:40): the water about us
+--     flooded out, and swum round by it, cell after cell, to the cell
+--     nearest the stop.
+do
+  local swims = {}
+  local function wet(x, y)
+    return (y > 2213 and y < 2228 and x > -235 and x < -185)        -- south arm, under us
+        or (x > -235 and x < -215 and y > 2213 and y < 2278)        -- west arm
+        or (y > 2260 and y < 2278 and x > -235 and x < -195)        -- north arm, by the stop
+  end
+  local water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(260, function() return -202.6, 2233, 25, false end)
+  local ld = memory.landing
+  local route = type(ld) == "table" and ld.route
+  local last = route and route[#route]
+  local first = swims[1]
+  expect(not gave and route and #route >= 4 and last and math.abs(last.x + 202.6) < 1 and math.abs(last.y - 2263) < 1
+         and first and wet(first.x, first.y) and first.y < 2230 and has("round by the water"),
+         "a lake shaped as a U, the line dry: flooded, and swum round by it to the cell by the stop",
+         (route and #route or "-") .. " cells; first " .. (first and string.format("%.0f %.0f", first.x, first.y) or "-") .. " | " .. table.concat(said, " | "))
+  base = real_base
+end
+-- 3j. The same lake with wb.path_from, "planning" once for each question:
+--     the shore nearest the stop has only a partial way to it, the next a
+--     whole one: that one is swum to.
+do
+  local swims, asked, pending = {}, 0, {}
+  local function wet(x, y)
+    return (y > 2213 and y < 2228 and x > -235 and x < -185)
+        or (x > -235 and x < -215 and y > 2213 and y < 2278)
+        or (y > 2260 and y < 2278 and x > -235 and x < -195)
+  end
+  local water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+  -- One slot, as the client's: "planning" for two ticks, and a question
+  -- for another pair forgets the one before (Thrall, 11:50).
+  local slot, since, now
+  local path_from = function(fx, fy)
+    local key = string.format("%.0f:%.0f", fx, fy)
+    if slot ~= key then slot, since = key, now return nil, "planning" end
+    if now - since < 2 then return nil, "planning" end
+    slot = nil
+    asked = asked + 1
+    -- A wall between the stop and all but the north arm's west end.
+    if fy < 2260 or math.abs(fx + 202.6) < 1 then return { points = {}, length = 30, partial = true } end
+    return { points = {}, length = 15, partial = false }
+  end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = water
+    extra.path_from = path_from
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(300, function(tick) now = tick return -202.6, 2233, 25, false end)
+  local ld = memory.landing
+  local route = type(ld) == "table" and ld.route
+  local last = route and route[#route]
+  expect(not gave and route and last and math.abs(last.x + 202.6) > 5 and last.y > 2260 and asked >= 2 and has("a whole way from its shore"),
+         "the same lake with wb.path_from: the shore with a whole way swum to, not the nearest",
+         asked .. " asked; last " .. (last and string.format("%.0f %.0f", last.x, last.y) or "-") .. " | " .. table.concat(said, " | "))
+  base = real_base
+end
+-- 3k. wb.path_from never answering: after some ten seconds, the nearest
+--     cell in a straight line, as without it.
+do
+  local swims = {}
+  local function wet(x, y)
+    return (y > 2213 and y < 2228 and x > -235 and x < -185)
+        or (x > -235 and x < -215 and y > 2213 and y < 2278)
+        or (y > 2260 and y < 2278 and x > -235 and x < -195)
+  end
+  local real_base = base
+  base = function(name, extra)
+    extra = extra or {}
+    extra.water = function(x, y, z) if wet(x, y) and z < 67 then return 6, 66, 60 end end
+    extra.path_from = function() return nil, "planning" end
+    extra.swim_to = function(x, y, z) swims[#swims + 1] = { x = x, y = y, z = z } return true end
+    real_base(name, extra)
+  end
+  gave = walk(300, function() return -202.6, 2233, 25, false end)
+  local ld = memory.landing
+  local last = type(ld) == "table" and ld.route and ld.route[#ld.route]
+  expect(not gave and last and math.abs(last.x + 202.6) < 1 and math.abs(last.y - 2263) < 1 and has("no whole way known after ten seconds"),
+         "wb.path_from never answering: the nearest after ten seconds", table.concat(said, " | "))
+  base = real_base
+end
+-- 3g. No water on the way: given up after thirty seconds, as before.
+
+gave = walk(200, function() return -202.6, 2233, 25, false end)
+expect(gave and not has("across the water"), "no water on the way: given up as before", table.concat(said, " | "))
+
 -- 4. Values of another shape in the new keys: no error.
 OLD = true
 local ok, err = pcall(walk, 200, function(tick) return -181, 2233, 55, true end)
 expect(ok, "values of another shape: no error", tostring(err))
+-- B. The stops done and one boss not down: gone back for once, then out.
+OLD = nil
+base("Ragdan")
+on_input("instance sfk")
+do
+  local data = include("instances")
+  local stops = data.instances.sfk.stops
+  local down, miss = {}, nil
+  for i, st in ipairs(stops) do if st.boss then if i == 3 then miss = st else down[st.boss] = true end end end
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 20, kills = 30, down = down }
+  memory.stop, memory.phase, memory.on_map, memory.arrived = #stops + 1, "walk", 33, 0
+  local function tick_at(t, x)
+    local o = obs_of(40000 + t, "0000000000000156", 1, { map = 33, x = x, y = 2225, z = 77, in_combat = false, moving = true, move_remaining = 50 })
+    for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                     x = x - 2, y = 2225, z = 77, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+    end
+    decide(o)
+  end
+  tick_at(1, -181) tick_at(2, -181)
+  expect(miss and has("back for " .. miss.name) and memory.stop == 3, "the stops done, one boss not down: back for it", tostring(memory.stop) .. " | " .. table.concat(said, " | "))
+  -- Given up there again (standing, no nearer): out, and not asked a second time.
+  for t = 3, 400 do tick_at(t, -181) end
+  local n = 0 for _, l in ipairs(said) do if string.find(l, "back for ", 1, true) then n = n + 1 end end
+  expect(n == 1 and memory.phase == "leave", "given up again: out, gone back for once only", n .. " " .. tostring(memory.phase) .. " | " .. table.concat(said, " | "))
+  -- A kept value of another shape: no error.
+  memory.run.back, memory.run.backing = "x", "y"
+  memory.stop = #stops + 1
+  expect(pcall(tick_at, 401, -181), "run.back of another shape: no error", "")
+end
 if bad > 0 then error("failed: " .. bad) end

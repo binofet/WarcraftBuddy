@@ -1,4 +1,5 @@
 // Offline checks for the pieces that must be bit-exact. No server needed.
+#include <ctime>
 #include <filesystem>
 
 extern "C" {
@@ -27,6 +28,7 @@ extern "C" {
 #include "brain/recorder.h"
 #include "brain/senses.h"
 #include "data/spells.h"
+#include "data/taxi.h"
 #include "data/transports.h"
 #include "game/caster.h"
 #include "game/errands.h"
@@ -281,6 +283,34 @@ static void test_loop_and_resolver() {
   CHECK(!closed_reason.empty() && !stream.is_open());
 }
 
+// A flight that begins while we walk: ending our walk states our position, and
+// that statement empties the world's copy of the path the server gave us (as
+// World::apply_self_move does). The carry must still follow the path.
+static void test_carry_while_walking() {
+  Loop loop;
+  Entity me;
+  std::string finished;
+  Mover* self = nullptr;
+  bool walked_again = false;
+  Mover mover(loop, Mover::Hooks{[](uint32_t, ByteView) { return true; }, [] { return 1u; }, nullptr,
+                                 [&](const Vec3&, float, uint32_t) { me.spline = {}; },
+                                 [&](bool, const std::string& why) {
+                                   finished = why;
+                                   walked_again = self->follow({{0, 0, 0}, {0, 50, 0}});   // A route that tries again at once.
+                                 }});
+  self = &mover;
+  mover.place(7, {0, 0, 0}, 0);
+  CHECK(mover.follow({{0, 0, 0}, {50, 0, 0}}) && mover.moving());
+  me.position = {0, 0, 0};
+  me.spline.path = {{0, 0, 0}, {1000, 0, 100}, {2000, 0, 0}};
+  me.spline.duration_ms = 88000;
+  me.spline.start_ms = Loop::clock_ms() - 44000;
+  mover.carry(me);
+  CHECK(finished == "moved by the server" && !walked_again);
+  Vec3 at = mover.position();
+  CHECK(mover.held() && at.x > 900 && at.x < 1100);
+}
+
 static void test_mover() {
   Loop loop;
   std::vector<uint32_t> sent;
@@ -383,6 +413,20 @@ static void test_mover() {
   loop.after(900, [&] { loop.stop(); });
   loop.run();
   CHECK(finished == "arrived" && mover.position().x == at.x + 3);
+
+  // Stunned, then feared: the release comes in the creatures' form, unacknowledged.
+  // Another's changes nothing here.
+  Writer own, other, fast;
+  own.u8(1).u8(7);
+  other.u8(1).u8(9);
+  fast.u8(1).u8(7).f32(4.5f);
+  CHECK(mover.handle(op::SMSG_FORCE_MOVE_ROOT, root) && mover.rooted());
+  sent.clear();
+  CHECK(!mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, other) && mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, own) && !mover.rooted() && sent.empty());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_ROOT, own) && mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_MOVE_UNROOT, own) && !mover.rooted());
+  CHECK(mover.handle(op::SMSG_SPLINE_SET_RUN_SPEED, fast) && sent.empty());
 }
 
 static void test_caster() {
@@ -597,6 +641,30 @@ static void test_auras_and_combat() {
   packed(swing, wolf);
   swing.u32(13).u32(0xffffffff).u8(1);
   CHECK(world.apply_combat(op::SMSG_ATTACKERSTATEUPDATE, swing, 4000));
+  {  // Threat: two on the list, the second overtakes, the first drops off, then peace.
+    CHECK(!world.threat(wolf));
+    Writer list, high, gone, peace, cut;
+    packed(list, wolf);
+    list.u32(2);
+    packed(list, 7); list.u32(100);
+    packed(list, 9); list.u32(250);
+    CHECK(world.apply_threat(op::SMSG_THREAT_UPDATE, list, 4000));
+    CHECK(world.threat(wolf) && world.threat(wolf)->list.size() == 2 && world.threat(wolf)->list[0].first == 9 &&
+          world.threat(wolf)->holder == 0);
+    packed(high, wolf); packed(high, 7);
+    high.u32(2);
+    packed(high, 7); high.u32(400);
+    packed(high, 9); high.u32(260);
+    CHECK(world.apply_threat(op::SMSG_HIGHEST_THREAT_UPDATE, high, 4100));
+    CHECK(world.threat(wolf)->holder == 7 && world.threat(wolf)->list[0].second == 400);
+    packed(cut, wolf); cut.u32(3); packed(cut, 7);   // A list cut short changes nothing.
+    CHECK(!world.apply_threat(op::SMSG_THREAT_UPDATE, cut, 4150) && world.threat(wolf)->list.size() == 2);
+    packed(gone, wolf); packed(gone, 7);
+    CHECK(world.apply_threat(op::SMSG_THREAT_REMOVE, gone, 4200));
+    CHECK(world.threat(wolf)->list.size() == 1 && world.threat(wolf)->holder == 0);
+    packed(peace, wolf);
+    CHECK(world.apply_threat(op::SMSG_THREAT_CLEAR, peace, 4300) && !world.threat(wolf));
+  }
   Writer heal;
   packed(heal, 7);
   packed(heal, 9);
@@ -831,9 +899,12 @@ static void test_lua_brain() {
         elseif text == "empty" then
           assert(next(wb.kept()) == nil)
           wb.stop()
+        elseif text == "clock" then
+          assert(seen > 49990 and seen < 50012)   -- Carried on across a restart of the machine.
+          wb.stop()
         end
       end
-      function decide(obs) end
+      function decide(obs) seen = obs.time end
     )", f);
     fclose(f);
     Sink kept_sink;
@@ -849,6 +920,11 @@ static void test_lua_brain() {
     CHECK(kept_sink.got.size() == 4);
     std::unique_ptr<Brain> other = make_brain("lua:" + keeper, heir, &error);
     CHECK(other && other->input("empty", kept_sink, &error) && kept_sink.got.size() == 5);
+    Observation early{};
+    early.magic = kObservationMagic, early.version = kVersion, early.size = sizeof(early);
+    early.guid = 9, early.health = 60, early.tick = 1, early.time_ms = 1000;
+    other->decide(early, kept_sink);
+    CHECK(other->input("clock", kept_sink, &error) && kept_sink.got.size() == 6);
     unsetenv("WB_KEPT_DIR");
   }
 
@@ -1705,7 +1781,7 @@ static void test_post() {
   const uint64_t box = 0xF110000000000123ull, npc = 0xF130000000002211ull;
   const uint64_t ore = 0x4000000000000a01ull, bar = 0x4000000000000a02ull, friend_guid = 0x99;
   CHECK(std::string(errand_kind_name(Errand::Kind::mail_list)) == "mail_list" &&
-        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 32 &&
+        std::string(errand_kind_name(Errand::Kind::auction_cancel)) == "auction_cancel" && kErrandKinds == 34 &&
         std::string(errand_kind_name(static_cast<Errand::Kind>(200))) == "none");
 
   // --- Mail. Nothing can be taken before a list has arrived.
@@ -2083,6 +2159,14 @@ static void test_spell_data() {
   CHECK(spells->find(78, &strike) && strike.name == "Heroic Strike" && strike.power_type == 1 &&
         strike.cost == 150 && strike.cast_time_ms == 0);
   CHECK(!spells->find(2000000, &none) && spells->label(635) == "Holy Light (Rank 1)" && spells->label(2000000).empty());
+  CHECK(spells->map_kind(0) == 0 && spells->map_kind(369) == 0 && spells->map_kind(33) == 1 && spells->map_kind(509) == 2 &&
+        spells->map_kind(489) == 3 && spells->map_kind(559) == 4 && spells->map_kind(99999) == -1);
+  {  // How far, how long, and what follows: a bomb's mark and its burst, and a tick every three seconds.
+    SpellInfo mark, burst, rot;
+    CHECK(spells->find(25698, &mark) && mark.duration_ms == 7000 && mark.triggers[0] == 25699 && mark.radius[0] == 0);
+    CHECK(spells->find(25699, &burst) && burst.radius[0] == 20 && burst.points[0] == 4688 && burst.spread[0] > 0);
+    CHECK(spells->find(172, &rot) && rot.name == "Corruption" && rot.period_ms[0] == 3000);
+  }
   // Factions, locks and trigger volumes from the same files.
   CHECK(spells->hostile(1, 2) && spells->hostile(2, 1) && !spells->hostile(1, 1) && !spells->hostile(1, 12) &&
         spells->hostile(2, 12) && !spells->hostile(1, 0));
@@ -2264,6 +2348,31 @@ static void test_spectator() {
 
 // Needs the client's DBC files; set WB_DBC_DIR to exercise it. The two
 // templates are public world data, given here so no index file is needed.
+static void test_taxi() {
+  // By hand: 1 -> 2 -> 3 costs 30, 1 -> 3 direct costs 50, 4 is reachable only through 5, which is not known.
+  Taxi t;
+  for (uint32_t id = 1; id <= 5; ++id) t.add_node({id, 0, {}, "n", 1, 1});
+  t.add_leg(1, 2, 10), t.add_leg(2, 3, 20), t.add_leg(1, 3, 50), t.add_leg(1, 5, 5), t.add_leg(5, 4, 5), t.add_leg(3, 1, 7);
+  std::vector<uint32_t> known = {0x1u | 0x2u | 0x4u | 0x8u};   // 1, 2, 3, 4
+  uint32_t cost = 0;
+  std::vector<uint32_t> way = t.route(1, 3, known, &cost);
+  CHECK(way == (std::vector<uint32_t>{1, 2, 3}) && cost == 30);
+  CHECK(t.route(1, 4, known).empty());                 // only through a node we do not know
+  CHECK(t.route(1, 5, known).empty());                 // the goal itself is not known
+  CHECK(t.route(1, 1, known).empty() && t.route(3, 2, known).size() == 3);   // 3 -> 1 -> 2
+  known[0] |= 0x10u;
+  CHECK(t.route(1, 4, known, &cost) == (std::vector<uint32_t>{1, 5, 4}) && cost == 10);
+  CHECK(Taxi::in_mask(known, 5) && !Taxi::in_mask(known, 6) && !Taxi::in_mask(known, 0) && !Taxi::in_mask(known, 33));
+  if (const Taxi* real = Taxi::get()) {
+    const TaxiNode* sw = real->node(2);
+    CHECK(sw && sw->name.find("Stormwind") == 0 && sw->alliance_mount && !sw->horde_mount && sw->map == 0);
+    std::vector<uint32_t> all(14, 0xffffffffu);
+    CHECK(real->route(2, 6, all, &cost).size() >= 2 && cost > 0);   // Stormwind to Ironforge
+  } else {
+    fprintf(stderr, "taxi: the client tables skipped (set WB_DBC_DIR to the dbc directory)\n");
+  }
+}
+
 static void test_transports() {
   {  // A passenger's offset and its place in the world convert both ways, at any facing.
     for (float facing : {0.0f, 0.7f, 1.5707964f, 3.1415927f, 4.4f, 6.2f}) {
@@ -2506,6 +2615,17 @@ static void test_nav() {
       CHECK(shifted > 0 && most < 3.5f && wide.length < tight.length * 1.25f);
       printf("nav: lane of 2 yd moved %zu of %zu waypoints, at most %.1f yd; %.0f yd against %.0f\n", shifted,
              wide.points.size(), most, wide.length, tight.length);
+    }
+  }
+  {  // A spot in the sealed gap beside the ramp to General Rajaxx (24 Dec 2026): no route may lead in through the wall.
+    NavMap ruins(dir, 509);
+    if (ruins.ok()) {
+      NavMap::Path in, over;
+      CHECK(!ruins.find_path({-8844.5f, 1570.2f, 39.5f}, {-8844.5f, 1554.2f, 39.5f}, &in, &error) || in.partial);
+      CHECK(!ruins.find_path({-8884.4f, 1566.8f, 28.4f}, {-8880.0f, 1549.2f, 24.9f}, &in, &error) || in.partial);
+      CHECK(ruins.find_path({-8429.7f, 1512.1f, 31.9f}, {-8982.0f, 1554.0f, 22.5f}, &over, &error) && !over.partial);
+      // Under the ramp's edge, on a strip that joins nothing: up onto the ramp and on.
+      CHECK(ruins.find_path({-8725.3f, 1564.5f, 23.3f}, {-8765.2f, 1601.1f, 21.5f}, &over, &error) && !over.partial);
     }
   }
   Vec3 nowhere{-8949.95f, -132.49f, 400.0f};
@@ -2779,8 +2899,17 @@ static void test_sight() {
   write_file(dir + "/policy.lua",
              "function decide(obs) assert(wb.sight('a1') == false) assert(wb.sight('a2') == true) assert(wb.sight('a3') == nil) "
              "assert(wb.sight(-8833, 628, 93.99) == false) assert(wb.sight(-8809, 667, 95.42) == true) "
+             "assert(wb.sight(-8809, 667, 95.42, -8833, 628, 93.99) == false) "
+             "assert(wb.sight(-8833, 628, 93.99, -8832, 627, 93.99) == true) "
              "assert(not pcall(wb.sight)) wb.cast(116, 'f130000123000001', 1) end");
   BookView book;
+  book.sight_between = [&](const Vec3& p, const Vec3& q) {
+    float a[3], b[3];
+    bool sure = false;
+    sight_line(SightBody{true, p.x, p.y, p.z, 2.0f, 1.5f}, SightBody{true, q.x, q.y, q.z, 2.0f, 1.5f}, a, b);
+    bool clear = sight(data, 0, a, b, &sure);
+    return sure ? (clear ? 1 : 0) : -1;
+  };
   book.sight = [&](uint64_t guid, const Vec3* at) {
     SightBody me{true, -8816, 660, 95.42f, human, 1.5f};   // We stand in the auction house.
     float a[3], b[3];
@@ -2807,6 +2936,39 @@ static void test_sight() {
   std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
   CHECK(lua != nullptr);
   Observation o{};   // Zeroed: a policy reads its counts.
+  if (lua) lua->decide(o, sink);
+  CHECK(sink.said == 1);
+  unlink((dir + "/policy.lua").c_str());
+  rmdir(dir.c_str());
+}
+
+// wb.path starts where we stand, wb.path_from where the policy says; both answer alike.
+static void test_path_from() {
+  using namespace brain;
+  std::string dir = "/tmp/wb-selftest-path-" + std::to_string(getpid());
+  mkdir(dir.c_str(), 0700);
+  write_file(dir + "/policy.lua",
+             "function decide(obs) local a = wb.path(5, 6, 7) assert(a.points[1][1] == 1 and a.length == 10 and not a.partial) "
+             "local b = wb.path_from(2, 3, 4, 5, 6, 7) assert(b.points[1][1] == 2 and b.points[2][3] == 7 and b.partial) "
+             "local no, why = wb.path_from(9, 9, 9, 5, 6, 7) assert(no == nil and why == 'planning') "
+             "assert(not pcall(wb.path_from, 1, 2, 3)) wb.cast(116, 'f130000123000001', 1) end");
+  BookView book;
+  book.path = [&](const Vec3* from, const Vec3& goal, std::vector<Vec3>* points, float* length, bool* partial, std::string* why) {
+    if (from && from->x == 9) { *why = "planning"; return false; }
+    *points = {from ? *from : Vec3{1, 1, 1}, goal};
+    *length = 10, *partial = from != nullptr;
+    return true;
+  };
+  struct Sink : ActionSink {
+    int said = 0;
+    uint64_t act(const Action&, std::string*) override { return ++said, 1; }
+  } sink;
+  BrainContext context{nullptr, dir, "Tester", 7};
+  context.book = &book;
+  std::string error;
+  std::unique_ptr<Brain> lua = make_brain("lua:" + dir + "/policy.lua", context, &error);
+  CHECK(lua != nullptr);
+  Observation o{};
   if (lua) lua->decide(o, sink);
   CHECK(sink.said == 1);
   unlink((dir + "/policy.lua").c_str());
@@ -3169,6 +3331,15 @@ static void bench_brain() {
 
 static void test_example_policies_compile();
 int main() {
+  // As after a restart of the machine: the clock written down began 50,000 seconds before this one.
+  std::string clock_file = "/tmp/wb_selftest_clock_" + std::to_string(getpid());
+  {
+    timespec wall{}, up{};
+    clock_gettime(CLOCK_REALTIME, &wall), clock_gettime(CLOCK_MONOTONIC, &up);
+    if (FILE* f = fopen(clock_file.c_str(), "w")) fprintf(f, "%ld.0\n", static_cast<long>(wall.tv_sec - up.tv_sec) - 50000), fclose(f);
+    setenv("WB_CLOCK_FILE", clock_file.c_str(), 1);
+  }
+
   if (getenv("WB_BENCH")) return bench_brain(), 0;
   if (const char* sample = getenv("WB_RECORD_SAMPLE")) return test_recorder(sample), failures ? 1 : 0;
   test_primitives();
@@ -3178,6 +3349,7 @@ int main() {
   test_bus();
   test_world();
   test_loop_and_resolver();
+  test_carry_while_walking();
   test_mover();
   test_caster();
   test_auras_and_combat();
@@ -3189,8 +3361,10 @@ int main() {
   test_battlefield();
   test_post();
   test_spell_data();
+  test_taxi();
   test_transports();
   test_spectator();
+  test_path_from();
   test_recorder();
   test_advice();
   test_nav();
@@ -3198,6 +3372,7 @@ int main() {
   test_sight();
   test_example_policies_compile();
   printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
+  unlink(clock_file.c_str());
   return failures ? 1 : 0;
 }
 

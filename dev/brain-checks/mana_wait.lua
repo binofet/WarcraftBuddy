@@ -187,6 +187,7 @@ assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
 local dm = include("instances").instances.dm
 memory.woke, memory.inside, memory.phase = "used", true, "ready"
 memory.run = { n = 1, at = 0, last_fight = 0, pulls = 40, down = {} }
+for _, st in ipairs(dm.stops) do if st.boss then memory.run.down[st.boss] = true end end   -- the route done: none to go back for
 memory.stop, memory.since = #dm.stops + 1, 1000
 local waited
 for tick = 1, 40 do
@@ -210,4 +211,145 @@ end
 expect(memory.phase == "leave" and not waited, "the route done, a member 60 yards off: the leader leaves, not waits",
        tostring(memory.phase) .. " waited " .. tostring(waited) .. " | " .. table.concat(said, " | "))
 
+-- A member far off and out of sight has no height in the frames: after two
+-- minutes the leader goes to them at his own height, and no walk is asked
+-- with none (dg4h Wailing Caverns 2026-12-24 23:41:01: 76 errors).
+fresh("Degdan") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+memory.woke, memory.inside, memory.phase = "used", true, "ready"
+memory.run = { n = 1, at = 0, last_fight = 0, pulls = 40, down = {} }
+memory.stop, memory.since = 1, 1000
+local no_height, went_ok = 0, true
+local raw = wb.raw_move_to
+wb.raw_move_to = function(x, y, z) if type(z) ~= "number" then no_height = no_height + 1 error("bad argument #3 to 'raw_move_to' (number expected, got nil)") end return true end
+for tick = 1, 560 do
+  local o = body(tick + 5000, -60, -810, 36)
+  o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+  local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+  local classes = { 5, 8, 9, 4 }
+  for i, n in ipairs(names) do
+    local far = n == "Degbel" and 139 or 3
+    o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 100, online = true, distance = far,
+                   x = o.x - far, y = o.y, z = far < 100 and o.z or nil, health = 900, max_health = 900, power = 900, max_power = 900,
+                   power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+    memory.now = o.time
+    on_message(n, string.format("hi 36 %s 0 0 0 1 0 0 - 0", classes[i] == 5 and "healer" or "dps"))
+  end
+  if not pcall(decide, o) then went_ok = false end
+end
+local went
+for _, l in ipairs(said) do if string.find(l, "going to them", 1, true) then went = l end end
+expect(went and went_ok and no_height == 0, "one far and out of sight: gone to at our own height, no walk asked without one",
+       tostring(went) .. " errors " .. no_height .. " | " .. table.concat(said, " | "))
+wb.raw_move_to = raw
+-- Outside the instance: gone to after twenty seconds, and where our own
+-- height is no ground there, at the height of the door near them (dg4h
+-- before the Wailing Caverns 00:21-00:34: three deaths of the priest 47 to
+-- 60 yards off; "cannot go to -740 -2214 53", they at the door, 16).
+fresh("Degdan") kept = {}
+memory = {}
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+do
+  local d = include("instances").instances.dm.outside
+  memory.woke, memory.phase = "used", "travel"
+  memory.run = { n = 1, at = 0, last_fight = 0, pulls = 0, down = {}, done = true }
+  memory.stop, memory.since = 1, 1000
+  local asked = {}
+  wb.raw_move_to = function(x, y, z) asked[#asked + 1] = z if math.abs(z - d.door.z) > 1 then return false, "no path: the destination is not on walkable ground" end return true end
+  local first
+  for tick = 1, 200 do
+    local o = body(tick + 9000, d.door.x + 50, d.door.y, d.door.z + 37)
+    o.map = d.map
+    o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+    local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+    local classes = { 5, 8, 9, 4 }
+    for i, n in ipairs(names) do
+      local far = n == "Degbel" and 50 or 3
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40, online = true, distance = far,
+                     x = o.x - far, y = o.y, z = far < 40 and o.z or nil, health = 900, max_health = 900, power = 900, max_power = 900,
+                     power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi %d %s 0 0 0 1 0 0 - 0", d.map, classes[i] == 5 and "healer" or "dps"))
+    end
+    decide(o)
+    if not first then for _, l in ipairs(said) do if string.find(l, "for twenty seconds: going to them", 1, true) then first = tick end end end
+  end
+  local at_door = false
+  for _, z in ipairs(asked) do if math.abs(z - d.door.z) < 1 then at_door = true end end
+  expect(first and first < 140 and at_door, "outside: gone to after twenty seconds, at the door's height when ours is no ground",
+         tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
+end
+-- At the door the same: the leader waiting there for one far off goes to
+-- them after twenty seconds (dg4h 00:44: "at the door, waiting: baxbel far",
+-- she 180 yards up the cave passage, a fifth death alone).
+fresh("Degdan") kept = {}
+memory = { instance = "dm", shop = false }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+do
+  local d = include("instances").instances.dm.outside
+  memory.woke, memory.phase = "used", "travel"
+  memory.run = { n = 1, last_fight = 0, pulls = 0, down = {}, done = true }
+  memory.stop, memory.since = 1, 1000
+  local asked = {}
+  wb.raw_move_to = function(x, y, z) asked[#asked + 1] = { x = x, y = y } return true end
+  local first
+  for tick = 1, 200 do
+    local o = body(tick + 12000, d.meet.x, d.meet.y, d.map)
+    o.z = d.meet.z
+    o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+    local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+    local classes = { 5, 8, 9, 4 }
+    for i, n in ipairs(names) do
+      local far = n == "Degmir" and 120 or 3
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40, online = true, distance = far,
+                     x = o.x - far, y = o.y, z = far < 40 and o.z or nil, health = 900, max_health = 900, power = 900, max_power = 900,
+                     power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi %d %s 0 0 0 %d 0 0 - 0", d.map, classes[i] == 5 and "healer" or "dps", far < 40 and 1 or 0))
+    end
+    decide(o)
+    if not first then for _, l in ipairs(said) do if string.find(l, "for twenty seconds: going to them", 1, true) then first = tick end end end
+  end
+  local toward = false
+  for _, a in ipairs(asked) do if math.abs(a.x - (d.meet.x - 120)) < 1 then toward = true end end
+  expect(first and first < 140 and toward, "at the door, one 120 yards off: gone to after twenty seconds",
+         tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
+end
+-- One far and out of sight says their own height in "hi": the walk is asked
+-- there, not at ours (dg4h 00:52: the priest 198 yards up the passage and 35
+-- above the door; "going to them" and no step, the walk refused).
+fresh("Degdan") kept = {}
+memory = { instance = "dm", shop = false }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+do
+  local d = include("instances").instances.dm.outside
+  memory.woke, memory.phase = "used", "travel"
+  memory.run = { n = 1, last_fight = 0, pulls = 0, down = {}, done = true }
+  memory.stop, memory.since = 1, 1000
+  local asked = {}
+  wb.raw_move_to = function(x, y, z) asked[#asked + 1] = { x = x, y = y, z = z } if math.abs(z - (d.meet.z + 35)) > 1 then return false, "no path: the destination is not on walkable ground" end return true end
+  local first
+  for tick = 1, 200 do
+    local o = body(tick + 12000, d.meet.x, d.meet.y, d.map)
+    o.z = d.meet.z
+    o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+    local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+    local classes = { 5, 8, 9, 4 }
+    for i, n in ipairs(names) do
+      local far = n == "Degmir" and 120 or 3
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40, online = true, distance = far,
+                     x = o.x - far, y = o.y, z = far < 40 and o.z or nil, health = 900, max_health = 900, power = 900, max_power = 900,
+                     power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi %d %s 0 0 0 %d 0 0 - 0 100 - 0 - %.1f", d.map, classes[i] == 5 and "healer" or "dps", far < 40 and 1 or 0, far < 40 and o.z or o.z + 35))
+    end
+    decide(o)
+    if not first then for _, l in ipairs(said) do if string.find(l, "for twenty seconds: going to them", 1, true) then first = tick end end end
+  end
+  local toward = false
+  for _, a in ipairs(asked) do if math.abs(a.x - (d.meet.x - 120)) < 1 and math.abs(a.z - (d.meet.z + 35)) < 1 then toward = true end end
+  expect(first and first < 140 and toward, "one far and out of sight who said their height: the walk asked at it",
+         tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end

@@ -10,6 +10,7 @@ local travel = include("travel")
 travel.faction = "alliance"           -- whose enemies wb.ground_levels counts on a route
 local quest = include("quest")
 local class = include("class")
+local emotes = include("emotes")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -34,6 +35,20 @@ local side = {
     { name = "Lakeshire", map = 0, x = -9224, y = -2157, z = 64, from = 15, to = 25 },
     { name = "Darkshire", map = 0, x = -10516, y = -1161, z = 28, from = 19, to = 30 },
     { name = "Menethil Harbor", map = 0, x = -3828, y = -832, z = 10, from = 20, to = 30 },
+    -- On foot from Menethil (3,100 yd, through the Thandol Span): past 30
+    -- there was no place on this map within a walk. No inn there; the place
+    -- is the gryphon master's, Cedrik Prose 2835, from the spawn data.
+    { name = "Refuge Pointe", map = 0, x = -1240, y = -2514, z = 22, from = 30, to = 40 },
+    -- More places for 30 to 45 (Thrall, 24 Dec; added by Rexxar with the
+    -- Horde's in horde.lua): an innkeeper's place with a vendor and a gryphon
+    -- or hippogryph master, from the spawn data: Lyshaerya 11103, Janene
+    -- 6272, Skindle 6807. far: life.lua walks to one only within 8,000 yd;
+    -- until the client can fly the others stay listed and unreached. Booty
+    -- Bay is neutral ground, so last. mainland: not handed to those still on
+    -- Teldrassil, who have no way off on foot (Muradin).
+    { name = "Nijel's Point", map = 1, x = 256, y = 1254, z = 192, from = 30, to = 40, far = true, mainland = true },
+    { name = "Theramore Isle", map = 1, x = -3616, y = -4471, z = 14, from = 35, to = 45, far = true, mainland = true },
+    { name = "Booty Bay", map = 0, x = -14458, y = 495, z = 15, from = 35, to = 45, far = true },
   },
 }
 
@@ -51,9 +66,20 @@ end
 
 function decide(obs)
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
+  emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
+  if travel.flying(obs) then return end      -- A flight path carries us: nothing to press till it sets us down.
   side.hubs = (obs.map == 1 and obs.x > 8000) and island_hubs or side.all_hubs
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
+  -- An ordered walk (input "to x y z"): a watched first flight. Out of a
+  -- fight only; it ends there, stuck, or after ten minutes.
+  local w = memory.walk
+  if type(w) == "table" and not obs.in_combat and not obs.dead and not obs.ghost then
+    local how = obs.tick >= w.at and obs.tick - w.at < 2400 and w.map == obs.map and travel.to(obs, w, 10) or "over"
+    if how == "going" then return end
+    wb.log(string.format("ordered walk to %.0f %.0f: %s", w.x, w.y, tostring(how)))
+    memory.walk = nil
+  end
   if obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
   -- Teldrassil's own quests end about level 11; past that, Darkshore.
   if (travel.island(obs) and obs.level >= 12) or (memory.travel and memory.travel.sail) or (wb.riding and wb.riding()) then
@@ -116,6 +142,22 @@ function on_input(text)
     for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
     local ok, why = wb.alight(n[1], n[2], n[3])
     wb.log(ok and string.format("off the transport at %.1f %.1f %.1f", n[1], n[2], n[3]) or ("cannot step off: " .. tostring(why)))
+  elseif text == "air" then                -- The flight nodes we know (travel.lua), nearest first.
+    local known, rows = memory.travel and memory.travel.air and memory.travel.air.known or {}, {}
+    for id, n in pairs(known) do
+      rows[#rows + 1] = { id = id, n = n, d = n.map == memory.shown.map and math.sqrt((n.x - memory.shown.x) ^ 2 + (n.y - memory.shown.y) ^ 2) or math.huge }
+    end
+    table.sort(rows, function(a, b) return a.d < b.d end)
+    wb.log(string.format("air: %d nodes known", #rows))
+    for _, r in ipairs(rows) do
+      wb.log(string.format("air: %d %s map %d at %.0f %.0f %.0f, %.0f yd", r.id, tostring(r.n.name), r.n.map, r.n.x, r.n.y, r.n.z, r.d))
+    end
+  elseif string.find(text, "^to ") then     -- "to x y z": walk there now by travel.to, which flies when it can.
+    local n = {}
+    for v in string.gmatch(text, "-?[%d.]+") do n[#n + 1] = tonumber(v) end
+    if not (n[1] and n[2] and n[3] and memory.shown) then error("to x y z") end
+    memory.walk = { map = memory.shown.map, x = n[1], y = n[2], z = n[3], at = memory.shown.tick }
+    wb.log(string.format("ordered walk to %.0f %.0f %.0f", n[1], n[2], n[3]))
   else
     error("unknown input: " .. text)
   end

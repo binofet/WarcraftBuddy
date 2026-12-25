@@ -154,9 +154,121 @@ inc["class_chains"].warrior[2].by = { { kind = "creature", entry = 3169 } }
 spawns = { [3169] = { { map = 1, x = 1000, y = 0, z = 0 } } }
 state = "going"
 ct.step(obs(1000), go)
+memory.class_trip.trip.walked = 9601
 ct.step(obs(1000 + 9601), go)
 said = {}
 memory.class_trip.looked = nil
 ct.step(obs(1000 + 9900), go)
 expect(not has("set out for quest 1638"), "forty minutes: the same giver not walked to by another chain", said[#said])
+-- The clock counts walking only: an hour away from the walk (dead, fighting,
+-- on another map) does not end the trip.
+ct = setup()
+state = "going"
+ct.step(obs(1000), go)
+local fight = obs(1001) fight.in_combat = true
+for k = 1, 10 do ct.step(fight, go) end
+local bg = obs(12000) bg.map = 489
+state = "stuck"
+expect(ct.step(bg, go) == false and not has("stuck") and not has("forty minutes"), "on another map: the trip held, no stuck counted, no clock", said[#said])
+state = "going"
+expect(ct.step(obs(12001), go) == true and memory.class_trip.trip ~= nil and not has("forty minutes"), "back on our map an hour later: still on the way", said[#said])
+-- At the giver, half a minute ends it even while talking says busy.
+ct = setup()
+state = "going"
+ct.step(obs(1000), go)
+state = "there"
+inc["quest"].talk_to = function() return true end
+local u = { guid = "g", entry = 3169, hostile = false, distance = 3, x = 998, y = 0, z = 0 }
+ct.step(obs(1001, 995, {}, { u }), go)
+ct.step(obs(1200, 995, {}, { u }), go)
+expect(has("gave up: nothing offered at the giver"), "talking busy for a minute at the giver: given up all the same", said[#said])
+-- Nothing offered: posted for our race; another of our race skips that chain,
+-- one of another race does not.
+local board = {}
+local function boards()
+  wb.post = function(b, e) board[b] = board[b] or {} board[b][string.lower(wb.name)] = e return true end
+  wb.posters = function(b) local n = {} for k in pairs(board[b] or {}) do n[#n + 1] = k end return n end
+  wb.posted = function(b, name) return (board[b] or {})[name] or {} end
+end
+ct = setup() boards()
+state = "going"
+local o1 = obs(1000) o1.race = 3
+ct.step(o1, go)
+state = "there"
+local o2 = obs(1001, 995) o2.race = 3 ct.step(o2, go)
+local o3 = obs(1200, 995) o3.race = 3 ct.step(o3, go)
+expect(board.classchainclosed and board.classchainclosed.gromtok and board.classchainclosed.gromtok.closed["1505:3"],
+       "nothing offered: chain 1505 closed for race 3 on the board")
+ct = setup() boards() wb.name = "Other"
+state = "going"
+local o4 = obs(1000) o4.race = 3
+ct.step(o4, go)
+expect(has("set out for quest 1505"), "one of race 3 offered nothing: another of race 3 still tries 1505", said[#said])
+board.classchainclosed.second = { closed = { ["1505:3"] = true } }
+ct = setup() boards() wb.name = "Fourth"
+local o6 = obs(1000) o6.race = 3
+ct.step(o6, go)
+expect(not has("set out for quest 1505"), "two of race 3 offered nothing: 1505 skipped", said[#said])
+ct = setup() boards() wb.name = "Third"
+local o5 = obs(1000) o5.race = 2
+ct.step(o5, go)
+expect(has("set out for quest 1505"), "one of race 2: 1505 still tried", said[#said])
+-- A chain for other races is not walked to: the Dwarves' (mask 4) skipped by
+-- an Orc (race 2), taken by a Dwarf (race 3).
+ct = setup()
+inc["class_chains"].warrior[1].races = 4
+local orc = obs(1000) orc.race = 2
+ct.step(orc, go)
+expect(not has("set out for quest 1505"), "a Dwarf chain, an Orc: not walked to", said[#said])
+ct = setup()
+inc["class_chains"].warrior[1].races = 4
+local dwarf = obs(1000) dwarf.race = 3
+ct.step(dwarf, go)
+expect(has("set out for quest 1505"), "a Dwarf chain, a Dwarf: walked to", said[#said])
+expect(ct.race_ok({ races = 690 }, 2) and not ct.race_ok({ races = 690 }, 1) and ct.race_ok({ races = 0 }, 1) and ct.race_ok({}, 7),
+       "masks: 690 takes an Orc, not a Human; 0 or none any race")
+-- A finished step of a class chain in the log, its ender far off: a trip
+-- there by the same road; handed in when it leaves the log (Ardtok, 6085).
+ct = setup()
+book = { { id = 71, name = "Defensive Stance" } }       -- the spell known: only the hand-in is left
+wb.quest = function(id) return ({ [1505] = { next = 1506 }, [1506] = { next = 1498 } })[id] end
+wb.quest_givers = function(id) return id == 1506 and { { kind = "creature", entry = 3169, ender = true } } or {} end
+state = "going"
+local done = { { id = 1506, complete = true, objectives = {} } }
+expect(ct.step(obs(1000, 0, done), go) == true and has("class trip set out to hand in quest 1506: ender 3169 at 1000 0, 1000 yd"),
+       "a finished middle step: sets out to its ender", said[#said])
+state = "there"
+ct.step(obs(1001, 995, done, { { guid = "g", entry = 3169, hostile = false, distance = 3, x = 998, y = 0, z = 0 } }), go)
+expect(talked == 3169 and memory.class_trip.trip ~= nil, "at the ender: talked to it, the quest not counted as taken", talked)
+ct.step(obs(1002, 995, {}), go)
+expect(has("class trip: quest 1506 handed in") and memory.class_trip.trip == nil and not memory.class_trip.tried[1505], "gone from the log: handed in, the chain not closed")
+-- Not taken at the ender: rests four hours, the chain is not closed for the race.
+ct = setup()
+book = { { id = 71, name = "Defensive Stance" } }
+wb.quest = function(id) return ({ [1505] = { next = 1506 }, [1506] = { next = 1498 } })[id] end
+wb.quest_givers = function(id) return id == 1506 and { { kind = "creature", entry = 3169, ender = true } } or {} end
+state = "going"
+ct.step(obs(1000, 0, done), go)
+state = "there"
+ct.step(obs(1001, 995, done), go)
+ct.step(obs(1200, 995, done), go)
+expect(has("gave up: not taken at the ender") and memory.class_trip.handin_off[1506] and not memory.class_trip.tried[1505],
+       "not taken: rests four hours, the head not closed", said[#said])
+-- A middle step of the chain in the log (Mertok held 6084, 6064 done): the
+-- chain is under way, no trip to its head; and our own wrong post for it
+-- is taken back (Wyntok's and Fustok's 6064:3 closed it for every Dwarf).
+do
+  ct = setup()
+  wb.quest = function(id) return ({ [1505] = { next = 1506 }, [1506] = { next = 1498 } })[id] end
+  local posted
+  wb.posted = function() return { closed = { ["1505:2"] = true, ["9:2"] = true } } end
+  wb.post = function(b, v) posted = v end
+  wb.posters = function() return {} end
+  state = "going"
+  local mid = { { id = 1506, complete = false, objectives = {} } }
+  expect(ct.step(obs(1000, 0, mid), go) == false and not has("set out") and has("a class chain under way"),
+         "the second step held: under way, no trip to the head", said[#said])
+  expect(posted and posted.closed["1505:2"] == nil and posted.closed["9:2"] == true and has("took back our post"),
+         "our post for that chain taken back, others kept", posted and tostring(posted.closed["1505:2"]))
+end
 if bad > 0 then error(bad .. " wrong") end

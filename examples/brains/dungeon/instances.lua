@@ -28,15 +28,32 @@ M.instances.wc = {
   name = "Wailing Caverns", map = 43,
   outside = { map = 1, door = { x = -753.6, y = -2212.8, z = 16.5 }, meet = { x = -740.1, y = -2214.2, z = 16.1 } },
   exit = { x = -172.2, y = 139.0, z = -72 },
+  -- From the upper level (Serpentis, Verdan: above z -60) there is no way on
+  -- foot to the exit, and no clear drop was found (2026-12-25: twelve
+  -- landings tried against the instance's model). Thrall's ruling: out by
+  -- the hearthstone, then the walk back in. Below that height, the exit.
+  -- The inn each side binds at before a run, so that the stone lands the
+  -- five together and near (2026-12-25: a five hearthed out to the Sepulcher,
+  -- Ratchet and Tarren Mill). The Crossroads' innkeeper (3934) for the Horde,
+  -- 540 yards from the door; Ratchet's (6791) for the Alliance, 1,480.
+  hearth_out = { above = -60, inn = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050.0, y = -3664.8, z = 24.0 } } },
   stops = {
     { boss = 3671, name = "Lady Anacondra", x = 15.3, y = 297.2, z = -87.7 },
     { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7 },
     { boss = 3669, name = "Lord Cobrahn", x = -151.1, y = 414.4, z = -72.6 },
     { boss = 3670, name = "Lord Pythas", x = 36.8, y = -241.1, z = -79.5 },
     { boss = 3674, name = "Skum", x = -285.6, y = -313.0, z = -69.2 },
-    -- Lord Serpentis (-120.2 -24.6 -28.6) and Verdan the Everliving (-81.9 32.3
-    -- -31.0) stand on a level reached by a jump the navmesh has no link for
-    -- (issue 13). Out until a party can jump; without them there is no Mutanus.
+    -- Lord Serpentis and Verdan the Everliving stand on a level reached by a
+    -- hop the walking map has no link for (issue 13): wb.jump, from where
+    -- the map a party can walk ends, down to the west end of that level's
+    -- island of mesh, a yard and a half inside its edge: 6.5 yards across
+    -- and 5.9 down (Thrall, from the mesh, 2026-12-24; not yet jumped by one
+    -- of ours). From the landing the map has a whole way to both. No way
+    -- back up by this hop. Still out: the Disciple of Naralex's walk and
+    -- Mutanus the Devourer, and a way from that level to the exit.
+    { name = "the jump to the upper level", x = -293.1, y = 0.3, z = -57.9, jump = { x = -288.3, y = 4.7, z = -63.8 } },
+    { boss = 3673, name = "Lord Serpentis", x = -120.2, y = -24.6, z = -28.6 },
+    { boss = 5775, name = "Verdan the Everliving", x = -81.9, y = 32.3, z = -31.0 },
   },
 }
 
@@ -70,7 +87,10 @@ M.instances.dm = {
 M.instances.rfk = {
   levels = { 29, 38 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Razorfen Kraul", map = 47,
-  outside = { map = 1, door = { x = -4456.7, y = -1656.0, z = 86.1 }, meet = { x = -4464.9, y = -1666.2, z = 81.9 }, unchecked = true },
+  -- The door checked against the client's trigger data (Thrall, 2026-12-24
+  -- 23:2x): trigger 244, map 1, a sphere of 8 yards at this spot. Not yet
+  -- walked by one of ours; the stops inside are still as written.
+  outside = { map = 1, door = { x = -4456.7, y = -1656.0, z = 86.1 }, meet = { x = -4464.9, y = -1666.2, z = 81.9 } },
   exit = { x = 1936.4, y = 1534.5, z = 86.9 },
   stops = {
     { boss = 4424, name = "Aggem Thorncurse", x = 2082.3, y = 1463.5, z = 73.2 },
@@ -78,6 +98,76 @@ M.instances.rfk = {
     { boss = 4420, name = "Overlord Ramtusk", x = 2203.1, y = 1640.1, z = 85.9 },
     { boss = 4422, name = "Agathelos the Raging", x = 1994.4, y = 1976.4, z = 63.3 },
     { boss = 4421, name = "Charlga Razorflank", x = 2190.4, y = 1864.3, z = 79.1 },
+  },
+}
+
+-- The Scarlet Monastery's Graveyard, the first of four wings that share map
+-- 189: each wing gets a row of its own, with its own door, way out and stops
+-- (the owner's notes: the wings are not one instance). Bosses from the
+-- reference spawn table; the three rares stand only on some days, and a stop
+-- whose boss is not there is done (`rare = true`: the statistics page does
+-- not ask for that boss in a full clear). Inside, every stop is a whole route from
+-- where the portal sets us down (the offline map, 2026-12-25).
+-- The two triggers are from the client's AreaTrigger.dbc and the public
+-- teleport table (Thrall, 2026-12-25 01:22). In: trigger 45, a sphere of 8
+-- yards at the door, setting down at 1688.99 1053.48 18.68. Out: trigger 602,
+-- a sphere of 8 yards at 1687.6 1040.1 21.0 (the floor there is 18.8),
+-- setting down outside at 2913.92 -802.40 160.33, which is the meeting place.
+-- The other wings, for their rows when a party is due there:
+--   Library   in 614 at 2859.7 -824.9 162.1 (8) -> 255.35 -209.09 18.68; out 608 at 253.6 -196.8 21.0 -> 2870.9 -820.16 160.33
+--   Armory    in 612 at 2878.0 -839.3 163.0 (6) -> 1610.83 -323.43 18.67; out 606 at 1608.7 -309.0 20.8 -> 2884.45 -822.01 160.33
+--   Cathedral in 610 at 2925.2 -820.5 161.6 (8) -> 855.68 1321.5 18.67; out 604 at 853.7 1308.1 19.7 -> 2906.14 -813.77 160.33
+M.instances.smgy = {
+  levels = { 26, 36 },
+  name = "Scarlet Monastery: Graveyard", map = 189,
+  outside = { map = 0, door = { x = 2924.4, y = -798.4, z = 160.3 }, meet = { x = 2913.9, y = -802.4, z = 160.3 } },
+  exit = { x = 1687.6, y = 1040.1, z = 18.8 },
+  stops = {
+    { boss = 3983, name = "Interrogator Vishas", x = 1786.6, y = 1124.4, z = 7.6 },
+    { boss = 6489, name = "Ironspine", rare = true, x = 1749.6, y = 1247.4, z = 18.2 },
+    { boss = 6488, name = "Fallen Champion", rare = true, x = 1761.3, y = 1352.5, z = 21.3 },
+    { boss = 6490, name = "Azshir the Sleepless", rare = true, x = 1851.0, y = 1392.8, z = 20.5 },
+    { boss = 4543, name = "Bloodmage Thalnos", x = 1820.3, y = 1416.7, z = -7.9 },
+  },
+}
+
+-- The Scarlet Monastery's Library, the second wing (the Graveyard clean on
+-- 2026-12-25). Its own door, way out and stops on the shared map 189. In:
+-- trigger 614, a sphere of 8 yards, setting down at 255.35 -209.09 18.68.
+-- Out: trigger 608 at 253.6 -196.8 21.0 (the floor there is 18.8), setting
+-- down outside at 2870.9 -820.16 160.33, the meeting place. Bosses from the
+-- reference spawn table. The offline map: set-down to Loksey 178 yards, on
+-- to Doan 373, back to the way out 469, each whole.
+M.instances.smlib = {
+  levels = { 29, 39 },
+  name = "Scarlet Monastery: Library", map = 189,
+  outside = { map = 0, door = { x = 2859.7, y = -824.9, z = 160.3 }, meet = { x = 2870.9, y = -820.2, z = 160.3 } },
+  exit = { x = 253.6, y = -196.8, z = 18.8 },
+  stops = {
+    { boss = 3974, name = "Houndmaster Loksey", x = 119.9, y = -260.9, z = 18.6 },
+    { boss = 6487, name = "Arcanist Doan", x = 148.3, y = -428.7, z = 18.5 },
+    -- Doan's Strongbox (object 103821) appears in his room when he falls and
+    -- holds the Scarlet Key (item 7146), which the door to the Armory and
+    -- the Cathedral wants. The first clean run walked out past it
+    -- (2026-12-25 03:26: nobody carried the key). Taken by the leader; with
+    -- the key already in the bags the stop is done at once.
+    { name = "the Scarlet Key", take = 7146, from = 103821, x = 148.3, y = -428.7, z = 18.5 },
+  },
+}
+
+-- The Armory: in by area trigger 612 (2878.0 -839.3, six yards) to 1610.8
+-- -323.4 18.7; out by trigger 606 at 1608.7 -309.0 20.8. Its door in the
+-- Monastery's hall is locked and wants the Scarlet Key (the Library's last
+-- stop) or a rogue's 175: without either the party says so and does not go
+-- in. Herod stands at the end; the map has a whole way to him, 534 yards.
+-- Not yet run by one of ours.
+M.instances.smarm = {
+  levels = { 32, 42 },
+  name = "Scarlet Monastery: Armory", map = 189,
+  outside = { map = 0, door = { x = 2878.0, y = -839.3, z = 160.3 }, meet = { x = 2885.0, y = -822.0, z = 160.3 } },
+  exit = { x = 1608.7, y = -309.0, z = 20.8 },
+  stops = {
+    { boss = 3975, name = "Herod", x = 1965.1, y = -431.6, z = 6.3 },
   },
 }
 
@@ -129,7 +219,10 @@ M.instances.sfk = {
 M.instances.bfd = {
   levels = { 20, 30 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Blackfathom Deeps", map = 48,
-  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true },
+  outside = { map = 1, door = { x = 4252.4, y = 757.0, z = -23.1 }, meet = { x = 4246.2, y = 742.2, z = -24.8 }, unchecked = true,
+              -- Every walk from outside ends on the cliff at 4189 789 80
+              -- until the walking map is mended there (Thrall, 2026-12-24 09:47).
+              cut_off = "every walk to the door ends on the cliff above it, a gap in the walking map" },
   exit = { x = -148.6, y = 121.1, z = -33.4 },
   stops = {
     { boss = 4887, name = "Ghamoo-ra", x = -442.4, y = 211.8, z = -52.6 },
@@ -163,7 +256,14 @@ M.instances.stocks = {
 M.instances.gnomer = {
   levels = { 24, 34 },   -- the levels it suits: a fallback when the assigned one cannot be reached
   name = "Gnomeregan", map = 90,
-  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true },
+  -- Callers that bring many: not pulled while others stand within these
+  -- yards of them; those cleared first (Thrall, 2026-12-24 11:45).
+  not_foes = { [8035] = true },    -- Dark Iron Land Mine: stepped off, never a target or taunted
+  clear_first = { [7849] = 55 },   -- Mobile Alert System: the first joiners 10-14 s after the pull
+  outside = { map = 0, door = { x = -5161.3, y = 939.6, z = 258.3 }, meet = { x = -5163.3, y = 927.6, z = 257.2 }, unchecked = true,
+              -- Under the hill: reached from the surface only by the lift,
+              -- which the walking map lacks (Thrall, 2026-12-24 09:36).
+              cut_off = "the door is under the hill, its lift not on the walking map" },
   exit = { x = -312.2, y = -4.6, z = -148.7 },
   stops = {
     { boss = 7079, name = "Viscous Fallout", x = -471.4, y = 48.5, z = -208.0 },
@@ -316,6 +416,12 @@ M.instances.strat_ud = {
 M.parties = {
   { "ragdan", "ragmir", "ragtok", "ragsyn", "ragbol", instance = "wc" },
   { "degdan", "degmir", "degzan", "degvar", "degbel", instance = "dm" },
+  -- Three temporary fives borrowed from the born groups (the owner, 2026-12-24:
+  -- Ragefire Chasm and the Wailing Caverns had no clean run). Each goes back
+  -- to its born group after one clean full clear.
+  { "husdan", "berbel", "berzin", "desfay", "bertok", instance = "rfc" },
+  { "baxhil", "baxbel", "bonzin", "dorfay", "durtok", instance = "wc" },
+  { "guxdan", "nusbel", "delzin", "joxfay", "bexhil", instance = "wc" },
   { "joel", "arlen", "mira", "rook", "nixwick", instance = "brd", escort = true, once = true },
   -- The raid team's eight fives, level 60 (raid lead). `healer`: who heals, by
   -- name, where the class table says damage.

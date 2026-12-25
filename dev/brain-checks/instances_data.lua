@@ -28,6 +28,22 @@ expect(rfk and rfk.map == 47 and rfk.outside.map == 1 and #rfk.stops == 5 and rf
        "Razorfen Kraul: map 47, door in Kalimdor, five bosses ending with Charlga Razorflank", rfk and #rfk.stops)
 expect(stocks and stocks.map == 34 and stocks.outside.map == 0 and #stocks.stops == 5 and stocks.stops[1].boss == 1696,
        "the Stockade: map 34, door in Stormwind, five bosses from Targorr the Dread", stocks and #stocks.stops)
+local lib = data.instances.smlib
+expect(lib and lib.map == 189 and lib.outside.map == 0 and not lib.outside.unchecked and math.abs(lib.outside.door.x - 2859.7) < 0.1 and math.abs(lib.exit.x - 253.6) < 0.1 and
+       #lib.stops == 3 and lib.stops[1].boss == 3974 and lib.stops[2].boss == 6487 and lib.outside.door.x ~= data.instances.smgy.outside.door.x,
+       "the Scarlet Monastery's Library: a wing of its own on map 189, its own door, Houndmaster Loksey and Arcanist Doan", lib and #lib.stops)
+-- The Scarlet Key from Doan's Strongbox is the Library's last stop, after
+-- Doan; the Armory is a wing of its own behind the door that wants it.
+local key = lib and lib.stops[3]
+expect(key and key.take == 7146 and key.from == 103821 and not key.boss and math.abs(key.x - lib.stops[2].x) < 20,
+       "the Library's last stop: the Scarlet Key taken from Doan's Strongbox, in his room", key and key.take)
+local arm = data.instances.smarm
+expect(arm and arm.map == 189 and arm.outside.map == 0 and math.abs(arm.outside.door.x - 2878.0) < 0.1 and math.abs(arm.exit.x - 1608.7) < 0.1 and
+       #arm.stops == 1 and arm.stops[1].boss == 3975 and arm.outside.door.x ~= lib.outside.door.x and arm.levels[1] == 32,
+       "the Scarlet Monastery's Armory: a wing of its own, its own door and exit, Herod", arm and #arm.stops)
+local gy = data.instances.smgy
+expect(gy and gy.map == 189 and gy.outside.map == 0 and not gy.outside.unchecked and math.abs(gy.outside.door.x - 2924.4) < 0.1 and math.abs(gy.exit.y - 1040.1) < 0.1 and #gy.stops == 5 and gy.stops[1].boss == 3983 and gy.stops[5].boss == 4543,
+       "the Scarlet Monastery's Graveyard: a wing of its own on map 189, Interrogator Vishas to Bloodmage Thalnos", gy and #gy.stops)
 local sfk = data.instances.sfk
 expect(sfk and sfk.map == 33 and sfk.outside.map == 0 and #sfk.stops == 9 and sfk.stops[2].talk == 3849 and sfk.stops[2].opens == 18895,
        "Shadowfang Keep: map 33, Rethilgore, then Adamant opens the courtyard, eight bosses", sfk and #sfk.stops)

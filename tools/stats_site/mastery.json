@@ -1,0 +1,31 @@
+{
+ "source": "Status, dates and times are counted from the parties' own run logs against the bosses each dungeon's row needs. Kept by hand here: levels where the row has none, the note, and whether a clean full clear is on film.",
+ "rows": [
+  {
+   "dungeon": "Ragefire Chasm",
+   "levels": "13-18",
+   "film": true
+  },
+  {
+   "dungeon": "Wailing Caverns",
+   "note": "Kresh, the Disciple and Mutanus still to do in one clean run"
+  },
+  {
+   "dungeon": "The Deadmines",
+   "film": true
+  },
+  {
+   "dungeon": "Razorfen Kraul",
+   "film": true
+  },
+  {
+   "dungeon": "Scarlet Monastery: Graveyard",
+   "note": "three of its five bosses are rare and not needed"
+  },
+  {
+   "dungeon": "Scarlet Monastery: Armory",
+   "levels": "32-42",
+   "note": "next; needs the Scarlet Key from the Library"
+  }
+ ]
+}

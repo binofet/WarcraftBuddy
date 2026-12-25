@@ -78,7 +78,7 @@ struct ObsPress {           // 24 bytes
   uint8_t stage;            // 0 not_sent 1 sent 2 started 3 launched 4 failed 5 unknown
   uint8_t fail_reason;      // Server SpellCastResult when failed.
   uint8_t interrupted;
-  uint8_t pad;
+  uint8_t miss;             // Launched but not landed on a target: server SpellMissInfo (2 resist, 7 immune, 11 reflect ...); 0 landed. Was padding.
 };
 
 struct ObsCorpse {          // 24 bytes: where the body lies, once released.
@@ -154,7 +154,7 @@ struct ObsObject {          // 32 bytes
   uint8_t type;             // 3 chest, 10 a thing to click, 2 quest giver...
   uint8_t ready;            // In its resting state: not already opened or in use.
   uint8_t marked;           // The server marks it as usable by this character now (a quest wants it).
-  uint8_t pad;
+  uint8_t flags;            // The low byte of its own flags: 1 in use, 2 locked, 4 only under a condition, 16 not selectable.
 };
 
 struct ObsUnit {            // 152 bytes
@@ -181,7 +181,8 @@ struct ObsUnit {            // 152 bytes
   uint8_t in_party;
   uint8_t quest_status;     // 0 none 2 low-level quest on offer 5 unfinished quest of ours 8 quest on offer 10 will pay out
   uint8_t hostile;          // Its faction is an enemy of ours. In a crowd, hostile units are listed first.
-  uint8_t pad[6];
+  uint8_t in_sight;         // The server's line of sight to it: 1 clear, 2 blocked, 0 unknown. Filled within 45 yards, for a recorder or an advisor.
+  uint8_t pad[5];
   ObsAura auras[kUnitAuraSlots];
 };
 
@@ -282,6 +283,9 @@ enum ActionKind : uint8_t {
   kBind = 44,        // guid: an innkeeper; makes that inn our home
   kWatchSpell = 34,  // spell: put it on the bar if there is room; flags bit 0: take it off
   kCancelAura = 37,  // spell: drop one of our own auras (a form, Ice Block)
+  kTaxiAsk = 98,     // guid: a flight master; shows the nodes we know (and learns his)
+  kTaxiGo = 99,      // guid: the flight master last asked; spell: the node to fly to
+  kEmote = 97,       // spell: a text emote id (EmotesText.dbc: cheer 21, dance 34, wave 101); guid: at whom, or 0
   kDestroyItem = 40, // guid: an item we hold; param: how many of the stack (0: all). Gone for good.
   kPetCommand = 41,  // spell: 0 stay, 1 follow, 2 attack (guid: the target), 3 abandon; 16 passive, 17 defensive,
                      // 18 aggressive; 100 and up: the pet casts that spell of its own (guid: its target, 0 for

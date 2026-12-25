@@ -23,6 +23,8 @@
 --               the nearest gets there before the caller, losing health as it is, would fall
 --               (with no loss measured yet: within 150 yd):
 --                    "rally you <id>" to each
+--               or: all who can be there in time (four at most), weighed together, outweigh the
+--               attackers by a quarter (weight below: a level counts less the further under them)
 --        run:   they do not, or none offered: the caller runs to its refuge (memory.rally.run, for
 --               life.lua's flee) and those few meet it there: "rally meet <id> <map> <x> <y>"
 --   4. a chosen one rides there, fights the enemy players round the place, and:
@@ -31,13 +33,14 @@
 --   5. the caller, once per call, when it dies, or when no enemy player is on it for 20 s, or after
 --      three minutes: "rally end <id>" to those coming, and the log line
 --      "rally: outcome <id> plan=<fight|run|alone> attackers=N coming=N arrived=N arrived_alive=N defenders_dead=N caller=<lived|died>"
+--      and, for each attacker of the call seen dead: "rally: player <name> (level N) died at x y, with us: <names>"
 --
 -- A call goes out early: two enemy players on us, one 3 levels over, half health gone, their levels
 -- together 1.5 times ours, or health falling fast (4% a second, or gone within 12 s at this rate).
 --
 -- Caps, so the world does not empty and nothing is abandoned:
 --   a call:     at most once a minute; asks for attackers + 1, at most 4
---   an answer:  within 800 yd; never against an attacker 3 or more levels over the defender,
+--   an answer:  within 800 yd; never against an attacker 10 or more levels over the defender,
 --               nor from more than 10 levels over the caller;
 --               at most once in five minutes; never from a battleground, a dungeon
 --               or a party with a person in it; never in a fight or under 60% health;
@@ -62,6 +65,8 @@ local NEAR_ENOUGH = 150         -- yards a defender may be from a caller whose l
 local SAMPLE = 8                -- ticks of health history for the rate of loss (2 s)
 local QUIET = 80                -- ticks with no enemy player near the place: done
 local DIRECTORY = 2400          -- ticks between readings of the directory
+local UNDER = 9                 -- levels under the highest attacker a defender may be and still offer
+local OUTWEIGH = 1.25           -- the weighed side must outweigh the attackers' levels by this to fight
 local WORLD = { [0] = true, [1] = true, [530] = true, [571] = true }
 local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
 
@@ -81,6 +86,15 @@ local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) e
 local function me() return string.lower(wb.name or "") end
 
 -- Enemy players fighting us now.
+-- What one of ours counts for against attackers whose highest is `high`: its level,
+-- less a tenth for each level it is more than two under them, a quarter at the least
+-- (three and more under, spells and blows miss more with every level). Five 30s on one
+-- 38 weigh 60 against 38 x 1.25: fight. Two 30s on three 38s weigh 24 against 142: run.
+local function weight(level, high)
+  return level * math.max(0.25, 1 - 0.1 * math.max(0, high - level - 2))
+end
+M.weight = weight
+
 local function attackers(obs)
   local list = {}
   for _, u in ipairs(obs.units or {}) do
@@ -184,19 +198,44 @@ local function call(obs, s)
     local function timely(o) return left < math.huge and (o.seconds or o.yards / 7) <= left * MARGIN or left == math.huge and o.yards <= NEAR_ENOUGH end
     local function rank(o) return timely(o) and (o.watch and 0 or 1) or 2 end
     table.sort(c.offers, function(a, b) if rank(a) ~= rank(b) then return rank(a) < rank(b) end return a.yards < b.yards end)
+    -- First those who are a match alone (no more than two under the highest attacker), by
+    -- the rule as it was: with them the plan is what it always was. (A call from before
+    -- the weighing has no c.high: everyone counts as a match.)
+    local high = c.high or 0
+    local function match(o) return (o.level or 0) >= high - 2 end
     c.chosen = {}
-    local count, levels = 1, obs.level              -- The caller counts on its own side.
-    for i = 1, math.min(c.need, #c.offers) do
-      c.chosen[#c.chosen + 1] = c.offers[i].name
-      count, levels = count + 1, levels + (c.offers[i].level or 0)
+    local count, levels, first = 1, obs.level, nil  -- The caller counts on its own side.
+    for _, o in ipairs(c.offers) do
+      if #c.chosen >= c.need then break end
+      if match(o) then
+        first = first or o
+        c.chosen[#c.chosen + 1] = o.name
+        count, levels = count + 1, levels + (o.level or 0)
+      end
     end
+    first = first or c.offers[1]
     local refuge = M.refuge and M.refuge(obs)
     -- In time? The nearest against the time the caller has left (measured), else against 150 yd.
-    local first = c.offers[1]
     local in_time = first and timely(first)
     c.why = string.format("nearest %s, %s left", first and string.format("%.0f yd/%.0f s", first.yards, first.seconds or first.yards / 7) or "none",
       left < math.huge and string.format("%.0f s", left) or "no loss")
-    if #c.chosen > 0 and count >= c.foes and levels >= c.total and in_time then
+    -- Not enough that way: all who can be there in time, weighed together, the most of
+    -- them, those under the attackers too (Thrall, 24 Dec: each judged alone, hw's 28 to
+    -- 31s never stood against a 38, though five of them had him).
+    local weighed
+    if not (#c.chosen > 0 and count >= c.foes and levels >= c.total and in_time) then
+      local names, ours = {}, weight(obs.level, high)
+      for _, o in ipairs(c.offers) do
+        if #names >= MOST then break end
+        if timely(o) then names[#names + 1] = o.name ours = ours + weight(o.level or 0, high) end
+      end
+      if #names > 0 and #names + 1 > c.foes and ours >= OUTWEIGH * c.total then
+        weighed = true
+        c.chosen = names
+        c.why = c.why .. string.format("; weighed %.0f against %d", ours, c.total)
+      end
+    end
+    if weighed or (#c.chosen > 0 and count >= c.foes and levels >= c.total and in_time) then
       c.plan = "fight"
       tell_all(c.chosen, "rally you " .. c.id)
     elseif refuge and (not refuge.map or refuge.map == obs.map) then
@@ -210,6 +249,23 @@ local function call(obs, s)
     c.picking = nil
     wb.log(string.format("rally: call %s, %d offered, %d coming, plan %s (%s): %s", c.id, #c.offers, #c.chosen, c.plan,
       c.why, table.concat(c.chosen, ", ")))
+  end
+  -- An attacker of this call that lies dead: one line, from the caller's seat, with who
+  -- had been chosen to come (Thrall, 24 Dec: the residents' logs named no player they
+  -- had killed; hw's thirteen deaths in an hour could not be put to names).
+  if c and not c.ended then
+    c.seen = type(c.seen) == "table" and c.seen or {}          -- (a call from before this has none)
+    for _, u in ipairs(obs.units or {}) do
+      if u.is_player and u.hostile and u.guid then
+        if u.targeting_me and not u.dead then
+          c.seen[u.guid] = c.seen[u.guid] or "live"
+        elseif u.dead and c.seen[u.guid] == "live" then
+          c.seen[u.guid] = "dead"
+          wb.log(string.format("rally: player %s (level %d) died at %.0f %.0f, with us: %s", wb.player_name and wb.player_name(u.guid) or "unnamed",
+            u.level or 0, u.x or obs.x, u.y or obs.y, #(c.chosen or {}) > 0 and table.concat(c.chosen, ", ") or "nobody"))
+        end
+      end
+    end
   end
   -- 5: the call's end, once, whatever came of it.
   if c and not c.picking and not c.ended then
@@ -255,7 +311,7 @@ local function call(obs, s)
   s.called_at, s.n = obs.tick, s.n + 1
   local id = me() .. ":" .. s.n
   s.call = { id = id, sent = obs.tick, need = math.min(#foes + 1, MOST), offers = {}, picking = true, arrived = 0,
-             foes = #foes, total = total }
+             foes = #foes, total = total, high = high }
   s.stat.calls = s.stat.calls + 1
   tell_all(dir, string.format("rally help %s %d %.0f %.0f %d %d %d", id, obs.map, obs.x, obs.y, #foes, high, obs.level))
 end
@@ -282,7 +338,9 @@ function M.heard(peer, text)
     local map, x, y, n, high, level = string.match(text, "^rally help %S+ (%d+) (%S+) (%S+) (%d+) (%d+) (%d+)")
     map, x, y, n, high, level = tonumber(map), tonumber(x), tonumber(y), tonumber(n), tonumber(high), tonumber(level)
     if not (map and x and y) or map ~= obs.map or not free(obs, s) then return true end
-    if obs.level < high - 2 or obs.level > level + 10 then return true end
+    -- Up to nine levels under the highest attacker we still offer: alone we would be no
+    -- match, but the caller weighs all who come together (see weight below).
+    if obs.level < high - UNDER or obs.level > level + 10 then return true end
     local yards = apart(obs, { x = x, y = y })
     if yards > REACH then return true end
     s.offer = { id = id, peer = peer, map = map, x = x, y = y, at = obs.tick }

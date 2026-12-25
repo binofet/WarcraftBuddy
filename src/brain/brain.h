@@ -87,6 +87,8 @@ class Brain {
     return *error = "this brain takes no input", false;
   }
   virtual std::string status() const { return ""; }
+  // Where the policy's time went since the last call (or since load); the call starts a new window.
+  virtual std::string profile() { return "this brain keeps no profile\n"; }
 };
 
 // What a brain may reach besides the body it drives.
@@ -105,10 +107,25 @@ struct TransportView {   // A scheduled transport in view, and where its timetab
   std::vector<Stop> stops;
 };
 
+struct Heard {        // One line of what was said or done in earshot.
+  uint64_t seq = 0, from = 0;
+  const char* kind = "";   // say, party, raid, guild, yell, whisper, battleground, emote
+  std::string name, text;
+};
+
+struct SeenCast {     // A cast some unit began or let go, as the server told us.
+  uint32_t spell = 0;
+  bool launched = false;   // false: it began (a cast time follows); true: it went off.
+  uint32_t cast_time_ms = 0;
+  uint64_t at_ms = 0;
+};
+
 struct BookView {     // The spellbook, cooldowns and any unit's auras; more than the observation's slots hold.
   std::function<std::vector<uint32_t>()> known;
+  std::function<std::vector<Heard>(uint64_t)> heard;    // Lines after that sequence number, oldest first.
   std::function<uint64_t(uint32_t)> cooldown_ms;         // Server-stated time left; 0 when none is known.
   std::function<bool()> mounted;                         // Riding a mount now.
+  std::function<bool()> flying;                          // On a flight path now: the server carries us.
   // Would the server call that spot on our map (null: where we stand) outdoors: 1 yes, 0 no,
   // -1 when the realm's vmaps are not at hand. Mounts and travel forms are refused indoors.
   std::function<int(const Vec3*)> outdoors;
@@ -124,6 +141,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   // Would the server find the line from us clear, to that unit (`at` null) or to that spot on
   // the ground: 1 yes, 0 no, -1 when the realm's vmaps are not at hand or the unit is not in view.
   std::function<int(uint64_t, const Vec3*)> sight;
+  // The same between two places: somebody of our size at each.
+  std::function<int(const Vec3&, const Vec3&)> sight_between;
   std::function<std::vector<std::pair<uint32_t, uint8_t>>()> pet_spells;   // Id and state: 0x01 passive, 0x81 autocast off, 0xc1 on.
   std::function<std::string(uint64_t)> player_name;      // A player's name; empty until the server has answered (asked on a miss).
   std::function<std::vector<TransportView>()> transports;
@@ -155,7 +174,8 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
   std::function<uint32_t(uint32_t)> button;                // Action-bar slot 0-143: id | type << 24; 0 empty.              // That faction template is an enemy of ours.
   std::function<std::pair<uint32_t, uint32_t>()> xp;     // Experience now, and what the next level takes.
   std::function<void(const std::vector<std::array<float, 3>>&)> avoid;   // x, y, radius: routes go round these.
-  std::function<bool(const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
+  // From a point (nullptr: from where we stand) to a goal on this map.
+  std::function<bool(const Vec3* from, const Vec3&, std::vector<Vec3>*, float*, bool*, std::string*)> path;
   std::function<uint32_t(uint64_t)> channel;             // The spell that unit is channelling, or 0.
   // Every other member of the party or raid, however large.
   std::function<std::vector<std::pair<uint64_t, std::string>>()> group;
@@ -185,9 +205,17 @@ struct BookView {     // The spellbook, cooldowns and any unit's auras; more tha
     bool is_player = false, dead = false, in_combat = false, on_group = false, hostile = false;
   };
   std::function<std::vector<Foe>(float)> foes;
+  // A creature's threat list as the server sent it, most first; false when it has sent none.
+  struct Threat {
+    uint64_t holder = 0;
+    float age_s = 0;
+    std::vector<std::pair<uint64_t, uint32_t>> list;
+  };
+  std::function<bool(uint64_t, Threat*)> threat;
   std::function<bool(brain::Advice*, uint64_t*)> advice;   // The newest from an inference service, and its age in ticks.
   std::function<bool(std::string_view)> advised;         // Counts what became of advice (Advisor::kNotes).
   std::function<uint8_t(uint64_t)> combo;                // Combo points held on that unit.
+  std::function<std::vector<SeenCast>(uint64_t, uint64_t)> casts;   // A unit's casts since a time (ms), oldest first.
   std::function<std::vector<Aura>(uint64_t)> auras;      // Every aura the world model holds for a unit.
 };
 

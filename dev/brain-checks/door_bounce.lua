@@ -66,4 +66,26 @@ local first = moves[1]
 local away = first and ((first.x - sfk.exit.x) ^ 2 + (first.y - sfk.exit.y) ^ 2) > 100 and first.y > sfk.exit.y
 expect(away, "just in: the first step is twelve yards clear of the exit", first and string.format("%.1f %.1f", first.x, first.y) or "no move")
 
+-- 3. At the exit, which does not take us: the step back is eight yards
+--    toward the first stop, not the whole way to it (dgh Gnomeregan
+--    2026-12-24 17:41-17:43: Ragsyn stepped back 170 yards' worth, into
+--    the Irradiated ones).
+stub("Ragmir")
+memory = { shop = false, instance = "sfk" }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+for tick = 1, 8 do step(tick, 0, sfk.outside.meet, leader) end
+memory.inside_at = nil
+moves = {}
+for tick = 400, 480 do
+  memory.now = tick / 4
+  on_message("ragdan", "st ready 0 -232 1568 77 none -232 1568 77 none 0 0")
+  step(tick, 33, sfk.exit, leader)
+end
+local farthest, stepped = 0, false
+for _, m in ipairs(moves) do
+  local d = math.sqrt((m.x - sfk.exit.x) ^ 2 + (m.y - sfk.exit.y) ^ 2)
+  if d > farthest then farthest = d end
+  if d > 6 then stepped = true end
+end
+expect(stepped and farthest <= 9, "the exit does not take us: a step back of eight yards, no farther", string.format("%.1f yards, %d moves", farthest, #moves))
 if bad > 0 then error("failed: " .. bad) end

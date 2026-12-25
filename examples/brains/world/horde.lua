@@ -43,7 +43,29 @@ local side = {
     -- From the Undercity by Silverpine, not over the Alterac foothills (Dunnus,
     -- 21, died twice to Syndicate of 36 on the straight way).
     { name = "Tarren Mill", map = 0, x = -6, y = -942, z = 57, from = 19, to = 30,
-      via = { map = 0, x = 153, y = 1090, z = 90 } },
+      -- On the road west, at the Silverpine border. The point before this one
+      -- (153 1090, in Silverpine) could not be walked to from the town: the
+      -- client's route to it runs over the Alterac foothills, and travel.lua
+      -- refused it (Duntok, 25 Dec 01:43). Routed offline with `wb route`:
+      -- town to here 1,805 yd through the Hillsbrad lowlands; here to
+      -- Zapetta's tower 3,209 yd by the Silverpine road.
+      via = { map = 0, x = -512, y = 702, z = 90 } },
+    -- The list ended at 30: Dunnus and Dundan, 31, had no town at all (24
+    -- Dec). Innkeeper Adegwa's place (9501) from the spawn data; the next
+    -- zone on this map, east of Hillsbrad by Thoradin's Wall.
+    { name = "Hammerfall", map = 0, x = -912, y = -3525, z = 73, from = 30, to = 40 },
+    -- More places for 25 to 45 (Thrall, 24 Dec; the owner: the game has many
+    -- places for any level, nobody has to live where it is held). Each an
+    -- innkeeper's place of ours with a vendor and a wind rider master, from
+    -- the spawn data: Abeqwa 11116, Sikewa 11106, Thulbek 5814, Shul'kar
+    -- 9356, Karakul 6930. far: a long way from the rest; life.lua walks to
+    -- one only within 8,000 yd, and until the client can fly (wb.taxi) the
+    -- others stay listed and unreached.
+    { name = "Freewind Post", map = 1, x = -5478, y = -2460, z = 89, from = 25, to = 35, far = true },
+    { name = "Shadowprey Village", map = 1, x = -1593, y = 3150, z = 47, from = 30, to = 40, far = true },
+    { name = "Grom'gol Base Camp", map = 0, x = -12434, y = 212, z = 2, from = 30, to = 40, far = true },
+    { name = "Kargath", map = 0, x = -6650, y = -2149, z = 245, from = 35, to = 45, far = true },
+    { name = "Stonard", map = 0, x = -10487, y = -3259, z = 21, from = 35, to = 45, far = true },
   },
 }
 
@@ -53,13 +75,28 @@ include("ride").stones = side.hubs     -- way points to a tower beyond one route
 include("errands").family = { "Dundan", "Dunmir", "Duntok", "Dunsyn", "Dunbel", "Dungor", "Dunzin", "Dunfay", "Dunnus", "Dunhil" }
 
 function on_invite(name) include("band").invited(name) end
-function on_message(peer, text) include("band").heard(peer, text) include("errands").heard(peer, text) end
+-- A call for help when players attack one of us, and an answer to another's
+-- (rally.lua, as the residents have it: 44 calls in the hour they killed
+-- ours thirteen times, two or three coming to each).
+local rally = include("rally")
+function on_message(peer, text) if rally.heard(peer, text) then return end include("band").heard(peer, text) include("errands").heard(peer, text) include("quest").heard(peer, text) end
 
 function decide(obs)
   memory.shown = obs                      -- for the "errands" input
+  -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
+  -- any return. It never takes the tick and does nothing without wb.emote.
+  include("emotes").tick(obs)
+  -- A flight path carries us (travel.lua, #730): nothing to press till it sets
+  -- us down; the server refuses the presses anyway.
+  if travel.flying and travel.flying(obs) then return end
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
+  rally.defends = not life.sick(obs)      -- sick, we answer no call: a quarter of our strength
+  local answering = rally.step(obs)
+  -- Our own call says run: flee first (as resident.lua).
+  if memory.rally and memory.rally.run and not obs.dead and not obs.ghost and life.flee(obs, side) then return end
+  if answering then return end
   life.decide(obs, side)
 end
 

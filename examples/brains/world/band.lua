@@ -87,18 +87,100 @@ function M.step(obs)
   end
 end
 
--- What is hitting a friend close by.
+-- Not alone where enemy players are about (Thrall and Joel, 24 Dec: ten of
+-- thirteen deaths to players in an hour were first meetings alone, with
+-- players of 35 to 41 against our 28 to 31; "five of ours at 30 beat one
+-- 38"). For ten minutes after an enemy player was in sight, those in a group
+-- keep within 40 yd of one of them: the one with the lowest guid among those
+-- in reach carries on, the others come to it. True while walking to it.
+local CLOSE, WARY = 40, 2400
+function M.close(obs, walk)
+  local b = store()
+  -- Alone: nothing to keep with, and nothing looked at. The look for enemy
+  -- players is once in two seconds, not each tick (Thrall: the tick is dear).
+  if #obs.party == 0 then b.closing = nil return false end
+  if obs.tick % 8 == 0 then
+    for _, unit in ipairs(obs.units) do
+      if unit.is_player and unit.hostile and not unit.dead then b.foe_at = obs.tick break end
+    end
+  end
+  if not b.foe_at or obs.tick < b.foe_at or obs.tick - b.foe_at > WARY then return false end
+  if obs.in_combat or obs.dead or obs.ghost then return false end
+  local lead
+  for _, m in ipairs(obs.party) do
+    if m.online and not m.dead and m.guid and m.x and m.distance and m.distance < FAR and
+       useful(obs, m.level) and m.guid < obs.guid and (not lead or m.guid < lead.guid) then lead = m end
+  end
+  -- Begun over 40 yd, and carried on to 25: stopping at 40 had Dungor step in
+  -- and out across the line for four minutes, eighty lines said (24 Dec).
+  if not lead or lead.distance <= CLOSE - 15 or (lead.distance <= CLOSE and not b.closing) then b.closing = nil return false end
+  b.closing = b.closing or obs.tick
+  if not b.close_said or obs.tick < b.close_said or obs.tick - b.close_said > WARY then
+    b.close_said = obs.tick
+    wb.log(string.format("enemy players about: keeping with the group (%.0f yd off)", lead.distance))
+  end
+  return walk(obs, { map = obs.map, x = lead.x, y = lead.y, z = lead.z or obs.z }, CLOSE - 15) == "going"
+end
+
+-- What is hitting a friend close by. An enemy player on one of us is helped
+-- against at once, whatever its level.
 function M.assist(obs)
   if #obs.party == 0 then return end
   local best
   for _, unit in ipairs(obs.units) do
-    if not unit.dead and not unit.is_player and unit.target and unit.distance < 30 and unit.level <= obs.level + 4 then
+    if not unit.dead and unit.is_player and unit.hostile and unit.target and unit.distance < 60 then
+      for _, m in ipairs(obs.party) do
+        if m.guid == unit.target and (not best or not best.is_player or unit.health < best.health) then best = unit end
+      end
+    elseif not (best and best.is_player) and not unit.dead and not unit.is_player and unit.target and unit.distance < 30 and unit.level <= obs.level + 4 then
       for _, m in ipairs(obs.party) do
         if m.guid == unit.target and (not best or unit.health < best.health) then best = unit end
       end
     end
   end
   return best
+end
+
+-- Alone where enemy players are about: two of ours within 300 yd of each
+-- other meet where they are and go on as two (Thrall, 24 Dec). No fixed
+-- place and no waiting: one alone that has seen an enemy player in the last
+-- ten minutes, or is leaving a zone for them, posts where it stands (a
+-- board, one entry each); another alone and of like level, 45 to 300 yd
+-- off, walks to it, and band.step invites within 45 yd. Of two, the one
+-- whose name sorts later walks. The board is written and read once in
+-- thirty seconds, never each tick. True while walking.
+local ALONE, EVERY, MEET = "alonehere", 120, 300
+function M.meet(obs, walk)
+  local b = store()
+  if obs.tick % 8 ~= 0 and not b.meeting then return false end
+  local life = memory.life or {}
+  local wary = type(life.leave) == "table" or
+               (type(life.sight_at) == "number" and obs.tick >= life.sight_at and obs.tick - life.sight_at < WARY)
+  local alone = #obs.party == 0 and not obs.dead and not obs.ghost
+  if not (wary and alone and wb.post and wb.posters and wb.posted and type(obs.time) == "number") then
+    if b.posted then b.posted = nil wb.post(ALONE, {}) end        -- no longer alone or wary: taken down, once
+    b.meeting = nil
+    return false
+  end
+  if not b.met_at or obs.tick < b.met_at or obs.tick - b.met_at >= EVERY then
+    b.met_at, b.posted = obs.tick, true
+    wb.post(ALONE, { map = obs.map, x = obs.x, y = obs.y, z = obs.z, level = obs.level, time = obs.time })
+    local me, best, least = string.lower(wb.name or ""), nil, nil
+    for _, name in ipairs(wb.posters(ALONE) or {}) do
+      local e = name ~= me and wb.posted(ALONE, name)
+      if type(e) == "table" and e.map == obs.map and type(e.x) == "number" and type(e.time) == "number" and
+         obs.time - e.time < 60 and obs.time >= e.time and useful(obs, e.level or 0) and name < me then
+        local d = math.sqrt((e.x - obs.x) ^ 2 + (e.y - obs.y) ^ 2)
+        if d < MEET and d > NEAR and (not least or d < least) then best, least = { name = name, map = e.map, x = e.x, y = e.y, z = e.z or obs.z }, d end
+      end
+    end
+    if best and not (b.meeting and b.meeting.name == best.name) then
+      wb.log(string.format("alone with enemy players about: to %s, %.0f yd off, to go on as two", best.name, least))
+    end
+    b.meeting = best
+  end
+  if not b.meeting or obs.in_combat then return false end
+  return walk(obs, b.meeting, NEAR - 15) == "going"
 end
 
 return M

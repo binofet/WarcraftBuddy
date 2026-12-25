@@ -151,6 +151,7 @@ void World::remove(uint64_t guid, uint64_t now_ms) {
     index_[entities_[at].guid] = at;
   }
   entities_.pop_back();
+  threat_.erase(guid);
   ++stats_.destroys;
   if (listener_) listener_->on_destroy(guid, now_ms);
 }
@@ -158,6 +159,7 @@ void World::remove(uint64_t guid, uint64_t now_ms) {
 void World::clear(uint64_t now_ms) {
   entities_.clear();
   index_.clear();
+  threat_.clear();
   counts_.fill(0);
   if (listener_) listener_->on_clear(now_ms);
 }
@@ -504,17 +506,77 @@ bool World::apply_auras(ByteView body, bool all, uint64_t now_ms) {
   return true;
 }
 
+bool World::apply_threat(uint16_t opcode, ByteView body, uint64_t now_ms) {
+  Reader r(body);
+  uint64_t creature = r.packed_guid();
+  if (!r.ok() || !creature) return false;
+  if (opcode == op::SMSG_THREAT_CLEAR) {
+    threat_.erase(creature);
+    return true;
+  }
+  if (opcode == op::SMSG_THREAT_REMOVE) {
+    uint64_t who = r.packed_guid();
+    if (!r.ok()) return false;
+    auto it = threat_.find(creature);
+    if (it == threat_.end()) return true;
+    std::erase_if(it->second.list, [who](const auto& row) { return row.first == who; });
+    if (it->second.holder == who) it->second.holder = 0;
+    it->second.at_ms = now_ms;
+    return true;
+  }
+  uint64_t holder = opcode == op::SMSG_HIGHEST_THREAT_UPDATE ? r.packed_guid() : 0;
+  uint32_t count = r.u32();
+  if (!r.ok() || count > 1000) return false;
+  std::vector<std::pair<uint64_t, uint32_t>> list;
+  list.reserve(count);
+  for (uint32_t i = 0; i < count && r.ok(); ++i) {
+    uint64_t who = r.packed_guid();
+    list.emplace_back(who, r.u32());
+  }
+  if (!r.ok()) return false;
+  std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+  if (threat_.size() > 400) threat_.clear();   // Never in play; a bound all the same.
+  Threat& t = threat_[creature];
+  if (holder) t.holder = holder;
+  t.at_ms = now_ms;
+  t.list = std::move(list);
+  return true;
+}
+
 bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   Reader r(body);
   CombatEvent event;
   event.at_ms = now_ms;
   if (opcode == op::SMSG_ATTACKERSTATEUPDATE) {
-    event.critical = (r.u32() & 0x200u) != 0;  // HITINFO_CRITICALHIT
+    uint32_t hit = r.u32();
+    event.critical = (hit & 0x200u) != 0;  // HITINFO_CRITICALHIT
     event.kind = CombatEvent::melee;
     event.source = r.packed_guid();
     event.target = r.packed_guid();
     event.amount = r.u32();
     event.over = r.u32();
+    if (hit & 0x10000u) event.flags |= CombatEvent::glancing;
+    if (hit & 0x20000u) event.flags |= CombatEvent::crushing;
+    if (hit & 0x4u) event.flags |= CombatEvent::off_hand;
+    // The rest names the school and how the victim took it; a short packet leaves them unset.
+    if (Reader t = r; t.ok()) {
+      uint8_t parts = t.u8();
+      for (uint8_t i = 0; i < parts && t.ok(); ++i) { uint32_t s = t.u32(); t.u32(); t.u32(); if (!i) event.school = static_cast<uint8_t>(s); }
+      if (hit & 0x60u) for (uint8_t i = 0; i < parts; ++i) t.u32();    // Absorbed.
+      if (hit & 0x180u) for (uint8_t i = 0; i < parts; ++i) t.u32();   // Resisted.
+      uint8_t state = t.u8();
+      if (t.ok() && parts <= 4) {
+        static const uint8_t by_state[] = {0, 0, CombatEvent::dodge, CombatEvent::parry, 0, CombatEvent::block,
+                                           CombatEvent::evade, CombatEvent::immune, CombatEvent::deflect};
+        if (state < sizeof by_state) event.outcome = by_state[state];
+        if (hit & 0x10u) event.outcome = CombatEvent::miss;
+        else if (!event.outcome && (hit & 0x20u)) event.outcome = CombatEvent::absorb;
+        else if (!event.outcome && (hit & 0x80u)) event.outcome = CombatEvent::resist;
+        if (event.outcome == CombatEvent::block && event.amount) event.outcome = CombatEvent::landed;   // A partial block still lands.
+      } else {
+        event.school = 0;
+      }
+    }
   } else if (opcode == op::SMSG_SPELLNONMELEEDAMAGELOG) {
     event.kind = CombatEvent::spell_damage;
     event.target = r.packed_guid();
@@ -523,7 +585,8 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     event.amount = r.u32();
     event.over = r.u32();
     // Wrath spell log: school, absorb, resist, physical, unused, blocked, hit info.
-    r.u8(); r.u32(); r.u32(); r.u8(); r.u8(); r.u32();
+    event.school = r.u8();
+    r.u32(); r.u32(); r.u8(); r.u8(); r.u32();
     event.critical = (r.u32() & 0x02u) != 0;  // SPELL_HIT_TYPE_CRIT
   } else if (opcode == op::SMSG_SPELLHEALLOG) {
     event.kind = CombatEvent::heal;
@@ -547,10 +610,12 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
     else return false;                    // Power gains and drains: not damage or healing.
     event.amount = r.u32();
     event.over = r.u32();
+    event.flags |= CombatEvent::periodic;
     if (event.kind == CombatEvent::heal) {
       r.u32();  // Absorb.
     } else {
-      r.u32(); r.u32(); r.u32();  // School, absorb, resist.
+      event.school = static_cast<uint8_t>(r.u32());
+      r.u32(); r.u32();  // Absorb, resist.
     }
     event.critical = r.u8() != 0;
   } else {
@@ -558,11 +623,18 @@ bool World::apply_combat(uint16_t opcode, ByteView body, uint64_t now_ms) {
   }
   if (!r.ok() || !event.source || !event.target) return false;
   if (event.over > event.amount) event.over = 0;  // Overkill is sent as -1 when there is none.
-  if (combat_.size() >= 256) combat_.erase(combat_.begin(), combat_.begin() + 64);
+  if (event.critical) event.flags |= CombatEvent::crit;
+  // 1,536 lines: a whole raid try (a 20-player boss fight writes about seven a second; 256 held 35 seconds of one).
+  if (combat_.size() >= 1536) combat_.erase(combat_.begin(), combat_.begin() + 256);
   combat_.push_back(event);
   ++stats_.combat_events;
   if (listener_) listener_->on_combat(event);
   return true;
+}
+
+void World::note_cast(const CastEvent& e) {
+  if (casts_.size() >= 384) casts_.erase(casts_.begin(), casts_.begin() + 128);
+  casts_.push_back(e);
 }
 
 void World::begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t cast_time_ms,
@@ -572,6 +644,7 @@ void World::begin_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, uint32_t 
     e->casting_wire_id = wire_id;
     e->casting_until_ms = now_ms + cast_time_ms;
   }
+  note_cast({CastEvent::started, now_ms, guid, spell, wire_id, cast_time_ms});
   if (listener_)
     listener_->on_cast({CastEvent::started, now_ms, guid, spell, wire_id, cast_time_ms});
 }
@@ -584,6 +657,7 @@ void World::end_cast(uint64_t guid, uint32_t spell, uint8_t wire_id, bool launch
     e->casting_wire_id = 0;
     e->casting_until_ms = 0;
   }
+  if (launched) note_cast({CastEvent::launched, now_ms, guid, spell, wire_id, 0});
   if (listener_)
     listener_->on_cast({launched ? CastEvent::launched : CastEvent::failed, now_ms, guid, spell,
                         wire_id, 0});

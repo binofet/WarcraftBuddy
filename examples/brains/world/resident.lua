@@ -20,6 +20,12 @@ local days = include("days")
 local lineage = include("lineage")
 local errands = include("errands")
 local supply = include("supply")
+local market = include("market")
+local combat = include("combat")
+local artisan = include("artisan")
+local emotes = include("emotes")
+-- Where we died twice, were mobbed, or players hold the field, an artisan does not gather or go to the post either.
+artisan.deadly = quest.deadly
 local rally = include("rally")
 local watch = include("watch")
 days.on_end = lineage.match             -- Each match decided goes into the life's record.
@@ -108,7 +114,21 @@ local function keep_inn(inn)
   if not (wb.keep and wb.kept) then return end
   local k = wb.kept() or {}
   k.resident = type(k.resident) == "table" and k.resident or {}
-  k.resident.inn = inn and { entry = inn.entry, map = inn.map, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = inn.faction } or nil
+  k.resident.inn = inn and { entry = inn.entry, map = inn.map, x = inn.x, y = inn.y, z = inn.z, name = inn.name, faction = inn.faction,
+                             moved = type(inn.moved) == "number" and inn.moved or nil } or nil
+  if not inn or k.resident.home ~= inn.entry then k.resident.home = nil end   -- a new town: home again
+  wb.keep(k)
+end
+
+-- Homecoming done, kept across restarts: the inn's entry (k.resident.home).
+-- After the 11:10 restart (24 Dec) all residents walked home again: 46 -> 414
+-- homecoming lines in the hour, class trips 2 -> 0, deaths +27%.
+local function keep_home(inn)
+  if not (wb.keep and wb.kept and inn and inn.entry) then return end
+  local k = wb.kept() or {}
+  k.resident = type(k.resident) == "table" and k.resident or {}
+  if k.resident.home == inn.entry then return end
+  k.resident.home = inn.entry
   wb.keep(k)
 end
 
@@ -119,8 +139,10 @@ local function town(obs)
     local k = wb.kept and wb.kept() or {}
     local i = type(k.resident) == "table" and k.resident.inn
     if type(i) == "table" and i.entry and i.map and i.x and i.y and i.z then
-      s.inn = { entry = i.entry, map = i.map, x = i.x, y = i.y, z = i.z, name = i.name or inn_name(i.entry), faction = i.faction }
+      s.inn = { entry = i.entry, map = i.map, x = i.x, y = i.y, z = i.z, name = i.name or inn_name(i.entry), faction = i.faction,
+                moved = type(i.moved) == "number" and i.moved or nil }
       s.inn_checked = nil
+      if k.resident.home == i.entry then s.home_done = true end
     end
   end
   if s.inn and s.inn_checked ~= CHECK and obs.race and not obs.dead and not obs.ghost and obs.map == s.inn.map then
@@ -128,7 +150,7 @@ local function town(obs)
     local why
     if not ours(obs, s.inn.faction, s.inn.name) then
       why = "is the other side's inn"
-    elseif not watch.OWNER[s.inn.name] then
+    elseif not watch.OWNER[s.inn.name] and type(s.inn.moved) ~= "number" then   -- (a house moved to is meant, below)
       local r = residents_town(obs)
       if r then why = "is not the residents' town (" .. inn_name(r.entry) .. " is)" end
     end
@@ -158,6 +180,47 @@ local function town(obs)
   s.inn_checked = CHECK
   keep_inn(s.inn)
   wb.log(string.format("resident: my town's inn is %s at %d %.0f %.0f %.0f", s.inn.name, s.inn.map, s.inn.x, s.inn.y, s.inn.z))
+  return s.inn
+end
+
+-- Moving house (Thrall, 24 Dec): a resident whose town was closed to it for more than
+-- half of the last three hours makes the inn a leave sent it to its home: the town it
+-- has, its bind and its homecoming are that inn's from then on. Never more than once in
+-- six hours, so nobody goes to and fro. "Closed" is life.lua's leave on from our own inn
+-- (memory.life.leave.from), counted a minute at a time in ten-minute buckets by the wall
+-- clock; the count is in memory, so a restart begins it again, and the time of the last
+-- move is kept with the inn (k.resident.inn.moved), so the six hours hold across one.
+local SHUT_WINDOW, SHUT_BUCKET = 10800, 600       -- seconds: three hours, in ten-minute buckets
+local SHUT_HALF = 90                              -- minutes of the three hours
+local MOVE_REST = 21600                           -- seconds between two moves
+local function move_house(obs, inn)
+  if type(obs.time) ~= "number" or obs.tick % 240 ~= 0 then return nil end
+  local s = store()
+  local L = type(memory.life) == "table" and memory.life.leave
+  local now = math.floor(obs.time / SHUT_BUCKET)
+  s.shut = type(s.shut) == "table" and s.shut or {}
+  local minutes = 0
+  for bucket, n in pairs(s.shut) do
+    if type(bucket) ~= "number" or type(n) ~= "number" or bucket > now or now - bucket >= SHUT_WINDOW / SHUT_BUCKET then
+      s.shut[bucket] = nil
+    else
+      minutes = minutes + n
+    end
+  end
+  if type(L) ~= "table" or L.from ~= inn.name or L.map ~= inn.map then return nil end
+  s.shut[now] = (s.shut[now] or 0) + 1
+  minutes = minutes + 1
+  local to = L.to
+  if minutes <= SHUT_HALF or L.there ~= true or type(to) ~= "table" or not (to.entry and to.x and to.y and to.z and to.name) then return nil end
+  if to.entry == inn.entry or obs.map ~= to.map or apart(obs, to) > 200 or obs.dead or obs.ghost then return nil end
+  if type(inn.moved) == "number" and obs.time >= inn.moved and obs.time - inn.moved < MOVE_REST then return nil end
+  if not ours(obs, to.faction, to.name) then return nil end
+  wb.log(string.format("resident: %s was closed to us %d of the last 180 minutes: moving house to %s", inn.name, minutes, to.name))
+  s.inn = { entry = to.entry, map = to.map, x = to.x, y = to.y, z = to.z, name = to.name, faction = to.faction, moved = obs.time }
+  s.inn_checked, s.bound, s.home_done, s.home_kept, s.shut = CHECK, nil, true, nil, nil
+  keep_inn(s.inn)
+  memory.life.leave = nil                         -- Home is here now: nothing to be away from.
+  if rally then rally.about = nil end
   return s.inn
 end
 
@@ -253,6 +316,7 @@ local function homecoming(obs, inn)
     if state ~= "there" then
       wb.log("resident: no way home (" .. tostring(state) .. ")")
       s.home_done = true
+      keep_home(inn)
       return false
     end
     wb.log("resident: home in " .. inn.name)
@@ -264,6 +328,7 @@ local function homecoming(obs, inn)
     return true
   end
   s.home_done = true
+  keep_home(inn)
   wb.log(string.format("resident: looked round %s, %d quests taken", inn.name, #obs.quests))
   return false
 end
@@ -362,11 +427,19 @@ local function post(obs, inn)
     local things = #(m.items or {})
     -- A charge only for a parcel that answers an order of ours (supply.lua:
     -- sender, thing, count, no dearer than agreed) and that the purse can pay.
-    local paid = m.cod == 0 or (supply.ours(m) ~= nil and m.cod <= (obs.money or 0))
+    local ours = m.cod > 0 and supply.ours(m) ~= nil
+    local paid = m.cod == 0 or (ours and m.cod <= (obs.money or 0))
+    if ours and not paid then                -- Said once per parcel: ours, but the purse is short.
+      p.short = p.short or {}
+      if not p.short[m.id] then
+        p.short[m.id] = true
+        wb.log(string.format("post: a parcel of ours from %s, %d c due, purse %d c: left", tostring(m.sender), m.cod, obs.money or 0))
+      end
+    end
     if (m.money > 0 or things > 0) and paid and things <= obs.free_slots and (p.skip[m.id] or 0) < 2 and p.takes < 12 then
       local ok, id = wb.mail_take(p.box.guid, m.id)
       if not ok then wb.log("resident: mail take refused: " .. tostring(id)) p.due = false return false end
-      p.takes, p.taking, p.parcel = p.takes + 1, m.id, m.cod > 0 and m or nil
+      p.takes, p.taking, p.parcel = p.takes + 1, m.id, m     -- supply.taken: a parcel, or a lot from the auction house
       p.pending = { id = id, at = obs.tick, what = string.format("take %d (%s, %d c, %d things)", m.id, m.subject or "", m.money, things) }
       return true
     end
@@ -430,11 +503,15 @@ end
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items() a tick between the files: the first to ask leaves the list on the
+  -- observation as obs.held, the others take it (Muradin, #647; about 100 us a call).
+  if type(obs.held) == "table" then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 
@@ -536,14 +613,89 @@ local function fit(obs)
   return not (obs.dead or obs.ghost or memory.bags_full or (e and (e.broken or e.ragged)))
 end
 
--- life.lua's map for one resident: its own town, for every level, and home for every race.
-local function side(inn)
+-- The towns a resident may leave for while its own is held (life.lua leave_zone reads
+-- side.towns, #677): the inns of our own side on this map, by the game's own data, each
+-- with the levels of the creatures round it (wb.ground_levels, eight points 300 yd out),
+-- so one of 35 is sent to Refuge Pointe before Sentinel Hill. Only on the harness's word
+-- of whose an inn is (wb.friendly): without it an enemy's inn would pass. Where the ground's
+-- levels are not known (a capital) the town fits nobody, so it comes after every town that
+-- does and is still not ruled out. No inn further than FAR_TOWN: leave_zone sets no limit
+-- to the walk. Built only while a leave is on (memory.life.leave; Rexxar: nobody else
+-- reads it, and it is up to 128 calls in a tick), then once in ten minutes and on a new
+-- map. With one hub alone a resident found "no other town of ours"
+-- and stood by the closed ground (24 Dec, 97 deaths in an hour round the two towns).
+local TOWNS_EVERY = 2400
+local FAR_TOWN = 3500           -- yards: Southshore to Refuge Pointe is 2,000, Tarren Mill to Hammerfall 2,750
+local known = { map = nil, at = nil, list = nil }
+local function towns(obs)
+  if not (rawget(wb, "friendly") and wb.services) then return nil end
+  if type(memory.life) ~= "table" or type(memory.life.leave) ~= "table" then return nil end
+  if known.list and known.map == obs.map and obs.tick >= known.at and obs.tick - known.at < TOWNS_EVERY then return known.list end
+  local list = {}
+  local whose = ALLIANCE_RACE[obs.race] and "alliance" or "horde"
+  for _, c in ipairs(wb.services(INNKEEPER, 0, 16) or {}) do
+    if c.x and c.y and c.faction and (c.distance or 0) <= FAR_TOWN and wb.friendly(c.faction) then
+      local low, high
+      for i = 0, 7 do
+        local typical, top
+        if rawget(wb, "ground_levels") then
+          typical, top = wb.ground_levels(obs.map, c.x + 300 * math.cos(i * math.pi / 4), c.y + 300 * math.sin(i * math.pi / 4), whose)
+        end
+        if type(typical) == "number" then
+          low = math.min(low or typical, typical)
+          high = math.max(high or typical, type(top) == "number" and top or typical)
+        end
+      end
+      list[#list + 1] = { name = inn_name(c.entry), entry = c.entry, faction = c.faction, map = obs.map, x = c.x, y = c.y, z = c.z,
+                          from = low and math.max(1, low - 2) or 81, to = high and high + 3 or 80 }
+    end
+  end
+  known.map, known.at, known.list = obs.map, obs.tick, list
+  return list
+end
+
+-- life.lua's map for one resident: its own town, for every level, and home for every race;
+-- and, with obs, the towns to leave for.
+local function side(inn, obs)
   local place = { name = inn.name, map = inn.map, x = inn.x, y = inn.y, z = inn.z, from = 1, to = 80 }
-  return { hubs = { place }, home = setmetatable({}, { __index = function() return place end }) }
+  return { hubs = { place }, towns = obs and towns(obs) or nil, home = setmetatable({}, { __index = function() return place end }) }
+end
+
+-- Gear by order (supply.lua): a number for a piece we would put on, else nil.
+-- Judged by combat.lua's own dressing, so we buy only what we will wear.
+local function gear_gain(obs, entry)
+  local f = wb.item and wb.item(entry)
+  if not (f and combat.fits and combat.fits(obs, f)) then return nil end
+  if errands.betters and not errands.betters(obs, entry) then return nil end      -- the rule that dresses us, bags included
+  local better = combat.upgrade(obs, { entry = entry, quality = f.quality, inventory_type = f.inventory_type }, f.quality == 1)
+  return better and math.max(f.item_level or 1, 1) or nil
+end
+
+-- Herbalism (182) and Alchemy (171) both known.
+local function both_trades()
+  local h, a = false, false
+  for _, k in ipairs(wb.skills and wb.skills() or {}) do
+    if k.id == 182 then h = true elseif k.id == 171 then a = true end
+  end
+  return h and a
+end
+
+-- An alchemist's half hour (see below), or `ahead` seconds before it. Which of the
+-- two half hours is ours goes by the name (the sum of its letters, odd or even), so
+-- that half of the alchemists brew while the other half live, and the battlegrounds
+-- never lose all of them at once (thirteen of them, nine healers, 24 Dec; Malfurion).
+-- No list: it holds for whoever is switched on later.
+local function brewing_time(obs, ahead)
+  if not obs.time then return false end
+  local sum = 0
+  for _, byte in ipairs({ string.byte(string.lower(wb.name or ""), 1, -1) }) do sum = sum + byte end
+  return (math.floor((obs.time + (ahead or 0)) / 1800) + sum) % 2 == 0
 end
 
 local function steps(obs)
   if memory.resting then return "resting" end
+  -- What an alchemist does not sell, in the off half hour too, looked at every five seconds.
+  if artisan.keeps and (obs.tick % 20 == 0 or not memory.artisan) then artisan.keeps(obs) end
   watch.tell(obs)                         -- Tells others we are on watch, even while eating or fighting.
   if class.taming(obs) then return "taming" end      -- A step or a press breaks Tame Beast's channel.
   local s = store()
@@ -564,6 +716,10 @@ local function steps(obs)
   memory.shown = obs
   guard_hearth()
   lineage.step(obs)                          -- The life's record: counts only, changes nothing.
+  -- A trade window for a potion we ordered (supply.lua, Malfurion): his before
+  -- water's (combat.upkeep), which would answer any trade. False when the
+  -- window is not about an order of ours.
+  if supply.hand(obs) then return "potion_trade" end
   if in_field(obs) then                         -- In a match: nothing of the town's here.
     days.step(obs, open_fields(obs), fit(obs))
     return "in_field"
@@ -573,6 +729,10 @@ local function steps(obs)
   rally.defends = true
   rally.refuge = refuge
   local inn = town(obs)
+  if inn then inn = move_house(obs, inn) or inn end
+  -- Home done before #538 loaded, so never kept: written once a process.
+  local r0 = store()
+  if inn and r0.home_done and not r0.home_kept then r0.home_kept = true keep_home(inn) end
   if inn and not (rally.about and rally.about.town == inn.name) then   -- For the watch's rota (watch.lua).
     local t = days.temperament(obs.guid)
     rally.about = { town = inn.name, keen = t.name == "soldier" or t.name == "duelist" }
@@ -595,11 +755,23 @@ local function steps(obs)
   -- otherwise ask one artisan faster than his stock); an open order and a no
   -- are supply.lua's own limits besides.
   local r = store()
+  -- The auction house (market.lua, Malfurion): a lot at the buyout, never above
+  -- eight times the vendor's price, from an auctioneer within 400 yd. Every
+  -- tick while a purchase is under way, even once it has walked us from the inn.
+  if inn and (r.buying or apart(obs, inn) < 300) then
+    local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
+    r.buying = market.buy(obs, { mana = 5, heal = 5, keep = keep, share = 0.2 }, function(o, place, within)
+      local st = travel.to(o, place, within)
+      if st == "planning" then return "going" end
+      return (st == "there" or st == "going") and st or "stuck"
+    end) or nil
+    if r.buying then return "market" end
+  end
   if inn and obs.tick % 40 == 0 and apart(obs, inn) < 300 and obs.time and
      not (r.ordered and obs.time >= r.ordered and obs.time - r.ordered < 3600) then
     local keep = (errands.repair_estimate and errands.repair_estimate(obs) or 0) + (errands.lesson_due and errands.lesson_due(obs) or 0)
     local before = memory.supply and memory.supply.orders and #memory.supply.orders or 0
-    supply.want(obs, { heal = 5, mana = 5, keep = keep })
+    supply.want(obs, { heal = 5, mana = 5, keep = keep, gear = function(entry) return gear_gain(obs, entry) end })
     if (memory.supply and memory.supply.orders and #memory.supply.orders or 0) > before then r.ordered = obs.time end
   end
   if inn and post(obs, inn) then return "post" end
@@ -610,14 +782,42 @@ local function steps(obs)
   end
   -- On watch this shift: at the inn door or on the road, answering calls first.
   if inn and store().home_done and not memory.resting and watch.step(obs, inn, rally) then return "watch" end
-  if store().home_done and days.step(obs, open_fields(obs), fit(obs)) then return "days" end
-  life.decide(obs, inn and side(inn) or { hubs = {}, home = {} })
+  -- No battleground is joined or entered in an alchemist's half hour, nor in the five minutes before it: both of
+  -- them lost most of one to matches (24 Dec). A match under way is played out.
+  local brews = memory.artisan and memory.artisan.on and (brewing_time(obs) or brewing_time(obs, 300)) and both_trades()
+  if store().home_done and days.step(obs, open_fields(obs), fit(obs) and not brews) then return "days" end
+  -- An alchemist's spare time (artisan.lua, Malfurion): picks, brews, sells,
+  -- out of town too. Only once both trades are learnt (trades.lua) and the
+  -- character is switched on ("artisan on"); never in a fight; only when fit
+  -- (errands for torn gear or full bags go to life); and every other half hour,
+  -- so life still has quests, lessons and repairs. Eating and drinking first:
+  -- artisan.step does not rest us.
+  if not obs.in_combat and fit(obs) and brewing_time(obs) and both_trades() then
+    if combat.upkeep(obs) then return "upkeep" end
+    if artisan.step(obs, {}) then return "artisan" end
+  end
+  life.decide(obs, inn and side(inn, obs) or { hubs = {}, home = {} })
   return "life"
 end
 
 -- While our own call says run, which step took each tick: a line when it changes
 -- (Thrall, 23 Dec: so calls with no flee line are seen, not inferred).
 function decide(obs)
+  -- Emotes (emotes.lua, Jaina, #669): a cheer, a wave, a joke in town. It never takes the
+  -- tick and presses no spell; a fault in it is said once and costs no tick either.
+  local fine, why = pcall(emotes.tick, obs)
+  if not fine and memory.emotes_fault ~= tostring(why) then
+    memory.emotes_fault = tostring(why)
+    wb.log("resident: emotes: " .. tostring(why))
+  end
+  -- On a flight path (travel.lua, Muradin, #730): the server carries us and nothing is
+  -- pressed, no walk begun, no call answered. A fault in it is said once and costs no tick.
+  local asked, up = pcall(travel.flying or function() return false end, obs)
+  if not asked and memory.flying_fault ~= tostring(up) then
+    memory.flying_fault = tostring(up)
+    wb.log("resident: travel.flying: " .. tostring(up))
+  end
+  if asked and up then return end
   local took = steps(obs)
   local r = memory.rally
   local id = r and r.run and r.call and r.call.id
@@ -633,6 +833,11 @@ function decide(obs)
 end
 
 function on_input(text)
+  -- "trade alchemist" / "trade none": a character's trade, kept by trades.lua
+  -- (Muradin, #478) in wb.kept(), so it outlasts a restart.
+  local trades = include("trades")
+  if trades.input and trades.input(text) then return end
+  if string.match(text, "^artisan ") and artisan.input(text) then return end   -- "artisan on", "artisan purse 1500", ...
   if text == "rest" then
     memory.resting = true
     wb.stop()
@@ -682,3 +887,7 @@ function on_message(peer, text)
   include("band").heard(peer, text)
   for _, f in ipairs(fields) do if f.play.heard then f.play.heard(peer, text) end end
 end
+
+-- For a policy that holds this one as a half (raider.lua, Uther and Tirion, 24 Dec): the
+-- same four, returned from include("resident"). Run as a policy, the return is ignored.
+return { decide = decide, on_input = on_input, on_invite = on_invite, on_message = on_message }

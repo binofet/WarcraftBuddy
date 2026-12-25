@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Checks of tools/statsd.py on a small made-up log folder: dating across midnight, raid boss fights, the economy lines.
+Run: python3 -B dev/test_statsd.py"""
+import json, os, sys, tempfile, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+import statsd
+
+
+def stamp(day, hms):
+    return time.mktime(time.strptime(day + ' ' + hms, '%Y-%m-%d %H:%M:%S'))
+
+
+def main():
+    tmp = tempfile.mkdtemp(); run = tmp + '/run/'; os.makedirs(run)
+    # A raid leader's log over one midnight. Clock zero is 2026-01-01 23:00:00.
+    raid = [
+        ('23:50:00.000', 'RAID 3000.0 run 1 start Molten Core with 40'),
+        ('23:55:00.000', 'RAID 3300.0 pulling Bossone, 2 with it, 40 yards'),
+        ('23:55:05.000', 'RAID 3305.0 fight 1 size=3 first=Bossone Guard here=40'),
+        ('23:56:00.000', 'RAID 3360.0 Rando is dead'),
+        ('23:56:10.000', 'RAID 3370.0 fight 1 over seconds=65.0 most=3 deaths=1 hp=0.50'),
+        ('23:56:11.000', 'RAID 3371.0 phase lost'),
+        ('00:05:00.000', 'RAID 3900.0 pulling Bossone, 2 with it, 40 yards'),
+        ('00:05:04.000', 'RAID 3904.0 fight 2 size=3 first=Bossone Guard here=40'),
+        ('00:07:00.000', 'RAID 4020.0 boss down Bossone'),
+        ('00:07:01.000', 'RAID 4021.0 fight 2 over seconds=117.0 most=3 deaths=0 hp=0.90'),
+        # a boss that dies seconds after a short fight on its guards opens: the kill is counted from the pull
+        ('00:20:00.000', 'RAID 4800.0 pulling Bosstwo, 1 with it, 45 yards'),
+        ('00:20:03.000', 'RAID 4803.0 fight 3 size=1 first=Bosstwo here=40'),
+        ('00:20:50.000', 'RAID 4850.0 fight 3 over seconds=47.0 most=1 deaths=0 hp=0.95'),
+        ('00:20:52.000', 'RAID 4852.0 fight 4 size=1 first=Some Add here=40'),
+        ('00:21:00.000', 'RAID 4860.0 boss down Bosstwo'),
+        ('00:21:01.000', 'RAID 4861.0 fight 4 over seconds=8.0 most=1 deaths=0 hp=0.95'),
+    ]
+    with open(run + 'raid-aldan.log', 'w') as f:
+        for t, text in raid: f.write('%s INF Aldan: lua: %s\n' % (t, text))
+    os.utime(run + 'raid-aldan.log', (stamp('2026-01-02', '00:21:01'),) * 2)
+    # A dungeon leader's log over a client restart: the policy's clock starts again, so the second day repeats the first day's readings
+    dg = [('20:00:00.000', 'DG 500.0 run 1 start dm with 5'), ('20:20:00.000', 'DG 1700.0 boss down First Boss'), ('20:40:00.000', 'DG 2900.0 run 1 end dm seconds=2400 deaths=0 wipes=0'),
+          ('21:30:00.000', 'DG 5900.0 run 1 start dm with 5'), ('21:40:00.000', 'DG 6500.0 fight 1 over seconds=20.0 most=1 deaths=0 hp=0.9'),
+          ('22:10:00.000', 'DG 30.0 run 1 end dm seconds=27 deaths=0 wipes=0'), ('17:00:00.000', 'DG 400.0 waiting'),
+          ('18:00:00.000', 'DG 500.0 run 2 start stocks with 5'), ('18:20:00.000', 'DG 1700.0 boss down Second Boss'), ('18:40:00.000', 'DG 2900.0 run 2 end stocks seconds=2400 deaths=0 wipes=0')]
+    with open(run + 'dga-alliance.log', 'w') as f:
+        for t, text in dg: f.write('%s INF Lead: lua: %s\n' % (t, text))
+    os.utime(run + 'dga-alliance.log', (stamp('2026-01-02', '18:40:00'),) * 2)
+    # World PvP as the residents write it: three residents log one death, a fourth line is another death; two calls for help
+    pvp = [('20:02:19.327', 'Cal', 'lua: rally: player Rakfay (level 40) died at 399 -340, with us: gilmir'),
+           ('20:04:09.398', 'Vok', 'lua: rally: player Calfay (level 41) died at -22 -981, with us: urknus, tardan'),
+           ('20:04:09.409', 'Mug', 'lua: rally: player Calfay (level 41) died at -22 -981, with us: nobody'),
+           ('20:04:09.507', 'Dra', 'lua: rally: player Calfay (level 41) died at -22 -981, with us: zagbel, urknus'),
+           ('20:04:20.000', 'Vok', 'lua: rally: player Boss (level 60) died at 5 6, with us: boss, tardan'),   # the owner's character, as victim and as helper
+           ('20:04:24.325', 'Zag', 'lua: rally: outcome zag:40 plan=run attackers=1 coming=1 arrived=1 arrived_alive=1 defenders_dead=0 caller=lived'),
+           ('20:04:30.783', 'Gor', 'lua: rally: outcome gor:16 plan=fight attackers=2 coming=0 arrived=0 arrived_alive=0 defenders_dead=0 caller=died')]
+    with open(run + 'brawl-horde.log', 'w') as f:
+        for t, who, text in pvp: f.write('%s INF %s: %s\n' % (t, who, text))
+    os.utime(run + 'brawl-horde.log', (stamp('2026-01-02', '20:05:00'),) * 2)
+    # A quester's log over two midnights, few lines: the first line is two days before the last write.
+    world = [
+        ('22:00:00.000', 'Walker', 'lua: handing in quest 11'),
+        ('22:10:00.000', 'Walker', 'lua: xp level=5 have=100 need=2800'),
+        ('23:10:00.000', 'Walker', 'lua: xp level=5 have=600 need=2800'),
+        ('01:00:00.000', 'Walker', 'lua: handing in quest 12'),
+        ('23:30:00.000', 'Walker', 'lua: supply: ordered 2 Healing Potion of Brewer at 300c'),
+        ('00:30:00.000', 'Walker', 'lua: supply: got 2 Healing Potion from Brewer for 600c, 60 minutes'),
+        ('00:31:00.000', 'Brewer', 'lua: artisan: made 3 Healing Potion, 1 of our own'),
+        ('00:32:00.000', 'Pal', 'lua: handing in quest 13'),
+    ]
+    with open(run + 'aw-alliance.log', 'w') as f:
+        for t, who, text in world: f.write('%s INF %s: %s\n' % (t, who, text))
+    os.utime(run + 'aw-alliance.log', (stamp('2026-01-03', '00:32:00'),) * 2)
+
+    c = statsd.Collector(tmp + '/data/', run)
+    c.companions = {'pal'}
+    statsd.PRIVATE['rename']['boss'] = 'Owner'
+    c.find_epoch0(); c.follow(); c.db.commit()
+    bosses = {b['boss']: b for b in c.boss_fights(c.runs('raid'))}
+    one, two = bosses['Bossone'], bosses['Bosstwo']
+    assert one['tries'] == 2 and one['kills'] == 1, one
+    assert one['best_seconds'] == 120.0 and one['best_deaths'] == 0, one
+    assert one['first'] == int(stamp('2026-01-02', '00:07:00')), (one['first'], time.ctime(one['first']))
+    assert one['instance'] == 'Molten Core' and one['leader'] == 'Aldan', one
+    assert two['tries'] == 1 and two['best_seconds'] == 60.0, two
+    assert one['tries'] == 2, one                                            # the first try ended with no kill, ten minutes before
+    q = dict(c.db.execute('select bucket, sum(quests) from world group by bucket'))
+    first = int(stamp('2026-01-01', '22:00:00') // statsd.BUCKET)
+    assert q.get(first) == 1, (q, first)                                   # two midnights back from the last write
+    assert sum(q.values()) == 3, q
+    assert c.db.execute('select sum(xp) from world').fetchone()[0] == 500
+    got = c.db.execute("select ts, qty, copper, wait, other from econ where kind='got'").fetchone()
+    assert got[1:] == (2, 600, 60, 'Brewer') and int(got[0]) == int(stamp('2026-01-03', '00:30:00')), got
+    assert c.db.execute("select sum(qty) from econ where kind='made'").fetchone()[0] == 3
+    assert c.nm('pal') == "Owner's companion" and c.nm('walker') == 'Walker'
+    assert c.nm('Boss') == 'Owner' and statsd.group_of('owner-alliance.log') == 'owner'
+    c.write_history()
+    out = ''.join(open(tmp + '/data/site/data/' + f).read() for f in os.listdir(tmp + '/data/site/data'))
+    assert '"Pal"' not in out, 'a companion is named in the data files'
+    assert tmp not in out and '/home/' not in out, 'a path is in the data files'
+    eco = json.load(open(tmp + '/data/site/data/economy.json'))['hours']
+    assert sum(h['sold'] for h in eco) == 2 and sum(h['made'] for h in eco) == 3, eco
+    full = json.load(open(tmp + '/data/site/data/economy.json'))
+    assert full['sellers'][0]['name'] == 'Brewer' and full['sellers'][0]['sold'] == 2 and full['sellers'][0]['copper'] == 600, full['sellers']
+    assert full['prices'][0]['item'] == 'Healing Potion' and full['prices'][0]['median'] == 300.0, full['prices']
+    assert full['makers'][0]['made'] == 3, full['makers']
+    # a second pass reads nothing twice
+    c.follow(); c.db.commit()
+    assert c.db.execute("select count(*) from ev where src='raid' and kind='boss_down'").fetchone()[0] == 2
+    assert c.db.execute('select sum(quests) from world').fetchone()[0] == 3
+    # a leader starting again in a cleared copy is not a run; a short run with a death, a boss or no end line still is
+    base = {'start': 1000, 'end': 1264, 'bosses': [], 'dead': 0, 'fights': [[1010, 20.0, '', 0, 0, 0.9]], 'stats': {}}
+    assert statsd.restart(base)
+    assert not statsd.restart({**base, 'dead': 1}) and not statsd.restart({**base, 'bosses': [[1200, 'X']]})
+    assert not statsd.restart({**base, 'end': 1700}) and not statsd.restart({**base, 'end': None})
+    assert not statsd.restart({**base, 'fights': [[1010, 20.0, '', 0, 2, 0.1]]}) and not statsd.restart({**base, 'stats': {'wipes': 1.0}})
+    # per dungeon and per boss: the boss belongs to the pull that its "boss down" line fell in
+    runs = [{'instance': 'Cave', 'grp': 'dga', 'start': 1000, 'end': 2800, 'dead': 1, 'stats': {'seconds': 1800.0, 'deaths': 2.0, 'wipes': 1.0},
+             'fights': [[1100, 30.0, '', 0, 0, 0.9], [1500, 60.0, '', 0, 1, 0.5]], 'bosses': [[1562, 'Big One (seen by xx)']]},
+            {'instance': 'Cave', 'grp': 'dga', 'start': 5000, 'end': 6000, 'dead': 0, 'stats': {},
+             'fights': [[5300, 40.0, '', 0, 0, 0.9]], 'bosses': [[5338, 'Big One']]},
+            {'instance': 'Cave', 'grp': 'dga', 'start': 7000, 'dead': 0, 'fights': [[7100, 10.0, '', 0, 0, 1.0]], 'bosses': []}]
+    a, b = statsd.dungeon_summary(runs)
+    assert len(a) == 1 and (a[0]['runs'], a[0]['ended'], a[0]['median_s'], a[0]['best_s'], a[0]['wipes'], a[0]['deaths_per_run']) == (3, 2, 1400.0, 1000, 1, 1.0), a
+    assert len(b) == 1 and (b[0]['boss'], b[0]['kills'], b[0]['pull_median'], b[0]['pull_best'], b[0]['into_median'], b[0]['deaths']) == ('Big One', 2, 50.0, 40.0, 450.0, 1), b
+    two = json.load(open(tmp + '/data/site/data/dungeons.json'))
+    # the quiet afternoon (22:10, then 17:00) is a midnight; the run begun at 21:30 has no end; the 27-second end line is a restart, not a run
+    assert [(r['instance'], r['start'], bool(r.get('end')), [b[1] for b in r['bosses']]) for r in two['runs']] == [
+        ('The Deadmines', int(stamp('2026-01-01', '20:00:00')), True, ['First Boss']), ('The Deadmines', int(stamp('2026-01-01', '21:30:00')), False, []),
+        ('The Stockade', int(stamp('2026-01-02', '18:00:00')), True, ['Second Boss'])], two['runs']
+    assert [(b['dungeon'], b['boss'], b['into_median']) for b in two['bosses']] == [('The Deadmines', 'First Boss', 1200), ('The Stockade', 'Second Boss', 1200)], two['bosses']
+    wj = json.load(open(tmp + '/data/site/data/world.json'))
+    assert 'Boss' not in json.dumps(wj) and 'boss' not in json.dumps(wj['pvp'])
+    assert wj['pvp_total'] == 3 and [(d['victim'], d['level'], d['victim_side'], d['helpers']) for d in wj['pvp']] == [
+        ('Owner', 60, 'alliance', ['Owner', 'Tardan']), ('Calfay', 41, 'alliance', ['Tardan', 'Urknus', 'Zagbel']), ('Rakfay', 40, 'alliance', ['Gilmir'])], wj['pvp']
+    assert wj['pvp_hours'] == [[int(stamp('2026-01-02', '20:00:00')), 0, 3]] and wj['rally_hours'][0][1:] == [2, 1, 1, 0, 1, 1], (wj['pvp_hours'], wj['rally_hours'])
+    # mastery is counted from the runs: every needed boss, deaths=0, wipes=0; a rare boss is not needed
+    lua = tmp + '/instances.lua'
+    open(lua, 'w').write('M.instances = {\n  aa = {\n    name = "Alpha", map = 1,\n    stops = {\n      { boss = 1, name = "One", x = 0 },\n      { boss = 2, name = "Two", x = 0 },\n    },\n  },\n}\n'
+                         'M.instances.bb = {\n  levels = { 20, 30 },\n  name = "Beta: Wing", map = 2,\n  stops = {\n    { boss = 3, name = "Three", x = 0 },\n    { boss = 4, name = "Sometimes", rare = true, x = 0 },\n    { name = "a door", x = 0 },\n  },\n}\n')
+    inst = statsd.load_instances([tmp + '/none.lua', lua])
+    assert inst == {'aa': {'name': 'Alpha', 'levels': None, 'bosses': ['One', 'Two'], 'rare': []}, 'bb': {'name': 'Beta: Wing', 'levels': [20, 30], 'bosses': ['Three'], 'rare': ['Sometimes']}}, inst
+    run = lambda g, i, t0, secs, bosses, deaths=0, wipes=0, end=True: dict({'grp': g, 'instance': i, 'start': t0, 'fights': [[t0, 5, '', 0, 0, 1]], 'bosses': [[t0 + 9, b] for b in bosses], 'dead': deaths},
+                                                                        **({'end': t0 + secs, 'stats': {'seconds': secs, 'deaths': deaths, 'wipes': wipes}} if end else {}))
+    rows = statsd.mastery([run('dgh', 'Alpha', 1000, 900, ['One']), run('dgh', 'Alpha', 3000, 800, ['One', 'Two (seen by Xx)'], deaths=1), run('dg3h', 'Alpha', 5000, 700, ['One', 'Two']),
+                           run('dga', 'Alpha', 7000, 500, ['Two', 'One']), run('dga', 'Alpha', 9000, 100, ['One', 'Two'], end=False), run('raid', 'Alpha', 9500, 50, ['One', 'Two']),
+                           run('dga', 'Beta: Wing', 8000, 600, ['Three'], wipes=1), run('dga', 'Beta: Wing', 9000, 650, ['Three'])],
+                          inst, {'rows': [{'dungeon': 'Alpha', 'levels': '10-15', 'film': True}, {'dungeon': 'Gamma', 'levels': '30-40', 'note': 'next'}]})
+    al, be, ga = rows
+    assert (al['dungeon'], al['levels'], al['status'], al['mastered_at'], al['by'], al['best_s'], al['best_at'], al['best_by'], al['clean'], al['runs'], al['most'], al['needed'], al['film']) == \
+        ('Alpha', '10-15', 'mastered', 5700, 'Horde dungeon party 3', 500, 7500, 'Alliance dungeon party', 2, 5, 2, 2, True), al
+    assert (be['dungeon'], be['levels'], be['status'], be['mastered_at'], be['best_s'], be['clean'], be['most'], be['needed']) == ('Beta: Wing', '20-30', 'mastered', 9650, 650, 1, 1, 1), be
+    assert (ga['dungeon'], ga['status'], ga['note'], ga['runs'], ga['mastered_at']) == ('Gamma', 'not tried', 'next', 0, None), ga
+    half = statsd.mastery([run('dgh', 'Alpha', 1000, 900, ['One'])], inst, {})
+    assert (half[0]['status'], half[0]['most'], half[0]['clean'], half[0]['best_s']) == ('in progress', 1, 0, None), half
+    real = statsd.load_instances([statsd.HERE + '../examples/brains/dungeon/instances.lua'])
+    assert real['smgy']['bosses'] == ['Interrogator Vishas', 'Bloodmage Thalnos'] and len(real['smgy']['rare']) == 3 and len(real['sfk']['bosses']) == 8 and real['rfc']['name'] == 'Ragefire Chasm', real['smgy']
+    # a processor figure below zero or above the machine's threads is no sample: a counter that started again
+    assert [statsd.cores(v) for v in (-1050.41, -0.01, 0, 24.5, statsd.THREADS, statsd.THREADS + 0.5, None)] == [None, None, 0, 24.5, statsd.THREADS, None, None]
+    assert statsd.ticks_between({('1', 'a'): 100, ('2', 'a'): 5000, ('3', 'a'): 70}, {('1', 'a'): 160, ('2', 'b'): 3, ('4', 'a'): 900}) == 60     # 2 restarted, 3 gone, 4 new
+    t9 = int(stamp('2026-01-03', '10:00:00'))
+    for i, (cpu, srv) in enumerate([(24.0, 3.5), (-1050.41, 3.6), (25.0, -2.0), (statsd.THREADS + 400.0, 3.7)]):
+        c.db.execute('insert into samples(ts, online, cpu, mem_mb, procs, in_combat, dead, j) values(?,?,?,?,?,?,?,?)', (t9 + 60 * i, 10, cpu, 100, 5, 0, 0, json.dumps({'srv_cpu': srv, 'levels': {}, 'classes': {}, 'races': {}, 'kinds': {}, 'sides': {}, 'maps': {}})))
+    c.db.commit(); c.write_history(); c.write_live({})
+    got = [(x[2], x[8]) for x in json.load(open(tmp + '/data/site/data/history.json'))['samples'] if t9 <= x[0] < t9 + 240]
+    assert got == [(24.0, 3.5), (None, 3.6), (25.0, None), (None, 3.7)], got
+    lv = json.load(open(tmp + '/data/site/data/live.json'))
+    assert lv['cpu'] == 25.0 and lv['srv_cpu'] is None, (lv['cpu'], lv['srv_cpu'])
+    print('statsd: all checks pass')
+
+
+main()

@@ -30,6 +30,13 @@ constexpr SpeedOrder kSpeedOrders[] = {
     {op::SMSG_FORCE_PITCH_RATE_CHANGE, op::CMSG_FORCE_PITCH_RATE_CHANGE_ACK, kPitch},
 };
 
+constexpr std::pair<uint16_t, Speed> kSplineSpeeds[] = {
+    {op::SMSG_SPLINE_SET_WALK_SPEED, kWalk},     {op::SMSG_SPLINE_SET_RUN_SPEED, kRun},
+    {op::SMSG_SPLINE_SET_RUN_BACK_SPEED, kRunBack}, {op::SMSG_SPLINE_SET_SWIM_SPEED, kSwim},
+    {op::SMSG_SPLINE_SET_SWIM_BACK_SPEED, kSwimBack}, {op::SMSG_SPLINE_SET_FLIGHT_SPEED, kFlight},
+    {op::SMSG_SPLINE_SET_FLIGHT_BACK_SPEED, kFlightBack},
+};
+
 void write_packed(Writer& w, uint64_t guid) {
   uint8_t mask = 0, bytes[8];
   size_t n = 0;
@@ -68,14 +75,46 @@ void Mover::place(uint64_t guid, const Vec3& position, float orientation, bool n
 }
 
 void Mover::carry(const Entity& self) {
+  order("carried");
   if (!placed()) return;
+  // Taken before our own walk is ended: ending it sends a stop, and our own
+  // stop is written to the world's copy of us, which empties the very path
+  // `self` holds. A flight begun while walking then looked like a stop where
+  // we stood, and the body flew while we believed ourselves at the start
+  // (first policy flight, Darkshire to Sentinel Hill, 25 Dec).
+  const Vec3 from = self.position;
+  const float facing = self.orientation;
+  const Spline path = self.spline;   // Empty: the server stopped us where we are.
+  // Held from here, so that whoever hears the walk end cannot begin another
+  // under the carry.
+  carry_.position = from;
+  carry_.spline = path;
   if (moving()) end(false, "moved by the server");
   flags_ &= moveflag::kRoot;
-  position_ = self.position;
-  orientation_ = self.orientation;
-  carry_.position = self.position;
-  carry_.spline = self.spline;   // Empty: the server stopped us where we are.
+  position_ = from;
+  orientation_ = facing;
+  carry_.position = from;
+  carry_.spline = path;
   last_ms_ = Loop::clock_ms();
+}
+
+// A fear carries us leg after leg: only the newest of a run is kept, so that a
+// root before it stays in the list.
+void Mover::order(const char* what) {
+  if (!orders_.empty() && std::string_view(what) == "carried" && std::string_view(orders_.back().what) == "carried") orders_.pop_back();
+  if (orders_.size() >= 16) orders_.erase(orders_.begin());
+  orders_.push_back({what, Loop::clock_ms(), flags_});
+}
+
+std::string Mover::orders() const {
+  std::string out;
+  uint64_t now = Loop::clock_ms();
+  for (const Order& o : orders_) {
+    char line[64];
+    snprintf(line, sizeof line, "%s%s %.1fs ago (0x%x)", out.empty() ? "" : ", ", o.what, (now - o.ms) / 1000.0, o.flags);
+    out += line;
+  }
+  return out;
 }
 
 // Control taken away and never given back would hold us for ever, so it is
@@ -123,7 +162,7 @@ void Mover::write_info(Writer& w) const {
   // A swimmer states its pitch; the server reads it whenever the flag is set, and drops
   // the whole packet as malformed without it.
   if (flags_ & moveflag::kSwimming) w.f32(0);
-  w.u32(0);  // Fall time.
+  w.u32(fall_ms_);  // Fall time.
   // A falling body states its fall; the server reads these four whenever the flag is set,
   // and drops the whole packet as malformed without them.
   if (flags_ & moveflag::kFalling) w.f32(fall_[0]).f32(fall_[1]).f32(fall_[2]).f32(fall_[3]);
@@ -242,6 +281,68 @@ void Mover::on_timer() {
   schedule();
 }
 
+std::string Mover::jump(const Vec3& to) {
+  constexpr float kLaunch = 7.955547f;   // A player's jump, yards a second upward.
+  if (!placed() || ride_guid_) return "not placed, or riding";
+  if (held()) return "the server is moving us";
+  if (rooted()) return "rooted";
+  if (flags_ & (moveflag::kFalling | moveflag::kSwimming)) return "in the air or in water already";
+  advance();
+  float rise = to.z - position_.z;
+  float under = kLaunch * kLaunch - 2.0f * kGravity * rise;
+  if (!(under >= 0)) return "too high: a jump rises 1.6 yd";
+  float seconds = (kLaunch + std::sqrt(under)) / kGravity;
+  float far = flat_distance(position_, to);
+  if (!(far >= 0.5f)) return "no distance to jump";
+  if (seconds > 4.0f) return "too long a fall";
+  float speed = far / seconds;
+  if (speed > speeds_[kRun] + 0.05f) return "too far: " + std::to_string(far) + " yd in " + std::to_string(seconds) + " s is faster than we run";
+  if (moving()) {
+    loop_.cancel(timer_);
+    timer_ = 0;
+    path_.clear();
+    if (hooks_.finished) hooks_.finished(false, "replaced");
+  }
+  orientation_ = heading(position_, to);
+  send_move(op::MSG_MOVE_SET_FACING);
+  jump_from_ = position_;
+  jump_to_ = to;
+  jump_seconds_ = seconds;
+  jump_ms_ = Loop::clock_ms();
+  fall_ms_ = 0;
+  fall_ = {-kLaunch, std::sin(orientation_), std::cos(orientation_), speed};
+  flags_ = (flags_ & ~(moveflag::kForward | moveflag::kBackward)) | moveflag::kFalling | moveflag::kForward;
+  send_move(op::MSG_MOVE_JUMP);
+  loop_.cancel(land_timer_);
+  land_timer_ = loop_.after(100, [this] { jump_tick(); });
+  return "";
+}
+
+void Mover::jump_tick() {
+  constexpr float kLaunch = 7.955547f;
+  land_timer_ = 0;
+  if (!jump_ms_) return;
+  float t = static_cast<float>(Loop::clock_ms() - jump_ms_) / 1000.0f;
+  if (t >= jump_seconds_) {
+    position_ = jump_to_;
+    jump_ms_ = 0;
+    fall_ms_ = 0;
+    flags_ &= ~(moveflag::kFalling | moveflag::kForward);
+    last_ms_ = Loop::clock_ms();
+    send_move(op::MSG_MOVE_FALL_LAND);
+    send_move(op::MSG_MOVE_STOP);
+    if (hooks_.finished) hooks_.finished(true, "landed");
+    return;
+  }
+  float part = t / jump_seconds_;
+  position_.x = jump_from_.x + (jump_to_.x - jump_from_.x) * part;
+  position_.y = jump_from_.y + (jump_to_.y - jump_from_.y) * part;
+  position_.z = jump_from_.z + kLaunch * t - 0.5f * kGravity * t * t;
+  fall_ms_ = static_cast<uint32_t>(t * 1000.0f);
+  send_move(op::MSG_MOVE_HEARTBEAT);
+  land_timer_ = loop_.after(100, [this] { jump_tick(); });
+}
+
 bool Mover::follow_free(std::vector<Vec3> path) {
   if (!follow(std::move(path))) return false;
   free_ = true;
@@ -249,7 +350,7 @@ bool Mover::follow_free(std::vector<Vec3> path) {
 }
 
 bool Mover::follow(std::vector<Vec3> path) {
-  if (!placed() || path.size() < 2 || held() || ride_guid_) return false;
+  if (!placed() || path.size() < 2 || held() || ride_guid_ || jump_ms_) return false;
   free_ = false;
   for (const Vec3& p : path)
     if (!(std::fabs(p.x) < 1e6f && std::fabs(p.y) < 1e6f && std::fabs(p.z) < 1e6f)) return false;
@@ -363,6 +464,7 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     bool ours = r.u8() != 0;
     if (!r.ok() || guid != guid_) return true;
     advance();
+    order(ours ? "control back" : "control taken");
     if (!ours && moving()) end(false, "the server took control");
     bool back = ours && control_lost_ms_ != 0;
     control_lost_ms_ = ours ? 0 : Loop::clock_ms();
@@ -377,6 +479,7 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     if (!r.done() || guid != guid_) return true;
     advance();
     bool root = opcode == op::SMSG_FORCE_MOVE_ROOT;
+    order(root ? "root" : "unroot");
     // A rooted body states no moving flags. The path is kept and resumes
     // when the root ends.
     flags_ = root ? (flags_ | moveflag::kRoot) & ~0x1ffu : flags_ & ~moveflag::kRoot;
@@ -392,11 +495,42 @@ bool Mover::handle(uint16_t opcode, ByteView body) {
     if (moving()) schedule();
     return true;
   }
+  // While the server moves us (a fear), orders about our own body come in the
+  // form meant for creatures: no counter, no acknowledgement. A stun that ends
+  // inside a fear is released this way only; missed, we stood rooted for good
+  // (a Gurubashi Berserker's roar, 24 Dec 2026).
+  if (opcode == op::SMSG_SPLINE_MOVE_ROOT || opcode == op::SMSG_SPLINE_MOVE_UNROOT) {
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    if (!r.done() || guid != guid_) return false;
+    advance();
+    bool root = opcode == op::SMSG_SPLINE_MOVE_ROOT;
+    order(root ? "root (carried)" : "unroot (carried)");
+    flags_ = root ? (flags_ | moveflag::kRoot) & ~0x1ffu : flags_ & ~moveflag::kRoot;
+    if (!root && moving()) {
+      flags_ |= moveflag::kForward;
+      send_move(op::MSG_MOVE_START_FORWARD);
+    }
+    if (moving()) schedule();
+    return true;
+  }
+  for (const auto& [spline, which] : kSplineSpeeds) {
+    if (opcode != spline) continue;
+    Reader r(body);
+    uint64_t guid = r.packed_guid();
+    float value = r.f32();
+    if (!r.done() || guid != guid_) return false;
+    if (!(value >= 0) || value > 1000) return true;
+    advance();
+    speeds_[which] = value;
+    if (moving()) schedule();
+    return true;
+  }
   if (opcode == op::SMSG_MOVE_KNOCK_BACK) {
     Reader r(body);
     uint64_t guid = r.packed_guid();
     uint32_t counter = r.u32();
-    if (r.ok() && guid == guid_) on_knockback(r, counter);
+    if (r.ok() && guid == guid_) order("knock back"), on_knockback(r, counter);
     return true;
   }
   return false;
@@ -416,6 +550,8 @@ void Mover::on_knockback(Reader& r, uint32_t counter) {
     path_.clear();
     if (hooks_.finished) hooks_.finished(false, "knocked back");
   }
+  jump_ms_ = 0;
+  fall_ms_ = 0;
   flags_ = (flags_ & moveflag::kRoot) | moveflag::kFalling;
   fall_ = {vertical, sin_angle, cos_angle, horizontal};
   Writer w(80);
