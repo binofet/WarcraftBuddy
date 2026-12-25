@@ -836,6 +836,22 @@ for who, class in pairs({ Maltok = 8, Vendan = 1, Malmir = 5 }) do
   end
   if who ~= "Vendan" then expect(back_in(40000), who .. " goes in to a storm's Guardian while he is well") end      -- a tank is at him already
   expect(not back_in(5000), who .. " does not go back in to him as he dies")
+  -- Marked, he is stunned and looks at nobody: he is left all the same.
+  do
+    at = at + 60
+    auras, memory.clearing_off, memory.going = {}, nil, nil
+    local left = false
+    for tick = at, at + 8 do
+      memory.now = tick / 4 order("fight", "none")
+      local u = foe(1, tick < at + 3 and "m1" or nil, 61503, 15355)
+      u.x, u.y, u.distance, u.health = 1000, -876, 6, tick < at + 3 and 40000 or 3000
+      did = {}
+      decide(look(tick, class, { in_combat = true, x = 1001, y = -868, units = { u } }))
+      local m = done("move")
+      if m and tick > at + 3 and (m[1] - 1000) ^ 2 + (m[2] + 876) ^ 2 > 22 ^ 2 then left = true end
+    end
+    expect(left, who .. " leaves a marked Guardian who looks at nobody")
+  end
   memory.clearing_off = nil
   local b = go_from(4, 1001, -868, 19695, boss)
   expect(b and (b[1] - 1000) ^ 2 + (b[2] + 876) ^ 2 > 24 ^ 2, who .. " leaves the Inferno", b and b[1] .. " " .. b[2])

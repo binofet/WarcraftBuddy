@@ -1517,6 +1517,16 @@ local function still_on(obs, foes)
   end
   for _, u in ipairs(obs.units) do
     if fighting and data.idle[u.entry] and not on[u.guid] and not u.dead and u.hostile and u.distance < 50 then foes[#foes + 1] = u end
+    -- The same for one who bursts as he dies: marked, he is stunned six seconds and looks at nobody,
+    -- so he was no foe, nothing kept us from him, and ten who had left him twenty seconds before
+    -- stood in his burst (a Guardian, 25 Dec 14:22:19 to 14:22:25).
+    if data.dying[u.entry or 0] then
+      memory.dying_on = memory.dying_on or {}
+      local was = memory.dying_on[u.guid]
+      if u.dead then memory.dying_on[u.guid] = nil
+      elseif on[u.guid] then memory.dying_on[u.guid] = obs.tick
+      elseif was and obs.tick >= was and obs.tick - was < 60 and u.health < u.max_health * 0.2 and u.distance < 80 then on[u.guid] = true foes[#foes + 1] = u end
+    end
     if is_boss(u.entry) then
       memory.boss_on = memory.boss_on or {}
       local was = memory.boss_on[u.guid]
