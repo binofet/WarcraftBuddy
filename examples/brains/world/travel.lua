@@ -866,40 +866,81 @@ end
 -- groups and nobody flew, for few goals lie that near a flight master (25
 -- Dec). A far node the wrong side of the goal fails the same test. Weighed
 -- and found wanting is said once a goal.
+--
+-- Two kinds of node are weighed that no board has shown us yet. Every race
+-- begins with its own city's node, so a dwarf can fly to Ironforge from the
+-- first master it asks. And a master of our side we never spoke to teaches
+-- his node when he is asked: he is walked to when no node we know will do,
+-- within FLY_LEARN. Fifty dwarves and gnomes stood in Elwynn and Westfall
+-- with a quest finished for Ironforge, and never went to Stormwind's master
+-- (25 Dec).
+local FLY_LEARN = 2500
+local BORN_WITH = { [1] = { 2 }, [3] = { 6 }, [7] = { 6 }, [4] = { 26, 27 }, [11] = { 94 },
+                    [2] = { 23 }, [8] = { 23 }, [6] = { 22 }, [5] = { 11 }, [10] = { 82 } }
+local ALLIANCE = { [1] = true, [3] = true, [4] = true, [7] = true, [11] = true }
+local charted = {}            -- map -> the client's own list of its nodes
+local function chart(obs)
+  local list = charted[obs.map]
+  if not list then
+    list = wb.taxi_nodes and wb.taxi_nodes(obs.map) or nil
+    if type(list) ~= "table" then return {} end
+    charted[obs.map] = list
+  end
+  return list
+end
+
 local function plan(obs, a, place)
   local p = a.plan
   if type(p) == "table" and flat(p.x, p.y, place.x, place.y) < 40 and obs.tick >= p.at and obs.tick - p.at < 240 then return p end
   p = { x = place.x, y = place.y, at = obs.tick }
   local to, to_d, from, from_d
-  for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map then
-      local d = flat(n.x, n.y, place.x, place.y)
-      if not to or d < to_d then to, to_d = id, d end
-    end
+  local at = {}                -- id -> node: what we know, and what we were born with
+  for id, n in pairs(a.known) do if type(n) == "table" and n.map == obs.map then at[id] = n end end
+  for _, id in ipairs(BORN_WITH[obs.race] or {}) do
+    if not at[id] then for _, n in ipairs(chart(obs)) do if n.id == id then at[id] = n end end end
   end
-  for id, n in pairs(a.known) do
-    if type(n) == "table" and n.map == obs.map and id ~= to then
+  for id, n in pairs(at) do
+    local d = flat(n.x, n.y, place.x, place.y)
+    if not to or d < to_d then to, to_d = id, d end
+  end
+  a.plan = p
+  if not to then return p end
+  local nodes = 0
+  for _ in pairs(a.known) do nodes = nodes + 1 end
+  local function shut(id) return type(a.no_way) == "table" and a.no_way[tostring(id) .. ">" .. tostring(to)] == nodes end
+  for id, n in pairs(at) do
+    if id ~= to then
       local d = flat(n.x, n.y, obs.x, obs.y)
       if not from or d < from_d then from, from_d = id, d end
     end
   end
-  a.plan = p
-  if not (to and from) then return p end
-  local nodes = 0
-  for _ in pairs(a.known) do nodes = nodes + 1 end
-  if type(a.no_way) == "table" and a.no_way[tostring(from) .. ">" .. tostring(to)] == nodes then return p end
   local left = flat(obs.x, obs.y, place.x, place.y)
+  local t = at[to]
+  local function gains(n, d)
+    return (d + to_d) * FLY_SAVES < left or
+           (left - d - to_d) / FLY_WALK - flat(n.x, n.y, t.x, t.y) / FLY_AIR - FLY_WAIT > FLY_GAIN
+  end
+  if not from or shut(from) or not gains(at[from], from_d) then
+    local new, new_d
+    for _, n in ipairs(chart(obs)) do
+      if n[ALLIANCE[obs.race] and "alliance" or "horde"] and not at[n.id] then
+        local d = flat(n.x, n.y, obs.x, obs.y)
+        if d <= FLY_LEARN and (not new or d < new_d) and gains(n, d) then new, new_d = n, d end
+      end
+    end
+    if new then at[new.id], from, from_d = new, new.id, new_d end
+  end
+  if not from or shut(from) then return p end
   local why
-  local f, t = a.known[from], a.known[to]
-  local gain = (left - from_d - to_d) / FLY_WALK - flat(f.x, f.y, t.x, t.y) / FLY_AIR - FLY_WAIT
-  if (from_d + to_d) * FLY_SAVES < left or gain > FLY_GAIN then
+  local f = at[from]
+  if gains(f, from_d) then
     -- And worth its fare, where a board has told us it: Zulmir flew the
     -- Bulwark to Tarren Mill three times in half an hour at 730 copper to
     -- walk 700 yd less each time (the residents, 25 Dec).
     local fare = type(a.fares) == "table" and a.fares[tostring(from) .. ">" .. tostring(to)]
     p.saved = left - from_d - to_d
     if type(fare) ~= "number" or (fare <= p.saved * FLY_COPPER and fare * FLY_PURSE <= (obs.money or 0)) then
-      p.from, p.to = from, to
+      p.from, p.to, p.node = from, to, { map = f.map, x = f.x, y = f.y, z = f.z, name = f.name }
       return p
     end
     -- A fare we know to be over a third of the purse is weighed here too,
@@ -922,8 +963,19 @@ local function plan(obs, a, place)
   if #said >= 16 then table.remove(said, 1) end
   said[#said + 1] = { map = obs.map, x = place.x, y = place.y }
   a.weighed = said
-  wb.log(string.format("flight: not worth it, %s (%s to %s)", why, tostring(a.known[from].name), tostring(a.known[to].name)))
+  wb.log(string.format("flight: not worth it, %s (%s to %s)", why, tostring(f.name), tostring(t.name)))
   return p
+end
+
+-- Would travel.to fly there: a flight is worth it from where we stand, and
+-- we are not grounded. The way on foot then says nothing of the journey.
+function M.flies(obs, place)
+  if not (wb.taxi_board and wb.taxi_ask) or obs.dead or obs.ghost or (place.map and place.map ~= obs.map) then return false end
+  if M.distance(obs, place) <= FLY_OVER then return false end
+  local a = air(state())
+  if rests(obs, a.grounded) then return false end
+  local p = plan(obs, a, place)
+  return p.from ~= nil and p.to ~= nil and (type(p.node) == "table" or a.known[p.from] ~= nil)
 end
 
 -- Can a place be flown to: do we know a node on our map within 300 yd of
@@ -959,7 +1011,8 @@ local function flight(obs, place)
   if not wb.taxi_board or not wb.taxi_ask or obs.in_combat or obs.dead or obs.ghost then return nil end
   if place.map and place.map ~= obs.map then return nil end
   local s = state()
-  if not s.air and not master(obs) then return nil end     -- nothing learned, nobody to ask
+  -- Nothing learned, nobody to ask, and no way so long that we would seek one.
+  if not s.air and not master(obs) and (M.distance(obs, place) <= FLY_OVER or #chart(obs) == 0) then return nil end
   local a = air(s)
 
   if a.ask then
@@ -1061,7 +1114,7 @@ local function flight(obs, place)
   local m = master(obs)
   if not rests(obs, a.grounded) and M.distance(obs, place) > FLY_OVER then
     local p = plan(obs, a, place)
-    local from = p.from and p.to and a.known[p.from]
+    local from = p.from and p.to and (type(p.node) == "table" and p.node or a.known[p.from])
     if from then
       m = master(obs, true)
       local his = m and flat(m.x, m.y, from.x, from.y) < 80 and m or nil
