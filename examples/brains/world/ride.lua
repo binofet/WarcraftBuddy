@@ -53,6 +53,12 @@ M.ROUTES = {
 M.allow = M.allow or {}
 M.side = M.side           -- "horde" or "alliance": set by the policy; unset takes only "both"
 
+-- The furthest the walks at both ends of a ride may come to, straight lines
+-- added, for a ride of our own accord. The Horde's longest that serves is
+-- Hammerfall to Freewind Post, 12,000 yd; from Elwynn or Loch Modan by Theramore
+-- to Auberdine it is 17,300 and 14,500 (while no other boat is proven).
+local WALKS = 12500
+
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
 
 -- Places to walk by when a tower lies beyond one route (horde.lua: the hubs).
@@ -114,7 +120,7 @@ function M.route(obs, to, trial)
       if (r.proven == true or r.proven == way[3] or trial) and from.map == obs.map and far.map == to_map then
         local cost = apart(obs, from) + (place and apart(far, place) or 0)
         local same = from.map == far.map
-        if (not same or (place and cost < apart(obs, place))) and (not best or cost < least) then
+        if (not same or (place and cost < apart(obs, place))) and (trial or not place or cost <= WALKS) and (not best or cost < least) then
           best, least = { name = r.name, from = from, to = far }, cost
         end
       end
