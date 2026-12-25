@@ -40,9 +40,10 @@ local side = {
     -- or hippogryph master, from the spawn data: Lyshaerya 11103, Janene
     -- 6272, Skindle 6807. far: life.lua walks to one only within 8,000 yd;
     -- until the client can fly the others stay listed and unreached. Booty
-    -- Bay is neutral ground, so last.
-    { name = "Nijel's Point", map = 1, x = 256, y = 1254, z = 192, from = 30, to = 40, far = true },
-    { name = "Theramore Isle", map = 1, x = -3616, y = -4471, z = 14, from = 35, to = 45, far = true },
+    -- Bay is neutral ground, so last. mainland: not handed to those still on
+    -- Teldrassil, who have no way off on foot (Muradin).
+    { name = "Nijel's Point", map = 1, x = 256, y = 1254, z = 192, from = 30, to = 40, far = true, mainland = true },
+    { name = "Theramore Isle", map = 1, x = -3616, y = -4471, z = 14, from = 35, to = 45, far = true, mainland = true },
     { name = "Booty Bay", map = 0, x = -14458, y = 495, z = 15, from = 35, to = 45, far = true },
   },
 }
