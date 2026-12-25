@@ -1014,6 +1014,24 @@ local function mend(obs, orders)
       if s and s.before and name ~= "guest" and have[name] then charge, awake = name, true end
     end
   end
+  -- One who takes no taunt and goes to whoever struck him most (the crystals' boss): the first
+  -- three mend whoever he looks at and change with him, the fourth the rest. Their charge was
+  -- the first tank, dead in the fight's first seconds, so all four mended anyone: 770 a second
+  -- over twenty of us against 900 a second on the one he struck, and each tank lasted ten to
+  -- twenty seconds (25 Dec 12:48).
+  if HEALER <= 3 then
+    for _, u in ipairs(obs.units or {}) do
+      local s = is_boss(u.entry)
+      if s and s.ruins == "crystals" and not u.dead and u.target then
+        for name, guid in pairs(have) do
+          if guid == u.target then
+            charge, awake = name, true
+            if memory.mends ~= name then memory.mends = name say(obs, "he looks at " .. name .. ": I mend " .. name) end
+          end
+        end
+      end
+    end
+  end
   -- Mana without end (Vaelastrasz's gift): the first four keep a big heal under
   -- way for whoever has him, wounded or not. They waited for 70% and all came
   -- at once: 46,000 healed of 29,000 taken, and he died between (17:10).
