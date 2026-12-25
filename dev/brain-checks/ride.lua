@@ -144,17 +144,17 @@ local back = ride.route(obs_at(1, 1, -4000, -4700, 5), 0)
 expect(back and back.name == "Menethil-Theramore boat", "Alliance at Theramore: the boat (that way proven)", back and back.name)
 local there = ride.route(obs_at(1, 0, -3800, -600, 5), 1)
 expect(there and there.name == "Menethil-Theramore boat", "Alliance at Menethil: the boat")
--- The Azuremyst boat: by order until its watched ride, both ways.
+-- The Azuremyst boat and the one on to Stormwind: proven both ways, 25 Dec.
 do
   local was = ride.side
   ride.side = "alliance"
   local blood, shore = obs_at(1, 530, -1900, -11900, 10), obs_at(1, 1, 6407, 516, 8)
-  expect(ride.route(blood, 1) == nil, "Azuremyst: not of our own accord yet")
+  expect((ride.route(blood, 1) or {}).name == "Azuremyst-Auberdine boat", "Azuremyst: of our own accord")
   local out, back = ride.route(blood, 1, true), ride.route(shore, 530, true)
   expect(out and out.to.at == "the Auberdine pier" and back and back.to.at == "the Azuremyst pier", "by order, both ways", out and out.to.at)
   local east = ride.route(shore, 0, true)
-  expect(ride.route(shore, 0) and ride.route(shore, 0).name == "Menethil-Theramore boat" and east and east.to.at == "the Stormwind Harbor pier",
-         "from Auberdine east: the Stormwind boat by order, not of our own accord yet", east and east.to.at)
+  expect(ride.route(shore, 0) and ride.route(shore, 0).name == "Auberdine-Stormwind boat" and east and east.to.at == "the Stormwind Harbor pier",
+         "from Auberdine east: the Stormwind boat, of our own accord and by order", east and east.to.at)
   ride.side = "horde"
   expect(ride.route(blood, 1, true) == nil, "not for the Horde, even by order")
   ride.side = was
