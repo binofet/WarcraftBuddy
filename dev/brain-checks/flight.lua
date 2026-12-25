@@ -106,6 +106,21 @@ expect(moves == 0 and me.x > 1500, "sixty ticks in the air: no step pressed", mo
 expect(run(goal, 400) == "there" and has("flight: set down") and #flights == 1, "set down at Sentinel Hill, the rest walked, no second flight", me.x)
 expect(travel.flying(o(t)) == false, "not flying once down")
 
+-- travel.reaches: a node we know by the place, wherever we stand.
+do
+  me.x, me.y = -5000, 0
+  local ok, from = travel.reaches(o(t), { map = 0, x = 3100, y = 0, z = 0 })
+  expect(ok == true and from and math.abs(from - 5100) < 1, "a place 140 yd from Sentinel Hill, asked from 5,000 yd off: reached, and the nearest other node is 5,100 yd from us", from)
+  expect(travel.reaches(o(t), { map = 0, x = 100, y = 2900, z = 0 }) == false, "a place by Lakeshire, which we do not know: not reached")
+  expect(travel.reaches(o(t), { map = 0, x = 3100, y = 400, z = 0 }) == false, "a place 316 yd from the node: not reached")
+  expect(travel.reaches(o(t), { map = 1, x = 3100, y = 0, z = 0 }) == false, "another map: not reached")
+  memory.travel.air.known[2] = nil
+  ok, from = travel.reaches(o(t), { map = 0, x = 3100, y = 0, z = 0 })
+  expect(ok == true and from == nil, "only that one node known: reached in name, with no node to start from", from)
+  memory.travel = nil
+  expect(travel.reaches(o(t), { map = 0, x = 3100, y = 0, z = 0 }) == false, "nothing learned: not reached")
+end
+
 -- The fare is over a third of the purse: not flown, said, and walked.
 setup({ [2] = true, [4] = true })
 t = 1000
