@@ -5723,6 +5723,10 @@ local think = decide
 function decide(obs)
   memory.now = obs.time
   memory.last_tick = obs.tick
+  -- A bit of character (emotes.lua, the caster lead's): once a tick, before
+  -- any early return. It takes no tick and presses no spell; guarded, so a
+  -- fault in it costs a run nothing.
+  pcall(function() include("emotes").tick(obs) end)
   -- What the approach wrapper looks the target up in (the leader too).
   memory.seen_units, memory.seen_objects = obs.units, obs.objects
   -- Input "flags <part of a name>": the unit_flags of each unit so named in
