@@ -35,6 +35,10 @@ local side = {
     { name = "Lakeshire", map = 0, x = -9224, y = -2157, z = 64, from = 15, to = 25 },
     { name = "Darkshire", map = 0, x = -10516, y = -1161, z = 28, from = 19, to = 30 },
     { name = "Menethil Harbor", map = 0, x = -3828, y = -832, z = 10, from = 20, to = 30 },
+    -- On foot from Menethil (3,100 yd, through the Thandol Span): past 30
+    -- there was no place on this map within a walk. No inn there; the place
+    -- is the gryphon master's, Cedrik Prose 2835, from the spawn data.
+    { name = "Refuge Pointe", map = 0, x = -1240, y = -2514, z = 22, from = 30, to = 40 },
     -- More places for 30 to 45 (Thrall, 24 Dec; added by Rexxar with the
     -- Horde's in horde.lua): an innkeeper's place with a vendor and a gryphon
     -- or hippogryph master, from the spawn data: Lyshaerya 11103, Janene
