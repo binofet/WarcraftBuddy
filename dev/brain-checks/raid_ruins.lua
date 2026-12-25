@@ -37,7 +37,13 @@ expect(not ruins.run(look(2, 0), {}, him(30), { ruins = "trap" }, how("damage"))
 
 went, pressed = nil, nil
 expect(not ruins.run(look(3, 0, { class = 5 }), {}, him(20, { power = 500, max_power = 1000 }), { ruins = "mana" }, how("healer")) and not went and not pressed, "his mana half full: nothing yet")
-expect(ruins.run(look(4, 0, { class = 5 }), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("healer")) and went and gap(went, 20) >= 48, "nearly full: 49 yards from him", gap(went, 20))
+expect(ruins.run(look(4, 0, { class = 8 }), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("damage")) and went and gap(went, 20) >= 48, "nearly full: 49 yards from him", gap(went, 20))
+memory.erupt, went = nil, nil
+expect(not ruins.run(look(4, -10, { class = 8 }), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not went, "who stands at range leaves later")
+expect(ruins.run(look(4, -10, { class = 8 }), {}, him(20, { power = 800, max_power = 1000 }), { ruins = "mana" }, how("damage")) and went, "at 78% he too")
+memory.erupt, went = nil, nil
+expect(not ruins.run(look(4, 0, { class = 5 }), {}, him(20, { power = 900, max_power = 1000 }), { ruins = "mana" }, how("healer")) and not went, "a healer stays with the tanks")
+memory.erupt = nil
 went = nil
 expect(not ruins.run(look(5, 0), {}, him(20, { power = 700, max_power = 1000 }), { ruins = "mana" }, how("tank", true)) and not went, "his tank stays")
 expect(ruins.run(look(6, -30), {}, him(20, { power = 900, max_power = 1000 }), { ruins = "mana" }, how("damage")) and not went, "far enough: waits there")
