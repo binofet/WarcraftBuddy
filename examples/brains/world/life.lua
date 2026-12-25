@@ -2059,6 +2059,7 @@ local function live(obs, side)
     s.pvp_rose = { at = obs.tick, map = obs.map, x = at.x, y = at.y }
   end
   s.by_players, s.foes_said, s.foe_seen, s.at_body, s.quiet_said, s.foe_at = nil, nil, nil, nil, nil, nil
+  if include("lifts").aboard(obs) then return "travel" end           -- on a lift: only off it again
   if slip_out(obs, side) then return "travel" end
   if flee(obs, side) then return "travel" end
   if pvp.step(obs, walk) then return "fight" end

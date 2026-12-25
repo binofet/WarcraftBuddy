@@ -417,10 +417,11 @@ local function turn_in(obs, npc, id)
   return true
 end
 
--- Places the paths cannot reach yet: Thunder Bluff's top, above lifts (no
--- transports in the harness). A quest handed in only there is not worth taking.
+-- Places the paths do not reach: Thunder Bluff's top, above its lifts. Open
+-- where lifts carry us (lifts.lua), else a quest handed in only there is not worth taking.
 local OUT_OF_REACH = { { map = 1, x1 = -1500, x2 = -950, y1 = -350, y2 = 350, z = 80 } }
 local function out_of_reach(map, p)
+  if include("lifts").ride_them() then return false end
   for _, box in ipairs(OUT_OF_REACH) do
     if map == box.map and p.x > box.x1 and p.x < box.x2 and p.y > box.y1 and p.y < box.y2 and (p.z or 0) > box.z then
       return true
