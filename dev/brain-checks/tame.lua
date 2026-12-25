@@ -362,6 +362,19 @@ do
                             { entry = 1, x = -60, y = 0, z = 0, distance = 60, level = 33, min_level = 32 } }, whole)
   expect(went[1] == "0 180", "no beast in sight: the place of beasts within five levels, past a nearer low one and a higher one", went[1])
   expect(#went >= 2 and #went <= 5 and asked <= 6, "asked and walked once in twenty seconds, not every tick", #went .. " / " .. asked)
+  -- Asked whether it is busy getting a pet (a party's door, a quiet moment):
+  -- yes while there is a beast to walk to, no with none near.
+  local function busy(places)
+    local class, o = world84({}, whole)
+    memory.no_pet, memory.no_call, memory.petless = true, true, 1
+    local n = 0
+    wb.tameable = function() return places end
+    wb.move_to = function() end
+    for t = 2, 200 do if class.pet_errand(o(t)) then n = n + 1 end end
+    return n
+  end
+  expect(busy({}) == 0, "no pet and no beasts near: not busy", busy({}))
+  expect(busy({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } }) == 199, "one to walk to: busy every tick", busy({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } }))
   went = far({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 20, min_level = 19 } }, whole)
   expect(went[1] == "90 0", "only lower ones near: those (a poor pet beats none)", went[1])
   went = far({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 33, min_level = 32 } }, whole)
