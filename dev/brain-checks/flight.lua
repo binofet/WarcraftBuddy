@@ -254,6 +254,33 @@ do
   expect(#flights == 1 and flights[1] == 4, "3,570 yd, 600 yd to the first node and 600 yd on from the far one: flown, where 400 and 300 yd kept us on foot", #flights)
 end
 
+-- No way between the two nodes over what we know: asked once, said once,
+-- not asked for again until another node is learned.
+do
+  setup({ [2] = true, [4] = true })
+  t = 1000
+  me.x, me.y = 90, 0
+  run({ map = 0, x = 130, y = 0, z = 0 }, 60)
+  local real = wb.taxi_board
+  rawset(wb, "taxi_board", function() local b = real() for _, n in ipairs(b.nodes) do if n.id == 4 then n.legs, n.cost = nil, nil end end return b end)
+  goal = { map = 0, x = 3100, y = 0, z = 0 }
+  local before = #asks
+  for round = 1, 3 do
+    me.x, me.y = 60, 0
+    for _ = 1, 60 do travel.to(o(t), goal, 5) world_tick() t = t + 1 end
+    t = t + 2400
+  end
+  local lines = 0
+  for _, l in ipairs(said) do if string.find(l, "flight: no way over the 2 places we know from Stormwind to Sentinel Hill", 1, true) then lines = lines + 1 end end
+  expect(#flights == 0 and #asks == before + 1 and lines == 1, "no way from Stormwind to Sentinel Hill: asked once in three tries ten minutes apart, said once", #asks - before)
+  rawset(wb, "taxi_board", real)
+  memory.travel.air.known[5] = { map = 0, x = 100, y = 3000, z = 0, name = "Lakeshire" }
+  memory.travel.air.plan = nil
+  me.x, me.y = 60, 0
+  for _ = 1, 60 do travel.to(o(t), goal, 5) world_tick() t = t + 1 if #flights > 0 then break end end
+  expect(#flights == 1, "another node learned: asked again, and flown", #flights)
+end
+
 -- No place we know near the goal: walked.
 setup({ [2] = true, [4] = true })
 t = 1000

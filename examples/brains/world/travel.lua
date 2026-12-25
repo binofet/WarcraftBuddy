@@ -800,6 +800,9 @@ local function plan(obs, a, place)
   end
   a.plan = p
   if not (to and from) then return p end
+  local nodes = 0
+  for _ in pairs(a.known) do nodes = nodes + 1 end
+  if type(a.no_way) == "table" and a.no_way[tostring(from) .. ">" .. tostring(to)] == nodes then return p end
   local left = flat(obs.x, obs.y, place.x, place.y)
   if (from_d + to_d) * FLY_SAVES < left then
     p.from, p.to = from, to
@@ -877,7 +880,18 @@ local function flight(obs, place)
     end
     if not ask.fly then return nil end
     local to = a.known[ask.fly]
-    if not legs or legs < 1 then grounded(obs, a, "no way over the places we know to " .. tostring(to and to.name)) return nil end
+    if not legs or legs < 1 then
+      -- No way from this node to that one over what we know: remembered
+      -- until we learn another node, and other flights are not held up for
+      -- it. Elnnus walked back to Darkshire's master every ten minutes to
+      -- be told again there is no way to Ironforge (25 Dec).
+      if type(a.no_way) ~= "table" then a.no_way = {} end
+      a.no_way[tostring(board.here) .. ">" .. tostring(ask.fly)] = count
+      a.plan = nil
+      wb.log(string.format("flight: no way over the %d places we know from %s to %s", count,
+                           tostring(a.known[board.here] and a.known[board.here].name or board.here), tostring(to and to.name)))
+      return nil
+    end
     if fare * FLY_PURSE > (obs.money or 0) then
       grounded(obs, a, string.format("%d copper to %s, and we carry %d", fare, tostring(to and to.name), obs.money or 0))
       return nil
