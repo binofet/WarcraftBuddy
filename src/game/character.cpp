@@ -1607,10 +1607,11 @@ void Character::route_shut_in(const NavMap::Path& path) {
   if (trail_said_ms_ && now - trail_said_ms_ < 600000) return;
   trail_said_ms_ = now;
   std::string way;
-  for (const Trail& t : trail_)
-    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t.ms) / 1000.0, t.at.x, t.at.y, t.at.z,
-                t.what.empty() ? "" : " ", t.what.c_str());
-  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, seconds ago:%s", self_.map,
+  // Newest first: a log line is cut at its end, and what matters is the last steps before this.
+  for (auto t = trail_.rbegin(); t != trail_.rend(); ++t)
+    way += strf(" %.0fs(%.1f %.1f %.1f)%s%s", static_cast<double>(now - t->ms) / 1000.0, t->at.x, t->at.y, t->at.z,
+                t->what.empty() ? "" : " ", t->what.c_str());
+  WB_INFO(name(), "shut in on map %u at (%.1f %.1f %.1f): no way to (%.1f %.1f %.1f); trail, newest first, seconds ago:%s", self_.map,
           at.x, at.y, at.z, route_goal_.x, route_goal_.y, route_goal_.z, way.c_str());
 }
 
