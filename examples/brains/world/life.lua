@@ -1443,6 +1443,22 @@ local function next_hub(obs, side, new, calm)
   end
   return best
 end
+-- Whether a walk to `hub`, with no quest to do, would only be a round of towns
+-- we know: looked round at about our level, while a town of our level is within
+-- 1,500 yd of us. Then creatures of our level here instead. Dunsyn (21, no
+-- quest left) was sent between Ratchet, Camp Taurajo and Splintertree every
+-- ten minutes, now by wind rider: six flights, 2,580 copper, 699 experience
+-- in the hour to 08:10 (25 Dec).
+local function rounds(obs, side, hub)
+  local seen = (memory.life.surveyed or {})[hub.name]
+  if not (seen and obs.level < seen + 3) then return false end
+  for _, h in ipairs(side.hubs or {}) do
+    if h.map == obs.map and obs.level >= h.from and obs.level <= h.to and
+       (h.x - obs.x) ^ 2 + (h.y - obs.y) ^ 2 < 1500 ^ 2 then return true end
+  end
+  return false
+end
+M.rounds = rounds       -- for dev/brain-checks/ride_not_to_held.lua
 M.next_hub = next_hub   -- for dev/brain-checks/ride_not_to_held.lua
 
 -- A move of house (the lead, 25 Dec; the owner: players change their inn as
@@ -1854,7 +1870,7 @@ local function live(obs, side)
   if include("class_trip").step(obs, walk) then return "quest" end
   if quest.step(obs, walk) then return "quest" end
   local hub = next_hub(obs, side)
-  if hub then
+  if hub and not rounds(obs, side, hub) then
     local state = to_town(obs, hub)
     if state == "going" then return "travel" end
     s.hubs = s.hubs or {}

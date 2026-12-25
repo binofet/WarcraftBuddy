@@ -43,4 +43,12 @@ expect(name(life.next_hub(o(1000, 0, 100, -600), side)) == "Tarren Mill", "in ge
 board.dunhil.seen["The Sepulcher"] = 100000
 memory.life = {}
 expect(name(life.next_hub(o(1400, 0, 100, -600), side, nil, true)) == "Tarren Mill", "landed and both seen: the nearest")
+-- No round of towns already looked round, while one of our level is near.
+memory.life = { surveyed = { ["Tarren Mill"] = 27, ["The Sepulcher"] = 27 } }
+expect(life.rounds(o(1, 0, 300, 1200), side, mill) == true, "both looked round, the Sepulcher near: no walk to Tarren Mill")
+expect(life.rounds(o(1, 0, 9000, 9000), side, mill) == false, "no town of our level near: to Tarren Mill as before")
+memory.life.surveyed["Tarren Mill"] = 24
+expect(life.rounds(o(1, 0, 300, 1200), side, mill) == false, "looked round three levels ago: to it again")
+memory.life.surveyed = nil
+expect(life.rounds(o(1, 0, 300, 1200), side, mill) == false, "never looked round: to it")
 if bad > 0 then error(bad .. " wrong") end
