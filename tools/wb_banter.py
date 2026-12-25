@@ -315,7 +315,9 @@ def from_event(v, who, members):
         e['boss'] = str(v['name'])
         e['fact'] = 'The party just killed the boss %s.' % e['boss']
     elif kind == 'run_end':
-        e['fact'] = 'The dungeon run ended after %d minutes: %d kills, %d bosses down, %d deaths, %d wipes.' % (int(v['seconds']) // 60, v['kills'], v['bosses'], v['deaths'], v['wipes'])
+        e['fact'] = 'The dungeon run ended after %d minutes: %d kills, %d bosses down, %s, %s.' % (
+            int(v['seconds']) // 60, v['kills'], v['bosses'], *('%s %s%s' % (n or 'no', w, '' if n == 1 else 's') for n, w in ((v['deaths'], 'death'), (v['wipes'], 'wipe'))))
+        e['deaths'] = v['deaths']                    # its own count: the names are not known when we came in the middle of the run
     elif kind in ('died', 'drinking'):
         e['who'] = members[v['who'].lower()]
         if kind == 'died':
@@ -662,7 +664,7 @@ class Party:
     # --- the model --------------------------------------------------------
     def sober(self, e):
         """Somebody of the party died in this fight or this run."""
-        return bool(e['kind'] in ('died', 'wipe') or e.get('dead') or (e.get('fight') or {}).get('deaths'))
+        return bool(e['kind'] in ('died', 'wipe') or e.get('dead') or e.get('deaths') or (e.get('fight') or {}).get('deaths'))
 
     def persona(self, name):
         """Who speaks: a name, a level, a race, a class and a voice. Nothing lived: history is not for saying."""
