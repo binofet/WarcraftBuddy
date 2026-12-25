@@ -1019,6 +1019,16 @@ local function specials(obs, foes)
   for _, u in ipairs(calmer and foes or {}) do
     for _, a in ipairs(wb.auras(u.guid) or {}) do if data.calmed[a.spell] then raging = u end end
   end
+  -- And a boss beyond the twenty-four enemies shown: with her swarm about us ("17 enemies beyond
+  -- the twenty-four shown") she raged from 20% to 2% and no hunter pressed the shot once (25 Dec 07:44).
+  if calmer and not raging and rawget(wb, "foes") then
+    for _, u in ipairs(wb.foes(40) or {}) do
+      if not raging and not u.dead and is_boss(u.entry or 0) then
+        for _, a in ipairs(wb.auras(u.guid) or {}) do if data.calmed[a.spell] then raging = u end end
+        if raging and not raging.distance then raging.distance = math.sqrt((u.x - obs.x) ^ 2 + (u.y - obs.y) ^ 2) end
+      end
+    end
+  end
   -- One hunter after another, half a second apart, while it still rages: the
   -- first shot may miss, and the next rage finds the others' shots ready.
   if not raging then memory.raging = nil
