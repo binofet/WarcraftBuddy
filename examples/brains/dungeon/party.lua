@@ -1134,6 +1134,28 @@ local function recover(obs)
     -- Owner's rule: no release while a living raiser can bring us back,
     -- unless the healer or the leader says so (dgh SFK 2026-12-23 22:50:
     -- the tank released after two quiet minutes with the priest alive).
+    -- Outside, dead within 60 yards of a living creature far above us
+    -- (eight levels or more): no raiser can come there, and a body walked
+    -- back to stands up in its reach. After twenty seconds the spirit is
+    -- released and takes the spirit healer, said. (The Alliance five's tank,
+    -- 2026-12-25 08:08:13 to 08:15: dead in the Bulwark by High Executor
+    -- Derrington, level 61, "waiting to be raised, a raiser lives", the
+    -- priest 140 yards off and rightly not coming; seven minutes.) Not the
+    -- owner's party.
+    if here and obs.map ~= here.map and not party.escort and type(obs.level) == "number" and waited > 80 then
+      local by
+      for _, u in ipairs(obs.units) do
+        if field.real(u) and type(u.level) == "number" and u.level >= obs.level + 8 and type(u.distance) == "number" and u.distance < 60 then by = u end
+      end
+      if by then
+        if memory.died.by ~= true then
+          memory.died.by = true
+          say(obs, string.format("dead by %s (level %d), far above our %d: no raiser can come here; released, and up at the spirit healer", by.name or tostring(by.entry), by.level, obs.level))
+        end
+        wb.release()
+        return
+      end
+    end
     if raiser and not memory.died.told then
       if not memory.died.said then
         memory.died.said = true
@@ -1157,6 +1179,7 @@ local function recover(obs)
     died.best, died.best_at, died.healer, died.asked = nil, nil, nil, nil
   end
   died.seen = obs.tick
+  if died.by == true then died.healer = true end   -- the body lies by one far above us: not walked back to
   if died.healer then
     for _, unit in ipairs(obs.units) do
       if unit.spirit_healer then
