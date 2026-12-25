@@ -2705,6 +2705,7 @@ local function finish(obs, text)
   local waits = {}
   for k, s in pairs(r.waits or {}) do waits[#waits + 1] = string.format("%s=%.0f", k, s / 4) end
   table.sort(waits)
+  memory.unbuffed = nil      -- the word "unbuffed" is for the run it was said in: it lasted through three (25 Dec 03:27 on)
   say(obs, string.format("run %d end %s: %s seconds=%.0f pulls=%d kills=%d bosses=%d deaths=%d wipes=%d gap=%.1f fight=%.0f most=%d waits: %s", r.n, here.name, text,
     obs.time - (r.at or obs.time), r.pulls or 0, r.kills or 0, r.bosses or 0, r.deaths or 0, r.wipes or 0,
     (r.gaps or 0) / math.max(r.pulls or 0, 1), r.fighting or 0, r.most or 0, table.concat(waits, " ")))
