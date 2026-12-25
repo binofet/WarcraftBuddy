@@ -43,14 +43,20 @@ end
 -- next to none with four, and when it is full everyone within 45 yards takes 3,000 to 3,900
 -- (Arcane Eruption): every twenty seconds, and half B died of it twice. So whoever does not hold
 -- him is 49 yards off when it comes, and back when it has gone.
-local ERUPTS, FULL, LATE = 49, 0.62, 0.78
+local ERUPTS, FULL, LATE, STONE, FIEND = 49, 0.62, 0.78, 0.86, 15527
 function M.mana(obs, boss, how, foes)
   if (boss.max_power or 0) <= 0 then return false end
   local full = boss.power / boss.max_power
   -- Healers stay: with all of them out, the tanks stood unhealed and four of them died, he at 49%
   -- with sixteen of us alive (17:22). Who stands at range needs three seconds, so leaves later.
   local d = flat(boss, obs)
-  if how.holds or how.role == "tank" or how.role == "healer" or full < (d > 20 and not memory.erupt and LATE or FULL) then memory.erupt = nil return false end
+  -- While he is stone his mana climbs slowly, 2% a second, and his three Mana Fiends are among us:
+  -- with everyone out and waiting from 62% they killed the healers and then all (17:36, he at 37%,
+  -- one dead before they came). They are fought, and we step out only at the very end.
+  local fiends = false
+  for _, u in ipairs(foes or {}) do if u.entry == FIEND and not u.dead then fiends = true end end
+  local from = fiends and STONE or d > 20 and not memory.erupt and LATE or FULL
+  if how.holds or how.role == "tank" or how.role == "healer" or full < from then memory.erupt = nil return false end
   if not memory.erupt then memory.erupt = obs.tick how.say(string.format("his mana is at %.0f%%: %d yards from him until it has burst, I am at %.0f", full * 100, ERUPTS, d)) end
   if d < ERUPTS - 2 then how.go(beyond(boss, obs, ERUPTS - d)) return true end
   -- Out here: what he sent after us (his Mana Fiends while he is stone) is fought, he is not.
