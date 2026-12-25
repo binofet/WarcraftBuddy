@@ -1206,7 +1206,13 @@ local function kill_order(obs, foes)
         -- our ground each time and the head fell back).
         local hung = type(memory.hung_back) == "table" and memory.hung_back[unit.guid]
         if kind == "calls" and now_kind ~= "calls" and not hung and now.health >= now.max_health * 0.5 then r = "it calls for help"
-        elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 then r = "it runs for help at low health"
+        -- Only one within 20 yards: further off it is the ranged members',
+        -- and the rule below would hand the head straight back (dgh
+        -- Gnomeregan 2026-12-24 19:13:25.9-19:13:26.9: a Holdout Technician
+        -- at 8%, 27-31 yards off, and a Holdout Medic took the head from each
+        -- other four times in one second).
+        elseif kind == "flees" and now_kind ~= "calls" and unit.health < unit.max_health * 0.35 and unit.distance <= 20 then
+          r = "it runs for help at low health"
         elseif now.distance > 25 and unit.distance < 10 then r = string.format("ours is %.0f yards off", now.distance) end
         if r and (not other or unit.distance < other.distance) then other, why = unit, r end
       end

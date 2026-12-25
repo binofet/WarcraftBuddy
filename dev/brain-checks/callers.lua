@@ -351,4 +351,16 @@ base()
 fight({ foe(KA, 6226, "Leprous Machinesmith", 30, 0, { target = "0000000000000401" }), foe(KB, 6223, "Leprous Defender", 3, 0) }, 20, { target = KA })
 expect(has("kill order: Leprous Machinesmith hangs back, 30 yards: on to what came") and memory.target == KB and
        type(memory.hung_back) == "table" and memory.hung_back[KA], "ours hangs back: said, kept for the fight", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- K7. A fleer at 8% and 28 yards off does not take the head from ours at 3 (dgh
+--     Gnomeregan 2026-12-24 19:13:26: four swaps in one second); at 15 yards it does.
+base()
+local o7 = fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(KB, 6226, "Leprous Machinesmith", 28, 0, { health = 70, moving = true }) }, 20,
+                 { target = KA, leash = { ticks = 800 } })
+memory.run.fleers = { [6226] = true }
+said = {}
+decide(o7)
+expect(memory.target == KA and not has("kill order:"), "a fleer at 8%, 28 yards off: not the head", tostring(memory.target) .. " | " .. table.concat(said, " | "))
+o7.units[2].x, o7.units[2].distance = 15, 15
+decide(o7)
+expect(memory.target == KB and has("it runs for help at low health"), "the same at 15 yards: the head, said", tostring(memory.target) .. " | " .. table.concat(said, " | "))
 if bad > 0 then error("failed: " .. bad) end
