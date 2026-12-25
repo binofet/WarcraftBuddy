@@ -2710,6 +2710,7 @@ function member_fight(obs, foes, role, orders)
     end
   end
   gently(obs, foes, orders.sleeper)
+  include("los").watch(obs, foes, orders.sleeper, say)
   if put_to_sleep(obs, foes, orders.sleeper) then return end
   if role ~= "healer" and stop_caller(obs, foes) then return end
   if orders.retreat and retreat_member(obs, foes, role, orders) then return end
@@ -2775,6 +2776,23 @@ function member_fight(obs, foes, role, orders)
   if phase == "shoot" then
     if target and not on_me and shooter(obs) then return engage(obs, target) end
     phase = "pull"   -- the others hold, and defend themselves
+  end
+  -- One that stands off and shoots us is killed first by those of us with
+  -- range (los.lua), unless something is at our throat; a pet on the second.
+  if phase == "fight" and role ~= "healer" and shooter(obs) and not (on_me and on_me.distance <= 10) then
+    local far, next_far = include("los").first(obs, foes, orders.anchor, orders.sleeper)
+    if far then
+      if memory.far_first ~= far.guid then
+        memory.far_first = far.guid
+        say(obs, string.format("%s shoots at us from %.0f yards: killed first", far.name or far.entry, far.distance))
+      end
+      engage(obs, far)
+      if next_far and wb.pet and wb.pet() and wb.pet_attack and (memory.far_pet ~= next_far.guid or obs.tick % 8 == 0) then
+        memory.far_pet = next_far.guid
+        wb.pet_attack(next_far.guid)
+      end
+      return
+    end
   end
   if not target then target = on_me or (phase ~= "pull" and foes[1]) or nil end
   if not target then return true end
@@ -3923,6 +3941,7 @@ function lead_fight(obs, foes)
   end
   if not obs.rooted then memory.held_said = nil end
   r.most = math.max(r.most or 0, #foes)
+  include("los").watch(obs, foes, memory.sleeper, say)
   if not memory.fighting then
     sap_spoiled(obs, foes)
     memory.opened_on = type(memory.opening) == "table" and type(memory.opening.guid) == "string" and memory.opening.guid or nil
@@ -5357,6 +5376,9 @@ local function clear(obs, foes, goal)
       end
     end
     memory.big_wait = nil
+    -- Those that stand and shoot do not come to us: round a corner (los.lua).
+    local hidden = obs.map == here.map and include("los").pull(obs, pack, others, say)
+    if hidden then plan, anchor = "far", hidden end
     if open_on(obs, pack, others) then return end
     if sap(obs, pack, others) then return end
     memory.pull_spot = field.spot(obs.map, pack[1])

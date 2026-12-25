@@ -216,6 +216,26 @@ end
 expect(has("no sight of the tank, 14 yards: stepping up") and toward[1] == "000000000000015B", "no sight of the tank: she steps up before any heal fails",
        table.concat(said, " | "))
 
+-- 7c. The mage, the tank on one beside him, another standing 28 yards off and
+--     shooting: after four seconds of it that one is killed first (los.lua).
+local LEAD7 = "000000000000015B"
+base("Degzan", {})
+for tick = 1, 40 do
+  local o = obs_of(7300 + tick, "000000000000015D", 8, { power = 1400, max_power = 1500 })
+  o.units[1] = { guid = "F130000600000031", entry = 1707, name = "Defias Inmate", hostile = true, dead = false, is_player = false,
+                 health = 1400, max_health = 1400, x = 4, y = 0, z = 0, distance = 4, unit_flags = 0, moving = false, target = LEAD7 }
+  o.units[2] = { guid = LEAD7, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = 3, y = 0, z = 0, distance = 3,
+                 health = 900, max_health = 900 }
+  o.units[3] = { guid = "F130000600000032", entry = 17270, name = "Bleeding Hollow Archer", hostile = true, dead = false, is_player = false,
+                 health = 1400, max_health = 1400, x = 28, y = 0, z = 0, distance = 28, unit_flags = 0, moving = false, target = LEAD7 }
+  o.party[1] = { name = "Degdan", guid = LEAD7, unit = 2, in_view = true, online = true, distance = 3, x = 3, y = 0, z = 0,
+                 health = 900, max_health = 900, power = 300, max_power = 1000, power_type = 1, level = 25, dead = false }
+  memory.now = o.time
+  on_message("Degdan", string.format("st fight 34 3.0 0.0 0.0 %s 3.0 0.0 0.0 none 0 0", o.units[1].guid))
+  decide(o)
+end
+expect(has("Bleeding Hollow Archer shoots at us from 28 yards: killed first"), "one that stands and shoots: the mage kills it first", table.concat(said, " | "))
+
 -- 7b. The tank 8 yards down in deep water (dgh BFD 05:45, Ragdan under a
 --     Threshfin): she swims to him, not a walk along the bank above.
 local function under(water)
