@@ -226,6 +226,32 @@ OF = {
   shadow = { [9] = { "Shadow Bolt" }, [5] = { "Mind Blast" } },
   nature = { [3] = { "Serpent Sting" }, [7] = { "Earth Shock", "Lightning Bolt" }, [11] = { "Wrath" } },
 }
+-- Which of these stands on a way we may run: within forty yards of a line between two of the
+-- crystals' places no more than a hundred and fifty apart. The nearest of them. A Guardian killed
+-- one runner on the way to the second crystal and met the next (25 Dec 13:25:16, 13:31:06), so
+-- all such are killed before he is woken.
+function M.on_route(obs, foes, wanted)
+  local best
+  for _, u in ipairs(foes or {}) do
+    if u.x and not u.dead and (u.health or 1) > 0 and wanted(u) then
+      local on = false
+      for i, a in ipairs(M.AT) do
+        for j = i + 1, #M.AT do
+          local b = M.AT[j]
+          local len = flat(a, b)
+          if len > 1 and len <= 150 then
+            local t = ((u.x - a.x) * (b.x - a.x) + (u.y - a.y) * (b.y - a.y)) / (len * len)
+            t = math.max(0, math.min(1, t))
+            if flat(u, { x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t }) <= 40 then on = true break end
+          end
+        end
+        if on then break end
+      end
+      if on and (not best or flat(u, obs) < flat(best, obs)) then best = u end
+    end
+  end
+  return best
+end
 -- Who uses them: the first alive of the runners, by turns of who is there.
 local function runner(stop, how)
   for _, name in ipairs(stop.runners or {}) do if how.alive(name) then return name end end

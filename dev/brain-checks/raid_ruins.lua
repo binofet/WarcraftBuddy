@@ -124,6 +124,16 @@ do
   expect(pressed == "Aspect of the Cheetah ", "a hunter runs by the Cheetah", pressed)
   spells["Aspect of the Cheetah"], auras.boss, pressed = nil, keep, nil
 end
+-- A Guardian on a way between two crystals is found; one far off every way, dead or of another kind is not.
+do
+  local function g(id, x, y, more) local u = { guid = id, entry = 15355, x = x, y = y, z = 85, health = 60000 } for k, v in pairs(more or {}) do u[k] = v end return u end
+  local me = { x = -9388, y = 1940 }
+  local function find(...) local u = ruins.on_route(me, { ... }, function(v) return v.entry == 15355 end) return u and u.guid end
+  expect(find(g("on", -9330, 1900)) == "on", "a Guardian on the way is found")
+  expect(find(g("far", -8900, 1500)) == nil, "one far off every way is not")
+  expect(find(g("dead", -9330, 1900, { dead = true }), g("other", -9330, 1900, { entry = 1 })) == nil, "nor one dead, nor one of another kind")
+  expect(find(g("two", -9250, 1830), g("one", -9350, 1910)) == "one", "the nearest first")
+end
 -- In long strides: once gone, on until he is near, so that a whole heal fits before the next walk.
 do
   memory = {}

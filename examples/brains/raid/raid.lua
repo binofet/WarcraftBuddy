@@ -4164,6 +4164,22 @@ local function lead_inside(obs, foes)
     if obs.tick % 80 == 0 then wb.log(string.format("WAIT at %s: march=%s door=%s at_him=%s z=%.0f", stop.name or "?", tostring(march), tostring(m and at_door(obs, stop)), tostring(memory.at_him and obs.tick - memory.at_him), obs.z or 0)) end
     return camp.consume(obs, true) or combat.upkeep(obs)
   end
+  -- The crystals' boss is not woken with a Guardian alive on a way his runner may take: we go to
+  -- the nearest such, and from fifty-five yards the rule for those fought alone fetches it.
+  if stop.ruins == "crystals" and not march and not obs.in_combat and rawget(wb, "foes") and near(obs, stop.stand, 200) then
+    local his = not pack
+    for _, u in ipairs(pack or {}) do his = his or is_boss(u.entry) end
+    local g = his and ruins.on_route(obs, wb.foes(200), function(u) return data.alone[u.entry or 0] and not skip(u) end)
+    if g then
+      if memory.route_foe ~= g.guid or obs.tick % 120 == 0 then
+        memory.route_foe = g.guid
+        say(obs, string.format("ROUTE %s alive on the runner's way, %.0f yards off: that one before %s", g.name or "one", math.sqrt((g.x - obs.x) ^ 2 + (g.y - obs.y) ^ 2), stop.name or "him"))
+      end
+      if memory.phase ~= "walk" then set_phase(obs, "walk") end
+      return go(obs, { x = g.x, y = g.y, z = g.z })
+    end
+    if memory.route_foe then memory.route_foe = nil say(obs, "ROUTE clear: no such one alive on the runner's way") end
+  end
   -- A boss that walks about is not let into another fight: Lucifron and his
   -- two guards came into the first pack of core hounds and it was over (10:44).
   -- He passes, or comes within reach and is taken by himself. Three minutes.
