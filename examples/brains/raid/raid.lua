@@ -2206,6 +2206,14 @@ local function aloft(obs, foes, orders)
                   flat <= 15 and (memory.under_her == at.guid or obs.tick - memory.under_walk > 32)      -- eight seconds of walking, and near enough
     if there then memory.under_her = at.guid end
     if flat > 15 then memory.under_her = nil end
+    -- The hunters open on her and the others begin three seconds after: whom she shoots in the air
+    -- is whoever is highest on her, and a hunter has the health for it and the healers' eyes.
+    if not memory.air_first or memory.air_first.guid ~= up.guid or obs.tick < memory.air_first.tick then memory.air_first = { guid = up.guid, tick = obs.tick } end
+    if at == up and obs.class ~= 3 and there and obs.tick - memory.air_first.tick < 12 and up.health >= up.max_health * 0.97 then
+      air_note(obs, up, "at her, holding three seconds for the hunters to open")
+      if memory.going then stand(obs) end
+      return true
+    end
     if at == up and not hunter and there and (at.distance or 99) <= 34 then
       air_note(obs, up, air_fact(obs))
       if memory.going then stand(obs) end
