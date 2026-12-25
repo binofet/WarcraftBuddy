@@ -6694,8 +6694,9 @@ function lead(obs, foes)
     if camp.trade(obs) or camp.draw(obs) or camp.train(obs) then return end
     local waited = memory.shop.wait or 0
     memory.shop.wait = waited + 1
-    local someone, gear = false, false
+    local someone, gear, stocking = false, false, false
     for _, h in pairs(memory.heard) do
+      if h.stocking and obs.time - h.time < 15 then stocking = true end
       if h.needs and obs.time - h.time < 15 then
         someone = true
         if type(h.short) == "string" and string.find(h.short, "b", 1, true) then gear = true end
@@ -6706,7 +6707,7 @@ function lead(obs, foes)
     -- 2026-12-24 12:09:36: "done trading" after 15 s with Degzan worn and
     -- Degmir's bags full, both 40-56 yards back; then on to the innkeeper).
     local at_smith = type(memory.shop.smith) == "table" and memory.shop.smith.x == memory.shop.x
-    local hold = (waited < 60 or someone and not memory.shop.after or gear and at_smith) and waited < 720
+    local hold = (waited < 60 or someone and not memory.shop.after or gear and at_smith or stocking) and waited < 720
     -- Where a hunter tames: a minute for it to begin, then while it says it
     -- is at it, five minutes at most.
     local tamer = memory.shop.tame
@@ -7246,6 +7247,8 @@ function follow(obs, foes, role)
   -- "instance gnomer" set, map 0's door, the party in Orgrimmar on map 1;
   -- no member traded, four with full bags).
   if obs.map ~= here.map and #foes == 0 and (camp.trade(obs) or camp.draw(obs) or camp.train(obs)) then return end
+  memory.branch = "stock up"
+  if #foes == 0 and not party.raid and include("stock").step(obs, role, st, here.map, go) then return end
   memory.branch = "orders " .. tostring(orders.phase)
   if orders.phase == "shop" and together then
     if field.gap(obs, st) > 12 and not obs.moving then go(obs, combat.spot(obs, st, 4)) end
@@ -7417,8 +7420,9 @@ function fund(obs)
 end
 end
 
--- The healer's potions from our artisans: twenty mana and ten healing
--- potions wanted, 3000 copper kept for repairs, a quarter of the purse at
+-- The healer's potions from our artisans: ten healing potions wanted, and
+-- twenty mana potions at a meeting place given by hand (else mana potions are
+-- for every caster at the stops of the shopping round: stock.lua), 3000 copper kept for repairs, a quarter of the purse at
 -- most (Degmir's 1 g 23 s: the default fifth does not buy Arlen's stack).
 -- Out of a fight and of the water only; the order is a word every ten
 -- seconds at most. At a meeting place given by hand ("meet <map> x y z") we
@@ -7438,7 +7442,7 @@ local function buy(obs)
   local meet = type(memory.meet) == "table" and type(memory.meet.x) == "number" and memory.meet.map == obs.map and memory.meet or nil
   if type(memory.want_at) ~= "number" or obs.tick - memory.want_at >= 40 or obs.tick < memory.want_at then
     memory.want_at = obs.tick
-    local ok, err = pcall(supply.want, obs, { mana = 20, heal = 10, keep = 3000, share = 0.25, meet = meet })
+    local ok, err = pcall(supply.want, obs, { mana = meet and 20 or nil, heal = 10, keep = 3000, share = 0.25, meet = meet })
     if not ok and not memory.want_err then memory.want_err = true say(obs, "supply: want failed: " .. tostring(err)) end
   end
   if meet and supply.waiting and supply.waiting(obs) then
@@ -7495,7 +7499,9 @@ local function hello(obs)
                -- Not while dead: the leader's wait would hold the party from one who needs raising.
                if type(lo) == "number" and obs.tick >= lo and obs.tick - lo < 20 and not obs.dead and not obs.ghost then sl = (sl == "-" and "" or sl) .. "q" end
                return sl
-             end)())
+             end)() ..
+             -- And whether we are buying potions at this stop (stock.lua): the leader holds it.
+             (include("stock").at_it(obs) and " 1" or " 0"))
   end
 end
 
@@ -7872,7 +7878,7 @@ function on_message(peer, text)
     memory.heard[peer] = { time = memory.now or 0, map = tonumber(words[2]), role = words[3], dead = words[4] == "1", busy = words[5] == "1", control = words[6] == "1",
                            close = words[7] == "1", needs = words[8] == "1", sap = words[9] == "1", short = words[10], dry = words[11] == "1",
                            unfit = words[13] ~= nil and words[13] ~= "-" and words[13] or nil, taming = words[14] == "1",
-                           z = tonumber(words[16]), start = words[17] }
+                           z = tonumber(words[16]), start = words[17], stocking = words[18] == "1" }
     -- Purses kept apart: the frames rebuild what is heard every tick.
     if tonumber(words[12]) then
       if type(memory.purses) ~= "table" then memory.purses = {} end
