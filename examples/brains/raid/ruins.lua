@@ -608,6 +608,11 @@ function M.crystals(obs, boss, stop, how)
       return true
     end
     if memory.held_hand then memory.held_hand = nil how.say("a tank has him: I strike") end
+    if how.threat and M.early(obs, boss) then
+      if memory.first_said ~= memory.woke.at then memory.first_said = memory.woke.at how.say("he is just awake: five seconds for his tank alone") end
+      if obs.attacking then wb.stop_attack() end
+      return true
+    end
     if how.threat and M.over(obs, boss, c, weak, how) then return true end
   end
   -- In his weakness each caster casts the school he is weak to, read from the aura he carries:
@@ -662,17 +667,42 @@ end
 -- four fifths of his tank's threat stops, and strikes again below it. The list is the server's; with
 -- none, or an old one, nobody is held, and that is said. Healers are never asked.
 M.LONG, M.LONG_END, M.SHARE = 120, 40, 0.8
+
+-- Ticks since he woke, nil when that is not known: he is seen in combat at full health.
+function M.woke(obs, boss)
+  local w = memory.woke
+  if type(w) ~= "table" or w.guid ~= boss.guid or obs.tick < w.at then w = nil end
+  if not boss.in_combat then w = nil
+  elseif not w and boss.max_health and (boss.health or 0) >= boss.max_health * 0.995 then w = { guid = boss.guid, at = obs.tick } end
+  memory.woke = w
+  return w and obs.tick - w.at or nil
+end
+
+-- His first five seconds are his tank's: he looked at a healer four seconds after waking, for the
+-- heals on a tank who had hardly struck him, and three healers were dead in twelve seconds more
+-- (25 Dec 15:43:31). Until then no heal but a shield, unless one of us is under two fifths.
+M.FIRST = 20
+function M.early(obs, boss)
+  local t = M.woke(obs, boss)
+  return t ~= nil and t < M.FIRST
+end
+
 function M.over(obs, boss, c, weak, how)
+  -- And from his waking to his first weakness the same measure, on whatever leg.
+  local t = M.woke(obs, boss)
+  if t and weak > 0 then memory.woke.weak = true end
+  local opening = t and t < 160 and not memory.woke.weak
   local leg = memory.long_leg
   if type(leg) ~= "table" or obs.tick < leg.at or obs.tick - leg.at > 400 then leg = nil end
   local d = c and flat(c, boss)
-  if d and weak > 0 and d > M.LONG and not (leg and leg.guid == c.guid) then
+  if how.long and d and weak > 0 and d > M.LONG and not (leg and leg.guid == c.guid) then
     leg = { guid = c.guid, at = obs.tick }
     how.say(string.format("a long leg, %.0f yards: I stay under %.0f%% of his tank's threat", d, M.SHARE * 100))
   end
   if leg and d and (c.guid ~= leg.guid or d <= M.LONG_END) then leg = nil end
   memory.long_leg = leg
   local over = false
+  if opening then leg = memory.woke end
   if leg and boss.target and how.tanked(boss.target) then
     local list = how.threat(boss.guid)
     local his, mine

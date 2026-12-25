@@ -844,8 +844,9 @@ function ruins.step(obs, foes, holds)
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
-        -- Tried on the second half alone first, to be measured against the other.
-        threat = have.tibdan and not have.maldan and rawget(wb, "threat") or nil,
+        threat = rawget(wb, "threat"),
+        -- On the long legs tried on the second half alone first, to be measured against the other.
+        long = have.tibdan and not have.maldan,
         call = function(c)
           for name in pairs(have) do
             if name ~= me and data.role[name] then wb.tell(name, string.format("rk %s %.1f %.1f %.1f", c.guid, c.x, c.y, c.z or obs.z)) end
@@ -1052,6 +1053,19 @@ local function mend(obs, orders)
   have[me] = obs.guid
   local charge = data.tanks[HEALER <= 3 and 1 or HEALER]
   local awake = false
+  for _, u in ipairs(obs.units or {}) do
+    local s = is_boss(u.entry)
+    if s and s.ruins == "crystals" and not u.dead and ruins.early(obs, u) then
+      local low = obs.health < (obs.max_health or 1) * 0.4
+      for _, a in ipairs(allies.list(obs, 60)) do if not a.dead and (a.health or 1) < math.max(a.max_health or 1, 1) * 0.4 then low = true end end
+      if not low then
+        if memory.first_said ~= memory.woke.at then memory.first_said = memory.woke.at say(obs, "he is just awake: no heal but a shield for five seconds") end
+        if u.target and u.target ~= obs.guid and camp.known("Power Word: Shield") and memory.first_shield ~= memory.woke.at
+           and camp.press(obs, "Power Word: Shield", u.target) then memory.first_shield = memory.woke.at end
+        return true
+      end
+    end
+  end
   -- One with no taunt goes from tank to tank: the first five mend whoever has him.
   if HEALER <= 5 then
     for guid, name in pairs(orders and orders.holds or {}) do

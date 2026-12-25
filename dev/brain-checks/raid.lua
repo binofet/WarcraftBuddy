@@ -3418,6 +3418,32 @@ for _, led in ipairs({ false, true }) do
   else expect(back, "any other is brought back to our place") end
 end
 
+-- Their boss just awake: five seconds without a heal but a shield, unless one is under two fifths.
+for _, case in ipairs({ { 0.6, false }, { 0.3, true } }) do
+  follower("Malmir", 5, { "Greater Heal", "Flash Heal", "Power Word: Shield" })
+  local st = include("data").instances.mc.stops[1]
+  local was = st.ruins
+  st.ruins = "crystals"
+  members = { { guid = "m1", name = "Maldan" }, { guid = "0000000000000001", name = "Malmir" } }
+  local first, later, shield
+  for tick = 80, 135 do
+    memory.now = tick / 4
+    order("fight", "f130000000000001")
+    local he = foe(1, "m1", 333000, st.boss)
+    he.in_combat, he.distance, he.x = true, 20, 1020
+    local maldan = { guid = "m1", name = "Maldan", class = 1, x = 1010, y = -900, z = -180, distance = 10, health = 6800 * case[1], max_health = 6800, is_player = true, hostile = false }
+    did = {}
+    decide(look(tick, 5, { units = tick < 100 and {} or { he, maldan }, in_combat = tick >= 100 }))
+    local heal = done("cast", "Greater Heal") or done("cast", "Flash Heal")
+    if done("cast", "Power Word: Shield") and tick >= 100 and tick < 120 then shield = true end
+    if heal and tick >= 100 and tick < 120 then first = true elseif heal and tick >= 120 then later = true end
+  end
+  st.ruins = was
+  expect((first or false) == case[2], "just awake, his tank at " .. case[1] .. " of his health: heals " .. tostring(case[2]), tostring(first))
+  expect(later, "and after it he is healed", later)
+  if not case[2] then expect(shield, "a shield he may have at once", shield) end
+end
+
 -- With a Guardian alive on a way between the crystals their boss is not pulled: we go to that one.
 for _, alive in ipairs({ true, false }) do
   start("Maldan", 1, { "Defensive Stance", "Taunt" })

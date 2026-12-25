@@ -89,6 +89,7 @@ do   -- On a long leg nobody passes four fifths of his tank's threat.
   local h = how("damage")
   h.tanked = function(g) return g == "tank" end
   h.threat = function() return list end
+  h.long = true
   local function leg(tick, away, mine, target, age, weak)
     list = mine and { holder = "tank", age = age or 0, { guid = "tank", threat = 1000 }, { guid = "me", threat = mine } } or nil
     local o = { guid = "me", tick = tick, x = 0, y = 0, z = 0, attacking = true, casting_spell = 5 }
@@ -101,6 +102,21 @@ do   -- On a long leg nobody passes four fifths of his tank's threat.
   expect(not leg(14, 60, 950, "mage"), "at one who is no tank: that is the other rule's")
   expect(not leg(15, 60, 950, nil, 9) and not leg(16, 60), "an old list, or none: nobody is held")
   expect(not leg(17, 38, 950) and not leg(18, 60, 950), "within forty yards of the next it is over")
+  memory, h.long = {}, false
+  expect(not leg(20, 180, 950), "the half that does not try it: nobody is held on a long leg")
+  -- From his waking.
+  local up = { guid = "boss", x = 0, y = 0, z = 0, target = "tank", in_combat = true, health = 1000, max_health = 1000 }
+  local function open(tick, mine, weak)
+    list = { holder = "tank", age = 0, { guid = "tank", threat = 1000 }, { guid = "me", threat = mine } }
+    return ruins.over({ guid = "me", tick = tick, x = 0, y = 0, z = 0 }, up, nil, weak, h)
+  end
+  memory = {}
+  expect(ruins.early({ tick = 100 }, up) and ruins.early({ tick = 119 }, up) and not ruins.early({ tick = 120 }, up), "his first five seconds")
+  expect(open(121, 950, 0) and not open(122, 700, 0), "then the same measure, until he is weak")
+  expect(not open(123, 950, 30) and not open(124, 950, 0), "and no longer")
+  memory = {}
+  up.health = 900
+  expect(not ruins.early({ tick = 100 }, up), "who comes late counts no waking")
   wb.stop_attack, wb.cancel, memory = w_stop, w_cancel, was
 end
 do
