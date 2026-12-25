@@ -190,7 +190,50 @@ local function unseen(unit)
   return (obs.x - u.x) ^ 2 + (obs.y - u.y) ^ 2 < 25 and c.sees(unit) ~= true
 end
 
+-- What the server said became of a press that launched and did not land
+-- (obs.presses[i].miss; absent on a client that does not tell, and then the
+-- gone-twice count below is all there is). Immune: that spell is not pressed
+-- on that unit again. Reflected: it comes back at us, so nothing of its school
+-- (wb.spell's `school`; where the facts name none, that spell alone). At once,
+-- no second try. A creature for the fight; a player for ten seconds, where it
+-- is an Ice Block or a Spell Reflection that passes. (Gnomeregan, 24 Dec: 13
+-- of a warlock's 25 spells at Arcane Nullifier X-21s three levels below him
+-- did not land.)
+local function bar_key(id, kind)
+  local f = fact(id)
+  if kind == "reflect" and f and f.school then return "school:" .. f.school end
+  return id
+end
+local function bar(id, on, kind)
+  if not on or on == obs.guid then return end
+  local player, hostile = false, false
+  for _, unit in ipairs(obs.units) do
+    if unit.guid == on then player, hostile = unit.is_player == true, unit.hostile ~= false end
+  end
+  if not hostile then return end
+  memory.barred = memory.barred or {}
+  memory.barred[on] = memory.barred[on] or {}
+  local key = bar_key(id, kind)
+  if not player and not memory.barred[on][key] then
+    local f = fact(id)
+    wb.log((f and f.name or tostring(id)) .. " " .. (kind == "reflect" and "reflected by " or "met immunity on ") .. tostring(on) ..
+           ": " .. (type(key) == "string" and "nothing of its school" or "not") .. " on it again this fight")
+  end
+  memory.barred[on][key] = { at = obs.tick, lasts = player and 40 or nil }
+end
+local function barred(id, unit)
+  local b = memory.barred and memory.barred[unit.guid]
+  if not b then return false end
+  local f = fact(id)
+  for _, key in ipairs({ id, f and f.school and ("school:" .. f.school) or false }) do
+    local e = key and b[key]
+    if e and obs.tick >= e.at and (not e.lasts or obs.tick - e.at < e.lasts) then return true end
+  end
+  return false
+end
+
 local function settle()
+  if not obs.in_combat then memory.barred = nil end
   local last = obs.presses[1]
   -- Out from under the roof that refused a mount: those spells may be asked for again.
   local roof = memory.roof
@@ -287,6 +330,7 @@ local function settle()
     elseif last.stage == "launched" then
       memory.settled = memory.pressed_at
       memory.fails[last.spell] = nil
+      if last.miss == "immune" or last.miss == "reflect" then bar(last.spell, memory.pressed_on, last.miss) end
       local f = fact(last.spell)
       if f and f.cooldown > 1.5 then memory.cool[last.spell] = memory.pressed_at + f.cooldown * 4 end
     end
@@ -674,6 +718,7 @@ function c.cast(name, target, opts)
   -- Not a strike in arm's reach: a dodge or a parry is everyday there.
   local kept = unit and unit.hostile ~= false and unit.guid ~= obs.guid and f and (f.range or 0) > 6 and
                ((opts and opts.kept) or lays_effect(f))
+  if unit and unit.hostile ~= false and barred(s.id, unit) then return false end
   if kept and shed(name, s, unit) then return false end
   if unit then
     local reach = math.max(unit.hostile == false and f.range_friend > 0 and f.range_friend or f.range, 5) - 0.5
