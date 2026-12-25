@@ -380,4 +380,17 @@ expect(has("we were pulling Leprous Defender, 30 yards off; Mechanized Sentry ca
 base()
 fight({ foe(KA, 6233, "Mechanized Sentry", 8, 0) }, 0, { fighting = false, fought = false, pulling = KA, plan = "far" })
 expect(not has("we were pulling") and not has("no pull of ours"), "the one we pulled came first: nothing said of it", table.concat(said, " | "))
+-- S. A summoner in combat 30 yards off with none of us its target is one of the fight's enemies, and the head
+--    (dgh Gnomeregan 2026-12-24 20:36: a Mobile Alert System in no list of enemies, a wipe).
+base()
+fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(BOT, 7849, "Mobile Alert System", 30, 0, { target = "0000000000000000", in_combat = true }) }, 20,
+      { target = KA, late = BOT })
+expect(has("Mobile Alert System is in combat 30 yards off with none of us its target") and memory.target == BOT and
+       has("going to Mobile Alert System"), "a summoner in combat, nobody its target: an enemy of the fight, the target, gone to",
+       tostring(memory.target) .. " | " .. table.concat(said, " | "))
+-- S2. The same out of combat: left alone.
+base()
+fight({ foe(KA, 6223, "Leprous Defender", 3, 0), foe(BOT, 7849, "Mobile Alert System", 30, 0, { target = "0000000000000000", in_combat = false }) }, 20,
+      { target = KA, late = BOT })
+expect(memory.target == KA and not has("is in combat"), "a summoner out of combat: not in the fight", tostring(memory.target))
 if bad > 0 then error("failed: " .. bad) end
