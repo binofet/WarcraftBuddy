@@ -5765,10 +5765,13 @@ local function keep_off(obs)
       worst = u
     end
   end
-  if not worst then memory.keep_off = nil return false end
+  if not worst then return false end
+  -- Said once a creature a minute: seen and unseen by turns, it was said
+  -- three times in four seconds (dga and High Executor Derrington,
+  -- 2026-12-25 08:01:50 to 08:01:54).
   local k = memory.keep_off
-  if type(k) ~= "table" or k.guid ~= worst.guid then
-    memory.keep_off = { guid = worst.guid }
+  if type(k) ~= "table" or k.guid ~= worst.guid or type(k.at) ~= "number" or obs.time < k.at or obs.time - k.at > 60 then
+    memory.keep_off = { guid = worst.guid, at = obs.time }
     say(obs, string.format("%s (level %s) %.0f yards off, far above our %d: away from it, then on", worst.name or tostring(worst.entry),
                            type(worst.level) == "number" and worst.level > 0 and tostring(worst.level) or "?", worst.distance, obs.level))
   end
@@ -6827,6 +6830,34 @@ function decide(obs)
   end
   local foes = with_summoners(obs, escorted(obs, unplanted(obs, spare_tamed(obs, field.engaged(obs, field.ours(obs))))))
   if leading and party.escort then hear_frames(obs) end
+  -- Outside, one far above us fights us (eight levels or more over us, not
+  -- a player): nobody stands to it. Each of us goes fifty yards straight
+  -- away from it, again and again, until it lets go; it cannot be killed
+  -- and a healer is emptied on it. keep_off keeps us from walking up to
+  -- one; this is for one that came all the same (a pet sent at it, a
+  -- patrol). (The Alliance five at 32 outside the Scarlet Monastery,
+  -- 2026-12-25 08:01:55 to 08:03:51: High Executor Derrington, level 61,
+  -- fought for two minutes, the tank at 96%, the priest dry at 08:03:30
+  -- and dead at 08:03:51.) Not the owner's party, not a raid.
+  if here and obs.map ~= here.map and not party.escort and not party.raid and #foes > 0 and type(obs.level) == "number" and not obs.dead and not obs.ghost then
+    local big
+    for _, u in ipairs(foes) do
+      if not u.is_player and type(u.level) == "number" and u.level >= obs.level + 8 and type(u.x) == "number" and type(u.y) == "number" and not big then big = u end
+    end
+    if big then
+      local f = memory.flee
+      if type(f) ~= "table" or f.guid ~= big.guid or type(f.at) ~= "number" or obs.time < f.at or obs.time - f.at > 60 then
+        memory.flee = { guid = big.guid, at = obs.time }
+        say(obs, string.format("%s (level %d) fights us, far above our %d: away from it, nobody stands to it", big.name or tostring(big.entry), big.level, obs.level))
+      end
+      memory.waited = obs.tick
+      local dx, dy = obs.x - big.x, obs.y - big.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      if d < 0.5 then dx, dy, d = 1, 0, 1 end
+      go(obs, { x = obs.x + dx / d * 50, y = obs.y + dy / d * 50, z = obs.z }, "away from one far above us that fights us")
+      return
+    end
+  end
   -- Held after a second wipe at one place: we defend ourselves, nothing more.
   if leading and memory.halt then
     if #foes > 0 then return tank_fight(obs, foes) end
