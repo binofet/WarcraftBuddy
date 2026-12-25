@@ -2188,6 +2188,33 @@ end
 -- to 501, where the round's own goal took it back (hw, 25 Dec). Each turn was a
 -- new journey to travel.lua, whose "no nearer for a minute" so never came.
 local OFFER_NEAR, OFFER_LOST = 500, 1000     -- set out within the one, given up beyond the other
+
+-- A giver not got to is left for longer each time at this level: ten minutes,
+-- an hour, four hours. Ebru and Nalpak stand five yards apart on the ledge over
+-- the Wailing Caverns, where every way ends 14 yd short: fifty-eight newcomers
+-- stood under them at 11:12 on 25 Dec, going for the one and the other in turn,
+-- and "cannot reach Ebru" was in the newcomers' logs 3,336 times.
+local OFFER_REST = { 2400, 14400, 57600 }
+local function offer_vain(obs, q, entry)
+  q.offer_vain = q.offer_vain or {}
+  local v = q.offer_vain[entry]
+  if not v or v.level ~= obs.level then v = { n = 0, level = obs.level } q.offer_vain[entry] = v end
+  v.n = math.min(v.n + 1, #OFFER_REST)
+  q.called[entry], q.offer_pin, q.offer_out = obs.tick + OFFER_REST[v.n], nil, nil
+end
+
+-- Whether the way to a giver close by ends short of it: how many yards, or nil
+-- (it does not, or the planner has not said yet). Close by only: a long way cut
+-- short is the planner's search running out.
+local function ends_short(obs, g)
+  if not (wb.path and g.z) or apart(g, obs) > 60 then return nil end
+  local route = wb.path(g.x, g.y, g.z)
+  local last = route and route.partial and route.points and route.points[#route.points]
+  if not last then return nil end
+  local d = math.sqrt((last[1] - g.x) ^ 2 + (last[2] - g.y) ^ 2 + ((last[3] or g.z) - g.z) ^ 2)
+  return d > 10 and d or nil
+end
+
 local function offered(obs, go)
   local q = store()
   local best, least
@@ -2218,7 +2245,18 @@ local function offered(obs, go)
   end
   if not best or #obs.quests >= LOG_FULL then return false end
   q.called = q.called or {}
-  q.offer_out = { entry = best, tick = obs.tick }
+  -- Asked once in five seconds, once we are close.
+  local asked = q.offer_out and q.offer_out.asked
+  if not asked or obs.tick - asked >= 20 then
+    asked = obs.tick
+    local short = ends_short(obs, q.givers[best])
+    if short then
+      wb.log(string.format("cannot reach %s for its quests: the way ends %.0f yards short", q.givers[best].name or "a quest giver", short))
+      offer_vain(obs, q, best)
+      return false
+    end
+  end
+  q.offer_out = { entry = best, tick = obs.tick, asked = asked }
   local state = go(obs, q.givers[best], 6)
   -- "Going" without a step for fifteen seconds: out of reach (Dunfay, Ebru's ledge).
   local pin = q.offer_pin
@@ -2226,11 +2264,13 @@ local function offered(obs, go)
     q.offer_pin = { entry = best, tick = obs.tick, seen = obs.tick }
   elseif obs.tick - pin.tick > 60 then
     wb.log("cannot reach " .. (q.givers[best].name or "a quest giver") .. " for its quests: later")
-    q.called[best], q.offer_pin, q.offer_out = obs.tick + 2400, nil, nil
+    offer_vain(obs, q, best)
     return false
   else pin.seen = obs.tick end
   if state == "going" then return true end
+  if state == "stuck" then offer_vain(obs, q, best) return true end
   q.called[best], q.offer_out = obs.tick + 1200, nil
+  if q.offer_vain then q.offer_vain[best] = nil end
   return true
 end
 
