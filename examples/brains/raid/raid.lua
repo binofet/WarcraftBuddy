@@ -2469,6 +2469,15 @@ local function fight(obs, foes, orders)
           air_note(obs, u, string.format("landed: at her swarm, %d of it", swarm))
           mine = true
         end
+        -- A hunter needs room: she lands on the spot all stood on, and the one Tranquilizing Shot
+        -- at her Frenzy (8269, on her at 20%) was refused at 1.9 yards (25 Dec 05:50).
+        if not mine and obs.class == 3 and (u.distance or 99) < 10 then
+          local dx, dy = obs.x - u.x, obs.y - u.y
+          local angle = dx * dx + dy * dy < 1 and place_in(data.members, me) or math.atan2(dy, dx)
+          air_note(obs, u, "landed: back from her for room to shoot")
+          go(obs, { x = u.x + 16 * math.cos(angle), y = u.y + 16 * math.sin(angle), z = obs.z })
+          return true
+        end
         if not mine then
           air_note(obs, u, "landed: " .. air_fact(obs))
           if memory.going then stand(obs) end
@@ -5228,14 +5237,17 @@ function decide(obs)
     -- list, and she went to the hunters for twenty seconds (25 Dec 05:32).
     if s and s.air and not up and not boss_on.dead and boss_on.target ~= obs.guid and tank_guids(obs)[boss_on.target or 0] and (boss_on.distance or 99) < 45 then
       if obs.attack_target ~= boss_on.guid then wb.attack(boss_on.guid) end
-      if (boss_on.distance or 99) > 4 then go(obs, boss_on) return end
+      if (boss_on.distance or 99) > 6 then go(obs, boss_on) return end
+      if memory.going then stand(obs) end
       combat.fight(obs, boss_on)
       return
     end
     if s and s.air and not up and turn ~= nil and
        boss_on.target ~= obs.guid and not tank_guids(obs)[boss_on.target or 0] and (boss_on.distance or 99) < 45 then
       if obs.attack_target ~= boss_on.guid then wb.attack(boss_on.guid) end
-      if (boss_on.distance or 99) > 4 then
+      -- Within six yards she is in reach of a blade (her own reach is three): at four and five
+      -- yards three tanks walked "to her" for twenty-six seconds and struck nothing (05:49).
+      if (boss_on.distance or 99) > 6 then
         if not memory.landed_taunt or obs.tick < memory.landed_taunt or obs.tick - memory.landed_taunt >= 8 then
           memory.landed_taunt = obs.tick
           wb.log(string.format("LANDED %s is at one who is no tank, %.0f yards from me: to her", boss_on.name or "the boss", boss_on.distance or 0))
@@ -5243,6 +5255,9 @@ function decide(obs)
         go(obs, boss_on)
         return
       end
+      if memory.going then stand(obs) end
+      combat.fight(obs, boss_on)
+      return
     end
   end
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
