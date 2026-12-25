@@ -110,6 +110,21 @@ REACH = {}
 on_message("Degdan", "hi 90 tank 0 0 0 1 0 0 - 0 100 -")
 for t = 1, 8 do tick(1200 + t) end
 expect(#REACH > 0 and REACH[#REACH] == 60, "the leader at the instance: only a box within 60 yards", tostring(REACH[#REACH]))
+-- 5c. On the way to the box (collect takes every tick): "hi" is said all the
+--     same, or the leader hears nothing of us and goes in without us (dg4h
+--     2026-12-25 00:16:38, the priest silent at the Crossroads' mailbox).
+do
+  local sup = stub(false)
+  sup.collect = function() return true end
+  base("Degmir", sup)
+  memory.on_map, memory.arrived = 0, 0
+  local his = 0
+  wb.tell = function(_, text) if string.sub(text, 1, 3) == "hi " then his = his + 1 end end
+  for t = 1, 500 do tick(800 + t) end
+  his = 0
+  for t = 501, 560 do tick(800 + t) end
+  expect(his >= 4, "on the way to the mailbox: still saying hi", his)
+end
 -- 6. No supply.lua, or a broken one: the party as before, no error.
 local ok, err = pcall(function() base("Degmir", nil) memory.on_map, memory.arrived = 0, 0 for t = 1, 8 do tick(500 + t) end end)
 expect(ok, "no supply.lua: no error", tostring(err))

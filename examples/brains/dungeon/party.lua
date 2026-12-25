@@ -5544,9 +5544,35 @@ local function buy(obs)
   return false
 end
 
+-- "hi": where we are and what we lack, every three seconds. Said before
+-- anything else takes the tick: one of ours at a mailbox, in a trade or
+-- handing gold said nothing, the leader counted only those heard in the last
+-- fifteen seconds, and went in without them (dg4h, the Wailing Caverns
+-- 2026-12-25 00:16:38: "in: entering" and "run 1 start wc with 5", the priest
+-- 600 yards off at the Crossroads' mailbox, silent since she set out).
+local function hello(obs)
+  local role = role_of(obs)
+  if obs.tick % 12 == 0 or memory.hello ~= obs.map then
+    memory.hello = obs.map
+    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
+                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
+                           CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
+                           (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
+                           (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
+                            (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
+                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
+             " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
+             " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
+             " " .. camp.lacks(obs) ..
+             -- Our height: the party's frames give the others x and y of one out of sight, no z.
+             " " .. string.format("%.1f", obs.z or 0))
+  end
+end
+
 function decide(obs)
   if not party then return end
   swim_end(obs)
+  hello(obs)
   -- Loot rolls are answered every tick, whatever else we do.
   -- With the bags nearly full, pass: room is kept for water, arrows and what sells.
   if obs.free_slots < 3 and memory.rolls then
@@ -5688,21 +5714,6 @@ function decide(obs)
   end
   local role = role_of(obs)
   camp.potions = role == "healer" and 5 or nil   -- the healer carries five mana potions, bought on the way
-  if obs.tick % 12 == 0 or memory.hello ~= obs.map then
-    memory.hello = obs.map
-    tell_all(string.format("hi %d %s %d %d %d %d %d %d %s %d", obs.map, role, (obs.dead or obs.ghost) and 1 or 0,
-                           (camp.aura(obs.guid, "Drink") or (obs.loot and obs.loot.stage == "opening")) and 1 or 0,
-                           CONTROL[obs.class] and camp.known(CONTROL[obs.class]) and 1 or 0,
-                           (obs.map == here.map or near(obs, here.outside.meet, 80)) and 1 or 0,
-                           (memory.trading or memory.drawing or memory.training or camp.needs(obs) or camp.thirsty(obs) or
-                            (camp.untrained(obs) and camp.trainer_for(obs, obs.class, obs, 40))) and 1 or 0,
-                           class.can_control and camp.known("Sap") and 1 or 0, camp.short_kinds(obs), camp.dry(obs) and 1 or 0) ..
-             " " .. tostring(math.floor(obs.money or 0)) .. " " .. camp.unfit(obs) ..
-             " " .. ((type(memory.taming_out) == "number" and obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and "1" or "0") ..
-             " " .. camp.lacks(obs) ..
-             -- Our height: the party's frames give the others x and y of one out of sight, no z.
-             " " .. string.format("%.1f", obs.z or 0))
-  end
   -- In a group led by another of our own five (one left over when a client
   -- came back): leave it, so that our leader's invitation can land. A group
   -- led by anyone else is never left: Joel plays with these parties and may
