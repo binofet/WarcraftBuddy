@@ -1492,7 +1492,14 @@ local function reaches_taker(obs, goal)
   if not last then return "yes" end
   local flat = math.sqrt((last[1] - spot.x) ^ 2 + (last[2] - spot.y) ^ 2)
   local high = math.abs((last[3] or spot.z) - spot.z)
-  return flat < BELOW_FLAT and high > 8 and math.sqrt(flat ^ 2 + high ^ 2) > BELOW and "no" or "yes"
+  if not (flat < BELOW_FLAT and high > 8 and math.sqrt(flat ^ 2 + high ^ 2) > BELOW) then return "yes" end
+  -- A gap in the map that travel.to knows and crosses by itself (the keep's
+  -- stairs, quest 343): a table. False: none. Nil: not planned yet.
+  local tv = include("travel")
+  if not tv.gap_to then return "no" end
+  local gap = tv.gap_to(obs, { map = goal.map, x = spot.x, y = spot.y, z = spot.z })
+  if gap == nil then return nil end
+  return gap and "yes" or "no"
 end
 
 -- Such a quest rests an hour, then four at a time: from another side there may

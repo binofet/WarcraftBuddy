@@ -36,7 +36,17 @@ expect(n < 10, "a place with no height: the taker's own is asked", n)
 fresh() route, why = nil, "planning" walk(10, 100) local early = asks
 route, why = under, nil n = walk(101, 2400)
 expect(early > 1 and early < 14 and n < 10, "still planned: walked on, asked every eighth tick", early .. ", " .. n)
--- The gate's way: cut short 68 yards off, on the taker's level.
+-- A gap travel.lua knows and crosses: walked. Not planned yet: asked again. None: rests.
+local tv, had = include("travel"), include("travel").gap_to
+local gap = { x = -8472, y = 416 }
+tv.gap_to = function(_, place) return place.z == 122 and gap end
+fresh() expect(walk(10, 200) > 180 and #said == 0, "a known gap on the way: walked", #said)
+gap = nil tv.gap_to = function() return gap end
+fresh() local waited = walk(10, 100)
+gap = false n = walk(101, 2400)
+expect(waited > 85 and n < 10, "the gap still planned: walked on, then, with none, not", waited .. ", " .. n)
+tv.gap_to = had
+-- Cut short by the gate: 68 yards off, on the taker's level.
 route = { partial = true, points = { { -8414, 385, 122 } } }
 fresh() expect(walk(10, 200) > 180, "cut short on its own level: walked")
 route = { partial = true, points = { { -8600, 900, 60 } } }
