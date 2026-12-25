@@ -2182,20 +2182,43 @@ local function settle(obs, q)
 end
 
 -- To a giver we passed who had something for us.
+-- One we have set out for is seen through, though the road first leads away
+-- from it. Asked afresh each tick, the 500 yards were a line to pace on: Dungor
+-- stepped to and fro over it for seventeen minutes, 497 yd from Mebok Mizzyrix
+-- to 501, where the round's own goal took it back (hw, 25 Dec). Each turn was a
+-- new journey to travel.lua, whose "no nearer for a minute" so never came.
+local OFFER_NEAR, OFFER_LOST = 500, 1000     -- set out within the one, given up beyond the other
 local function offered(obs, go)
   local q = store()
   local best, least
-  for entry, g in pairs(q.givers) do
-    local tried = q.called and q.called[entry]
-    -- Not into ground closed to us: Dunnus went for Tallow's quests in
-    -- Tarren Mill forty minutes into the hour the town was closed to it.
-    if g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and not deadly(obs, g) then
-      local d = apart(g, obs)
-      if d < 500 and (not best or d < least) then best, least = entry, d end
+  local out = q.offer_out
+  if out then
+    local g, tried = q.givers[out.entry], q.called and q.called[out.entry]
+    -- A minute without a step towards it (a fight, an errand): chosen afresh.
+    if g and g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and
+       obs.tick >= out.tick and obs.tick - out.tick <= 240 and not deadly(obs, g) then
+      if apart(g, obs) < OFFER_LOST then best = out.entry
+      else
+        q.called = q.called or {}
+        q.called[out.entry] = obs.tick + 2400
+      end
+    end
+    if not best then q.offer_out = nil end
+  end
+  if not best then
+    for entry, g in pairs(q.givers) do
+      local tried = q.called and q.called[entry]
+      -- Not into ground closed to us: Dunnus went for Tallow's quests in
+      -- Tarren Mill forty minutes into the hour the town was closed to it.
+      if g.mark == "offer" and g.map == obs.map and not (tried and obs.tick < tried) and not deadly(obs, g) then
+        local d = apart(g, obs)
+        if d < OFFER_NEAR and (not best or d < least) then best, least = entry, d end
+      end
     end
   end
   if not best or #obs.quests >= LOG_FULL then return false end
   q.called = q.called or {}
+  q.offer_out = { entry = best, tick = obs.tick }
   local state = go(obs, q.givers[best], 6)
   -- "Going" without a step for fifteen seconds: out of reach (Dunfay, Ebru's ledge).
   local pin = q.offer_pin
@@ -2203,11 +2226,11 @@ local function offered(obs, go)
     q.offer_pin = { entry = best, tick = obs.tick, seen = obs.tick }
   elseif obs.tick - pin.tick > 60 then
     wb.log("cannot reach " .. (q.givers[best].name or "a quest giver") .. " for its quests: later")
-    q.called[best], q.offer_pin = obs.tick + 2400, nil
+    q.called[best], q.offer_pin, q.offer_out = obs.tick + 2400, nil, nil
     return false
   else pin.seen = obs.tick end
   if state == "going" then return true end
-  q.called[best] = obs.tick + 1200
+  q.called[best], q.offer_out = obs.tick + 1200, nil
   return true
 end
 
