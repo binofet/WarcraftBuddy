@@ -109,4 +109,24 @@ do
   memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill", level = 38 }
   expect(life.leave_zone(o(400), lone) == false and memory.life.ride == nil, "not allowed to ride: none set")
 end
+-- A policy with one hub (a resident's inn) and a list of towns: the town to leave for comes from the towns.
+life, quest = setup()
+do
+  local inn = { name = "Tarren Mill Inn", map = 0, x = 0, y = -900, z = 0, from = 1, to = 80 }
+  local res = { hubs = { inn }, towns = side.hubs }
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill Inn", level = 38 }
+  said = {}
+  expect(life.leave_zone(o(400), res) == true and has("leaving for Hammerfall"), "one hub and a list of towns: leaves for a town of the list", said[1])
+  life, quest = setup()
+  memory.life.leave = { till = 14400 + 400, map = 0, from = "Tarren Mill Inn", level = 38 }
+  said = {}
+  expect(life.leave_zone(o(400), { hubs = { inn } }) == false and has("no other town of ours is free"), "one hub and no list: as before, none found", said[1])
+  -- The hour up: the town left is found among the hubs though it is not in the towns.
+  life, quest = setup()
+  memory.life.leave = { till = 500, map = 0, from = "Tarren Mill Inn", level = 38, to = side.hubs[3], there = true }
+  board.foesseen = { other = { seen = { ["Tarren Mill Inn"] = 1000000 + 100 } } }
+  said = {}
+  life.leave_zone(o(500), res)
+  expect(memory.life.leave and memory.life.leave.till == 500 + 14400, "held still: the inn found among the hubs, away for another hour", said[1])
+end
 if bad > 0 then error(bad .. " wrong") end
