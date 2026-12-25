@@ -4771,10 +4771,14 @@ local function seek(obs, stop)
   -- 260 yards of water up and down: seen 59 yards off at 12:17:57, two
   -- crocolisks and a rest later "no Kresh at any of its places" (dg3h,
   -- 2026-12-25 12:19:29), five of seven bosses in a run without a death.
-  if not best and s.found then
+  -- One whose row says it walks a round (`round`) is waited for unseen as
+  -- well: his takes three and a half minutes, the places are looked at in
+  -- one (dg3h 13:47:01 to 13:48:12; missed so 36 times, killed six).
+  if not best and (s.found or stop.round) then
     if not s.waits then
       s.waits, s.since = true, obs.tick
-      say(obs, string.format("%s was here and has gone on: waiting for it to come by again, four minutes at most", stop.name))
+      say(obs, string.format(s.found and "%s was here and has gone on: waiting for it to come by again, four minutes at most" or
+                                         "%s walks a round and is not here now: waiting for it to come by, four minutes at most", stop.name))
     end
     memory.waited = obs.tick
     memory.tick_kind, memory.wait_why = "wait busy", stop.name .. " to come by on its round"   -- a wait with its own end, for the standstill alarm

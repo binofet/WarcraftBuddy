@@ -63,7 +63,9 @@ M.instances.wc = {
   hearth_out = { above = -60, inn = { horde = { map = 1, x = -407.1, y = -2645.2, z = 96.3 }, alliance = { map = 1, x = -1050.0, y = -3664.8, z = 24.0 } } },
   stops = {
     { boss = 3671, name = "Lady Anacondra", x = 15.3, y = 297.2, z = -87.7 },
-    { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7 },
+    -- `round`: he swims up and down between -64 319 and -56 94, 526 yards
+    -- there and back (published waypoints of spawn 27368), and is waited for.
+    { boss = 3653, name = "Kresh", x = -64.4, y = 319.1, z = -106.7, round = true },
     { boss = 3669, name = "Lord Cobrahn", x = -151.1, y = 414.4, z = -72.6 },
     { boss = 3670, name = "Lord Pythas", x = 36.8, y = -241.1, z = -79.5 },
     { boss = 3674, name = "Skum", x = -285.6, y = -313.0, z = -69.2 },
