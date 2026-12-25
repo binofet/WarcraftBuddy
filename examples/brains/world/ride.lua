@@ -104,10 +104,15 @@ end
 -- north was found, nor from Loch Modan or Dun Morogh south to Stormwind (the
 -- Alliance lead's routes on the navigation data, 25 Dec; no proof there is
 -- none). The line runs through the Burning Steppes. A dock is of use only from
--- its own side, and only for a place on it.
-local LINE = -8000
+-- its own side, and only for a place on it. So with Teldrassil and the rest of
+-- Kalimdor: an island (Darkshore's dry land ends at x 8055, Rut'theran's boat
+-- stops at 8534). Without it those of 5 to 11 stalled in Goldshire or Azure
+-- Watch rode for Dolanaar and would have stood in Auberdine (Muradin's trial
+-- of worked_out with every boat proven, 25 Dec).
+local LINE = { [0] = -8000, [1] = 8300 }
 function M.other_land(dock, p)
-  return dock.map == 0 and p.map == 0 and p.x ~= nil and (dock.x < LINE) ~= (p.x < LINE)
+  local line = dock.map == p.map and LINE[dock.map]
+  return line ~= nil and line ~= false and p.x ~= nil and (dock.x < line) ~= (p.x < line)
 end
 
 function M.allowed()
