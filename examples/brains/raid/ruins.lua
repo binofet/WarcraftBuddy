@@ -608,6 +608,7 @@ function M.crystals(obs, boss, stop, how)
       return true
     end
     if memory.held_hand then memory.held_hand = nil how.say("a tank has him: I strike") end
+    if how.threat and M.over(obs, boss, c, weak, how) then return true end
   end
   -- In his weakness each caster casts the school he is weak to, read from the aura he carries:
   -- through three weaknesses Frostbolts struck him for 97 to 388, thirteen Shadow Bolts for
@@ -653,6 +654,46 @@ function M.crystals(obs, boss, stop, how)
     end
   end
   return false
+end
+
+-- On a long leg his tank must stay the one he looks at: led by a tank he walked five to seven yards
+-- a second, going from one damage dealer to the next two (25 Dec 15:16:56, 15:32:09). From the use
+-- of a crystal with the next over 120 yards off until he is within forty of it, who stands above
+-- four fifths of his tank's threat stops, and strikes again below it. The list is the server's; with
+-- none, or an old one, nobody is held, and that is said. Healers are never asked.
+M.LONG, M.LONG_END, M.SHARE = 120, 40, 0.8
+function M.over(obs, boss, c, weak, how)
+  local leg = memory.long_leg
+  if type(leg) ~= "table" or obs.tick < leg.at or obs.tick - leg.at > 400 then leg = nil end
+  local d = c and flat(c, boss)
+  if d and weak > 0 and d > M.LONG and not (leg and leg.guid == c.guid) then
+    leg = { guid = c.guid, at = obs.tick }
+    how.say(string.format("a long leg, %.0f yards: I stay under %.0f%% of his tank's threat", d, M.SHARE * 100))
+  end
+  if leg and d and (c.guid ~= leg.guid or d <= M.LONG_END) then leg = nil end
+  memory.long_leg = leg
+  local over = false
+  if leg and boss.target and how.tanked(boss.target) then
+    local list = how.threat(boss.guid)
+    local his, mine
+    if list and (list.age or 0) < 3 then
+      for _, e in ipairs(list) do
+        if e.guid == boss.target then his = e.threat end
+        if e.guid == obs.guid then mine = e.threat end
+      end
+    end
+    if not his and not leg.blind then leg.blind = true how.say("no threat list of him: nothing is held back") end
+    if his and his > 0 and mine and mine > his * M.SHARE then
+      over = true
+      if not memory.leg_over then how.say(string.format("my threat is %.0f%% of his tank's: I stop", mine / his * 100)) end
+    end
+  end
+  if memory.leg_over and not over then how.say("under it again, or the leg is over: I strike") end
+  memory.leg_over = over or nil
+  if not over then return false end
+  if (obs.casting_spell or 0) ~= 0 then wb.cancel(obs.casting_spell) end
+  if obs.attacking then wb.stop_attack() end
+  return true
 end
 
 function M.run(obs, foes, boss, stop, how)

@@ -844,6 +844,8 @@ function ruins.step(obs, foes, holds)
       local have = grouped()
       return ruins.run(obs, foes, u, s, { me = me, role = role, healer = HEALER, holds = u.target == obs.guid or holds and holds[u.guid] == me or false,
         go = function(p) go(obs, p) end, stand = function() stand(obs) end, say = function(t) say(obs, t) end,
+        -- Tried on the second half alone first, to be measured against the other.
+        threat = have.tibdan and not have.maldan and rawget(wb, "threat") or nil,
         call = function(c)
           for name in pairs(have) do
             if name ~= me and data.role[name] then wb.tell(name, string.format("rk %s %.1f %.1f %.1f", c.guid, c.x, c.y, c.z or obs.z)) end

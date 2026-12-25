@@ -79,6 +79,30 @@ local function crystal(g, x, d) return { guid = g, entry = 180619, x = x, y = 0,
 memory = {}
 ruins.run(look(1, 0, { objects = { crystal("a", 40, 40), crystal("b", 90, 90) } }), {}, him(30), stop, how("damage"))
 expect(went and went.x == 40 and not used, "the runner goes to the crystal nearest to him", went and went.x)
+do   -- On a long leg nobody passes four fifths of his tank's threat.
+  local was = memory
+  memory = {}
+  local stops, cancels, list = 0, 0, nil
+  local w_stop, w_cancel = rawget(wb, "stop_attack"), rawget(wb, "cancel")
+  rawset(wb, "stop_attack", function() stops = stops + 1 end)
+  rawset(wb, "cancel", function() cancels = cancels + 1 end)
+  local h = how("damage")
+  h.tanked = function(g) return g == "tank" end
+  h.threat = function() return list end
+  local function leg(tick, away, mine, target, age, weak)
+    list = mine and { holder = "tank", age = age or 0, { guid = "tank", threat = 1000 }, { guid = "me", threat = mine } } or nil
+    local o = { guid = "me", tick = tick, x = 0, y = 0, z = 0, attacking = true, casting_spell = 5 }
+    return ruins.over(o, { guid = "boss", x = 0, y = 0, z = 0, target = target or "tank" }, { guid = "n", x = away, y = 0, z = 0 }, weak or 30, h)
+  end
+  expect(not leg(10, 100, 950), "a short leg: nobody is held")
+  expect(leg(11, 180, 950) and stops == 1 and cancels == 1, "a long one, over four fifths: stops, cast and all", stops)
+  expect(not leg(12, 170, 700), "under it: strikes")
+  expect(leg(13, 60, 950, nil, nil, 0), "still held in the gap at its end, sixty yards off")
+  expect(not leg(14, 60, 950, "mage"), "at one who is no tank: that is the other rule's")
+  expect(not leg(15, 60, 950, nil, 9) and not leg(16, 60), "an old list, or none: nobody is held")
+  expect(not leg(17, 38, 950) and not leg(18, 60, 950), "within forty yards of the next it is over")
+  wb.stop_attack, wb.cancel, memory = w_stop, w_cancel, was
+end
 do
   local h, called = how("damage"), nil
   h.call = function(c) called = c.guid end
