@@ -885,6 +885,34 @@ local function sick(obs)
 end
 M.sick = sick
 
+-- Driven off twelve times in ten minutes: the ground is theirs for now, though
+-- we live. Its 1,500 yd are closed for the hour and we leave the zone
+-- (leave_zone), as after deaths. Elnhil (29) ran from three and more players of
+-- about 19 by Ratchet 197 times in an hour, to a guard and back, died once in
+-- all and gained nothing for two hours (25 Dec). Not for one with a home to
+-- keep (side.towns: a resident), nor when rally.lua says run.
+local DRIVEN, DRIVEN_IN = 12, 2400
+local function driven_off(obs, side, level)
+  local s = memory.life
+  if side.towns or type(s.leave) == "table" then return end
+  local d = type(s.driven) == "table" and s.driven or {}
+  if #d > 0 and (d[#d] > obs.tick or d.map ~= obs.map) then d = {} end
+  d.map = obs.map
+  d[#d + 1] = obs.tick
+  if #d > DRIVEN then table.remove(d, 1) end
+  s.driven = d
+  if #d < DRIVEN or obs.tick - d[1] > DRIVEN_IN then return end
+  s.driven = nil
+  local from, near
+  for _, hub in ipairs(side.hubs or {}) do
+    local far = hub.map == obs.map and (hub.x - obs.x) ^ 2 + (hub.y - obs.y) ^ 2
+    if far and far < 1500 ^ 2 and (not near or far < near) then from, near = hub, far end
+  end
+  quest.contest(obs, obs.x, obs.y, 1500, 14400)
+  s.leave = { till = obs.tick + 14400, map = obs.map, from = from and from.name, level = level }
+  wb.log(string.format("driven off %d times in ten minutes near %s: leaving it for the hour", DRIVEN, from and from.name or string.format("%.0f %.0f", obs.x, obs.y)))
+end
+
 local function flee(obs, side)
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end    -- the open world only
   guards_seen(obs, memory.life)
@@ -1036,6 +1064,7 @@ local function flee(obs, side)
   s.flight_hurt.at = obs.tick
   if not s.fleeing or obs.tick - s.fleeing > 80 or (tag ~= "" and tag ~= s.flight_tag) then
     s.fleeing, s.flight_tag = obs.tick, tag
+    if not run then driven_off(obs, side, foes > 0 and math.floor(levels / foes) or obs.level) end
     wb.log(string.format("%s: running to %s, %.0f yd" .. tag, run and (foes > 0 and string.format("rally says run, %d on us (levels %d)", foes, levels) or "rally says run (none on us now)")
       or outclassed and not (foes >= 3 * friends or levels >= 3 * obs.level * friends) and string.format("outclassed by a player of level %d, %d over us", top, top - obs.level)
       or short and not (foes >= 3 * friends or levels >= 3 * obs.level * friends) and string.format("caught short by %d player%s (level %d)", foes, foes == 1 and "" or "s", top)
@@ -1225,6 +1254,42 @@ local function worked_out(obs, side, stalled)
     end
   end
   if there_best and (not here_best or there_best <= here_best) then return there_hub end
+  if there_best or here_best then return nil end
+  return M.by_two_rides(obs, side)
+end
+-- No town for our level on this map, nor on one a single ride reaches: the far
+-- dock of a ride from which a second ride reaches one, as a place to ride to
+-- (onward: the second is not made to wait, ride_away). Draenei past 20: their
+-- boat ends at Auberdine (10 to 20), and no town of ours on Kalimdor takes
+-- them before 30; the next boat goes to the Eastern Kingdoms (25 Dec).
+function M.by_two_rides(obs, side)
+  local ride = include("ride")
+  for _, hub in ipairs(side.hubs or {}) do
+    if hub.map == obs.map and obs.level >= hub.from and obs.level <= hub.to then return nil end
+  end
+  -- Looked for once a minute, not on each tick that has nothing to do.
+  local s = memory.life
+  if type(s.two_at) == "number" and obs.tick >= s.two_at and obs.tick - s.two_at < 240 then return nil end
+  s.two_at = obs.tick
+  local best, least
+  for _, r in ipairs(ride.ROUTES) do
+    for _, way in ipairs({ { r.a, r.b }, { r.b, r.a } }) do
+      local from, far = way[1], way[2]
+      if from.map == obs.map and far.map ~= obs.map then
+        local first = ride.route(obs, far)
+        for _, hub in ipairs(first and first.to.map == far.map and side.hubs or {}) do
+          if hub.map ~= obs.map and hub.map ~= far.map and obs.level >= hub.from and obs.level <= hub.to and
+             ride.route(first.to, hub) and not M.sighted(obs, hub) then
+            local off = math.abs((hub.from + hub.to) / 2 - obs.level)
+            if not best or off < least then
+              best, least = { name = hub.name, map = far.map, x = first.to.x, y = first.to.y, z = first.to.z, onward = true }, off
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
 end
 M.worked_out = worked_out   -- for dev/brain-checks/ride_not_to_held.lua
 local function ride_away(obs, side)
@@ -1254,7 +1319,9 @@ local function ride_away(obs, side)
     local route = to_hub and ride.route(obs, to_hub)
     if not route then return false end
     memory.life.ride = route
-    wb.log(string.format("%s: to the %s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name))
+    route.onward = to_hub.onward
+    wb.log(string.format("%s: to the %s%s", stalled and "no experience in forty minutes" or "nothing left here for us", route.name,
+                         to_hub.onward and ", and on from there for " .. to_hub.name or ""))
   end
   local route = memory.life.ride
   if not route then memory.ride = nil return false end
@@ -1263,7 +1330,7 @@ local function ride_away(obs, side)
      out_by_via(obs, side, route.from, route) then return true end
   local state = ride.step(obs, route, walk)
   if state == "there" then
-    s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, obs.tick
+    s.landed, s.landed_said, s.landed_stuck, s.rode_at = obs.tick, nil, nil, not route.onward and obs.tick or nil
     M.moved(obs, route.name)
     s.xp_seen, s.xp_at, s.xp_level, s.stalled = have, obs.tick, obs.level, nil   -- a new map, a new count
   end

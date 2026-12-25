@@ -55,6 +55,36 @@ local stone = { guid = "40000000000081e9", entry = 6948, bag = 255, slot = 23 }
 memory.shown.items = { stone }
 wb.use_item(stone.guid)
 expect(#uses == 0, "before home is the inn, the hearthstone is not pressed", #uses)
+-- Refused for twenty minutes on one spot: stranded, and any home is better (Merbel, 25 Dec).
+do
+  local real, said = memory.shown, nil
+  local log = rawget(wb, "log")
+  rawset(wb, "log", function(line) if string.find(line, "no way out of here for twenty minutes", 1, true) then said = line end end)
+  local function ask(tick, x, map)
+    memory.shown = { tick = tick, map = map or 0, x = x, y = -1540, items = { stone } }
+    wb.use_item(stone.guid)
+  end
+  memory.resident.refused_stone = nil
+  for t = 0, 4799, 400 do ask(100000 + t, -6866) end
+  expect(#uses == 0, "refused for less than twenty minutes: still not pressed", #uses)
+  ask(104800, -6000)
+  ask(105200, -6000)
+  expect(#uses == 0, "866 yd on: the twenty minutes begin anew", #uses)
+  ask(105600, -6000, 1)
+  expect(#uses == 0, "another map: begun anew", #uses)
+  ask(200000, -6866)
+  ask(207300, -6866)
+  expect(#uses == 0, "half an hour between two refusals: begun anew", #uses)
+  for t = 0, 4800, 400 do ask(300000 + t, t % 800 == 0 and -6866 or -6278) end
+  expect(#uses == 1 and said ~= nil, "refused for twenty minutes, dying and walking back 588 yd: pressed, and said", #uses)
+  ask(305200, -6866)
+  expect(#uses == 1, "and counted from the start again", #uses)
+  memory.resident.refused_stone = "old"
+  expect(pcall(ask, 305300, -6866) and #uses == 1, "a count of another shape: no error, begun anew", #uses)
+  for i = #uses, 1, -1 do uses[i] = nil end
+  memory.resident.refused_stone, memory.shown = nil, real
+  rawset(wb, "log", log)
+end
 
 -- Beside the innkeeper: it binds, once, while the answer is awaited.
 local keeper = { guid = "f130000930000aa1", entry = INN.entry, x = INN.x + 2, y = INN.y, z = INN.z, distance = 2.5,

@@ -502,13 +502,16 @@ local function acceptable(obs, id, level, cls)
   if in_log(obs, id) or #obs.quests >= LOG_FULL then return false end
   if q.asked and (q.asked[id] or 0) >= 3 then return false end    -- It keeps saying no.
   if q.dropped and q.dropped[id] and obs.level < q.dropped[id] + 3 then return false end
+  -- Dropped for where its work lay, not for being too hard: an hour, no more.
+  local put = q.put_back and q.put_back[id]
+  if put and obs.tick >= put and obs.tick - put < 14400 then return false end
   if level and level > 0 and level <= obs.level - 6 then return false end     -- Grey: next to nothing.
   if level and level > obs.level + 3 then return false end
   -- Work all over 1,500 yd off: make_room would drop it within the minute
   -- (eighteen taken and dropped in hw's hour to 14:07, 23 Dec).
   if M.work_far and M.work_far(obs, id) then
     q.far_said = q.far_said or {}
-    if not q.far_said[id] then q.far_said[id] = true wb.log("not taking quest " .. id .. ": its work lies over 1,500 yd off") end
+    if not q.far_said[id] then q.far_said[id] = true wb.log("not taking quest " .. id .. ": its work lies too far off") end
     return false
   end
   return true
@@ -1091,8 +1094,17 @@ local function places(obs, quest, add)
   if not known then marked(quest, false, add) end
 end
 
--- An offered quest whose work, as far as we know it, all lies over 1,500 yd
--- off on this map (or on another). Unknown work is not far.
+-- How far off a quest's work may lie to be taken and kept: 1,500 yd, or as far
+-- as round() walks for it (M.far_work: 4,000 yd, no level over ours). With the
+-- walk at 4,000 and these still at 1,500 the far work was never held to be
+-- walked to: ten characters took four quests in the hour to 09:29, and 405 of
+-- hw's 810 taken had been dropped again for distance (25 Dec).
+function M.work_reach(obs, level)
+  return M.far_work and (level or 0) > 0 and level <= obs.level and 4000 or 1500
+end
+
+-- An offered quest whose work, as far as we know it, all lies further off than
+-- that on this map (or on another). Unknown work is not far.
 function M.work_far(obs, id)
   local facts = wb.quest(id)
   if not facts or not facts.needs or #facts.needs == 0 then return false end
@@ -1100,10 +1112,10 @@ function M.work_far(obs, id)
   for _, n in ipairs(facts.needs) do
     pseudo.objectives[#pseudo.objectives + 1] = { kind = n.kind == "object" and "gameobject" or n.kind, id = n.target, done = false }
   end
-  local placed, near = false, false
+  local placed, near, reach = false, false, M.work_reach(obs, facts.level)
   places(obs, pseudo, function(map, x, y)
     placed = true
-    if map == obs.map and math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) <= 1500 then near = true end
+    if map == obs.map and math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) <= reach then near = true end
   end)
   return placed and not near
 end
@@ -2401,6 +2413,10 @@ end
 -- Crossroads with ten Silverpine quests of eleven and took none there in
 -- forty minutes). Finished ones stay to be handed in.
 local function make_room(obs, q)
+  -- Before put_back both kinds of drop were one table, held against a quest for
+  -- three levels: Dunfay (29) was told "nothing" by givers in Splintertree with
+  -- eight quests open to it. That table is forgotten once.
+  if type(q.put_back) ~= "table" then q.put_back, q.dropped = {}, nil end
   -- The open world only: a battleground or dungeon is no reason to drop the
   -- work outside (Tirion's residents share this file).
   if obs.map ~= 0 and obs.map ~= 1 and obs.map ~= 530 then return false end
@@ -2450,16 +2466,16 @@ local function make_room(obs, q)
         local facts = wb.quest(quest.id)
         local level = facts and facts.level or 0
         local grey = level > 0 and level <= obs.level - 6
-        local placed, near = false, false
+        local placed, near, reach = false, false, M.work_reach(obs, level)
         places(obs, quest, function(map, x, y)
           placed = true
-          if map == obs.map and math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) <= 1500 then near = true end
+          if map == obs.map and math.sqrt((x - obs.x) ^ 2 + (y - obs.y) ^ 2) <= reach then near = true end
         end)
         local far = grey or (placed and not near) or (not placed and q.vain and q.vain[quest.id])
         if far and (not low or level < low) then pick, low = quest, level end
       end
     end
-    why = "with no work within 1,500 yd"
+    why = "with no work within reach"
   end
   -- Nothing to drop: not looked for again for a minute. This look places
   -- every quest in the log (their spawns, the things about, every kind we
@@ -2470,8 +2486,8 @@ local function make_room(obs, q)
   q.room_at = obs.tick
   wb.log("dropping quest " .. pick.id .. " " .. why .. ": room for work here")
   wb.quest_drop(pick.id)
-  q.dropped = q.dropped or {}
-  q.dropped[pick.id] = obs.level
+  q.put_back = q.put_back or {}
+  q.put_back[pick.id] = obs.tick
   return true
 end
 M.make_room = make_room

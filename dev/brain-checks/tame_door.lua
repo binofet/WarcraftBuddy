@@ -98,6 +98,49 @@ n = hunter(250, false)
 expect(n == 0, "250 yards out, no errand begun: not asked", n)
 n = hunter(450, true)
 expect(n == 0, "450 yards out: not asked", n)
+-- 7b. On the shop round's stop at the beasts (the Alliance 61s' hunter,
+-- 2026-12-25 09:12:39: the beasts were the crowd that called it back to the
+-- leader, and the upkeep took the tick after): a petless hunter, a tameable
+-- beast 20 yards off, the leader 30 off: the errand is asked, taming is
+-- said, and it is not called to the leader. With a pet: as before.
+local function at_beasts(petless)
+  said = {}
+  for k in pairs(inc) do inc[k] = nil end
+  local approached = 0
+  wb = setmetatable({ name = "Ragsyn", log = function(s) said[#said + 1] = s end, move_to = function() return true end,
+    spellbook = function() return {} end, spell_count = function() return 0 end, services = function() return {} end, sellers = function() return {} end,
+    spawns = function() return {} end, approach = function(g) if g == "0000000000000156" then approached = approached + 1 end end },
+    { __index = function() return none end })
+  memory = { shop = false }
+  assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+  on_input("instance bfd")
+  memory.shop, memory.woke = false, "used"
+  local asked, kept = 0, 0
+  include("combat").pet_errand = function() asked = asked + 1 return true end
+  include("combat").upkeep = function() kept = kept + 1 return true end
+  include("class").beasts_near = function() return { x = 100, y = 100, z = 0 } end
+  include("camp").start_lacks = function() return petless and "h" or "-" end
+  local beast = { guid = "F13000424C01B0BB", entry = 16972, name = "Bonestripper Buzzard", level = 26, health = 900, max_health = 900, hostile = true,
+                  dead = false, unit_flags = 0, x = 120, y = 100, z = 0, distance = 20, in_combat = false, attackable = true }
+  for tick = 1, 40 do
+    memory.now = tick / 4
+    on_message("ragdan", "st shop 1 70.0 100.0 0.0 - 70.0 100.0 0.0 - 0 0 0")
+    decide({ tick = tick, time = tick / 4, guid = "000000000000015A", map = 1, x = 100, y = 100, z = 0, facing = 0, health = 900,
+             max_health = 900, power = 100, max_power = 100, power_type = 0, level = 27, class = 3, money = 1000, free_slots = 20, items = {}, units = { beast },
+             objects = {}, party = { { name = "Ragdan", guid = "0000000000000156", online = true, in_view = true, health = 900, max_health = 900, power = 100,
+             max_power = 100, power_type = 1, dead = false, distance = 30, level = 27, x = 70, y = 100, z = 0 } }, errands = {}, presses = {}, auras = {},
+             in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+  end
+  return asked, approached, kept
+end
+do
+  local asked, approached, kept = at_beasts(true)
+  expect(asked >= 20 and approached == 0 and kept == 0 and type(memory.taming_out) == "number",
+         "petless at the beasts on a shop round, the leader 30 yards off: the tame, not back to the leader, not the upkeep",
+         string.format("asked %d approached %d upkeep %d branch %s", asked, approached, kept, tostring(memory.branch)))
+  asked, approached = at_beasts(false)
+  expect(asked == 0 and approached > 0, "with a pet there: back to the leader as before", string.format("asked %d approached %d branch %s", asked, approached, tostring(memory.branch)))
+end
 -- 8, 9. The tame itself (dgh, Tirisfal, 2026-12-25 04:23: Ragsyn pressed
 -- Tame Beast, the bat struck him, and the fight's own shots ended the tame).
 -- The tamer presses nothing while the channel lasts; the leader leaves a

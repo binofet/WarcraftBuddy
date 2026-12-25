@@ -362,6 +362,19 @@ do
                             { entry = 1, x = -60, y = 0, z = 0, distance = 60, level = 33, min_level = 32 } }, whole)
   expect(went[1] == "0 180", "no beast in sight: the place of beasts within five levels, past a nearer low one and a higher one", went[1])
   expect(#went >= 2 and #went <= 5 and asked <= 6, "asked and walked once in twenty seconds, not every tick", #went .. " / " .. asked)
+  -- Asked whether it is busy getting a pet (a party's door, a quiet moment):
+  -- yes while there is a beast to walk to, no with none near.
+  local function busy(places)
+    local class, o = world84({}, whole)
+    memory.no_pet, memory.no_call, memory.petless = true, true, 1
+    local n = 0
+    wb.tameable = function() return places end
+    wb.move_to = function() end
+    for t = 2, 200 do if class.pet_errand(o(t)) then n = n + 1 end end
+    return n
+  end
+  expect(busy({}) == 0, "no pet and no beasts near: not busy", busy({}))
+  expect(busy({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } }) == 199, "one to walk to: busy every tick", busy({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } }))
   went = far({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 20, min_level = 19 } }, whole)
   expect(went[1] == "90 0", "only lower ones near: those (a poor pet beats none)", went[1])
   went = far({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 33, min_level = 32 } }, whole)
@@ -375,6 +388,19 @@ do
   expect(#went2 == 0 and #pressed == 0, "the way still planning: waits", #went2)
   went = far({ { entry = 1, x = 8, y = 0, z = 0, distance = 8, level = 28, min_level = 27 }, { entry = 1, x = 0, y = 150, z = 0, distance = 150, level = 28, min_level = 27 } }, whole)
   expect(went[1] == "0 150", "standing on a place with no beast at it: on to the next", went[1])
+  -- None near: said, and once in ten minutes; not said while one is walked to.
+  local function told(places)
+    local class, o = world84({}, whole)
+    memory.no_pet, memory.no_call, memory.petless = true, true, 1
+    local n = 0
+    wb.tameable = function() return places end
+    wb.move_to = function() end
+    wb.log = function(t) if t:find("nothing to tame in sight", 1, true) then n = n + 1 end end
+    for t = 2, 400 do class.rest(o(t)) end
+    return n
+  end
+  expect(told({}) == 1, "no beasts near at all: said once", told({}))
+  expect(told({ { entry = 1, x = 90, y = 0, z = 0, distance = 90, level = 28, min_level = 27 } }) == 0, "one to walk to: not said")
   -- A client without the call, or an answer of another shape: as before.
   went = far(nil, whole)
   expect(#went == 0, "no answer: no walk, no error", went[1])
@@ -458,6 +484,26 @@ do
   expect(meal(20, 1, { [12] = 5 }) == nil, "a pet of 20 with only item level 5: nothing pressed, it gives nothing")
   expect(meal(20, 2, { [14] = 15, [16] = 16 }) == 14, "content: the hunter's best stays where another gives as much")
   expect(meal(20, 2, { [13] = 8, [16] = 16 }) == 16, "content, the other gives a quarter: the best is fed")
+end
+-- Inside a dungeon or a raid no beast is tamed or walked to, in sight or by
+-- the spawn data; outside it is, and so on a client that cannot tell.
+for _, k in ipairs({ { "dungeon", false }, { "raid", false }, { "world", true }, { nil, true } }) do
+  for _, sight in ipairs({ true, false }) do
+    local class, o, pressed, moved = world(false)
+    memory.no_pet, memory.no_call, memory.petless = true, true, 1
+    if k[1] then wb.map_kind = function() return k[1] end end
+    local walks = 0
+    wb.move_to = function() walks = walks + 1 end
+    wb.tameable = function() return { { entry = 1, x = 29, y = 0, z = 0, distance = 29, level = 11, min_level = 10 } } end
+    for t = 2, 60 do
+      local ob = o(t) ob.map = 543
+      if not sight then ob.units = {} end
+      class.rest(ob)
+    end
+    local did = #pressed + #moved + walks > 0
+    expect(did == k[2], tostring(k[1]) .. (sight and ", a beast in sight: " or ", beasts by the spawn data: ") .. (k[2] and "goes for it" or "left alone"),
+           table.concat(pressed, ", ") .. " | " .. table.concat(moved, ", ") .. " | " .. walks)
+  end
 end
 -- A hunter made at its level, the level 10 quests never done: no Tame Beast.
 -- It holds nobody up, and says so once.

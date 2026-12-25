@@ -37,7 +37,7 @@ local function world(how)
   }
   function include(n) if inc[n] then return inc[n] end error("include: " .. n .. " is not to be had from a dungeon policy") end
   wb = setmetatable({
-    log = function(t) w.said[#w.said + 1] = t end, spellbook = function() return w.book end, mounted = function() return w.mounted or false end,
+    log = function(t) w.said[#w.said + 1] = t end, spellbook = function() w.reads = (w.reads or 0) + 1 return w.book end, spell_count = function() return #w.book end, mounted = function() return w.mounted or false end,
     dismount = function() w.mounted = false end,
     quest_givers = function(id)
       return { { kind = "creature", entry = GIVER }, { kind = "creature", entry = id == 6081 and CAPITAL or GIVER, ender = true } }
@@ -106,6 +106,7 @@ do
   local how, why = w.run(4000)
   expect(how == "done" and w.took == "6062 6083 6082 6081 ", "the whole chain: four quests, all five spells", tostring(how) .. " " .. tostring(why) .. " " .. tostring(w.took) .. table.concat(w.said, " | "))
   expect(w.uses == 3, "one rod for each beast", w.uses)
+  expect(w.reads <= 3, "the spellbook read once, and again only when it grew", w.reads)
   expect(not w.lesson.needs(w.obs()), "and needs nothing more")
 end
 do

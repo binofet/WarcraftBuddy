@@ -1778,7 +1778,7 @@ local function beast_ground()
   if type(list) ~= "table" then return nil end
   local aside = type(memory.tame_far) == "table" and memory.tame_far or {}
   local near = beast_place(list, obs.level, TAME_WALK, aside)
-  if not near then return nil end
+  if not near then return nil, "none" end   -- none at all, or all of them set aside
   local function set_aside()
     local n = 0
     for _ in pairs(aside) do n = n + 1 end
@@ -1975,6 +1975,11 @@ local function pet_up()
   end
   -- Called and revived, and still nothing: there is no pet. Tame the nearest beast.
   if (obs.tick - memory.petless < 60 and not memory.no_pet) or not c.known("Tame Beast") then return false end
+  -- Not inside a dungeon or a raid: its beasts are in packs, and the walk to
+  -- one leaves the party (Oulsyn in Hellfire Ramparts, 25 Dec 09:28 to 09:39:
+  -- off to the Warhounds every twenty seconds, the party held still for it).
+  local kind = rawget(wb, "map_kind") and obs.map and wb.map_kind(obs.map)
+  if kind == "dungeon" or kind == "raid" then return false end
   local taming = memory.taming
   if taming and obs.tick - taming.tick > 120 then   -- that one did not take
     memory.tame_skip = memory.tame_skip or {}
@@ -1988,13 +1993,20 @@ local function pet_up()
     -- nearest starting-zone beasts stand, from the reference spawn data.
     if obs.moving or lately("beast_walk", 80) then return obs.moving end
     -- Beasts of about our level a short walk away, before the starting zones'.
-    local ground = beast_ground()
+    local ground, none = beast_ground()
     if ground == "wait" then return true end
     if ground then
       memory.beast_walk = obs.tick
       wb.log(string.format("pet: no beast in sight; walking %.0f yards to where level %d ones stand", ground.distance, ground.level))
       wb.move_to(ground.x, ground.y, ground.z)
       return true
+    end
+    -- Nothing within the walk: said every ten minutes, or a hunter waited for
+    -- at a door stands there with no word why (Oulsyn at the Ramparts, 25 Dec
+    -- 09:23: a minute's wait, no taming line).
+    if none and not lately("no_beast_said", 2400) then
+      memory.no_beast_said = obs.tick
+      wb.log(string.format("pet: nothing to tame in sight, and no place for our level %d within %d yards with a way to it", obs.level, TAME_WALK))
     end
     if not wb.spawns then return false end
     local near
@@ -2180,7 +2192,11 @@ function M.pet_errand(o)
     return true
   end
   if is_mounted() then unsaddle()   -- nothing to call or tame from the saddle
-  elseif c.free then pet_up() end
+  elseif c.free then
+    -- No pet to call, and nothing to tame or walk to: not busy. It said so for
+    -- three minutes all the same, and a party waited at a door for it.
+    if not pet_up() and memory.no_pet and not obs.moving and not lately("beast_walk", 80) then return false end
+  end
   return true
 end
 

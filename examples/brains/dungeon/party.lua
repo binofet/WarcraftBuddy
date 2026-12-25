@@ -6062,6 +6062,42 @@ function lead(obs, foes)
     say(obs, "fresh start: the run ended, the party disbands and forms again for a new copy")
     first_visit(obs)
   end
+  -- One of ours away at the hunter's lesson ("q" in its word): we stand where
+  -- we are and wait, an hour and a half at most, said once and then every
+  -- five minutes; what comes at us is fought as ever.
+  do
+    local at
+    for peer, h in pairs(memory.heard) do
+      if type(h) == "table" and type(h.start) == "string" and string.find(h.start, "q", 1, true) and type(h.time) == "number" and
+         (memory.now or 0) - h.time < 15 then at = peer end
+    end
+    local lw = memory.lesson_wait
+    if type(lw) ~= "table" or type(lw.since) ~= "number" or obs.tick < lw.since or obs.tick - lw.since > 36000 then lw = nil end
+    if at then
+      if not lw then
+        lw = { since = obs.tick }
+        memory.lesson_wait = lw
+        say(obs, at .. " is at the hunter's lesson (the level 10 quests for a pet): waiting here, an hour and a half at most")
+      end
+      if obs.tick - lw.since < 21600 then
+        if #foes == 0 and not obs.in_combat then
+          memory.waited, lw.seen = obs.tick, obs.tick
+          if obs.moving then wb.stop() end
+          set_phase(obs, "travel")
+          if obs.tick > lw.since and (obs.tick - lw.since) % 1200 == 0 then
+            say(obs, string.format("waiting: %s at the hunter's lesson, %d minutes so far", at, math.floor((obs.tick - lw.since) / 240)))
+          end
+          return
+        end
+      elseif not lw.said then
+        lw.said = true
+        say(obs, at .. " still at the hunter's lesson after an hour and a half: on without waiting")
+      end
+    elseif lw and not lw.back and obs.tick - lw.since < 21600 then
+      lw.back = true
+      say(obs, string.format("the hunter's lesson is over after %d minutes: on", math.floor((obs.tick - lw.since) / 240)))
+    end
+  end
   local shop = shopping(obs)
   -- Asked to be placed in a town to shop (the smith over 600 yards off): we
   -- stand where we asked, and fight what comes.
@@ -6542,6 +6578,35 @@ function follow(obs, foes, role)
     if not near(obs, spot, 3) then go(obs, spot) end
     return
   end
+  -- A petless hunter's tame, on the shop round's stop or by the door: tried
+  -- after drink and care and before the upkeep, and no "rest by the leader"
+  -- takes its tick (the Alliance 61s' hunter at the beasts, 2026-12-25
+  -- 09:12:39 to 09:13:54: the beasts themselves were the crowd that called
+  -- it back to the leader, the upkeep's own tame walk took the next tick,
+  -- and this branch below both was never reached: the leader heard no
+  -- "taming" and gave the stop up at the minute; the caster lead's reading).
+  -- `try` false only asks whether a tame is ours to make here.
+  local function tame_stop(try)
+    if #foes > 0 or obs.in_combat or obs.class ~= 3 then return false end
+    if orders.phase == "shop" then
+      if not rawget(class, "beasts_near") then return false end
+      local lacks = camp.start_lacks(obs)
+      if type(lacks) ~= "string" or not string.find(lacks, "h", 1, true) then return false end
+      local ok, p = pcall(class.beasts_near, obs, 250, obs.level)
+      if not (ok and type(p) == "table" and (type(p.x) == "number" or type(p[1]) == "table")) then return false end
+    elseif not (obs.map == here.outside.map and orders.phase ~= "enter" and
+                -- Within 150 yards of the meeting place; once on the errand (a walk to
+                -- where beasts stand, the caster lead's, up to 250 yards on foot), on
+                -- with it out to 400.
+                (field.gap(obs, here.outside.meet) < 150 or field.gap(obs, here.outside.meet) < 400 and type(memory.taming_out) == "number" and
+                 obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20)) then
+      return false
+    end
+    if not try then return true end
+    if not combat.pet_errand(obs) then return false end
+    memory.taming_out = obs.tick
+    return true
+  end
   if orders.phase ~= "fight" and not (orders.phase == "leave") then
     memory.branch = "raising the dead"
     if swim_to_hidden(obs) then return end
@@ -6557,13 +6622,20 @@ function follow(obs, foes, role)
     if camp.dress(obs) or camp.room(obs) or camp.loot(obs) then return end
     memory.branch = "rest by the leader"
     -- Rest where the leader rests, not beside the next lot of enemies.
-    if leader and leader.distance > 9 and field.crowd(obs, 26) > 0 then
+    if leader and leader.distance > 9 and field.crowd(obs, 26) > 0 and
+       not (orders.phase == "shop" and tame_stop(false)) then
       if not obs.moving then wb.approach(leader.guid, 5) end
       return
     end
     -- Before a big pull the leader asks for everything full.
     memory.branch = "drink, care or upkeep"
-    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) or combat.upkeep(obs) then return end
+    if camp.consume(obs, boss_near(obs) or orders.full) or camp.care(obs, role) then return end
+    -- (The inn's binding keeps its place ahead of the tame.)
+    if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
+    memory.branch = "tame"
+    if tame_stop(true) then return end
+    memory.branch = "drink, care or upkeep"
+    if combat.upkeep(obs) then return end
   end
   -- A hunter with no pet, outside by the door and out of a fight: tames one
   -- there, the leader waiting by the door (Thrall, 2026-12-24 11:58: Ragsyn,
@@ -6571,27 +6643,7 @@ function follow(obs, foes, role)
   -- nor once the leader has said enter.
   if obs.map ~= here.map and #foes == 0 and bind_here(obs) then memory.branch = "bind" return end
   memory.branch = "tame"
-  -- On a shop round: only where beasts we may tame stand within 250 yards
-  -- (the round's last stop for a petless hunter).
-  if orders.phase == "shop" and #foes == 0 and not obs.in_combat and obs.class == 3 and rawget(class, "beasts_near") then
-    local lacks = camp.start_lacks(obs)
-    if type(lacks) == "string" and string.find(lacks, "h", 1, true) then
-      local ok, p = pcall(class.beasts_near, obs, 250, obs.level)
-      if ok and type(p) == "table" and (type(p.x) == "number" or type(p[1]) == "table") and combat.pet_errand(obs) then
-        memory.taming_out = obs.tick
-        return
-      end
-    end
-  end
-  if obs.map == here.outside.map and #foes == 0 and not obs.in_combat and orders.phase ~= "enter" and orders.phase ~= "shop" and
-     -- Within 150 yards of the meeting place; once on the errand (a walk to
-     -- where beasts stand, the caster lead's, up to 250 yards on foot), on
-     -- with it out to 400.
-     (field.gap(obs, here.outside.meet) < 150 or field.gap(obs, here.outside.meet) < 400 and type(memory.taming_out) == "number" and
-      obs.tick >= memory.taming_out and obs.tick - memory.taming_out < 20) and combat.pet_errand(obs) then
-    memory.taming_out = obs.tick
-    return
-  end
+  if tame_stop(true) then return end
   memory.branch = "trade or buy"
   -- Out of the dungeon on any map: the next dungeon may be on another
   -- continent than the town we shop in (dgh Orgrimmar 2026-12-24 15:03-15:07:
@@ -6834,7 +6886,14 @@ local function hello(obs)
              " " .. string.format("%.1f", obs.z or 0) ..
              -- What we lack to begin a run (camp.start_lacks): the leader shops for it first.
              -- with "i" where the instance wants us bound at its inn and we are not.
-             " " .. (function() local sl = camp.start_lacks(obs) if unbound(obs) then sl = (sl == "-" and "" or sl) .. "i" end return sl end)())
+             -- and "q" while we are away at the hunter's lesson (the level 10 quests for a pet).
+             " " .. (function()
+               local sl = camp.start_lacks(obs)
+               if unbound(obs) then sl = (sl == "-" and "" or sl) .. "i" end
+               local lo = memory.lesson_out
+               if type(lo) == "number" and obs.tick >= lo and obs.tick - lo < ((obs.dead or obs.ghost) and 2400 or 20) then sl = (sl == "-" and "" or sl) .. "q" end
+               return sl
+             end)())
   end
 end
 
@@ -6842,6 +6901,52 @@ function decide(obs)
   if not party then return end
   swim_end(obs)
   hello(obs)
+  -- A hunter of ours with no way to a pet (Tame Beast and the rest come from
+  -- the level 10 quests, sold by no trainer: the Horde 17s' hunter, level 19,
+  -- 2026-12-25): outside, alive, the leader outside too and not going in, it
+  -- goes and does them (tame_lesson.lua, the caster lead's: the whole tick is
+  -- its own on "going"), ahead of every rule that would call it back. The
+  -- leader waits on our "q". An hour and a half of it at most; then not for
+  -- an hour.
+  if not leading and obs.class == 3 and here and obs.map ~= here.map and not obs.dead and not obs.ghost then
+    local st, ls = memory.orders, memory.lesson
+    if type(ls) ~= "table" or type(ls.since) ~= "number" or obs.tick < ls.since then ls = nil end
+    if ls and obs.tick - ls.since > 36000 then ls = nil end   -- the hour and a half, and the hour after it, are over
+    local lead_out = type(st) == "table" and st.map ~= here.map and (st.phase == "travel" or st.phase == "shop") and
+                     type(st.time) == "number" and (memory.now or 0) - st.time < 15
+    -- The phase and a fresh order only begin it. Once under way it goes on
+    -- whatever the leader's phase and however old its last order, unless the
+    -- leader goes in or is inside: a fight at the leader's spot ("fight",
+    -- "ready") called the hunter back from a thousand yards off, and its
+    -- word went with it (the caster lead's reading of #882).
+    if not lead_out and ls and not ls.said and not ls.over and type(memory.lesson_out) == "number" and obs.tick >= memory.lesson_out and
+       obs.tick - memory.lesson_out < 40 and not (type(st) == "table" and (st.phase == "enter" or st.map == here.map)) then
+      lead_out = true
+    end
+    if lead_out and not (ls and obs.tick - ls.since > 21600) then
+      local ok, lesson = pcall(include, "tame_lesson")
+      if ok and type(lesson) == "table" and lesson.needs and lesson.step and lesson.needs(obs) then
+        local how, why = lesson.step(obs)
+        if how == "going" then
+          if not ls then
+            ls = { since = obs.tick }
+            say(obs, "off to the hunter's lesson (the level 10 quests for a pet): the leader waits, an hour and a half at most")
+          end
+          memory.lesson, memory.lesson_out = ls, obs.tick
+          return
+        end
+        if ls and not ls.said then
+          ls.said = true
+          memory.lesson = ls
+          say(obs, "the hunter's lesson: " .. tostring(how) .. (why and (", " .. tostring(why)) or "") .. ": back to the party")
+        end
+      end
+    elseif ls and obs.tick - ls.since > 21600 and not ls.over then
+      ls.over = true
+      memory.lesson = ls
+      say(obs, "the hunter's lesson: an hour and a half spent, not done: back to the party, not again for an hour")
+    end
+  end
   -- Loot rolls are answered every tick, whatever else we do.
   -- With the bags nearly full, pass: room is kept for water, arrows and what sells.
   if obs.free_slots < 3 and memory.rolls then
@@ -7209,6 +7314,11 @@ local function standstill(obs)
   -- while four traded, and the way dropped at 3 minutes).
   if memory.phase == "shop" and not waiting then
     waiting, memory.wait_why = true, "shopping: the party at a stop"
+  end
+  -- Waiting for one of ours at the hunter's lesson: a wait with its own end.
+  local lw = memory.lesson_wait
+  if not waiting and type(lw) == "table" and type(lw.seen) == "number" and obs.tick >= lw.seen and obs.tick - lw.seen < 8 then
+    waiting, memory.wait_why = true, "a hunter of ours at its lesson"
   end
   -- Asked to be placed in the last five minutes: waiting for that (dga
   -- Ironforge 2026-12-24 16:45-16:47: PLACE US for Gnomeregan's door, then
