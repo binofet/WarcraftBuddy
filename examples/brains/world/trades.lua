@@ -35,10 +35,18 @@ local PATHS = { alchemist = { HERBALISM, ALCHEMY } }
 local PROFESSION_TRAINER = 0x40
 
 -- The path set for this character, or nil (skinning).
+-- Read from the kept file once a process and remembered: wb.kept() parses
+-- the whole file on every call (1.3 ms for Zosdan's 43 KB), and this is asked
+-- every fourth tick of a character with no errand (Thrall, 24 Dec: the
+-- newcomers' processes each over a core). M.input is the only writer.
+local path_read, path_now = false, nil
 function M.path()
-  local k = wb.kept and wb.kept()
-  local p = type(k) == "table" and type(k.trades) == "table" and k.trades.path
-  return PATHS[p] and p or nil
+  if not path_read and wb.kept then
+    local k = wb.kept()
+    local p = type(k) == "table" and type(k.trades) == "table" and k.trades.path
+    path_read, path_now = true, PATHS[p] and p or nil
+  end
+  return path_now
 end
 
 -- "trade alchemist" or "trade none": true when the text was ours.
@@ -50,6 +58,7 @@ function M.input(text)
   k.trades = type(k.trades) == "table" and k.trades or {}
   k.trades.path = p ~= "none" and p or nil
   wb.keep(k)
+  path_read, path_now = true, p ~= "none" and p or nil
   if memory.trades then memory.trades.job = nil end
   wb.log("trade: path " .. p)
   return true
