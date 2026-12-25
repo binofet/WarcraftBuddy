@@ -161,6 +161,22 @@ w = run(8, MAGE, 12, nil, { others = { { x = -34, y = 0, fighting = true } } })
 expect(w.steps and math.abs(w.steps[1].y) < 0.5, "one behind that fights already: straight away", w)
 w = run(8, MAGE, 12, nil, { others = { { x = -30, y = 0 }, { x = 0, y = 30 }, { x = 0, y = -30 } } })
 expect(not w.steps and table.concat(w.log, ", "):find("Frost", 1, true), "packs on every side: no step, it casts where it stands", w)
+do   -- the same place, on a getaway (a rogue's): it runs on, straight away
+  local class = include("class")
+  local there
+  local E = { guid = MOB, entry = 5, hostile = true, is_player = false, level = 14, dead = false, health = 900, max_health = 900, x = 5, y = 0, z = 0, distance = 5, bearing = 0,
+              targeting_me = true, target = ME, unit_flags = 0x80000, power_type = 1, max_power = 1 }
+  local units = { E }
+  for i, at in ipairs({ { -30, 0 }, { 0, 30 }, { 0, -30 } }) do
+    units[i + 1] = { guid = "p" .. i, entry = 6, hostile = true, is_player = false, level = 14, dead = false, health = 900, max_health = 900, x = at[1], y = at[2], z = 0, distance = 30,
+                     bearing = 0, targeting_me = false, unit_flags = 0, power_type = 1, max_power = 1 }
+  end
+  memory = { fled = 8 }
+  wb.move_to = function(x, y) there = { x = x, y = y } end
+  class.fight({ guid = ME, class = 4, tick = 9, time = 2.25, level = 14, health = 300, max_health = 1000, power = 100, max_power = 100, power_type = 3, base_mana = 0, x = 0, y = 0, z = 0,
+                facing = 0, moving = false, in_combat = true, move_remaining = 0, units = units, auras = {}, items = {}, presses = {}, attack_target = MOB, attacking = false }, E)
+  expect(there and there.x < -20 and math.abs(there.y) < 0.5, "a rogue getting away, packs on every side: runs on", { log = { there and there.x .. " " .. there.y or "stood" } })
+end
 w = run(8, MAGE, 12, nil, { others = { { x = 20, y = 0 } } })
 expect(w.steps and math.abs(w.steps[1].y) < 0.5, "a pack beyond the target: straight away from both", w)
 if bad > 0 then error("failed: " .. bad) end
