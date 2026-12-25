@@ -862,9 +862,16 @@ local function purse(obs, m)
   local put_by = m.owed or (not m.trained and obs.level >= 4 and 95) or 0
   if m.next_level and m.next_level <= obs.level + 1 then put_by = put_by + (m.next_cost or 0) end
   if m.unpaid then put_by = put_by + m.unpaid end      -- broken gear before bread
-  if M.put_by then put_by = put_by + M.put_by(obs) end  -- riding and a mount (life.lua sets it: mount.lua)
+  if M.put_by then                                      -- riding and a mount (life.lua sets it: mount.lua)
+    local rides = M.put_by(obs)
+    -- A warlock's or paladin's mount is a class lesson: once a trainer has named
+    -- it, it is in m.owed already, and counts once (Muradin).
+    if m.owed and (obs.class == 2 or obs.class == 9) and lacking(obs, m) then rides = math.max(rides - m.owed, 0) end
+    put_by = put_by + rides
+  end
   return math.max(obs.money - put_by, 0)
 end
+M.purse = purse                      -- for dev/brain-checks/riding.lua
 
 -- For those who live by their weapon: the best one a vendor has that hits a
 -- quarter harder than ours and leaves money over, or nil.
@@ -1239,6 +1246,7 @@ local function trip_due(obs, m)
   if quick >= TRIP_QUICKS then return false end
   return trades.free(obs)
 end
+M.trip_due = trip_due                -- for dev/brain-checks/riding.lua
 trip_trainer = function(obs, m)
   if not trip_due(obs, m) then return nil end
   local side = travel.side and travel.side(obs) or "horde"

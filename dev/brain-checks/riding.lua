@@ -137,6 +137,15 @@ local function want(class, level) local o = obs() o.class, o.level = class, leve
 local name, need = want(9, 20)
 expect(name == "Summon Felsteed" and need == 10400, "a warlock of 20 lacks its Felsteed, 1 g and 4 s", tostring(name) .. " " .. tostring(need))
 expect(want(9, 19) == nil, "not at 19")
+errands.put_by = function() return 10000 end
+local function purse(class, owed, money) local o = obs() o.class, o.level, o.money = class, 20, money return errands.purse(o, { owed = owed, trained = 20 }) end
+expect(purse(9, 10000, 11500) == 1500, "named by a trainer: put by once, not twice", purse(9, 10000, 11500))
+expect(purse(9, nil, 11500) == 1500, "not named yet: put by", purse(9, nil, 11500))
+expect(purse(1, 1000, 11500) == 500, "a warrior: the lesson owed and the riding", purse(1, 1000, 11500))
+local function due(level, trained, money) local o = obs() o.class, o.level, o.money = 9, level, money return errands.trip_due(o, { trained = trained, trip_reset = 1 }) end
+expect(due(24, 20, 5760) == true, "short of the mount's lesson: the ordinary training trip is due all the same")
+expect(due(24, 20, 5000) == false, "with less than that costs: not")
+expect(due(24, 23, 10576) == true, "with the money for it: a trip for it")
 W.named = { { id = 5784, name = "Felsteed", level = 20 } } W.t = W.t + 4000
 expect(want(9, 20) == nil, "with Felsteed in the book: nothing", tostring(want(9, 20)))
 W.named = { { id = 13819, name = "Warhorse", level = 20 } } W.t = W.t + 4000
