@@ -80,6 +80,9 @@ function decide(obs)
   -- Emotes (Jaina's emotes.lua, #669; the owner asked for them): once a tick, before
   -- any return. It never takes the tick and does nothing without wb.emote.
   include("emotes").tick(obs)
+  -- A flight path carries us (travel.lua, #730): nothing to press till it sets
+  -- us down; the server refuses the presses anyway.
+  if travel.flying and travel.flying(obs) then return end
   if memory.resting then return end
   if include("class").taming(obs) then return end     -- A step or a press breaks Tame Beast's channel.
   if travel.beware and obs.tick % 8 == 0 then travel.beware(obs, not obs.ghost and quest.shun(obs, memory.life and memory.life.foe) or nil) end
