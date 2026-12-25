@@ -2608,7 +2608,8 @@ local function lead_fight(obs, foes)
       -- Set upon on open ground: the fight is taken to our place off it all the same.
       for _, f in ipairs(here.open or {}) do
         if (obs.x - f.x) ^ 2 + (obs.y - f.y) ^ 2 < f.wide ^ 2 then
-          memory.anchor, memory.behind = f.anchor, f.anchor
+          -- The others behind it as at any pull: with all on the one spot seven died in his burst (21:57).
+          memory.anchor, memory.behind = f.anchor, foes[1] and foes[1].x and ruins.beyond(foes[1], f.anchor, RANGED_BACK) or f.anchor
           say(obs, "set upon on open ground: fought at our place off it")
         end
       end
