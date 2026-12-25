@@ -209,8 +209,18 @@ local function runner(stop, how)
 end
 function M.crystals(obs, boss, stop, how)
   local weak, c = M.weak(obs, boss), M.crystal(obs, boss)
+  local pct = boss.health and boss.max_health and boss.max_health > 0 and boss.health / boss.max_health * 100 or 0
   if weak > 0 and memory.was_weak ~= true then how.say(string.format("weak for %.0f s", weak)) end
+  if weak == 0 and memory.was_weak == true then how.say(string.format("his Strength is back: he has %.0f%%", pct)) end
   memory.was_weak = weak > 0
+  -- A crystal used, seen by every one of us alike: the one we looked to is gone from those that
+  -- are ready, and he stood beside it. Seven seconds from then nobody leads him on (below).
+  local seen = memory.seen_c
+  if c and seen and seen.guid ~= c.guid and flat(seen, boss) < M.NEAR + 8 then
+    memory.used_seen = obs.tick
+    how.say(string.format("a crystal is used with him %.0f yards from it: he has %.0f%%", flat(seen, boss), pct))
+  end
+  if c then memory.seen_c = { guid = c.guid, x = c.x, y = c.y } end
   if runner(stop, how) == how.me then
     if not c then      -- none in sight: round the known places, the nearest not yet looked at first
       -- In the order of the list the next lay anywhere: one crystal was used, the runner walked
@@ -259,16 +269,9 @@ function M.crystals(obs, boss, stop, how)
     -- on one who is still beside it: at the second, used at 10:19:03, the next was in sight a
     -- second later, he was led off towards it, no weakness came, and sixteen died in thirty-three
     -- seconds (25 Dec 10:19). So: seven seconds held where the one we led him to was used.
-    local l = memory.lead
-    if c and (not l or l.guid ~= c.guid) then
-      if l and l.x and flat(l, boss) < M.NEAR + 8 and not (l.held and obs.tick >= l.held and obs.tick - l.held < 28) then
-        l.held = l.held or obs.tick
-      end
-      if l and l.held and obs.tick >= l.held and obs.tick - l.held < 28 then
-        if not l.said then l.said = true how.say("the crystal is used: I hold him here until it works") end
-        return false
-      end
-      memory.lead = { guid = c.guid, x = c.x, y = c.y }
+    if memory.used_seen and obs.tick >= memory.used_seen and obs.tick - memory.used_seen < 28 then
+      if memory.hold_said ~= memory.used_seen then memory.hold_said = memory.used_seen how.say("the crystal is used: I hold him here until it works") end
+      return false
     end
     local to = c or not memory.led_to and M.AT[1]
     -- With none in his tank's own sight, to the runner, who stands at the next or is on his way
