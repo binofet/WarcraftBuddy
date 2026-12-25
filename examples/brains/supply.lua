@@ -500,7 +500,8 @@ function M.shop(obs, a)
         local lot = nil
         for _, i in ipairs(holdings(obs)) do if i.entry == r.makes and (not lot or i.count < lot) then lot = i.count end end
         if lot and wb.split then lot = math.min(lot, FEW, free) end     -- a stack can be cut
-        if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, price = price, stock = free, lot = lot } end
+        -- The name is for readers of the board (the stats page).
+        if lot and lot <= free then goods[#goods + 1] = { entry = r.makes, name = name_of(r.makes), price = price, stock = free, lot = lot } end
       end
     end
   end
