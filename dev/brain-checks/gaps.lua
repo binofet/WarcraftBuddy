@@ -11,7 +11,10 @@ local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok a
 -- The world: behind x = -8469.3, above 100, is the keep's own piece of the
 -- map; the street is another. A plan leads through one piece only.
 local SEAM = -8469.3
-local function piece(x, z) return x > SEAM and z > 100 and "keep" or "street" end
+local function piece(x, z) return x < -8900 and z < 40 and "sanctum" or x > SEAM and z > 100 and "keep" or "street" end
+-- The two triggers of the mage tower, as the server carried Elnzin.
+local PORTALS = { { -9017.1, 877, 148.6, -9018.6, 887.7, 29.6 }, { -9020.4, 889.1, 29.6, -9015.8, 874.9, 148.6 } }
+local carried, broken = 0, false
 local me, target, straight, steps, asked, said, t, travel, late, wall
 local function setup(x, y, z)
   inc, memory = {}, {}
@@ -51,6 +54,11 @@ local function go(place, ticks, within)
       if d <= 2 then me, target = { x = target.x, y = target.y, z = target.z }, nil
       else me = { x = me.x + (target.x - me.x) / d * 2, y = me.y + (target.y - me.y) / d * 2, z = me.z + (target.z - me.z) / d * 2 } end
     end
+    for _, p in ipairs(broken and {} or PORTALS) do
+      local now = math.abs(me.x - p[1]) < 1.5 and math.abs(me.y - p[2]) < 1.5 and math.abs(me.z - p[3]) < 3
+      if now and not p.within then me, target, carried = { x = p[4], y = p[5], z = p[6] }, nil, carried + 1 PORTALS[1].within, PORTALS[2].within = true, true break end
+      if not now then p.within = false end
+    end
     t = t + 1
   end
   return "still going"
@@ -73,7 +81,7 @@ setup(-8560, 460, 104)
 expect(go({ map = 0, x = -8346, y = 384, z = 59.5 }, 300) == "there" and #steps == 0, "a place under the keep, by the map: no step", #steps)
 setup(-8400, 420, 122)
 expect(go(MILTON, 200) == "there" and #steps == 0, "both within the keep: no step", #steps)
-setup(-8900, 900, 100)
+setup(-9600, 300, 60)
 local before = asked
 expect(travel.gap_to(o(), { map = 0, x = -9400, y = 60, z = 60 }) == false and asked == before, "far from every gap: nothing asked of the planner", asked - before)
 expect(travel.gap_to(o(), { map = 1, x = -8346, y = 384, z = 122 }) == false, "another map: no gap")
@@ -90,9 +98,21 @@ t = t + 60
 me, target = { x = -8480, y = 416, z = 111 }, nil
 expect(go(MILTON, 300) == "there" and #steps == 2, "a fight in the middle of it: walked back to the near end and over", #steps)
 
+-- The mage tower: walked into, set down below, and out again.
+local JENNEA, INN = { map = 0, x = -8990, y = 863, z = 29.6 }, { map = 0, x = -8867, y = 673, z = 97.9 }
+setup(-8900, 800, 90)
+expect(go(JENNEA, 500) == "there" and carried == 1 and #steps == 0 and has("through the portal"), "from the city to Jennea below the tower: by the portal, no step", carried .. " carried, at " .. me.x .. " " .. me.y .. " " .. me.z)
+expect(go(INN, 700) == "there" and carried == 2 and me.z > 90, "and out to the city by the other", carried .. " carried")
+setup(-8900, 800, 90)
+broken, carried = true, 0
+go(JENNEA, 300)
+for _ = 1, 100 do go(JENNEA, 1) end
+expect(has("does not carry us") and carried == 0 and travel.gap_to(o(), JENNEA) == false, "a portal that does not carry us: said, and rested", said[#said])
+broken = false
+
 -- Every row: both ends given, a step's length, and who walked it.
 for _, g in ipairs(travel.gaps) do
   local d = math.sqrt((g.out.x - g.into.x) ^ 2 + (g.out.y - g.into.y) ^ 2 + (g.out.z - g.into.z) ^ 2)
-  expect(d < 25 and type(g.walked) == "string" and g.walked ~= "" and type(g.map) == "number" and g.name, g.name .. ": within a step, and walked by " .. tostring(g.walked), d)
+  expect((d < 25 or g.enter and g.leave) and type(g.walked) == "string" and g.walked ~= "" and type(g.map) == "number" and g.name, g.name .. ": within a step or a portal, and walked by " .. tostring(g.walked), d)
 end
 if bad > 0 then error(bad .. " wrong") end
