@@ -159,4 +159,34 @@ expect(has("ghost with no way to the door") and has("Degmir"), "a ghost on anoth
        table.concat(said, " | "))
 ghost_scene(90)
 expect(not has("ghost with no way to the door"), "dead on our map: not asked at two minutes", table.concat(said, " | "))
+-- No pull while the tank bears Resurrection Sickness (whole.lua): a wait with
+-- its own end, not a standstill (dg5h, the Ramparts, 2026-12-25 13:33:39).
+do
+  local function held(sick)
+    said, told = {}, {}
+    memory = {}
+    for k in pairs(inc) do inc[k] = nil end
+    assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+    on_input("instance stocks")
+    local aura = include("camp").aura
+    include("camp").aura = function(guid, name) if name == "Resurrection Sickness" then return sick and guid == "0000000000000401" and { spell = 15007 } or nil end return aura(guid, name) end
+    memory.woke, memory.inside, memory.on_map, memory.arrived = "used", true, 34, 0
+    memory.run = { n = 1, at = 1, last_fight = 0, pulls = 3, kills = 0, down = {} }
+    memory.stop, memory.phase, memory.since = 1, "ready", 20001
+    for t = 20001, 20001 + 4 * 200 do
+      memory.heard = { degmir = { time = t / 4, map = 34, role = "healer", close = true } }
+      decide({ tick = t, time = t / 4, guid = "0000000000000401", map = 34, x = 100, y = 0, z = -26, facing = 0,
+               health = 900, max_health = 900, power = 0, max_power = 100, power_type = 1, level = 29, class = 1, money = 10000, free_slots = 20,
+               items = {}, objects = {}, errands = {}, presses = {}, auras = {},
+               units = { { guid = "F130000600000001", entry = 1706, name = "Defias Prisoner", hostile = true, dead = false, is_player = false, health = 900, max_health = 900,
+                           x = 130, y = 0, z = -26, distance = 30, moving = false, power_type = 1, max_power = 0, power = 0, unit_flags = 0, level = 24 } },
+               party = { { name = "Degmir", guid = "0000000000000402", unit = 0, in_view = true, online = true, distance = 3, x = 97, y = 0, z = -26,
+                           health = 900, max_health = 900, power = 1000, max_power = 1000, power_type = 0, level = 29, dead = false } },
+               in_combat = false, moving = false, move_remaining = 0, dead = false, ghost = false })
+    end
+    return has("no pull yet: tank sick"), has("standing still"), table.concat(said, " | ")
+  end
+  local no_pull, still, text = held(true)
+  expect(no_pull and not still, "the tank sick for 200 s: no pull, and no standstill", text)
+end
 if bad > 0 then error("failed: " .. bad) end
