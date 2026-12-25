@@ -308,6 +308,9 @@ do
   expect(at(1111, 15, "tank", { class = 1 }) == nil or went.x < 26, "a tank stays with him", went and went.x)
   expect(at(1112, 15, nil, { casting_spell = 25314 }) == nil, "a heal in hand is finished first", went and went.x)
   expect(at(1113, 38) == nil, "and nobody walks after him into it", went and went.x)
+  said = nil
+  at(1119, 21)
+  expect(said and string.find(said, "STOMP due: he is 21 yards", 1, true), "as it is due, one who set off says how far they came", said)
   casts = { { spell = 25188, went = true, ago = 0.5 } }
   expect(at(1126, 15) == nil, "when it has come they stay again", went and went.x)
   casts = {}

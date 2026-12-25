@@ -546,9 +546,18 @@ function M.crystals(obs, boss, stop, how)
   -- Out of the stomp's twenty yards before it comes, all but the tanks and the one he looks at. A
   -- cast in hand is finished first, so they set off two and a half seconds before the walk is due.
   local stomp = M.stomp(obs, boss)
+  -- Twelve who had set off two to five seconds before it were struck dead within its twenty yards
+  -- (25 Dec 15:55:29), and nothing told how far they had come. As it is due: each says so.
+  local from = memory.stomp_from
+  if from and (obs.tick < from.t or obs.tick - from.t > 40) then memory.stomp_from = nil
+  elseif from and stomp and stomp <= 0.5 then
+    how.say(string.format("STOMP due: he is %.0f yards from me, at %.0f %.0f; I came %.0f yards in %.1f s, he stood %.0f from me then, moving=%s", off, obs.x, obs.y,
+      flat(from, obs), (obs.tick - from.t) / 4, from.off, tostring(obs.moving)))
+    memory.stomp_from = nil
+  end
   if stomp and how.role ~= "tank" and boss.target ~= obs.guid and stomp <= math.max(0, 23 - off) / 7 + 2.5 then
     if off < 23 and not busy then
-      if memory.stomp_said ~= memory.stomp.at then memory.stomp_said = memory.stomp.at how.say(string.format("a stomp in %.0f s and he is %.0f yards from me: I step out of it", stomp, off)) end
+      if memory.stomp_said ~= memory.stomp.at then memory.stomp_from = { x = obs.x, y = obs.y, t = obs.tick, off = off } memory.stomp_said = memory.stomp.at how.say(string.format("a stomp in %.0f s and he is %.0f yards from me: I step out of it", stomp, off)) end
       if obs.attacking then wb.stop_attack() end
       how.go(beyond(boss, obs, 24 - off))
       return true
