@@ -236,3 +236,37 @@ assert wbrec._scores(struct.pack("<BBH", 1, 2, 0), 5)["winner"] == "none"
 assert wbrec._scores(struct.pack("<BBH", 1, 1, 0), 5)["winner"] == "alliance"
 assert wbrec._scores(struct.pack("<BBH", 0, 0, 0), 5)["winner"] is None
 print("wbrec reads a scoreboard that ended without a winner")
+
+# A refusal head beside the policy: advice it expects the server to refuse is withheld (spell 0), the rest is
+# untouched, and a head trained on other inputs is turned away.
+from model import Refusal
+with tempfile.TemporaryDirectory() as folder:
+    names = features.SpellNames(sys.argv[1], [])
+    vocabulary = [names.of[FROSTBOLT], names.of[FIREBALL]]
+    torch.manual_seed(0)
+    policy, head = os.path.join(folder, "policy.pt"), os.path.join(folder, "head.pt")
+    torch.save(dict(model=Policy(len(vocabulary)).state_dict(), names=vocabulary, classes=[8], contract=wbrec.CONTRACT,
+                    senses=wbrec.SENSES, last_target=False, at_self=vocabulary), policy)
+    net = Refusal(len(vocabulary))
+    f = np.concatenate([frame(1), frame(2)])
+    plain = serve.Adviser(policy, sys.argv[1], device="cpu").advise(f)
+    assert all(spell for spell, _, _ in plain), plain
+    torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=2.0), head)    # Never sure enough.
+    lenient = serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
+    assert lenient.advise(f) == plain and lenient.withheld == 0
+    torch.save(dict(model=net.state_dict(), names=vocabulary, sight=False, threshold=-1.0), head)   # Always.
+    strict = serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
+    assert strict.advise(f) == [(0, 0, 0.0)] * 2 and strict.withheld == 2
+    torch.save(dict(model=net.state_dict(), names=vocabulary[::-1], sight=False, threshold=0.5), head)
+    try:
+        serve.Adviser(policy, sys.argv[1], device="cpu", refusal=head)
+        raise AssertionError("a head with another vocabulary was taken")
+    except SystemExit:
+        pass
+    b = features.build(f["obs"], f["senses"], features.SpellNames(sys.argv[1], vocabulary))
+    b = {k: torch.as_tensor(v if v.dtype != np.int32 else v.astype("i8")) for k, v in b.items()}
+    net.eval()
+    with torch.no_grad():
+        both = net.refuse(b, torch.tensor([0, 1]), torch.tensor([1, 0]))
+    assert both.shape == (2,) and torch.isfinite(both).all()
+print("serve.py withholds advice a refusal head expects refused, and only then")
