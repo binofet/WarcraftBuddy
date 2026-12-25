@@ -67,16 +67,16 @@ do
   memory.resident.refused_stone = nil
   for t = 0, 4799, 400 do ask(100000 + t, -6866) end
   expect(#uses == 0, "refused for less than twenty minutes: still not pressed", #uses)
-  ask(104800, -6200)
-  ask(105200, -6200)
-  expect(#uses == 0, "666 yd on: the twenty minutes begin anew", #uses)
-  ask(105600, -6200, 1)
+  ask(104800, -6000)
+  ask(105200, -6000)
+  expect(#uses == 0, "866 yd on: the twenty minutes begin anew", #uses)
+  ask(105600, -6000, 1)
   expect(#uses == 0, "another map: begun anew", #uses)
   ask(200000, -6866)
   ask(207300, -6866)
   expect(#uses == 0, "half an hour between two refusals: begun anew", #uses)
-  for t = 0, 4800, 400 do ask(300000 + t, -6866 + t / 100) end
-  expect(#uses == 1 and said ~= nil, "refused for twenty minutes on one spot: pressed, and said", #uses)
+  for t = 0, 4800, 400 do ask(300000 + t, t % 800 == 0 and -6866 or -6278) end
+  expect(#uses == 1 and said ~= nil, "refused for twenty minutes, dying and walking back 588 yd: pressed, and said", #uses)
   ask(305200, -6866)
   expect(#uses == 1, "and counted from the start again", #uses)
   memory.resident.refused_stone = "old"

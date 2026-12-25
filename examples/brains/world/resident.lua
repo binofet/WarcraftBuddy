@@ -485,7 +485,7 @@ end
 -- press of it strands us a continent away (Barmir, 22 Dec, Northshire). life.lua
 -- and travel.lua press it when trapped or dying again and again; here those
 -- presses are not made until home is the inn. But one refused for twenty
--- minutes within 500 yd has no other way out, and any home is better: Merbel
+-- minutes within 800 yd (a death and the walk back are some 600) has no other way out, and any home is better: Merbel
 -- (34, on the road to Southshore) stood among level 47 in the Searing Gorge
 -- from 03:59 to past 09:25 on 25 Dec and died there again and again.
 -- Installed once for each load, always over the original.
@@ -496,7 +496,7 @@ local function stranded(s, now)
   local r = s.refused_stone
   -- Half an hour without a refusal: we were not stuck in between.
   if type(r) ~= "table" or type(r.at) ~= "number" or type(r.last) ~= "number" or r.map ~= now.map or
-     now.tick < r.last or now.tick - r.last > 7200 or apart(now, r) > 500 then
+     now.tick < r.last or now.tick - r.last > 7200 or apart(now, r) > 800 then
     s.refused_stone = { at = now.tick, last = now.tick, map = now.map, x = now.x, y = now.y }
     return false
   end
