@@ -54,11 +54,12 @@ M.WANTED = {
 local PARTS = { [2996] = 2963, [2997] = 2964, [2318] = 2881 }
 -- What a trainer teaches of the above, by skill line.
 local LESSONS = { [171] = { 2330, 2331, 2337, 3173, 3447, 3452, 7181, 11448 }, [197] = { 2963, 3755, 2964, 3757, 2387, 12044, 2401, 3843 },
-  [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 } }
+  [165] = { 2152, 2881, 9059, 9058, 2149, 3763, 9068 },
+  [333] = { 7788, 7745 } }                                        -- Minor Striking, Minor Impact (enchants.lua)
 
 -- The skill at which a trainer teaches each (the realm's public trainer table); none: with the craft itself.
 local TAUGHT_AT = { [2331] = 25, [2337] = 55, [3447] = 110, [3173] = 120, [7181] = 155, [3452] = 160, [11448] = 205,
-  [3755] = 45, [2964] = 75, [3757] = 80, [3843] = 85, [2401] = 95, [3763] = 80, [9068] = 95 }
+  [3755] = 45, [2964] = 75, [3757] = 80, [3843] = 85, [2401] = 95, [3763] = 80, [9068] = 95, [7788] = 90, [7745] = 100 }
 
 -- Everything held: obs.items stops at 64, and an artisan holds well over a
 -- hundred (Nixwick bought three mining picks and saw none of them, 23 Dec).

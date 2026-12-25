@@ -105,6 +105,7 @@ check "range and sight: no slow cast at a runner, a pause after no sight" "$here
 check "water for all groups: conjure, trade, buy for what is ahead" "$here/drink.lua"
 check "a mage with full bags: conjured water over 300 thrown away, and no more" "$here/water_spill.lua"
 check "a mage's answer about water is heard by both world policies" "$here/water_told.lua"
+check "enchants in the trade window: ordered, cast on the piece, paid, and never over another" "$here/enchants.lua"
 check "drink sold only above the mark it is bought to" "$here/drink_not_sold.lua"
 check "what is held and what an item is: asked of the client once" "$here/held_once.lua"
 check "drink: one buyer at a time, and the bags shown between buys" "$here/one_drink_buyer.lua"
