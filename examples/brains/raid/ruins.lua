@@ -164,6 +164,7 @@ M.AT = { { x = -9407.7, y = 1960.2, z = 85.6 }, { x = -9388.4, y = 1940.2, z = 8
          { x = -9248.4, y = 1974.8, z = 85.6 }, { x = -9432.4, y = 1782.5, z = 85.6 }, { x = -9299.7, y = 1748.5, z = 85.6 }, { x = -9406.1, y = 1862.4, z = 85.6 },
          { x = -9506.2, y = 1865.6, z = 85.6 }, { x = -9282.1, y = 1887.3, z = 85.6 }, { x = -9244.4, y = 1809.0, z = 85.6 }, { x = -9367.2, y = 1780.9, z = 85.6 } }
 M.NEAR = 9      -- so near he must be to the crystal when it is used
+local OF
 local ALWAYS = 45      -- seconds a weakness lasts, when the aura itself does not say
 
 -- Seconds he is still weak; 0 when he is not.
@@ -204,6 +205,15 @@ function M.crystal(obs, boss)
   memory.crystal = pick and pick.guid
   return pick
 end
+-- What each class casts of each school (5 priest, 7 shaman, 8 mage, 9 warlock, 11 druid).
+OF = {
+  casts = { [5] = true, [7] = true, [8] = true, [9] = true, [11] = true },
+  fire = { [8] = { "Fireball" }, [9] = { "Searing Pain", "Immolate" }, [7] = { "Flame Shock" } },
+  frost = { [8] = { "Frostbolt" }, [7] = { "Frost Shock" } },
+  arcane = { [8] = { "Arcane Missiles" }, [11] = { "Starfire" } },
+  shadow = { [9] = { "Shadow Bolt" }, [5] = { "Mind Blast" } },
+  nature = { [7] = { "Lightning Bolt" }, [11] = { "Wrath" } },
+}
 -- Who uses them: the first alive of the runners, by turns of who is there.
 local function runner(stop, how)
   for _, name in ipairs(stop.runners or {}) do if how.alive(name) then return name end end
@@ -323,6 +333,26 @@ function M.crystals(obs, boss, stop, how)
     return true
   end
   memory.leads = nil
+  -- In his weakness each caster casts the school he is weak to, read from the aura he carries:
+  -- through three weaknesses Frostbolts struck him for 97 to 388, thirteen Shadow Bolts for
+  -- 2,456 together, and all of us took ten points off him a round (25 Dec 11:01). One with
+  -- nothing of the school casts what it has; blades and healers go on as they are.
+  local school = weak > 0 and memory.weak_to
+  if not school then memory.school_said = nil end
+  if school and how.role ~= "tank" and how.role ~= how.healer and not how.holds then
+    local mine = OF[school][obs.class or 0]
+    if OF.casts[obs.class or 0] and memory.school_said ~= school then
+      memory.school_said = school
+      local have
+      for _, name in ipairs(mine or {}) do if camp.known(name) then have = have or name end end
+      how.say(string.format("weak to %s: I cast %s", school, have or "(none of it) what I have"))
+    end
+    if mine and boss.distance and boss.distance <= 30 and not obs.moving then
+      for _, name in ipairs(mine) do
+        if camp.known(name) and camp.press(obs, name, boss.guid) then return true end
+      end
+    end
+  end
   return false
 end
 
