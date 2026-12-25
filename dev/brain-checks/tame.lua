@@ -389,21 +389,27 @@ do
   expect(n == 1, "a memory of another shape for the places set aside: walks, no error", n)
 end
 do
-  -- class.beasts_near: the same pick, for a leader asking for a hunter by level.
+  -- class.beasts_near: the same pick, for a leader asking for a hunter by
+  -- level; three places at most, one herd one place.
   local class, o = world84({})
   local asked
-  wb.tameable = function(yards) asked = yards return { { entry = 1, x = 300, y = 0, z = 5, distance = 300, level = 12, min_level = 11 },
+  wb.tameable = function(yards) asked = yards return { { entry = 1, x = -100, y = 0, z = 0, distance = 100, level = 45, min_level = 44 },
+                                                       { entry = 1, x = 300, y = 0, z = 5, distance = 300, level = 12, min_level = 11 },
                                                        { entry = 1, x = 0, y = 600, z = 7, distance = 600, level = 28, min_level = 27 },
-                                                       { entry = 1, x = -100, y = 0, z = 0, distance = 100, level = 45, min_level = 44 } } end
-  local at = class.beasts_near(o(5), 800, 30)
-  expect(at and at.x == 0 and at.y == 600 and at.z == 7 and at.level == 28 and at.distance == 600 and asked == 800,
-         "a hunter of 30: the place of 27-28 ones, past nearer low and higher ones", at and at.x .. " " .. at.y)
-  at = class.beasts_near(o(5), 800, 14)
-  expect(at and at.x == 300, "a hunter of 14: the 11-12 ones", at and at.x)
-  at = class.beasts_near(o(5), 800)
-  expect(at and at.y == 600, "no level given: ours (27)", at and at.y)
-  at = class.beasts_near(o(5), 400, 30)
-  expect(at and at.x == 300, "within 400 yards only lower ones: those", at and at.x)
+                                                       { entry = 1, x = 20, y = 610, z = 7, distance = 611, level = 28, min_level = 27 },
+                                                       { entry = 1, x = 0, y = -700, z = 9, distance = 700, level = 26, min_level = 25 },
+                                                       { entry = 1, x = 750, y = 0, z = 1, distance = 750, level = 27, min_level = 26 } } end
+  local function says(l) local t = {} for _, at in ipairs(l or {}) do t[#t + 1] = at.x .. " " .. at.y end return table.concat(t, ", ") end
+  local got = class.beasts_near(o(5), 800, 30)
+  expect(says(got) == "0 600, 0 -700, 750 0" and asked == 800,
+         "a hunter of 30: three places within five levels, nearest first, one herd once, past nearer low and higher ones", says(got))
+  expect(got[1].z == 7 and got[1].level == 28 and got[1].distance == 600, "each with its height, level and distance", got[1].z)
+  got = class.beasts_near(o(5), 800, 14)
+  expect(says(got) == "300 0", "a hunter of 14: the 11-12 ones only", says(got))
+  got = class.beasts_near(o(5), 800)
+  expect(got and got[1].y == 600, "no level given: ours (27)", says(got))
+  got = class.beasts_near(o(5), 650, 30)
+  expect(says(got) == "0 600, 300 0", "within 650 yards: the fitting place, then the lower ones", says(got))
   expect(class.beasts_near(o(5), 800, 8) == nil, "a hunter of 8: none he may tame", "a place")
   expect(memory.tame_far == nil, "nothing set aside by asking", tostring(memory.tame_far))
   wb.tameable = function() return nil end

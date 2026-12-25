@@ -1537,16 +1537,30 @@ local function beast_place(list, level, yards, aside)
 end
 
 -- For a policy that plans on a hunter's behalf (a party's leader on its shop
--- round, Thrall 25 Dec): the nearest place { x, y, z, level, distance } on our
--- map, within `yards` in a straight line, of beasts a hunter of `level` (ours
--- when not given) may tame. No way is planned here: that is the caller's.
--- Nothing when there is none, or the client cannot say.
+-- round, Thrall 25 Dec): the places on our map, within `yards` in a straight
+-- line, of beasts a hunter of `level` (ours when not given) may tame: three at
+-- most, each { x, y, z, level, distance }, those within five levels below
+-- first and the nearest first among them, no two within 60 yards of each
+-- other (one herd is one place). No way is planned here: the caller takes the
+-- first it has a whole way to. Nothing when there is none, or the client
+-- cannot say.
 function M.beasts_near(o, yards, level)
   if type(o) ~= "table" or type(yards) ~= "number" then return nil end
   local list = rawget(wb, "tameable") and wb.tameable(yards, 64)   -- the most the client gives: the nearest may all be of the wrong level
   if type(list) ~= "table" then return nil end
-  local at = beast_place(list, type(level) == "number" and level or o.level, yards)
-  return at and { x = at.x, y = at.y, z = at.z, level = at.level, distance = at.distance } or nil
+  level = type(level) == "number" and level or o.level
+  local out, taken = {}, {}
+  while #out < 3 do
+    local at = beast_place(list, level, yards, taken)
+    if not at then break end
+    out[#out + 1] = { x = at.x, y = at.y, z = at.z, level = at.level, distance = at.distance }
+    -- That place and the rest of its herd are taken.
+    for _, other in ipairs(list) do
+      if type(other) == "table" and type(other.x) == "number" and type(other.y) == "number" and
+         (other.x - at.x) ^ 2 + (other.y - at.y) ^ 2 < 3600 then taken[place_key(other)] = true end
+    end
+  end
+  return #out > 0 and out or nil
 end
 
 local function beast_ground()
