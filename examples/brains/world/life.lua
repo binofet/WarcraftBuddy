@@ -1797,6 +1797,20 @@ local function witness(obs)
           end
           times[#times + 1] = obs.tick
           s.pvp_deaths[hub.name] = times
+          -- Three within the hour to players of any level: leave too (Thrall,
+          -- 25 Dec; the owner: nobody has to keep living where they have a
+          -- reason not to, and one or two deaths to equals is play). Residents
+          -- die mostly to the other side's residents of their own level: 31
+          -- "killed twice" lines against 2 leaves in an hour. Its own count,
+          -- since the one above begins again at two.
+          s.pvp_thrice = type(s.pvp_thrice) == "table" and s.pvp_thrice or {}
+          local all = type(s.pvp_thrice[hub.name]) == "table" and s.pvp_thrice[hub.name] or {}
+          for i = #all, 1, -1 do
+            if type(all[i]) ~= "number" or obs.tick - all[i] > 14400 or all[i] > obs.tick then table.remove(all, i) end
+          end
+          all[#all + 1] = obs.tick
+          s.pvp_thrice[hub.name] = all
+          local thrice = #all >= 3
           if #times >= 2 then
             s.hubs = s.hubs or {}
             s.hubs[hub.name] = obs.tick + 14400
@@ -1811,6 +1825,20 @@ local function witness(obs)
               s.leave = { till = obs.tick + 14400, map = obs.map, from = hub.name, level = f.plevel }
             end
             wb.log("killed by players twice near " .. hub.name .. ": another town for an hour")
+          end
+          if thrice then
+            s.pvp_thrice[hub.name] = {}
+            -- A leave already on from this town is left as it is (its hour
+            -- renews itself while the town is held); one from another town
+            -- moves here, where we are dying now (Rexxar: Duntok left Tarren
+            -- Mill for Hammerfall and was killed there).
+            if type(s.leave) ~= "table" or s.leave.from ~= hub.name then
+              s.hubs = s.hubs or {}
+              s.hubs[hub.name] = obs.tick + 14400
+              quest.contest(obs, hub.x, hub.y, 1500, 14400)
+              s.leave = { till = obs.tick + 14400, map = obs.map, from = hub.name, level = f.plevel or obs.level }
+              wb.log("killed by players three times within the hour near " .. hub.name .. ": leaving it for the hour")
+            end
           end
         end
       end
