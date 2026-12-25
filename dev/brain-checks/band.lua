@@ -1,5 +1,6 @@
 -- Group invites in a crowd (world/band.lua): one at a time, half a minute for
 -- an answer, the same name again only after ten minutes.
+function include(n) return assert(loadfile(BRAINS .. "/world/" .. n .. ".lua"))() end
 local band = assert(loadfile(BRAINS .. "/world/band.lua"))()
 local bad = 0
 local function expect(ok, what, got) print(ok and "ok   " or "WRONG", what, ok and "" or tostring(got)) if not ok then bad = bad + 1 end end
