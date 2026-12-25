@@ -32,6 +32,8 @@ local function scene(opt)
     spellbook = function() return {} end, spell_count = function() return 0 end,
     services = function() return {} end, sellers = function() return {} end, spawns = function() return {} end,
     combo_points = function() return 0 end, cooldown = function() return 0 end, spell = facts,
+    -- The frame shows a unit's first four auras only; all of them come from here.
+    auras = function(g) return g == FOE and opt.aura and { { spell = 6217 }, { spell = 992 }, { spell = 32388 }, { spell = 60465 }, { spell = 58567 }, { spell = opt.aura } } or {} end,
     approach = function(g) toward[#toward + 1] = g return true end,
     move_to = function(x, y) moved[#moved + 1] = { x = x, y = y } return true end,
   }, { __index = function() return none end })
@@ -51,7 +53,7 @@ local function scene(opt)
                 in_combat = true, moving = false, move_remaining = 0, dead = false, ghost = false }
     o.units[1] = { guid = FOE, entry = 3975, name = "Herod", hostile = true, dead = false, is_player = false, health = 4000, max_health = 9000,
                    x = 0, y = 0, z = 0, distance = math.abs(me_x), unit_flags = 0x80000, target = opt.target or LEAD, targeting_me = false, moving = false,
-                   auras = opt.aura and { { spell = opt.aura, remaining = 8, stacks = 1, harmful = false, mine = false } } or {} }
+                   auras = opt.aura and { { spell = 6217 }, { spell = 992 }, { spell = 32388 }, { spell = 60465 } } or {} }   -- ours fill the four
     o.units[2] = { guid = LEAD, name = "Degdan", class = 1, is_player = true, hostile = false, dead = false, x = -2, y = 0, z = 0, distance = math.abs(me_x + 2),
                    health = 900, max_health = 900, unit_flags = 0 }
     o.party[1] = { name = "Degdan", guid = LEAD, unit = 2, in_view = true, online = true, distance = math.abs(me_x + 2), x = -2, y = 0, z = 0,
@@ -97,6 +99,7 @@ do
   memory = {}
   local ours = { ["0000000000000162"] = true, [LEAD] = true }
   wb.spell = facts
+  wb.auras = function() return nil end   -- none to be had: the frame's own are read
   local function unit(target, flags, aura, casting)
     return { guid = FOE, name = "Herod", hostile = true, dead = false, is_player = false, health = 4000, max_health = 9000, unit_flags = flags, target = target,
              casting_spell = casting or 0, auras = aura == false and {} or { { spell = aura or 8989 } } }
