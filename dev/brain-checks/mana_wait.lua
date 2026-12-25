@@ -280,4 +280,40 @@ do
   expect(first and first < 140 and at_door, "outside: gone to after twenty seconds, at the door's height when ours is no ground",
          tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
 end
+-- At the door the same: the leader waiting there for one far off goes to
+-- them after twenty seconds (dg4h 00:44: "at the door, waiting: baxbel far",
+-- she 180 yards up the cave passage, a fifth death alone).
+fresh("Degdan") kept = {}
+memory = { instance = "dm", shop = false }
+assert(loadfile(BRAINS .. "/dungeon/party.lua"))()
+do
+  local d = include("instances").instances.dm.outside
+  memory.woke, memory.phase = "used", "travel"
+  memory.run = { n = 1, last_fight = 0, pulls = 0, down = {}, done = true }
+  memory.stop, memory.since = 1, 1000
+  local asked = {}
+  wb.raw_move_to = function(x, y, z) asked[#asked + 1] = { x = x, y = y } return true end
+  local first
+  for tick = 1, 200 do
+    local o = body(tick + 12000, d.meet.x, d.meet.y, d.map)
+    o.z = d.meet.z
+    o.class, o.power_type, o.max_power, o.power = 1, 1, 100, 0
+    local names = { "Degmir", "Degzan", "Degvar", "Degbel" }
+    local classes = { 5, 8, 9, 4 }
+    for i, n in ipairs(names) do
+      local far = n == "Degmir" and 120 or 3
+      o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = i, in_view = far < 40, online = true, distance = far,
+                     x = o.x - far, y = o.y, z = far < 40 and o.z or nil, health = 900, max_health = 900, power = 900, max_power = 900,
+                     power_type = classes[i] == 4 and 3 or 0, level = 25, dead = false }
+      memory.now = o.time
+      on_message(n, string.format("hi %d %s 0 0 0 %d 0 0 - 0", d.map, classes[i] == 5 and "healer" or "dps", far < 40 and 1 or 0))
+    end
+    decide(o)
+    if not first then for _, l in ipairs(said) do if string.find(l, "for twenty seconds: going to them", 1, true) then first = tick end end end
+  end
+  local toward = false
+  for _, a in ipairs(asked) do if math.abs(a.x - (d.meet.x - 120)) < 1 then toward = true end end
+  expect(first and first < 140 and toward, "at the door, one 120 yards off: gone to after twenty seconds",
+         tostring(first) .. " asked " .. #asked .. " | " .. table.concat(said, " | "))
+end
 if bad > 0 then error("failed: " .. bad) end

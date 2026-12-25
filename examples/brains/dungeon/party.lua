@@ -4046,6 +4046,57 @@ local function opening(obs)
   return true
 end
 
+-- One of ours who stays far while we wait for them: we go to them. True when
+-- it used the tick. Asked wherever the leader waits on "<name> far": on the
+-- way, and at the door (dg4h before the Wailing Caverns 2026-12-25 00:44:
+-- "at the door, waiting: baxbel far", she 180 yards up the passage, a fifth
+-- death alone).
+local function to_far(obs, why)
+  local far = string.match(why, "^(%S+) far$")
+  if far then
+    if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
+    local m = member(obs, far)
+    -- Outside the instance after twenty seconds, not two minutes: there
+    -- one of us alone is struck by whatever walks by (dg4h before the
+    -- Wailing Caverns 2026-12-25 00:21-00:34: the priest died three times
+    -- 47 to 60 yards from a leader who stood "waiting: baxbel far").
+    local patience = here and obs.map ~= here.map and 80 or 480
+    if obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
+      local fw = memory.far_wait
+      if not fw.said then
+        fw.said = true
+        count("went_to_far")
+        say(obs, string.format("%s has stayed %.0f yards off for %s: going to them", far, field.gap(obs, m),
+                               patience == 480 and "two minutes" or "twenty seconds"))
+      end
+      if not obs.moving then
+        -- One out of sight has no height in the frames. Ours first; where
+        -- that is no ground (00:32: "cannot go to -740 -2214 53", they at
+        -- 16), the height of each place we know within 80 yards of them
+        -- in turn: the door, the meeting place, the way out, the stops.
+        local heights = { type(m.z) == "number" and m.z or obs.z }
+        if type(m.z) ~= "number" and here then
+          local known = { here.outside and here.outside.door, here.outside and here.outside.meet, here.exit }
+          for _, st in ipairs(here.stops or {}) do known[#known + 1] = st end
+          for i = 1, #here.stops + 3 do
+            local k = known[i]
+            if type(k) == "table" and type(k.x) == "number" and type(k.z) == "number" and (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 6400 then
+              heights[#heights + 1] = k.z
+            end
+          end
+        end
+        if type(fw.zi) ~= "number" or fw.zi < 1 or fw.zi > #heights then fw.zi = 1 end
+        local ok, why = wb.move_to(m.x, m.y, heights[fw.zi])
+        if not ok and why and string.find(why, "no path", 1, true) then fw.zi = fw.zi % #heights + 1 end
+      end
+      return true
+    end
+  else
+    memory.far_wait = nil
+  end
+  return false
+end
+
 local function clear(obs, foes, goal)
   field.track(obs)
   tally(obs)
@@ -4205,48 +4256,7 @@ local function clear(obs, foes, goal)
     -- One who stays far for two minutes may have no way to us (dgh at the
     -- Wailing Caverns, 2026-12-23 10:50-11:50: Ragmir 28 yards off, her
     -- client "cannot get closer", the leader waiting an hour): we go to them.
-    local far = string.match(why, "^(%S+) far$")
-    if far then
-      if not memory.far_wait or memory.far_wait.name ~= far then memory.far_wait = { name = far, tick = obs.tick } end
-      local m = member(obs, far)
-      -- Outside the instance after twenty seconds, not two minutes: there
-      -- one of us alone is struck by whatever walks by (dg4h before the
-      -- Wailing Caverns 2026-12-25 00:21-00:34: the priest died three times
-      -- 47 to 60 yards from a leader who stood "waiting: baxbel far").
-      local patience = here and obs.map ~= here.map and 80 or 480
-      if obs.tick - memory.far_wait.tick > patience and m and m.x and not near(obs, m, 6) then
-        local fw = memory.far_wait
-        if not fw.said then
-          fw.said = true
-          count("went_to_far")
-          say(obs, string.format("%s has stayed %.0f yards off for %s: going to them", far, field.gap(obs, m),
-                                 patience == 480 and "two minutes" or "twenty seconds"))
-        end
-        if not obs.moving then
-          -- One out of sight has no height in the frames. Ours first; where
-          -- that is no ground (00:32: "cannot go to -740 -2214 53", they at
-          -- 16), the height of each place we know within 80 yards of them
-          -- in turn: the door, the meeting place, the way out, the stops.
-          local heights = { type(m.z) == "number" and m.z or obs.z }
-          if type(m.z) ~= "number" and here then
-            local known = { here.outside and here.outside.door, here.outside and here.outside.meet, here.exit }
-            for _, st in ipairs(here.stops or {}) do known[#known + 1] = st end
-            for i = 1, #here.stops + 3 do
-              local k = known[i]
-              if type(k) == "table" and type(k.x) == "number" and type(k.z) == "number" and (k.x - m.x) ^ 2 + (k.y - m.y) ^ 2 < 6400 then
-                heights[#heights + 1] = k.z
-              end
-            end
-          end
-          if type(fw.zi) ~= "number" or fw.zi < 1 or fw.zi > #heights then fw.zi = 1 end
-          local ok, why = wb.move_to(m.x, m.y, heights[fw.zi])
-          if not ok and why and string.find(why, "no path", 1, true) then fw.zi = fw.zi % #heights + 1 end
-        end
-        return
-      end
-    else
-      memory.far_wait = nil
-    end
+    if to_far(obs, why) then return end
     if obs.moving then wb.stop() end
     if camp.consume(obs, boss_near(obs)) then return end
     if string.find(why, "out of mana", 1, true) then count("mana_ticks") mana_by(obs) end
@@ -5045,6 +5055,7 @@ local function lead(obs, foes)
     end
     if why or #obs.party == 0 then
       memory.waited = obs.tick 
+      if why and to_far(obs, why) then return end
       if obs.tick % 240 == 0 then say(obs, "at the door, waiting: " .. (why or "alone")) end
       set_phase(obs, "travel")
       return combat.upkeep(obs)
