@@ -609,6 +609,37 @@ do
   wb.kept, wb.keep = real_kept, real_keep
 end
 
+-- On a flight path (travel.flying): nothing else that tick; a fault in it costs no tick.
+do
+  local tr = inc.travel or include("travel")
+  local lf = inc.life or include("life")
+  local real_flying, real_decide = tr.flying, lf.decide
+  local real_kept, real_keep, box = wb.kept, wb.keep, {}
+  wb.kept = function() return box end
+  wb.keep = function(t) box = t return true end
+  local reached = 0
+  local function fight(tick) local o = at(tick, INN.x, INN.y) o.in_combat = true return o end
+  lf.decide = function() reached = reached + 1 end
+  tr.flying = function() return true end
+  decide(at(9310, INN.x, INN.y))
+  decide(fight(9311))
+  expect(reached == 0, "in the air: nothing else is begun, in a fight or out", reached)
+  tr.flying = function() return false end
+  decide(fight(9312))
+  local on_ground = reached
+  tr.flying = function() error("no air") end
+  local real_log, faults = wb.log, 0
+  rawset(wb, "log", function(t) if string.find(t, "resident: travel.flying: ", 1, true) then faults = faults + 1 end end)
+  local ok1 = pcall(decide, fight(9313))
+  local ok2 = pcall(decide, fight(9314))
+  rawset(wb, "log", real_log)
+  expect(ok1 and ok2 and faults == 1 and reached == on_ground + 2, "a fault in travel.flying: no error, said once, the tick goes on", tostring(ok1) .. " " .. faults .. " " .. reached .. " " .. on_ground)
+  tr.flying = nil
+  expect(pcall(decide, fight(9315)) and reached == on_ground + 3, "a travel.lua without flying: the tick goes on", reached)
+  tr.flying, lf.decide, memory.flying_fault = real_flying, real_decide, nil
+  wb.kept, wb.keep = real_kept, real_keep
+end
+
 -- The towns to leave for (life.lua leave_zone, side.towns): our own side's inns on this map,
 -- on wb.friendly's word, with the levels of the ground round them; none without that word.
 do

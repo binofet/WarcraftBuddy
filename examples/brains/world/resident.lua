@@ -810,6 +810,14 @@ function decide(obs)
     memory.emotes_fault = tostring(why)
     wb.log("resident: emotes: " .. tostring(why))
   end
+  -- On a flight path (travel.lua, Muradin, #730): the server carries us and nothing is
+  -- pressed, no walk begun, no call answered. A fault in it is said once and costs no tick.
+  local asked, up = pcall(travel.flying or function() return false end, obs)
+  if not asked and memory.flying_fault ~= tostring(up) then
+    memory.flying_fault = tostring(up)
+    wb.log("resident: travel.flying: " .. tostring(up))
+  end
+  if asked and up then return end
   local took = steps(obs)
   local r = memory.rally
   local id = r and r.run and r.call and r.call.id
