@@ -2158,7 +2158,13 @@ local function fight(obs, foes, orders)
     local blade = obs.class == 1 or obs.class == 2 or obs.class == 4
     local small
     for _, u in ipairs(foes) do
-      if u.guid ~= up.guid and (blade or data.idle[u.entry]) and (not small or u.distance < small.distance) then small = u end
+      -- The larva too is for the blades, and before her swarm: with the casters at larvae, many of
+      -- them dead already, she lost no more than before (second try, 17:09).
+      if blade and u.guid ~= up.guid and not u.dead then
+        local better = not small or (data.idle[u.entry] and not data.idle[small.entry]) or
+                       (data.idle[u.entry] == data.idle[small.entry] and u.distance < small.distance)
+        if better then small = u end
+      end
     end
     if memory.air ~= up.guid then memory.air = up.guid say(obs, string.format("%s is in the air: %s", up.name or "the boss", blade and "her swarm for me" or "at her")) end
     if blade then
