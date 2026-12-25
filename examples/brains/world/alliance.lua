@@ -10,6 +10,7 @@ local travel = include("travel")
 travel.faction = "alliance"           -- whose enemies wb.ground_levels counts on a route
 local quest = include("quest")
 local class = include("class")
+local emotes = include("emotes")
 
 -- Where each race begins, and towns with quests for the levels they are for.
 -- A town is only tried when it is on this map.
@@ -51,6 +52,7 @@ end
 
 function decide(obs)
   if class.taming(obs) then return end      -- Any step or press breaks the Tame Beast channel.
+  emotes.tick(obs)                           -- A bit of character (#669): never takes the tick, and keeps its own limits.
   side.hubs = (obs.map == 1 and obs.x > 8000) and island_hubs or side.all_hubs
   memory.shown = obs                         -- Before resting: an order given while held sees where we are.
   if memory.resting then return end
