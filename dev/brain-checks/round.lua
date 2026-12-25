@@ -67,6 +67,23 @@ memory.quest.on_map, memory.quest.room_at, memory.quest.toil = { map = 1, since 
 memory.quest.taken = {}
 for i = 1, 7 do memory.quest.taken[80 + i] = 200000 - 600 end
 expect(not quest.make_room(zone, memory.quest) and #dropped == 0, "all taken in the last fifteen minutes: none dropped", dropped[1])
+-- Nothing to drop: not looked for again for a minute (the look places every
+-- quest in the log, and ran on every tick: Thrall's profile, 24 Dec).
+local looks, real_spawns = 0, wb.spawns
+wb.spawns = function(entry) looks = looks + 1 return real_spawns(entry) end
+local busy = obs(200000, 0, 0, {})
+for i = 1, 7 do busy.quests[i] = { id = 60 + i, objectives = { { kind = "creature", id = 7101, have = 0, need = 5 } } } end
+memory.quest.room_none = nil
+quest.make_room(busy, memory.quest)
+local first = looks
+expect(first > 0 and #dropped == 0, "seven old quests with work 400 yd off: looked at, none dropped", first)
+for t = 1, 100 do busy.tick = 200000 + t quest.make_room(busy, memory.quest) end
+expect(looks == first, "nothing to drop: a hundred ticks without placing a quest again", looks - first)
+busy.tick = 200000 + 241
+quest.make_room(busy, memory.quest)
+expect(looks > first and #dropped == 0, "a minute on: looked for again", looks - first)
+wb.spawns = real_spawns
+memory.quest.room_none = nil
 memory.quest.taken[81] = 200000 - 4000
 expect(quest.make_room(zone, memory.quest) and dropped[1] == 81, "the one taken long ago: dropped", dropped[1])
 -- A finished quest over 2,000 yd off is handed in when nothing nearer is left;

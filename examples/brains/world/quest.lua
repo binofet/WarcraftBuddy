@@ -112,6 +112,8 @@ end
 -- not change; they arrive a moment after they are first asked for, so only
 -- an answer from all three is remembered.
 local guessed, guessed_items = {}, 0
+local guess_waits = false      -- a guess made without all its names: asked again (see M.prey)
+local drops_seen = 0           -- counts what learn_drops adds, for M.prey
 local function guess(entry, name, need)
   local by = guessed[need.item]
   if not by then
@@ -126,7 +128,7 @@ local function guess(entry, name, need)
   local text = wb.quest(need.quest)
   local item = wb.item_name(need.item)
   local yes = (named_in(name, item) or named_in(name, text and text.objectives)) and true or false
-  if name and item and text and text.objectives then of[entry] = yes end
+  if name and item and text and text.objectives then of[entry] = yes else guess_waits = true end
   return yes
 end
 
@@ -134,6 +136,7 @@ end
 local function carries(entry, name, items)
   local q = store()
   local facts = wb.creature and wb.creature(entry)
+  if not facts then guess_waits = true end           -- not described yet: asked again
   for _, need in ipairs(items) do
     local seen = q.drops[need.item]
     if seen and seen[entry] then return true end
@@ -147,6 +150,7 @@ local function carries(entry, name, items)
   return false
 end
 
+local carriers                 -- M.prey's last answer on who carries what, and what it rested on
 function M.prey(obs)
   local kinds = {}
   for _, quest in ipairs(obs.quests) do
@@ -161,14 +165,35 @@ function M.prey(obs)
   end
   local items = unfinished_items(obs)
   if #items > 0 then
-    for entry, spots in pairs(store().spots) do
-      if not kinds[entry] and carries(entry, spots.name, items) then kinds[entry] = true end
-    end
-    for _, need in ipairs(items) do
-      for _, s in ipairs(sources_of(need.item)) do
-        if s.kind == "creature" then kinds[s.entry] = true end
+    -- Who carries the items still needed is worked out when something it
+    -- rests on changes, not every tick: the items needed, the kinds we know
+    -- of, a drop seen. (After the guess by name was remembered, this walk of
+    -- every kind times every item, a wb.creature call each, was still 36% of
+    -- Zosdan's and Goldan's samples: Thrall's profile, 24 Dec.) While a name
+    -- or a creature's facts have not come, it is worked out every ten seconds.
+    local spots, n = store().spots, 0
+    for _ in pairs(spots) do n = n + 1 end
+    local sig = {}
+    for i, need in ipairs(items) do sig[i] = need.quest .. ":" .. need.item end
+    sig = table.concat(sig, " ")
+    local c = carriers
+    if not (c and c.spots == spots and c.n == n and c.drops == drops_seen and c.sig == sig and
+            (not c.till or (obs.tick < c.till and obs.tick >= c.till - 40))) then
+      guess_waits = false
+      local set = {}
+      for entry, list in pairs(spots) do
+        if carries(entry, list.name, items) then set[entry] = true end
       end
+      for _, need in ipairs(items) do
+        for _, s in ipairs(sources_of(need.item)) do
+          if s.kind == "creature" then set[s.entry] = true end
+        end
+      end
+      -- Something not yet described: good for ten seconds, then asked again.
+      c = { spots = spots, n = n, drops = drops_seen, sig = sig, set = set, till = guess_waits and obs.tick + 40 or nil }
+      carriers = c
     end
+    for entry in pairs(c.set) do kinds[entry] = true end
   end
   return kinds
 end
@@ -291,6 +316,7 @@ local function learn_drops(obs, q)
     q.held = q.held or {}
     if entry and have > (q.held[need.item] or 0) then
       q.drops[need.item] = q.drops[need.item] or {}
+      if not q.drops[need.item][entry] then drops_seen = drops_seen + 1 end
       q.drops[need.item][entry] = true
     end
     q.held[need.item] = have
@@ -2280,6 +2306,7 @@ local function make_room(obs, q)
   -- of eleven left Dunbel taking nothing still.
   if #obs.quests < ROOM or not wb.quest_drop or obs.tick - on.since < 4800 then return false end
   if q.room_at and obs.tick >= q.room_at and obs.tick - q.room_at < 240 then return false end
+  if q.room_none and obs.tick >= q.room_none and obs.tick - q.room_none < 240 then return false end
   local pick, low
   for _, quest in ipairs(obs.quests) do
     if not quest.complete and elsewhere(obs, quest) and not class_quest(quest.id) then
@@ -2312,7 +2339,12 @@ local function make_room(obs, q)
     end
     why = "with no work within 1,500 yd"
   end
-  if not pick then return false end
+  -- Nothing to drop: not looked for again for a minute. This look places
+  -- every quest in the log (their spawns, the things about, every kind we
+  -- know of), and with a full log and nothing far it ran on every tick: a
+  -- quarter of Zosdan's and Goldan's samples, 40 to 49 wb.spawns and 480 to
+  -- 700 wb.object calls a tick (Thrall's profile, 24 Dec).
+  if not pick then q.room_none = obs.tick return false end
   q.room_at = obs.tick
   wb.log("dropping quest " .. pick.id .. " " .. why .. ": room for work here")
   wb.quest_drop(pick.id)
