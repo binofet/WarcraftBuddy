@@ -53,7 +53,15 @@ local BY_POST = { [0] = true, [1] = true }
 local BOXES = { 32349, 142075, 142089, 142093, 142094, 142095, 142102, 142103, 142109, 142110, 142111, 142117, 142119, 143981, 143982,
   143983, 143984, 143985, 143986, 143987, 143988, 143989, 143990, 144011, 144112, 144125, 144126, 144127, 144128, 144129, 144130, 144131,
   153578, 153716, 157637, 163313, 163645, 164618, 164840, 171556, 171699, 171752, 173047, 173221, 176319, 176324, 176404, 177044, 178864,
-  179895, 179896, 188123, 195218, 195219 }
+  179895, 179896, 188123, 195218, 195219, 180451, 181236, 181639, 186230, 186629, 187260 }
+-- Those inside the capitals, for their own side only: whose ground a city is, wb.ground_levels does not say.
+-- Without them Dragor, flown to Undercity, tried for twenty minutes to walk out to a box elsewhere (25 Dec).
+local CITY = { alliance = { 195467, 195468, 195528, 195529, 195530, 195603, 195604, 195605, 195606, 195607, 195608, 195609, 195610, 195611,
+                            195612, 195613, 195614, 195615, 195616, 195617, 195618, 195619, 195620 },
+               horde = { 195554, 195555, 195556, 195557, 195558, 195559, 195560, 195561, 195562 } }
+-- Undercity's, for who is down there: a lift is the only way in or out, and we do not ride it yet.
+local DEEP_CITY = { 195624, 195625, 195626, 195627, 195628, 195629 }
+local function down_there(obs) return obs.map == 0 and (obs.z or 0) < -30 and (obs.x - 1600) ^ 2 + (obs.y - 240) ^ 2 < 500 ^ 2 end
 
 -- What we deal in: what it gives, and from what level it is drunk.
 M.GOODS = {
@@ -134,12 +142,19 @@ end
 local function nearest_box(obs, s, within)
   local best, least = nil, within
   s.shut = s.shut or {}
-  for _, entry in ipairs(BOXES) do
+  local function look(entry)
     for _, p in ipairs(wb.object_spawns and wb.object_spawns(entry, 1) or {}) do
       local key = obs.map .. ":" .. entry
       if p.distance <= least and not (s.shut[key] and obs.time < s.shut[key]) and fair_ground(obs, p) then best, least = { x = p.x, y = p.y, z = p.z, map = obs.map, key = key }, p.distance end
     end
   end
+  local ours = obs.race and (ALLIANCE[obs.race] and "alliance" or "horde")
+  if ours == "horde" and down_there(obs) then
+    for _, entry in ipairs(DEEP_CITY) do look(entry) end
+    return best
+  end
+  for _, entry in ipairs(BOXES) do look(entry) end
+  for _, entry in ipairs(ours and CITY[ours] or {}) do look(entry) end
   return best
 end
 
