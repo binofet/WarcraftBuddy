@@ -793,6 +793,7 @@ local function steps(obs)
     local t = days.temperament(obs.guid)
     rally.about = { town = inn.name, keen = t.name == "soldier" or t.name == "duelist" }
   end
+  rally.shun = inn and leaving(obs, inn) and inn or nil      -- a leave on: no call draws us back
   local answering = rally.step(obs)
   -- Our own call says run: flee before anything of the town's (an answer to
   -- another's call is dropped in rally.step). In 16:17-16:57, 17 run calls never

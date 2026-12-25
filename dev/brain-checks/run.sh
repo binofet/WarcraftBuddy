@@ -115,6 +115,7 @@ check "supply: a store from before a reload is completed" "$here/supply_reload.l
 check "market: lots put up, one bought and fetched, no other mail opened" "$here/market.lua"
 check "rally: a call for help, offers, the nearest chosen, caps" "$here/rally.lua"
 check "rally: no call is answered from a flight" "$here/rally_aloft.lua"
+check "rally: away from a town for the hour, no call draws us back to it" "$here/rally_shun.lua"
 check "skip: a battleground left alone for a while, a match under way played out" "$here/skip.lua"
 check "casters on the run: one press out of a root or slow, nothing behind us" "$here/escape_casters.lua"
 check "watch: a rota per town, posts, patrol, watchers first in a call" "$here/watch.lua"

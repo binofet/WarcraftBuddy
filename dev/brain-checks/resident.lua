@@ -475,6 +475,7 @@ do
   end
   start(THERE)
   decide(at(9001, INN.x + 20, INN.y))
+  expect(inc.rally.shun and inc.rally.shun.name == memory.resident.inn.name, "a leave on: rally is told which town to stay away from")
   expect(dest == nil and reached == 1 and watched[1] == "none", "a leave on: no walk to the post, the watch stands down, the tick is life's", tostring(dest and dest.x) .. " " .. reached .. " " .. tostring(watched[1]))
   start(THERE)
   memory.resident.home_done = nil
@@ -504,6 +505,7 @@ do
   expect(reached == 0, "a leave on with a mail receipt awaited: the post finishes it", reached)
   start(false)
   decide(at(9040, INN.x + 20, INN.y))
+  expect(inc.rally.shun == nil, "a leave with nowhere to go: calls answered as before")
   expect(dest ~= nil and reached == 0, "a leave with nowhere to go: the post as before", reached)
   start(THERE)
   memory.life.leave.till = 9050
