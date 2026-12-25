@@ -4684,20 +4684,32 @@ function decide(obs)
   for _, u in ipairs(foes) do if is_boss(u.entry) then boss_on = u end end
   if not boss_on and here.thrifty then boss_on = select(2, ruins.lot(foes)) end      -- his officers are his fight already
   if boss_on and buffs.fight(obs, (leading and memory.holds or memory.orders and memory.orders.holds or {})[boss_on.guid] == me) then return end
-  if not (obs.dead or obs.ghost) and (dress(obs) or drink_fire(obs, foes)) then return end
+  -- What keeps the tick from the raid for a minute on end is named (GATE): a leader stood ten
+  -- minutes after a new login with nothing in its log (25 Dec 02:30).
+  local function gate(name)
+    local g = memory.gate
+    if not g or g.name ~= name or obs.tick - g.last > 8 or obs.tick < g.last then g = { name = name, since = obs.tick } memory.gate = g end
+    g.last = obs.tick
+    if obs.tick - g.since >= 40 and (obs.tick - g.since == 40 or (obs.tick - g.since) % 240 == 0) then wb.log(string.format("GATE %s keeps %s from the raid for %d s", name, me, (obs.tick - g.since) / 4)) end
+    return true
+  end
+  if not (obs.dead or obs.ghost) then
+    if dress(obs) then return gate("dress") end
+    if drink_fire(obs, foes) then return gate("drink_fire") end
+  end
   if in_town(obs) and not (obs.dead or obs.ghost) then
     if leading then set_phase(obs, "door") memory.begun = nil end
     return town(obs)
   end
-  if other_raid(obs) then return end
-  if saddle(obs, foes) then return end
+  if other_raid(obs) then return gate("other_raid") end
+  if saddle(obs, foes) then return gate("saddle") end
   if #foes == 0 and not obs.in_combat and not (obs.dead or obs.ghost) and obs.tick % 4 == 0 then
     gift.full(obs)
     if memory.drops and gift.drop(camp.holdings(obs)) then return end
     if memory.junk and gift.junk(camp.holdings(obs)) then return end
   end
-  if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return end
-  if watched(obs) then return end
+  if memory.gift and #foes == 0 and gift.run(obs, grouped()) then return gate("gift") end
+  if watched(obs) then return gate("watched") end
   if leading then
     if not (obs.dead or obs.ghost) then memory.died = nil end
     return lead(obs, foes)
