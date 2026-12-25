@@ -305,6 +305,45 @@ do
   end
   expect(ok and memory.run.resume == nil and type(memory.run.back) == "table", "values of another shape for the way back: no error, the run's end as before", tostring(err) .. " " .. tostring(memory.stop))
 end
+-- 3d2c. Seen, and gone on along its round by the time we are there: waited
+--      for where we saw it, four minutes, then on (Kresh, 2026-12-25 12:19).
+do
+  local function gone_on(seen, ticks, back_at)
+    base("Ragdan", { friendly = function() return false end })
+    on_input("instance sfk")
+    memory.run = { n = 1, at = 0, last_fight = 0, pulls = 5, kills = 8, down = {}, passed = { true, true } }
+    memory.stop, memory.phase = 1, "walk"
+    memory.on_map, memory.arrived = 33, 0
+    memory.seek = { stop = 1, since = 47000, found = seen, points = { { x = -252, y = 2123, z = 81 } } }
+    for tick = 1, ticks do
+      local o = obs_of(47000 + tick, "0000000000000156", 1, { map = 33, x = -252, y = 2123, z = 81, in_combat = false })
+      for i, n in ipairs({ "Ragmir", "Ragtok", "Ragsyn", "Ragbol" }) do
+        o.party[i] = { name = n, guid = string.format("%016X", 0x400 + i), unit = 100 + i, in_view = true, online = true, distance = 3,
+                       x = -254, y = 2123, z = 81, health = 900, max_health = 900, power = 1500, max_power = 1500, power_type = 0, level = 26, dead = false }
+      end
+      if back_at and tick >= back_at then
+        o.units[#o.units + 1] = { guid = "f130000f4a000001", entry = 3914, name = "Rethilgore", hostile = false, faction = 7, unit_flags = 0, dead = false,
+                                  is_player = false, health = 1400, max_health = 1400, level = 20, distance = 45, x = -207, y = 2123, z = 81 }
+      end
+      decide(o)
+    end
+    local waits, left, still = 0, 0, 0
+    for _, l in ipairs(said) do
+      if string.find(l, "has gone on: waiting for it", 1, true) then waits = waits + 1 end
+      if string.find(l, "no Rethilgore", 1, true) and string.find(l, "going on", 1, true) then left = left + 1 end
+      if string.find(l, "standing still", 1, true) then still = still + 1 end
+    end
+    return waits, left, still
+  end
+  local waits, left, still = gone_on(true, 900)
+  expect(waits == 1 and left == 0 and still == 0 and memory.stop == 1, "seen and gone on: waited for, said once", waits .. " " .. left .. " stop " .. tostring(memory.stop))
+  waits, left = gone_on(true, 1000)
+  expect(waits == 1 and left == 1 and memory.stop > 1, "four minutes and not back: on", waits .. " " .. left .. " stop " .. tostring(memory.stop))
+  waits, left = gone_on(nil, 20)
+  expect(waits == 0 and left == 1 and memory.stop > 1, "never seen: on at once, as before", waits .. " " .. left)
+  waits, left = gone_on(true, 200, 150)
+  expect(waits == 1 and left == 0 and memory.stop == 1 and memory.seek, "it comes by again: gone to, not given up", waits .. " " .. left)
+end
 -- 3d3. The stop's boss in sight but no enemy (Kresh, faction 7, 2026-12-25:
 --      "no Kresh at any of its places" four runs, the turtle forty yards
 --      off): found, and struck by the leader at four yards. One of a
