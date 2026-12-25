@@ -716,10 +716,11 @@ do
   expect(t == nil and asks() == 1 and pressed == 0, "its hour not over: not pressed, a town asked for", "pressed " .. pressed .. " | " .. table.concat(said, " | "))
   -- A member that hears the leader's "hs" uses its own stone; from another, or of another shape in memory, nothing.
   wb.cooldown = function() return 0 end
-  local function member_hears(from, mem, gap, rose)
+  local function member_hears(from, mem, gap, rose, asking)
     said, moves = {}, {}
     memory = {}
     if rose ~= nil then memory.rose_alone = rose end
+    if gap and not asking then memory.sum_stray = { since = 0, over = true } end   -- a summons asked for and none to come
     if gap and mem then memory.stone = mem end
     for k in pairs(inc) do inc[k] = nil end
     wb.name = "Ragmir"
@@ -755,6 +756,10 @@ do
     local line
     for _, l in ipairs(said) do if string.find(l, "risen alone with the sickness", 1, true) then line = l end end
     expect(okm and n == 1 and line, "risen alone with the sickness, the leader 900 yards off: its own stone, once, said", tostring(n) .. " | " .. table.concat(said, " | "))
+    okm, n = pcall(member_hears, nil, nil, 900, nil, true)
+    local asked
+    for _, l in ipairs(said) do if string.find(l, "asking the party for a summons", 1, true) then asked = (asked or 0) + 1 end end
+    expect(okm and n == 0 and asked == 1 and #moves == 0, "first a summons is asked for, standing, no stone meanwhile", tostring(n) .. " " .. tostring(asked) .. " moves " .. #moves)
     okm, n = pcall(member_hears, nil, nil, 30)
     expect(okm and n == 0, "the sickness and the leader 30 yards off: no stone", tostring(n))
     okm, n = pcall(member_hears, nil, nil, 900, "x")
