@@ -159,6 +159,13 @@ expect(memory.phase == "ready", "and says when the fight is over", memory.phase)
 
 -- A person plays along: invited, what it holds is left to it, and taken off it when it is nearly dead.
 did = {}
+do
+  local log, line = wb.log, nil
+  wb.log = function(t) line = t end
+  on_input("errors tibbel 41")
+  wb.log = log
+  expect(line == "ERRORS tibbel 41", "a raider's failing policy is written by the leader", line)
+end
 on_input("guest visitor")
 wb.roster = function() return { raid = true, members = members } end
 for tick = 113, 125 do inside(tick, { boss, a, b }, { in_combat = true }) end

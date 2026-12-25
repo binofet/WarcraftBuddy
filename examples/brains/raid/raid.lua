@@ -5718,6 +5718,9 @@ function on_input(text)
     memory.stop, memory.run, memory.begun, memory.orb, memory.orb_word = 1, { n = memory.run and memory.run.n or 0 }, nil, nil, nil
     memory.cleared, memory.call, memory.gear_stop, memory.avoiding, memory.way, memory.changed = nil, nil, nil, nil, nil, true
     wb.log("RAID place: " .. here.name)
+  elseif string.match(text, "^errors %a+ %d+$") then      -- from dev/raid-errors.sh, to the leader
+    local name, n = string.match(text, "^errors (%a+) (%d+)$")
+    wb.log(string.format("ERRORS %s %s", name, n))
   elseif text == "hold" then   -- to the leader: everyone to it, and nothing more until told "pull"
     memory.on_hold, memory.called, memory.unbuffed = true, nil, nil
     memory.held_stop = memory.begun and memory.run.at and not memory.run.over and memory.stop or nil
