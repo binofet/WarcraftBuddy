@@ -5155,7 +5155,7 @@ function decide(obs)
     local s = is_boss(boss_on.entry)
     -- Once for each try, not once for each boss: the same one comes back after a wipe, and three
     -- tries went without the word (25 Dec 05:30 to 05:44).
-    local again = boss_on.health >= boss_on.max_health * 0.97 and (not memory.burn_at or obs.tick < memory.burn_at or obs.tick - memory.burn_at > 480)
+    local again = boss_on.health >= boss_on.max_health * 0.97 and not (obs.dead or obs.ghost) and (memory.phase == "fight" or memory.phase == "pull") and (not memory.burn_at or obs.tick < memory.burn_at or obs.tick - memory.burn_at > 480)
     if memory.burn_for ~= boss_on.guid or again then
       memory.burn_for, memory.burn_at = boss_on.guid, obs.tick
       wb.log(string.format("BURN called at %s for %d s", boss_on.name or "the boss", s.race))
