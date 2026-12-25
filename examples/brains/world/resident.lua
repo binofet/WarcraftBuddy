@@ -459,11 +459,15 @@ end
 local holdings_obs, holdings_list
 local function holdings(obs)
   if not wb.items then return obs.items or {} end
+  -- One wb.items() a tick between the files: the first to ask leaves the list on the
+  -- observation as obs.held, the others take it (Muradin, #647; about 100 us a call).
+  if type(obs.held) == "table" then return obs.held end
   if holdings_obs ~= obs then
     local all = wb.items()
     if type(all) ~= "table" then return obs.items or {} end
     holdings_obs, holdings_list = obs, all
   end
+  obs.held = holdings_list
   return holdings_list
 end
 

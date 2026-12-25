@@ -408,6 +408,24 @@ do
   for _, g in ipairs(uses) do if g == stone.guid then n = n + 1 end end
   expect(n == 1, "a hearthstone held past obs.items' 64: still found", n)
   memory.resident.sick = nil
+  -- One wb.items() a tick between the files (Muradin, #647): a list another file left on
+  -- obs.held is taken, wb.items not asked; ours is left there for the others.
+  local asked = 0
+  rawset(wb, "items", function() asked = asked + 1 return {} end)
+  inc.travel.to = function() return "stuck" end
+  uses = {}
+  local o = at(420, INN.x + 900, INN.y + 300)
+  o.auras, o.items, o.held = SICK, {}, { stone }
+  decide(o)
+  local from_held = #uses == 1 and uses[1] == stone.guid and asked == 0
+  uses, memory.resident.sick = {}, nil
+  o = at(425, INN.x + 900, INN.y + 300)
+  o.auras, o.items = SICK, {}
+  decide(o)
+  expect(from_held and asked >= 1 and type(o.held) == "table", "obs.held: taken when another file left it, left for the others when we asked", tostring(from_held) .. " " .. asked)
+  rawset(wb, "items", nil)
+  inc.travel.to = real_to
+  memory.resident.sick = nil
 end
 
 -- Sick 1,500 yd from the inn, no hearthstone: no walk through the wilds; life.lua sits it out.
