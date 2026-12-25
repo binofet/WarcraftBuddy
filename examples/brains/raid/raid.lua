@@ -4728,6 +4728,32 @@ local function follow(obs, foes)
       memory.caught_up = obs.tick
       say(obs, string.format("%.0f yards behind our leader: to him first", field.gap(obs, o)))
     end
+    -- No whole way to him: by the known place of a stop here, as he went, and not to the end of
+    -- the partial way. One raised late came up alone, walked straight at the leader fifty yards
+    -- off and stood on ground joined to nothing for minutes, the half waiting (25 Dec 05:00).
+    if rawget(wb, "path") then
+      local c = memory.catch
+      if not c or obs.tick < c.tick or obs.tick - c.tick > 80 then
+        local way, why = wb.path(o.x, o.y, o.z)
+        if way or not (why and string.find(why, "planning")) then
+          c = { tick = obs.tick, cut = not way or way.partial == true }
+          memory.catch = c
+        end
+      end
+      if c and c.cut then
+        local by, best
+        for _, st in ipairs(here.stops) do
+          if st.via then
+            local d = (obs.x - st.via.x) ^ 2 + (obs.y - st.via.y) ^ 2
+            if not best or d < best then by, best = st.via, d end
+          end
+        end
+        if by and best > 14 ^ 2 then
+          if not c.told then c.told = true say(obs, string.format("no whole way to our leader from here: by %s", by.name or "the known place")) end
+          return go(obs, by)
+        end
+      end
+    end
     return go(obs, combat.spot(obs, o, 10))
   end
   if o.phase == "ready" or o.phase == "door" then
